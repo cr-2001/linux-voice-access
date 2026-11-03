@@ -1,0 +1,57 @@
+# voicectl — voice control plane for KDE Plasma (X11)
+
+Local, offline, FOSS voice control for the desktop: exact-phrase commands (`overview`,
+`page down`, `desktop next`), dictation with a personal glossary tier, hot-mic mode —
+CPU-only, zero privilege on X11, no LLM in the execution path, transcripts never persisted.
+
+**Status: research complete, design locked, pre-code.** First milestone = B1 on-box
+benchmark (see `bench/README.md`); the daemon follows.
+
+## Design (normative)
+
+- Architecture, decisions, and evidence: `docs/DESIGN.md` (normative spec) —
+  full research record lives in
+  [`../probe/docs/voice-control-plan.md`](../probe/docs/voice-control-plan.md).
+- Shape: one `systemd --user` daemon + tray icon (mode indicator, kill switch).
+- Pipeline: PTT/hot-mic wake → `pw-record` 16 kHz mono tmpfs (VAD-segmented, caps) →
+  resident ASR server (engine-swappable behind `transcribe(wav) -> text`) →
+  exact-phrase router (versioned TOML, sha256-audited) → executors
+  (`xdotool` / `xclip`+Ctrl+V / `kdotool` / `kglobalaccel` / `systemd-run --user`).
+- Engines (open weights required): Parakeet TDT 0.6B v3 int8 (prose, #1),
+  Moonshine v2 streaming (live partials), whisper.cpp turbo-q5_0 + glossary prompt
+  (technical terms), Vosk small dynamic-vocabulary / sherpa-onnx KWS (command lane — A/B TBD).
+- v1.5 lane: AT-SPI menu-bar commands (`doAction` — app-agnostic, keymap-free).
+- Rejected: screen grids (slow UX), LLM-driven action execution, cloud STT.
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `bench/` | B1 on-box benchmark protocol + scripts (first code) |
+| `docs/` | DESIGN.md (spec), decisions |
+| `src/voicectl/` | daemon package (added at B2) |
+
+
+## Quickstart (B1 — owner runs on the host)
+
+```bash
+cd ~/src/voicectl/bench
+./b0_hostfacts.sh | tee results/hostfacts.md   # read-only host facts
+./setup_env.sh                                  # venv+models on offload disk (network)
+./record_corpus.sh                              # speak the corpus (private, gitignored)
+"$VOICECTL_OFFLOAD/venv/bin/python" bench_asr.py   # venv lives on offload disk
+python bench_grammar_ab.py                      # Vosk vs sherpa KWS
+./smoke_easyspeak.sh ; python3 smoke_atspi.py   # side smokes
+```
+
+Fill `bench/results/*.md`, write `DECISION.md` — that gates B2 (daemon MVP).
+
+## Ground rules (see AGENTS.md)
+
+Open code + open weights only. GPL/AGPL welcome. No root/system installs in dev
+(venv + offload disk). Nothing leaves the machine. No commits without explicit owner
+permission.
+
+## License
+
+AGPL-3.0-or-later — see `LICENSE`. Owner stance: copyleft is a feature.

@@ -1,0 +1,15 @@
+# Licensing
+
+This project is licensed under the **GNU Affero General Public License v3.0
+(or any later version)** — SPDX identifier: `AGPL-3.0-or-later`.
+
+The canonical license text is published by the FSF and is vendored verbatim at
+release time from the authoritative source:
+<https://www.gnu.org/licenses/agpl-3.0.txt>
+
+Short rationale (owner stance): copyleft is a feature — every derivative lineage of
+this voice control plane stays open by construction.
+
+Third-party components keep their own licenses (engine weights: CC-BY-4.0 for
+Parakeet, MIT for Moonshine, Apache-2.0 for Vosk; runtimes MIT/Apache/BSD).
+Borrowed design patterns are attributed in docs/DESIGN.md.

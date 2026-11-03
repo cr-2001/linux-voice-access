@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+bench/results/raw/
+bench/corpus/
+models/
+*.onnx
+*.gguf
+*.tar.gz
+.dev/null

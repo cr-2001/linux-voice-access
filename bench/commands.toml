@@ -1,0 +1,76 @@
+# voicectl command map v1 seed — B1 grammar A/B input, B3 router input.
+# Row contract (final): phrases -> executor -> args -> confirmation.
+# Destructive verbs intentionally ABSENT from v1 (no delete/close/confirm-verbs).
+[meta]
+version = 1
+audit = "sha256 over this file recorded in results/ at every map change"
+
+[[commands]]
+phrase = "overview"
+executor = "kde"
+args = { shortcut = "Overview" }
+confirm = "Overview"
+
+[[commands]]
+phrase = "grid view"
+executor = "kde"
+args = { shortcut = "Grid View" }
+confirm = "Grid"
+
+[[commands]]
+phrase = "switch window"
+executor = "keys"
+args = { key = "alt+Tab" }
+confirm = "switch"
+
+[[commands]]
+phrase = "desktop next"
+executor = "kde"
+args = { shortcut = "Switch to Next Desktop" }
+confirm = "next"
+
+[[commands]]
+phrase = "desktop previous"
+executor = "kde"
+args = { shortcut = "Switch to Previous Desktop" }
+confirm = "prev"
+
+[[commands]]
+phrase = "page down"
+executor = "keys"
+args = { appclass_keymap = { konsole = "shift+Prior", default = "Prior" } }
+
+[[commands]]
+phrase = "page up"
+executor = "keys"
+args = { appclass_keymap = { konsole = "shift+Next", default = "Next" } }
+
+[[commands]]
+phrase = "scroll down"
+executor = "keys"
+args = { wheel = 3 }
+confirm = "scroll"
+
+[[commands]]
+phrase = "scroll up"
+executor = "keys"
+args = { wheel = -3 }
+confirm = "scroll"
+
+[[commands]]
+phrase = "media play"
+executor = "keys"
+args = { key = "XF86AudioPlay" }
+confirm = "play"
+
+[[commands]]
+phrase = "mute mic"
+executor = "launch"
+args = { cmd = "wpctl set-mute @DEFAULT_SOURCE@ 1" }
+confirm = "muted"
+
+[[commands]]
+phrase = "unmute mic"
+executor = "launch"
+args = { cmd = "wpctl set-mute @DEFAULT_SOURCE@ 0" }
+confirm = "live"
