@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 .venv/
+.venv-*/
 venv/
 bench/results/raw/
 bench/corpus/

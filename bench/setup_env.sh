@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
-# setup_env.sh — create the B1 venv + download models on the OFFLOAD disk.
-# WHAT: python3.14 venv at $ROOT/venv; models into $ROOT/models; pip installs:
-#       vosk faster-whisper sherpa-onnx onnxruntime moonshine-voice.
-# WHY:  B1 benchmark runs fully on the offload disk: NO system installs, NO root,
-#       Strata (GPU server) untouched; ASR threads pinned by the bench scripts.
+# setup_env.sh — create the B1 venv (repo-contained) + download models to OFFLOAD.
+# WHAT: python venv at $REPO/.venv (inside the repo, gitignored); model weights +
+#       HF cache on the offload disk ($ROOT/models); pip installs: vosk
+#       faster-whisper sherpa-onnx onnxruntime moonshine-voice.
+# WHY:  dependencies contained in the project folder (owner ruling 2026-11-05);
+#       multi-GB model weights offloaded off root btrfs; Strata (GPU) untouched;
+#       ASR threads pinned by the bench scripts.
 # NETWORK: YES — pip + model downloads (this header is the disclosure).
-# CHANGES: $ROOT only. Idempotent (skips existing venv/downloads).
+# CHANGES: $REPO/.venv and $ROOT only. Idempotent (skips existing venv/downloads).
 # VERIFY: ends with "SETUP OK" + engine import report.
-# ROLLBACK: rm -rf $ROOT (offload-only; nothing outside it is touched).
+# ROLLBACK: rm -rf $REPO/.venv $ROOT (nothing outside those two is touched).
 # RISK: low. ~1.5–3 GB downloads depending on selections.
 set -euo pipefail
 log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
-ROOT="${VOICECTL_OFFLOAD:-/run/media/<user>/offload/voicectl}"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OFFLOAD_BASE="/offload"; [ -d /run/media/<user>/offload ] && OFFLOAD_BASE="/run/media/<user>/offload"
+ROOT="${VOICECTL_OFFLOAD:-$OFFLOAD_BASE/voicectl}"
 mkdir -p "$ROOT/models" "$ROOT/cache"
 export HF_HOME="$ROOT/cache/hf" XDG_CACHE_HOME="$ROOT/cache"
 
 PY="$(command -v python3.14 || command -v python3)"
 log "python: $PY ($($PY -V 2>&1))"
-[ -d "$ROOT/venv" ] || "$PY" -m venv "$ROOT/venv"
-source "$ROOT/venv/bin/activate"
+[ -d "$REPO/.venv" ] || "$PY" -m venv "$REPO/.venv"
+source "$REPO/.venv/bin/activate"
 pip -q install --upgrade pip >/dev/null
 
 PKGS="vosk faster-whisper sherpa-onnx onnxruntime moonshine-voice"
@@ -42,8 +46,8 @@ dl "$VOSK_URL" "$ROOT/models/vosk-small-en-us.zip"
 
 
 # (override with KWS_URL if the asset moves)
-KWS_URL="${KWS_URL:-https://github.com/k2-fsa/sherpa-onnx/releases/download/keyword-spotting-models/sherpa-onnx-kws-zipformer-wenetsmall-123M-2023-01-01.tar.bz2}"
-KWS_DIR="$ROOT/models/sherpa-onnx-kws-zipformer-wenetsmall-123M-2023-01-01"
+KWS_URL="${KWS_URL:-https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2}"
+KWS_DIR="$ROOT/models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
 if [ ! -d "$KWS_DIR" ]; then
   dl "$KWS_URL" "$ROOT/models/kws-zipformer.tar.bz2" && \
     tar -xjf "$ROOT/models/kws-zipformer.tar.bz2" -C "$ROOT/models" || \
@@ -51,8 +55,8 @@ if [ ! -d "$KWS_DIR" ]; then
 fi
 
 # Parakeet TDT 0.6B v3 int8 (sherpa-onnx export) — model zoo asset names move; set PARAKEET_URL.
-PARAKEET_URL="${PARAKEET_URL:-https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-parakeet-tdt-0.6b-v3-int8-2025-06-11.tar.bz2}"
-PARAKEET_DIR="$(ls -d "$ROOT"/models/sherpa-onnx-parakeet* 2>/dev/null | head -1 || true)"
+PARAKEET_URL="${PARAKEET_URL:-https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2}"
+PARAKEET_DIR="$(ls -d "$ROOT"/models/*parakeet* 2>/dev/null | head -1 || true)"
 if [ -z "$PARAKEET_DIR" ]; then
   dl "$PARAKEET_URL" "$ROOT/models/parakeet-tdt-v3-int8.tar.bz2" && \
     tar -xjf "$ROOT/models/parakeet-tdt-v3-int8.tar.bz2" -C "$ROOT/models" || \

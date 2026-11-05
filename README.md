@@ -37,9 +37,9 @@ benchmark (see `bench/README.md`); the daemon follows.
 ```bash
 cd ~/src/voicectl/bench
 ./b0_hostfacts.sh | tee results/hostfacts.md   # read-only host facts
-./setup_env.sh                                  # venv+models on offload disk (network)
+./setup_env.sh                                  # venv in repo .venv; models on offload (network)
 ./record_corpus.sh                              # speak the corpus (private, gitignored)
-"$VOICECTL_OFFLOAD/venv/bin/python" bench_asr.py   # venv lives on offload disk
+../.venv/bin/python bench_asr.py                # venv lives in the repo
 python bench_grammar_ab.py                      # Vosk vs sherpa KWS
 ./smoke_easyspeak.sh ; python3 smoke_atspi.py   # side smokes
 ```
@@ -49,8 +49,8 @@ Fill `bench/results/*.md`, write `DECISION.md` — that gates B2 (daemon MVP).
 ## Ground rules (see AGENTS.md)
 
 Open code + open weights only. GPL/AGPL welcome. No root/system installs in dev
-(venv + offload disk). Nothing leaves the machine. No commits without explicit owner
-permission.
+(venv inside the repo; model weights on the offload disk — owner ruling 2026-11-05).
+Nothing leaves the machine. No commits without explicit owner permission.
 
 ## License
 

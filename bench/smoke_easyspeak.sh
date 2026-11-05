@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 # smoke_easyspeak.sh — B1 side-smoke: what ACTUALLY runs on KDE/X11.
-# WHAT: installs easyspeak-linux into an ISOLATED venv on the offload disk, starts
+# WHAT: installs easyspeak-linux into an ISOLATED venv in the repo (.venv-easyspeak), starts
 #       it, and records observations. Hypothesis (from docs/issues #242, #209,
 #       compatibility matrix): clipboard dictation + apps/files/media/wake/PTT work;
 #       grid + keystroke commands + browser keypress do NOT (GNOME-only plumbing).
 # WHY:  donor decision — how much of EasySpeak runs unmodified on this box.
 # NETWORK: yes (pip install easyspeak-linux).
-# CHANGES: $ROOT/venv-easyspeak only. No system installs.
+# CHANGES: $REPO/.venv-easyspeak only. No system installs.
 # VERIFY: fill results/easyspeak-x11.md matrix (rows: wake, PTT, dictation, apps,
 #         media, grid, keystrokes, browser) with WORKS/PARTIAL/BROKEN + notes.
-# ROLLBACK: rm -rf $ROOT/venv-easyspeak.
+# ROLLBACK: rm -rf $REPO/.venv-easyspeak.
 # RISK: low. GUI app — run from a KDE terminal session.
 set -euo pipefail
 log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
-ROOT="${VOICECTL_OFFLOAD:-/run/media/<user>/offload/voicectl}"
-[ -d "$ROOT/venv-easyspeak" ] || python3 -m venv "$ROOT/venv-easyspeak"
-source "$ROOT/venv-easyspeak/bin/activate"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+[ -d "$REPO/.venv-easyspeak" ] || python3 -m venv "$REPO/.venv-easyspeak"
+source "$REPO/.venv-easyspeak/bin/activate"
 pip -q install easyspeak-linux || { log "pip failed — try: pip install git+https://github.com/ctsdownloads/easyspeak"; exit 1; }
-for b in "$ROOT"/venv-easyspeak/bin/*; do
+for b in "$REPO"/.venv-easyspeak/bin/*; do
   case "$(basename "$b")" in python*|pip*|activate*|Activate*|pyvenv*) ;; *) printf '%s\n' "$(basename "$b")";; esac
 done
 log "probe CLI:"; easyspeak --help 2>&1 | head -15 || python -m easyspeak --help 2>&1 | head -15 || true

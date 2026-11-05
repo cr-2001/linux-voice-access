@@ -5,8 +5,10 @@ engine on **owner voice**, not leaderboards. Output also fills Moonshine's empty
 README table (upstream PR target #1).
 
 ## Constraints
-- Python venv + models on the offload disk (`/run/media/<user>/offload/voicectl/`), no system
-- Model cache + all transcripts stay on the offload disk; corpus audio is owner's, private.
+- venv **inside the repo** (`.venv`, gitignored) — deps and build stay in the project
+  (owner ruling 2026-11-05); **model weights + HF cache** on the offload disk
+  (`/run/media/<user>/offload/voicectl/`); no system installs, Strata/GPU untouched.
+- Corpus audio + transcripts live in `bench/corpus/` (gitignored); audio is owner's, private.
 
 ## Corpus (owner records, ~20 utterances + 1 session)
 
