@@ -16,8 +16,7 @@ Project: local voice control plane for KDE Plasma on X11 (Fedora). Read
    Any new privilege (uinput, udev, input group) needs an explicit, recorded owner OK.
 5. **Host safety:** this box runs a local LLM server (Strata) on GPU; pin ASR to 4–8
    threads (`taskset`/`OMP_NUM_THREADS`) away from its cores. Never touch `/project/strata*`.
-6. **No commits without the owner's explicit permission.** Stage; ask.
-7. **Hardware truth:** the host is not reachable from dev containers; host facts come
+6. **Hardware truth:** the host is not reachable from dev containers; host facts come
    from owner-run one-liners or `../probe/inbox/` collections. Verify, never assume
    (session type, devices, package presence).
 
