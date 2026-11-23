@@ -10,3 +10,4 @@ models/
 *.gguf
 *.tar.gz
 .dev/null
+debug-captures/

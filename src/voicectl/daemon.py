@@ -43,19 +43,23 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 import tomllib
+import wave
 from pathlib import Path
 from typing import Callable
 
 from . import executors
 from .capture import Recorder, next_wav, tmpfs_dir
+from .debuglog import DebugLog
 from .grammar import CommandMap, load_map, resolve_target
 from .ptt import MODES, Ptt, ptt_end_silence_s, ptt_key, ptt_live, ptt_mode
-from .stt.engines import ENGINES, SAMPLE_RATE, get_engine, load_profile, pin_threads, rss_mib
+from .stt.engines import (ENGINES, SAMPLE_RATE, get_engine, load_profile,
+                          pcm_int16, pin_threads, rss_mib)
 from .text import (PASTE_KEYS, PASTE_KEYS_BY_CLASS, RESTORE_MS,
                    available as paste_available, focused_window_class,
                    parse_chord, paste_text)
-from .vad import StreamVad, Vad
+from .vad import PAD_S, SegmentBounds, StreamVad, Vad
 
 CAP_S = 15.0   # non-live: Recorder wall-clock cap, same budget as the VAD
                # segment length. Live (HS-76.5): session length is unbounded —
@@ -112,7 +116,10 @@ class LiveSession:
                  end_silence_s: float = 1.5,
                  recorder: Callable[[], object] | None = None,
                  stream_vad: Callable[[], object] | None = None,
-                 log: Callable[[str], None] | None = None) -> None:
+                 log: Callable[[str], None] | None = None,
+                 dbg: DebugLog | None = None,
+                 mode: str = "hold",
+                 engine_snapshot: dict | None = None) -> None:
         self._set_state = set_state
         self._eng = engine
         self._paste = paste
@@ -121,6 +128,9 @@ class LiveSession:
         self._make_vad = stream_vad or (lambda: StreamVad(end_silence_s))
         self._log = log or (lambda msg: print(f"voicectl.daemon: {msg}",
                                               file=sys.stderr))
+        self._dbg = dbg if dbg is not None else DebugLog(enabled=False)
+        self._mode = mode
+        self._cfg_snapshot = dict(engine_snapshot or {})
         self._q: queue.Queue = queue.Queue()
         self._paste_fails = 0
         self._rec = None
@@ -131,6 +141,12 @@ class LiveSession:
         self._stop_reader = threading.Event()
         self._released = False
         self._killed = False  # teardown set; the worker drops pastes after it
+        # debug-mode (HS-76.8) session state: sid from open_session, the two
+        # segment counters (reader emits, worker consumes — same order, so
+        # the same g numbers), set to "" when the capture is closed.
+        self._sid = ""
+        self._seg_n = 0
+        self._done_n = 0
 
     def press(self) -> None:
         """ptt on_press: start the recorder stream + a fresh streaming VAD
@@ -151,6 +167,10 @@ class LiveSession:
             self._set_state("idle")
             return
         self._rec, self._vad = rec, vad
+        self._seg_n = self._done_n = 0
+        self._dbg.context = {}
+        if self._dbg.enabled:
+            self._sid = self._dbg.open_session(self._mode, True, self._cfg_snapshot)
         self._stop_reader.clear()
         self._drain.clear()
         self._released = False
@@ -192,6 +212,12 @@ class LiveSession:
         elif vad is not None:
             self._log("live reader stuck: mid-sentence tail skipped")
         if tail:
+            fb = getattr(vad, "bounds_out", ())
+            if fb:  # flush may pop several; the tail merges them (trim rule)
+                merged = SegmentBounds(fb[0].raw_start, fb[-1].raw_end,
+                                       fb[0].lo, fb[-1].hi)
+                self._emit_segment(f"g{self._seg_n}", tail, merged, why="flush")
+                self._seg_n += 1
             self._q.put(tail)
         self._q.put(None)  # worker final sentinel
         drained = True
@@ -210,6 +236,7 @@ class LiveSession:
             self._log(f"live session: {self._paste_fails} paste failure(s)")
         if vad is not None and (reader is None or not reader.is_alive()):
             vad.close()  # the vad's copy of the raw audio is gone with it
+        self._close_dbg_session()
         self._set_state("idle")
 
     def teardown(self) -> None:
@@ -235,6 +262,16 @@ class LiveSession:
             self._worker = None
         if vad is not None and (reader is None or not reader.is_alive()):
             vad.close()  # only once the reader is out (same detector, not shared)
+        self._close_dbg_session()  # a killed session's files still get closed
+                                    # properly — the tee is evidence too
+
+    def _close_dbg_session(self) -> None:
+        """End the debug capture (HS-76.8) if one is open: session_close
+        event, open chunk patched. The disabled default does nothing."""
+        if self._dbg.enabled and self._sid:
+            self._dbg.context = {}
+            self._dbg.close_session()
+            self._sid = ""
 
     def _discard_queue(self) -> None:
         """Drop queued segment audio (safety invariant: nothing audio-shaped
@@ -259,11 +296,23 @@ class LiveSession:
                 if frame is None:
                     break
                 frames += 1
-                for seg in vad.feed(frame):
+                self._dbg.frame(frame)  # no-op unless debug mode is on
+                segs = vad.feed(frame)
+                bounds = getattr(vad, "bounds_out", ())
+                for i, seg in enumerate(segs):
+                    g = f"g{self._seg_n}"
+                    self._seg_n += 1
+                    b = bounds[i] if i < len(bounds) else None
+                    self._emit_segment(g, seg, b)
                     self._q.put(seg)
         except Exception as e:  # a dead pipe must not die silently
             if not self._stop_reader.is_set():
                 self._log(f"live capture stream error: {e}")
+        if self._dbg.enabled and self._sid:
+            # recorder_eof carries the frames truth for this session:
+            # frames == 0 while still open is the "captured nothing" shape.
+            self._dbg.event("recorder_eof", sid=self._sid, frames=frames,
+                            zero_frames=frames == 0)
         if frames == 0 and not self._stop_reader.is_set():
             # The pipe reached EOF before a single frame while the session is
             # still open: pw-record died at startup and the session looks
@@ -272,6 +321,24 @@ class LiveSession:
             self._log("live capture: 0 audio frames — recorder exited before "
                       "the first frame; check pw-record startup "
                       "(`pw-record --rate=16000 --channels=1` on a file)")
+
+    def _emit_segment(self, g: str, samples: list[float],
+                      b: SegmentBounds | None, why: str = "end_silence") -> None:
+        """Debug-mode (HS-76.8) record of one completed segment: the VAD
+        transition pair plus the exact engine-input audio as seg-<g>.wav —
+        the "it heard it, why wrong" ground truth next to the continuous
+        "why didn't it hear" tee. No bounds means a test-double VAD: there
+        is nothing position-shaped to report, so the events are skipped
+        (the frame tee already keeps the audio truth)."""
+        if not (self._dbg.enabled and self._sid) or b is None:
+            return
+        self._dbg.event("vad_onset", sid=self._sid, g=g, sample=b.raw_start)
+        self._dbg.event("vad_offset", sid=self._sid, g=g, sample=b.raw_end,
+                        emitted=True, why=why)
+        self._dbg.event("segment_emit", sid=self._sid, g=g,
+                        start_sample=b.lo, end_sample=b.hi,
+                        pad_applied=int(PAD_S * SAMPLE_RATE),
+                        file=self._dbg.segment_file(g, pcm_int16(samples)))
 
     def _work(self) -> None:
         """Worker thread (the only one): queue -> transcribe -> paste. None is
@@ -283,21 +350,37 @@ class LiveSession:
                 samples = self._q.get()
                 if samples is None:
                     break
+                g = f"g{self._done_n}"  # consumed in emit order: the same g
+                self._done_n += 1       # the reader assigned for these samples
                 text = ""
+                t0 = time.monotonic()
                 try:
                     text = self._eng.transcribe((SAMPLE_RATE, samples))
                 except Exception as e:  # one bad segment must not end the session
                     self._log(f"live transcribe failed: {e}")
+                if self._dbg.enabled and self._sid:
+                    self._dbg.event("transcribe", sid=self._sid, g=g,
+                                    ms=round((time.monotonic() - t0) * 1000),
+                                    chars=len(text), text=text)
                 if not text:
                     continue  # the engine heard nothing in this segment
                 if self._killed:
                     break  # kill switch: even a finished transcript is dropped
+                self._dbg.context = {"sid": self._sid, "g": g}
                 try:
                     self._paste(text + " ")  # trailing space joins utterances
                 except (RuntimeError, OSError) as e:
                     self._paste_fails += 1  # counts only, never transcript bytes
                     self._log(f"live paste failed: {e}")
+                    self._dbg.context = {}
                     self._emit(text)
+        except BaseException as e:
+            if self._dbg.enabled and self._sid:
+                # The "goes silent mid-session" shape: an uncaught raise
+                # kills this loop while the session stays open — the log
+                # must show exactly that moment.
+                self._dbg.event("worker_died", sid=self._sid, error=repr(e))
+            raise
         finally:
             self._drain.set()
 
@@ -379,8 +462,25 @@ def exec_command_map_path(config_path: Path | None = None) -> Path:
     return _REPO_ROOT / "grammar" / "commands.toml"
 
 
+def debug_config(config_path: Path | None = None) -> tuple[bool, int]:
+    """[debug] enabled + chunk_s (HS-76.8): the debug capture is off unless
+    the TOML or --debug turns it on. chunk_s is the continuous-audio WAV
+    rotation step in seconds — small enough that a crash loses at most one
+    open chunk, big enough that a session is a handful of files."""
+    cfg = _config_path(config_path)
+    table: dict = {}
+    if cfg.is_file():
+        with cfg.open("rb") as fh:
+            table = tomllib.load(fh).get("debug", {})
+    chunk_s = table.get("chunk_s", 300)
+    if not isinstance(chunk_s, int) or chunk_s < 1:
+        raise ValueError("[debug].chunk_s must be a positive integer (seconds)")
+    return bool(table.get("enabled", False)), int(chunk_s)
+
+
 def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
-                 paste_keys_by_class: dict[str, str]) -> Callable[[str], None]:
+                 paste_keys_by_class: dict[str, str],
+                 dbg: DebugLog | None = None) -> Callable[[str], None]:
     """Route one finished utterance (DESIGN.md pipeline 5): a mapped phrase
     fires its action, anything else is pasted as dictation — the pre-router
     behavior, reached whenever the map misses (which is normal: an empty map
@@ -390,13 +490,19 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
     the utterance: no emit-sink fallback (the raised-then-emitted path is
     for paste failures) and never a paste fallback either — a failed
     "page down" must not silently turn into dictated prose. The raised
-    exception therefore only ever means "the paste path failed"."""
+    exception therefore only ever means "the paste path failed".
+
+    In debug mode every route lands in the session's events.jsonl (HS-76.8);
+    sid/g come from dbg.context, set by the caller that owns the segment."""
+    if dbg is None:
+        dbg = DebugLog(enabled=False)
 
     def deliver(text: str) -> None:
         cmd = cmap.match(text)
         if cmd is None:
             paste_text(text, restore_ms=restore_ms, paste_keys=paste_keys,
                        paste_keys_by_class=paste_keys_by_class)
+            dbg.event("deliver", route="paste")
             print(f"voicectl.daemon: pasted {len(text)} chars "
                   f"(clipboard restored after {restore_ms} ms)", file=sys.stderr)
             return
@@ -405,9 +511,14 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
         try:
             executors.run(cmd, app)
         except Exception as e:  # RuntimeError/ValueError from the executors
+            dbg.event("deliver", route="command", cmd=cmd.raw, action=cmd.action,
+                      target=target, app=app,
+                      error=f"{e.__class__.__name__}: {e}")
             print(f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} "
                   f"FAILED: {e.__class__.__name__}: {e}", file=sys.stderr)
             return
+        dbg.event("deliver", route="command", cmd=cmd.raw, action=cmd.action,
+                  target=target, app=app)
         print(f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} {target}"
               + (f" (app {app})" if cmd.in_ else ""), file=sys.stderr)
 
@@ -487,7 +598,19 @@ def run(args) -> int:
     cmap = getattr(args, "command_map", None)  # main() loads + audits at startup
     if cmap is None:
         cmap = load_map(exec_command_map_path(args.config))
-    deliver = make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class)
+    # Debug capture (HS-76.8): off unless [debug].enabled or --debug. The
+    # object always exists; disabled means every call site is a no-op and
+    # no directory is ever created.
+    dbg = DebugLog(enabled=getattr(args, "debug", False),
+                   chunk_s=getattr(args, "debug_chunk_s", 300))
+    if dbg.enabled:
+        print(f"voicectl.daemon: DEBUG capture ON — every session writes full "
+              f"audio + an event log under {dbg.root} until deleted by hand "
+              "(README: debug mode)", file=sys.stderr)
+    dbg_cfg = {"engine": profile.engine, "mode": args.mode, "live": args.live,
+               "end_silence_s": args.end_silence_s, "threads": profile.threads}
+    deliver = make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class,
+                           dbg)
 
     try:  # warm now, not on the first utterance (DESIGN §4)
         eng = get_engine(profile.engine, profile)
@@ -570,7 +693,8 @@ def run(args) -> int:
             raise RuntimeError(why)
     live = (LiveSession(set_state=set_state, engine=eng, paste=do_paste,
                         emit=emit_transcript, end_silence_s=args.end_silence_s,
-                        stream_vad=lambda: stream_vad)
+                        stream_vad=lambda: stream_vad,
+                        dbg=dbg, mode=args.mode, engine_snapshot=dbg_cfg)
             if args.live else None)
 
     def press() -> None:
@@ -602,15 +726,38 @@ def run(args) -> int:
         wav = rec.stop()
         set_state("think")
         text = ""
+        sid = ""
+        if dbg.enabled:  # HS-76.8: the whole clip becomes one debug session
+            sid = dbg.open_session(args.mode, False, dbg_cfg)
+            dbg.context = {"sid": sid, "g": "g0"}
+
+        def close_dbg() -> None:
+            if dbg.enabled and sid:
+                dbg.context = {}
+                dbg.close_session()
+
         try:
+            if dbg.enabled:
+                # tee the raw capture first: a failed transcribe must still
+                # leave its audio on disk
+                with wave.open(str(wav), "rb") as fh:
+                    dbg.frame(fh.readframes(fh.getnframes()))
+            t0 = time.monotonic()
             speech = vad.trim(wav)
             text = eng.transcribe((SAMPLE_RATE, speech))
+            if dbg.enabled:
+                dbg.event("transcribe", sid=sid, g="g0",
+                          ms=round((time.monotonic() - t0) * 1000),
+                          chars=len(text), text=text)
+                dbg.event("segment_emit", sid=sid, g="g0", pad_applied=0,
+                          file=dbg.segment_file("g0", pcm_int16(speech)))
         except Exception as e:  # one bad utterance must not take the daemon down
             print(f"voicectl.daemon: transcribe failed: {e}", file=sys.stderr)
         finally:
             wav.unlink(missing_ok=True)  # non-persistence invariant
         if not text:
             print("voicectl.daemon: empty transcript — nothing sent", file=sys.stderr)
+            close_dbg()
             set_state("idle")
             return
         if can_paste:
@@ -621,6 +768,7 @@ def run(args) -> int:
                 emit_transcript(text)
         else:
             emit_transcript(text)  # degraded mode sink — tty-only, see helper
+        close_dbg()
         set_state("idle")
 
     ptt = Ptt(key=args.key, mode=args.mode, on_press=press, on_release=release)
@@ -687,6 +835,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--restore-ms", type=int, metavar="MS",
                     help=f"clipboard restore delay after the paste chord "
                          f"(default: [exec].restore_ms, else {RESTORE_MS})")
+    ap.add_argument("--debug", action="store_true",
+                    help="debug capture (HS-76.8): every session writes full "
+                         "session audio + a timestamped event log under "
+                         "debug-captures/ until deleted by hand "
+                         "(default: [debug].enabled, root overridable via "
+                         "VOICECTL_DEBUG_DIR)")
     args = ap.parse_args(argv)
 
     try:
@@ -696,6 +850,8 @@ def main(argv: list[str] | None = None) -> int:
         args.end_silence_s = ptt_end_silence_s(args.config)
         args.paste_keys, args.paste_keys_by_class = exec_paste_keys(args.config)
         args.command_map = load_map(exec_command_map_path(args.config))
+        dbg_on, args.debug_chunk_s = debug_config(args.config)
+        args.debug = args.debug or dbg_on
     except ValueError as e:  # a [ptt]/[exec] typo, or a map failing schema/audit
         print(f"voicectl.daemon: {e}", file=sys.stderr)
         return 2

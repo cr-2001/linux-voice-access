@@ -104,3 +104,18 @@ threads = 4
 # refuses to start if the map's bytes do not match grammar/SHA256SUMS —
 # review a map edit, then bless it: (cd grammar && sha256sum commands.toml > SHA256SUMS)
 # command_map = "grammar/commands.toml"
+
+# Debug capture (HS-76.8): off by default. When on (--debug or enabled),
+# every session writes under debug-captures/ (root override:
+# $VOICECTL_DEBUG_DIR): a CONTINUOUS WAV of the whole open session audio,
+# rotated every chunk_s seconds, plus a seg-gN.wav per engine input and
+# an events.jsonl (VAD onset/offset at sample offsets, transcriptions
+# with latency, deliver routes). The startup line prints the directory.
+# Finding missed words:
+#   .venv/bin/python -m voicectl.debuganalyze debug-captures/session-<ts>
+# lists sustained loud windows with no VAD event as candidates to listen
+# to. Nothing is ever auto-deleted (~115 MB per dictation hour):
+# promote keepers by copying them elsewhere, clean by hand.
+# [debug]
+# enabled = false
+# chunk_s = 300

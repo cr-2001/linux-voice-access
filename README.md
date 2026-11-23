@@ -83,13 +83,36 @@ The tray shows the live capture state; its kill switch mutes the mic.
   blessed (`cd grammar && sha256sum commands.toml > SHA256SUMS`). Sample
   map: page up/down (Konsole-aware), play/pause media keys, show overview,
   open konsole. No map file = commands off.
+- **Debug mode (HS-76.8):** `--debug` or `[debug] enabled = true` captures
+  full evidence per session under `debug-captures/` (`VOICECTL_DEBUG_DIR`
+  overrides the root): a **continuous WAV of the entire open session** —
+  every frame the mic delivered, whether or not the detector ever fired —
+  rotated every `[debug].chunk_s` seconds; `seg-gN.wav` files holding the
+  exact audio handed to the engine; and `events.jsonl` with when the VAD
+  triggered and ended (global sample offsets), what was emitted, and each
+  transcription's latency/text and delivery route. That is the corpus for
+  "it never heard my first word":
+  `.venv/bin/python -m voicectl.debuganalyze debug-captures/session-<ts>`
+  ranks sustained loud windows that carry **no** VAD event as CANDIDATE
+  missed-speech clues with exact slice coordinates — a quiet room makes
+  most top-ranked candidates speech, but peaks include thumps and blips,
+  so a candidate becomes a fact only when you hear it. Off = the default:
+  no directory, no behavior change. On, the files contain everything said
+  while a session was open — the only place transcripts are ever written,
+  and only by this opt-in. Nothing is auto-deleted: keepers get copied to
+  safety as fixtures, cleanup is `rm` by hand.
 - Degraded boxes (no xclip/DISPLAY) print transcripts to a TTY instead of
-  pasting; transcripts are never logged or persisted either way.
+  pasting; transcripts are never logged or persisted (the opt-in debug
+  capture above is the only exception).
 
 Tests (all headless, plain scripts, no framework): `tests/test_live.py` the
 live pipeline (synthetic PCM + fakes); `tests/test_paste.py` the paste chord;
 `tests/test_grammar.py` the map loader/audit/matcher; `tests/test_executors.py`
-the argv builders; `tests/test_commands.py` the router wiring in the daemon.
+the argv builders; `tests/test_commands.py` the router wiring in the daemon;
+`tests/test_debuglog.py` the capture writer (chunk WAVs, events);
+`tests/test_debuganalyze.py` the peak-vs-event analyzer;
+`tests/test_debugwire.py` the daemon seams (off = byte-identical, missed
+audio reaches the analyzer, segment == sample-offset slice).
 
 ## Ground rules (see AGENTS.md)
 

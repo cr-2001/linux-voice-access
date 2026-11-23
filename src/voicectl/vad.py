@@ -16,12 +16,25 @@ from __future__ import annotations
 import sys
 import wave
 from pathlib import Path
+from typing import NamedTuple
 
 from .stt.engines import SAMPLE_RATE, Source, pcm_float, resolve_offload
 
 PAD_S = 0.15   # raw audio grabbed back around each segment: the VAD clips
                # word onsets/ends by roughly this much
 WINDOW = 512   # samples — the silero frame size at 16 kHz
+
+
+class SegmentBounds(NamedTuple):
+    """Debug-mode position for one popped segment (HS-76.8): raw_* are
+    sherpa's speech boundaries, lo/hi the padded slice actually handed to
+    the engine — all session-absolute sample indices. Recorded per feed()
+    so the event log can point at byte-exact windows in the continuous
+    capture without changing what feed() returns to callers."""
+    raw_start: int
+    raw_end: int
+    lo: int
+    hi: int
 
 
 def _build_detector(threshold: float, min_silence_duration: float,
@@ -165,11 +178,17 @@ class StreamVad:
         self._raw = bytearray()  # samples no popped segment has claimed
         self._consumed = 0       # absolute sample index of _raw[0]
         self._part = b""         # trailing bytes that did not fill a WINDOW
+        self.bounds_out: list[SegmentBounds] = []
 
     def feed(self, frame: bytes) -> list[list[float]]:
         """s16le frame (any length) -> the segments this frame completed, in
         speech order, each a PAD_S-padded 16 kHz float list ready for
-        transcribe(). Empty list: the current utterance is still open."""
+        transcribe(). Empty list: the current utterance is still open.
+
+        bounds_out holds one SegmentBounds per segment returned, parallel to
+        the result — debug mode's (HS-76.8) only view of where those segments
+        sit in the session's sample stream."""
+        self.bounds_out = []
         self._raw.extend(frame)
         buf = self._part + frame
         end = len(buf) - len(buf) % (WINDOW * 2)
@@ -182,7 +201,8 @@ class StreamVad:
         """Session end (release): complete an in-progress segment as if
         silence had closed it and return the remaining tail (may be empty) —
         the dictation that was mid-sentence when the user stopped the session.
-        The caller enqueues it like any completed segment."""
+        The caller enqueues it like any completed segment. bounds_out is
+        parallel to the popped segments, not to the returned merged tail."""
         self._det.flush()
         return [x for seg in self._pop() for x in seg]  # straight concat, trim() rule
 
@@ -217,6 +237,9 @@ class StreamVad:
             a, b = (lo - self._consumed) * 2, (hi - self._consumed) * 2
             if a < b:
                 out.append(pcm_float(bytes(self._raw[a:b])))
+                self.bounds_out.append(
+                    SegmentBounds(int(seg.start),
+                                  int(seg.start) + len(seg.samples), lo, hi))
             del self._raw[:b]
             self._consumed = hi
             self._det.pop()

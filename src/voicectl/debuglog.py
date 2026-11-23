@@ -1,0 +1,294 @@
+"""debuglog.py — opt-in debug capture writer: mic audio + engine input + events.
+
+Privacy: the default is off, and off is a total no-op (AGENTS.md §Non-negotiables
+3 — transcripts and captured audio are never persisted). With ``enabled=True``
+(the daemon's ``--debug`` flag) the owner has asked for the opposite for that
+run: the bytes the pipeline actually saw are written under one session
+directory so a later analysis pass can line up what the detector fired on with
+what the engine heard. Transcript bytes appear only in ``events.jsonl`` — that
+file is the single place text is ever written, and it is written only here.
+
+This module only WRITES; nothing is read back — the analyzer that reads these
+files is separate code. The layout below is the contract between the two, and
+it is fixed:
+
+    <root>/session-YYYYMMDDTHHMMSS/       (root: $VOICECTL_DEBUG_DIR or debug-captures/)
+      chunk-000.wav, chunk-001.wav ...    continuous capture, 16 kHz mono s16le
+      seg-g3.wav                          exact samples handed to transcribe()
+      events.jsonl                        one JSON object per line, flushed each line
+
+Global sample positions are the truth (never seconds, never bytes): chunk N
+covers global samples ``[N*CHUNK_SAMPLES, (N+1)*CHUNK_SAMPLES)``, and every
+``sample``/``start_sample``/``end_sample`` field refers to that same counter.
+
+Chunk wavs are opened with placeholder RIFF sizes (0xFFFFFFFF) that are
+patched on rotation and at session close, so a killed process leaves the chunk
+it was writing with wrong sizes and an intact payload — every reader must
+tolerate that by finding the ``data`` chunk-id and reading to EOF (tolerating a
+truncated final sample). Closed files carry correct sizes, so a plain
+``wave.open`` works on them.
+
+Threading: one writer. The live reader thread calls ``frame()``; the same
+thread (or the worker, but in practice one at a time) calls ``event()`` and
+``segment_file()``. Only line-granular appends are atomic-ish (O_APPEND plus a
+flush per line), which is all the contract needs — no lock, because adding one
+would serialize the capture path for a debug feature.
+"""
+from __future__ import annotations
+
+import json
+import os
+import struct
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .stt.engines import SAMPLE_RATE  # lazy-engine module: stdlib-only import
+
+# Repo root: src/voicectl/debuglog.py -> parents[2]; same rule as daemon.py.
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+DEFAULT_CHUNK_S = 300
+# Samples per continuous chunk at the mic rate (5 min by default). Per-instance
+# copies of this are ``DebugLog._chunk_samples`` — the rotation boundary tests
+# inject small values into (chunk_s is whole seconds, so it cannot express a
+# 240-sample chunk).
+CHUNK_SAMPLES = DEFAULT_CHUNK_S * SAMPLE_RATE
+
+# The events.jsonl contract: event name -> exactly the extra fields it may
+# carry. Unused fields are omitted from the line (e.g. a paste delivery has no
+# cmd/action), which is why only the NAMES are enforced, not their presence.
+EVENTS: dict[str, tuple[str, ...]] = {
+    "session_open": ("sid", "mode", "live", "cfg"),
+    "vad_onset": ("sid", "g", "sample"),
+    "vad_offset": ("sid", "g", "sample", "emitted", "why"),
+    "segment_emit": ("sid", "g", "start_sample", "end_sample", "pad_applied",
+                     "file"),
+    "recorder_eof": ("sid", "frames", "zero_frames"),
+    "transcribe": ("sid", "g", "ms", "chars", "text"),
+    "deliver": ("sid", "g", "route", "cmd", "action", "target", "app", "error"),
+    "worker_died": ("sid", "error"),
+    "session_close": ("sid", "frames", "segments"),
+}
+
+# RIFF header with placeholder sizes: RIFF size, then the data chunk size, both
+# 0xFFFFFFFF until close() patches them. 44 bytes, PCM s16le mono at SAMPLE_RATE.
+_HDR = struct.pack(
+    "<4sI4s" "4sI" "HHIIHH" "4sI",
+    b"RIFF", 0xFFFFFFFF, b"WAVE",
+    b"fmt ", 16,
+    1, 1, SAMPLE_RATE, SAMPLE_RATE * 2, 2, 16,
+    b"data", 0xFFFFFFFF,
+)
+
+
+def resolve_root() -> Path:
+    """Where session capture dirs live: $VOICECTL_DEBUG_DIR, else <repo>/debug-captures.
+    Never creates anything."""
+    env = os.environ.get("VOICECTL_DEBUG_DIR")
+    if env:
+        return Path(env).expanduser()
+    return _REPO_ROOT / "debug-captures"
+
+
+def _now_iso_ms() -> str:
+    """UTC ISO-8601 with milliseconds, e.g. 2026-11-23T12:00:00.482Z. Timestamps
+    are informational; sample positions are the truth."""
+    now = datetime.now(timezone.utc)
+    return f"{now:%Y-%m-%dT%H:%M:%S}.{now.microsecond // 1000:03d}Z"
+
+
+class _WavWriter:
+    """One 16 kHz mono s16le RIFF/WAVE file, placeholder sizes until close().
+
+    Unbuffered on purpose: every frame() lands in the OS immediately, so a
+    killed process loses nothing beyond the frame it was inside when it died —
+    which is what makes the placeholder-size tolerance in the reader worth
+    having rather than a lossy buffer. close() patches both size fields.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._f = path.open("wb", buffering=0)
+        self._f.write(_HDR)
+        self._bytes = 0
+
+    def write(self, payload: bytes) -> None:
+        self._f.write(payload)
+        self._bytes += len(payload)
+
+    @property
+    def samples(self) -> int:
+        return self._bytes // 2
+
+    def close(self) -> None:
+        if self._f is None:  # idempotent: rotation and close_session can both run
+            return
+        self._f.seek(4)
+        self._f.write(struct.pack("<I", 36 + self._bytes))  # RIFF chunk size
+        self._f.seek(40)
+        self._f.write(struct.pack("<I", self._bytes))       # data chunk size
+        self._f.close()
+        self._f = None
+
+
+class DebugLog:
+    """Capture writer for one debug run; see the module contract above.
+
+    ``enabled=False`` (the daemon default) is a total no-op: no path is ever
+    touched, every method returns immediately, so a normal run changes nothing.
+    Name validation in ``event()`` is the one thing that runs even when
+    disabled — a typo in an event name or field is a bug in the caller, and it
+    should die at the call site in a test run instead of silently vanishing.
+
+    ``open_session`` starts a session directory and chunk-000; ``frame()`` tees
+    raw s16le frames into the chunk stream; ``segment_file()`` writes the exact
+    samples handed to the engine; ``close_session`` patches/closes the open
+    chunk and resets state so the instance can open the next session.
+    ``frame()``/``segment_file()``/``event()`` outside an open session are
+    ignored rather than raising: losing one debug line must never take the
+    capture path (or the paste worker) down with it.
+    """
+
+    def __init__(self, root: Path | None = None, enabled: bool = False,
+                 chunk_s: int = DEFAULT_CHUNK_S) -> None:
+        self.enabled = enabled
+        self.root = Path(root) if root is not None else resolve_root()
+        self._chunk_samples = max(1, int(chunk_s)) * SAMPLE_RATE
+        # Session state (all reset by close_session):
+        self.sid: str | None = None
+        self.dir: Path | None = None
+        self.frames = 0            # frames delivered this session
+        self.samples_written = 0   # global sample position this session
+        self.segments = 0          # segment files written this session
+        self._sid_seq = 0          # per-run counter behind sid ("s1", "s2", ...)
+        self._pos_in_chunk = 0
+        self._chunk_index = 0
+        self._chunk: _WavWriter | None = None
+        self._events = None
+        # Ambient fields merged into every event before explicit fields
+        # (daemon.py sets {"sid","g"} around a deliver call, the only seam
+        # where the segment context is not a local). Cleared by the owner.
+        self.context: dict = {}
+
+    # --- session ----------------------------------------------------------
+
+    def open_session(self, mode: str, live: bool, cfg: dict) -> str:
+        """Create the session dir + chunk-000 and write session_open. Returns
+        the session id ("s1" on the first session of this run) or "" when
+        disabled. A second open without a close closes the previous session
+        first, so no chunk is ever left unpatched by a caller mistake."""
+        if not self.enabled:
+            return ""
+        if self._chunk is not None:
+            self.close_session()
+        self._sid_seq += 1
+        sid = f"s{self._sid_seq}"
+        self.dir = self._session_dir()
+        self.dir.mkdir(parents=True)
+        self.sid = sid
+        self.frames = 0
+        self.samples_written = 0
+        self.segments = 0
+        self._pos_in_chunk = 0
+        self._chunk_index = 0
+        self._chunk = _WavWriter(self.dir / self._chunk_name())
+        self._events = (self.dir / "events.jsonl").open("a", encoding="utf-8")
+        self.event("session_open", sid=sid, mode=mode, live=live, cfg=dict(cfg))
+        return sid
+
+    def close_session(self) -> None:
+        """Write session_close, patch and close the open chunk, reset state."""
+        if not self.enabled or self._chunk is None:
+            return
+        sid, frames, segments = self.sid, self.frames, self.segments
+        self.event("session_close", sid=sid, frames=frames, segments=segments)
+        self._chunk.close()
+        self._chunk = None
+        if self._events is not None:
+            self._events.close()
+            self._events = None
+        self.sid = None
+        self.dir = None
+        self._pos_in_chunk = 0
+        self._chunk_index = 0
+
+    def _session_dir(self) -> Path:
+        """Fresh timestamped dir name; two sessions inside one second get a
+        -N suffix (session-...T120000, session-...T120000-2)."""
+        stamp = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}"
+        base = f"session-{stamp}"
+        n = 1
+        while True:
+            d = self.root / (base if n == 1 else f"{base}-{n}")
+            if not d.exists():
+                return d
+            n += 1
+
+    def _chunk_name(self) -> str:
+        return f"chunk-{self._chunk_index:03d}.wav"
+
+    # --- audio ------------------------------------------------------------
+
+    def frame(self, pcm: bytes) -> None:
+        """Tee one recorder frame (raw s16le, whole samples) into the chunk
+        stream, rotating to the next chunk at the CHUNK_SAMPLES boundary. A
+        frame is never split across chunks: if it would not fit, the current
+        chunk is closed (sizes patched) and a new one opened, so chunk N holds
+        at most ``_chunk_samples`` samples and the frame stays contiguous.
+        ``pcm`` must hold whole samples (even length) — an odd length means the
+        caller is no longer feeding s16le, and shifting the sample grid for the
+        rest of the session is worse than a loud failure here."""
+        if not self.enabled or self._chunk is None:
+            return
+        if len(pcm) % 2:
+            raise ValueError(f"frame is {len(pcm)} bytes, not a whole number of "
+                             f"s16le samples (debug log would desync the grid)")
+        n = len(pcm) // 2
+        if self._pos_in_chunk + n > self._chunk_samples:
+            self._chunk.close()
+            self._chunk_index += 1
+            self._chunk = _WavWriter(self.dir / self._chunk_name())
+            self._pos_in_chunk = 0
+        self._chunk.write(pcm)
+        self._pos_in_chunk += n
+        self.samples_written += n
+        self.frames += 1
+
+    def segment_file(self, g: str, pcm: bytes) -> str:
+        """Write seg-<g>.wav with the exact samples handed to the ASR engine
+        (no padding of its own — it is the engine input as it was) and return
+        the filename for the segment_emit event. "" when disabled/no session."""
+        if not self.enabled or self.dir is None:
+            return ""
+        name = f"seg-{g}.wav"
+        w = _WavWriter(self.dir / name)
+        w.write(pcm)
+        w.close()
+        self.segments += 1
+        return name
+
+    # --- events -----------------------------------------------------------
+
+    def event(self, ev: str, **fields) -> None:
+        """Append one line to events.jsonl (ts added here) and flush it, so a
+        tail -f works and a crash loses at most the line in flight. flush() not
+        fsync(): this survives a daemon death, and a per-line fsync would cost
+        the capture path a syscall per event for a debug trace."""
+        contract = EVENTS.get(ev)
+        if contract is None:
+            raise ValueError(f"unknown debug event {ev!r}, contract is: "
+                             + ", ".join(sorted(EVENTS)))
+        extra = sorted(set(fields) - set(contract))
+        if extra:
+            raise ValueError(f"debug event {ev!r} carries field(s) "
+                             + ", ".join(extra)
+                             + f", contract is: {', '.join(contract)}")
+        if not self.enabled or self._events is None:
+            return
+        # Ambient fields join only where the contract allows them — the
+        # worker's {"sid","g"} context must not poison a field-less event.
+        merged = {k: v for k, v in self.context.items() if k in contract}
+        merged.update(fields)
+        self._events.write(json.dumps({"ts": _now_iso_ms(), "ev": ev, **merged},
+                                      default=str) + "\n")
+        self._events.flush()
