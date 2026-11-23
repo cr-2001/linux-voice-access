@@ -11,6 +11,7 @@ KWS is out of scope here (HS-76.2).
 """
 from __future__ import annotations
 
+import importlib.util  # stdlib only, like the rest here: find_spec never imports
 import json
 import os
 import sys
@@ -130,6 +131,14 @@ class Engine:
     def __init__(self, profile: Profile) -> None:
         self.profile = profile
 
+    @classmethod
+    def missing_reason(cls) -> str | None:
+        """Short reason this engine cannot load in this process — module import
+        and model presence only, never a model load — or None if it is ready.
+        Daemon startup diagnostics (owner host 2026-11-22: a rebuilt venv
+        silently lost the engine stack; each reason names its fix)."""
+        return None
+
     def load(self) -> None:
         raise NotImplementedError
 
@@ -152,6 +161,16 @@ class Vosk(Engine):
     """vosk-model-small-en-us-0.15: lightweight, offline, no threads knob of its own
     (threading comes from process env — pin_threads sets OMP_NUM_THREADS before load)."""
     name = "vosk-small"
+
+    @classmethod
+    def missing_reason(cls) -> str | None:
+        if not (resolve_offload() / "models/vosk-model-small-en-us-0.15").is_dir():
+            return ("model missing: "
+                    f"{resolve_offload() / 'models/vosk-model-small-en-us-0.15'} "
+                    "— run bench/fetch_models.sh")
+        if importlib.util.find_spec("vosk") is None:
+            return "python module 'vosk' missing — re-run bench/setup_env.sh"
+        return None
 
     def load(self) -> None:
         mdir = resolve_offload() / "models/vosk-model-small-en-us-0.15"
@@ -185,6 +204,16 @@ class Whisper(Engine):
     (faster-whisper caps prompts at 223 BPE tokens silently — bench measured our
     glossaries well under that; watch the stderr note if a glossary ever grows huge)."""
     name = "whisper-turbo-int8"
+
+    @classmethod
+    def missing_reason(cls) -> str | None:
+        root = resolve_offload()
+        if not (root / "cache/hf").is_dir():
+            return (f"whisper HF cache missing: {root / 'cache/hf'} "
+                    "— run bench/fetch_models.sh")
+        if importlib.util.find_spec("faster_whisper") is None:
+            return "python module 'faster_whisper' missing — re-run bench/setup_env.sh"
+        return None
 
     def load(self) -> None:
         root = resolve_offload()
@@ -221,6 +250,15 @@ class ParakeetEn(Engine):
     (English, punctuation + casing). B1 winner: WER med 0.00, RTF 0.021, ~1 s cold."""
     name = "parakeet-unified-en-0.6b"
     dirpat = "models/sherpa-onnx-nemo-parakeet-unified-en*"
+
+    @classmethod
+    def missing_reason(cls) -> str | None:
+        if next(iter(sorted(resolve_offload().glob(cls.dirpat))), None) is None:
+            return (f"model dir missing ({resolve_offload() / cls.dirpat}) "
+                    "— run bench/fetch_models.sh")
+        if importlib.util.find_spec("sherpa_onnx") is None:
+            return "python module 'sherpa_onnx' missing — re-run bench/setup_env.sh"
+        return None
 
     def load(self) -> None:
         d = next(iter(sorted(resolve_offload().glob(self.dirpat))), None)

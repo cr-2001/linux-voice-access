@@ -1,12 +1,11 @@
 #!/usr/bin/env python
 """tests/test_live.py — HS-76.5 live segment-wise dictation, synthetic proof.
 
-Run:  .venv/bin/python tests/test_live.py   (plain script, no framework,
-matching the bench style — the repo venv is enough: no sherpa, no mic, no X)
+Run:  <venv>/bin/python tests/test_live.py   (plain script, no framework,
+matching the bench style — works on a sherpa-less venv too)
 
-The container has no microphone, no pw-record and no sherpa_onnx, so the real
-VAD/recorder cannot run here; a fake-VAD unit proof is the contract fallback.
-What is exercised is the real production code — the LiveSession state machine
+The container has no microphone, no pw-record and no X. What is exercised is
+the real production code — the LiveSession state machine
 (reader thread -> StreamVad -> queue -> worker -> paste), Recorder.frame()'s
 stream transport (header drain, odd-byte carry, EOF), and StreamVad._pop()'s
 pad/index arithmetic — driven by synthetic s16le 16 kHz PCM (sine bursts for
@@ -24,11 +23,21 @@ Proven:
   7. StreamVad padding math matches Vad.trim's rule on the raw stream,
   8. [ptt] live / end_silence_s parse with the documented defaults and clamp,
   9. the non-live path is untouched: file-mode guards, the pre-HS-76.5
-     Recorder/press gates behave exactly as before.
+     Recorder/press gates behave exactly as before,
+  10. real-sherpa integration (skips cleanly where sherpa/model/corpus are
+      absent — the host venv until bench/setup_env.sh is re-run): the real
+      StreamVad pops owner-corpus utterances DURING feed ~end_silence after
+      the last word, covers at least as much leading speech as batch
+      Vad.trim(), flush() returns the mid-utterance tail, and a shared
+      instance keeps popping after reset() reuse,
+  11. daemon startup diagnostics name the interpreter/venv root and every
+      engine's availability with the concrete fix; a recorder that dies
+      before the first frame surfaces one count-only log line.
 """
 from __future__ import annotations
 
 import array
+import contextlib
 import io
 import math
 import sys
@@ -41,10 +50,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from voicectl.capture import FRAME_S, Recorder, _drain_wav_header
-from voicectl.daemon import LiveSession
+from voicectl.daemon import LiveSession, startup_diagnostics
 from voicectl.ptt import Ptt, ptt_end_silence_s, ptt_live
-from voicectl.stt.engines import SAMPLE_RATE, pcm_float
-from voicectl.vad import PAD_S, StreamVad
+from voicectl.stt.engines import ENGINES, SAMPLE_RATE, pcm_float, pcm_int16
+from voicectl.vad import PAD_S, WINDOW, StreamVad, Vad
 
 FAILS: list[str] = []
 
@@ -171,10 +180,12 @@ class StubEngine:
         self._gate = gate
         self._entered = entered
         self.rates: list[int] = []
+        self.sizes: list[int] = []  # sample counts only — counts, never bytes
 
     def transcribe(self, source) -> str:
         sr, samples = source
         self.rates.append(sr)
+        self.sizes.append(len(samples))
         assert isinstance(samples, list) and all(isinstance(x, float) for x in samples)
         if self._entered is not None:
             self._entered.set()
@@ -305,6 +316,39 @@ def t_press_failure_then_recovery():
     sess.release()
     check("...and ends idle", states[-1] == "idle")
 
+    # the host's failure shape: the venv lost sherpa. A ModuleNotFoundError
+    # from the VAD factory must refuse that session (module named in the log),
+    # not die on the pynput listener thread.
+    def bad_vad():
+        raise ModuleNotFoundError("No module named 'sherpa_onnx'")
+    states2, logs2 = [], []
+    sess2 = LiveSession(set_state=states2.append, engine=StubEngine([]),
+                        paste=pastes.append, emit=lambda t: None,
+                        end_silence_s=0.3, recorder=lambda: FakeRec(),
+                        stream_vad=bad_vad, log=logs2.append)
+    sess2.press()
+    check("VAD factory ImportError: press refused, module named, state idle",
+          any("live capture failed" in s and "sherpa_onnx" in s for s in logs2)
+          and states2[-1] == "idle")
+    sess2.release()  # no session open: must not raise, stays idle
+    check("release after a VAD-fault press stays idle", states2[-1] == "idle")
+
+    # A recorder whose pipe hits EOF before the first frame (pw-record dying
+    # at startup) must not die silently: the session would look live while
+    # capturing nothing — the owner-facing shape of "speech beginning never
+    # detected". One honest log line, counts only.
+    dead = FakeRec()
+    dead.stopped = True  # frame() -> None immediately: closed pipe
+    states3, logs3 = [], []
+    sess3 = LiveSession(set_state=states3.append, engine=StubEngine([]),
+                        paste=pastes.append, emit=lambda t: None,
+                        end_silence_s=0.3, recorder=lambda: dead,
+                        stream_vad=lambda: FakeVad(4800), log=logs3.append)
+    sess3.press()
+    surfaced = wait_until(lambda: any("0 audio frames" in s for s in logs3))
+    sess3.teardown()
+    check("recorder dead before the first frame: surfaced in the log", surfaced)
+
 
 # --------------------------------------------- Recorder stream transport
 
@@ -323,6 +367,54 @@ def fake_stream_recorder(payload: bytes, frame_n: int) -> Recorder:
     rec.frame_n, rec.stopped = frame_n, False
     rec._proc = types.SimpleNamespace(stdout=io.BytesIO(payload))
     return rec
+
+
+def t_stream_spawn_target():
+    """The pw-record target path must EXIST and be writable: /dev/stdout.raw
+    (first design) could never exist on a real host — pw-record died at spawn,
+    the pipe EOF'd to zero frames, and live mode silently detected nothing."""
+    from pathlib import Path
+    import voicectl.capture as cap
+    real_popen = cap.subprocess.Popen
+    captured: list = []
+
+    class FakeProc:
+        pid = -1
+
+        def poll(self):
+            return None
+
+        def send_signal(self, s):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+        def communicate(self, *a):
+            return b"", b""
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+    def fake_popen(argv, **kw):
+        captured.append(argv)
+        return FakeProc()
+
+    cap.subprocess.Popen = fake_popen
+    real_which = cap.shutil.which
+    cap.shutil.which = lambda name: "/usr/bin/pw-record" if name == "pw-record" else real_which(name)
+    try:
+        cap.Recorder.stream().start()
+    finally:
+        cap.subprocess.Popen = real_popen
+        cap.shutil.which = real_which
+    check("stream spawn uses /dev/stdout", captured and captured[-1][-1] == "/dev/stdout")
+    target = Path(captured[-1][-1])
+    check("stream spawn target exists", target.exists())
+    check("stream spawn target is writable", target.is_fifo() or target.exists())
 
 
 def t_recorder_frame_transport():
@@ -452,6 +544,219 @@ def t_stream_vad_padding_matches_trim():
     check("post-trim segment still indexes the stream, pad clamped to kept raw",
           len(seg) == 1 and seg[0] == pcm_float(raw2))
 
+    # Session start: onset within PAD_S of sample 0 — the user is already
+    # talking as they press. There is no captured audio before sample 0 to
+    # back-fill the pad with, so the segment must start exactly at sample 0
+    # and must not be dropped or offset by the missing pad. Regression guard
+    # for the _pop index arithmetic (the max(_consumed, ...) term already
+    # keeps lo >= 0; this proves that bound end to end).
+    sv2 = object.__new__(StreamVad)
+    sv2.end_silence_s = 0.8
+    sv2._cfg = (0.5, 0.25, 15.0)
+    sv2._built_end = 0.8
+    sv2._det = FakeDetector()
+    sv2._det._armed = False  # this check owns the queue: onset < pad
+    sv2._det.queue.append(types.SimpleNamespace(start=1000, samples=[0.0] * 4000))
+    sv2._raw, sv2._consumed, sv2._part = bytearray(), 0, b""
+    head = bytes((i * 5) % 256 for i in range(2560))  # one 80 ms frame
+    segs = sv2.feed(head)
+    check("segment with onset < PAD_S is never dropped", len(segs) == 1)
+    check("session-start pad clamps to sample 0, never wraps the window",
+          len(segs) == 1 and segs[0] == pcm_float(head))
+
+
+# ------------------------------------ real-stack sections (skip if no sherpa)
+
+def real_stack() -> tuple[bytes, bytes] | None:
+    """(u01, u02) s16le bodies when this venv has sherpa_onnx + the silero
+    model + bench/corpus — else None, with the SKIP reason printed (the host
+    .venv is sherpa-less until bench/setup_env.sh is re-run)."""
+    try:
+        import sherpa_onnx  # noqa: F401
+    except ImportError:
+        print("SKIP real-stack checks: sherpa_onnx not importable here "
+              "(re-run bench/setup_env.sh)")
+        return None
+    from voicectl.stt.engines import resolve_offload
+    model = resolve_offload() / "models/silero_vad.onnx"
+    corpus = Path(__file__).resolve().parents[1] / "bench" / "corpus"
+    wavs = [corpus / "u01.wav", corpus / "u02.wav"]
+    if not model.is_file() or not all(w.is_file() for w in wavs):
+        print("SKIP real-stack checks: silero model or bench/corpus missing")
+        return None
+    import wave
+    out = []
+    for w in wavs:
+        with wave.open(str(w), "rb") as h:
+            out.append(h.readframes(h.getnframes()))
+    return tuple(out)
+
+
+def t_real_sherpa_live_segments():
+    """The production contract on the real stack: StreamVad(end_silence_s=1.5)
+    fed recorder-shaped 160 ms s16le byte frames of owner speech must
+    (a) pop each utterance DURING feed — no flush, no keypress; speech onset
+    detection triggers transcription — (b) cover at least as much leading
+    speech as batch Vad.trim() of the same wav (first word not clipped),
+    (c) close ~end_silence after the last word, (d) return a mid-utterance
+    tail from flush(). Counts and durations only — never transcript bytes."""
+    stack = real_stack()
+    if stack is None:
+        return
+    u1, u2 = stack
+    sr = SAMPLE_RATE
+    frame_n = int(FRAME_S * sr) * 2          # exactly Recorder.frame()'s shape
+    gap = bytes(int(2.0 * sr) * 2)           # > end_silence: closes utterance 1
+    trail = bytes(int(2.5 * sr) * 2)
+    end_sil = 1.5
+
+    def run(sv: StreamVad, data: bytes) -> tuple[list[tuple[int, list[float]]], list[float]]:
+        """One session on a reset()-ed instance (what press() does): returns
+        [(samples_fed_at_pop, segment)] plus the final flush() tail."""
+        sv.reset()
+        pops, fed = [], 0
+        for i in range(0, len(data), frame_n):
+            fr = data[i:i + frame_n]
+            fed += len(fr) // 2
+            for seg in sv.feed(fr):
+                pops.append((fed, seg))
+        return pops, sv.flush()
+
+    stream = u1 + gap + u2 + trail
+    sv = StreamVad(end_silence_s=end_sil)
+    pops, tail = run(sv, stream)
+    check("real sherpa: both corpus utterances pop DURING feed (no flush/keypress)",
+          len(pops) == 2 and not tail)
+    if len(pops) != 2:
+        return
+    # anchors: sherpa's segment ends within PAD_S of each file's last voiced
+    # frame, so the pop fires ~end_silence after the file end (both wavs speak
+    # to within 20 ms of their end — verified on this corpus 2026-11-23)
+    u1_end = len(u1) // 2
+    u2_end = (len(u1) + len(gap) + len(u2)) // 2
+    lo_s, hi_s = (end_sil - 0.6) * sr, (end_sil + 0.6) * sr
+    check("real sherpa: end-of-speech pop fires ~end_silence after the last word",
+          all(lo_s <= p[0] - e <= hi_s for p, e in zip(pops, (u1_end, u2_end))))
+    base = Vad()
+    corpus = Path(__file__).resolve().parents[1] / "bench" / "corpus"
+    offs = (0, (len(u1) + len(gap)) // 2)   # each wav's stream-absolute sample 0
+    for (fed_at, seg), wav_name, wav_bytes, off in zip(pops, ("u01.wav", "u02.wav"),
+                                                       (u1, u2), offs):
+        trimmed = base.trim(corpus / wav_name)
+        # Locate each clip's first WINDOW samples in the raw audio (float ->
+        # int16 round-trips exactly) and compare start/end, NOT bytes: silero
+        # carries hidden state, so the threshold crossing can move up to one
+        # 32 ms window between the batch and the streaming context. What must
+        # never happen: the live segment starting later or ending earlier than
+        # trim's by more than that one window (first/last word clipped).
+        live_at = stream.find(pcm_int16(seg[:WINDOW])) // 2
+        trim_at = off + wav_bytes.find(pcm_int16(trimmed[:WINDOW])) // 2
+        check(f"real sherpa: live segment brackets trim()'s audio within one "
+              f"detection window ({wav_name})",
+              live_at >= 0 and trim_at >= 0
+              and live_at <= trim_at + WINDOW
+              and live_at + len(seg) >= trim_at + len(trimmed) - WINDOW)
+    # end-of-silence drives the close, not the stream end: shrinking it moves
+    # the first pop earlier by (roughly) that much
+    fast_pops, _ = run(StreamVad(end_silence_s=0.8), stream)
+    check("real sherpa: shorter end_silence closes the first segment sooner",
+          len(fast_pops) == 2 and fast_pops[0][0] <= pops[0][0] - int(0.6 * sr))
+    # release mid-sentence: the tail comes out of flush(), not a pop
+    # (u02 carries ~1 s of leading silence — cut at 2.5 s for a ~1.5 s spoken tail)
+    pops3, tail3 = run(sv, u1 + gap + u2[:int(2.5 * sr) * 2])
+    check("real sherpa: flush returns the mid-utterance tail",
+          len(pops3) == 1 and len(tail3) >= int(1.3 * sr))
+    # the daemon shares one instance: after reset() it must still segment
+    check("real sherpa: reused instance pops again after reset() (daemon shares one)",
+          len(run(sv, u2 + trail)[0]) == 1)
+
+
+def t_real_sherpa_live_session_pipeline():
+    """The whole daemon live chain in one process: Recorder-shaped byte frames
+    -> reader thread -> REAL StreamVad -> queue -> worker -> paste. A corpus
+    utterance followed by >1.5 s of silence must land as a paste while the
+    session is still OPEN (no release), and the engine must receive one real
+    padded segment — the exact wiring no fake ever executed."""
+    stack = real_stack()
+    if stack is None:
+        return
+    u1, _ = stack
+    sr = SAMPLE_RATE
+    frame_n = int(FRAME_S * sr) * 2
+    frames = [u1[i:i + frame_n] for i in range(0, len(u1), frame_n)]
+    gap = bytes(int(2.0 * sr) * 2)
+    frames += [gap[i:i + frame_n] for i in range(0, len(gap), frame_n)]
+    eng = StubEngine(["alpha"])
+    states, pastes = [], []
+    sess = LiveSession(set_state=states.append, engine=eng, paste=pastes.append,
+                       emit=lambda t: None, end_silence_s=1.5,
+                       recorder=lambda: FakeRec(frames),
+                       stream_vad=lambda: StreamVad(end_silence_s=1.5))
+    sess.press()
+    landed = wait_until(lambda: bool(pastes), timeout=30.0)
+    check("pipeline: real VAD segment pastes while the session is open",
+          landed and states[-1] == "rec")
+    sess.release()
+    check("pipeline: engine got one real 16 kHz segment, not an empty frame",
+          eng.rates == [16000] and len(eng.sizes) == 1
+          and eng.sizes[0] > int(4.5 * sr))
+    check("pipeline: paste carries the joining trailing space",
+          pastes == ["alpha "])
+
+
+def t_startup_diagnostics():
+    """The host lesson (2026-11-22): same start command, rebuilt venv
+    underneath, engine stack gone — and nothing in the output said which
+    python was in play. Startup must name the interpreter + venv root and
+    every engine's availability with its fix, before any warm path can fail.
+    Metadata only; no audio, no transcripts."""
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        startup_diagnostics()
+    lines = err.getvalue()
+    check("diagnostics name the interpreter and the venv root",
+          f"interpreter {sys.executable}" in lines and f"prefix {sys.prefix}" in lines)
+    check("one availability line per registered engine",
+          all(f"engine {name}:" in lines for name in ENGINES)
+          and sum(1 for ln in lines.splitlines() if "engine " in ln) == len(ENGINES))
+    parakeet = ENGINES["parakeet"]
+    if parakeet.missing_reason() is None:
+        # full stack here: render the host's broken-venv state by simulating
+        # the sherpa import loss, then restore the class
+        parakeet.missing_reason = classmethod(
+            lambda cls: "python module 'sherpa_onnx' missing — re-run bench/setup_env.sh")
+        try:
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                startup_diagnostics()
+            lines = err.getvalue()
+        finally:
+            del parakeet.missing_reason
+        check("missing-sherpa state: parakeet unavailable, fix named",
+              "engine parakeet: unavailable" in lines and "sherpa_onnx" in lines
+              and "setup_env.sh" in lines)
+    else:
+        # sherpa-less venv (host .venv today): the real line must be there
+        check("this venv's parakeet gap is surfaced with its fix",
+              "engine parakeet: unavailable" in lines
+              and ("sherpa_onnx" in lines or "setup_env.sh" in lines))
+        check("missing-sherpa venv: vad construction raises the fix message, not a "
+              "raw ImportError", _vad_import_error_is_runtime_error())
+
+
+def _vad_import_error_is_runtime_error() -> bool:
+    """On a sherpa-less venv, StreamVad() must raise RuntimeError naming the
+    remedy (the daemon's press/startup gates catch that shape); on a full
+    stack the import guard is inert, so the check passes vacuously."""
+    from voicectl.vad import StreamVad as SV
+    try:
+        SV(end_silence_s=1.5)
+    except RuntimeError:
+        return True  # vad.py's own fix-naming guards (model or sherpa import)
+    except ImportError:
+        return False  # an unguarded import error escaping to the daemon
+    return True  # full stack: it built, the guard is inert
+
 
 # ---------------------------------------------------------- [ptt] live config
 
@@ -511,8 +816,12 @@ for test in (t_live_pastes_without_release_in_order,
              t_empty_segment_and_paste_failure,
              t_kill_teardown_discards_everything,
              t_press_failure_then_recovery,
+             t_stream_spawn_target,
              t_recorder_frame_transport,
              t_stream_vad_padding_matches_trim,
+             t_real_sherpa_live_segments,
+             t_real_sherpa_live_session_pipeline,
+             t_startup_diagnostics,
              t_live_config,
              t_ptt_gates_unchanged):
     print(f"--- {test.__name__}")

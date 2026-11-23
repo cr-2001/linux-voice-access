@@ -137,7 +137,10 @@ class LiveSession:
             rec.start()
             vad = self._make_vad()  # daemon shares one warm StreamVad instance
             vad.reset()            # ... so per-session state starts here
-        except (RuntimeError, ValueError) as e:
+        except (RuntimeError, ValueError, ImportError) as e:
+            # ImportError too: a venv that lost sherpa/numpy must refuse this
+            # session with the module name in the log, not die on the pynput
+            # listener thread.
             self._log(f"live capture failed: {e}")
             self._set_state("idle")
             return
@@ -243,16 +246,26 @@ class LiveSession:
         never be used after release()'s flush — that flush only runs once this
         thread is out (it joins us first)."""
         rec, vad = self._rec, self._vad
+        frames = 0
         try:
             while not self._stop_reader.is_set():
                 frame = rec.frame()
                 if frame is None:
                     break
+                frames += 1
                 for seg in vad.feed(frame):
                     self._q.put(seg)
         except Exception as e:  # a dead pipe must not die silently
             if not self._stop_reader.is_set():
                 self._log(f"live capture stream error: {e}")
+        if frames == 0 and not self._stop_reader.is_set():
+            # The pipe reached EOF before a single frame while the session is
+            # still open: pw-record died at startup and the session looks
+            # live but captures nothing — the owner-facing shape of "speech
+            # beginning never detected". Counts only, no audio, no text.
+            self._log("live capture: 0 audio frames — recorder exited before "
+                      "the first frame; check pw-record startup "
+                      "(`pw-record --rate=16000 --channels=1` on a file)")
 
     def _work(self) -> None:
         """Worker thread (the only one): queue -> transcribe -> paste. None is
@@ -356,12 +369,30 @@ def _start_tray(name: str, on_kill):
     return tray
 
 
+def startup_diagnostics() -> None:
+    """Which interpreter is running and what the engines can actually load here —
+    one line per engine, ready or unavailable with the fix named. Owner host
+    2026-11-22: a venv rebuild silently dropped the whole engine stack under the
+    same start command and nothing in the output said which python was in play.
+    Metadata only (names, paths, import presence): no audio, no transcripts."""
+    print(f"voicectl.daemon: interpreter {sys.executable} (prefix {sys.prefix})",
+          file=sys.stderr)
+    for name in sorted(ENGINES):
+        why = ENGINES[name].missing_reason()
+        if why is None:
+            print(f"voicectl.daemon: engine {name}: ready", file=sys.stderr)
+        else:
+            print(f"voicectl.daemon: engine {name}: unavailable ({why})",
+                  file=sys.stderr)
+
+
 def run(args) -> int:
     """Start every resident piece, then wait for a trigger or a signal."""
     profile = load_profile(args.config)
     if args.engine:
         profile.engine = args.engine
     pin_threads(profile)  # before any engine/VAD native lib import (OMP ordering)
+    startup_diagnostics()  # before any warm/press path can fail
     restore_ms = args.restore_ms if args.restore_ms is not None else exec_restore_ms(args.config)
 
     try:  # warm now, not on the first utterance (DESIGN §4)
@@ -384,8 +415,11 @@ def run(args) -> int:
         else:
             stream_vad = None
             vad = Vad()
-    except RuntimeError as e:
+    except (RuntimeError, ValueError, ImportError) as e:
         print(f"voicectl.daemon: {e}", file=sys.stderr)
+        print("voicectl.daemon: the VAD needs the sherpa-onnx package and the "
+              "silero model in the interpreter above — re-run bench/setup_env.sh "
+              "and bench/fetch_models.sh", file=sys.stderr)
         return 1
 
     can_paste, why = paste_available()

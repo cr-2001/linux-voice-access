@@ -34,7 +34,15 @@ def _build_detector(threshold: float, min_silence_duration: float,
     model = resolve_offload() / "models/silero_vad.onnx"
     if not model.is_file():
         raise RuntimeError(f"silero VAD model missing: {model} — run bench/fetch_models.sh")
-    import sherpa_onnx  # lazy, see module docstring
+    try:
+        import sherpa_onnx  # lazy, see module docstring
+    except ImportError as e:
+        # RuntimeError, not ImportError: the daemon's press/startup gates catch
+        # this shape, and the line must name the fix (owner host 2026-11-23: a
+        # rebuilt venv silently lost the engine stack — same command, new venv).
+        raise RuntimeError(f"silero VAD needs the sherpa-onnx package ({e}) — "
+                           "pip install sherpa-onnx into the venv the daemon runs "
+                           "in, or re-run bench/setup_env.sh") from e
     cfg = sherpa_onnx.VadModelConfig(
         silero_vad=sherpa_onnx.SileroVadModelConfig(
             str(model), threshold=threshold,
@@ -193,13 +201,18 @@ class StreamVad:
         """Drain completed sherpa segments; seg.start is the session-absolute
         sample index, so the pad comes from _raw exactly as Vad.trim slices
         it. Raw audio older than the padding horizon is dropped per pop —
-        the segment force-end keeps the kept region to seconds of audio."""
+        the segment force-end keeps the kept region to seconds of audio.
+
+        The explicit 0 floor mirrors Vad.trim's max(0, ...): a segment whose
+        onset falls within PAD_S of the press has no captured audio to
+        back-fill before session sample 0. _consumed >= 0 already guarantees
+        lo >= 0; the clamp states that bound where the slicing rule lives."""
         pad = int(PAD_S * SAMPLE_RATE)
         out: list[list[float]] = []
         while not self._det.empty():
             seg = self._det.front
             total = self._consumed + len(self._raw) // 2
-            lo = max(self._consumed, int(seg.start) - pad)
+            lo = max(self._consumed, int(seg.start) - pad, 0)
             hi = min(total, int(seg.start) + len(seg.samples) + pad)
             a, b = (lo - self._consumed) * 2, (hi - self._consumed) * 2
             if a < b:

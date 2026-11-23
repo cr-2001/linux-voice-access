@@ -145,12 +145,17 @@ class Recorder:
             raise RuntimeError("pw-record not found — install pipewire-utils "
                                "(PipeWire is the host sound server)")
         if self.stream_mode:
-            # s16le mono 16 kHz raw on stdout: /dev/stdout with a .raw extension
-            # (pipewire picks the format from the extension; wav only for .wav
-            # or "-"). No file is created: the path resolves through the pipe.
+            # s16le mono 16 kHz raw on stdout: pw-record picks the format from
+            # the path extension (wav only for ".wav" or "-"), so the
+            # extension-less /dev/stdout gets raw PCM. (/dev/stdout.raw was
+            # tried first and is DEAD on any real host: files in /dev are not
+            # user-creatable, pw-record exited at spawn, the pipe EOF'd to zero
+            # frames and nothing was ever detected — 2026-11-23.) The
+            # wav-header drain in _drain_wav_header stays as defense for
+            # builds that default to wav.
             self._proc = subprocess.Popen(
                 ["pw-record", f"--rate={SAMPLE_RATE}", "--channels=1",
-                 "/dev/stdout.raw"],
+                 "/dev/stdout"],
                 stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL)
             return
