@@ -14,7 +14,11 @@ follows upstream docs at authoring time; fix against installed version if needed
 import json, os, time, wave
 from pathlib import Path
 
-ROOT = Path(os.environ.get("VOICECTL_OFFLOAD", "/run/media/<user>/offload/voicectl"))
+# Offload root: host path lives under agent-models/; the container bind exposes the
+# same subvol as /offload/voicectl (bind omits the agent-models/ segment).
+_DEF_OFFLOAD = ("/run/media/<user>/offload/agent-models/voicectl" if Path("/run/media/<user>/offload").exists()
+                else "/offload/voicectl")
+ROOT = Path(os.environ.get("VOICECTL_OFFLOAD", _DEF_OFFLOAD))
 BENCH = Path(__file__).resolve().parent
 CORPUS = BENCH / "corpus" / "commands"
 RESULTS = BENCH / "results"
@@ -35,6 +39,7 @@ def score(name, run_one):
     files = sorted(CORPUS.glob("cmd_*.wav"))
     if not files:
         return f"{name}: no command wavs (run record_corpus.sh)"
+    run_one(files[0])  # untimed warm-up: lazy model init must not skew mean latency
     hits = lat = 0.0
     per = {}
     for f in files:
@@ -42,7 +47,10 @@ def score(name, run_one):
         t0 = time.time()
         got = run_one(f)
         lat += time.time() - t0
-        ok = got.strip().lower() == exp.lower()
+        # KWS returns the trigger phrase (underscores for spaces, subword spacing) —
+        # compare fully normalized
+        norm = lambda s: " ".join(s.replace("_", " ").split()).lower()
+        ok = norm(got) == norm(exp)
         hits += ok
         per.setdefault(exp, [0, 0])
         per[exp][0] += 1; per[exp][1] += ok
@@ -68,38 +76,74 @@ def vosk_one(f: Path) -> str:
         SetLogLevel(-1)
         _cache["vosk"] = Model(str(ROOT / "models/vosk-model-small-en-us-0.15"))
     model = _cache["vosk"]
+    sr, data = read_wav(f)
+    if sr != 16000:
+        raise RuntimeError(f"{f.name}: {sr} Hz — corpus contract is 16 kHz; vosk cannot resample")
     rec = KaldiRecognizer(model, 16000)
-    rec.SetGrammar(json.dumps(phrases))
-    _, data = read_wav(f)
+    # "[unk]" is vosk's documented rejection token: without it Kaldi force-decodes
+    # ANY speech to the closest grammar phrase, so prose would always "trigger".
+    # Any text containing [unk] counts as a refusal (conservative: a false miss
+    # beats a false trigger in a control plane).
+    rec.SetGrammar(json.dumps(["[unk]"] + phrases))
     for i in range(0, len(data), 8000):
         rec.AcceptWaveform(data[i:i + 8000])
-    return json.loads(rec.FinalResult())["text"]
+    text = json.loads(rec.FinalResult())["text"]
+    return "" if "[unk]" in text else text
 
 
 def kws_one(f: Path) -> str:
-    import sherpa_onnx
+    import array
+    import sherpa_onnx, shutil, subprocess, sys
     if "kws" not in _cache:
         d = next(iter(sorted(ROOT.glob("models/sherpa-onnx-kws-zipformer-*"))), None)
         if d is None:
-            raise RuntimeError("KWS model dir missing — run setup_env.sh")
+            raise RuntimeError("KWS model dir missing — run fetch_models.sh")
         RESULTS.mkdir(exist_ok=True)
-        kwfile = RESULTS / "keywords.txt"
-        kwfile.write_text("\n".join(p.upper() for p in phrases) + "\n")
-        _cache["kws"] = sherpa_onnx.KeywordSpotter.from_wenet_zipformer(
-            str(d / "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx"),
-            str(d / "decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx"),
-            str(d / "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"),
-            tokens=str(d / "tokens.txt"), num_threads=4, keywords_file=str(kwfile))
+        # keyword lines must be subword-tokenized for this model's BPE vocab
+        # ("▁G RI D ▁VI E W @grid_view"); sherpa-onnx-cli (installed with the pip
+        # package) does it. @trigger takes ONE word — underscores for spaces.
+        raw, kwfile = RESULTS / "keywords-raw.txt", RESULTS / "keywords.txt"
+        raw.write_text("\n".join(f"{p.upper()} @{p.replace(' ', '_')}" for p in phrases) + "\n")
+        cli = Path(sys.executable).parent / "sherpa-onnx-cli"  # venv bin, PATH-independent
+        cmd = [str(cli) if cli.exists() else shutil.which("sherpa-onnx-cli"),
+               "text2token", str(raw), str(kwfile),
+               "--tokens", str(d / "tokens.txt"), "--tokens-type", "bpe",
+               "--bpe-model", str(d / "bpe.model")]
+        if cmd[0] is None:
+            raise RuntimeError("sherpa-onnx-cli not found — run setup_env.sh (it ships with sherpa-onnx)")
+        subprocess.run(cmd, check=True)
+        _cache["kws"] = sherpa_onnx.KeywordSpotter(
+            encoder=str(d / "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx"),
+            decoder=str(d / "decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx"),
+            joiner=str(d / "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"),
+            tokens=str(d / "tokens.txt"), keywords_file=str(kwfile),
+            num_threads=4,
+            num_trailing_blanks=8)  # docs: raise when keywords share tokens (ours do)
     spotter = _cache["kws"]
     sr, data = read_wav(f)
+    samples = [x / 32768.0 for x in array.array("h", data)]
     s = spotter.create_stream()
-    samples = [int.from_bytes(data[i:i+2], "little", signed=True) for i in range(0, len(data), 2)]
-    for i in range(0, len(samples), 1600):
-        s.accept_waveform(sr, samples[i:i + 1600])
+    # Poll get_result INSIDE the decode loop: the engine auto-resets the stream
+    # after ~1.5 s of silence, wiping a latched keyword that a read-after-audio
+    # would never see. get_result() returns a plain str in sherpa-onnx 2.x.
+    def drain() -> str:
         while spotter.is_ready(s):
             spotter.decode_stream(s)
-    r = spotter.get_result(s)
-    return r.keyword if r else ""
+            r = spotter.get_result(s)            # plain str in 2.x; object in older
+            hit = str(getattr(r, "keyword", r)).strip()
+            if hit:
+                return hit
+        return ""
+    for i in range(0, len(samples), 1600):
+        s.accept_waveform(sr, samples[i:i + 1600])
+        hit = drain()
+        if hit:
+            return hit
+    # tail padding + input_finished, else the final sub-chunk (~0.66 s) is never
+    # decoded and a command ending near the PTT release loses its last phonemes
+    s.accept_waveform(sr, [0.0] * int(sr * 0.66))
+    s.input_finished()
+    return drain()
 
 
 def main():

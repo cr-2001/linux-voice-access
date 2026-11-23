@@ -36,10 +36,11 @@ benchmark (see `bench/README.md`); the daemon follows.
 
 ```bash
 cd ~/src/voicectl/bench
-./b0_hostfacts.sh | tee results/hostfacts.md   # read-only host facts
-./setup_env.sh                                  # venv in repo .venv; models on offload (network)
-./record_corpus.sh                              # speak the corpus (private, gitignored)
-../.venv/bin/python bench_asr.py                # venv lives in the repo
+./b0_hostfacts.sh | tee results/hostfacts.md   # read-only host facts (done 2026-11-22)
+./fetch_models.sh                              # models+weights to offload (network)
+./setup_env.sh                                 # host-only: venv + pip, prints SETUP OK
+./record_corpus.sh                             # speak the corpus (private, gitignored)
+../.venv/bin/python bench_asr.py               # venv lives in the repo
 python bench_grammar_ab.py                      # Vosk vs sherpa KWS
 ./smoke_easyspeak.sh ; python3 smoke_atspi.py   # side smokes
 ```
