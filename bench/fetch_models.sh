@@ -77,6 +77,16 @@ for arch in (ModelArch.SMALL_STREAMING, ModelArch.MEDIUM_STREAMING):
     print("staged:", get_model_for_language("en", arch, cache_root=root)[0])
 PY
 
+log "parakeet-ctc-1.1b-int8 (English, 1.1B) -> models dir (idempotent)"
+VOICECTL_MODELS="$M" "$PYBIN" - <<'PY' || log "WARN: parakeet-1.1b preload failed — re-run this script"
+import os
+from huggingface_hub import snapshot_download
+p = snapshot_download("runanywhere/sherpa-onnx-nemo-parakeet-ctc-1.1b-int8",
+                      local_dir=os.path.join(os.environ["VOICECTL_MODELS"],
+                                             "sherpa-onnx-nemo-parakeet-ctc-1.1b-int8"))
+print("staged:", p)
+PY
+
 log "staged sizes:"
 du -sh "$ROOT"/models/*/ "$ROOT"/cache/hf "$ROOT"/cache/moonshine_voice 2>/dev/null | sed 's/^/  /'
 MISS=""

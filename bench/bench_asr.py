@@ -151,6 +151,19 @@ class ParakeetEn(Parakeet):
     dirpat = "models/sherpa-onnx-nemo-parakeet-unified-en*"  # English, punct+case
 
 
+class Parakeet11B(Parakeet):
+    name = "parakeet-ctc-1.1b-int8"   # 1.1B English FastConformer-CTC (RunAnywhere export)
+    dirpat = "models/sherpa-onnx-nemo-parakeet-ctc-1.1b*"
+    def load(self):
+        import sherpa_onnx
+        d = next(iter(sorted(ROOT.glob(self.dirpat))), None)
+        if d is None:
+            raise RuntimeError("parakeet-ctc-1.1b missing — run fetch_models.sh")
+        self._r = sherpa_onnx.OfflineRecognizer.from_nemo_ctc(
+            str(d / "model.int8.onnx"), str(d / "tokens.txt"),
+            num_threads=4, provider="cpu")
+
+
 class Moonshine:
     name = "moonshine-streaming-small"
     arch = "SMALL_STREAMING"
@@ -172,8 +185,8 @@ class MoonshineMedium(Moonshine):
 
 
 ENGINES = {"vosk": Vosk, "whisper": Whisper, "parakeet": Parakeet,
-           "parakeet-en": ParakeetEn, "moonshine": Moonshine,
-           "moonshine-medium": MoonshineMedium}
+           "parakeet-en": ParakeetEn, "parakeet-11b": Parakeet11B,
+           "moonshine": Moonshine, "moonshine-medium": MoonshineMedium}
 
 # ---------------- run ----------------
 

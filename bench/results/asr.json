@@ -59,6 +59,16 @@
    "rss_mb": 2035.1,
    "note": "",
    "wer_mean": 0.19
+  },
+  "parakeet-ctc-1.1b-int8": {
+   "cold_s": 4.36,
+   "rtf_med": 0.0686,
+   "rtf_p95": 0.0747,
+   "secs_med": 0.47,
+   "wer_med": 0.1667,
+   "rss_mb": 1775.5,
+   "note": "",
+   "wer_mean": 0.2137
   }
  },
  "rows": [
@@ -1141,6 +1151,186 @@
    "wer": 0.0,
    "ref": "The PipeWire wpctl command sets the default source for the conference microphone.",
    "hyp": "The pipewire wpctl command sets the default source for the conference microphone"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u01.wav",
+   "secs": 6.29,
+   "t": 0.47,
+   "rtf": 0.0747,
+   "wer": 0.0,
+   "ref": "Quick note for later: the kitchen shelf needs a label and the invoice is due Friday.",
+   "hyp": "quick note for later the kitchen shelf needs a label and the invoice is due friday"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u02.wav",
+   "secs": 5.05,
+   "t": 0.379,
+   "rtf": 0.0749,
+   "wer": 0.0,
+   "ref": "Reminder to call the clinic on Monday morning about the new prescription refill.",
+   "hyp": "reminder to call the clinic on monday morning about the new prescription refill"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u03.wav",
+   "secs": 5.03,
+   "t": 0.374,
+   "rtf": 0.0743,
+   "wer": 0.0,
+   "ref": "The weather forecast says rain overnight, so the bikes need to move into the shed.",
+   "hyp": "the weather forecast says rain overnight so the bikes need to move into the shed"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u04.wav",
+   "secs": 6.91,
+   "t": 0.503,
+   "rtf": 0.0728,
+   "wer": 0.1538,
+   "ref": "Draft a paragraph about why we chose btrfs subvolumes for the backup strategy.",
+   "hyp": "draft a paragraph about why we chose btrfs sub volumes for the backup strategy"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u05.wav",
+   "secs": 6.42,
+   "t": 0.469,
+   "rtf": 0.073,
+   "wer": 0.0833,
+   "ref": "Summarize yesterday's meeting: sprint review moved to Thursday, demo owner is Dana.",
+   "hyp": "summarize yesterday's meeting sprint review mo to thursday demo owner is dana"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u06.wav",
+   "secs": 6.97,
+   "t": 0.516,
+   "rtf": 0.074,
+   "wer": 0.0,
+   "ref": "Add a checklist: milk, oats, dish soap, and batteries for the wireless mouse.",
+   "hyp": "add a checklist milk oats dish soap and batteries for the wireless mouse"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u07.wav",
+   "secs": 6.14,
+   "t": 0.421,
+   "rtf": 0.0686,
+   "wer": 0.1538,
+   "ref": "The story about the lighthouse keeper who collected storm glasses from every port.",
+   "hyp": "the story about the lighthouse keeper who collected starlasses from every port"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u08.wav",
+   "secs": 6.38,
+   "t": 0.428,
+   "rtf": 0.0671,
+   "wer": 0.0714,
+   "ref": "Explain to a beginner why compost needs nitrogen, carbon, air, and water in balance.",
+   "hyp": "explain to a beginner why a compost needs nitrogen carbon air and water in balance"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u09.wav",
+   "secs": 6.16,
+   "t": 0.411,
+   "rtf": 0.0666,
+   "wer": 0.0667,
+   "ref": "Note for the garage: the pressure washer hose has a crack near the quick connector.",
+   "hyp": "note for the garage the pressure washer hose has a crack near the quip connector"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u10.wav",
+   "secs": 8.3,
+   "t": 0.539,
+   "rtf": 0.065,
+   "wer": 0.2667,
+   "ref": "Recipe tweet: roast the cauliflower at 220 with olive oil, finish with tahini and lemon.",
+   "hyp": "utterance ten recipe tweet roast the cauliflower at two twenty with olive oil finish with tahini and lemon"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u11.wav",
+   "secs": 5.89,
+   "t": 0.416,
+   "rtf": 0.0707,
+   "wer": 0.2143,
+   "ref": "Start Redis and Postgres on separate ports and run the migration against the replica.",
+   "hyp": "start redison postgres on separate ports and run the migration against a replica"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u12.wav",
+   "secs": 7.46,
+   "t": 0.494,
+   "rtf": 0.0662,
+   "wer": 0.6429,
+   "ref": "Recompile the kernel module for gfx eleven hundred with the HIP runtime from ROCm.",
+   "hyp": "we compil the colernel module for g f x eleven hundred with the hip run time from rockham"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u13.wav",
+   "secs": 7.64,
+   "t": 0.519,
+   "rtf": 0.068,
+   "wer": 0.4615,
+   "ref": "The llama-server process seeps OOMing, check cgroups and systemd journal for kills.",
+   "hyp": "the llama server processess ooming checksa groups and system d journal for kills"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u14.wav",
+   "secs": 6.46,
+   "t": 0.455,
+   "rtf": 0.0704,
+   "wer": 0.3846,
+   "ref": "Enable zram and tune swappiness, then compare against zswap with the same workload.",
+   "hyp": "enable z ram and tune swappiness and then compare against c swap with the same workload"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u15.wav",
+   "secs": 11.94,
+   "t": 0.78,
+   "rtf": 0.0653,
+   "wer": 0.6429,
+   "ref": "Patch the CMakeLists to link against hipBLASLt and set the CMAKE_CUDA_ARCHITECTURES flag.",
+   "hyp": "patch the cmake list the link again is hip blast lt and set the keya cuda architectures flag"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u16.wav",
+   "secs": 8.28,
+   "t": 0.568,
+   "rtf": 0.0686,
+   "wer": 0.3077,
+   "ref": "Run the sherpa onyx recognizer with int8 quantization on four pinned CPU threads.",
+   "hyp": "run the sherpa onx recognizer with in eight quantization on four pin cpu threads"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u17.wav",
+   "secs": 6.14,
+   "t": 0.407,
+   "rtf": 0.0662,
+   "wer": 0.2308,
+   "ref": "Benchmark faster-whisper with the initial prompt set to our project glossary terms.",
+   "hyp": "benchmark faster whisper with the initial prompt set to her project lastoss ret terms"
+  },
+  {
+   "engine": "parakeet-ctc-1.1b-int8",
+   "utt": "u18.wav",
+   "secs": 7.32,
+   "t": 0.493,
+   "rtf": 0.0674,
+   "wer": 0.1667,
+   "ref": "The PipeWire wpctl command sets the default source for the conference microphone.",
+   "hyp": "the pipe wire wpctl command sets the default source for the conference microphone"
   }
  ]
 }
