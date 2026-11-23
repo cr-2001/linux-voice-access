@@ -14,8 +14,8 @@ Wayland = supported appendix (ydotool + one udev `uaccess` rule; wtype dead on K
 
 One user-level daemon (`systemd --user`) + tray icon (mode state, engine/profile picker,
 kill switch = `wpctl` mute-all + daemon suspend). No root services, no setuid, no kernel
-modules. Everything below runs in this one process (threads), plus engine subprocesses
-behind the `transcribe` boundary.
+modules. Everything below runs in this one process (threads); engines are resident
+in-process behind the `transcribe` boundary (B1 measured 1 s cold — no subprocess tax).
 
 ## Pipeline
 
@@ -26,15 +26,24 @@ behind the `transcribe` boundary.
 2. **Capture:** `pw-record` → 16 kHz mono s16le → tmpfs, hard caps, never persisted.
 3. **Segment:** VAD segments 5–15 s (long audio = segment+stitch; unsegmented
    >15 s passes degrade).
-4. **ASR server:** resident (cold load ~7 s kills UX), engines behind one
-   `transcribe(wav) -> text` boundary:
-   - **Parakeet TDT 0.6B v3 int8** (ONNX/sherpa) — prose default (~RTF 0.024, ~1.5 GB)
-   - **Moonshine v2 streaming small/medium** — live partials (MIT weights)
-   - **whisper.cpp large-v3-turbo-q5_0 + persistent glossary `--prompt`** — term-rich
-     dictation (only steerable family; "Redis and Postgres" class)
-   - **Vosk small-en-us (dynamic vocabulary) vs sherpa-onnx KWS (streaming keywords)**
-     — exact-phrase command lane; A/B at B1. Grammar-locked = zero-hallucination path.
-   Threads pinned 4–8 away from GPU-server cores. Full stack ~3 GB resident.
+4. **ASR server:** resident in the daemon process (warm `get_engine()` at start),
+   engines behind one `transcribe(wav|raw16k) -> text` boundary
+   (`src/voicectl/stt/`, shipped 2026-11-23; profiles in `voicectl.toml`):
+   - **parakeet-unified-en-0.6b int8** (ONNX/sherpa) — prose default. B1-measured:
+     WER med 0.00 / mean 0.086, RTF 0.021, cold 1.05 s on the owner corpus.
+     (tdt-0.6b-v3 = multilingual export, worse: mean 0.152. ctc-1.1b = older, worse
+     AND slower: mean 0.214, RTF 0.069, cold 4.4 s — no bigger/better exists here.)
+   - **faster-whisper large-v3-turbo int8 + persistent glossary `initial_prompt`**
+     — term-rich fallback (only steerable family; 223-token prompt cap logged).
+     Equal WER (mean 0.087) but RTF 0.677 — second-pass, never the core.
+   - **sherpa-onnx KWS (streaming keywords)** — exact-phrase command lane. Chosen on
+     hit/miss-path proofs; the planned Vosk A/B was cancelled by owner ruling
+     (2026-11-23, no further recordings) — trigger tuning lands in B2 acceptance.
+   - ~~Moonshine v2 streaming~~ rejected at B1 (WER mean 0.19–0.21, cold 25–47 s).
+   Threads pinned 4–8 away from GPU-server cores (`cpus` profile key). Stack ~1–2 GB
+   resident (parakeet ~0.5 GB; whisper pass +0.4 GB when active).
+   **B4 streaming partials** attach as a `stream()` entry point on the same registry
+   (unified-en is a non-streaming export — streaming lane = future model pick).
 5. **Router:** exact-phrase match against versioned, sha256-audited TOML map
    (`grammar/`); match → named action; no match → dictation path. No LLM in execution.
 6. **Executors (X11, zero privilege):** `keys` (xdotool; **per-app-class keymaps** —
@@ -63,10 +72,13 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
 
 ## Milestones
 
-- **B0** host facts via owner one-liners (session type record, `dnf` presence, mic source).
+- **B0** host facts via owner one-liners (session type record, `dnf` presence, mic source). **Done 2026-11-22** (`bench/results/hostfacts.md`).
 - **B1** bench (this repo's `bench/`): WER on owner utterances incl. glossary terms,
   RTF, RAM, latency loop, 1-min segmented dictation, KWS/Vosk A/B, EasySpeak X11 smoke,
-  AT-SPI verify (Accerciser). Output doubles as Moonshine README table (upstream PR).
+  AT-SPI verify (Accerciser). **Done 2026-11-23** as 18-take corpus + 6-engine run:
+  `bench/results/asr.md` + `DECISION.md` (decision-322). Trimmed by scope ruling: no
+  long-read/command-rep audio (owner: no further recordings) → no VAD-stitch or
+  command-accuracy numbers; EasySpeak smoke and AT-SPI verify moved to B2/B5 lanes.
 - **B2** daemon MVP: PTT → Parakeet → clipboard-paste; tray; hotkeys.
 - **B3** command lane + hot-mic + map v1. **B4** streaming partials + glossary routing.
   **B5** pedal (udev hwdb, owner-run) / Stream Deck.
@@ -75,3 +87,8 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
 
 - 2026-11-02: spec distilled from locked design (Option A, own daemon; neru parked;
   grids rejected; AT-SPI v1.5 lane; engine set + modes as above).
+- 2026-11-23: B1 results rewrite §4 engine set — parakeet-unified-en-0.6b default
+  (measured), moonshine rejected, whisper.cpp→faster-whisper int8 glossary fallback,
+  KWS command lane (Vosk A/B cancelled by owner ruling); boundary shipped
+  (`src/voicectl/stt/`, resident in-daemon, profiles + pinning); B4 streaming noted
+  as `stream()` entry on the same registry.
