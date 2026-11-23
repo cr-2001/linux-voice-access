@@ -97,3 +97,10 @@ threads = 4
 # konsole = "ctrl+shift+v"
 # kitty = "ctrl+shift+v"
 # xterm = "shift+insert"
+
+# Command map (HS-76.3): TOML of exact phrases -> keys/kde/launch actions.
+# Default grammar/commands.toml (relative paths resolve against the repo
+# root); an absent file = commands disabled, dictation only. The daemon
+# refuses to start if the map's bytes do not match grammar/SHA256SUMS —
+# review a map edit, then bless it: (cd grammar && sha256sum commands.toml > SHA256SUMS)
+# command_map = "grammar/commands.toml"

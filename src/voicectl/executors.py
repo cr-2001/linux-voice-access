@@ -1,0 +1,118 @@
+"""executors.py — the `keys`, `kde` and `launch` executors (DESIGN.md
+pipeline 7): turn a routed command into one argv-only subprocess call.
+
+Zero privilege, no shell (AGENTS.md #4): every action maps to a fixed argv
+list built per the command-map contract — `keys` is xdotool, `kde` is kdotool
+with a qdbus fallback chain into org.kde.KGlobalAccel, `launch` is
+`systemd-run --user --collect`, which detaches the app from the daemon's
+session so a daemon restart never kills the user's windows. Never shell=True;
+a launch target is shlex.split back into argv, so shell metacharacters in the
+map stay literal words, never syntax.
+
+Headless purity: importing this module touches no X display and probes no
+binary. `available()` answers readiness (call it at startup or map load);
+`run()` stays honest anyway — a missing or vanished binary raises a
+RuntimeError naming the package to dnf install, never a silent no-op.
+
+`cmd` is duck-typed to avoid coupling to grammar.py's loader: any object with
+.action (keys|kde|launch), .target (per the contract) and .in_ (the optional
+per-app override table, keys = WM_CLASS class lower-cased) works. The
+effective target resolves per the focused app the same way the text executor
+resolves its paste chord (override if the class is in the table, else the
+global target; unknown or unknown-class apps never get a guess).
+
+runner/finder are the headless test seam: run() never execs and never calls
+the real which() when they are injected, which is what lets
+tests/test_executors.py prove exact argv without an X session.
+"""
+from __future__ import annotations
+
+import shlex
+import shutil
+import subprocess
+
+from .text import chord_for_app
+
+# One subprocess guard per action: these binaries return immediately (key
+# injection, a dbus call, a job handoff), so a wedged one means the session
+# is broken — fail loudly at the timeout rather than wedge the daemon.
+_RUN_TIMEOUT_S = 10.0
+
+# The three executors of the command-map contract; grammar.py validates
+# against this set, run() re-checks as belt-and-braces.
+ACTIONS = ("keys", "kde", "launch")
+
+# kde fallback chain, tried in this presence order: kdotool speaks the shortcut
+# names directly; the qdbus route calls KGlobalAccel's invokeShortcut (qdbus6
+# on Plasma 6, qdbus for anything still on Qt5).
+_KDE_TOOLS = ("kdotool", "qdbus6", "qdbus")
+_KGA_SERVICE = "org.kde.KGlobalAccel"
+_KGA_PATH = "/Modules/org/kde/kglobalaccel"
+_KGA_METHOD = "invokeShortcut"
+
+# Fedora package per binary, so every failure message names what to install.
+_PACKAGES = {"xdotool": "xdotool", "kdotool": "kdotool",
+             "qdbus6": "qdbus-qt6", "qdbus": "qdbus-qt5",
+             "systemd-run": "systemd"}
+
+
+def _missing(binary: str) -> str:
+    return f"{binary} not found — dnf install {_PACKAGES[binary]}"
+
+
+def _kde_missing() -> str:
+    return ("none of " + ", ".join(_KDE_TOOLS) + " found — dnf install "
+            + _PACKAGES["kdotool"])
+
+
+def available(action: str, finder=shutil.which) -> tuple[bool, str]:
+    """(ok, why_not) for one action. Called at startup so the daemon can warn
+    about an unrunnable map once instead of failing on every utterance.
+    `launch` is always ok: systemd-run ships with systemd, and a runtime
+    failure (bad binary in the target) surfaces honestly from run()."""
+    if action not in ACTIONS:
+        raise ValueError(f"unknown action {action!r} (known: {', '.join(ACTIONS)})")
+    if action == "keys":
+        return (True, "") if finder("xdotool") else (False, _missing("xdotool"))
+    if action == "kde":
+        if any(finder(tool) for tool in _KDE_TOOLS):
+            return True, ""
+        return False, _kde_missing()
+    return True, ""
+
+
+def run(cmd, app_class: str | None,
+        runner=subprocess.run, finder=shutil.which) -> None:
+    """Execute one routed command against the focused app's WM_CLASS class
+    (lower-cased, or None). Raises RuntimeError when the tool is missing,
+    vanished or exits nonzero — naming the tool, the target (config, safe to
+    log; transcripts never are) and the exit code — and ValueError for an
+    action outside the contract, which map validation should have prevented."""
+    action = cmd.action
+    if action not in ACTIONS:
+        raise ValueError(f"unknown action {action!r} (known: {', '.join(ACTIONS)})")
+    target = chord_for_app(app_class, cmd.target, cmd.in_)
+
+    if action == "keys":
+        if not finder("xdotool"):
+            raise RuntimeError(_missing("xdotool"))
+        argv = ["xdotool", "key", target]
+    elif action == "kde":
+        tool = next((t for t in _KDE_TOOLS if finder(t)), None)
+        if tool is None:
+            raise RuntimeError(_kde_missing())
+        if tool == "kdotool":
+            argv = ["kdotool", "shortcut", target]
+        else:
+            argv = [tool, _KGA_SERVICE, _KGA_PATH, _KGA_METHOD, target]
+    else:  # launch: no presence precheck — systemd-run is always there.
+        argv = ["systemd-run", "--user", "--collect", "--", *shlex.split(target)]
+
+    try:
+        proc = runner(argv, timeout=_RUN_TIMEOUT_S, capture_output=True)
+    except FileNotFoundError:
+        # Binary vanished between which() and exec (or launch ran anyway and
+        # systemd-run is gone): same honest message as the precheck.
+        raise RuntimeError(_missing(argv[0])) from None
+    if proc.returncode != 0:
+        raise RuntimeError(f"{argv[0]} {target!r} exited {proc.returncode}")

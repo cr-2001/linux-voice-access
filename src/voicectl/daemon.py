@@ -17,8 +17,10 @@ one worker thread transcribes and pastes every segment the moment it
 completes — a whole multi-sentence dictation in a single toggle session, with
 a keypress only at the start and the end. live = false keeps the original
 path byte-identically: Recorder(tmpfs, 15 s cap) -> vad.trim ->
-engine.transcribe -> text.paste_text (clipboard save/restore + one synthetic
-Ctrl+V). The wav is unlinked as soon as the transcript exists: captured audio
+engine.transcribe -> deliver (HS-76.3 command router: an exact phrase in the
+audited grammar/commands.toml fires its keys/kde/launch action; anything else
+goes to text.paste_text — clipboard save/restore + the per-app paste chord).
+The wav is unlinked as soon as the transcript exists: captured audio
 and transcripts never persist — when pasting works, the text is not printed
 anywhere (a systemd journal would keep it). If the paste path is unavailable
 the daemon
@@ -45,11 +47,14 @@ import tomllib
 from pathlib import Path
 from typing import Callable
 
+from . import executors
 from .capture import Recorder, next_wav, tmpfs_dir
+from .grammar import CommandMap, load_map, resolve_target
 from .ptt import MODES, Ptt, ptt_end_silence_s, ptt_key, ptt_live, ptt_mode
 from .stt.engines import ENGINES, SAMPLE_RATE, get_engine, load_profile, pin_threads, rss_mib
 from .text import (PASTE_KEYS, PASTE_KEYS_BY_CLASS, RESTORE_MS,
-                   available as paste_available, parse_chord, paste_text)
+                   available as paste_available, focused_window_class,
+                   parse_chord, paste_text)
 from .vad import StreamVad, Vad
 
 CAP_S = 15.0   # non-live: Recorder wall-clock cap, same budget as the VAD
@@ -360,6 +365,55 @@ def exec_paste_keys(config_path: Path | None = None) -> tuple[str, dict[str, str
     return chord, overrides
 
 
+def exec_command_map_path(config_path: Path | None = None) -> Path:
+    """[exec].command_map: the command-map TOML (HS-76.3). Relative values
+    resolve against the repo root; the default is grammar/commands.toml —
+    and an absent file is the empty map: commands off, paste-only daemon."""
+    cfg = _config_path(config_path)
+    if cfg.is_file():
+        with cfg.open("rb") as fh:
+            value = tomllib.load(fh).get("exec", {}).get("command_map")
+        if value is not None:
+            p = Path(str(value)).expanduser()
+            return p if p.is_absolute() else _REPO_ROOT / p
+    return _REPO_ROOT / "grammar" / "commands.toml"
+
+
+def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
+                 paste_keys_by_class: dict[str, str]) -> Callable[[str], None]:
+    """Route one finished utterance (DESIGN.md pipeline 5): a mapped phrase
+    fires its action, anything else is pasted as dictation — the pre-router
+    behavior, reached whenever the map misses (which is normal: an empty map
+    matches nothing).
+
+    A command that matched but failed to execute logs loudly and consumes
+    the utterance: no emit-sink fallback (the raised-then-emitted path is
+    for paste failures) and never a paste fallback either — a failed
+    "page down" must not silently turn into dictated prose. The raised
+    exception therefore only ever means "the paste path failed"."""
+
+    def deliver(text: str) -> None:
+        cmd = cmap.match(text)
+        if cmd is None:
+            paste_text(text, restore_ms=restore_ms, paste_keys=paste_keys,
+                       paste_keys_by_class=paste_keys_by_class)
+            print(f"voicectl.daemon: pasted {len(text)} chars "
+                  f"(clipboard restored after {restore_ms} ms)", file=sys.stderr)
+            return
+        app = focused_window_class()
+        target = resolve_target(cmd, app)
+        try:
+            executors.run(cmd, app)
+        except Exception as e:  # RuntimeError/ValueError from the executors
+            print(f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} "
+                  f"FAILED: {e.__class__.__name__}: {e}", file=sys.stderr)
+            return
+        print(f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} {target}"
+              + (f" (app {app})" if cmd.in_ else ""), file=sys.stderr)
+
+    return deliver
+
+
 def _flat(msg: object) -> str:
     """One log line per warning: pynput's X diagnostic spans several lines, and a
     multi-line entry buries every line after its own first."""
@@ -430,6 +484,10 @@ def run(args) -> int:
     # (probes, tools) working with the executor's own defaults.
     paste_keys = getattr(args, "paste_keys", PASTE_KEYS)
     paste_keys_by_class = getattr(args, "paste_keys_by_class", PASTE_KEYS_BY_CLASS)
+    cmap = getattr(args, "command_map", None)  # main() loads + audits at startup
+    if cmap is None:
+        cmap = load_map(exec_command_map_path(args.config))
+    deliver = make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class)
 
     try:  # warm now, not on the first utterance (DESIGN §4)
         eng = get_engine(profile.engine, profile)
@@ -506,11 +564,8 @@ def run(args) -> int:
     # driven by the ptt callbacks below. The StreamVad built at startup is
     # shared (warm detector, reset() per press); a raising paste in degraded
     # mode routes the worker to the emit sink, like the non-live path does.
-    if can_paste:
-        def do_paste(text: str) -> None:
-            paste_text(text, restore_ms=restore_ms, paste_keys=paste_keys,
-                       paste_keys_by_class=paste_keys_by_class)
-    else:
+    do_paste = deliver if can_paste else None
+    if do_paste is None:
         def do_paste(text: str) -> None:
             raise RuntimeError(why)
     live = (LiveSession(set_state=set_state, engine=eng, paste=do_paste,
@@ -560,11 +615,8 @@ def run(args) -> int:
             return
         if can_paste:
             try:
-                paste_text(text, restore_ms=restore_ms, paste_keys=paste_keys,
-                           paste_keys_by_class=paste_keys_by_class)
-                print(f"voicectl.daemon: pasted {len(text)} chars "
-                      f"(clipboard restored after {restore_ms} ms)", file=sys.stderr)
-            except (RuntimeError, OSError) as e:
+                deliver(text)  # command map first, dictation paste on a miss
+            except (RuntimeError, OSError) as e:  # paste path only: commands self-log in deliver
                 print(f"voicectl.daemon: paste failed: {e}", file=sys.stderr)
                 emit_transcript(text)
         else:
@@ -643,7 +695,8 @@ def main(argv: list[str] | None = None) -> int:
         args.live = not args.no_live and ptt_live(args.config)
         args.end_silence_s = ptt_end_silence_s(args.config)
         args.paste_keys, args.paste_keys_by_class = exec_paste_keys(args.config)
-    except ValueError as e:  # a [ptt]/[exec] table typo (mode/live/end_silence_s/chords)
+        args.command_map = load_map(exec_command_map_path(args.config))
+    except ValueError as e:  # a [ptt]/[exec] typo, or a map failing schema/audit
         print(f"voicectl.daemon: {e}", file=sys.stderr)
         return 2
     try:

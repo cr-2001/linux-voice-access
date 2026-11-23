@@ -1,0 +1,65 @@
+# grammar/commands.toml — voicectl command map (DESIGN.md pipeline 5).
+#
+# This file is the attack surface of voice control: every phrase listed
+# here is executable by voice. Review any change like an outbox script
+# (diff + rationale) — that is why the daemon refuses to load a map whose
+# bytes do not match SHA256SUMS next to it. After an intentional edit,
+# bless the new bytes by re-running the audit from this directory:
+#
+#     sha256sum commands.toml > SHA256SUMS
+#
+# Matching is EXACT after normalization (casefold, punctuation dropped,
+# whitespace collapsed): the phrase must be the whole utterance, or the
+# utterance stays dictation. `in` keys are WM_CLASS classes lower-cased
+# (second field of `xprop WM_CLASS`); resolve_target picks them per app.
+
+version = 1
+
+# Scrolling. Global target = what a browser/reader expects; terminals
+# scroll their own history with Shift+Page (B2 diagnosis: the plain
+# Page key does nothing useful inside a terminal). Keysym names are
+# xdotool's: Next = PageDown, Prior = PageUp.
+
+[[command]]
+say = "page down"
+action = "keys"
+target = "Next"
+[command.in]
+konsole = "Shift+Next"
+
+[[command]]
+say = "page up"
+action = "keys"
+target = "Prior"
+[command.in]
+konsole = "Shift+Prior"
+
+# Media. Consumer keysyms; one utterance each so a dictation segment can
+# only collide with the word when it IS the whole utterance.
+
+[[command]]
+say = "play"
+action = "keys"
+target = "XF86AudioPlay"
+
+[[command]]
+say = "pause"
+action = "keys"
+target = "XF86AudioPause"
+
+# Plasma workspace. action = kde: kdotool shortcut, falling back to
+# qdbus6/qdbus org.kde.KGlobalAccel invokeShortcut; target is the
+# kglobalaccel shortcut name.
+
+[[command]]
+say = "show overview"
+action = "kde"
+target = "overview"
+
+# Launches run as transient user services: systemd-run --user --collect
+# -- <command>, so nothing is a child of the daemon.
+
+[[command]]
+say = "open konsole"
+action = "launch"
+target = "konsole"

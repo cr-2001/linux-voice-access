@@ -72,13 +72,24 @@ The tray shows the live capture state; its kill switch mutes the mic.
   chord per app, chosen by the focused window's WM_CLASS (`xprop WM_CLASS`).
   Terminals ignore Ctrl+V, so Konsole ships mapped to Ctrl+Shift+V; unknown
   apps keep the default. A chord typo fails at startup.
+- **Commands (HS-76.3):** every finished utterance is first matched against
+  the command map (`grammar/commands.toml`, default on). The match is exact
+  after normalization — the whole utterance must equal a mapped phrase, so a
+  dictated sentence can never fire a command. A hit runs the action instead
+  of pasting: `keys` (xdotool), `kde` (kglobalaccel), `launch`
+  (`systemd-run --user`), with per-app target overrides by WM_CLASS. The map
+  is the attack surface: the daemon refuses to start unless its bytes match
+  `grammar/SHA256SUMS`, so edits are reviewed like an outbox script and then
+  blessed (`cd grammar && sha256sum commands.toml > SHA256SUMS`). Sample
+  map: page up/down (Konsole-aware), play/pause media keys, show overview,
+  open konsole. No map file = commands off.
 - Degraded boxes (no xclip/DISPLAY) print transcripts to a TTY instead of
   pasting; transcripts are never logged or persisted either way.
 
-Tests: `.venv/bin/python tests/test_live.py` — the live pipeline proven
-headless (synthetic PCM + fakes for mic/X/sherpa; no framework);
-`tests/test_paste.py` — the paste chord (parser, per-app resolution, event
-sequence, config merge) proven without X.
+Tests (all headless, plain scripts, no framework): `tests/test_live.py` the
+live pipeline (synthetic PCM + fakes); `tests/test_paste.py` the paste chord;
+`tests/test_grammar.py` the map loader/audit/matcher; `tests/test_executors.py`
+the argv builders; `tests/test_commands.py` the router wiring in the daemon.
 
 ## Ground rules (see AGENTS.md)
 

@@ -113,3 +113,12 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   python-xlib (pynput's own X backend; no new package); a failed query or an
   unknown class degrades to the global Ctrl+V. Chords parse-validated at
   startup like the [ptt] table. Proof: `tests/test_paste.py` (headless).
+- 2026-11-23: HS-76.3 command router shipped — `deliver()` seam on every
+  finished utterance (live worker + non-live path): exact normalized phrase
+  in the audited map (`grammar/commands.toml` + `SHA256SUMS`, fail-closed at
+  startup) → `executors.run` (keys/xdotool, kde/kdotool→qdbus6→qdbus,
+  launch/systemd-run --user, argv-only, per-app `[command.in]` overrides);
+  any miss → the paste path unchanged. A matched-but-failed command logs
+  loudly and consumes the utterance — never an emit or paste fallback.
+  Empty/absent map = commands off. Proof: `tests/test_grammar.py`,
+  `tests/test_executors.py`, `tests/test_commands.py` (all headless).

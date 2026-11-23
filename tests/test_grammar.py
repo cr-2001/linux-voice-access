@@ -1,0 +1,317 @@
+#!/usr/bin/env python
+"""tests/test_grammar.py — command-router core (DESIGN.md pipeline 5),
+headless proof.
+
+Run:  <venv>/bin/python tests/test_grammar.py   (plain script, no framework,
+matching tests/test_paste.py / tests/test_live.py — a container venv with
+no X and no DISPLAY is enough; grammar.py imports no binaries, no X)
+
+Everything runs against the real production loader. Synthetic maps live
+in tmp dirs; the shipped grammar/commands.toml is validated as-is.
+
+Proven:
+  1. normalize: casefold, punctuation stripped, NBSP/NFKC folded,
+     whitespace collapsed, empty input -> "",
+  2. CommandMap.match: exact-phrase hit through normalization; a longer
+     sentence CONTAINING the phrase does not match — the dictation
+     collision proof — nor does any prefix/suffix or empty utterance,
+  3. strict schema: bad/missing version, unknown top-level key, unknown
+     action, missing target, blank say, bad `in` table, case-colliding
+     `in` keys and a duplicate normalized phrase all raise ValueError
+     naming the offending entry,
+  4. sha256 audit: a matching SHA256SUMS loads; tampered bytes raise
+     "changed without re-audit" even when the tamper also broke the TOML;
+     commands without an audit file raise with the how-to-create line;
+     a blank or absent map needs no audit file,
+  5. absent file -> empty map whose match is None, no raise (the
+     paste-only day the daemon has today),
+  6. resolve_target: per-WM_CLASS-class override, case-insensitive both
+     ways, unknown/missing class -> the default target,
+  7. the shipped grammar/commands.toml loads clean and its load log line
+     is path + sha256 + count with no phrase contents (provenance).
+"""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from voicectl import grammar
+
+REPO = Path(__file__).resolve().parents[1]
+SHIPPED_MAP = REPO / "grammar" / "commands.toml"
+
+FAILS: list[str] = []
+
+
+def check(name: str, cond: bool) -> None:
+    print(f"{'PASS' if cond else 'FAIL'}: {name}")
+    if not cond:
+        FAILS.append(name)
+
+
+def errmsg(fn, *a, **kw) -> str:
+    """Message of the ValueError fn raises; '' on success or a wrong type,
+    so message-content checks also pin the exception class."""
+    try:
+        fn(*a, **kw)
+    except ValueError as exc:
+        return str(exc)
+    except Exception:
+        return ""
+    return ""
+
+
+def load(path: Path) -> grammar.CommandMap:
+    """load_map with the informational stderr line silenced."""
+    with contextlib.redirect_stderr(io.StringIO()):
+        return grammar.load_map(path)
+
+
+def stderr_of(fn, *a, **kw) -> str:
+    buf = io.StringIO()
+    with contextlib.redirect_stderr(buf):
+        try:
+            fn(*a, **kw)
+        except Exception:
+            pass
+    return buf.getvalue()
+
+
+def write_map(tmp: Path, text: str, audit: bool = True) -> Path:
+    """Synthetic map (always named commands.toml, the SUMS entry name) +
+    matching audit file unless audit=False."""
+    path = tmp / "commands.toml"
+    path.write_text(text, encoding="utf-8")
+    if audit:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        (tmp / "SHA256SUMS").write_text(f"{digest}  commands.toml\n",
+                                        encoding="utf-8")
+    return path
+
+
+# --- 1. normalize ------------------------------------------------------------
+
+def t_normalize():
+    check("case folds", grammar.normalize("Page DOWN") == "page down")
+    check("punctuation stripped", grammar.normalize("Page down!") == "page down")
+    check("punctuation splits words",
+          grammar.normalize("page-down?") == "page down")
+    check("NBSP + whitespace collapsed",
+          grammar.normalize(" \u00a0PAGE\u00a0DOWN\u00a0\u00a0 ") == "page down")
+    check("NFKC ligature folded", grammar.normalize("\ufb01le") == "file")
+    check("NFKC fullwidth folded", grammar.normalize("\uff30age") == "page")
+    check("tabs/newlines collapsed",
+          grammar.normalize("page\t\ndown") == "page down")
+    check("empty stays empty", grammar.normalize("") == "")
+    check("whitespace-only empties", grammar.normalize("   \t\u00a0 ") == "")
+    check("punctuation-only empties", grammar.normalize("!! —?") == "")
+
+
+# --- 2. exact-phrase match ----------------------------------------------------
+
+MAP = """\
+version = 1
+
+[[command]]
+say = "Page Down!"
+action = "keys"
+target = "Next"
+[command.in]
+Konsole = "Shift+Next"
+
+[[command]]
+say = "show overview"
+action = "kde"
+target = "overview"
+"""
+
+
+def t_match():
+    d = Path(tempfile.mkdtemp())
+    cm = load(write_map(d, MAP))
+    check("map loaded", len(cm.commands) == 2)
+    hit = cm.match("page down")
+    check("exact hit", hit is not None and hit.action == "keys")
+    check("raw phrase kept for logs", hit is not None and hit.raw == "Page Down!")
+    check("hit through punctuation+case", cm.match("PAGE DOWN!") is hit)
+    check("map-side normalization too",
+          cm.match("Show Overview") is not None
+          and cm.match("Show Overview").action == "kde")
+    check("`in` keys lower-cased at load",
+          hit is not None and hit.in_ == {"konsole": "Shift+Next"})
+    # The collision proof: a sentence containing the phrase is dictation.
+    check("longer sentence does NOT match",
+          cm.match("please page down now") is None)
+    check("trailing words do NOT match", cm.match("page down the file") is None)
+    check("prefix does NOT match", cm.match("page") is None)
+    check("almost-phrase does NOT match", cm.match("page dow") is None)
+    check("empty utterance -> None", cm.match("") is None)
+    check("punctuation-only utterance -> None", cm.match("!!!") is None)
+
+
+# --- 3. strict schema ---------------------------------------------------------
+
+def t_schema():
+    d = Path(tempfile.mkdtemp())
+
+    def bad(name: str, body: str, *needles: str) -> None:
+        msg = errmsg(load, write_map(d, body))
+        ok = bool(msg) and all(n in msg for n in needles)
+        check(name, ok)
+        if not ok:
+            print(f"  message was: {msg!r}")
+
+    bad("version 2 rejected", 'version = 2\n', "version", "2")
+    bad("missing version rejected", '[[command]]\n', "version")
+    bad("unknown top-level key rejected",
+        'version = 1\ncommands = []\n', "unknown", "commands")
+    bad("unknown action rejected",
+        'version = 1\n[[command]]\nsay = "x"\naction = "teleport"\ntarget = "t"\n',
+        "action", "kde|keys|launch", "teleport")
+    bad("missing target rejected",
+        'version = 1\n[[command]]\nsay = "x"\naction = "keys"\n',
+        "target", "command #1")
+    bad("blank say rejected",
+        'version = 1\n[[command]]\nsay = "!!"\naction = "keys"\ntarget = "t"\n',
+        "say")
+    bad("unknown entry key rejected",
+        'version = 1\n[[command]]\nsay = "x"\naction = "keys"\ntarget = "t"\ntargets = "t2"\n',
+        "unknown", "targets")
+    bad("`in` not a table rejected",
+        'version = 1\n[[command]]\nsay = "x"\naction = "keys"\ntarget = "t"\nin = "konsole"\n',
+        "in")
+    bad("`in` value not a string rejected",
+        'version = 1\n[[command]]\nsay = "x"\naction = "keys"\ntarget = "t"\n[command.in]\nkonsole = 5\n',
+        "in.konsole")
+    bad("`in` keys colliding case-insensitively rejected",
+        'version = 1\n[[command]]\nsay = "x"\naction = "keys"\ntarget = "t"\n[command.in]\nKonsole = "a"\nkonsole = "b"\n',
+        "konsole")
+    bad("bad action names the entry",
+        'version = 1\n[[command]]\nsay = "ok"\naction = "keys"\ntarget = "t"\n'
+        '[[command]]\nsay = "bad"\naction = "warp"\ntarget = "t"\n',
+        "command #2", "warp")
+    bad("duplicate say rejected (via normalization)",
+        'version = 1\n[[command]]\nsay = "Page Down!"\naction = "keys"\ntarget = "Next"\n'
+        '[[command]]\nsay = "page down"\naction = "keys"\ntarget = "Prior"\n',
+        "duplicate", "page down", "#1", "#2")
+    # A valid map with zero commands is legal (and needs no audit file).
+    cm = load(write_map(Path(tempfile.mkdtemp()), "version = 1\n",
+                        audit=False))
+    check("zero-command map without SUMS loads", cm.commands == ())
+
+
+# --- 4. sha256 audit ------------------------------------------------------------
+
+AUDITED = ('version = 1\n[[command]]\nsay = "page down"\naction = "keys"\n'
+           'target = "Next"\n')
+
+
+def t_audit():
+    d = Path(tempfile.mkdtemp())
+    path = write_map(d, AUDITED)
+    check("audited map loads clean", len(load(path).commands) == 1)
+    check("loaded sha256 matches file bytes",
+          load(path).sha256
+          == hashlib.sha256(path.read_bytes()).hexdigest())
+
+    path.write_text(AUDITED + "# sneaky edit\n", encoding="utf-8")
+    msg = errmsg(load, path)
+    check("tamper detected",
+          "changed without re-audit" in msg
+          and "SHA256SUMS" in msg)
+
+    path.write_text("[[command\n", encoding="utf-8")  # broken TOML too
+    check("tampered+broken TOML still reports re-audit",
+          "changed without re-audit" in errmsg(load, path))
+
+    fresh = write_map(Path(tempfile.mkdtemp()), AUDITED, audit=False)
+    msg = errmsg(load, fresh)
+    check("missing SUMS explains how to create it",
+          "SHA256SUMS" in msg
+          and "sha256sum commands.toml > SHA256SUMS" in msg)
+
+    sums = fresh.parent / "SHA256SUMS"
+    sums.write_text("0" * 64 + "  other.toml\n", encoding="utf-8")
+    check("SUMS without an entry for the map is refused",
+          "no entry" in errmsg(load, fresh))
+
+    blank = write_map(Path(tempfile.mkdtemp()), "   \n", audit=False)
+    check("blank map needs no audit file", load(blank).commands == ())
+
+
+# --- 5. absent map --------------------------------------------------------------
+
+def t_absent():
+    missing = Path(tempfile.mkdtemp()) / "commands.toml"
+    cm = load(missing)
+    check("absent map -> empty map, no raise", cm.commands == ())
+    check("absent map matches nothing", cm.match("page down") is None)
+    note = stderr_of(grammar.load_map, missing)
+    check("absence is logged", "no command map" in note)
+
+
+# --- 6. resolve_target ------------------------------------------------------------
+
+def t_resolve_target():
+    d = Path(tempfile.mkdtemp())
+    cm = load(write_map(d, MAP))
+    cmd = cm.match("page down")
+    check("konsole override", grammar.resolve_target(cmd, "konsole")
+          == "Shift+Next")
+    check("app class case-insensitive",
+          grammar.resolve_target(cmd, "Konsole") == "Shift+Next"
+          and grammar.resolve_target(cmd, "KONSOLE") == "Shift+Next")
+    check("unknown class -> default target",
+          grammar.resolve_target(cmd, "firefox") == "Next")
+    check("None class -> default target", grammar.resolve_target(cmd, None) == "Next")
+    check("empty class -> default target", grammar.resolve_target(cmd, "") == "Next")
+    kde = cm.match("show overview")
+    check("no `in` table -> target always",
+          grammar.resolve_target(kde, "konsole") == "overview")
+
+
+# --- 7. the shipped sample map ----------------------------------------------------
+
+def t_shipped_map():
+    buf = io.StringIO()
+    with contextlib.redirect_stderr(buf):
+        cm = grammar.load_map(SHIPPED_MAP)
+    log = buf.getvalue()
+    check("shipped map loads clean", len(cm.commands) == 6)
+    check("shipped actions all known",
+          all(c.action in grammar.ACTIONS for c in cm.commands))
+    check("shipped targets all non-empty",
+          all(c.target.strip() for c in cm.commands))
+    check("shipped say keys unique",
+          len({c.say for c in cm.commands}) == len(cm.commands))
+    sums = (SHIPPED_MAP.parent / "SHA256SUMS").read_text(encoding="utf-8")
+    check("SHA256SUMS holds the live hash",
+          sums.split() == [cm.sha256, "commands.toml"])
+    check("log line has path + sha256 + count",
+          str(SHIPPED_MAP.name) in log and cm.sha256 in log
+          and "6 commands" in log)
+    lowered = log.lower()
+    check("log line carries no phrases/targets",
+          all(word not in lowered
+              for word in ("page", "konsole", "overview", "xf86", "play",
+                           "pause")))
+
+
+for test in (t_normalize, t_match, t_schema, t_audit, t_absent,
+             t_resolve_target, t_shipped_map):
+    print(f"--- {test.__name__}")
+    test()
+
+print()
+if FAILS:
+    print(f"FAILED: {len(FAILS)} check(s):")
+    for name in FAILS:
+        print(f"  - {name}")
+    raise SystemExit(1)
+print("ALL CHECKS PASSED")
