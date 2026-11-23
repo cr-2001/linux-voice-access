@@ -56,8 +56,8 @@ is unencumbered (HS-144 note closed).
 
 | Lane | Candidates | Metrics |
 |---|---|---|
-| Prose dictation | Parakeet TDT v3 int8 (sherpa-onnx, onnx-asr), Moonshine v2 s/m, whisper.cpp turbo-q5_0 | WER on corpus, RTF med/P95, RAM, cold+warm load |
-| Term-rich | whisper.cpp turbo-q5_0 + glossary prompt vs unprompted; Parakeet (expect degradation) | term hit-rate, WER |
+| Prose dictation | Parakeet TDT v3 int8 (sherpa-onnx, onnx-asr), Moonshine v2 s/m, faster-whisper turbo int8 | WER on corpus, RTF med/P95, RAM, cold+warm load |
+| Term-rich | faster-whisper turbo int8 + glossary prompt vs unprompted; Parakeet (expect degradation) | term hit-rate, WER |
 | Live partials | Moonshine streaming; FastConformer-RNNT int8 | per-segment partial latency, WER |
 | Command lane | Vosk small dynamic-vocab vs sherpa-onnx KWS keyword file | command accuracy, false-trigger count, latency |
 | Loop latency | full pipeline key-release → text-on-screen | target ≤ 500 ms |
