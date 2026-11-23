@@ -4,7 +4,8 @@
 # WHAT: stages into $ROOT (offload voicectl dir): vosk small-en-us, sherpa-onnx
 #       KWS (gigaspeech 3.3M), parakeet-tdt-0.6b-v3-int8 (25 European langs),
 #       parakeet-unified-en-0.6b-int8 (English), whisper large-v3-turbo (HF cache),
-#       moonshine streaming small + medium (via the moonshine-voice package).
+#       moonshine streaming small + medium (via the moonshine-voice package),
+#       silero-vad v5 (vad.py model, DESIGN.md pipeline 1).
 # WHY:  keeps the multi-GB downloads out of the host setup step and out of the
 #       bench runs. Path note: host /run/media/<user>/offload/agent-models/voicectl is
 #       what the container bind exposes as /offload/voicectl (bind omits
@@ -42,6 +43,11 @@ unpacked() { # unpack ARCHIVE URL MARKER — tar.bz2|zip idempotent by marker di
 }
 
 M=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
+log "silero vad v5 -> models/silero_vad.onnx (idempotent)"
+# v5 per DESIGN.md pipeline 1; canonical URL from k2-fsa.github.io VAD docs table.
+# Saved as silero_vad.onnx — the filename vad.py loads from $ROOT/models/.
+dl https://github.com/snakers4/silero-vad/raw/refs/tags/v5.0/files/silero_vad.onnx \
+   "$ROOT/models/silero_vad.onnx"
 unpacked https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip vosk-model-small-en-us-0.15
 unpacked $M/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2 sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
 unpacked $M/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2 sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
@@ -94,6 +100,7 @@ for d in vosk-model-small-en-us-0.15 sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2
          sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming; do
   [ -d "$ROOT/models/$d" ] || MISS="$MISS $d"
 done
+[ -f "$ROOT/models/silero_vad.onnx" ] || MISS="$MISS silero_vad"
 [ -d "$ROOT/cache/moonshine_voice" ] || MISS="$MISS moonshine"
 [ -n "$MISS" ] && { echo "FETCH INCOMPLETE:$MISS"; exit 1; }
 echo FETCH OK

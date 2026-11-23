@@ -27,3 +27,13 @@ threads = 4
 # paths resolve against this file's directory; ~100-300 terms keeps the prompt well
 # under faster-whisper's silent 223-token prompt cap.
 # glossary = "glossary.txt"
+
+[ptt]
+# Hold-to-talk key for `python -m voicectl.ptt` (voicectl.ptt.ptt_key reads this).
+# Any pynput keyboard.Key attribute name. Default when unset: "pause" — the
+# Pause/Break key has no solo action in Plasma/Firefox/Konsole, unlike Super/Cmd
+# (held Super triggers the KDE activity overview). Documented alternates:
+# "ctrl_r" (right Ctrl, also passive-safe) and "f13".."f24" for keyboards or
+# foot pedals that can emit them (the B5 hardware lanes). The KDE global-shortcut
+# fallback (systemsettings shortcut -> voicectl.ptt --file) stays untouched.
+# key = "pause"
