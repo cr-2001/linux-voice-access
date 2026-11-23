@@ -10,11 +10,18 @@ engine is warm from startup (DESIGN §4: ~1 s cold load, so no per-utterance
 subprocess tax), the tray shows the live capture state, and the kill switch is
 the tray button — `wpctl` mutes the mic, one click away (safety invariants).
 
-Per session: Recorder(tmpfs, 15 s cap) -> vad.trim -> engine.transcribe ->
-text.paste_text (clipboard save/restore + one synthetic Ctrl+V). The wav is
-unlinked as soon as the transcript exists: captured audio never persists, and
-neither do transcripts — when pasting works, the text is not printed anywhere
-(a systemd journal would keep it). If the paste path is unavailable the daemon
+Per session, live mode ([ptt] live = true, the default, HS-76.5): one press
+opens an unbounded capture stream (pw-record -> pipe, never a file) and the
+streaming VAD closes each utterance after end_silence_s of trailing silence;
+one worker thread transcribes and pastes every segment the moment it
+completes — a whole multi-sentence dictation in a single toggle session, with
+a keypress only at the start and the end. live = false keeps the original
+path byte-identically: Recorder(tmpfs, 15 s cap) -> vad.trim ->
+engine.transcribe -> text.paste_text (clipboard save/restore + one synthetic
+Ctrl+V). The wav is unlinked as soon as the transcript exists: captured audio
+and transcripts never persist — when pasting works, the text is not printed
+anywhere (a systemd journal would keep it). If the paste path is unavailable
+the daemon
 says so once at startup and prints transcripts to stdout instead: degraded,
 visible, not a crash. Same for a missing tray backend or listener (dev
 containers, ssh): one clear stderr line each, no traceback.
@@ -29,26 +36,251 @@ from __future__ import annotations
 
 import argparse
 import os
+import queue
 import signal
 import subprocess
 import sys
 import threading
 import tomllib
 from pathlib import Path
+from typing import Callable
 
 from .capture import Recorder, next_wav, tmpfs_dir
-from .ptt import MODES, Ptt, ptt_key, ptt_mode
+from .ptt import MODES, Ptt, ptt_end_silence_s, ptt_key, ptt_live, ptt_mode
 from .stt.engines import ENGINES, SAMPLE_RATE, get_engine, load_profile, pin_threads, rss_mib
 from .text import RESTORE_MS, available as paste_available, paste_text
-from .vad import Vad
+from .vad import StreamVad, Vad
 
-CAP_S = 15.0   # Recorder wall-clock cap, same budget as the VAD segment length
+CAP_S = 15.0   # non-live: Recorder wall-clock cap, same budget as the VAD
+               # segment length. Live (HS-76.5): session length is unbounded —
+               # the same 15 s budget becomes the per-segment force-end
+               # (StreamVad max_speech_duration), bounding ASR latency instead
+               # of the mic.
 TRAY_NAME = "voicectl"
 # PipeWire/WirePlumber alias, not a fixed node id: the mute must follow the mic
 # even after a device swap (host-profile.md §Audio).
 DEFAULT_AUDIO_SOURCE = "@DEFAULT_AUDIO_SOURCE@"
 # Repo root: src/voicectl/daemon.py -> parents[2].
 _REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class LiveSession:
+    """Segment-wise live dictation (HS-76.5): press opens an unbounded session
+    and each VAD segment is transcribed and pasted the moment the speaker
+    falls silent — no keypress per utterance, so one toggle session can carry
+    a whole paragraph. The stop press (or the hold-mode release) only flushes
+    a mid-utterance tail and waits for paste order.
+
+    Threading: one reader thread (recorder frames -> StreamVad -> queue) and
+    one worker thread (queue -> transcribe -> paste). The single worker is the
+    order guarantee: pastes land in speech order, and each transcript stays in
+    the clipboard for restore_ms before the next one replaces it — paste_text
+    owns that window and returns after restoring. The trailing space on every
+    paste joins utterances in the target app; it is written only when the
+    paste itself is attempted, never fabricated on a failure path.
+
+    Privacy invariants: segment audio is float PCM held only in a queue the
+    worker empties as segments arrive (one closes every end_silence_s at the
+    latest, and force-ends at 15 s), released as it is consumed; transcripts
+    go to paste_text (or the degraded tty sink) and are never printed or
+    logged — failures log counts and exception text, never bytes.
+
+    press()/release() pair the existing ptt callbacks (hold and toggle both
+    work; pynput delivers them serially on its listener thread, so they never
+    overlap). teardown() is the kill-switch/exit path: mic off now, threads
+    out, queued audio and pending transcripts discarded.
+
+    Constructor seams (recorder/stream_vad factories, paste, emit, log) let
+    tests drive the whole state machine without pw-record, sherpa or X — the
+    daemon passes the real pipeline, matching the tray.py injected-fake
+    testing pattern.
+    """
+
+    DRAIN_TIMEOUT_S = 20.0  # release() waits this long for the queue to empty:
+                            # paste order completes before the tray flips idle,
+                            # and the pynput listener thread never wedges forever
+
+    def __init__(self, *, set_state: Callable[[str], None],
+                 engine, paste: Callable[[str], None],
+                 emit: Callable[[str], None],
+                 end_silence_s: float = 1.5,
+                 recorder: Callable[[], object] | None = None,
+                 stream_vad: Callable[[], object] | None = None,
+                 log: Callable[[str], None] | None = None) -> None:
+        self._set_state = set_state
+        self._eng = engine
+        self._paste = paste
+        self._emit = emit
+        self._make_recorder = recorder or (lambda: Recorder.stream())
+        self._make_vad = stream_vad or (lambda: StreamVad(end_silence_s))
+        self._log = log or (lambda msg: print(f"voicectl.daemon: {msg}",
+                                              file=sys.stderr))
+        self._q: queue.Queue = queue.Queue()
+        self._paste_fails = 0
+        self._rec = None
+        self._vad = None
+        self._reader: threading.Thread | None = None
+        self._worker: threading.Thread | None = None
+        self._drain = threading.Event()
+        self._stop_reader = threading.Event()
+        self._released = False
+        self._killed = False  # teardown set; the worker drops pastes after it
+
+    def press(self) -> None:
+        """ptt on_press: start the recorder stream + a fresh streaming VAD
+        and arm both threads. A second press while live (auto-repeat raced
+        past the ptt gate) is a no-op — the session is already open."""
+        if self._reader is not None:
+            return
+        try:
+            rec = self._make_recorder()
+            rec.start()
+            vad = self._make_vad()  # daemon shares one warm StreamVad instance
+            vad.reset()            # ... so per-session state starts here
+        except (RuntimeError, ValueError) as e:
+            self._log(f"live capture failed: {e}")
+            self._set_state("idle")
+            return
+        self._rec, self._vad = rec, vad
+        self._stop_reader.clear()
+        self._drain.clear()
+        self._released = False
+        self._killed = False
+        self._discard_queue()  # leftovers from a teardown'd/late previous session
+        self._worker = threading.Thread(target=self._work, name="voicectl-live-worker",
+                                        daemon=True)
+        self._worker.start()
+        self._reader = threading.Thread(target=self._read, name="voicectl-live-reader",
+                                        daemon=True)
+        self._reader.start()
+        self._set_state("rec")
+
+    def release(self) -> None:
+        """ptt on_release (hold: key up; toggle: the second press): stop the
+        stream, flush the tail of a mid-sentence utterance into the queue,
+        then let the worker finish so every paste has landed before the tray
+        flips to idle — the order guarantee, bounded by DRAIN_TIMEOUT_S."""
+        if self._released:  # a stop with no open session (press failed earlier)
+            return
+        self._released = True
+        rec, vad, worker, reader = self._rec, self._vad, self._worker, self._reader
+        self._rec, self._vad = None, None
+        if rec is not None and not getattr(rec, "stopped", True):
+            rec.stop()
+        self._stop_reader.set()  # reader: finish the frame it is in, then out
+        if reader is not None:
+            # Join before touching the vad: sherpa's detector is not
+            # thread-safe, and feed() may still run until the reader is out.
+            reader.join(2.0)
+            self._reader = None
+        tail: list[float] = []
+        if vad is not None and (reader is None or not reader.is_alive()):
+            # safe now: this thread is the vad's only user left
+            try:
+                tail = vad.flush()
+            except Exception as e:  # a VAD fault must not block the teardown
+                self._log(f"live flush failed: {e}")
+        elif vad is not None:
+            self._log("live reader stuck: mid-sentence tail skipped")
+        if tail:
+            self._q.put(tail)
+        self._q.put(None)  # worker final sentinel
+        drained = True
+        if worker is not None:
+            drained = self._drain.wait(self.DRAIN_TIMEOUT_S)
+            worker.join(2.0)
+        else:
+            self._drain.set()  # press never armed a session — nothing to drain
+        self._discard_queue()  # anything the reader completed after the sentinel
+        if not drained:
+            # Order is still FIFO — a later release or teardown finishes it.
+            # Count only: the queue holds audio, never text.
+            self._log(f"live drain timeout ({self.DRAIN_TIMEOUT_S:.0f} s), "
+                      f"{self._q.qsize()} segment(s) still queued")
+        if self._paste_fails:
+            self._log(f"live session: {self._paste_fails} paste failure(s)")
+        if vad is not None and (reader is None or not reader.is_alive()):
+            vad.close()  # the vad's copy of the raw audio is gone with it
+        self._set_state("idle")
+
+    def teardown(self) -> None:
+        """Kill switch / Ctrl+C mid-session: stop the mic now, join the
+        threads, discard every queued segment and any pending transcript —
+        audio and text must not linger, and nothing pastes after the kill."""
+        rec, vad, reader = self._rec, self._vad, self._reader
+        self._rec, self._vad = None, None
+        self._killed = True  # the worker drops even a finished transcript now
+        if rec is not None and not getattr(rec, "stopped", True):
+            try:
+                rec.stop()
+            except Exception as e:  # a wedged pw-record must not block shutdown
+                self._log(f"live recorder stop failed: {e}")
+        self._stop_reader.set()
+        if reader is not None:
+            reader.join(2.0)
+        self._discard_queue()
+        self._q.put(None)  # wake a worker parked in queue.get for its sentinel
+        self._drain.set()
+        if self._worker is not None:
+            self._worker.join(2.0)
+            self._worker = None
+        if vad is not None and (reader is None or not reader.is_alive()):
+            vad.close()  # only once the reader is out (same detector, not shared)
+
+    def _discard_queue(self) -> None:
+        """Drop queued segment audio (safety invariant: nothing audio-shaped
+        outlives a session)."""
+        while True:
+            try:
+                self._q.get_nowait()
+            except queue.Empty:
+                return
+
+    def _read(self) -> None:
+        """Reader thread: recorder frame -> StreamVad -> queue. stop() closes
+        the pipe, the next frame() returns None, the loop ends. Per-session
+        locals: release() clears the attributes concurrently, and the vad must
+        never be used after release()'s flush — that flush only runs once this
+        thread is out (it joins us first)."""
+        rec, vad = self._rec, self._vad
+        try:
+            while not self._stop_reader.is_set():
+                frame = rec.frame()
+                if frame is None:
+                    break
+                for seg in vad.feed(frame):
+                    self._q.put(seg)
+        except Exception as e:  # a dead pipe must not die silently
+            if not self._stop_reader.is_set():
+                self._log(f"live capture stream error: {e}")
+
+    def _work(self) -> None:
+        """Worker thread (the only one): queue -> transcribe -> paste. None is
+        the session's final sentinel; paste failures log count-only lines like
+        the non-live path — a raising paste (degraded mode) falls back to the
+        emit sink."""
+        try:
+            while True:
+                samples = self._q.get()
+                if samples is None:
+                    break
+                text = ""
+                try:
+                    text = self._eng.transcribe((SAMPLE_RATE, samples))
+                except Exception as e:  # one bad segment must not end the session
+                    self._log(f"live transcribe failed: {e}")
+                if not text:
+                    continue  # the engine heard nothing in this segment
+                if self._killed:
+                    break  # kill switch: even a finished transcript is dropped
+                try:
+                    self._paste(text + " ")  # trailing space joins utterances
+                except (RuntimeError, OSError) as e:
+                    self._paste_fails += 1  # counts only, never transcript bytes
+                    self._log(f"live paste failed: {e}")
+                    self._emit(text)
+        finally:
+            self._drain.set()
 
 
 def emit_transcript(text: str) -> None:
@@ -142,8 +374,16 @@ def run(args) -> int:
     print(f"voicectl.daemon: engine {eng.name} warm, rss={rss_mib():.0f} MiB, "
           f"{profile.threads} threads", file=sys.stderr)
 
+    # vad.py loads the silero model in the constructor (lazy sherpa import),
+    # so the pipeline in use must be built here, before any press: live mode
+    # gets the streaming segmenter, live = false the untouched batch trim.
     try:
-        vad = Vad()
+        if args.live:
+            stream_vad = StreamVad(args.end_silence_s)  # HS-76.5
+            vad = None
+        else:
+            stream_vad = None
+            vad = Vad()
     except RuntimeError as e:
         print(f"voicectl.daemon: {e}", file=sys.stderr)
         return 1
@@ -192,9 +432,27 @@ def run(args) -> int:
     tray = _start_tray(TRAY_NAME, on_kill)
     parts["tray"] = tray
 
+    # Live dictation state machine (HS-76.5): one object for the process,
+    # driven by the ptt callbacks below. The StreamVad built at startup is
+    # shared (warm detector, reset() per press); a raising paste in degraded
+    # mode routes the worker to the emit sink, like the non-live path does.
+    if can_paste:
+        def do_paste(text: str) -> None:
+            paste_text(text, restore_ms=restore_ms)
+    else:
+        def do_paste(text: str) -> None:
+            raise RuntimeError(why)
+    live = (LiveSession(set_state=set_state, engine=eng, paste=do_paste,
+                        emit=emit_transcript, end_silence_s=args.end_silence_s,
+                        stream_vad=lambda: stream_vad)
+            if args.live else None)
+
     def press() -> None:
         if parts.get("killed"):  # kill switch raced this press (or raced startup)
             print("voicectl.daemon: capture refused — kill switch is active", file=sys.stderr)
+            return
+        if live is not None:
+            live.press()
             return
         try:
             rec = Recorder(next_wav(tmpfs_dir()), cap_s=CAP_S,
@@ -208,6 +466,9 @@ def run(args) -> int:
         set_state("rec")
 
     def release() -> None:
+        if live is not None:
+            live.release()
+            return
         rec = session.pop("rec", None)
         if rec is None:  # a stop with no open capture (e.g. the cap already fired)
             set_state("idle")
@@ -246,8 +507,16 @@ def run(args) -> int:
         print(f"voicectl.daemon: no PTT listener ({e.__class__.__name__}: {_flat(e)}) — "
               "running with no trigger; the key needs the X11 session", file=sys.stderr)
     else:
-        how = (f"hold {args.key}, release to send" if args.mode == "hold"
-               else f"press {args.key} to start, press again to stop")
+        if args.live and args.mode == "hold":
+            how = (f"hold {args.key} and talk — each utterance pastes when you "
+                   "stop speaking, release ends the session")
+        elif args.live:
+            how = (f"press {args.key} to start live dictation — each utterance "
+                   "pastes when you stop speaking, press again to end")
+        elif args.mode == "hold":
+            how = f"hold {args.key}, release to send"
+        else:
+            how = f"press {args.key} to start, press again to stop"
         print(f"voicectl.daemon: {how}; tray kill switch mutes the mic; Ctrl-C quits",
               file=sys.stderr)
     if parts.get("killed"):  # the kill button beat the listener to it
@@ -258,6 +527,8 @@ def run(args) -> int:
         while not stop.wait(0.2):
             pass
     finally:  # graceful in every exit path: no orphaned recorder, listener or icon
+        if live is not None:  # live session open at exit/kill: mic off, threads
+            live.teardown()   # joined, queued audio and pastes discarded
         rec = session.pop("rec", None)
         if rec is not None:
             rec.stop().unlink(missing_ok=True)  # mid-utterance exit: audio must not linger
@@ -273,13 +544,20 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="python -m voicectl.daemon",
         description="voicectl daemon (B2): key-triggered capture -> VAD -> ASR -> "
-                    "paste into the focused app, with a tray indicator and kill switch.")
+                    "paste into the focused app, with a tray indicator and kill "
+                    "switch. By default (live, HS-76.5) each utterance is pasted "
+                    "the moment you stop speaking.")
     ap.add_argument("--config", type=Path, help="profile TOML (default: $VOICECTL_CONFIG, "
                                                 "else repo voicectl.toml, else built-in)")
     ap.add_argument("--key", help="trigger key: any pynput Key attribute name "
                                   "(default: [ptt].key, else 'pause')")
     ap.add_argument("--mode", choices=MODES,
                     help="trigger mode: hold (default, [ptt].mode) or toggle")
+    ap.add_argument("--no-live", action="store_true",
+                    help="dictate one clip per session: capture until release, "
+                         "then a single paste (the pre-HS-76.5 path). The "
+                         "default is segment-wise live dictation, pasting each "
+                         "utterance on its end silence ([ptt] live)")
     ap.add_argument("--engine", choices=sorted(ENGINES),
                     help="engine override (default: profile engine)")
     ap.add_argument("--restore-ms", type=int, metavar="MS",
@@ -290,7 +568,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args.key = args.key or ptt_key(args.config)
         args.mode = args.mode or ptt_mode(args.config)
-    except ValueError as e:  # [ptt].mode typo
+        args.live = not args.no_live and ptt_live(args.config)
+        args.end_silence_s = ptt_end_silence_s(args.config)
+    except ValueError as e:  # a [ptt] table typo (mode/live/end_silence_s)
         print(f"voicectl.daemon: {e}", file=sys.stderr)
         return 2
     try:

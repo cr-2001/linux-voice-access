@@ -40,6 +40,9 @@ from .vad import PAD_S, Vad
 DEFAULT_KEY = "pause"
 DEFAULT_MODE = "hold"
 MODES = ("hold", "toggle")
+DEFAULT_LIVE = True         # HS-76.5: segment-wise live dictation is the default
+DEFAULT_END_SILENCE_S = 1.5  # a segment ends after this much trailing silence
+END_SILENCE_RANGE = (0.8, 3.0)  # clamp bounds, see ptt_end_silence_s
 # Repo root: src/voicectl/ptt.py -> parents[2]; same [stt] TOML can carry [ptt].
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -173,6 +176,31 @@ def ptt_mode(config_path: Path | None = None) -> str:
     if mode not in MODES:
         raise ValueError(f"[ptt].mode {mode!r} is not one of {', '.join(MODES)}")
     return mode
+
+
+def ptt_live(config_path: Path | None = None) -> bool:
+    """[ptt] live (HS-76.5): True by default — each utterance is transcribed and
+    pasted the moment the speaker stops, no keypress per sentence. False restores
+    the one-clip-per-session path. A non-boolean (say `live = "yes"`) raises at
+    startup rather than becoming truthy by accident — which capture pipeline
+    runs is a safety behaviour, same rule as a [ptt].mode typo."""
+    val = _ptt_table(config_path).get("live", DEFAULT_LIVE)
+    if not isinstance(val, bool):
+        raise ValueError(f"[ptt].live {val!r} is not a boolean")
+    return val
+
+
+def ptt_end_silence_s(config_path: Path | None = None) -> float:
+    """[ptt] end_silence_s: trailing silence that closes a live segment (and so
+    sends it to the paste queue). Clamped into END_SILENCE_RANGE: below ~0.8 s a
+    conversational pause inside a sentence cuts it in half; the Soniox production
+    default max-endpoint-delay of 2000 ms shows where the comfortable upper end
+    sits for dictation, and 3.0 s bounds the wait for the last paste. A
+    non-numeric value raises rather than guessing — same rule as [ptt].mode."""
+    val = _ptt_table(config_path).get("end_silence_s", DEFAULT_END_SILENCE_S)
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise ValueError(f"[ptt].end_silence_s {val!r} is not a number")
+    return float(min(max(float(val), END_SILENCE_RANGE[0]), END_SILENCE_RANGE[1]))
 
 
 def _load_engines(profile: Profile):

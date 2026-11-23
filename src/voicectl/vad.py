@@ -3,8 +3,13 @@ boundary (HS-76.2, DESIGN.md pipelines 2-3): engines see speech only.
 
 Source shape matches stt.engines.transcribe(): wav path or (sr, samples) raw.
 Only the 16 kHz mic rate is accepted, same rule as the boundary. sherpa_onnx
-imports lazily inside Vad.__init__ — its native libs read OMP_NUM_THREADS at
-import time, so pin_threads() must be able to run first (stt/engines.py rule).
+imports lazily inside _build_detector — its native libs read OMP_NUM_THREADS
+at import time, so pin_threads() must be able to run first (stt/engines.py
+rule).
+
+Two shapes: Vad.trim() is the batch trims (one clip -> concatenated speech,
+HS-76.2), StreamVad is the live segmenter (frames in -> completed segments
+out, HS-76.5). They share the detector builder and the PAD_S rule.
 """
 from __future__ import annotations
 
@@ -19,28 +24,40 @@ PAD_S = 0.15   # raw audio grabbed back around each segment: the VAD clips
 WINDOW = 512   # samples — the silero frame size at 16 kHz
 
 
+def _build_detector(threshold: float, min_silence_duration: float,
+                    min_speech_duration: float, max_speech_duration: float):
+    """One sherpa silero detector with these timings (the model path and the
+    16 kHz rate are fixed). Used by the resident batch Vad once and by
+    StreamVad whenever end_silence_s changes — the silero_vad.onnx is ~2 MB,
+    so a load costs tens of ms, not the engine-scale cold start.
+    sherpa_onnx imports lazily here, see module docstring."""
+    model = resolve_offload() / "models/silero_vad.onnx"
+    if not model.is_file():
+        raise RuntimeError(f"silero VAD model missing: {model} — run bench/fetch_models.sh")
+    import sherpa_onnx  # lazy, see module docstring
+    cfg = sherpa_onnx.VadModelConfig(
+        silero_vad=sherpa_onnx.SileroVadModelConfig(
+            str(model), threshold=threshold,
+            min_silence_duration=min_silence_duration,
+            min_speech_duration=min_speech_duration,
+            window_size=WINDOW,
+            max_speech_duration=max_speech_duration),
+        sample_rate=SAMPLE_RATE)
+    # buffer_size_in_seconds is the detector's internal ring; segments queue
+    # there until we drain, and a live session force-ends a segment at
+    # max_speech_duration, so nothing queues long — 60 s of headroom (DESIGN.md
+    # hot-mic cap) can never overflow it.
+    return sherpa_onnx.VoiceActivityDetector(cfg, buffer_size_in_seconds=60)
+
+
 class Vad:
     """One resident silero detector; trim() is the only hot API, reusable across
     sessions (model load once, state reset per call)."""
 
     def __init__(self, threshold: float = 0.5, min_silence_duration: float = 0.35,
                  min_speech_duration: float = 0.25, max_speech_duration: float = 15.0) -> None:
-        model = resolve_offload() / "models/silero_vad.onnx"
-        if not model.is_file():
-            raise RuntimeError(f"silero VAD model missing: {model} — run bench/fetch_models.sh")
-        import sherpa_onnx  # lazy, see module docstring
-        cfg = sherpa_onnx.VadModelConfig(
-            silero_vad=sherpa_onnx.SileroVadModelConfig(
-                str(model), threshold=threshold,
-                min_silence_duration=min_silence_duration,
-                min_speech_duration=min_speech_duration,
-                window_size=WINDOW,
-                max_speech_duration=max_speech_duration),
-            sample_rate=SAMPLE_RATE)
-        # buffer_size_in_seconds is the detector's internal ring; segments queue
-        # there until we drain, and a PTT capture is capped at 15 s — 60 s of
-        # headroom (DESIGN.md hot-mic cap) can never overflow it.
-        self._vad = sherpa_onnx.VoiceActivityDetector(cfg, buffer_size_in_seconds=60)
+        self._vad = _build_detector(threshold, min_silence_duration,
+                                    min_speech_duration, max_speech_duration)
         self._warned_no_speech = False
 
     def trim(self, source: Source) -> list[float]:
@@ -95,3 +112,99 @@ class Vad:
         if nch != 1 or sw != 2:
             raise ValueError(f"{p}: {nch} ch / {sw * 8} bit; capture is 16 kHz mono s16le")
         return pcm_float(data)
+
+
+class StreamVad:
+    """Live segmenter (HS-76.5): feed() s16le frames from the recorder, take
+    each completed speech segment the moment end_silence_s of trailing silence
+    closes it — that is what pastes an utterance without a keypress.
+
+    One instance is built at daemon start and reset() per session; the sherpa
+    detector is rebuilt only when end_silence_s changed in the TOML (sherpa
+    fixes min_silence_duration at construction; the silero model is ~2 MB —
+    a tens-of-ms load, see _build_detector).
+
+    Segment audio is sliced from the class's own copy of the raw stream,
+    mirroring Vad.trim's PAD_S padding exactly — sherpa's segment samples
+    start at the speech onset and hide the pre-onset audio the VAD clips.
+    Unconsumed raw audio is bounded by max_speech_duration (segments
+    force-end) plus one end_silence gap: long dictation sessions never
+    accumulate audio here, and it exists only in memory."""
+
+    def __init__(self, end_silence_s: float, threshold: float = 0.5,
+                 min_speech_duration: float = 0.25,
+                 max_speech_duration: float = 15.0) -> None:
+        self.end_silence_s = end_silence_s
+        self._cfg = (threshold, min_speech_duration, max_speech_duration)
+        self._det = None
+        self._built_end: float | None = None
+        self.reset()
+
+    def reset(self) -> None:
+        """Fresh streaming state for one live session (the daemon calls this
+        on press; the previous session's tail is gone with the state). The
+        sherpa detector is reset in place when end_silence_s is unchanged —
+        the instance the daemon built at startup stays warm across sessions —
+        and rebuilt when it changed (sherpa fixes min_silence_duration at
+        construction, and the TOML may differ between sessions)."""
+        if self._det is None or self._built_end != self.end_silence_s:
+            threshold, min_speech, max_speech = self._cfg
+            self._det = _build_detector(threshold, self.end_silence_s,
+                                        min_speech, max_speech)
+            self._built_end = self.end_silence_s
+        else:
+            self._det.reset()
+        self._raw = bytearray()  # samples no popped segment has claimed
+        self._consumed = 0       # absolute sample index of _raw[0]
+        self._part = b""         # trailing bytes that did not fill a WINDOW
+
+    def feed(self, frame: bytes) -> list[list[float]]:
+        """s16le frame (any length) -> the segments this frame completed, in
+        speech order, each a PAD_S-padded 16 kHz float list ready for
+        transcribe(). Empty list: the current utterance is still open."""
+        self._raw.extend(frame)
+        buf = self._part + frame
+        end = len(buf) - len(buf) % (WINDOW * 2)
+        self._part = buf[end:]
+        for i in range(0, end, WINDOW * 2):
+            self._det.accept_waveform(pcm_float(buf[i:i + WINDOW * 2]))
+        return self._pop()
+
+    def flush(self) -> list[float]:
+        """Session end (release): complete an in-progress segment as if
+        silence had closed it and return the remaining tail (may be empty) —
+        the dictation that was mid-sentence when the user stopped the session.
+        The caller enqueues it like any completed segment."""
+        self._det.flush()
+        return [x for seg in self._pop() for x in seg]  # straight concat, trim() rule
+
+    def close(self) -> None:
+        """Session end (release/teardown): drop this class's audio copy and
+        the detector's segment ring right away — not left sitting in there
+        until the next reset() — while the loaded model stays warm for the
+        next session. Calling feed()/flush() after close() is a caller bug."""
+        if self._det is not None:
+            self._det.reset()
+        self._raw = bytearray()
+        self._consumed = 0
+        self._part = b""
+
+    def _pop(self) -> list[list[float]]:
+        """Drain completed sherpa segments; seg.start is the session-absolute
+        sample index, so the pad comes from _raw exactly as Vad.trim slices
+        it. Raw audio older than the padding horizon is dropped per pop —
+        the segment force-end keeps the kept region to seconds of audio."""
+        pad = int(PAD_S * SAMPLE_RATE)
+        out: list[list[float]] = []
+        while not self._det.empty():
+            seg = self._det.front
+            total = self._consumed + len(self._raw) // 2
+            lo = max(self._consumed, int(seg.start) - pad)
+            hi = min(total, int(seg.start) + len(seg.samples) + pad)
+            a, b = (lo - self._consumed) * 2, (hi - self._consumed) * 2
+            if a < b:
+                out.append(pcm_float(bytes(self._raw[a:b])))
+            del self._raw[:b]
+            self._consumed = hi
+            self._det.pop()
+        return out

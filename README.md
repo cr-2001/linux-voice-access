@@ -4,8 +4,8 @@ Local, offline, FOSS voice control for the desktop: exact-phrase commands (`over
 `page down`, `desktop next`), dictation with a personal glossary tier, hot-mic mode —
 CPU-only, zero privilege on X11, no LLM in the execution path, transcripts never persisted.
 
-**Status: research complete, design locked, pre-code.** First milestone = B1 on-box
-benchmark (see `bench/README.md`); the daemon follows.
+**Status: B1 benchmark done, B2 daemon (PTT dictation) shipped — live dictation
+since HS-76.5. Command lane + hot-mic = B3 (see `docs/DESIGN.md` §Milestones).**
 
 ## Design (normative)
 
@@ -29,7 +29,8 @@ benchmark (see `bench/README.md`); the daemon follows.
 |---|---|
 | `bench/` | B1 on-box benchmark protocol + scripts (first code) |
 | `docs/` | DESIGN.md (spec), decisions |
-| `src/voicectl/` | daemon package (added at B2) |
+| `src/voicectl/` | daemon package (B2) |
+| `tests/` | headless proofs, plain scripts run with the repo venv |
 
 
 ## Quickstart (B1 — owner runs on the host)
@@ -46,6 +47,32 @@ python bench_grammar_ab.py                      # Vosk vs sherpa KWS
 ```
 
 Fill `bench/results/*.md`, write `DECISION.md` — that gates B2 (daemon MVP).
+
+## Usage (B2 daemon — owner runs on the host)
+
+```bash
+cd ~/src/voicectl
+.venv/bin/python -m voicectl.daemon            # profile from voicectl.toml
+```
+
+Press the PTT key (`[ptt].key`, default Pause) and talk: each utterance is
+transcribed and pasted into the focused app the moment you stop speaking
+(live segment-wise dictation, HS-76.5) — no keypress per sentence, so one
+session can carry a whole paragraph. The second press (toggle mode) or the
+key release (hold mode) flushes a mid-sentence tail and returns to idle.
+The tray shows the live capture state; its kill switch mutes the mic.
+
+- `[ptt] live = true` (default): segment-wise pasting. `false` (or
+  `--no-live`) restores the original one-clip-per-session path: capture
+  until release, one paste, 15 s cap.
+- `[ptt] end_silence_s = 1.5` (clamped 0.8–3.0): the trailing silence that
+  closes an utterance. Lower pastes faster but splits sentences on thinking
+  pauses; higher waits longer for the next word.
+- Degraded boxes (no xclip/DISPLAY) print transcripts to a TTY instead of
+  pasting; transcripts are never logged or persisted either way.
+
+Tests: `.venv/bin/python tests/test_live.py` — the live pipeline proven
+headless (synthetic PCM + fakes for mic/X/sherpa; no framework).
 
 ## Ground rules (see AGENTS.md)
 

@@ -48,7 +48,26 @@ threads = 4
 # Read by voicectl.ptt.ptt_mode; override per run with `--mode` on voicectl.ptt
 # or voicectl.daemon. An unknown value fails at startup — which press opens the
 # mic is a safety behaviour, so a typo is never silently ignored.
-# mode = "hold"
+ mode = "toggle"
+
+# Live segment-wise dictation (HS-76.5): true (default) — one press opens an
+# open-ended capture, and EACH utterance is transcribed and pasted the moment
+# you stop speaking, so a single toggle session carries a whole paragraph;
+# key presses only start and end the session. false = the original path: one
+# clip per session, captured until release, then a single paste (the 15 s cap
+# applies again). Read by voicectl.ptt.ptt_live; force off per run with
+# `--no-live` on voicectl.daemon. A non-boolean fails at startup — same rule
+# as mode.
+# live = true
+
+# Trailing silence (seconds) that ends a live segment and sends it to be
+# transcribed and pasted. Clamped to 0.8..3.0: below ~0.8 s a thinking pause
+# inside a sentence cuts the utterance in half (conversational endpointers at
+# ~800 ms are too eager for dictation), and production cloud dictation points
+# higher — Soniox's default max-endpoint-delay is 2000 ms — so the Soniox
+# figure bounds comfortable territory while 3.0 s bounds the wait for the
+# last paste after release. Read by voicectl.ptt.ptt_end_silence_s.
+# end_silence_s = 1.5
 
 [exec]
 # Executor knobs (DESIGN.md pipeline 6). Read by voicectl.daemon.

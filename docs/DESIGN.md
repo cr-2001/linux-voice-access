@@ -23,9 +23,14 @@ in-process behind the `transcribe` boundary (B1 measured 1 s cold — no subproc
    **hot-mic** (owner-chosen primary; quiet room): mic live, Silero VAD v5 gates
    utterances (≈0.8 s trailing silence, 60 s cap); dictation behind a spoken wake
    prefix; commands matched on the grammar lane.
-2. **Capture:** `pw-record` → 16 kHz mono s16le → tmpfs, hard caps, never persisted.
+2. **Capture:** `pw-record` → 16 kHz mono s16le. Non-live: tmpfs wav, hard caps,
+   never persisted. Live (HS-76.5, `[ptt] live` default): stdout pipe, no file at
+   all, session length unbounded.
 3. **Segment:** VAD segments 5–15 s (long audio = segment+stitch; unsegmented
-   >15 s passes degrade).
+   >15 s passes degrade). Live mode: streaming Silero segmentation — an utterance
+   closes after `[ptt] end_silence_s` (1.5 s default, clamp 0.8–3.0) of trailing
+   silence and goes straight to ASR+paste (one ordered paste worker); 15 s =
+   per-segment force-end. Release only flushes the tail.
 4. **ASR server:** resident in the daemon process (warm `get_engine()` at start),
    engines behind one `transcribe(wav|raw16k) -> text` boundary
    (`src/voicectl/stt/`, shipped 2026-11-23; profiles in `voicectl.toml`):
@@ -92,3 +97,9 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   KWS command lane (Vosk A/B cancelled by owner ruling); boundary shipped
   (`src/voicectl/stt/`, resident in-daemon, profiles + pinning); B4 streaming noted
   as `stream()` entry on the same registry.
+- 2026-11-23: HS-76.5 live segment-wise dictation shipped (`[ptt] live` = true
+  default, `end_silence_s` 1.5 s clamp 0.8–3.0): pw-record stdout pipe + streaming
+  StreamVad (`src/voicectl/vad.py`), per-segment paste worker in speech order,
+  release = tail flush; the 15 s cap becomes the per-segment force-end, sessions
+  unbounded. `live = false` keeps the pre-HS-76.5 clip-per-session path.
+  Proof: `tests/test_live.py` (headless, synthetic PCM).
