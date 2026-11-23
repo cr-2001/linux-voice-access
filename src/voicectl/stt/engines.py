@@ -1,0 +1,268 @@
+"""engines.py — the STT boundary (HS-76.4): engine-agnostic transcribe() + adapters.
+
+B2 daemon code must never touch vosk / faster-whisper / sherpa-onnx APIs; it imports
+voicectl.stt only. Every third-party engine import is lazy (inside load()), so
+`import voicectl.stt` needs nothing beyond the stdlib even without the extras.
+
+Engine set follows bench/results/DECISION.md: parakeet-unified-en is the tier-1 lane,
+whisper is the optional glossary pass, vosk the lightweight command-grammar option.
+moonshine and tdt-v3-multilingual were benchmarked and rejected — no profiles for them.
+KWS is out of scope here (HS-76.2).
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Union
+
+SAMPLE_RATE = 16000
+
+# A transcribe() source is either a wav file or raw PCM already at the mic rate:
+# (sample_rate:int, samples:list[float] normalized to [-1, 1)).
+Source = Union[str, Path, tuple[int, list[float]]]
+
+# Repo root: src/voicectl/stt/engines.py -> parents[3].
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def resolve_offload() -> Path:
+    """Root holding models/ and cache/. Same rule as bench_asr.py: the host path lives
+    under agent-models/; the container bind exposes the same subvol as /offload/voicectl."""
+    default = ("/run/media/<user>/offload/agent-models/voicectl" if Path("/run/media/<user>/offload").exists()
+               else "/offload/voicectl")
+    return Path(os.environ.get("VOICECTL_OFFLOAD", default))
+
+
+def pcm_float(raw: bytes) -> list[float]:
+    """int16 PCM bytes -> normalized float list (what every engine API wants)."""
+    import array
+    return [x / 32768.0 for x in array.array("h", raw)]
+
+
+def pcm_int16(samples: list[float]) -> bytes:
+    """float list -> int16 PCM bytes (the one API needing ints: vosk AcceptWaveform)."""
+    import array
+    return array.array("h", (max(-32768, min(32767, int(round(x * 32768.0))))
+                             for x in samples)).tobytes()
+
+
+def _check_rate(sr: int, what: str) -> None:
+    if sr != SAMPLE_RATE:
+        raise ValueError(f"{what}: {sr} Hz; the stt boundary is 16 kHz — resample first")
+
+
+@dataclass
+class Profile:
+    """The [stt] table of voicectl.toml; the defaults below are the built-in profile."""
+    engine: str = "parakeet"
+    threads: int = 4
+    cpus: list[int] | None = None
+    glossary: Path | None = None
+
+    @property
+    def glossary_text(self) -> str:
+        """Glossary file -> one flat string (one term per line, # comments skipped),
+        same shape as bench/glossary.txt consumed by bench_asr.py."""
+        if self.glossary is None:
+            return ""
+        return " ".join(line.strip() for line in self.glossary.read_text().splitlines()
+                        if line.strip() and not line.strip().startswith("#"))
+
+
+def _abs_path(value: str, base: Path) -> Path:
+    p = Path(value).expanduser()
+    return p if p.is_absolute() else (base / p).resolve()
+
+
+def load_profile(path: Path | None = None) -> Profile:
+    """Read the [stt] table from TOML (stdlib tomllib). Search order: explicit path,
+    $VOICECTL_CONFIG, repo-root voicectl.toml, built-in defaults. An explicit or
+    env-pointed config that does not exist is an error; the repo default is optional.
+    Relative glossary paths resolve against the config file's directory."""
+    import tomllib
+    env_path = os.environ.get("VOICECTL_CONFIG")
+    if path is None and env_path:
+        path = Path(env_path)
+    required = path is not None
+    cfg = path if path is not None else _REPO_ROOT / "voicectl.toml"
+    if not cfg.is_file():
+        if required:
+            raise FileNotFoundError(f"voicectl config not found: {cfg}")
+        return Profile()
+    with cfg.open("rb") as fh:
+        table = tomllib.load(fh).get("stt", {})
+    glossary = table.get("glossary")
+    return Profile(
+        engine=str(table.get("engine", "parakeet")),
+        threads=int(table.get("threads", 4)),
+        cpus=[int(c) for c in table["cpus"]] if table.get("cpus") else None,
+        glossary=_abs_path(glossary, cfg.parent) if glossary else None,
+    )
+
+
+def pin_threads(profile: Profile) -> None:
+    """Affinity + thread env. Call once, BEFORE get_engine/load: OMP_NUM_THREADS is
+    read when the engine native libs import, so it must be set first (and this module
+    imports no engine libs at module level for exactly that reason). setdefault keeps
+    an operator's pre-set env authoritative; affinity is applied only when cpus is set.
+    Pinning exists because Strata owns other cores (AGENTS.md, host safety)."""
+    os.environ.setdefault("OMP_NUM_THREADS", str(profile.threads))
+    if profile.cpus:
+        os.sched_setaffinity(0, set(profile.cpus))
+
+
+def rss_mib() -> float:
+    """Whole-process peak RSS in MiB (ru_maxrss is KiB on Linux). Same instrument as
+    bench_asr.rss_mb, in MiB for the B2 RAM budget."""
+    import resource
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+
+
+# ---------------- adapters ----------------
+
+class Engine:
+    """Base: load() constructs the resident model; transcribe() is the only hot API."""
+    name = "engine"
+
+    def __init__(self, profile: Profile) -> None:
+        self.profile = profile
+
+    def load(self) -> None:
+        raise NotImplementedError
+
+    def transcribe(self, source: Source) -> str:
+        raise NotImplementedError
+
+    @staticmethod
+    def _check_wav(path: str | Path) -> Path:
+        """Reject non-16 kHz wav up front: a wrong sample rate decoded silently is the
+        classic dictation bug — raise, never emit confident garbage."""
+        import wave
+        p = Path(path)
+        with wave.open(str(p), "rb") as w:
+            sr = w.getframerate()
+        _check_rate(sr, str(p))
+        return p
+
+
+class Vosk(Engine):
+    """vosk-model-small-en-us-0.15: lightweight, offline, no threads knob of its own
+    (threading comes from process env — pin_threads sets OMP_NUM_THREADS before load)."""
+    name = "vosk-small"
+
+    def load(self) -> None:
+        mdir = resolve_offload() / "models/vosk-model-small-en-us-0.15"
+        if not mdir.is_dir():
+            raise FileNotFoundError(f"vosk model missing: {mdir} — run bench/fetch_models.sh")
+        from vosk import Model, SetLogLevel
+        import vosk
+        SetLogLevel(-1)
+        self._K = vosk.KaldiRecognizer
+        self._m = Model(str(mdir))
+
+    def transcribe(self, source: Source) -> str:
+        if isinstance(source, tuple):
+            sr, samples = source
+            _check_rate(sr, "raw pcm")
+            rec = self._K(self._m, sr)
+            rec.AcceptWaveform(pcm_int16(samples))
+        else:
+            self._check_wav(source)
+            import wave
+            rec = self._K(self._m, SAMPLE_RATE)
+            with wave.open(str(source), "rb") as w:
+                while chunk := w.readframes(4000):
+                    rec.AcceptWaveform(chunk)
+        return json.loads(rec.FinalResult())["text"]
+
+
+class Whisper(Engine):
+    """faster-whisper large-v3-turbo int8, CPU only (GPU is Strata's). The optional
+    glossary becomes initial_prompt so rare names survive; we log the term count only
+    (faster-whisper caps prompts at 223 BPE tokens silently — bench measured our
+    glossaries well under that; watch the stderr note if a glossary ever grows huge)."""
+    name = "whisper-turbo-int8"
+
+    def load(self) -> None:
+        root = resolve_offload()
+        os.environ.setdefault("HF_HOME", str(root / "cache/hf"))  # before faster_whisper import
+        if not (root / "cache/hf").is_dir():
+            raise FileNotFoundError(f"whisper HF cache missing: {root / 'cache/hf'} "
+                                    "— run bench/fetch_models.sh")
+        from faster_whisper import WhisperModel
+        self._m = WhisperModel("mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+                               device="cpu", compute_type="int8",
+                               cpu_threads=self.profile.threads,
+                               local_files_only=True)  # pre-staged cache; never fetch mid-run
+        prompt = self.profile.glossary_text or None
+        if prompt:
+            print(f"[voicectl.stt] whisper initial_prompt: {len(prompt.split())} glossary terms",
+                  file=sys.stderr)
+        self._prompt = prompt
+
+    def transcribe(self, source: Source) -> str:
+        if isinstance(source, tuple):
+            sr, samples = source
+            _check_rate(sr, "raw pcm")
+            import numpy as np  # transitive dep of faster-whisper; lazy like the rest
+            audio = np.asarray(samples, dtype=np.float32)
+        else:
+            self._check_wav(source)
+            audio = str(source)
+        segs, _ = self._m.transcribe(audio, vad_filter=True, initial_prompt=self._prompt)
+        return " ".join(s.text for s in segs).strip()
+
+
+class ParakeetEn(Engine):
+    """sherpa-onnx OfflineRecognizer on NVIDIA Parakeet TDT unified-en 0.6B int8
+    (English, punctuation + casing). B1 winner: WER med 0.00, RTF 0.021, ~1 s cold."""
+    name = "parakeet-unified-en-0.6b"
+    dirpat = "models/sherpa-onnx-nemo-parakeet-unified-en*"
+
+    def load(self) -> None:
+        d = next(iter(sorted(resolve_offload().glob(self.dirpat))), None)
+        if d is None:
+            raise FileNotFoundError(f"parakeet model dir missing "
+                                    f"({resolve_offload() / self.dirpat}) — run bench/fetch_models.sh")
+        import sherpa_onnx
+        self._r = sherpa_onnx.OfflineRecognizer.from_transducer(
+            str(d / "encoder.int8.onnx"), str(d / "decoder.int8.onnx"),
+            str(d / "joiner.int8.onnx"), str(d / "tokens.txt"),
+            num_threads=self.profile.threads, provider="cpu",
+            decoding_method="greedy_search", model_type="nemo_transducer")
+
+    def transcribe(self, source: Source) -> str:
+        if isinstance(source, tuple):
+            sr, samples = source
+            _check_rate(sr, "raw pcm")
+        else:
+            import wave
+            self._check_wav(source)
+            with wave.open(str(source), "rb") as w:
+                sr, data = w.getframerate(), w.readframes(w.getnframes())
+            samples = pcm_float(data)
+        s = self._r.create_stream()
+        s.accept_waveform(sr, samples)
+        self._r.decode_stream(s)
+        return s.result.text.strip()
+
+
+ENGINES: dict[str, type[Engine]] = {"parakeet": ParakeetEn, "whisper": Whisper, "vosk": Vosk}
+
+_RESIDENT: dict[str, Engine] = {}
+
+
+def get_engine(name: str, profile: Profile | None = None) -> Engine:
+    """The resident engine for this process: first call builds+loads (parakeet cold
+    load ~1 s — warm it at daemon start), later calls reuse it. The profile is honored
+    on the first call only; a second call with a different profile gets the first one."""
+    if name not in ENGINES:
+        raise KeyError(f"unknown engine {name!r}; known: {', '.join(sorted(ENGINES))}")
+    if name not in _RESIDENT:
+        eng = ENGINES[name](profile or Profile())
+        eng.load()
+        _RESIDENT[name] = eng
+    return _RESIDENT[name]

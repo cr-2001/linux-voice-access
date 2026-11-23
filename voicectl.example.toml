@@ -1,0 +1,29 @@
+# voicectl profile — copy to voicectl.toml (repo root) or point VOICECTL_CONFIG at it.
+# Every value shown is the built-in default; keys left commented stay default.
+# Read by voicectl.stt.load_profile (stdlib tomllib); see src/voicectl/stt/engines.py.
+
+[stt]
+# Recognition engine: parakeet | whisper | vosk.
+# parakeet = sherpa-onnx Parakeet unified-en 0.6B int8 — the B1 winner (bench/results/DECISION.md).
+# whisper  = glossary/second-pass lane only (equal accuracy, ~32x slower).
+# vosk     = lightweight command-grammar option; weak on prose.
+# KWS (keyword spotting) is deliberately not here — it is HS-76.2's lane.
+engine = "parakeet"
+
+# Intra-op threads handed to the engine. This box runs Strata (local LLM server) on the
+# GPU with host-side work too: keep this 4-8 so ASR never starves Strata (AGENTS.md #5).
+threads = 4
+
+# CPU ids to pin the process to (sched_setaffinity), e.g. cpus = [0, 1, 2, 3].
+# Leave unset to let the scheduler decide. Choose ids that do NOT overlap the cores
+# Strata uses (check lscpu / nvidia-smi on the host) — pinning is the agreed mechanism
+# to keep ASR off Strata's cores. Set before the engine loads; OMP_NUM_THREADS is also
+# set from `threads` at that point, and an already-set env value wins.
+# cpus = [0, 1, 2, 3]
+
+# Personal glossary file: one term per line, # comments allowed (see bench/glossary.txt
+# for shape). Currently consumed by the whisper engine only — the terms become the
+# initial_prompt so rare names (tools, hosts, people) survive dictation. Relative
+# paths resolve against this file's directory; ~100-300 terms keeps the prompt well
+# under faster-whisper's silent 223-token prompt cap.
+# glossary = "glossary.txt"
