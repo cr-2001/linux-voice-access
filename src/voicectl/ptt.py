@@ -256,7 +256,7 @@ def _run_ptt(vad: Vad, profile: Profile, args) -> int:
     finally:
         rec = session.pop("rec", None)
         if rec is not None:
-            rec.stop()
+            rec.stop().unlink(missing_ok=True)  # exit mid-utterance: audio must not linger
         ptt.stop()
     return 0
 

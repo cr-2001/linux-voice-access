@@ -51,6 +51,18 @@ DEFAULT_AUDIO_SOURCE = "@DEFAULT_AUDIO_SOURCE@"
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+def emit_transcript(text: str) -> None:
+    """Degraded-mode sink (no clipboard path). DESIGN.md invariant: transcripts
+    are non-logged — but a systemd user unit sends stdout to the journal. So the
+    text goes to a real TTY only; under the unit we log a pointer, never bytes."""
+    if sys.stdout.isatty():
+        print(text)
+    else:
+        print(f"voicectl.daemon: transcript suppressed ({len(text)} chars) — "
+              "stdout is not a TTY (journal); fix the paste path or run in a terminal",
+              file=sys.stderr)
+
+
 def _config_path(config_path: Path | None) -> Path:
     """Config file for the non-[stt] tables, same search order as load_profile."""
     if config_path is not None:
@@ -220,11 +232,10 @@ def run(args) -> int:
                 print(f"voicectl.daemon: pasted {len(text)} chars "
                       f"(clipboard restored after {restore_ms} ms)", file=sys.stderr)
             except (RuntimeError, OSError) as e:
-                print(f"voicectl.daemon: paste failed: {e} — transcript on stdout",
-                      file=sys.stderr)
-                print(text)
+                print(f"voicectl.daemon: paste failed: {e}", file=sys.stderr)
+                emit_transcript(text)
         else:
-            print(text)  # degraded mode: stdout is the only honest sink
+            emit_transcript(text)  # degraded mode sink — tty-only, see helper
         set_state("idle")
 
     ptt = Ptt(key=args.key, mode=args.mode, on_press=press, on_release=release)
@@ -249,7 +260,7 @@ def run(args) -> int:
     finally:  # graceful in every exit path: no orphaned recorder, listener or icon
         rec = session.pop("rec", None)
         if rec is not None:
-            rec.stop()
+            rec.stop().unlink(missing_ok=True)  # mid-utterance exit: audio must not linger
         ptt.stop()
         if tray is not None:
             tray.stop()
