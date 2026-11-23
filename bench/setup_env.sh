@@ -33,7 +33,7 @@ source "$REPO/.venv/bin/activate"
 pip -q install --upgrade pip >/dev/null
 
 FAILED=""
-for p in vosk faster-whisper sherpa-onnx onnxruntime moonshine-voice sentencepiece pypinyin; do
+for p in vosk faster-whisper sherpa-onnx onnxruntime moonshine-voice sentencepiece pypinyin "av<19"; do
   log "pip install $p"
   pip -q install "$p" || FAILED="$FAILED $p"
 done

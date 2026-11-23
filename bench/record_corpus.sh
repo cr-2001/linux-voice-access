@@ -25,8 +25,11 @@ import sys, wave
 w = wave.open(sys.argv[1]); print(f"{w.getnframes()/w.getframerate():.1f}")
 WAVEOF
 }
-rec() { # rec DEST [expected-text] — Enter starts, Enter stops
+rec() { # rec DEST [expected-text] — Enter starts, Enter stops; existing take is kept
   local dest="$1" text="${2:-}"
+  if [ -s "$dest" ] && [ "$(dur "$dest")" != "0."* ]; then
+    log "exists $(dur "$dest")s -> skip (rm $(basename "$dest") to redo): $dest"; return
+  fi
   log "READY -> Enter to speak (hard cap 15 s)"
   pause
   pw-record --rate=16000 --channels=1 "$dest" & local pid=$!
@@ -52,12 +55,16 @@ done < <(grep -v '^#' "$UTTER" | grep -v '^[[:space:]]*$')
 
 PASS="$BENCH_DIR/long_passage.txt"
 if [ -s "$PASS" ]; then
-  log "continuous read-aloud (~60 s) — read the passage naturally, pauses ok:"
-  sed 's/^/    > /' "$PASS" >&2
-  log "Enter to START reading (stops itself at 65 s)"; pause
-  timeout 65 pw-record --rate=16000 --channels=1 "$CORPUS/long.wav" || true
+  if [ -s "$CORPUS/long.wav" ] && [ "$(dur "$CORPUS/long.wav")" != "0."* ]; then
+    log "long.wav exists $(dur "$CORPUS/long.wav")s -> skip (rm to redo)"
+  else
+    log "continuous read-aloud (~60 s) — read the passage naturally, pauses ok:"
+    sed 's/^/    > /' "$PASS" >&2
+    log "Enter to START reading (stops itself at 65 s)"; pause
+    timeout 65 pw-record --rate=16000 --channels=1 "$CORPUS/long.wav" || true
+    log "  $(dur "$CORPUS/long.wav")s recorded"
+  fi
   cp "$PASS" "$CORPUS/long.txt"   # ground truth = the passage as written
-  log "  $(dur "$CORPUS/long.wav")s recorded"
 else
   log "long_passage.txt missing — skipping long take"
 fi
@@ -78,13 +85,17 @@ out = pathlib.Path(sys.argv[2])
 for n, row in enumerate(cmds.get("commands", [])):
     phrase = row["phrase"]
     for rep in range(10):
+        dest = out / f"cmd{n:02d}_{rep:02d}.wav"
+        if dest.exists() and dest.stat().st_size > 16000:  # >0.5 s of 16k mono
+            print(f"exists -> skip (delete to redo): {dest.name}", flush=True)
+            continue
         pause(f">>> say: {phrase}  [{rep+1}/10]  (Enter to START)")
         p = subprocess.Popen(["pw-record", "--rate=16000", "--channels=1",
-                              str(out / f"cmd{n:02d}_{rep:02d}.wav")])
+                              str(dest)])
         time.sleep(0.3)
         pause("    REC -> go ahead. Enter to STOP.")
         p.send_signal(2); p.wait()
-        (out / f"cmd{n:02d}_{rep:02d}.txt").write_text(phrase + "\n")
+        dest.with_suffix(".txt").write_text(phrase + "\n")
 PYEOF
 fi
 
