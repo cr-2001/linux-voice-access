@@ -48,7 +48,8 @@ from typing import Callable
 from .capture import Recorder, next_wav, tmpfs_dir
 from .ptt import MODES, Ptt, ptt_end_silence_s, ptt_key, ptt_live, ptt_mode
 from .stt.engines import ENGINES, SAMPLE_RATE, get_engine, load_profile, pin_threads, rss_mib
-from .text import RESTORE_MS, available as paste_available, paste_text
+from .text import (PASTE_KEYS, PASTE_KEYS_BY_CLASS, RESTORE_MS,
+                   available as paste_available, parse_chord, paste_text)
 from .vad import StreamVad, Vad
 
 CAP_S = 15.0   # non-live: Recorder wall-clock cap, same budget as the VAD
@@ -328,6 +329,37 @@ def exec_restore_ms(config_path: Path | None = None) -> int:
     return int(table.get("restore_ms", RESTORE_MS))
 
 
+def exec_paste_keys(config_path: Path | None = None) -> tuple[str, dict[str, str]]:
+    """[exec] paste_keys + [exec].paste_keys_by_class: the global paste chord
+    and per-app overrides keyed by WM_CLASS class, merged over the text
+    executor's built-ins (PASTE_KEYS / PASTE_KEYS_BY_CLASS). Every value is
+    parse-validated here — a chord typo fails at startup like a [ptt] one,
+    not silently mid-dictation. Returns (chord, overrides)."""
+    cfg = _config_path(config_path)
+    table: dict = {}
+    if cfg.is_file():
+        with cfg.open("rb") as fh:
+            table = tomllib.load(fh).get("exec", {})
+    chord = str(table.get("paste_keys", PASTE_KEYS))
+    user = table.get("paste_keys_by_class", {})
+    if not isinstance(user, dict):
+        raise ValueError("[exec].paste_keys_by_class must be a table of "
+                         'class = "chord" entries')
+    overrides = dict(PASTE_KEYS_BY_CLASS)
+    for cls, spec in user.items():
+        overrides[str(cls).lower()] = str(spec)
+    try:
+        parse_chord(chord)
+    except ValueError as e:
+        raise ValueError(f"[exec].paste_keys: {e}") from e
+    for cls, spec in overrides.items():
+        try:
+            parse_chord(spec)
+        except ValueError as e:
+            raise ValueError(f"[exec].paste_keys_by_class.{cls}: {e}") from e
+    return chord, overrides
+
+
 def _flat(msg: object) -> str:
     """One log line per warning: pynput's X diagnostic spans several lines, and a
     multi-line entry buries every line after its own first."""
@@ -394,6 +426,10 @@ def run(args) -> int:
     pin_threads(profile)  # before any engine/VAD native lib import (OMP ordering)
     startup_diagnostics()  # before any warm/press path can fail
     restore_ms = args.restore_ms if args.restore_ms is not None else exec_restore_ms(args.config)
+    # main() validates these at startup; getattr keeps hand-built Namespaces
+    # (probes, tools) working with the executor's own defaults.
+    paste_keys = getattr(args, "paste_keys", PASTE_KEYS)
+    paste_keys_by_class = getattr(args, "paste_keys_by_class", PASTE_KEYS_BY_CLASS)
 
     try:  # warm now, not on the first utterance (DESIGN §4)
         eng = get_engine(profile.engine, profile)
@@ -472,7 +508,8 @@ def run(args) -> int:
     # mode routes the worker to the emit sink, like the non-live path does.
     if can_paste:
         def do_paste(text: str) -> None:
-            paste_text(text, restore_ms=restore_ms)
+            paste_text(text, restore_ms=restore_ms, paste_keys=paste_keys,
+                       paste_keys_by_class=paste_keys_by_class)
     else:
         def do_paste(text: str) -> None:
             raise RuntimeError(why)
@@ -523,7 +560,8 @@ def run(args) -> int:
             return
         if can_paste:
             try:
-                paste_text(text, restore_ms=restore_ms)
+                paste_text(text, restore_ms=restore_ms, paste_keys=paste_keys,
+                           paste_keys_by_class=paste_keys_by_class)
                 print(f"voicectl.daemon: pasted {len(text)} chars "
                       f"(clipboard restored after {restore_ms} ms)", file=sys.stderr)
             except (RuntimeError, OSError) as e:
@@ -595,8 +633,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--engine", choices=sorted(ENGINES),
                     help="engine override (default: profile engine)")
     ap.add_argument("--restore-ms", type=int, metavar="MS",
-                    help=f"clipboard restore delay after Ctrl+V (default: [exec].restore_ms, "
-                         f"else {RESTORE_MS})")
+                    help=f"clipboard restore delay after the paste chord "
+                         f"(default: [exec].restore_ms, else {RESTORE_MS})")
     args = ap.parse_args(argv)
 
     try:
@@ -604,7 +642,8 @@ def main(argv: list[str] | None = None) -> int:
         args.mode = args.mode or ptt_mode(args.config)
         args.live = not args.no_live and ptt_live(args.config)
         args.end_silence_s = ptt_end_silence_s(args.config)
-    except ValueError as e:  # a [ptt] table typo (mode/live/end_silence_s)
+        args.paste_keys, args.paste_keys_by_class = exec_paste_keys(args.config)
+    except ValueError as e:  # a [ptt]/[exec] table typo (mode/live/end_silence_s/chords)
         print(f"voicectl.daemon: {e}", file=sys.stderr)
         return 2
     try:

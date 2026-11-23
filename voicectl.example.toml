@@ -79,3 +79,21 @@ threads = 4
 # lower it for snappy ones (Konsole, Firefox). Default when unset: 750
 # (voicectl.text.RESTORE_MS); override per run with `--restore-ms`.
 # restore_ms = 750
+
+# Paste chord (HS-76.6). The `text` executor pastes by synthesizing this key
+# chord with pynput/XTEST, picking per app: the focused window's WM_CLASS
+# class (second field of `xprop WM_CLASS`, click the window, lower-cased) is
+# looked up in [exec.paste_keys_by_class]; no entry -> paste_keys.
+# Terminals are the reason this exists: Konsole ignores Ctrl+V (it pastes with
+# Ctrl+Shift+V; in a shell Ctrl+V is readline quoted-insert), so dictation
+# silently vanished into Konsole. Built-in defaults: paste_keys = "ctrl+v"
+# and konsole = "ctrl+shift+v" (voicectl.text.PASTE_KEYS_BY_CLASS) — entries
+# here are merged over them, and an entry may also neutralize a built-in
+# (konsole = "ctrl+v"). Chord syntax: modifiers ctrl/shift/alt/meta (super,
+# win, cmd fold into meta) + one key — one character or a pynput Key name
+# (e.g. "shift+insert" for xterm-class terminals). A typo fails at startup.
+# paste_keys = "ctrl+v"
+# [exec.paste_keys_by_class]
+# konsole = "ctrl+shift+v"
+# kitty = "ctrl+shift+v"
+# xterm = "shift+insert"

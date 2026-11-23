@@ -52,8 +52,10 @@ in-process behind the `transcribe` boundary (B1 measured 1 s cold — no subproc
 5. **Router:** exact-phrase match against versioned, sha256-audited TOML map
    (`grammar/`); match → named action; no match → dictation path. No LLM in execution.
 6. **Executors (X11, zero privilege):** `keys` (xdotool; **per-app-class keymaps** —
-   Konsole `Shift+Prior` vs browser `Prior`), `text` (xclip + one synthetic Ctrl+V,
-   clipboard save/restore), `kde` (kglobalaccel `invokeShortcut`, kdotool windows/
+   Konsole `Shift+Prior` vs browser `Prior`), `text` (xclip + one synthetic paste
+   chord, resolved per app by the focused window's WM_CLASS — terminals swallow
+   Ctrl+V, so the built-in table maps Konsole to Ctrl+Shift+V — plus clipboard
+   save/restore), `kde` (kglobalaccel `invokeShortcut`, kdotool windows/
    desktops), `launch` (`systemd-run --user`). v1 verbs: page/scroll, overview, grid
    view, switch window, desktop next/prev, press <key>, launch <app>, media.
 7. **Feedback:** `spd-say` one word / plasma notification.
@@ -103,3 +105,11 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   release = tail flush; the 15 s cap becomes the per-segment force-end, sessions
   unbounded. `live = false` keeps the pre-HS-76.5 clip-per-session path.
   Proof: `tests/test_live.py` (headless, synthetic PCM).
+- 2026-11-23: HS-76.6 paste chord — the `text` executor picks the synthetic
+  paste chord per paste from the focused window's WM_CLASS class
+  (`[exec].paste_keys` global, `[exec].paste_keys_by_class` per-app overrides
+  merged over the built-in seed `konsole = ctrl+shift+v`; terminals ignore
+  Ctrl+V — Konsole silently swallowed dictation). Focus read live with
+  python-xlib (pynput's own X backend; no new package); a failed query or an
+  unknown class degrades to the global Ctrl+V. Chords parse-validated at
+  startup like the [ptt] table. Proof: `tests/test_paste.py` (headless).

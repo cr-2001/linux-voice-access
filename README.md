@@ -16,7 +16,7 @@ since HS-76.5. Command lane + hot-mic = B3 (see `docs/DESIGN.md` §Milestones).*
 - Pipeline: PTT/hot-mic wake → `pw-record` 16 kHz mono tmpfs (VAD-segmented, caps) →
   resident ASR server (engine-swappable behind `transcribe(wav) -> text`) →
   exact-phrase router (versioned TOML, sha256-audited) → executors
-  (`xdotool` / `xclip`+Ctrl+V / `kdotool` / `kglobalaccel` / `systemd-run --user`).
+  (`xdotool` / `xclip`+paste chord / `kdotool` / `kglobalaccel` / `systemd-run --user`).
 - Engines (open weights required): Parakeet TDT 0.6B v3 int8 (prose, #1),
   Moonshine v2 streaming (live partials), whisper.cpp turbo-q5_0 + glossary prompt
   (technical terms), Vosk small dynamic-vocabulary / sherpa-onnx KWS (command lane — A/B TBD).
@@ -68,11 +68,17 @@ The tray shows the live capture state; its kill switch mutes the mic.
 - `[ptt] end_silence_s = 1.5` (clamped 0.8–3.0): the trailing silence that
   closes an utterance. Lower pastes faster but splits sentences on thinking
   pauses; higher waits longer for the next word.
+- `[exec] paste_keys = "ctrl+v"` + `[exec].paste_keys_by_class`: the paste
+  chord per app, chosen by the focused window's WM_CLASS (`xprop WM_CLASS`).
+  Terminals ignore Ctrl+V, so Konsole ships mapped to Ctrl+Shift+V; unknown
+  apps keep the default. A chord typo fails at startup.
 - Degraded boxes (no xclip/DISPLAY) print transcripts to a TTY instead of
   pasting; transcripts are never logged or persisted either way.
 
 Tests: `.venv/bin/python tests/test_live.py` — the live pipeline proven
-headless (synthetic PCM + fakes for mic/X/sherpa; no framework).
+headless (synthetic PCM + fakes for mic/X/sherpa; no framework);
+`tests/test_paste.py` — the paste chord (parser, per-app resolution, event
+sequence, config merge) proven without X.
 
 ## Ground rules (see AGENTS.md)
 

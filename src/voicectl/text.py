@@ -4,11 +4,17 @@ transcript into the focused app.
 Mechanism (X11, zero privilege — AGENTS.md #4): save both selections with
 `xclip -o`, hand the new text to CLIPBOARD with `xclip -i -r` (the retaining
 fork outlives this call, so the app can still fetch the text when it services
-the paste), synthesize one Ctrl+V through pynput's XTEST backend, wait
+the paste), synthesize one paste chord through pynput's XTEST backend, wait
 restore_ms, then put the saved selections back. Save/restore is a safety
 invariant: dictation must not silently eat what the user copied earlier.
 
-Only CLIPBOARD is written, because Ctrl+V pastes CLIPBOARD. PRIMARY
+The chord is per-app (HS-76.6): terminals ignore Ctrl+V (Konsole pastes with
+Ctrl+Shift+V; in a shell Ctrl+V is readline quoted-insert), so the class half
+of the focused window's WM_CLASS picks an override from paste_keys_by_class
+— else the global paste_keys. Defaults ship built-in; `[exec]` in
+voicectl.toml configures both.
+
+Only CLIPBOARD is written, because the paste chords paste CLIPBOARD. PRIMARY
 (middle-click) is only ever read and restored: an app may claim PRIMARY while
 handling the paste, and the user's middle-click contents must survive that.
 If CLIPBOARD held nothing before, the transcript is left in it — the user can
@@ -27,8 +33,130 @@ import subprocess
 import sys
 import time
 
-RESTORE_MS = 750  # Ctrl+V -> selection restore; the app must fetch first
+RESTORE_MS = 750  # chord -> selection restore; the app must fetch first
 _XCLIP_TIMEOUT_S = 3.0  # a wedged selection owner must not wedge us
+
+# Paste chord (HS-76.6). Global default + built-in per-app overrides keyed by
+# the WM_CLASS *class* (second field of `xprop WM_CLASS`, lower-cased). Konsole
+# is seeded from the B2-acceptance diagnosis: Ctrl+V is unmapped there, so a
+# dictation paste silently vanished; unknown apps keep the Ctrl+V default.
+PASTE_KEYS = "ctrl+v"
+PASTE_KEYS_BY_CLASS: dict[str, str] = {"konsole": "ctrl+shift+v"}
+
+# Canonical modifier order for sending (press in this order, release reversed)
+# and the names/aliases a chord spec may use for them.
+_MOD_ORDER = ("ctrl", "shift", "alt", "meta")
+_MOD_ALIASES = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift",
+                "alt": "alt", "option": "alt",
+                "meta": "meta", "super": "meta", "win": "meta", "cmd": "meta"}
+# pynput Key member candidates per canonical modifier (platform-safe names:
+# XORG exposes Super/Meta as super_l/meta_l and cmd; ctrl/shift/alt are
+# universal members).
+_KEY_ALIASES = {"ctrl": ("ctrl", "ctrl_l"), "shift": ("shift", "shift_l"),
+                "alt": ("alt", "alt_l"),
+                "meta": ("cmd", "super_l", "meta_l")}
+
+
+def parse_chord(spec: str) -> tuple[tuple[str, ...], str]:
+    """`'ctrl+shift+v'` -> `(('ctrl', 'shift'), 'v')`, canonical order.
+
+    Strict like the [ptt] table: a typo raises ValueError at startup, it is
+    never silently ignored — which keys land in which app is a safety
+    behaviour. The key token is one printable character or one pynput Key
+    attribute name (`insert` for an xterm-class terminal). Modifiers accept
+    the aliases in _MOD_ALIASES and are de-duplicated."""
+    parts = [p.strip().lower() for p in spec.split("+")]
+    if not spec.strip() or any(p == "" for p in parts):
+        raise ValueError(f"chord {spec!r}: empty token (expected e.g. 'ctrl+shift+v')")
+    *mods, key = parts
+    if key in _MOD_ALIASES:
+        raise ValueError(f"chord {spec!r}: only modifiers, no key to press")
+    canon: list[str] = []
+    for m in mods:
+        c = _MOD_ALIASES.get(m)
+        if c is None:
+            raise ValueError(f"chord {spec!r}: unknown modifier {m!r} "
+                             "(known: ctrl, shift, alt, meta/super/win)")
+        if c not in canon:
+            canon.append(c)
+    if len(key) == 1:
+        if not key.isprintable():
+            raise ValueError(f"chord {spec!r}: key token not printable")
+    elif not (key[0].isalpha() and key.replace("_", "").isalnum()):
+        raise ValueError(f"chord {spec!r}: key token {key!r} must be one character "
+                         "or one pynput Key attribute name (e.g. 'insert')")
+    return tuple(m for m in _MOD_ORDER if m in canon), key
+
+
+def chord_for_app(app_class: str | None,
+                  paste_keys: str = PASTE_KEYS,
+                  paste_keys_by_class: dict[str, str] = PASTE_KEYS_BY_CLASS) -> str:
+    """The chord for the focused app: per-class override if its WM_CLASS class
+    is in the table, else the global default. Matching is lower-case both
+    ways; an app whose class is unknown gets the default, never a guess."""
+    if app_class:
+        hit = paste_keys_by_class.get(app_class.lower())
+        if hit:
+            return hit
+    return paste_keys
+
+
+_focused_warned = False  # one stderr note per process, not one per utterance
+
+
+def focused_window_class() -> str | None:
+    """WM_CLASS class (lower-cased) of the window that would receive the
+    synthetic chord, or None when it cannot be determined. Queried live at
+    every paste because focus moves between utterances; python-xlib is used
+    because pynput already depends on it — no new host package.
+
+    Tries X input focus first (exactly what XTEST feeds), then
+    _NET_ACTIVE_WINDOW (the WM's answer; covers edge cases where the focus
+    window is an input-only frame without WM_CLASS semantics we want). Never
+    raises: a failed query degrades to the global default chord, which is
+    right for the majority of apps, and says so once."""
+    global _focused_warned
+
+    def degraded(why: str) -> None:
+        global _focused_warned
+        if not _focused_warned:
+            _focused_warned = True
+            print(f"voicectl.text: cannot read the focused window class ({why}) — "
+                  "using the default paste chord for every app "
+                  "(logged once per run)", file=sys.stderr)
+
+    try:
+        from Xlib import X, display  # lazy: headless import purity, like pynput
+    except ImportError:
+        degraded("python-xlib not installed")
+        return None
+    try:
+        d = display.Display()
+    except Exception as e:
+        degraded(f"no X connection: {e.__class__.__name__}")
+        return None
+    try:
+        wm_class = None
+        try:
+            wm_class = d.get_input_focus().focus.get_wm_class()
+        except Exception:
+            pass  # PointerRoot (no focus window) or an error event from X
+        if wm_class is None:
+            try:
+                atom = d.intern_atom("_NET_ACTIVE_WINDOW")
+                prop = d.screen().root.get_full_property(atom, X.AnyPropertyType)
+                if prop and len(prop.value):
+                    win = d.create_resource_object("window", prop.value[0])
+                    wm_class = win.get_wm_class()
+            except Exception:
+                pass
+        if wm_class is None:
+            degraded("focused window has no WM_CLASS")
+            return None
+        return wm_class[1].lower()
+    except Exception as e:
+        degraded(f"X query failed: {e.__class__.__name__}")
+        return None
 
 
 def available() -> tuple[bool, str]:
@@ -93,36 +221,69 @@ def _write_selection(selection: str, payload: bytes) -> None:
         raise RuntimeError(f"xclip -i -selection {selection} exited {proc.returncode}")
 
 
-def _send_ctrl_v() -> None:
-    """One synthetic Ctrl+V: pynput's XTEST backend injects a real key event for
-    the focused window. Passive-safe like the PTT listener — no grab, no key is
-    swallowed for anyone else."""
+def _send_chord(mods: tuple[str, ...], key: str, controller=None,
+                keymod=None) -> None:
+    """Synthesize one chord: press modifiers (canonical order), tap the key,
+    release modifiers in reverse. pynput's XTEST backend injects real key
+    events for the focused window. Passive-safe like the PTT listener — no
+    grab, no key is swallowed for anyone else.
+
+    `controller`/`keymod` are the headless test seam: with them injected, no
+    pynput import happens (tests assert the exact press/tap/release event
+    sequence against a recorder)."""
+    if controller is None:
+        try:
+            from pynput import keyboard  # lazy: keeps module import headless-clean
+        except ImportError as e:  # no X connection / package missing
+            raise RuntimeError(f"pynput unavailable for the paste chord: {e}") from e
+        controller, keymod = keyboard.Controller(), keyboard.Key
+    held = []
     try:
-        from pynput import keyboard  # lazy: keeps module import headless-clean
-    except ImportError as e:  # no X connection / package missing
-        raise RuntimeError(f"pynput unavailable for Ctrl+V: {e}") from e
-    ctrl = keyboard.Controller()
-    ctrl.press(keyboard.Key.ctrl)
-    try:
-        ctrl.tap("v")
+        for m in mods:
+            member = None
+            for alias in _KEY_ALIASES.get(m, (m,)):
+                member = getattr(keymod, alias, None) if keymod is not None else m
+                if member is not None:
+                    break
+            if member is None:
+                raise RuntimeError(
+                    f"pynput has no {m!r} modifier (tried {_KEY_ALIASES.get(m, (m,))})")
+            controller.press(member)
+            held.append(member)
+        if keymod is not None and len(key) != 1:
+            member = getattr(keymod, key, None)
+            if member is None:
+                raise RuntimeError(f"pynput has no key {key!r} for the paste chord")
+            controller.tap(member)
+        else:
+            controller.tap(key)
     finally:
-        ctrl.release(keyboard.Key.ctrl)
+        for member in reversed(held):
+            controller.release(member)
 
 
-def paste_text(text: str, restore_ms: int = RESTORE_MS) -> None:
-    """Type `text` into the focused app via clipboard + Ctrl+V.
+def paste_text(text: str, restore_ms: int = RESTORE_MS,
+               paste_keys: str = PASTE_KEYS,
+               paste_keys_by_class: dict[str, str] = PASTE_KEYS_BY_CLASS) -> None:
+    """Type `text` into the focused app via clipboard + paste chord.
 
-    Order matters: read CLIPBOARD, read PRIMARY, set CLIPBOARD, Ctrl+V, wait
+    Order matters: pick the chord for the focused window's class (a terminal
+    like Konsole needs Ctrl+Shift+V — Ctrl+V is silently swallowed there),
+    read CLIPBOARD, read PRIMARY, set CLIPBOARD, send the chord, wait
     restore_ms (the app fetches the selection during that window), restore.
+    An unparseable chord raises before anything is touched — a bad
+    [exec] value must not swap the clipboard on its way out.
     Raises RuntimeError naming what is missing (xclip, DISPLAY, pynput) rather
     than failing silently — a dictation that did not land must be visible."""
     ok, why = available()
     if not ok:
         raise RuntimeError(f"cannot paste: {why}")
+    mods, key = parse_chord(chord_for_app(focused_window_class(),
+                                          paste_keys, paste_keys_by_class))
     clipboard = _read_selection("clipboard")
     primary = _read_selection("primary")
     _write_selection("clipboard", text.encode())
-    _send_ctrl_v()
+    _send_chord(mods, key)
     if restore_ms > 0:
         time.sleep(restore_ms / 1000.0)
     if clipboard is not None:
