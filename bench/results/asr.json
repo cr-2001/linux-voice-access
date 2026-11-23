@@ -1,0 +1,1146 @@
+{
+ "summary": {
+  "vosk-small": {
+   "cold_s": 0.34,
+   "rtf_med": 0.0957,
+   "rtf_p95": 0.1661,
+   "secs_med": 0.664,
+   "wer_med": 0.3846,
+   "rss_mb": 207.5,
+   "note": "",
+   "wer_mean": 0.3619
+  },
+  "whisper-turbo-int8": {
+   "cold_s": 1.07,
+   "rtf_med": 0.6773,
+   "rtf_p95": 1.055,
+   "secs_med": 4.35,
+   "wer_med": 0.0714,
+   "rss_mb": 2024.7,
+   "note": "glossary prompt = 150 BPE tokens",
+   "wer_mean": 0.0872
+  },
+  "parakeet-tdt-v3-int8": {
+   "cold_s": 1.05,
+   "rtf_med": 0.0203,
+   "rtf_p95": 0.0218,
+   "secs_med": 0.132,
+   "wer_med": 0.0833,
+   "rss_mb": 2024.7,
+   "note": "",
+   "wer_mean": 0.1515
+  },
+  "parakeet-unified-en-0.6b": {
+   "cold_s": 1.05,
+   "rtf_med": 0.0214,
+   "rtf_p95": 0.0228,
+   "secs_med": 0.141,
+   "wer_med": 0.0,
+   "rss_mb": 2024.7,
+   "note": "",
+   "wer_mean": 0.0865
+  },
+  "moonshine-streaming-small": {
+   "cold_s": 25.2,
+   "rtf_med": 0.066,
+   "rtf_p95": 0.0725,
+   "secs_med": 0.431,
+   "wer_med": 0.1538,
+   "rss_mb": 2024.7,
+   "note": "",
+   "wer_mean": 0.2087
+  },
+  "moonshine-streaming-medium": {
+   "cold_s": 46.8,
+   "rtf_med": 0.0877,
+   "rtf_p95": 0.1074,
+   "secs_med": 0.571,
+   "wer_med": 0.1538,
+   "rss_mb": 2035.1,
+   "note": "",
+   "wer_mean": 0.19
+  }
+ },
+ "rows": [
+  {
+   "engine": "vosk-small",
+   "utt": "u01.wav",
+   "secs": 6.29,
+   "t": 0.927,
+   "rtf": 0.1474,
+   "wer": 0.1875,
+   "ref": "Quick note for later: the kitchen shelf needs a label and the invoice is due Friday.",
+   "hyp": "quick note for later the kitchen shelf needs a label and the invoices do friday"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u02.wav",
+   "secs": 5.05,
+   "t": 0.84,
+   "rtf": 0.1661,
+   "wer": 0.0769,
+   "ref": "Reminder to call the clinic on Monday morning about the new prescription refill.",
+   "hyp": "reminder to call the clinic on monday morning about the new prescription refilled"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u03.wav",
+   "secs": 5.03,
+   "t": 0.954,
+   "rtf": 0.1895,
+   "wer": 0.0667,
+   "ref": "The weather forecast says rain overnight, so the bikes need to move into the shed.",
+   "hyp": "the weather forecast says rain overnight so that bikes need to move into the shed"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u04.wav",
+   "secs": 6.91,
+   "t": 0.789,
+   "rtf": 0.1141,
+   "wer": 0.3077,
+   "ref": "Draft a paragraph about why we chose btrfs subvolumes for the backup strategy.",
+   "hyp": "draft a paragraph about why we chose be tfs of volumes for the backup strategy"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u05.wav",
+   "secs": 6.42,
+   "t": 0.631,
+   "rtf": 0.0983,
+   "wer": 0.0833,
+   "ref": "Summarize yesterday's meeting: sprint review moved to Thursday, demo owner is Dana.",
+   "hyp": "summarize yesterday's meeting sprint review me to thursday demo owner is dana"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u06.wav",
+   "secs": 6.97,
+   "t": 0.598,
+   "rtf": 0.0858,
+   "wer": 0.0,
+   "ref": "Add a checklist: milk, oats, dish soap, and batteries for the wireless mouse.",
+   "hyp": "add a checklist milk oats dish soap and batteries for the wireless mouse"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u07.wav",
+   "secs": 6.14,
+   "t": 0.555,
+   "rtf": 0.0904,
+   "wer": 0.3077,
+   "ref": "The story about the lighthouse keeper who collected storm glasses from every port.",
+   "hyp": "the story about the lighthouse keeper he collected star glasses from every for it"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u08.wav",
+   "secs": 6.38,
+   "t": 0.61,
+   "rtf": 0.0957,
+   "wer": 0.2143,
+   "ref": "Explain to a beginner why compost needs nitrogen, carbon, air, and water in balance.",
+   "hyp": "explain to a beginner why a compost needs nitrogen carbon hair and water balance"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u09.wav",
+   "secs": 6.16,
+   "t": 0.532,
+   "rtf": 0.0863,
+   "wer": 0.1333,
+   "ref": "Note for the garage: the pressure washer hose has a crack near the quick connector.",
+   "hyp": "no for the garage the pressure washer has has a crack near the quick connector"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u10.wav",
+   "secs": 8.3,
+   "t": 0.713,
+   "rtf": 0.0859,
+   "wer": 0.4667,
+   "ref": "Recipe tweet: roast the cauliflower at 220 with olive oil, finish with tahini and lemon.",
+   "hyp": "utterance ten recipe tweet roast the cauliflower at to twenty with olive oil finish with to he and limit"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u11.wav",
+   "secs": 5.89,
+   "t": 0.595,
+   "rtf": 0.101,
+   "wer": 0.4286,
+   "ref": "Start Redis and Postgres on separate ports and run the migration against the replica.",
+   "hyp": "start read her purse grass and separate ports and run the migration against a replica"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u12.wav",
+   "secs": 7.46,
+   "t": 0.599,
+   "rtf": 0.0802,
+   "wer": 0.4286,
+   "ref": "Recompile the kernel module for gfx eleven hundred with the HIP runtime from ROCm.",
+   "hyp": "we compile the kernel module for gfx eleven hundred with the hip friend time for raccoon"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u13.wav",
+   "secs": 7.64,
+   "t": 0.67,
+   "rtf": 0.0877,
+   "wer": 0.7692,
+   "ref": "The llama-server process seeps OOMing, check cgroups and systemd journal for kills.",
+   "hyp": "the lama server pray process seeps oh any checks he groups and system d journal of kills"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u14.wav",
+   "secs": 6.46,
+   "t": 0.74,
+   "rtf": 0.1145,
+   "wer": 0.7692,
+   "ref": "Enable zram and tune swappiness, then compare against zswap with the same workload.",
+   "hyp": "enables he ran and ten sloppiness and then compare again see swab at the same workload"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u15.wav",
+   "secs": 11.94,
+   "t": 0.821,
+   "rtf": 0.0687,
+   "wer": 0.8571,
+   "ref": "Patch the CMakeLists to link against hipBLASLt and set the CMAKE_CUDA_ARCHITECTURES flag.",
+   "hyp": "patch the see make lists to like against hit last l t and set the key to make kudo architectures flag"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u16.wav",
+   "secs": 8.28,
+   "t": 0.664,
+   "rtf": 0.0803,
+   "wer": 0.6154,
+   "ref": "Run the sherpa onyx recognizer with int8 quantization on four pinned CPU threads.",
+   "hyp": "when the sherpa onyx recognizer with and eight quantitation and four pin cp you threads"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u17.wav",
+   "secs": 6.14,
+   "t": 0.618,
+   "rtf": 0.1006,
+   "wer": 0.3846,
+   "ref": "Benchmark faster-whisper with the initial prompt set to our project glossary terms.",
+   "hyp": "benchmark faster whisper with the initial pram said to her glad project glossary returns"
+  },
+  {
+   "engine": "vosk-small",
+   "utt": "u18.wav",
+   "secs": 7.32,
+   "t": 0.648,
+   "rtf": 0.0885,
+   "wer": 0.4167,
+   "ref": "The PipeWire wpctl command sets the default source for the conference microphone.",
+   "hyp": "the pipe wire wpc t command since the default source for the conference microphone"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u01.wav",
+   "secs": 6.29,
+   "t": 4.728,
+   "rtf": 0.7514,
+   "wer": 0.0,
+   "ref": "Quick note for later: the kitchen shelf needs a label and the invoice is due Friday.",
+   "hyp": "Quick note for later, the kitchen shelf needs a label and the invoice is due Friday"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u02.wav",
+   "secs": 5.05,
+   "t": 6.17,
+   "rtf": 1.2207,
+   "wer": 0.0,
+   "ref": "Reminder to call the clinic on Monday morning about the new prescription refill.",
+   "hyp": "Reminder to call the clinic on Monday morning about the new prescription refill"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u03.wav",
+   "secs": 5.03,
+   "t": 5.31,
+   "rtf": 1.055,
+   "wer": 0.0,
+   "ref": "The weather forecast says rain overnight, so the bikes need to move into the shed.",
+   "hyp": "The weather forecast says rain overnight so the bikes need to move into the shed"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u04.wav",
+   "secs": 6.91,
+   "t": 4.376,
+   "rtf": 0.6333,
+   "wer": 0.0,
+   "ref": "Draft a paragraph about why we chose btrfs subvolumes for the backup strategy.",
+   "hyp": "Draft a paragraph about why we chose btrfs subvolumes for the backup strategy"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u05.wav",
+   "secs": 6.42,
+   "t": 4.348,
+   "rtf": 0.6773,
+   "wer": 0.1667,
+   "ref": "Summarize yesterday's meeting: sprint review moved to Thursday, demo owner is Dana.",
+   "hyp": "Summarize yesterday's meeting Sprint Review Mute to Thursday Demo Hunter is Dana"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u06.wav",
+   "secs": 6.97,
+   "t": 4.35,
+   "rtf": 0.6237,
+   "wer": 0.0,
+   "ref": "Add a checklist: milk, oats, dish soap, and batteries for the wireless mouse.",
+   "hyp": "Add a checklist, milk, oats, dish soap, and batteries for the wireless mouse"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u07.wav",
+   "secs": 6.14,
+   "t": 4.296,
+   "rtf": 0.6994,
+   "wer": 0.1538,
+   "ref": "The story about the lighthouse keeper who collected storm glasses from every port.",
+   "hyp": "The story about the lighthouse keeper who collected starglasses from every port"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u08.wav",
+   "secs": 6.38,
+   "t": 4.375,
+   "rtf": 0.686,
+   "wer": 0.0714,
+   "ref": "Explain to a beginner why compost needs nitrogen, carbon, air, and water in balance.",
+   "hyp": "Explain to a beginner why a compost needs nitrogen, carbon, air, and water in balance."
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u09.wav",
+   "secs": 6.16,
+   "t": 4.314,
+   "rtf": 0.6999,
+   "wer": 0.0,
+   "ref": "Note for the garage: the pressure washer hose has a crack near the quick connector.",
+   "hyp": "Note for the garage the pressure washer hose has a crack near the quick connector"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u10.wav",
+   "secs": 8.3,
+   "t": 4.409,
+   "rtf": 0.5314,
+   "wer": 0.1333,
+   "ref": "Recipe tweet: roast the cauliflower at 220 with olive oil, finish with tahini and lemon.",
+   "hyp": "Utterance 10 Recipe Tweet Roast the cauliflower at 220 with olive oil. Finish with tahini and lemon."
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u11.wav",
+   "secs": 5.89,
+   "t": 4.336,
+   "rtf": 0.7367,
+   "wer": 0.0,
+   "ref": "Start Redis and Postgres on separate ports and run the migration against the replica.",
+   "hyp": "Start Redis and Postgres on separate ports and run the migration against the replica"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u12.wav",
+   "secs": 7.46,
+   "t": 4.407,
+   "rtf": 0.5904,
+   "wer": 0.1429,
+   "ref": "Recompile the kernel module for gfx eleven hundred with the HIP runtime from ROCm.",
+   "hyp": "Recompile the kernel module for GFX 1100 with the HIP Runtime from ROCm"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u13.wav",
+   "secs": 7.64,
+   "t": 4.379,
+   "rtf": 0.5735,
+   "wer": 0.3077,
+   "ref": "The llama-server process seeps OOMing, check cgroups and systemd journal for kills.",
+   "hyp": "The llama-server process seeps OOM-ing, check-see groups, and systemd journal for kills"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u14.wav",
+   "secs": 6.46,
+   "t": 4.256,
+   "rtf": 0.6586,
+   "wer": 0.0769,
+   "ref": "Enable zram and tune swappiness, then compare against zswap with the same workload.",
+   "hyp": "Enable ZRAM and tune swappiness and then compare against Zswap with the same workload"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u15.wav",
+   "secs": 11.94,
+   "t": 4.315,
+   "rtf": 0.3612,
+   "wer": 0.2857,
+   "ref": "Patch the CMakeLists to link against hipBLASLt and set the CMAKE_CUDA_ARCHITECTURES flag.",
+   "hyp": "patch the CMake list to link against hipblastlt and set the CMake CUDA architectures"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u16.wav",
+   "secs": 8.28,
+   "t": 4.312,
+   "rtf": 0.521,
+   "wer": 0.2308,
+   "ref": "Run the sherpa onyx recognizer with int8 quantization on four pinned CPU threads.",
+   "hyp": "Run the Sherpa Onyx recognizer with N8 quantization on 4-pin CPU threads"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u17.wav",
+   "secs": 6.14,
+   "t": 4.26,
+   "rtf": 0.6935,
+   "wer": 0.0,
+   "ref": "Benchmark faster-whisper with the initial prompt set to our project glossary terms.",
+   "hyp": "Benchmark Faster Whisper with the initial prompt set to our project glossary terms"
+  },
+  {
+   "engine": "whisper-turbo-int8",
+   "utt": "u18.wav",
+   "secs": 7.32,
+   "t": 4.285,
+   "rtf": 0.5857,
+   "wer": 0.0,
+   "ref": "The PipeWire wpctl command sets the default source for the conference microphone.",
+   "hyp": "The PipeWire wpctl command sets the default source for the conference microphone."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u01.wav",
+   "secs": 6.29,
+   "t": 0.129,
+   "rtf": 0.0204,
+   "wer": 0.0,
+   "ref": "Quick note for later: the kitchen shelf needs a label and the invoice is due Friday.",
+   "hyp": "Quick note for later. The kitchen shelf needs a label and the invoice is due Friday."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u02.wav",
+   "secs": 5.05,
+   "t": 0.11,
+   "rtf": 0.0218,
+   "wer": 0.0769,
+   "ref": "Reminder to call the clinic on Monday morning about the new prescription refill.",
+   "hyp": "Reminder to call the clinic on Monday about the new prescription refill."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u03.wav",
+   "secs": 5.03,
+   "t": 0.111,
+   "rtf": 0.022,
+   "wer": 0.0,
+   "ref": "The weather forecast says rain overnight, so the bikes need to move into the shed.",
+   "hyp": "The weather forecast says rain overnight, so the bikes need to move into the shed."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u04.wav",
+   "secs": 6.91,
+   "t": 0.144,
+   "rtf": 0.0209,
+   "wer": 0.1538,
+   "ref": "Draft a paragraph about why we chose btrfs subvolumes for the backup strategy.",
+   "hyp": "Draft a paragraph about why we chose BTRF as subvolumes for the backup strategy."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u05.wav",
+   "secs": 6.42,
+   "t": 0.132,
+   "rtf": 0.0206,
+   "wer": 0.0833,
+   "ref": "Summarize yesterday's meeting: sprint review moved to Thursday, demo owner is Dana.",
+   "hyp": "Summarize yesterday's meeting, sprint review move to Thursday, demo owner is Dana."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u06.wav",
+   "secs": 6.97,
+   "t": 0.139,
+   "rtf": 0.02,
+   "wer": 0.0,
+   "ref": "Add a checklist: milk, oats, dish soap, and batteries for the wireless mouse.",
+   "hyp": "Add a checklist milk, oats, dish soap, and batteries for the wireless mouse."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u07.wav",
+   "secs": 6.14,
+   "t": 0.126,
+   "rtf": 0.0205,
+   "wer": 0.0,
+   "ref": "The story about the lighthouse keeper who collected storm glasses from every port.",
+   "hyp": "The story about the lighthouse keeper who collected storm glasses from every port."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u08.wav",
+   "secs": 6.38,
+   "t": 0.129,
+   "rtf": 0.0202,
+   "wer": 0.1429,
+   "ref": "Explain to a beginner why compost needs nitrogen, carbon, air, and water in balance.",
+   "hyp": "Explain to a beginner why a compost needs nitrogen, carbon, air, and water and balance."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u09.wav",
+   "secs": 6.16,
+   "t": 0.125,
+   "rtf": 0.0202,
+   "wer": 0.0,
+   "ref": "Note for the garage: the pressure washer hose has a crack near the quick connector.",
+   "hyp": "Note for the garage the pressure washer hose has a crack near the quick connector."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u10.wav",
+   "secs": 8.3,
+   "t": 0.162,
+   "rtf": 0.0195,
+   "wer": 0.1333,
+   "ref": "Recipe tweet: roast the cauliflower at 220 with olive oil, finish with tahini and lemon.",
+   "hyp": "Utterance 10. Recipe tweet. Roast the cauliflower at 220 with olive oil. Finish with tahini and lemon."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u11.wav",
+   "secs": 5.89,
+   "t": 0.122,
+   "rtf": 0.0207,
+   "wer": 0.0,
+   "ref": "Start Redis and Postgres on separate ports and run the migration against the replica.",
+   "hyp": "Start Redis and Postgres on separate ports and run the migration against the replica."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u12.wav",
+   "secs": 7.46,
+   "t": 0.148,
+   "rtf": 0.0198,
+   "wer": 0.0714,
+   "ref": "Recompile the kernel module for gfx eleven hundred with the HIP runtime from ROCm.",
+   "hyp": "Recompile the kernel module for GFX eleven hundred with the hip runtime from Rackham."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u13.wav",
+   "secs": 7.64,
+   "t": 0.148,
+   "rtf": 0.0194,
+   "wer": 0.3846,
+   "ref": "The llama-server process seeps OOMing, check cgroups and systemd journal for kills.",
+   "hyp": "The Llama server prior process seeps OOMing. Check C groups and system D journal for kills."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u14.wav",
+   "secs": 6.46,
+   "t": 0.131,
+   "rtf": 0.0203,
+   "wer": 0.3846,
+   "ref": "Enable zram and tune swappiness, then compare against zswap with the same workload.",
+   "hyp": "Enable Z RAM and tune swappiness and then compare against Z swap with the same workload."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u15.wav",
+   "secs": 11.94,
+   "t": 0.227,
+   "rtf": 0.019,
+   "wer": 0.6429,
+   "ref": "Patch the CMakeLists to link against hipBLASLt and set the CMAKE_CUDA_ARCHITECTURES flag.",
+   "hyp": "Patch the C make list to link against Hit blast LT and set the C Make CUDA architectures back."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u16.wav",
+   "secs": 8.28,
+   "t": 0.16,
+   "rtf": 0.0194,
+   "wer": 0.1538,
+   "ref": "Run the sherpa onyx recognizer with int8 quantization on four pinned CPU threads.",
+   "hyp": "Run the Sherpa Onyx recognizer with N8 quantization on four pin CPU threads."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u17.wav",
+   "secs": 6.14,
+   "t": 0.125,
+   "rtf": 0.0203,
+   "wer": 0.0,
+   "ref": "Benchmark faster-whisper with the initial prompt set to our project glossary terms.",
+   "hyp": "Benchmark faster whisper with the initial prompt set to our project glossary terms."
+  },
+  {
+   "engine": "parakeet-tdt-v3-int8",
+   "utt": "u18.wav",
+   "secs": 7.32,
+   "t": 0.144,
+   "rtf": 0.0197,
+   "wer": 0.5,
+   "ref": "The PipeWire wpctl command sets the default source for the conference microphone.",
+   "hyp": "The pipe wire WP C T L command sets the default source for the conference microphone."
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u01.wav",
+   "secs": 6.29,
+   "t": 0.133,
+   "rtf": 0.0211,
+   "wer": 0.0,
+   "ref": "Quick note for later: the kitchen shelf needs a label and the invoice is due Friday.",
+   "hyp": "Quick note for later. The kitchen shelf needs a label and the invoice is due Friday."
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u02.wav",
+   "secs": 5.05,
+   "t": 0.115,
+   "rtf": 0.0228,
+   "wer": 0.0,
+   "ref": "Reminder to call the clinic on Monday morning about the new prescription refill.",
+   "hyp": "Reminder to call the clinic on Monday morning about the new prescription refill."
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u03.wav",
+   "secs": 5.03,
+   "t": 0.117,
+   "rtf": 0.0232,
+   "wer": 0.0,
+   "ref": "The weather forecast says rain overnight, so the bikes need to move into the shed.",
+   "hyp": "The weather forecast says rain overnight, so the bikes need to move into the shed"
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u04.wav",
+   "secs": 6.91,
+   "t": 0.147,
+   "rtf": 0.0213,
+   "wer": 0.3077,
+   "ref": "Draft a paragraph about why we chose btrfs subvolumes for the backup strategy.",
+   "hyp": "Draft a paragraph about why we chose BTRF as sub-volumes for the backup strategy."
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u05.wav",
+   "secs": 6.42,
+   "t": 0.141,
+   "rtf": 0.0219,
+   "wer": 0.0,
+   "ref": "Summarize yesterday's meeting: sprint review moved to Thursday, demo owner is Dana.",
+   "hyp": "Summarize yesterday's meeting. Sprint review moved to Thursday. Demo owner is Dana."
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u06.wav",
+   "secs": 6.97,
+   "t": 0.149,
+   "rtf": 0.0214,
+   "wer": 0.0,
+   "ref": "Add a checklist: milk, oats, dish soap, and batteries for the wireless mouse.",
+   "hyp": "Add a checklist: milk, oats, dish soap, and batteries for the wireless mouse."
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u07.wav",
+   "secs": 6.14,
+   "t": 0.134,
+   "rtf": 0.0219,
+   "wer": 0.0,
+   "ref": "The story about the lighthouse keeper who collected storm glasses from every port.",
+   "hyp": "The story about the lighthouse keeper who collected storm glasses from every port."
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u08.wav",
+   "secs": 6.38,
+   "t": 0.139,
+   "rtf": 0.0218,
+   "wer": 0.0,
+   "ref": "Explain to a beginner why compost needs nitrogen, carbon, air, and water in balance.",
+   "hyp": "Explain to a beginner why compost needs nitrogen, carbon, air, and water in balance."
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u09.wav",
+   "secs": 6.16,
+   "t": 0.134,
+   "rtf": 0.0217,
+   "wer": 0.0,
+   "ref": "Note for the garage: the pressure washer hose has a crack near the quick connector.",
+   "hyp": "Note for the garage: the pressure washer hose has a crack near the quick connector"
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u10.wav",
+   "secs": 8.3,
+   "t": 0.174,
+   "rtf": 0.0209,
+   "wer": 0.1333,
+   "ref": "Recipe tweet: roast the cauliflower at 220 with olive oil, finish with tahini and lemon.",
+   "hyp": "Utterance 10. Recipe Tweet Roast the cauliflower at 220 with olive oil, finish with tahini and lemon."
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u11.wav",
+   "secs": 5.89,
+   "t": 0.128,
+   "rtf": 0.0217,
+   "wer": 0.0,
+   "ref": "Start Redis and Postgres on separate ports and run the migration against the replica.",
+   "hyp": "Start Redis and Postgres on separate ports and run the migration against the replica."
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u12.wav",
+   "secs": 7.46,
+   "t": 0.155,
+   "rtf": 0.0208,
+   "wer": 0.2143,
+   "ref": "Recompile the kernel module for gfx eleven hundred with the HIP runtime from ROCm.",
+   "hyp": "Recompile the kernel module for GFX 1100 with the hip runtime from Rockham."
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u13.wav",
+   "secs": 7.64,
+   "t": 0.16,
+   "rtf": 0.021,
+   "wer": 0.1538,
+   "ref": "The llama-server process seeps OOMing, check cgroups and systemd journal for kills.",
+   "hyp": "The Lama server process seeps OOMing, checks Cgroups, and systemd journal for kills."
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u14.wav",
+   "secs": 6.46,
+   "t": 0.14,
+   "rtf": 0.0217,
+   "wer": 0.3077,
+   "ref": "Enable zram and tune swappiness, then compare against zswap with the same workload.",
+   "hyp": "Enable ZRAM and tune swappiness, and then compare again Z swap with the same workload."
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u15.wav",
+   "secs": 11.94,
+   "t": 0.24,
+   "rtf": 0.0201,
+   "wer": 0.2857,
+   "ref": "Patch the CMakeLists to link against hipBLASLt and set the CMAKE_CUDA_ARCHITECTURES flag.",
+   "hyp": "Patch the CMake list to link against HitBlass LT and set the CMake CUDA architectures flag"
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u16.wav",
+   "secs": 8.28,
+   "t": 0.171,
+   "rtf": 0.0207,
+   "wer": 0.1538,
+   "ref": "Run the sherpa onyx recognizer with int8 quantization on four pinned CPU threads.",
+   "hyp": "Run the Sherpa Onyx recognizer with innate quantization on four-pin CPU threads."
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u17.wav",
+   "secs": 6.14,
+   "t": 0.13,
+   "rtf": 0.0212,
+   "wer": 0.0,
+   "ref": "Benchmark faster-whisper with the initial prompt set to our project glossary terms.",
+   "hyp": "Benchmark faster whisper with the initial prompt set to our project glossary terms."
+  },
+  {
+   "engine": "parakeet-unified-en-0.6b",
+   "utt": "u18.wav",
+   "secs": 7.32,
+   "t": 0.15,
+   "rtf": 0.0206,
+   "wer": 0.0,
+   "ref": "The PipeWire wpctl command sets the default source for the conference microphone.",
+   "hyp": "The Pipewire WPCTL command sets the default source for the conference microphone."
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u01.wav",
+   "secs": 6.29,
+   "t": 0.411,
+   "rtf": 0.0653,
+   "wer": 0.0625,
+   "ref": "Quick note for later: the kitchen shelf needs a label and the invoice is due Friday.",
+   "hyp": "Quick note for later, the kitchen shelf needs a label and the invoice is due forever."
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u02.wav",
+   "secs": 5.05,
+   "t": 0.366,
+   "rtf": 0.0724,
+   "wer": 0.0769,
+   "ref": "Reminder to call the clinic on Monday morning about the new prescription refill.",
+   "hyp": "Reminder to call the clinic on Monday morning about the new prescription reef,"
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u03.wav",
+   "secs": 5.03,
+   "t": 0.365,
+   "rtf": 0.0725,
+   "wer": 0.0667,
+   "ref": "The weather forecast says rain overnight, so the bikes need to move into the shed.",
+   "hyp": "The weather forecast says rain overnight so the bikes need to move into the city"
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u04.wav",
+   "secs": 6.91,
+   "t": 0.431,
+   "rtf": 0.0624,
+   "wer": 0.1538,
+   "ref": "Draft a paragraph about why we chose btrfs subvolumes for the backup strategy.",
+   "hyp": "Draft a paragraph about why we chose BTRFS sub-volumes for the backup strategy."
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u05.wav",
+   "secs": 6.42,
+   "t": 0.362,
+   "rtf": 0.0563,
+   "wer": 0.0833,
+   "ref": "Summarize yesterday's meeting: sprint review moved to Thursday, demo owner is Dana.",
+   "hyp": "Summarize yesterday's meeting. Sprint review moved to Thursday. Demo owner is dated."
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u06.wav",
+   "secs": 6.97,
+   "t": 0.447,
+   "rtf": 0.064,
+   "wer": 0.0,
+   "ref": "Add a checklist: milk, oats, dish soap, and batteries for the wireless mouse.",
+   "hyp": "Add a checklist: milk, oats, dish soap, and batteries for the wireless mouse."
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u07.wav",
+   "secs": 6.14,
+   "t": 0.428,
+   "rtf": 0.0698,
+   "wer": 0.1538,
+   "ref": "The story about the lighthouse keeper who collected storm glasses from every port.",
+   "hyp": "The story about the lighthouse keeper who collected star-glasses from every floor,"
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u08.wav",
+   "secs": 6.38,
+   "t": 0.437,
+   "rtf": 0.0686,
+   "wer": 0.0,
+   "ref": "Explain to a beginner why compost needs nitrogen, carbon, air, and water in balance.",
+   "hyp": "Explain to a beginner why compost needs nitrogen, carbon, air, and water in balance."
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u09.wav",
+   "secs": 6.16,
+   "t": 0.432,
+   "rtf": 0.0701,
+   "wer": 0.0,
+   "ref": "Note for the garage: the pressure washer hose has a crack near the quick connector.",
+   "hyp": "Note for the garage, the pressure washer hose has a crack near the quick connector."
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u10.wav",
+   "secs": 8.3,
+   "t": 0.614,
+   "rtf": 0.074,
+   "wer": 0.4667,
+   "ref": "Recipe tweet: roast the cauliflower at 220 with olive oil, finish with tahini and lemon.",
+   "hyp": "Utterance ten. Recipe tweet. Roast the cauliflower at two twenty with olive oil. finish with the honey."
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u11.wav",
+   "secs": 5.89,
+   "t": 0.371,
+   "rtf": 0.0631,
+   "wer": 0.0714,
+   "ref": "Start Redis and Postgres on separate ports and run the migration against the replica.",
+   "hyp": "Start redis and postgres on separate ports and run the migration against the replicas."
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u12.wav",
+   "secs": 7.46,
+   "t": 0.501,
+   "rtf": 0.0671,
+   "wer": 0.2857,
+   "ref": "Recompile the kernel module for gfx eleven hundred with the HIP runtime from ROCm.",
+   "hyp": "Recompiled the kernel module for gfx, eleven hundred. With the hip run time from rock."
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u13.wav",
+   "secs": 7.64,
+   "t": 0.508,
+   "rtf": 0.0665,
+   "wer": 0.2308,
+   "ref": "The llama-server process seeps OOMing, check cgroups and systemd journal for kills.",
+   "hyp": "The Lama server process seeps OOMing, check-c groups, and systemd journal for kills."
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u14.wav",
+   "secs": 6.46,
+   "t": 0.394,
+   "rtf": 0.0609,
+   "wer": 0.6154,
+   "ref": "Enable zram and tune swappiness, then compare against zswap with the same workload.",
+   "hyp": "Enables the Iran in tune swappiness, and then compare against the Iswab with the same word."
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u15.wav",
+   "secs": 11.94,
+   "t": 0.593,
+   "rtf": 0.0497,
+   "wer": 0.7143,
+   "ref": "Patch the CMakeLists to link against hipBLASLt and set the CMAKE_CUDA_ARCHITECTURES flag.",
+   "hyp": "Patch the Cmake list link against Hit Blast Lt. And set the kits to make Kuda architectures"
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u16.wav",
+   "secs": 8.28,
+   "t": 0.547,
+   "rtf": 0.066,
+   "wer": 0.3077,
+   "ref": "Run the sherpa onyx recognizer with int8 quantization on four pinned CPU threads.",
+   "hyp": "Run the Sherpa onyx recognizer with innate quantization.  I'm four pin cpu type."
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u17.wav",
+   "secs": 6.14,
+   "t": 0.396,
+   "rtf": 0.0644,
+   "wer": 0.3846,
+   "ref": "Benchmark faster-whisper with the initial prompt set to our project glossary terms.",
+   "hyp": "Benchmarked faster whisper with the initial prompt set to our Glock project loss rate of"
+  },
+  {
+   "engine": "moonshine-streaming-small",
+   "utt": "u18.wav",
+   "secs": 7.32,
+   "t": 0.43,
+   "rtf": 0.0588,
+   "wer": 0.0833,
+   "ref": "The PipeWire wpctl command sets the default source for the conference microphone.",
+   "hyp": "The Pipwire WPCTL command sets the default source for the conference microphone."
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u01.wav",
+   "secs": 6.29,
+   "t": 0.542,
+   "rtf": 0.0862,
+   "wer": 0.0,
+   "ref": "Quick note for later: the kitchen shelf needs a label and the invoice is due Friday.",
+   "hyp": "Quick note for later the kitchen shelf needs a label and the invoice is due Friday"
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u02.wav",
+   "secs": 5.05,
+   "t": 0.519,
+   "rtf": 0.1026,
+   "wer": 0.0769,
+   "ref": "Reminder to call the clinic on Monday morning about the new prescription refill.",
+   "hyp": "Reminder to call the clinic on Monday morning about the new prescription rehab."
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u03.wav",
+   "secs": 5.03,
+   "t": 0.547,
+   "rtf": 0.1086,
+   "wer": 0.0667,
+   "ref": "The weather forecast says rain overnight, so the bikes need to move into the shed.",
+   "hyp": "The weather forecast says rain overnight so the bikes need to move into the city."
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u04.wav",
+   "secs": 6.91,
+   "t": 0.571,
+   "rtf": 0.0826,
+   "wer": 0.0,
+   "ref": "Draft a paragraph about why we chose btrfs subvolumes for the backup strategy.",
+   "hyp": "Draft a paragraph about why we chose BTRFS subvolumes for the backup strategy."
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u05.wav",
+   "secs": 6.42,
+   "t": 0.524,
+   "rtf": 0.0816,
+   "wer": 0.3333,
+   "ref": "Summarize yesterday's meeting: sprint review moved to Thursday, demo owner is Dana.",
+   "hyp": "Summarize yesterday's meeting. Sprint review mute to Thursday. Demo honors day."
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u06.wav",
+   "secs": 6.97,
+   "t": 0.612,
+   "rtf": 0.0877,
+   "wer": 0.0,
+   "ref": "Add a checklist: milk, oats, dish soap, and batteries for the wireless mouse.",
+   "hyp": "Add a checklist: milk, oats, dish soap, and batteries for the wireless mouse."
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u07.wav",
+   "secs": 6.14,
+   "t": 0.51,
+   "rtf": 0.083,
+   "wer": 0.1538,
+   "ref": "The story about the lighthouse keeper who collected storm glasses from every port.",
+   "hyp": "The story about the lighthouse keeper who collected star glasses from every room"
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u08.wav",
+   "secs": 6.38,
+   "t": 0.61,
+   "rtf": 0.0956,
+   "wer": 0.1429,
+   "ref": "Explain to a beginner why compost needs nitrogen, carbon, air, and water in balance.",
+   "hyp": "Explain to a beginner why a compost needs nitrogen, carbon, air, and water and balance."
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u09.wav",
+   "secs": 6.16,
+   "t": 0.585,
+   "rtf": 0.0949,
+   "wer": 0.0,
+   "ref": "Note for the garage: the pressure washer hose has a crack near the quick connector.",
+   "hyp": "Note for the garage, the pressure washer hose has a crack near the quick connector."
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u10.wav",
+   "secs": 8.3,
+   "t": 0.853,
+   "rtf": 0.1029,
+   "wer": 0.2667,
+   "ref": "Recipe tweet: roast the cauliflower at 220 with olive oil, finish with tahini and lemon.",
+   "hyp": "Utterance ten. Recipe tweet Roast the cauliflower at 220 with olive oil. Finish with tahini."
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u11.wav",
+   "secs": 5.89,
+   "t": 0.505,
+   "rtf": 0.0857,
+   "wer": 0.0,
+   "ref": "Start Redis and Postgres on separate ports and run the migration against the replica.",
+   "hyp": "Start Redis and Postgres on separate ports and run the migration against the replica."
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u12.wav",
+   "secs": 7.46,
+   "t": 0.696,
+   "rtf": 0.0932,
+   "wer": 0.3571,
+   "ref": "Recompile the kernel module for gfx eleven hundred with the HIP runtime from ROCm.",
+   "hyp": "recompile the kernel module for GFX 1100 With the hip run time from rock"
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u13.wav",
+   "secs": 7.64,
+   "t": 0.82,
+   "rtf": 0.1074,
+   "wer": 0.3077,
+   "ref": "The llama-server process seeps OOMing, check cgroups and systemd journal for kills.",
+   "hyp": "The llama server process seeps oom check c groups in systemd journal for kills."
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u14.wav",
+   "secs": 6.46,
+   "t": 0.546,
+   "rtf": 0.0844,
+   "wer": 0.4615,
+   "ref": "Enable zram and tune swappiness, then compare against zswap with the same workload.",
+   "hyp": "Enable Z-RAN and tune swappiness and then compare against Z-Swap with the same word."
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u15.wav",
+   "secs": 11.94,
+   "t": 0.797,
+   "rtf": 0.0667,
+   "wer": 0.7143,
+   "ref": "Patch the CMakeLists to link against hipBLASLt and set the CMAKE_CUDA_ARCHITECTURES flag.",
+   "hyp": "Patch the CMake list and link against Hit Blast LT. and set the kits to make CUDA architectures."
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u16.wav",
+   "secs": 8.28,
+   "t": 0.735,
+   "rtf": 0.0889,
+   "wer": 0.3077,
+   "ref": "Run the sherpa onyx recognizer with int8 quantization on four pinned CPU threads.",
+   "hyp": "Run the Sherpa Onyx Recognizer with N8 Quantization.  Unfor pinned cpu 3."
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u17.wav",
+   "secs": 6.14,
+   "t": 0.514,
+   "rtf": 0.0837,
+   "wer": 0.2308,
+   "ref": "Benchmark faster-whisper with the initial prompt set to our project glossary terms.",
+   "hyp": "Benchmark faster whisper with the initial prompt set to our Glock project loss retry"
+  },
+  {
+   "engine": "moonshine-streaming-medium",
+   "utt": "u18.wav",
+   "secs": 7.32,
+   "t": 0.529,
+   "rtf": 0.0723,
+   "wer": 0.0,
+   "ref": "The PipeWire wpctl command sets the default source for the conference microphone.",
+   "hyp": "The pipewire wpctl command sets the default source for the conference microphone"
+  }
+ ]
+}
