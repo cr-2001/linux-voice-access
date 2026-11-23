@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # ============================================================
 # setup_env.sh — B1 host setup: venv + ASR deps, models NOT downloaded here.
-# WHAT: python venv at $REPO/.venv (host interpreter); pip install: vosk
-#       faster-whisper sherpa-onnx onnxruntime moonshine-voice. Then verify every
-#       B1 model is pre-staged on offload and print an engine import report.
+# WHAT: python venv at $REPO/.venv (host interpreter); pip install of the EXACT
+#       pinned versions in bench/requirements.txt (validated 2026-11-23 venv),
+#       always via "$VP" -m pip with a guard that pip resolves inside the venv.
+#       Then verify every B1 model is pre-staged on offload and print an engine
+#       import report.
 # WHY:  the venv must be created ON THE HOST — it binds to the host python and the
 #       host path (/home/user/...); the multi-GB model weights were pre-staged by
 #       fetch_models.sh (2026-11-22 container run), so the only network step left
@@ -36,15 +38,27 @@ if [ -d "$REPO/.venv" ] && ! grep -q "include-system-site-packages = true" "$REP
   mv "$REPO/.venv" "$REPO/.venv.bak-$(date +%Y%m%d-%H%M%S)"
 fi
 [ -d "$REPO/.venv" ] || "$PY" -m venv --system-site-packages "$REPO/.venv"
-# shellcheck disable=SC1091
-source "$REPO/.venv/bin/activate"
-pip -q install --upgrade pip >/dev/null
+VP="$REPO/.venv/bin/python"
+# Guard, and the lesson of 2026-11-22: NEVER a bare `pip` — every pip call below
+# is "$VP" -m pip, and we assert pip would install INSIDE this venv before the
+# first install. (The old loop ran bare `pip` after `source activate`; on the
+# host it produced ~/.local pollution and pulled UNPINNED latest versions —
+# sherpa-onnx 2.0.3 where the bench validated 2.0.1.)
+PIPLOC="$("$VP" -m pip --version 2>/dev/null | sed -E 's#.* from (.*) \(python .*#\1#')"
+case "$PIPLOC" in
+  "$REPO/.venv"*) : ;;
+  *) log "FATAL: venv pip resolves to '$PIPLOC', not '$REPO/.venv' — refusing to install"; exit 1 ;;
+esac
+log "pip target: $PIPLOC"
+"$VP" -m pip install -q --upgrade pip
 
-FAILED=""
-for p in vosk faster-whisper sherpa-onnx onnxruntime moonshine-voice sentencepiece pypinyin "av<19" pynput pystray pillow; do
-  log "pip install $p"
-  pip -q install "$p" || FAILED="$FAILED $p"
-done
+mkdir -p "$REPO/bench/results"
+MISS=""
+if ! "$VP" -m pip install -r "$REPO/bench/requirements.txt" 2>"$REPO/bench/results/pip_err.log"; then
+  log "pip install FAILED (versions are pinned in bench/requirements.txt):"
+  tail -5 "$REPO/bench/results/pip_err.log" >&2
+  MISS=" packages"
+fi
 
 log "model presence ($OFFLOAD):"
 MISSING=""
@@ -59,7 +73,7 @@ check "whisper turbo (hf cache)" "$OFFLOAD/cache/hf/hub/models--mobiuslabsgmbh--
 check "moonshine cache"          "$OFFLOAD/cache/moonshine_voice/download.moonshine.ai/model/small-streaming-en/quantized_26_11_02"
 
 log "engine import report:"
-python - <<'PYEOF'
+"$VP" - <<'PYEOF'
 import importlib
 for m in ("vosk","faster_whisper","sherpa_onnx","onnxruntime","moonshine_voice"):
     try:
@@ -68,5 +82,5 @@ for m in ("vosk","faster_whisper","sherpa_onnx","onnxruntime","moonshine_voice")
         print(f"  {m}: MISSING ({e.__class__.__name__})")
 PYEOF
 
-if [ -z "$FAILED$MISSING" ]; then echo "SETUP OK";
-else echo "SETUP INCOMPLETE — run fetch_models.sh first, then re-run this. Missing:$FAILED$MISSING"; exit 1; fi
+if [ -z "$MISS$MISSING" ]; then echo "SETUP OK";
+else echo "SETUP INCOMPLETE — run fetch_models.sh first, then re-run this. Missing:$MISS$MISSING"; exit 1; fi
