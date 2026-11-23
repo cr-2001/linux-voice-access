@@ -50,6 +50,17 @@ case "$PIPLOC" in
   *) log "FATAL: venv pip resolves to '$PIPLOC', not '$REPO/.venv' — refusing to install"; exit 1 ;;
 esac
 log "pip target: $PIPLOC"
+# PYTHONNOUSERSITE=1 for EVERY pip call in this script. Python docs
+# (library/site.html, ENABLE_USER_SITE): "True means that it is enabled and
+# was added to sys.path. False means that it was disabled by user request
+# (with -s or PYTHONNOUSERSITE)". A --system-site-packages venv keeps
+# ~/.local/.../site-packages on sys.path, and pip's "Requirement already
+# satisfied" check consults sys.path — so without this pip can answer
+# "already satisfied in /home/user/.local/..." and skip installing the pin INTO
+# the venv (host incident 2026-11-23: 13 packages stranded in user-site, then
+# --clean removed it and the venv was missing them). Hidden user-site, the
+# venv must carry every pin itself.
+export PYTHONNOUSERSITE=1
 "$VP" -m pip install -q --upgrade pip
 
 mkdir -p "$REPO/bench/results"

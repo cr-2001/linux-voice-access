@@ -7,9 +7,10 @@ matching the bench style — works on a sherpa-less venv too)
 The container has no microphone, no pw-record and no X. What is exercised is
 the real production code — the LiveSession state machine
 (reader thread -> StreamVad -> queue -> worker -> paste), Recorder.frame()'s
-stream transport (header drain, odd-byte carry, EOF), and StreamVad._pop()'s
-pad/index arithmetic — driven by synthetic s16le 16 kHz PCM (sine bursts for
-"speech", zeros for silence) and fakes only where hardware would be.
+stream transport (wav-header drain, growing-temp-file tail, odd-byte carry,
+EOF), and StreamVad._pop()'s pad/index arithmetic — driven by synthetic s16le
+16 kHz PCM (sine bursts for "speech", zeros for silence) and fakes only where
+hardware would be.
 
 Proven:
   1. a segment pastes WITHOUT a release, right after its end-silence,
@@ -18,8 +19,10 @@ Proven:
   4. an empty engine result pastes nothing; a paste failure falls back to the
      emit sink with count-only logs and never logs transcript bytes,
   5. teardown kills the stream, discards queued audio, and nothing pastes,
-  6. Recorder frame transport: wav header absorbed, raw stream passed, odd
-     byte carried, EOF -> None, file mode refuses frame(),
+  6. Recorder frame transport: spawn target is a real temp vc-live-*.wav
+     unlinked by stop(), wav header absorbed, raw stream passed, growing-file
+     tail re-reads as the wav grows, odd byte carried, EOF -> None, file mode
+     refuses frame(),
   7. StreamVad padding math matches Vad.trim's rule on the raw stream,
   8. [ptt] live / end_silence_s parse with the documented defaults and clamp,
   9. the non-live path is untouched: file-mode guards, the pre-HS-76.5
@@ -360,23 +363,36 @@ def wavish(pcm: bytes) -> bytes:
 
 
 def fake_stream_recorder(payload: bytes, frame_n: int) -> Recorder:
-    """A started stream Recorder over a BytesIO 'pipe' (no pw-record here):
-    exercises the real frame()/header-drain/EOF code."""
+    """A started stream Recorder over a real temp wav (no pw-record here):
+    exercises the real frame()/header-drain/poll-tail/EOF code. The file is
+    already complete and the fake writer has exited (poll() != None), so
+    frame() drains it to EOF exactly as it would after pw-record's death."""
+    fd, name = tempfile.mkstemp(prefix="vc-live-test-", suffix=".wav")
+    with open(fd, "wb") as f:
+        f.write(payload)
     rec = object.__new__(Recorder)
     rec.stream_mode, rec._first_frame, rec._odd = True, True, b""
     rec.frame_n, rec.stopped = frame_n, False
-    rec._proc = types.SimpleNamespace(stdout=io.BytesIO(payload))
+    rec._wav = Path(name)
+    rec._fh = open(name, "rb")
+    Path(name).unlink()  # leave nothing behind: the open fd still reads it
+    rec._proc = types.SimpleNamespace(poll=lambda: 0)
     return rec
 
 
 def t_stream_spawn_target():
-    """The pw-record target path must EXIST and be writable: /dev/stdout.raw
-    (first design) could never exist on a real host — pw-record died at spawn,
-    the pipe EOF'd to zero frames, and live mode silently detected nothing."""
+    """Stream mode must spawn pw-record onto a REAL temp .wav — the plain
+    file write that file mode has proven on the host since B1. The pipe
+    designs died there (2026-11-23: libsndfile refuses its wav format over a
+    pipe: "this file format does not support pipe write"; and "-" means a
+    different format per pipewire version). The fake Popen records whether the
+    target existed as a regular file at spawn time, and stop() must unlink it
+    — no session wav may outlive the session (release/teardown route there)."""
     from pathlib import Path
     import voicectl.capture as cap
     real_popen = cap.subprocess.Popen
     captured: list = []
+    seen: list = []
 
     class FakeProc:
         pid = -1
@@ -401,20 +417,27 @@ def t_stream_spawn_target():
 
     def fake_popen(argv, **kw):
         captured.append(argv)
+        seen.append(Path(argv[-1]).is_file())  # mkstemp created it pre-spawn
         return FakeProc()
 
     cap.subprocess.Popen = fake_popen
     real_which = cap.shutil.which
     cap.shutil.which = lambda name: "/usr/bin/pw-record" if name == "pw-record" else real_which(name)
+    rec = cap.Recorder.stream()
     try:
-        cap.Recorder.stream().start()
+        rec.start()
     finally:
         cap.subprocess.Popen = real_popen
         cap.shutil.which = real_which
-    check("stream spawn uses /dev/stdout", captured and captured[-1][-1] == "/dev/stdout")
-    target = Path(captured[-1][-1])
-    check("stream spawn target exists", target.exists())
-    check("stream spawn target is writable", target.is_fifo() or target.exists())
+    argv = captured[-1]
+    target = Path(argv[-1])
+    check("stream spawn target is a temp vc-live-*.wav",
+          target.name.startswith("vc-live-") and target.suffix == ".wav")
+    check("stream spawn target exists as a regular file at spawn", seen[-1])
+    check("stream spawn pins pw-record + rate + channels",
+          argv[0] == "pw-record" and "--rate=16000" in argv and "--channels=1" in argv)
+    rec.stop()
+    check("stop() unlinks the session wav", not target.exists())
 
 
 def t_recorder_frame_transport():
@@ -460,6 +483,53 @@ def t_recorder_frame_transport():
     check("file mode keeps its tmpfs guard on non-tmpfs dests",
           _fs_type(Path("/tmp")) == "tmpfs"
           or _raises_valueerror_on_file_dest())
+
+
+def _grow_writer(fd, payload: bytes, live: dict) -> None:
+    """A pw-record-shaped writer for the tail fake: append the wav in
+    flush-sized chunks with real sleeps between, then exit — the growing FILE
+    is what frame() polls, not a pipe."""
+    with open(fd, "wb") as f:
+        for i in range(0, len(payload), 300):
+            f.write(payload[i:i + 300])
+            f.flush()
+            time.sleep(0.03)
+    live["alive"] = False
+
+
+def t_stream_tail_grows():
+    """The tail design's core promise, beyond the static-bytes fake: frame()
+    must block and re-read a wav that GROWS while the writer is still alive
+    (a read-once implementation would silently return a truncated stream),
+    then mark EOF once the writer exits."""
+    raw = bytes((i * 11) % 256 for i in range(2500))
+    payload = wavish(raw)
+    fd, name = tempfile.mkstemp(prefix="vc-live-test-", suffix=".wav")
+    live = {"alive": True}
+    writer = threading.Thread(target=_grow_writer, args=(fd, payload, live),
+                              daemon=True)
+    writer.start()
+    rec = object.__new__(Recorder)
+    rec.stream_mode, rec._first_frame, rec._odd = True, True, b""
+    rec.frame_n, rec.stopped = 512, False
+    rec._wav = Path(name)
+    rec._fh = open(name, "rb")
+    rec._proc = types.SimpleNamespace(poll=lambda: None if live["alive"] else 0)
+    got: list[bytes] = []
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        f = rec.frame()
+        if f is None:
+            break
+        got.append(f)
+    writer.join(2.0)
+    rec._fh.close()
+    Path(name).unlink(missing_ok=True)
+    check("growing wav: frames complete, in order, header absorbed",
+          bool(got) and b"".join(got) == raw)
+    check("growing wav: frames stay even and frame_n-bounded",
+          all(len(f) % 2 == 0 and len(f) <= 512 for f in got))
+    check("growing wav: writer exit marks EOF stopped", rec.stopped)
 
 
 def _raises_valueerror_on_file_dest() -> bool:
@@ -818,6 +888,7 @@ for test in (t_live_pastes_without_release_in_order,
              t_press_failure_then_recovery,
              t_stream_spawn_target,
              t_recorder_frame_transport,
+             t_stream_tail_grows,
              t_stream_vad_padding_matches_trim,
              t_real_sherpa_live_segments,
              t_real_sherpa_live_session_pipeline,

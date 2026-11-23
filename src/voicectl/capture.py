@@ -1,8 +1,10 @@
-"""capture.py — press-to-talk capture to tmpfs (HS-76.2, DESIGN.md pipeline 2).
+"""capture.py — press-to-talk capture (HS-76.2, DESIGN.md pipeline 2).
 
-One `pw-record` child per session writes a 16 kHz mono s16le wav on tmpfs; the
-device is held only while recording, and captured audio never reaches disk
-(safety invariants). start() spawns, stop() finalizes and returns the path.
+One `pw-record` child per session writes a 16 kHz mono s16le wav: in file mode
+into the tmpfs session dir (captured audio never reaches disk), in live/stream
+mode into a plain temp wav that frame() tails as it grows (owner ruling
+2026-11-23: no tmpfs guard for the live path). start() spawns, stop()
+finalizes (and for stream mode unlinks).
 cap_s is a hard wall-clock limit — a lost keyup (X11 focus change eats keyup
 events) may keep the mic open, so a monotonic watchdog kills after it.
 """
@@ -13,23 +15,27 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
+import time
 from pathlib import Path
 
 from .stt.engines import SAMPLE_RATE
 
 _GRACE_S = 2.0  # SIGINT -> wait -> SIGKILL grace for a stubborn pw-record
 FRAME_S = 0.16  # live-mode frame: 160 ms = 2560 samples s16le = 5120 bytes
+_POLL_S = 0.02  # stream frame(): wait-for-file-growth poll step; bounds the
+                # latency added on top of pw-record's own write-flush cadence
+                # (bench/verify_capture.py measures that cadence on the host)
 
 
 def _drain_wav_header(fh) -> bytes:
     """Consume a RIFF/WAVE header from a binary stream positioned at its start;
-    return any leading bytes that are PCM data after all. The stream spawn asks
-    pw-record for raw s16le by extension (`.raw` → no wav container, host has
-    pipewire ≥ 1.0), but a pw-record that insists on a header (pipewire tools
-    write wav to stdout for "-") is absorbed here instead of delivering 44 bytes
-    of RIFF as a click to the ASR. A stream that starts with raw PCM (no RIFF
-    magic) is passed through untouched — degrades to working, not to garbage."""
+    return any leading bytes that are PCM data after all. Stream mode tails the
+    session wav from its first byte, so the 44-byte container header pw-record
+    writes there is absorbed here instead of delivered to the ASR as a click.
+    A stream that starts with raw PCM (no RIFF magic) is passed through
+    untouched — degrades to working, not to garbage."""
     head = fh.read(12)
     if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
         return head
@@ -95,13 +101,15 @@ def next_wav(directory: Path) -> Path:
 
 
 class Recorder:
-    """One capture session: a wav path (file mode) or a pipe of s16le frames
-    (stream mode, HS-76.5 live dictation). pw-record flushes the wav header on
-    SIGINT, so stop() yields a readable file; the watchdog uses the same order.
-    Stream mode never touches the filesystem: the audio goes pw-record -> pipe
-    -> the caller's reader thread, so there is nothing to unlink and nothing
-    that could outlive the process — no cap watchdog (session length is
-    unbounded; per-segment force-end is the VAD's max_speech_duration)."""
+    """One capture session: a wav path (file mode) or a temp session wav
+    tailed as it grows (stream mode, HS-76.5 live dictation). pw-record
+    flushes the wav header on SIGINT, so stop() yields a readable file; the
+    watchdog uses the same order. Stream mode spawns pw-record EXACTLY like
+    the already host-proven file mode (a real .wav path — pipes died on the
+    host: libsndfile refuses wav-to-pipe) and frame() tails the file's data
+    section while it grows; stop() SIGINTs pw-record and unlinks the wav.
+    No cap watchdog in stream mode (session length is unbounded; per-segment
+    force-end is the VAD's max_speech_duration)."""
 
     def __init__(self, dest: Path | None = None, cap_s: float = 15.0, on_cap=None,
                  frame_s: float = FRAME_S) -> None:
@@ -129,13 +137,16 @@ class Recorder:
         self._on_cap = on_cap
         self._first_frame = True
         self._odd = b""
+        self._wav: Path | None = None   # stream mode: live temp wav being tailed
+        self._fh = None                 # stream mode: read handle on _wav
         self.stopped = False
         self.capped = False
 
     @classmethod
     def stream(cls, frame_s: float = FRAME_S) -> "Recorder":
-        """Live session recorder: pw-record -> stdout pipe, no file anywhere
-        (HS-76.5). Read with frame() on one dedicated thread; end with stop()."""
+        """Live session recorder: pw-record -> temp .wav (default temp dir,
+        honoring TMPDIR) -> frame() tails it (HS-76.5). Read with frame() on
+        one dedicated thread; end with stop() — stop() unlinks the wav."""
         return cls(None, frame_s=frame_s)
 
     def start(self) -> None:
@@ -145,19 +156,27 @@ class Recorder:
             raise RuntimeError("pw-record not found — install pipewire-utils "
                                "(PipeWire is the host sound server)")
         if self.stream_mode:
-            # s16le mono 16 kHz raw on stdout: pw-record picks the format from
-            # the path extension (wav only for ".wav" or "-"), so the
-            # extension-less /dev/stdout gets raw PCM. (/dev/stdout.raw was
-            # tried first and is DEAD on any real host: files in /dev are not
-            # user-creatable, pw-record exited at spawn, the pipe EOF'd to zero
-            # frames and nothing was ever detected — 2026-11-23.) The
-            # wav-header drain in _drain_wav_header stays as defense for
-            # builds that default to wav.
-            self._proc = subprocess.Popen(
-                ["pw-record", f"--rate={SAMPLE_RATE}", "--channels=1",
-                 "/dev/stdout"],
-                stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL)
+            # Live capture = a plain temp .wav, written by the very pw-record
+            # file-mode call that has worked on the host since B1 (libsndfile
+            # picks the format from the ".wav" extension). Pipe designs died
+            # on the host twice: "/dev/stdout" made libsndfile pick wav for a
+            # pipe it rejects ("this file format does not support pipe
+            # write"), and "-" means a different format per pipewire version.
+            # mkstemp only fixes the name; pw-record truncates and owns the
+            # write. frame() tails it; stop() unlinks. No tmpfs guard here
+            # (owner ruling 2026-11-23) — the default temp dir is fine.
+            fd, name = tempfile.mkstemp(prefix="vc-live-", suffix=".wav")
+            os.close(fd)
+            self._wav = Path(name)
+            try:
+                self._proc = subprocess.Popen(
+                    ["pw-record", f"--rate={SAMPLE_RATE}", "--channels=1", name],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self._fh = open(self._wav, "rb")
+            except OSError:
+                self._wav.unlink(missing_ok=True)
+                self._wav = None
+                raise
             return
         self._proc = subprocess.Popen(
             ["pw-record", f"--rate={SAMPLE_RATE}", "--channels=1", str(self.dest)],
@@ -170,40 +189,81 @@ class Recorder:
 
     def frame(self) -> bytes | None:
         """Stream mode only: the next frame_s of s16le capture (~frame_n bytes),
-        blocking. Always an even byte count: a pipe read that ends mid-sample
-        carries its last byte into the next frame, so the vad never sees half a
-        sample (a half sample left at EOF is dropped — there is no next frame).
-        None at end of stream — stop() (or a dead pw-record) closed the pipe;
-        a short final chunk is returned before that."""
+        blocking until the tail of the growing session wav has advanced that
+        far. Growth granularity is pw-record/sndfile's write-flush cadence; a
+        poll every _POLL_S bounds the latency added on top of it, and
+        bench/verify_capture.py measures the real number on the host. Always
+        an even byte count: a short read that ends mid-sample carries its last
+        byte into the next frame, so the vad never sees half a sample (a half
+        sample left at EOF is dropped — there is no next frame).
+        None at end of stream — stop() (or a dead pw-record) ended the file
+        and the remainder drained; a short final chunk is returned before that."""
         if not self.stream_mode:
             raise RuntimeError("frame() is stream-mode only")
-        proc = self._proc  # local: stop() may clear the attribute mid-frame
-        if proc is None or proc.stdout is None:
+        fh = self._fh      # locals: stop() may clear the attributes mid-frame
+        proc = self._proc
+        if fh is None or proc is None:
             return None
-        if self._first_frame:  # absorb a wav header if pw-record wrote one
-            self._first_frame = False
-            self._odd = _drain_wav_header(proc.stdout)
-        chunk = proc.stdout.read(self.frame_n)
-        if not chunk:  # EOF: close out; a stranded half sample would never join
-            self._odd = b""
+        while self._first_frame:  # pw-record's wav header (RIFF/fmt/data, 44
+            avail = self._avail(fh)  # B for s16le mono) lands in one buffered
+            if avail >= 44 or proc.poll() is not None:  # write; drain only a
+                self._odd = _drain_wav_header(fh)       # complete header, never
+                self._first_frame = False               # a half-seen RIFF magic
+            else:
+                time.sleep(_POLL_S)
+        while len(self._odd) < self.frame_n:
+            try:
+                chunk = fh.read(self.frame_n - len(self._odd))
+            except (OSError, ValueError):  # stop() closed the handle mid-read
+                chunk = b""
+            if chunk:
+                self._odd += chunk
+                continue
+            if proc.poll() is not None:
+                tail = fh.read(self.frame_n - len(self._odd))  # one final read
+                if tail:                     # after exit everything it wrote is
+                    self._odd += tail        # visible; then the stream ends
+                    continue
+                break
+            time.sleep(_POLL_S)
+        if not self._odd:
             self.stopped = True
             return None
-        data = self._odd + chunk
-        self._odd = b""
+        data, self._odd = self._odd, b""
         if len(data) % 2:
             data, self._odd = data[:-1], data[-1:]
         return data
+
+    @staticmethod
+    def _avail(fh) -> int:
+        """Bytes between the handle's position and the file's current size."""
+        return max(0, os.fstat(fh.fileno()).st_size - fh.tell())
 
     def stop(self) -> Path | None:
         """File mode: finalize the capture and return the wav path; safe after
         the cap already killed pw-record — the (cap_s-long) file is still
         complete. Stream mode: end the stream (None) — pw-record gets SIGINT,
-        the stdout pipe is closed, and a frame() blocked on the read returns.
+        a frame() blocked in its poll loop sees the exit, drains the last
+        flushed bytes (the unlinked-but-open file stays readable), and the
+        session wav is closed and unlinked here.
         One stop per session, like file mode."""
         if self._proc is None:
             raise RuntimeError("not recording")
         self._kill()
         self._proc = None
+        if self.stream_mode:
+            fh, self._fh = self._fh, None
+            if fh is not None:
+                try:
+                    fh.close()
+                except OSError:
+                    pass
+            wav, self._wav = self._wav, None
+            if wav is not None:
+                try:
+                    wav.unlink()
+                except FileNotFoundError:
+                    pass
         return self.dest
 
     def _kill(self, from_cap: bool = False) -> None:
@@ -224,15 +284,12 @@ class Recorder:
         except ProcessLookupError:  # died between poll() and send_signal()
             pass
         if self.stream_mode:
-            # Close the read end last: a reader blocked in frame() must wake
-            # (EOF), and any samples pw-record flushed before dying are still
-            # in the pipe buffer for that final read.
+            # The reader's read end is a regular file, not a pipe: a frame()
+            # blocked in its poll loop wakes because pw-record has exited
+            # (poll() != None) and drains whatever was flushed before death.
+            # stop() closes the handle and unlinks; a frame() racing stop()
+            # treats the closed handle as end of stream.
             self.stopped = True
-            if proc.stdout is not None:
-                try:
-                    proc.stdout.close()
-                except OSError:
-                    pass
         if from_cap:
             self._fire_cap()
 
