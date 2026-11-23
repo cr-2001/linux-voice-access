@@ -13,12 +13,15 @@ with --file; no code change needed for it.
 
 X auto-repeats press events while a key is held; the Ptt gate ignores any
 press while the key is logically down, so one hold = exactly one press
-callback and one release callback.
+callback and one release callback. In toggle mode ([ptt] mode = "toggle") the
+same gate keeps a held key from flip-flopping the session: press starts, the
+next press stops, releases are ignored apart from clearing the gate.
 
 pynput imports lazily, so `import voicectl.ptt` and `--file` work headless.
 
 Owner demo:
     python -m voicectl.ptt                 # needs an X11 session
+    python -m voicectl.ptt --mode toggle   # press to start, press again to stop
     python -m voicectl.ptt --file x.wav    # vad+transcribe, no X
 """
 from __future__ import annotations
@@ -35,24 +38,42 @@ from .stt.engines import ENGINES, SAMPLE_RATE, Profile, get_engine, load_profile
 from .vad import PAD_S, Vad
 
 DEFAULT_KEY = "pause"
+DEFAULT_MODE = "hold"
+MODES = ("hold", "toggle")
 # Repo root: src/voicectl/ptt.py -> parents[2]; same [stt] TOML can carry [ptt].
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Ptt:
-    """Hold key -> on_press fires exactly once; release -> on_release exactly
-    once. X auto-repeat sends repeated press events while the key is held: a
-    press while logically-down is a no-op until the matching release (the
-    recorder must start once per hold, stop() must fire once per release).
+    """Drives one start/stop pair per session, passively.
+    mode="hold" (default): hold the key -> on_press fires exactly once; release
+    -> on_release exactly once. X auto-repeat sends repeated press events while
+    the key is held: a press while logically-down is a no-op until the matching
+    release (the recorder must start once per hold, stop() must fire once per
+    release).
+    mode="toggle": one press starts, the next press stops (on_release fires on
+    that second press); key releases are ignored except for clearing the
+    repeat gate, so holding the key through auto-repeat cannot flip-flop the
+    session. Two flags, not one: `_down` is the X logical key state (the gate),
+    `_active` is whether a capture session is open — in toggle mode those come
+    apart, since the key is up while you talk. A keyup lost to a focus change
+    costs exactly one ignored press (the next keyup re-arms the gate), and the
+    recorder's 15 s cap bounds the open mic either way.
     Callbacks run on the listener thread: keep them short.
     key: pynput Key attribute name ("pause", "ctrl_r", "f13") or one char."""
 
-    def __init__(self, key: str = DEFAULT_KEY, on_press=None, on_release=None) -> None:
+    def __init__(self, key: str = DEFAULT_KEY, on_press=None, on_release=None,
+                 mode: str = DEFAULT_MODE) -> None:
+        if mode not in MODES:
+            raise ValueError(f"mode {mode!r} is not one of {', '.join(MODES)}")
         self.key_name = key
+        self.mode = mode
         self._on_press = on_press
         self._on_release = on_release
         self._listener = None
-        self._held = False
+        self._held = False    # hold mode: key logically down
+        self._down = False    # toggle mode: repeat gate (X logical state)
+        self._active = False  # toggle mode: session open between presses
 
     def start(self) -> None:
         from pynput import keyboard  # lazy: headless import stays clean
@@ -72,10 +93,16 @@ class Ptt:
         if self._listener is not None:
             self._listener.stop()
             self._listener = None
+        # A key that was down when the listener died must not leave the gate
+        # armed for a later start(); stop() is idempotent.
+        self._held = self._down = self._active = False
 
     def _handlers(self, key: object) -> tuple:
         """The auto-repeat gate, kept out of start() so it can be unit-proven
         with direct callback invocation — no pynput, no X connection needed."""
+        if self.mode == "toggle":
+            return self._toggle_handlers(key)
+
         def on_press(k: object) -> None:
             if k == key and not self._held:
                 self._held = True
@@ -90,14 +117,37 @@ class Ptt:
 
         return on_press, on_release
 
+    def _toggle_handlers(self, key: object) -> tuple:
+        """Press starts the session, the next press stops it (on_release is the
+        stop callback). The repeat gate is unchanged in spirit: presses arriving
+        while the key is logically down are auto-repeat, not new presses."""
+        def on_press(k: object) -> None:
+            if k != key or self._down:
+                return
+            self._down = True
+            if self._active:
+                self._active = False
+                if self._on_release:
+                    self._on_release()
+            else:
+                self._active = True
+                if self._on_press:
+                    self._on_press()
+
+        def on_release(k: object) -> None:
+            if k == key:
+                self._down = False  # arm the gate for the next real press
+
+        return on_press, on_release
+
 
 def wav_seconds(path: Path) -> float:
     with wave.open(str(path), "rb") as w:
         return w.getnframes() / w.getframerate()
 
 
-def ptt_key(config_path: Path | None = None) -> str:
-    """[ptt] key from the profile TOML, same search order as load_profile
+def _ptt_table(config_path: Path | None = None) -> dict:
+    """The [ptt] table of the profile TOML, same search order as load_profile
     (explicit --config, $VOICECTL_CONFIG, repo voicectl.toml, built-in; an
     explicit-but-missing file already failed in load_profile before this is
     consulted)."""
@@ -105,9 +155,24 @@ def ptt_key(config_path: Path | None = None) -> str:
     cfg = config_path or (Path(os.environ["VOICECTL_CONFIG"])
                           if os.environ.get("VOICECTL_CONFIG") else _REPO_ROOT / "voicectl.toml")
     if not cfg.is_file():
-        return DEFAULT_KEY
+        return {}
     with cfg.open("rb") as fh:
-        return str(tomllib.load(fh).get("ptt", {}).get("key", DEFAULT_KEY))
+        return tomllib.load(fh).get("ptt", {})
+
+
+def ptt_key(config_path: Path | None = None) -> str:
+    """[ptt] key, DEFAULT_KEY when unset."""
+    return str(_ptt_table(config_path).get("key", DEFAULT_KEY))
+
+
+def ptt_mode(config_path: Path | None = None) -> str:
+    """[ptt] mode, DEFAULT_MODE ("hold") when unset. An unrecognised value is an
+    error rather than a silent fallback: which press opens the mic is a safety
+    behaviour the owner should have to write down correctly."""
+    mode = str(_ptt_table(config_path).get("mode", DEFAULT_MODE))
+    if mode not in MODES:
+        raise ValueError(f"[ptt].mode {mode!r} is not one of {', '.join(MODES)}")
+    return mode
 
 
 def _load_engines(profile: Profile):
@@ -171,7 +236,7 @@ def _run_ptt(vad: Vad, profile: Profile, args) -> int:
         finally:
             wav.unlink(missing_ok=True)  # audio is non-persistent (safety invariants)
 
-    ptt = Ptt(key=args.key, on_press=press, on_release=release)
+    ptt = Ptt(key=args.key, on_press=press, on_release=release, mode=args.mode)
     try:
         ptt.start()
     except Exception as e:  # bad key name / no X display
@@ -179,8 +244,10 @@ def _run_ptt(vad: Vad, profile: Profile, args) -> int:
         print("voicectl.ptt: PTT needs an X11 session; headless test: --file SOME.wav",
               file=sys.stderr)
         return 1
-    print(f"ptt: hold {args.key} and talk, release to transcribe (Ctrl-C quits); "
-          "passive listener, keys never swallowed", file=sys.stderr)
+    how = (f"hold {args.key} and talk, release to transcribe" if args.mode == "hold"
+           else f"press {args.key} to start, press again to stop")
+    print(f"ptt: {how} (Ctrl-C quits); passive listener, keys never swallowed",
+          file=sys.stderr)
     try:
         while True:
             time.sleep(0.2)
@@ -206,6 +273,11 @@ def main(argv: list[str] | None = None) -> int:
                          "Super/Cmd triggers the KDE overview, so it cannot be a hold "
                          "key). Documented alternates: 'ctrl_r', and F13-F24 on "
                          "keyboards/pedals that can emit them (the B5 hardware lanes).")
+    ap.add_argument("--mode", choices=MODES,
+                    help="hold: key down starts the capture, key up stops it "
+                         "(default). toggle: one press starts, the next press stops — "
+                         "for keyboards/pedals where a clean keyup is unreliable. "
+                         "Default is [ptt].mode from the profile TOML, else 'hold'.")
     ap.add_argument("--engine", choices=sorted(ENGINES), help="engine override (default: profile engine)")
     ap.add_argument("--config", type=Path, help="profile TOML (default: $VOICECTL_CONFIG, "
                                                 "else repo voicectl.toml, else built-in)")
@@ -218,6 +290,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.engine:
         profile.engine = args.engine
     args.key = args.key or ptt_key(args.config)
+    try:
+        args.mode = args.mode or ptt_mode(args.config)
+    except ValueError as e:
+        print(f"voicectl.ptt: {e}", file=sys.stderr)
+        return 2
     pin_threads(profile)  # before any engine/sherpa import (OMP_NUM_THREADS ordering)
     try:
         vad = Vad()

@@ -37,3 +37,26 @@ threads = 4
 # foot pedals that can emit them (the B5 hardware lanes). The KDE global-shortcut
 # fallback (systemsettings shortcut -> voicectl.ptt --file) stays untouched.
 # key = "pause"
+
+# Trigger mode: "hold" (default) or "toggle".
+#   hold   — key down opens the capture, key up closes it. A lost keyup (an X11
+#            focus change can eat the release event) is bounded by the recorder's
+#            15 s cap, not by luck.
+#   toggle — one press opens the capture, the next press closes it; the key is up
+#            while you talk. Auto-repeat while the key is held cannot flip-flop
+#            the session. Useful for the B5 pedals / keys with flaky keyup.
+# Read by voicectl.ptt.ptt_mode; override per run with `--mode` on voicectl.ptt
+# or voicectl.daemon. An unknown value fails at startup — which press opens the
+# mic is a safety behaviour, so a typo is never silently ignored.
+# mode = "hold"
+
+[exec]
+# Executor knobs (DESIGN.md pipeline 6). Read by voicectl.daemon.
+
+# Milliseconds the `text` executor waits after the synthetic Ctrl+V before
+# putting the previous clipboard contents back. The focused app fetches the
+# clipboard inside this window: too short and the app gets the OLD clipboard,
+# too long only delays the restore. Raise it for slow targets (LibreOffice),
+# lower it for snappy ones (Konsole, Firefox). Default when unset: 750
+# (voicectl.text.RESTORE_MS); override per run with `--restore-ms`.
+# restore_ms = 750

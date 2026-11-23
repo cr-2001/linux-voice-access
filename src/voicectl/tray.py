@@ -1,0 +1,211 @@
+"""tray.py — honest capture-state tray icon + kill switch (DESIGN invariant
+"Tray = honest capture state"; B2). Only set_state() ever changes the icon:
+no self-animation, no spinner unless the daemon says so ("think" is a
+static ring, never a fake spinner).
+
+Backend ladder, probed in the constructor (never at import time):
+1. pystray's appindicator (SNI) backend — the only pystray backend Plasma 6
+   draws (its gtk/xorg backends are XEmbed — dropped in Plasma 6; its dummy
+   is no tray), so only pystray._appindicator counts as live=True.
+2. Pure-python StatusNotifierItem over dbus: SKIPPED. A jeepney-based SNI
+   (+dbusmenu for the right-click) is ~150–250 lines and this container has
+   no session bus to test against (no dbus-daemon/dbus-run-session, only
+   systemd-activated dbus-broker) — that would be unproven code, not a
+   fallback. Revisit only if the owner wants to drop the two dnf deps below.
+3. Fallback: no-op backend printing "[tray] state -> <state>" to stderr on
+   every set_state; .live stays False.
+
+Verification status — read before trusting a live icon:
+- CONTAINER-PROVEN (2026-11-23, no X, no session bus): import clean; demo
+  lands on the fallback (live=False) with visible state prints; --test-kill
+  fires on_kill; the live path is unit-proven only with an injected fake
+  pystray module. pystray 0.19.5 `import` fails here (gi missing → xorg
+  candidate → Xlib.error.DisplayNameError), which is why probing is runtime.
+- HOST, NOT YET RUN (owner acceptance): KDE/X11 `python -m voicectl.tray
+  --hold 30` → icon in the Plasma tray, right-click → kill item fires on_kill.
+- HOST REQUIREMENTS: pip: pystray + pillow (setup_env.sh). The daemon venv
+  must also see GObject: `dnf install python3-gobject libappindicator-gtk3`
+  (both names + the AppIndicator3-0.1.typelib path verified via dnf
+  repoquery 2026-11-23), then either recreate the venv with
+  --system-site-packages (setup_env.sh builds it without — owner call) or
+  pip PyGObject (needs gcc + cairo/girepository devel headers).
+
+Icons: pystray's GTK-family backends save PIL images (theme-name strings are
+not supported there); the theme names below are tooltips + hints for future
+native-SNI work only.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+import threading
+import time
+from collections.abc import Callable
+
+# state -> (icon-theme name hint, tooltip, rgb)
+# Tooltips are claims about the mic; keep them matched to what the daemon
+# actually does around each set_state() call. "idle" says NOT recording, not
+# "muted": the daemon leaves the source unmuted between sessions (wpctl mute
+# is the kill-switch action only); revisit wording if the owner rules for
+# mute-outside-sessions per DESIGN.
+_STATES = {
+    "idle": ("microphone-sensitive", "voicectl: idle — not recording", (110, 110, 110)),
+    "rec": ("media-record", "voicectl: RECORDING — mic live", (204, 0, 0)),
+    "think": ("process-working", "voicectl: thinking — transcribing", (64, 128, 200)),
+}
+
+
+def _state_image(state: str):
+    """22x22 glyph: filled disc (idle grey / recording red), ring for
+    "think". Lazy PIL import: the fallback backend needs no pillow."""
+    from PIL import Image, ImageDraw
+
+    _hint, _tip, color = _STATES[state]
+    img = Image.new("RGBA", (22, 22), (0, 0, 0, 0))
+    box = [2, 2, 20, 20]
+    if state == "think":
+        ImageDraw.Draw(img).ellipse(box, outline=color, width=4)
+    else:
+        ImageDraw.Draw(img).ellipse(box, fill=color)
+    return img
+
+
+class Tray:
+    """Tray(name, on_kill): a tray icon that never lies about capture state,
+    plus the kill switch as its one menu item (appindicator menus open on
+    either button — Plasma has no default-activate for SNI icons).
+
+    The constructor never fails: without GObject/session bus it lands on the
+    stderr fallback (.live == False). on_kill runs on the tray's loop thread
+    (the daemon wires `wpctl` mute + shutdown there); the tray stops itself
+    only if on_kill returns — a failing kill switch must not delete the one
+    indicator that shows the state.
+    """
+
+    def __init__(self, name: str, on_kill: Callable[[], None]) -> None:
+        if not callable(on_kill):
+            raise TypeError("on_kill must be callable")
+        self._name = name
+        self._on_kill = on_kill
+        self._lock = threading.Lock()
+        self._state = "idle"
+        self._icon = None  # pystray.Icon, set only on the appindicator backend
+        self._thread = None
+        self._stopped = False
+        self.live, why = self._probe_appindicator()
+        print(f"[tray] backend: {'appindicator (live)' if self.live else 'fallback (stderr, live=False)'} — {why}",
+              file=sys.stderr, flush=True)
+
+    def _probe_appindicator(self) -> tuple[bool, str]:
+        """Try the one tray backend Plasma 6 can render. Any failure — no
+        pystray, no gi, no Display, no session bus — is a fallback, never an
+        exception out of the constructor."""
+        try:
+            import pystray
+            from pystray import Menu, MenuItem
+            if pystray.Icon.__module__ != "pystray._appindicator":
+                return False, (f"pystray picked {pystray.Icon.__module__}; "
+                               "Plasma 6 renders only appindicator (SNI)")
+            self._icon = pystray.Icon(
+                self._name,
+                icon=_state_image(self._state),
+                title=_STATES[self._state][1],
+                menu=Menu(MenuItem("Stop voicectl (kill switch)",
+                                   self._kill_menu_action, default=True)),
+            )
+            return True, "pystray appindicator/SNI icon constructed"
+        except Exception as e:
+            return False, f"{type(e).__name__}: {e}"
+
+    def start(self) -> None:
+        """Non-blocking: the pystray run loop goes on a daemon thread (run()
+        would demand the main thread, but the GTK loop it drives is happy
+        off-main; pystray's own construction-time refresh callbacks queue
+        onto it via GLib.idle_add). Fallback: nothing to run, stays a no-op."""
+        if not self.live:
+            return
+        current = self._state  # honor a set_state() that ran before start()
+
+        def _setup(icon) -> None:
+            icon.icon = _state_image(current)
+            icon.title = _STATES[current][1]
+            icon.visible = True
+
+        self._thread = threading.Thread(target=self._icon.run, args=(_setup,),
+                                        name=f"{self._name}-tray", daemon=True)
+        self._thread.start()
+
+    def set_state(self, state: str) -> None:
+        """The only way the icon changes. An unknown state is a daemon bug:
+        raise, never draw a guessed state."""
+        if state not in _STATES:
+            raise ValueError(f"unknown tray state {state!r} (use {'|'.join(_STATES)})")
+        _hint, tip, _color = _STATES[state]
+        with self._lock:
+            if self._stopped:
+                print(f"[tray] set_state({state!r}) ignored: tray stopped",
+                      file=sys.stderr, flush=True)
+                return
+            self._state = state
+            if self.live:
+                self._icon.icon = _state_image(state)
+                self._icon.title = tip
+            else:
+                print(f"[tray] state -> {state}", file=sys.stderr, flush=True)
+
+    def stop(self) -> None:
+        with self._lock:
+            first_stop = not self._stopped
+            self._stopped = True
+        if not (first_stop and self.live):
+            return
+        self._icon.stop()  # idempotent on pystray's side; quits its GLib loop
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=5)
+
+    def _kill_menu_action(self, _icon) -> None:
+        self._fire_kill()
+
+    def _fire_kill(self) -> None:
+        try:
+            self._on_kill()
+        except Exception as e:
+            print(f"[tray] on_kill raised {type(e).__name__}: {e}; tray kept up",
+                  file=sys.stderr, flush=True)
+            return
+        self.stop()
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="python -m voicectl.tray",
+        description="tray demo: cycles idle->rec->think->idle (fallback "
+                    "backend prints the states to stderr; on the host the "
+                    "icon should do the same visibly)")
+    ap.add_argument("--test-kill", action="store_true",
+                    help="fire the kill path once, as a menu click would")
+    ap.add_argument("--hold", type=float, default=0.0, metavar="SEC",
+                    help="keep the tray up SEC seconds after the cycle "
+                         "(host acceptance: watch the panel, right-click)")
+    args = ap.parse_args(argv)
+
+    def on_kill() -> None:
+        print("[tray] KILL FIRED (demo only — the daemon wires wpctl mute "
+              "+ shutdown here)", file=sys.stderr, flush=True)
+
+    tray = Tray("voicectl", on_kill)
+    tray.start()
+    for state in ("idle", "rec", "think", "idle"):
+        tray.set_state(state)
+        time.sleep(0.5)
+    if args.test_kill:
+        tray._fire_kill()
+    elif args.hold > 0:
+        time.sleep(args.hold)
+        tray.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

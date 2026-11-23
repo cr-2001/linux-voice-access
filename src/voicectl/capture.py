@@ -12,6 +12,7 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -74,7 +75,10 @@ class Recorder:
     """One capture session -> one wav path. pw-record flushes the wav header on
     SIGINT, so stop() yields a readable file; the watchdog uses the same order."""
 
-    def __init__(self, dest: Path, cap_s: float = 15.0) -> None:
+    def __init__(self, dest: Path, cap_s: float = 15.0, on_cap=None) -> None:
+        """on_cap(dest): called on the watchdog thread the moment the hard cap
+        ends the capture (the cap is the end of the session — callers should
+        process the wav like a release). Never called by stop()."""
         dest = Path(dest)
         fs = _fs_type(dest)
         if fs != "tmpfs":
@@ -85,6 +89,8 @@ class Recorder:
         self.cap_s = cap_s
         self._proc: subprocess.Popen | None = None
         self._watchdog: threading.Timer | None = None
+        self._on_cap = on_cap
+        self.capped = False
 
     def start(self) -> None:
         if self._proc is not None:
@@ -97,7 +103,7 @@ class Recorder:
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         # threading.Timer sleeps on time.monotonic: wall-clock jumps can't skip
         # the cap. The callback is idempotent, so racing stop() is harmless.
-        self._watchdog = threading.Timer(self.cap_s, self._kill)
+        self._watchdog = threading.Timer(self.cap_s, self._kill, kwargs={"from_cap": True})
         self._watchdog.daemon = True
         self._watchdog.start()
 
@@ -110,12 +116,14 @@ class Recorder:
         self._proc = None
         return self.dest
 
-    def _kill(self) -> None:
+    def _kill(self, from_cap: bool = False) -> None:
         if self._watchdog is not None:
             self._watchdog.cancel()
             self._watchdog = None
         proc = self._proc
         if proc is None or proc.poll() is not None:
+            if from_cap and self._on_cap:      # stop() raced us: file still final
+                self._fire_cap()
             return
         try:
             proc.send_signal(signal.SIGINT)
@@ -125,3 +133,13 @@ class Recorder:
             proc.wait(timeout=_GRACE_S)
         except ProcessLookupError:  # died between poll() and send_signal()
             pass
+        if from_cap:
+            self._fire_cap()
+
+    def _fire_cap(self) -> None:
+        self.capped = True
+        if self._on_cap is not None:
+            try:
+                self._on_cap(self.dest)
+            except Exception as e:  # a raising callback must not die silently
+                print(f"voicectl.capture: on_cap raised {e!r}", file=sys.stderr)

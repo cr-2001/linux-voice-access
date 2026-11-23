@@ -27,13 +27,21 @@ PY="${VOICECTL_PY:-$(command -v python3.14 || command -v python3)}"
 log "python:  $PY ($($PY -V 2>&1))"
 log "offload: $OFFLOAD"
 
-[ -d "$REPO/.venv" ] || "$PY" -m venv "$REPO/.venv"
+# The tray backend needs the SYSTEM gi/AppIndicator typelibs (python3-gobject,
+# libappindicator-gtk3 on the host), which a plain venv cannot see. Create with
+# --system-site-packages; an existing plain venv is renamed aside (never deleted)
+# and rebuilt.
+if [ -d "$REPO/.venv" ] && ! grep -q "include-system-site-packages = true" "$REPO/.venv/pyvenv.cfg" 2>/dev/null; then
+  log "existing venv lacks system-site-packages (tray needs gi) — renaming aside + rebuilding"
+  mv "$REPO/.venv" "$REPO/.venv.bak-$(date +%Y%m%d-%H%M%S)"
+fi
+[ -d "$REPO/.venv" ] || "$PY" -m venv --system-site-packages "$REPO/.venv"
 # shellcheck disable=SC1091
 source "$REPO/.venv/bin/activate"
 pip -q install --upgrade pip >/dev/null
 
 FAILED=""
-for p in vosk faster-whisper sherpa-onnx onnxruntime moonshine-voice sentencepiece pypinyin "av<19" pynput; do
+for p in vosk faster-whisper sherpa-onnx onnxruntime moonshine-voice sentencepiece pypinyin "av<19" pynput pystray pillow; do
   log "pip install $p"
   pip -q install "$p" || FAILED="$FAILED $p"
 done
