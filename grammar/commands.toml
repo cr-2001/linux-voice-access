@@ -60,6 +60,6 @@ target = "overview"
 # -- <command>, so nothing is a child of the daemon.
 
 [[command]]
-say = "open konsole"
+say = "open console"
 action = "launch"
 target = "konsole"
