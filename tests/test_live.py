@@ -24,7 +24,9 @@ Proven:
      tail re-reads as the wav grows, odd byte carried, EOF -> None, file mode
      refuses frame(),
   7. StreamVad padding math matches Vad.trim's rule on the raw stream,
-  8. [ptt] live / end_silence_s parse with the documented defaults and clamp,
+  8. [ptt] live / end_silence_s / vad_threshold parse with the documented
+     defaults and clamp, and a StreamVad built from a threshold carries it
+     into its detector config,
   9. the non-live path is untouched: file-mode guards, the pre-HS-76.5
      Recorder/press gates behave exactly as before,
   10. real-sherpa integration (skips cleanly where sherpa/model/corpus are
@@ -54,7 +56,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from voicectl.capture import FRAME_S, Recorder, _drain_wav_header
 from voicectl.daemon import LiveSession, startup_diagnostics
-from voicectl.ptt import Ptt, ptt_end_silence_s, ptt_live
+from voicectl.ptt import Ptt, ptt_end_silence_s, ptt_live, ptt_vad_threshold
 from voicectl.stt.engines import ENGINES, SAMPLE_RATE, pcm_float, pcm_int16
 from voicectl.vad import PAD_S, WINDOW, StreamVad, Vad
 
@@ -855,6 +857,37 @@ def t_live_config():
         check("end_silence_s non-numeric raises", False)
     except ValueError:
         check("end_silence_s non-numeric raises", True)
+    check("vad_threshold defaults to 0.5", ptt_vad_threshold(none) == 0.5)
+    check("vad_threshold = 0.3 honored",
+          ptt_vad_threshold(cfg("[ptt]\nvad_threshold = 0.3\n")) == 0.3)
+    check("vad_threshold below 0.1 clamps up",
+          ptt_vad_threshold(cfg("[ptt]\nvad_threshold = 0.01\n")) == 0.1)
+    check("vad_threshold above 0.9 clamps down",
+          ptt_vad_threshold(cfg("[ptt]\nvad_threshold = 0.99\n")) == 0.9)
+    try:
+        ptt_vad_threshold(cfg('[ptt]\nvad_threshold = "0.3"\n'))
+        check("vad_threshold non-numeric raises", False)
+    except ValueError:
+        check("vad_threshold non-numeric raises", True)
+    # The configured value must reach the live segmenter. Stubbed builder:
+    # this check owns the constructor, so no sherpa/model load is involved
+    # (sherpa_onnx may already be imported by the real-stack sections).
+    import voicectl.vad as vad_mod
+    built: list[float] = []
+    real_build = vad_mod._build_detector
+
+    def stub_build(threshold: float, *rest) -> FakeDetector:
+        built.append(threshold)
+        return FakeDetector()
+
+    vad_mod._build_detector = stub_build
+    try:
+        sv = StreamVad(1.5, threshold=0.3)
+    finally:
+        vad_mod._build_detector = real_build
+    check("StreamVad(threshold=0.3) stores it in _cfg", sv._cfg[0] == 0.3)
+    check("the stored threshold is the one handed to the detector builder",
+          built == [0.3])
 
 
 # -------------------------------------------- non-live pynput gates intact

@@ -51,11 +51,13 @@ from typing import Callable
 
 from . import executors
 from .capture import Recorder, next_wav, tmpfs_dir
+from .commandgate import CommandGate
 from .debuglog import DebugLog
 from .grammar import CommandMap, load_map, resolve_target
-from .ptt import MODES, Ptt, ptt_end_silence_s, ptt_key, ptt_live, ptt_mode
+from .ptt import (MODES, Ptt, ptt_end_silence_s, ptt_key, ptt_live, ptt_mode,
+                  ptt_vad_threshold)
 from .stt.engines import (ENGINES, SAMPLE_RATE, get_engine, load_profile,
-                          pcm_int16, pin_threads, rss_mib)
+                          pcm_float, pcm_int16, pin_threads, rss_mib)
 from .text import (PASTE_KEYS, PASTE_KEYS_BY_CLASS, RESTORE_MS,
                    available as paste_available, focused_window_class,
                    parse_chord, paste_text)
@@ -82,18 +84,33 @@ class LiveSession:
     a mid-utterance tail and waits for paste order.
 
     Threading: one reader thread (recorder frames -> StreamVad -> queue) and
-    one worker thread (queue -> transcribe -> paste). The single worker is the
-    order guarantee: pastes land in speech order, and each transcript stays in
-    the clipboard for restore_ms before the next one replaces it — paste_text
-    owns that window and returns after restoring. The trailing space on every
-    paste joins utterances in the target app; it is written only when the
-    paste itself is attempted, never fabricated on a failure path.
+    one worker thread (queue -> [command gate] -> transcribe -> paste). The
+    single worker is the order guarantee: pastes land in speech order, and
+    each transcript stays in the clipboard for restore_ms before the next one
+    replaces it — paste_text owns that window and returns after restoring.
+    The trailing space on every paste joins utterances in the target app; it
+    is written only when the paste itself is attempted, never fabricated on a
+    failure path.
+
+    Command gate (commandgate.py): with gate + gate_match both wired, the
+    reader also keeps a rolling copy of the raw session PCM (~2 s) and
+    enqueues every segment with its ±0.35 s continuous context slice; the
+    worker asks the gate for text first, and a match against the injected
+    predicate pastes (the router fires the command) and skips the primary
+    engine for that segment. A miss — or a gate that raises, which disables
+    it for the session with one log line — means the primary engine runs
+    exactly as before. The gate's transcript reaches paste only when the
+    predicate matched it, i.e. only ever an exact command phrase. Both
+    kwargs None (the default, what every existing test passes): zero
+    behavior change, no raw buffer is kept and segments queue bare.
 
     Privacy invariants: segment audio is float PCM held only in a queue the
     worker empties as segments arrive (one closes every end_silence_s at the
-    latest, and force-ends at 15 s), released as it is consumed; transcripts
-    go to paste_text (or the degraded tty sink) and are never printed or
-    logged — failures log counts and exception text, never bytes.
+    latest, and force-ends at 15 s), released as it is consumed; the gate's
+    rolling raw copy is capped at ~2 s, guarded by a lock, and discarded
+    with the queue on release/teardown; transcripts go to paste_text (or the
+    degraded tty sink) and are never printed or logged — failures log counts
+    and exception text, never bytes.
 
     press()/release() pair the existing ptt callbacks (hold and toggle both
     work; pynput delivers them serially on its listener thread, so they never
@@ -109,11 +126,20 @@ class LiveSession:
     DRAIN_TIMEOUT_S = 20.0  # release() waits this long for the queue to empty:
                             # paste order completes before the tray flips idle,
                             # and the pynput listener thread never wedges forever
+    GATE_CTX_S = 0.35       # gate context: continuous samples added around a
+                            # segment's engine span (tuning variant c — real
+                            # adjacent audio, never zero padding)
+    GATE_RAW_CAP_S = 2.0    # rolling raw PCM cap (~32000 samples at 16 kHz):
+                            # the gate reads at most ctx around a just-popped
+                            # segment, so older audio is dropped every frame
 
     def __init__(self, *, set_state: Callable[[str], None],
                  engine, paste: Callable[[str], None],
                  emit: Callable[[str], None],
                  end_silence_s: float = 1.5,
+                 vad_threshold: float = 0.5,
+                 gate: CommandGate | None = None,
+                 gate_match: Callable[[str], bool] | None = None,
                  recorder: Callable[[], object] | None = None,
                  stream_vad: Callable[[], object] | None = None,
                  log: Callable[[str], None] | None = None,
@@ -124,8 +150,11 @@ class LiveSession:
         self._eng = engine
         self._paste = paste
         self._emit = emit
+        self._gate = gate
+        self._gate_match = gate_match
         self._make_recorder = recorder or (lambda: Recorder.stream())
-        self._make_vad = stream_vad or (lambda: StreamVad(end_silence_s))
+        self._make_vad = stream_vad or (lambda: StreamVad(
+            end_silence_s, threshold=vad_threshold))
         self._log = log or (lambda msg: print(f"voicectl.daemon: {msg}",
                                               file=sys.stderr))
         self._dbg = dbg if dbg is not None else DebugLog(enabled=False)
@@ -141,6 +170,15 @@ class LiveSession:
         self._stop_reader = threading.Event()
         self._released = False
         self._killed = False  # teardown set; the worker drops pastes after it
+        # command gate session state: a gate engine that raises once stays
+        # out of the way for the rest of the session (one log line, not one
+        # per segment); the rolling raw copy the gate slices its context
+        # from holds the last GATE_RAW_CAP_S of the stream (s16le bytes from
+        # global sample index _raw_base) and only moves under _raw_lock.
+        self._gate_off = False
+        self._raw_lock = threading.Lock()
+        self._raw_buf = bytearray()
+        self._raw_base = 0
         # debug-mode (HS-76.8) session state: sid from open_session, the two
         # segment counters (reader emits, worker consumes — same order, so
         # the same g numbers), set to "" when the capture is closed.
@@ -176,6 +214,8 @@ class LiveSession:
         self._released = False
         self._killed = False
         self._discard_queue()  # leftovers from a teardown'd/late previous session
+        self._discard_raw()    # ... and the gate's audio copy
+        self._gate_off = False  # a fresh session gets a fresh gate chance
         self._worker = threading.Thread(target=self._work, name="voicectl-live-worker",
                                         daemon=True)
         self._worker.start()
@@ -213,13 +253,16 @@ class LiveSession:
             self._log("live reader stuck: mid-sentence tail skipped")
         if tail:
             fb = getattr(vad, "bounds_out", ())
+            gctx = None
             if fb:  # flush may pop several; the tail merges them (trim rule)
                 merged = SegmentBounds(fb[0].raw_start, fb[-1].raw_end,
                                        fb[0].lo, fb[-1].hi)
                 self._emit_segment(f"g{self._seg_n}", tail, merged, why="flush")
                 self._seg_n += 1
-            self._q.put(tail)
+                gctx = self._gate_slice(merged)
+            self._q.put((tail, gctx))
         self._q.put(None)  # worker final sentinel
+        self._discard_raw()  # reader is out; every slice is already enqueued
         drained = True
         if worker is not None:
             drained = self._drain.wait(self.DRAIN_TIMEOUT_S)
@@ -255,6 +298,7 @@ class LiveSession:
         if reader is not None:
             reader.join(2.0)
         self._discard_queue()
+        self._discard_raw()  # the gate's rolling copy goes too — audio must not linger
         self._q.put(None)  # wake a worker parked in queue.get for its sentinel
         self._drain.set()
         if self._worker is not None:
@@ -282,6 +326,55 @@ class LiveSession:
             except queue.Empty:
                 return
 
+    def _discard_raw(self) -> None:
+        """Drop the gate's rolling raw copy (same safety invariant; runs on
+        the release/teardown/press threads, never racing the reader's append
+        — both sides hold _raw_lock)."""
+        with self._raw_lock:
+            self._raw_buf = bytearray()
+            self._raw_base = 0
+
+    def _append_raw(self, frame: bytes) -> None:
+        """Reader side of the rolling raw copy: append one recorder frame,
+        keep the last GATE_RAW_CAP_S seconds, advance the global position of
+        _raw_buf[0]. Frames are 5120-byte s16le (Recorder.frame), the cap is
+        an even sample count, so every offset stays byte-aligned."""
+        cap_bytes = int(self.GATE_RAW_CAP_S * SAMPLE_RATE) * 2
+        with self._raw_lock:
+            self._raw_buf.extend(frame)
+            over = len(self._raw_buf) - cap_bytes
+            if over > 0:
+                del self._raw_buf[:over]
+                self._raw_base += over // 2
+
+    def _gate_slice(self, b: SegmentBounds | None) -> bytes | None:
+        """The continuous context slice for one segment: raw samples
+        [b.lo - GATE_CTX_S, b.hi + GATE_CTX_S) in session-absolute positions,
+        clamped to the rolling buffer. None whenever a truthful slice cannot
+        exist: no bounds (test-double VAD), the left edge before session
+        sample 0 (audio that predates the press cannot be sliced, and zero
+        padding is measured worse than nothing — tuning variant b vs c), or
+        an empty span. The result is a copy: the reader keeps rolling the
+        buffer while the worker's gate call is in flight."""
+        if b is None:
+            return None
+        ctx = int(self.GATE_CTX_S * SAMPLE_RATE)
+        if b.lo - ctx < 0:
+            return None  # context would precede the session start
+        with self._raw_lock:
+            start = max(b.lo - ctx, self._raw_base)
+            stop = min(b.hi + ctx, self._raw_base + len(self._raw_buf) // 2)
+            if start >= stop:
+                return None
+            return bytes(self._raw_buf[(start - self._raw_base) * 2:
+                                       (stop - self._raw_base) * 2])
+
+    def _gate_on(self) -> bool:
+        """The gate runs only when both seams are wired and its engine has
+        not raised this session (the disable is permanent per session)."""
+        return (self._gate is not None and self._gate_match is not None
+                and not self._gate_off)
+
     def _read(self) -> None:
         """Reader thread: recorder frame -> StreamVad -> queue. stop() closes
         the pipe, the next frame() returns None, the loop ends. Per-session
@@ -290,6 +383,9 @@ class LiveSession:
         thread is out (it joins us first)."""
         rec, vad = self._rec, self._vad
         frames = 0
+        # with the gate unwired the raw copy is never kept at all: the
+        # no-gate session touches no extra audio, exactly as before
+        gate_wired = self._gate is not None and self._gate_match is not None
         try:
             while not self._stop_reader.is_set():
                 frame = rec.frame()
@@ -297,6 +393,8 @@ class LiveSession:
                     break
                 frames += 1
                 self._dbg.frame(frame)  # no-op unless debug mode is on
+                if gate_wired:
+                    self._append_raw(frame)
                 segs = vad.feed(frame)
                 bounds = getattr(vad, "bounds_out", ())
                 for i, seg in enumerate(segs):
@@ -304,7 +402,10 @@ class LiveSession:
                     self._seg_n += 1
                     b = bounds[i] if i < len(bounds) else None
                     self._emit_segment(g, seg, b)
-                    self._q.put(seg)
+                    # payload: (segment floats, continuous ±0.35 s context
+                    # slice for the gate — None when there is no gate or no
+                    # truthful slice)
+                    self._q.put((seg, self._gate_slice(b) if gate_wired else None))
         except Exception as e:  # a dead pipe must not die silently
             if not self._stop_reader.is_set():
                 self._log(f"live capture stream error: {e}")
@@ -341,28 +442,67 @@ class LiveSession:
                         file=self._dbg.segment_file(g, pcm_int16(samples)))
 
     def _work(self) -> None:
-        """Worker thread (the only one): queue -> transcribe -> paste. None is
-        the session's final sentinel; paste failures log count-only lines like
-        the non-live path — a raising paste (degraded mode) falls back to the
-        emit sink."""
+        """Worker thread (the only one): queue -> [command gate] -> transcribe
+        -> paste. None is the session's final sentinel; paste failures log
+        count-only lines like the non-live path — a raising paste (degraded
+        mode) falls back to the emit sink.
+
+        Gate semantics: an engine raise (RuntimeError/ValueError) disables
+        the gate for the rest of the session with ONE log line and the
+        segment continues on the primary engine — a broken gate may slow a
+        session down, never cost it a transcript. A gate text that the
+        predicate matched is pasted as-is (the router re-matches it and
+        fires the action); anything else the gate ever said is dropped
+        right here and can never reach a paste."""
         try:
             while True:
-                samples = self._q.get()
-                if samples is None:
+                payload = self._q.get()
+                if payload is None:
                     break
+                samples, gctx = payload  # segment floats + gate context slice
                 g = f"g{self._done_n}"  # consumed in emit order: the same g
                 self._done_n += 1       # the reader assigned for these samples
+                if gctx is not None and self._gate_on():
+                    try:
+                        gtxt = self._gate.text(pcm_float(gctx))
+                    except (RuntimeError, ValueError) as e:
+                        self._gate_off = True
+                        self._log(f"command gate disabled "
+                                  f"({e.__class__.__name__}: {e})")
+                    else:
+                        if self._gate_match(gtxt):
+                            if self._killed:
+                                break  # kill switch: nothing pastes after the kill
+                            if self._dbg.enabled and self._sid:
+                                # so deliver()'s route event carries this segment
+                                self._dbg.context = {"sid": self._sid, "g": g}
+                            try:
+                                self._paste(gtxt)  # exact command phrase
+                            except (RuntimeError, OSError) as e:
+                                self._paste_fails += 1
+                                self._log(f"live paste failed: {e}")
+                                self._dbg.context = {}
+                                self._emit(gtxt)
+                            continue  # routed: this segment never reaches the engine
                 text = ""
+                failed = False
                 t0 = time.monotonic()
                 try:
                     text = self._eng.transcribe((SAMPLE_RATE, samples))
                 except Exception as e:  # one bad segment must not end the session
+                    failed = True
                     self._log(f"live transcribe failed: {e}")
+                ms = round((time.monotonic() - t0) * 1000)
                 if self._dbg.enabled and self._sid:
                     self._dbg.event("transcribe", sid=self._sid, g=g,
-                                    ms=round((time.monotonic() - t0) * 1000),
-                                    chars=len(text), text=text)
+                                    ms=ms, chars=len(text), text=text)
                 if not text:
+                    if not failed:
+                        # "heard nothing" made visible (owner 2026-11-23: the
+                        # worst failure shape is an utterance vanishing
+                        # silently). Counts and ms only — no audio, no text.
+                        self._log(f"live segment: engine heard nothing "
+                                  f"({len(samples)} samples, {ms} ms)")
                     continue  # the engine heard nothing in this segment
                 if self._killed:
                     break  # kill switch: even a finished transcript is dropped
@@ -627,7 +767,10 @@ def run(args) -> int:
     # gets the streaming segmenter, live = false the untouched batch trim.
     try:
         if args.live:
-            stream_vad = StreamVad(args.end_silence_s)  # HS-76.5
+            # HS-76.5; the threshold getattr keeps hand-built Namespaces
+            # (probes, tools) on the StreamVad default, like the reads above.
+            stream_vad = StreamVad(args.end_silence_s,
+                                   threshold=getattr(args, "vad_threshold", 0.5))
             vad = None
         else:
             stream_vad = None
@@ -691,8 +834,34 @@ def run(args) -> int:
     if do_paste is None:
         def do_paste(text: str) -> None:
             raise RuntimeError(why)
+    # vosk command gate (README §Commands; evidence page-down-tuning-
+    # 2026-11-23.md + page-down-simulation-2026-11-24.md): armed only when
+    # the map has commands — with an empty map the predicate can never
+    # fire, so +~220 MiB RSS and ~190 ms per segment would buy silence.
+    # Vosk decides ROUTING only: its text reaches a paste solely as an
+    # exact map phrase the router then executes. Warm it at startup like
+    # the primary engine (~0.2 s cold), and a missing model or native
+    # failure degrades to router-only with one visible line — never
+    # fatal: dictation must survive a broken command lane.
+    gate = None
+    gate_match = None
+    if args.live and cmap.commands:
+        try:
+            gate = CommandGate(get_engine("vosk", profile))
+
+            def gate_match(text: str) -> bool:
+                return cmap.match(text) is not None
+
+            print("voicectl.daemon: vosk command gate armed (+context slice)",
+                  file=sys.stderr)
+        except Exception as e:  # model/module missing, native lib failure
+            gate = None
+            print(f"voicectl.daemon: command gate unavailable ({e}) — "
+                  "router-only", file=sys.stderr)
     live = (LiveSession(set_state=set_state, engine=eng, paste=do_paste,
                         emit=emit_transcript, end_silence_s=args.end_silence_s,
+                        vad_threshold=getattr(args, "vad_threshold", 0.5),
+                        gate=gate, gate_match=gate_match,
                         stream_vad=lambda: stream_vad,
                         dbg=dbg, mode=args.mode, engine_snapshot=dbg_cfg)
             if args.live else None)
@@ -848,6 +1017,7 @@ def main(argv: list[str] | None = None) -> int:
         args.mode = args.mode or ptt_mode(args.config)
         args.live = not args.no_live and ptt_live(args.config)
         args.end_silence_s = ptt_end_silence_s(args.config)
+        args.vad_threshold = ptt_vad_threshold(args.config)
         args.paste_keys, args.paste_keys_by_class = exec_paste_keys(args.config)
         args.command_map = load_map(exec_command_map_path(args.config))
         dbg_on, args.debug_chunk_s = debug_config(args.config)

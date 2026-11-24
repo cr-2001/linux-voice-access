@@ -68,6 +68,12 @@ The tray shows the live capture state; its kill switch mutes the mic.
 - `[ptt] end_silence_s = 1.5` (clamped 0.8–3.0): the trailing silence that
   closes an utterance. Lower pastes faster but splits sentences on thinking
   pauses; higher waits longer for the next word.
+- `[ptt] vad_threshold = 0.5` (clamped 0.1–0.9): how sure the streaming VAD
+  must be that a window is speech. Lower catches quieter speech, too low lets
+  room noise open segments, and those go to the engine as if they were words.
+  Measured on the host mic: 0.3 recovered 5 utterances the default dropped,
+  with no noise-only segment in 260 s of capture and no loss on the segments
+  0.5 already caught.
 - `[exec] paste_keys = "ctrl+v"` + `[exec].paste_keys_by_class`: the paste
   chord per app, chosen by the focused window's WM_CLASS (`xprop WM_CLASS`).
   Terminals ignore Ctrl+V, so Konsole ships mapped to Ctrl+Shift+V; unknown
@@ -83,6 +89,20 @@ The tray shows the live capture state; its kill switch mutes the mic.
   blessed (`cd grammar && sha256sum commands.toml > SHA256SUMS`). Sample
   map: page up/down (Konsole-aware), play/pause media keys, show overview,
   open konsole. No map file = commands off.
+- **Vosk command gate:** live sessions with a non-empty command map arm a
+  second, routing-only decoder: vosk transcribes each segment's ±0.35 s
+  *continuous* context slice, and its transcript decides routing only — a
+  phrase normalizing to an exact map entry fires the command instead of
+  reaching parakeet, and a vosk transcript that matched nothing is dropped
+  without ever being pasted. Cost: ~220 MiB RSS (the small model) and
+  ~190 ms per segment; measured on the owner session it turns the short
+  "page down" mishear class from 8 pastes down to 3 (10/11 of the exported
+  failures normalize back to the command; `bench/results/
+  page-down-tuning-2026-11-23.md`, simulation in `page-down-simulation-
+  2026-11-24.md`). Regression fixtures: `tests/fixtures/pagedown/`
+  (rebuild with `bench/make_gate_fixtures.py`, checked by
+  `tests/test_gate.py`). A missing vosk model or module degrades to
+  router-only with one startup line — dictation never depends on the gate.
 - **Debug mode (HS-76.8):** `--debug` or `[debug] enabled = true` captures
   full evidence per session under `debug-captures/` (`VOICECTL_DEBUG_DIR`
   overrides the root): a **continuous WAV of the entire open session** —

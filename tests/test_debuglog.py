@@ -206,7 +206,11 @@ def t_resolve_root():
               and (r.parent / "src" / "voicectl" / "debuglog.py").is_file())
         check("default root is the sibling of src/, not one level higher",
               (r.parent / "src").is_dir())
-        check("resolve_root creates nothing", not r.exists())
+        # resolve_root must create nothing whether or not a real capture
+        # already lives in the default root (the owner's host keeps one)
+        existed = r.exists()
+        resolve_root()
+        check("resolve_root creates nothing", r.exists() == existed)
         os.environ["VOICECTL_DEBUG_DIR"] = str(tmp / "cap" / "deeper")
         check("$VOICECTL_DEBUG_DIR overrides the default",
               resolve_root() == tmp / "cap" / "deeper")

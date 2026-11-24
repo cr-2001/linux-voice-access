@@ -69,6 +69,13 @@ threads = 4
 # last paste after release. Read by voicectl.ptt.ptt_end_silence_s.
 # end_silence_s = 1.5
 
+# Speech-probability threshold of the live Silero segmenter (clamped
+# 0.1-0.9, default 0.5; read by voicectl.ptt.ptt_vad_threshold). Lower
+# detects quieter speech, too low sends noise bursts to the engine. The
+# owner's noisy-mic host runs 0.3 (measured: 5 utterances recovered,
+# zero noise-only segments; see bench/results/page-down-missed-2026-11-24.md).
+# vad_threshold = 0.5
+
 [exec]
 # Executor knobs (DESIGN.md pipeline 6). Read by voicectl.daemon.
 

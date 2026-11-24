@@ -43,6 +43,8 @@ MODES = ("hold", "toggle")
 DEFAULT_LIVE = True         # HS-76.5: segment-wise live dictation is the default
 DEFAULT_END_SILENCE_S = 1.5  # a segment ends after this much trailing silence
 END_SILENCE_RANGE = (0.8, 3.0)  # clamp bounds, see ptt_end_silence_s
+DEFAULT_VAD_THRESHOLD = 0.5     # StreamVad's own speech-probability default
+VAD_THRESHOLD_RANGE = (0.1, 0.9)  # clamp bounds, see ptt_vad_threshold
 # Repo root: src/voicectl/ptt.py -> parents[2]; same [stt] TOML can carry [ptt].
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -201,6 +203,21 @@ def ptt_end_silence_s(config_path: Path | None = None) -> float:
     if isinstance(val, bool) or not isinstance(val, (int, float)):
         raise ValueError(f"[ptt].end_silence_s {val!r} is not a number")
     return float(min(max(float(val), END_SILENCE_RANGE[0]), END_SILENCE_RANGE[1]))
+
+
+def ptt_vad_threshold(config_path: Path | None = None) -> float:
+    """[ptt] vad_threshold: the speech probability the streaming VAD needs to
+    call a window speech (StreamVad's own default 0.5). Clamped into
+    VAD_THRESHOLD_RANGE: a noisy mic drags quiet utterances below 0.5, and they
+    never open a segment, so 0.3 is the documented way to recover them; below
+    ~0.1 room noise starts looking like speech, above ~0.9 only shouting
+    survives — bound the footgun, same rule as [ptt].end_silence_s. A
+    non-numeric value raises rather than guessing."""
+    val = _ptt_table(config_path).get("vad_threshold", DEFAULT_VAD_THRESHOLD)
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise ValueError(f"[ptt].vad_threshold {val!r} is not a number")
+    return float(min(max(float(val), VAD_THRESHOLD_RANGE[0]),
+                     VAD_THRESHOLD_RANGE[1]))
 
 
 def _load_engines(profile: Profile):

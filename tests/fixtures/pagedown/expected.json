@@ -1,0 +1,50 @@
+{
+ "gate_g11.wav": {
+  "category": "TRANSCRIPT-INTRUSION",
+  "expect": "page down"
+ },
+ "gate_g12.wav": {
+  "category": "TRANSCRIPT-INTRUSION",
+  "expect": "page down"
+ },
+ "gate_g14.wav": {
+  "category": "TRANSCRIPT-INTRUSION",
+  "expect": "page down"
+ },
+ "gate_g16.wav": {
+  "category": "TRANSCRIPT-INTRUSION",
+  "expect": "page down"
+ },
+ "gate_g23.wav": {
+  "category": "TRANSCRIPT-INTRUSION",
+  "expect": "page down"
+ },
+ "gate_g24.wav": {
+  "category": "TRANSCRIPT-INTRUSION",
+  "expect": "page down"
+ },
+ "gate_g27.wav": {
+  "category": "TRANSCRIPT-INTRUSION",
+  "expect": "page down"
+ },
+ "gate_g5.wav": {
+  "category": "TRANSCRIPT-INTRUSION",
+  "expect": "page down"
+ },
+ "gate_g7.wav": {
+  "category": "TRANSCRIPT-INTRUSION",
+  "expect": "page down"
+ },
+ "gate_g8.wav": {
+  "category": "TRANSCRIPT-INTRUSION",
+  "expect": "page down"
+ },
+ "guard_u01.wav": {
+  "category": "GUARD-DICTATION",
+  "expect": "not-command"
+ },
+ "guard_u02.wav": {
+  "category": "GUARD-DICTATION",
+  "expect": "not-command"
+ }
+}
