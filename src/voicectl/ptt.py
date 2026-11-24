@@ -52,6 +52,10 @@ DEFAULT_END_SILENCE_LONG_S = 1.5     # long utterances keep this window (== DEFA
 END_SILENCE_LONG_RANGE = (1.0, 3.0)   # clamp bounds, see ptt_dynamic_config
 DEFAULT_LONG_AFTER_S = 2.0            # speech this long counts as an utterance, not a command
 LONG_AFTER_RANGE = (0.5, 5.0)         # clamp bounds, see ptt_dynamic_config
+DEFAULT_PREROLL_S = 1.0               # HS-76.7: raw audio kept before each segment onset
+PREROLL_RANGE = (0.5, 2.0)            # clamp bounds, see ptt_preroll_s
+DEFAULT_MIN_SPEECH_DURATION = 0.10    # speech confirmation floor (sherpa's own default is 0.25)
+MIN_SPEECH_DURATION_RANGE = (0.05, 0.5)  # clamp bounds, see ptt_min_speech_duration
 # Repo root: src/voicectl/ptt.py -> parents[2]; same [stt] TOML can carry [ptt].
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -225,6 +229,47 @@ def ptt_vad_threshold(config_path: Path | None = None) -> float:
         raise ValueError(f"[ptt].vad_threshold {val!r} is not a number")
     return float(min(max(float(val), VAD_THRESHOLD_RANGE[0]),
                      VAD_THRESHOLD_RANGE[1]))
+
+
+def ptt_preroll_s(config_path: Path | None = None) -> float:
+    """[ptt] preroll_s (HS-76.7): seconds of raw audio kept before a
+    segment's detected onset and handed to the engine with it. The
+    confirmation floor is what makes bare words open at all
+    ([ptt].min_speech_duration); the preroll guarantees the word head
+    survives the slice whatever the detector's back-fill does — measured
+    (bench/results/vad-preroll-2026-11-24.md) sherpa's raw_start sits at
+    or before the true RMS onset for the median word but lagged up to
+    278 ms on a noise-led onset, and its own back-fill is only PAD_S.
+    Clamped into PREROLL_RANGE: below ~0.5 s the back-fill stops
+    covering clipped word onsets again, above 2.0 s every segment drags
+    seconds of dead air into the engine, which helps nothing and wastes
+    transcription time — bound the footgun, same rule as
+    [ptt].end_silence_s. A non-numeric value raises rather than guessing."""
+    val = _ptt_table(config_path).get("preroll_s", DEFAULT_PREROLL_S)
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise ValueError(f"[ptt].preroll_s {val!r} is not a number")
+    return float(min(max(float(val), PREROLL_RANGE[0]), PREROLL_RANGE[1]))
+
+
+def ptt_min_speech_duration(config_path: Path | None = None) -> float:
+    """[ptt] min_speech_duration (HS-76.7): the shortest speech burst the
+    VAD confirms at all. StreamVad's constructor keeps sherpa's 0.25, but
+    the shipped default here is 0.10: measured on 32 bare words cut from
+    the command fixtures (bench/results/vad-preroll-2026-11-24.md), the
+    0.25 floor drops every word whose above-threshold energy is shorter
+    than a quarter second — "down" among them — while 0.10 confirms
+    29/32 (all but three sub-threshold-energy raw-capture words no floor
+    catches) with zero noise-activation delta over 300 s of the owner's
+    quiet-room capture. Clamped into MIN_SPEECH_DURATION_RANGE: below
+    ~0.05 s plosive tails and desk noise start opening segments, above
+    0.5 s the very commands this exists to save are dropped again. A
+    non-numeric value raises rather than guessing."""
+    val = _ptt_table(config_path).get("min_speech_duration",
+                                      DEFAULT_MIN_SPEECH_DURATION)
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise ValueError(f"[ptt].min_speech_duration {val!r} is not a number")
+    return float(min(max(float(val), MIN_SPEECH_DURATION_RANGE[0]),
+                     MIN_SPEECH_DURATION_RANGE[1]))
 
 
 def ptt_dynamic_config(config_path: Path | None = None

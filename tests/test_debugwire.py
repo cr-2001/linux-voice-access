@@ -337,10 +337,16 @@ def t_real_vad_positions():
         if len(emits) != 1:
             return
         on, off, em = onsets[0], offsets[0], emits[0]
+        # HS-76.7: with the preroll ring live (default preroll_s=1.0) the emit
+        # window starts up to a second BEFORE the detected onset by design —
+        # the head back-fill is the feature. The window must still BRACKET the
+        # transitions; the tail pad stays tight (0.16 s), the head tolerance is
+        # the shipped preroll default + the pad (test_debugwire runs the real
+        # StreamVad defaults; see tests/test_preroll.py for preroll=0 equality).
         check("real: padded emit window brackets the raw transitions",
               em["start_sample"] <= on["sample"] <= off["sample"]
               <= em["end_sample"]
-              and on["sample"] - em["start_sample"] <= int(0.16 * SAMPLE_RATE)
+              and on["sample"] - em["start_sample"] <= int(1.16 * SAMPLE_RATE)
               and em["end_sample"] - off["sample"] <= int(0.16 * SAMPLE_RATE))
         check("real: pad applied to the engine slice",
               em["pad_applied"] == int(0.15 * SAMPLE_RATE))

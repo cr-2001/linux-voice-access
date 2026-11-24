@@ -273,7 +273,7 @@ class RecordingGate:
     def calls(self) -> int:
         return len(self.slices)
 
-    def text(self, slice: list[float]) -> str:
+    def text(self, slice: list[float], speech_s: float | None = None) -> str:
         self.slices.append(slice)
         if self._raise is not None:
             raise self._raise
@@ -286,7 +286,7 @@ class BlockingGate:
     def __init__(self, entered: threading.Event, release: threading.Event) -> None:
         self._entered, self._release = entered, release
 
-    def text(self, slice: list[float]) -> str:
+    def text(self, slice: list[float], speech_s: float | None = None) -> str:
         self._entered.set()
         self._release.wait(10)
         return PHRASE
@@ -614,9 +614,11 @@ def t_match_rule_over_a_six_phrase_map():
           all(g.match(p) == p for p in MAP6))
     check("no two map phrases are near-strings of each other (all pairs < 0.7)",
           all(ratio(p, q) < RATIO for p in MAP6 for q in MAP6 if p != q))
-    check("a near-string on a DIFFERENT phrase fires THAT phrase "
-          f"('a scape' -> escape, ratio {ratio('a scape', 'escape'):.2f})",
-          g.match("a scape") == "escape")
+    check("single-word phrases are STRICT: a near-string does not fire them "
+          f"('a scape' at ratio {ratio('a scape', 'escape'):.2f} stays off; "
+          "HS-76.18 word-attractor rule) ",
+          g.match("a scape") is None and g.match("escape", 0.5) == "escape"
+          and g.match("escape", 3.0) is None)
     check("the short phrases keep the floor: 'and' stays off 'end' "
           f"(ratio {ratio('and', 'end'):.2f}) and 'back the' off 'back' "
           f"(ratio {ratio('back the', 'back'):.2f})",

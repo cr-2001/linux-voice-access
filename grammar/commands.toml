@@ -34,6 +34,27 @@ target = "Prior"
 [command.in]
 konsole = "Shift+Prior"
 
+# HS-76.18 single-word entries: the live VAD misses isolated 100-200 ms
+# words ("up") entirely while the vosk gate decodes those exact windows
+# (probe HS-76.7), so the energy rescue lane (src/voicectl/
+# rescue.py, [commands] energy_rescue) decodes VAD-unclaimed bursts against
+# this map. Same targets as the two-word entries above — a rescued "up"
+# pages like a dictated "page up".
+
+[[command]]
+say = "down"
+action = "keys"
+target = "Next"
+[command.in]
+konsole = "Shift+Next"
+
+[[command]]
+say = "up"
+action = "keys"
+target = "Prior"
+[command.in]
+konsole = "Shift+Prior"
+
 # Media. Consumer keysyms; one utterance each so a dictation segment can
 # only collide with the word when it IS the whole utterance.
 

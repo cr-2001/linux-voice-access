@@ -13,6 +13,7 @@ out, HS-76.5). They share the detector builder and the PAD_S rule.
 """
 from __future__ import annotations
 
+import math
 import sys
 import wave
 from pathlib import Path
@@ -42,11 +43,20 @@ class SegmentBounds(NamedTuple):
     sherpa's speech boundaries, lo/hi the padded slice actually handed to
     the engine — all session-absolute sample indices. Recorded per feed()
     so the event log can point at byte-exact windows in the continuous
-    capture without changing what feed() returns to callers."""
+    capture without changing what feed() returns to callers.
+
+    preroll_applied (HS-76.7) counts the samples lo sits BEFORE the start
+    the pre-preroll rule would have used (max(previous hi, raw_start -
+    PAD_S)) — the audio the preroll back-fill added beyond the PAD_S
+    head; 0 = pre-preroll semantics. It is a trailing DEFAULTED field so
+    every existing consumer (daemon _gate_slice/_emit_segment, the debug
+    merged-bounds rebuild, bench scripts) keeps constructing and reading
+    bounds by the original four positions unchanged."""
     raw_start: int
     raw_end: int
     lo: int
     hi: int
+    preroll_applied: int = 0
 
 
 class _Pending(NamedTuple):
@@ -192,6 +202,27 @@ class StreamVad:
     dynamic_end_silence=False none of this runs and the class behaves
     byte-identically to the static path.
 
+    Preroll ring (HS-76.7): single-word recovery is the confirmation
+    floor's job (min_speech_duration); the ring is headroom. Measured
+    (bench/results/vad-preroll-2026-11-24.md): sherpa's back-filled
+    raw_start already lands at or BEFORE the true RMS onset for the
+    median word (median −42 ms, p95 96 ms, worst case 278 ms), so the
+    ring's role is to cover that worst case with margin and survive a
+    future VAD swap whose onset reporting is worse, while PAD_S alone
+    would clip the word head on any back-fill undershoot. With
+    preroll_s > 0 every emitted slice starts at raw_start - preroll_s
+    instead of raw_start - PAD_S, never before the previous emitted
+    segment's hi (the duplication guard — a held dynamic segment's hi
+    counts only once the hold emits) and never before the session start;
+    raw_start/raw_end keep their detector semantics so debug events stay
+    honest, and the extra head lands in SegmentBounds.preroll_applied.
+    The ring is the last (preroll_s + PAD_S) seconds of frames fed to
+    feed() — the back-fill normally reads the longer _raw copy, the ring
+    is the bounded history behind it (see _slice_lo). preroll_s = 0.0
+    disables all of it and feed()/flush() emit byte-identical audio to
+    pre-HS-76.7 (proven in tests/test_preroll.py). reset()/close() clear
+    the ring with the rest of the session state.
+
     Chunk equivalence (owner ruling 2026-11-24): dynamic mode must not
     change WHICH audio is emitted as one chunk on speech whose gaps are
     not short+breath shaped — same chunk count, same [raw_start, raw_end)
@@ -205,12 +236,19 @@ class StreamVad:
                  dynamic_end_silence: bool = False,
                  end_silence_short_s: float = 0.5,
                  end_silence_long_s: float = 1.5,
-                 long_after_s: float = 2.0) -> None:
+                 long_after_s: float = 2.0,
+                 preroll_s: float = 1.0) -> None:
         self.end_silence_s = end_silence_s
         self.dynamic_end_silence = bool(dynamic_end_silence)
         self.end_silence_short_s = end_silence_short_s
         self.end_silence_long_s = end_silence_long_s
         self.long_after_s = long_after_s
+        self.preroll_s = max(0.0, float(preroll_s))  # HS-76.7, see _slice_lo
+        self._preroll_n = int(self.preroll_s * SAMPLE_RATE)
+        # ring capacity in BYTES; a zero-floor preroll means no ring at all —
+        # feed() then never touches it and the slicing stays pre-HS-76.7
+        self._ring_cap = (2 * math.ceil((self.preroll_s + PAD_S) * SAMPLE_RATE)
+                          if self._preroll_n > 0 else 0)
         self._cfg = (threshold, min_speech_duration, max_speech_duration)
         self._det = None
         self._built_end: float | None = None
@@ -236,8 +274,15 @@ class StreamVad:
         else:
             self._det.reset()
         self._raw = bytearray()  # samples no popped segment has claimed
-        self._consumed = 0       # absolute sample index of _raw[0]
+        self._consumed = 0       # absolute sample index of _raw[0]; also the
+                                 # hi of the last EMITTED segment (the
+                                 # duplication guard _slice_lo floors at)
         self._part = b""         # trailing bytes that did not fill a WINDOW
+        self._ring = bytearray()  # preroll ring (HS-76.7): the last
+        # _ring_cap bytes feed() received; _ring_start its absolute sample
+        # index, _fed the samples feed() has taken this session.
+        self._ring_start = 0
+        self._fed = 0
         self.bounds_out: list[SegmentBounds] = []
         self._pending: _Pending | None = None
 
@@ -261,6 +306,16 @@ class StreamVad:
         merge, see the class docstring); bounds_out still parallels exactly
         what this call returns."""
         self.bounds_out = []
+        if self._ring_cap:  # preroll ring (HS-76.7), fed the same frame the
+            # detector sees, before anything consumes: the last
+            # (preroll_s + PAD_S) seconds of the session stay addressable
+            # by session-absolute sample index.
+            self._fed += len(frame) // 2
+            self._ring.extend(frame)
+            over = len(self._ring) - self._ring_cap
+            if over > 0:
+                del self._ring[:over]
+            self._ring_start = self._fed - len(self._ring) // 2
         self._raw.extend(frame)
         buf = self._part + frame
         end = len(buf) - len(buf) % (WINDOW * 2)
@@ -313,7 +368,63 @@ class StreamVad:
         self._raw = bytearray()
         self._consumed = 0
         self._part = b""
+        self._ring = bytearray()
+        self._ring_start = 0
+        self._fed = 0
         self._pending = None
+
+    def _slice_lo(self, raw_start: int) -> int:
+        """First session-absolute sample of one emitted slice (HS-76.7).
+
+        preroll_s = 0.0 returns the pre-HS-76.7 rule exactly —
+        max(_consumed, raw_start - PAD_S, 0) — byte-identity, no ring math.
+
+        Otherwise the back-fill grows from PAD_S to the whole preroll:
+        lo = max(previous emitted hi, oldest sample still held,
+        raw_start - preroll_s, 0). _consumed IS the previous emitted hi
+        (both _pop and _emit_slice advance it to the emitted hi, and a
+        dynamic hold consumes nothing while pending, so its hi only
+        counts once the hold emits/merges) — the duplication guard. The
+        floor term is the ring's contract: never demand audio older than
+        the retained copies. _raw holds everything since the last emit
+        and the ring the last (preroll_s + PAD_S) seconds behind it, so
+        the union starts at min(_consumed, _ring_start) — and the guard
+        already floors at _consumed, so in this class the floor only
+        states the bound where the rule lives (a slice can never reach
+        audio neither copy holds). The segment's audio start may be
+        earlier than raw_start - PAD_S now; raw_start/raw_end keep their
+        detector semantics and the extra head is reported as
+        SegmentBounds.preroll_applied."""
+        if self._preroll_n == 0:
+            return max(self._consumed, raw_start - int(PAD_S * SAMPLE_RATE), 0)
+        floor = (min(self._consumed, self._ring_start) if self._ring
+                 else self._consumed)
+        return max(self._consumed, floor, raw_start - self._preroll_n, 0)
+
+    @staticmethod
+    def _preroll_applied(legacy_lo: int, lo: int) -> int:
+        """SegmentBounds.preroll_applied: how many samples earlier than the
+        pre-preroll start (the caller passes max(_consumed, raw_start -
+        PAD_S, 0) computed BEFORE _consumed moves) this slice begins;
+        0 = pre-preroll semantics. Never negative: the guard/floor terms
+        could place lo later than the legacy start."""
+        return max(0, legacy_lo - lo)
+
+    def _take(self, lo: int, hi: int) -> bytes:
+        """s16le bytes of [lo, hi) from the retained copies: _ring covers
+        [ring_start, _consumed) — reachable only if a future trim lets a
+        slice start below _consumed, today the guard floors lo at
+        _consumed — _raw covers [_consumed, clock)."""
+        parts = []
+        if lo < self._consumed and self._ring:
+            a = (max(lo, self._ring_start) - self._ring_start) * 2
+            b = (min(hi, self._consumed) - self._ring_start) * 2
+            if a < b:
+                parts.append(bytes(self._ring[a:b]))
+        if hi > self._consumed:
+            a = (max(lo, self._consumed) - self._consumed) * 2
+            parts.append(bytes(self._raw[a:(hi - self._consumed) * 2]))
+        return b"".join(parts)
 
     def _pop(self) -> list[list[float]]:
         """Drain completed sherpa segments; seg.start is the session-absolute
@@ -324,21 +435,28 @@ class StreamVad:
         The explicit 0 floor mirrors Vad.trim's max(0, ...): a segment whose
         onset falls within PAD_S of the press has no captured audio to
         back-fill before session sample 0. _consumed >= 0 already guarantees
-        lo >= 0; the clamp states that bound where the slicing rule lives."""
+        lo >= 0; the clamp states that bound where the slicing rule lives.
+        Where the slice STARTS — the preroll back-fill and the duplication
+        guard (HS-76.7) — lives in _slice_lo."""
         pad = int(PAD_S * SAMPLE_RATE)
         out: list[list[float]] = []
         while not self._det.empty():
             seg = self._det.front
             total = self._consumed + len(self._raw) // 2
-            lo = max(self._consumed, int(seg.start) - pad, 0)
-            hi = min(total, int(seg.start) + len(seg.samples) + pad)
-            a, b = (lo - self._consumed) * 2, (hi - self._consumed) * 2
-            if a < b:
-                out.append(pcm_float(bytes(self._raw[a:b])))
+            raw_start = int(seg.start)
+            raw_end = raw_start + len(seg.samples)
+            legacy_lo = max(self._consumed, raw_start - pad, 0)  # before
+            lo = self._slice_lo(raw_start)                       # _consumed moves
+            hi = min(total, raw_end + pad)
+            data = self._take(lo, hi)
+            if data:
+                out.append(pcm_float(data))
                 self.bounds_out.append(
-                    SegmentBounds(int(seg.start),
-                                  int(seg.start) + len(seg.samples), lo, hi))
-            del self._raw[:b]
+                    SegmentBounds(raw_start, raw_end, lo, hi,
+                                  self._preroll_applied(legacy_lo, lo)))
+            b = (hi - self._consumed) * 2
+            if b > 0:
+                del self._raw[:b]
             self._consumed = hi
             self._det.pop()
         return out
@@ -431,19 +549,25 @@ class StreamVad:
 
     def _emit_slice(self, raw_start: int, raw_end: int) -> list[list[float]]:
         """Engine audio + SegmentBounds for one emitted speech span, with
-        _pop()'s exact slicing rule: PAD_S of raw back on each side, clamped
-        to the kept window, one bounds entry per emission, and the raw audio
-        consumed up to the slice — the hold's audio stays in _raw until this
-        runs, which is the whole point of holding."""
+        _pop()'s exact slicing rule — including the preroll back-fill and
+        the duplication guard, both in _slice_lo (HS-76.7): a pending
+        dynamic hold consumes no _raw, so it does not move the guard until
+        this runs. PAD_S of raw back on the tail, clamped to the kept
+        window, one bounds entry per emission, and the raw audio consumed
+        up to the slice — the hold's audio stays in _raw until this runs,
+        which is the whole point of holding."""
         pad = int(PAD_S * SAMPLE_RATE)
         total = self._consumed + len(self._raw) // 2
-        lo = max(self._consumed, raw_start - pad, 0)
+        legacy_lo = max(self._consumed, raw_start - pad, 0)  # before
+        lo = self._slice_lo(raw_start)                       # _consumed moves
         hi = min(total, raw_end + pad)
-        a, b = (lo - self._consumed) * 2, (hi - self._consumed) * 2
-        if a >= b:
+        seg = self._take(lo, hi)
+        if not seg:
             return []
-        seg = pcm_float(bytes(self._raw[a:b]))
-        self.bounds_out.append(SegmentBounds(raw_start, raw_end, lo, hi))
-        del self._raw[:b]
+        self.bounds_out.append(SegmentBounds(raw_start, raw_end, lo, hi,
+                                             self._preroll_applied(legacy_lo, lo)))
+        b = (hi - self._consumed) * 2
+        if b > 0:
+            del self._raw[:b]
         self._consumed = hi
-        return [seg]
+        return [pcm_float(seg)]

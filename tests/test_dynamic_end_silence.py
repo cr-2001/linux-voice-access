@@ -120,6 +120,10 @@ def dyn(short=0.5, long_s=1.5, after=2.0, cap=15.0,
     sv._det = det
     sv._built_end = short if dynamic else 1.5
     sv._raw, sv._consumed, sv._part = bytearray(), 0, b""
+    sv.preroll_s = 0.0  # HS-76.7: preroll OFF — these checks pin the
+    sv._preroll_n = 0   # pre-change PAD_S slicing
+    sv._ring_cap = 0
+    sv._ring, sv._ring_start, sv._fed = bytearray(), 0, 0
     sv.bounds_out = []
     sv._pending = None
     return sv, det
@@ -621,9 +625,13 @@ def t_real_sherpa_long_chain_merges():
     check("real merge: emitted ~long+lag after the last end (1.2..2.4 s)",
           int(1.2 * SR) <= clock - b.raw_end <= int(2.4 * SR))
     lo, hi = b.lo, b.hi
+    # head = raw_start - lo: PAD_S with preroll_s=0 (the pre-HS-76.7
+    # equality this check pinned), the full preroll back-fill when on —
+    # the point (HS-76.7) is that the slice stays ONE continuous raw
+    # span across the breath however far the head reaches.
     check("real merge: audio is the continuous raw slice across the breath",
           len(segs) == 1 and segs[0] == pcm_float(stream[2 * lo:2 * hi])
-          and hi - lo == (b.raw_end - b.raw_start) + 2 * PAD)
+          and hi - lo == (b.raw_end - b.raw_start) + PAD + (b.raw_start - lo))
     sv.close()
 
 

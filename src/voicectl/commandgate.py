@@ -67,6 +67,18 @@ class CommandGate:
     """
 
     FUZZY_RATIO = 0.7  # gate-tune-2026-11-24.md: 14/14 noisy with guards 0/2
+    # Single-word map phrases ("down", HS-76.18) are grammar attractors: a
+    # full sentence that contains an audible /daʊn/ decodes to the word
+    # through the closed vocabulary (owner field log 2026-11-24 21:43 — ten
+    # utterances, ten hijacks). A word phrase therefore matches only when
+    # (a) the WHOLE normalized decode is exactly that word — [unk] tokens
+    # around it mean off-grammar speech, the sentence still audible behind
+    # the attractor, and fuzzy slack on one word is slack for anything —
+    # and (b) the speech that produced the decode is at most this long:
+    # measured real words run to ~0.8 s, so 1.3 s rejects sentences while
+    # any genuine word arriving under it still fires. Multi-word phrases
+    # keep the tuned 0.7 semantics untouched.
+    WORD_SPEECH_MAX_S = 1.3
 
     def __init__(self, engine: object, phrases: Iterable[str] = (),
                  sample_rate: int = SAMPLE_RATE) -> None:
@@ -94,7 +106,7 @@ class CommandGate:
         """The map phrases this gate matches, normalized, in map order."""
         return self._phrases
 
-    def text(self, slice: list[float]) -> str:
+    def text(self, slice: list[float], speech_s: float | None = None) -> str:
         """Decode the segment's context slice: the segment's own engine-input
         audio plus the real recorded samples around it (the daemon's
         GATE_CTX_S window on both sides, continuous capture — never zero
@@ -106,24 +118,41 @@ class CommandGate:
         otherwise the raw decode, which exists only to be dropped by the
         caller's predicate."""
         decoded = self._decode(slice)
-        return self.match(decoded) or decoded
+        return self.match(decoded, speech_s) or decoded
 
-    def match(self, decoded: str) -> str | None:
+    def match(self, decoded: str,
+              speech_s: float | None = None) -> str | None:
         """The map phrase this decode means, or None: not a command.
 
-        Exact equality after normalize() is the ratio-1.0 case of the same
-        comparison, so one pass over the phrases covers both rules; the best
-        ratio wins and map order breaks a tie. Miss guards: no map, an empty
-        decode, or a decode that is nothing but the grammar's '[unk]' escape."""
+        Multi-word phrases: exact equality after normalize() is the
+        ratio-1.0 case of the fuzzy comparison, so one pass covers both
+        rules; the best ratio wins and map order breaks a tie. Single-word
+        phrases take neither rule — see WORD_SPEECH_MAX_S for why: they
+        match only a decode that is exactly that word alone, produced by
+        speech at most WORD_SPEECH_MAX_S long (speech_s=None means the
+        caller has no duration evidence and the length guard cannot run).
+        Miss guards: no map, an empty decode, or a decode that is nothing
+        but the grammar's '[unk]' escape."""
         if not self._phrases:
             return None
-        key = " ".join(w for w in normalize(str(decoded)).split() if w != UNK)
+        tokens = normalize(str(decoded)).split()
+        key = " ".join(w for w in tokens if w != UNK)
         if not key:
             return None
         best: str | None = None
         best_ratio = 0.0
         for phrase in self._phrases:
-            ratio = difflib.SequenceMatcher(None, key, phrase).ratio()
+            if " " not in phrase:  # single word: strict (WORD_SPEECH_MAX_S)
+                # load_map stores `say` normalized and rejects duplicate
+                # normalized phrases, so comparing tokens verbatim is sound.
+                if tokens != [phrase]:
+                    continue
+                if (speech_s is not None
+                        and speech_s > self.WORD_SPEECH_MAX_S):
+                    continue
+                ratio = 1.0
+            else:
+                ratio = difflib.SequenceMatcher(None, key, phrase).ratio()
             if ratio >= self.FUZZY_RATIO and ratio > best_ratio:
                 best, best_ratio = phrase, ratio
         return best

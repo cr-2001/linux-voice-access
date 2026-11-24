@@ -74,6 +74,18 @@ The tray shows the live capture state; its kill switch mutes the mic.
   Measured on the host mic: 0.3 recovered 5 utterances the default dropped,
   with no noise-only segment in 260 s of capture and no loss on the segments
   0.5 already caught.
+- `[ptt] preroll_s = 1.0` (clamped 0.5–2.0): seconds of raw audio kept before
+  each segment's detected onset and handed to the engine with it, so a clipped
+  word head survives the slice (measured onset back-fill undershoots up to
+  278 ms; `bench/results/vad-preroll-2026-11-24.md`).
+- `[ptt] min_speech_duration = 0.10` (clamped 0.05–0.5): the shortest speech
+  burst the VAD confirms — sherpa's own default 0.25 never confirms a bare
+  "down" at all; measured over 32 bare words the 0.10 floor confirms 29/32
+  with zero noise-activation delta over 300 s of the owner's quiet-room
+  capture.
+  Duplication guard: with the preroll on, a segment's audio still never
+  starts before the end of the previous emitted segment's audio, so the
+  back-fill can never duplicate engine input.
 - **Dynamic end-silence (HS-76.16):** spoken commands feel slow when every
   utterance pays the same 1.5 s window, while dictation needs that window to
   survive mid-sentence breaths. `dynamic_end_silence = true` splits the
@@ -120,6 +132,10 @@ The tray shows the live capture state; its kill switch mutes the mic.
   matching a map phrase exactly (after normalization) or fuzzily
   (`difflib` ratio ≥ 0.7) fires that command instead of reaching parakeet,
   and any decode that matched nothing is dropped without ever being pasted.
+  Single-word phrases (`down`, `up`) are strict — the decode must be that
+  word alone (no `[unk]` neighbours, no fuzzy slack) from speech at most
+  1.3 s long: closed-grammar decodes attract single words out of full
+  sentences (owner field log 2026-11-24: ten utterances, ten hijacks).
   Cost: ~220 MiB RSS (the small model) and ~25 ms mean per decode; measured
   on the owner-labeled noisy fixtures: 14/14 commands fired, 10/10 quiet,
   0/2 dictation guards misfired (`bench/results/gate-tune-2026-11-24.md`;
@@ -137,6 +153,34 @@ The tray shows the live capture state; its kill switch mutes the mic.
   `bench/make_gate_fixtures.py`, checked by `tests/test_gate.py`). A missing
   vosk model or module degrades to router-only with one startup line —
   dictation never depends on the gate.
+- **Energy rescue (`[commands]`, HS-76.18, trial):** the VAD misses
+  isolated 100–200 ms words ("up") entirely — no onset at any threshold —
+  and audio cleanup attenuates them further, so an energy catcher
+  (`src/voicectl/rescue.py`) taps the **raw pre-denoise** mic frames (the
+  debug tee's tap point; VAD/ASR stay on the cleaned stream) and finds
+  floor-relative bursts: per-frame RMS dBFS, floor = p20 of a rolling 30 s
+  window, no decision during a 2 s warmup, a burst opens at floor +
+  `rescue_min_snr_db` and closes after ~250 ms below; bursts over 2.5 s are
+  treated as dictation and dropped. A completed burst is rescued only if no
+  VAD-emitted segment's window overlaps it, and the guard runs both ways: a
+  command the rescue fires also records the audio it consumed, so the VAD's
+  later segment for that same word (it always closes ~0.5 s after the
+  rescue fires) is skipped outright — one utterance, one command, no text
+  paste after the scroll. Then it goes
+  through the command gate and **nothing else**: a match fires the command
+  exactly like a normal gate hit; a miss, `[unk]`, empty decode or gate
+  error drops the candidate silently — rescue never transcribes, never
+  pastes text, never persists audio, and logs count-only events (the
+  matched map phrase or null, never user audio). Keys (read at startup,
+  restart to apply): `energy_rescue = true` (bool, trial default ON; false
+  = byte-identical pre-rescue behavior, no catcher built) and
+  `rescue_min_snr_db = 8.0` (clamped 4–16; the missed words measured
+  12–18 dB over the floor). Regression fixtures:
+  `tests/fixtures/short-words/` (4 VAD-missed "up" windows + a noise-floor
+  guard, from `debug-captures/session-20261124T203048`), proof
+  `tests/test_rescue.py`; the 8-phrase map's guard matrix (noisy 14/14,
+  quiet 10/10, guards 0/2 fired, "down" never steals "page down" — best
+  ratio 0.615 < 0.7) is `bench/rescue_guard_matrix.py`.
 - **Audio cleanup (`[denoise]`, HS-76.11):** a streaming cleanup stage
   (noise-floor gate + ratio-preserving AGC, `src/voicectl/denoise.py`)
   between the mic frames and the live pipeline: the VAD and the command

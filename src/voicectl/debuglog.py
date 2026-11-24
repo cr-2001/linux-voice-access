@@ -67,6 +67,14 @@ EVENTS: dict[str, tuple[str, ...]] = {
     "transcribe": ("sid", "g", "ms", "chars", "text"),
     "deliver": ("sid", "g", "route", "cmd", "action", "target", "app", "error"),
     "worker_died": ("sid", "error"),
+    # energy rescue (HS-76.18): positions and the matched MAP PHRASE only —
+    # command text or null, never audio, never user-decoded text
+    "rescue_burst": ("sid", "start_sample", "stop_sample"),
+    "rescue_suppress": ("sid", "burst_start", "burst_end"),
+    "rescue_decode": ("sid", "g", "fired", "reason", "phrase"),
+    # one-utterance-one-command guard (HS-76.18 double-fire): a word-length
+    # segment skipped because a rescue already delivered that audio
+    "segment_skip": ("sid", "g", "reason", "start_sample", "end_sample"),
     "session_close": ("sid", "frames", "segments"),
 }
 

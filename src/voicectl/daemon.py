@@ -46,6 +46,7 @@ import threading
 import time
 import tomllib
 import wave
+from collections import deque
 from pathlib import Path
 from typing import Callable
 
@@ -54,12 +55,14 @@ import numpy as np  # frame bytes -> DenoiseStage int16 arrays; denoise.py
 
 from . import executors
 from .capture import Recorder, next_wav, tmpfs_dir
-from .commandgate import CommandGate
+from .commandgate import UNK, CommandGate
 from .debuglog import DebugLog
 from .denoise import DenoiseStage
-from .grammar import CommandMap, load_map, resolve_target
+from .grammar import CommandMap, load_map, normalize, resolve_target
+from .rescue import EnergyRescuer
 from .ptt import (MODES, Ptt, ptt_dynamic_config, ptt_end_silence_s, ptt_key,
-                  ptt_live, ptt_mode, ptt_vad_threshold)
+                  ptt_live, ptt_min_speech_duration, ptt_mode, ptt_preroll_s,
+                  ptt_vad_threshold)
 from .stt.engines import (ENGINES, SAMPLE_RATE, get_engine, load_profile,
                           pcm_float, pcm_int16, pin_threads, rss_mib)
 from .text import (PASTE_KEYS, PASTE_KEYS_BY_CLASS, RESTORE_MS,
@@ -84,6 +87,15 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 # -24 is a silent-mic boost, louder than -6 pushes speech into the limiter.
 DEFAULT_AGC_TARGET_DBFS = -14.0
 AGC_TARGET_RANGE = (-24.0, -6.0)
+# [commands] energy rescue (HS-76.18): the floor-relative burst catcher in
+# rescue.py, fed with the RAW pre-denoise frames (the denoise stage
+# attenuates short words — HS-76.17 — so the catcher must not see its
+# output). rescue_min_snr_db is the burst threshold above the p20 noise
+# floor, in dB: the missed 'up' words measured 12-18 dB over the floor, and
+# the clamp 4..16 bounds both failure shapes (4 catches room transients,
+# 16 stops catching the words). Trial default: ON.
+DEFAULT_RESCUE_MIN_SNR_DB = 8.0
+RESCUE_MIN_SNR_RANGE = (4.0, 16.0)
 
 
 class LiveSession:
@@ -122,6 +134,21 @@ class LiveSession:
     predicate matched it, i.e. only ever an exact command phrase. Both
     kwargs None (the default, what every existing test passes): zero
     behavior change, no raw buffer is kept and segments queue bare.
+
+    Energy rescue (HS-76.18, [commands] energy_rescue, trial default ON):
+    the live VAD misses isolated 100-200 ms words entirely (probe
+    HS-76.7), and the denoise stage attenuates them further (HS-76.17), so
+    an EnergyRescuer is fed the RAW pre-denoise frames (the same tap as the
+    debug tee) and completes floor-relative bursts the VAD never claimed.
+    Each candidate is first suppressed if a VAD emission's window overlaps
+    its burst (a session-local ring of recent segment bounds; double-fire
+    guard), else queued as a third payload shape; the worker then runs the
+    command gate on the candidate's raw audio ONLY — a match routes exactly
+    like a normal gate hit, a miss/empty/'[unk]'/gate-error drops the
+    candidate with a count-only debug event and NEVER falls through to the
+    transcription engine. Rescue never pastes text and never persists
+    audio; energy_rescue=False (or no gate wired) builds no rescuer and
+    keeps the frame path byte-identical.
 
     Privacy invariants: segment audio is float PCM held only in a queue the
     worker empties as segments arrive (one closes every end_silence_s at the
@@ -166,6 +193,15 @@ class LiveSession:
                             # tuning fixtures carry ±0.5 s, so the gate was
                             # decoding live tails while tested on full
                             # windows; tests/test_gate.py geometry pins.)
+    RESCUE_SUPPRESS_PRE_S = 0.15   # HS-76.18 double-fire guard: a rescue
+                                   # candidate is dropped when any emitted
+                                   # segment's [raw_start−0.15 s,
+                                   # raw_end+0.30 s] window overlaps its
+                                   # burst — the detector heard it, so the
+                                   # VAD path owns that audio (gate slice
+                                   # with ±0.5 s ctx already covers it)
+    RESCUE_SUPPRESS_POST_S = 0.30
+    RESCUE_EMITTED_RING = 16       # session-local recent-emission bounds
 
     def __init__(self, *, set_state: Callable[[str], None],
                  engine, paste: Callable[[str], None],
@@ -176,10 +212,14 @@ class LiveSession:
                  end_silence_short_s: float = 0.5,
                  end_silence_long_s: float = 1.5,
                  long_after_s: float = 2.0,
+                 preroll_s: float = 1.0,
+                 min_speech_duration: float = 0.25,
                  denoise: bool = False,
                  agc_target_dbfs: float = DEFAULT_AGC_TARGET_DBFS,
                  gate: CommandGate | None = None,
                  gate_match: Callable[[str], bool] | None = None,
+                 energy_rescue: bool = False,
+                 rescue_min_snr_db: float = DEFAULT_RESCUE_MIN_SNR_DB,
                  recorder: Callable[[], object] | None = None,
                  stream_vad: Callable[[], object] | None = None,
                  log: Callable[[str], None] | None = None,
@@ -195,10 +235,12 @@ class LiveSession:
         self._make_recorder = recorder or (lambda: Recorder.stream())
         self._make_vad = stream_vad or (lambda: StreamVad(
             end_silence_s, threshold=vad_threshold,
+            min_speech_duration=min_speech_duration,
             dynamic_end_silence=dynamic_end_silence,
             end_silence_short_s=end_silence_short_s,
             end_silence_long_s=end_silence_long_s,
-            long_after_s=long_after_s))
+            long_after_s=long_after_s,
+            preroll_s=preroll_s))
         self._log = log or (lambda msg: print(f"voicectl.daemon: {msg}",
                                               file=sys.stderr))
         self._dbg = dbg if dbg is not None else DebugLog(enabled=False)
@@ -226,6 +268,27 @@ class LiveSession:
         self._raw_lock = threading.Lock()
         self._raw_buf = bytearray()
         self._raw_base = 0
+        # energy rescue (HS-76.18) session state: the rescuer is built by
+        # _read() when both the flag and the gate are wired (it decodes
+        # through the gate, so no gate means no rescue); _rescue_emitted is
+        # the ring of recent VAD emission bounds (raw_start, raw_end) the
+        # double-fire suppression reads. Reader-thread-owned; cleared with
+        # the audio when a session ends.
+        self._energy_rescue = bool(energy_rescue)
+        self._rescue_min_snr_db = float(rescue_min_snr_db)
+        self._rescuer: EnergyRescuer | None = None
+        self._rescue_emitted: deque[tuple[int, int]] = deque(
+            maxlen=self.RESCUE_EMITTED_RING)
+        # the delivered-audio ledger (HS-76.18 double-fire bug, owner field
+        # log 2026-11-24): sample ranges of audio a rescue command already
+        # consumed. The overlap guard above only suppresses rescues for
+        # segments the VAD ALREADY emitted — but a rescue fires ~0.5 s
+        # before the same utterance's segment closes, so the segment always
+        # won the second paste. The ledger is the other direction: the
+        # worker drops a word-length segment whose audio was already
+        # delivered as a command (gate and transcribe both skipped).
+        self._rescue_delivered: deque[tuple[int, int]] = deque(
+            maxlen=self.RESCUE_EMITTED_RING)
         # debug-mode (HS-76.8) session state: sid from open_session, the two
         # segment counters (reader emits, worker consumes — same order, so
         # the same g numbers), set to "" when the capture is closed.
@@ -268,6 +331,9 @@ class LiveSession:
         self._discard_queue()  # leftovers from a teardown'd/late previous session
         self._discard_raw()    # ... and the gate's audio copy
         self._gate_off = False  # a fresh session gets a fresh gate chance
+        self._rescuer = None   # _read builds the session's rescuer (if wired)
+        self._rescue_emitted.clear()
+        self._rescue_delivered.clear()
         self._worker = threading.Thread(target=self._work, name="voicectl-live-worker",
                                         daemon=True)
         self._worker.start()
@@ -312,9 +378,18 @@ class LiveSession:
                 self._emit_segment(f"g{self._seg_n}", tail, merged, why="flush")
                 self._seg_n += 1
                 gctx = self._gate_slice(merged)
-            self._q.put((tail, gctx))
+            self._q.put((tail, gctx, None,
+                         (merged.raw_start, merged.raw_end) if fb
+                         else None))
         self._q.put(None)  # worker final sentinel
         self._discard_raw()  # reader is out; every slice is already enqueued
+        self._rescuer = None  # ... and so is every rescue candidate: drop the
+        self._rescue_emitted.clear()  # raw ring with the session
+        # _rescue_delivered survives teardown on purpose: payloads still in
+        # the queue drain after this line, and the ledger must still cover
+        # the word they share with a just-fired rescue. press() clears it
+        # before the next session's worker starts (it holds sample indices
+        # only — no audio).
         drained = True
         if worker is not None:
             drained = self._drain.wait(self.DRAIN_TIMEOUT_S)
@@ -351,6 +426,8 @@ class LiveSession:
             reader.join(2.0)
         self._discard_queue()
         self._discard_raw()  # the gate's rolling copy goes too — audio must not linger
+        self._rescuer = None  # ... and the rescue ring (raw audio) with it
+        self._rescue_emitted.clear()
         self._q.put(None)  # wake a worker parked in queue.get for its sentinel
         self._drain.set()
         if self._worker is not None:
@@ -428,6 +505,42 @@ class LiveSession:
         return (self._gate is not None and self._gate_match is not None
                 and not self._gate_off)
 
+    def _offer_rescue(self, cand) -> None:
+        """Double-fire guard + enqueue for one completed rescue burst
+        (HS-76.18, reader thread): drop the candidate if any emitted
+        segment's [raw_start−0.15 s, raw_end+0.30 s] window overlaps its
+        burst — the detector claimed that audio and its gate slice already
+        carries ±0.5 s of context, so the VAD path owns it — else queue the
+        candidate's raw samples with the rescue flag set. The debug events
+        carry sample positions only, never audio."""
+        pre = int(self.RESCUE_SUPPRESS_PRE_S * SAMPLE_RATE)
+        post = int(self.RESCUE_SUPPRESS_POST_S * SAMPLE_RATE)
+        for raw_start, raw_end in self._rescue_emitted:
+            if (cand.burst_start_sample < raw_end + post
+                    and cand.burst_end_sample > raw_start - pre):
+                if self._dbg.enabled and self._sid:
+                    self._dbg.event("rescue_suppress", sid=self._sid,
+                                    burst_start=cand.burst_start_sample,
+                                    burst_end=cand.burst_end_sample)
+                return
+        if self._dbg.enabled and self._sid:
+            self._dbg.event("rescue_burst", sid=self._sid,
+                            start_sample=cand.start_sample,
+                            stop_sample=cand.stop_sample)
+        self._q.put((cand.samples, None, cand, None))
+
+    def _overlaps_delivered(self, bounds: tuple[int, int]) -> bool:
+        """True when [bounds[0], bounds[1]) overlaps audio a rescue command
+        already delivered (the ledger). Worker-thread read; the rescue
+        append is ordered before the shared segment is dequeued (FIFO: the
+        burst's candidate is queued ~0.5 s before the utterance's segment),
+        and a race only ever costs the second paste this check exists to
+        prevent, never audio or correctness."""
+        for start, stop in self._rescue_delivered:
+            if bounds[0] < stop and bounds[1] > start:
+                return True
+        return False
+
     def _read(self) -> None:
         """Reader thread: recorder frame -> StreamVad -> queue. stop() closes
         the pipe, the next frame() returns None, the loop ends. Per-session
@@ -441,6 +554,11 @@ class LiveSession:
         # with the gate unwired the raw copy is never kept at all: the
         # no-gate session touches no extra audio, exactly as before
         gate_wired = self._gate is not None and self._gate_match is not None
+        # rescue is a gate consumer (it decodes through the gate only), so
+        # it arms together with it — no gate, no rescuer, no behavior change
+        rescuer = (EnergyRescuer(min_snr_db=self._rescue_min_snr_db)
+                   if gate_wired and self._energy_rescue else None)
+        self._rescuer = rescuer
         try:
             while not self._stop_reader.is_set():
                 frame = rec.frame()
@@ -450,6 +568,10 @@ class LiveSession:
                 self._dbg.frame(frame)  # no-op unless debug mode is on;
                                         # always the RAW mic frame — the tee
                                         # is evidence of what the mic gave
+                # energy rescue (HS-76.18): same RAW tap as the tee — the
+                # denoise stage attenuates short words (HS-76.17), so the
+                # catcher must never see its output. VAD/ASR stay cleaned.
+                cand = rescuer.feed(frame) if rescuer is not None else None
                 if stage is not None:
                     # audio cleanup (HS-76.11): from here on the session
                     # works on cleaned frames — VAD and the gate's rolling
@@ -466,10 +588,24 @@ class LiveSession:
                     self._seg_n += 1
                     b = bounds[i] if i < len(bounds) else None
                     self._emit_segment(g, seg, b)
+                    if rescuer is not None and b is not None:
+                        # raw_* and the rescuer's positions share one clock:
+                        # stage.feed preserves frame length, so cleaned and
+                        # raw sample indices coincide (HS-76.18 suppression)
+                        self._rescue_emitted.append((b.raw_start, b.raw_end))
                     # payload: (segment floats, continuous ±0.50 s context
                     # slice for the gate — None when there is no gate or no
-                    # truthful slice)
-                    self._q.put((seg, self._gate_slice(b) if gate_wired else None))
+                    # truthful slice, rescue candidate — always None here,
+                    # the third shape is enqueued by _offer_rescue, raw
+                    # detector bounds for the delivered-ledger check)
+                    self._q.put((seg, self._gate_slice(b) if gate_wired
+                                 else None, None,
+                                 (b.raw_start, b.raw_end) if b is not None
+                                 else None))
+                if cand is not None and rescuer is not None:
+                    # offer AFTER this frame's emissions were ringed: a VAD
+                    # segment that closed on the same frame must suppress it
+                    self._offer_rescue(cand)
         except Exception as e:  # a dead pipe must not die silently
             if not self._stop_reader.is_set():
                 self._log(f"live capture stream error: {e}")
@@ -523,12 +659,35 @@ class LiveSession:
                 payload = self._q.get()
                 if payload is None:
                     break
-                samples, gctx = payload  # segment floats + gate context slice
+                samples, gctx, cand, bounds = payload  # segment floats + gate
                 g = f"g{self._done_n}"  # consumed in emit order: the same g
                 self._done_n += 1       # the reader assigned for these samples
+                if cand is not None:
+                    # energy rescue (HS-76.18): a raw-stream burst the VAD
+                    # never claimed — gate decode ONLY, and every exit of
+                    # _rescue_route is terminal for the candidate: it never
+                    # reaches the transcription engine below.
+                    if self._rescue_route(g, cand):
+                        break  # kill switch stopped a routed rescue paste
+                    continue
+                dur = ((bounds[1] - bounds[0]) / SAMPLE_RATE
+                       if bounds is not None else None)
+                if (dur is not None and dur <= CommandGate.WORD_SPEECH_MAX_S
+                        and self._overlaps_delivered(bounds)):
+                    # one utterance, one command: a rescue already consumed
+                    # this exact audio (the same word the VAD closed on), so
+                    # neither the gate re-match nor a text paste may follow.
+                    self._log(f"live segment {g} skipped "
+                              f"(audio already delivered as command)")
+                    if self._dbg.enabled and self._sid:
+                        self._dbg.event("segment_skip", sid=self._sid, g=g,
+                                        reason="delivered",
+                                        start_sample=bounds[0],
+                                        end_sample=bounds[1])
+                    continue
                 if gctx is not None and self._gate_on():
                     try:
-                        gtxt = self._gate.text(pcm_float(gctx))
+                        gtxt = self._gate.text(pcm_float(gctx), dur)
                     except (RuntimeError, ValueError) as e:
                         self._gate_off = True
                         self._log(f"command gate disabled "
@@ -587,6 +746,78 @@ class LiveSession:
             raise
         finally:
             self._drain.set()
+
+    def _rescue_route(self, g: str, cand) -> bool:
+        """Worker side of one rescue candidate (HS-76.18): decode the raw
+        burst through the command gate and nothing else. Returns True when
+        the kill switch stopped a routed paste (the caller breaks the loop,
+        exactly like a normal gate hit does).
+
+        Every miss exit — gate unavailable, gate raise, empty/'[unk]'/
+        no-match decode — logs a count-only line and a fired=false debug
+        event and swallows the candidate. Unlike a normal segment, a
+        rescue miss NEVER falls through to the transcription engine (this
+        is audio nobody claimed: the gate decode is all it ever gets), and
+        a gate raise disables the gate for the session like the normal
+        path does — one log line, no per-candidate spam. A match routes
+        EXACTLY like a normal gate hit: the matched MAP PHRASE is pasted
+        (the router fires the command), the kill switch is honored, a
+        failing paste falls back to the emit sink. The debug event carries
+        that phrase on a hit — command text, never user audio content."""
+        if not self._gate_on():
+            self._log(f"live rescue: dropped ({len(cand.samples)} samples) "
+                      "— command gate unavailable")
+            self._rescue_event(g, reason="gate_off")
+            return False
+        try:
+            burst_s = ((cand.burst_end_sample - cand.burst_start_sample)
+                       / SAMPLE_RATE)
+            gtxt = self._gate.text(list(cand.samples), burst_s)
+        except (RuntimeError, ValueError) as e:
+            self._gate_off = True  # permanent per session, like the gate hit
+            self._log(f"command gate disabled "
+                      f"({e.__class__.__name__}: {e})")
+            self._rescue_event(g, reason="gate_error")
+            return False
+        if not self._gate_match(gtxt):
+            stripped = normalize(str(gtxt)).strip()
+            key = " ".join(w for w in stripped.split() if w != UNK)
+            self._log(f"live rescue: no command match "
+                      f"({len(cand.samples)} samples)")
+            self._rescue_event(g, reason="empty" if not stripped
+                               else ("unk" if not key else "no_match"))
+            return False
+        if self._killed:
+            self._rescue_event(g, reason="killed")
+            return True  # kill switch: nothing pastes after the kill
+        self._rescue_event(g, fired=True, phrase=gtxt)
+        # delivered ledger (see _rescue_delivered): the window this command
+        # consumed — burst plus its ±0.5 s context — is now owned by the
+        # command lane. The VAD's segment for the same word arrives next
+        # and gets skipped in _work instead of pasting a second time.
+        self._rescue_delivered.append((cand.start_sample, cand.stop_sample))
+        if self._dbg.enabled and self._sid:
+            # so deliver()'s route event carries this segment
+            self._dbg.context = {"sid": self._sid, "g": g}
+        try:
+            self._paste(gtxt)  # exact command phrase
+        except (RuntimeError, OSError) as e:
+            self._paste_fails += 1
+            self._log(f"live paste failed: {e}")
+            self._dbg.context = {}
+            self._emit(gtxt)
+        return False
+
+    def _rescue_event(self, g: str, *, fired: bool = False,
+                      reason: str | None = None,
+                      phrase: str | None = None) -> None:
+        """Debug-mode (HS-76.8) record of one rescue decode decision: fired
+        plus the matched MAP PHRASE (command text, not user audio), or
+        not-fired plus a reason token. Never audio, never transcript bytes;
+        a disabled capture is a no-op."""
+        if self._dbg.enabled and self._sid:
+            self._dbg.event("rescue_decode", sid=self._sid, g=g,
+                            fired=fired, reason=reason, phrase=phrase)
 
 
 def emit_transcript(text: str) -> None:
@@ -702,6 +933,30 @@ def denoise_config(config_path: Path | None = None) -> tuple[bool, float]:
     return (bool(table.get("enabled", False)),
             float(min(max(float(target), AGC_TARGET_RANGE[0]),
                       AGC_TARGET_RANGE[1])))
+
+
+def commands_rescue_config(config_path: Path | None = None) -> tuple[bool, float]:
+    """[commands] energy_rescue + rescue_min_snr_db (HS-76.18): the trial
+    energy catcher (rescue.py) that runs the command gate on raw-stream
+    bursts the VAD never claimed. Default ON (trial ruling) — set
+    energy_rescue = false for the byte-identical pre-rescue behavior.
+    rescue_min_snr_db is the burst threshold above the rolling p20 noise
+    floor, clamped into RESCUE_MIN_SNR_RANGE (4..16 dB). Validation follows
+    the [ptt] style: a wrong type raises at startup, and a boolean is not a
+    number."""
+    cfg = _config_path(config_path)
+    table: dict = {}
+    if cfg.is_file():
+        with cfg.open("rb") as fh:
+            table = tomllib.load(fh).get("commands", {})
+    on = table.get("energy_rescue", True)
+    if not isinstance(on, bool):
+        raise ValueError("[commands].energy_rescue must be a boolean")
+    snr = table.get("rescue_min_snr_db", DEFAULT_RESCUE_MIN_SNR_DB)
+    if isinstance(snr, bool) or not isinstance(snr, (int, float)):
+        raise ValueError("[commands].rescue_min_snr_db must be a number (dB)")
+    return bool(on), float(min(max(float(snr), RESCUE_MIN_SNR_RANGE[0]),
+                               RESCUE_MIN_SNR_RANGE[1]))
 
 
 def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
@@ -871,7 +1126,15 @@ def run(args) -> int:
                "dynamic_end_silence": getattr(args, "dynamic_end_silence", False),
                "end_silence_short_s": getattr(args, "end_silence_short_s", 0.5),
                "end_silence_long_s": getattr(args, "end_silence_long_s", 1.5),
-               "long_after_s": getattr(args, "long_after_s", 2.0)}
+               "long_after_s": getattr(args, "long_after_s", 2.0),
+               # HS-76.7: preroll + confirmation floor shape every segment
+               # slice; same getattr pattern as the block above.
+               "preroll_s": getattr(args, "preroll_s", 1.0),
+               "min_speech_duration": getattr(args, "min_speech_duration", 0.25),
+               # HS-76.18: which rescue policy produced this capture
+               "energy_rescue": getattr(args, "energy_rescue", True),
+               "rescue_min_snr_db": getattr(args, "rescue_min_snr_db",
+                                            DEFAULT_RESCUE_MIN_SNR_DB)}
     deliver = make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class,
                            dbg)
 
@@ -897,10 +1160,12 @@ def run(args) -> int:
             # the static behavior without knowing the feature exists.
             stream_vad = StreamVad(args.end_silence_s,
                                    threshold=getattr(args, "vad_threshold", 0.5),
+                                   min_speech_duration=getattr(args, "min_speech_duration", 0.25),
                                    dynamic_end_silence=getattr(args, "dynamic_end_silence", False),
                                    end_silence_short_s=getattr(args, "end_silence_short_s", 0.5),
                                    end_silence_long_s=getattr(args, "end_silence_long_s", 1.5),
-                                   long_after_s=getattr(args, "long_after_s", 2.0))
+                                   long_after_s=getattr(args, "long_after_s", 2.0),
+                                   preroll_s=getattr(args, "preroll_s", 1.0))
             vad = None
         else:
             stream_vad = None
@@ -982,10 +1247,18 @@ def run(args) -> int:
                         end_silence_short_s=getattr(args, "end_silence_short_s", 0.5),
                         end_silence_long_s=getattr(args, "end_silence_long_s", 1.5),
                         long_after_s=getattr(args, "long_after_s", 2.0),
+                        preroll_s=getattr(args, "preroll_s", 1.0),
+                        min_speech_duration=getattr(args, "min_speech_duration", 0.25),
                         denoise=getattr(args, "denoise_enabled", False),
                         agc_target_dbfs=getattr(args, "denoise_agc_dbfs",
                                                 DEFAULT_AGC_TARGET_DBFS),
                         gate=gate, gate_match=gate_match,
+                        # HS-76.18 trial: rescue arms with the gate (it
+                        # decodes through it); getattr defaults keep
+                        # hand-built Namespaces on the shipped trial config
+                        energy_rescue=getattr(args, "energy_rescue", True),
+                        rescue_min_snr_db=getattr(args, "rescue_min_snr_db",
+                                                  DEFAULT_RESCUE_MIN_SNR_DB),
                         stream_vad=lambda: stream_vad,
                         dbg=dbg, mode=args.mode, engine_snapshot=dbg_cfg)
             if args.live else None)
@@ -1142,9 +1415,13 @@ def main(argv: list[str] | None = None) -> int:
         args.live = not args.no_live and ptt_live(args.config)
         args.end_silence_s = ptt_end_silence_s(args.config)
         args.vad_threshold = ptt_vad_threshold(args.config)
+        args.preroll_s = ptt_preroll_s(args.config)
+        args.min_speech_duration = ptt_min_speech_duration(args.config)
         (args.dynamic_end_silence, args.end_silence_short_s,
          args.end_silence_long_s, args.long_after_s) = ptt_dynamic_config(args.config)
         args.denoise_enabled, args.denoise_agc_dbfs = denoise_config(args.config)
+        args.energy_rescue, args.rescue_min_snr_db = \
+            commands_rescue_config(args.config)
         args.paste_keys, args.paste_keys_by_class = exec_paste_keys(args.config)
         args.command_map = load_map(exec_command_map_path(args.config))
         dbg_on, args.debug_chunk_s = debug_config(args.config)

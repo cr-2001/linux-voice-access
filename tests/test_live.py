@@ -611,6 +611,10 @@ def t_stream_vad_padding_matches_trim():
     sv._det = FakeDetector()
     sv._built_end = 0.8
     sv._raw, sv._consumed, sv._part = bytearray(), 0, b""
+    sv.preroll_s = 0.0  # HS-76.7: preroll OFF here — the pre-change
+    sv._preroll_n = 0   # slicing must stay byte-identical
+    sv._ring_cap = 0
+    sv._ring, sv._ring_start, sv._fed = bytearray(), 0, 0
     raw = bytes((i * 11) % 256 for i in range(60000))  # 30 s of deterministic "pcm"
     segs: list[list[float]] = []
     for frame in chunked(raw, int(FRAME_S * SAMPLE_RATE) * 2):
@@ -650,6 +654,8 @@ def t_stream_vad_padding_matches_trim():
     sv2._det._armed = False  # this check owns the queue: onset < pad
     sv2._det.queue.append(types.SimpleNamespace(start=1000, samples=[0.0] * 4000))
     sv2._raw, sv2._consumed, sv2._part = bytearray(), 0, b""
+    sv2.preroll_s, sv2._preroll_n, sv2._ring_cap = 0.0, 0, 0
+    sv2._ring, sv2._ring_start, sv2._fed = bytearray(), 0, 0
     head = bytes((i * 5) % 256 for i in range(2560))  # one 80 ms frame
     segs = sv2.feed(head)
     check("segment with onset < PAD_S is never dropped", len(segs) == 1)
@@ -985,7 +991,7 @@ def t_denoise_on_cleaned_path():
             def __init__(self) -> None:
                 self.calls = 0
 
-            def text(self, samples) -> str:
+            def text(self, samples, speech_s=None) -> str:
                 self.calls += 1
                 return ""
 
