@@ -150,19 +150,22 @@ class LiveSession:
                             # gate-tune-2026-11-24.md: 0.5 s passes 14/14
                             # noisy + 10/10 quiet fixtures; real adjacent
                             # audio, never zero padding)
-    GATE_RAW_CAP_S = 2.0    # rolling audio-copy cap (~32000 samples at 16 kHz):
+    GATE_RAW_CAP_S = 8.0    # rolling audio-copy cap (~256 KB at 16 kHz):
                             # the gate reads at most ctx around a just-popped
                             # segment, so older audio is dropped every frame.
                             # Geometry: the left edge clamps to the ring start
                             # (never zero padding), so the full ±ctx window
                             # survives while segment + end_silence + ctx <=
-                            # cap. At the shipped 1.5 s default end silence
-                            # NO length qualifies: the delivered slice starts
-                            # inside the segment's tail (measured, tests/
-                            # test_gate.py t_the_ring_truncates_the_left_
-                            # context_at_live_defaults) — real audio, never
-                            # skipped. Whether cap, [ptt].end_silence_s or the
-                            # slice's timing should move with ctx: owner call.
+                            # cap. With cap 8.0 and the shipped 1.5 s end
+                            # silence that covers every segment up to 6.0 s —
+                            # past that it is dictation prose, where a tail
+                            # slice is fine because the gate cannot fire
+                            # multi-phrase audio anyway (match() rejects it).
+                            # (2026-11-24: the shipped 2.0 s cap truncated the
+                            # left context of EVERY command segment — the
+                            # tuning fixtures carry ±0.5 s, so the gate was
+                            # decoding live tails while tested on full
+                            # windows; tests/test_gate.py geometry pins.)
 
     def __init__(self, *, set_state: Callable[[str], None],
                  engine, paste: Callable[[str], None],

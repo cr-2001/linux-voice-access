@@ -556,18 +556,19 @@ def t_commandgate_unit():
           lazy_ok)
 
 
-def t_the_ring_truncates_the_left_context_at_live_defaults():
+def t_the_ring_delivers_the_full_gate_window_at_live_defaults():
     """The gate's audio geometry, pinned where it can be seen. The slice is cut
     from the rolling copy (LiveSession.GATE_RAW_CAP_S) at the moment the segment
     pops — which is end_silence_s after its end — so the copy starts at
     hi + end_silence - cap, and a full ±ctx window needs
-    cap >= seg + end_silence + ctx. At the shipped defaults (copy 2.0 s,
-    [ptt].end_silence_s 1.5 s, ctx 0.5 s) that holds for no segment at all: the
-    left edge lands inside the segment. Whatever the copy can give must still be
-    real, contiguous audio — the tail of the ideal window, never zero padding,
-    never a skipped decode. This check follows the constants, so it stays true
-    if the owner grows the cap or shortens the end silence, and its printed
-    number is the evidence of how much context the gate does not get."""
+    cap >= seg + end_silence + ctx. The shipped cap (8.0 s) covers every segment
+    up to 6.0 s at the default 1.5 s end silence, so a command gets the SAME
+    window the tuning fixtures carry; longer segments are dictation prose, where
+    a tail slice is acceptable because match() rejects multi-phrase audio
+    anyway. The 2.0 s cap this replaced truncated the left context of EVERY
+    command segment: the gate decoded live tails while being tested on full
+    windows. Whatever the copy gives must be real, contiguous audio — never
+    zero padding, never a skipped decode. This check follows the constants."""
     ctx = round(LiveSession.GATE_CTX_S * SAMPLE_RATE)
     cap = int(LiveSession.GATE_RAW_CAP_S * SAMPLE_RATE)
     end_sil = frames_up(int(DEFAULT_END_SILENCE_S * SAMPLE_RATE))
@@ -582,15 +583,17 @@ def t_the_ring_truncates_the_left_context_at_live_defaults():
     sess.release()
     got = gate.slices[0] if gate.slices else []
     ideal = pcm_float(raw[(lead - ctx) * 2:(lead + seg + ctx) * 2])
-    check("the copy truncates the left context but the gate still decodes the "
-          "real tail of the window (padded or skipped would fail here)",
-          ok and gate.calls == 1 and 0 < len(got) <= len(ideal)
-          and got == ideal[-len(got):])
-    check("the truncated window still routes the command",
+    check("a command segment gets its full +-ctx window, byte-identical to the "
+          "ideal slice (truncation or padding would fail here)",
+          ok and gate.calls == 1 and got == ideal)
+    check("the geometry budget holds: cap >= seg + end_silence + ctx",
+          cap >= seg + end_sil + ctx)
+    check("the window still routes the command",
           p["pastes"] == [PHRASE] and p["eng"].sizes == [])
-    print(f"    (ideal window {len(ideal)} samples, delivered {len(got)}: the "
-          f"copy lost {len(ideal) - len(got)} samples of left context — cap "
-          f"{cap}, end_silence {end_sil}, ctx {ctx})")
+    print(f"    (ideal window {len(ideal)} samples, delivered {len(got)}: "
+          f"{len(ideal) - len(got)} lost; budget cap {cap} vs needed "
+          f"{seg + end_sil + ctx}, covers segments to "
+          f"{(cap - end_sil - ctx) / SAMPLE_RATE:.1f} s)")
 
 
 # ---------------------------------------------- the live match rule (no audio needed)
@@ -963,7 +966,7 @@ for test in (t_match_routes_gate_text,
              t_gate_kwargs_none_is_the_old_flow,
              t_kill_drops_a_routed_gate_paste,
              t_commandgate_unit,
-             t_the_ring_truncates_the_left_context_at_live_defaults,
+             t_the_ring_delivers_the_full_gate_window_at_live_defaults,
              t_match_rule_over_a_six_phrase_map,
              t_phrases_come_from_the_map_and_rebuild_on_reload,
              t_the_grammar_never_reaches_the_dictation_decode,
