@@ -6,6 +6,7 @@ venv/
 bench/results/raw/
 bench/corpus/
 models/
+bench/models/  # HS-76.11 denoiser weights downloaded by bench/measure_denoise.py
 *.onnx
 *.gguf
 *.tar.gz

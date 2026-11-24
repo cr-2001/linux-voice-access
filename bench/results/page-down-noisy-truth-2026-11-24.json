@@ -1,0 +1,90 @@
+{
+ "session": "session-20261124T035131",
+ "owner_ruling": "ALL 14 segments are legitimate 'page down' utterances (confirmed 2026-11-24); the one ASR heard as 'Yeah.' was also 'page down'. Ideal: 14/14 speech-detected AND 14/14 routed as page-down command.",
+ "segments": [
+  {
+   "t_s": 35.39,
+   "dur_s": 0.61,
+   "asr_heard": "Page down.",
+   "truth": "page down"
+  },
+  {
+   "t_s": 81.598,
+   "dur_s": 0.65,
+   "asr_heard": "pitch down",
+   "truth": "page down"
+  },
+  {
+   "t_s": 90.686,
+   "dur_s": 0.61,
+   "asr_heard": "Pitch down.",
+   "truth": "page down"
+  },
+  {
+   "t_s": 97.854,
+   "dur_s": 0.65,
+   "asr_heard": "Page d",
+   "truth": "page down"
+  },
+  {
+   "t_s": 102.622,
+   "dur_s": 0.84,
+   "asr_heard": "Page data.",
+   "truth": "page down"
+  },
+  {
+   "t_s": 108.958,
+   "dur_s": 0.71,
+   "asr_heard": "Page down.",
+   "truth": "page down"
+  },
+  {
+   "t_s": 124.606,
+   "dur_s": 0.68,
+   "asr_heard": "Page down.",
+   "truth": "page down"
+  },
+  {
+   "t_s": 134.014,
+   "dur_s": 0.65,
+   "asr_heard": "Page down",
+   "truth": "page down"
+  },
+  {
+   "t_s": 144.862,
+   "dur_s": 0.68,
+   "asr_heard": "Page 10.",
+   "truth": "page down"
+  },
+  {
+   "t_s": 159.742,
+   "dur_s": 0.61,
+   "asr_heard": "Page nine.",
+   "truth": "page down"
+  },
+  {
+   "t_s": 167.422,
+   "dur_s": 0.65,
+   "asr_heard": "Page down",
+   "truth": "page down"
+  },
+  {
+   "t_s": 188.51,
+   "dur_s": 0.71,
+   "asr_heard": "Page down.",
+   "truth": "page down"
+  },
+  {
+   "t_s": 211.998,
+   "dur_s": 0.45,
+   "asr_heard": "Yeah.",
+   "truth": "page down"
+  },
+  {
+   "t_s": 228.318,
+   "dur_s": 0.68,
+   "asr_heard": "Page down.",
+   "truth": "page down"
+  }
+ ]
+}

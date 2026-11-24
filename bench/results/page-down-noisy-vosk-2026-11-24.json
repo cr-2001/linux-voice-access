@@ -1,0 +1,146 @@
+{
+ "raw": [
+  {
+   "f": "n00.wav",
+   "hit": false,
+   "gate_text": "haystack"
+  },
+  {
+   "f": "n01.wav",
+   "hit": false,
+   "gate_text": "he pitched down"
+  },
+  {
+   "f": "n02.wav",
+   "hit": false,
+   "gate_text": "pitched and"
+  },
+  {
+   "f": "n03.wav",
+   "hit": true,
+   "gate_text": "page down"
+  },
+  {
+   "f": "n04.wav",
+   "hit": true,
+   "gate_text": "page down"
+  },
+  {
+   "f": "n05.wav",
+   "hit": true,
+   "gate_text": "page down"
+  },
+  {
+   "f": "n06.wav",
+   "hit": true,
+   "gate_text": "page down"
+  },
+  {
+   "f": "n07.wav",
+   "hit": false,
+   "gate_text": "page there"
+  },
+  {
+   "f": "n08.wav",
+   "hit": false,
+   "gate_text": "pashto"
+  },
+  {
+   "f": "n09.wav",
+   "hit": false,
+   "gate_text": "page there"
+  },
+  {
+   "f": "n10.wav",
+   "hit": true,
+   "gate_text": "page down"
+  },
+  {
+   "f": "n11.wav",
+   "hit": true,
+   "gate_text": "page down"
+  },
+  {
+   "f": "n12.wav",
+   "hit": false,
+   "gate_text": "page then"
+  },
+  {
+   "f": "n13.wav",
+   "hit": true,
+   "gate_text": "page down"
+  }
+ ],
+ "dspfloor": [
+  {
+   "f": "n00.wav",
+   "hit": false,
+   "gate_text": "haystack"
+  },
+  {
+   "f": "n01.wav",
+   "hit": false,
+   "gate_text": "he pitched out"
+  },
+  {
+   "f": "n02.wav",
+   "hit": false,
+   "gate_text": "pastor"
+  },
+  {
+   "f": "n03.wav",
+   "hit": false,
+   "gate_text": "hey step"
+  },
+  {
+   "f": "n04.wav",
+   "hit": true,
+   "gate_text": "page down"
+  },
+  {
+   "f": "n05.wav",
+   "hit": true,
+   "gate_text": "page down"
+  },
+  {
+   "f": "n06.wav",
+   "hit": true,
+   "gate_text": "page down"
+  },
+  {
+   "f": "n07.wav",
+   "hit": false,
+   "gate_text": "page there"
+  },
+  {
+   "f": "n08.wav",
+   "hit": false,
+   "gate_text": "down"
+  },
+  {
+   "f": "n09.wav",
+   "hit": false,
+   "gate_text": "paste out"
+  },
+  {
+   "f": "n10.wav",
+   "hit": true,
+   "gate_text": "page down"
+  },
+  {
+   "f": "n11.wav",
+   "hit": true,
+   "gate_text": "page down"
+  },
+  {
+   "f": "n12.wav",
+   "hit": false,
+   "gate_text": "page then"
+  },
+  {
+   "f": "n13.wav",
+   "hit": true,
+   "gate_text": "page down"
+  }
+ ]
+}

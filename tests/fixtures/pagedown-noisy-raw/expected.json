@@ -1,0 +1,58 @@
+{
+ "n00.wav": {
+  "expect": "page down",
+  "asr_text": "Page down."
+ },
+ "n01.wav": {
+  "expect": "page down",
+  "asr_text": "Page down."
+ },
+ "n02.wav": {
+  "expect": "page down",
+  "asr_text": ""
+ },
+ "n03.wav": {
+  "expect": "page down",
+  "asr_text": ""
+ },
+ "n04.wav": {
+  "expect": "page down",
+  "asr_text": ""
+ },
+ "n05.wav": {
+  "expect": "page down",
+  "asr_text": "Page down"
+ },
+ "n06.wav": {
+  "expect": "page down",
+  "asr_text": "Page down."
+ },
+ "n07.wav": {
+  "expect": "page down",
+  "asr_text": "Page down"
+ },
+ "n08.wav": {
+  "expect": "page down",
+  "asr_text": "Page down."
+ },
+ "n09.wav": {
+  "expect": "page down",
+  "asr_text": "Page"
+ },
+ "n10.wav": {
+  "expect": "page down",
+  "asr_text": "Page down."
+ },
+ "n11.wav": {
+  "expect": "page down",
+  "asr_text": "Page down."
+ },
+ "n12.wav": {
+  "expect": "page down",
+  "asr_text": ""
+ },
+ "n13.wav": {
+  "expect": "page down",
+  "asr_text": "Page down."
+ }
+}
