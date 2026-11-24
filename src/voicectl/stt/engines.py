@@ -217,6 +217,7 @@ class Vosk(Engine):
         SetLogLevel(-1)
         self._K = vosk.KaldiRecognizer
         self._m = Model(str(mdir))
+        self._recs: dict = {}   # (sample rate, grammar json) -> KaldiRecognizer
 
     def transcribe(self, source: Source) -> str:
         """Grammar-free dictation decode (vosk's own language model): open
@@ -227,27 +228,48 @@ class Vosk(Engine):
 
     def decode_restricted(self, source: Source, grammar_phrases: Iterable[str]) -> str:
         """Same model, same audio, closed vocabulary: the recognizer may only
-        emit one of grammar_phrases (normalized map phrases) or '[unk]'. A new
-        recognizer per call — cheap (the model is resident) and it keeps a
-        reloaded command map from being decoded by a stale grammar."""
+        emit one of grammar_phrases (normalized map phrases) or '[unk]'.
+
+        Vosk compiles the grammar into its own FST inside the recognizer, and
+        every construction logs `Ignoring word missing in vocabulary: 'x'` to
+        stderr for each map word the model has never seen (proper nouns, app
+        names — bench/check_map_vocab.py lists them for a given map). Building
+        a fresh recognizer per decode therefore printed a warning per decoded
+        segment. The grammar is compiled once per distinct grammar string
+        instead; a reloaded command map yields a different string, so a decode
+        can still never run on a stale grammar."""
         return self._decode(source, restricted_grammar(grammar_phrases))
 
+    def _recognizer(self, sr: int, grammar: str | None):
+        """Recognizer for this decode: the grammar FST is expensive and is the
+        only state that has to be rebuilt, so one recognizer is kept per
+        distinct (sample rate, grammar) pair and Reset() between decodes. The
+        dictation decode (grammar None) and every restricted decode get their
+        own objects — a grammar can never reach the dictation path, because
+        that path only ever asks for the None key."""
+        key = (sr, grammar)
+        rec = self._recs.get(key)
+        if rec is None:
+            rec = self._K(self._m, sr) if grammar is None else self._K(self._m, sr, grammar)
+            self._recs[key] = rec
+        else:
+            rec.Reset()
+        return rec
+
     def _decode(self, source: Source, grammar: str | None) -> str:
-        """One decode through a FRESH KaldiRecognizer on the resident model:
+        """One decode through the cached recognizer for (rate, grammar):
         grammar None = vosk's default language model, else the grammar json
         from restricted_grammar. The two paths differ in that one argument and
         nowhere else, so a grammar can never leak into the dictation decode."""
         if isinstance(source, tuple):
             sr, samples = source
             _check_rate(sr, "raw pcm")
-            rec = (self._K(self._m, sr) if grammar is None
-                   else self._K(self._m, sr, grammar))
+            rec = self._recognizer(sr, grammar)
             rec.AcceptWaveform(pcm_int16(samples))
         else:
             self._check_wav(source)
             import wave
-            rec = (self._K(self._m, SAMPLE_RATE) if grammar is None
-                   else self._K(self._m, SAMPLE_RATE, grammar))
+            rec = self._recognizer(SAMPLE_RATE, grammar)
             with wave.open(str(source), "rb") as w:
                 while chunk := w.readframes(4000):
                     rec.AcceptWaveform(chunk)

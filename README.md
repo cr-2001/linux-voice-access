@@ -100,7 +100,13 @@ The tray shows the live capture state; its kill switch mutes the mic.
   on the owner-labeled noisy fixtures: 14/14 commands fired, 10/10 quiet,
   0/2 dictation guards misfired (`bench/results/gate-tune-2026-11-24.md`;
   earlier eras: `page-down-tuning-2026-11-23.md`, `page-down-simulation-
-  2026-11-24.md`). The daemon-side router stays the confirmation gate: only
+  2026-11-24.md`). Known live gap (measured 2026-11-24, tests/test_gate.py):
+  those fixtures carry the ±0.5 s window baked in, but at the default
+  `end_silence_s = 1.5` the live ±2 s rolling copy has already dropped the
+  segment head when the segment closes — so on short commands the live
+  slice is the tail + right context, and the 14/14 rate describes the
+  decode path, not the live window. Ring/timing ruling pending. The
+  daemon-side router stays the confirmation gate: only
   a phrase `cmap.match` also accepts can fire an action. Regression
   fixtures: `tests/fixtures/pagedown/` + noisy sets (rebuild with
   `bench/make_gate_fixtures.py`, checked by `tests/test_gate.py`). A missing

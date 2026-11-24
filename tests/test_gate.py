@@ -50,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from voicectl.commandgate import CommandGate
 from voicectl.daemon import LiveSession
 from voicectl.grammar import normalize
+from voicectl.ptt import DEFAULT_END_SILENCE_S
 from voicectl.stt.engines import SAMPLE_RATE, pcm_float, restricted_grammar
 from voicectl.vad import SegmentBounds
 
@@ -555,7 +556,44 @@ def t_commandgate_unit():
           lazy_ok)
 
 
-# ------------------------------ the live match rule (no audio needed)
+def t_the_ring_truncates_the_left_context_at_live_defaults():
+    """The gate's audio geometry, pinned where it can be seen. The slice is cut
+    from the rolling copy (LiveSession.GATE_RAW_CAP_S) at the moment the segment
+    pops — which is end_silence_s after its end — so the copy starts at
+    hi + end_silence - cap, and a full ±ctx window needs
+    cap >= seg + end_silence + ctx. At the shipped defaults (copy 2.0 s,
+    [ptt].end_silence_s 1.5 s, ctx 0.5 s) that holds for no segment at all: the
+    left edge lands inside the segment. Whatever the copy can give must still be
+    real, contiguous audio — the tail of the ideal window, never zero padding,
+    never a skipped decode. This check follows the constants, so it stays true
+    if the owner grows the cap or shortens the end silence, and its printed
+    number is the evidence of how much context the gate does not get."""
+    ctx = round(LiveSession.GATE_CTX_S * SAMPLE_RATE)
+    cap = int(LiveSession.GATE_RAW_CAP_S * SAMPLE_RATE)
+    end_sil = frames_up(int(DEFAULT_END_SILENCE_S * SAMPLE_RATE))
+    lead, seg = frames_up(ctx) + 4 * FRAME_SAMPLES, 10240   # a 0.64 s command
+    raw = (silence(lead / SAMPLE_RATE) + burst(seg / SAMPLE_RATE, 300)
+           + silence((end_sil + ctx + 4 * FRAME_SAMPLES) / SAMPLE_RATE))
+    gate = RecordingGate([PHRASE])
+    sess, p = make_gate_session(chunked(raw), gate, texts=["never"],
+                                end_n=end_sil)
+    sess.press()
+    ok = wait_until(lambda: gate.calls == 1)
+    sess.release()
+    got = gate.slices[0] if gate.slices else []
+    ideal = pcm_float(raw[(lead - ctx) * 2:(lead + seg + ctx) * 2])
+    check("the copy truncates the left context but the gate still decodes the "
+          "real tail of the window (padded or skipped would fail here)",
+          ok and gate.calls == 1 and 0 < len(got) <= len(ideal)
+          and got == ideal[-len(got):])
+    check("the truncated window still routes the command",
+          p["pastes"] == [PHRASE] and p["eng"].sizes == [])
+    print(f"    (ideal window {len(ideal)} samples, delivered {len(got)}: the "
+          f"copy lost {len(ideal) - len(got)} samples of left context — cap "
+          f"{cap}, end_silence {end_sil}, ctx {ctx})")
+
+
+# ---------------------------------------------- the live match rule (no audio needed)
 
 def t_match_rule_over_a_six_phrase_map():
     """The gate's judgement, phrase by phrase. Exact equality after normalize()
@@ -874,16 +912,24 @@ def t_real_vosk_dictation_decode_stays_grammar_free(eng):
         return rec
 
     eng._K = spy
+    eng._recs.clear()   # earlier fixture loops cached recognizers on this
+                        # resident engine; this test measures builds, so it
+                        # starts from a cold cache
     try:   # dictation, restricted, dictation again — the gate's exact call order
         spoken = eng.transcribe((SAMPLE_RATE, guard))
         forced = eng.decode_restricted((SAMPLE_RATE, guard), MAP6)
         again = eng.transcribe((SAMPLE_RATE, guard))
+        other = eng.decode_restricted((SAMPLE_RATE, guard), MAP6[:2])
     finally:
         eng._K = real_k
-    check("three decodes built three distinct recognizer objects",
+    check("dictation and each distinct grammar get their own recognizer, and "
+          "the repeat dictation reused its build (3 builds for 4 decodes)",
           len(built) == 3 and len({id(r) for _, r in built}) == 3)
+    check("a CHANGED grammar compiles a fresh recognizer (no stale map)",
+          json.loads(built[2][0][2]) == list(MAP6[:2]) + ["[unk]"]
+          and normalize(other) in ("", "unk"))
     check("only the restricted decode passed a grammar to the recognizer",
-          len(built[0][0]) == 2 and len(built[2][0]) == 2
+          len(built[0][0]) == 2
           and len(built[1][0]) == 3
           and json.loads(built[1][0][2]) == list(MAP6) + ["[unk]"])
     check(f"dictation is unmuzzled: the guard still dictates "
@@ -917,6 +963,7 @@ for test in (t_match_routes_gate_text,
              t_gate_kwargs_none_is_the_old_flow,
              t_kill_drops_a_routed_gate_paste,
              t_commandgate_unit,
+             t_the_ring_truncates_the_left_context_at_live_defaults,
              t_match_rule_over_a_six_phrase_map,
              t_phrases_come_from_the_map_and_rebuild_on_reload,
              t_the_grammar_never_reaches_the_dictation_decode,
