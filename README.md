@@ -74,6 +74,30 @@ The tray shows the live capture state; its kill switch mutes the mic.
   Measured on the host mic: 0.3 recovered 5 utterances the default dropped,
   with no noise-only segment in 260 s of capture and no loss on the segments
   0.5 already caught.
+- **Dynamic end-silence (HS-76.16):** spoken commands feel slow when every
+  utterance pays the same 1.5 s window, while dictation needs that window to
+  survive mid-sentence breaths. `dynamic_end_silence = true` splits the
+  difference by utterance length: speech shorter than `long_after_s` closes
+  `end_silence_short_s` after end-of-speech; speech at least that long keeps
+  waiting until `end_silence_long_s`, and a later burst starting inside that
+  window merges back into one paste (the audio between bursts is kept whole).
+  Off by default — `end_silence_s` then closes every segment exactly as
+  before. The four keys, all `[ptt]`:
+  - `dynamic_end_silence = false` (bool; a non-boolean fails at startup)
+  - `end_silence_short_s = 0.5` (clamped 0.3–1.5)
+  - `end_silence_long_s = 1.5` (clamped 1.0–3.0; must stay above the short
+    window — a config asking for the fast close after the long one has
+    expired fails at startup)
+  - `long_after_s = 2.0` (clamped 0.5–5.0): the speech duration that counts
+    as an utterance rather than a command.
+  Measured (`bench/results/chunk-equivalence-2026-11-24.md`): commands paste
+  ~1 s earlier; on the owner's noisy command capture the emitted chunks are
+  identical to the static window (9/9, bounds within 20 ms). Long emissions
+  land ~0.4 s after their window closes — one measured detector
+  confirmation lag (0.354 s) held so a breath inside the long window can
+  never split dictation. One shape does change: speech under `long_after_s`
+  followed by a < long-window breath and more speech closes at the first
+  breath — that is the fast close doing its job.
 - `[exec] paste_keys = "ctrl+v"` + `[exec].paste_keys_by_class`: the paste
   chord per app, chosen by the focused window's WM_CLASS (`xprop WM_CLASS`).
   Terminals ignore Ctrl+V, so Konsole ships mapped to Ctrl+Shift+V; unknown

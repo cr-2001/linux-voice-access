@@ -45,6 +45,13 @@ DEFAULT_END_SILENCE_S = 1.5  # a segment ends after this much trailing silence
 END_SILENCE_RANGE = (0.8, 3.0)  # clamp bounds, see ptt_end_silence_s
 DEFAULT_VAD_THRESHOLD = 0.5     # StreamVad's own speech-probability default
 VAD_THRESHOLD_RANGE = (0.1, 0.9)  # clamp bounds, see ptt_vad_threshold
+DEFAULT_DYNAMIC_END_SILENCE = False  # HS-76.16: off = the static end_silence_s path
+DEFAULT_END_SILENCE_SHORT_S = 0.5    # short utterances close this after end-of-speech
+END_SILENCE_SHORT_RANGE = (0.3, 1.5)  # clamp bounds, see ptt_dynamic_config
+DEFAULT_END_SILENCE_LONG_S = 1.5     # long utterances keep this window (== DEFAULT_END_SILENCE_S)
+END_SILENCE_LONG_RANGE = (1.0, 3.0)   # clamp bounds, see ptt_dynamic_config
+DEFAULT_LONG_AFTER_S = 2.0            # speech this long counts as an utterance, not a command
+LONG_AFTER_RANGE = (0.5, 5.0)         # clamp bounds, see ptt_dynamic_config
 # Repo root: src/voicectl/ptt.py -> parents[2]; same [stt] TOML can carry [ptt].
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -218,6 +225,53 @@ def ptt_vad_threshold(config_path: Path | None = None) -> float:
         raise ValueError(f"[ptt].vad_threshold {val!r} is not a number")
     return float(min(max(float(val), VAD_THRESHOLD_RANGE[0]),
                      VAD_THRESHOLD_RANGE[1]))
+
+
+def ptt_dynamic_config(config_path: Path | None = None
+                       ) -> tuple[bool, float, float, float]:
+    """[ptt] dynamic end-silence (HS-76.16) as one tuple:
+    (dynamic_end_silence, end_silence_short_s, end_silence_long_s, long_after_s).
+
+    dynamic_end_silence: False by default — the static [ptt].end_silence_s
+    closes every live segment exactly as before. True switches the live
+    segmenter to the two-window policy: speech shorter than long_after_s
+    closes end_silence_short_s after end-of-speech (a spoken command lands
+    fast), speech at least that long keeps waiting until end_silence_long_s
+    of silence so a breath mid-sentence never splits dictation in half.
+
+    Clamps, same bound-the-footgun rule as [ptt].end_silence_s: short into
+    END_SILENCE_SHORT_RANGE (below 0.3 s sherpa cannot confirm the close
+    and room noise starts ending commands), long into END_SILENCE_LONG_RANGE
+    (3.0 s bounds the wait for the last paste of a long utterance, and the
+    range starts at 1.0 s — the owner-tuned dictation window must not be
+    shrunk below a conversational breath), long_after_s into
+    LONG_AFTER_RANGE (below 0.5 s every two-word phrase counts as an
+    'utterance' and nothing gets the fast close; above 5 s even full
+    sentences keep the fast close and dictation starts splitting).
+    A non-boolean or non-numeric value raises rather than guessing — same
+    rule as [ptt].mode. short >= long is a contradiction (the fast close
+    would fire after the long window had already expired), so it raises at
+    startup instead of silently merging nothing."""
+    t = _ptt_table(config_path)
+    dyn = t.get("dynamic_end_silence", DEFAULT_DYNAMIC_END_SILENCE)
+    if not isinstance(dyn, bool):
+        raise ValueError(f"[ptt].dynamic_end_silence {dyn!r} is not a boolean")
+
+    def num(key: str, default: float, lo: float, hi: float) -> float:
+        val = t.get(key, default)
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            raise ValueError(f"[ptt].{key} {val!r} is not a number")
+        return float(min(max(float(val), lo), hi))
+
+    short = num("end_silence_short_s", DEFAULT_END_SILENCE_SHORT_S,
+                *END_SILENCE_SHORT_RANGE)
+    long_s = num("end_silence_long_s", DEFAULT_END_SILENCE_LONG_S,
+                 *END_SILENCE_LONG_RANGE)
+    after = num("long_after_s", DEFAULT_LONG_AFTER_S, *LONG_AFTER_RANGE)
+    if short >= long_s:
+        raise ValueError(f"[ptt].end_silence_short_s {short} must stay below "
+                         f"[ptt].end_silence_long_s {long_s}")
+    return dyn, short, long_s, after
 
 
 def _load_engines(profile: Profile):

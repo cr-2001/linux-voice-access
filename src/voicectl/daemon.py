@@ -58,8 +58,8 @@ from .commandgate import CommandGate
 from .debuglog import DebugLog
 from .denoise import DenoiseStage
 from .grammar import CommandMap, load_map, resolve_target
-from .ptt import (MODES, Ptt, ptt_end_silence_s, ptt_key, ptt_live, ptt_mode,
-                  ptt_vad_threshold)
+from .ptt import (MODES, Ptt, ptt_dynamic_config, ptt_end_silence_s, ptt_key,
+                  ptt_live, ptt_mode, ptt_vad_threshold)
 from .stt.engines import (ENGINES, SAMPLE_RATE, get_engine, load_profile,
                           pcm_float, pcm_int16, pin_threads, rss_mib)
 from .text import (PASTE_KEYS, PASTE_KEYS_BY_CLASS, RESTORE_MS,
@@ -172,6 +172,10 @@ class LiveSession:
                  emit: Callable[[str], None],
                  end_silence_s: float = 1.5,
                  vad_threshold: float = 0.5,
+                 dynamic_end_silence: bool = False,
+                 end_silence_short_s: float = 0.5,
+                 end_silence_long_s: float = 1.5,
+                 long_after_s: float = 2.0,
                  denoise: bool = False,
                  agc_target_dbfs: float = DEFAULT_AGC_TARGET_DBFS,
                  gate: CommandGate | None = None,
@@ -190,7 +194,11 @@ class LiveSession:
         self._gate_match = gate_match
         self._make_recorder = recorder or (lambda: Recorder.stream())
         self._make_vad = stream_vad or (lambda: StreamVad(
-            end_silence_s, threshold=vad_threshold))
+            end_silence_s, threshold=vad_threshold,
+            dynamic_end_silence=dynamic_end_silence,
+            end_silence_short_s=end_silence_short_s,
+            end_silence_long_s=end_silence_long_s,
+            long_after_s=long_after_s))
         self._log = log or (lambda msg: print(f"voicectl.daemon: {msg}",
                                               file=sys.stderr))
         self._dbg = dbg if dbg is not None else DebugLog(enabled=False)
@@ -856,7 +864,14 @@ def run(args) -> int:
               f"audio + an event log under {dbg.root} until deleted by hand "
               "(README: debug mode)", file=sys.stderr)
     dbg_cfg = {"engine": profile.engine, "mode": args.mode, "live": args.live,
-               "end_silence_s": args.end_silence_s, "threads": profile.threads}
+               "end_silence_s": args.end_silence_s, "threads": profile.threads,
+               # HS-76.16: a debug session is unreadable without knowing which
+               # end-silence policy produced it; getattr keeps hand-built
+               # Namespaces on the StreamVad defaults, like the reads below.
+               "dynamic_end_silence": getattr(args, "dynamic_end_silence", False),
+               "end_silence_short_s": getattr(args, "end_silence_short_s", 0.5),
+               "end_silence_long_s": getattr(args, "end_silence_long_s", 1.5),
+               "long_after_s": getattr(args, "long_after_s", 2.0)}
     deliver = make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class,
                            dbg)
 
@@ -877,8 +892,15 @@ def run(args) -> int:
         if args.live:
             # HS-76.5; the threshold getattr keeps hand-built Namespaces
             # (probes, tools) on the StreamVad default, like the reads above.
+            # HS-76.16: same getattr pattern for the dynamic end-silence
+            # block — off by default, so a hand-built Namespace reproduces
+            # the static behavior without knowing the feature exists.
             stream_vad = StreamVad(args.end_silence_s,
-                                   threshold=getattr(args, "vad_threshold", 0.5))
+                                   threshold=getattr(args, "vad_threshold", 0.5),
+                                   dynamic_end_silence=getattr(args, "dynamic_end_silence", False),
+                                   end_silence_short_s=getattr(args, "end_silence_short_s", 0.5),
+                                   end_silence_long_s=getattr(args, "end_silence_long_s", 1.5),
+                                   long_after_s=getattr(args, "long_after_s", 2.0))
             vad = None
         else:
             stream_vad = None
@@ -956,6 +978,10 @@ def run(args) -> int:
     live = (LiveSession(set_state=set_state, engine=eng, paste=do_paste,
                         emit=emit_transcript, end_silence_s=args.end_silence_s,
                         vad_threshold=getattr(args, "vad_threshold", 0.5),
+                        dynamic_end_silence=getattr(args, "dynamic_end_silence", False),
+                        end_silence_short_s=getattr(args, "end_silence_short_s", 0.5),
+                        end_silence_long_s=getattr(args, "end_silence_long_s", 1.5),
+                        long_after_s=getattr(args, "long_after_s", 2.0),
                         denoise=getattr(args, "denoise_enabled", False),
                         agc_target_dbfs=getattr(args, "denoise_agc_dbfs",
                                                 DEFAULT_AGC_TARGET_DBFS),
@@ -1116,6 +1142,8 @@ def main(argv: list[str] | None = None) -> int:
         args.live = not args.no_live and ptt_live(args.config)
         args.end_silence_s = ptt_end_silence_s(args.config)
         args.vad_threshold = ptt_vad_threshold(args.config)
+        (args.dynamic_end_silence, args.end_silence_short_s,
+         args.end_silence_long_s, args.long_after_s) = ptt_dynamic_config(args.config)
         args.denoise_enabled, args.denoise_agc_dbfs = denoise_config(args.config)
         args.paste_keys, args.paste_keys_by_class = exec_paste_keys(args.config)
         args.command_map = load_map(exec_command_map_path(args.config))

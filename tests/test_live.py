@@ -606,6 +606,7 @@ class FakeDetector:
 def t_stream_vad_padding_matches_trim():
     sv = object.__new__(StreamVad)  # no sherpa here: the _pop math is the subject
     sv.end_silence_s = 0.8
+    sv.dynamic_end_silence = False  # the hold machine (HS-76.16) stays off here
     sv._cfg = (0.5, 0.25, 15.0)
     sv._det = FakeDetector()
     sv._built_end = 0.8
@@ -642,6 +643,7 @@ def t_stream_vad_padding_matches_trim():
     # keeps lo >= 0; this proves that bound end to end).
     sv2 = object.__new__(StreamVad)
     sv2.end_silence_s = 0.8
+    sv2.dynamic_end_silence = False
     sv2._cfg = (0.5, 0.25, 15.0)
     sv2._built_end = 0.8
     sv2._det = FakeDetector()

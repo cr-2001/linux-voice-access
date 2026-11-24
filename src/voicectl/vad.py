@@ -23,6 +23,18 @@ from .stt.engines import SAMPLE_RATE, Source, pcm_float, resolve_offload
 PAD_S = 0.15   # raw audio grabbed back around each segment: the VAD clips
                # word onsets/ends by roughly this much
 WINDOW = 512   # samples — the silero frame size at 16 kHz
+DETECT_LAG = int(0.42 * 16000)  # samples — a segment's final seg.start is
+               # back-filled to the TRUE onset, but the detector only
+               # surfaces that onset (current_segment / any pop) ~0.354 s
+               # later (min_speech_duration confirmation + window
+               # quantization; measured identical on all 14 owner-corpus
+               # utterances 2026-11-24, probe documented in
+               # tests/test_dynamic_end_silence.py). The dynamic hold's
+               # release waits one DETECT_LAG past its deadline so a
+               # continuation whose onset is inside the merge window is
+               # always visible before the decision; cost: a long
+               # utterance's emission lands ~0.4 s after the long window
+               # closes, a short one is unaffected (drain-side emit).
 
 
 class SegmentBounds(NamedTuple):
@@ -35,6 +47,19 @@ class SegmentBounds(NamedTuple):
     raw_end: int
     lo: int
     hi: int
+
+
+class _Pending(NamedTuple):
+    """Dynamic end-silence (HS-76.16): one held candidate emission inside
+    StreamVad — raw_start/true_end bound the merged speech span in session-
+    absolute samples (true_end = end of the last speech, NOT the close
+    point, see _pop_dynamic's measured-semantics note), flush_at is the
+    sample-clock value the hold must emit at (re-armed at every merge).
+    The raw audio of a pending hold stays in _raw — nothing is consumed
+    until the hold emits."""
+    raw_start: int
+    true_end: int
+    flush_at: int
 
 
 def _build_detector(threshold: float, min_silence_duration: float,
@@ -150,12 +175,42 @@ class StreamVad:
     start at the speech onset and hide the pre-onset audio the VAD clips.
     Unconsumed raw audio is bounded by max_speech_duration (segments
     force-end) plus one end_silence gap: long dictation sessions never
-    accumulate audio here, and it exists only in memory."""
+    accumulate audio here, and it exists only in memory.
+
+    Dynamic end-silence (HS-76.16, dynamic_end_silence=True) puts a
+    hold-and-merge machine above ONE detector built at end_silence_short_s:
+    a candidate popped `short` after end-of-speech emits straight away when
+    its speech is shorter than long_after_s (a command pastes fast), and is
+    HELD when it is at least that long — mid-sentence breaths must survive,
+    so the hold waits until end_silence_long_s of silence has passed it
+    with nothing merging. A later candidate whose onset starts before
+    held_true_end + end_silence_long_s merges into the hold; the merged
+    span is re-sliced from _raw as one continuous piece (the audio between
+    pops is real audio, not stitched) and the deadline re-arms. A held
+    candidate consumes no raw audio until it emits. reset()/close() drop
+    the hold; flush() releases it merged with the sherpa flush tail. With
+    dynamic_end_silence=False none of this runs and the class behaves
+    byte-identically to the static path.
+
+    Chunk equivalence (owner ruling 2026-11-24): dynamic mode must not
+    change WHICH audio is emitted as one chunk on speech whose gaps are
+    not short+breath shaped — same chunk count, same [raw_start, raw_end)
+    bounds within sherpa's boundary jitter, only the emit moment may be
+    earlier for short chunks. Proven in tests/test_dynamic_end_silence.py
+    and bench/chunk_equivalence.py."""
 
     def __init__(self, end_silence_s: float, threshold: float = 0.5,
                  min_speech_duration: float = 0.25,
-                 max_speech_duration: float = 15.0) -> None:
+                 max_speech_duration: float = 15.0,
+                 dynamic_end_silence: bool = False,
+                 end_silence_short_s: float = 0.5,
+                 end_silence_long_s: float = 1.5,
+                 long_after_s: float = 2.0) -> None:
         self.end_silence_s = end_silence_s
+        self.dynamic_end_silence = bool(dynamic_end_silence)
+        self.end_silence_short_s = end_silence_short_s
+        self.end_silence_long_s = end_silence_long_s
+        self.long_after_s = long_after_s
         self._cfg = (threshold, min_speech_duration, max_speech_duration)
         self._det = None
         self._built_end: float | None = None
@@ -164,21 +219,35 @@ class StreamVad:
     def reset(self) -> None:
         """Fresh streaming state for one live session (the daemon calls this
         on press; the previous session's tail is gone with the state). The
-        sherpa detector is reset in place when end_silence_s is unchanged —
-        the instance the daemon built at startup stays warm across sessions —
-        and rebuilt when it changed (sherpa fixes min_silence_duration at
-        construction, and the TOML may differ between sessions)."""
-        if self._det is None or self._built_end != self.end_silence_s:
+        sherpa detector is reset in place when the silence window it was
+        built with is unchanged — the instance the daemon built at startup
+        stays warm across sessions — and rebuilt when it changed (sherpa
+        fixes min_silence_duration at construction, and the TOML may differ
+        between sessions). In dynamic mode the detector is built at
+        end_silence_short_s: the LONG window is this class's hold machine,
+        never a sherpa construction parameter."""
+        det_silence = (self.end_silence_short_s if self.dynamic_end_silence
+                       else self.end_silence_s)
+        if self._det is None or self._built_end != det_silence:
             threshold, min_speech, max_speech = self._cfg
-            self._det = _build_detector(threshold, self.end_silence_s,
+            self._det = _build_detector(threshold, det_silence,
                                         min_speech, max_speech)
-            self._built_end = self.end_silence_s
+            self._built_end = det_silence
         else:
             self._det.reset()
         self._raw = bytearray()  # samples no popped segment has claimed
         self._consumed = 0       # absolute sample index of _raw[0]
         self._part = b""         # trailing bytes that did not fill a WINDOW
         self.bounds_out: list[SegmentBounds] = []
+        self._pending: _Pending | None = None
+
+    def _clock(self) -> int:
+        """Samples accepted by the detector so far. _raw holds every
+        consumed-else-open sample of the session, and a feed() accepts every
+        sample it received except its sub-chunk _part tail (always shorter
+        than one accept chunk) — so consumed + kept is exactly the clock
+        (the same identity _pop's hi clamp relies on)."""
+        return self._consumed + len(self._raw) // 2
 
     def feed(self, frame: bytes) -> list[list[float]]:
         """s16le frame (any length) -> the segments this frame completed, in
@@ -187,7 +256,10 @@ class StreamVad:
 
         bounds_out holds one SegmentBounds per segment returned, parallel to
         the result — debug mode's (HS-76.8) only view of where those segments
-        sit in the session's sample stream."""
+        sit in the session's sample stream. In dynamic mode a segment popped
+        by the detector may instead be emitted by a LATER feed() (hold and
+        merge, see the class docstring); bounds_out still parallels exactly
+        what this call returns."""
         self.bounds_out = []
         self._raw.extend(frame)
         buf = self._part + frame
@@ -195,27 +267,53 @@ class StreamVad:
         self._part = buf[end:]
         for i in range(0, end, WINDOW * 2):
             self._det.accept_waveform(pcm_float(buf[i:i + WINDOW * 2]))
-        return self._pop()
+        if not self.dynamic_end_silence:
+            return self._pop()
+        return self._pop_dynamic()
 
     def flush(self) -> list[float]:
         """Session end (release): complete an in-progress segment as if
         silence had closed it and return the remaining tail (may be empty) —
         the dictation that was mid-sentence when the user stopped the session.
         The caller enqueues it like any completed segment. bounds_out is
-        parallel to the popped segments, not to the returned merged tail."""
+        parallel to the popped segments, not to the returned merged tail.
+
+        Dynamic mode: a held candidate is emitted FIRST, merged with whatever
+        sherpa's flush completes — audio still in progress at release is the
+        held utterance continuing, so it becomes one emission, not two. A pop
+        that surfaces at flush is never held: the session is over."""
         self._det.flush()
-        return [x for seg in self._pop() for x in seg]  # straight concat, trim() rule
+        if not self.dynamic_end_silence:
+            return [x for seg in self._pop() for x in seg]  # straight concat, trim() rule
+        segs: list[list[float]] = []
+        p = self._pending
+        self._pending = None
+        while not self._det.empty():
+            seg = self._det.front
+            self._det.pop()
+            start, end = int(seg.start), int(seg.start) + len(seg.samples)
+            if p is not None:
+                p = _Pending(min(p.raw_start, start),
+                             max(p.true_end, end), 0)
+            else:
+                segs.extend(self._emit_slice(start, end))
+        if p is not None:
+            segs.extend(self._emit_slice(p.raw_start, p.true_end))
+        return [x for seg in segs for x in seg]  # straight concat, trim() rule
 
     def close(self) -> None:
         """Session end (release/teardown): drop this class's audio copy and
         the detector's segment ring right away — not left sitting in there
         until the next reset() — while the loaded model stays warm for the
-        next session. Calling feed()/flush() after close() is a caller bug."""
+        next session. A pending dynamic hold dies with the session, exactly
+        like unconsumed raw audio. Calling feed()/flush() after close() is a
+        caller bug."""
         if self._det is not None:
             self._det.reset()
         self._raw = bytearray()
         self._consumed = 0
         self._part = b""
+        self._pending = None
 
     def _pop(self) -> list[list[float]]:
         """Drain completed sherpa segments; seg.start is the session-absolute
@@ -244,3 +342,108 @@ class StreamVad:
             self._consumed = hi
             self._det.pop()
         return out
+
+    def _pop_dynamic(self) -> list[list[float]]:
+        """Drain sherpa pops through the hold-and-merge machine (HS-76.16),
+        then let the sample clock release a hold whose long window passed.
+
+        MEASURED sherpa semantics (sherpa_onnx 2.0.1 + silero_vad.onnx,
+        host venv 2026-11-24) — this anchors true_end: seg.start +
+        len(seg.samples) is the TRUE end of the speech, it does NOT include
+        the trailing silence the detector waited through. Proof:
+        tests/fixtures/pagedown/gate_g5.wav + 3 s silence through
+        StreamVad with end_silence_s in {0.5,1.0,1.5,3.0} popped raw_end
+        33344..33664 in all four runs (±1 512-sample window) while the pop
+        ARRIVED at fed = raw_end + end_silence + frame quantization
+        (+0.63/+1.10/+1.60/+3.03 s). Cross-check: the quiet control capture
+        debug-captures/session-20261124T051724 (events.jsonl, end_silence_s
+        1.5) carries vad_offset — same formula — at sample 40512 = 2.53 s,
+        while chunk-000.wav's voice ends ~2.4 s and the following silence
+        lasts seconds: the offset tracks speech, not speech+silence.
+        Re-run the probe with the semantics check in
+        tests/test_dynamic_end_silence.py. So raw_end/true_end needs no
+        correction here, and the pop's arrival time (fed - true_end) is
+        the detector's min_silence window, which in dynamic mode is
+        end_silence_short_s.
+
+        Hold rules, in order of this loop:
+        1. a pop whose onset starts before held_true_end + end_silence_long_s
+           MERGES: the hold extends its true_end and re-arms its deadline
+           (flush_at = latest_true_end + long) — a mid-sentence breath under
+           the long window stays inside one emission.
+        2. the merged span reaching max_speech_duration flushes immediately
+           (the detector's own force-end cap, mirrored above the machine so
+           a merged hold cannot grow unbounded).
+        3. a pop that cannot merge closes the old hold first (the clock
+           check below may not have run yet if the pop surfaced first),
+           then classifies: speech < long_after_s emits now (delay ≈
+           end_silence_short_s), longer speech becomes the new hold.
+        4. deadline + detection lag: the clock passed flush_at + DETECT_LAG
+           and no visible in-progress segment could still merge into the
+           hold — emit. Two measured sherpa_onnx 2.0.1 facts drive this
+           gate (probed 2026-11-24, all 14 owner-corpus utterances):
+           (a) the in-progress signal is current_segment — an always-
+               present SpeechSegment whose .start is the in-progress
+               onset, -1 while idle; is_speech_detected alone is NOT
+               enough, it stays False ~0.25 s after a quiet onset (chain
+               probe: onset 7.58 s, flag still False at 7.84 s).
+           (b) that onset is surfaced ~0.354 s AFTER the back-filled
+               seg.start it will pop with (min_speech confirmation), so
+               releasing exactly at flush_at could split a continuation
+               that was audible but not yet visible. Waiting DETECT_LAG
+               makes the merge window watertight: any onset < the window
+               edge is visible well before the release fires. The visible
+               band -2*WINDOW around the window edge defers a hold whose
+               in-progress pop has not surfaced yet but will merge."""
+        out: list[list[float]] = []
+        long_n = int(self.end_silence_long_s * SAMPLE_RATE)
+        long_after_n = int(self.long_after_s * SAMPLE_RATE)
+        cap_n = int(self._cfg[2] * SAMPLE_RATE)
+        while not self._det.empty():
+            seg = self._det.front
+            self._det.pop()
+            start, end = int(seg.start), int(seg.start) + len(seg.samples)
+            p = self._pending
+            if p is not None and start < p.true_end + long_n:
+                merged = _Pending(p.raw_start, max(p.true_end, end), 0)
+                if merged.true_end - merged.raw_start >= cap_n:
+                    out.extend(self._emit_slice(merged.raw_start, merged.true_end))
+                    self._pending = None
+                else:
+                    self._pending = _Pending(merged.raw_start, merged.true_end,
+                                             merged.true_end + long_n)
+                continue
+            if p is not None:
+                out.extend(self._emit_slice(p.raw_start, p.true_end))
+                self._pending = None
+            if end - start < long_after_n:
+                out.extend(self._emit_slice(start, end))
+            else:
+                self._pending = _Pending(start, end, end + long_n)
+        p = self._pending
+        if p is not None and self._clock() >= p.flush_at + DETECT_LAG:
+            cs = self._det.current_segment
+            onset = -1 if cs is None else int(cs.start)
+            if onset < 0 or onset - 2 * WINDOW >= p.true_end + long_n:
+                out.extend(self._emit_slice(p.raw_start, p.true_end))
+                self._pending = None
+        return out
+
+    def _emit_slice(self, raw_start: int, raw_end: int) -> list[list[float]]:
+        """Engine audio + SegmentBounds for one emitted speech span, with
+        _pop()'s exact slicing rule: PAD_S of raw back on each side, clamped
+        to the kept window, one bounds entry per emission, and the raw audio
+        consumed up to the slice — the hold's audio stays in _raw until this
+        runs, which is the whole point of holding."""
+        pad = int(PAD_S * SAMPLE_RATE)
+        total = self._consumed + len(self._raw) // 2
+        lo = max(self._consumed, raw_start - pad, 0)
+        hi = min(total, raw_end + pad)
+        a, b = (lo - self._consumed) * 2, (hi - self._consumed) * 2
+        if a >= b:
+            return []
+        seg = pcm_float(bytes(self._raw[a:b]))
+        self.bounds_out.append(SegmentBounds(raw_start, raw_end, lo, hi))
+        del self._raw[:b]
+        self._consumed = hi
+        return [seg]
