@@ -31,6 +31,13 @@ Detector shape (bench/find_missed_utterances.py + bench/vad_preroll_measure.py
   sides + the 3 s a burst can occupy at most) — the same rolling-copy
   pattern and privacy bound as LiveSession's gate ring.
 
+Speech-mode latch (owner ruling 2026-11-24): the same per-frame loud/quiet
+decision also tracks merged loud runs. A run spanning speech_mode_s seconds
+means the user is dictating, and .in_speech_mode stays True until
+SPEECH_MODE_END_S of continuous quiet; the daemon uses it to drop rescue
+candidates fired from mid-sentence speech (the toggle-mode double-fire).
+With speech_mode_s = 0.0/None the latch is off and the property is False.
+
 The returned candidate carries the RAW samples (floats, the pre-denoise
 stream — the whole point) plus session-absolute burst/window positions so
 the caller can suppress it against VAD emissions and log positions only.
@@ -61,6 +68,14 @@ CONTEXT_S = 0.5                  # raw context kept on both sides of a burst
                                  # (the gate's proven window, GATE_CTX_S)
 WINDOW_S = 30.0                  # rolling floor window
 FLOOR_PERCENTILE = 0.20          # p20 = the room's own noise floor
+
+# Speech-mode latch (owner ruling 2026-11-24, "speech mode kills command
+# detection"): loud frames (the burst threshold, floor + min_snr_db) merged
+# across gaps shorter than SPEECH_GAP_S form a speech run; a run spanning
+# >= speech_mode_s is transcription-length speech, so the command lane
+# stands down until SPEECH_MODE_END_S of continuous quiet ends the mode.
+SPEECH_GAP_S = 0.4               # gap shorter than this merges into the run
+SPEECH_MODE_END_S = 1.0          # continuous quiet that ends speech mode
 
 
 @dataclass(frozen=True)
@@ -104,7 +119,8 @@ class EnergyRescuer:
                  context_s: float = CONTEXT_S,
                  window_s: float = WINDOW_S,
                  sample_rate: int = 16000,
-                 frame_samples: int = FRAME_SAMPLES) -> None:
+                 frame_samples: int = FRAME_SAMPLES,
+                 speech_mode_s: float = 2.0) -> None:
         # Clamps are the config contract (README [commands]); values outside
         # them were measured to be useless or harmful, so a caller that
         # bypasses the loader still cannot configure a deaf or twitchy catcher.
@@ -122,6 +138,15 @@ class EnergyRescuer:
         self._window_frames = max(2, int(round(float(window_s) * self._sr
                                                / self._frame)))
         self._ctx_samples = int(float(context_s) * self._sr)
+        # speech-mode latch: 0.0/None disables it (in_speech_mode is then
+        # always False); the daemon wires the toggle session's long_after_s
+        # so the latch boundary matches the end-silence machine's own
+        # transcription-class cutoff (owner ruling 2026-11-24).
+        self._speech_mode_samples = float(speech_mode_s or 0.0) * self._sr
+        self._sm_gap_frames = max(1, math.ceil(SPEECH_GAP_S * self._sr
+                                               / self._frame))
+        self._sm_end_frames = max(1, math.ceil(SPEECH_MODE_END_S * self._sr
+                                               / self._frame))
         # Bounded raw ring: the longest a burst can occupy (the cap plus the
         # close hangover, rounded to the contract's 3 s) plus context both
         # sides. Audio older than that can never be part of a candidate.
@@ -144,6 +169,17 @@ class EnergyRescuer:
         """Count of burst closes dropped for exceeding the duration cap."""
         return self._capped
 
+    @property
+    def in_speech_mode(self) -> bool:
+        """True while the user is dictating: merged loud frames (gaps
+        < SPEECH_GAP_S count as one run) have spanned >= speech_mode_s, and
+        fewer than SPEECH_MODE_END_S seconds of continuous quiet have since
+        followed — a loud frame resets that timer and re-latches. False
+        when the latch is disabled (speech_mode_s 0.0/None), during warmup,
+        and after reset()."""
+        return (self.warm and self._speech_mode_samples > 0.0
+                and self._in_speech_mode)
+
     def reset(self) -> None:
         """Full state clear — the per-session reset, and the privacy clear:
         no audio and no burst history survives it."""
@@ -159,6 +195,12 @@ class EnergyRescuer:
         self._silence = 0            # consecutive sub-floor frames
         self._carry = bytearray()    # sub-frame remainder between feed() calls
         self._capped = 0
+        # speech-mode latch state (see in_speech_mode): the merged loud run
+        # and the continuous-quiet counter that ends the mode
+        self._in_speech_mode = False
+        self._speech_run_start: int | None = None  # first loud frame's start
+        self._speech_run_end = 0                   # last loud frame's end
+        self._speech_quiet = 0                     # consecutive quiet frames
 
     close = reset                # alias: the session-end call is a reset
 
@@ -203,7 +245,9 @@ class EnergyRescuer:
         self._fed += 1
         if self._fed <= self._warm_frames:
             return None  # warmup seeds the floor only — no decision, no burst
-        if db >= self._floor + self._min_snr_db:
+        loud = db >= self._floor + self._min_snr_db
+        self._track_speech_mode(loud, start)
+        if loud:
             if not self._open:
                 self._open = True
                 self._burst_start = start
@@ -216,6 +260,32 @@ class EnergyRescuer:
                 self._open = False
                 return self._finish()
         return None
+
+    def _track_speech_mode(self, loud: bool, start: int) -> None:
+        """Speech-mode latch state machine (see the in_speech_mode property).
+        A loud frame extends the merged run — across quiet shorter than the
+        gap limit — and a run spanning >= speech_mode_samples latches the
+        mode. The latch itself is only ever dropped by continuous quiet of
+        SPEECH_MODE_END_S or more: a loud frame inside that window resets
+        the quiet timer and re-latches, which is what keeps dictation with
+        word gaps inside the mode while an isolated blip after >= 1.0 s of
+        quiet must start a fresh run and re-earn the span."""
+        if self._speech_mode_samples <= 0.0:
+            return  # latch disabled (speech_mode_s 0.0/None): never latches
+        if loud:
+            if (self._speech_run_start is None
+                    or self._speech_quiet >= self._sm_gap_frames):
+                self._speech_run_start = start  # gap too long: new run
+            self._speech_run_end = self._pos
+            self._speech_quiet = 0
+            if (self._speech_run_end - self._speech_run_start
+                    >= self._speech_mode_samples):
+                self._in_speech_mode = True
+            return
+        self._speech_quiet += 1
+        if self._speech_quiet >= self._sm_end_frames:
+            self._in_speech_mode = False
+            self._speech_run_start = None
 
     def _finish(self) -> RescueCandidate | None:
         """Burst closed: cap check, then slice the contextual window from the

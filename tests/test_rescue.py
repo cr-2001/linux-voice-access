@@ -15,7 +15,9 @@ Sections:
   b. LiveSession wiring over fakes (fake recorder/VAD/gate): candidate ->
      gate-only decode -> one paste of 'up'; non-match -> zero pastes AND
      zero transcribes; VAD overlap -> suppressed; disabled or gate-less ->
-     no rescuer constructed.
+     no rescuer constructed; the offer delay (RESCUE_OFFER_DELAY_S) makes
+     the VAD win the race to the queue, a pending hold is replaced by a
+     newer close, and a true miss still fires after the hold.
   c. Real vosk: the 4 missed-'up' fixtures (debug-captures/session-
      20261124T203048, VAD-uncclaimed windows at 4.08/8.91/15.33/29.07 s)
      through the rescuer -> CommandGate with the LIVE 8-phrase map ->
@@ -46,6 +48,7 @@ import numpy as np
 from voicectl.commandgate import CommandGate
 from voicectl.daemon import (DEFAULT_RESCUE_MIN_SNR_DB, RESCUE_MIN_SNR_RANGE,
                              LiveSession, commands_rescue_config)
+from voicectl.debuglog import EVENTS
 from voicectl.grammar import load_map, normalize
 from voicectl.rescue import EnergyRescuer, FRAME_SAMPLES
 from voicectl.stt.engines import SAMPLE_RATE, pcm_float
@@ -204,6 +207,42 @@ def t_rescuer_rejects_odd_bytes():
     check("odd byte count raises (s16le frames only)", ok)
 
 
+def t_speech_mode_latches_and_unlatches():
+    """Speech-mode latch (owner ruling 2026-11-24): loud frames merged
+    across gaps < 0.4 s that span >= 2.0 s latch in_speech_mode; >= 1.0 s
+    of continuous quiet unlatches; two short runs across a longer gap,
+    a disabled latch (0.0/None) and a reset never latch."""
+    r = EnergyRescuer()
+    q = frames(40, [], 0)[0]
+    l = frames(40, [0], 3000)[0]
+    check("off during warmup", not r.in_speech_mode)
+    for _ in range(14):
+        r.feed(q)
+    check("off while quiet", not r.in_speech_mode)
+    # ~3.4 s run: 7 loud, 0.32 s gap, 7 loud, 0.32 s gap, 7 loud
+    for f in [l] * 7 + [q] * 2 + [l] * 7 + [q] * 2 + [l] * 7:
+        r.feed(f)
+    check("merged run >= 2.0 s latches speech mode", r.in_speech_mode)
+    for _ in range(8):
+        r.feed(q)
+    check("1.28 s of continuous quiet unlatches", not r.in_speech_mode)
+    # two 1.28 s runs separated by 0.64 s (> 0.4 s): never latches
+    r2 = EnergyRescuer()
+    for f in [q] * 14 + [l] * 8 + [q] * 4 + [l] * 8:
+        r2.feed(f)
+    check("two short runs across a >0.4 s gap never latch",
+          not r2.in_speech_mode)
+    # feature off: 0.0 and None both mean never latches
+    for off in (0.0, None):
+        r3 = EnergyRescuer(speech_mode_s=off)
+        for f in [q] * 14 + [l] * 20:  # 3.2 s continuous loud
+            r3.feed(f)
+        check(f"speech_mode_s={off!r}: never latches", not r3.in_speech_mode)
+    # reset() is the full clear
+    r.reset()
+    check("reset clears speech mode", not r.in_speech_mode)
+
+
 # --------------------------------------------------- (b) LiveSession over fakes
 
 PHRASES = ("page down", "page up", "down", "up", "play", "pause",
@@ -236,15 +275,29 @@ class FakeRec:
 class ScriptVad:
     """StreamVad stand-in with bounds_out. Emission at a given NON-EMPTY
     feed index returns the current frame as 'speech' with hand-set bounds —
-    enough to exercise the overlap suppression; no sherpa, no audio truth."""
+    enough to exercise the overlap suppression; no sherpa, no audio truth.
 
-    def __init__(self, emissions: dict[int, SegmentBounds]) -> None:
+    utterance_frames mirrors StreamVad.in_utterance for the offer gate:
+    in_utterance() is True while the newest NON-EMPTY feed index sits in
+    the set. The daemon reads it once per iteration, at the bottom of the
+    loop AFTER that frame's feed()/emissions, so a frame in the set
+    vetoes the offer on that frame's check — the set spells out exactly
+    which frames the pipeline is 'still holding the audio' on."""
+
+    def __init__(self, emissions: dict[int, SegmentBounds],
+                 utterance_frames=()) -> None:
         self.emissions = emissions
         self.bounds_out: list[SegmentBounds] = []
+        self._utterance = set(utterance_frames)
+        self._last = -1
         self._n = 0
 
     def reset(self) -> None:
         self.bounds_out = []
+        self._last = -1
+
+    def in_utterance(self) -> bool:
+        return self._last in self._utterance
 
     def feed(self, frame: bytes) -> list[list[float]]:
         if not frame:
@@ -252,6 +305,7 @@ class ScriptVad:
         self.bounds_out = []
         i = self._n
         self._n += 1
+        self._last = i
         b = self.emissions.get(i)
         if b is None:
             return []
@@ -300,10 +354,45 @@ def rescue_frames() -> list[bytes]:
     return frames(40, [14, 15], 3000)
 
 
+class DbgSpy:
+    """DebugLog-shaped event sink for the offer-gate tests: enabled=True
+    so the daemon's debug branches run and open_session hands back the
+    sid they require; every event(ev, **fields) call is recorded against
+    the REAL debuglog.EVENTS contract (unknown field = assertion failure,
+    so the test also proves rescue_burst's new fields are contractual)."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, dict]] = []
+        self.enabled = True
+        self.context: dict = {}
+
+    def open_session(self, mode: str, live: bool, cfg) -> str:
+        return "s1"
+
+    def close_session(self) -> None:
+        pass
+
+    def frame(self, frame: bytes) -> None:
+        pass
+
+    def segment_file(self, g: str, pcm: bytes) -> str:
+        return f"seg-{g}.wav"
+
+    def event(self, ev: str, **fields) -> None:
+        assert ev in EVENTS, ev
+        assert set(fields) <= set(EVENTS[ev]), (ev, sorted(fields))
+        self.events.append((ev, fields))
+
+    def rescue_bursts(self) -> list[dict]:
+        return [f for e, f in self.events if e == "rescue_burst"]
+
+
 def run_rescue_session(frames, *, gate_texts=(), vad_emissions=None,
-                       energy_rescue=True, gate=None, engine=None):
+                       energy_rescue=True, gate=None, engine=None,
+                       mode="hold", long_after_s=2.0, utterance_frames=(),
+                       dbg=None):
     rec = FakeRec(frames)
-    vad = ScriptVad(vad_emissions or {})
+    vad = ScriptVad(vad_emissions or {}, utterance_frames)
     eng = engine or SpyEngine()
     g = gate or ScriptGate(gate_texts)
     states, pastes, emitted, logs = [], [], [], []
@@ -313,11 +402,12 @@ def run_rescue_session(frames, *, gate_texts=(), vad_emissions=None,
                        gate=g, gate_match=lambda t: normalize(t) in PHRASES,
                        energy_rescue=energy_rescue,
                        recorder=lambda: rec, stream_vad=lambda: vad,
-                       log=logs.append)
+                       log=logs.append, mode=mode, long_after_s=long_after_s,
+                       dbg=dbg)
     sess.press()
     return {"sess": sess, "rec": rec, "vad": vad, "eng": eng, "gate": g,
             "states": states, "pastes": pastes, "emitted": emitted,
-            "logs": logs}
+            "logs": logs, "dbg": dbg}
 
 
 def drive_and_release(p) -> None:
@@ -390,6 +480,117 @@ def t_rescue_suppressed_on_vad_overlap():
     drive_and_release(p2)
     check("non-overlapping emission: candidate still decoded and pasted",
           p2["gate"].audio_n and p2["pastes"] == ["up"])
+
+
+def t_rescue_offer_delay_lets_vad_win():
+    """The session-20261124T223653 regression: the rescuer closes ~250 ms
+    before the detector even starts its end-silence window, so the old
+    immediate offer beat the sentence's segment to the worker on EVERY
+    word utterance. Now the reader HOLDS the closed candidate
+    RESCUE_OFFER_DELAY_S (offer lands at frame 24: close 17 + 7 frames of
+    real audio) — the frame-22 emission, bounds covering the burst, is
+    ringed first and the existing overlap ring drops the candidate at
+    offer time: the gate never runs, nothing pastes."""
+    b = SegmentBounds(raw_start=35000, raw_end=41500, lo=0, hi=41500)
+    p = run_rescue_session(rescue_frames(), gate_texts=["up"],
+                           vad_emissions={22: b})
+    drive_and_release(p)
+    check("covering emission inside the hold: gate never called",
+          p["gate"].audio_n == [])
+    check("covering emission inside the hold: zero pastes",
+          p["pastes"] == [])
+    # sanity, the delay is the whole story: with the hold switched off the
+    # frame-17 offer beats the frame-22 emission (ring empty) and the
+    # command fires — exactly the live bug. Restore the constant always.
+    saved = LiveSession.RESCUE_OFFER_DELAY_S
+    try:
+        LiveSession.RESCUE_OFFER_DELAY_S = 0.0
+        p2 = run_rescue_session(rescue_frames(), gate_texts=["up"],
+                                vad_emissions={22: b})
+        drive_and_release(p2)
+    finally:
+        LiveSession.RESCUE_OFFER_DELAY_S = saved
+    check("zero-delay control: the old race fires the command",
+          p2["gate"].audio_n and p2["pastes"] == ["up"])
+
+
+def t_rescue_true_miss_offered_after_the_delay():
+    """The rescue's reason to exist survives the hold: a burst the VAD
+    never claims is offered when the hold expires. 8 real trailing
+    frames (>= RESCUE_OFFER_DELAY_S, frame-quantized) carry the hold
+    past the end of the stream, so the offer lands BEFORE release() —
+    gate once, one paste 'up', never transcribed."""
+    # burst 14-15 closes at frame 17; frames 18..25 = 8 real frames of
+    # hold, offer at frame 24, two frames before the stream runs out
+    p = run_rescue_session(rescue_frames()[:26], gate_texts=["up"],
+                           dbg=DbgSpy())
+    drive_and_release(p)
+    check("true miss: gate ran exactly once after the hold",
+          len(p["gate"].audio_n) == 1)
+    check("true miss: one paste 'up'", p["pastes"] == ["up"])
+    check("true miss: rescue audio never transcribed",
+          p["eng"].sizes == [])
+    # the hold as events.jsonl sees it: exactly one rescue_burst, held at
+    # least the 1.0 s floor of AUDIO, released by the floor (no VAD in
+    # this test ever vetoed an offer check)
+    evs = p["dbg"].rescue_bursts()
+    check("true miss: one rescue_burst event", len(evs) == 1)
+    check("true miss: held_s >= 1.0 of audio, released_by floor",
+          evs and evs[0]["held_s"] >= 1.0
+          and evs[0]["released_by"] == "floor")
+
+
+def t_rescue_pending_replaced_by_newer_candidate():
+    """Two bursts 0.64 s apart (close 17, close 23): the second closes
+    inside the first's 1.0 s hold, so the pending candidate is dropped
+    with one count-only log line and only the NEWER candidate is ever
+    offered — exactly one gate decode."""
+    p = run_rescue_session(frames(40, [14, 15, 20, 21], 3000),
+                           gate_texts=["up"])
+    assert wait_until(lambda: p["sess"]._rescuer is not None, 5.0), \
+        "rescuer never built"
+    drive_and_release(p)
+    check("replaced candidate: exactly one gate decode",
+          len(p["gate"].audio_n) == 1)
+    check("replaced candidate: one count-only replacement log line",
+          sum("pending candidate replaced" in s for s in p["logs"]) == 1)
+    check("replaced candidate: the second burst still fires once",
+          p["pastes"] == ["up"])
+
+
+def t_rescue_offer_waits_for_utterance_release():
+    """The replay regression (session-20261124T223653 through the real
+    pipeline): a dynamic long-window sentence emits only at speech_end +
+    ~1.5-2.5 s, so the 1.0 s floor expires (frame 24) while the pipeline
+    still HOLDS the segment — in_utterance() True on frames 17..25. The
+    offer gate refuses until the pipeline releases: the covering emission
+    lands at frame 26, gets ringed, and the offer that iteration is
+    suppressed — gate never runs. Control: the same frames with the
+    pipeline never in utterance — offer at frame 24, no emission, 'up'
+    fires exactly once."""
+    b = SegmentBounds(raw_start=35000, raw_end=41500, lo=0, hi=41500)
+    p = run_rescue_session(rescue_frames(), gate_texts=["up"],
+                           vad_emissions={26: b},
+                           utterance_frames=set(range(17, 26)),
+                           dbg=DbgSpy())
+    drive_and_release(p)
+    check("held utterance defers the offer to the covering emission",
+          p["gate"].audio_n == [] and p["pastes"] == [])
+    # the hold as events.jsonl sees it: the offer DID happen at frame 26
+    # (then the ring dropped the candidate — no paste), and its event
+    # says so: released by the utterance veto, held well past the floor
+    # across the veto window (rounding to whole frames, so compare with a
+    # margin, never exactly)
+    evs = p["dbg"].rescue_bursts()
+    check("utterance release: one rescue_burst, released_by utterance",
+          len(evs) == 1 and evs[0]["released_by"] == "utterance")
+    check("utterance release: held_s clearly > 1.0 floor",
+          evs and evs[0]["held_s"] >= 1.44)
+    p2 = run_rescue_session(rescue_frames(), gate_texts=["up"],
+                            utterance_frames=set())
+    drive_and_release(p2)
+    check("no in-utterance frames: floor alone governs, fires once",
+          len(p2["gate"].audio_n) == 1 and p2["pastes"] == ["up"])
 
 
 def t_rescue_disabled_or_gateless_builds_nothing():
@@ -476,8 +677,14 @@ def t_rescue_delivery_skips_the_matching_segment():
     sentence that merely contains the word) is NOT skipped: it transcribes
     like any other segment."""
     b_word = SegmentBounds(raw_start=36000, raw_end=41000, lo=0, hi=41000)
+    # emitted at frame 26, AFTER the held candidate is offered (frame 24:
+    # close 17 + 1.0 s hold, frame-quantized). An emission INSIDE the hold
+    # now suppresses the candidate at offer time — that is the new race
+    # (t_rescue_offer_delay_lets_vad_win); this test is the delivered-
+    # LEDGER path, which only decides segments that arrive after the
+    # command was already delivered, so its emission must trail the offer
     p = run_rescue_session(rescue_frames(), gate_texts=["up"],
-                           vad_emissions={19: b_word})
+                           vad_emissions={26: b_word})
     drive_and_release(p)
     check("word segment over delivered audio: one paste total",
           p["pastes"] == ["up"])
@@ -488,7 +695,7 @@ def t_rescue_delivery_skips_the_matching_segment():
     b_sentence = SegmentBounds(raw_start=27840, raw_end=49840,
                                lo=0, hi=49840)  # 1.375 s > the word cap
     p2 = run_rescue_session(rescue_frames(), gate_texts=["up"],
-                            vad_emissions={19: b_sentence})
+                            vad_emissions={26: b_sentence})
     drive_and_release(p2)
     check("long segment over delivered audio: transcribed, not skipped",
           len(p2["eng"].sizes) == 1 and p2["pastes"] == ["up"])
@@ -520,6 +727,69 @@ def t_word_match_rules():
           gate.match("page down", 3.0) == "page down")
     check("multi-word fuzzy semantics unchanged ('page dwn')",
           gate.match("page dwn", 3.0) == "page down")
+
+
+def speech_mode_frames() -> list[bytes]:
+    """Toggle speech-mode fixture: 14 quiet warmup frames, a 3.2 s loud
+    stretch on frames 14-33 (> 2 s: latches speech mode; > 2.5 s cap: the
+    burst closes on frames 34-35 capped, no candidate), a burst on 36-37
+    riding the still-latched run (closes on 39, must be suppressed), 8
+    quiet frames 40-47 (>= 1.0 s: unlatches), an isolated burst on 48-49
+    (closes on 51, must fire normally), quiet tail."""
+    return frames(40, list(range(14, 34)) + [36, 37, 48, 49], 3000)
+
+
+def t_speech_mode_suppresses_rescue_candidate():
+    """Wiring, mode="toggle": a candidate the rescuer caught while in
+    speech mode NEVER reaches the gate and pastes nothing — the live bug's
+    mid-sentence "open console" — while the control burst after the quiet
+    unlatch fires normally (the delivered-audio ledger and the 1.3 s word
+    rule sit under this, unchanged)."""
+    p = run_rescue_session(speech_mode_frames(), gate_texts=["up"],
+                           mode="toggle")
+    assert wait_until(lambda: p["sess"]._rescuer is not None, 5.0), \
+        "rescuer never built"
+    rescuer = p["sess"]._rescuer  # release() privacy-clears the attribute
+    assert wait_until(p["rec"].idle, 5.0)
+    check("loud stretch closed one capped burst (no candidate)",
+          rescuer.capped == 1)
+    check("speech run unlatched after the quiet tail",
+          not rescuer.in_speech_mode)
+    drive_and_release(p)
+    check("speech-mode burst: gate ran for the control burst only",
+          len(p["gate"].audio_n) == 1)
+    check("speech-mode burst: the only paste is the control command",
+          p["pastes"] == ["up"])
+    check("speech-mode suppression: one count-only log line",
+          sum("speech mode" in s for s in p["logs"]) == 1)
+
+
+def t_speech_mode_skips_worker_gate():
+    """Worker gate skip, mode="toggle": a VAD segment whose raw speech
+    spans >= long_after_s never runs the gate — the scripted "open
+    console" decode cannot route the sentence, and the engine transcribes
+    it once (the sentence survives). Control: the same segment in a
+    non-toggle (hold) session runs the gate as before."""
+    b = SegmentBounds(raw_start=16000, raw_end=50000, lo=16000, hi=50000)
+    # 2.125 s span > 2.0 s long_after_s; lo-ctx >= 0 so the gate slice
+    # exists — a gate call could only be skipped, never slice-starved
+    p = run_rescue_session(frames(40, [], 0), gate_texts=["open console"],
+                           vad_emissions={19: b}, mode="toggle")
+    drive_and_release(p)
+    check("toggle 2.125 s segment: gate never called",
+          p["gate"].audio_n == [])
+    check("toggle 2.125 s segment: nothing routed as a command",
+          not p["pastes"] and not p["emitted"])
+    check("toggle 2.125 s segment: engine transcribed it once",
+          p["eng"].sizes == [FRAME_SAMPLES])
+    check("toggle gate skip: one count-only log line",
+          sum("speech mode" in s for s in p["logs"]) == 1)
+    p2 = run_rescue_session(frames(40, [], 0), gate_texts=["open console"],
+                            vad_emissions={19: b})
+    drive_and_release(p2)
+    check("hold-mode control: gate ran and routed the phrase",
+          len(p2["gate"].audio_n) == 1
+          and p2["pastes"] == ["open console"] and p2["eng"].sizes == [])
 
 
 # ------------------------------------------------------------- (c) real vosk
@@ -634,10 +904,17 @@ for test in (t_rescuer_opens_and_closes,
              t_rescuer_cap_drops_long_bursts,
              t_rescuer_floor_tracks_ramped_noise,
              t_rescuer_rejects_odd_bytes,
+             t_speech_mode_latches_and_unlatches,
              t_rescue_candidate_pastes_command_once,
              t_rescue_nonmatch_zero_pastes_zero_transcribe,
              t_rescue_gate_error_drops_and_disables,
              t_rescue_suppressed_on_vad_overlap,
+             t_rescue_offer_delay_lets_vad_win,
+             t_rescue_true_miss_offered_after_the_delay,
+             t_rescue_pending_replaced_by_newer_candidate,
+             t_rescue_offer_waits_for_utterance_release,
+             t_speech_mode_suppresses_rescue_candidate,
+             t_speech_mode_skips_worker_gate,
              t_rescue_disabled_or_gateless_builds_nothing,
              t_rescue_config_validation,
              t_double_fire_guard_page_down,

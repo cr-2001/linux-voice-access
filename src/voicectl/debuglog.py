@@ -69,11 +69,17 @@ EVENTS: dict[str, tuple[str, ...]] = {
     "worker_died": ("sid", "error"),
     # energy rescue (HS-76.18): positions and the matched MAP PHRASE only —
     # command text or null, never audio, never user-decoded text
-    "rescue_burst": ("sid", "start_sample", "stop_sample"),
-    "rescue_suppress": ("sid", "burst_start", "burst_end"),
+    "rescue_burst": ("sid", "start_sample", "stop_sample", "held_s",
+                     "released_by"),
+    # reason: "vad_overlap" (an emitted segment claimed the burst) or
+    # "speech_mode" (toggle-mode dictation, owner ruling 2026-11-24)
+    "rescue_suppress": ("sid", "burst_start", "burst_end", "reason"),
     "rescue_decode": ("sid", "g", "fired", "reason", "phrase"),
     # one-utterance-one-command guard (HS-76.18 double-fire): a word-length
     # segment skipped because a rescue already delivered that audio
+    # (reason "delivered"); speech-mode gate skip (owner ruling 2026-11-24):
+    # a transcription-length toggle segment whose GATE branch was skipped
+    # and which was transcribed instead (reason "speech_mode")
     "segment_skip": ("sid", "g", "reason", "start_sample", "end_sample"),
     "session_close": ("sid", "frames", "segments"),
 }

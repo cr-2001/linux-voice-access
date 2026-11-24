@@ -326,6 +326,17 @@ class StreamVad:
             return self._pop()
         return self._pop_dynamic()
 
+    def in_utterance(self) -> bool:
+        """True while the segmentation pipeline still owns the live audio:
+        detector mid-utterance (sherpa is_speech_detected) or a popped
+        candidate pending hold/emission (the dynamic long-window machine's
+        _pending — after sherpa pops at +0.5 s the detector says not-speech
+        while a >= 2 s held sentence waits until +1.5 s to emit). Used by
+        the rescue offer gate (HS-76.18): no rescue candidate may be
+        offered while an emission covering it could still arrive."""
+        return (self._det is not None and self._det.is_speech_detected()
+                or self._pending is not None)
+
     def flush(self) -> list[float]:
         """Session end (release): complete an in-progress segment as if
         silence had closed it and return the remaining tail (may be empty) —

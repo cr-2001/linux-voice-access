@@ -59,7 +59,7 @@ from .commandgate import UNK, CommandGate
 from .debuglog import DebugLog
 from .denoise import DenoiseStage
 from .grammar import CommandMap, load_map, normalize, resolve_target
-from .rescue import EnergyRescuer
+from .rescue import EnergyRescuer, RescueCandidate
 from .ptt import (MODES, Ptt, ptt_dynamic_config, ptt_end_silence_s, ptt_key,
                   ptt_live, ptt_min_speech_duration, ptt_mode, ptt_preroll_s,
                   ptt_vad_threshold)
@@ -202,6 +202,26 @@ class LiveSession:
                                    # with ±0.5 s ctx already covers it)
     RESCUE_SUPPRESS_POST_S = 0.30
     RESCUE_EMITTED_RING = 16       # session-local recent-emission bounds
+    RESCUE_OFFER_DELAY_S = 1.0     # HS-76.19 MINIMUM hold before offering a
+                                   # closed rescue candidate — never before
+                                   # the segmentation pipeline releases the
+                                   # audio either (StreamVad.in_utterance,
+                                   # the replay of this session proved a
+                                   # fixed delay alone loses to a dynamic
+                                   # long-window hold). Forensics: the
+                                   # rescue beat the VAD's covering segment
+                                   # to the worker by ~250 ms on EVERY one
+                                   # of the 12 word utterances — the
+                                   # rescuer closes after 250 ms sub-floor,
+                                   # the detector only after 500 ms, and
+                                   # word segments emit burst-end +
+                                   # ~0.5-0.7 s — so mid-sentence bursts
+                                   # reached the gate before the segment
+                                   # that should suppress them could exist.
+                                   # Held in real captured audio
+                                   # (frame-quantized by actual frame
+                                   # length), then offered: the emitted-
+                                   # bounds ring does the suppression.
 
     def __init__(self, *, set_state: Callable[[str], None],
                  engine, paste: Callable[[str], None],
@@ -245,6 +265,11 @@ class LiveSession:
                                               file=sys.stderr))
         self._dbg = dbg if dbg is not None else DebugLog(enabled=False)
         self._mode = mode
+        # speech-mode gate skip (owner ruling 2026-11-24): the same live
+        # long_after_s the dynamic end-silence machine holds — in toggle
+        # mode a segment whose speech is at least this long is
+        # transcription-class and never touches the command gate.
+        self._long_after_s = float(long_after_s)
         self._cfg_snapshot = dict(engine_snapshot or {})
         self._denoise = bool(denoise)
         self._agc_target_dbfs = float(agc_target_dbfs)
@@ -505,14 +530,52 @@ class LiveSession:
         return (self._gate is not None and self._gate_match is not None
                 and not self._gate_off)
 
-    def _offer_rescue(self, cand) -> None:
-        """Double-fire guard + enqueue for one completed rescue burst
-        (HS-76.18, reader thread): drop the candidate if any emitted
-        segment's [raw_start−0.15 s, raw_end+0.30 s] window overlaps its
-        burst — the detector claimed that audio and its gate slice already
-        carries ±0.5 s of context, so the VAD path owns it — else queue the
-        candidate's raw samples with the rescue flag set. The debug events
-        carry sample positions only, never audio."""
+    def _offer_rescue(self, cand, speech_mode: bool, held_samples: int,
+                      vetoed: bool) -> None:
+        """Speech-mode gate + double-fire guard + enqueue for one completed
+        rescue burst (HS-76.18, reader thread): first drop the candidate
+        when speech_mode says the rescuer was in speech mode at the burst's
+        CLOSE (owner ruling 2026-11-24: the burst rode a transcription-length
+        loud run, and in toggle mode the command lane does not accept
+        commands while the user dictates). The flag is the close-time latch
+        state frozen by _read: the offer-delay hold (close + 1.0 s of audio)
+        always outlives the quiet that ends the latch (last loud frame +
+        1.0 s), so reading .in_speech_mode at offer time would resurrect
+        every mid-sentence candidate; the burst's own context was decided
+        when it closed.
+        Then drop it if any emitted segment's [raw_start−0.15 s,
+        raw_end+0.30 s] window overlaps its burst — the detector claimed
+        that audio and its gate slice already carries ±0.5 s of context, so
+        the VAD path owns it — else queue the candidate's raw samples with
+        the rescue flag set. The debug events carry sample positions and a
+        reason token only, never audio. rescue_burst additionally records
+        the hold: held_s is the AUDIO seconds the candidate sat in the
+        reader's pending slot before this offer — measured at the first
+        frame eligible to release it, so the round-up to a whole frame is
+        the expected quantization — and released_by is "utterance" when an
+        in-utterance veto happened during the hold, "floor" when only the
+        RESCUE_OFFER_DELAY_S minimum expired. rescue_burst fires at the
+        offer itself — before the guards below — because "the reader
+        handed this burst over, held this long, released by this
+        condition" is the auditable fact; when a guard then drops the
+        candidate the rescue_suppress event is the outcome."""
+        if self._dbg.enabled and self._sid:
+            self._dbg.event("rescue_burst", sid=self._sid,
+                            start_sample=cand.start_sample,
+                            stop_sample=cand.stop_sample,
+                            held_s=round(held_samples / SAMPLE_RATE, 2),
+                            released_by="utterance" if vetoed else "floor")
+        if speech_mode:
+            burst_s = ((cand.burst_end_sample - cand.burst_start_sample)
+                       / SAMPLE_RATE)
+            self._log(f"live rescue: dropped ({burst_s:.1f} s burst) "
+                      "— speech mode")
+            if self._dbg.enabled and self._sid:
+                self._dbg.event("rescue_suppress", sid=self._sid,
+                                burst_start=cand.burst_start_sample,
+                                burst_end=cand.burst_end_sample,
+                                reason="speech_mode")
+            return
         pre = int(self.RESCUE_SUPPRESS_PRE_S * SAMPLE_RATE)
         post = int(self.RESCUE_SUPPRESS_POST_S * SAMPLE_RATE)
         for raw_start, raw_end in self._rescue_emitted:
@@ -521,12 +584,9 @@ class LiveSession:
                 if self._dbg.enabled and self._sid:
                     self._dbg.event("rescue_suppress", sid=self._sid,
                                     burst_start=cand.burst_start_sample,
-                                    burst_end=cand.burst_end_sample)
+                                    burst_end=cand.burst_end_sample,
+                                    reason="vad_overlap")
                 return
-        if self._dbg.enabled and self._sid:
-            self._dbg.event("rescue_burst", sid=self._sid,
-                            start_sample=cand.start_sample,
-                            stop_sample=cand.stop_sample)
         self._q.put((cand.samples, None, cand, None))
 
     def _overlaps_delivered(self, bounds: tuple[int, int]) -> bool:
@@ -546,7 +606,11 @@ class LiveSession:
         the pipe, the next frame() returns None, the loop ends. Per-session
         locals: release() clears the attributes concurrently, and the vad must
         never be used after release()'s flush — that flush only runs once this
-        thread is out (it joins us first)."""
+        thread is out (it joins us first). One rescue candidate at a time is
+        held back for RESCUE_OFFER_DELAY_S of captured audio before it is
+        offered (see the pending slot below); a hold still open at loop end —
+        release/teardown/EOF — is discarded with the session: it was never
+        offered."""
         rec, vad = self._rec, self._vad
         stage = self._stage  # None unless [denoise] is on — then the frame
                              # path below is byte-identical to the old one
@@ -556,15 +620,46 @@ class LiveSession:
         gate_wired = self._gate is not None and self._gate_match is not None
         # rescue is a gate consumer (it decodes through the gate only), so
         # it arms together with it — no gate, no rescuer, no behavior change
-        rescuer = (EnergyRescuer(min_snr_db=self._rescue_min_snr_db)
+        # (owner ruling 2026-11-24): the speech-mode latch is a toggle-mode
+        # concept (hold sessions already bound a command to one press), so
+        # outside toggle the feature stays off — speech_mode_s 0.0.
+        rescuer = (EnergyRescuer(
+                       min_snr_db=self._rescue_min_snr_db,
+                       speech_mode_s=(self._long_after_s
+                                      if self._mode == "toggle" else 0.0))
                    if gate_wired and self._energy_rescue else None)
         self._rescuer = rescuer
+        # rescue offer delay (HS-76.19, RESCUE_OFFER_DELAY_S): the rescuer
+        # closes 250 ms before the detector even starts its end-silence
+        # window, so an immediate offer always wins a race the VAD must
+        # win — the emitted-bounds ring can only suppress a candidate the
+        # segment reached BEFORE. Hold the closed candidate here until
+        # RESCUE_OFFER_DELAY_S of REAL captured audio has gone by
+        # (pending_samples counts samples of the frames actually fed, so
+        # the hold is frame-length independent and wall-clock exact on a
+        # live recorder), then offer it: any covering emission is already
+        # in the ring and _offer_rescue drops it — no new decision logic.
+        # A new close while one is held replaces it (the later burst is the
+        # live one), and a hold still open when the loop ends dies with the
+        # session, never offered.
+        pending: RescueCandidate | None = None
+        pending_samples = 0
+        pending_speech = False
+        pending_close_pos = 0  # audio position (samples) at the close frame
+        pending_veto = False   # an offer check was vetoed in-utterance
+        audio_pos = 0          # the reader's audio position: samples fed,
+                               # end of the frame being processed — the
+                               # clock the hold is measured on (identical
+                               # audio to pending_samples, just not reset
+                               # at close)
+        offer_after = int(self.RESCUE_OFFER_DELAY_S * SAMPLE_RATE)
         try:
             while not self._stop_reader.is_set():
                 frame = rec.frame()
                 if frame is None:
                     break
                 frames += 1
+                audio_pos += len(frame) // 2
                 self._dbg.frame(frame)  # no-op unless debug mode is on;
                                         # always the RAW mic frame — the tee
                                         # is evidence of what the mic gave
@@ -602,10 +697,62 @@ class LiveSession:
                                  else None, None,
                                  (b.raw_start, b.raw_end) if b is not None
                                  else None))
-                if cand is not None and rescuer is not None:
-                    # offer AFTER this frame's emissions were ringed: a VAD
-                    # segment that closed on the same frame must suppress it
-                    self._offer_rescue(cand)
+                if rescuer is not None:
+                    if cand is not None:
+                        if pending is not None:
+                            # a second burst closed inside the hold window:
+                            # the earlier one is stale live audio, drop it
+                            # (count only) and hold the new candidate
+                            self._log("live rescue: pending candidate "
+                                      "replaced")
+                        pending, pending_samples = cand, 0
+                        # freeze the latch the rescuer was in when the
+                        # burst closed: the hold expires ~0.5 s after the
+                        # quiet that ends the latch (SPEECH_MODE_END_S is
+                        # measured from the last loud frame), so the live
+                        # property would have unlatched by offer time —
+                        # the burst rode a sentence when it closed, and
+                        # that ruling travels with it through the hold
+                        pending_speech = bool(rescuer.in_speech_mode)
+                        # the hold starts at this frame's audio end; the
+                        # rescue_burst contract (debuglog.EVENTS) pins the
+                        # event fields, so the close position itself stays
+                        # loop-local — held_s spans [here, the offer]
+                        pending_close_pos = audio_pos
+                        pending_veto = False
+                    elif pending is not None:
+                        # count only REAL audio here: a zero-length frame
+                        # must not advance the hold
+                        pending_samples += len(frame) // 2
+                    # the segmentation pipeline still owning the live audio
+                    # vetoes the offer for good: a dynamic long-window
+                    # sentence does not emit until speech_end + ~1.5-2.5 s,
+                    # past any fixed delay (session-20261124T223653 replay
+                    # — 'open console' offered at burst_close+1.0 s beat
+                    # the HELD segment's emission again). Test doubles
+                    # without in_utterance: never in utterance, the plain
+                    # floor governs.
+                    vad_utterance = (vad.in_utterance()
+                                     if callable(getattr(vad, "in_utterance",
+                                                         None))
+                                     else False)
+                    if (pending is not None
+                            and pending_samples >= offer_after):
+                        if vad_utterance:
+                            # the floor is met and the pipeline still owns
+                            # the audio — record the veto so the offer
+                            # says which condition actually released it
+                            pending_veto = True
+                        else:
+                            # offer AFTER this frame's emissions were
+                            # ringed, the old immediate-offer rule widened
+                            # to the hold: an emission that closed on the
+                            # last held frame (or any frame inside the
+                            # hold) must suppress the candidate at offer
+                            # time via the overlap ring
+                            self._offer_rescue(pending, pending_speech,
+                                               pending_samples, pending_veto)
+                            pending = None
         except Exception as e:  # a dead pipe must not die silently
             if not self._stop_reader.is_set():
                 self._log(f"live capture stream error: {e}")
@@ -686,27 +833,48 @@ class LiveSession:
                                         end_sample=bounds[1])
                     continue
                 if gctx is not None and self._gate_on():
-                    try:
-                        gtxt = self._gate.text(pcm_float(gctx), dur)
-                    except (RuntimeError, ValueError) as e:
-                        self._gate_off = True
-                        self._log(f"command gate disabled "
-                                  f"({e.__class__.__name__}: {e})")
+                    if (self._mode == "toggle" and dur is not None
+                            and dur >= self._long_after_s):
+                        # speech mode (owner ruling 2026-11-24): the
+                        # end-silence machine already classified this much
+                        # speech as transcription-class — in toggle mode
+                        # the command lane does not accept it. A
+                        # mid-sentence phrase whose restricted decode
+                        # contains a map phrase must never route the whole
+                        # segment (the live double-fire bug); the sentence
+                        # is transcribed instead.
+                        self._log(f"live segment {g} gate skipped "
+                                  f"(speech mode, {dur:.2f} s of speech)")
+                        if self._dbg.enabled and self._sid:
+                            self._dbg.event("segment_skip", sid=self._sid,
+                                            g=g, reason="speech_mode",
+                                            start_sample=bounds[0],
+                                            end_sample=bounds[1])
                     else:
-                        if self._gate_match(gtxt):
-                            if self._killed:
-                                break  # kill switch: nothing pastes after the kill
-                            if self._dbg.enabled and self._sid:
-                                # so deliver()'s route event carries this segment
-                                self._dbg.context = {"sid": self._sid, "g": g}
-                            try:
-                                self._paste(gtxt)  # exact command phrase
-                            except (RuntimeError, OSError) as e:
-                                self._paste_fails += 1
-                                self._log(f"live paste failed: {e}")
-                                self._dbg.context = {}
-                                self._emit(gtxt)
-                            continue  # routed: this segment never reaches the engine
+                        try:
+                            gtxt = self._gate.text(pcm_float(gctx), dur)
+                        except (RuntimeError, ValueError) as e:
+                            self._gate_off = True
+                            self._log(f"command gate disabled "
+                                      f"({e.__class__.__name__}: {e})")
+                        else:
+                            if self._gate_match(gtxt):
+                                if self._killed:
+                                    # kill switch: nothing pastes after the kill
+                                    break
+                                if self._dbg.enabled and self._sid:
+                                    # so deliver()'s route event carries this segment
+                                    self._dbg.context = {"sid": self._sid,
+                                                         "g": g}
+                                try:
+                                    self._paste(gtxt)  # exact command phrase
+                                except (RuntimeError, OSError) as e:
+                                    self._paste_fails += 1
+                                    self._log(f"live paste failed: {e}")
+                                    self._dbg.context = {}
+                                    self._emit(gtxt)
+                                # routed: this segment never reaches the engine
+                                continue
                 text = ""
                 failed = False
                 t0 = time.monotonic()

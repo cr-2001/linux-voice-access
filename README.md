@@ -166,7 +166,10 @@ The tray shows the live capture state; its kill switch mutes the mic.
   command the rescue fires also records the audio it consumed, so the VAD's
   later segment for that same word (it always closes ~0.5 s after the
   rescue fires) is skipped outright — one utterance, one command, no text
-  paste after the scroll. Then it goes
+  paste after the scroll. A fired candidate's `rescue_burst` event in
+  `events.jsonl` carries `held_s` and `released_by`, so the offer hold
+  (≥ 1.0 s of audio, never while the VAD still owns the audio) is
+  auditable from the logs. Then it goes
   through the command gate and **nothing else**: a match fires the command
   exactly like a normal gate hit; a miss, `[unk]`, empty decode or gate
   error drops the candidate silently — rescue never transcribes, never
