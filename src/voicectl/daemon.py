@@ -49,10 +49,14 @@ import wave
 from pathlib import Path
 from typing import Callable
 
+import numpy as np  # frame bytes -> DenoiseStage int16 arrays; denoise.py
+                    # (imported below) is a numpy module anyway
+
 from . import executors
 from .capture import Recorder, next_wav, tmpfs_dir
 from .commandgate import CommandGate
 from .debuglog import DebugLog
+from .denoise import DenoiseStage
 from .grammar import CommandMap, load_map, resolve_target
 from .ptt import (MODES, Ptt, ptt_end_silence_s, ptt_key, ptt_live, ptt_mode,
                   ptt_vad_threshold)
@@ -74,6 +78,12 @@ TRAY_NAME = "voicectl"
 DEFAULT_AUDIO_SOURCE = "@DEFAULT_AUDIO_SOURCE@"
 # Repo root: src/voicectl/daemon.py -> parents[2].
 _REPO_ROOT = Path(__file__).resolve().parents[2]
+# [denoise] table (HS-76.11): the AGC target of the cleanup stage, in dBFS.
+# Default -14 (denoise.py's own default — the bench AGC target was -20 and
+# the owner-approved production value is -14). Clamped -24..-6: quieter than
+# -24 is a silent-mic boost, louder than -6 pushes speech into the limiter.
+DEFAULT_AGC_TARGET_DBFS = -14.0
+AGC_TARGET_RANGE = (-24.0, -6.0)
 
 
 class LiveSession:
@@ -92,9 +102,18 @@ class LiveSession:
     is written only when the paste itself is attempted, never fabricated on a
     failure path.
 
+    Audio cleanup (HS-76.11, [denoise]): with denoise=True the reader builds
+    a fresh DenoiseStage (agc_target_dbfs) per session — its constructor is
+    the per-session reset — and everything after the debug tee sees the
+    cleaned frames: the VAD, the gate's rolling copy, and therefore the gate
+    slice. The tee itself always tees the RAW mic frames (it is evidence of
+    what the mic delivered). denoise=False (the default) never touches the
+    class at all: frame path byte-identical to the pre-HS-76.11 one.
+
     Command gate (commandgate.py): with gate + gate_match both wired, the
-    reader also keeps a rolling copy of the raw session PCM (~2 s) and
-    enqueues every segment with its ±0.35 s continuous context slice; the
+    reader also keeps a rolling copy of the session frame audio (~2 s; the
+    cleaned frames when denoise is on) and enqueues every segment with its
+    ±0.50 s continuous context slice; the
     worker asks the gate for text first, and a match against the injected
     predicate pastes (the router fires the command) and skips the primary
     engine for that segment. A miss — or a gate that raises, which disables
@@ -107,7 +126,7 @@ class LiveSession:
     Privacy invariants: segment audio is float PCM held only in a queue the
     worker empties as segments arrive (one closes every end_silence_s at the
     latest, and force-ends at 15 s), released as it is consumed; the gate's
-    rolling raw copy is capped at ~2 s, guarded by a lock, and discarded
+    rolling audio copy is capped at ~2 s, guarded by a lock, and discarded
     with the queue on release/teardown; transcripts go to paste_text (or the
     degraded tty sink) and are never printed or logged — failures log counts
     and exception text, never bytes.
@@ -126,10 +145,12 @@ class LiveSession:
     DRAIN_TIMEOUT_S = 20.0  # release() waits this long for the queue to empty:
                             # paste order completes before the tray flips idle,
                             # and the pynput listener thread never wedges forever
-    GATE_CTX_S = 0.35       # gate context: continuous samples added around a
-                            # segment's engine span (tuning variant c — real
-                            # adjacent audio, never zero padding)
-    GATE_RAW_CAP_S = 2.0    # rolling raw PCM cap (~32000 samples at 16 kHz):
+    GATE_CTX_S = 0.50       # gate context: continuous samples added around a
+                            # segment's engine span (bench/results/
+                            # gate-tune-2026-11-24.md: 0.5 s passes 14/14
+                            # noisy + 10/10 quiet fixtures; real adjacent
+                            # audio, never zero padding)
+    GATE_RAW_CAP_S = 2.0    # rolling audio-copy cap (~32000 samples at 16 kHz):
                             # the gate reads at most ctx around a just-popped
                             # segment, so older audio is dropped every frame
 
@@ -138,6 +159,8 @@ class LiveSession:
                  emit: Callable[[str], None],
                  end_silence_s: float = 1.5,
                  vad_threshold: float = 0.5,
+                 denoise: bool = False,
+                 agc_target_dbfs: float = DEFAULT_AGC_TARGET_DBFS,
                  gate: CommandGate | None = None,
                  gate_match: Callable[[str], bool] | None = None,
                  recorder: Callable[[], object] | None = None,
@@ -160,10 +183,13 @@ class LiveSession:
         self._dbg = dbg if dbg is not None else DebugLog(enabled=False)
         self._mode = mode
         self._cfg_snapshot = dict(engine_snapshot or {})
+        self._denoise = bool(denoise)
+        self._agc_target_dbfs = float(agc_target_dbfs)
         self._q: queue.Queue = queue.Queue()
         self._paste_fails = 0
         self._rec = None
         self._vad = None
+        self._stage = None  # per-session DenoiseStage, None unless [denoise]
         self._reader: threading.Thread | None = None
         self._worker: threading.Thread | None = None
         self._drain = threading.Event()
@@ -197,6 +223,11 @@ class LiveSession:
             rec.start()
             vad = self._make_vad()  # daemon shares one warm StreamVad instance
             vad.reset()            # ... so per-session state starts here
+            # audio cleanup (HS-76.11): a fresh DenoiseStage per session —
+            # its constructor is the per-session reset (floor memory and
+            # AGC/limiter state included). denoise off: nothing built.
+            stage = (DenoiseStage(self._agc_target_dbfs)
+                     if self._denoise else None)
         except (RuntimeError, ValueError, ImportError) as e:
             # ImportError too: a venv that lost sherpa/numpy must refuse this
             # session with the module name in the log, not die on the pynput
@@ -204,7 +235,7 @@ class LiveSession:
             self._log(f"live capture failed: {e}")
             self._set_state("idle")
             return
-        self._rec, self._vad = rec, vad
+        self._rec, self._vad, self._stage = rec, vad, stage
         self._seg_n = self._done_n = 0
         self._dbg.context = {}
         if self._dbg.enabled:
@@ -233,7 +264,7 @@ class LiveSession:
             return
         self._released = True
         rec, vad, worker, reader = self._rec, self._vad, self._worker, self._reader
-        self._rec, self._vad = None, None
+        self._rec, self._vad, self._stage = None, None, None
         if rec is not None and not getattr(rec, "stopped", True):
             rec.stop()
         self._stop_reader.set()  # reader: finish the frame it is in, then out
@@ -287,7 +318,7 @@ class LiveSession:
         threads, discard every queued segment and any pending transcript —
         audio and text must not linger, and nothing pastes after the kill."""
         rec, vad, reader = self._rec, self._vad, self._reader
-        self._rec, self._vad = None, None
+        self._rec, self._vad, self._stage = None, None, None
         self._killed = True  # the worker drops even a finished transcript now
         if rec is not None and not getattr(rec, "stopped", True):
             try:
@@ -335,7 +366,8 @@ class LiveSession:
             self._raw_base = 0
 
     def _append_raw(self, frame: bytes) -> None:
-        """Reader side of the rolling raw copy: append one recorder frame,
+        """Reader side of the rolling audio copy: append one session frame —
+        the cleaned one when [denoise] is on, the recorder frame otherwise —
         keep the last GATE_RAW_CAP_S seconds, advance the global position of
         _raw_buf[0]. Frames are 5120-byte s16le (Recorder.frame), the cap is
         an even sample count, so every offset stays byte-aligned."""
@@ -382,6 +414,8 @@ class LiveSession:
         never be used after release()'s flush — that flush only runs once this
         thread is out (it joins us first)."""
         rec, vad = self._rec, self._vad
+        stage = self._stage  # None unless [denoise] is on — then the frame
+                             # path below is byte-identical to the old one
         frames = 0
         # with the gate unwired the raw copy is never kept at all: the
         # no-gate session touches no extra audio, exactly as before
@@ -392,7 +426,16 @@ class LiveSession:
                 if frame is None:
                     break
                 frames += 1
-                self._dbg.frame(frame)  # no-op unless debug mode is on
+                self._dbg.frame(frame)  # no-op unless debug mode is on;
+                                        # always the RAW mic frame — the tee
+                                        # is evidence of what the mic gave
+                if stage is not None:
+                    # audio cleanup (HS-76.11): from here on the session
+                    # works on cleaned frames — VAD and the gate's rolling
+                    # copy. Same length, sample-aligned, so all the bounds
+                    # and slice math is untouched.
+                    frame = stage.feed(np.frombuffer(frame,
+                                                     np.int16)).tobytes()
                 if gate_wired:
                     self._append_raw(frame)
                 segs = vad.feed(frame)
@@ -402,7 +445,7 @@ class LiveSession:
                     self._seg_n += 1
                     b = bounds[i] if i < len(bounds) else None
                     self._emit_segment(g, seg, b)
-                    # payload: (segment floats, continuous ±0.35 s context
+                    # payload: (segment floats, continuous ±0.50 s context
                     # slice for the gate — None when there is no gate or no
                     # truthful slice)
                     self._q.put((seg, self._gate_slice(b) if gate_wired else None))
@@ -618,6 +661,28 @@ def debug_config(config_path: Path | None = None) -> tuple[bool, int]:
     return bool(table.get("enabled", False)), int(chunk_s)
 
 
+def denoise_config(config_path: Path | None = None) -> tuple[bool, float]:
+    """[denoise] enabled + agc_target_dbfs (HS-76.11): the optional cleanup
+    stage (noise-floor gate + ratio-preserving AGC, denoise.py) is off unless
+    the TOML turns it on — flag default OFF means today's byte-identical
+    frame path. agc_target_dbfs is the AGC loudness target in dBFS
+    (default -14.0). Clamped into AGC_TARGET_RANGE (-24..-6) — same
+    bound-the-footgun rule as [ptt].vad_threshold: below -24 the stage
+    boosts a silent mic into noise, above -6 speech lands in the limiter.
+    A non-numeric value raises rather than guessing."""
+    cfg = _config_path(config_path)
+    table: dict = {}
+    if cfg.is_file():
+        with cfg.open("rb") as fh:
+            table = tomllib.load(fh).get("denoise", {})
+    target = table.get("agc_target_dbfs", DEFAULT_AGC_TARGET_DBFS)
+    if isinstance(target, bool) or not isinstance(target, (int, float)):
+        raise ValueError("[denoise].agc_target_dbfs must be a number (dBFS)")
+    return (bool(table.get("enabled", False)),
+            float(min(max(float(target), AGC_TARGET_RANGE[0]),
+                      AGC_TARGET_RANGE[1])))
+
+
 def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                  paste_keys_by_class: dict[str, str],
                  dbg: DebugLog | None = None) -> Callable[[str], None]:
@@ -721,6 +786,36 @@ def startup_diagnostics() -> None:
         else:
             print(f"voicectl.daemon: engine {name}: unavailable ({why})",
                   file=sys.stderr)
+
+
+def make_command_gate(profile, cmap: CommandMap) -> CommandGate | None:
+    """Warm the vosk command gate (README §Commands) armed with the map's
+    phrases, or return None after one visible line — never fatal: dictation
+    must survive a broken command lane.
+
+    The phrases arm the restricted grammar: the decoder's vocabulary is the
+    map's say phrases + '[unk]', and CommandGate then matches its decode
+    against the same list with difflib >= 0.7 (bench/results/
+    gate-tune-2026-11-24.md: noisy 14/14, quiet 10/10, guards 0/2,
+    25.3 ms mean decode). Vosk decides ROUTING only — its text reaches a
+    paste solely as a phrase the daemon-side cmap.match predicate
+    re-confirms, so which phrases are legal stays the map's business.
+
+    Arm only when the map has commands — with an empty map the predicate
+    can never fire and the +~220 MiB model would buy silence. Warm at
+    startup like the primary engine (~0.2 s cold); a missing model or
+    native failure degrades to router-only."""
+    try:
+        gate = CommandGate(get_engine("vosk", profile),
+                           [c.say for c in cmap.commands])
+        print(f"voicectl.daemon: vosk command gate armed "
+              f"({len(cmap.commands)}-phrase grammar, +context slice)",
+              file=sys.stderr)
+        return gate
+    except Exception as e:  # model/module missing, native lib failure
+        print(f"voicectl.daemon: command gate unavailable ({e}) — "
+              "router-only", file=sys.stderr)
+        return None
 
 
 def run(args) -> int:
@@ -834,33 +929,23 @@ def run(args) -> int:
     if do_paste is None:
         def do_paste(text: str) -> None:
             raise RuntimeError(why)
-    # vosk command gate (README §Commands; evidence page-down-tuning-
-    # 2026-11-23.md + page-down-simulation-2026-11-24.md): armed only when
-    # the map has commands — with an empty map the predicate can never
-    # fire, so +~220 MiB RSS and ~190 ms per segment would buy silence.
-    # Vosk decides ROUTING only: its text reaches a paste solely as an
-    # exact map phrase the router then executes. Warm it at startup like
-    # the primary engine (~0.2 s cold), and a missing model or native
-    # failure degrades to router-only with one visible line — never
-    # fatal: dictation must survive a broken command lane.
+    # vosk command gate (README §Commands; make_command_gate, evidence
+    # bench/results/gate-tune-2026-11-24.md): armed only when the map has
+    # commands. Vosk decides ROUTING only, and cmap.match stays the
+    # confirmation predicate on the matched phrase (defense in depth).
     gate = None
     gate_match = None
     if args.live and cmap.commands:
-        try:
-            gate = CommandGate(get_engine("vosk", profile))
-
+        gate = make_command_gate(profile, cmap)
+        if gate is not None:
             def gate_match(text: str) -> bool:
                 return cmap.match(text) is not None
-
-            print("voicectl.daemon: vosk command gate armed (+context slice)",
-                  file=sys.stderr)
-        except Exception as e:  # model/module missing, native lib failure
-            gate = None
-            print(f"voicectl.daemon: command gate unavailable ({e}) — "
-                  "router-only", file=sys.stderr)
     live = (LiveSession(set_state=set_state, engine=eng, paste=do_paste,
                         emit=emit_transcript, end_silence_s=args.end_silence_s,
                         vad_threshold=getattr(args, "vad_threshold", 0.5),
+                        denoise=getattr(args, "denoise_enabled", False),
+                        agc_target_dbfs=getattr(args, "denoise_agc_dbfs",
+                                                DEFAULT_AGC_TARGET_DBFS),
                         gate=gate, gate_match=gate_match,
                         stream_vad=lambda: stream_vad,
                         dbg=dbg, mode=args.mode, engine_snapshot=dbg_cfg)
@@ -1018,6 +1103,7 @@ def main(argv: list[str] | None = None) -> int:
         args.live = not args.no_live and ptt_live(args.config)
         args.end_silence_s = ptt_end_silence_s(args.config)
         args.vad_threshold = ptt_vad_threshold(args.config)
+        args.denoise_enabled, args.denoise_agc_dbfs = denoise_config(args.config)
         args.paste_keys, args.paste_keys_by_class = exec_paste_keys(args.config)
         args.command_map = load_map(exec_command_map_path(args.config))
         dbg_on, args.debug_chunk_s = debug_config(args.config)

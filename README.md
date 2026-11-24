@@ -90,19 +90,33 @@ The tray shows the live capture state; its kill switch mutes the mic.
   map: page up/down (Konsole-aware), play/pause media keys, show overview,
   open konsole. No map file = commands off.
 - **Vosk command gate:** live sessions with a non-empty command map arm a
-  second, routing-only decoder: vosk transcribes each segment's ±0.35 s
-  *continuous* context slice, and its transcript decides routing only — a
-  phrase normalizing to an exact map entry fires the command instead of
-  reaching parakeet, and a vosk transcript that matched nothing is dropped
-  without ever being pasted. Cost: ~220 MiB RSS (the small model) and
-  ~190 ms per segment; measured on the owner session it turns the short
-  "page down" mishear class from 8 pastes down to 3 (10/11 of the exported
-  failures normalize back to the command; `bench/results/
-  page-down-tuning-2026-11-23.md`, simulation in `page-down-simulation-
-  2026-11-24.md`). Regression fixtures: `tests/fixtures/pagedown/`
-  (rebuild with `bench/make_gate_fixtures.py`, checked by
-  `tests/test_gate.py`). A missing vosk model or module degrades to
-  router-only with one startup line — dictation never depends on the gate.
+  second, routing-only decoder. Its grammar is the full command map (every
+  `say` phrase + `[unk]`), it decodes each segment's ±0.5 s *continuous*
+  cleaned context slice, and its transcript decides routing only: a decode
+  matching a map phrase exactly (after normalization) or fuzzily
+  (`difflib` ratio ≥ 0.7) fires that command instead of reaching parakeet,
+  and any decode that matched nothing is dropped without ever being pasted.
+  Cost: ~220 MiB RSS (the small model) and ~25 ms mean per decode; measured
+  on the owner-labeled noisy fixtures: 14/14 commands fired, 10/10 quiet,
+  0/2 dictation guards misfired (`bench/results/gate-tune-2026-11-24.md`;
+  earlier eras: `page-down-tuning-2026-11-23.md`, `page-down-simulation-
+  2026-11-24.md`). The daemon-side router stays the confirmation gate: only
+  a phrase `cmap.match` also accepts can fire an action. Regression
+  fixtures: `tests/fixtures/pagedown/` + noisy sets (rebuild with
+  `bench/make_gate_fixtures.py`, checked by `tests/test_gate.py`). A missing
+  vosk model or module degrades to router-only with one startup line —
+  dictation never depends on the gate.
+- **Audio cleanup (`[denoise]`, HS-76.11):** a streaming cleanup stage
+  (noise-floor gate + ratio-preserving AGC, `src/voicectl/denoise.py`)
+  between the mic frames and the live pipeline: the VAD and the command
+  gate see the cleaned audio, so quiet speech opens segments and short
+  commands decode better. Default **off**; `[denoise] enabled = true` +
+  optional `agc_target_dbfs` (clamped −24..−6, default −14.0), and a
+  restart is needed — the table is read at startup. The debug tee keeps
+  recording RAW either way. Measured on the owner's quiet control session:
+  ~4 dB noise-floor cut, speech level +8 dB, speech peaks untouched,
+  3.9–5.6 ms CPU per 160 ms frame (`bench/results/
+  audio-cleanup-2026-11-24.md`).
 - **Debug mode (HS-76.8):** `--debug` or `[debug] enabled = true` captures
   full evidence per session under `debug-captures/` (`VOICECTL_DEBUG_DIR`
   overrides the root): a **continuous WAV of the entire open session** —

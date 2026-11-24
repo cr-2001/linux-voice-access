@@ -38,6 +38,13 @@ Proven:
   11. daemon startup diagnostics name the interpreter/venv root and every
       engine's availability with the concrete fix; a recorder that dies
       before the first frame surfaces one count-only log line.
+  12. the [denoise] seam (HS-76.11): config parses with the documented
+      defaults and clamp; flag OFF the VAD sees the recorder frames
+      byte-identically and no DenoiseStage is constructed; flag ON the VAD
+      receives exactly stage.feed(raw), the gate ring holds the cleaned
+      frames while the debug tee keeps the RAW bytes, and a fresh stage is
+      constructed per session; the gate context is 0.50 s and the armed
+      gate gets the command map's phrases.
 """
 from __future__ import annotations
 
@@ -50,12 +57,19 @@ import tempfile
 import threading
 import time
 import types
+import wave
 from pathlib import Path
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from voicectl import daemon as daemon_mod
 from voicectl.capture import FRAME_S, Recorder, _drain_wav_header
-from voicectl.daemon import LiveSession, startup_diagnostics
+from voicectl.daemon import (LiveSession, denoise_config, make_command_gate,
+                             startup_diagnostics)
+from voicectl.debuglog import DebugLog
+from voicectl.denoise import DenoiseStage
 from voicectl.ptt import Ptt, ptt_end_silence_s, ptt_live, ptt_vad_threshold
 from voicectl.stt.engines import ENGINES, SAMPLE_RATE, pcm_float, pcm_int16
 from voicectl.vad import PAD_S, WINDOW, StreamVad, Vad
@@ -141,6 +155,9 @@ class FakeVad:
         self.resets = 0
         self.flushes = 0
         self.closes = 0
+        # every non-empty frame fed, byte-exact (seam check for the
+        # denoise stage: what shape did the reader hand over?)
+        self.frames_in: list[bytes] = []
 
     def reset(self) -> None:
         self._open = False
@@ -151,6 +168,7 @@ class FakeVad:
     def feed(self, frame: bytes) -> list[list[float]]:
         if not frame:
             return []
+        self.frames_in.append(bytes(frame))
         if loud(frame):
             if not self._open:
                 self._open, self._cur = True, bytearray()
@@ -890,6 +908,166 @@ def t_live_config():
           built == [0.3])
 
 
+# --------------------------------- [denoise] + armed gate seams (HS-76.11)
+
+def spy_denoise_stage(builds: list[float]):
+    """A DenoiseStage subclass that records every construction target. The
+    real DSP still runs (a subclass keeps the frame comparisons honest);
+    assigning it to daemon_mod.DenoiseStage catches every construction the
+    reader does, because press() resolves the class through the module."""
+    class SpyStage(DenoiseStage):
+        def __init__(self, agc_target_dbfs: float = -14.0) -> None:
+            builds.append(agc_target_dbfs)
+            super().__init__(agc_target_dbfs)
+    return SpyStage
+
+
+def t_denoise_config():
+    def cfg(text: str) -> Path:
+        f = Path(tempfile.mkstemp(suffix=".toml")[1])
+        f.write_text(text)
+        return f
+    none = Path(tempfile.mkdtemp()) / "absent.toml"
+    check("denoise defaults to off, target -14.0",
+          denoise_config(none) == (False, -14.0))
+    check("denoise enabled = true honored",
+          denoise_config(cfg("[denoise]\nenabled = true\n")) == (True, -14.0))
+    check("agc_target_dbfs honored in range",
+          denoise_config(cfg("[denoise]\nagc_target_dbfs = -10.0\n"))[1] == -10.0)
+    check("agc_target_dbfs below -24 clamps up",
+          denoise_config(cfg("[denoise]\nagc_target_dbfs = -40.0\n"))[1] == -24.0)
+    check("agc_target_dbfs above -6 clamps down",
+          denoise_config(cfg("[denoise]\nagc_target_dbfs = -2.0\n"))[1] == -6.0)
+    try:
+        denoise_config(cfg('[denoise]\nagc_target_dbfs = "-14"\n'))
+        check("agc_target_dbfs non-numeric raises", False)
+    except ValueError:
+        check("agc_target_dbfs non-numeric raises", True)
+
+
+def t_denoise_off_frame_path_identical():
+    builds: list[float] = []
+    orig = daemon_mod.DenoiseStage
+    daemon_mod.DenoiseStage = spy_denoise_stage(builds)
+    try:
+        frames = [burst(0.4, 300), silence(0.35), burst(0.4, 500), silence(0.35)]
+        sess, p = make_session(frames, ["one", "two"])  # no denoise kwarg: OFF
+        sess.press()
+        ok = wait_until(lambda: len(p["pastes"]) == 2)
+        sess.release()
+    finally:
+        daemon_mod.DenoiseStage = orig
+    check("flag off: no DenoiseStage constructed", not builds)
+    check("flag off: vad.feed saw the recorder frames byte-identically",
+          p["vad"].frames_in == frames)
+    check("flag off: the session still works end to end",
+          ok and p["pastes"] == ["one ", "two "])
+
+
+def t_denoise_on_cleaned_path():
+    # quiet 'speech' (below the fake VAD's loud rule) + silence: the AGC's
+    # +12 dB attack gain makes the cleaned frames measurably NOT the raw
+    # ones, so every equality below has teeth.
+    frames = [burst(0.4, 300, level=800), silence(0.2),
+              burst(0.3, 500, level=800), silence(0.2)]
+    ref = DenoiseStage(-10.0)  # local reference: the exact expected frames
+    expected = [ref.feed(np.frombuffer(f, np.int16)).tobytes() for f in frames]
+
+    builds: list[float] = []
+    orig = daemon_mod.DenoiseStage
+    daemon_mod.DenoiseStage = spy_denoise_stage(builds)
+    try:
+        rec, vad, eng = FakeRec(frames), FakeVad(4800), StubEngine([""])
+
+        class FakeGate:  # counts decodes; never matches -> engine fallback
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def text(self, samples) -> str:
+                self.calls += 1
+                return ""
+
+        gate = FakeGate()
+        dbg = DebugLog(enabled=True, root=Path(tempfile.mkdtemp()))
+        states, pastes, logs = [], [], []
+        sess = LiveSession(set_state=states.append, engine=eng,
+                           paste=pastes.append, emit=lambda t: None,
+                           end_silence_s=0.3, recorder=lambda: rec,
+                           stream_vad=lambda: vad, gate=gate,
+                           gate_match=lambda t: False, dbg=dbg,
+                           denoise=True, agc_target_dbfs=-10.0,
+                           log=logs.append)
+        sess.press()
+        consumed = wait_until(lambda: len(vad.frames_in) == len(frames))
+        snap_ok = wait_until(rec.idle)
+        with sess._raw_lock:
+            ring = bytes(sess._raw_buf)
+        # restart the session on the same object: constructor-per-session
+        sess.release()
+        sess.press()
+        wait_until(lambda: len(builds) == 2, 1.0)
+        sess.release()
+    finally:
+        daemon_mod.DenoiseStage = orig
+    check("flag on: every frame was consumed", consumed and snap_ok)
+    check("flag on: vad received exactly stage.feed(raw) for every frame",
+          vad.frames_in == expected)
+    check("flag on: cleaned frames differ from the raw ones (not a no-op)",
+          expected != frames)
+    check("flag on: the gate ring holds the cleaned frames, not the raw",
+          ring == b"".join(expected) and ring != b"".join(frames))
+    check("flag on: the stage got the configured agc_target_dbfs",
+          builds[:1] == [-10.0])
+    check("a fresh stage is constructed per session (restart)",
+          builds == [-10.0, -10.0])
+    teed = b""
+    for chunk in sorted(dbg.root.rglob("chunk-*.wav")):
+        with wave.open(str(chunk), "rb") as fh:
+            teed += fh.readframes(fh.getnframes())
+    check("the debug tee recorded RAW, not cleaned", teed == b"".join(frames))
+
+
+def t_gate_ctx_and_armed_phrases():
+    check("gate context is 0.50 s", LiveSession.GATE_CTX_S == 0.50)
+    seen_engine: list[str] = []
+    fake_engine = object()
+    inits: list[tuple] = []
+
+    class SpyGate:
+        def __init__(self, engine, phrases=(), **kw) -> None:
+            inits.append((engine, list(phrases)))
+
+    cmap = types.SimpleNamespace(
+        commands=[types.SimpleNamespace(say="page down"),
+                  types.SimpleNamespace(say="page up")])
+    orig_gate, orig_ge = daemon_mod.CommandGate, daemon_mod.get_engine
+    daemon_mod.CommandGate = SpyGate
+    def fake_get_engine(name, profile):
+        seen_engine.append(name)
+        return fake_engine
+    daemon_mod.get_engine = fake_get_engine
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            gate = make_command_gate(types.SimpleNamespace(), cmap)
+    finally:
+        daemon_mod.CommandGate = orig_gate
+        daemon_mod.get_engine = orig_ge
+    check("the gate is armed with the map's phrases",
+          inits == [(fake_engine, ["page down", "page up"])] and gate is not None)
+    check("the gate engine is the vosk one", seen_engine == ["vosk"])
+
+    def boom(name, profile):
+        raise RuntimeError("no vosk model")
+    daemon_mod.get_engine = boom
+    try:
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            degraded = make_command_gate(types.SimpleNamespace(), cmap)
+    finally:
+        daemon_mod.get_engine = orig_ge
+    check("a missing vosk model degrades to None (router-only, one line)",
+          degraded is None and "command gate unavailable" in err.getvalue())
+
+
 # -------------------------------------------- non-live pynput gates intact
 
 def t_ptt_gates_unchanged():
@@ -927,6 +1105,10 @@ for test in (t_live_pastes_without_release_in_order,
              t_real_sherpa_live_session_pipeline,
              t_startup_diagnostics,
              t_live_config,
+             t_denoise_config,
+             t_denoise_off_frame_path_identical,
+             t_denoise_on_cleaned_path,
+             t_gate_ctx_and_armed_phrases,
              t_ptt_gates_unchanged):
     print(f"--- {test.__name__}")
     test()

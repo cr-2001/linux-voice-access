@@ -15,6 +15,7 @@ import importlib.util  # stdlib only, like the rest here: find_spec never import
 import json
 import os
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Union
@@ -124,9 +125,33 @@ def rss_mib() -> float:
 
 # ---------------- adapters ----------------
 
+def restricted_grammar(phrases: Iterable[str]) -> str:
+    """The grammar json a restricted decode needs: one allowed utterance per
+    phrase, plus the escape token '[unk]' so everything else decodes to THAT
+    instead of being forced onto the nearest phrase (a grammar without it
+    makes every clip sound like a command).
+
+    Phrases arrive already normalized (voicectl.grammar.normalize: lowercase,
+    punctuation collapsed) — this function only de-duplicates and joins
+    whitespace, so an unchanged command map always rebuilds the identical
+    string. Vosk's grammar is a word-sequence model, not a text filter: the
+    phrases must be words it can spell."""
+    seen: list[str] = []
+    for raw in phrases:
+        p = " ".join(str(raw).split())
+        if p and p not in seen:
+            seen.append(p)
+    return json.dumps(seen + ["[unk]"])
+
+
 class Engine:
     """Base: load() constructs the resident model; transcribe() is the only hot API."""
     name = "engine"
+    # A grammar-forced decode (decode_restricted) is optional: the command gate
+    # (commandgate.py) uses it when True and falls back to transcribe() when not.
+    # It is a routing-only decode — its text may decide WHICH engine answers,
+    # never what gets dictated.
+    has_restricted_support = False
 
     def __init__(self, profile: Profile) -> None:
         self.profile = profile
@@ -145,6 +170,12 @@ class Engine:
     def transcribe(self, source: Source) -> str:
         raise NotImplementedError
 
+    def decode_restricted(self, source: Source, grammar_phrases: Iterable[str]) -> str:
+        """Decode with the decoder's vocabulary forced to grammar_phrases (+
+        '[unk]'). Only engines that can build such a recognizer implement it;
+        callers must check has_restricted_support first, never try/except."""
+        raise NotImplementedError(f"{self.name}: no grammar-forced decode")
+
     @staticmethod
     def _check_wav(path: str | Path) -> Path:
         """Reject non-16 kHz wav up front: a wrong sample rate decoded silently is the
@@ -161,6 +192,11 @@ class Vosk(Engine):
     """vosk-model-small-en-us-0.15: lightweight, offline, no threads knob of its own
     (threading comes from process env — pin_threads sets OMP_NUM_THREADS before load)."""
     name = "vosk-small"
+    # KaldiRecognizer takes the grammar as a constructor argument, so this
+    # engine can decode inside a closed phrase list — 11x faster than the
+    # default language model on the gate's short windows, and it cannot say
+    # anything the command map does not contain.
+    has_restricted_support = True
 
     @classmethod
     def missing_reason(cls) -> str | None:
@@ -183,15 +219,35 @@ class Vosk(Engine):
         self._m = Model(str(mdir))
 
     def transcribe(self, source: Source) -> str:
+        """Grammar-free dictation decode (vosk's own language model): open
+        vocabulary, the slow path (~11x the restricted one on the gate's
+        windows). The command gate prefers decode_restricted and reaches this
+        only with no command map to build a grammar from."""
+        return self._decode(source, None)
+
+    def decode_restricted(self, source: Source, grammar_phrases: Iterable[str]) -> str:
+        """Same model, same audio, closed vocabulary: the recognizer may only
+        emit one of grammar_phrases (normalized map phrases) or '[unk]'. A new
+        recognizer per call — cheap (the model is resident) and it keeps a
+        reloaded command map from being decoded by a stale grammar."""
+        return self._decode(source, restricted_grammar(grammar_phrases))
+
+    def _decode(self, source: Source, grammar: str | None) -> str:
+        """One decode through a FRESH KaldiRecognizer on the resident model:
+        grammar None = vosk's default language model, else the grammar json
+        from restricted_grammar. The two paths differ in that one argument and
+        nowhere else, so a grammar can never leak into the dictation decode."""
         if isinstance(source, tuple):
             sr, samples = source
             _check_rate(sr, "raw pcm")
-            rec = self._K(self._m, sr)
+            rec = (self._K(self._m, sr) if grammar is None
+                   else self._K(self._m, sr, grammar))
             rec.AcceptWaveform(pcm_int16(samples))
         else:
             self._check_wav(source)
             import wave
-            rec = self._K(self._m, SAMPLE_RATE)
+            rec = (self._K(self._m, SAMPLE_RATE) if grammar is None
+                   else self._K(self._m, SAMPLE_RATE, grammar))
             with wave.open(str(source), "rb") as w:
                 while chunk := w.readframes(4000):
                     rec.AcceptWaveform(chunk)
