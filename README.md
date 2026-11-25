@@ -130,7 +130,8 @@ The tray shows the live capture state; its kill switch mutes the mic.
   map: page up/down with the one-word aliases `down`/`up` (Konsole-aware),
   browser/file-manager history `back`/`forward` with the aliases
   `go back`/`go forward` (Alt+Left/Alt+Right), the navigation keys
-  `escape`/`home`/`end` (HS-76.12–15), play/pause media keys, show
+  `escape`/`home`/`end` (HS-76.12–15), `reload` with the alias `refresh`
+  (Ctrl+r, Konsole and Dolphin resolve to F5), play/pause media keys, show
   overview, open konsole. No map file =
   commands off.
 - **Vosk command gate:** live sessions with a non-empty command map arm a
@@ -142,7 +143,7 @@ The tray shows the live capture state; its kill switch mutes the mic.
   (`difflib` ratio ≥ 0.7) fires that command instead of reaching parakeet,
   and any decode that matched nothing is dropped without ever being pasted.
   Single-word phrases (`down`, `up`, `back`, `forward`, `escape`, `home`,
-  `end`) are strict — the decode must be that
+  `end`, `reload`, `refresh`) are strict — the decode must be that
   word alone (no `[unk]` neighbours, no fuzzy slack) from speech at most
   1.3 s long: closed-grammar decodes attract single words out of full
   sentences (owner field log 2026-11-24: ten utterances, ten hijacks). A
@@ -194,7 +195,7 @@ The tray shows the live capture state; its kill switch mutes the mic.
   12–18 dB over the floor). Regression fixtures:
   `tests/fixtures/short-words/` (4 VAD-missed "up" windows + a noise-floor
   guard, from `debug-captures/session-20261124T203048`), proof
-  `tests/test_rescue.py`; the live 15-phrase map's guard matrix (noisy 14/14,
+  `tests/test_rescue.py`; the live 17-phrase map's guard matrix (noisy 14/14,
   quiet 10/10, guards 0/2 fired, "down" never steals "page down" — best
   ratio 0.615 < 0.7; unchanged by the HS-76.12–15 navigation phrases) is
   `bench/rescue_guard_matrix.py`.

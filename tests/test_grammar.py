@@ -31,7 +31,7 @@ Proven:
      paste-only day the daemon has today),
   7. resolve_target: per-WM_CLASS-class override, case-insensitive both
      ways, unknown/missing class -> the default target,
-  8. the shipped grammar/commands.toml loads clean (11 commands, 15 phrases)
+  8. the shipped grammar/commands.toml loads clean (12 commands, 17 phrases)
      and its load log line is path + sha256 + count with no phrase contents
      (provenance).
 """
@@ -373,15 +373,15 @@ def t_shipped_map():
     with contextlib.redirect_stderr(buf):
         cm = grammar.load_map(SHIPPED_MAP)
     log = buf.getvalue()
-    check("shipped map loads clean", len(cm.commands) == 11)
-    check("shipped map carries 15 matchable phrases",
-          len(cm.phrases()) == 15)
+    check("shipped map loads clean", len(cm.commands) == 12)
+    check("shipped map carries 17 matchable phrases",
+          len(cm.phrases()) == 17)
     check("shipped actions all known",
           all(c.action in grammar.ACTIONS for c in cm.commands))
     check("shipped targets all non-empty",
           all(c.target.strip() for c in cm.commands))
     check("shipped phrases (say + also) unique",
-          len(set(cm.phrases())) == len(cm.phrases()) == 15)
+          len(set(cm.phrases())) == len(cm.phrases()) == 17)
     # HS-76.18's standalone single-word entries are HS-77.5 aliases now:
     # the one word still matches, the page commands are still the entries.
     check("down/up are aliases, not standalone entries",
@@ -406,13 +406,13 @@ def t_shipped_map():
           sums.split() == [cm.sha256, "commands.toml"])
     check("log line has path + sha256 + count",
           str(SHIPPED_MAP.name) in log and cm.sha256 in log
-          and "11 commands" in log)
+          and "12 commands" in log)
     lowered = log.lower()
     check("log line carries no phrases/targets",
           all(word not in lowered
               for word in ("page", "konsole", "overview", "xf86", "play",
                            "pause", "down", "up", "back", "forward",
-                           "escape", "home", "end")))
+                           "escape", "home", "end", "reload", "refresh")))
 
 
 for test in (t_normalize, t_match, t_aliases, t_schema, t_audit, t_absent,

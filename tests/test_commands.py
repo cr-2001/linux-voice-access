@@ -197,6 +197,41 @@ def t_shipped_navigation_end_to_end():
               bool(s.pastes) and not s.runs)
 
 
+# --- 5c. shipped page-reload entry end-to-end (reload/refresh) ----------------
+
+def t_shipped_page_reload_end_to_end():
+    """`reload` (alias `refresh`) is Ctrl+r everywhere a web page lives, but
+    konsole and dolphin resolve the entry to F5 through [command.in]: Ctrl+r
+    is readline reverse-search in a terminal and a bound action in the file
+    manager, so the base target would wrong-fire there."""
+    shipped = daemon._REPO_ROOT / "grammar" / "commands.toml"
+    cmap = load_map(shipped)
+    for phrase in ("reload", "refresh"):
+        cmd = cmap.match(phrase)
+        check(f"shipped phrase {phrase!r} routes Ctrl+r",
+              cmd is not None and cmd.action == "keys"
+              and cmd.target == "Ctrl+r")
+    check("'refresh' is the 'reload' entry's alias, not a second entry",
+          cmap.match("refresh") is cmap.match("reload")
+          and "refresh" not in {c.say for c in cmap.commands})
+    for app in ("konsole", "dolphin"):
+        with Seams(app=app) as s:
+            log = call_deliver(cmap, "reload")
+        check(f"{app} override routes reload to F5, no paste",
+              s.runs == [(cmap.match("reload"), app)] and not s.pastes
+              and f"command 'reload' -> keys F5 (app {app})" in log)
+    with Seams(app="firefox") as s:
+        log = call_deliver(cmap, "Refresh!")
+    check("a browser gets the base Ctrl+r, alias utterance normalized",
+          s.runs == [(cmap.match("refresh"), "firefox")] and not s.pastes
+          and "command 'reload' -> keys Ctrl+r (app firefox)" in log
+          and "F5" not in log)
+    with Seams() as s:
+        call_deliver(cmap, "reload the page later")
+    check("sentence 'reload the page later' stays dictation",
+          bool(s.pastes) and not s.runs)
+
+
 # --- 6. startup contract: tampered map -> rc 2 --------------------------------------
 
 def t_startup_rejects_tampered_map():
@@ -222,7 +257,7 @@ def t_startup_rejects_tampered_map():
 
 for test in (t_miss_is_dictation, t_hit_fires_action, t_failed_command_stays_consumed,
              t_empty_map_pastes_everything, t_shipped_map_end_to_end,
-             t_shipped_navigation_end_to_end,
+             t_shipped_navigation_end_to_end, t_shipped_page_reload_end_to_end,
              t_startup_rejects_tampered_map):
     print(f"--- {test.__name__}")
     test()

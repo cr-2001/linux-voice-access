@@ -731,8 +731,9 @@ def t_word_match_rules():
 
 def t_word_match_rules_navigation_map():
     """HS-76.12/13/14/15 AC#3 — the dictation-collision guard for the five
-    navigation entries, CommandGate armed with the REAL shipped 15-phrase
-    map (same pure match() shape as t_word_match_rules; no engine touched).
+    navigation entries and the page-reload entry, CommandGate armed with the
+    REAL shipped 17-phrase map (same pure match() shape as
+    t_word_match_rules; no engine touched).
     The owner's bare-word ruling leans entirely on this boundary: whole
     utterance or dictation. The sentence defense for the 2-word aliases in
     toggle mode sits underneath this: segments >= 2.0 s never reach the
@@ -770,6 +771,12 @@ def t_word_match_rules_navigation_map():
           gate.match("in case of emergency cancel the", 4.0) is None)
     check("2-word alias own decode hits exact ('go back', 1.5 s)",
           gate.match("go back", 1.5) == "go back")
+    # 'reload'/'refresh' are single-word attractors too: the same guard that
+    # keeps 'home' out of 'take me home' keeps them out of page-talk.
+    check("'reload' alone from 0.5 s fires",
+          gate.match("reload", 0.5) == "reload")
+    check("'reload the page' (2.0 s) does not fire",
+          gate.match("reload the page", 2.0) is None)
     # MEASURED, pinned as measured — owner ruling: report, do not tune.
     # [unk] is stripped from the fuzzy key, so one unknown sound before a
     # fully-heard phrase leaves the key phrase-shaped ('go back', ratio

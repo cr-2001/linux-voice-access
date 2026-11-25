@@ -81,6 +81,26 @@ say = "end"                      # HS-76.15
 action = "keys"
 target = "End"
 
+# Page reload. Ctrl+r is the refresh convention in Firefox, Chromium,
+# Thunderbird and editor preview panes, so that is the global target. Two
+# apps get an `in` override to F5, both because Ctrl+r means something else
+# there and would wrong-fire:
+#   konsole — Ctrl+r is readline reverse-search: the keystroke is swallowed
+#     by the shell and hijacks the prompt instead of reloading anything.
+#   dolphin — owner-confirmed 2026-11-25 live test: F5 reloads the view, and
+#     the override keeps Ctrl+r free for whatever the file manager binds.
+# Both are single-word phrases, so the strict-word rule of commandgate.py
+# applies to `reload` and `refresh` exactly as it does to `home`/`end`.
+
+[[command]]
+say = "reload"
+also = ["refresh"]
+action = "keys"
+target = "Ctrl+r"
+[command.in]
+konsole = "F5"
+dolphin = "F5"
+
 # Media. Consumer keysyms; one utterance each so a dictation segment can
 # only collide with the word when it IS the whole utterance.
 
