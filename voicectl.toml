@@ -1,0 +1,95 @@
+# voicectl profile — copy to voicectl.toml (repo root) or point VOICECTL_CONFIG at it.
+# Every value shown is the built-in default; keys left commented stay default.
+# Read by voicectl.stt.load_profile (stdlib tomllib); see src/voicectl/stt/engines.py.
+
+[stt]
+# Recognition engine: parakeet | whisper | vosk.
+# parakeet = sherpa-onnx Parakeet unified-en 0.6B int8 — the B1 winner (bench/results/DECISION.md).
+# whisper  = glossary/second-pass lane only (equal accuracy, ~32x slower).
+# vosk     = lightweight command-grammar option; weak on prose.
+# KWS (keyword spotting) is deliberately not here — it is HS-76.2's lane.
+engine = "parakeet"
+
+# Intra-op threads handed to the engine. This box runs Strata (local LLM server) on the
+# GPU with host-side work too: keep this 4-8 so ASR never starves Strata (AGENTS.md #5).
+threads = 4
+
+# CPU ids to pin the process to (sched_setaffinity), e.g. cpus = [0, 1, 2, 3].
+# Leave unset to let the scheduler decide. Choose ids that do NOT overlap the cores
+# Strata uses (check lscpu / nvidia-smi on the host) — pinning is the agreed mechanism
+# to keep ASR off Strata's cores. Set before the engine loads; OMP_NUM_THREADS is also
+# set from `threads` at that point, and an already-set env value wins.
+# cpus = [0, 1, 2, 3]
+
+# Personal glossary file: one term per line, # comments allowed (see bench/glossary.txt
+# for shape). Currently consumed by the whisper engine only — the terms become the
+# initial_prompt so rare names (tools, hosts, people) survive dictation. Relative
+# paths resolve against this file's directory; ~100-300 terms keeps the prompt well
+# under faster-whisper's silent 223-token prompt cap.
+# glossary = "glossary.txt"
+
+[ptt]
+# Hold-to-talk key for `python -m voicectl.ptt` (voicectl.ptt.ptt_key reads this).
+# Any pynput keyboard.Key attribute name. Default when unset: "pause" — the
+# Pause/Break key has no solo action in Plasma/Firefox/Konsole, unlike Super/Cmd
+# (held Super triggers the KDE activity overview). Documented alternates:
+# "ctrl_r" (right Ctrl, also passive-safe) and "f13".."f24" for keyboards or
+# foot pedals that can emit them (the B5 hardware lanes). The KDE global-shortcut
+# fallback (systemsettings shortcut -> voicectl.ptt --file) stays untouched.
+# key = "pause"
+
+# Trigger mode: "hold" (default) or "toggle".
+#   hold   — key down opens the capture, key up closes it. A lost keyup (an X11
+#            focus change can eat the release event) is bounded by the recorder's
+#            15 s cap, not by luck.
+#   toggle — one press opens the capture, the next press closes it; the key is up
+#            while you talk. Auto-repeat while the key is held cannot flip-flop
+#            the session. Useful for the B5 pedals / keys with flaky keyup.
+# Read by voicectl.ptt.ptt_mode; override per run with `--mode` on voicectl.ptt
+# or voicectl.daemon. An unknown value fails at startup — which press opens the
+# mic is a safety behaviour, so a typo is never silently ignored.
+mode = "toggle"
+
+# Speech-probability threshold for the live Silero segmenter
+# (voicectl.ptt.ptt_vad_threshold, clamped 0.1-0.9, default 0.5).
+# 2026-11-24: measured on this mic (debug capture session-20261123T233329) —
+# noise floor ~-30 dBFS leaves only 5-8 dB speech margin, so 0.5 never opened
+# ~5 quiet utterances in 260 s. 0.3 recovers them: full-session replay at 0.3
+# fires on all of them, keeps all 29 segments 0.5 caught, and produced zero
+# noise-only segments. Rollback: delete this line — the file is tracked in
+# git, so git diff is the review and git checkout the restore.
+vad_threshold = 0.3
+
+# Dynamic end-silence (HS-76.16): short utterances close ~0.5 s after you stop;
+# utterances >= long_after_s keep the 1.5 s window so mid-sentence breaths survive.
+# 2026-11-24: enabled for trial (owner request). Measured on the real captures
+# (bench/results/chunk-equivalence-2026-11-24.md): short chunks paste ~0.96 s
+# earlier; noisy-command session chunks 9/9 identical to static; the quiet
+# session split one 1.7 s chunk that was actually two bursts 0.55 s apart.
+# Rollback: set false (or delete) and restart — static end_silence_s path is
+# byte-identical to pre-HS-76.16 behavior.
+dynamic_end_silence = true
+# end_silence_short_s = 0.5   # clamp 0.3-1.5
+# end_silence_long_s  = 1.5   # clamp 1.0-3.0
+# long_after_s        = 2.0   # clamp 0.5-5.0; speech at/above this keeps the long window
+
+[exec]
+# Executor knobs (DESIGN.md pipeline 6). Read by voicectl.daemon.
+
+# Milliseconds the `text` executor waits after the synthetic Ctrl+V before
+# putting the previous clipboard contents back. The focused app fetches the
+# clipboard inside this window: too short and the app gets the OLD clipboard,
+# too long only delays the restore. Raise it for slow targets (LibreOffice),
+# lower it for snappy ones (Konsole, Firefox). Default when unset: 750
+# (voicectl.text.RESTORE_MS); override per run with `--restore-ms`.
+# restore_ms = 750
+
+[denoise]
+# Audio cleanup (HS-76.11). RE-ENABLED 2026-11-24 late by OWNER RULING (decision-328
+# follow-up): the A/B showed no felt difference (the stage's damage was to words that
+# aren't commands yet) and the noisy-room gains are wanted. Hazard HS-76.17 stays
+# OPEN: the stage destroys short words at the ASR input (raw 'Down.' vs cleaned ''
+# 3/3) and must get a short-word-safe gate; the rescue lane (HS-76.18) recovers
+# command words through it via the vosk gate (missed 'up' windows decode 11/11).
+enabled = true
+agc_target_dbfs = -14.0  # speech loudness target; -24..-6
