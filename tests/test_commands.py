@@ -157,8 +157,8 @@ def t_shipped_map_end_to_end():
           and len(cmap.sha256) == 64)
     with Seams(app="plasma") as s:
         log = call_deliver(cmap, "PAUSE!!")
-    check("shipped 'pause' fires through deliver",
-          bool(s.runs) and s.runs[0][0].target == "XF86AudioPause" and not s.pastes)
+    check("shipped 'pause' fires the play/pause toggle through deliver",
+          bool(s.runs) and s.runs[0][0].target == "XF86AudioPlay" and not s.pastes)
     with Seams() as s:
         call_deliver(cmap, "okay then pause the meeting notes please")
     check("a sentence containing the phrase stays dictation",

@@ -127,13 +127,20 @@ The tray shows the live capture state; its kill switch mutes the mic.
   refuses to start unless its bytes match `grammar/SHA256SUMS`, so every
   edit — aliases included — is reviewed like an outbox script and then
   blessed (`cd grammar && sha256sum commands.toml > SHA256SUMS`). Sample
-  map: page up/down with the one-word aliases `down`/`up` (Konsole-aware),
-  browser/file-manager history `back`/`forward` with the aliases
-  `go back`/`go forward` (Alt+Left/Alt+Right), the navigation keys
-  `escape`/`home`/`end` (HS-76.12–15), `reload` with the alias `refresh`
-  (Ctrl+r, Konsole and Dolphin resolve to F5), play/pause media keys, show
-  overview, open konsole. No map file =
-  commands off.
+  map (31 commands, 41 phrases): page up/down with the one-word aliases
+  `down`/`up` (Konsole-aware), browser/file-manager history
+  `back`/`forward` with the aliases `go back`/`go forward`
+  (Alt+Left/Alt+Right), the navigation keys `escape`/`home`/`end`
+  (HS-76.12–15), `reload` with the alias `refresh` (Ctrl+r, Konsole and
+  Dolphin resolve to F5), media — one `play` entry with `pause` as its alias
+  plus `mute`/`volume up`/`volume down`, because the consumer key and the
+  MPRIS/KDE action are a single toggle (probe decision-332) — window
+  switching `switch window` with the alias `cycle` (Alt+Tab), the Plasma
+  desktops `desktop one` … `desktop ten` (number WORDS: vosk transcribes
+  digits as words) with `next desktop`/`previous desktop` and their aliases
+  `desktop next`/`desktop previous`/`desktop back`, the app chords
+  `save`/`find`/`new tab`, `show overview`, `lock`, and `open console`.
+  No map file = commands off.
 - **Vosk command gate:** live sessions with a non-empty command map arm a
   second, routing-only decoder. Its grammar is the full command map (every
   `say` and `also` phrase + `[unk]`), it decodes each segment's ±0.5 s
@@ -143,13 +150,19 @@ The tray shows the live capture state; its kill switch mutes the mic.
   (`difflib` ratio ≥ 0.7) fires that command instead of reaching parakeet,
   and any decode that matched nothing is dropped without ever being pasted.
   Single-word phrases (`down`, `up`, `back`, `forward`, `escape`, `home`,
-  `end`, `reload`, `refresh`) are strict — the decode must be that
-  word alone (no `[unk]` neighbours, no fuzzy slack) from speech at most
-  1.3 s long: closed-grammar decodes attract single words out of full
-  sentences (owner field log 2026-11-24: ten utterances, ten hijacks). A
+  `end`, `reload`, `refresh`, `play`, `pause`, `cycle`, `mute`, `save`,
+  `find`, `lock`) are strict — the decode must be that word alone (no
+  `[unk]` neighbours, no fuzzy slack) from speech at most 1.3 s long:
+  closed-grammar decodes attract single words out of full sentences (owner
+  field log 2026-11-24: ten utterances, ten hijacks). A
   word decode also never fuzzy-fires through its own multi-word alias
   (`[unk] back [unk]` is a sentence, not `go back` at 0.727) — a phrase
   that IS a map word gets only its strict rule.
+  Multi-word neighbours keep the fuzzy slack, and two families are
+  near-strings of each other: the ten `desktop <number>` phrases reach
+  0.870 pairwise, and a clipped "volume down" that loses its last word
+  leaves `volume` closest to `volume up` (0.800), so a garbled decode can
+  pick the wrong neighbour. Exact decodes are unaffected.
   Cost: ~220 MiB RSS (the small model) and ~25 ms mean per decode; measured
   on the owner-labeled noisy fixtures: 14/14 commands fired, 10/10 quiet,
   0/2 dictation guards misfired (`bench/results/gate-tune-2026-11-24.md`;
@@ -157,10 +170,12 @@ The tray shows the live capture state; its kill switch mutes the mic.
   2026-11-24.md`). Live geometry matches: the ring carries the same ±0.5 s
   window the fixtures bake in (cap 8.0 s covers every segment to 6 s; the
   old 2.0 s cap truncated the left context of every command — fixed
-  2026-11-24, pinned by `tests/test_gate.py`). Known live gap:
-  `bench/check_map_vocab.py` shows `open konsole` is undecodable by the
-  gate (vosk drops `konsole` for want of vocabulary) — it dictates, never
-  fires, until the map rephrases it. The
+  2026-11-24, pinned by `tests/test_gate.py`). Vosk silently drops any
+  grammar word outside its vocabulary, and such a phrase can then never
+  fire: `bench/check_map_vocab.py` names the dead ones after every map
+  change. The live 41-phrase map checks 41/41; the only phrase that ever
+  died that way was `open konsole`, rephrased to `open console` (owner
+  ruling). The
   daemon-side router stays the confirmation gate: only
   a phrase `cmap.match` also accepts can fire an action. Regression
   fixtures: `tests/fixtures/pagedown/` + noisy sets (rebuild with
@@ -195,9 +210,11 @@ The tray shows the live capture state; its kill switch mutes the mic.
   12–18 dB over the floor). Regression fixtures:
   `tests/fixtures/short-words/` (4 VAD-missed "up" windows + a noise-floor
   guard, from `debug-captures/session-20261124T203048`), proof
-  `tests/test_rescue.py`; the live 17-phrase map's guard matrix (noisy 14/14,
+  `tests/test_rescue.py`; the live 41-phrase map's guard matrix (noisy 14/14,
   quiet 10/10, guards 0/2 fired, "down" never steals "page down" — best
-  ratio 0.615 < 0.7; unchanged by the HS-76.12–15 navigation phrases) is
+  ratio 0.615 < 0.7, and no 2026-11-25 phrase comes closer to a fixture
+  decode than `volume down` at 0.600; unchanged by the HS-76.12–15
+  navigation phrases) is
   `bench/rescue_guard_matrix.py`.
 - **Audio cleanup (`[denoise]`, HS-76.11):** a streaming cleanup stage
   (noise-floor gate + ratio-preserving AGC, `src/voicectl/denoise.py`)

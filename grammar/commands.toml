@@ -103,16 +103,18 @@ dolphin = "F5"
 
 # Media. Consumer keysyms; one utterance each so a dictation segment can
 # only collide with the word when it IS the whole utterance.
+#
+# Play and pause are one key, not two: consumer keyboards carry a single
+# Play/Pause toggle, and MPRIS and KDE both model a single toggle action, so
+# pause is an alias of this entry rather than a second keysym (owner ruling
+# 2026-11-25, probe decision-332). XF86AudioPlay is field-verified
+# working.
 
 [[command]]
 say = "play"
+also = ["pause"]
 action = "keys"
 target = "XF86AudioPlay"
-
-[[command]]
-say = "pause"
-action = "keys"
-target = "XF86AudioPause"
 
 # Plasma workspace. action = kde: qdbus6/qdbus calls KGlobalAccel's own
 # API — org.kde.kglobalaccel /component/<component> invokeShortcut — so the
@@ -132,3 +134,130 @@ target = "kwin/Overview"
 say = "open console"
 action = "launch"
 target = "konsole"
+
+# Window switching (owner directive 2026-11-25). Alt+Tab is the focused app's
+# own switcher, so this is a plain chord, not a KWin accelerator; `cycle` is
+# the same thing said shorter.
+
+[[command]]
+say = "switch window"
+also = ["cycle"]
+action = "keys"
+target = "Alt+Tab"
+
+# Plasma virtual desktops. The targets are KWin's own KGlobalAccel shortcut
+# objectNames, source-verified from kwin v6.6.6 src/virtualdesktops.cpp:
+# 'Switch to Desktop %1' for 1..10 plus Next/Previous, all always registered
+# (no dependency on how many desktops are configured). The spoken form uses
+# number WORDS because vosk transcribes digits as words: "desktop 1" is not
+# what the gate decodes, "desktop one" is.
+
+[[command]]
+say = "desktop one"
+action = "kde"
+target = "kwin/Switch to Desktop 1"
+
+[[command]]
+say = "desktop two"
+action = "kde"
+target = "kwin/Switch to Desktop 2"
+
+[[command]]
+say = "desktop three"
+action = "kde"
+target = "kwin/Switch to Desktop 3"
+
+[[command]]
+say = "desktop four"
+action = "kde"
+target = "kwin/Switch to Desktop 4"
+
+[[command]]
+say = "desktop five"
+action = "kde"
+target = "kwin/Switch to Desktop 5"
+
+[[command]]
+say = "desktop six"
+action = "kde"
+target = "kwin/Switch to Desktop 6"
+
+[[command]]
+say = "desktop seven"
+action = "kde"
+target = "kwin/Switch to Desktop 7"
+
+[[command]]
+say = "desktop eight"
+action = "kde"
+target = "kwin/Switch to Desktop 8"
+
+[[command]]
+say = "desktop nine"
+action = "kde"
+target = "kwin/Switch to Desktop 9"
+
+[[command]]
+say = "desktop ten"
+action = "kde"
+target = "kwin/Switch to Desktop 10"
+
+[[command]]
+say = "next desktop"
+also = ["desktop next"]
+action = "kde"
+target = "kwin/Switch to Next Desktop"
+
+[[command]]
+say = "previous desktop"
+also = ["desktop previous", "desktop back"]
+action = "kde"
+target = "kwin/Switch to Previous Desktop"
+
+# Media volume (HS-77.6 history): consumer keysyms, like play, with Plasma's
+# media-keys handling doing the rest. Field-verify each one the way play was
+# verified before trusting it.
+
+[[command]]
+say = "mute"
+action = "keys"
+target = "XF86AudioMute"
+
+[[command]]
+say = "volume up"
+action = "keys"
+target = "XF86AudioRaiseVolume"
+
+[[command]]
+say = "volume down"
+action = "keys"
+target = "XF86AudioLowerVolume"
+
+# Universal app chords. The safety net is the whole-utterance exact-match
+# rule: a dictated sentence containing "save" stays dictation. If one chord
+# misbehaves in one app, give that entry an `in` override the way `reload`
+# does for konsole and dolphin.
+
+[[command]]
+say = "save"
+action = "keys"
+target = "Ctrl+s"
+
+[[command]]
+say = "find"
+action = "keys"
+target = "Ctrl+f"
+
+[[command]]
+say = "new tab"
+action = "keys"
+target = "Ctrl+t"
+
+# Session. probe HS-161 — dictation aimed at the lock screen is an
+# open hazard, and this phrase does not close it. Locking by voice is
+# accepted anyway by owner ruling 2026-11-25.
+
+[[command]]
+say = "lock"
+action = "kde"
+target = "ksmserver/Lock Session"
