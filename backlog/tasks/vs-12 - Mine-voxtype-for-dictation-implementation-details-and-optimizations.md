@@ -1,0 +1,30 @@
+---
+id: VS-12
+title: Mine voxtype for dictation implementation details and optimizations
+status: To Do
+assignee: []
+created_date: '2026-11-25T22:21:00Z'
+labels:
+  - from-HS-HS-160
+milestone: m-0
+dependencies: []
+priority: low
+ordinal: 220000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+As the admin, I want a low-priority review of peteonrails/voxtype (MIT, local-first Linux dictation, 9 engines incl. Parakeet-on-AMD-GPU via MIGraphX) so that where their dictation implementation beats ours (engine packaging, spoken punctuation/ITN, replacement tables, OSD, meeting recording, .rpm packaging) we harvest the design ideas into voicectl rather than reinventing them. Confirmed 2026-11-25: voxtype has NO voice-command lane (Compositor Keybindings = how you launch voxtype, not commands it issues) - our command half stays ours.
+
+---
+Migrated from probe HS-160 2026-11-25 (plan HS-176). Original created 2026-11-25T00:20:00Z, last updated None.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Definition of Done
+<!-- DOD:BEGIN -->
+- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
+- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+<!-- DOD:END -->

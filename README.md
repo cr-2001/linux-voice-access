@@ -11,7 +11,8 @@ since HS-76.5. Command lane + hot-mic = B3 (see `docs/DESIGN.md` §Milestones).*
 
 - Architecture, decisions, and evidence: `docs/DESIGN.md` (normative spec) —
   full research record lives in
-  [`../probe/docs/voice-control-plan.md`](../probe/docs/voice-control-plan.md).
+  [`docs/voice-control-plan.md`](docs/voice-control-plan.md); the tested
+  platform profile in [`docs/target-host.md`](docs/target-host.md).
 - Shape: one `systemd --user` daemon + tray icon (mode indicator, kill switch).
 - Pipeline: PTT/hot-mic wake → `pw-record` 16 kHz mono tmpfs (VAD-segmented, caps) →
   resident ASR server (engine-swappable behind `transcribe(wav) -> text`) →

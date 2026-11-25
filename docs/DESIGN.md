@@ -1,7 +1,7 @@
 # voicectl — Design Spec (normative)
 
 Distills the locked design. Evidence, benchmarks, and alternatives-trimmed live in the
-research record: `../../probe/docs/voice-control-plan.md` (2026-11-02 passes).
+research record: `docs/voice-control-plan.md` (2026-11-02 passes).
 Changes here require a changelog line at the bottom.
 
 ## Target platform

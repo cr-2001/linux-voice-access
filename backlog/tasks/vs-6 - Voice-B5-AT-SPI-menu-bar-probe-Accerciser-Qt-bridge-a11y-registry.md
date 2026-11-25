@@ -1,0 +1,56 @@
+---
+id: VS-6
+title: 'Voice B5: AT-SPI menu-bar probe (Accerciser, Qt bridge, a11y registry)'
+status: To Do
+assignee:
+  - '@agent'
+created_date: '2026-11-25T22:21:00Z'
+updated_date: '2026-11-25T22:21:00Z'
+labels:
+  - stt
+  - h
+  - research
+  - from-HS-HS-79
+milestone: m-0
+dependencies: []
+priority: low
+ordinal: 79000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+As the admin, I want Probe AT-SPI menu bars, so menu-driven apps become voice-operable app-agnostically.
+
+Work item from the docs/voice-control-plan.md plan of record.
+
+---
+Migrated from probe HS-79 2026-11-25 (plan HS-176). Original created 2026-11-08T05:14:00Z, last updated 2026-11-08T07:44:00Z.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Accerciser sees the Dolphin menu tree, the Qt bridge is on, and doAction() fires a menu item without keystrokes; the Plasma (QML) shell is explicitly out of scope.
+<!-- AC:END -->
+
+## Definition of Done
+<!-- DOD:BEGIN -->
+- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
+- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+<!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-11-02 AT-SPI AS THE APP-LEVEL SURFACE (user insight: menu bars): AT-SPI2 = the standard D-Bus a11y protocol, present on Fedora by default; typed per-widget interfaces Action (doAction(i) executes WITHOUT keystrokes), Text, Value, Component, Selection, Table, DocumentWeb; Python client = pyatspi (packaged, fits the py3.14 daemon); inspector = Accerciser (dnf).
+Menu-bar voice lane (v1.5): Qt-Widgets apps (Dolphin, Konsole, KWrite) expose the menu bar (mnemonics = the Alt strings). Design: "file menu" → walk children (names from the live tree) → "new tab" → doAction. App-agnostic, keymap-free, overlay-free = the Android AccessibilityService model on Linux primitives.
+Design refinement: the TOML map = the curated INTENT layer; AT-SPI = the runtime app-action surface — the missing DE "catalog" generated from the apps themselves.
+VERIFY on box (B1, cheap): does Accerciser see the Dolphin menu tree? Qt bridge state (QT_ACCESSIBILITY / QT_LINUX_ACCESSIBILITY_ALWAYS_ON), busctl --user status org.a11y.atspi.Registry; Chromium/Electron need --force-renderer-accessibility; Firefox auto-enables Gecko a11y when a client appears; Flatpak needs the a11y socket permission; Plasma shell (QML) tree = weakest, do not plan against it.
+Deferred, not adopted: numbers-direction (qutebrowser :hint = free win; Firefox/KDE-app hints = a real project, reuse neru later, never a rewrite).
+
+Migration provenance (wave 2, plan docs): source docs/voice-control-plan.md, phase .
+
+Phase detail (restored from pre-rewrite description): B5 / v1.5 app-level surface
+<!-- SECTION:NOTES:END -->

@@ -1,0 +1,20 @@
+project_name: "voice-system"
+default_status: "To Do"
+statuses: ["To Do", "In Progress", "Blocked", "Done"]
+labels: ["stt", "audio", "hazard", "bug", "feature", "enhancement", "spike", "research", "direct", "upstream", "ui", "hardware", "showcase", "blocked-on-github-account", "wayland", "latency", "security", "commands", "decision-needed", "owner-pending", "host-check", "user", "h", "h10", "split-from-HS-61", "split-from-HS-76", "split-from-HS-77"]
+types: ["bug", "feature", "enhancement", "task", "chore", "docs", "spike"]
+priorities: ["High", "Medium", "Low"]
+definition_of_done: ["unit tests pass (`pytest`); deterministic, no live-host dependency", "perf/accuracy claims backed by a bench artifact in bench/results/", "decision recorded via backlog decision create (Context/Decision/Consequences filled)", "docs/DESIGN.md current when an architecture decision changes"]
+date_format: yyyy-mm-dd
+max_column_width: 20
+default_editor: "true"
+auto_open_browser: false
+default_port: 6421
+remote_operations: false
+auto_commit: false
+filesystem_only: false
+bypass_git_hooks: false
+check_active_branches: true
+active_branch_days: 30
+task_prefix: "vs"
+backlog_directory: "backlog"

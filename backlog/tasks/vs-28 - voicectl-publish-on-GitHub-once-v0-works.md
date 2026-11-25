@@ -1,0 +1,42 @@
+---
+id: VS-28
+title: 'voicectl: publish on GitHub once v0 works'
+status: To Do
+assignee:
+  - '@owner'
+created_date: '2026-11-25T22:21:00Z'
+labels:
+  - blocked-on-github-account
+  - showcase
+  - from-HS-HS-144
+milestone: m-0
+dependencies: []
+priority: high
+ordinal: 178000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+As the admin, I want a working voicectl published on GitHub, so the voice-stack work is visible to employers.
+
+Scope (owner ruling 2026-11-18): publication and showcase only - implementation lives on the voice-lane cards (HS-76 family). This card starts when v0 works.
+
+---
+Migrated from probe HS-144 2026-11-25 (plan HS-176). Original created 2026-11-17T06:01:00Z, last updated None.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 #1 v0 milestone on HS-76 reached (gate)
+- [ ] #2 #2 Public repo: no secrets or machine paths, license, README that explains the PTT->VAD->ASR loop in under 90 seconds
+- [ ] #3 #3 Demo capture (gif/video) of the working loop in the README
+<!-- AC:END -->
+
+## Definition of Done
+<!-- DOD:BEGIN -->
+- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
+- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+<!-- DOD:END -->
