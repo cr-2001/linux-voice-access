@@ -174,7 +174,11 @@ def t_shipped_navigation_end_to_end():
                            ("forward", "Alt+Right"),
                            ("go forward", "Alt+Right"),
                            ("escape", "Escape"), ("home", "Home"),
-                           ("end", "End")):
+                           ("end", "End"), ("enter", "Return"),
+                           ("hit enter", "Return"),
+                           ("press enter", "Return"),
+                           ("left", "Left"), ("right", "Right"),
+                           ("up", "Up"), ("down", "Down")):
         cmd = cmap.match(phrase)
         check(f"shipped phrase {phrase!r} routes {target}",
               cmd is not None and cmd.action == "keys"

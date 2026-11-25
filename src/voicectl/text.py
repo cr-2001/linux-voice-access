@@ -290,3 +290,70 @@ def paste_text(text: str, restore_ms: int = RESTORE_MS,
         _write_selection("clipboard", clipboard)
     if primary is not None:  # never create a PRIMARY that did not exist
         _write_selection("primary", primary)
+
+
+# Overview typing route (2026-11-26). While kwin's Overview effect is open the
+# paste chord never lands: the search field lives in kwin's own overlay window
+# (src/plugins/overview/qml/Main.qml), where the Qt shortcut that turns Ctrl+V
+# into a paste does not fire — but keystrokes do, the field is keyboard-focused
+# the moment the overview opens (`focus: enabled`). So dictation while the
+# overview is up is TYPED, character by character, and the overview's live
+# search filtering + Enter activate pick the window. TYPE_DELAY_S keeps kwin's
+# per-character filtering in step with the event queue.
+TYPE_DELAY_S = 0.012
+
+# The probe: KWin's own DBus object lists the effects KWin reports as running;
+# the overview plugin reports as "overview" (one plugin serves both Overview and
+# Grid View, so one token covers both). Same binary chain as the kde executor.
+_OVERVIEW_TOOLS = ("qdbus-qt6", "qdbus6", "qdbus")
+_OVERVIEW_CALL = ("org.kde.KWin", "/KWin", "org.kde.KWin.runningEffects")
+
+_probe_warned = False  # one stderr note per process, like _focused_warned
+
+
+def overview_active(finder=shutil.which, runner=subprocess.run) -> bool:
+    """True while kwin reports the Overview effect running. Every failure mode
+    — no qdbus binary, no session bus, unknown method, timeout — degrades to
+    False (the paste route, the behavior from before this existed) and is
+    logged once, never per utterance: a failed probe must not block dictation.
+    `finder`/`runner` are the headless test seam."""
+    global _probe_warned
+
+    def degraded(why: str) -> bool:
+        global _probe_warned
+        if not _probe_warned:
+            _probe_warned = True
+            print(f"voicectl.text: cannot detect the overview ({why}) — dictation "
+                  "always takes the paste route (logged once per run)",
+                  file=sys.stderr)
+        return False
+
+    tool = next((t for t in _OVERVIEW_TOOLS if finder(t)), None)
+    if tool is None:
+        return degraded("no qdbus binary found")
+    try:
+        proc = runner([tool, *_OVERVIEW_CALL], capture_output=True, text=True,
+                      timeout=1.0)
+    except Exception as e:
+        return degraded(f"qdbus call failed: {e.__class__.__name__}")
+    if proc.returncode != 0:
+        return degraded(f"{tool} {_OVERVIEW_CALL[2]} exited {proc.returncode}")
+    return "overview" in proc.stdout.lower()
+
+
+def type_text(text: str, delay_s: float = TYPE_DELAY_S, controller=None,
+              sleep=time.sleep) -> None:
+    """Type `text` into the focused window with pynput's XTEST backend — the
+    delivery route the overview's search field accepts (keystrokes, not the
+    paste chord). Raises RuntimeError naming what is missing, like
+    paste_text: dictation that did not land must be visible.
+    `controller`/`sleep` are the headless test seam, like _send_chord's."""
+    if controller is None:
+        try:
+            from pynput import keyboard  # lazy: keeps module import headless-clean
+        except ImportError as e:  # no X connection / package missing
+            raise RuntimeError(f"pynput unavailable for typing: {e}") from e
+        controller = keyboard.Controller()
+    for ch in text:
+        controller.type(ch)
+        sleep(delay_s)

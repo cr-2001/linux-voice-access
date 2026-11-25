@@ -31,7 +31,7 @@ Proven:
      paste-only day the daemon has today),
   7. resolve_target: per-WM_CLASS-class override, case-insensitive both
      ways, unknown/missing class -> the default target,
-  8. the shipped grammar/commands.toml loads clean (31 commands, 41 phrases)
+  8. the shipped grammar/commands.toml loads clean (36 commands, 46 phrases)
      and its load log line is path + sha256 + count with no phrase contents
      (provenance).
 """
@@ -373,46 +373,52 @@ def t_shipped_map():
     with contextlib.redirect_stderr(buf):
         cm = grammar.load_map(SHIPPED_MAP)
     log = buf.getvalue()
-    check("shipped map loads clean", len(cm.commands) == 31)
-    check("shipped map carries 41 matchable phrases",
-          len(cm.phrases()) == 41)
+    check("shipped map loads clean", len(cm.commands) == 36)
+    check("shipped map carries 46 matchable phrases",
+          len(cm.phrases()) == 46)
     check("shipped actions all known",
           all(c.action in grammar.ACTIONS for c in cm.commands))
     check("shipped targets all non-empty",
           all(c.target.strip() for c in cm.commands))
     check("shipped phrases (say + also) unique",
-          len(set(cm.phrases())) == len(cm.phrases()) == 41)
-    # HS-76.18's standalone single-word entries are HS-77.5 aliases now:
-    # the one word still matches, the page commands are still the entries.
-    check("down/up are aliases, not standalone entries",
-          {"down", "up"} <= set(cm.phrases())
-          and not {"down", "up"} & {c.say for c in cm.commands})
-    check("a one-word alias fires the page command",
-          cm.match("down") is cm.match("page down")
-          and cm.match("up") is cm.match("page up"))
-    # HS-76.12..15: the bare word IS the command; 'go back'/'go forward'
-    # are aliases of the history entries, never standalone entries.
+          len(set(cm.phrases())) == len(cm.phrases()) == 46)
+    # The HS-77.5 one-word page aliases are gone (owner ruling 2026-11-25):
+    # "up"/"down" are the arrow entries now, so a rescued word is a cursor
+    # move and the page commands page only when said in full.
+    check("up/down are standalone arrow entries, not page aliases",
+          {c.say: c.target for c in cm.commands}.get("up") == "Up"
+          and {c.say: c.target for c in cm.commands}.get("down") == "Down")
+    check("the page commands carry no one-word aliases",
+          not any(c.aliases for c in cm.commands
+                  if c.say in ("page up", "page down")))
+    # HS-76.12..15 + the arrows/Enter block: the bare word IS the command;
+    # 'go back'/'go forward' are aliases of the history entries and
+    # 'hit enter'/'press enter' of 'enter', never standalone entries.
     check("navigation says present",
-          {"back", "forward", "escape", "home", "end"}
-          <= {c.say for c in cm.commands})
-    check("go back/go forward are aliases, not standalone entries",
-          {"go back", "go forward"} <= set(cm.phrases())
-          and not {"go back", "go forward"} & {c.say for c in cm.commands})
+          {"back", "forward", "escape", "home", "end", "enter", "left",
+           "right", "up", "down"} <= {c.say for c in cm.commands})
+    check("navigation aliases are aliases, not standalone entries",
+          {"go back", "go forward", "hit enter", "press enter"}
+          <= set(cm.phrases())
+          and not {"go back", "go forward", "hit enter", "press enter"}
+          & {c.say for c in cm.commands})
     check("a navigation alias fires the same entry as its say",
           cm.match("go back") is cm.match("back")
-          and cm.match("go forward") is cm.match("forward"))
+          and cm.match("go forward") is cm.match("forward")
+          and cm.match("press enter") is cm.match("enter"))
     sums = (SHIPPED_MAP.parent / "SHA256SUMS").read_text(encoding="utf-8")
     check("SHA256SUMS holds the live hash",
           sums.split() == [cm.sha256, "commands.toml"])
     check("log line has path + sha256 + count",
           str(SHIPPED_MAP.name) in log and cm.sha256 in log
-          and "31 commands" in log)
+          and "36 commands" in log)
     lowered = log.lower()
     check("log line carries no phrases/targets",
           all(word not in lowered
               for word in ("page", "konsole", "overview", "xf86", "play",
                            "pause", "down", "up", "back", "forward",
-                           "escape", "home", "end", "reload", "refresh")))
+                           "escape", "home", "end", "enter", "left",
+                           "right", "reload", "refresh")))
 
 
 for test in (t_normalize, t_match, t_aliases, t_schema, t_audit, t_absent,

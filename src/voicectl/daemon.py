@@ -67,7 +67,7 @@ from .stt.engines import (ENGINES, SAMPLE_RATE, get_engine, load_profile,
                           pcm_float, pcm_int16, pin_threads, rss_mib)
 from .text import (PASTE_KEYS, PASTE_KEYS_BY_CLASS, RESTORE_MS,
                    available as paste_available, focused_window_class,
-                   parse_chord, paste_text)
+                   overview_active, parse_chord, paste_text, type_text)
 from .vad import PAD_S, SegmentBounds, StreamVad, Vad
 
 CAP_S = 15.0   # non-live: Recorder wall-clock cap, same budget as the VAD
@@ -1131,9 +1131,11 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                  paste_keys_by_class: dict[str, str],
                  dbg: DebugLog | None = None) -> Callable[[str], None]:
     """Route one finished utterance (DESIGN.md pipeline 5): a mapped phrase
-    fires its action, anything else is pasted as dictation — the pre-router
-    behavior, reached whenever the map misses (which is normal: an empty map
-    matches nothing).
+    fires its action, anything else is dictation — pasted as usual, or typed
+    character by character while kwin's overview effect is open (its search
+    field takes keystrokes, not the paste chord). The pre-router behavior,
+    reached whenever the map misses (which is normal: an empty map matches
+    nothing).
 
     A command that matched but failed to execute logs loudly and consumes
     the utterance: no emit-sink fallback (the raised-then-emitted path is
@@ -1149,6 +1151,14 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
     def deliver(text: str) -> None:
         cmd = cmap.match(text)
         if cmd is None:
+            if overview_active():
+                # kwin's overview is open: the paste chord never reaches its
+                # search field, keystrokes do — type instead of paste.
+                type_text(text)
+                dbg.event("deliver", route="type")
+                print(f"voicectl.daemon: typed {len(text)} chars into the open "
+                      "overview (kwin effect detected)", file=sys.stderr)
+                return
             paste_text(text, restore_ms=restore_ms, paste_keys=paste_keys,
                        paste_keys_by_class=paste_keys_by_class)
             dbg.event("deliver", route="paste")

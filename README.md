@@ -114,21 +114,35 @@ The tray shows the live capture state; its kill switch mutes the mic.
   chord per app, chosen by the focused window's WM_CLASS (`xprop WM_CLASS`).
   Terminals ignore Ctrl+V, so Konsole ships mapped to Ctrl+Shift+V; unknown
   apps keep the default. A chord typo fails at startup.
+- **Overview dictation is typed, not pasted (2026-11-25):** while kwin's
+  Overview effect is open, the paste chord never lands — its search field
+  lives in kwin's overlay window, where the Ctrl+V shortcut does not fire but
+  keystrokes do (the field is keyboard-focused on open). The daemon asks kwin
+  (`qdbus org.kde.KWin /KWin org.kde.KWin.runningEffects`) and dictates by
+  typing, character by character (12 ms apart), so a spoken window or app
+  name filters the overview live; `enter` activates the match. If the probe
+  fails — no qdbus, no session bus — dictation falls back to the paste route
+  and says so once. `tests/test_overview_type.py` covers the probe, the
+  typer and the routing.
 - **Commands (HS-76.3):** every finished utterance is first matched against
   the command map (`grammar/commands.toml`, default on). The match is exact
   after normalization — the whole utterance must equal a mapped phrase, so a
   dictated sentence can never fire a command. A hit runs the action instead
   of pasting: `keys` (xdotool), `kde` (kglobalaccel), `launch`
   (`systemd-run --user`), with per-app target overrides by WM_CLASS. An
-  entry can add `also = ["down"]`: extra phrases (HS-77.5), each normalized
-  and matched exactly like `say`, and the loader refuses any phrase a map
-  entry already claims — `say` and `also` are one match space, so no
-  utterance ever has two actions. The map is the attack surface: the daemon
+  entry can add `also = ["refresh"]`: extra phrases (HS-77.5), each
+  normalized and matched exactly like `say`, and the loader refuses any
+  phrase a map entry already claims — `say` and `also` are one match space,
+  so no utterance ever has two actions. The map is the attack surface: the daemon
   refuses to start unless its bytes match `grammar/SHA256SUMS`, so every
   edit — aliases included — is reviewed like an outbox script and then
   blessed (`cd grammar && sha256sum commands.toml > SHA256SUMS`). Sample
-  map (31 commands, 41 phrases): page up/down with the one-word aliases
-  `down`/`up` (Konsole-aware), browser/file-manager history
+  map (36 commands, 46 phrases): page up/down (Konsole-aware) and the
+  single-word arrows `left`/`right`/`up`/`down` plus `enter` with the aliases
+  `hit enter`/`press enter` — `up`/`down` used to be the one-word aliases of
+  the page commands and are the arrow keys themselves now (owner ruling
+  2026-11-25), so a rescued word moves the cursor and only a full
+  `page up`/`page down` pages — browser/file-manager history
   `back`/`forward` with the aliases `go back`/`go forward`
   (Alt+Left/Alt+Right), the navigation keys `escape`/`home`/`end`
   (HS-76.12–15), `reload` with the alias `refresh` (Ctrl+r, Konsole and
@@ -150,9 +164,10 @@ The tray shows the live capture state; its kill switch mutes the mic.
   (`difflib` ratio ≥ 0.7) fires that command instead of reaching parakeet,
   and any decode that matched nothing is dropped without ever being pasted.
   Single-word phrases (`down`, `up`, `back`, `forward`, `escape`, `home`,
-  `end`, `reload`, `refresh`, `play`, `pause`, `cycle`, `mute`, `save`,
-  `find`, `lock`) are strict — the decode must be that word alone (no
-  `[unk]` neighbours, no fuzzy slack) from speech at most 1.3 s long:
+  `end`, `enter`, `left`, `right`, `reload`, `refresh`, `play`, `pause`,
+  `cycle`, `mute`, `save`, `find`, `lock`) are strict — the decode must be
+  that word alone (no `[unk]` neighbours, no fuzzy slack) from speech at
+  most 1.3 s long:
   closed-grammar decodes attract single words out of full sentences (owner
   field log 2026-11-24: ten utterances, ten hijacks). A
   word decode also never fuzzy-fires through its own multi-word alias
@@ -173,7 +188,7 @@ The tray shows the live capture state; its kill switch mutes the mic.
   2026-11-24, pinned by `tests/test_gate.py`). Vosk silently drops any
   grammar word outside its vocabulary, and such a phrase can then never
   fire: `bench/check_map_vocab.py` names the dead ones after every map
-  change. The live 41-phrase map checks 41/41; the only phrase that ever
+  change. The live 46-phrase map checks 46/46; the only phrase that ever
   died that way was `open konsole`, rephrased to `open console` (owner
   ruling). The
   daemon-side router stays the confirmation gate: only
@@ -210,11 +225,10 @@ The tray shows the live capture state; its kill switch mutes the mic.
   12–18 dB over the floor). Regression fixtures:
   `tests/fixtures/short-words/` (4 VAD-missed "up" windows + a noise-floor
   guard, from `debug-captures/session-20261124T203048`), proof
-  `tests/test_rescue.py`; the live 41-phrase map's guard matrix (noisy 14/14,
-  quiet 10/10, guards 0/2 fired, "down" never steals "page down" — best
-  ratio 0.615 < 0.7, and no 2026-11-25 phrase comes closer to a fixture
-  decode than `volume down` at 0.600; unchanged by the HS-76.12–15
-  navigation phrases) is
+  `tests/test_rescue.py`; the live 46-phrase map's guard matrix (noisy 14/14,
+  quiet 10/10, guards 0/2 fired, and a rescued "page down" never decodes as
+  the new `down` — the closest wrong phrase sits at 0.615 < 0.7, the
+  `volume down` neighbour at 0.600) is
   `bench/rescue_guard_matrix.py`.
 - **Audio cleanup (`[denoise]`, HS-76.11):** a streaming cleanup stage
   (noise-floor gate + ratio-preserving AGC, `src/voicectl/denoise.py`)

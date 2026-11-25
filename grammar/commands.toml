@@ -21,17 +21,17 @@ version = 1
 # Page key does nothing useful inside a terminal). Keysym names are
 # xdotool's: Next = PageDown, Prior = PageUp.
 #
-# The `also` aliases (HS-77.5) make each scroll one easy word. They exist
-# because the live VAD misses isolated 100-200 ms words ("up") entirely
-# while the vosk gate decodes those exact windows (probe HS-76.7),
-# so the energy rescue lane (src/voicectl/rescue.py, [commands]
-# energy_rescue) decodes VAD-unclaimed bursts against this map: a rescued
-# "up" pages exactly like a dictated "page up", same target, same per-app
-# override. An alias is matched like `say` — whole utterance or nothing.
+# The live VAD misses isolated 100-200 ms words ("up") entirely while the
+# vosk gate decodes those exact windows (probe HS-76.7), so the
+# energy rescue lane (src/voicectl/rescue.py, [commands] energy_rescue)
+# decodes VAD-unclaimed bursts against this map: whatever map phrase the
+# rescued word matches fires there, same target, same per-app override.
+# These two entries carry no aliases — the one words they used to borrow
+# are the arrow commands below. An alias is matched like `say` — whole
+# utterance or nothing.
 
 [[command]]
 say = "page down"
-also = ["down"]
 action = "keys"
 target = "Next"
 [command.in]
@@ -39,11 +39,43 @@ konsole = "Shift+Next"
 
 [[command]]
 say = "page up"
-also = ["up"]
 action = "keys"
 target = "Prior"
 [command.in]
 konsole = "Shift+Prior"
+
+# Arrows and Enter (owner ruling 2026-11-25). "up"/"down" used to be the
+# `also` aliases (HS-77.5) of the two page commands above; said alone they
+# are the arrow keys now, so a rescued word moves the cursor and "page up"
+# still pages. `enter` fires Return; "hit enter"/"press enter" are the same
+# thing said longer. Plain keysyms, no [command.in] overrides: none are
+# known yet.
+
+[[command]]
+say = "enter"
+also = ["hit enter", "press enter"]
+action = "keys"
+target = "Return"
+
+[[command]]
+say = "left"
+action = "keys"
+target = "Left"
+
+[[command]]
+say = "right"
+action = "keys"
+target = "Right"
+
+[[command]]
+say = "up"
+action = "keys"
+target = "Up"
+
+[[command]]
+say = "down"
+action = "keys"
+target = "Down"
 
 # Navigation (HS-76.12 / HS-76.13 / HS-76.14 / HS-76.15). Owner phrase
 # ruling 2026-11-24: the bare word IS the command — said alone it fires the
