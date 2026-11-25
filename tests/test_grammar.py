@@ -133,7 +133,7 @@ Konsole = "Shift+Next"
 [[command]]
 say = "show overview"
 action = "kde"
-target = "overview"
+target = "kwin/Overview"
 """
 
 
@@ -363,7 +363,7 @@ def t_resolve_target():
     check("empty class -> default target", grammar.resolve_target(cmd, "") == "Next")
     kde = cm.match("show overview")
     check("no `in` table -> target always",
-          grammar.resolve_target(kde, "konsole") == "overview")
+          grammar.resolve_target(kde, "konsole") == "kwin/Overview")
 
 
 # --- 7. the shipped sample map ----------------------------------------------------

@@ -2,8 +2,9 @@
 pipeline 7): turn a routed command into one argv-only subprocess call.
 
 Zero privilege, no shell (AGENTS.md #4): every action maps to a fixed argv
-list built per the command-map contract — `keys` is xdotool, `kde` is kdotool
-with a qdbus fallback chain into org.kde.KGlobalAccel, `launch` is
+list built per the command-map contract — `keys` is xdotool, `kde` triggers a
+configured KDE global shortcut over DBus (qdbus6/qdbus calling
+org.kde.kglobalaccel), `launch` is
 `systemd-run --user --collect`, which detaches the app from the daemon's
 session so a daemon restart never kills the user's windows. Never shell=True;
 a launch target is shlex.split back into argv, so shell metacharacters in the
@@ -42,16 +43,22 @@ _RUN_TIMEOUT_S = 10.0
 # against this set, run() re-checks as belt-and-braces.
 ACTIONS = ("keys", "kde", "launch")
 
-# kde fallback chain, tried in this presence order: kdotool speaks the shortcut
-# names directly; the qdbus route calls KGlobalAccel's invokeShortcut (qdbus6
-# on Plasma 6, qdbus for anything still on Qt5).
-_KDE_TOOLS = ("kdotool", "qdbus6", "qdbus")
-_KGA_SERVICE = "org.kde.KGlobalAccel"
-_KGA_PATH = "/Modules/org/kde/kglobalaccel"
-_KGA_METHOD = "invokeShortcut"
+# kde fires a configured global shortcut through KGlobalAccel's own DBus API:
+# <qdbus> org.kde.kglobalaccel /component/<component>
+# org.kde.kglobalaccel.Component invokeShortcut <name>. The binary ships
+# under three names: qdbus-qt6 (what Fedora's qdbus-qt6 package installs),
+# qdbus6 (Arch et al) and qdbus (Qt5). kdotool is deliberately NOT in this chain:
+# it has no `shortcut` command at all (its `--shortcut` option registers NEW
+# shortcuts for generated KWin scripts), so `kdotool shortcut overview` could
+# only ever exit 1. Shortcut identity is component + internal name, per
+# kglobalacceld src/component.cpp (path "/component/"+component, invokeShortcut
+# looks the name up by QAction objectName, not by display text).
+_KDE_TOOLS = ("qdbus-qt6", "qdbus6", "qdbus")
+_KGA_SERVICE = "org.kde.kglobalaccel"
+_KGA_IFACE_METHOD = "org.kde.kglobalaccel.Component.invokeShortcut"
 
 # Fedora package per binary, so every failure message names what to install.
-_PACKAGES = {"xdotool": "xdotool", "kdotool": "kdotool",
+_PACKAGES = {"xdotool": "xdotool", "qdbus-qt6": "qdbus-qt6",
              "qdbus6": "qdbus-qt6", "qdbus": "qdbus-qt5",
              "systemd-run": "systemd"}
 
@@ -62,7 +69,7 @@ def _missing(binary: str) -> str:
 
 def _kde_missing() -> str:
     return ("none of " + ", ".join(_KDE_TOOLS) + " found — dnf install "
-            + _PACKAGES["kdotool"])
+            + _PACKAGES["qdbus6"])
 
 
 def available(action: str, finder=shutil.which) -> tuple[bool, str]:
@@ -101,10 +108,17 @@ def run(cmd, app_class: str | None,
         tool = next((t for t in _KDE_TOOLS if finder(t)), None)
         if tool is None:
             raise RuntimeError(_kde_missing())
-        if tool == "kdotool":
-            argv = ["kdotool", "shortcut", target]
-        else:
-            argv = [tool, _KGA_SERVICE, _KGA_PATH, _KGA_METHOD, target]
+        # target contract: "<component>/<internal shortcut name>", e.g.
+        # "kwin/Overview" — the name kglobalacceld matches against, NOT the
+        # System Settings display text ("Toggle Overview").
+        component, sep, shortcut = target.partition("/")
+        if not sep or not component or not shortcut:
+            raise ValueError(
+                f"kde target {target!r} must be '<component>/<shortcut "
+                "name>', e.g. 'kwin/Overview' — map validation should have "
+                "rejected it")
+        argv = [tool, _KGA_SERVICE, f"/component/{component}",
+                _KGA_IFACE_METHOD, shortcut]
     else:  # launch: no presence precheck — systemd-run is always there.
         argv = ["systemd-run", "--user", "--collect", "--", *shlex.split(target)]
 
@@ -115,4 +129,9 @@ def run(cmd, app_class: str | None,
         # systemd-run is gone): same honest message as the precheck.
         raise RuntimeError(_missing(argv[0])) from None
     if proc.returncode != 0:
-        raise RuntimeError(f"{argv[0]} {target!r} exited {proc.returncode}")
+        # The tool's own stderr is the only diagnostic that distinguishes a
+        # typo'd shortcut name ("No such method ...") from a dead session bus,
+        # so it goes into the log line, trimmed and capped.
+        detail = (proc.stderr or b"").decode("utf-8", "replace").strip()
+        raise RuntimeError(f"{argv[0]} {target!r} exited {proc.returncode}"
+                           + (f": {detail[:200]}" if detail else ""))

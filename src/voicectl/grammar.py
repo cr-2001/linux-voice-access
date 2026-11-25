@@ -28,8 +28,9 @@ Map layout (grammar/commands.toml):
     also = ["down"]            # OPTIONAL extra phrases, matched exactly like
                                # say (one easy word for a two-word command)
     action = "keys"            # keys | kde | launch
-    target = "Next"            # keys: xdotool keysym list; kde: kglobalaccel
-                               # shortcut name; launch: shell-quoted line
+    target = "Next"            # keys: xdotool keysym list; kde:
+                               # "<component>/<shortcut name>" (e.g.
+                               # "kwin/Overview"); launch: shell-quoted line
     [command.in]               # OPTIONAL per-app overrides, key = the
     konsole = "Shift+Next"     # WM_CLASS class, lower-cased (resolve_target)
 

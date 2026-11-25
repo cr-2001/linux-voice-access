@@ -16,7 +16,7 @@ since HS-76.5. Command lane + hot-mic = B3 (see `docs/DESIGN.md` §Milestones).*
 - Pipeline: PTT/hot-mic wake → `pw-record` 16 kHz mono tmpfs (VAD-segmented, caps) →
   resident ASR server (engine-swappable behind `transcribe(wav) -> text`) →
   exact-phrase router (versioned TOML, sha256-audited) → executors
-  (`xdotool` / `xclip`+paste chord / `kdotool` / `kglobalaccel` / `systemd-run --user`).
+  (`xdotool` / `xclip`+paste chord / `qdbus6`→`kglobalaccel` / `systemd-run --user`).
 - Engines (open weights required): Parakeet TDT 0.6B v3 int8 (prose, #1),
   Moonshine v2 streaming (live partials), whisper.cpp turbo-q5_0 + glossary prompt
   (technical terms), Vosk small dynamic-vocabulary / sherpa-onnx KWS (command lane — A/B TBD).

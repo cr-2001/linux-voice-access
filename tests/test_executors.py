@@ -49,10 +49,12 @@ class FakeRunner:
     """Records every (argv, kwargs) call; returns returncode 0 unless
     configured with a nonzero code or an exception to raise."""
 
-    def __init__(self, returncode: int = 0, error: Exception | None = None):
+    def __init__(self, returncode: int = 0, error: Exception | None = None,
+                 stderr: bytes = b""):
         self.calls: list[tuple[list[str], dict]] = []
         self.returncode = returncode
         self.error = error
+        self.stderr = stderr
 
     def __call__(self, argv, timeout=None, capture_output=False):
         self.calls.append((list(argv), {"timeout": timeout,
@@ -60,7 +62,7 @@ class FakeRunner:
         if self.error is not None:
             raise self.error
         return types.SimpleNamespace(returncode=self.returncode,
-                                     stdout=b"", stderr=b"")
+                                     stdout=b"", stderr=self.stderr)
 
 
 class FakeFinder:
@@ -76,7 +78,7 @@ class FakeFinder:
         return f"/usr/bin/{name}" if name in self.present else None
 
 
-ALL = ("xdotool", "kdotool", "qdbus6", "qdbus", "systemd-run")
+ALL = ("xdotool", "kdotool", "qdbus-qt6", "qdbus6", "qdbus", "systemd-run")
 
 
 # --- 1. keys argv ------------------------------------------------------------
@@ -126,36 +128,61 @@ def t_overrides():
           argv_of(cmd, "firefox") == ["xdotool", "key", "Prior"])
     check("no app class keeps the global target",
           argv_of(cmd, None) == ["xdotool", "key", "Prior"])
-    kde = Cmd("kde", "Overview", {"plasmashell": "Show Desktop"})
+    kde = Cmd("kde", "kwin/Overview", {"plasmashell": "kwin/Grid View"})
     check("kde resolves overrides too",
-          argv_of(kde, "plasmashell") == ["kdotool", "shortcut", "Show Desktop"])
+          argv_of(kde, "plasmashell")
+          == ["qdbus-qt6", "org.kde.kglobalaccel", "/component/kwin",
+              "org.kde.kglobalaccel.Component.invokeShortcut", "Grid View"])
     launch = Cmd("launch", "firefox", {"konsole": "xterm"})
     check("launch resolves overrides too",
           argv_of(launch, "konsole")[-2:] == ["--", "xterm"])
 
 
-# --- 4. kde fallback order ------------------------------------------------------
+# --- 4. kde tool chain and target contract --------------------------------------
 
 def t_kde_fallback():
-    def kde_argv(present):
+    def kde_argv(present, target="kwin/Overview"):
         r = FakeRunner()
-        ex.run(Cmd("kde", "overview"), None, runner=r, finder=FakeFinder(present))
+        ex.run(Cmd("kde", target), None, runner=r, finder=FakeFinder(present))
         return r.calls[0][0]
 
-    kga = ["org.kde.KGlobalAccel", "/Modules/org/kde/kglobalaccel", "invokeShortcut"]
-    check("kdotool preferred when present",
-          kde_argv(ALL) == ["kdotool", "shortcut", "overview"])
-    check("no kdotool -> qdbus6 invokeShortcut",
-          kde_argv(("qdbus6", "qdbus")) == ["qdbus6", *kga, "overview"])
-    check("no qdbus6 either -> qdbus",
-          kde_argv(("qdbus",)) == ["qdbus", *kga, "overview"])
-    msg = raises_msg(RuntimeError, ex.run, Cmd("kde", "overview"), None,
+    kga = ["org.kde.kglobalaccel", "/component/kwin",
+           "org.kde.kglobalaccel.Component.invokeShortcut"]
+    check("qdbus-qt6 (the Fedora binary name) preferred even when kdotool "
+          "is present (kdotool has no shortcut command and must never be "
+          "tried for shortcuts)",
+          kde_argv(ALL) == ["qdbus-qt6", *kga, "Overview"])
+    check("no qdbus-qt6 -> qdbus6 invokeShortcut",
+          kde_argv(("kdotool", "qdbus6", "qdbus"))
+          == ["qdbus6", *kga, "Overview"])
+    check("no qdbus6 -> qdbus invokeShortcut",
+          kde_argv(("kdotool", "qdbus")) == ["qdbus", *kga, "Overview"])
+    check("kdotool alone is NOT a kde shortcut tool -> RuntimeError naming "
+          "qdbus + dnf, nothing exec'd",
+          _raises(RuntimeError, Cmd("kde", "kwin/Overview"), ("kdotool",)))
+    msg = raises_msg(RuntimeError, ex.run, Cmd("kde", "kwin/Overview"), None,
                      runner=FakeRunner(), finder=FakeFinder(()))
-    check("no kde tool at all -> RuntimeError naming kdotool + dnf",
-          msg is not None and "kdotool" in msg and "dnf" in msg)
+    check("no kde tool at all -> RuntimeError naming qdbus + dnf",
+          msg is not None and "qdbus" in msg and "dnf" in msg)
     ok, why = ex.available("kde", finder=FakeFinder(()))
-    check("available(kde) false when none present, names kdotool",
-          not ok and "kdotool" in why)
+    check("available(kde) false when none present, names qdbus",
+          not ok and "qdbus" in why)
+
+    for bad in ("overview", "/Overview", "kwin/", ""):
+        msg = raises_msg(ValueError, ex.run, Cmd("kde", bad), None,
+                         runner=FakeRunner(), finder=FakeFinder(ALL))
+        check(f"kde target {bad!r} rejected before exec with the exact "
+              "component/name contract",
+              msg is not None and "<component>/<shortcut name>" in msg)
+
+
+def _raises(exc: type, cmd, present) -> bool:
+    r = FakeRunner()
+    try:
+        ex.run(cmd, None, runner=r, finder=FakeFinder(present))
+    except exc:
+        return r.calls == []
+    return False
 
 
 # --- 5. failure honesty ----------------------------------------------------------
@@ -167,6 +194,14 @@ def t_failures():
     check("nonzero exit -> RuntimeError naming tool, target, code",
           msg is not None and "xdotool" in msg and "3" in msg
           and "Shift+Prior" in msg)
+
+    r = FakeRunner(returncode=1, stderr=b"No such method 'invokeShortcut'\n")
+    msg = raises_msg(RuntimeError, ex.run, Cmd("kde", "kwin/Overview"), None,
+                     runner=r, finder=FakeFinder(ALL))
+    check("kde nonzero exit names qdbus-qt6, target, code and quotes the "
+          "tool's stderr (the only name-typo vs dead-bus diagnostic)",
+          msg is not None and "qdbus-qt6" in msg and "'kwin/Overview'" in msg
+          and "exited 1" in msg and "No such method" in msg)
 
     msg = raises_msg(RuntimeError, ex.run, Cmd("keys", "Prior"), None,
                      runner=FakeRunner(error=FileNotFoundError("xdotool")),
@@ -209,6 +244,9 @@ def t_available():
           _queries_after(ex.available, "keys") == ["xdotool"])
     check("kde ok on qdbus6 alone",
           ex.available("kde", finder=FakeFinder(("qdbus6",))) == (True, ""))
+    check("kde ok on qdbus-qt6 alone (the name Fedora actually installs)",
+          ex.available("kde", finder=FakeFinder(("qdbus-qt6",)))
+          == (True, ""))
     check("launch always ok, even with nothing installed",
           ex.available("launch", finder=FakeFinder(())) == (True, ""))
 

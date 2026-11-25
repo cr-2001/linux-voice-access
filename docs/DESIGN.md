@@ -55,8 +55,9 @@ in-process behind the `transcribe` boundary (B1 measured 1 s cold — no subproc
    Konsole `Shift+Prior` vs browser `Prior`), `text` (xclip + one synthetic paste
    chord, resolved per app by the focused window's WM_CLASS — terminals swallow
    Ctrl+V, so the built-in table maps Konsole to Ctrl+Shift+V — plus clipboard
-   save/restore), `kde` (kglobalaccel `invokeShortcut`, kdotool windows/
-   desktops), `launch` (`systemd-run --user`). v1 verbs: page/scroll, overview, grid
+   save/restore), `kde` (kglobalaccel `invokeShortcut` via qdbus6/qdbus,
+   component+internal-name addressing), `launch` (`systemd-run --user`).
+   v1 verbs: page/scroll, overview, grid
    view, switch window, desktop next/prev, press <key>, launch <app>, media.
 7. **Feedback:** `spd-say` one word / plasma notification.
 
@@ -116,7 +117,7 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
 - 2026-11-23: HS-76.3 command router shipped — `deliver()` seam on every
   finished utterance (live worker + non-live path): exact normalized phrase
   in the audited map (`grammar/commands.toml` + `SHA256SUMS`, fail-closed at
-  startup) → `executors.run` (keys/xdotool, kde/kdotool→qdbus6→qdbus,
+  startup) → `executors.run` (keys/xdotool, kde/qdbus6→qdbus invokeShortcut,
   launch/systemd-run --user, argv-only, per-app `[command.in]` overrides);
   any miss → the paste path unchanged. A matched-but-failed command logs
   loudly and consumes the utterance — never an emit or paste fallback.

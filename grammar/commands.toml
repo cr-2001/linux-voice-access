@@ -114,14 +114,16 @@ say = "pause"
 action = "keys"
 target = "XF86AudioPause"
 
-# Plasma workspace. action = kde: kdotool shortcut, falling back to
-# qdbus6/qdbus org.kde.KGlobalAccel invokeShortcut; target is the
-# kglobalaccel shortcut name.
+# Plasma workspace. action = kde: qdbus6/qdbus calls KGlobalAccel's own
+# API — org.kde.kglobalaccel /component/<component> invokeShortcut — so the
+# target is "<component>/<internal shortcut name>". The internal name is the
+# QAction objectName in the kwin source (overvieweffect.cpp: "Overview"),
+# NOT the System Settings display text ("Toggle Overview").
 
 [[command]]
 say = "show overview"
 action = "kde"
-target = "overview"
+target = "kwin/Overview"
 
 # Launches run as transient user services: systemd-run --user --collect
 # -- <command>, so nothing is a child of the daemon.
