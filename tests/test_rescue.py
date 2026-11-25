@@ -729,6 +729,56 @@ def t_word_match_rules():
           gate.match("page dwn", 3.0) == "page down")
 
 
+def t_word_match_rules_navigation_map():
+    """HS-76.12/13/14/15 AC#3 — the dictation-collision guard for the five
+    navigation entries, CommandGate armed with the REAL shipped 15-phrase
+    map (same pure match() shape as t_word_match_rules; no engine touched).
+    The owner's bare-word ruling leans entirely on this boundary: whole
+    utterance or dictation. The sentence defense for the 2-word aliases in
+    toggle mode sits underneath this: segments >= 2.0 s never reach the
+    worker gate and the rescue offer waits for utterance release — pinned
+    mechanically by t_speech_mode_skips_worker_gate and
+    t_rescue_offer_waits_for_utterance_release above."""
+    shipped = load_map(REPO / "grammar" / "commands.toml")
+    gate = CommandGate(object(), shipped.phrases())
+    check("'back' alone from 0.5 s fires", gate.match("back", 0.5) == "back")
+    check("'go back to the beginning' (3.0 s) does not fire",
+          gate.match("go back to the beginning", 3.0) is None)
+    check("'talk me back to it' (4.0 s) does not fire",
+          gate.match("talk me back to it", 4.0) is None)
+    # Without the word_key guard in commandgate.match(), '[unk] back [unk]'
+    # fuzzy-steals the 2-word alias 'go back' (ratio 0.727 >= 0.7, and the
+    # fuzzy lane has no word cap) — the single-word attractor hijack class
+    # AC#3 names. Pinned None.
+    check("'[unk] back [unk]' is a sentence, not a word or an alias",
+          gate.match("[unk] back [unk]", 0.5) is None)
+    check("'[unk] forward [unk]' same guard ('forward' vs 'go forward' 0.824)",
+          gate.match("[unk] forward [unk]", 0.5) is None)
+    check("'[unk] go back [unk]' still fires — genuine 2-word decode keeps "
+          "the alias's fuzzy lane", gate.match("[unk] go back [unk]", 0.9)
+          == "go back")
+    check("'home' alone fires with no duration evidence",
+          gate.match("home") == "home")
+    check("'home stretch' (2.0 s) does not fire",
+          gate.match("home stretch", 2.0) is None)
+    check("'take me home' (2.0 s) does not fire",
+          gate.match("take me home", 2.0) is None)
+    check("'end' alone fires; 'the end of the meeting' (3.0 s) does not",
+          gate.match("end", 0.5) == "end"
+          and gate.match("the end of the meeting", 3.0) is None)
+    check("HS-76.13 guard sentence ('...cancel the...') does not fire",
+          gate.match("in case of emergency cancel the", 4.0) is None)
+    check("2-word alias own decode hits exact ('go back', 1.5 s)",
+          gate.match("go back", 1.5) == "go back")
+    # MEASURED, pinned as measured — owner ruling: report, do not tune.
+    # [unk] is stripped from the fuzzy key, so one unknown sound before a
+    # fully-heard phrase leaves the key phrase-shaped ('go back', ratio
+    # 1.0) and the alias fires; the word_key guard does not apply because
+    # the key is not a single word.
+    check("MEASURED: 'unk go back' (0.9 s) fires 'go back'",
+          gate.match("unk go back", 0.9) == "go back")
+
+
 def speech_mode_frames() -> list[bytes]:
     """Toggle speech-mode fixture: 14 quiet warmup frames, a 3.2 s loud
     stretch on frames 14-33 (> 2 s: latches speech mode; > 2.5 s cap: the
@@ -826,8 +876,8 @@ def t_real_vosk_rescues_four_up_words(eng):
     from voicectl.grammar import load_map
     cmap = load_map(REPO / "grammar" / "commands.toml")
     check("live map carries the HS-76.18 single words",
-          {"up", "down"} <= {c.say for c in cmap.commands})
-    gate = CommandGate(eng, [c.say for c in cmap.commands])
+          {"up", "down"} <= set(cmap.phrases()))
+    gate = CommandGate(eng, cmap.phrases())
     hits = 0
     for name in names:
         cands = rescuer_candidate_for(FIXDIR / name)
@@ -847,7 +897,7 @@ def t_real_vosk_noise_floor_never_matches(eng):
     room cannot fire 'up'."""
     from voicectl.grammar import load_map
     cmap = load_map(REPO / "grammar" / "commands.toml")
-    gate = CommandGate(eng, [c.say for c in cmap.commands])
+    gate = CommandGate(eng, cmap.phrases())
     cands = rescuer_candidate_for(FIXDIR / "silence-01.wav")
     texts = [gate.text(c.samples) for c in cands]
     fired = [gate.match(t) for t in texts]
@@ -881,7 +931,7 @@ def t_page_down_standalone_decode_matches_page_down(eng):
     import difflib
     from voicectl.grammar import load_map
     cmap = load_map(REPO / "grammar" / "commands.toml")
-    gate = CommandGate(eng, [c.say for c in cmap.commands])
+    gate = CommandGate(eng, cmap.phrases())
     cands = rescuer_candidate_for(NOISY_FIX)
     check("noisy 'page down' fixture produces a rescue candidate",
           len(cands) >= 1)
@@ -919,7 +969,8 @@ for test in (t_rescuer_opens_and_closes,
              t_rescue_config_validation,
              t_double_fire_guard_page_down,
              t_rescue_delivery_skips_the_matching_segment,
-             t_word_match_rules):
+             t_word_match_rules,
+             t_word_match_rules_navigation_map):
     print(f"--- {test.__name__}")
     test()
 for test in (t_real_vosk_rescues_four_up_words,

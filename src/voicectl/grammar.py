@@ -9,6 +9,12 @@ never runs. Match semantics are exact equality after normalize(): the
 whole utterance must be the phrase or it stays dictation. No fuzzy
 matching, no LLM, no guessing.
 
+Each entry has one reviewed `say` phrase plus any number of optional
+`also` aliases. An alias is a first-class phrase: same normalization,
+same exact whole-utterance match, same command when hit. `say` and
+`also` are one match space, so load_map rejects a phrase listed twice
+wherever it sits — the router must never have two answers for one word.
+
 Headless purity: stdlib only (tomllib, hashlib, unicodedata); importing
 this module needs no X, no DISPLAY, no binaries. Deciding which command
 was said is all this module does — running it belongs to the executors.
@@ -19,6 +25,8 @@ Map layout (grammar/commands.toml):
 
     [[command]]
     say = "page down"          # exact phrase, matched after normalize()
+    also = ["down"]            # OPTIONAL extra phrases, matched exactly like
+                               # say (one easy word for a two-word command)
     action = "keys"            # keys | kde | launch
     target = "Next"            # keys: xdotool keysym list; kde: kglobalaccel
                                # shortcut name; launch: shell-quoted line
@@ -40,7 +48,7 @@ from pathlib import Path
 
 ACTIONS = frozenset({"keys", "kde", "launch"})
 
-_ENTRY_KEYS = frozenset({"say", "action", "target", "in"})
+_ENTRY_KEYS = frozenset({"say", "also", "action", "target", "in"})
 _DOC_KEYS = frozenset({"version", "command"})
 
 
@@ -62,13 +70,15 @@ def normalize(text: str) -> str:
 
 @dataclass(frozen=True)
 class Command:
-    """One reviewed phrase -> action row of the map."""
+    """One reviewed phrase (plus aliases) -> action row of the map."""
     say: str                      # normalized match key
     raw: str                      # original phrase, for logs/review only
     action: str                   # "keys" | "kde" | "launch"
     target: str                   # action payload (keysyms / shortcut / line)
     in_: dict[str, str] = field(default_factory=dict)  # TOML key "in":
     #                               WM_CLASS class (lower) -> target override
+    aliases: tuple[str, ...] = ()  # TOML key "also": normalized extra
+    #                               phrases, matched exactly like say
 
 
 @dataclass(frozen=True)
@@ -80,27 +90,43 @@ class CommandMap:
     commands: tuple[Command, ...] = ()
 
     def match(self, text: str) -> Command | None:
-        """The command whose phrase IS this utterance (both normalized),
-        else None. None is the normal answer and means: paste as dictation.
-        A linear scan over tens of entries beats an index's complexity
-        here."""
+        """The command whose phrase — `say` or any `also` alias — IS this
+        utterance (both normalized), else None. None is the normal answer and
+        means: paste as dictation. A linear scan over tens of entries beats an
+        index's complexity here."""
         key = normalize(text)
         if not key:
             return None
         for cmd in self.commands:
-            if cmd.say == key:
+            if cmd.say == key or key in cmd.aliases:
                 return cmd
         return None
+
+    def phrases(self) -> tuple[str, ...]:
+        """Every matchable phrase of the map — each `say` plus its `also`
+        aliases — normalized, in map order, de-duplicated.
+
+        Consumers that arm a decoder or a matcher need the whole match space:
+        a phrase missing here is one the router can match but nothing can
+        hear, so a `say`-only list silently kills every alias. The dedup is
+        for hand-built maps; load_map already refuses duplicates."""
+        kept: list[str] = []
+        for cmd in self.commands:
+            for phrase in (cmd.say, *cmd.aliases):
+                if phrase not in kept:
+                    kept.append(phrase)
+        return tuple(kept)
 
 
 def load_map(path: Path) -> CommandMap:
     """Parse + audit the command map at `path`.
 
     Failures are ValueErrors at startup, never silent degradation:
-    wrong version, malformed entry, unknown action, bad `in` table,
-    duplicate normalized phrase (two commands, one phrase — ambiguous),
-    bytes that do not match the SHA256SUMS next to the map (an edit
-    without re-audit), or a map with commands and no audit file at all.
+    wrong version, malformed entry, unknown action, bad `in` table, bad
+    `also` list, duplicate normalized phrase anywhere in the say/alias
+    space (two commands, one phrase — ambiguous), bytes that do not match
+    the SHA256SUMS next to the map (an edit without re-audit), or a map
+    with commands and no audit file at all.
 
     An absent or blank map is not an error: it is the empty map, and the
     router matches nothing — today's paste-only daemon behavior.
@@ -201,20 +227,42 @@ def _parse_entry(path: Path, index: int, entry: object) -> Command:
                              f"{lowered!r} twice (keys match case-"
                              f"insensitively)")
         in_lower[lowered] = over
+
+    aliases: list[str] = []
+    raw_also = entry.get("also", [])
+    if not isinstance(raw_also, list):
+        raise ValueError(f"{where}: 'also' must be an array of phrase "
+                         f"strings, got {raw_also!r}")
+    for raw_alias in raw_also:
+        if not isinstance(raw_alias, str) or not normalize(raw_alias):
+            raise ValueError(f"{where}: every 'also' entry must be a string "
+                             f"that normalizes to a non-empty phrase, got "
+                             f"{raw_alias!r}")
+        aliases.append(normalize(raw_alias))
     return Command(say=normalize(raw_say), raw=raw_say, action=action,
-                   target=target, in_=in_lower)
+                   target=target, in_=in_lower, aliases=tuple(aliases))
 
 
 def _reject_duplicates(path: Path, commands: tuple[Command, ...]) -> None:
+    """One phrase, one command. `say` and `also` share a single match space,
+    so a normalized phrase repeated anywhere — inside one entry or across two
+    — would leave the router with two actions for one utterance and is
+    refused at load."""
     seen: dict[str, int] = {}
     for i, cmd in enumerate(commands, 1):
-        first = seen.get(cmd.say)
-        if first is not None:
-            raise ValueError(f"command map {path}: duplicate phrase "
-                             f"{cmd.say!r} — command #{first} and #{i} both "
-                             f"match it; the router would be ambiguous, fix "
-                             f"the map")
-        seen[cmd.say] = i
+        for phrase in (cmd.say, *cmd.aliases):
+            first = seen.get(phrase)
+            if first is not None:
+                if first == i:
+                    raise ValueError(
+                        f"command map {path}: command #{i} (say {cmd.raw!r}) "
+                        f"lists the phrase {phrase!r} twice — 'say' and 'also' "
+                        f"are one match space, fix the map")
+                raise ValueError(f"command map {path}: duplicate phrase "
+                                 f"{phrase!r} — command #{first} and #{i} both "
+                                 f"match it; the router would be ambiguous, fix "
+                                 f"the map")
+            seen[phrase] = i
 
 
 def _audit_hash(sums: Path, path: Path, digest: str) -> None:

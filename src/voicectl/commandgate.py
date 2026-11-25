@@ -24,11 +24,11 @@ a miss the raw decode, which the caller's predicate drops and the primary
 engine runs exactly as if the gate had never existed.
 
 Which phrases are legal is the map's business, not this module's: they arrive
-as strings (grammar.CommandMap.commands[].say, already normalized) and
-set_phrases() reloads them on every map change, because the restricted grammar
-is derived from them and must offer exactly the live map. An empty phrase list
-means no map: nothing to match, so the gate decodes grammar-free and never
-fires.
+as strings (grammar.CommandMap.phrases() — every `say` and every `also` alias,
+already normalized) and set_phrases() reloads them on every map change, because
+the restricted grammar is derived from them and must offer exactly the live
+map. An empty phrase list means no map: nothing to match, so the gate decodes
+grammar-free and never fires.
 
 Imports: stdlib, the stt boundary's sample rate, and normalize from .grammar —
 a pure stdlib function; this module still touches no loader, no router, no
@@ -67,17 +67,19 @@ class CommandGate:
     """
 
     FUZZY_RATIO = 0.7  # gate-tune-2026-11-24.md: 14/14 noisy with guards 0/2
-    # Single-word map phrases ("down", HS-76.18) are grammar attractors: a
-    # full sentence that contains an audible /daʊn/ decodes to the word
-    # through the closed vocabulary (owner field log 2026-11-24 21:43 — ten
-    # utterances, ten hijacks). A word phrase therefore matches only when
+    # Single-word phrases ("down", the alias of "page down") are grammar
+    # attractors: a full sentence containing an audible /daʊn/ decodes to the
+    # word through the closed vocabulary (owner field log 2026-11-24 21:43 —
+    # ten utterances, ten hijacks). A word phrase therefore matches only when
     # (a) the WHOLE normalized decode is exactly that word — [unk] tokens
     # around it mean off-grammar speech, the sentence still audible behind
     # the attractor, and fuzzy slack on one word is slack for anything —
     # and (b) the speech that produced the decode is at most this long:
     # measured real words run to ~0.8 s, so 1.3 s rejects sentences while
     # any genuine word arriving under it still fires. Multi-word phrases
-    # keep the tuned 0.7 semantics untouched.
+    # keep the tuned 0.7 semantics untouched. Strictness is a property of the
+    # PHRASE, never of the command it belongs to: an alias is judged by its
+    # own word count ("down" strict, a hypothetical "go back" fuzzy).
     WORD_SPEECH_MAX_S = 1.3
 
     def __init__(self, engine: object, phrases: Iterable[str] = (),
@@ -88,7 +90,8 @@ class CommandGate:
         self.set_phrases(phrases)
 
     def set_phrases(self, phrases: Iterable[str]) -> None:
-        """(Re)load the matchable phrases: the command map's `say` keys.
+        """(Re)load the matchable phrases: the command map's whole match
+        space, `say` plus every `also` alias.
 
         Normalized here so map and decode are compared in one space. Call it on
         every map reload — the restricted grammar is derived from this list, so
@@ -139,18 +142,31 @@ class CommandGate:
         key = " ".join(w for w in tokens if w != UNK)
         if not key:
             return None
+        # A decode whose [unk]-stripped key is ITSELF a single-word phrase
+        # (e.g. '[unk] back [unk]' -> 'back') is judged by that word's strict
+        # rule only. Without this, the word's own multi-word alias fuzzy-
+        # matches it ('back' vs 'go back' = 0.727 >= 0.7, no word-cap in the
+        # fuzzy lane) and hands the attractor back the fuzzy slack the strict
+        # rule just denied it — the exact HS-76.12 AC#3 sentence-hijack class.
+        # Nothing else moves: on the pre-alias map no single-word key ever
+        # reached 0.7 against a multi-word phrase ('down' vs 'page down' is
+        # 0.615), so the tuned semantics of every multi-word decode stand.
+        word_key = " " not in key and key in self._phrases
         best: str | None = None
         best_ratio = 0.0
         for phrase in self._phrases:
             if " " not in phrase:  # single word: strict (WORD_SPEECH_MAX_S)
-                # load_map stores `say` normalized and rejects duplicate
-                # normalized phrases, so comparing tokens verbatim is sound.
+                # load_map stores every phrase (say and aliases) normalized
+                # and rejects duplicate normalized phrases, so comparing
+                # tokens verbatim is sound.
                 if tokens != [phrase]:
                     continue
                 if (speech_s is not None
                         and speech_s > self.WORD_SPEECH_MAX_S):
                     continue
                 ratio = 1.0
+            elif word_key:
+                continue
             else:
                 ratio = difflib.SequenceMatcher(None, key, phrase).ratio()
             if ratio >= self.FUZZY_RATIO and ratio > best_ratio:

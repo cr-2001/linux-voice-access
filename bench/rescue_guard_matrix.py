@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """rescue_guard_matrix.py — the documented gate guard matrix re-run with the
-LIVE 8-phrase command map (HS-76.18 adds single-word "down" and "up").
+LIVE command map as it stands (count printed at runtime; HS-76.12..15 added
+the navigation phrases to the HS-77.5 alias set — a number can only move
+because the vocabulary moved it).
 
 bench/gate_tune.py measured the shipped gate config (restricted grammar +
 difflib >= 0.7, continuous 0.5 s context) against a one-phrase target:
@@ -59,7 +61,7 @@ def main() -> int:
     pin_threads(profile)
     cmap = load_map(REPO_ROOT / "grammar" / "commands.toml")
     eng = get_engine("vosk")
-    gate = CommandGate(eng, [c.say for c in cmap.commands])
+    gate = CommandGate(eng, cmap.phrases())
     print(f"map: {len(gate.phrases)} phrases {list(gate.phrases)}")
     print(f"match rule: best difflib ratio >= {CommandGate.FUZZY_RATIO}\n")
 
@@ -88,8 +90,8 @@ def main() -> int:
     n = probe("noisy (expect page down x14)", noisy, "page down")
     q = probe("quiet (expect page down x10)", quiet, "page down")
     silent = probe("guards (expect no match x2)", guards, None)
-    print(f"\nHEADLINE (8-phrase live map): noisy {n}/14, quiet {q}/10, "
-          f"guards {2 - silent}/2 fired")
+    print(f"\nHEADLINE ({len(gate.phrases)}-phrase live map): noisy {n}/14, "
+          f"quiet {q}/10, guards {2 - silent}/2 fired")
     return 0 if (n, q, silent) == (14, 10, 2) else 1
 
 

@@ -119,23 +119,36 @@ The tray shows the live capture state; its kill switch mutes the mic.
   after normalization — the whole utterance must equal a mapped phrase, so a
   dictated sentence can never fire a command. A hit runs the action instead
   of pasting: `keys` (xdotool), `kde` (kglobalaccel), `launch`
-  (`systemd-run --user`), with per-app target overrides by WM_CLASS. The map
-  is the attack surface: the daemon refuses to start unless its bytes match
-  `grammar/SHA256SUMS`, so edits are reviewed like an outbox script and then
+  (`systemd-run --user`), with per-app target overrides by WM_CLASS. An
+  entry can add `also = ["down"]`: extra phrases (HS-77.5), each normalized
+  and matched exactly like `say`, and the loader refuses any phrase a map
+  entry already claims — `say` and `also` are one match space, so no
+  utterance ever has two actions. The map is the attack surface: the daemon
+  refuses to start unless its bytes match `grammar/SHA256SUMS`, so every
+  edit — aliases included — is reviewed like an outbox script and then
   blessed (`cd grammar && sha256sum commands.toml > SHA256SUMS`). Sample
-  map: page up/down (Konsole-aware), play/pause media keys, show overview,
-  open konsole. No map file = commands off.
+  map: page up/down with the one-word aliases `down`/`up` (Konsole-aware),
+  browser/file-manager history `back`/`forward` with the aliases
+  `go back`/`go forward` (Alt+Left/Alt+Right), the navigation keys
+  `escape`/`home`/`end` (HS-76.12–15), play/pause media keys, show
+  overview, open konsole. No map file =
+  commands off.
 - **Vosk command gate:** live sessions with a non-empty command map arm a
   second, routing-only decoder. Its grammar is the full command map (every
-  `say` phrase + `[unk]`), it decodes each segment's ±0.5 s *continuous*
-  cleaned context slice, and its transcript decides routing only: a decode
+  `say` and `also` phrase + `[unk]`), it decodes each segment's ±0.5 s
+  *continuous* cleaned context slice, and its transcript decides routing
+  only: a decode
   matching a map phrase exactly (after normalization) or fuzzily
   (`difflib` ratio ≥ 0.7) fires that command instead of reaching parakeet,
   and any decode that matched nothing is dropped without ever being pasted.
-  Single-word phrases (`down`, `up`) are strict — the decode must be that
+  Single-word phrases (`down`, `up`, `back`, `forward`, `escape`, `home`,
+  `end`) are strict — the decode must be that
   word alone (no `[unk]` neighbours, no fuzzy slack) from speech at most
   1.3 s long: closed-grammar decodes attract single words out of full
-  sentences (owner field log 2026-11-24: ten utterances, ten hijacks).
+  sentences (owner field log 2026-11-24: ten utterances, ten hijacks). A
+  word decode also never fuzzy-fires through its own multi-word alias
+  (`[unk] back [unk]` is a sentence, not `go back` at 0.727) — a phrase
+  that IS a map word gets only its strict rule.
   Cost: ~220 MiB RSS (the small model) and ~25 ms mean per decode; measured
   on the owner-labeled noisy fixtures: 14/14 commands fired, 10/10 quiet,
   0/2 dictation guards misfired (`bench/results/gate-tune-2026-11-24.md`;
@@ -181,9 +194,10 @@ The tray shows the live capture state; its kill switch mutes the mic.
   12–18 dB over the floor). Regression fixtures:
   `tests/fixtures/short-words/` (4 VAD-missed "up" windows + a noise-floor
   guard, from `debug-captures/session-20261124T203048`), proof
-  `tests/test_rescue.py`; the 8-phrase map's guard matrix (noisy 14/14,
+  `tests/test_rescue.py`; the live 15-phrase map's guard matrix (noisy 14/14,
   quiet 10/10, guards 0/2 fired, "down" never steals "page down" — best
-  ratio 0.615 < 0.7) is `bench/rescue_guard_matrix.py`.
+  ratio 0.615 < 0.7; unchanged by the HS-76.12–15 navigation phrases) is
+  `bench/rescue_guard_matrix.py`.
 - **Audio cleanup (`[denoise]`, HS-76.11):** a streaming cleanup stage
   (noise-floor gate + ratio-preserving AGC, `src/voicectl/denoise.py`)
   between the mic frames and the live pipeline: the VAD and the command

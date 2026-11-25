@@ -51,18 +51,19 @@ def main() -> int:
     from vosk import KaldiRecognizer, Model  # bench may import the library
     model = Model(str(MODEL))
     dead = 0
-    for cmd in cmap.commands:
-        grammar = json.dumps([cmd.say, "[unk]"])
+    phrases = cmap.phrases()
+    for phrase in phrases:
+        grammar = json.dumps([phrase, "[unk]"])
         _, err = build_capturing_kaldi_errors(
             lambda g=grammar: KaldiRecognizer(model, 16000, g))
         oov = sorted(set(OOV.findall(err)))
         if oov:
             dead += 1
-            print(f"DEAD  {cmd.say!r}: vosk drops {oov} — this command "
+            print(f"DEAD  {phrase!r}: vosk drops {oov} — this phrase "
                   "cannot fire through the gate")
         else:
-            print(f"ok    {cmd.say!r}")
-    print(f"\n{len(cmap.commands) - dead}/{len(cmap.commands)} phrases fully "
+            print(f"ok    {phrase!r}")
+    print(f"\n{len(phrases) - dead}/{len(phrases)} phrases fully "
           f"in vocabulary (model: {MODEL.name}).")
     return 0
 

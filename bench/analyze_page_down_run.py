@@ -269,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {args.phrase!r} is not a command in the map",
               file=sys.stderr)
         return 2
-    phrase_key = phrase_cmd.say  # the normalized match key, from the map
+    phrase_key = normalize(args.phrase)  # the match key asked for: a say or an alias
 
     # One load, both passes (same pipeline analyze() runs internally).
     session = da.read_session(session_dir)

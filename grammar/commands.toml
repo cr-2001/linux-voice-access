@@ -10,7 +10,8 @@
 #
 # Matching is EXACT after normalization (casefold, punctuation dropped,
 # whitespace collapsed): the phrase must be the whole utterance, or the
-# utterance stays dictation. `in` keys are WM_CLASS classes lower-cased
+# utterance stays dictation. `also` aliases are phrases too — same rule,
+# same command. `in` keys are WM_CLASS classes lower-cased
 # (second field of `xprop WM_CLASS`); resolve_target picks them per app.
 
 version = 1
@@ -19,9 +20,18 @@ version = 1
 # scroll their own history with Shift+Page (B2 diagnosis: the plain
 # Page key does nothing useful inside a terminal). Keysym names are
 # xdotool's: Next = PageDown, Prior = PageUp.
+#
+# The `also` aliases (HS-77.5) make each scroll one easy word. They exist
+# because the live VAD misses isolated 100-200 ms words ("up") entirely
+# while the vosk gate decodes those exact windows (probe HS-76.7),
+# so the energy rescue lane (src/voicectl/rescue.py, [commands]
+# energy_rescue) decodes VAD-unclaimed bursts against this map: a rescued
+# "up" pages exactly like a dictated "page up", same target, same per-app
+# override. An alias is matched like `say` — whole utterance or nothing.
 
 [[command]]
 say = "page down"
+also = ["down"]
 action = "keys"
 target = "Next"
 [command.in]
@@ -29,31 +39,47 @@ konsole = "Shift+Next"
 
 [[command]]
 say = "page up"
+also = ["up"]
 action = "keys"
 target = "Prior"
 [command.in]
 konsole = "Shift+Prior"
 
-# HS-76.18 single-word entries: the live VAD misses isolated 100-200 ms
-# words ("up") entirely while the vosk gate decodes those exact windows
-# (probe HS-76.7), so the energy rescue lane (src/voicectl/
-# rescue.py, [commands] energy_rescue) decodes VAD-unclaimed bursts against
-# this map. Same targets as the two-word entries above — a rescued "up"
-# pages like a dictated "page up".
+# Navigation (HS-76.12 / HS-76.13 / HS-76.14 / HS-76.15). Owner phrase
+# ruling 2026-11-24: the bare word IS the command — said alone it fires the
+# key; the safety boundary is the exact-phrase-only gate (whole utterance or
+# nothing, same as `page down`, with the strict single-word rule of
+# commandgate.py protecting the attractor words). History chords for
+# browser/file-manager back/forward; plain keysyms for the rest. No
+# [command.in] overrides on purpose: none are known yet — the owner live
+# test will show whether konsole needs one for Alt+Left/Alt+Right.
 
 [[command]]
-say = "down"
+say = "back"                     # HS-76.12
+also = ["go back"]
 action = "keys"
-target = "Next"
-[command.in]
-konsole = "Shift+Next"
+target = "Alt+Left"
 
 [[command]]
-say = "up"
+say = "forward"                  # HS-76.12
+also = ["go forward"]
 action = "keys"
-target = "Prior"
-[command.in]
-konsole = "Shift+Prior"
+target = "Alt+Right"
+
+[[command]]
+say = "escape"                   # HS-76.13
+action = "keys"
+target = "Escape"
+
+[[command]]
+say = "home"                     # HS-76.14
+action = "keys"
+target = "Home"
+
+[[command]]
+say = "end"                      # HS-76.15
+action = "keys"
+target = "End"
 
 # Media. Consumer keysyms; one utterance each so a dictation segment can
 # only collide with the word when it IS the whole utterance.

@@ -15,20 +15,25 @@ Proven:
   2. CommandMap.match: exact-phrase hit through normalization; a longer
      sentence CONTAINING the phrase does not match — the dictation
      collision proof — nor does any prefix/suffix or empty utterance,
-  3. strict schema: bad/missing version, unknown top-level key, unknown
+  3. `also` aliases (HS-77.5): an alias is a phrase — same exact match,
+     same action, same normalization; a sentence containing an alias still
+     stays dictation; CommandMap.phrases() lists say + aliases in map order
+     for every consumer that arms a matcher,
+  4. strict schema: bad/missing version, unknown top-level key, unknown
      action, missing target, blank say, bad `in` table, case-colliding
-     `in` keys and a duplicate normalized phrase all raise ValueError
-     naming the offending entry,
-  4. sha256 audit: a matching SHA256SUMS loads; tampered bytes raise
+     `in` keys, a bad `also` list and a duplicate phrase anywhere in the
+     say/alias space all raise ValueError naming the offending entry,
+  5. sha256 audit: a matching SHA256SUMS loads; tampered bytes raise
      "changed without re-audit" even when the tamper also broke the TOML;
      commands without an audit file raise with the how-to-create line;
      a blank or absent map needs no audit file,
-  5. absent file -> empty map whose match is None, no raise (the
+  6. absent file -> empty map whose match is None, no raise (the
      paste-only day the daemon has today),
-  6. resolve_target: per-WM_CLASS-class override, case-insensitive both
+  7. resolve_target: per-WM_CLASS-class override, case-insensitive both
      ways, unknown/missing class -> the default target,
-  7. the shipped grammar/commands.toml loads clean and its load log line
-     is path + sha256 + count with no phrase contents (provenance).
+  8. the shipped grammar/commands.toml loads clean (11 commands, 15 phrases)
+     and its load log line is path + sha256 + count with no phrase contents
+     (provenance).
 """
 from __future__ import annotations
 
@@ -155,6 +160,67 @@ def t_match():
     check("punctuation-only utterance -> None", cm.match("!!!") is None)
 
 
+# --- 2b. aliases: `also` phrases (HS-77.5) -----------------------------------
+
+ALIAS_MAP = """\
+version = 1
+
+[[command]]
+say = "Page Down!"
+also = ["down", "next page"]
+action = "keys"
+target = "Next"
+[command.in]
+Konsole = "Shift+Next"
+
+[[command]]
+say = "go back"
+also = ["back"]
+action = "keys"
+target = "Escape"
+"""
+
+
+def t_aliases():
+    """An alias is a phrase, not a hint: exact whole-utterance matching, the
+    entry's own action, and the same collision rules as `say`."""
+    d = Path(tempfile.mkdtemp())
+    cm = load(write_map(d, ALIAS_MAP))
+    check("aliases stored normalized",
+          cm.commands[0].aliases == ("down", "next page"))
+    check("an entry with no `also` has no aliases",
+          cm.commands[1].aliases == ("back",)
+          and load(write_map(d, MAP)).commands[0].aliases == ())
+    pd = cm.match("page down")
+    check("alias hit IS the say hit", cm.match("down") is pd)
+    check("alias hit carries the reviewed action",
+          cm.match("down").action == "keys"
+          and cm.match("down").target == "Next"
+          and cm.match("down").raw == "Page Down!")
+    check("alias hit goes through normalize too",
+          cm.match("  DOWN! ") is pd and cm.match("Down") is pd)
+    check("multi-word alias matches like say",
+          cm.match("Next Page") is pd and cm.match("next-page") is pd)
+    check("second entry's alias hits", cm.match("back").target == "Escape")
+    check("alias hit resolves the per-app target",
+          grammar.resolve_target(cm.match("down"), "konsole") == "Shift+Next")
+    # The exact rule is unchanged: a sentence is never EQUAL to a phrase, so
+    # an alias inside a sentence stays dictation.
+    check("sentence containing an alias does NOT match",
+          cm.match("please write it down now") is None)
+    check("alias as a prefix of dictation does NOT match",
+          cm.match("down the aisle") is None
+          and cm.match("back of the room") is None)
+    check("alias inside a longer utterance does NOT match",
+          cm.match("go back later") is None)
+    check("phrases() is say + aliases in map order",
+          cm.phrases() == ("page down", "down", "next page", "go back",
+                           "back"))
+    check("phrases() covers every matchable phrase",
+          all(cm.match(p) is not None for p in cm.phrases())
+          and len(set(cm.phrases())) == len(cm.phrases()))
+
+
 # --- 3. strict schema ---------------------------------------------------------
 
 def t_schema():
@@ -200,6 +266,30 @@ def t_schema():
         'version = 1\n[[command]]\nsay = "Page Down!"\naction = "keys"\ntarget = "Next"\n'
         '[[command]]\nsay = "page down"\naction = "keys"\ntarget = "Prior"\n',
         "duplicate", "page down", "#1", "#2")
+    # `also` (HS-77.5) is a list of phrases in the SAME match space as say.
+    bad("also not an array rejected",
+        'version = 1\n[[command]]\nsay = "x"\nalso = "y"\naction = "keys"\ntarget = "t"\n',
+        "also", "array")
+    bad("also entry not a string rejected",
+        'version = 1\n[[command]]\nsay = "x"\nalso = [5]\naction = "keys"\ntarget = "t"\n',
+        "also", "string")
+    bad("also entry that normalizes to nothing rejected",
+        'version = 1\n[[command]]\nsay = "x"\nalso = ["!!"]\naction = "keys"\ntarget = "t"\n',
+        "also", "non-empty")
+    bad("alias equal to its own say rejected",
+        'version = 1\n[[command]]\nsay = "down"\nalso = ["Down!"]\n'
+        'action = "keys"\ntarget = "t"\n',
+        "twice", "down", "#1")
+    bad("alias equal to another command's say rejected",
+        'version = 1\n[[command]]\nsay = "page down"\nalso = ["down"]\n'
+        'action = "keys"\ntarget = "Next"\n'
+        '[[command]]\nsay = "down"\naction = "keys"\ntarget = "Prior"\n',
+        "duplicate", "down", "#1", "#2")
+    bad("alias equal to another command's alias rejected",
+        'version = 1\n[[command]]\nsay = "a"\nalso = ["down"]\n'
+        'action = "keys"\ntarget = "t"\n'
+        '[[command]]\nsay = "b"\nalso = ["DOWN"]\naction = "keys"\ntarget = "t"\n',
+        "duplicate", "down", "#1", "#2")
     # A valid map with zero commands is legal (and needs no audit file).
     cm = load(write_map(Path(tempfile.mkdtemp()), "version = 1\n",
                         audit=False))
@@ -283,27 +373,49 @@ def t_shipped_map():
     with contextlib.redirect_stderr(buf):
         cm = grammar.load_map(SHIPPED_MAP)
     log = buf.getvalue()
-    check("shipped map loads clean", len(cm.commands) == 8)
+    check("shipped map loads clean", len(cm.commands) == 11)
+    check("shipped map carries 15 matchable phrases",
+          len(cm.phrases()) == 15)
     check("shipped actions all known",
           all(c.action in grammar.ACTIONS for c in cm.commands))
     check("shipped targets all non-empty",
           all(c.target.strip() for c in cm.commands))
-    check("shipped say keys unique",
-          len({c.say for c in cm.commands}) == len(cm.commands))
+    check("shipped phrases (say + also) unique",
+          len(set(cm.phrases())) == len(cm.phrases()) == 15)
+    # HS-76.18's standalone single-word entries are HS-77.5 aliases now:
+    # the one word still matches, the page commands are still the entries.
+    check("down/up are aliases, not standalone entries",
+          {"down", "up"} <= set(cm.phrases())
+          and not {"down", "up"} & {c.say for c in cm.commands})
+    check("a one-word alias fires the page command",
+          cm.match("down") is cm.match("page down")
+          and cm.match("up") is cm.match("page up"))
+    # HS-76.12..15: the bare word IS the command; 'go back'/'go forward'
+    # are aliases of the history entries, never standalone entries.
+    check("navigation says present",
+          {"back", "forward", "escape", "home", "end"}
+          <= {c.say for c in cm.commands})
+    check("go back/go forward are aliases, not standalone entries",
+          {"go back", "go forward"} <= set(cm.phrases())
+          and not {"go back", "go forward"} & {c.say for c in cm.commands})
+    check("a navigation alias fires the same entry as its say",
+          cm.match("go back") is cm.match("back")
+          and cm.match("go forward") is cm.match("forward"))
     sums = (SHIPPED_MAP.parent / "SHA256SUMS").read_text(encoding="utf-8")
     check("SHA256SUMS holds the live hash",
           sums.split() == [cm.sha256, "commands.toml"])
     check("log line has path + sha256 + count",
           str(SHIPPED_MAP.name) in log and cm.sha256 in log
-          and "8 commands" in log)
+          and "11 commands" in log)
     lowered = log.lower()
     check("log line carries no phrases/targets",
           all(word not in lowered
               for word in ("page", "konsole", "overview", "xf86", "play",
-                           "pause")))
+                           "pause", "down", "up", "back", "forward",
+                           "escape", "home", "end")))
 
 
-for test in (t_normalize, t_match, t_schema, t_audit, t_absent,
+for test in (t_normalize, t_match, t_aliases, t_schema, t_audit, t_absent,
              t_resolve_target, t_shipped_map):
     print(f"--- {test.__name__}")
     test()

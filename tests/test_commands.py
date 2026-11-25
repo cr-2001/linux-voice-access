@@ -165,6 +165,38 @@ def t_shipped_map_end_to_end():
           bool(s.pastes) and not s.runs)
 
 
+# --- 5b. shipped navigation map end-to-end (HS-76.12..HS-76.15) ---------------
+
+def t_shipped_navigation_end_to_end():
+    shipped = daemon._REPO_ROOT / "grammar" / "commands.toml"
+    cmap = load_map(shipped)
+    for phrase, target in (("back", "Alt+Left"), ("go back", "Alt+Left"),
+                           ("forward", "Alt+Right"),
+                           ("go forward", "Alt+Right"),
+                           ("escape", "Escape"), ("home", "Home"),
+                           ("end", "End")):
+        cmd = cmap.match(phrase)
+        check(f"shipped phrase {phrase!r} routes {target}",
+              cmd is not None and cmd.action == "keys"
+              and cmd.target == target)
+    check("'go back' is the 'back' entry's alias, not a second entry",
+          cmap.match("go back") is cmap.match("back")
+          and "go back" not in {c.say for c in cmap.commands})
+    with Seams(app="firefox") as s:
+        log = call_deliver(cmap, "Go back!")
+    check("alias utterance fires the history chord, no paste",
+          s.runs == [(cmap.match("back"), "firefox")] and not s.pastes
+          and "command 'back' -> keys Alt+Left" in log
+          and "(app" not in log)  # no [command.in] override: base target
+    for sentence in ("take me home", "go back to the beginning",
+                     "the end of the paragraph",
+                     "press escape in case of emergency cancel the dialog"):
+        with Seams() as s:
+            call_deliver(cmap, sentence)
+        check(f"sentence {sentence!r} stays dictation",
+              bool(s.pastes) and not s.runs)
+
+
 # --- 6. startup contract: tampered map -> rc 2 --------------------------------------
 
 def t_startup_rejects_tampered_map():
@@ -190,6 +222,7 @@ def t_startup_rejects_tampered_map():
 
 for test in (t_miss_is_dictation, t_hit_fires_action, t_failed_command_stays_consumed,
              t_empty_map_pastes_everything, t_shipped_map_end_to_end,
+             t_shipped_navigation_end_to_end,
              t_startup_rejects_tampered_map):
     print(f"--- {test.__name__}")
     test()

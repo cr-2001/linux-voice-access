@@ -1046,8 +1046,7 @@ def t_gate_ctx_and_armed_phrases():
             inits.append((engine, list(phrases)))
 
     cmap = types.SimpleNamespace(
-        commands=[types.SimpleNamespace(say="page down"),
-                  types.SimpleNamespace(say="page up")])
+        phrases=lambda: ["page down", "page up"])
     orig_gate, orig_ge = daemon_mod.CommandGate, daemon_mod.get_engine
     daemon_mod.CommandGate = SpyGate
     def fake_get_engine(name, profile):

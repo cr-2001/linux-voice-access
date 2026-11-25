@@ -1238,11 +1238,11 @@ def make_command_gate(profile, cmap: CommandMap) -> CommandGate | None:
     must survive a broken command lane.
 
     The phrases arm the restricted grammar: the decoder's vocabulary is the
-    map's say phrases + '[unk]', and CommandGate then matches its decode
-    against the same list with difflib >= 0.7 (bench/results/
-    gate-tune-2026-11-24.md: noisy 14/14, quiet 10/10, guards 0/2,
-    25.3 ms mean decode). Vosk decides ROUTING only — its text reaches a
-    paste solely as a phrase the daemon-side cmap.match predicate
+    map's phrases (`say` plus every `also` alias) + '[unk]', and CommandGate
+    then matches its decode against the same list with difflib >= 0.7
+    (bench/results/gate-tune-2026-11-24.md: noisy 14/14, quiet 10/10,
+    guards 0/2, 25.3 ms mean decode). Vosk decides ROUTING only — its text
+    reaches a paste solely as a phrase the daemon-side cmap.match predicate
     re-confirms, so which phrases are legal stays the map's business.
 
     Arm only when the map has commands — with an empty map the predicate
@@ -1250,10 +1250,10 @@ def make_command_gate(profile, cmap: CommandMap) -> CommandGate | None:
     startup like the primary engine (~0.2 s cold); a missing model or
     native failure degrades to router-only."""
     try:
-        gate = CommandGate(get_engine("vosk", profile),
-                           [c.say for c in cmap.commands])
+        phrases = cmap.phrases()
+        gate = CommandGate(get_engine("vosk", profile), phrases)
         print(f"voicectl.daemon: vosk command gate armed "
-              f"({len(cmap.commands)}-phrase grammar, +context slice)",
+              f"({len(phrases)}-phrase grammar, +context slice)",
               file=sys.stderr)
         return gate
     except Exception as e:  # model/module missing, native lib failure
