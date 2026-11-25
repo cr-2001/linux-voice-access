@@ -68,7 +68,7 @@ from .stt.engines import (ENGINES, SAMPLE_RATE, get_engine, load_profile,
 from .text import (PASTE_KEYS, PASTE_KEYS_BY_CLASS, RESTORE_MS,
                    available as paste_available, focused_window_class,
                    overview_active, parse_chord, paste_text,
-                   probe_status as text_probe_status, type_text)
+                   probe_status as text_probe_status, search_text, type_text)
 from .vad import PAD_S, SegmentBounds, StreamVad, Vad
 
 CAP_S = 15.0   # non-live: Recorder wall-clock cap, same budget as the VAD
@@ -1159,7 +1159,20 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
             app = focused_window_class()
             if ov:
                 # kwin's overview is open: the paste chord never reaches its
-                # search field, keystrokes do — type instead of paste.
+                # search field, keystrokes do — type instead of paste. The
+                # search box gets the NAME: trailing " ." or "," from the
+                # transcript would filter every window title out.
+                search = search_text(text)
+                if not search:
+                    dbg.event("deliver", route="type", app=app,
+                              overview=text_probe_status(),
+                              error="pure punctuation — nothing to search")
+                    print("voicectl.daemon: overview dictation was pure "
+                          "punctuation — nothing typed", file=sys.stderr)
+                    return
+                if search != text:
+                    dbg.event("deliver", route="type_trimmed")
+                text = search
                 try:
                     type_text(text)
                 except Exception as e:

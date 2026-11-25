@@ -122,7 +122,11 @@ The tray shows the live capture state; its kill switch mutes the mic.
   effects KCM's own call; the list contains `overview` exactly while the
   effect is shown) and dictates with `xdotool type --clearmodifiers --delay
   12` — one XTEST injection carrying the whole transcript, so a spoken window
-  or app name filters the overview live; `enter` activates the match. pynput
+  or app name filters the overview live; `enter` activates the match. The
+  search box gets the NAME, not the sentence: trailing `" ."`/`","`/`"…"`
+  from the transcript (a dictated stop transcribes as a period) would filter
+  every window title out, so trailing whitespace and punctuation are stripped
+  before typing; the paste route keeps dictation byte-identical. pynput
   is deliberately NOT used for typing: its Xorg backend sends characters via
   XSendEvent (send_event flag set) and kwin ignores synthetic-flagged events,
   which is exactly why the first implementation typed into the void. If the

@@ -14,6 +14,8 @@ This file proves:
   2. type_text: one `xdotool type` call carrying the whole transcript as a
      single argv element (XTEST — kwin drops pynput's XSendEvent characters);
      xdotool failure or absence raises;
+  2b. search_text: trailing whitespace/punctuation trimmed for the search box,
+     interior punctuation kept;
   3. deliver routing: map miss + overview open -> typed, never pasted; map
      miss + overview closed -> the pre-existing paste call, byte-identical;
      map hit + overview open -> still the command, never typed;
@@ -171,6 +173,17 @@ def call_deliver(cmap: CommandMap, txt: str) -> str:
     return err.getvalue()
 
 
+def t_search_text():
+    check("trailing period+space stripped",
+          text.search_text("Transmission. ") == "Transmission")
+    check("trailing comma and unicode ellipsis stripped",
+          text.search_text("firefox,") == "firefox"
+          and text.search_text("Konsole…") == "Konsole")
+    check("interior punctuation kept (don't, e-mail)",
+          text.search_text("don't close") == "don't close")
+    check("pure punctuation trims to empty", text.search_text("!.") == "")
+
+
 def t_routing():
     with Seams(overview=True) as s:
         log = call_deliver(MAP, "firefox browser")
@@ -193,9 +206,26 @@ def t_routing():
     check("map hit with overview open still runs the command, not typing",
           s.runs == [(CMD, "konsole")] and not s.types and not s.pastes)
 
+    with Seams(overview=True) as s:
+        call_deliver(MAP, "Transmission. ")
+    check("trailing junk never reaches the search box",
+          s.types == ["Transmission"])
+    with Seams(overview=False) as s:
+        call_deliver(MAP, "Transmission.")
+    check("paste route keeps the transcript verbatim (trim is type-only)",
+          s.pastes and s.pastes[0][0] == "Transmission.")
+    with Seams(overview=True) as s:
+        try:
+            call_deliver(MAP, "!.")
+            raised = False
+        except Exception:
+            raised = True
+    check("pure punctuation types nothing, raises nothing",
+          not s.types and not s.pastes and not raised)
+
 
 def t_type_failure_loud():
-    with Seams(overview=True, type_raises=RuntimeError("pynput unavailable")) as s:
+    with Seams(overview=True, type_raises=RuntimeError("xdotool type failed: no X")) as s:
         try:
             deliver = daemon.make_deliver(MAP, 750, "ctrl+v", {})
             deliver("some prose")
@@ -209,6 +239,7 @@ def t_type_failure_loud():
 if __name__ == "__main__":
     t_probe()
     t_type_text()
+    t_search_text()
     t_routing()
     t_type_failure_loud()
     print(f"\n{len(FAILS)} failed" if FAILS else "\nall passed")

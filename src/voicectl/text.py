@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import string
 import subprocess
 import sys
 import time
@@ -363,6 +364,23 @@ def overview_active(finder=shutil.which, runner=subprocess.run) -> bool:
     _probe_status = f"activeEffects=[{active}]" + (" -> overview OPEN" if on
                                                    else " -> overview closed")
     return on
+
+
+# Kwin's overview filters by substring: "Transmission." or "firefox " typed
+# into the search box matches NO window title, while the bare word matches
+# immediately. Whisper-family transcripts end dictated words with sentence
+# punctuation (a dictated stop reads as a period), so the tail belongs to the
+# sentence, never to the name — strip it, trailing side only (an interior
+# apostrophe or hyphen is part of the name).
+_TRIM_TAIL = (string.punctuation + string.whitespace
+              + "…‘’“”–—")  # unicode sentence marks parakeet can emit
+
+
+def search_text(text: str) -> str:
+    """The transcript as the overview search box should receive it: trailing
+    whitespace and sentence punctuation removed. Empty result means the
+    utterance was pure punctuation — the caller skips the injection."""
+    return text.rstrip(_TRIM_TAIL)
 
 
 def type_text(text: str, delay_s: float = TYPE_DELAY_S,
