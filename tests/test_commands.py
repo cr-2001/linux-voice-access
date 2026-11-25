@@ -65,9 +65,12 @@ class Seams:
 
     def __enter__(self):
         for mod, name in ((daemon, "paste_text"), (daemon, "focused_window_class"),
+                          (daemon, "overview_active"), (daemon, "text_probe_status"),
                           (executors, "run")):
             self._saved[(mod, name)] = getattr(mod, name)
         daemon.paste_text = lambda text, **kw: self.pastes.append((text, kw))
+        daemon.overview_active = lambda: False
+        daemon.text_probe_status = lambda: "test"
 
         def focus():
             self.focus_calls += 1
@@ -106,7 +109,7 @@ def t_miss_is_dictation():
                         {"restore_ms": 750, "paste_keys": "ctrl+v",
                          "paste_keys_by_class": {"konsole": "ctrl+shift+v"}})])
     check("miss runs no executor", not s.runs)
-    check("miss skips the focus query", s.focus_calls == 0)
+    check("miss queries focus once for the debug event", s.focus_calls == 1)
     check("miss logs the paste line",
           "pasted 26 chars" in log and "750 ms" in log)
 

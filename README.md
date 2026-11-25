@@ -118,12 +118,18 @@ The tray shows the live capture state; its kill switch mutes the mic.
   Overview effect is open, the paste chord never lands — its search field
   lives in kwin's overlay window, where the Ctrl+V shortcut does not fire but
   keystrokes do (the field is keyboard-focused on open). The daemon asks kwin
-  (`qdbus org.kde.KWin /KWin org.kde.KWin.runningEffects`) and dictates by
-  typing, character by character (12 ms apart), so a spoken window or app
-  name filters the overview live; `enter` activates the match. If the probe
-  fails — no qdbus, no session bus — dictation falls back to the paste route
-  and says so once. `tests/test_overview_type.py` covers the probe, the
-  typer and the routing.
+  (`qdbus org.kde.KWin /Effects org.kde.kwin.Effects.activeEffects` — the
+  effects KCM's own call; the list contains `overview` exactly while the
+  effect is shown) and dictates with `xdotool type --clearmodifiers --delay
+  12` — one XTEST injection carrying the whole transcript, so a spoken window
+  or app name filters the overview live; `enter` activates the match. pynput
+  is deliberately NOT used for typing: its Xorg backend sends characters via
+  XSendEvent (send_event flag set) and kwin ignores synthetic-flagged events,
+  which is exactly why the first implementation typed into the void. If the
+  probe fails — no qdbus, no session bus — dictation falls back to the paste
+  route and says so once; every dictation debug event carries the probe
+  outcome and the focused window class. `tests/test_overview_type.py` covers
+  the probe, the typer and the routing.
 - **Commands (HS-76.3):** every finished utterance is first matched against
   the command map (`grammar/commands.toml`, default on). The match is exact
   after normalization — the whole utterance must equal a mapped phrase, so a

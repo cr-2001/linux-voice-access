@@ -65,7 +65,10 @@ EVENTS: dict[str, tuple[str, ...]] = {
                      "file"),
     "recorder_eof": ("sid", "frames", "zero_frames"),
     "transcribe": ("sid", "g", "ms", "chars", "text"),
-    "deliver": ("sid", "g", "route", "cmd", "action", "target", "app", "error"),
+    # overview: the probe outcome on dictation routes (focused class + the
+    # kwin activeEffects list or the probe failure) — no audio, no transcript
+    "deliver": ("sid", "g", "route", "cmd", "action", "target", "app", "error",
+                "overview"),
     "worker_died": ("sid", "error"),
     # energy rescue (HS-76.18): positions and the matched MAP PHRASE only —
     # command text or null, never audio, never user-decoded text

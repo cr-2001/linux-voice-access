@@ -67,7 +67,8 @@ from .stt.engines import (ENGINES, SAMPLE_RATE, get_engine, load_profile,
                           pcm_float, pcm_int16, pin_threads, rss_mib)
 from .text import (PASTE_KEYS, PASTE_KEYS_BY_CLASS, RESTORE_MS,
                    available as paste_available, focused_window_class,
-                   overview_active, parse_chord, paste_text, type_text)
+                   overview_active, parse_chord, paste_text,
+                   probe_status as text_probe_status, type_text)
 from .vad import PAD_S, SegmentBounds, StreamVad, Vad
 
 CAP_S = 15.0   # non-live: Recorder wall-clock cap, same budget as the VAD
@@ -1151,17 +1152,30 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
     def deliver(text: str) -> None:
         cmd = cmap.match(text)
         if cmd is None:
-            if overview_active():
+            # One overview probe per dictation; its outcome (and the focused
+            # window class) land in the debug event, so a field session where
+            # text vanished is diagnosable from events.jsonl alone.
+            ov = overview_active()
+            app = focused_window_class()
+            if ov:
                 # kwin's overview is open: the paste chord never reaches its
                 # search field, keystrokes do — type instead of paste.
-                type_text(text)
-                dbg.event("deliver", route="type")
+                try:
+                    type_text(text)
+                except Exception as e:
+                    dbg.event("deliver", route="type", app=app,
+                              overview=text_probe_status(),
+                              error=f"{e.__class__.__name__}: {e}")
+                    raise
+                dbg.event("deliver", route="type", app=app,
+                          overview=text_probe_status())
                 print(f"voicectl.daemon: typed {len(text)} chars into the open "
                       "overview (kwin effect detected)", file=sys.stderr)
                 return
             paste_text(text, restore_ms=restore_ms, paste_keys=paste_keys,
                        paste_keys_by_class=paste_keys_by_class)
-            dbg.event("deliver", route="paste")
+            dbg.event("deliver", route="paste", app=app,
+                      overview=text_probe_status())
             print(f"voicectl.daemon: pasted {len(text)} chars "
                   f"(clipboard restored after {restore_ms} ms)", file=sys.stderr)
             return

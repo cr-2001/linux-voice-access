@@ -292,23 +292,39 @@ def paste_text(text: str, restore_ms: int = RESTORE_MS,
         _write_selection("primary", primary)
 
 
-# Overview typing route (2026-11-26). While kwin's Overview effect is open the
+# Overview typing route (2026-11-25). While kwin's Overview effect is open the
 # paste chord never lands: the search field lives in kwin's own overlay window
 # (src/plugins/overview/qml/Main.qml), where the Qt shortcut that turns Ctrl+V
 # into a paste does not fire — but keystrokes do, the field is keyboard-focused
 # the moment the overview opens (`focus: enabled`). So dictation while the
-# overview is up is TYPED, character by character, and the overview's live
-# search filtering + Enter activate pick the window. TYPE_DELAY_S keeps kwin's
-# per-character filtering in step with the event queue.
+# overview is up is TYPED, not pasted, via `xdotool type` — XTEST, the same
+# injection every working keys command uses (pynput cannot do it: XSendEvent
+# for characters, and kwin drops synthetic-flagged events; see type_text).
+# TYPE_DELAY_S keeps kwin's per-character filtering in step with the queue.
 TYPE_DELAY_S = 0.012
 
-# The probe: KWin's own DBus object lists the effects KWin reports as running;
-# the overview plugin reports as "overview" (one plugin serves both Overview and
-# Grid View, so one token covers both). Same binary chain as the kde executor.
+# The probe: kwin registers org.kde.kwin.Effects at /Effects (the path its own
+# effects KCM uses, src/kcms/common/effectsmodel.cpp), and the READ-ONLY
+# activeEffects property lists the loaded effects whose isActive() is true —
+# exactly "effects whose show() ran", unlike loadedEffects/listOfEffects which
+# never change while the session runs (source: src/effect/effecthandler.cpp
+# activeEffects()). The overview plugin reports as "overview" (one plugin
+# serves both Overview and Grid View, so one token covers both). Same binary
+# chain as the kde executor. NOTE: org.kde.KWin /KWin has NO effect-state API —
+# the first version of this probe called a method that does not exist
+# (runningEffects), degraded to False, and the field test pasted into the void.
 _OVERVIEW_TOOLS = ("qdbus-qt6", "qdbus6", "qdbus")
-_OVERVIEW_CALL = ("org.kde.KWin", "/KWin", "org.kde.KWin.runningEffects")
+_OVERVIEW_CALL = ("org.kde.KWin", "/Effects", "org.kde.kwin.Effects.activeEffects")
 
 _probe_warned = False  # one stderr note per process, like _focused_warned
+_probe_status = "never probed"  # last probe outcome, for the debug log
+
+
+def probe_status() -> str:
+    """Human-readable outcome of the last overview_active() call (or why it
+    never ran) — lands in every dictation debug event so a field session can
+    be diagnosed from events.jsonl alone."""
+    return _probe_status
 
 
 def overview_active(finder=shutil.which, runner=subprocess.run) -> bool:
@@ -316,11 +332,13 @@ def overview_active(finder=shutil.which, runner=subprocess.run) -> bool:
     — no qdbus binary, no session bus, unknown method, timeout — degrades to
     False (the paste route, the behavior from before this existed) and is
     logged once, never per utterance: a failed probe must not block dictation.
-    `finder`/`runner` are the headless test seam."""
-    global _probe_warned
+    `finder`/`runner` are the headless test seam. Every outcome is recorded
+    in probe_status() for the debug events."""
+    global _probe_warned, _probe_status
 
     def degraded(why: str) -> bool:
-        global _probe_warned
+        global _probe_warned, _probe_status
+        _probe_status = f"probe failed: {why}"
         if not _probe_warned:
             _probe_warned = True
             print(f"voicectl.text: cannot detect the overview ({why}) — dictation "
@@ -337,23 +355,42 @@ def overview_active(finder=shutil.which, runner=subprocess.run) -> bool:
     except Exception as e:
         return degraded(f"qdbus call failed: {e.__class__.__name__}")
     if proc.returncode != 0:
-        return degraded(f"{tool} {_OVERVIEW_CALL[2]} exited {proc.returncode}")
-    return "overview" in proc.stdout.lower()
+        err = " ".join((proc.stderr or "").split())[:160]
+        return degraded(f"{tool} {_OVERVIEW_CALL[1]} {_OVERVIEW_CALL[2]} "
+                        f"exited {proc.returncode}" + (f": {err}" if err else ""))
+    active = " ".join(proc.stdout.split())[:160]
+    on = "overview" in proc.stdout.lower()
+    _probe_status = f"activeEffects=[{active}]" + (" -> overview OPEN" if on
+                                                   else " -> overview closed")
+    return on
 
 
-def type_text(text: str, delay_s: float = TYPE_DELAY_S, controller=None,
-              sleep=time.sleep) -> None:
-    """Type `text` into the focused window with pynput's XTEST backend — the
-    delivery route the overview's search field accepts (keystrokes, not the
-    paste chord). Raises RuntimeError naming what is missing, like
-    paste_text: dictation that did not land must be visible.
-    `controller`/`sleep` are the headless test seam, like _send_chord's."""
-    if controller is None:
-        try:
-            from pynput import keyboard  # lazy: keeps module import headless-clean
-        except ImportError as e:  # no X connection / package missing
-            raise RuntimeError(f"pynput unavailable for typing: {e}") from e
-        controller = keyboard.Controller()
-    for ch in text:
-        controller.type(ch)
-        sleep(delay_s)
+def type_text(text: str, delay_s: float = TYPE_DELAY_S,
+              finder=shutil.which, runner=subprocess.run) -> None:
+    """Type `text` into the focused window with `xdotool type` — XTEST device
+    events, the same injection the working `keys` commands use, which is what
+    kwin's overview accepts.
+
+    pynput is NOT usable here (field-proven, then source-explained): its
+    Xorg backend sends characters through XSendEvent with the send_event flag
+    set (keyboard/_xorg.py `_handle`: XTEST only for keys with a virtual key
+    code, XSendEvent otherwise — done to work around keyboard layouts), and
+    kwin ignores synthetic-flagged events, so every dictated character was
+    silently discarded inside the overview while the very same utterance's
+    "enter" (xdotool key, XTEST) activated the window.
+
+    --clearmodifiers protects the chord state the way the keys executor
+    trusts; --delay keeps the overview's per-character search filtering in
+    step. Raises RuntimeError naming what is missing or failed — dictation
+    that did not land must be visible. `finder`/`runner` are the headless
+    test seam."""
+    if finder("xdotool") is None:
+        raise RuntimeError("xdotool not found — dnf install xdotool; the "
+                           "overview typing route sends it `type`")
+    argv = ["xdotool", "type", "--clearmodifiers", "--delay",
+            str(max(1, int(round(delay_s * 1000)))), "--", text]
+    proc = runner(argv, capture_output=True, text=True, timeout=60.0)
+    if proc.returncode != 0:
+        err = " ".join((proc.stderr or "").split())[:200]
+        raise RuntimeError(f"xdotool type exited {proc.returncode}"
+                           + (f": {err}" if err else ""))

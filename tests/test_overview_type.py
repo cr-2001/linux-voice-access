@@ -11,8 +11,9 @@ This file proves:
   1. overview_active: "overview" in the qdbus output means True; absence, a
      failed call, a non-zero exit and a missing qdbus binary all mean False —
      the probe must never block or crash dictation;
-  2. type_text: every character goes to the controller, in order, with the
-     delay sleep between characters;
+  2. type_text: one `xdotool type` call carrying the whole transcript as a
+     single argv element (XTEST — kwin drops pynput's XSendEvent characters);
+     xdotool failure or absence raises;
   3. deliver routing: map miss + overview open -> typed, never pasted; map
      miss + overview closed -> the pre-existing paste call, byte-identical;
      map hit + overview open -> still the command, never typed;
@@ -46,9 +47,10 @@ MAP = CommandMap(path=Path("/test/commands.toml"), sha256="x", commands=(CMD,))
 
 
 class Proc:
-    def __init__(self, returncode=0, stdout=""):
+    def __init__(self, returncode=0, stdout="", stderr=""):
         self.returncode = returncode
         self.stdout = stdout
+        self.stderr = stderr
 
 
 # --- 1. overview_active probe --------------------------------------------------
@@ -58,22 +60,29 @@ def t_probe():
 
     def runner(argv, **kw):
         calls.append(argv)
-        return Proc(0, "org.kde.KWin\n  runningEffects\n['blur', 'overview']\n")
+        return Proc(0, "blur\noverview\ncontrast\n")
 
     text._probe_warned = False
     check("overview token in output -> True",
           text.overview_active(finder=lambda n: "/usr/bin/qdbus-qt6",
                                runner=runner) is True)
-    check("probe names the runningEffects method",
-          bool(calls) and calls[0][-1] == "org.kde.KWin.runningEffects")
+    check("probe calls activeEffects on /Effects (the only real effect-state API)",
+          bool(calls) and calls[0][1:] == ["org.kde.KWin", "/Effects",
+                                           "org.kde.kwin.Effects.activeEffects"])
+    check("success records the effect list in probe_status",
+          "overview OPEN" in text.probe_status() and "blur" in text.probe_status())
 
     check("other effects only -> False",
           text.overview_active(finder=lambda n: "/usr/bin/qdbus",
                                runner=lambda a, **k: Proc(0, "['blur', 'magiclamp']"))
           is False)
-    check("non-zero exit -> False",
+    def rc1(argv, **kw):
+        return Proc(1, "", "Error: No such object path '/Effects'")
+
+    check("non-zero exit -> False, stderr lands in probe_status",
           text.overview_active(finder=lambda n: "/usr/bin/qdbus",
-                               runner=lambda a, **k: Proc(1, "")) is False)
+                               runner=rc1) is False
+          and "No such object path" in text.probe_status())
 
     def boom(argv, **kw):
         raise subprocess.TimeoutExpired(argv, 1.0)
@@ -91,21 +100,32 @@ def t_probe():
 
 # --- 2. type_text ---------------------------------------------------------------
 
-class Typer:
-    def __init__(self):
-        self.typed: list[str] = []
-
-    def type(self, ch: str) -> None:
-        self.typed.append(ch)
-
-
 def t_type_text():
-    t = Typer()
-    slept: list[float] = []
-    text.type_text("ok 3", controller=t, sleep=slept.append)
-    check("every character typed in order", t.typed == ["o", "k", " ", "3"])
-    check("one delay sleep per character",
-          slept == [text.TYPE_DELAY_S] * 4)
+    calls: list[list] = []
+
+    def runner(argv, **kw):
+        calls.append(argv)
+        return Proc(0, "")
+
+    text.type_text("firefox browser", finder=lambda n: "/usr/bin/xdotool",
+                   runner=runner)
+    check("xdotool type sends the whole transcript as ONE argv element, XTEST",
+          calls == [["xdotool", "type", "--clearmodifiers", "--delay", "12",
+                     "--", "firefox browser"]])
+    try:
+        text.type_text("x", finder=lambda n: "/usr/bin/xdotool",
+                       runner=lambda a, **k: Proc(1, "", "No such window"))
+        raised = False
+    except RuntimeError as e:
+        raised = "No such window" in str(e)
+    check("non-zero xdotool exit raises with stderr", raised)
+    try:
+        text.type_text("x", finder=lambda n: None,
+                       runner=lambda a, **k: None)
+        raised = False
+    except RuntimeError:
+        raised = True
+    check("missing xdotool raises, runner never called", raised and len(calls) == 1)
 
 
 # --- 3. deliver routing ----------------------------------------------------------
