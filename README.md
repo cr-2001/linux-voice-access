@@ -147,7 +147,7 @@ The tray shows the live capture state; its kill switch mutes the mic.
   refuses to start unless its bytes match `grammar/SHA256SUMS`, so every
   edit — aliases included — is reviewed like an outbox script and then
   blessed (`cd grammar && sha256sum commands.toml > SHA256SUMS`). Sample
-  map (36 commands, 46 phrases): page up/down (Konsole-aware) and the
+  map (40 commands, 51 phrases): page up/down (Konsole-aware) and the
   single-word arrows `left`/`right`/`up`/`down` plus `enter` with the aliases
   `hit enter`/`press enter` — `up`/`down` used to be the one-word aliases of
   the page commands and are the arrow keys themselves now (owner ruling
@@ -163,8 +163,11 @@ The tray shows the live capture state; its kill switch mutes the mic.
   desktops `desktop one` … `desktop ten` (number WORDS: vosk transcribes
   digits as words) with `next desktop`/`previous desktop` and their aliases
   `desktop next`/`desktop previous`/`desktop back`, the app chords
-  `save`/`find`/`new tab`, `show overview`, `lock`, and `open console`.
-  No map file = commands off.
+  `save`/`find`/`new tab`, tab switching `previous tab` with the alias
+  `cycle tab` (Ctrl+Tab) / `next tab` (Ctrl+Shift+Tab) — owner-convention
+  pair, the inverse of the browser default, ruled after field drills — and
+  `tab right`/`tab left` (Ctrl+Next/Ctrl+Prior), `show overview`, `lock`, and
+  `open console`. No map file = commands off.
 - **Vosk command gate:** live sessions with a non-empty command map arm a
   second, routing-only decoder. Its grammar is the full command map (every
   `say` and `also` phrase + `[unk]`), it decodes each segment's ±0.5 s
@@ -198,7 +201,7 @@ The tray shows the live capture state; its kill switch mutes the mic.
   2026-11-24, pinned by `tests/test_gate.py`). Vosk silently drops any
   grammar word outside its vocabulary, and such a phrase can then never
   fire: `bench/check_map_vocab.py` names the dead ones after every map
-  change. The live 46-phrase map checks 46/46; the only phrase that ever
+  change. The live 51-phrase map checks 51/51; the only phrase that ever
   died that way was `open konsole`, rephrased to `open console` (owner
   ruling). The
   daemon-side router stays the confirmation gate: only
@@ -235,7 +238,7 @@ The tray shows the live capture state; its kill switch mutes the mic.
   12–18 dB over the floor). Regression fixtures:
   `tests/fixtures/short-words/` (4 VAD-missed "up" windows + a noise-floor
   guard, from `debug-captures/session-20261124T203048`), proof
-  `tests/test_rescue.py`; the live 46-phrase map's guard matrix (noisy 14/14,
+  `tests/test_rescue.py`; the live 51-phrase map's guard matrix (noisy 14/14,
   quiet 10/10, guards 0/2 fired, and a rescued "page down" never decodes as
   the new `down` — the closest wrong phrase sits at 0.615 < 0.7, the
   `volume down` neighbour at 0.600) is

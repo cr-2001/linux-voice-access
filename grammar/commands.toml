@@ -285,6 +285,39 @@ say = "new tab"
 action = "keys"
 target = "Ctrl+t"
 
+# Tab switching. Owner ruling 2026-11-25: "previous tab" = Ctrl+Tab and
+# "next tab" = Ctrl+Shift+Tab — deliberately the inverse of the browser
+# convention; the owner's drill decided the semantics.
+
+[[command]]
+say = "next tab"
+action = "keys"
+target = "Ctrl+Shift+Tab"
+
+[[command]]
+say = "previous tab"
+action = "keys"
+target = "Ctrl+Tab"
+also = ["cycle tab"]
+
+# Same tab switching by tab-bar direction, for the apps where Ctrl+Tab is
+# a no-op and the Konsole convention rules: Ctrl+Next/Ctrl+Prior, the
+# page-entry keysyms. The direction naming is deliberate: "next tab"/
+# "previous tab" and the single words "left"/"right" are already taken,
+# and these are distinct full phrases — the loader rejects exact
+# duplicates only, and the whole-utterance rule keeps "right" and
+# "tab right" apart.
+
+[[command]]
+say = "tab right"
+action = "keys"
+target = "Ctrl+Next"
+
+[[command]]
+say = "tab left"
+action = "keys"
+target = "Ctrl+Prior"
+
 # Session. probe HS-161 — dictation aimed at the lock screen is an
 # open hazard, and this phrase does not close it. Locking by voice is
 # accepted anyway by owner ruling 2026-11-25.
