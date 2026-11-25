@@ -134,6 +134,17 @@ The tray shows the live capture state; its kill switch mutes the mic.
   route and says so once; every dictation debug event carries the probe
   outcome and the focused window class. `tests/test_overview_type.py` covers
   the probe, the typer and the routing.
+- **`open console` never fires while the overview is open (2026-11-25):**
+  the owner in overview says "console" to narrow the search to the consoles
+  already open; the command gate fuzzy-matches the word onto the map phrase
+  `open console` (difflib 0.74 ≥ its 0.7 floor), and opening a new Konsole
+  there killed the overview. So while the probe reports the overview active,
+  the router declines that one command (keyed on action+target `launch` +
+  `konsole`, not on the phrase — a rename must not rearm it) and the
+  worker's command gate declines its phrase match too, sending the utterance
+  to transcription so the spoken word itself lands in the search field.
+  Every other command — the overview toggle, arrows, `enter` — fires normally
+  in overview mode; only this launch is suppressed.
 - **Commands (HS-76.3):** every finished utterance is first matched against
   the command map (`grammar/commands.toml`, default on). The match is exact
   after normalization — the whole utterance must equal a mapped phrase, so a

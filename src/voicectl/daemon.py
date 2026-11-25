@@ -58,7 +58,7 @@ from .capture import Recorder, next_wav, tmpfs_dir
 from .commandgate import UNK, CommandGate
 from .debuglog import DebugLog
 from .denoise import DenoiseStage
-from .grammar import CommandMap, load_map, normalize, resolve_target
+from .grammar import Command, CommandMap, load_map, normalize, resolve_target
 from .rescue import EnergyRescuer, RescueCandidate
 from .ptt import (MODES, Ptt, ptt_dynamic_config, ptt_end_silence_s, ptt_key,
                   ptt_live, ptt_min_speech_duration, ptt_mode, ptt_preroll_s,
@@ -1128,6 +1128,23 @@ def commands_rescue_config(config_path: Path | None = None) -> tuple[bool, float
                                RESCUE_MIN_SNR_RANGE[1]))
 
 
+# The one command suppressed while the overview is open (owner ruling
+# 2026-11-25): field bug — "console" said to narrow the overview search was
+# fuzzy-matched by the command gate (difflib 0.737 >= FUZZY_RATIO 0.7) onto
+# the map phrase "open console"; the router launched a new Konsole and the
+# overview died. Keyed on action+target, not on the phrase: map entries have
+# no ids, a phrase rename must not silently rearm the launch, and every
+# alias of the entry inherits the decline through the Command it matches.
+_CONSOLE_LAUNCH = ("launch", "konsole")
+
+
+def _opens_new_console(cmd: Command) -> bool:
+    """True for the map entry that launches a Konsole window. Every other
+    command — the overview toggle above all, and navigation — fires normally
+    while the overview is open (ruling 2026-11-25)."""
+    return (cmd.action, cmd.target) == _CONSOLE_LAUNCH
+
+
 def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                  paste_keys_by_class: dict[str, str],
                  dbg: DebugLog | None = None) -> Callable[[str], None]:
@@ -1136,7 +1153,9 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
     character by character while kwin's overview effect is open (its search
     field takes keystrokes, not the paste chord). The pre-router behavior,
     reached whenever the map misses (which is normal: an empty map matches
-    nothing).
+    nothing). One exception (ruling 2026-11-25): while the overview is open
+    the Konsole launch never fires — the utterance takes the dictation route
+    and types itself into the overview's search field.
 
     A command that matched but failed to execute logs loudly and consumes
     the utterance: no emit-sink fallback (the raised-then-emitted path is
@@ -1151,11 +1170,29 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
 
     def deliver(text: str) -> None:
         cmd = cmap.match(text)
-        if cmd is None:
-            # One overview probe per dictation; its outcome (and the focused
-            # window class) land in the debug event, so a field session where
-            # text vanished is diagnosable from events.jsonl alone.
+        ov: bool | None = None
+        if cmd is not None and _opens_new_console(cmd):
+            # Ruling 2026-11-25: a new Konsole must never open on top of the
+            # open overview — decline the match and let the dictation route
+            # below type the utterance into the overview's search field. The
+            # probe runs for this one command only; every other command
+            # (overview toggle, navigation, ...) never pays for it.
             ov = overview_active()
+            if ov:
+                dbg.event("deliver", route="command_declined", cmd=cmd.raw,
+                          action=cmd.action, target=cmd.target,
+                          overview=text_probe_status())
+                print(f"voicectl.daemon: overview open — command {cmd.raw!r} "
+                      "declined, dictated to the search field instead",
+                      file=sys.stderr)
+                cmd = None
+        if cmd is None:
+            # One overview probe per dictation (the console decline above
+            # reuses its outcome); it and the focused window class land in
+            # the debug event, so a field session where text vanished is
+            # diagnosable from events.jsonl alone.
+            if ov is None:
+                ov = overview_active()
             app = focused_window_class()
             if ov:
                 # kwin's overview is open: the paste chord never reaches its
@@ -1299,6 +1336,26 @@ def make_command_gate(profile, cmap: CommandMap) -> CommandGate | None:
         return None
 
 
+def make_gate_match(cmap: CommandMap) -> Callable[[str], bool]:
+    """The worker's command-lane predicate (LiveSession.gate_match): True
+    when the gate's text is a map phrase, which the worker then delivers.
+
+    The console command is declined while the overview is open (ruling
+    2026-11-25) HERE, not only in deliver: a declined gate hit sends the
+    segment on to the transcription engine, so the overview's search field
+    receives the utterance as heard ("console") instead of the gate's
+    phrase-substituted near-string ("open console", which the gate returns
+    for any decode it scores onto the map phrase). The probe runs only when
+    the matched entry is the console launch, so no other command pays for
+    it."""
+    def gate_match(text: str) -> bool:
+        cmd = cmap.match(text)
+        if cmd is not None and _opens_new_console(cmd) and overview_active():
+            return False
+        return cmd is not None
+    return gate_match
+
+
 def run(args) -> int:
     """Start every resident piece, then wait for a trigger or a signal."""
     profile = load_profile(args.config)
@@ -1437,14 +1494,15 @@ def run(args) -> int:
     # vosk command gate (README §Commands; make_command_gate, evidence
     # bench/results/gate-tune-2026-11-24.md): armed only when the map has
     # commands. Vosk decides ROUTING only, and cmap.match stays the
-    # confirmation predicate on the matched phrase (defense in depth).
+    # confirmation predicate on the matched phrase (defense in depth) —
+    # except the console command while the overview is open (make_gate_match,
+    # ruling 2026-11-25).
     gate = None
     gate_match = None
     if args.live and cmap.commands:
         gate = make_command_gate(profile, cmap)
         if gate is not None:
-            def gate_match(text: str) -> bool:
-                return cmap.match(text) is not None
+            gate_match = make_gate_match(cmap)
     live = (LiveSession(set_state=set_state, engine=eng, paste=do_paste,
                         emit=emit_transcript, end_silence_s=args.end_silence_s,
                         vad_threshold=getattr(args, "vad_threshold", 0.5),
