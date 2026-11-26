@@ -60,7 +60,11 @@ in-process behind the `transcribe` boundary (B1 measured 1 s cold — no subproc
    Konsole `Shift+Prior` vs browser `Prior`), `text` (clipboard via the
    session-specific tool — xclip on X11, wl-copy ≥ 2.3 on Wayland, chosen once
    at startup and logged — plus one synthetic paste
-   chord, resolved per app by the focused window's WM_CLASS — terminals swallow
+   chord, resolved per app by the focused window's app identity (VS-36): the
+   `voicectl-identity` KWin script pushes KWin's own id on every activation —
+   lower-cased WM_CLASS class on X11, app_id on Wayland — and tables resolve
+   exact-id-then-reverse-DNS-short-name, so one entry `konsole` hits on both
+   stacks — terminals swallow
    Ctrl+V, so the built-in table maps Konsole to Ctrl+Shift+V — plus clipboard
    save/restore; on the uinput backend the chord itself rides the virtual
    keyboard, so dictation is compositor-agnostic end to end),
@@ -202,3 +206,32 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   (owner ruling: acceptance = X11 no-regression; Wayland bugs get filed at
   cutover). Wayland app-identity (WM_CLASS via xprop is dead there) moved to
   VS-36.
+- 2026-11-26: VS-36 app identity shipped — per-app key tables (paste chords,
+  per-app command targets) now resolve against a PUSHED window identity, one
+  mechanism on kwin_x11 and kwin_wayland. The DBus pull an earlier plan
+  assumed never existed: `org.kde.KWin /KWin` has no active-window method or
+  signal in any release — both questions source-verified against KWin v6.5.0
+  and committed as evidence (`docs/research/kwin-identity-api.md` §Q1-Q2,
+  `docs/research/kwin-push-mechanisms.md` §1.4, §5). Push mechanism: the
+  daemon self-installs the `voicectl-identity` KWin JS package into
+  `~/.local/share/kwin/scripts/` and enables it via
+  `kwriteconfig6 --file kwinrc --group Plugins --key
+  "voicectl-identityEnabled" true` (group/key casing pinned at
+  scripting.cpp:709,720 v6.5.0), then pokes `org.kde.KWin /KWin reconfigure`;
+  on `workspace.windowActivated` the script pushes
+  `desktopFileName || resourceClass` via `callDBus` to
+  `org.voicectl.Identity /Identity org.voicectl.Identity.Set(s)`, which the
+  daemon owns (dbus-fast; a silent-drop asyncCall, so a dead daemon costs
+  nothing and the next activation re-pushes). Owner rulings: deployment
+  option 1 — self-install at startup, no manual step, with
+  `install-kwin-script` / `uninstall-kwin-script` CLI subcommands;
+  dbus-fast approved as the one new dependency; keep-last — a null activation
+  or an empty Set never clears the cached identity. `python-xlib`'s
+  focused_window_class is deleted (X11-only pull); the name now returns the
+  cached lower-cased push, so Konsole still matches its chord on X11 (exact
+  WM_CLASS class) and on Wayland (app_id short name). KWin (re)start: a
+  NameOwnerChanged watch clears the cache and re-verifies the install —
+  KWin reloads the enabled script itself (configChanged -> Scripting::start,
+  scripting.cpp:637). Proof: `tests/test_identity.py` (units + a
+  dbus-run-session transport test that reads the four callDBus literals from
+  the JS asset and issues exactly that call; asset/contract drift fails it).

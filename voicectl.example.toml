@@ -81,11 +81,15 @@ threads = 4
 # (voicectl.text.RESTORE_MS); override per run with `--restore-ms`.
 # restore_ms = 750
 
-# Paste chord (HS-76.6, VS-32). The `text` executor pastes by writing the
-# text to the clipboard and synthesizing this key chord, picking per app:
-# the focused window's WM_CLASS
-# class (second field of `xprop WM_CLASS`, click the window, lower-cased) is
-# looked up in [exec.paste_keys_by_class]; no entry -> paste_keys.
+# Paste chord (HS-76.6, VS-32, VS-36). The `text` executor pastes by writing
+# the text to the clipboard and synthesizing this key chord, picking per app:
+# the focused window's app identity is looked up in
+# [exec.paste_keys_by_class]; no entry -> paste_keys. The identity is KWin's
+# (lower-cased), PUSHED by the voicectl-identity script the daemon
+# self-installs at startup (`install-kwin-script` / `uninstall-kwin-script`
+# manage it by hand): the X11 WM_CLASS class, or the Wayland app_id's short
+# name / exe basename — so `konsole` keeps matching on both stacks, and an
+# app_id like org.kde.konsole resolves to the same entry.
 # Terminals are the reason this exists: Konsole ignores Ctrl+V (it pastes with
 # Ctrl+Shift+V; in a shell Ctrl+V is readline quoted-insert), so dictation
 # silently vanished into Konsole. Built-in defaults: paste_keys = "ctrl+v"

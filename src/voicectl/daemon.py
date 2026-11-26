@@ -71,6 +71,7 @@ import numpy as np  # frame bytes -> DenoiseStage int16 arrays; denoise.py
                     # (imported below) is a numpy module anyway
 
 from . import executors
+from . import identity, kwinscript
 from .capture import Recorder, next_wav, tmpfs_dir
 from .commandgate import UNK, CommandGate
 from .debuglog import DebugLog
@@ -1773,6 +1774,40 @@ def run(args) -> int:
     else:
         print(f"voicectl.daemon: clipboard: {clipboard} ({session_type})",
               file=sys.stderr)
+    # App identity (VS-36): every per-app key table (paste chords, per-app
+    # command targets) resolves against the focused window's identity, and
+    # that identity ARRIVES ON ITS OWN: the voicectl-identity KWin script
+    # pushes it over the session bus on every activation — one mechanism on
+    # kwin_x11 and kwin_wayland (python-xlib's X11-only query is gone). The
+    # daemon self-installs the script + kwinrc enable key (owner ruling
+    # 2026-11-26, deployment option 1), then owns org.voicectl.Identity to
+    # receive the pushes. Nothing here is startup-fatal: identity problems
+    # land as one visible line, and the routes fall back to default chords.
+    ident_status = kwinscript.ensure_installed(kwinscript.ASSETS_DIR)
+    if ident_status.startswith("disabled"):
+        print(f"voicectl.daemon: identity: {ident_status} — per-app keys "
+              "unavailable, default chords until KWin is reachable",
+              file=sys.stderr)
+        ident_svc = None
+    else:
+        print(f"voicectl.daemon: identity: kwinscript {ident_status}",
+              file=sys.stderr)
+
+        def on_kwin_restart() -> None:
+            """KWin (re)started (NameOwnerChanged): the pushed identity is
+            stale — clear it. The script itself needs no re-injection: KWin
+            auto-loads kwinrc-enabled scripts on start (scripting.cpp:637,
+            709-721), so re-verifying the install covers the rest."""
+            identity.clear()
+            status = kwinscript.ensure_installed(kwinscript.ASSETS_DIR)
+            print(f"voicectl.daemon: identity: KWin (re)started — cache "
+                  f"cleared, kwinscript {status}", file=sys.stderr)
+
+        ident_svc = identity.Service(on_kwin_restart=on_kwin_restart)
+        ident_err = ident_svc.start()
+        if ident_err:
+            print(f"voicectl.daemon: identity: {ident_err}", file=sys.stderr)
+            ident_svc = None
     # Debug capture (HS-76.8): off unless [debug].enabled or --debug. The
     # object always exists; disabled means every call site is a no-op and
     # no directory is ever created.
@@ -2079,11 +2114,28 @@ def run(args) -> int:
         if tray is not None:
             tray.stop()
         lock.stop()  # VS-13: the lock poller is a resident piece like the rest
+        if ident_svc is not None:  # VS-36: the bus name goes back cleanly,
+            ident_svc.stop()       # so the next daemon instance can own it
         if keyboard is not None:  # VS-14: the uinput device goes with the daemon
             keyboard.close()
         eng = None  # last reference; the process exits next and frees the model
         print("voicectl.daemon: stopped", file=sys.stderr)
     return 0
+
+
+def kwinscript_cli(command: str) -> int:
+    """Human-facing output for the install-kwin-script / uninstall-kwin-script
+    subcommands (VS-36). Same code path as the daemon's startup self-install;
+    exit 0 only on a real (re)load/unchanged/removal, 1 when disabled."""
+    if command == "install-kwin-script":
+        status = kwinscript.ensure_installed(kwinscript.ASSETS_DIR)
+        print(f"voicectl.daemon: kwinscript {status} — package "
+              f"{kwinscript.package_dir()}, kwinrc [{kwinscript.KWINRC_GROUP}]"
+              f".{kwinscript.KWINRC_KEY}")
+    else:
+        status = kwinscript.uninstall()
+        print(f"voicectl.daemon: kwinscript {status}")
+    return 1 if status.startswith("disabled") else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2113,7 +2165,21 @@ def main(argv: list[str] | None = None) -> int:
                          "debug-captures/ until deleted by hand "
                          "(default: [debug].enabled, root overridable via "
                          "VOICECTL_DEBUG_DIR)")
+    # Identity-script maintenance (VS-36): the daemon self-installs the
+    # voicectl-identity KWin script at every startup, so these subcommands
+    # exist for uninstall (and for seeing the install's verdict by hand).
+    sub = ap.add_subparsers(dest="command")
+    sub.add_parser("install-kwin-script",
+                   help="install/refresh the voicectl-identity KWin script "
+                        "and its kwinrc enable key (the daemon runs this "
+                        "itself at startup)")
+    sub.add_parser("uninstall-kwin-script",
+                   help="unload the voicectl-identity KWin script, delete "
+                        "its kwinrc key and remove its files")
     args = ap.parse_args(argv)
+
+    if args.command in ("install-kwin-script", "uninstall-kwin-script"):
+        return kwinscript_cli(args.command)
 
     try:
         args.key = args.key or ptt_key(args.config)

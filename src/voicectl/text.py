@@ -9,10 +9,13 @@ restore_ms, then put the saved selections back. Save/restore is a safety
 invariant: dictation must not silently eat what the user copied earlier.
 
 The chord is per-app (HS-76.6): terminals ignore Ctrl+V (Konsole pastes with
-Ctrl+Shift+V; in a shell Ctrl+V is readline quoted-insert), so the class half
-of the focused window's WM_CLASS picks an override from paste_keys_by_class
-— else the global paste_keys. Defaults ship built-in; `[exec]` in
-voicectl.toml configures both.
+Ctrl+Shift+V; in a shell Ctrl+V is readline quoted-insert), so the focused
+window's app identity picks an override from paste_keys_by_class — else the
+global paste_keys. Since VS-36 that identity is PUSHED by a KWin script
+(voicectl.identity), the one implementation on both stacks: it is the lower-
+cased WM_CLASS class on X11 and the app_id (resolved to its short name) on
+Wayland, so `konsole` matches in both worlds. Defaults ship built-in;
+`[exec]` in voicectl.toml configures both.
 
 Only CLIPBOARD is written, because the paste chords paste CLIPBOARD. PRIMARY
 (middle-click) is only ever read and restored: an app may claim PRIMARY while
@@ -44,11 +47,14 @@ import subprocess
 import sys
 import time
 
+from . import identity
+
 RESTORE_MS = 750  # chord -> selection restore; the app must fetch first
 _CLIPBOARD_TIMEOUT_S = 3.0  # a wedged selection owner must not wedge us
 
 # Paste chord (HS-76.6). Global default + built-in per-app overrides keyed by
-# the WM_CLASS *class* (second field of `xprop WM_CLASS`, lower-cased). Konsole
+# the focused app's identity (VS-36, voicectl.identity): KWin's lower-cased
+# id — the WM_CLASS class on X11, the app_id short name on Wayland. Konsole
 # is seeded from the B2-acceptance diagnosis: Ctrl+V is unmapped there, so a
 # dictation paste silently vanished; unknown apps keep the Ctrl+V default.
 PASTE_KEYS = "ctrl+v"
@@ -102,13 +108,15 @@ def parse_chord(spec: str) -> tuple[tuple[str, ...], str]:
 def chord_for_app(app_class: str | None,
                   paste_keys: str = PASTE_KEYS,
                   paste_keys_by_class: dict[str, str] = PASTE_KEYS_BY_CLASS) -> str:
-    """The chord for the focused app: per-class override if its WM_CLASS class
-    is in the table, else the global default. Matching is lower-case both
-    ways; an app whose class is unknown gets the default, never a guess."""
-    if app_class:
-        hit = paste_keys_by_class.get(app_class.lower())
-        if hit:
-            return hit
+    """The chord for the focused app: per-identity override if the focused
+    app's identity (VS-36: KWin's pushed id — WM_CLASS class on X11, app_id
+    on Wayland) is in the table, else the global default. identity.match
+    tries the exact lower-cased id then the reverse-DNS short name, so the
+    built-in `konsole` seed keeps matching on both stacks; an unknown app
+    gets the default, never a guess."""
+    hit = identity.match(paste_keys_by_class, app_class)
+    if hit:
+        return hit[0]
     return paste_keys
 
 
@@ -116,58 +124,28 @@ _focused_warned = False  # one stderr note per process, not one per utterance
 
 
 def focused_window_class() -> str | None:
-    """WM_CLASS class (lower-cased) of the window that would receive the
-    synthetic chord, or None when it cannot be determined. Queried live at
-    every paste because focus moves between utterances; python-xlib is used
-    because pynput already depends on it — no new host package.
+    """The identity (VS-36, the name kept for its call sites) of the window
+    that would receive the synthetic chord, or None when nothing is known.
 
-    Tries X input focus first (exactly what XTEST feeds), then
-    _NET_ACTIVE_WINDOW (the WM's answer; covers edge cases where the focus
-    window is an input-only frame without WM_CLASS semantics we want). Never
-    raises: a failed query degrades to the global default chord, which is
-    right for the majority of apps, and says so once."""
+    Not a query anymore: the voicectl-identity KWin script pushes the focused
+    window's id to the daemon on every activation (one mechanism, X11 and
+    Wayland — python-xlib was the X11-only half this replaced), and this
+    returns the cached push, lower-cased. Keep-last (owner ruling
+    2026-11-26): focus leaving the workspace keeps the previous identity.
+    None means no push has arrived at all — a box without KWin, the daemon
+    running before KWin, or the script not loaded — and that is exactly when
+    the once-logged note below belongs on stderr: the paste route then uses
+    the global default chord for every app."""
     global _focused_warned
-
-    def degraded(why: str) -> None:
-        global _focused_warned
-        if not _focused_warned:
-            _focused_warned = True
-            print(f"voicectl.text: cannot read the focused window class ({why}) — "
-                  "using the default paste chord for every app "
-                  "(logged once per run)", file=sys.stderr)
-
-    try:
-        from Xlib import X, display  # lazy: headless import purity, like pynput
-    except ImportError:
-        degraded("python-xlib not installed")
-        return None
-    try:
-        d = display.Display()
-    except Exception as e:
-        degraded(f"no X connection: {e.__class__.__name__}")
-        return None
-    try:
-        wm_class = None
-        try:
-            wm_class = d.get_input_focus().focus.get_wm_class()
-        except Exception:
-            pass  # PointerRoot (no focus window) or an error event from X
-        if wm_class is None:
-            try:
-                atom = d.intern_atom("_NET_ACTIVE_WINDOW")
-                prop = d.screen().root.get_full_property(atom, X.AnyPropertyType)
-                if prop and len(prop.value):
-                    win = d.create_resource_object("window", prop.value[0])
-                    wm_class = win.get_wm_class()
-            except Exception:
-                pass
-        if wm_class is None:
-            degraded("focused window has no WM_CLASS")
-            return None
-        return wm_class[1].lower()
-    except Exception as e:
-        degraded(f"X query failed: {e.__class__.__name__}")
-        return None
+    ident = identity.get()
+    if ident is None and not _focused_warned:
+        _focused_warned = True
+        print("voicectl.text: no window identity from KWin (no push received — "
+              "is the voicectl-identity script installed and is the daemon "
+              "listening?) — per-app paste keys are unavailable, using the "
+              "default paste chord for every app (logged once per run)",
+              file=sys.stderr)
+    return ident
 
 
 # Clipboard backend (VS-32): X11 owns selections through xclip, Wayland

@@ -9,9 +9,9 @@ locked, and neither is trusted alone:
   1. ``loginctl show-session auto -p LockedHint --value`` — logind's own answer,
      read ONCE PER SECOND on a background thread so the delivery path never
      waits on a subprocess (the cached value is what everything else reads);
-  2. the WM_CLASS of the focused window (``text.focused_window_class()``,
-     queried per utterance) — when the locker itself has focus,
-     ``kscreenlocker_greet``, no injection may be sent.
+  2. the focused window's app identity (``text.focused_window_class()``,
+     VS-36: pushed by the voicectl-identity KWin script) — when the locker
+     itself has focus, ``kscreenlocker_greet``, no injection may be sent.
 
 The two can disagree: the locker is up while logind still says unlocked (the
 lock lands a moment later), or logind says locked while focus is on a normal
@@ -37,8 +37,21 @@ import threading
 import time
 from typing import Callable
 
-# KScreen's lock window, lower-cased like focused_window_class() returns.
+from . import identity
+
+# KScreen's lock window. Compared through identity.short_name (VS-36), so any
+# form KWin forwards matches: the X11 WM_CLASS class ("kscreenlocker_greet"),
+# or a Wayland-style id whose short name is the same
+# ("org.kde.kscreenlocker_greet(.desktop)"). An exact compare here would
+# classify an unrecognized locker as a "concrete other window" — the ONE
+# identity miss that must never open the gate.
 LOCKER_WM_CLASS = "kscreenlocker_greet"
+
+
+def _is_locker(wm_class: str | None) -> bool:
+    """False for None (identity unknown) — unknown is never locker-proof."""
+    return (wm_class is not None
+            and identity.short_name(wm_class) == LOCKER_WM_CLASS)
 
 # One poll per second: the guard has to notice a lock well inside a held-press
 # dictation session, and a loginctl query is cheap enough not to matter there —
@@ -244,13 +257,13 @@ def delivery_allowed(gate: LockGate,
     could not be determined); this helper makes no queries of its own, so the
     delivery path pays at most one X round-trip per utterance."""
     poll = gate.is_locked()
-    concrete_other = (wm_class is not None and wm_class != LOCKER_WM_CLASS)
+    concrete_other = (wm_class is not None and not _is_locker(wm_class))
     if poll is True and concrete_other:
         gate.log(f"lock guard disagrees: loginctl says locked, focused window "
                  f"class is {wm_class!r} — refusing (poll=True, "
                  f"wm_class={wm_class!r})")
         return False, "locked-disagree"
-    if poll is False and wm_class == LOCKER_WM_CLASS:
+    if poll is False and _is_locker(wm_class):
         gate.log(f"lock guard disagrees: loginctl says unlocked, focused window "
                  f"class is {LOCKER_WM_CLASS!r} (the locker) — refusing "
                  "(poll=False, "
@@ -258,7 +271,7 @@ def delivery_allowed(gate: LockGate,
         return False, "locked-disagree"
     if poll is True:
         return False, "locked-poll"
-    if wm_class == LOCKER_WM_CLASS:
+    if _is_locker(wm_class):
         return False, "locked-window"
     if concrete_other:
         # A concrete, non-locker window: unlocked per the poll, or positive

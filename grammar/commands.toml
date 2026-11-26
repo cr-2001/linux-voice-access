@@ -11,8 +11,9 @@
 # Matching is EXACT after normalization (casefold, punctuation dropped,
 # whitespace collapsed): the phrase must be the whole utterance, or the
 # utterance stays dictation. `also` aliases are phrases too — same rule,
-# same command. `in` keys are WM_CLASS classes lower-cased
-# (second field of `xprop WM_CLASS`); resolve_target picks them per app.
+# same command. `in` keys are the focused app's identity, lower-cased
+# (VS-36: WM_CLASS class on X11, KWin app_id short name on Wayland);
+# resolve_target picks them per app.
 
 version = 1
 

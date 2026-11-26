@@ -506,6 +506,14 @@ def t_delivery_allowed_table():
         (unknown, None, False, "locked-unknown"),
         (unknown, LOCKER_WM_CLASS, False, "locked-window"),
         (unknown, "konsole", True, ""),  # positive unlock
+        # VS-36: the pushed identity may arrive in Wayland/id form; every
+        # locker form must still be recognized as the locker (short-name
+        # compare) — an unrecognized locker is the identity miss that must
+        # never read as "concrete other window".
+        (locked, "org.kde.kscreenlocker_greet.desktop", False, "locked-poll"),
+        (unlocked, "org.kde.kscreenlocker_greet", False, "locked-disagree"),
+        (unknown, "org.kde.kscreenlocker_greet.desktop", False,
+         "locked-window"),
     ]
     for g, app, allowed, reason in cases:
         got = delivery_allowed(g, app)
