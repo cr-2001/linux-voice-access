@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@owner'
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T16:25:00Z'
+updated_date: '2026-11-26T18:53:00Z'
 labels:
   - stt
   - h
@@ -49,6 +49,8 @@ Migrated from probe HS-77.2 2026-11-25 (plan HS-176). Original created 2026-11-0
 
 <!-- SECTION:NOTES:BEGIN -->
 Split from HS-77 2026-11-08.
+
+Wayland weight added 2026-11-26 (decision-6): on Wayland the pedal is the ONLY press+release activation source that needs no new permission (joystick-class evdev nodes already carry uaccess from upstream 70-uaccess.rules) - bound-shortcut activation (new m-0 card) covers toggle mode only. If hold-style push-to-talk is to survive the Wayland migration, this purchase decision is the path.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

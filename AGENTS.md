@@ -28,9 +28,11 @@ carries its origin id as a `from-HS-<id>` label.
 ## Working style
 
 - **Default input mode is voice detection** (`[ptt].mode = "toggle"`: one press arms
-  the mic, VAD segments each utterance, a second press disarms) — NOT push-to-talk
-  (`hold`). Tests, docs and bug triage assume voice detection as the default but must also
-  account for the push to talk option.
+  the mic, VAD segments each utterance, a second press disarms). Push-to-talk (`hold`)
+  is DEPRECATED — decision-7 retires it entirely at the end of the Wayland migration
+  (toggle-only end state; Windows VA and macOS Voice Control set that parity model).
+  Tests, docs and bug triage assume voice detection only; do not add new
+  push-to-talk behavior — the retirement card tracks removal of what remains.
 - Bench-first: engine/routing decisions require on-box numbers (`bench/`), not leaderboards.
 - Boring design: stdlib-first Python 3.14, single daemon process, TOML config, no frameworks.
 - Every command-map change is reviewable like an outbox script (diff + rationale).

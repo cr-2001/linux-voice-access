@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T16:25:00Z'
+updated_date: '2026-11-26T19:04:00Z'
 labels:
   - stt
   - commands
@@ -38,3 +38,9 @@ Migrated from probe HS-76.19 2026-11-25 (plan HS-176). Original created 2026-11-
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Scope cross-ref 2026-11-26 (decision-7): push-to-talk hold is retired at migration end (retirement card under m-0, sequenced after VS-33). The held_s/released_by event fields this card audits will either retire or be redefined for toggle sessions; the retirement card must update this card before closing - if this audit has not started by then, re-scope it to toggle-session timing only.
+<!-- SECTION:NOTES:END -->

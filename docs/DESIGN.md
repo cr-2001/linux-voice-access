@@ -21,8 +21,10 @@ in-process behind the `transcribe` boundary (B1 measured 1 s cold — no subproc
 
 1. **Wake:** **toggle — voice detection** (the DEFAULT trigger, owner ruling
    2026-11-26: passive Xlib/pynput listener; one press arms, Silero VAD gates
-   each utterance, a second press disarms) · **hold** (push-to-talk:
-   press/release) · **hot-mic** (parked design idea, quiet room): mic live,
+   each utterance, a second press disarms) · ~~**hold** (push-to-talk:
+   press/release)~~ **deprecated 2026-11-26 (decision-7): removed at the end
+   of the Wayland migration; end state is toggle-only** · **hot-mic**
+   (parked design idea, quiet room): mic live,
    Silero VAD v5 gates utterances (≈0.8 s trailing silence, 60 s cap);
    dictation behind a spoken wake prefix; commands matched on the grammar lane.
 2. **Capture:** `pw-record` → 16 kHz mono s16le. Non-live: tmpfs wav, hard caps,
@@ -149,3 +151,23 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   plumbing, and the whisper `initial_prompt` call are removed; no echo filter ships
   (engine-specific output guards rejected); whisper stays registered prompt-free;
   VS-10 obsoleted. B4 reduces to streaming partials.
+- 2026-11-26: Wayland migration rulings (decision-6, owner): key injection =
+  uinput under a single `uaccess` udev rule (seat-scoped write door only; no
+  `input` group, no evdev keyboard read; installer `scripts/install-uinput-rule.sh`);
+  activation = KDE-bound Pause shortcut → voicectl toggle entry (press-only;
+  hold-mode lives with the B5 pedal — no Plasma 6 shortcut API reports key
+  release); clipboard = runtime per-stack backend (`XDG_SESSION_TYPE`: xclip vs
+  wl-copy ≥ 2.3.0); screen capture (ScreenShot2/OCR targeting tier) dropped
+  from the plan — no-a11y apps unsupported. Cards: keys backend on VS-14,
+  new m-0 clipboard-switch and bound-activation cards.
+- 2026-11-26: Push-to-talk (`hold`) retired by owner ruling (decision-7):
+  the gap audits show neither Windows Voice Access nor macOS Voice Control
+  offers hold — toggle is the parity model — and no Plasma 6 shortcut can
+  carry release anyway (decision-6). Migration end state = toggle-only; a
+  retirement card runs FIRST in the migration (owner ordering — it shrinks
+  the single-mode surface for the bound-activation card; toggle-on-X11
+  survives via pynput, so removal never strands the stack) and removes the
+  hold paths from config/docs/code; historical cards and research records
+  keep their wording. A hotword wake lane (Windows-VA sleep-state style)
+  added as a separate optional card — its always-open mic conflicts with
+  privacy invariant #3, so it carries an invariant-amendment precondition.
