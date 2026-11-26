@@ -57,10 +57,14 @@ in-process behind the `transcribe` boundary (B1 measured 1 s cold — no subproc
 5. **Router:** exact-phrase match against versioned, sha256-audited TOML map
    (`grammar/`); match → named action; no match → dictation path. No LLM in execution.
 6. **Executors (X11, zero privilege):** `keys` (xdotool; **per-app-class keymaps** —
-   Konsole `Shift+Prior` vs browser `Prior`), `text` (xclip + one synthetic paste
+   Konsole `Shift+Prior` vs browser `Prior`), `text` (clipboard via the
+   session-specific tool — xclip on X11, wl-copy ≥ 2.3 on Wayland, chosen once
+   at startup and logged — plus one synthetic paste
    chord, resolved per app by the focused window's WM_CLASS — terminals swallow
    Ctrl+V, so the built-in table maps Konsole to Ctrl+Shift+V — plus clipboard
-   save/restore), `kde` (kglobalaccel `invokeShortcut` via qdbus6/qdbus,
+   save/restore; on the uinput backend the chord itself rides the virtual
+   keyboard, so dictation is compositor-agnostic end to end),
+   `kde` (kglobalaccel `invokeShortcut` via qdbus6/qdbus,
    component+internal-name addressing), `launch` (`systemd-run --user`).
    `[delivery].backend = "xdotool" | "uinput"` switches the `keys` door:
    uinput (`src/voicectl/uinput.py`, stdlib ctypes) injects through a virtual
@@ -185,3 +189,16 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   the Wayland cutover. The `keys` executor routes the per-app-resolved chord
   through the selected backend; `kde`/`launch` never touch it. No python-evdev
   dependency (host install unverified; stdlib-first).
+- 2026-11-26: VS-32 clipboard seam shipped — the dictation clipboard tool is
+  chosen once at startup from `XDG_SESSION_TYPE` (`clipboard_tool()`: x11 ->
+  xclip, wayland -> wl-copy >= 2.3.0 else the paste route is DISABLED with a
+  visible install message, unknown -> xclip + warning) and named in one
+  startup line. wl backend: `wl-paste -n` / `wl-copy -t text/plain` (`-p`
+  for PRIMARY, keeping the save/restore invariant; wl-copy's default
+  both-selections write is documented in `_wl_argv`). With the uinput backend
+  the paste chord and overview typing ride the VS-14 virtual keyboard
+  (`send_chord`, `type_text` with honest unicode skip counts) — pynput and
+  `xdotool type` stay the X11 paths, unchanged. No Wayland live drill
+  (owner ruling: acceptance = X11 no-regression; Wayland bugs get filed at
+  cutover). Wayland app-identity (WM_CLASS via xprop is dead there) moved to
+  VS-36.

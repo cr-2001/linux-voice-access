@@ -81,8 +81,9 @@ threads = 4
 # (voicectl.text.RESTORE_MS); override per run with `--restore-ms`.
 # restore_ms = 750
 
-# Paste chord (HS-76.6). The `text` executor pastes by synthesizing this key
-# chord with pynput/XTEST, picking per app: the focused window's WM_CLASS
+# Paste chord (HS-76.6, VS-32). The `text` executor pastes by writing the
+# text to the clipboard and synthesizing this key chord, picking per app:
+# the focused window's WM_CLASS
 # class (second field of `xprop WM_CLASS`, click the window, lower-cased) is
 # looked up in [exec.paste_keys_by_class]; no entry -> paste_keys.
 # Terminals are the reason this exists: Konsole ignores Ctrl+V (it pastes with
@@ -121,6 +122,14 @@ threads = 4
 # keeps voice from typing into the lock screen, and it matters MORE on this
 # backend, not less. An unknown value fails at startup.
 # backend = "xdotool"
+
+# Clipboard (VS-32): no config key — the daemon picks the dictation
+# clipboard tool at startup from XDG_SESSION_TYPE and logs the choice:
+# xclip on x11, wl-copy (>= 2.3.0, dnf install wl-clipboard) on Wayland;
+# an old or missing wl-copy disables the paste route VISIBLY, unknown
+# session types default to xclip with a warning. With backend = "uinput"
+# the paste chord itself rides the virtual keyboard too, so the whole
+# dictation route works on Wayland.
 
 # Debug capture (HS-76.8): off by default. When on (--debug or enabled),
 # every session writes under debug-captures/ (root override:

@@ -28,12 +28,31 @@ Proven:
   6. exec_paste_keys: defaults, documented merge over the built-ins with
      lower-cased keys, non-table and bad chords raise ValueError naming
      the key — a startup failure, not a silent default.
+
+VS-32 additions (everything above the divider stays untouched):
+
+  7. clipboard_tool: the full session-type/version decision table, the
+     disabled gate's message wording, the unknown-session warning,
+  8. available() per backend: wl-copy needs the binary but no DISPLAY,
+     missing wl-copy names the package, 'disabled' answers for itself,
+  9. the wl backend's exact argv and exit-code semantics through the same
+     fake-Popen seam style (read exits 1 -> None; write argv exactly
+     ['wl-copy', '-t', 'text/plain'] with the payload on stdin; a failing
+     wl-copy write raises naming wl-copy; PRIMARY gets -p),
+ 10. default-arg paste_text still produces byte-identical xclip argv and
+     reaches available() with no arguments, while clipboard="wl-copy"
+     switches the argv, clipboard="disabled" raises before touching the
+     clipboard, and a keyboard takes the chord via send_chord without the
+     pynput path ever running,
+ 11. type_text's keyboard path: the once-per-call skip summary, and no
+     xdotool probe at all when a keyboard is present.
 """
 from __future__ import annotations
 
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import types
@@ -240,8 +259,259 @@ def t_exec_paste_keys():
     check("non-table paste_keys_by_class -> ValueError", raises(exec_paste_keys, bad3))
 
 
+# --- fake Popen seam for the clipboard backends (VS-32) -----------------------
+
+class FakeWlPopen:
+    """subprocess.Popen seam for the clipboard backends: records
+    (argv, stdin payload) per call and hands communicate() a canned
+    per-call exit code. Same seam style as the existing controller fakes —
+    one fake covers both backends, because what is on trial is the argv."""
+
+    def __init__(self, returncodes=(0,), stdout=b""):
+        self.returncodes = list(returncodes)
+        self.stdout = stdout
+        self.calls: list[tuple[tuple[str, ...], bytes | None]] = []
+
+    def __call__(self, argv, **kw):
+        owner = self
+
+        class _Proc:
+            returncode = 0
+
+            def communicate(self, input=None, timeout=None):
+                self.returncode = owner.returncodes.pop(0)
+                owner.calls.append((tuple(argv), input))
+                return (owner.stdout, None) if input is None else (None, None)
+
+            def kill(self):
+                pass
+
+        return _Proc()
+
+
+def install_popen(fake) -> None:
+    """Swap text.subprocess for the fake-Popen namespace (restored by the
+    test that installed it, like every other module-attribute seam here)."""
+    text.subprocess = types.SimpleNamespace(
+        Popen=fake, PIPE="PIPE", DEVNULL="DEVNULL",
+        TimeoutExpired=subprocess.TimeoutExpired)
+
+
+# --- 7. clipboard_tool decision table (VS-32) ---------------------------------
+
+def t_clipboard_tool():
+    check("x11 -> xclip, clean note",
+          text.clipboard_tool("x11", None) == ("xclip", ""))
+    check("wayland + 2.3.0 -> wl-copy",
+          text.clipboard_tool("wayland", "wl-copy 2.3.0") == ("wl-copy", ""))
+    check("wayland + 2.10.0 accepted (numeric compare, not lexical)",
+          text.clipboard_tool("wayland", "wl-copy 2.10.0") == ("wl-copy", ""))
+    check("wayland + 3.0.0 accepted",
+          text.clipboard_tool("wayland", "3.0.0") == ("wl-copy", ""))
+    check("wayland + '2.3' (no patch digit) accepted",
+          text.clipboard_tool("wayland", "2.3") == ("wl-copy", ""))
+    check("wayland + 2.2.0 rejected -> disabled",
+          text.clipboard_tool("wayland", "wl-copy 2.2.0")[0] == "disabled")
+    check("wayland + '2.2' rejected -> disabled",
+          text.clipboard_tool("wayland", "2.2")[0] == "disabled")
+    check("wayland + None version -> disabled",
+          text.clipboard_tool("wayland", None)[0] == "disabled")
+    check("wayland + unparseable version -> disabled",
+          text.clipboard_tool("wayland", "wl-copy development (n/a)")[0]
+          == "disabled")
+    note = text.clipboard_tool("wayland", None)[1]
+    check("disabled note names the package and the consequence",
+          "wl-copy >= 2.3.0 not found (dnf install wl-clipboard)" in note
+          and "dictation paste route disabled" in note)
+    for unknown in (None, "", "tty", "banana"):
+        tool, why = text.clipboard_tool(unknown, None)
+        check(f"unknown session type {unknown!r} -> xclip + warning",
+              tool == "xclip" and "unknown XDG_SESSION_TYPE" in why
+              and "defaulting to xclip" in why)
+    check("session type case tolerated, distro version suffix parsed",
+          text.clipboard_tool("X11", None)[0] == "xclip"
+          and text.clipboard_tool("Wayland", "wl-copy 2.4.0-1.fc43")
+          == ("wl-copy", ""))
+
+
+# --- 8. available() per backend -------------------------------------------------
+
+def t_available_backends():
+    saved = {"shutil": text.shutil}
+    saved_display = os.environ.pop("DISPLAY", None)
+    try:
+        text.shutil = types.SimpleNamespace(
+            which=lambda n: {"wl-copy": "/usr/bin/wl-copy"}.get(n))
+        check("wl-copy branch needs the binary but no DISPLAY",
+              text.available("wl-copy") == (True, ""))
+        text.shutil = types.SimpleNamespace(which=lambda n: None)
+        ok, why = text.available("wl-copy")
+        check("missing wl-copy names the package",
+              not ok and "wl-clipboard" in why)
+        ok, why = text.available("disabled")
+        check("disabled is its own honest answer",
+              not ok and "2.3.0" in why
+              and "dictation paste route disabled" in why)
+        text.shutil = types.SimpleNamespace(which=lambda n: "/usr/bin/xclip")
+        ok, why = text.available()
+        check("xclip branch unchanged: DISPLAY still required",
+              not ok and "DISPLAY" in why)
+        os.environ["DISPLAY"] = ":0"
+        check("xclip branch complete when DISPLAY is set",
+              text.available() == (True, ""))
+    finally:
+        for name, obj in saved.items():
+            setattr(text, name, obj)
+        os.environ.pop("DISPLAY", None)
+        if saved_display is not None:
+            os.environ["DISPLAY"] = saved_display
+
+
+# --- 9. wl backend argv + exit codes (fake Popen) --------------------------------
+
+def t_wl_clipboard():
+    saved = {name: getattr(text, name) for name in ("subprocess", "shutil")}
+    try:
+        text.shutil = types.SimpleNamespace(which=lambda n: n)
+        text.set_clipboard("wl-copy")
+
+        fake = FakeWlPopen(returncodes=[1])
+        install_popen(fake)
+        check("wl-paste -n exits 1 -> None (empty selection), exact argv",
+              text._read_selection("clipboard") is None
+              and fake.calls == [(("wl-paste", "-n"), None)])
+
+        fake = FakeWlPopen(returncodes=[1])
+        install_popen(fake)
+        text._read_selection("primary")
+        check("primary read gets -p",
+              fake.calls == [(("wl-paste", "-n", "-p"), None)])
+
+        fake = FakeWlPopen(returncodes=[0], stdout=b"OLD")
+        install_popen(fake)
+        check("wl-paste read returns the payload",
+              text._read_selection("clipboard") == b"OLD")
+
+        fake = FakeWlPopen(returncodes=[0])
+        install_popen(fake)
+        text._write_selection("clipboard", b"dictated")
+        check("write argv exactly ['wl-copy', '-t', 'text/plain'] with the "
+              "payload on stdin",
+              fake.calls == [(("wl-copy", "-t", "text/plain"), b"dictated")])
+
+        fake = FakeWlPopen(returncodes=[0])
+        install_popen(fake)
+        text._write_selection("primary", b"p")
+        check("primary write gets -p",
+              fake.calls == [(("wl-copy", "-t", "text/plain", "-p"), b"p")])
+
+        fake = FakeWlPopen(returncodes=[1])
+        install_popen(fake)
+        try:
+            text._write_selection("clipboard", b"x")
+            msg = None
+        except RuntimeError as e:
+            msg = str(e)
+        check("a failing wl-copy write raises naming wl-copy",
+              msg is not None and "wl-copy" in msg)
+    finally:
+        for name, obj in saved.items():
+            setattr(text, name, obj)
+        text.set_clipboard("xclip")
+
+
+# --- 10. paste_text dispatch: xclip argv unchanged, wl argv, gate, keyboard -----
+
+def t_backends_via_paste_text():
+    saved = {name: getattr(text, name) for name in
+             ("subprocess", "shutil", "available", "focused_window_class",
+              "_send_chord", "time")}
+    try:
+        text.shutil = types.SimpleNamespace(which=lambda n: n)
+        text.focused_window_class = lambda: "kate"
+        text._send_chord = lambda mods, key: None
+        text.time = types.SimpleNamespace(sleep=lambda s: None)
+        avail_calls: list[tuple] = []
+
+        def fake_available(*a, **kw):
+            avail_calls.append((a, kw))
+            return True, ""
+
+        text.available = fake_available
+        fake = FakeWlPopen(returncodes=[1, 1, 0, 1, 1, 0, 1, 1, 0])
+        install_popen(fake)
+
+        text.paste_text("hi", restore_ms=0)  # all defaults
+        check("default-arg paste_text: xclip argv byte-identical",
+              fake.calls[:3] == [(("xclip", "-o", "-selection", "clipboard"), None),
+                                 (("xclip", "-o", "-selection", "primary"), None),
+                                 (("xclip", "-i", "-selection", "clipboard", "-r"),
+                                  b"hi")])
+        check("default paste reaches available() exactly as before (no args)",
+              avail_calls[0] == ((), {}))
+
+        text.paste_text("hi", restore_ms=0, clipboard="wl-copy")
+        check("clipboard='wl-copy': pinned wl argv, same save/set order",
+              fake.calls[3:6] == [(("wl-paste", "-n"), None),
+                                  (("wl-paste", "-n", "-p"), None),
+                                  (("wl-copy", "-t", "text/plain"), b"hi")])
+        check("the wl decision is judged by its own availability check",
+              avail_calls[1] == (("wl-copy",), {}))
+
+        n_before = len(fake.calls)
+        try:
+            text.paste_text("hi", restore_ms=0, clipboard="disabled")
+            msg = None
+        except RuntimeError as e:
+            msg = str(e)
+        check("disabled clipboard raises naming wl-copy + 2.3.0, before "
+              "touching any clipboard",
+              msg is not None and "wl-copy" in msg and "2.3.0" in msg
+              and "dictation paste route disabled" in msg
+              and len(fake.calls) == n_before)
+
+        chords: list[str] = []
+        kb = types.SimpleNamespace(send_chord=chords.append)
+        text._send_chord = lambda *a, **kw: (_ for _ in ()).throw(
+            AssertionError("_send_chord must not run when a keyboard exists"))
+        text.paste_text("hi", restore_ms=0, keyboard=kb)
+        check("keyboard present: the app chord goes to send_chord, the "
+              "pynput path never runs",
+              chords == ["ctrl+v"] and fake.calls[6:9] == fake.calls[:3])
+    finally:
+        for name, obj in saved.items():
+            setattr(text, name, obj)
+        text.set_clipboard("xclip")
+
+
+# --- 11. type_text keyboard path: honest skip summary, no xdotool ---------------
+
+def t_type_text_keyboard():
+    kb = types.SimpleNamespace(type_text=lambda t: (3, 2))
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        text.type_text("abcxy", keyboard=kb)
+    check("skip summary printed once per call",
+          err.getvalue().count("voicectl.text: typed 3 of 5 chars on uinput "
+                               "keyboard (2 unsupported chars skipped)") == 1)
+    kb_all = types.SimpleNamespace(type_text=lambda t: (len(t), 0))
+    quiet = io.StringIO()
+    with contextlib.redirect_stderr(quiet):
+        text.type_text("plain", keyboard=kb_all)
+    check("nothing logged when nothing was skipped", quiet.getvalue() == "")
+    raised = False
+    try:
+        # finder says NO xdotool: the keyboard path must not care (Wayland)
+        text.type_text("x", finder=lambda n: None, keyboard=kb_all)
+    except RuntimeError:
+        raised = True
+    check("keyboard path never probes or needs xdotool", not raised)
+
+
 for test in (t_parse_chord, t_chord_for_app, t_send_chord,
-             t_focused_headless, t_paste_text_wiring, t_exec_paste_keys):
+             t_focused_headless, t_paste_text_wiring, t_exec_paste_keys,
+             t_clipboard_tool, t_available_backends, t_wl_clipboard,
+             t_backends_via_paste_text, t_type_text_keyboard):
     print(f"--- {test.__name__}")
     test()
 

@@ -17,8 +17,8 @@ since HS-76.5. Command lane + hot-mic = B3 (see `docs/DESIGN.md` §Milestones).*
 - Pipeline: PTT/hot-mic wake → `pw-record` 16 kHz mono tmpfs (VAD-segmented, caps) →
   resident ASR server (engine-swappable behind `transcribe(wav) -> text`) →
   exact-phrase router (versioned TOML, sha256-audited) → executors
-  (`xdotool` or the uinput virtual keyboard / `xclip`+paste chord /
-  `qdbus6`→`kglobalaccel` / `systemd-run --user`).
+  (`xdotool` or the uinput virtual keyboard / `xclip` or `wl-copy` + paste
+  chord / `qdbus6`→`kglobalaccel` / `systemd-run --user`).
 - Engines (open weights required): Parakeet TDT 0.6B v3 int8 (prose, #1),
   Moonshine v2 streaming (live partials), faster-whisper large-v3-turbo int8
   (second-pass swap — glossary/`initial_prompt` lane retired, decision-5),
@@ -291,7 +291,7 @@ its kill switch mutes the mic.
   while a session was open — the only place transcripts are ever written,
   and only by this opt-in. Nothing is auto-deleted: keepers get copied to
   safety as fixtures, cleanup is `rm` by hand.
-- Degraded boxes (no xclip/DISPLAY) print transcripts to a TTY instead of
+- Degraded boxes (no clipboard tool/DISPLAY) print transcripts to a TTY instead of
   pasting; transcripts are never logged or persisted (the opt-in debug
   capture above is the only exception).
 

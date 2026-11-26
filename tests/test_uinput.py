@@ -12,6 +12,7 @@ from __future__ import annotations
 import ctypes
 import errno
 import os
+import string
 import struct
 import sys
 import tomllib
@@ -251,8 +252,125 @@ def t_open_errors():
         ui.fcntl = real_fcntl
 
 
+# --- 7. paste-chord syntax -> send_chord (VS-32) --------------------------------
+
+def pipe_send_chord(spec: str) -> list[tuple[int, int, int]]:
+    """send_chord() through a pipe-backed keyboard: the paste-chord spec,
+    decoded as the exact event bytes the kernel would have seen."""
+    rfd, wfd = os.pipe()
+    try:
+        kb = ui.VirtualKeyboard.for_fd(wfd)
+        kb.send_chord(spec)
+        kb.close()
+        data = b""
+        while True:
+            chunk = os.read(rfd, 65536)
+            if not chunk:
+                return decode(data)
+            data += chunk
+    finally:
+        os.close(rfd)
+
+
+def t_send_chord():
+    check("chord_tokens maps the named key tokens to KEYCODES spellings",
+          ui.chord_tokens("shift+insert") == "shift+Insert"
+          and ui.chord_tokens("page_up") == "Page_Up"
+          and ui.chord_tokens("enter") == "Return"
+          and ui.chord_tokens("ctrl+shift+v") == "ctrl+shift+v")
+    check("meta folds into super, aliases and repeats fold like text.parse_chord",
+          ui.chord_tokens("meta+v") == "super+v"
+          and ui.chord_tokens("win+v") == "super+v"
+          and ui.chord_tokens(" Ctrl + Control + V ") == "ctrl+v")
+    msg = raises_msg(ValueError, ui.chord_tokens, "hyper+v")
+    check("unknown modifier -> ValueError", msg is not None)
+    msg = raises_msg(ValueError, ui.chord_tokens, "ctrl+")
+    check("empty token -> ValueError", msg is not None)
+    msg = raises_msg(ValueError, ui.chord_tokens, "ctrl+shift")
+    check("modifier-only -> ValueError", msg is not None)
+    check("ctrl+v stream: ctrl down, v (47) down, SYN, v up, ctrl up, SYN",
+          pipe_send_chord("ctrl+v") == [(1, 29, 1), (1, 47, 1), (0, 0, 0),
+                                        (1, 47, 0), (1, 29, 0), (0, 0, 0)])
+    check("meta+v injects super (125)",
+          pipe_send_chord("meta+v") == [(1, 125, 1), (1, 47, 1), (0, 0, 0),
+                                        (1, 47, 0), (1, 125, 0), (0, 0, 0)])
+    check("shift+insert injects Insert 110",
+          pipe_send_chord("shift+insert")
+          == [(1, 42, 1), (1, 110, 1), (0, 0, 0),
+              (1, 110, 0), (1, 42, 0), (0, 0, 0)])
+    rfd, wfd = os.pipe()
+    try:
+        kb = ui.VirtualKeyboard.for_fd(wfd)
+        msg = raises_msg(ValueError, kb.send_chord, "ctrl+hyper")
+        check("unknown key token -> the key_syms ValueError naming it",
+              msg is not None and "hyper" in msg)
+        kb.close()
+    finally:
+        os.close(rfd)
+
+
+# --- 8. type_text: the char table, the stream, the counts (VS-32) ---------------
+
+def pipe_type(chars: str) -> tuple[tuple[int, int], list[tuple[int, int, int]]]:
+    """type_text() through a pipe-backed keyboard: the (typed, skipped)
+    return plus the decoded event bytes."""
+    rfd, wfd = os.pipe()
+    try:
+        kb = ui.VirtualKeyboard.for_fd(wfd)
+        ret = kb.type_text(chars)
+        kb.close()
+        data = b""
+        while True:
+            chunk = os.read(rfd, 65536)
+            if not chunk:
+                return ret, decode(data)
+            data += chunk
+    finally:
+        os.close(rfd)
+
+
+def t_type_text():
+    ret, ev = pipe_type("A b1\n")
+    check("return contract: (typed, skipped) for five covered chars",
+          ret == (5, 0))
+    check("'A' = shift down, a down, SYN, a up, shift up, SYN; then space, "
+          "b, 1 and \\n as Return",
+          ev == [(1, 42, 1), (1, 30, 1), (0, 0, 0), (1, 30, 0), (1, 42, 0), (0, 0, 0),
+                 (1, 57, 1), (0, 0, 0), (1, 57, 0), (0, 0, 0),
+                 (1, 48, 1), (0, 0, 0), (1, 48, 0), (0, 0, 0),
+                 (1, 2, 1), (0, 0, 0), (1, 2, 0), (0, 0, 0),
+                 (1, 28, 1), (0, 0, 0), (1, 28, 0), (0, 0, 0)])
+    ret, ev = pipe_type("!")
+    check("shifted symbol: '!' = shift + 1",
+          ret == (1, 0)
+          and ev == [(1, 42, 1), (1, 2, 1), (0, 0, 0),
+                     (1, 2, 0), (1, 42, 0), (0, 0, 0)])
+    ret, ev = pipe_type("café — x")
+    check("unicode is skipped and counted exactly, never approximated",
+          ret == (6, 2))
+    check("skipped chars emit no bytes: the six typed chars, four events each",
+          len(ev) == 6 * 4)
+    ret, ev = pipe_type("é")
+    check("skipped-only text writes nothing at all", ret == (0, 1) and ev == [])
+    check("every printable US-ASCII char types except the whitespace the "
+          "table has no key for",
+          [c for c in string.printable if c not in ui._TYPE_CHARS]
+          == ["\r", "\v", "\f"])
+    check("the full US shift layer is in the table",
+          all(c in ui._TYPE_CHARS for c in
+              "!@#$%^&*()_+{}|:\"<>?~ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+    rfd, wfd = os.pipe()
+    kb = ui.VirtualKeyboard.for_fd(wfd)
+    kb.close()
+    msg = raises_msg(RuntimeError, kb.type_text, "x")
+    check("type_text after close -> RuntimeError naming the closed device",
+          msg is not None and "closed" in msg)
+    os.close(rfd)
+
+
 for test in (t_coverage, t_codes, t_key_syms_errors, t_ioctl_sequence,
-             t_pipe_events, t_close_paths, t_open_errors):
+             t_pipe_events, t_close_paths, t_open_errors,
+             t_send_chord, t_type_text):
     print(f"--- {test.__name__}")
     test()
 

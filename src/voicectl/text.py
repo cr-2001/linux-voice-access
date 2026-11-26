@@ -24,10 +24,20 @@ existed.
 Headless honesty: `import voicectl.text` works without DISPLAY (pynput is
 imported lazily inside the key-synthesis step), available() says exactly what
 is missing, and paste_text() raises instead of pretending to paste.
+
+Both stacks (VS-32): the clipboard WRITE is session-specific — xclip owns
+selections on X11, wl-copy/wl-paste on Wayland — and the choice is made once
+at daemon startup by clipboard_tool(), applied through paste_text's
+clipboard argument (set_clipboard selects the backend the _read/_write
+helpers dispatch on). The paste chord and the overview typing route go
+through the VS-14 uinput VirtualKeyboard whenever the daemon has one, so
+they need neither X nor pynput; without a keyboard the untouched X11 paths
+(pynput chord, xdotool type) still run.
 """
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import string
 import subprocess
@@ -35,7 +45,7 @@ import sys
 import time
 
 RESTORE_MS = 750  # chord -> selection restore; the app must fetch first
-_XCLIP_TIMEOUT_S = 3.0  # a wedged selection owner must not wedge us
+_CLIPBOARD_TIMEOUT_S = 3.0  # a wedged selection owner must not wedge us
 
 # Paste chord (HS-76.6). Global default + built-in per-app overrides keyed by
 # the WM_CLASS *class* (second field of `xprop WM_CLASS`, lower-cased). Konsole
@@ -160,11 +170,78 @@ def focused_window_class() -> str | None:
         return None
 
 
-def available() -> tuple[bool, str]:
-    """(ok, why_not) for the paste path: the xclip binary and an X display.
-    DISPLAY is read from our own environment — the daemon runs inside the
-    owner's Plasma/X11 session, so it inherits the same value a terminal shows
-    (host-profile.md: XDG_SESSION_TYPE=x11)."""
+# Clipboard backend (VS-32): X11 owns selections through xclip, Wayland
+# through wl-clipboard. The daemon decides once at startup: clipboard_tool()
+# turns (XDG_SESSION_TYPE, `wl-copy --version`) into the choice, paste_text's
+# clipboard argument applies it, and _read/_write_selection dispatch on the
+# chosen tool. wl-copy older than this is refused for the paste route: the
+# owner gate for dictation on Wayland is wl-clipboard 2.3.0, and an older
+# install disables the paste route visibly instead of pasting unreliably.
+_WL_MIN_VERSION = (2, 3, 0)
+_WL_VERSION_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
+_CLIPBOARD_DISABLED = ("wl-copy >= 2.3.0 not found (dnf install wl-clipboard) "
+                       "— dictation paste route disabled")
+
+_CLIPBOARD = "xclip"  # the backend _read/_write_selection dispatch on
+
+
+def clipboard_tool(session_type: str | None,
+                   wl_version: str | None) -> tuple[str, str]:
+    """(tool, note) — the clipboard backend decision from the session
+    environment. Pure, so the whole table is checkable headless: no probe,
+    no print. tool is "xclip" | "wl-copy" | "disabled"; note is what to log
+    about the decision ("" when it is clean).
+
+    wayland: wl-copy, but only with a parsed version >= 2.3.0 — `wl-copy
+    --version` output is parsed defensively (first N.M or N.M.P number; no
+    number, or a missing probe result, counts as too old) and too old
+    disables the paste route with the install message. x11: xclip. Anything
+    else, including unset, defaults to xclip with a warning: that is what
+    the host has always run, and the warning keeps an odd session visible."""
+    st = (session_type or "").strip().lower()
+    if st == "wayland":
+        version = None
+        if wl_version:
+            m = _WL_VERSION_RE.search(wl_version)
+            if m:
+                version = (int(m[1]), int(m[2]), int(m[3] or 0))
+        if version is not None and version >= _WL_MIN_VERSION:
+            return "wl-copy", ""
+        return "disabled", _CLIPBOARD_DISABLED
+    if st == "x11":
+        return "xclip", ""
+    return "xclip", (f"unknown XDG_SESSION_TYPE {session_type!r}, "
+                     "defaulting to xclip")
+
+
+def set_clipboard(tool: str) -> None:
+    """Select the backend _read_selection/_write_selection use. The default
+    stays "xclip" so every existing caller and import sees exactly the old
+    X11 behavior; paste_text applies its own clipboard argument through
+    here, which keeps the dispatch testable without monkey-patching."""
+    global _CLIPBOARD
+    _CLIPBOARD = tool
+
+
+def available(clipboard: str = "xclip") -> tuple[bool, str]:
+    """(ok, why_not) for the paste path on one clipboard backend.
+
+    xclip: the xclip binary and an X display. DISPLAY is read from our own
+    environment — the daemon runs inside the owner's Plasma/X11 session, so
+    it inherits the same value a terminal shows (host-profile.md:
+    XDG_SESSION_TYPE=x11).
+
+    wl-copy: the wl-copy binary is the whole check — wl-clipboard talks to
+    the compositor's clipboard manager, so no X display is required or
+    even asked for.
+
+    disabled: the startup gate, not a question to re-run: it says why."""
+    if clipboard == "wl-copy":
+        if shutil.which("wl-copy") is None:
+            return False, "wl-copy binary not found (dnf install wl-clipboard)"
+        return True, ""
+    if clipboard == "disabled":
+        return False, _CLIPBOARD_DISABLED
     if shutil.which("xclip") is None:
         return False, "xclip binary not found (dnf install xclip)"
     if not os.environ.get("DISPLAY"):
@@ -182,13 +259,18 @@ def _xclip() -> str:
 
 def _read_selection(selection: str) -> bytes | None:
     """Current bytes of a selection, None when it holds nothing we can read.
+    Dispatches on the chosen clipboard backend (set_clipboard); both backends
+    honour the same contract, including None for an empty or unreadable
+    selection.
     `xclip -o` exits non-zero for an unowned selection (the common empty case)
     and can hang forever if the owning app died mid-handoff, so the read is
     bounded: a timeout is treated as "nothing to restore", never as a crash."""
+    if _CLIPBOARD == "wl-copy":
+        return _wl_read(selection)
     proc = subprocess.Popen([_xclip(), "-o", "-selection", selection],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
-        out, _ = proc.communicate(timeout=_XCLIP_TIMEOUT_S)
+        out, _ = proc.communicate(timeout=_CLIPBOARD_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         proc.kill()
         try:
@@ -202,15 +284,19 @@ def _read_selection(selection: str) -> bytes | None:
 
 
 def _write_selection(selection: str, payload: bytes) -> None:
-    """Take ownership of a selection with a retaining xclip. `-r` forks a child
-    that outlives the parent (and this call): the paste target asks for the
-    selection text only after Ctrl+V reaches it, so a non-retaining write could
-    find no owner by then."""
+    """Take ownership of a selection with the chosen clipboard backend
+    (set_clipboard); raises RuntimeError naming the tool on failure.
+    `-r` forks an xclip child that outlives the parent (and this call): the
+    paste target asks for the selection text only after Ctrl+V reaches it,
+    so a non-retaining write could find no owner by then."""
+    if _CLIPBOARD == "wl-copy":
+        _wl_write(selection, payload)
+        return
     proc = subprocess.Popen([_xclip(), "-i", "-selection", selection, "-r"],
                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL)
     try:
-        proc.communicate(input=payload, timeout=_XCLIP_TIMEOUT_S)
+        proc.communicate(input=payload, timeout=_CLIPBOARD_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         proc.kill()
         try:
@@ -220,6 +306,75 @@ def _write_selection(selection: str, payload: bytes) -> None:
         raise RuntimeError(f"xclip did not take {selection} (no X server?)")
     if proc.returncode != 0:
         raise RuntimeError(f"xclip -i -selection {selection} exited {proc.returncode}")
+
+
+def _wl(name: str) -> str:
+    binary = shutil.which(name)
+    if binary is None:
+        raise RuntimeError(f"{name} not found — install wl-clipboard "
+                           "(dnf install wl-clipboard); the Wayland clipboard "
+                           "backend needs it to save, set and restore selections")
+    return binary
+
+
+def _wl_argv(tool: str, selection: str) -> list[str]:
+    """wl-paste/wl-copy argv: `-n` / `-t text/plain` as pinned by VS-32, plus
+    `-p` for PRIMARY — wl-clipboard exposes the compositor's primary selection
+    through the same tools, so paste_text's primary save/restore invariant
+    survives on Wayland too. CLIPBOARD keeps the pinned argv exactly.
+    Note: wl-copy with no selection flag sets BOTH clipboard and primary, so
+    the dictated text lands in primary mid-paste too — harmless, because
+    paste_text saves primary FIRST and restores it after the chord (and
+    middle-click then offers the same text an X user would expect)."""
+    argv = ([_wl("wl-paste"), "-n"] if tool == "wl-paste"
+            else [_wl("wl-copy"), "-t", "text/plain"])
+    if selection == "primary":
+        argv.append("-p")
+    return argv
+
+
+def _wl_read(selection: str) -> bytes | None:
+    """wl-paste -n [-p]: a non-zero exit means the selection holds nothing
+    (wl-paste's own "clipboard holds no data" error), same semantics as the
+    xclip read; its stderr is diagnostic noise for an empty selection, so it
+    is DEVNULLed, never logged."""
+    proc = subprocess.Popen(_wl_argv("wl-paste", selection),
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        out, _ = proc.communicate(timeout=_CLIPBOARD_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        try:
+            proc.communicate()
+        except subprocess.TimeoutExpired:  # SIGKILL ignored: abandon the read
+            pass
+        print(f"voicectl.text: reading {selection} timed out — treating it as empty",
+              file=sys.stderr)
+        return None
+    if proc.returncode != 0:
+        return None
+    return out or None
+
+
+def _wl_write(selection: str, payload: bytes) -> None:
+    """wl-copy -t text/plain [-p]: no `-r` equivalent needed — wl-copy
+    backgrounds a retaining child itself by default, so the parent exits as
+    soon as the offer is set up. A non-zero exit means ownership failed and
+    the paste would paste nothing: raise, never continue silently."""
+    proc = subprocess.Popen(_wl_argv("wl-copy", selection),
+                            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+    try:
+        proc.communicate(input=payload, timeout=_CLIPBOARD_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        try:
+            proc.communicate()
+        except subprocess.TimeoutExpired:
+            pass  # unkillable child; the ownership attempt failed either way
+        raise RuntimeError(f"wl-copy did not take {selection}")
+    if proc.returncode != 0:
+        raise RuntimeError(f"wl-copy -t text/plain exited {proc.returncode}")
 
 
 def _send_chord(mods: tuple[str, ...], key: str, controller=None,
@@ -265,7 +420,8 @@ def _send_chord(mods: tuple[str, ...], key: str, controller=None,
 
 def paste_text(text: str, restore_ms: int = RESTORE_MS,
                paste_keys: str = PASTE_KEYS,
-               paste_keys_by_class: dict[str, str] = PASTE_KEYS_BY_CLASS) -> None:
+               paste_keys_by_class: dict[str, str] = PASTE_KEYS_BY_CLASS,
+               *, clipboard: str = "xclip", keyboard=None) -> None:
     """Type `text` into the focused app via clipboard + paste chord.
 
     Order matters: pick the chord for the focused window's class (a terminal
@@ -275,22 +431,40 @@ def paste_text(text: str, restore_ms: int = RESTORE_MS,
     An unparseable chord raises before anything is touched — a bad
     [exec] value must not swap the clipboard on its way out.
     Raises RuntimeError naming what is missing (xclip, DISPLAY, pynput) rather
-    than failing silently — a dictation that did not land must be visible."""
-    ok, why = available()
+    than failing silently — a dictation that did not land must be visible.
+
+    Both stacks (VS-32): `clipboard` is the startup clipboard_tool() decision
+    — "xclip", "wl-copy" or "disabled" — applied through set_clipboard before
+    any selection is touched; "disabled" raises with the gate message instead
+    of pasting, visibly, on every attempt. `keyboard` (the VS-14 uinput
+    VirtualKeyboard) sends the chord itself when present, so pynput is never
+    imported or synthesized there; with keyboard=None the X11 pynput path runs
+    exactly as before."""
+    if clipboard == "disabled":
+        raise RuntimeError(f"cannot paste: {_CLIPBOARD_DISABLED}")
+    set_clipboard(clipboard)
+    # The xclip decision reaches available() exactly as before (unchanged
+    # behavior and test seam); any other tool must be judged by its own
+    # checks, never by xclip's.
+    ok, why = available() if clipboard == "xclip" else available(clipboard)
     if not ok:
         raise RuntimeError(f"cannot paste: {why}")
-    mods, key = parse_chord(chord_for_app(focused_window_class(),
-                                          paste_keys, paste_keys_by_class))
-    clipboard = _read_selection("clipboard")
-    primary = _read_selection("primary")
+    spec = chord_for_app(focused_window_class(), paste_keys,
+                         paste_keys_by_class)
+    mods, key = parse_chord(spec)
+    saved_clipboard = _read_selection("clipboard")
+    saved_primary = _read_selection("primary")
     _write_selection("clipboard", text.encode())
-    _send_chord(mods, key)
+    if keyboard is None:
+        _send_chord(mods, key)
+    else:
+        keyboard.send_chord(spec)
     if restore_ms > 0:
         time.sleep(restore_ms / 1000.0)
-    if clipboard is not None:
-        _write_selection("clipboard", clipboard)
-    if primary is not None:  # never create a PRIMARY that did not exist
-        _write_selection("primary", primary)
+    if saved_clipboard is not None:
+        _write_selection("clipboard", saved_clipboard)
+    if saved_primary is not None:  # never create a PRIMARY that did not exist
+        _write_selection("primary", saved_primary)
 
 
 # Overview typing route (2026-11-25). While kwin's Overview effect is open the
@@ -384,8 +558,19 @@ def search_text(text: str) -> str:
 
 
 def type_text(text: str, delay_s: float = TYPE_DELAY_S,
-              finder=shutil.which, runner=subprocess.run) -> None:
-    """Type `text` into the focused window with `xdotool type` — XTEST device
+              finder=shutil.which, runner=subprocess.run,
+              *, keyboard=None) -> None:
+    """Type `text` into the focused window.
+
+    With the VS-14 uinput `keyboard` (the Wayland-surviving path, VS-32):
+    keyboard.type_text() sends the table-covered characters and returns
+    (typed, skipped); characters outside the table — the unicode an ASR
+    transcript can carry — are skipped, never approximated, so a non-zero
+    skip count gets exactly one honest summary line per call. The xdotool
+    probe and argv below are not reached, which is the point: under Wayland
+    there is no X to type through.
+
+    Otherwise: `xdotool type` — XTEST device
     events, the same injection the working `keys` commands use, which is what
     kwin's overview accepts.
 
@@ -402,6 +587,13 @@ def type_text(text: str, delay_s: float = TYPE_DELAY_S,
     step. Raises RuntimeError naming what is missing or failed — dictation
     that did not land must be visible. `finder`/`runner` are the headless
     test seam."""
+    if keyboard is not None:
+        typed, skipped = keyboard.type_text(text)
+        if skipped > 0:
+            print(f"voicectl.text: typed {typed} of {len(text)} chars on "
+                  f"uinput keyboard ({skipped} unsupported chars skipped)",
+                  file=sys.stderr)
+        return
     if finder("xdotool") is None:
         raise RuntimeError("xdotool not found — dnf install xdotool; the "
                            "overview typing route sends it `type`")

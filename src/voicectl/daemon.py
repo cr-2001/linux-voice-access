@@ -84,7 +84,8 @@ from .ptt import (Ptt, ptt_dynamic_config, ptt_end_silence_s, ptt_key,
 from .stt.engines import (ENGINES, SAMPLE_RATE, get_engine, load_profile,
                           pcm_float, pcm_int16, pin_threads, rss_mib)
 from .text import (PASTE_KEYS, PASTE_KEYS_BY_CLASS, RESTORE_MS,
-                   available as paste_available, focused_window_class,
+                   available as paste_available, clipboard_tool,
+                   focused_window_class,
                    overview_active, parse_chord, paste_text,
                    probe_status as text_probe_status, search_text, type_text)
 from .uinput import VirtualKeyboard
@@ -1462,7 +1463,8 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                  dbg: DebugLog | None = None,
                  lock_gate: LockGate | None = None,
                  backend: str = "xdotool",
-                 keyboard: VirtualKeyboard | None = None) -> Callable[[str], None]:
+                 keyboard: VirtualKeyboard | None = None,
+                 clipboard: str = "xclip") -> Callable[[str], None]:
     """Route one finished utterance (DESIGN.md pipeline 5): a mapped phrase
     fires its action, anything else is dictation — pasted as usual, or typed
     character by character while kwin's overview effect is open (its search
@@ -1492,7 +1494,11 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
 
     Key delivery (VS-14): backend/keyboard are passed straight to
     executors.run for the `keys` action; the defaults keep the xdotool
-    path, so hand-built callers need no change."""
+    path, so hand-built callers need no change. Clipboard and injection
+    (VS-32): the startup clipboard_tool() decision arrives as `clipboard`
+    and reaches paste_text; `keyboard` also drives the paste chord and the
+    overview typing when present. Both defaults keep the X11 route exactly
+    as before for hand-built callers."""
     if dbg is None:
         dbg = DebugLog(enabled=False)
 
@@ -1555,7 +1561,7 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                     dbg.event("deliver", route="type_trimmed")
                 text = search
                 try:
-                    type_text(text)
+                    type_text(text, keyboard=keyboard)
                 except Exception as e:
                     dbg.event("deliver", route="type", app=app,
                               overview=text_probe_status(),
@@ -1566,8 +1572,15 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                 print(f"voicectl.daemon: typed {len(text)} chars into the open "
                       "overview (kwin effect detected)", file=sys.stderr)
                 return
+            # VS-32 threading, one exception: with both defaults (xclip, no
+            # uinput keyboard) paste_text is reached with exactly the
+            # pre-VS-32 kwargs — the existing overview suite pins that call
+            # byte-identically, and the callee's own defaults are the very
+            # same values, so nothing is lost by not restating them.
+            vs32 = {} if (clipboard, keyboard) == ("xclip", None) else {
+                "clipboard": clipboard, "keyboard": keyboard}
             paste_text(text, restore_ms=restore_ms, paste_keys=paste_keys,
-                       paste_keys_by_class=paste_keys_by_class)
+                       paste_keys_by_class=paste_keys_by_class, **vs32)
             dbg.event("deliver", route="paste", app=app,
                       overview=text_probe_status())
             print(f"voicectl.daemon: pasted {len(text)} chars "
@@ -1735,6 +1748,31 @@ def run(args) -> int:
         # daemon build is what really started).
         print(f"voicectl.daemon: keys backend uinput: virtual keyboard "
               f"'{keyboard.name}' created on /dev/uinput", file=sys.stderr)
+    # Clipboard backend (VS-32): dictation writes the transcript to the
+    # clipboard before the paste chord, and the tool is session-specific —
+    # xclip on X11, wl-copy >= 2.3 on Wayland. One decision at startup, one
+    # log line, and the same choice threads into paste_text and into the
+    # availability warning below: the two views of the clipboard must not
+    # diverge. The version probe runs only on Wayland. "disabled" is not
+    # startup-fatal: keys and the overview typing route never touch the
+    # clipboard, and a dictation paste raises visibly, naming the package,
+    # on every attempt.
+    session_type = os.environ.get("XDG_SESSION_TYPE")
+    wl_version = None
+    if (session_type or "").strip().lower() == "wayland":
+        try:
+            wl_version = subprocess.run(["wl-copy", "--version"],
+                                        capture_output=True, text=True,
+                                        timeout=2.0).stdout
+        except Exception:
+            wl_version = None  # no wl-copy to ask: old by definition, gate decides
+    clipboard, clip_note = clipboard_tool(session_type, wl_version)
+    if clip_note:
+        print(f"voicectl.daemon: clipboard: {clipboard} — {clip_note}",
+              file=sys.stderr)
+    else:
+        print(f"voicectl.daemon: clipboard: {clipboard} ({session_type})",
+              file=sys.stderr)
     # Debug capture (HS-76.8): off unless [debug].enabled or --debug. The
     # object always exists; disabled means every call site is a no-op and
     # no directory is ever created.
@@ -1787,7 +1825,7 @@ def run(args) -> int:
     lock = LockGate(on_unlock=rearm_on_unlock)
     deliver = make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class,
                            dbg, lock_gate=lock, backend=backend,
-                           keyboard=keyboard)
+                           keyboard=keyboard, clipboard=clipboard)
 
     try:  # warm now, not on the first utterance (DESIGN §4)
         eng = get_engine(profile.engine, profile)
@@ -1828,7 +1866,7 @@ def run(args) -> int:
               "and bench/fetch_models.sh", file=sys.stderr)
         return 1
 
-    can_paste, why = paste_available()
+    can_paste, why = paste_available(clipboard)  # the ONE startup decision
     if not can_paste:
         print(f"voicectl.daemon: cannot paste ({why}) — transcripts will print to stdout "
               "instead of landing in the focused app", file=sys.stderr)

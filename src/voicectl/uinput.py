@@ -122,6 +122,89 @@ def key_syms(target: str) -> list[int]:
     return codes
 
 
+# Paste-chord tokens (VS-32). The paste route hands send_chord the same
+# [exec] chord syntax text.parse_chord validates, and parse_chord runs in
+# main() at startup too — but uinput stays dependency-free (AGENTS.md #4)
+# and tokenizes on its own; the two parsers accept the same vocabulary.
+# The modifier aliases match text._MOD_ALIASES; meta means the super key
+# (KEY_LEFTMETA 125), because that is the uinput spelling of the same key.
+_CHORD_MODS = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift",
+               "alt": "alt", "option": "alt",
+               "meta": "super", "super": "super", "win": "super",
+               "cmd": "super"}
+# Named key tokens in lower-case chord spelling -> KEYCODES names. Single
+# characters pass through: KEYCODES already spells digits and lowercase
+# letters as themselves, and an unknown token stays key_syms' ValueError —
+# neither parser guesses a keystroke it does not ship.
+_CHORD_KEYS = {"insert": "Insert", "delete": "Delete", "home": "Home",
+               "end": "End", "page_up": "Page_Up", "page_down": "Page_Down",
+               "down": "Down", "left": "Left", "right": "Right", "up": "Up",
+               "tab": "Tab", "escape": "Escape", "return": "Return",
+               "enter": "Return"}
+
+
+def chord_tokens(spec: str) -> str:
+    """A paste-chord spec ('ctrl+shift+v', 'shift+insert', 'v') as a
+    key_syms target ('ctrl+shift+v', 'shift+Insert', 'v'). Pure and
+    unit-checkable; send_chord just feeds the result to send(). Case- and
+    whitespace-tolerant like text.parse_chord, with repeated modifiers
+    folded; a modifier-only or empty chord raises ValueError."""
+    parts = [p.strip().lower() for p in spec.split("+")]
+    if not spec.strip() or any(p == "" for p in parts):
+        raise ValueError(f"chord {spec!r}: empty token (expected e.g. "
+                         "'ctrl+shift+v')")
+    *mods, key = parts
+    tokens: list[str] = []
+    for m in mods:
+        c = _CHORD_MODS.get(m)
+        if c is None:
+            raise ValueError(f"chord {spec!r}: unknown modifier {m!r} "
+                             "(known: ctrl, shift, alt, meta/super/win)")
+        if c not in tokens:
+            tokens.append(c)
+    if key in _CHORD_MODS:
+        raise ValueError(f"chord {spec!r}: only modifiers, no key to press")
+    tokens.append(_CHORD_KEYS.get(key, key))
+    return "+".join(tokens)
+
+
+# The type_text character table (VS-32): char -> (shift, base key name).
+# It covers the printable US-ASCII set at US-layout positions; every code
+# comes from the KEYCODES map above, which cites linux/input-event-codes.h
+# (KEY_A 30.., KEY_SPACE 57, KEY_RETURN 28, KEY_TAB 15, KEY_MINUS 12 ..
+# KEY_SLASH 53, and the shifted layer is those same keys with KEY_LEFTSHIFT
+# 42 held). Characters NOT in this table — the unicode an ASR transcript
+# can carry — are skipped and counted, never approximated: a transliterated
+# accent dictates the wrong word, worse than a dropped character that shows
+# up honestly in the skip count.
+_TYPE_CHARS: dict[str, tuple[bool, str]] = {}
+for _c in "abcdefghijklmnopqrstuvwxyz0123456789":
+    _TYPE_CHARS[_c] = (False, _c)
+_TYPE_CHARS.update({
+    " ": (False, "Space"), "\n": (False, "Return"), "\t": (False, "Tab"),
+    "-": (False, "minus"), "=": (False, "equal"), "[": (False, "bracketleft"),
+    "]": (False, "bracketright"), "\\": (False, "backslash"),
+    ";": (False, "semicolon"), "'": (False, "apostrophe"), "`": (False, "grave"),
+    ",": (False, "comma"), ".": (False, "period"), "/": (False, "slash"),
+    # Shift layer, US layout: shifted char -> the key held with Shift.
+    "A": (True, "a"), "B": (True, "b"), "C": (True, "c"), "D": (True, "d"),
+    "E": (True, "e"), "F": (True, "f"), "G": (True, "g"), "H": (True, "h"),
+    "I": (True, "i"), "J": (True, "j"), "K": (True, "k"), "L": (True, "l"),
+    "M": (True, "m"), "N": (True, "n"), "O": (True, "o"), "P": (True, "p"),
+    "Q": (True, "q"), "R": (True, "r"), "S": (True, "s"), "T": (True, "t"),
+    "U": (True, "u"), "V": (True, "v"), "W": (True, "w"), "X": (True, "x"),
+    "Y": (True, "y"), "Z": (True, "z"),
+    "!": (True, "1"), "@": (True, "2"), "#": (True, "3"), "$": (True, "4"),
+    "%": (True, "5"), "^": (True, "6"), "&": (True, "7"), "*": (True, "8"),
+    "(": (True, "9"), ")": (True, "0"), "_": (True, "minus"),
+    "+": (True, "equal"), "{": (True, "bracketleft"), "}": (True, "bracketright"),
+    "|": (True, "backslash"), ":": (True, "semicolon"), '"': (True, "apostrophe"),
+    "<": (True, "comma"), ">": (True, "period"), "?": (True, "slash"),
+    "~": (True, "grave"),
+})
+del _c
+
+
 class _InputEvent(ctypes.Structure):
     """struct input_event (linux/input-event-codes.h): the kernel stamps
     the real timeval itself, so callers write zeros; ctypes computes the
@@ -244,6 +327,49 @@ class VirtualKeyboard:
         for code in reversed(mods):
             self._write_key(code, 0)
         self._syn()
+
+    def send_chord(self, spec: str) -> None:
+        """Inject one paste chord written in the [exec] paste-keys syntax
+        ('ctrl+shift+v', 'shift+insert', a single char): the tokens are
+        mapped by chord_tokens and the result reuses send()'s batching.
+        This is the uinput paste path (VS-32) — pynput is never needed:
+        it speaks XTEST, and there is no X under Wayland."""
+        self.send(chord_tokens(spec))
+
+    def type_text(self, text: str) -> tuple[int, int]:
+        """Type `text` one character at a time through the _TYPE_CHARS
+        table, with the same per-batch batching as send() — one batch per
+        character: Shift (when needed) and the key go down, SYN, key and
+        Shift come up, SYN — so no reader ever sees a half-written
+        character. Characters the table does not cover (unicode from an
+        ASR transcript) are skipped and counted, never approximated.
+        Returns (typed, skipped); the caller turns a non-zero skip count
+        into one honest log line (text.type_text does exactly that)."""
+        if self._fd < 0:
+            raise RuntimeError("uinput keyboard closed — cannot type: the "
+                               "device was destroyed")
+        shift_code = KEYCODES["shift"]
+        typed = skipped = 0
+        for ch in text:
+            entry = _TYPE_CHARS.get(ch)
+            if entry is None:
+                skipped += 1
+                continue
+            use_shift, keysym = entry
+            code = KEYCODES.get(keysym)
+            if code is None:  # table/map drift is a bug, and it must name the char
+                raise RuntimeError(f"uinput type_text: table maps {ch!r} to "
+                                   f"unknown keysym {keysym!r}")
+            if use_shift:
+                self._write_key(shift_code, 1)
+            self._write_key(code, 1)
+            self._syn()
+            self._write_key(code, 0)
+            if use_shift:
+                self._write_key(shift_code, 0)
+            self._syn()
+            typed += 1
+        return typed, skipped
 
     def _write_key(self, code: int, value: int) -> None:
         self._event(_EV_KEY, code, value)
