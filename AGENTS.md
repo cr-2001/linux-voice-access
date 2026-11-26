@@ -19,18 +19,18 @@ carries its origin id as a `from-HS-<id>` label.
    Mic is muted outside active sessions (`wpctl`); tray shows live capture state.
 4. **Least privilege:** X11 path stays root-free (xdotool/xclip/kdotool/kglobalaccel).
    Any new privilege (uinput, udev, input group) needs an explicit, recorded owner OK.
-5. **Host safety:** this box runs a local LLM server (Strata) on GPU; pin ASR to 4–8
-   threads (`taskset`/`OMP_NUM_THREADS`) away from its cores. Never touch `/project/strata*`.
+5. **Host safety:** this box runs a local LLM server on GPU; pin ASR to 4–8
+   threads (`taskset`/`OMP_NUM_THREADS`) away from its cores.
 6. **Hardware truth:** the host is not reachable from dev containers; host facts come
-   from owner-run one-liners or `../probe/inbox/` collections. Verify, never assume
+   from owner-run one-liners, info collector scripts, or OS/DE docs. Verify, never assume
    (session type, devices, package presence).
 
 ## Working style
 
 - **Default input mode is voice detection** (`[ptt].mode = "toggle"`: one press arms
   the mic, VAD segments each utterance, a second press disarms) — NOT push-to-talk
-  (`hold`). Tests, docs and bug triage assume voice detection unless stated otherwise
-  (owner ruling 2026-11-26).
+  (`hold`). Tests, docs and bug triage assume voice detection as the default but must also
+  account for the push to talk option.
 - Bench-first: engine/routing decisions require on-box numbers (`bench/`), not leaderboards.
 - Boring design: stdlib-first Python 3.14, single daemon process, TOML config, no frameworks.
 - Every command-map change is reviewable like an outbox script (diff + rationale).
