@@ -15,6 +15,8 @@ from __future__ import annotations
 import importlib.util  # stdlib only, like the rest here: find_spec never imports
 import json
 import os
+import subprocess  # VS-9 import probe (throwaway interpreter, see Whisper.missing_reason)
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -273,6 +275,22 @@ class Whisper(Engine):
                     "— run bench/fetch_models.sh")
         if importlib.util.find_spec("faster_whisper") is None:
             return "python module 'faster_whisper' missing — re-run bench/setup_env.sh"
+        # VS-9: find_spec sees the top-level package only — it missed the
+        # 2026-11-22 venv drift (h11/six/typing_extensions/urllib3 dropped
+        # under faster_whisper's chain): startup said "ready", the first
+        # transcription died at import. Probe the real import instead — in a
+        # throwaway interpreter, because startup_diagnostics() checks EVERY
+        # engine on every daemon start and importing the whisper stack here
+        # (ctranslate2 natives, hundreds of MB) would tax boots that select
+        # parakeet. A failing chain names itself in the last stderr line.
+        try:
+            probe = subprocess.run([sys.executable, "-c", "import faster_whisper"],
+                                   capture_output=True, text=True, timeout=120)
+        except subprocess.TimeoutExpired:
+            return "faster_whisper import probe timed out (120 s) — engine unhealthy"
+        if probe.returncode != 0:
+            err = (probe.stderr.strip().splitlines() or ["unknown error"])[-1]
+            return f"faster_whisper import chain broken: {err} — re-run bench/setup_env.sh"
         return None
 
     def load(self) -> None:
