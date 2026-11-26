@@ -5,7 +5,8 @@
 [stt]
 # Recognition engine: parakeet | whisper | vosk.
 # parakeet = sherpa-onnx Parakeet unified-en 0.6B int8 — the B1 winner (bench/results/DECISION.md).
-# whisper  = glossary/second-pass lane only (equal accuracy, ~32x slower).
+# whisper  = second-pass lane only (equal accuracy, ~32x slower; glossary/initial_prompt
+#            lane retired by decision-5 — corpus WER tied parakeet, prompt can echo back).
 # vosk     = lightweight command-grammar option; weak on prose.
 # KWS (keyword spotting) is deliberately not here — it is HS-76.2's lane.
 engine = "parakeet"
@@ -20,13 +21,6 @@ threads = 4
 # to keep ASR off Strata's cores. Set before the engine loads; OMP_NUM_THREADS is also
 # set from `threads` at that point, and an already-set env value wins.
 # cpus = [0, 1, 2, 3]
-
-# Personal glossary file: one term per line, # comments allowed (see bench/glossary.txt
-# for shape). Currently consumed by the whisper engine only — the terms become the
-# initial_prompt so rare names (tools, hosts, people) survive dictation. Relative
-# paths resolve against this file's directory; ~100-300 terms keeps the prompt well
-# under faster-whisper's silent 223-token prompt cap.
-# glossary = "glossary.txt"
 
 [ptt]
 # Hold-to-talk key for `python -m voicectl.ptt` (voicectl.ptt.ptt_key reads this).

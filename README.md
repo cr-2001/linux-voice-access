@@ -1,7 +1,7 @@
 # voicectl — voice control plane for KDE Plasma (X11)
 
 Local, offline, FOSS voice control for the desktop: exact-phrase commands (`overview`,
-`page down`, `desktop next`), dictation with a personal glossary tier, hot-mic mode —
+`page down`, `desktop next`), dictation, hot-mic mode —
 CPU-only, zero privilege on X11, no LLM in the execution path, transcripts never persisted.
 
 **Status: B1 benchmark done, B2 daemon (PTT dictation) shipped — live dictation
@@ -19,8 +19,9 @@ since HS-76.5. Command lane + hot-mic = B3 (see `docs/DESIGN.md` §Milestones).*
   exact-phrase router (versioned TOML, sha256-audited) → executors
   (`xdotool` / `xclip`+paste chord / `qdbus6`→`kglobalaccel` / `systemd-run --user`).
 - Engines (open weights required): Parakeet TDT 0.6B v3 int8 (prose, #1),
-  Moonshine v2 streaming (live partials), whisper.cpp turbo-q5_0 + glossary prompt
-  (technical terms), Vosk small dynamic-vocabulary / sherpa-onnx KWS (command lane — A/B TBD).
+  Moonshine v2 streaming (live partials), faster-whisper large-v3-turbo int8
+  (second-pass swap — glossary/`initial_prompt` lane retired, decision-5),
+  Vosk small dynamic-vocabulary / sherpa-onnx KWS (command lane — A/B TBD).
 - v1.5 lane: AT-SPI menu-bar commands (`doAction` — app-agnostic, keymap-free).
 - Rejected: screen grids (slow UX), LLM-driven action execution, cloud STT.
 

@@ -40,9 +40,11 @@ in-process behind the `transcribe` boundary (B1 measured 1 s cold — no subproc
      WER med 0.00 / mean 0.086, RTF 0.021, cold 1.05 s on the owner corpus.
      (tdt-0.6b-v3 = multilingual export, worse: mean 0.152. ctc-1.1b = older, worse
      AND slower: mean 0.214, RTF 0.069, cold 4.4 s — no bigger/better exists here.)
-   - **faster-whisper large-v3-turbo int8 + persistent glossary `initial_prompt`**
-     — term-rich fallback (only steerable family; 223-token prompt cap logged).
-     Equal WER (mean 0.087) but RTF 0.677 — second-pass, never the core.
+   - **faster-whisper large-v3-turbo int8** — equal-accuracy swap, no prompt: the
+     glossary `initial_prompt` lane was retired 2026-11-26 (decision-5). Equal WER
+     (mean 0.087) but RTF 0.677 — second-pass, never the core; glossary wins were
+     tail-only and the prompt can echo back as fake dictation (measured 2026-11-23;
+     VS-10 obsoleted by the ruling).
    - **sherpa-onnx KWS (streaming keywords)** — exact-phrase command lane. Chosen on
      hit/miss-path proofs; the planned Vosk A/B was cancelled by owner ruling
      (2026-11-23, no further recordings) — trigger tuning lands in B2 acceptance.
@@ -90,8 +92,8 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   long-read/command-rep audio (owner: no further recordings) → no VAD-stitch or
   command-accuracy numbers; EasySpeak smoke and AT-SPI verify moved to B2/B5 lanes.
 - **B2** daemon MVP: PTT → Parakeet → clipboard-paste; tray; hotkeys.
-- **B3** command lane + hot-mic + map v1. **B4** streaming partials + glossary routing.
-  **B5** pedal (udev hwdb, owner-run) / Stream Deck.
+- **B3** command lane + hot-mic + map v1. **B4** streaming partials (glossary routing
+  retired 2026-11-26 by decision-5). **B5** pedal (udev hwdb, owner-run) / Stream Deck.
 
 ## Changelog
 
@@ -139,3 +141,11 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   refused press and `engage_session()` keeps the toggle gate in sync.
   DEFAULT_MODE = "toggle". Proof: `tests/test_lockgate.py` (192 checks) + owner
   field drill on the host 2026-11-26 (decision-3).
+- 2026-11-26: Whisper glossary (`initial_prompt`) lane retired by owner ruling
+  (decision-5): corpus-level WER tied parakeet (0.087 vs 0.086) at 32x the compute,
+  glossary wins were tail-only, and the prompt can echo back as fake dictation —
+  measured here 2026-11-23 (bench/results/page-down-tuning-2026-11-23.md), reported
+  upstream (openai/whisper#1150, WhisperLive#278). `[stt].glossary`, the Profile
+  plumbing, and the whisper `initial_prompt` call are removed; no echo filter ships
+  (engine-specific output guards rejected); whisper stays registered prompt-free;
+  VS-10 obsoleted. B4 reduces to streaming partials.

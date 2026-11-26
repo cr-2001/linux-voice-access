@@ -5,7 +5,8 @@ voicectl.stt only. Every third-party engine import is lazy (inside load()), so
 `import voicectl.stt` needs nothing beyond the stdlib even without the extras.
 
 Engine set follows bench/results/DECISION.md: parakeet-unified-en is the tier-1 lane,
-whisper is the optional glossary pass, vosk the lightweight command-grammar option.
+whisper the slower equal-accuracy swap (no prompt — glossary lane retired, decision-5),
+vosk the lightweight command-grammar option.
 moonshine and tdt-v3-multilingual were benchmarked and rejected — no profiles for them.
 KWS is out of scope here (HS-76.2).
 """
@@ -14,7 +15,6 @@ from __future__ import annotations
 import importlib.util  # stdlib only, like the rest here: find_spec never imports
 import json
 import os
-import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,28 +62,12 @@ class Profile:
     engine: str = "parakeet"
     threads: int = 4
     cpus: list[int] | None = None
-    glossary: Path | None = None
-
-    @property
-    def glossary_text(self) -> str:
-        """Glossary file -> one flat string (one term per line, # comments skipped),
-        same shape as bench/glossary.txt consumed by bench_asr.py."""
-        if self.glossary is None:
-            return ""
-        return " ".join(line.strip() for line in self.glossary.read_text().splitlines()
-                        if line.strip() and not line.strip().startswith("#"))
-
-
-def _abs_path(value: str, base: Path) -> Path:
-    p = Path(value).expanduser()
-    return p if p.is_absolute() else (base / p).resolve()
 
 
 def load_profile(path: Path | None = None) -> Profile:
     """Read the [stt] table from TOML (stdlib tomllib). Search order: explicit path,
     $VOICECTL_CONFIG, repo-root voicectl.toml, built-in defaults. An explicit or
-    env-pointed config that does not exist is an error; the repo default is optional.
-    Relative glossary paths resolve against the config file's directory."""
+    env-pointed config that does not exist is an error; the repo default is optional."""
     import tomllib
     env_path = os.environ.get("VOICECTL_CONFIG")
     if path is None and env_path:
@@ -96,12 +80,10 @@ def load_profile(path: Path | None = None) -> Profile:
         return Profile()
     with cfg.open("rb") as fh:
         table = tomllib.load(fh).get("stt", {})
-    glossary = table.get("glossary")
     return Profile(
         engine=str(table.get("engine", "parakeet")),
         threads=int(table.get("threads", 4)),
         cpus=[int(c) for c in table["cpus"]] if table.get("cpus") else None,
-        glossary=_abs_path(glossary, cfg.parent) if glossary else None,
     )
 
 
@@ -277,10 +259,10 @@ class Vosk(Engine):
 
 
 class Whisper(Engine):
-    """faster-whisper large-v3-turbo int8, CPU only (GPU is Strata's). The optional
-    glossary becomes initial_prompt so rare names survive; we log the term count only
-    (faster-whisper caps prompts at 223 BPE tokens silently — bench measured our
-    glossaries well under that; watch the stderr note if a glossary ever grows huge)."""
+    """faster-whisper large-v3-turbo int8, CPU only (GPU is Strata's). No prompt:
+    the glossary `initial_prompt` lane was retired by decision-5 — corpus-level WER
+    tied parakeet at 32x the cost, and the prompt can echo back as fake dictation
+    (bench/results/page-down-tuning-2026-11-23.md; openai/whisper#1150)."""
     name = "whisper-turbo-int8"
 
     @classmethod
@@ -304,11 +286,6 @@ class Whisper(Engine):
                                device="cpu", compute_type="int8",
                                cpu_threads=self.profile.threads,
                                local_files_only=True)  # pre-staged cache; never fetch mid-run
-        prompt = self.profile.glossary_text or None
-        if prompt:
-            print(f"[voicectl.stt] whisper initial_prompt: {len(prompt.split())} glossary terms",
-                  file=sys.stderr)
-        self._prompt = prompt
 
     def transcribe(self, source: Source) -> str:
         if isinstance(source, tuple):
@@ -319,7 +296,7 @@ class Whisper(Engine):
         else:
             self._check_wav(source)
             audio = str(source)
-        segs, _ = self._m.transcribe(audio, vad_filter=True, initial_prompt=self._prompt)
+        segs, _ = self._m.transcribe(audio, vad_filter=True)
         return " ".join(s.text for s in segs).strip()
 
 
