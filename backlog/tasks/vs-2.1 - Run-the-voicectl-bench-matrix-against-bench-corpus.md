@@ -5,13 +5,13 @@ status: Done
 assignee:
   - '@agent'
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-25T22:21:00Z'
+updated_date: '2026-11-26T15:52:00Z'
 labels:
   - stt
   - h
   - direct
   - split-from-HS-61
-  - from-HS-HS-61.1
+  - from-HS-61.1
 milestone: m-0
 dependencies:
   - VS-2

@@ -4,11 +4,11 @@ title: Live dictation session goes silent after long use; toggle recovers it
 status: Done
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-25T22:21:00Z'
+updated_date: '2026-11-26T15:52:00Z'
 labels:
   - stt
   - bug
-  - from-HS-HS-76.9
+  - from-HS-76.9
 milestone: m-0
 dependencies: []
 parent_task_id: VS-3

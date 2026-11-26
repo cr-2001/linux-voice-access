@@ -4,10 +4,11 @@ title: Whisper.missing_reason() reports ready while the engine cannot load
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
+updated_date: '2026-11-26T15:51:00Z'
 labels:
   - stt
   - bug
-  - from-HS-HS-156
+  - from-HS-156
 milestone: m-0
 dependencies: []
 priority: medium

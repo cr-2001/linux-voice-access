@@ -4,10 +4,11 @@ title: Live session goes silent after long dictation
 status: Done
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
+updated_date: '2026-11-26T15:52:00Z'
 labels:
   - stt
   - bug
-  - from-HS-HS-76.10
+  - from-HS-76.10
 milestone: m-0
 dependencies: []
 parent_task_id: VS-3

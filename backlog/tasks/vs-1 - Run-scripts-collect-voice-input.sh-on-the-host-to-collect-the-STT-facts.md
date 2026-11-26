@@ -5,14 +5,14 @@ status: Done
 assignee:
   - '@owner'
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-25T22:21:00Z'
+updated_date: '2026-11-26T15:51:00Z'
 labels:
   - h10
   - h
   - host-check
   - owner-pending
   - stt
-  - from-HS-HS-7
+  - from-HS-7
 milestone: m-0
 dependencies: []
 priority: high

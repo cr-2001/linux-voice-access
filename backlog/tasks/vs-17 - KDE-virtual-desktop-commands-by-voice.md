@@ -4,9 +4,9 @@ title: KDE virtual desktop commands by voice
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-25T22:21:00Z'
+updated_date: '2026-11-26T15:51:00Z'
 labels:
-  - from-HS-HS-165
+  - from-HS-165
 milestone: m-0
 dependencies: []
 priority: medium

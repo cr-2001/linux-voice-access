@@ -4,8 +4,9 @@ title: Snap the active window to screen halves and corners by voice
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
+updated_date: '2026-11-26T15:51:00Z'
 labels:
-  - from-HS-HS-164
+  - from-HS-164
 milestone: m-0
 dependencies: []
 priority: medium

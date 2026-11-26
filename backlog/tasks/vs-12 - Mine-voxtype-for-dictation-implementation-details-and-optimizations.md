@@ -4,8 +4,9 @@ title: Mine voxtype for dictation implementation details and optimizations
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
+updated_date: '2026-11-26T15:51:00Z'
 labels:
-  - from-HS-HS-160
+  - from-HS-160
 milestone: m-0
 dependencies: []
 priority: low

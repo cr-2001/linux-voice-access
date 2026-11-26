@@ -5,10 +5,10 @@ status: Done
 assignee:
   - '@agent'
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-25T22:21:00Z'
+updated_date: '2026-11-26T15:52:00Z'
 labels:
   - stt
-  - from-HS-HS-77.5
+  - from-HS-77.5
 milestone: m-0
 dependencies:
   - VS-3.7
