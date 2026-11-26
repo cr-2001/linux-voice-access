@@ -1079,23 +1079,14 @@ def t_gate_ctx_and_armed_phrases():
 
 def t_ptt_gates_unchanged():
     events: list[str] = []
-    p = Ptt(key="pause", on_press=lambda: events.append("press"),
-            on_release=lambda: events.append("release"), mode="hold")
-    on_press, on_release = p._handlers("pause")
-    on_press("pause")
-    on_press("pause")  # auto-repeat: one press callback
-    on_release("pause")
-    on_release("pause")  # duplicate release: one release callback
-    check("hold mode gate unchanged", events == ["press", "release"])
-    events.clear()
     t = Ptt(key="pause", on_press=lambda: events.append("press"),
-            on_release=lambda: events.append("release"), mode="toggle")
+            on_release=lambda: events.append("release"))
     on_press, on_release = t._handlers("pause")
     on_press("pause")
     on_press("pause")  # auto-repeat while logically down: ignored
     on_release("pause")
     on_press("pause")
-    check("toggle mode gate unchanged", events == ["press", "release"])
+    check("the single-mode gate behaves as before", events == ["press", "release"])
 
 
 for test in (t_live_pastes_without_release_in_order,

@@ -32,16 +32,16 @@ threads = 4
 # fallback (systemsettings shortcut -> voicectl.ptt --file) stays untouched.
 # key = "pause"
 
-# Trigger mode: "hold" (default) or "toggle".
-#   hold   — key down opens the capture, key up closes it. A lost keyup (an X11
-#            focus change can eat the release event) is bounded by the recorder's
-#            15 s cap, not by luck.
-#   toggle — one press opens the capture, the next press closes it; the key is up
-#            while you talk. Auto-repeat while the key is held cannot flip-flop
-#            the session. Useful for the B5 pedals / keys with flaky keyup.
-# Read by voicectl.ptt.ptt_mode; override per run with `--mode` on voicectl.ptt
-# or voicectl.daemon. An unknown value fails at startup — which press opens the
-# mic is a safety behaviour, so a typo is never silently ignored.
+# Trigger mode: "toggle" (voice detection) is the ONLY mode — push-to-talk
+# ("hold") was retired 2026-11-26 by decision-7 (toggle is the parity model
+# of Windows Voice Access / macOS Voice Control, and no Plasma 6 global
+# shortcut can carry key release).
+#   toggle — one press opens the capture, the next press closes it; the key
+#            is up while you talk. Auto-repeat while the key is held cannot
+#            flip-flop the session.
+# Read by voicectl.ptt.ptt_mode. Any other value — "hold" included — fails
+# at startup: which press opens the mic is a safety behaviour, so a typo
+# (or a retired mode) is never silently ignored.
  mode = "toggle"
 
 # Live segment-wise dictation (HS-76.5): true (default) — one press opens an

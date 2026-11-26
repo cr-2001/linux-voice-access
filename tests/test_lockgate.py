@@ -46,10 +46,10 @@ Proven:
      line, to <capture root>/orphan-events.jsonl — a press-time refusal happens
      BEFORE open_session, which is why the owner's wedged run showed nothing at
      all in any capture;
- 11. a refused press rolls the key gate back — voice-detection (`_active`)
-     first, because that is the mode the field host runs, and hold (`_held`) as
-     well — so the NEXT press reaches the daemon; the auto-repeat gate (`_down`)
-     is left intact, and callbacks that return None (every older caller) keep
+ 11. a refused press rolls the key gate back — voice-detection (`_active`),
+     the mode the field host runs — so the NEXT press reaches the daemon; the
+     auto-repeat gate (`_down`) is left intact, and callbacks that return
+     None (every older caller) keep
      the previous behavior;
  12. the field cycle through the real Ptt callbacks in voice-detection mode:
      open, the lock aborts it, a reflex press while still locked is refused,
@@ -326,7 +326,7 @@ EMPTY = CommandMap(path=Path("/test/none.toml"), sha256="")
 
 def live_session(lock_gate, *, frames=(), on_frame=None, gate_obj=None,
                  gate_match=lambda t: True, dbg=None, vad_factory=None,
-                 ptt_disarm=None, ptt_engage=None, mode: str = "hold"):
+                 ptt_disarm=None, ptt_engage=None):
     """A LiveSession on the test_rescue.py double pattern. Each press gets its
     own recorder; the first one is the session the assertions read."""
     recs: list[FakeRec] = []
@@ -345,7 +345,7 @@ def live_session(lock_gate, *, frames=(), on_frame=None, gate_obj=None,
                        lock_gate=lock_gate, ptt_disarm=ptt_disarm,
                        ptt_engage=ptt_engage,
                        recorder=make_rec, stream_vad=vad_factory or FakeVad,
-                       log=logs.append, dbg=spy, mode=mode)
+                       log=logs.append, dbg=spy)
     return {"sess": sess, "recs": recs, "states": states, "pastes": pastes,
             "emitted": emitted, "logs": logs, "eng": eng, "dbg": spy}
 
@@ -653,7 +653,7 @@ def t_midhold_unknown_does_not_abort():
 
 def t_next_press_after_the_abort_reaches_the_daemon():
     """VS-13 regression (owner field report, live KDE host 2026-11-26): after
-    a mid-hold abort and an unlock, the NEXT press must be a fully working
+    a mid-session abort and an unlock, the NEXT press must be a fully working
     session. Presses and releases go through the REAL Ptt handler callbacks —
     the front door every field press enters — and this is the wedge the
     first LiveSession-level test missed: the auto-repeat gate arms on press
@@ -710,12 +710,12 @@ def t_next_press_after_the_abort_reaches_the_daemon():
         h = live_session(g, frames=[b"\0\0" * 160] * 20, on_frame=on_frame,
                          vad_factory=vad_for,
                          ptt_disarm=lambda: pt_box["pt"].disarm())
-        pt = Ptt(key="pause", mode="hold",
+        pt = Ptt(key="pause",
                  on_press=h["sess"].press, on_release=h["sess"].release)
         pt_box["pt"] = pt
         key_press, key_release = pt._handlers(KEY)
-        check("the gate starts disarmed", pt._held is False)
-        key_press(KEY)  # the owner presses and holds PTT
+        check("the gate starts disarmed", pt._down is False and pt._active is False)
+        key_press(KEY)  # the owner presses to arm
         check("the press reaches the daemon and opens a session",
               h["states"][-1:] == ["rec"])
         check("the session is the one that aborts",
@@ -736,7 +736,8 @@ def t_next_press_after_the_abort_reaches_the_daemon():
               wait_until(lambda: len(vads) == 2 and vads[-1].feeds >= 3, 5.0))
         check("a segment reaches the deliver seam after unlock",
               wait_until(lambda: h["pastes"] == ["spoken words "], 5.0))
-        key_release(KEY)  # this time the keyup does arrive, and closes it
+        key_release(KEY)  # this time the keyup does arrive, re-arming the gate
+        key_press(KEY)    # the stop press
         check("the recovered session releases normally",
               h["states"][-1:] == ["idle"])
 
@@ -1045,16 +1046,14 @@ def t_refused_press_rolls_the_key_gate_back():
     """A refused press must leave the gate believing nothing is open. In
     voice-detection mode (the field host's mode) an `_active` left true turns
     the next press into a stop for a session that never existed — every second
-    press silent; in hold mode a `_held` left true drops every later press as
-    auto-repeat. The auto-repeat gate (`_down`) stays armed until the keyup:
+    press silent. The auto-repeat gate (`_down`) stays armed until the keyup:
     the rollback must not open the door to X auto-repeat."""
     KEY = object()
 
-    # voice-detection mode (toggle) first: the mode the field host runs, and
     # the desync the owner hit
     cb = Verdicts(False, True)
     stops: list[int] = []
-    pt = Ptt(key="pause", mode="toggle", on_press=cb,
+    pt = Ptt(key="pause", on_press=cb,
              on_release=lambda: stops.append(1))
     kp, kr = pt._handlers(KEY)
     kp(KEY)
@@ -1074,35 +1073,22 @@ def t_refused_press_rolls_the_key_gate_back():
     check("voice-detection: the press after an open session stops it",
           stops == [1] and pt._active is False)
 
-    # hold mode: secondary coverage of the same contract
-    cb2 = Verdicts(False, True)
-    pt2 = Ptt(key="pause", mode="hold", on_press=cb2, on_release=lambda: None)
-    key_press, key_release = pt2._handlers(KEY)
-    key_press(KEY)
-    check("hold: a refused press does not leave the gate armed",
-          cb2.calls == 1 and pt2._held is False)
-    key_press(KEY)  # the owner presses again
-    check("hold: the next press reaches the daemon",
-          cb2.calls == 2 and pt2._held is True)
-    key_press(KEY)  # X auto-repeat, the key still down
-    check("hold: the repeat gate still works after a rolled-back press",
-          cb2.calls == 2 and pt2._held is True)
-    key_release(KEY)
-    key_press(KEY)
-    check("hold: a real press after the keyup reaches the daemon again",
-          cb2.calls == 3 and pt2._held is True)
-
     # an older caller that says nothing (the pre-VS-13 contract)
     cb3 = Verdicts(None, None)
-    pt3 = Ptt(key="pause", mode="hold", on_press=cb3, on_release=lambda: None)
+    stops3: list[int] = []
+    pt3 = Ptt(key="pause", on_press=cb3, on_release=lambda: stops3.append(1))
     kp3, kr3 = pt3._handlers(KEY)
     kp3(KEY)
-    kp3(KEY)  # auto-repeat while held
+    kp3(KEY)  # auto-repeat while the key is still physically down
     check("a callback returning None still means success (old callers)",
-          cb3.calls == 1 and pt3._held is True)
+          cb3.calls == 1 and pt3._active is True)
+    kr3(KEY)
+    kp3(KEY)  # the next real press: voice detection reads it as the stop
+    check("the re-armed press stops the session, it is not dropped",
+          cb3.calls == 1 and stops3 == [1])
     kr3(KEY)
     kp3(KEY)
-    check("and the gate re-arms normally after the keyup", cb3.calls == 2)
+    check("and a press after that stop opens a session again", cb3.calls == 2)
 
 
 def t_voice_detection_field_cycle_through_real_key_callbacks():
@@ -1133,9 +1119,8 @@ def t_voice_detection_field_cycle_through_real_key_callbacks():
 
         pt_box: dict = {}
         h = live_session(g, frames=[b"\0\0" * 160] * 30, on_frame=on_frame,
-                         mode="toggle",
                          ptt_disarm=lambda: pt_box["pt"].disarm())
-        pt = Ptt(key="pause", mode="toggle", on_press=h["sess"].press,
+        pt = Ptt(key="pause", on_press=h["sess"].press,
                  on_release=h["sess"].release)
         pt_box["pt"] = pt
         kp, kr = pt._handlers(KEY)
@@ -1238,7 +1223,7 @@ def t_auto_resume_field_cycle():
     KEY = object()
     with Seams(app="konsole"):
         pt_box: dict = {}
-        h = live_session(None, frames=(), mode="toggle",
+        h = live_session(None, frames=(),
                          ptt_disarm=lambda: pt_box["pt"].disarm(),
                          ptt_engage=lambda: pt_box["pt"].engage_session())
 
@@ -1254,7 +1239,7 @@ def t_auto_resume_field_cycle():
         g.start()
         h["sess"]._lock_gate = g  # the run() wiring: the session reads the
                                   # gate that owns the rearm wiring
-        pt = Ptt(key="pause", mode="toggle", on_press=h["sess"].press,
+        pt = Ptt(key="pause", on_press=h["sess"].press,
                  on_release=h["sess"].release)
         pt_box["pt"] = pt
         kp, kr = pt._handlers(KEY)
@@ -1305,12 +1290,12 @@ def t_auto_resume_refused_press_rearms():
     g.poll_once()
     pt_box: dict = {}
     with Seams(app="konsole"):
-        h = live_session(g, frames=(b"\0\0" * 160,), mode="toggle",
+        h = live_session(g, frames=(b"\0\0" * 160,),
                          ptt_engage=lambda: pt_box["pt"].engage_session())
         fired: list[int] = []
         real = daemon_rearm(h["sess"])
         g._on_unlock = lambda: fired.append(1) or real()
-        pt = Ptt(key="pause", mode="toggle", on_press=h["sess"].press,
+        pt = Ptt(key="pause", on_press=h["sess"].press,
                  on_release=h["sess"].release)
         pt_box["pt"] = pt
         refused = h["sess"].press()  # the owner presses while locked
@@ -1346,7 +1331,7 @@ def t_user_stop_never_rearms():
     g = gate(lambda: False)
     g.poll_once()
     with Seams(app="konsole"):
-        h = live_session(g, frames=(b"\0\0" * 160,) * 6, mode="toggle")
+        h = live_session(g, frames=(b"\0\0" * 160,) * 6)
         g._on_unlock = daemon_rearm(h["sess"])
         h["sess"].press()
         h["sess"].release()
@@ -1371,7 +1356,7 @@ def t_kill_switch_teardown_never_rearms():
     g = gate(lambda: False)
     g.poll_once()
     with Seams(app="konsole"):
-        h = live_session(g, frames=[b"\0\0" * 160] * 30, mode="toggle",
+        h = live_session(g, frames=[b"\0\0" * 160] * 30,
                          on_frame=g.poll_once)  # the poller's work, per frame
         g._on_unlock = daemon_rearm(h["sess"])
         h["sess"].press()
@@ -1440,7 +1425,7 @@ def t_refused_rearm_keeps_intent_and_retries():
     # LOCKER WINDOW (logind already answered unlocked — the field race), so
     # the retry story is real; the focus moves to konsole before edge 2.
     with Seams(app=LOCKER_WM_CLASS) as s:
-        h = live_session(g, frames=(b"\0\0" * 160,) * 4, mode="toggle")
+        h = live_session(g, frames=(b"\0\0" * 160,) * 4)
         fired: list[int] = []
         real = daemon_rearm(h["sess"])
         g._on_unlock = lambda: fired.append(1) or real()
@@ -1472,44 +1457,6 @@ def t_refused_rearm_keeps_intent_and_retries():
                   if e["action"] == "refuse") == 2
           and [e["action"] for e in h["dbg"].locked()
                if e["action"] == "rearm"] == ["rearm"])
-
-
-def t_hold_mode_never_rearms():
-    """Hold keeps its own recovery (the owner holds the key again): a locked
-    press sets no intent, the abort sets no intent, the unlock rearms nothing,
-    and the gate's engage seam is a documented no-op there."""
-    g = gate(lambda: True)
-    g.poll_once()
-    pt = Ptt(key="pause", mode="hold")
-    pt.engage_session()
-    check("hold: engage_session is a no-op", pt._held is False
-          and pt._active is False)
-    with Seams(app="konsole"):
-        h = live_session(g, frames=(b"\0\0" * 160,), mode="hold")
-        g._on_unlock = daemon_rearm(h["sess"])
-        h["sess"].press()             # a refused press: no intent
-        check("hold: a locked press sets no rearm intent",
-              h["sess"]._rearm is False)
-        set_probe(g, lambda: False)
-        g.poll_once()
-        time.sleep(0.05)
-        check("hold: the unlock rearms nothing", h["recs"] == [])
-    g2 = gate(lambda: False)
-    g2.poll_once()
-    with Seams(app="konsole"):
-        h2 = live_session(g2, frames=[b"\0\0" * 160] * 30, mode="hold",
-                          on_frame=g2.poll_once)  # the poller's work, per frame
-        g2._on_unlock = daemon_rearm(h2["sess"])
-        h2["sess"].press()
-        set_probe(g2, lambda: True)   # the mid-hold abort
-        wait_until(lambda: h2["states"][-1:] == ["idle"], 5.0)
-        check("hold: the abort sets no rearm intent", h2["sess"]._rearm is False)
-        set_probe(g2, lambda: False)
-        g2.poll_once()
-        time.sleep(0.05)
-        check("hold: the unlock rearms nothing there either",
-              len(h2["recs"]) == 1)
-        h2["sess"].teardown()  # belt-and-braces: no test strands a session
 
 
 def t_on_unlock_cannot_kill_the_poller():
@@ -1570,7 +1517,7 @@ def t_rearm_event_without_a_session_is_orphaned():
         engages: list[int] = []
         with Seams(app="konsole"):
             h = live_session(g, dbg=dbg, frames=(b"\0\0" * 160,),
-                             mode="toggle", ptt_engage=lambda: engages.append(1))
+                             ptt_engage=lambda: engages.append(1))
             g._on_unlock = daemon_rearm(h["sess"])
             h["sess"]._rearm = True            # the guard had armed it
             h["sess"]._reader = object()       # live, no debug session open
@@ -1622,7 +1569,6 @@ for case in (t_poll_locked_hint_parse,
              t_kill_switch_teardown_never_rearms,
              t_unlock_edge_only_on_a_confirmed_lock_cycle,
              t_refused_rearm_keeps_intent_and_retries,
-             t_hold_mode_never_rearms,
              t_on_unlock_cannot_kill_the_poller,
              t_rearm_event_without_a_session_is_orphaned):
     print(f"--- {case.__name__}")

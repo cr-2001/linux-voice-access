@@ -91,7 +91,7 @@ EVENTS: dict[str, tuple[str, ...]] = {
                 "overview"),
     # screen-lock guard (VS-13): one line per refusal, so a vanished utterance is
     # explainable from events.jsonl alone. action: "refuse" (a press that never
-    # opened a session), "abort" (a live session torn down mid-hold),
+    # opened a session), "abort" (a live session torn down mid-session),
     # "blocked" (a delivery route stopped before any injection), or "rearm"
     # (VS-13 auto-resume: the daemon re-opened a refused/aborted voice-
     # detection session on a confirmed unlock — the success line; a refused

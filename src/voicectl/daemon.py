@@ -4,7 +4,6 @@ process that puts speech into the focused app.
     python -m voicectl.daemon                  # profile defaults (voice
                                                # detection: press once to arm,
                                                # press again to disarm)
-    python -m voicectl.daemon --mode hold      # push-to-talk trigger
     kill -TERM <pid>                           # or Ctrl-C: graceful shutdown
 
 One process, threads only: the pynput passive listener owns the key, the STT
@@ -34,11 +33,11 @@ Screen lock (VS-13) never sees an injection. lockgate.LockGate polls logind's
 LockedHint once a second on its own thread, and every press, every live audio
 frame and every delivery route reads only that cached answer (plus the focused
 window's WM_CLASS): locked or unknown refuses the press, aborts a live session
-mid-hold like the kill switch does, and stops an utterance before any keystroke,
+like the kill switch does, and stops an utterance before any keystroke,
 paste chord or clipboard write.
 
-Auto-resume (VS-13 round three, owner ruling 2026-11-26): in toggle mode
-(voice detection) the armed session is the owner's resting state, so when this
+Auto-resume (VS-13 round three, owner ruling 2026-11-26): the armed
+voice-detection session is the owner's resting state, so when this
 guard ends it — or refuses its (re)start at press time — the DAEMON re-opens
 it: the gate's poll thread reports the confirmed locked→unlocked transition to
 LiveSession.rearm_after_unlock, which presses again through the normal path
@@ -79,7 +78,7 @@ from .denoise import DenoiseStage
 from .grammar import Command, CommandMap, load_map, normalize, resolve_target
 from .lockgate import LockGate, delivery_allowed
 from .rescue import EnergyRescuer, RescueCandidate
-from .ptt import (MODES, Ptt, ptt_dynamic_config, ptt_end_silence_s, ptt_key,
+from .ptt import (Ptt, ptt_dynamic_config, ptt_end_silence_s, ptt_key,
                   ptt_live, ptt_min_speech_duration, ptt_mode, ptt_preroll_s,
                   ptt_vad_threshold)
 from .stt.engines import (ENGINES, SAMPLE_RATE, get_engine, load_profile,
@@ -124,8 +123,8 @@ _WM_NOT_READ = object()
 class LiveSession:
     """Segment-wise live dictation (HS-76.5): press opens an unbounded session
     and each VAD segment is transcribed and pasted the moment the speaker
-    falls silent — no keypress per utterance, so one toggle session can carry
-    a whole paragraph. The stop press (or the hold-mode release) only flushes
+    falls silent — no keypress per utterance, so one armed session can carry
+    a whole paragraph. The stop press only flushes
     a mid-utterance tail and waits for paste order.
 
     Threading: one reader thread (recorder frames -> StreamVad -> queue) and
@@ -180,7 +179,7 @@ class LiveSession:
     comparison, never a subprocess) and tears the session down like the kill
     switch when it turns locked — audio discarded, nothing transcribed or
     pasted, and the PTT auto-repeat gate disarmed (the daemon's ptt_disarm
-    seam: a mid-hold abort ends the session with the key held, and its keyup
+    seam: an abort ends the session with the key held, and its keyup
     may never arrive, so only an explicit disarm keeps the next press alive);
     _rescue_route refuses a matched command before it injects anything.
     The paste/keys routes of a normal utterance are guarded in make_deliver,
@@ -196,7 +195,7 @@ class LiveSession:
 
     Auto-resume (VS-13 round three, owner ruling 2026-11-26 — "when I
     successfully unlock the computer, the voice dictation should be working
-    again"): in toggle mode the armed session IS the owner's resting state,
+    again"): the armed session IS the owner's resting state,
     so the guard ending it is the DAEMON's job to repair. _locked_abort and a
     guard-refused press arm the rearm intent (_rearm); the owner's stop and
     the kill switch/teardown disarm it (the abort re-arms after its teardown
@@ -216,9 +215,9 @@ class LiveSession:
     degraded tty sink) and are never printed or logged — failures log counts
     and exception text, never bytes.
 
-    press()/release() pair the existing ptt callbacks (hold and toggle both
-    work; pynput delivers them serially on its listener thread, so they never
-    overlap). teardown() is the kill-switch/exit path: mic off now, threads
+    press()/release() pair the existing ptt callbacks (pynput delivers them
+    serially on its listener thread, so they never overlap). teardown() is
+    the kill-switch/exit path: mic off now, threads
     out, queued audio and pending transcripts discarded.
 
     Constructor seams (recorder/stream_vad factories, paste, emit, log) let
@@ -305,7 +304,6 @@ class LiveSession:
                  stream_vad: Callable[[], object] | None = None,
                  log: Callable[[str], None] | None = None,
                  dbg: DebugLog | None = None,
-                 mode: str = "hold",
                  engine_snapshot: dict | None = None) -> None:
         self._set_state = set_state
         self._eng = engine
@@ -329,11 +327,12 @@ class LiveSession:
         # thread already running; None leaves the guard off, like the other
         # test seams.
         self._lock_gate = lock_gate
-        # VS-13 recovery seam: a mid-hold abort ends the session with the PTT
-        # key still logically held, and that key's keyup may never reach the
-        # listener (the locker's grab swallows it) — the daemon wires the Ptt
-        # gate's disarm here so the next press after unlocking is not dropped
-        # as auto-repeat. None (like the other test seams): no PTT wired.
+        # VS-13 recovery seam: aborting a session while the PTT
+        # key is still logically held means that key's keyup may never reach
+        # the listener (the locker's grab swallows it) — the daemon wires the
+        # Ptt gate's disarm here so the next press after unlocking is not
+        # dropped as auto-repeat. None (like the other test seams): no PTT
+        # wired.
         self._ptt_disarm = ptt_disarm
         # auto-resume (VS-13 round three, owner ruling 2026-11-26): the
         # mirror seam — after the daemon re-opens the session on the unlock
@@ -341,14 +340,13 @@ class LiveSession:
         # open, or the owner's next press starts a second one. None: no PTT
         # wired, the session still rearms, the key gate stays what it is.
         self._ptt_engage = ptt_engage
-        # rearm intent (toggle mode only): True while the guard — and only
+        # rearm intent: True while the guard — and only
         # the guard — ended or refused the owner's armed session, so the next
         # confirmed unlock re-opens it. See rearm_after_unlock().
         self._rearm = False
-        self._mode = mode
         # speech-mode gate skip (owner ruling 2026-11-24): the same live
-        # long_after_s the dynamic end-silence machine holds — in toggle
-        # mode a segment whose speech is at least this long is
+        # long_after_s the dynamic end-silence machine holds — a segment
+        # whose speech is at least this long is
         # transcription-class and never touches the command gate.
         self._long_after_s = float(long_after_s)
         self._cfg_snapshot = dict(engine_snapshot or {})
@@ -412,7 +410,7 @@ class LiveSession:
         returning False is what keeps a refused press from arming the gate
         against a session that does not exist.
 
-        Auto-resume bookkeeping (VS-13 round three): a refusal in toggle mode
+        Auto-resume bookkeeping (VS-13 round three): a refused press
         ARMS the rearm intent — the owner meant this session to be open, the
         guard said no; the daemon re-presses on the unlock edge. Any success
         (including the already-live no-op) DISARMS it: the armed state the
@@ -435,12 +433,11 @@ class LiveSession:
             if not allowed:
                 self._log(f"live capture refused — screen locked ({reason})")
                 self._locked_event("refuse", reason, "press", wm_class=app)
-                if self._mode == "toggle":
-                    # The owner's (re)start at press time, refused: the armed
-                    # state they asked for must come back by itself (the
-                    # daemon re-presses on the unlock edge), NOT by another
-                    # press they should not have to remember.
-                    self._rearm = True
+                # The owner's (re)start at press time, refused: the armed
+                # state they asked for must come back by itself (the daemon
+                # re-presses on the unlock edge), NOT by another press they
+                # should not have to remember.
+                self._rearm = True
                 self._set_state("idle")
                 return False
         try:
@@ -464,7 +461,7 @@ class LiveSession:
         self._seg_n = self._done_n = 0
         self._dbg.context = {}
         if self._dbg.enabled:
-            self._sid = self._dbg.open_session(self._mode, True, self._cfg_snapshot)
+            self._sid = self._dbg.open_session("toggle", True, self._cfg_snapshot)
         self._stop_reader.clear()
         self._drain.clear()
         self._released = False
@@ -486,7 +483,7 @@ class LiveSession:
         return True
 
     def release(self) -> None:
-        """ptt on_release (hold: key up; toggle: the second press): stop the
+        """ptt on_release (the second press): stop the
         stream, flush the tail of a mid-sentence utterance into the queue,
         then let the worker finish so every paste has landed before the tray
         flips to idle — the order guarantee, bounded by DRAIN_TIMEOUT_S."""
@@ -578,7 +575,7 @@ class LiveSession:
                 self._log(f"live recorder stop failed: {e}")
         self._stop_reader.set()
         if reader is not None and reader is not threading.current_thread():
-            # VS-13: the mid-hold lock abort calls teardown() FROM the reader
+            # VS-13: the mid-session lock abort calls teardown() FROM the reader
             # thread; joining the current thread would raise, and that thread
             # has already left its frame loop, so there is nothing to wait for.
             reader.join(2.0)
@@ -621,7 +618,7 @@ class LiveSession:
         self._dbg.event("locked", **fields)
 
     def _lock_guard_stop(self) -> None:
-        """Reader-thread half of the VS-13 mid-hold abort: the kill-switch
+        """Reader-thread half of the VS-13 mid-session abort: the kill-switch
         flags go on the frame the lock was seen, so the worker drops every
         paste and every finished transcript from here on, and the queued audio
         is dropped with them. The rest of the teardown runs once this thread is
@@ -631,7 +628,7 @@ class LiveSession:
         self._discard_queue()
 
     def _locked_abort(self, reason: str) -> None:
-        """VS-13, reader thread, the second half of a mid-hold lock: end the
+        """VS-13, reader thread, the second half of a mid-session lock: end the
         session the way the kill switch does — recorder stopped, threads joined,
         queued audio and any pending transcript discarded — then put the capture
         state back to idle so the tray stops claiming a live mic.
@@ -689,13 +686,12 @@ class LiveSession:
                 self._log(f"lock abort: {label} failed "
                           f"({e.__class__.__name__}: {e}) — continuing with "
                           "the rest of the teardown")
-        if self._mode == "toggle":
-            # auto-resume (owner ruling 2026-11-26): the guard ended the
-            # owner's resting state, so the daemon owns getting it back —
-            # arm the intent AFTER the step loop, because the teardown step
-            # itself (the kill switch's path too) clears it. Even after a
-            # raising step the session is closed, so re-arming is right.
-            self._rearm = True
+        # auto-resume (owner ruling 2026-11-26): the guard ended the
+        # owner's resting state, so the daemon owns getting it back —
+        # arm the intent AFTER the step loop, because the teardown step
+        # itself (the kill switch's path too) clears it. Even after a
+        # raising step the session is closed, so re-arming is right.
+        self._rearm = True
 
     def rearm_after_unlock(self) -> None:
         """VS-13 auto-resume handler (owner ruling 2026-11-26), the
@@ -808,7 +804,7 @@ class LiveSession:
         rescue burst (HS-76.18, reader thread): first drop the candidate
         when speech_mode says the rescuer was in speech mode at the burst's
         CLOSE (owner ruling 2026-11-24: the burst rode a transcription-length
-        loud run, and in toggle mode the command lane does not accept
+        loud run, and the command lane does not accept
         commands while the user dictates). The flag is the close-time latch
         state frozen by _read: the offer-delay hold (close + 1.0 s of audio)
         always outlives the quiet that ends the latch (last loud frame +
@@ -893,13 +889,12 @@ class LiveSession:
         gate_wired = self._gate is not None and self._gate_match is not None
         # rescue is a gate consumer (it decodes through the gate only), so
         # it arms together with it — no gate, no rescuer, no behavior change
-        # (owner ruling 2026-11-24): the speech-mode latch is a toggle-mode
-        # concept (hold sessions already bound a command to one press), so
-        # outside toggle the feature stays off — speech_mode_s 0.0.
+        # (owner ruling 2026-11-24): a segment whose speech reaches
+        # long_after_s is transcription-class and never touches the command
+        # gate.
         rescuer = (EnergyRescuer(
                        min_snr_db=self._rescue_min_snr_db,
-                       speech_mode_s=(self._long_after_s
-                                      if self._mode == "toggle" else 0.0))
+                       speech_mode_s=self._long_after_s)
                    if gate_wired and self._energy_rescue else None)
         self._rescuer = rescuer
         # rescue offer delay (HS-76.19, RESCUE_OFFER_DELAY_S): the rescuer
@@ -1123,12 +1118,11 @@ class LiveSession:
                                         end_sample=bounds[1])
                     continue
                 if gctx is not None and self._gate_on():
-                    if (self._mode == "toggle" and dur is not None
-                            and dur >= self._long_after_s):
+                    if dur is not None and dur >= self._long_after_s:
                         # speech mode (owner ruling 2026-11-24): the
                         # end-silence machine already classified this much
-                        # speech as transcription-class — in toggle mode
-                        # the command lane does not accept it. A
+                        # speech as transcription-class — the command lane
+                        # does not accept it. A
                         # mid-sentence phrase whose restricted decode
                         # contains a map phrase must never route the whole
                         # segment (the live double-fire bug); the sentence
@@ -1710,7 +1704,7 @@ def run(args) -> int:
         print(f"voicectl.daemon: DEBUG capture ON — every session writes full "
               f"audio + an event log under {dbg.root} until deleted by hand "
               "(README: debug mode)", file=sys.stderr)
-    dbg_cfg = {"engine": profile.engine, "mode": args.mode, "live": args.live,
+    dbg_cfg = {"engine": profile.engine, "mode": "toggle", "live": args.live,
                "end_silence_s": args.end_silence_s, "threads": profile.threads,
                # HS-76.16: a debug session is unreadable without knowing which
                # end-silence policy produced it; getattr keeps hand-built
@@ -1880,7 +1874,7 @@ def run(args) -> int:
                         # the live frame loop and the rescue lane all read one
                         # cached screen-lock state.
                         lock_gate=lock,
-                        # VS-13 recovery: the mid-hold abort releases the PTT
+                        # VS-13 recovery: the mid-session abort releases the PTT
                         # auto-repeat gate — the aborted session's keyup may
                         # never reach the listener (locker grab), and an armed
                         # gate would silently drop every press after the
@@ -1892,7 +1886,7 @@ def run(args) -> int:
                         # press is the normal stop, not a second start.
                         ptt_engage=lambda: parts["ptt"].engage_session(),
                         stream_vad=lambda: stream_vad,
-                        dbg=dbg, mode=args.mode, engine_snapshot=dbg_cfg)
+                        dbg=dbg, engine_snapshot=dbg_cfg)
             if args.live else None)
     parts["live"] = live  # the auto-resume late-binding: rearm_on_unlock
                           # reads this (None in non-live mode → stays silent)
@@ -1931,7 +1925,7 @@ def run(args) -> int:
         text = ""
         sid = ""
         if dbg.enabled:  # HS-76.8: the whole clip becomes one debug session
-            sid = dbg.open_session(args.mode, False, dbg_cfg)
+            sid = dbg.open_session("toggle", False, dbg_cfg)
             dbg.context = {"sid": sid, "g": "g0"}
 
         def close_dbg() -> None:
@@ -1974,7 +1968,7 @@ def run(args) -> int:
         close_dbg()
         set_state("idle")
 
-    ptt = Ptt(key=args.key, mode=args.mode, on_press=press, on_release=release)
+    ptt = Ptt(key=args.key, on_press=press, on_release=release)
     parts["ptt"] = ptt
     try:
         ptt.start()
@@ -1982,14 +1976,9 @@ def run(args) -> int:
         print(f"voicectl.daemon: no PTT listener ({e.__class__.__name__}: {_flat(e)}) — "
               "running with no trigger; the key needs the X11 session", file=sys.stderr)
     else:
-        if args.live and args.mode == "hold":
-            how = (f"hold {args.key} and talk — each utterance pastes when you "
-                   "stop speaking, release ends the session")
-        elif args.live:
+        if args.live:
             how = (f"press {args.key} to start live dictation — each utterance "
                    "pastes when you stop speaking, press again to end")
-        elif args.mode == "hold":
-            how = f"hold {args.key}, release to send"
         else:
             how = f"press {args.key} to start, press again to stop"
         print(f"voicectl.daemon: {how}; tray kill switch mutes the mic; Ctrl-C quits",
@@ -2027,11 +2016,8 @@ def main(argv: list[str] | None = None) -> int:
                                                 "else repo voicectl.toml, else built-in)")
     ap.add_argument("--key", help="trigger key: any pynput Key attribute name "
                                   "(default: [ptt].key, else 'pause')")
-    ap.add_argument("--mode", choices=MODES,
-                    help="trigger mode: toggle (DEFAULT, voice detection) or "
-                         "hold (push-to-talk); unset takes [ptt].mode")
     ap.add_argument("--no-live", action="store_true",
-                    help="dictate one clip per session: capture until release, "
+                    help="dictate one clip per session: capture until the stop press, "
                          "then a single paste (the pre-HS-76.5 path). The "
                          "default is segment-wise live dictation, pasting each "
                          "utterance on its end silence ([ptt] live)")
@@ -2050,7 +2036,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         args.key = args.key or ptt_key(args.config)
-        args.mode = args.mode or ptt_mode(args.config)
+        ptt_mode(args.config)  # validate [ptt].mode even though only one exists
         args.live = not args.no_live and ptt_live(args.config)
         args.end_silence_s = ptt_end_silence_s(args.config)
         args.vad_threshold = ptt_vad_threshold(args.config)

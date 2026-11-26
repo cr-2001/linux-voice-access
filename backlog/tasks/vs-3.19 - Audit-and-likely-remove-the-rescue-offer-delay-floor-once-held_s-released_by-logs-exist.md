@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T19:04:00Z'
+updated_date: '2026-11-26T19:44:00Z'
 labels:
   - stt
   - commands
@@ -43,4 +43,6 @@ Migrated from probe HS-76.19 2026-11-25 (plan HS-176). Original created 2026-11-
 
 <!-- SECTION:NOTES:BEGIN -->
 Scope cross-ref 2026-11-26 (decision-7): push-to-talk hold is retired at migration end (retirement card under m-0, sequenced after VS-33). The held_s/released_by event fields this card audits will either retire or be redefined for toggle sessions; the retirement card must update this card before closing - if this audit has not started by then, re-scope it to toggle-session timing only.
+
+UPDATE 2026-11-26 (VS-34 shipped the check): held_s/released_by are the RESCUE offer-delay fields ("utterance"/"floor" verdicts), NOT push-to-talk fields — VS-34 verified this and left them exactly as they were. This audits inputs are unaffected by the hold retirement; the earlier cross-ref concern is resolved.
 <!-- SECTION:NOTES:END -->

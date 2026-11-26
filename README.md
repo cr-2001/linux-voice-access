@@ -57,19 +57,19 @@ cd ~/src/voicectl
 .venv/bin/python -m voicectl.daemon            # profile from voicectl.toml
 ```
 
-The default trigger is **voice detection** (`[ptt].mode = "toggle"`, owner
-ruling 2026-11-26): press the key (`[ptt].key`, default Pause) once to arm
+The trigger is **voice detection** (the only mode since decision-7 retired
+push-to-talk on 2026-11-26): press the key (`[ptt].key`,
+default Pause) once to arm
 the mic and just talk — each utterance the VAD detects is transcribed and
 pasted into the focused app the moment you stop speaking (live segment-wise
 dictation, HS-76.5), no keypress per sentence, so one session can carry a
 whole paragraph. A second press flushes a mid-sentence tail and returns to
-idle. Push-to-talk (`mode = "hold"`) remains available: hold the key while
-speaking, release to stop and flush. The tray shows the live capture state;
+idle. The tray shows the live capture state;
 its kill switch mutes the mic.
 
 - `[ptt] live = true` (default): segment-wise pasting. `false` (or
   `--no-live`) restores the original one-clip-per-session path: capture
-  until release, one paste, 15 s cap.
+  until the stop press, one paste, 15 s cap.
 - `[ptt] end_silence_s = 1.5` (clamped 0.8–3.0): the trailing silence that
   closes an utterance. Lower pastes faster but splits sentences on thinking
   pauses; higher waits longer for the next word.

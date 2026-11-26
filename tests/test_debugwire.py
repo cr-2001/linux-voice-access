@@ -151,7 +151,7 @@ class StubEngine:
 
 
 def make_session(tmp: Path, frames, texts, end_n: int = 4800,
-                 paste=None, dbg_enabled: bool = False, mode: str = "toggle"):
+                 paste=None, dbg_enabled: bool = False):
     dbg = DebugLog(root=tmp / "captures", enabled=dbg_enabled, chunk_s=300)
     rec, vad, eng = FakeRec(frames), FakeVad(end_n), StubEngine(texts)
     states, pastes, emitted, logs = [], [], [], []
@@ -159,7 +159,7 @@ def make_session(tmp: Path, frames, texts, end_n: int = 4800,
                        paste=paste if paste is not None else pastes.append,
                        emit=emitted.append, end_silence_s=end_n / SAMPLE_RATE,
                        recorder=lambda: rec, stream_vad=lambda: vad,
-                       log=logs.append, dbg=dbg, mode=mode,
+                       log=logs.append, dbg=dbg,
                        engine_snapshot={"engine": "stub", "threads": 4})
     return sess, {"rec": rec, "vad": vad, "eng": eng, "dbg": dbg,
                   "states": states, "pastes": pastes, "emitted": emitted,
@@ -321,7 +321,7 @@ def t_real_vad_positions():
                            paste=pastes.append, emit=lambda t: None,
                            end_silence_s=1.5,
                            recorder=lambda: FakeRec(frames),
-                           stream_vad=make_vad, dbg=dbg, mode="hold",
+                           stream_vad=make_vad, dbg=dbg,
                            engine_snapshot={"engine": "stub"})
         sess.press()
         landed = wait_until(lambda: bool(pastes), timeout=30.0)

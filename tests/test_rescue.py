@@ -389,7 +389,7 @@ class DbgSpy:
 
 def run_rescue_session(frames, *, gate_texts=(), vad_emissions=None,
                        energy_rescue=True, gate=None, engine=None,
-                       mode="hold", long_after_s=2.0, utterance_frames=(),
+                       long_after_s=2.0, utterance_frames=(),
                        dbg=None):
     rec = FakeRec(frames)
     vad = ScriptVad(vad_emissions or {}, utterance_frames)
@@ -402,7 +402,7 @@ def run_rescue_session(frames, *, gate_texts=(), vad_emissions=None,
                        gate=g, gate_match=lambda t: normalize(t) in PHRASES,
                        energy_rescue=energy_rescue,
                        recorder=lambda: rec, stream_vad=lambda: vad,
-                       log=logs.append, mode=mode, long_after_s=long_after_s,
+                       log=logs.append, long_after_s=long_after_s,
                        dbg=dbg)
     sess.press()
     return {"sess": sess, "rec": rec, "vad": vad, "eng": eng, "gate": g,
@@ -797,13 +797,12 @@ def speech_mode_frames() -> list[bytes]:
 
 
 def t_speech_mode_suppresses_rescue_candidate():
-    """Wiring, mode="toggle": a candidate the rescuer caught while in
+    """Wiring: a candidate the rescuer caught while in
     speech mode NEVER reaches the gate and pastes nothing — the live bug's
     mid-sentence "open console" — while the control burst after the quiet
     unlatch fires normally (the delivered-audio ledger and the 1.3 s word
     rule sit under this, unchanged)."""
-    p = run_rescue_session(speech_mode_frames(), gate_texts=["up"],
-                           mode="toggle")
+    p = run_rescue_session(speech_mode_frames(), gate_texts=["up"])
     assert wait_until(lambda: p["sess"]._rescuer is not None, 5.0), \
         "rescuer never built"
     rescuer = p["sess"]._rescuer  # release() privacy-clears the attribute
@@ -822,16 +821,16 @@ def t_speech_mode_suppresses_rescue_candidate():
 
 
 def t_speech_mode_skips_worker_gate():
-    """Worker gate skip, mode="toggle": a VAD segment whose raw speech
+    """Worker gate skip: a VAD segment whose raw speech
     spans >= long_after_s never runs the gate — the scripted "open
     console" decode cannot route the sentence, and the engine transcribes
-    it once (the sentence survives). Control: the same segment in a
-    non-toggle (hold) session runs the gate as before."""
+    it once (the sentence survives). Normal-length segments routing through
+    the gate is covered by t_rescue_candidate_pastes_command_once."""
     b = SegmentBounds(raw_start=16000, raw_end=50000, lo=16000, hi=50000)
     # 2.125 s span > 2.0 s long_after_s; lo-ctx >= 0 so the gate slice
     # exists — a gate call could only be skipped, never slice-starved
     p = run_rescue_session(frames(40, [], 0), gate_texts=["open console"],
-                           vad_emissions={19: b}, mode="toggle")
+                           vad_emissions={19: b})
     drive_and_release(p)
     check("toggle 2.125 s segment: gate never called",
           p["gate"].audio_n == [])
@@ -841,12 +840,6 @@ def t_speech_mode_skips_worker_gate():
           p["eng"].sizes == [FRAME_SAMPLES])
     check("toggle gate skip: one count-only log line",
           sum("speech mode" in s for s in p["logs"]) == 1)
-    p2 = run_rescue_session(frames(40, [], 0), gate_texts=["open console"],
-                            vad_emissions={19: b})
-    drive_and_release(p2)
-    check("hold-mode control: gate ran and routed the phrase",
-          len(p2["gate"].audio_n) == 1
-          and p2["pastes"] == ["open console"] and p2["eng"].sizes == [])
 
 
 # ------------------------------------------------------------- (c) real vosk

@@ -19,11 +19,10 @@ in-process behind the `transcribe` boundary (B1 measured 1 s cold — no subproc
 
 ## Pipeline
 
-1. **Wake:** **toggle — voice detection** (the DEFAULT trigger, owner ruling
+1. **Wake:** **toggle — voice detection**, the only trigger (owner ruling
    2026-11-26: passive Xlib/pynput listener; one press arms, Silero VAD gates
-   each utterance, a second press disarms) · ~~**hold** (push-to-talk:
-   press/release)~~ **deprecated 2026-11-26 (decision-7): removed at the end
-   of the Wayland migration; end state is toggle-only** · **hot-mic**
+   each utterance, a second press disarms; push-to-talk `hold` retired the
+   same day by decision-7 — see changelog) · **hot-mic**
    (parked design idea, quiet room): mic live,
    Silero VAD v5 gates utterances (≈0.8 s trailing silence, 60 s cap);
    dictation behind a spoken wake prefix; commands matched on the grammar lane.
