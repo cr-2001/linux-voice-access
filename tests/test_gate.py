@@ -956,7 +956,7 @@ def t_real_vosk_dictation_decode_stays_grammar_free(eng):
 
 VOSK = vosk_engine()
 
-for test in (t_match_routes_gate_text,
+for case in (t_match_routes_gate_text,
              t_non_match_runs_parakeet_and_never_pastes_gate_text,
              t_engine_raise_disables_gate_once_and_continues,
              t_no_bounds_gate_never_called,
@@ -973,13 +973,13 @@ for test in (t_match_routes_gate_text,
              t_phrases_come_from_the_map_and_rebuild_on_reload,
              t_the_grammar_never_reaches_the_dictation_decode,
              t_every_miss_exit_falls_through_to_dictation):
-    print(f"--- {test.__name__}")
-    test()
-for test in (t_real_vosk_gate_fixtures,
+    print(f"--- {case.__name__}")
+    case()
+for case in (t_real_vosk_gate_fixtures,
              t_real_vosk_six_phrase_map_noisy,
              t_real_vosk_dictation_decode_stays_grammar_free):
-    print(f"--- {test.__name__}")
-    test(VOSK)
+    print(f"--- {case.__name__}")
+    case(VOSK)
 
 live_threads = [t.name for t in threading.enumerate()
                 if t.name.startswith("voicectl-live")]

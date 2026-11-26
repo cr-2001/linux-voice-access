@@ -38,7 +38,8 @@ threads = 4
 # fallback (systemsettings shortcut -> voicectl.ptt --file) stays untouched.
 # key = "pause"
 
-# Trigger mode: "hold" (default) or "toggle".
+# Trigger mode: "toggle" (DEFAULT — voice detection: press once, talk, the VAD
+# segments each utterance; press again to stop) or "hold" (push-to-talk).
 #   hold   — key down opens the capture, key up closes it. A lost keyup (an X11
 #            focus change can eat the release event) is bounded by the recorder's
 #            15 s cap, not by luck.

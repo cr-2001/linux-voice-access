@@ -1,8 +1,10 @@
 """daemon.py — the B2 daemon (HS-76.3, DESIGN.md §Process model): one resident
 process that puts speech into the focused app.
 
-    python -m voicectl.daemon                  # profile defaults
-    python -m voicectl.daemon --mode toggle    # press to start, press to stop
+    python -m voicectl.daemon                  # profile defaults (voice
+                                               # detection: press once to arm,
+                                               # press again to disarm)
+    python -m voicectl.daemon --mode hold      # push-to-talk trigger
     kill -TERM <pid>                           # or Ctrl-C: graceful shutdown
 
 One process, threads only: the pynput passive listener owns the key, the STT
@@ -28,7 +30,23 @@ says so once at startup and prints transcripts to stdout instead: degraded,
 visible, not a crash. Same for a missing tray backend or listener (dev
 containers, ssh): one clear stderr line each, no traceback.
 
-Shutdown (SIGINT or SIGTERM) stops the recorder, the listener and the tray.
+Screen lock (VS-13) never sees an injection. lockgate.LockGate polls logind's
+LockedHint once a second on its own thread, and every press, every live audio
+frame and every delivery route reads only that cached answer (plus the focused
+window's WM_CLASS): locked or unknown refuses the press, aborts a live session
+mid-hold like the kill switch does, and stops an utterance before any keystroke,
+paste chord or clipboard write.
+
+Auto-resume (VS-13 round three, owner ruling 2026-11-26): in toggle mode
+(voice detection) the armed session is the owner's resting state, so when this
+guard ends it — or refuses its (re)start at press time — the DAEMON re-opens
+it: the gate's poll thread reports the confirmed locked→unlocked transition to
+LiveSession.rearm_after_unlock, which presses again through the normal path
+and re-arms the key gate (Ptt.engage_session) so the next press is the normal
+stop. A stop the owner made, or the kill switch, never rearms.
+
+Shutdown (SIGINT or SIGTERM) stops the recorder, the listener, the tray and the
+lock poller.
 Measured in-container: that cleanup runs to the end, and once the engine is
 warm the process is still reported as killed by the signal (exit 130 / 143),
 because the engine's native libraries re-arm the default disposition. Nothing
@@ -59,6 +77,7 @@ from .commandgate import UNK, CommandGate
 from .debuglog import DebugLog
 from .denoise import DenoiseStage
 from .grammar import Command, CommandMap, load_map, normalize, resolve_target
+from .lockgate import LockGate, delivery_allowed
 from .rescue import EnergyRescuer, RescueCandidate
 from .ptt import (MODES, Ptt, ptt_dynamic_config, ptt_end_silence_s, ptt_key,
                   ptt_live, ptt_min_speech_duration, ptt_mode, ptt_preroll_s,
@@ -97,6 +116,9 @@ AGC_TARGET_RANGE = (-24.0, -6.0)
 # 16 stops catching the words). Trial default: ON.
 DEFAULT_RESCUE_MIN_SNR_DB = 8.0
 RESCUE_MIN_SNR_RANGE = (4.0, 16.0)
+# debug-event sentinel (VS-13): a route that never consulted the focused window
+# omits wm_class from the "locked" event instead of reporting it as unread.
+_WM_NOT_READ = object()
 
 
 class LiveSession:
@@ -150,6 +172,41 @@ class LiveSession:
     transcription engine. Rescue never pastes text and never persists
     audio; energy_rescue=False (or no gate wired) builds no rescuer and
     keeps the frame path byte-identical.
+
+    Screen-lock guard (VS-13, lockgate.py, daemon-side only — no config key):
+    with a LockGate wired, press() consults the cached poll answer plus one
+    focused-window query BEFORE building the recorder and refuses a locked or
+    unknown desktop; _read() re-reads the cached flag per frame (a lock
+    comparison, never a subprocess) and tears the session down like the kill
+    switch when it turns locked — audio discarded, nothing transcribed or
+    pasted, and the PTT auto-repeat gate disarmed (the daemon's ptt_disarm
+    seam: a mid-hold abort ends the session with the key held, and its keyup
+    may never arrive, so only an explicit disarm keeps the next press alive);
+    _rescue_route refuses a matched command before it injects anything.
+    The paste/keys routes of a normal utterance are guarded in make_deliver,
+    which is what this class's paste seam is wired to in production. Refusals
+    land in the debug capture as the "locked" event, and every press that
+    reaches this method lands there as the "press" event — allowed or refused —
+    with no session open to hold either one, which is why debuglog writes such
+    lines to orphan-events.jsonl. press() returns whether a session is open
+    afterwards, so the key gate can roll itself back on a refusal (round two: a
+    refused press in voice-detection mode otherwise turns the next press into a
+    stop for a session that was never started). lock_gate=None (the
+    default, what every existing test passes): no guard, zero behavior change.
+
+    Auto-resume (VS-13 round three, owner ruling 2026-11-26 — "when I
+    successfully unlock the computer, the voice dictation should be working
+    again"): in toggle mode the armed session IS the owner's resting state,
+    so the guard ending it is the DAEMON's job to repair. _locked_abort and a
+    guard-refused press arm the rearm intent (_rearm); the owner's stop and
+    the kill switch/teardown disarm it (the abort re-arms after its teardown
+    step). The daemon wires the gate's on_unlock to rearm_after_unlock(): on
+    a confirmed locked→unlocked transition press() runs again through the
+    normal path — guard still consulted, tray state still honest — and
+    success engages the voice-detection gate through the ptt_engage seam
+    (mirror of ptt_disarm) so the owner's next press is the normal stop; a
+    refusal keeps the intent for the next confirmed transition. ptt_engage=None
+    (like the other seams): the session rearms, the key gate is untouched.
 
     Privacy invariants: segment audio is float PCM held only in a queue the
     worker empties as segments arrive (one closes every end_silence_s at the
@@ -241,6 +298,9 @@ class LiveSession:
                  gate_match: Callable[[str], bool] | None = None,
                  energy_rescue: bool = False,
                  rescue_min_snr_db: float = DEFAULT_RESCUE_MIN_SNR_DB,
+                 lock_gate: LockGate | None = None,
+                 ptt_disarm: Callable[[], None] | None = None,
+                 ptt_engage: Callable[[], None] | None = None,
                  recorder: Callable[[], object] | None = None,
                  stream_vad: Callable[[], object] | None = None,
                  log: Callable[[str], None] | None = None,
@@ -265,6 +325,26 @@ class LiveSession:
         self._log = log or (lambda msg: print(f"voicectl.daemon: {msg}",
                                               file=sys.stderr))
         self._dbg = dbg if dbg is not None else DebugLog(enabled=False)
+        # screen-lock guard (VS-13): the daemon's single LockGate, its poll
+        # thread already running; None leaves the guard off, like the other
+        # test seams.
+        self._lock_gate = lock_gate
+        # VS-13 recovery seam: a mid-hold abort ends the session with the PTT
+        # key still logically held, and that key's keyup may never reach the
+        # listener (the locker's grab swallows it) — the daemon wires the Ptt
+        # gate's disarm here so the next press after unlocking is not dropped
+        # as auto-repeat. None (like the other test seams): no PTT wired.
+        self._ptt_disarm = ptt_disarm
+        # auto-resume (VS-13 round three, owner ruling 2026-11-26): the
+        # mirror seam — after the daemon re-opens the session on the unlock
+        # transition, the voice-detection gate must be told a session is
+        # open, or the owner's next press starts a second one. None: no PTT
+        # wired, the session still rearms, the key gate stays what it is.
+        self._ptt_engage = ptt_engage
+        # rearm intent (toggle mode only): True while the guard — and only
+        # the guard — ended or refused the owner's armed session, so the next
+        # confirmed unlock re-opens it. See rearm_after_unlock().
+        self._rearm = False
         self._mode = mode
         # speech-mode gate skip (owner ruling 2026-11-24): the same live
         # long_after_s the dynamic end-silence machine holds — in toggle
@@ -322,12 +402,47 @@ class LiveSession:
         self._seg_n = 0
         self._done_n = 0
 
-    def press(self) -> None:
+    def press(self) -> bool:
         """ptt on_press: start the recorder stream + a fresh streaming VAD
         and arm both threads. A second press while live (auto-repeat raced
-        past the ptt gate) is a no-op — the session is already open."""
+        past the ptt gate) is a no-op — the session is already open.
+
+        Returns whether a session is open when this returns (True also for the
+        already-live no-op): the Ptt gate rolls back on False (VS-13), so
+        returning False is what keeps a refused press from arming the gate
+        against a session that does not exist.
+
+        Auto-resume bookkeeping (VS-13 round three): a refusal in toggle mode
+        ARMS the rearm intent — the owner meant this session to be open, the
+        guard said no; the daemon re-presses on the unlock edge. Any success
+        (including the already-live no-op) DISARMS it: the armed state the
+        intent asks for exists."""
         if self._reader is not None:
-            return
+            self._rearm = False  # a session IS open: the intent is satisfied
+            return True
+        if self._lock_gate is not None:
+            # screen-lock guard (VS-13), the cheapest check before any hardware
+            # or model work: the cached poll answer + ONE focused-window query.
+            # A refusal here captured nothing, so there is nothing to discard.
+            app = focused_window_class()
+            allowed, reason = delivery_allowed(self._lock_gate, app)
+            # Press-arrival telemetry (VS-13 round two): one line per press
+            # that got this far, allowed or refused. A refusal has no session
+            # to write it, so it lands in orphan-events.jsonl — which is the
+            # only reason a wedged daemon will ever explain itself.
+            self._dbg.event("press", poll=self._lock_gate.is_locked(),
+                            wm_class=app, allowed=allowed, reason=reason)
+            if not allowed:
+                self._log(f"live capture refused — screen locked ({reason})")
+                self._locked_event("refuse", reason, "press", wm_class=app)
+                if self._mode == "toggle":
+                    # The owner's (re)start at press time, refused: the armed
+                    # state they asked for must come back by itself (the
+                    # daemon re-presses on the unlock edge), NOT by another
+                    # press they should not have to remember.
+                    self._rearm = True
+                self._set_state("idle")
+                return False
         try:
             rec = self._make_recorder()
             rec.start()
@@ -344,7 +459,7 @@ class LiveSession:
             # listener thread.
             self._log(f"live capture failed: {e}")
             self._set_state("idle")
-            return
+            return False
         self._rec, self._vad, self._stage = rec, vad, stage
         self._seg_n = self._done_n = 0
         self._dbg.context = {}
@@ -366,7 +481,9 @@ class LiveSession:
         self._reader = threading.Thread(target=self._read, name="voicectl-live-reader",
                                         daemon=True)
         self._reader.start()
+        self._rearm = False  # a session is open: the armed state exists
         self._set_state("rec")
+        return True
 
     def release(self) -> None:
         """ptt on_release (hold: key up; toggle: the second press): stop the
@@ -376,6 +493,11 @@ class LiveSession:
         if self._released:  # a stop with no open session (press failed earlier)
             return
         self._released = True
+        # The owner's stop is final: clear any rearm intent — auto-resume
+        # serves the session the GUARD ended or refused, never one the owner
+        # closed by hand (and the abort's mark_released keeps this line off a
+        # late keyup echo of an already-aborted session).
+        self._rearm = False
         rec, vad, worker, reader = self._rec, self._vad, self._worker, self._reader
         self._rec, self._vad, self._stage = None, None, None
         if rec is not None and not getattr(rec, "stopped", True):
@@ -438,17 +560,27 @@ class LiveSession:
     def teardown(self) -> None:
         """Kill switch / Ctrl+C mid-session: stop the mic now, join the
         threads, discard every queued segment and any pending transcript —
-        audio and text must not linger, and nothing pastes after the kill."""
+        audio and text must not linger, and nothing pastes after the kill.
+        Also the VS-13 lock abort's teardown, which runs on the reader thread
+        (see the self-join guard below)."""
         rec, vad, reader = self._rec, self._vad, self._reader
         self._rec, self._vad, self._stage = None, None, None
         self._killed = True  # the worker drops even a finished transcript now
+        # The kill switch / exit path outranks the rearm intent: a muted or
+        # stopping daemon must not hold a session open to re-open. The lock
+        # abort calls this SAME teardown as one of its steps, which is why
+        # _locked_abort re-arms the intent AFTER its step loop, not before.
+        self._rearm = False
         if rec is not None and not getattr(rec, "stopped", True):
             try:
                 rec.stop()
             except Exception as e:  # a wedged pw-record must not block shutdown
                 self._log(f"live recorder stop failed: {e}")
         self._stop_reader.set()
-        if reader is not None:
+        if reader is not None and reader is not threading.current_thread():
+            # VS-13: the mid-hold lock abort calls teardown() FROM the reader
+            # thread; joining the current thread would raise, and that thread
+            # has already left its frame loop, so there is nothing to wait for.
             reader.join(2.0)
         self._discard_queue()
         self._discard_raw()  # the gate's rolling copy goes too — audio must not linger
@@ -471,6 +603,145 @@ class LiveSession:
             self._dbg.context = {}
             self._dbg.close_session()
             self._sid = ""
+
+    def _locked_event(self, action: str, reason: str, route: str,
+                      wm_class: object = _WM_NOT_READ) -> None:
+        """Debug-mode (VS-13) record of one screen-lock refusal: the decision
+        token, which route refused, what logind last answered (`poll`, null =
+        unknown) and, only where that route actually looked, the focused window
+        class. No audio, no transcript; a disabled capture is a no-op."""
+        if not self._dbg.enabled:
+            return
+        fields: dict = {
+            "action": action, "reason": reason, "route": route,
+            "poll": (self._lock_gate.is_locked()
+                     if self._lock_gate is not None else None)}
+        if wm_class is not _WM_NOT_READ:
+            fields["wm_class"] = wm_class
+        self._dbg.event("locked", **fields)
+
+    def _lock_guard_stop(self) -> None:
+        """Reader-thread half of the VS-13 mid-hold abort: the kill-switch
+        flags go on the frame the lock was seen, so the worker drops every
+        paste and every finished transcript from here on, and the queued audio
+        is dropped with them. The rest of the teardown runs once this thread is
+        out of its frame loop (_locked_abort)."""
+        self._killed = True
+        self._stop_reader.set()
+        self._discard_queue()
+
+    def _locked_abort(self, reason: str) -> None:
+        """VS-13, reader thread, the second half of a mid-hold lock: end the
+        session the way the kill switch does — recorder stopped, threads joined,
+        queued audio and any pending transcript discarded — then put the capture
+        state back to idle so the tray stops claiming a live mic.
+
+        teardown() skips joining this very thread (it is the caller), and
+        `_reader` is cleared here because the daemon's press() gate treats a
+        non-None reader as "session open": without it the owner could never
+        dictate again after unlocking. Nothing transcribes and nothing pastes —
+        _killed was set the frame the lock was seen.
+
+        Every step runs even if an earlier one raises (round two, same owner
+        field report): one raise mid-abort used to leave the reader handle set
+        AND the key gate armed, which is a permanent wedge with no log line —
+        strictly worse than the bug the abort exists to fix. A step that fails
+        is logged with its name; the session is still ended as far as it can be."""
+        self._log("live session aborted — the screen locked mid-session "
+                  f"({reason}); captured audio discarded, nothing transcribed")
+        self._locked_event("abort", reason, "live")
+
+        def stop_recorder() -> None:
+            """The mic goes first: this is the step most likely to raise (a
+            pw-record that stopped reading its pipe)."""
+            rec = self._rec
+            if rec is not None and not getattr(rec, "stopped", True):
+                rec.stop()
+
+        def clear_reader() -> None:
+            # press()'s "session open" gate
+            self._reader = None
+
+        def mark_released() -> None:
+            # a late release() has nothing left to flush
+            self._released = True
+
+        def disarm_ptt() -> None:
+            # the keyup that normally disarms the PTT auto-repeat gate may
+            # never arrive (the locker's grab swallows it): an armed gate
+            # drops every later press as auto-repeat, so without this the
+            # owner could never dictate again after unlocking.
+            if self._ptt_disarm is not None:
+                self._ptt_disarm()
+
+        def set_idle() -> None:
+            self._set_state("idle")
+
+        for label, step in (("recorder stop", stop_recorder),
+                            ("teardown", self.teardown),
+                            ("reader handle", clear_reader),
+                            ("released flag", mark_released),
+                            ("ptt disarm", disarm_ptt),
+                            ("state idle", set_idle)):
+            try:
+                step()
+            except Exception as e:
+                self._log(f"lock abort: {label} failed "
+                          f"({e.__class__.__name__}: {e}) — continuing with "
+                          "the rest of the teardown")
+        if self._mode == "toggle":
+            # auto-resume (owner ruling 2026-11-26): the guard ended the
+            # owner's resting state, so the daemon owns getting it back —
+            # arm the intent AFTER the step loop, because the teardown step
+            # itself (the kill switch's path too) clears it. Even after a
+            # raising step the session is closed, so re-arming is right.
+            self._rearm = True
+
+    def rearm_after_unlock(self) -> None:
+        """VS-13 auto-resume handler (owner ruling 2026-11-26), the
+        lockgate.LockGate on_unlock callback: runs on the gate's poll thread
+        at a CONFIRMED locked→unlocked transition.
+
+        Retry semantics, exactly: the poll edge fires once per transition.
+        With the intent armed, press() runs again through the normal path —
+        guard consulted (a re-lock blip or a positive-locker window still
+        refuses), recorder/VAD/threads rebuilt, tray state flipped to rec.
+        On success the intent disarms (inside press), the Ptt engage seam
+        re-arms the voice-detection gate so the owner's NEXT press is the
+        normal stop, and the rearm gets its debug line. On a refusal the
+        intent STAYS armed (press's refusal path re-sets it) and nothing
+        re-fires until the next confirmed transition — a clear-and-retry-once
+        would drop the owner's resting state on one unlucky poll.
+
+        With nothing armed this is silent: a session the owner stopped or
+        the kill switch ended must never come back."""
+        if not self._rearm:
+            return
+        if self.press():
+            self._log("live capture re-armed — the screen unlocked; voice "
+                      "detection is working again (press "
+                      "once more to stop)")
+            # The gate must match the session the DAEMON opened: left
+            # disarmed, the owner's next press would start a SECOND session.
+            if self._ptt_engage is not None:
+                self._ptt_engage()
+            self._rearm_event()
+
+    def _rearm_event(self) -> None:
+        """The auto-resume's debug line (VS-13 round three): the "locked"
+        event reused with action="rearm", route="unlock" — the success story
+        matching the abort/refuse lines; poll is the guard's fresh unlocked
+        answer, and wm_class is the press event's job. A refused rearm
+        writes no such line (its press/refuse lines already tell it), and a
+        rearm whose press finds the session already open (the already-live
+        no-op) lands this line wherever DebugLog routes it — with no session
+        dir open that is orphan-events.jsonl, like every other sessionless
+        "locked" line."""
+        if not self._dbg.enabled:
+            return
+        self._dbg.event("locked", action="rearm", route="unlock",
+                        poll=(self._lock_gate.is_locked()
+                              if self._lock_gate is not None else None))
 
     def _discard_queue(self) -> None:
         """Drop queued segment audio (safety invariant: nothing audio-shaped
@@ -611,7 +882,8 @@ class LiveSession:
         held back for RESCUE_OFFER_DELAY_S of captured audio before it is
         offered (see the pending slot below); a hold still open at loop end —
         release/teardown/EOF — is discarded with the session: it was never
-        offered."""
+        offered. A frame whose cached lock flag is set ends the loop for good
+        and tears the session down (VS-13)."""
         rec, vad = self._rec, self._vad
         stage = self._stage  # None unless [denoise] is on — then the frame
                              # path below is byte-identical to the old one
@@ -654,8 +926,20 @@ class LiveSession:
                                # audio to pending_samples, just not reset
                                # at close)
         offer_after = int(self.RESCUE_OFFER_DELAY_S * SAMPLE_RATE)
+        # screen-lock guard (VS-13): `lock_gate.is_locked()` is the whole
+        # per-frame cost — an attribute read under a lock, never a subprocess
+        # or an X query. `locked` carries the decision token out of the loop,
+        # where the session is torn down once this thread stops reading. Only a
+        # confirmed lock aborts: an unknown poll still blocks every delivery,
+        # and the next confirmed reading decides.
+        lock_gate = self._lock_gate
+        locked: str | None = None
         try:
             while not self._stop_reader.is_set():
+                if lock_gate is not None and lock_gate.is_locked():
+                    locked = "locked-poll"
+                    self._lock_guard_stop()
+                    break
                 frame = rec.frame()
                 if frame is None:
                     break
@@ -770,6 +1054,11 @@ class LiveSession:
             self._log("live capture: 0 audio frames — recorder exited before "
                       "the first frame; check pw-record startup "
                       "(`pw-record --rate=16000 --channels=1` on a file)")
+        if locked is not None:
+            # VS-13: the loop ended because the desktop locked, not because the
+            # owner released the key — finish the kill-switch-shaped teardown
+            # now that this thread is out of the frame loop.
+            self._locked_abort(locked)
 
     def _emit_segment(self, g: str, samples: list[float],
                       b: SegmentBounds | None, why: str = "end_silence") -> None:
@@ -931,7 +1220,9 @@ class LiveSession:
         path does — one log line, no per-candidate spam. A match routes
         EXACTLY like a normal gate hit: the matched MAP PHRASE is pasted
         (the router fires the command), the kill switch is honored, a
-        failing paste falls back to the emit sink. The debug event carries
+        failing paste falls back to the emit sink. A locked screen refuses the
+        command like every other route (VS-13), and the delivered ledger stays
+        untouched: nothing consumed that audio. The debug event carries
         that phrase on a hit — command text, never user audio content."""
         if not self._gate_on():
             self._log(f"live rescue: dropped ({len(cand.samples)} samples) "
@@ -959,6 +1250,18 @@ class LiveSession:
         if self._killed:
             self._rescue_event(g, reason="killed")
             return True  # kill switch: nothing pastes after the kill
+        if self._lock_gate is not None:
+            # screen-lock guard (VS-13): a rescued command injects keystrokes
+            # like any other route, so it passes the same decision. It runs
+            # here — once the match has confirmed a command — so a missed
+            # candidate never pays for the focused-window query.
+            app = focused_window_class()
+            allowed, reason = delivery_allowed(self._lock_gate, app)
+            if not allowed:
+                self._log(f"live rescue: command not sent — screen locked "
+                          f"({reason})")
+                self._locked_event("blocked", reason, "rescue", wm_class=app)
+                return False
         self._rescue_event(g, fired=True, phrase=gtxt)
         # delivered ledger (see _rescue_delivered): the window this command
         # consumed — burst plus its ±0.5 s context — is now owned by the
@@ -1147,7 +1450,8 @@ def _opens_new_console(cmd: Command) -> bool:
 
 def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                  paste_keys_by_class: dict[str, str],
-                 dbg: DebugLog | None = None) -> Callable[[str], None]:
+                 dbg: DebugLog | None = None,
+                 lock_gate: LockGate | None = None) -> Callable[[str], None]:
     """Route one finished utterance (DESIGN.md pipeline 5): a mapped phrase
     fires its action, anything else is dictation — pasted as usual, or typed
     character by character while kwin's overview effect is open (its search
@@ -1164,13 +1468,37 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
     exception therefore only ever means "the paste path failed".
 
     In debug mode every route lands in the session's events.jsonl (HS-76.8);
-    sid/g come from dbg.context, set by the caller that owns the segment."""
+    sid/g come from dbg.context, set by the caller that owns the segment.
+
+    Screen-lock guard (VS-13): with a LockGate wired, the utterance is checked
+    against the cached screen-lock state and the focused window BEFORE anything
+    touches X — no key injection, no paste chord, no clipboard write — and the
+    reading is reused below as the app class, so a guarded utterance costs one
+    focus query, not two. Refusing is silent-but-logged and consumes the
+    utterance: like a failed command there is no emit-sink fallback, because a
+    transcript must not reach the journal either. lock_gate=None (the default,
+    what every existing test passes) leaves the route unguarded."""
     if dbg is None:
         dbg = DebugLog(enabled=False)
 
     def deliver(text: str) -> None:
         cmd = cmap.match(text)
         ov: bool | None = None
+        app: str | None = None
+        focus_read = False  # one query per utterance, guard and route alike
+        if lock_gate is not None:
+            app = focused_window_class()
+            focus_read = True
+            allowed, reason = delivery_allowed(lock_gate, app)
+            if not allowed:
+                if dbg.enabled:
+                    dbg.event("locked", action="blocked", reason=reason,
+                              route="command" if cmd is not None
+                              else "dictation",
+                              poll=lock_gate.is_locked(), wm_class=app)
+                print(f"voicectl.daemon: utterance NOT sent — screen locked "
+                      f"({reason})", file=sys.stderr)
+                return
         if cmd is not None and _opens_new_console(cmd):
             # Ruling 2026-11-25: a new Konsole must never open on top of the
             # open overview — decline the match and let the dictation route
@@ -1193,7 +1521,8 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
             # diagnosable from events.jsonl alone.
             if ov is None:
                 ov = overview_active()
-            app = focused_window_class()
+            if not focus_read:  # the guard above already looked, once
+                app = focused_window_class()
             if ov:
                 # kwin's overview is open: the paste chord never reaches its
                 # search field, keystrokes do — type instead of paste. The
@@ -1229,7 +1558,8 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
             print(f"voicectl.daemon: pasted {len(text)} chars "
                   f"(clipboard restored after {restore_ms} ms)", file=sys.stderr)
             return
-        app = focused_window_class()
+        if not focus_read:  # the guard above already looked, once
+            app = focused_window_class()
         target = resolve_target(cmd, app)
         try:
             executors.run(cmd, app)
@@ -1397,8 +1727,32 @@ def run(args) -> int:
                "energy_rescue": getattr(args, "energy_rescue", True),
                "rescue_min_snr_db": getattr(args, "rescue_min_snr_db",
                                             DEFAULT_RESCUE_MIN_SNR_DB)}
+    stop = threading.Event()
+    parts: dict[str, object] = {}  # tray/ptt/live cross-reference after construction
+
+    def rearm_on_unlock() -> None:
+        """VS-13 auto-resume wiring (owner ruling 2026-11-26): the guard's
+        confirmed locked→unlocked edge hands off to the live session's rearm
+        intent. Late-bound through parts like the ptt seams, so the poller can
+        never see a half-built daemon; live=False mode has no parts["live"]
+        and stays silent; a stop already in flight — Ctrl-C/SIGTERM or the
+        tray kill switch — must not open a session the exit path will not
+        tear down, so the stop event outranks the intent."""
+        if stop.is_set():
+            return
+        sess = parts.get("live")
+        if sess is not None:
+            sess.rearm_after_unlock()
+
+    # screen-lock guard (VS-13): logind's LockedHint, polled on its own thread
+    # (started below, once the pipeline is known to come up). Every press, live
+    # frame and delivery route reads only the cached answer, so no subprocess
+    # ever runs on the audio or injection path. No config key: a locked screen
+    # never takes input, that is the whole rule. on_unlock is the auto-resume
+    # edge, and the poller never dies on a handler that raises (see lockgate).
+    lock = LockGate(on_unlock=rearm_on_unlock)
     deliver = make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class,
-                           dbg)
+                           dbg, lock_gate=lock)
 
     try:  # warm now, not on the first utterance (DESIGN §4)
         eng = get_engine(profile.engine, profile)
@@ -1444,12 +1798,12 @@ def run(args) -> int:
         print(f"voicectl.daemon: cannot paste ({why}) — transcripts will print to stdout "
               "instead of landing in the focused app", file=sys.stderr)
 
-    stop = threading.Event()
+    lock.start()  # the guard's poller: with the pieces that can deliver, so no
+                  # early return above (engine/VAD unavailable) leaves a thread
     for sig in (signal.SIGINT, signal.SIGTERM):  # main thread, before the threads start
         signal.signal(sig, lambda *_: stop.set())
 
     session: dict[str, Recorder] = {}
-    parts: dict[str, object] = {}  # tray/ptt cross-reference after construction
 
     def set_state(state: str) -> None:
         """Honest capture state (safety invariant): tray when it works, stderr
@@ -1522,17 +1876,36 @@ def run(args) -> int:
                         energy_rescue=getattr(args, "energy_rescue", True),
                         rescue_min_snr_db=getattr(args, "rescue_min_snr_db",
                                                   DEFAULT_RESCUE_MIN_SNR_DB),
+                        # VS-13: the same gate object deliver() has, so press,
+                        # the live frame loop and the rescue lane all read one
+                        # cached screen-lock state.
+                        lock_gate=lock,
+                        # VS-13 recovery: the mid-hold abort releases the PTT
+                        # auto-repeat gate — the aborted session's keyup may
+                        # never reach the listener (locker grab), and an armed
+                        # gate would silently drop every press after the
+                        # unlock (owner field report 2026-11-26).
+                        ptt_disarm=lambda: parts["ptt"].disarm(),
+                        # VS-13 auto-resume: the mirror seam — once the unlock
+                        # edge re-opens the toggle session, the voice-detection
+                        # gate is told a session is open, so the owner's next
+                        # press is the normal stop, not a second start.
+                        ptt_engage=lambda: parts["ptt"].engage_session(),
                         stream_vad=lambda: stream_vad,
                         dbg=dbg, mode=args.mode, engine_snapshot=dbg_cfg)
             if args.live else None)
+    parts["live"] = live  # the auto-resume late-binding: rearm_on_unlock
+                          # reads this (None in non-live mode → stays silent)
 
-    def press() -> None:
+    def press() -> bool:
+        """Returns whether a session is open afterwards (VS-13): the Ptt gate
+        rolls itself back on False, so a refused press must report the
+        refusal."""
         if parts.get("killed"):  # kill switch raced this press (or raced startup)
             print("voicectl.daemon: capture refused — kill switch is active", file=sys.stderr)
-            return
+            return False
         if live is not None:
-            live.press()
-            return
+            return live.press()
         try:
             rec = Recorder(next_wav(tmpfs_dir()), cap_s=CAP_S,
                            on_cap=lambda _dest: release())
@@ -1540,9 +1913,10 @@ def run(args) -> int:
         except (RuntimeError, ValueError) as e:
             print(f"voicectl.daemon: capture failed: {e}", file=sys.stderr)
             set_state("idle")
-            return
+            return False
         session["rec"] = rec
         set_state("rec")
+        return True
 
     def release() -> None:
         if live is not None:
@@ -1636,6 +2010,7 @@ def run(args) -> int:
         ptt.stop()
         if tray is not None:
             tray.stop()
+        lock.stop()  # VS-13: the lock poller is a resident piece like the rest
         eng = None  # last reference; the process exits next and frees the model
         print("voicectl.daemon: stopped", file=sys.stderr)
     return 0
@@ -1653,7 +2028,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--key", help="trigger key: any pynput Key attribute name "
                                   "(default: [ptt].key, else 'pause')")
     ap.add_argument("--mode", choices=MODES,
-                    help="trigger mode: hold (default, [ptt].mode) or toggle")
+                    help="trigger mode: toggle (DEFAULT, voice detection) or "
+                         "hold (push-to-talk); unset takes [ptt].mode")
     ap.add_argument("--no-live", action="store_true",
                     help="dictate one clip per session: capture until release, "
                          "then a single paste (the pre-HS-76.5 path). The "

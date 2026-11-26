@@ -1,5 +1,7 @@
-"""ptt.py — press-to-talk front door (HS-76.2): hold a key, talk, release
+"""ptt.py — speech-input front door (HS-76.2): arm with the key, talk,
 → text. capture(tmpfs) → vad.trim → stt.get_engine().transcribe().
+Two trigger modes; voice detection (mode="toggle") is the default
+(owner ruling 2026-11-26) — hold ("push-to-talk") is the alternative.
 
 pynput is a passive X11 (python-xlib/XRecord) listener: no EVIOCGRAB, no key
 suppression, no lockout — we only watch for press/release of one key. Default
@@ -13,15 +15,18 @@ with --file; no code change needed for it.
 
 X auto-repeats press events while a key is held; the Ptt gate ignores any
 press while the key is logically down, so one hold = exactly one press
-callback and one release callback. In toggle mode ([ptt] mode = "toggle") the
-same gate keeps a held key from flip-flopping the session: press starts, the
-next press stops, releases are ignored apart from clearing the gate.
+callback and one release callback. In toggle mode — the default, voice
+detection ([ptt] mode = "toggle") — the same gate keeps a held key from
+flip-flopping the session: press starts, the next press stops, releases are
+ignored apart from clearing the gate.
 
 pynput imports lazily, so `import voicectl.ptt` and `--file` work headless.
 
 Owner demo:
-    python -m voicectl.ptt                 # needs an X11 session
-    python -m voicectl.ptt --mode toggle   # press to start, press again to stop
+    python -m voicectl.ptt                 # X11 session; voice detection
+                                           # (default): press to start, again
+                                           # to stop
+    python -m voicectl.ptt --mode hold     # push-to-talk: hold while speaking
     python -m voicectl.ptt --file x.wav    # vad+transcribe, no X
 """
 from __future__ import annotations
@@ -38,7 +43,9 @@ from .stt.engines import ENGINES, SAMPLE_RATE, Profile, get_engine, load_profile
 from .vad import PAD_S, Vad
 
 DEFAULT_KEY = "pause"
-DEFAULT_MODE = "hold"
+# Voice detection (toggle) is the default trigger (owner ruling 2026-11-26);
+# "hold" is the push-to-talk alternative.
+DEFAULT_MODE = "toggle"
 MODES = ("hold", "toggle")
 DEFAULT_LIVE = True         # HS-76.5: segment-wise live dictation is the default
 DEFAULT_END_SILENCE_S = 1.5  # a segment ends after this much trailing silence
@@ -62,7 +69,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 class Ptt:
     """Drives one start/stop pair per session, passively.
-    mode="hold" (default): hold the key -> on_press fires exactly once; release
+    mode="toggle" (DEFAULT — voice detection): one press starts, the next
+    press stops (see its paragraph below).
+    mode="hold" (push-to-talk): hold the key -> on_press fires exactly once; release
     -> on_release exactly once. X auto-repeat sends repeated press events while
     the key is held: a press while logically-down is a no-op until the matching
     release (the recorder must start once per hold, stop() must fire once per
@@ -75,6 +84,13 @@ class Ptt:
     apart, since the key is up while you talk. A keyup lost to a focus change
     costs exactly one ignored press (the next keyup re-arms the gate), and the
     recorder's 15 s cap bounds the open mic either way.
+    Callback return values (VS-13 round two): an on_press that returns False
+    said no — the daemon refused the press (screen-lock guard) and opened
+    nothing — so the gate rolls itself back at once (hold: `_held`,
+    voice-detection: `_active`) and the next press reaches the daemon instead
+    of being dropped as auto-repeat or read as a stop. Returning None (every
+    older caller) or True means a session is open. on_release's result is
+    ignored.
     Callbacks run on the listener thread: keep them short.
     key: pynput Key attribute name ("pause", "ctrl_r", "f13") or one char."""
 
@@ -113,6 +129,32 @@ class Ptt:
         # armed for a later start(); stop() is idempotent.
         self._held = self._down = self._active = False
 
+    def disarm(self) -> None:
+        """Release the gate without stopping the listener (VS-13): the
+        screen-lock guard can end a session while the key is still logically
+        held, and the keyup that would disarm the gate may never arrive —
+        the lock screen's keyboard grab swallows it, the same lost keyup that
+        forces capture.py's cap watchdog. Left armed, every later press reads
+        as auto-repeat and is dropped silently, so dictation would never come
+        back after unlocking (owner field report 2026-11-26)."""
+        self._held = self._down = self._active = False
+
+    def engage_session(self) -> None:
+        """Open the gate to match a session the DAEMON started (VS-13
+        auto-resume, owner ruling 2026-11-26): when the guard's unlock
+        transition re-opens the voice-detection session, no key was pressed
+        for it — left disarmed, the owner's next press would start a SECOND
+        session on top of the live one. `_active` says session open, so that
+        press is read as the normal stop instead. The mirror of disarm().
+
+        hold mode: a documented no-op. The hold flags (_held) mirror the
+        physical key state, and the owner holds no key for a passively
+        re-opened session — a hold session cannot exist without a press, so
+        there is nothing to engage (hold recovers by the owner pressing
+        again, which is exactly how the field worked before auto-resume)."""
+        if self.mode == "toggle":
+            self._active = True
+
     def _handlers(self, key: object) -> tuple:
         """The auto-repeat gate, kept out of start() so it can be unit-proven
         with direct callback invocation — no pynput, no X connection needed."""
@@ -122,8 +164,12 @@ class Ptt:
         def on_press(k: object) -> None:
             if k == key and not self._held:
                 self._held = True
-                if self._on_press:
-                    self._on_press()
+                if self._on_press and self._on_press() is False:
+                    # Gate rollback (VS-13 round two): the daemon refused this
+                    # press (screen-lock guard), so nothing is open — leaving
+                    # the gate armed would read every later press as
+                    # auto-repeat and drop it, forever and silently.
+                    self._held = False
 
         def on_release(k: object) -> None:
             if k == key and self._held:
@@ -147,8 +193,18 @@ class Ptt:
                     self._on_release()
             else:
                 self._active = True
-                if self._on_press:
-                    self._on_press()
+                if self._on_press and self._on_press() is False:
+                    # Gate rollback (VS-13 round two, the owner's wedge — this
+                    # is the mode the field host runs): the daemon refused the
+                    # start (screen locked), so `_active` must not stay true.
+                    # Left true, the NEXT press is taken for a stop and fired
+                    # at a session that was never opened: every second press
+                    # silent, and nothing in any capture says so.
+                    self._active = False
+                    # `_down` deliberately stays as it is: it is this physical
+                    # hold's auto-repeat gate, and clearing it here would let
+                    # X auto-repeat hammer the guard (and the event log) while
+                    # the key is held. Its keyup re-arms the gate.
 
         def on_release(k: object) -> None:
             if k == key:
@@ -182,7 +238,7 @@ def ptt_key(config_path: Path | None = None) -> str:
 
 
 def ptt_mode(config_path: Path | None = None) -> str:
-    """[ptt] mode, DEFAULT_MODE ("hold") when unset. An unrecognised value is an
+    """[ptt] mode, DEFAULT_MODE ("toggle") when unset. An unrecognised value is an
     error rather than a silent fallback: which press opens the mic is a safety
     behaviour the owner should have to write down correctly."""
     mode = str(_ptt_table(config_path).get("mode", DEFAULT_MODE))
@@ -408,20 +464,20 @@ def _run_ptt(vad: Vad, profile: Profile, args) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="python -m voicectl.ptt",
-        description="Press-to-talk: capture -> silero VAD trim -> transcribe. "
+        description="Voice dictation: capture -> silero VAD trim -> transcribe. "
                     "Output: ENGINE RAW_S SPEECH_S TEXT.")
     ap.add_argument("--key",
-                    help="hold-to-talk key: any pynput Key attribute name. Default "
+                    help="trigger key: any pynput Key attribute name. Default "
                          "[ptt].key from the profile TOML, else 'pause' — the Pause "
                          "key has no solo action in Plasma/Firefox/Konsole (a held "
                          "Super/Cmd triggers the KDE overview, so it cannot be a hold "
                          "key). Documented alternates: 'ctrl_r', and F13-F24 on "
                          "keyboards/pedals that can emit them (the B5 hardware lanes).")
     ap.add_argument("--mode", choices=MODES,
-                    help="hold: key down starts the capture, key up stops it "
-                         "(default). toggle: one press starts, the next press stops — "
-                         "for keyboards/pedals where a clean keyup is unreliable. "
-                         "Default is [ptt].mode from the profile TOML, else 'hold'.")
+                    help="toggle (DEFAULT, voice detection): one press starts, "
+                         "the next press stops. hold (push-to-talk): key down "
+                         "starts, key up stops. Default is [ptt].mode from the "
+                         "profile TOML, else 'toggle'.")
     ap.add_argument("--engine", choices=sorted(ENGINES), help="engine override (default: profile engine)")
     ap.add_argument("--config", type=Path, help="profile TOML (default: $VOICECTL_CONFIG, "
                                                 "else repo voicectl.toml, else built-in)")

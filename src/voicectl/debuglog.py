@@ -16,6 +16,16 @@ it is fixed:
       chunk-000.wav, chunk-001.wav ...    continuous capture, 16 kHz mono s16le
       seg-g3.wav                          exact samples handed to transcribe()
       events.jsonl                        one JSON object per line, flushed each line
+    <root>/orphan-events.jsonl            same line shape, the press-time events
+
+``orphan-events.jsonl`` exists because the daemon's press decision happens
+before any session directory does: a press the screen-lock guard refuses has no
+``events.jsonl`` to be written to, and silently dropping it made a wedged daemon
+indistinguishable from an unused one (VS-13, owner field report 2026-11-26). Only
+the press-time events named in ``SESSIONLESS`` are recorded there — any other
+event with no session open is a stale call from a session that has ended, and
+stays dropped as before. The analyzer walks session directories only, so orphans
+are for ``grep``/``jq``.
 
 Global sample positions are the truth (never seconds, never bytes): chunk N
 covers global samples ``[N*CHUNK_SAMPLES, (N+1)*CHUNK_SAMPLES)``, and every
@@ -39,6 +49,7 @@ from __future__ import annotations
 import json
 import os
 import struct
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -53,6 +64,15 @@ DEFAULT_CHUNK_S = 300
 # inject small values into (chunk_s is whole seconds, so it cannot express a
 # 240-sample chunk).
 CHUNK_SAMPLES = DEFAULT_CHUNK_S * SAMPLE_RATE
+# Sessionless events land here, in the capture root (see the module contract).
+ORPHAN_EVENTS = "orphan-events.jsonl"
+# ... and only these events may be recorded that way (VS-13): the daemon's press
+# decision, and the screen-lock guard's account of it, happen before any session
+# directory exists. Any other event with no session open is a stale call from a
+# finished session, and dropping it is the documented behavior the HS-76.8
+# capture tests pin — a leftover sid-carrying line must not start appearing
+# beside the sessions it describes.
+SESSIONLESS = frozenset({"press", "locked"})
 
 # The events.jsonl contract: event name -> exactly the extra fields it may
 # carry. Unused fields are omitted from the line (e.g. a paste delivery has no
@@ -69,6 +89,26 @@ EVENTS: dict[str, tuple[str, ...]] = {
     # kwin activeEffects list or the probe failure) — no audio, no transcript
     "deliver": ("sid", "g", "route", "cmd", "action", "target", "app", "error",
                 "overview"),
+    # screen-lock guard (VS-13): one line per refusal, so a vanished utterance is
+    # explainable from events.jsonl alone. action: "refuse" (a press that never
+    # opened a session), "abort" (a live session torn down mid-hold),
+    # "blocked" (a delivery route stopped before any injection), or "rearm"
+    # (VS-13 auto-resume: the daemon re-opened a refused/aborted voice-
+    # detection session on a confirmed unlock — the success line; a refused
+    # rearm writes none, its press/refuse lines already cover it); reason is
+    # the decision token (lockgate.REASONS) for a refusal, omitted for
+    # "rearm";
+    # route is the caller (press/live/rescue/command/dictation) — "unlock" for
+    # the rearm line; poll is the cached loginctl answer
+    # (true/false, null = unknown); wm_class only where that route consulted the
+    # focused window (the reader's per-frame check reads the cached flag only).
+    # No audio, no transcript.
+    "locked": ("sid", "g", "action", "reason", "route", "poll", "wm_class"),
+    # press-arrival telemetry (VS-13): one line per PTT press that reached the
+    # daemon with the screen-lock guard wired, allowed OR refused — the only
+    # proof of whether a press got there at all. There is no session yet at
+    # press time, so this is the event that lands in orphan-events.jsonl.
+    "press": ("poll", "wm_class", "allowed", "reason"),
     "worker_died": ("sid", "error"),
     # energy rescue (HS-76.18): positions and the matched MAP PHRASE only —
     # command text or null, never audio, never user-decoded text
@@ -161,9 +201,15 @@ class DebugLog:
     raw s16le frames into the chunk stream; ``segment_file()`` writes the exact
     samples handed to the engine; ``close_session`` patches/closes the open
     chunk and resets state so the instance can open the next session.
-    ``frame()``/``segment_file()``/``event()`` outside an open session are
-    ignored rather than raising: losing one debug line must never take the
-    capture path (or the paste worker) down with it.
+    ``frame()``/``segment_file()`` outside an open session are ignored rather
+    than raising: losing one debug line must never take the capture path (or
+    the paste worker) down with it. ``event()`` outside an open session is NOT
+    ignored for the press-time events in ``SESSIONLESS``: they go to
+    ``<root>/orphan-events.jsonl``, because a press that never started anything
+    is exactly the event the owner needs to see, and dropping it was VS-13's
+    observability hole. Any other event with no session open is a stale call and
+    is dropped. An orphan write that fails (read-only root) is reported once on
+    stderr and never raises: the caller is the key listener thread.
     """
 
     def __init__(self, root: Path | None = None, enabled: bool = False,
@@ -182,6 +228,12 @@ class DebugLog:
         self._chunk_index = 0
         self._chunk: _WavWriter | None = None
         self._events = None
+        # Sessionless event line (orphan-events.jsonl): one append handle per
+        # DebugLog, opened on the first orphan, kept for the life of the run —
+        # these events have no session to close them. Cleared to False once a
+        # write fails, so a dead filesystem costs one warning, not one per
+        # press.
+        self._orphans = None
         # Ambient fields merged into every event before explicit fields
         # (daemon.py sets {"sid","g"} around a deliver call, the only seam
         # where the segment context is not a local). Cleared by the owner.
@@ -290,7 +342,10 @@ class DebugLog:
         """Append one line to events.jsonl (ts added here) and flush it, so a
         tail -f works and a crash loses at most the line in flight. flush() not
         fsync(): this survives a daemon death, and a per-line fsync would cost
-        the capture path a syscall per event for a debug trace."""
+        the capture path a syscall per event for a debug trace. With no session
+        open, a press-time event (``SESSIONLESS``) still goes to
+        <root>/orphan-events.jsonl (see ``_write_orphan``); any other event
+        there is a stale call from a finished session and is dropped."""
         contract = EVENTS.get(ev)
         if contract is None:
             raise ValueError(f"unknown debug event {ev!r}, contract is: "
@@ -300,12 +355,47 @@ class DebugLog:
             raise ValueError(f"debug event {ev!r} carries field(s) "
                              + ", ".join(extra)
                              + f", contract is: {', '.join(contract)}")
-        if not self.enabled or self._events is None:
+        if not self.enabled:
             return
         # Ambient fields join only where the contract allows them — the
         # worker's {"sid","g"} context must not poison a field-less event.
         merged = {k: v for k, v in self.context.items() if k in contract}
         merged.update(fields)
-        self._events.write(json.dumps({"ts": _now_iso_ms(), "ev": ev, **merged},
-                                      default=str) + "\n")
+        line = json.dumps({"ts": _now_iso_ms(), "ev": ev, **merged},
+                          default=str) + "\n"
+        if self._events is None:
+            # No session open. The press-time guard events still get written
+            # (``SESSIONLESS``); anything else is a stale call, dropped as
+            # before so a finished session's leftovers stay invisible.
+            if ev in SESSIONLESS:
+                self._write_orphan(line)
+            return
+        self._events.write(line)
         self._events.flush()
+
+    def _write_orphan(self, line: str) -> None:
+        """Persist one line with no session open: <root>/orphan-events.jsonl,
+        append + flush per line exactly like events.jsonl.
+
+        The events with no session are the ones that matter most — the
+        screen-lock guard's press-time refusal (VS-13) is decided before
+        ``open_session``, and dropping it made "the guard said no" and "the
+        press never reached the daemon" the same invisible thing (owner's
+        capture debug-captures/session-20261126T011223 stops dead at the
+        abort). Never raises: the caller is the PTT listener thread, and one
+        unwritable debug file must not cost the owner their key — a failed
+        write is reported once on stderr and then stops being attempted."""
+        if self._orphans is False:
+            return  # a previous write failed; the warning has been given
+        try:
+            if self._orphans is None:
+                self.root.mkdir(parents=True, exist_ok=True)
+                self._orphans = (self.root / ORPHAN_EVENTS).open("a",
+                                                                 encoding="utf-8")
+            self._orphans.write(line)
+            self._orphans.flush()
+        except OSError as e:
+            self._orphans = False
+            print(f"voicectl.debuglog: cannot append to "
+                  f"{self.root / ORPHAN_EVENTS} ({e.__class__.__name__}: {e}) "
+                  "— sessionless debug events dropped", file=sys.stderr)

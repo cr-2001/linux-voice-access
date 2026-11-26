@@ -956,7 +956,7 @@ def t_page_down_standalone_decode_matches_page_down(eng):
 
 VOSK = vosk_engine()
 
-for test in (t_rescuer_opens_and_closes,
+for case in (t_rescuer_opens_and_closes,
              t_rescuer_warmup_blocks_decisions,
              t_rescuer_cap_drops_long_bursts,
              t_rescuer_floor_tracks_ramped_noise,
@@ -978,14 +978,14 @@ for test in (t_rescuer_opens_and_closes,
              t_rescue_delivery_skips_the_matching_segment,
              t_word_match_rules,
              t_word_match_rules_navigation_map):
-    print(f"--- {test.__name__}")
-    test()
-for test in (t_real_vosk_rescues_four_up_words,
+    print(f"--- {case.__name__}")
+    case()
+for case in (t_real_vosk_rescues_four_up_words,
              t_real_vosk_noise_floor_never_matches,
              t_page_down_standalone_decode_matches_page_down):
-    print(f"--- {test.__name__}")
+    print(f"--- {case.__name__}")
     if VOSK is not None:
-        test(VOSK)
+        case(VOSK)
     else:
         print("SKIP (no vosk engine)")
 

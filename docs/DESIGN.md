@@ -19,10 +19,12 @@ in-process behind the `transcribe` boundary (B1 measured 1 s cold — no subproc
 
 ## Pipeline
 
-1. **Wake:** PTT hold (passive Xlib/pynput listener, press/release) · toggle ·
-   **hot-mic** (owner-chosen primary; quiet room): mic live, Silero VAD v5 gates
-   utterances (≈0.8 s trailing silence, 60 s cap); dictation behind a spoken wake
-   prefix; commands matched on the grammar lane.
+1. **Wake:** **toggle — voice detection** (the DEFAULT trigger, owner ruling
+   2026-11-26: passive Xlib/pynput listener; one press arms, Silero VAD gates
+   each utterance, a second press disarms) · **hold** (push-to-talk:
+   press/release) · **hot-mic** (parked design idea, quiet room): mic live,
+   Silero VAD v5 gates utterances (≈0.8 s trailing silence, 60 s cap);
+   dictation behind a spoken wake prefix; commands matched on the grammar lane.
 2. **Capture:** `pw-record` → 16 kHz mono s16le. Non-live: tmpfs wav, hard caps,
    never persisted. Live (HS-76.5, `[ptt] live` default): stdout pipe, no file at
    all, session length unbounded.
@@ -123,3 +125,17 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   loudly and consumes the utterance — never an emit or paste fallback.
   Empty/absent map = commands off. Proof: `tests/test_grammar.py`,
   `tests/test_executors.py`, `tests/test_commands.py` (all headless).
+- 2026-11-26: VS-13 screen-lock guard shipped + voice detection made the default
+  input mode (decision-2): `lockgate.LockGate` polls logind `LockedHint` 1 Hz
+  (2 s timeout, keep-last, 300 s staleness → unknown) as the single authoritative
+  writer's value (kscreenlocker sets it before the greeter grabs; logind
+  Lock/Unlock signals are requests, unusable), with an independent WM_CLASS veto
+  (`kscreenlocker_greet`); fail-closed refusal at press, mid-session abort, and
+  every delivery route before any keystroke or clipboard write; on a CONFIRMED
+  locked→unlocked poll edge the daemon auto-resumes the voice-detection session
+  it ended (owner ruling — the armed session is the resting state; user stops
+  and the kill switch are never rearmed); `press`/`locked` debug events with
+  orphan-events.jsonl so refusals cannot go silent; Ptt gate rolls back on a
+  refused press and `engage_session()` keeps the toggle gate in sync.
+  DEFAULT_MODE = "toggle". Proof: `tests/test_lockgate.py` (192 checks) + owner
+  field drill on the host 2026-11-26 (decision-3).
