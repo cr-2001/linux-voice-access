@@ -2,7 +2,8 @@
 pipeline 7): turn a routed command into one argv-only subprocess call.
 
 Zero privilege, no shell (AGENTS.md #4): every action maps to a fixed argv
-list built per the command-map contract — `keys` is xdotool, `kde` triggers a
+list built per the command-map contract — `keys` is xdotool or the uinput
+virtual keyboard (VS-14, chosen by [delivery].backend), `kde` triggers a
 configured KDE global shortcut over DBus (qdbus6/qdbus calling
 org.kde.kglobalaccel), `launch` is
 `systemd-run --user --collect`, which detaches the app from the daemon's
@@ -28,6 +29,7 @@ tests/test_executors.py prove exact argv without an X session.
 """
 from __future__ import annotations
 
+import os
 import shlex
 import shutil
 import subprocess
@@ -42,6 +44,29 @@ _RUN_TIMEOUT_S = 10.0
 # The three executors of the command-map contract; grammar.py validates
 # against this set, run() re-checks as belt-and-braces.
 ACTIONS = ("keys", "kde", "launch")
+
+# Key delivery backends for `keys` (VS-14): xdotool injects via XTEST and
+# needs an X server; uinput writes to a kernel virtual keyboard (uinput.py)
+# and survives Wayland. kde and launch go over the session bus / systemd
+# and are backend-independent.
+BACKENDS = ("xdotool", "uinput")
+
+
+def delivery_backend(value: object) -> str:
+    """Validate a backend name. Any other value is an error rather than a
+    silent fallback — which backend injects keystrokes is a behaviour the
+    owner has to spell correctly (same rule as [ptt].mode)."""
+    name = str(value)
+    if name not in BACKENDS:
+        raise ValueError(f"delivery backend {name!r} is not supported: known "
+                         f"{', '.join(BACKENDS)} — config key "
+                         "[delivery].backend")
+    return name
+
+
+# The uinput device node; not writable means the udev rule or the module
+# is missing, and the installer script does both.
+_UINPUT_DEV = "/dev/uinput"
 
 # kde fires a configured global shortcut through KGlobalAccel's own DBus API:
 # <qdbus> org.kde.kglobalaccel /component/<component>
@@ -72,14 +97,31 @@ def _kde_missing() -> str:
             + _PACKAGES["qdbus6"])
 
 
-def available(action: str, finder=shutil.which) -> tuple[bool, str]:
+def _uinput_missing() -> str:
+    return (f"{_UINPUT_DEV} is not writable — run "
+            "scripts/install-uinput-rule.sh (uaccess tag + module load), "
+            "then restart the daemon")
+
+
+def available(action: str, finder=shutil.which, *,
+              backend: str = "xdotool", access=os.access) -> tuple[bool, str]:
     """(ok, why_not) for one action. Called at startup so the daemon can warn
     about an unrunnable map once instead of failing on every utterance.
     `launch` is always ok: systemd-run ships with systemd, and a runtime
-    failure (bad binary in the target) surfaces honestly from run()."""
+    failure (bad binary in the target) surfaces honestly from run().
+    For `keys` the backend decides what readiness means: xdotool looks for
+    the binary, uinput looks for a writable /dev/uinput — `access` is the
+    probe seam for tests."""
     if action not in ACTIONS:
         raise ValueError(f"unknown action {action!r} (known: {', '.join(ACTIONS)})")
+    backend = delivery_backend(backend)
     if action == "keys":
+        if backend == "uinput":
+            # No binary involved: the kernel device IS the tool, so an
+            # xdotool probe would lie about this path's readiness.
+            if access(_UINPUT_DEV, os.W_OK):
+                return True, ""
+            return False, _uinput_missing()
         return (True, "") if finder("xdotool") else (False, _missing("xdotool"))
     if action == "kde":
         if any(finder(tool) for tool in _KDE_TOOLS):
@@ -89,17 +131,33 @@ def available(action: str, finder=shutil.which) -> tuple[bool, str]:
 
 
 def run(cmd, app_class: str | None,
-        runner=subprocess.run, finder=shutil.which) -> None:
+        runner=subprocess.run, finder=shutil.which, *,
+        backend: str = "xdotool", keyboard=None) -> None:
     """Execute one routed command against the focused app's WM_CLASS class
     (lower-cased, or None). Raises RuntimeError when the tool is missing,
     vanished or exits nonzero — naming the tool, the target (config, safe to
     log; transcripts never are) and the exit code — and ValueError for an
-    action outside the contract, which map validation should have prevented."""
+    action outside the contract, which map validation should have prevented.
+    backend/keyboard steer the `keys` delivery (VS-14): "uinput" sends the
+    resolved chord through the daemon's open VirtualKeyboard (no subprocess),
+    anything else keeps the xdotool argv path. An unknown backend name fails
+    loudly like a config typo, never as a silent fallback."""
     action = cmd.action
     if action not in ACTIONS:
         raise ValueError(f"unknown action {action!r} (known: {', '.join(ACTIONS)})")
+    backend = delivery_backend(backend)
     target = chord_for_app(app_class, cmd.target, cmd.in_)
 
+    if action == "keys" and backend == "uinput":
+        # The per-app override resolved above applies identically on both
+        # backends. No runner/finder here at all: the daemon opened the
+        # keyboard at startup, so None can only be a wiring bug — an honest
+        # RuntimeError beats a misleading "dnf install" suggestion.
+        if keyboard is None:
+            raise RuntimeError("uinput backend but no keyboard wired — daemon "
+                               "bug (executors.run needs keyboard=...)")
+        keyboard.send(target)
+        return
     if action == "keys":
         if not finder("xdotool"):
             raise RuntimeError(_missing("xdotool"))

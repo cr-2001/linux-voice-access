@@ -78,6 +78,17 @@ class FakeFinder:
         return f"/usr/bin/{name}" if name in self.present else None
 
 
+class FakeKeyboard:
+    """VirtualKeyboard stand-in (VS-14): records every chord handed to
+    send(); the uinput keys path must touch nothing else."""
+
+    def __init__(self):
+        self.sent: list[str] = []
+
+    def send(self, target: str) -> None:
+        self.sent.append(target)
+
+
 ALL = ("xdotool", "kdotool", "qdbus-qt6", "qdbus6", "qdbus", "systemd-run")
 
 
@@ -272,8 +283,69 @@ def t_import_purity():
     check("module re-imports with no DISPLAY (no X, no binary probes)" + why, ok)
 
 
+# --- 9. key delivery backends (VS-14) ------------------------------------------------
+
+def t_backends():
+    kb, r, f = FakeKeyboard(), FakeRunner(), FakeFinder(ALL)
+    ex.run(Cmd("keys", "Prior"), None, runner=r, finder=f,
+           backend="uinput", keyboard=kb)
+    check("uinput keys path sends the resolved target once",
+          kb.sent == ["Prior"])
+    check("uinput keys path execs nothing and probes no binary",
+          r.calls == [] and f.queries == [])
+    kb = FakeKeyboard()
+    ex.run(Cmd("keys", "Prior", {"konsole": "Shift+Next"}), "Konsole",
+           runner=FakeRunner(), finder=FakeFinder(()),
+           backend="uinput", keyboard=kb)
+    check("per-app `in` override resolves before a uinput send too",
+          kb.sent == ["Shift+Next"])
+    msg = raises_msg(RuntimeError, ex.run, Cmd("keys", "Prior"), None,
+                     runner=FakeRunner(), finder=FakeFinder(()),
+                     backend="uinput")
+    check("uinput keys without a keyboard -> RuntimeError naming the "
+          "wiring bug (never a dnf message)",
+          msg is not None and "keyboard" in msg and "dnf" not in msg)
+
+    r = FakeRunner()
+    ex.run(Cmd("keys", "Shift+Prior"), None, runner=r, finder=FakeFinder(ALL))
+    check("default backend keeps the xdotool argv path exactly",
+          r.calls[0][0] == ["xdotool", "key", "Shift+Prior"])
+    r = FakeRunner()
+    ex.run(Cmd("kde", "kwin/Overview"), None, runner=r,
+           finder=FakeFinder(ALL), backend="uinput")
+    check("kde path is backend-independent: same qdbus-qt6 argv",
+          r.calls[0][0] == ["qdbus-qt6", "org.kde.kglobalaccel",
+                            "/component/kwin",
+                            "org.kde.kglobalaccel.Component.invokeShortcut",
+                            "Overview"])
+
+    def bad_run():
+        ex.run(Cmd("keys", "Prior"), None, runner=FakeRunner(),
+               finder=FakeFinder(ALL), backend="wayland")
+
+    def bad_available():
+        ex.available("keys", finder=FakeFinder(ALL), backend="wayland")
+
+    for name, call in (("run", bad_run), ("available", bad_available)):
+        msg = raises_msg(ValueError, call)
+        check(f"{name} rejects a typo'd backend naming BACKENDS + "
+              "[delivery].backend",
+              msg is not None and "xdotool" in msg and "uinput" in msg
+              and "[delivery].backend" in msg)
+
+    ok, why = ex.available("keys", finder=FakeFinder(()), backend="uinput",
+                           access=lambda path, mode: True)
+    check("keys+uinput ready when /dev/uinput is writable, no binary needed",
+          ok and why == "")
+    ok, why = ex.available("keys", finder=FakeFinder(ALL), backend="uinput",
+                           access=lambda path, mode: False)
+    check("keys+uinput false when device not writable, why names the "
+          "installer script",
+          not ok and "install-uinput-rule.sh" in why)
+
+
 for test in (t_keys, t_launch, t_overrides, t_kde_fallback, t_failures,
-             t_unknown_action, t_available, t_import_purity):
+             t_unknown_action, t_available, t_import_purity, t_backends):
     print(f"--- {test.__name__}")
     test()
 

@@ -106,6 +106,22 @@ threads = 4
 # review a map edit, then bless it: (cd grammar && sha256sum commands.toml > SHA256SUMS)
 # command_map = "grammar/commands.toml"
 
+[delivery]
+# Key delivery backend for the `keys` executor (VS-14, decision-6).
+#   xdotool — X11 XTEST injection (default): works today, dead under Wayland.
+#   uinput  — virtual keyboard via /dev/uinput, seen by every compositor on
+#             either stack. One-time host setup: sudo
+#             scripts/install-uinput-rule.sh (uaccess tag + modules-load
+#             entry; the write grant follows the console seat and dies at
+#             logout — no user/group membership changes). With "uinput", a
+#             missing or unwritable /dev/uinput fails daemon startup naming
+#             that script.
+# NOTE: uinput injection reaches ANY focused client, the screen locker
+# included — the VS-13 screen-lock guard (no delivery while locked) is what
+# keeps voice from typing into the lock screen, and it matters MORE on this
+# backend, not less. An unknown value fails at startup.
+# backend = "xdotool"
+
 # Debug capture (HS-76.8): off by default. When on (--debug or enabled),
 # every session writes under debug-captures/ (root override:
 # $VOICECTL_DEBUG_DIR): a CONTINUOUS WAV of the whole open session audio,

@@ -17,7 +17,8 @@ since HS-76.5. Command lane + hot-mic = B3 (see `docs/DESIGN.md` §Milestones).*
 - Pipeline: PTT/hot-mic wake → `pw-record` 16 kHz mono tmpfs (VAD-segmented, caps) →
   resident ASR server (engine-swappable behind `transcribe(wav) -> text`) →
   exact-phrase router (versioned TOML, sha256-audited) → executors
-  (`xdotool` / `xclip`+paste chord / `qdbus6`→`kglobalaccel` / `systemd-run --user`).
+  (`xdotool` or the uinput virtual keyboard / `xclip`+paste chord /
+  `qdbus6`→`kglobalaccel` / `systemd-run --user`).
 - Engines (open weights required): Parakeet TDT 0.6B v3 int8 (prose, #1),
   Moonshine v2 streaming (live partials), faster-whisper large-v3-turbo int8
   (second-pass swap — glossary/`initial_prompt` lane retired, decision-5),
@@ -154,7 +155,9 @@ its kill switch mutes the mic.
   the command map (`grammar/commands.toml`, default on). The match is exact
   after normalization — the whole utterance must equal a mapped phrase, so a
   dictated sentence can never fire a command. A hit runs the action instead
-  of pasting: `keys` (xdotool), `kde` (kglobalaccel), `launch`
+  of pasting: `keys` (xdotool, or the uinput virtual keyboard via
+  `[delivery].backend` — the Wayland-ready door, see `voicectl.example.toml`),
+  `kde` (kglobalaccel), `launch`
   (`systemd-run --user`), with per-app target overrides by WM_CLASS. An
   entry can add `also = ["refresh"]`: extra phrases (HS-77.5), each
   normalized and matched exactly like `say`, and the loader refuses any

@@ -62,6 +62,11 @@ in-process behind the `transcribe` boundary (B1 measured 1 s cold — no subproc
    Ctrl+V, so the built-in table maps Konsole to Ctrl+Shift+V — plus clipboard
    save/restore), `kde` (kglobalaccel `invokeShortcut` via qdbus6/qdbus,
    component+internal-name addressing), `launch` (`systemd-run --user`).
+   `[delivery].backend = "xdotool" | "uinput"` switches the `keys` door:
+   uinput (`src/voicectl/uinput.py`, stdlib ctypes) injects through a virtual
+   keyboard every compositor sees — the Wayland-surviving path, uaccess-gated,
+   and it reaches the screen locker too, which makes the VS-13 lock guard the
+   mitigation, not an option. `kde`/`launch` never touch the backend.
    v1 verbs: page/scroll, overview, grid
    view, switch window, desktop next/prev, press <key>, launch <app>, media.
 7. **Feedback:** `spd-say` one word / plasma notification.
@@ -170,3 +175,13 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   keep their wording. A hotword wake lane (Windows-VA sleep-state style)
   added as a separate optional card — its always-open mic conflicts with
   privacy invariant #3, so it carries an invariant-amendment precondition.
+- 2026-11-26: VS-14 key delivery backend shipped — `src/voicectl/uinput.py`,
+  a stdlib-ctypes uinput virtual keyboard (KEYCODES table covering the whole
+  live map vocabulary incl. media keys and chords; event-batch send proven
+  byte-exact headless via an injected pipe fd) behind
+  `[delivery].backend = "xdotool" | "uinput"` (daemon `delivery_backend`,
+  unknown value fails startup like `[ptt].mode`). Default stays `xdotool`
+  until the host runs `scripts/install-uinput-rule.sh`; flip to `uinput` at
+  the Wayland cutover. The `keys` executor routes the per-app-resolved chord
+  through the selected backend; `kde`/`launch` never touch it. No python-evdev
+  dependency (host install unverified; stdlib-first).

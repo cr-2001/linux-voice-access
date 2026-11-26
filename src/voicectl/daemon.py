@@ -87,6 +87,7 @@ from .text import (PASTE_KEYS, PASTE_KEYS_BY_CLASS, RESTORE_MS,
                    available as paste_available, focused_window_class,
                    overview_active, parse_chord, paste_text,
                    probe_status as text_probe_status, search_text, type_text)
+from .uinput import VirtualKeyboard
 from .vad import PAD_S, SegmentBounds, StreamVad, Vad
 
 CAP_S = 15.0   # non-live: Recorder wall-clock cap, same budget as the VAD
@@ -1349,6 +1350,20 @@ def exec_paste_keys(config_path: Path | None = None) -> tuple[str, dict[str, str
     return chord, overrides
 
 
+def delivery_backend(config_path: Path | None = None) -> str:
+    """[delivery].backend (VS-14): how the `keys` executor delivers chords
+    — "xdotool" (the default, X11) or "uinput" (kernel virtual keyboard,
+    works under Wayland, see uinput.py). An unknown value raises at startup,
+    the same fail-loud rule as a [ptt].mode typo: which backend injects the
+    keys must never be silently ignored."""
+    cfg = _config_path(config_path)
+    table: dict = {}
+    if cfg.is_file():
+        with cfg.open("rb") as fh:
+            table = tomllib.load(fh).get("delivery", {})
+    return executors.delivery_backend(str(table.get("backend", "xdotool")))
+
+
 def exec_command_map_path(config_path: Path | None = None) -> Path:
     """[exec].command_map: the command-map TOML (HS-76.3). Relative values
     resolve against the repo root; the default is grammar/commands.toml —
@@ -1445,7 +1460,9 @@ def _opens_new_console(cmd: Command) -> bool:
 def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                  paste_keys_by_class: dict[str, str],
                  dbg: DebugLog | None = None,
-                 lock_gate: LockGate | None = None) -> Callable[[str], None]:
+                 lock_gate: LockGate | None = None,
+                 backend: str = "xdotool",
+                 keyboard: VirtualKeyboard | None = None) -> Callable[[str], None]:
     """Route one finished utterance (DESIGN.md pipeline 5): a mapped phrase
     fires its action, anything else is dictation — pasted as usual, or typed
     character by character while kwin's overview effect is open (its search
@@ -1471,7 +1488,11 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
     focus query, not two. Refusing is silent-but-logged and consumes the
     utterance: like a failed command there is no emit-sink fallback, because a
     transcript must not reach the journal either. lock_gate=None (the default,
-    what every existing test passes) leaves the route unguarded."""
+    what every existing test passes) leaves the route unguarded.
+
+    Key delivery (VS-14): backend/keyboard are passed straight to
+    executors.run for the `keys` action; the defaults keep the xdotool
+    path, so hand-built callers need no change."""
     if dbg is None:
         dbg = DebugLog(enabled=False)
 
@@ -1556,7 +1577,7 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
             app = focused_window_class()
         target = resolve_target(cmd, app)
         try:
-            executors.run(cmd, app)
+            executors.run(cmd, app, backend=backend, keyboard=keyboard)
         except Exception as e:  # RuntimeError/ValueError from the executors
             dbg.event("deliver", route="command", cmd=cmd.raw, action=cmd.action,
                       target=target, app=app,
@@ -1695,6 +1716,25 @@ def run(args) -> int:
     cmap = getattr(args, "command_map", None)  # main() loads + audits at startup
     if cmap is None:
         cmap = load_map(exec_command_map_path(args.config))
+    # Key delivery backend (VS-14): uinput opens the virtual keyboard once at
+    # startup, so a broken device — module not loaded, udev rule never run —
+    # fails startup with the installer-naming message instead of failing the
+    # first "page down" mid-dictation. The default xdotool path touches no
+    # device here, so X11-only daemons stay untouched. The instance lives for
+    # the process lifetime (one fd, written only by the deliver closure).
+    backend = getattr(args, "delivery_backend", "xdotool")
+    keyboard = None
+    if backend == "uinput":
+        try:
+            keyboard = VirtualKeyboard()
+        except RuntimeError as e:
+            print(f"voicectl.daemon: {e}", file=sys.stderr)
+            return 1
+        # Success is logged too: this line is the acceptance proof that the
+        # keys lane runs on the virtual keyboard (and that a uinput-aware
+        # daemon build is what really started).
+        print(f"voicectl.daemon: keys backend uinput: virtual keyboard "
+              f"'{keyboard.name}' created on /dev/uinput", file=sys.stderr)
     # Debug capture (HS-76.8): off unless [debug].enabled or --debug. The
     # object always exists; disabled means every call site is a no-op and
     # no directory is ever created.
@@ -1746,7 +1786,8 @@ def run(args) -> int:
     # edge, and the poller never dies on a handler that raises (see lockgate).
     lock = LockGate(on_unlock=rearm_on_unlock)
     deliver = make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class,
-                           dbg, lock_gate=lock)
+                           dbg, lock_gate=lock, backend=backend,
+                           keyboard=keyboard)
 
     try:  # warm now, not on the first utterance (DESIGN §4)
         eng = get_engine(profile.engine, profile)
@@ -2000,6 +2041,8 @@ def run(args) -> int:
         if tray is not None:
             tray.stop()
         lock.stop()  # VS-13: the lock poller is a resident piece like the rest
+        if keyboard is not None:  # VS-14: the uinput device goes with the daemon
+            keyboard.close()
         eng = None  # last reference; the process exits next and frees the model
         print("voicectl.daemon: stopped", file=sys.stderr)
     return 0
@@ -2048,6 +2091,7 @@ def main(argv: list[str] | None = None) -> int:
         args.energy_rescue, args.rescue_min_snr_db = \
             commands_rescue_config(args.config)
         args.paste_keys, args.paste_keys_by_class = exec_paste_keys(args.config)
+        args.delivery_backend = delivery_backend(args.config)
         args.command_map = load_map(exec_command_map_path(args.config))
         dbg_on, args.debug_chunk_s = debug_config(args.config)
         args.debug = args.debug or dbg_on

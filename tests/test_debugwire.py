@@ -402,12 +402,12 @@ def t_deliver_events():
             with contextlib.redirect_stderr(io.StringIO()):
                 deliver("some prose")
             daemon.focused_window_class = lambda: "konsole"
-            daemon.executors.run = lambda cmd, app: None
+            daemon.executors.run = lambda cmd, app, **kw: None
             deliver2 = make_deliver(load_map(cmap_toml), 1, "ctrl+v", {}, dbg)
             with contextlib.redirect_stderr(io.StringIO()):
                 deliver2("page down")
 
-            def boom(cmd, app):
+            def boom(cmd, app, **kw):
                 raise RuntimeError("xdotool says no")
             daemon.executors.run = boom
             with contextlib.redirect_stderr(io.StringIO()):

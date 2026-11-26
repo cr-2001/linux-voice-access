@@ -77,6 +77,14 @@ dynamic_end_silence = true
 # (voicectl.text.RESTORE_MS); override per run with `--restore-ms`.
 # restore_ms = 750
 
+[delivery]
+# Key delivery backend (VS-14): "xdotool" (X11 XTEST) or "uinput" (kernel
+# virtual keyboard — the Wayland-surviving door, decision-6). ON THIS HOST
+# uinput is ONCE-AWAY: sudo scripts/install-uinput-rule.sh (uaccess rule +
+# modules-load; seat-scoped, dies at logout). Without it the daemon fails
+# startup naming that script. Keys only: kde/launch routes are untouched.
+backend = "uinput"
+
 [denoise]
 # Audio cleanup (HS-76.11). RE-ENABLED 2026-11-24 late by OWNER RULING (decision-328
 # follow-up): the A/B showed no felt difference (the stage's damage was to words that
