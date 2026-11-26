@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T16:25:00Z'
+updated_date: '2026-11-26T18:31:00Z'
 labels:
   - from-HS-162
 milestone: m-2
@@ -31,3 +31,11 @@ Migrated from probe HS-162 2026-11-25 (plan HS-176). Original created 2026-11-25
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Correction + scope ruling 2026-11-26 (owner conversation). (1) The description claim "PTT lane already runs uinput, same permission door" is FALSE for shipped code: ptt.py:6 shows the live PTT/toggle listener is a passive pynput X11 (python-xlib/XRecord) read of the Pause key - no evdev, no uinput, no swallow. That line described the planned B5 hardware lane, not the host. (2) Consequence: under Plasma Wayland the activation lane is ALSO dead (pynput is blind to native Wayland key events), not just key injection. Full-system Wayland survival needs BOTH device doors: /dev/input/event* read for activation, /dev/uinput write for injection. (3) OWNER RULING (2026-11-26): the migration must leave the entire system working on Wayland, explicitly including the PTT/voice-detection toggle keybind. Open design decision to settle before implementation: activation route = evdev read of the key (opens the machine-wide keylog door) vs binding the key in Plasma itself via kglobalaccel to a voicectl CLI/D-Bus call (needs NO device permission; matches research rec 5 "prefer D-Bus-service actions"; Handy documents the same workaround). (4) Stale count: AC says "all 15 phrases"; grammar/commands.toml currently has 25 action=keys commands.
+
+OWNER OK 2026-11-26 (AGENTS.md #4 recorded): uinput delivery route selected. Permission mechanism = uaccess tag only: one rule file /etc/udev/rules.d/99-voicectl-uinput.rules ("KERNEL==\"uinput\", TAG+=\"uaccess\"") + /etc/modules-load.d/voicectl-uinput.conf; grant follows the active console seat, revoked on logout/seat change. REJECTED for this deployment: input-group membership (machine-wide keylog + inject grant), private-group pinning. NOT granted: /dev/input/event* read — the activation-lane decision (evdev read vs kglobalaccel-bound toggle) stays open per earlier note and does not block the keys executor. Installer: scripts/install-uinput-rule.sh (idempotent, root, prints resulting ACL; run once on the host; no user/group changes).
+<!-- SECTION:NOTES:END -->
