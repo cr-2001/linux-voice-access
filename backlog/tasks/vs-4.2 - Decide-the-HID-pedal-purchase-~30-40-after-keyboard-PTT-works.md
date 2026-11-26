@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@owner'
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T15:52:00Z'
+updated_date: '2026-11-26T16:25:00Z'
 labels:
   - stt
   - h
@@ -14,7 +14,7 @@ labels:
   - owner-pending
   - split-from-HS-77
   - from-HS-77.2
-milestone: m-0
+milestone: m-6
 dependencies: []
 parent_task_id: VS-4
 priority: medium

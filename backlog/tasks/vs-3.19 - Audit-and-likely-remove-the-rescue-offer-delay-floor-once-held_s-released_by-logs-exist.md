@@ -6,12 +6,12 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T15:52:00Z'
+updated_date: '2026-11-26T16:25:00Z'
 labels:
   - stt
   - commands
   - from-HS-76.19
-milestone: m-0
+milestone: m-2
 dependencies: []
 parent_task_id: VS-3
 priority: medium

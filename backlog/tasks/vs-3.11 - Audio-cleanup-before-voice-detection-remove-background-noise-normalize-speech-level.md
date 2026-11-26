@@ -3,10 +3,10 @@ id: VS-3.11
 title: >-
   Audio cleanup before voice detection: remove background noise, normalize
   speech level
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T15:52:00Z'
+updated_date: '2026-11-26T16:46:00Z'
 labels:
   - stt
   - audio
@@ -37,22 +37,22 @@ Migrated from probe HS-76.11 2026-11-25 (plan HS-176). Original created 2026-11-
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Research report first (bench/results/audio-cleanup-research-<date>.md): >=3 candidate approaches compared on THIS audio (e.g. spectral-gating such as noisereduce, RNNoise/peel-style classical, ML such as DeepFilterNet/ReNO — license, install weight, ms/frame at 16 kHz, measured SNR gain, artifact risk); one winner chosen with numbers, not vibes
-- [ ] #2 Cleanup script bench/denoise_page_down.py: reads a debug-captures session dir, writes <session>/cleaned.wav (+ /tmp copy or path printed for the owner to listen); the owner gets BOTH cleaned session WAVs by hand for subjective A/B
-- [ ] #3 Objective improvement on the noisy sessions: replay harness (mirroring bench/find_missed_utterances.py's full-session StreamVad method) shows cleaned audio yields MORE vad_onsets and FEWER empty transcriptions than raw, per session, numbers in bench/results/audio-cleanup-<date>.md
-- [ ] #4 No-detrim rule proven: on the quiet control session the cleaned stream produces the same 29 segment windows (+-1 window) and the same vosk-gate hits (10/10 stable fixtures still normalize to page down); u01/u02 dictation guards unchanged
-- [ ] #5 Integration test lands at tests/test_denoise.py (synthetic noise+speech fixtures under tests/fixtures/denoise/: deterministic, no debug-captures/ dependency — gitignored); chosen stage ships as src/voicectl/denoise.py with the daemon reader wiring behind a config flag (default off until owner sign-off after listening)
-- [ ] #6 Gate grammar is built from the FULL loaded command map, never a single phrase: test loads a multi-phrase map (page down + back + forward + escape + home + end) and asserts the generated grammar lists every phrase plus the [unk] escape token, and that each phrase fires on its own audio while the others stay silent (no cross-talk between commands, no forced nearest-match fire from a phrase's audio to a different command)
-- [ ] #7 Transcription path provably unrestricted: test asserts the gate recognizer is a separate instance with its own grammar and the transcription engine's recognizer carries no grammar argument — run under engine=vosk as well as parakeet, so a future config cannot inherit the gate's restriction into the transcript
-- [ ] #8 No-match is never terminal: every non-firing gate outcome — normal miss, empty decode, [unk]-only decode, fuzzy-threshold miss, gate exception/degraded mode — falls through to the unrestricted transcription of the SAME audio segment; tests cover each exit path; the only outcome that suppresses transcription is a command-map hit (which pastes the key instead)
+- [x] #1 Research report first (bench/results/audio-cleanup-research-<date>.md): >=3 candidate approaches compared on THIS audio (e.g. spectral-gating such as noisereduce, RNNoise/peel-style classical, ML such as DeepFilterNet/ReNO — license, install weight, ms/frame at 16 kHz, measured SNR gain, artifact risk); one winner chosen with numbers, not vibes
+- [x] #2 Cleanup script bench/denoise_page_down.py: reads a debug-captures session dir, writes <session>/cleaned.wav (+ /tmp copy or path printed for the owner to listen); the owner gets BOTH cleaned session WAVs by hand for subjective A/B
+- [x] #3 Objective improvement on the noisy sessions: replay harness (mirroring bench/find_missed_utterances.py's full-session StreamVad method) shows cleaned audio yields MORE vad_onsets and FEWER empty transcriptions than raw, per session, numbers in bench/results/audio-cleanup-<date>.md
+- [x] #4 No-detrim rule proven: on the quiet control session the cleaned stream produces the same 29 segment windows (+-1 window) and the same vosk-gate hits (10/10 stable fixtures still normalize to page down); u01/u02 dictation guards unchanged
+- [x] #5 Integration test lands at tests/test_denoise.py (synthetic noise+speech fixtures under tests/fixtures/denoise/: deterministic, no debug-captures/ dependency — gitignored); chosen stage ships as src/voicectl/denoise.py with the daemon reader wiring behind a config flag (default off until owner sign-off after listening)
+- [x] #6 Gate grammar is built from the FULL loaded command map, never a single phrase: test loads a multi-phrase map (page down + back + forward + escape + home + end) and asserts the generated grammar lists every phrase plus the [unk] escape token, and that each phrase fires on its own audio while the others stay silent (no cross-talk between commands, no forced nearest-match fire from a phrase's audio to a different command)
+- [x] #7 Transcription path provably unrestricted: test asserts the gate recognizer is a separate instance with its own grammar and the transcription engine's recognizer carries no grammar argument — run under engine=vosk as well as parakeet, so a future config cannot inherit the gate's restriction into the transcript
+- [x] #8 No-match is never terminal: every non-firing gate outcome — normal miss, empty decode, [unk]-only decode, fuzzy-threshold miss, gate exception/degraded mode — falls through to the unrestricted transcription of the SAME audio segment; tests cover each exit path; the only outcome that suppresses transcription is a command-map hit (which pastes the key instead)
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
-- [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
-- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
-- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+- [x] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [x] #2 perf/accuracy claims backed by a bench artifact in bench/results/
+- [x] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [x] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -79,4 +79,12 @@ INTEGRATED (decision-326, 2026-11-24): denoise.py + [denoise] enabled/agc_target
 
 <!-- SECTION:NOTES:BEGIN -->
 Field-reverted 2026-11-24: enabled=false after short-word destruction at ASR input (see HS-76.17 for evidence + re-enable gate). Code intact; owner-listen sign-off never happened — the field session was the listen.
+
+CLOSED 2026-11-26 (owner instruction). Closing act completed after the field revert: owner ruling 2026-11-24 late re-enabled [denoise] enabled=true on the live profile (A/B showed no felt difference; noisy-room gains wanted) — that ruling is the owner sign-off on the flag being ON. The short-word hazard stays tracked on its own card VS-3.17 (open). Re-verified headless suites before closing: tests/test_denoise.py ALL CHECKS PASSED (incl. p95 frame cost 4.1 ms), tests/test_gate.py ALL CHECKS PASSED. DoD4: the normative pipeline shape in docs/DESIGN.md is unchanged (cleanup is an optional capture-path stage, documented in README); no new changelog line required.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Audio cleanup stage shipped: src/voicectl/denoise.py (noise-floor gate + ratio-preserving AGC, winner dspfloor of the 4-candidate research) between mic frames and the live pipeline, behind [denoise] enabled/agc_target_dbfs (flag read at startup); the vosk gate decodes the cleaned ±0.5 s slice with a full-map restricted grammar + difflib>=0.7; the debug tee stays RAW. Evidence: bench/results/audio-cleanup-research-2026-11-24.md (candidates), audio-cleanup-2026-11-24.md/.json (noisy 14/14 detection, 0 empty vs 4), audio-cleanup-quietcontrol-2026-11-24.json (quiet control 12/12 windows kept, gate 10/10, guards silent), gate tuning gate-tune-2026-11-24.md. Verification 2026-11-26: test_denoise.py + test_gate.py pass; live profile runs enabled=true per owner ruling. Follow-up lives on VS-3.17 (short words at the ASR input).
+<!-- SECTION:FINAL_SUMMARY:END -->

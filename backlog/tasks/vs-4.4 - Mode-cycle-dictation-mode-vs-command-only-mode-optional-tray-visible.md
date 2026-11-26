@@ -4,11 +4,11 @@ title: 'Mode cycle: dictation mode vs command-only mode (optional, tray-visible)
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T15:52:00Z'
+updated_date: '2026-11-26T16:25:00Z'
 labels:
   - stt
   - from-HS-77.4
-milestone: m-0
+milestone: m-2
 dependencies: []
 parent_task_id: VS-4
 priority: medium

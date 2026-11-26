@@ -1,11 +1,11 @@
 ---
 id: VS-5
 title: 'Voice B4: whole-loop latency harness (key-release → text on screen ≤500 ms)'
-status: To Do
+status: Done
 assignee:
   - '@agent'
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T15:51:00Z'
+updated_date: '2026-11-26T16:46:00Z'
 labels:
   - stt
   - h
@@ -52,3 +52,9 @@ Migration provenance (wave 2, plan docs): source docs/voice-control-plan.md, pha
 
 Phase detail (restored from pre-rewrite description): B4 / measurement
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Closed 2026-11-26 by owner ruling — superseded by the live dictation pipeline (HS-76.5/HS-76.16). The harness this card demanded exists: bench/latency_breakdown.py + bench/results/latency-2026-11-24.md — deterministic per-stage latency record over five real debug sessions, decode 40-50 ms, post-close compute (close->deliver) 66 ms med / 819 ms p95, full speech_end->deliver with the deliberate end_silence_s window broken out. The AC's literal 'key-release' anchor predates live mode (utterance-end is the VAD, not the key release; release now only flushes the tail), and the sub-1s 'partials' clause is B4 streaming partials — a future streaming model pick per docs/DESIGN.md, tracked outside this card. AC left unchecked deliberately: the literal thresholds are not met as written (total ~1.8 s med is the configured silence window, not compute). Sibling measurement card VS-3.16 already Done.
+<!-- SECTION:FINAL_SUMMARY:END -->
