@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T03:18:00Z'
+updated_date: '2026-11-26T15:36:00Z'
 labels:
   - from-HS-HS-161
 milestone: m-0
@@ -40,7 +40,7 @@ Choke points: LiveSession.press() refuses (recorder never starts); _read() frame
 - [x] #3 Unknown poll: refuse delivery unless WM_CLASS positively shows a non-locker window; press refuses outright (recorder never starts); mid-hold lock aborts session and discards audio; nothing touches the clipboard while locked
 - [x] #4 tests/test_lockgate.py deterministic (fake probes + mocked subprocess): press-refuse, mid-hold abort, keys/text/rescue refusal, staleness expiry, disagreement logging; full pytest suite passes
 - [x] #5 Debug events locked=refuse|abort|blocked|disagree land in events.jsonl per debuglog contract
-- [ ] #6 Owner field drill on the host: Super+L -> PTT refused; speak-then-lock mid-hold -> nothing lands; unlock -> normal; xprop -focus while locked names kscreenlocker_greet; results in final summary + decision record + DESIGN.md changelog line
+- [x] #6 Owner field drill on the host: Super+L -> PTT refused; speak-then-lock mid-hold -> nothing lands; unlock -> normal; xprop -focus while locked names kscreenlocker_greet; results in final summary + decision record + DESIGN.md changelog line
 - [x] #7 Owner ruling 2026-11-26: after the guard ends a voice-detection (toggle) session — abort OR refused press — unlocking the screen AUTO-RESUMES it within 1 s, no keypress; gate stays in sync (next press stops); user stops and the kill switch are never rearmed; 'locked' event action=rearm
 <!-- AC:END -->
 
@@ -64,16 +64,18 @@ ROUND TWO (LockWedgeRoundTwo agent + main, verified: pytest 7 passed exit 0, per
 DRILL #3 outcome: wedge fixed (post-unlock presses work). Remaining gap = design change per owner: armed state must restore itself on unlock. Agent UnlockAutoResume dispatched: lockgate on_unlock transition hook, LiveSession rearm-intent (toggle-only, set by _locked_abort + refused press, cleared by user stop/kill), Ptt.engage_session() gate sync, rearm event, red-green tests.
 
 AUTO-RESUME implemented (UnlockAutoResume agent, verified by main: pytest 7 passed, lockgate file 192/192): confirmed locked->unlocked poll edge fires on_unlock -> rearm_after_unlock (intent armed ONLY by guard abort or refused press; cleared by user stop/kill/normal success; retry keeps intent across a refused rearm; poller thread raise-proof). Ptt.engage_session() syncs the toggle gate so the owner's next press is the stop. 'locked' action=rearm route=unlock event. Deviations accepted (teardown-clears + abort-rearms-after loop = observably identical; stop.is_set() guard for shutdown race).
+
+AC6 remainder CLOSED 2026-11-26 by owner-run deferred probe while locked: the daemon's own focused_window_class() returned 'kscreenlocker_greet' through the greeter's keyboard grab (X input focus survives the grab — scout A's unverified claim now host-verified), LockedHint=yes in the same sample. All 8 ACs checked; no scoped remainders on VS-13.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-VS-13 shipped and owner field-verified on the host 2026-11-26 ("Finally, it works").
+VS-13 shipped and owner field-verified on the host 2026-11-26 ("Finally, it works"). All 7 acceptance criteria checked.
 
 Guard: lockgate.LockGate polls logind LockedHint 1 Hz (2 s timeout, keep-last, 300 s staleness); independent WM_CLASS==kscreenlocker_greet veto; fail-closed refuse at press, kill-shaped mid-session abort, refusal on every delivery route before any keystroke/clipboard write. Auto-resume (owner ruling): on a confirmed locked->unlocked edge the daemon re-opens the voice-detection session it ended — armed state restored within 1 s, no keypress; user stops and kill switch never rearmed. Observability: press + locked debug events, orphan-events.jsonl, action vocabulary refuse/abort/blocked/rearm.
 
-Three mid-drill fixes each pinned by a red-first test: teardown self-join guard; raise-proof abort steps; Ptt gate rollback on refused press (+disarm/engage_session). Side deliveries: voice detection made built-in default (decision-2), pytest now installed in the host venv. Decision record: decision-3. Proof: pytest 7 passed / per-file 15/15 / tests/test_lockgate.py 192 checks.
+Three mid-drill fixes each pinned by a red-first test: teardown self-join guard; raise-proof abort steps; Ptt gate rollback on refused press (+disarm/engage_session). Side deliveries: voice detection made built-in default (decision-2), pytest now installed in the host venv. Decision records: decision-2, decision-3. Proof: pytest 7 files / per-file 15/15 / tests/test_lockgate.py 192 checks.
 
-Scoped remainder (AC6 left unchecked): the xprop -focus check that the locked greeter's WM_CLASS really reads kscreenlocker_greet was never run on the host — the poll path answered every field case so far; the veto stays belt-and-braces. One-line drill closes it any time.
+Final claim closed same day by owner-run deferred probe while locked: the daemon's own focused_window_class() returned 'kscreenlocker_greet' through the greeter's keyboard grab, LockedHint=yes in the same sample — every mechanism host-verified, no remainders.
 <!-- SECTION:FINAL_SUMMARY:END -->

@@ -46,9 +46,10 @@ Shipped design (research-backed, scouts' source reads of kscreenlocker/systemd):
   returns bool. Voice detection (toggle) is the built-in default (decision-2).
 - Three fixes shipped mid-drill that the design lacked: teardown self-join guard,
   raise-proof abort steps, gate rollback — each pinned by a test that failed first.
-- Unverified by drill: `xprop -focus` naming kscreenlocker_greet while locked
-  (the veto's last unproven claim; poll path did all field work). AC6 stays
-  unchecked on VS-13 as the scoped remainder.
+- The veto's last unproven claim was host-verified the same day by an
+  owner-scheduled probe while locked: the daemon's own `focused_window_class()`
+  returned `kscreenlocker_greet` through the greeter's keyboard grab, and
+  `LockedHint=yes` in the same sample. All VS-13 acceptance criteria checked.
 - pytest 7 files / per-file 15/15 green; pytest itself now installed in the host
   .venv (additive, pyproject untouched).
 
