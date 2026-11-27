@@ -1,10 +1,10 @@
 ---
 id: VS-8.1
 title: 'Browser hints lane: drive qutebrowser/Vimium :hint by voice'
-status: To Do
+status: Blocked
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T16:25:00Z'
+updated_date: '2026-11-27T05:57:00Z'
 labels:
   - stt
   - from-HS-154.1
@@ -31,3 +31,9 @@ Migrated from probe HS-154.1 2026-11-25 (plan HS-176). Original created 2026-11-
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+PARKED by owner 2026-11-28, may return. decision-10 evidence: Firefox/VSCodium expose full named DOM trees over AT-SPI (99% named, jump/click actions), so VS-24 click <name> covers browser voice-clicking directly - Vimium/qutebrowser :hint redundant for voice. Residual value only if: browser a11y disabled (force_disabled=1), non-voice keyboard hint UX, or AT-SPI-less browser. Re-evaluate when VS-24 lands.
+<!-- SECTION:NOTES:END -->
