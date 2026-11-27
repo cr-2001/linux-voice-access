@@ -334,3 +334,12 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   predicate answering error: over a live dbus-run-session bus, the
   gate-sync seam headless, text pins: exactly one make_toggle call site
   feeding both doors).
+- 2026-11-27: Wayland PORTING CLOSED by owner ruling (decision-9): the
+ stack-coverage pieces (bound activation VS-33/tray VS-38, uinput keys
+ VS-14, session-aware clipboard VS-32, pushed identity VS-36) are all
+ shipped; the owner stays on X11 and the cutover drill waits for the
+ first Wayland session (then: drill, file bugs). Rule from today
+ (AGENTS.md non-negotiable 7): every new feature works on both stacks
+ or ships per-stack implementations behind a gate; pynput-style passive
+ key listening is banned for new features; X11-only needs a recorded
+ exception.
