@@ -78,7 +78,8 @@ class Node:
                  actions: tuple[str, ...] = (), children: list["Node"] = (),
                  grow_on_poke: list["Node"] | None = None,
                  focusable: bool = True, raise_on_fire: bool = False,
-                 states: tuple[str, ...] = (), attrs: dict | None = None):
+                 states: tuple[str, ...] = (), attrs: dict | None = None,
+                 rect: tuple[int, int, int, int] | None = None):
         self.name = name
         self.role = role
         self.actions = list(actions)
@@ -87,6 +88,8 @@ class Node:
         self.focusable = focusable
         self.raise_on_fire = raise_on_fire
         self.states = frozenset(states)
+        #: component extents, or None for "no component interface"
+        self.rect = rect
         #: GetAttributes content, so a test can say what a node reports
         self.attrs = dict(attrs or {})
         self.fired: list[int] = []
@@ -139,6 +142,12 @@ class FakeBackend:
     def rect_ok(self, n):
         return True
 
+    def rect(self, n):
+        """The optional extents accessor the visibility gate falls back to.
+        A node that does not carry `rect` has NO component interface: the gate
+        then has no second signal and must keep the node, exactly as before."""
+        return n.rect
+
     def attributes(self, n):
         self.attr_reads += 1
         n.pokes += 1
@@ -161,6 +170,14 @@ class NoStateBackend(FakeBackend):
     duplicates instead of picking one."""
 
     states = None
+
+
+class NoRectBackend(FakeBackend):
+    """A client with no extents accessor at all (an older fake, a foreign
+    binding): with empty states too, the visibility gate has no signal and the
+    walk must be exactly what it was before the gate existed."""
+
+    rect = None
 
 
 class ThrowingStateBackend(FakeBackend):
@@ -574,8 +591,16 @@ def t_state_constants():
               sorted(be.state_constants()) == sorted(labels))
 
         drift = atspi.PyAtspiBackend(ns("pyatspi_drift", count=0))
-        node = types.SimpleNamespace(
-            getStates=lambda: types.SimpleNamespace(contains=lambda c: True))
+
+        class _AllStates:
+            """A node that answers the REAL accessor name with every state
+            set — so a `{}` constant lookup is the only thing that can make
+            this client read nothing."""
+
+            def get_state_set(self):
+                return types.SimpleNamespace(contains=lambda c: True)
+
+        node = _AllStates()
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             check("a drift build reads no states even from a node that has "
@@ -1644,32 +1669,36 @@ def bench_load(path: Path) -> bool:
 # --- 7. import purity ---------------------------------------------------------
 
 def t_backend_states():
-    # Host truth 2026-11-28: pyatspi Accessible exposes getStates(), not
-    # queryState(). The wrong name silently emptied every state read, so
-    # focused-window ranking degraded to walk-all on the real host while all
-    # fake-backend checks stayed green. This test pins the REAL API name by
-    # injecting a fake `pyatspi` module — the fakes in the rest of this file
-    # speak our own duck-type and cannot catch such a mismatch.
+    # Host truth, corrected 2026-11-27 (bench/ATSPI-STATES.md): a gi-based
+    # pyatspi Accessible has NO getStates() and NO queryState() — the only
+    # state accessor is `get_state_set` (aliased `getState`), while the
+    # STATE_* CONSTANTS do live at top level. The old test pinned the phantom
+    # name and a fallback that can never fire, so every host read returned
+    # empty and every state rule degraded to walk-all while the fakes stayed
+    # green. This pins the real name, and pins that a client whose name drifts
+    # RAISES instead of being silenced: `PyAtspiBackend.states` catches
+    # nothing, and `_states` counts the raise as an empty read for the
+    # self-test. Injected fake module: the fakes elsewhere speak our own
+    # duck-type and cannot catch a mismatch with the real library.
     class StateSet:
         def __init__(self, consts):
             self._c = set(consts)
 
         def contains(self, c):
-            return c in self._c
+            return c in self._c            # ints only: labels are OURS
 
-    class Good:                                    # pyatspi as it really is
-        def getStates(self):
+    class Real:                            # pyatspi as it really is
+        def get_state_set(self):
             return StateSet((1, 4))
 
-        def queryState(self):                      # must NOT exist; prove order
-            raise AttributeError("queryState")
+    class Aliased:                         # pyatspi's alias binding: one
+        def getState(self):                # method, two names
+            return StateSet((2, 8))
 
-    class Legacy:                                  # a future/alt binding
-        def getStates(self):
-            raise AttributeError("getStates")
+        get_state_set = getState
 
-        def queryState(self):
-            return StateSet((2,))
+    class Drifted:                         # no accessor under our name
+        pass
 
     mod = types.ModuleType("pyatspi")
     mod.STATE_ACTIVE, mod.STATE_FOCUSED = 1, 2
@@ -1678,10 +1707,28 @@ def t_backend_states():
     sys.modules["pyatspi"] = mod
     try:
         be = atspi.PyAtspiBackend()
-        check("PyAtspiBackend.states reads getStates() (real pyatspi name)",
-              be.states(Good()) == frozenset({"active", "showing"}))
-        check("PyAtspiBackend.states falls back to queryState()",
-              be.states(Legacy()) == frozenset({"focused"}))
+        check("PyAtspiBackend.states reads get_state_set() (real pyatspi name)",
+              be.states(Real()) == frozenset({"active", "showing"}))
+        check("the contains() loop honors the int constants, not the labels",
+              be.states(Aliased()) == frozenset({"focused", "visible"}))
+        raised = None
+        try:
+            be.states(Drifted())
+        except AttributeError as e:
+            raised = e
+        check("a node with no such accessor raises — nothing is swallowed",
+              raised is not None)
+        # ...and the module-level reader turns that raise into the counted
+        # empty read the self-test is built on.
+        check("_states counts a raising read as empty, not as an error",
+              atspi._states(be, Drifted()) == frozenset()
+              and (be.states_reads, be.states_empty) == (1, 1))
+        check("_states counts a real read as non-empty",
+              atspi._states(be, Real()) == frozenset({"active", "showing"})
+              and (be.states_reads, be.states_empty) == (2, 1))
+        check("_states does not count a backend without the accessor",
+              atspi._states(object(), Real()) == frozenset()
+              and getattr(be, "states_reads", 0) == 2)
     finally:
         if saved is None:
             del sys.modules["pyatspi"]
@@ -1720,6 +1767,239 @@ def t_import_purity():
                                              "gi.repository")))
 
 
+def t_visibility_gate():
+    # VS-47, owner ruling: what the speaker cannot see is never interactable.
+    # The two junk masses a browser tree is built of are hidden-tab documents
+    # and closed menus — 14 and 417 rows of 4293 in the two-window dump
+    # (bench/results/firefox-full.jsonl) — and every one used to be walked for
+    # names the speaker will never look at.
+    def doc(title, uri, shown, *kids):
+        return Node(title, "document web",
+                    states=("showing", "visible") if shown
+                    else ("enabled", "selectable", "focusable"),
+                    attrs={"URL": uri}, children=list(kids))
+
+    def menu(label, shown, *items):
+        return Node(label, "menu", ("click",),
+                    states=("showing", "visible", "enabled") if shown
+                    else ("enabled", "selectable"), children=list(items))
+
+    tree = app(Node("Browser", "frame",
+                    states=("active", "showing", "visible"),
+                    children=[
+                        Node("menubar", "menu bar", children=[
+                            menu("File", False,
+                                 Node("New Window", "menu item", ("click",))),
+                            menu("View", True,
+                                 Node("Reload", "menu item", ("click",))),
+                            menu("", False,
+                                 Node("Parked", "menu item", ("click",))),
+                        ]),
+                        doc("Fedora", "https://fedoraproject.org", True,
+                            Node("Download", "link", ("jump",))),
+                        doc("Tube", "https://youtube.com", False,
+                            Node("Subscribe", "link", ("jump",))),
+                    ]))
+    h, be = hub_for(tree)
+    tr: dict = {}
+    pool = [(n.name, n.role) for n in h.interactive("konsole", trace=tr)]
+    check("a shown document is walked normally", ("Download", "link") in pool)
+    check("a document that is not showing is never descended into",
+          ("Subscribe", "link") not in pool)
+    check("and is counted as pruned, never silently skipped",
+          tr["prune"] == {"docs_hidden": 1, "docs_unjudged": 0,
+                          "menus_closed": 2})
+    check("a closed menu keeps its named bar entry - click opens it",
+          ("File", "menu") in pool and ("View", "menu") in pool)
+    check("but none of its unrealized items are pooled",
+          ("New Window", "menu item") not in pool)
+    check("an open menu is descended into and its items pooled",
+          ("Reload", "menu item") in pool)
+    check("an unnamed closed menu is gone: nothing on screen names it",
+          ("Parked", "menu item") not in pool and ("", "menu") not in pool)
+    check("the gate names the signal that judged this walk",
+          tr["gate"] == "states")
+    check("an untraced walk takes the identical decisions",
+          [(n.name, n.role) for n in h.interactive("konsole")] == pool)
+
+    def rect_tab(shown):
+        """A document whose toolkit answers no states at all — the rect-only
+        path: the component extents are the whole visibility signal."""
+        return Node("Tab", "document web",
+                    rect=(0, 0, 1200, 800) if shown else (0, 0, 0, 0),
+                    children=[Node("Inside", "link", ("jump",))])
+
+    hv, _ = hub_for(app(Node("F", "frame", children=[rect_tab(True)])))
+    tv: dict = {}
+    got_v = [n.name for n in hv.interactive("konsole", trace=tv)]
+    check("extents with an area mean visible", got_v == ["Inside"])
+    check("and the gate reports rect as the signal",
+          tv["gate"] == "rect" and tv["prune"]["docs_hidden"] == 0)
+    hh, _ = hub_for(app(Node("F", "frame", children=[rect_tab(False)])))
+    th: dict = {}
+    check("zero-area extents mean hidden, with no states involved",
+          [n.name for n in hh.interactive("konsole", trace=th)] == []
+          and th["gate"] == "rect" and th["prune"]["docs_hidden"] == 1)
+
+    # Neither signal: the walk must be exactly what it was before the gate —
+    # and say it could not tell, rather than pretending it checked.
+    hn, _ = hub_for(app(Node("F", "frame", children=[
+        Node("D", "document web",
+             children=[Node("Inside", "link", ("jump",))])])),
+        backend_cls=NoRectBackend)
+    tn: dict = {}
+    check("with no states and no extents accessor the walk is unchanged",
+          [n.name for n in hn.interactive("konsole", trace=tn)] == ["Inside"])
+    check("counted as unjudged under an unavailable gate",
+          tn["gate"] == "unavailable"
+          and tn["prune"] == {"docs_hidden": 0, "docs_unjudged": 1,
+                              "menus_closed": 0})
+
+
+def t_states_selftest():
+    """VS-47 deliverable 3: a client-library accessor drift returns empty for
+    EVERY node, which is indistinguishable from a toolkit that publishes
+    nothing — and it degrades every state rule to walk-all in total silence
+    (557/557 empty reads for a month, bench/ATSPI-STATES.md). So a walk that
+    read states for a floor of nodes and got nothing says so, once."""
+    def wide(n: int):
+        return app(Node("W", "frame", children=[
+            Node(f"b{i}", "push button", ("Press",)) for i in range(n)]))
+
+    line = "every state read came back empty"
+    saved = atspi._SELFTEST_LOGGED
+    try:
+        atspi._SELFTEST_LOGGED = False
+        h, _ = hub_for(wide(25))                # no state set anywhere
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            first = len(h.interactive("konsole", trace={}))
+        check("a walk that read states for 25 nodes and got empty every time "
+              "says so", first == 25 and err.getvalue().count(line) == 1)
+        with contextlib.redirect_stderr(err):
+            h.interactive("konsole", trace={})
+        check("once per process, not once per walk",
+              err.getvalue().count(line) == 1)
+
+        atspi._SELFTEST_LOGGED = False
+        quiet = wide(25)
+        quiet.children[0].children[0].states = frozenset({"showing"})
+        h2, _ = hub_for(quiet)
+        err2 = io.StringIO()
+        with contextlib.redirect_stderr(err2):
+            h2.interactive("konsole", trace={})
+        check("one non-empty read in the whole walk and the accusation is "
+              "withdrawn", err2.getvalue().count(line) == 0)
+
+        atspi._SELFTEST_LOGGED = False
+        h3, _ = hub_for(wide(3))                # below the floor
+        err3 = io.StringIO()
+        with contextlib.redirect_stderr(err3):
+            h3.interactive("konsole", trace={})
+        check("a small tree never reaches the floor and never accuses",
+              err3.getvalue().count(line) == 0)
+
+        atspi._SELFTEST_LOGGED = False
+        h4, _ = hub_for(wide(25), backend_cls=ThrowingStateBackend)
+        err4 = io.StringIO()
+        with contextlib.redirect_stderr(err4):
+            h4.interactive("konsole", trace={})
+        check("a backend whose every read RAISES is the case the self-test "
+              "was written for", err4.getvalue().count(line) == 1)
+    finally:
+        atspi._SELFTEST_LOGGED = saved
+
+
+def t_backend_rect():
+    """The gate's second signal, pinned against the real accessor shapes:
+    `queryComponent().getExtents(DESKTOP_COORDS)` for the pyatspi path,
+    `get_component_iface().get_extents(CoordType.SCREEN)` returning a
+    (bool, Rect) out-arg tuple for the gi path (atspi_host.py documents it)."""
+    class Rect:
+        def __init__(self, x, y, w, h):
+            self.x, self.y, self.width, self.height = x, y, w, h
+
+    seen: list = []
+
+    class Comp:
+        def getExtents(self, coord):
+            seen.append(coord)
+            # pyatspi hands the extents back as four values — that is the
+            # shape bench/probe_atspi.py measured at 86-98% rect-ok on the
+            # host (bench/ATSPI-STATES.md), and the shape the fake must speak.
+            return (7, 8, 900, 600)
+
+    class WithComp:
+        def queryComponent(self):
+            return Comp()
+
+    class Vanished:                    # live tree: no component interface
+        def queryComponent(self):
+            raise NotImplementedError("no component interface")
+
+    class Dead:                        # the app died mid-walk
+        def queryComponent(self):
+            raise RuntimeError("D-Bus timeout")
+
+    mod = types.ModuleType("pyatspi")
+    mod.DESKTOP_COORDS = "desktop"
+    saved = sys.modules.get("pyatspi")
+    sys.modules["pyatspi"] = mod
+    try:
+        be = atspi.PyAtspiBackend()
+        check("PyAtspiBackend.rect reads the extents as (x, y, w, h)",
+              be.rect(WithComp()) == (7, 8, 900, 600)
+              and seen == [mod.DESKTOP_COORDS])
+        check("rect_ok is the same read, judged", be.rect_ok(WithComp()))
+        check("no component interface is NO answer, not a hidden node",
+              be.rect(Vanished()) is None and be.rect_ok(Vanished()) is None)
+        check("a dead app is no answer either", be.rect(Dead()) is None)
+    finally:
+        if saved is None:
+            del sys.modules["pyatspi"]
+        else:
+            sys.modules["pyatspi"] = saved
+
+    class GiComp:
+        def get_extents(self, coord):
+            seen.append(coord)
+            return (True, Rect(3, 4, 5, 6))     # GI out-args: one tuple
+
+    class GiNode:
+        def get_component_iface(self):
+            return GiComp()
+
+    class NoIface:
+        def get_component_iface(self):
+            return None
+
+    gi = types.ModuleType("gi")
+    gi.require_version = lambda *a: None
+    repo = types.ModuleType("gi.repository")
+    ns = types.ModuleType("gi.repository.Atspi")
+    ns.CoordType = types.SimpleNamespace(SCREEN="screen")
+    ns.init = lambda: None
+    repo.Atspi = ns
+    saved = {k: sys.modules.get(k) for k in
+             ("gi", "gi.repository", "gi.repository.Atspi")}
+    sys.modules.update({"gi": gi, "gi.repository": repo,
+                        "gi.repository.Atspi": ns})
+    try:
+        gb = atspi.GiBackend()
+        check("GiBackend.rect unwraps the out-arg tuple",
+              gb.rect(GiNode()) == (3, 4, 5, 6)
+              and seen[-1] == ns.CoordType.SCREEN)
+        check("and rect_ok keeps judging on it", gb.rect_ok(GiNode()) is True)
+        check("a null Component interface is no signal",
+              gb.rect(NoIface()) is None and gb.rect_ok(NoIface()) is None)
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                del sys.modules[k]
+            else:
+                sys.modules[k] = v
+
+
 for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_role_filter, t_app_matching, t_walk_bounds_and_roles,
              t_focused_window, t_exclusive_frames, t_state_constants,
@@ -1728,6 +2008,7 @@ for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_action_choice,
              t_blocklist, t_focus, t_ensure_enabled, t_config, t_readiness,
              t_executor_reports, t_deliver_routing, t_atspi_trace,
+             t_visibility_gate, t_states_selftest, t_backend_rect,
              t_debug_capture, t_backend_states, t_import_purity):
     print(f"--- {test.__name__}")
     test()

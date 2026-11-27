@@ -198,25 +198,18 @@ class PyAtspiBackend:
 
     def states(self, n):
         """Ranked state names (VS-24 picks the ACTIVE/FOCUSED window). Dumped
-        per frame so a host run shows which toolkits expose them at all."""
+        per frame so a host run shows which toolkits expose them at all.
+        `get_state_set` is the only state accessor that exists on a
+        gi-based pyatspi Accessible; `getStates`/`queryState` never did
+        (bench/ATSPI-STATES.md), and the probe must not report the phantom
+        either — nothing is caught here either, so a drift fails loudly."""
         consts = self._state_consts()
         if not consts:
             return []
-        try:
-            ss = n.getStates()
-        except Exception:
-            try:
-                ss = n.queryState()
-            except Exception:
-                return []
-        out = []
-        for label, const in consts.items():
-            try:
-                if ss.contains(const):
-                    out.append(label)
-            except Exception:
-                continue
-        return out
+        ss = n.get_state_set()
+        if ss is None:
+            return []
+        return [label for label, const in consts.items() if ss.contains(const)]
 
 
 class GiBackend:
@@ -412,6 +405,25 @@ def walk_app(be, app, cap, budget):
     return stats, menu_names, window_roles, vocab
 
 
+_DUMP_STATE_WARNED = []
+
+
+def _dump_states(be, n) -> list:
+    """`--dump-nodes`' state read: guarded, because the dump runs against a
+    live desktop where a node can vanish mid-walk — but a raise is exactly the
+    API-drift signal this repo spent a month missing, so the first one is
+    named on stderr and counted nowhere else (bench/ATSPI-STATES.md)."""
+    try:
+        return sorted(be.states(n))
+    except Exception as e:
+        if not _DUMP_STATE_WARNED:
+            _DUMP_STATE_WARNED.append("x")
+            print(f"WARNING: state read raised ({e.__class__.__name__}: {e}) "
+                  "- states dumped from here on are empty; the accessor name "
+                  "may have drifted (bench/ATSPI-STATES.md)", file=sys.stderr)
+        return []
+
+
 def dump_nodes(be, app, cap, budget, out):
     """VS-24: write one JSONL line per interactive node of `app`
     ({"app","frame","name","role","actions","states","path"}) so
@@ -436,7 +448,7 @@ def dump_nodes(be, app, cap, budget, out):
         label = role
         if role == "frame":
             title = (be.name(n) or "").strip()[:48]
-            states = ",".join(sorted(be.states(n))) if hasattr(be, "states") else ""
+            states = ",".join(_dump_states(be, n))
             frame = f"{title}|{states}" if title or states else role
             label = f"frame:{title}" if title else role
         here = f"{path}/{label}" if path else label
@@ -451,7 +463,7 @@ def dump_nodes(be, app, cap, budget, out):
                 "name": (be.name(n) or "").strip(),
                 "role": role,
                 "actions": acts,
-                "states": sorted(be.states(n)) if hasattr(be, "states") else [],
+                "states": _dump_states(be, n),
                 "path": "/".join(here.split("/")[-3:]),
             }, ensure_ascii=False) + "\n")
             written += 1

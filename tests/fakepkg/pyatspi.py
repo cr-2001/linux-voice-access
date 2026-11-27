@@ -76,8 +76,15 @@ class Accessible:
     def queryAction(self):
         return _Action(self)
 
-    def getStates(self):
+    def get_state_set(self):
+        # The real name (and the only one): the gi-based pyatspi 2.58.2 that
+        # Fedora ships aliases `getState` to it and has no `getStates` at all
+        # (bench/ATSPI-STATES.md) — the fake exposes exactly that surface, so
+        # a client that reaches for the phantom name fails here as it does on
+        # the host, instead of being comforted by a fake that invented it.
         return _StateSet(self.states)
+
+    getState = get_state_set          # pyatspi's legacy alias
 
 
 HOME = Accessible("Home", "push button", ("Press",))

@@ -242,7 +242,15 @@ a stderr-only backend and there is nothing to click.
   ambiguity instead of being guessed. The capture carries both answers per
   window (`title`: matched / no-match / no-title) — and when the client library
   does not expose its state constants at all, it says `states_api: unknown`
-  rather than pretending no window is active.
+  rather than pretending no window is active. Being on the focused window is
+  still not being on the screen: a `document` whose state set lacks
+  SHOWING+VISIBLE — a browser tab the speaker is not looking at — is never
+  descended into, and a menu that is not showing keeps only its own node (the
+  named menu-bar entry a click can open), never its unrealized items. Where a
+  toolkit publishes no states, the component extents decide (zero area is not
+  on screen), and with neither signal the walk keeps everything it always kept;
+  the capture says what was dropped (`prune`) and which signal judged the walk
+  (`gate`).
   Exactly one element fires; several print the candidates and fire nothing;
   none reports and says to ask `what can I click`. Nothing fires without a name,
   `SetFocus` is never

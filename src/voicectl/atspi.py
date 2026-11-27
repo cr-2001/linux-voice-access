@@ -147,6 +147,24 @@ WAKE_POKE_S = 1.0
 # window, ATK/GTK and Gecko also mark the focused widget FOCUSED.
 ACTIVE_STATES = frozenset({"active", "focused"})
 
+# The states that say "this node is on the screen right now" — the visibility
+# gate's only sufficient pair. A hidden browser tab's document and a closed
+# menu both report neither (the two-window Firefox dump in
+# bench/results/firefox-full.jsonl holds 14 leaked documents and 417
+# closed-menu rows among 4293 interactive ones).
+SHOWN_STATES = frozenset({"showing", "visible"})
+#: the menu container itself: `menu bar` and `menu item` are NOT gated — the
+#: bar is always on screen and its items are reached through this node.
+MENU_ROLE = "menu"
+
+# The walk's own lie detector (VS-47): a client library whose state accessor
+# name has drifted returns empty for EVERY node, which is indistinguishable
+# from a desktop with no states at all — and it silently degrades every window
+# and visibility rule to walk-all. Once a walk has read states for this many
+# nodes and not ONE came back non-empty, that is said out loud, once.
+_SELFTEST_MIN_NODES = 20
+_SELFTEST_LOGGED = False
+
 # The enablement write and its guard. 2.58.9 leaves IsEnabled false on KDE
 # unless a client writes it (ATSPI-PROBE.md §1/§2, ruling 1); busctl is in
 # every systemd image, and a failure is a logged line, never a dead daemon.
@@ -378,15 +396,33 @@ class PyAtspiBackend:
         fn = getattr(ia, "doAction", None) or ia.do_action
         return fn(idx)
 
+    def _extents(self, n) -> tuple[int, int, int, int]:
+        """The component extents (x, y, w, h) in desktop coordinates, raising
+        whatever the toolkit raises — the two readers decide differently."""
+        ic = n.queryComponent()
+        x, y, w, h = ic.getExtents(self._p.DESKTOP_COORDS)
+        return int(x), int(y), int(w), int(h)
+
     def rect_ok(self, n) -> bool | None:
+        """The probe's capability probe, tri-state on purpose: None = this
+        node has no Component interface, False = the read failed, else whether
+        it has a real area. `rect()` is the walk's reader."""
         try:
-            ic = n.queryComponent()
-            x, y, w, h = ic.getExtents(self._p.DESKTOP_COORDS)
+            x, y, w, h = self._extents(n)
         except NotImplementedError:
             return None
         except Exception:
             return False
         return w > 0 and h > 0 and abs(x) < 32768 and abs(y) < 32768
+
+    def rect(self, n) -> tuple[int, int, int, int] | None:
+        """(x, y, w, h) for the visibility gate, or None when the node is not
+        a Component or the read fails — no signal, and the gate then judges on
+        states alone (`_on_screen`)."""
+        try:
+            return self._extents(n)
+        except Exception:
+            return None
 
     def attributes(self, n) -> list[str]:
         """The Chromium tree wake (probe header: any GetAttributes call
@@ -404,30 +440,26 @@ class PyAtspiBackend:
 
     def states(self, n) -> frozenset[str]:
         """The four states this module ranks on, as a lowercase subset of
-        {"active","focused","showing","visible"}. Empty means the node (or
-        this wrapper) exposes no state set — never guess a window's rank.
-        Host truth 2026-11-28: pyatspi Accessible exposes getStates(), NOT
-        queryState() — the wrong name made every read silently empty and
-        window ranking degrade to walk-all. The constants come from
+        {"active","focused","showing","visible"}. Empty means the node exposes
+        no state set — never guess a window's rank.
+
+        `get_state_set` is the accessor: gi and the gi-based pyatspi 2.58.2
+        Fedora ships both expose it (pyatspi only aliases `getState`), and
+        `Accessible.getStates` / `queryState` do not exist in that package at
+        all — the name that used to be tried here raised on every node and the
+        fallback turned it into a silent empty set, for every toolkit
+        (bench/ATSPI-STATES.md). So nothing is caught: a failing read reaches
+        the caller counted as empty, and the hub's self-test says so out loud
+        once the whole walk reads empty. The constants come from
         `state_constants()`, which resolves them once and loudly."""
         consts = self.state_constants()
         if not consts:
             return frozenset()
-        try:
-            ss = n.getStates()
-        except Exception:
-            try:
-                ss = n.queryState()
-            except Exception:
-                return frozenset()
-        out = set()
-        for label, const in consts.items():
-            try:
-                if ss.contains(const):
-                    out.add(label)
-            except Exception:
-                continue
-        return frozenset(out)
+        ss = n.get_state_set()
+        if ss is None:
+            return frozenset()
+        return frozenset(label for label, const in consts.items()
+                         if ss.contains(const))
 
     def grab_focus(self, n) -> bool:
         """Component.grabFocus, when the node exposes one."""
@@ -480,18 +512,31 @@ class GiBackend:
     def do_action(self, n, idx: int):
         return n.get_action_iface().do_action(idx)
 
-    def rect_ok(self, n) -> bool | None:
+    def _extents(self, n) -> tuple[int, int, int, int]:
         ic = n.get_component_iface()
         if ic is None:
-            return None
+            raise NotImplementedError("no Component interface")
+        r = ic.get_extents(self._a.CoordType.SCREEN)
+        if isinstance(r, tuple):      # GI out-arg style: (bool, Rect)
+            r = r[-1]
+        return int(r.x), int(r.y), int(r.width), int(r.height)
+
+    def rect_ok(self, n) -> bool | None:
+        """See PyAtspiBackend.rect_ok: None = no Component interface."""
         try:
-            r = ic.get_extents(self._a.CoordType.SCREEN)
-            if isinstance(r, tuple):      # GI out-arg style: (bool, Rect)
-                r = r[-1]
-            return (r.width > 0 and r.height > 0
-                    and abs(r.x) < 32768 and abs(r.y) < 32768)
+            x, y, w, h = self._extents(n)
+        except NotImplementedError:
+            return None
         except Exception:
             return False
+        return w > 0 and h > 0 and abs(x) < 32768 and abs(y) < 32768
+
+    def rect(self, n) -> tuple[int, int, int, int] | None:
+        """See PyAtspiBackend.rect: the visibility gate's fallback signal."""
+        try:
+            return self._extents(n)
+        except Exception:
+            return None
 
     def attributes(self, n) -> list[str]:
         """See PyAtspiBackend.attributes: the same "key:value" strings either
@@ -670,14 +715,33 @@ def readiness(config_path: Path | None = None,
 def _states(be, node) -> frozenset[str]:
     """The ranked state names of a node. A backend without the accessor (an
     older fake, a foreign client) means NO ranking information — which falls
-    back to the merged walk, never to a guessed window."""
+    back to the merged walk, never to a guessed window.
+
+    Every read is tallied on the backend instance (`states_reads` /
+    `states_empty`) for the hub's API-drift self-test: a read that RAISES is
+    counted as empty, because an accessor name that no longer exists raises on
+    every node and the old silent fallback is exactly what the self-test
+    exists to catch (bench/ATSPI-STATES.md)."""
     fn = getattr(be, "states", None)
     if fn is None:
         return frozenset()
     try:
-        return frozenset(fn(node) or ())
+        out = frozenset(fn(node) or ())
     except Exception:
+        _tally_states(be, empty=True)
         return frozenset()
+    _tally_states(be, empty=not out)
+    return out
+
+
+def _tally_states(be, empty: bool) -> None:
+    """Count one state read against this backend. Best-effort: a backend that
+    refuses the attribute (slots, a frozen fake) simply has no self-test."""
+    try:
+        be.states_reads = getattr(be, "states_reads", 0) + 1
+        be.states_empty = getattr(be, "states_empty", 0) + (1 if empty else 0)
+    except Exception:
+        pass
 
 
 def _rank(be, app) -> int:
@@ -947,6 +1011,75 @@ def _document_info(be, node, role: str) -> dict:
     return {"role": role,
             "uri": _attr(attrs, "url") or _attr(attrs, "URI"),
             "name": name}
+
+
+def _on_screen(be, node) -> tuple[bool | None, str]:
+    """Is this node on the screen the speaker is looking at, and WHICH signal
+    answered? States first: a node that reports anything at all is judged by
+    whether SHOWING and VISIBLE are both set. A read that comes back EMPTY is
+    no answer (that is the shape of a toolkit that publishes nothing — or of a
+    broken accessor), so the component extents decide: an area of zero is not
+    on screen. `(None, "")` means neither signal exists: the walk descends
+    exactly as it did before this rule existed, and the caller counts the node
+    as unjudged rather than pretending it was checked."""
+    shown = _states(be, node)
+    if shown:
+        return SHOWN_STATES <= shown, "states"
+    read_rect = getattr(be, "rect", None)
+    if read_rect is None:
+        return None, ""
+    try:
+        area = read_rect(node)
+    except Exception:
+        return None, ""
+    if area is None:
+        return None, ""
+    _x, _y, w, h = area
+    return (w > 0 and h > 0), "rect"
+
+
+@dataclass(slots=True)
+class _GateCount:
+    """What the visibility gate did during one walk: the three counters the
+    debug capture shows and which signal produced the judgements. Counters
+    exist so a capture can tell "nothing was hidden" from "we could not tell"
+    — a silent gate is not a working gate."""
+    docs_hidden: int = 0
+    docs_unjudged: int = 0
+    menus_closed: int = 0
+    by_states: int = 0
+    by_rect: int = 0
+
+    def judge(self, signal: str, hidden: bool, document: bool) -> None:
+        """One judgement made: who made it, and which counter it belongs to."""
+        if signal == "states":
+            self.by_states += 1
+        elif signal == "rect":
+            self.by_rect += 1
+        if hidden:
+            if document:
+                self.docs_hidden += 1
+            else:
+                self.menus_closed += 1
+        elif document and not signal:
+            self.docs_unjudged += 1
+
+    def prune(self) -> dict:
+        return {"docs_hidden": self.docs_hidden,
+                "docs_unjudged": self.docs_unjudged,
+                "menus_closed": self.menus_closed}
+
+    def signal(self) -> str:
+        """Which signal judged THIS walk; "unavailable" when nothing did —
+        either nothing needed judging (every prune counter is 0) or nothing
+        could (the counts say which)."""
+        if self.by_states and self.by_rect:
+            return "states+rect"
+        if self.by_states:
+            return "states"
+        if self.by_rect:
+            return "rect"
+        return "unavailable"
 
 
 # ---------------------------------------------------------------------------
@@ -1457,6 +1590,8 @@ class AtspiHub:
                       `_TRACE_DOCS` only — the page each walked window shows
                       (VS-44); a document whose attributes do not answer gets
                       uri ""],
+             "prune": {"docs_hidden","docs_unjudged","menus_closed"},
+             "gate": "states" | "rect" | "states+rect" | "unavailable",
              "states_api": "pyatspi" | "pyatspi.state" | "Atspi.StateType"
                            | "unknown",
              "picked_frame": "title|active,showing", "walked": n,
@@ -1532,6 +1667,7 @@ class AtspiHub:
         picked_frame = ""
         frame_rows = frames if frames is not None else []   # one per window
         doc_rows: list[dict] = []     # VS-44 page identity, traced walks only
+        gate = _GateCount()           # VS-47 prune counters for this walk
         for app in chosen:
             # Which window the speaker means. `_collect` sizes its own walk
             # (a document window raises the allowance there), so all the loop
@@ -1544,7 +1680,7 @@ class AtspiHub:
                 nodes, walked, cut, frame = self._collect(
                     be, app, cap, deadline, states=trace is not None,
                     frames=frame_rows, active_title=title,
-                    docs=doc_rows if trace is not None else None)
+                    docs=doc_rows if trace is not None else None, gate=gate)
                 picked_frame = picked_frame or frame
                 if walked <= THIN_TREE_NODES:
                     # Chromium/Electron: the tree exists but is empty until
@@ -1559,7 +1695,8 @@ class AtspiHub:
                     nodes2, _, cut2, frame2 = self._collect(  # worth naming
                         be, app, cap, time.monotonic() + self._budget_s,
                         states=trace is not None, active_title=title,
-                        docs=doc_rows if trace is not None else None)
+                        docs=doc_rows if trace is not None else None,
+                        gate=gate)
                     nodes, cut = nodes2, cut or cut2
                     picked_frame = picked_frame or frame2
                 out += nodes
@@ -1594,15 +1731,37 @@ class AtspiHub:
             trace["picked_frame"] = picked_frame
             trace["frames"] = frame_rows
             trace["docs"] = doc_rows
+            trace["prune"] = gate.prune()
+            trace["gate"] = gate.signal()
             trace["walked"] = walked_total
             trace["nodes"] = [dump_line(n) for n in out]
             trace["truncated"] = truncated
             trace["ms"] = int((time.monotonic() - t0) * 1000)
+        self._selftest(be)
         return out
+
+    def _selftest(self, be) -> None:
+        """Say it out loud when a whole walk read states and not ONE answered
+        (VS-47): that is what a client-library accessor drift looks like, and
+        the silence around it is how 557/557 empty reads passed for a month
+        while every window and visibility rule quietly degraded (the constant
+        names resolve fine, so even `states_api` looked healthy —
+        bench/ATSPI-STATES.md). Once per process; the tallies live on the
+        backend, so a restarted AT-SPI child re-arms the check where it belongs
+        (the process that lost the accessor is the one that says so)."""
+        global _SELFTEST_LOGGED
+        if _SELFTEST_LOGGED:
+            return
+        reads = getattr(be, "states_reads", 0)
+        empty = getattr(be, "states_empty", 0)
+        if reads >= _SELFTEST_MIN_NODES and empty == reads:
+            _SELFTEST_LOGGED = True
+            _log("every state read came back empty - suspect client API drift "
+                 "(see bench/ATSPI-STATES.md)")
 
     def _collect(self, be, app, cap: int, deadline: float, *, states: bool,
                  frames: list | None = None, active_title: str = "",
-                 docs: list | None = None
+                 docs: list | None = None, gate: "_GateCount | None" = None
                  ) -> tuple[list[UINode], int, bool, str]:
         """Iterative walk of one app subtree (no recursion, so a 3000-node
         tree never touches the stack). Read-only: nothing is fired here.
@@ -1636,7 +1795,11 @@ class AtspiHub:
         how the debug dump shows the window choice. `docs`, when given, gets
         one `_document_info` row per document node (role, uri, name) up to
         `_TRACE_DOCS` — the VS-44 page identity, paid for only by a traced
-        walk."""
+        walk. The VS-47 visibility gate always runs (a document that is not on
+        screen and a menu that is not showing are never descended into; a
+        closed named menu stays pooled so it can still be opened); `gate`, when
+        given, collects the counters the capture shows — the decision itself
+        never depends on it."""
         nodes: list[UINode] = []
         walked = 0
         truncated = False
@@ -1671,16 +1834,36 @@ class AtspiHub:
                 # still answer? One GetAttributes per document, first four,
                 # every read guarded — a trace never breaks a walk.
                 docs.append(_document_info(be, n, role))
+            # VS-47 visibility gate: what the speaker cannot see is never
+            # interactable, and a browser tree is mostly what they cannot see
+            # (bench/results/firefox-full.jsonl: 14 hidden-tab documents and
+            # 417 closed-menu rows of 4293). Two junk masses, two rules: a
+            # document that is not on screen is not descended into at all, and
+            # a menu that is not showing keeps its own node (to open it) but
+            # none of its unrealized items.
+            pruned = False
+            if role.startswith(DOCUMENT_ROLE) or role == MENU_ROLE:
+                document = role.startswith(DOCUMENT_ROLE)
+                on_screen, signal = _on_screen(be, n)
+                pruned = on_screen is False
+                if gate is not None:
+                    gate.judge(signal, pruned, document)
             if role in INTERACTIVE_ROLES:
                 actions = tuple(a for a in (be.actions(n) or ()) if a)
                 name = (be.name(n) or "").strip()
-                if name or actions:
+                # A pruned menu keeps only what a sighted user can still aim
+                # at: the named menu-bar entry ("File"), which opens on a
+                # click. An unnamed parked context menu is invisible, so the
+                # speaker could not name it either, and it goes.
+                if (name or actions) and not (pruned and not name):
                     nodes.append(UINode(name=name, role=role,
                                         actions=actions,
                                         path="/".join(here.split("/")[-3:]),
                                         node=n, app=app_name, frame=frame,
                                         states=tuple(sorted(_states(be, n)))
                                                if states else ()))
+            if pruned:
+                continue          # never descend into what is not on screen
             try:
                 children = be.child_count(n)
             except Exception:

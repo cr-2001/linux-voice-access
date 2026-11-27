@@ -1516,6 +1516,11 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
               "picked_frame": trace.get("picked_frame", ""),
               "frames": trace.get("frames", []),
               "docs": trace.get("docs", []),
+              # VS-47: the visibility gate must show it is working OR failing —
+              # prune counts what it dropped and gate names the signal that
+              # judged this walk ("unavailable" with non-zero counts is a bug
+              # report, not a clean run).
+              "prune": trace.get("prune", {}), "gate": trace.get("gate", ""),
               # Which namespace answered the state-constant lookup, or
               # "unknown": without it a capture full of `no-states-fallback`
               # cannot say whether the resolver found nothing or was never

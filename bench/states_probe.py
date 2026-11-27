@@ -19,9 +19,10 @@ What it does:
      get_state_set / queryState, and the STATE_* constant types
   3. samples nodes across up to 3 apps (any names, first 3 with children)
   4. per node, tries 5 read idioms and prints a results table:
-       1 pyatspi getStates() + contains(pyatspi.STATE_X)      <- current client
+       1 pyatspi getStates() + contains(pyatspi.STATE_X)      <- the old,
+          broken client call (no such accessor; kept so the failure is visible)
        2 pyatspi getStates() + contains(Atspi.StateType.X)
-       3 gi  Atspi.Accessible.get_state_set() + contains(Atspi.StateType.X)
+       3 gi  Atspi.Accessible.get_state_set() + contains(Atspi.StateType.X)  <- now the client
        4 raw list of states (StateSet.getStates()/get_states())
        5 pyatspi getState() + contains(pyatspi.STATE_X)       <- pyatspi alias
   5. prints one conclusion line per idiom and a VERDICT
@@ -231,9 +232,9 @@ def read_idioms(node, pyatspi, Atspi):
 
 
 IDIOM_LABELS = {
-    1: "1 pyatspi getStates()+contains(STATE_X)  [current client]",
+    1: "1 pyatspi getStates()+contains(STATE_X)  [old broken call]",
     2: "2 pyatspi getStates()+contains(Atspi.X)",
-    3: "3 gi Atspi.Accessible.get_state_set()+contains(Atspi.X)",
+    3: "3 gi Atspi.Accessible.get_state_set()+contains(Atspi.X)  [the client]",
     4: "4 raw state list getStates()/get_states()",
     5: "5 pyatspi getState()+contains(STATE_X)   [alias fix]",
 }
