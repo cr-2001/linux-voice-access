@@ -13,16 +13,22 @@ Backend ladder, probed in the constructor (never at import time):
    systemd-activated dbus-broker) — that would be unproven code, not a
    fallback. Revisit only if the owner wants to drop the two dnf deps below.
 3. Fallback: no-op backend printing "[tray] state -> <state>" to stderr on
-   every set_state; .live stays False.
+   every set_state; .live stays False. A fallback tray has no menu at all —
+   the menu items (toggle + kill) exist only on the real appindicator tray.
 
 Verification status — read before trusting a live icon:
 - CONTAINER-PROVEN (2026-11-23, no X, no session bus): import clean; demo
   lands on the fallback (live=False) with visible state prints; --test-kill
-  fires on_kill; the live path is unit-proven only with an injected fake
-  pystray module. pystray 0.19.5 `import` fails here (gi missing → xorg
-  candidate → Xlib.error.DisplayNameError), which is why probing is runtime.
+  fires on_kill; --test-toggle prints the visible not-wired line (the demo
+  has no daemon to inject a toggle brain); the live path is unit-proven
+  only with an injected fake pystray module (tests/test_tray.py pins the
+  menu items and the toggle handler). pystray 0.19.5 `import` fails here
+  (gi missing → xorg candidate → Xlib.error.DisplayNameError), which is why
+  probing is runtime.
 - HOST, NOT YET RUN (owner acceptance): KDE/X11 `python -m voicectl.tray
-  --hold 30` → icon in the Plasma tray, right-click → kill item fires on_kill.
+  --hold 30` → icon in the Plasma tray, right-click → kill item fires on_kill;
+  under the daemon, the same right-click carries "Toggle voice input" above
+  it (VS-38 — the daemon host drill is the card's AC#3).
 - HOST REQUIREMENTS: pip: pystray + pillow (setup_env.sh). The daemon venv
   must also see GObject: `dnf install python3-gobject libappindicator-gtk3`
   (both names + the AppIndicator3-0.1.typelib path verified via dnf
@@ -71,22 +77,31 @@ def _state_image(state: str):
 
 
 class Tray:
-    """Tray(name, on_kill): a tray icon that never lies about capture state,
-    plus the kill switch as its one menu item (appindicator menus open on
-    either button — Plasma has no default-activate for SNI icons).
+    """Tray(name, on_kill, on_toggle=None): a tray icon that never lies
+    about capture state, plus its context menu — the optional "Toggle
+    voice input" item and the kill switch as the default item (appindicator
+    menus open on either button — Plasma has no default-activate for SNI
+    icons).
 
     The constructor never fails: without GObject/session bus it lands on the
     stderr fallback (.live == False). on_kill runs on the tray's loop thread
     (the daemon wires `wpctl` mute + shutdown there); the tray stops itself
     only if on_kill returns — a failing kill switch must not delete the one
-    indicator that shows the state.
+    indicator that shows the state. on_toggle (VS-38) is the daemon's ONE
+    shared toggle callable (D-Bus door and menu click run the same
+    object); it runs on the same loop thread and a raise there is one
+    visible line, never a dead tray.
     """
 
-    def __init__(self, name: str, on_kill: Callable[[], None]) -> None:
+    def __init__(self, name: str, on_kill: Callable[[], None],
+                 on_toggle: Callable[[], object] | None = None) -> None:
         if not callable(on_kill):
             raise TypeError("on_kill must be callable")
+        if on_toggle is not None and not callable(on_toggle):
+            raise TypeError("on_toggle must be callable or None")
         self._name = name
         self._on_kill = on_kill
+        self._on_toggle = on_toggle
         self._lock = threading.Lock()
         self._state = "idle"
         self._icon = None  # pystray.Icon, set only on the appindicator backend
@@ -106,12 +121,18 @@ class Tray:
             if pystray.Icon.__module__ != "pystray._appindicator":
                 return False, (f"pystray picked {pystray.Icon.__module__}; "
                                "Plasma 6 renders only appindicator (SNI)")
+            items = []
+            if self._on_toggle is not None:
+                # VS-38: the mouse activation door, above the kill switch.
+                items.append(MenuItem("Toggle voice input",
+                                      self._toggle_menu_action))
+            items.append(MenuItem("Stop voicectl (kill switch)",
+                                  self._kill_menu_action, default=True))
             self._icon = pystray.Icon(
                 self._name,
                 icon=_state_image(self._state),
                 title=_STATES[self._state][1],
-                menu=Menu(MenuItem("Stop voicectl (kill switch)",
-                                   self._kill_menu_action, default=True)),
+                menu=Menu(*items),
             )
             return True, "pystray appindicator/SNI icon constructed"
         except Exception as e:
@@ -167,6 +188,24 @@ class Tray:
     def _kill_menu_action(self, _icon) -> None:
         self._fire_kill()
 
+    def _toggle_menu_action(self, _icon) -> None:
+        self._fire_toggle()
+
+    def _fire_toggle(self) -> None:
+        """Menu click on "Toggle voice input": run the daemon's ONE shared
+        toggle (same object as the D-Bus handler, VS-38) on the tray loop
+        thread — press()/release() already tolerate foreign threads — and
+        log the reply line. _fire_kill's honesty shape: a raise from the
+        toggle is the daemon's bug, so one visible line and the tray (the
+        state indicator and the kill switch) stays up."""
+        try:
+            result = self._on_toggle()
+        except Exception as e:
+            print(f"[tray] toggle raised {type(e).__name__}: {e}; tray kept up",
+                  file=sys.stderr, flush=True)
+            return
+        print(f"[tray] toggle: {result}", file=sys.stderr, flush=True)
+
     def _fire_kill(self) -> None:
         try:
             self._on_kill()
@@ -185,6 +224,8 @@ def main(argv: list[str] | None = None) -> int:
                     "icon should do the same visibly)")
     ap.add_argument("--test-kill", action="store_true",
                     help="fire the kill path once, as a menu click would")
+    ap.add_argument("--test-toggle", action="store_true",
+                    help="fire the toggle path once, as a menu click would")
     ap.add_argument("--hold", type=float, default=0.0, metavar="SEC",
                     help="keep the tray up SEC seconds after the cycle "
                          "(host acceptance: watch the panel, right-click)")
@@ -201,6 +242,16 @@ def main(argv: list[str] | None = None) -> int:
         time.sleep(0.5)
     if args.test_kill:
         tray._fire_kill()
+    elif args.test_toggle:
+        # The demo has no daemon behind the tray, so there is no shared
+        # toggle brain to inject: with no on_toggle there is no menu item
+        # either — the visible line says so instead of a traceback.
+        if tray._on_toggle is None:
+            print("[tray] TOGGLE not wired — the demo tray has no daemon to "
+                  "toggle; the daemon injects the shared brain",
+                  file=sys.stderr, flush=True)
+        else:
+            tray._fire_toggle()
     elif args.hold > 0:
         time.sleep(args.hold)
         tray.stop()

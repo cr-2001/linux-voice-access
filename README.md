@@ -13,7 +13,7 @@ since HS-76.5. Command lane + hot-mic = B3 (see `docs/DESIGN.md` §Milestones).*
   full research record lives in
   [`docs/voice-control-plan.md`](docs/voice-control-plan.md); the tested
   platform profile in [`docs/target-host.md`](docs/target-host.md).
-- Shape: one `systemd --user` daemon + tray icon (mode indicator, kill switch).
+- Shape: one `systemd --user` daemon + tray icon (mode indicator, activation toggle, kill switch).
 - Pipeline: PTT/hot-mic wake → `pw-record` 16 kHz mono tmpfs (VAD-segmented, caps) →
   resident ASR server (engine-swappable behind `transcribe(wav) -> text`) →
   exact-phrase router (versioned TOML, sha256-audited) → executors
@@ -66,7 +66,10 @@ pasted into the focused app the moment you stop speaking (live segment-wise
 dictation, HS-76.5), no keypress per sentence, so one session can carry a
 whole paragraph. A second press flushes a mid-sentence tail and returns to
 idle. The tray shows the live capture state;
-its kill switch mutes the mic.
+its right-click menu carries "Toggle voice input" — the same toggle the
+key and the D-Bus door run (VS-38) — above the kill switch that mutes the
+mic. The menu exists only on a real tray: with no session bus the tray is
+a stderr-only backend and there is nothing to click.
 
 - `[ptt] live = true` (default): segment-wise pasting. `false` (or
   `--no-live`) restores the original one-clip-per-session path: capture
@@ -336,7 +339,9 @@ whatever the source says. One method: `Toggle()` — it replies one
 human-readable line, `armed`, `disarmed` or `refused: screen locked`.
 It drives the same press/release pair a physical key press drives, so
 the screen-lock gate refuses fail-closed and the tray and debug events
-update exactly as with the listener. Two clients, same call:
+update exactly as with the listener. The tray icon's "Toggle voice input"
+menu item runs the very same wrapper object (VS-38 — one brain for all
+doors, physical gate synced). Two clients, same call:
 
 ```bash
 qdbus-qt6 org.voicectl.Activation /Activation org.voicectl.Activation.Toggle

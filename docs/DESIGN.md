@@ -13,9 +13,10 @@ Wayland = supported appendix (ydotool + one udev `uaccess` rule; wtype dead on K
 ## Process model
 
 One user-level daemon (`systemd --user`) + tray icon (mode state, engine/profile picker,
-kill switch = `wpctl` mute-all + daemon suspend). No root services, no setuid, no kernel
-modules. Everything below runs in this one process (threads); engines are resident
-in-process behind the `transcribe` boundary (B1 measured 1 s cold — no subprocess tax).
+activation toggle, kill switch = `wpctl` mute-all + daemon suspend). No root services,
+no setuid, no kernel modules. Everything below runs in this one process (threads);
+engines are resident in-process behind the `transcribe` boundary (B1 measured 1 s cold
+— no subprocess tax).
 
 ## Pipeline
 
@@ -24,7 +25,11 @@ in-process behind the `transcribe` boundary (B1 measured 1 s cold — no subproc
    2026-11-27: `listener` = passive Xlib/pynput listener (X11 only),
    `shortcut` = the desktop's global shortcut calls the daemon's
    org.voicectl.Activation.Toggle() on the session bus — the Wayland door,
-   listener never built; either way one press arms, Silero VAD gates
+   listener never built; a third door since VS-38: the tray icon's
+   "Toggle voice input" menu item — every door shares the ONE brain whose
+   state is read from the live session (session_open predicate, no
+   per-door bit) and syncs the key's gate after any non-physical toggle;
+   either way one press arms, Silero VAD gates
    each utterance, a second press disarms; push-to-talk `hold` retired the
    same day by decision-7 — see changelog) · **hot-mic**
    (parked design idea, quiet room): mic live,
@@ -302,3 +307,30 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   call + production client, refusal and error: replies, exactly-one
   callback per Toggle), the listener-skip seam, pynput-free headless
   import, and the no-daemon CLI walk (exit 2, no traceback).
+- 2026-11-27: VS-38 tray menu toggle (owner request: a mouse door beside
+  the D-Bus one, never trusting one binding alone). The tray's right-click
+  menu carries "Toggle voice input" above the kill item (`tray.py`,
+  `Tray(name, on_kill, on_toggle=None)`; handler on the tray loop thread,
+  result one stderr line, a raise is one visible line and the tray stays
+  up — `_fire_kill`'s honesty shape; the no-bus fallback backend has no
+  menu at all). ONE toggle brain, no per-door bit: `make_toggle` now takes
+  a `session_open` predicate and keeps no state — the decision reads live
+  session reality (`LiveSession.is_open`, the same reader gate press()
+  uses; non-live: the session dict's rec slot), so a session the physical
+  key opened is stopped by the next menu click and vice versa (the old
+  internal flag was a second brain that no-op'd "armed" against a
+  key-opened session). `daemon.build_synced_toggle` wraps it:
+  ARMED → `Ptt.engage_session()`, DISARMED/REFUSED → `disarm()` — the
+  physical door's `_active` auto-repeat gate stays honest after any
+  non-physical toggle, same two seams the VS-13 guard uses; no try/except
+  (pure flag sets) and no sync on a raise (nothing definite to sync to).
+  run() builds the wrapper ONCE and feeds the same object to the
+  activation Service and the tray — so the tray starts after the
+  press/release closures now (set_state reads parts["tray"] at call time,
+  nothing before needed it). Proof: tests/test_tray.py (injected fake
+  pystray: both items in order, kill stays default, handler fires once
+  and survives a raising on_toggle, fallback --test-toggle walk) and
+  tests/test_activation.py re-pinned (predicate adapter incl. a raising
+  predicate answering error: over a live dbus-run-session bus, the
+  gate-sync seam headless, text pins: exactly one make_toggle call site
+  feeding both doors).

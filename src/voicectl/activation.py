@@ -4,7 +4,9 @@ org.voicectl.Activation, served IN the daemon (the identity.py module's
 _bus-serve thread pattern and never-crash discipline, minus the KWin
 watching), exports one method: Toggle() -> s on OBJECT_PATH/INTERFACE
 below. The handler is the daemon's injected callable — the adapter
-make_toggle() builds from the daemon's own press/release closures — so
+make_toggle() builds from the daemon's own press/release closures plus
+the session-open predicate (VS-38: the decision reads live session state,
+not a per-door flag) — so
 every armed answer has passed the SAME gates as a physical Pause press:
 lockgate refusal fail-closed, tray state, press/locked debug events are
 press()/release() internals, not features this module could bypass or
@@ -122,34 +124,36 @@ def ptt_source(config_path: Path | None = None) -> str:
     return source
 
 
-def make_toggle(on_press, on_release):
-    """Adapt the daemon's press()/release() pair into the ONE callable the
-    Toggle() handler injects. The alternation bit mirrors Ptt's `_active`
-    flag (ptt._handlers.on_press) minus the auto-repeat gate, which exists
-    only to absorb X key repeat — a shortcut fires once per press.
+def make_toggle(on_press, on_release, session_open):
+    """Adapt the daemon's press()/release() pair plus the session_open
+    predicate into the ONE callable every door injects (VS-38: the D-Bus
+    door and the tray menu click share the wrapper the daemon builds, so no
+    door owns a toggle bit). The decision reads reality: session_open() ->
+    bool is the daemon's own "a capture session is open right now" fact
+    (live: LiveSession.is_open, the same reader gate press() uses;
+    non-live: the session dict's rec slot), so a session the physical key
+    opened is stopped by the next menu click and a door can never claim a
+    state it did not create — the old per-toggle flag here was a second
+    brain that drifted (arm by key, menu-toggle then no-ops "armed").
+    The physical door keeps its own Ptt._active bit (that is its
+    auto-repeat gate — ptt._handlers); the daemon syncs it after every
+    non-physical toggle (engage_session when it armed, disarm when
+    disarmed/refused — the daemon's sync_toggle), the same way the VS-13
+    lock-guard seams already sync it.
     on_press() -> bool: True means a session is open afterwards ("armed"),
     False means the daemon's gates REFUSED the press ("refused: screen
     locked" — VS-13: press() returns False on refusal, never for
     "disarmed"; a stop goes through on_release and answers "disarmed").
-    The flag needs no lock: Toggle() runs on the one service-loop thread,
-    so calls are serialised the way the pynput listener serialises key
-    presses; drift against a self-closed session (the non-live 15 s capture
-    cap ends it without a press) converges — the next Toggle stops a
-    session that already ended and still honestly answers "disarmed"."""
-    state = {"open": False}
-
+    A raising on_release propagates (the daemon's release catches its own
+    failures, so a raise here is a bug) and the Service turns it into an
+    error: line; with no flag to strand, the next Toggle simply re-reads
+    reality — every self-end path (capture cap, lock abort, release)
+    clears the predicate's source, so the reply converges on the truth."""
     def toggle() -> str:
-        if state["open"]:
-            # Commit the disarm BEFORE releasing: if release() raised (the
-            # daemon's own release catches its failures, so a raise here is
-            # a bug), a flag left "open" would strand every later Toggle in
-            # a stop that never succeeds. The intent is decided; the
-            # Service turns the raise into an error: line.
-            state["open"] = False
+        if session_open():
             on_release()
             return DISARMED
         if on_press():
-            state["open"] = True
             return ARMED
         return REFUSED
 

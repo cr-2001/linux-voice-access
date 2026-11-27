@@ -410,6 +410,15 @@ class LiveSession:
         self._seg_n = 0
         self._done_n = 0
 
+    @property
+    def is_open(self) -> bool:
+        """VS-38: whether a live session is open RIGHT NOW — the single
+        toggle brain's reality. `self._reader is not None` is exactly the
+        gate press() uses for its already-open no-op, and every self-end
+        path clears it (release()'s join, the lock abort's clear_reader),
+        so a door reading this can never drift from the session."""
+        return self._reader is not None
+
     def press(self) -> bool:
         """ptt on_press: start the recorder stream + a fresh streaming VAD
         and arm both threads. A second press while live (auto-repeat raced
@@ -1636,14 +1645,16 @@ def mute_capture(alias: str = DEFAULT_AUDIO_SOURCE) -> None:
         print(f"voicectl.daemon: could not run wpctl to mute capture: {e}", file=sys.stderr)
 
 
-def _start_tray(name: str, on_kill):
-    """The tray (Tray(name, on_kill) with start()/set_state()/stop()). Imported
-    and started here, lazily and guarded: a tray library or a session bus can be
-    missing (dev container, ssh) and an indicator that cannot draw must not take
-    the dictation pipeline down with it."""
+def _start_tray(name: str, on_kill, on_toggle=None):
+    """The tray (Tray(name, on_kill, on_toggle) with start()/set_state()/
+    stop()). Imported and started here, lazily and guarded: a tray library
+    or a session bus can be missing (dev container, ssh) and an indicator
+    that cannot draw must not take the dictation pipeline down with it.
+    on_toggle (VS-38) is the daemon's shared sync_toggle — the menu's
+    "Toggle voice input" item runs it on the tray loop thread."""
     try:
         from .tray import Tray
-        tray = Tray(name, on_kill)
+        tray = Tray(name, on_kill, on_toggle)
         tray.start()
     except Exception as e:  # missing module, no D-Bus, bad icon theme — degrade once
         print(f"voicectl.daemon: no tray indicator ({e.__class__.__name__}: {_flat(e)}) — "
@@ -1735,6 +1746,36 @@ def build_trigger(args, press, release) -> Ptt | None:
     if getattr(args, "ptt_source", activation.DEFAULT_SOURCE) == "shortcut":
         return None
     return Ptt(key=args.key, on_press=press, on_release=release)
+
+
+def build_synced_toggle(toggle, get_ptt):
+    """VS-38: wrap the ONE toggle brain so every non-physical toggle (D-Bus
+    Toggle, tray menu click) leaves the physical door honest: after an ARM
+    the Ptt gate gets engage_session() — the owner's next key press is the
+    normal stop, not a second start — after DISARM/REFUSE it gets disarm()
+    — a later press is never swallowed as auto-repeat. The VS-13
+    lock-guard seams run the same two calls for the same reason. No
+    try/except around the calls: engage_session/disarm are pure flag
+    assignments (ptt.Ptt), raise-free by construction; a raising toggle()
+    instead propagates to each door's own catcher (Service -> error: line,
+    tray handler -> visible line), and skipping the gate sync there is
+    right — with no definite result there is nothing to sync it TO.
+    get_ptt() -> Ptt | None is the parts["ptt"] read: None under
+    [ptt].source "shortcut" (no listener to sync), like the VS-13 seams.
+    run() wires the returned callable into BOTH doors, so the physical
+    gate's state after any mouse-driven toggle is a tested behaviour, not
+    a hope (tests/test_activation.py drives this seam headless)."""
+    def sync_toggle() -> str:
+        result = toggle()
+        ptt = get_ptt()
+        if ptt is not None:
+            if result == activation.ARMED:
+                ptt.engage_session()
+            else:  # DISARMED or REFUSED: the gate must not sit armed
+                ptt.disarm()
+        return result
+
+    return sync_toggle
 
 
 def run(args) -> int:
@@ -1967,9 +2008,11 @@ def run(args) -> int:
             ptt.stop()
         stop.set()
 
-    tray = _start_tray(TRAY_NAME, on_kill)
-    parts["tray"] = tray
-
+    # VS-38: the tray starts further down, where the press()/release()
+    # closures exist — its toggle menu item is fed the same wrapper the
+    # D-Bus door gets. set_state() reads parts["tray"] at call time, so
+    # nothing before that point needs it.
+    #
     # Live dictation state machine (HS-76.5): one object for the process,
     # driven by the ptt callbacks below. The StreamVad built at startup is
     # shared (warm detector, reset() per press); a raising paste in degraded
@@ -2109,6 +2152,25 @@ def run(args) -> int:
         close_dbg()
         set_state("idle")
 
+    # VS-38: the ONE toggle brain, fed to BOTH mouse doors. The decision
+    # reads reality (session_open), never a per-door bit, and the wrapper
+    # syncs the physical Ptt gate after every non-physical toggle, so a
+    # menu click after a key press — or the reverse — arms/disarms honestly
+    # in both directions. session_open splits live/non-live exactly like
+    # press()/release() above. All of this is built HERE because it closes
+    # over those closures — which is also where the tray now starts: its
+    # menu toggle item and the D-Bus handler below receive the very same
+    # sync_toggle object.
+    def session_open() -> bool:
+        if live is not None:
+            return live.is_open
+        return "rec" in session
+
+    toggle = activation.make_toggle(press, release, session_open)
+    sync_toggle = build_synced_toggle(toggle, lambda: parts.get("ptt"))
+    tray = _start_tray(TRAY_NAME, on_kill, sync_toggle)
+    parts["tray"] = tray
+
     # Bound activation (VS-33): org.voicectl.Activation.Toggle on the
     # session bus, started under BOTH sources — the `toggle` CLI and the
     # KDE global shortcut are how a Wayland session arms the daemon at all,
@@ -2120,9 +2182,10 @@ def run(args) -> int:
     # (AC#1). A Toggle lands on the service loop thread — press() already
     # tolerates foreign-thread callers (the lockgate poll thread rearms
     # through it). Nothing here is startup-fatal: one visible line, and the
-    # other trigger still works.
-    act_svc = activation.Service(
-        on_toggle=activation.make_toggle(press, release))
+    # other trigger still works. Since VS-38 it serves sync_toggle — the
+    # same object the tray menu click runs, so both mouse doors share one
+    # brain and one gate sync, and the tray can start at the same point.
+    act_svc = activation.Service(on_toggle=sync_toggle)
     act_err = act_svc.start()
     if act_err:
         print(f"voicectl.daemon: activation: {act_err}", file=sys.stderr)
