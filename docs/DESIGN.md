@@ -343,3 +343,12 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
  or ships per-stack implementations behind a gate; pynput-style passive
  key listening is banned for new features; X11-only needs a recorded
  exception.
+- 2026-11-27: AT-SPI coverage ruled (decision-10, VS-6 closed): trees read
+ and actions fire on Qt/GTK/Gecko/Electron on the host (named 94–100% on
+ main apps, web content included; data in `bench/results/atspi.md`).
+ Contract: daemon writes `org.a11y.Status IsEnabled=true` at start and
+ keeps an event-listening AT client (also VS-7's focus source);
+ Chromium-family apps get a frame `getAttributes()` wake-poke before the
+ first walk; no `QT_ACCESSIBILITY` wrapper. VS-24 names-first GO, VS-8.2
+ overlay needs generated labels + region scoping, list-row clicks go via
+ the Selection interface.
