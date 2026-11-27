@@ -231,15 +231,23 @@ a stderr-only backend and there is nothing to click.
   frames, and only those whose state set says `active`/`focused` are walked —
   a background window's widgets are never pooled, listed or clicked. Where no
   toolkit exposes states, every window is walked and a name that lives in two
-  of them is reported as an ambiguity instead of being guessed. Exactly one
-  element fires; several print the candidates and fire nothing; none reports
-  and says to ask `what can I click`. Nothing fires without a name,
+  of them is reported as an ambiguity instead of being guessed — and when the
+  client library does not expose its state constants at all, the debug capture
+  says `states_api: unknown` rather than pretending no window is active.
+  Exactly one element fires; several print the candidates and fire nothing;
+  none reports and says to ask `what can I click`. Nothing fires without a name,
   `SetFocus` is never
   chosen as a click, and the destructive-name blocklist (delete / remove /
   empty trash / close / quit / force / kill / format / shutdown / restart /
   log out / clear / revert / cancel …, extendable with
   `[atspi].extra_destructive`) refuses both the element and the action
-  before any D-Bus call. Startup writes `org.a11y.Status IsEnabled=true`
+  before any D-Bus call. The accessibility client library never runs in the
+  daemon itself: the walk and the activation happen in a child process
+  (`src/voicectl/atspi_host.py`, one JSON object per line over a pipe), because
+  libatspi 2.58.9 aborts on this box — measured as a double-free core dump in
+  `_atspi_dbus_handle_event` during a walk — and a child the daemon restarts
+  turns that crash into one failed utterance instead of a dead session. Startup
+  writes `org.a11y.Status IsEnabled=true`
   once (required on this box's at-spi2 2.58.9 — `bench/ATSPI-PROBE.md`), and
   a Chromium-family tree is poked once with `getAttributes` and re-walked.
   Accepted tradeoff: dictation that STARTS with `click` is a command

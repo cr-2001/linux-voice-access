@@ -420,3 +420,26 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   `walked`, and reason `active-state` / `background` (not walked) /
   `no-states-fallback` — so a capture shows the frame choice, not just the
   picked one.
+- 2026-11-28: VS-24 state-constant fix. Every node on the host read `states:[]`,
+  Qt included: `PyAtspiBackend.states` looked `STATE_ACTIVE` & friends up on the
+  pyatspi module INSIDE a per-constant `try`, so a build that keeps them
+  elsewhere made every lookup raise and every read come back empty — silently,
+  and every window rule degraded to walk-all. The four constants are now resolved
+  once per client across `pyatspi` → `pyatspi.state` → the `Atspi` typelib
+  through gi, a client with none logs one line, and the trace records
+  `states_api` (`"unknown"` explains a capture where nothing has states). The
+  probe carries the same resolution so its dumps cannot lie either.
+- 2026-11-28: VS-24 AT-SPI subprocess isolation. The owner's daemon died of a
+  SIGABRT double-free inside libatspi 2.58.9 (`_atspi_dbus_handle_event` during a
+  role read; core dump analysed) — a native abort, uncatchable from Python, so a
+  walk took the daemon, ASR and every key command with it. The client library now
+  lives in a child process, `src/voicectl/atspi_host.py` (JSON-lines over
+  stdin/stdout: `ping`, `ensure_enabled`, `interactive`, `activate`, `focus`),
+  started lazily by `AtspiHub` as `sys.executable -m voicectl.atspi_host` and
+  restarted once per request when it dies or stops answering within 10 s; the
+  restart is named at most once per 30 s and counted in the trace
+  (`helper_restarts`), and node handles stay in the child (the client gets ids).
+  Public hub API, executor call sites, the debug capture's shape and every rule
+  above are unchanged — they moved into the child, which is the only process that
+  imports pyatspi or gi at runtime. An injected backend (tests) still walks
+  in-process.

@@ -60,6 +60,8 @@ FLAGGED_PROC = re.compile(
     r"(?i)^(chrome|chromium|chromium-browser|google-chrome|code|codium|"
     r"electron|slack|spotify|vivaldi|opera|brave-browser|teams|discord)$")
 FIRE_ACTIONS = ("click", "press", "open", "select")
+#: the state names the dump records, in the spelling STATE_<UPPER> uses
+_STATE_LABELS = ("active", "focused", "showing", "visible")
 
 
 class PyAtspiBackend:
@@ -72,6 +74,8 @@ class PyAtspiBackend:
     def __init__(self):
         import pyatspi  # noqa: F401
         self._p = pyatspi
+        self._consts: dict | None = None
+        self.states_api = ""
 
     def desktop(self):
         return self._p.Registry.getDesktop(0)
@@ -158,9 +162,46 @@ class PyAtspiBackend:
             pass
         return False
 
+    def _state_consts(self):
+        """The four STATE_* constants, resolved ONCE per client across the
+        namespaces pyatspi has kept them in (module, `pyatspi.state`, then the
+        Atspi typelib through gi). Looking them up per constant inside `states`
+        made a missing `pyatspi.STATE_ACTIVE` read EVERY node as stateless in
+        silence — which is what made this probe report Qt frames as exposing no
+        states. A dump that lies about states is worse than no dump."""
+        if self._consts is None:
+            consts, api = {}, ""
+            for ns in (self._p, getattr(self._p, "state", None)):
+                if ns is None:
+                    continue
+                got = {lab: getattr(ns, f"STATE_{lab.upper()}", None)
+                       for lab in _STATE_LABELS}
+                if all(v is not None for v in got.values()):
+                    consts, api = got, getattr(ns, "__name__", "pyatspi")
+                    break
+            if not consts:
+                try:
+                    import gi
+                    gi.require_version("Atspi", "2.0")
+                    from gi.repository import Atspi
+                    consts = {lab: getattr(Atspi.StateType, lab.upper())
+                              for lab in _STATE_LABELS}
+                    api = "Atspi.StateType"
+                except Exception:
+                    pass
+            self._consts, self.states_api = consts, api or "unknown"
+            if not consts:
+                print("probe: state constants not found (pyatspi API drift) — "
+                      "the dumped states for EVERY node are meaningless",
+                      file=sys.stderr)
+        return self._consts
+
     def states(self, n):
         """Ranked state names (VS-24 picks the ACTIVE/FOCUSED window). Dumped
         per frame so a host run shows which toolkits expose them at all."""
+        consts = self._state_consts()
+        if not consts:
+            return []
         try:
             ss = n.getStates()
         except Exception:
@@ -169,10 +210,9 @@ class PyAtspiBackend:
             except Exception:
                 return []
         out = []
-        for label, const in (("active", "STATE_ACTIVE"), ("focused", "STATE_FOCUSED"),
-                             ("showing", "STATE_SHOWING"), ("visible", "STATE_VISIBLE")):
+        for label, const in consts.items():
             try:
-                if ss.contains(getattr(self._p, const)):
+                if ss.contains(const):
                     out.append(label)
             except Exception:
                 continue

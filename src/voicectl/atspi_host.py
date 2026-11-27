@@ -1,0 +1,199 @@
+"""atspi_host.py — the AT-SPI child process (VS-24 crash isolation).
+
+libatspi 2.58.9 double-frees on the owner's box: the core dump is SIGABRT in
+`_atspi_dbus_handle_event` while a walk was inside `atspi_accessible_get_role_name`.
+That is a native abort — no `try` in the daemon can catch it, so one walk killed
+the daemon, the ASR pipeline and every key command with it. The client library
+therefore lives HERE: this child is the only process that imports pyatspi or gi
+(at request time, never at import time), and losing it costs one utterance
+instead of the session. The daemon side is `AtspiHub` in `voicectl/atspi.py`,
+which starts this module as `[sys.executable, "-m", "voicectl.atspi_host"]` and
+restarts it when it disappears.
+
+Protocol: one JSON object per line, in each direction. Every request carries an
+`id`; every response repeats it, so the client can tell a late answer from an
+answer. stderr is inherited, so this module's own lines and any native crash
+land in the daemon's journal rather than in the protocol.
+
+    {"id":1,"op":"ping"}
+      -> {"id":1,"ok":true,"backend":"pyatspi","reason":""}
+    {"id":2,"op":"ensure_enabled"}
+      -> {"id":2,"ok":true}
+    {"id":3,"op":"interactive","app":"firefox","cap":1500,"budget":1.5,
+     "trace":true}
+      -> {"id":3,"ok":true,"nodes":[{...probe-schema...,"id":7}],"trace":{...}}
+    {"id":4,"op":"activate","node":7,"verb":"click"}
+      -> {"id":4,"ok":true,"action":"Press","index":0}
+      -> {"id":4,"ok":false,"error":"DestructiveActionError:Delete dialog","detail":"..."}
+    {"id":5,"op":"focus","node":7}
+      -> {"id":5,"ok":true,"focused":true}
+
+Node handles cannot cross a process boundary, so `interactive` hands back the
+same dicts `atspi.dump_line()` writes for the debug dump plus a small integer
+id, and keeps the walked nodes itself for the `activate` / `focus` that follow
+in the same utterance. That map is replaced by the next walk: it holds
+references to accessibility objects, so it must not accumulate.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+from .atspi import (AtspiHub, DestructiveActionError, NO_CLIENT_REASON,
+                    dump_line, enable_accessibility, make_backend)
+
+#: one request's own walk budget, clamped so it cannot outlive the client's
+#: read timeout; the timeout is what ends a request stuck in native code
+REQUEST_BUDGET_S = 5.0
+
+
+class Server:
+    """The request loop, over an in-process hub on the real client library."""
+
+    def __init__(self, config_path: Path | None = None, backend=None) -> None:
+        self.config_path = config_path
+        self._backend = backend
+        self.refs: dict[int, object] = {}
+        self._next = 0
+
+    # -- the hub (in-process: the backend is already resolved here) ---------
+    def backend(self):
+        if self._backend is None:
+            self._backend = make_backend()
+        return self._backend
+
+    def hub(self, cap=None, budget=None) -> AtspiHub | None:
+        be = self.backend()
+        if be is None:
+            return None
+        kwargs = {"config_path": self.config_path}
+        if cap:
+            kwargs["cap"] = int(cap)
+        if budget:
+            kwargs["budget_s"] = float(budget)
+        return AtspiHub(be, **kwargs)
+
+    def _no_client(self) -> dict:
+        return {"ok": False, "error": f"no-client:{NO_CLIENT_REASON}"}
+
+    # -- one request --------------------------------------------------------
+    def handle(self, req: dict) -> dict:
+        op = req.get("op")
+        if op == "ping":
+            be = self.backend()
+            if be is None:
+                return {"ok": True, "backend": None, "reason": NO_CLIENT_REASON}
+            return {"ok": True, "backend": getattr(be, "id", "unknown"),
+                    "reason": self.hub().reason}
+        if op == "ensure_enabled":
+            enable_accessibility()
+            return {"ok": True}
+        if op == "interactive":
+            return self._interactive(req)
+        if op in ("activate", "focus"):
+            node = self.refs.get(_as_int(req.get("node")))
+            if node is None:
+                return {"ok": False, "error": "unknown node id",
+                        "detail": "the helper was restarted or re-walked since"}
+            if op == "focus":
+                return {"ok": True, "focused": bool(self.hub().focus(node))}
+            return self._activate(node, req.get("verb"))
+        return {"ok": False, "error": f"unknown op {op!r}"}
+
+    def _interactive(self, req: dict) -> dict:
+        budget = min(_as_float(req.get("budget"), REQUEST_BUDGET_S),
+                     REQUEST_BUDGET_S)
+        hub = self.hub(req.get("cap"), budget)
+        if hub is None:
+            return self._no_client()
+        trace = {} if req.get("trace") else None
+        started = time.monotonic()
+        nodes = hub.interactive(req.get("app"), trace=trace)
+        self.refs = {}
+        rows = []
+        for node in nodes:
+            self._next += 1
+            self.refs[self._next] = node
+            row = dump_line(node)
+            row["id"] = self._next
+            rows.append(row)
+        if trace is not None:
+            # The client's capture shows how long the child really spent, next
+            # to the walk's own "ms" (which is measured inside the hub).
+            trace["helper_ms"] = int((time.monotonic() - started) * 1000)
+        return {"ok": True, "nodes": rows, "trace": trace or {}}
+
+    def _activate(self, node, verb) -> dict:
+        try:
+            fired = self.hub().activate(node, verb=verb)
+        except DestructiveActionError as e:
+            return {"ok": False, "error": f"DestructiveActionError:{e.name}",
+                    "detail": str(e)}
+        except (RuntimeError, ValueError) as e:
+            return {"ok": False, "error": "RuntimeError", "detail": str(e)}
+        actions = tuple(node.actions or ())
+        return {"ok": True, "action": fired,
+                "index": actions.index(fired) if fired in actions else None}
+
+
+def _as_int(value) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return -1
+
+
+def _as_float(value, default: float) -> float:
+    try:
+        got = float(value)
+    except (TypeError, ValueError):
+        return default
+    return got if got > 0 else default
+
+
+def serve(server: Server | None = None, stdin=None, stdout=None) -> int:
+    """Answer requests until stdin closes. Never let one request end the loop:
+    a handler that raises answers with an error line and stays available."""
+    server = server or Server()
+    stdin = stdin or sys.stdin
+    stdout = stdout or sys.stdout
+    for line in stdin:
+        line = line.strip()
+        if not line:
+            continue
+        sid = None
+        try:
+            req = json.loads(line)
+            sid = req.get("id") if isinstance(req, dict) else None
+            if not isinstance(req, dict):
+                raise ValueError("request is not an object")
+            answer = server.handle(req)
+        except Exception as e:                      # the loop outlives anything
+            answer = {"ok": False,
+                      "error": f"{e.__class__.__name__}: {e}"}
+        answer["id"] = sid
+        try:
+            stdout.write(json.dumps(answer) + "\n")
+            stdout.flush()
+        except (BrokenPipeError, ValueError):
+            return 0                                # the daemon went away first
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="voicectl.atspi_host",
+                                 description="voicectl's AT-SPI child process")
+    ap.add_argument("--config", type=Path, default=None,
+                    help="[atspi] table to honour (same file as the daemon)")
+    args = ap.parse_args(argv)
+    print(f"voicectl.atspi_host: started (pid {os.getpid()})",
+          file=sys.stderr)
+    return serve(Server(config_path=args.config))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

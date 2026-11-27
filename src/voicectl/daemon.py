@@ -1506,11 +1506,12 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
               "app": app, "candidates": trace.get("candidates", []),
               "picked_frame": trace.get("picked_frame", ""),
               "frames": trace.get("frames", []),
+              "helper_restarts": trace.get("helper_restarts", 0),
               "walked": trace.get("walked", 0), "nodes": len(nodes),
               "truncated": trace.get("truncated", False),
               "ms": trace.get("ms", 0), "resolution": resolution,
               "verdict": verdict, "detail": detail}
-    for key in ("action", "action_index"):
+    for key in ("action", "action_index", "helper_error"):
         if key in trace:
             header[key] = trace[key]
     if error:
@@ -1960,9 +1961,12 @@ def run(args) -> int:
     # this box's at-spi2 2.58.9 NOTHING else turns the accessibility trees on
     # — bench/ATSPI-PROBE.md ruling 1, and browsers must launch after it) and
     # report readiness once, so an unusable lane is one visible line instead
-    # of a failure per utterance. Constructing the hub imports no AT-SPI
-    # library and never raises; a missing client or a dead a11y bus costs the
-    # three named commands, never the daemon.
+    # of a failure per utterance. Both go through the AT-SPI child process
+    # (voicectl/atspi_host.py), which is what owns pyatspi: libatspi aborts
+    # this box, so it lives somewhere the daemon can lose and restart.
+    # Constructing the hub imports no AT-SPI library and never raises; a
+    # missing client or a dead a11y bus costs the three named commands, never
+    # the daemon.
     atspi_hub = atspi.AtspiHub(config_path=args.config)
     executors.set_hub(atspi_hub)
     try:

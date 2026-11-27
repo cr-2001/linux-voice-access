@@ -39,10 +39,13 @@ re-walks once (probe_atspi.py:29-30, results/atspi.md:30-33).
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
+import queue
 import re
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 from collections.abc import Mapping, Sequence
@@ -138,6 +141,30 @@ _BUSCTL_TIMEOUT_S = 5.0
 _ENABLE_ARGV = ("busctl", "--user", "set-property", "org.a11y.Bus",
                 "/org/a11y/bus", "org.a11y.Status", "IsEnabled", "b", "true")
 
+
+def enable_accessibility(runner=subprocess.run) -> None:
+    """Write org.a11y.Status IsEnabled=true (ATSPI-PROBE.md ruling 1: this
+    box's at-spi2 2.58.9 leaves it false on KDE, and a false gate means every
+    app's tree is empty). Idempotent, once at startup, and failure is ONE
+    visible line — a missing bus or busctl must not stop the daemon, which
+    still has dictation and every key command.
+
+    Module-level because both sides may need it: the hub when it owns the
+    connection, and the AT-SPI child process when the daemon runs isolated."""
+    try:
+        proc = runner(list(_ENABLE_ARGV), timeout=_BUSCTL_TIMEOUT_S,
+                      capture_output=True)
+    except Exception as e:
+        _log(f"could not enable the accessibility bus ({e.__class__.__name__}: "
+             f"{e}) — named activation will report this")
+        return
+    if proc.returncode != 0:
+        detail = (proc.stderr or b"").decode("utf-8", "replace").strip()
+        _log(f"could not enable the accessibility bus (busctl exited "
+             f"{proc.returncode}" + (f": {detail[:160]}" if detail else "")
+             + ") — named activation will report this")
+
+
 # Built-in name aliases: what people call a widget vs the names toolkits
 # actually expose (bench/results/atspi-2026-11-27.json vocab). A config
 # [atspi].aliases table merges over these.
@@ -211,6 +238,52 @@ class DestructiveActionError(Exception):
 # ---------------------------------------------------------------------------
 # the AT-SPI backends (host-only imports, constructors only)
 
+#: the state names this module ranks on, in the spelling its clients use
+_STATE_LABELS = ("active", "focused", "showing", "visible")
+
+
+def _from_namespace(ns) -> dict[str, object] | None:
+    """The four state constants from one namespace, or None unless it has
+    them ALL — half a set is as useless as none, and quieter."""
+    out: dict[str, object] = {}
+    for label in _STATE_LABELS:
+        const = getattr(ns, f"STATE_{label.upper()}", None)
+        if const is None:
+            return None
+        out[label] = const
+    return out
+
+
+def _resolve_state_constants(pyatspi_module) -> tuple[dict[str, object], str]:
+    """`(constants, namespace)` for the first namespace that supplies all four
+    AT-SPI state constants, tried in order: the `pyatspi` module itself, its
+    `state` submodule, then the `Atspi` typelib's `StateType` through gi
+    (imported here, never at module import time — the same discipline as
+    `GiBackend`). Returns `({}, "unknown")` when none of them do: that is API
+    drift and the caller logs it once instead of degrading silently."""
+    name = getattr(pyatspi_module, "__name__", "pyatspi")
+    got = _from_namespace(pyatspi_module)
+    if got:
+        return got, name
+    try:
+        submodule = importlib.import_module(f"{name}.state")
+    except Exception:
+        submodule = None
+    if submodule is not None:
+        got = _from_namespace(submodule)
+        if got:
+            return got, f"{name}.state"
+    try:
+        import gi  # noqa: N813 - host module, inside the function on purpose
+        gi.require_version("Atspi", "2.0")
+        from gi.repository import Atspi  # noqa: N813 - same
+        t = Atspi.StateType
+        return ({label: getattr(t, label.upper())
+                 for label in _STATE_LABELS}), "Atspi.StateType"
+    except Exception:
+        return {}, "unknown"
+
+
 class PyAtspiBackend:
     """Preferred client: the pyatspi wrapper. query* raises NotImplementedError
     when a node lacks the interface; every accessor stays defensive because
@@ -218,9 +291,31 @@ class PyAtspiBackend:
 
     id = "pyatspi"
 
-    def __init__(self) -> None:
-        import pyatspi  # host system python only
-        self._p = pyatspi
+    def __init__(self, pyatspi_module=None) -> None:
+        self._p = pyatspi_module if pyatspi_module is not None \
+            else __import__("pyatspi")
+        self._state_consts: dict[str, object] | None = None
+        self._state_warned = False
+        #: where the state constants came from, for the debug trace
+        self.states_api = ""
+
+    def state_constants(self) -> dict[str, object]:
+        """The four state constants, looked up ONCE per client and cached.
+
+        A host build that does not carry them must say so: resolving them
+        inside `states()` with one `try` per constant turned a missing
+        `pyatspi.STATE_ACTIVE` into an empty state set for every node in
+        silence, and every window rule degraded to walk-all (host 2026-11-28,
+        found because Qt frames — which do expose states — read `states:[]`).
+        `states_api` records the namespace that answered, or "unknown"."""
+        if self._state_consts is None:
+            consts, api = _resolve_state_constants(self._p)
+            self._state_consts, self.states_api = consts, api
+            if not consts and not self._state_warned:
+                self._state_warned = True
+                _log("state constants not found (pyatspi API drift) — "
+                     "window preference degraded")
+        return self._state_consts
 
     def desktop(self):
         return self._p.Registry.getDesktop(0)
@@ -295,7 +390,11 @@ class PyAtspiBackend:
         this wrapper) exposes no state set — never guess a window's rank.
         Host truth 2026-11-28: pyatspi Accessible exposes getStates(), NOT
         queryState() — the wrong name made every read silently empty and
-        window ranking degrade to walk-all."""
+        window ranking degrade to walk-all. The constants come from
+        `state_constants()`, which resolves them once and loudly."""
+        consts = self.state_constants()
+        if not consts:
+            return frozenset()
         try:
             ss = n.getStates()
         except Exception:
@@ -304,12 +403,9 @@ class PyAtspiBackend:
             except Exception:
                 return frozenset()
         out = set()
-        for label, const in (("active", "STATE_ACTIVE"),
-                             ("focused", "STATE_FOCUSED"),
-                             ("showing", "STATE_SHOWING"),
-                             ("visible", "STATE_VISIBLE")):
+        for label, const in consts.items():
             try:
-                if ss.contains(getattr(self._p, const)):
+                if ss.contains(const):
                     out.add(label)
             except Exception:
                 continue
@@ -332,6 +428,8 @@ class GiBackend:
     Interfaces come back as None when unsupported."""
 
     id = "gi-Atspi"
+    #: the typelib supplies the state constants directly
+    states_api = "Atspi.StateType"
 
     def __init__(self) -> None:
         import gi
@@ -768,27 +866,178 @@ def _dedupe(nodes: Sequence[UINode]) -> list[UINode]:
 # ---------------------------------------------------------------------------
 # the hub
 
+# ---------------------------------------------------------------------------
+# the AT-SPI child process (crash isolation)
+
+#: how long one request may keep the daemon waiting for the child
+HELPER_TIMEOUT_S = 10.0
+#: the restart is named in an error at most this often (no journal storm)
+HELPER_RESTART_REPORT_S = 30.0
+#: the raised line when a restart actually happened (and helped)
+HELPER_RESTARTED = "atspi: accessibility helper restarted"
+HELPER_UNAVAILABLE = "atspi: accessibility helper still unavailable"
+
+
+def helper_argv(config_path: Path | None = None) -> list[str]:
+    """How the child is started: this interpreter, so it inherits the venv and
+    the system-site-packages where pyatspi lives."""
+    argv = [sys.executable, "-m", "voicectl.atspi_host"]
+    if config_path is not None:
+        argv += ["--config", str(config_path)]
+    return argv
+
+
+def _exit_detail(rc: int | None) -> str:
+    """How the child ended, in the words that go on stderr and into a trace."""
+    if rc is None:
+        return "the AT-SPI helper stopped answering"
+    if rc < 0:
+        return f"the AT-SPI helper died on signal {-rc}"
+    return f"the AT-SPI helper exited with code {rc}"
+
+
+class HelperDown(Exception):
+    """The AT-SPI child died or stopped answering — the hub restarts it once."""
+
+
+class _HelperChannel:
+    """One `python -m voicectl.atspi_host` child: JSON lines in, JSON lines out.
+
+    A reader thread owns the child's stdout so a request can time out without
+    stranding the pipe: the caller waits on a queue instead, and a helper stuck
+    in a native call simply never puts the answer there. Each response carries
+    the request id it belongs to, so a late answer to a request whose helper was
+    killed is skipped rather than filed against the next caller."""
+
+    def __init__(self, popen=subprocess.Popen, timeout_s: float = HELPER_TIMEOUT_S,
+                 argv: Sequence[str] | None = None) -> None:
+        self._popen = popen
+        self._timeout_s = timeout_s
+        self._argv = list(argv) if argv is not None else helper_argv()
+        self._proc = None
+        self._answers: queue.Queue | None = None
+        self._seq = 0
+
+    # -- lifecycle ---------------------------------------------------------
+    def start(self) -> None:
+        """Spawn the child. Its stderr is inherited, so a native crash or one of
+        the helper's own lines lands in the daemon's journal, not in the
+        protocol."""
+        self._answers = queue.Queue()
+        try:
+            self._proc = self._popen(list(self._argv), stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, text=True,
+                                     bufsize=1)
+        except OSError as e:
+            raise HelperDown(f"could not start the AT-SPI helper "
+                             f"({e.__class__.__name__}: {e})") from e
+        threading.Thread(target=self._pump, name="atspi-helper-reader",
+                         daemon=True).start()
+
+    def stop(self) -> None:
+        """End the child (the helper is killable: it holds nothing the next
+        utterance needs — the a11y tree is rebuilt per walk)."""
+        proc, self._proc = self._proc, None
+        if proc is None or proc.poll() is not None:
+            return
+        try:
+            proc.terminate()
+            proc.wait(timeout=1.0)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+    def _pump(self) -> None:
+        """Reader thread: decode lines into the queue, and mark the end of the
+        stream so a blocked request learns the child is gone."""
+        answers = self._answers
+        try:
+            for line in self._proc.stdout:
+                try:
+                    answers.put(json.loads(line))
+                except ValueError:
+                    answers.put({"id": None, "ok": False,
+                                 "error": f"unparseable helper reply: {line[:80]}"})
+        except Exception:
+            pass
+        answers.put(None)                      # EOF / closed pipe
+
+    # -- one round trip ----------------------------------------------------
+    def request(self, op: str, **fields) -> dict:
+        if self._proc is None:
+            self.start()
+        elif self._proc.poll() is not None:
+            # Spotted before the write: same story as losing it mid-request, so
+            # it is reported the same way and the caller restarts once.
+            raise HelperDown(_exit_detail(self._proc.poll()))
+        self._seq += 1
+        sid = self._seq
+        try:
+            self._proc.stdin.write(json.dumps({"id": sid, "op": op,
+                                               **fields}) + "\n")
+            self._proc.stdin.flush()
+        except (OSError, ValueError) as e:
+            raise HelperDown(f"the AT-SPI helper closed its input "
+                             f"({e.__class__.__name__})") from e
+        deadline = time.monotonic() + self._timeout_s
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise HelperDown(f"{_exit_detail(self._proc.poll())} "
+                                 f"before answering {op!r} within "
+                                 f"{self._timeout_s:g} s")
+            try:
+                answer = self._answers.get(timeout=left)
+            except queue.Empty:
+                raise HelperDown(f"{_exit_detail(self._proc.poll())} "
+                                 f"before answering {op!r} within "
+                                 f"{self._timeout_s:g} s") from None
+            if answer is None:
+                raise HelperDown(_exit_detail(self._proc.poll()))
+            if answer.get("id") == sid:
+                return answer
+            # An answer to an earlier request: this child outlived that caller's
+            # patience, or a restart left it queued. Skip it, never misfile it.
+
+
 class AtspiHub:
     """One AT-SPI connection, walked per utterance. Stateless between calls
     on purpose: no cache to stale out when a window closes, no thread, so
     startup can hand it to executors and never tear it down.
 
     `backend` is the injected-seam parameter (a fake node-tree backend in
-    tests); with None the real client is built on first use, so merely
-    constructing the hub never imports gi/pyatspi. `sleeper` and `runner`
-    are the headless seams for the Chromium wake wait and the enablement
-    write."""
+    tests), and it decides where the client library runs: with a backend the
+    hub walks IN THIS process, with None it becomes the client of a child
+    process (`voicectl/atspi_host.py`) that owns pyatspi/gi and therefore
+    absorbs native crashes — libatspi aborts this box (see `_request`). Either
+    way the public API is the same, and merely constructing the hub imports
+    nothing. `sleeper` and `runner` are the headless seams for the Chromium
+    wake wait and the enablement write; `popen` is the seam for the child."""
 
     def __init__(self, backend=None, *, config_path: Path | None = None,
                  runner=subprocess.run, sleeper=time.sleep,
-                 cap: int = WALK_CAP, budget_s: float = WALK_BUDGET_S) -> None:
+                 cap: int = WALK_CAP, budget_s: float = WALK_BUDGET_S,
+                 popen=subprocess.Popen,
+                 helper_timeout_s: float = HELPER_TIMEOUT_S) -> None:
         self._backend = backend
         self._tried = backend is not None
+        #: None backend -> the library lives in the helper child, not here
+        self._remote = backend is None
+        self._config_path = config_path
         self._client_reason = ""
         self._runner = runner
         self._sleeper = sleeper
         self._cap = cap
         self._budget_s = budget_s
+        self._popen = popen
+        self._helper_timeout_s = helper_timeout_s
+        self._helper: _HelperChannel | None = None
+        self._helper_restarts = 0
+        self._helper_failure = ""
+        self._helper_no_client = ""
+        self._helper_reported = 0.0
         try:
             self._config = atspi_config(config_path)
         except ValueError as e:
@@ -801,7 +1050,14 @@ class AtspiHub:
     # -- readiness ---------------------------------------------------------
     def backend(self) -> object | None:
         """The live client, built once on demand; None when this interpreter
-        has no AT-SPI client at all (`reason` says so)."""
+        has no AT-SPI client at all (`reason` says so).
+
+        In the isolated mode the client library lives in the child, so this
+        returns the channel that talks to it: truthy while the child serves,
+        None when it cannot."""
+        if self._remote:
+            self._remote_status()
+            return None if self._helper_no_client else self._helper
         if not self._tried:
             self._tried = True
             self._backend = make_backend()
@@ -815,6 +1071,8 @@ class AtspiHub:
         """Why the hub cannot activate anything ("" when it can)."""
         if not self._config.enabled:
             return DISABLED_REASON
+        if self._remote:
+            return self._remote_status()
         if self.backend() is None:
             return self._client_reason or NO_CLIENT_REASON
         return ""
@@ -824,23 +1082,133 @@ class AtspiHub:
         this box's at-spi2 2.58.9 leaves it false on KDE, and a false gate
         means every app's tree is empty). Idempotent, once at startup, and
         failure is ONE visible line — a missing bus or busctl must not stop
-        the daemon, which still has dictation and every key command."""
+        the daemon, which still has dictation and every key command. In the
+        isolated mode the child writes it, which is also where startup starts
+        the child."""
         if not self._config.enabled:
             _log("atspi disabled in config — IsEnabled not written")
             return
-        try:
-            proc = self._runner(list(_ENABLE_ARGV),
-                                timeout=_BUSCTL_TIMEOUT_S,
-                                capture_output=True)
-        except Exception as e:
-            _log(f"could not enable the accessibility bus ({e.__class__.__name__}: "
-                 f"{e}) — named activation will report this")
+        if self._remote:
+            self._request("ensure_enabled")
             return
-        if proc.returncode != 0:
-            detail = (proc.stderr or b"").decode("utf-8", "replace").strip()
-            _log(f"could not enable the accessibility bus (busctl exited "
-                 f"{proc.returncode}" + (f": {detail[:160]}" if detail else "")
-                 + ") — named activation will report this")
+        enable_accessibility(self._runner)
+
+    # -- the AT-SPI child (crash isolation) ---------------------------------
+    def _request(self, op: str, **fields) -> dict | None:
+        """One round trip to the child, with ONE restart when it died or
+        stopped answering; None when the request cannot be completed, and
+        `self._helper_failure` says why.
+
+        The child is disposable on purpose: libatspi 2.58.9 double-frees on the
+        owner's box (SIGABRT inside `_atspi_dbus_handle_event` while a walk read
+        a role name — host core dump 2026-11-28), and a native abort is not
+        catchable from Python, so the only way to survive it is for the library
+        to live in a process the daemon may lose. Restarting costs one walk (the
+        tree is rebuilt per utterance anyway, and the enablement gate is a
+        persistent bus property), and the rate is bounded by the request timeout
+        itself: a dead child is discovered by a kill plus a fresh spawn, not by
+        a loop. `self._helper_restarts` counts them for the debug capture."""
+        argv = helper_argv(self._config_path)
+        for attempt in (1, 2):
+            if self._helper is None:
+                self._helper = _HelperChannel(popen=self._popen,
+                                              timeout_s=self._helper_timeout_s,
+                                              argv=argv)
+            try:
+                answer = self._helper.request(op, **fields)
+            except HelperDown as e:
+                self._helper_failure = str(e)
+                _log(f"{e}" + ("" if attempt == 2 else " — restarting it"))
+                self._helper.stop()
+                self._helper = None
+                if attempt == 1:
+                    self._helper_restarts += 1
+                    continue
+                return None
+            self._helper_failure = ""
+            return answer
+        return None
+
+    def _remote_status(self) -> str:
+        """Start the child if needed and ask whether it can serve: startup
+        readiness and every utterance's `reason` check land here. A child that
+        already reported "no AT-SPI client in me" is not spawned again — that
+        answer does not change by asking twice."""
+        if self._helper_no_client:
+            return self._helper_no_client
+        answer = self._request("ping")
+        if answer is None:
+            return self._helper_failure or "accessibility helper unavailable"
+        if not answer.get("ok"):
+            return answer.get("error") or "accessibility helper refused"
+        if answer.get("backend") is None:
+            self._helper_no_client = (answer.get("reason")
+                                      or NO_CLIENT_REASON)
+            return self._helper_no_client
+        return ""
+
+    def _helper_error(self) -> str:
+        """The error line for a helper that could not be brought back: the
+        restart is named at most once per HELPER_RESTART_REPORT_S so a library
+        that crashes every utterance cannot storm the journal, while every
+        speaker still gets an honest refusal."""
+        now = time.monotonic()
+        if now - self._helper_reported >= HELPER_RESTART_REPORT_S:
+            self._helper_reported = now
+            return HELPER_RESTARTED
+        return HELPER_UNAVAILABLE
+
+    def _remote_interactive(self, app_name: str | None,
+                            trace: dict | None) -> list[UINode]:
+        """The walk, done in the child: the answer is probe-schema dicts plus a
+        node id, and the live handles stay on that side of the pipe."""
+        answer = self._request("interactive", app=app_name, cap=self._cap,
+                               budget=self._budget_s,
+                               trace=trace is not None)
+        if answer is None:
+            if trace is not None:
+                trace["helper_error"] = self._helper_failure
+            return self._trace_restarts(trace, [])
+        if not answer.get("ok"):
+            self._helper_failure = answer.get("error") or "helper refused"
+            if trace is not None:
+                trace["helper_error"] = self._helper_failure
+            return self._trace_restarts(trace, [])
+        out = [UINode(name=d.get("name", ""), role=d.get("role", ""),
+                      actions=tuple(d.get("actions") or ()),
+                      path=d.get("path", ""), node=d.get("id"),
+                      app=d.get("app", ""), frame=d.get("frame", ""),
+                      states=tuple(d.get("states") or ()))
+               for d in answer.get("nodes") or []]
+        if trace is not None:
+            trace.update(answer.get("trace") or {})
+        return self._trace_restarts(trace, out)
+
+    def _trace_restarts(self, trace: dict | None,
+                        out: list[UINode]) -> list[UINode]:
+        if trace is not None:
+            trace["helper_restarts"] = self._helper_restarts
+        return out
+
+    def _remote_activate(self, node: UINode, verb: str | None) -> str:
+        if node.node is None:
+            raise RuntimeError(f"{node.name!r} is not a live tree node")
+        answer = self._request("activate", node=node.node, verb=verb)
+        if answer is None:
+            raise RuntimeError(self._helper_error())
+        error = answer.get("error") or ""
+        if error:
+            if error.startswith("DestructiveActionError:"):
+                raise DestructiveActionError(error.split(":", 1)[1],
+                                             answer.get("detail", ""))
+            raise RuntimeError(answer.get("detail") or f"atspi: {error}")
+        return answer.get("action") or ""
+
+    def _remote_focus(self, node: UINode) -> bool:
+        if node.node is None:
+            return False
+        answer = self._request("focus", node=node.node)
+        return bool(answer and answer.get("ok") and answer.get("focused"))
 
     # -- the tree ----------------------------------------------------------
     def interactive(self, app_name: str | None,
@@ -890,6 +1258,8 @@ class AtspiHub:
             {"identity": app_name,
              "candidates": [{"name","windows","states","picked","reason"}],
              "frames": [{"name","states","walked","reason"} per window],
+             "states_api": "pyatspi" | "pyatspi.state" | "Atspi.StateType"
+                           | "unknown",
              "picked_frame": "title|active,showing", "walked": n,
              "nodes": [dump_line(...) per node], "truncated": bool, "ms": int}
 
@@ -898,11 +1268,16 @@ class AtspiHub:
         which window is active, so every same-named node was walked) or
         "background" (another candidate was active). `frames` repeats that at
         window level, where "background" means the frame was never read.
-        Filling it costs the
-        extra state reads it needs; with None nothing is read, built or
-        logged and the returned list is identical. Nothing here logs —
-        `voicectl/atspi.py` stays pure data so the daemon owns the writing.
+        `states_api` is present only when the client can say where its state
+        constants came from; "unknown" means no namespace had them, which is
+        exactly why every `frames` row then reads `no-states-fallback`.
+        Filling it costs the extra state reads it needs; with None nothing is
+        read, built or logged and the returned list is identical. Nothing here
+        logs — `voicectl/atspi.py` stays pure data so the daemon owns the
+        writing.
         """
+        if self._remote:
+            return self._remote_interactive(app_name, trace)
         t0 = time.monotonic()
         be = self.backend()
         if be is None:
@@ -999,6 +1374,15 @@ class AtspiHub:
                 break
         if trace is not None:
             walked_apps = {id(app) for app in chosen}
+            resolve_api = getattr(be, "state_constants", None)
+            if resolve_api is not None:
+                resolve_api()         # once, so the trace can name the source
+            api = getattr(be, "states_api", "")
+            if api:
+                # "unknown" here means the client library did not expose the
+                # state constants at all: the capture then explains why every
+                # frame row reads no-states-fallback.
+                trace["states_api"] = api
             trace["identity"] = app_name
             trace["candidates"] = [
                 {"name": name, "windows": cand_windows[k],
@@ -1188,6 +1572,8 @@ class AtspiHub:
         """
         if node.node is None:
             raise RuntimeError(f"{node.name!r} is not a live tree node")
+        if self._remote:
+            return self._remote_activate(node, verb)
         be = self.backend()
         if be is None:
             raise RuntimeError(f"atspi: {self.reason or 'no client'}")
@@ -1219,6 +1605,8 @@ class AtspiHub:
         """Move the toolkit's focus to `node`: the SetFocus action when the
         node exposes one, otherwise Component.grabFocus. False means this
         widget cannot be focused by name — reported, never guessed at."""
+        if self._remote:
+            return self._remote_focus(node)
         be = self.backend()
         if be is None or node.node is None:
             return False

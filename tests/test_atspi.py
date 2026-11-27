@@ -481,6 +481,109 @@ def t_walk_bounds_and_roles():
           <= 2)
 
 
+def t_state_constants():
+    """The AT-SPI state constants are resolved across the namespaces pyatspi
+    has used them in, once per client, and a build that has none says so out
+    loud — a silently empty state set degrades every window rule to walk-all
+    and looks like an app that exposes nothing."""
+    import contextlib
+    import io
+    import types
+
+    labels = ("active", "focused", "showing", "visible")
+
+    def ns(name, count=4):
+        """A stand-in for one of the namespaces, holding the first `count`
+        of the four STATE_* constants."""
+        m = types.ModuleType(name)
+        for i, lab in enumerate(labels[:count]):
+            setattr(m, f"STATE_{lab.upper()}", 100 + i)
+        return m
+
+    def state_type():
+        """The typelib's `Atspi.StateType`: ACTIVE, FOCUSED, ... as attributes."""
+        return types.SimpleNamespace(
+            **{lab.upper(): 200 + i for i, lab in enumerate(labels)})
+
+    got, api = atspi._resolve_state_constants(ns("pyatspi_top"))
+    check("constants come from the pyatspi module itself when it has them",
+          api == "pyatspi_top" and sorted(got) == sorted(labels))
+
+    saved = dict(sys.modules)
+    try:
+        sys.modules["pyatspi_sub"] = ns("pyatspi_sub", count=0)
+        sys.modules["pyatspi_sub.state"] = ns("pyatspi_sub.state")
+        got, api = atspi._resolve_state_constants(sys.modules["pyatspi_sub"])
+        check("the state submodule is the next namespace tried",
+              api == "pyatspi_sub.state" and sorted(got) == sorted(labels))
+
+        gi = types.ModuleType("gi")
+        gi.require_version = lambda *a, **k: None
+        repo = types.ModuleType("gi.repository")
+        repo.Atspi = types.SimpleNamespace(StateType=state_type())
+        sys.modules["gi"] = gi
+        sys.modules["gi.repository"] = repo
+        sys.modules["pyatspi_gi"] = ns("pyatspi_gi", count=0)
+        got, api = atspi._resolve_state_constants(sys.modules["pyatspi_gi"])
+        check("the Atspi typelib is the third namespace, reached through gi",
+              api == "Atspi.StateType" and sorted(got) == sorted(labels))
+
+        def boom(*a, **k):
+            raise ValueError("typelib not available")
+        gi.require_version = boom
+        sys.modules["pyatspi_none"] = ns("pyatspi_none", count=3)
+        got, api = atspi._resolve_state_constants(sys.modules["pyatspi_none"])
+        check("three of four constants is not a usable namespace, and a "
+              "client with none reports unknown",
+              got == {} and api == "unknown")
+
+        be = atspi.PyAtspiBackend(ns("pyatspi_cached"))
+        check("the winning namespace is recorded for the trace",
+              be.states_api == "" and be.state_constants()
+              and be.states_api == "pyatspi_cached")
+        del be._p.STATE_ACTIVE          # the client object changes shape...
+        check("and the lookup happens once, cached on the client",
+              sorted(be.state_constants()) == sorted(labels))
+
+        drift = atspi.PyAtspiBackend(ns("pyatspi_drift", count=0))
+        node = types.SimpleNamespace(
+            getStates=lambda: types.SimpleNamespace(contains=lambda c: True))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            check("a drift build reads no states even from a node that has "
+                  "them all", drift.states(node) == frozenset())
+            check("and its states_api says unknown",
+                  drift.states_api == "unknown")
+        check("the degradation is logged once, not per node",
+              err.getvalue().count("state constants not found") == 1)
+    finally:
+        sys.modules.clear()
+        sys.modules.update(saved)
+
+    class DriftBackend(FakeBackend):
+        """A client that looked for its constants and found none: the trace
+        check does not need a whole pyatspi surface."""
+        states_api = "unknown"
+
+        def state_constants(self):
+            self.lookups = getattr(self, "lookups", 0) + 1
+            return {}
+
+    drift = app(Node("w", "frame", states=("active",),
+                     children=[Node("T", "page tab", ("Press",))]),
+                name="konsole")
+    h, _ = hub_for(drift, backend_cls=DriftBackend)
+    tr: dict = {}
+    h.interactive("konsole", trace=tr)
+    check("a traced walk records where the constants came from",
+          tr["states_api"] == "unknown" and h.backend().lookups == 1)
+    h, _ = hub_for(drift)
+    tr = {}
+    h.interactive("konsole", trace=tr)
+    check("a client that cannot say leaves the key out",
+          "states_api" not in tr)
+
+
 def t_walk_order():
     """A capped walk decides what is clickable, so it must visit children in
     the toolkit's own order — a browser lists its tab strip and toolbars
@@ -1300,14 +1403,16 @@ def t_import_purity():
             os.environ["DISPLAY"] = saved
     code = ("import sys; sys.path.insert(0, 'src');"
             "import voicectl.grammar, voicectl.executors, voicectl.atspi;"
-            "import voicectl.daemon;"
+            "import voicectl.atspi_host; import voicectl.daemon;"
+            "assert not [m for m in sys.modules"
+            " if m.split('.')[0] in ('gi', 'pyatspi')];"
             "print('clean')")
     env = {k: v for k, v in os.environ.items() if k != "DISPLAY"}
     proc = subprocess.run([sys.executable, "-c", code], env=env,
                           capture_output=True, text=True, timeout=120,
                           cwd=str(Path(__file__).resolve().parents[1]))
-    check("grammar/executors/atspi/daemon all import with DISPLAY unset "
-          f"({proc.stderr.strip()[-120:]})",
+    check("grammar/executors/atspi/atspi_host/daemon all import with DISPLAY "
+          f"unset ({proc.stderr.strip()[-120:]})",
           proc.returncode == 0 and "clean" in proc.stdout)
     check("no AT-SPI library was pulled in by any of them",
           not any(m in sys.modules for m in ("gi", "pyatspi",
@@ -1316,8 +1421,8 @@ def t_import_purity():
 
 for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_role_filter, t_app_matching, t_walk_bounds_and_roles,
-             t_focused_window, t_exclusive_frames, t_walk_order,
-             t_wake_poke, t_action_choice,
+             t_focused_window, t_exclusive_frames, t_state_constants,
+             t_walk_order, t_wake_poke, t_action_choice,
              t_blocklist, t_focus, t_ensure_enabled, t_config, t_readiness,
              t_executor_reports, t_deliver_routing, t_atspi_trace,
              t_debug_capture, t_backend_states, t_import_purity):
