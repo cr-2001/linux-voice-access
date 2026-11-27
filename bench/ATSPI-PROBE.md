@@ -6,6 +6,10 @@ Everything runs with **system python3**, not the voicectl venv. Evidence lands i
 `bench/results/atspi.md` + the JSON artifact; the ruling is a backlog decision.
 `bench/probe_atspi.py` is READ-ONLY except for the explicit `--fire` menu test.
 
+**Repo location:** this repo is a folder shared between the dev container and the
+host — container `/project/voicectl` **is** host `~/src/voicectl`.
+Agent edits appear on the host immediately; no pull/sync step is ever needed.
+
 **v3 (2026-11-27): three research passes over upstream source are folded in.**
 **v3.1 (2026-11-27): host-fact correction** — measured on the box:
 at-spi2-core **2.58.9** (the 2.61.0 event-registration auto-flip of IsEnabled is
