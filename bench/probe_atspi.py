@@ -23,10 +23,16 @@ SAFETY: the walk is READ-ONLY. Actions are never fired except via the explicit
 (delete/close/quit/...), and prints what it did. The open menu/dialog is
 dismissed BY HAND (Escape).
 
+KDE NOTE (source-settled, see bench/ATSPI-PROBE.md): on at-spi2 >= 2.61 the
+gate is org.a11y.Status IsEnabled, which turns true when a client REGISTERS
+EVENTS — this walk registers none, so thin/absent Qt rows here are expected
+until the §3 listener trigger. The walk does double as the Chromium tree wake
+(GetRelationSet/GetAttributes). Browsers also need the gate true at LAUNCH.
+
 Outputs: human matrix on stdout, a paste-ready markdown table, and with
 --json an artifact for bench/results/ (evidence — commit it).
-Findings writeup + the enablement experiments (lazy Qt bridge, Chromium flag,
-Flatpak) live in bench/ATSPI-PROBE.md.
+Findings writeup + the enablement experiments (IsEnabled A/B, lazy Qt bridge,
+Chromium wake sequence) live in bench/ATSPI-PROBE.md.
 """
 import argparse
 import json
@@ -390,7 +396,7 @@ def fire(be, app_root, app_pat, name_pat):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[1][:600])
-    ap.add_argument("--app", default=r"dolphin|konsole|kate|firefox|chromium|code|electron|plasmashell|plasma-desktop",
+    ap.add_argument("--app", default=r"dolphin|konsole|kate|firefox|chromium|code|electron|plasmashell",
                     help="regex matching AT-SPI app node names (case-insensitive)")
     ap.add_argument("--list-apps", action="store_true", help="print every app on the bus and exit")
     ap.add_argument("--cap", type=int, default=3000, help="max nodes per app (default 3000)")
@@ -456,7 +462,8 @@ def main():
         stats, menu_names, window_roles, vocab = walk_app(be, a, args.cap, args.budget)
         warn = []
         if stats["interactive"] == 0:
-            warn.append("ZERO actionable nodes — bridge silent? (ATSPI-PROBE.md §3/§4)")
+            warn.append("ZERO actionable nodes — IsEnabled gate? (ATSPI-PROBE.md §1/§2) "
+                        "or Chromium registration at launch (§4)")
         if stats["truncated"]:
             warn.append("tree truncated")
         rp = pct(stats["rect_ok"], stats["rect_seen"])

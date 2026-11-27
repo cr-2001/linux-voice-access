@@ -46,7 +46,7 @@ cd ~/src/voicectl/bench
 ./record_corpus.sh                             # speak the corpus (private, gitignored)
 ../.venv/bin/python bench_asr.py               # venv lives in the repo
 python bench_grammar_ab.py                      # Vosk vs sherpa KWS
-./smoke_easyspeak.sh ; python3 smoke_atspi.py   # side smokes
+./smoke_easyspeak.sh                          # side smoke
 ```
 
 Fill `bench/results/*.md`, write `DECISION.md` — that gates B2 (daemon MVP).
