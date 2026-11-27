@@ -100,6 +100,13 @@ WALK_BUDGET_S = 1.5
 THIN_TREE_NODES = 2
 WAKE_POKE_S = 1.0
 
+# The states that mark "this is the window the speaker is looking at". One
+# program often appears as several application nodes (one per window), so
+# without these a name present in a background window would be clickable
+# there. Both are honored because toolkits differ: Qt sets ACTIVE on the
+# window, ATK/GTK and Gecko also mark the focused widget FOCUSED.
+ACTIVE_STATES = frozenset({"active", "focused"})
+
 # The enablement write and its guard. 2.58.9 leaves IsEnabled false on KDE
 # unless a client writes it (ATSPI-PROBE.md §1/§2, ruling 1); busctl is in
 # every systemd image, and a failure is a logged line, never a dead daemon.
@@ -233,6 +240,26 @@ class PyAtspiBackend:
         except Exception:
             return []
 
+    def states(self, n) -> frozenset[str]:
+        """The four states this module ranks on, as a lowercase subset of
+        {"active","focused","showing","visible"}. Empty means the node (or
+        this wrapper) exposes no state set — never guess a window's rank."""
+        try:
+            ss = n.queryState()
+        except Exception:
+            return frozenset()
+        out = set()
+        for label, const in (("active", "STATE_ACTIVE"),
+                             ("focused", "STATE_FOCUSED"),
+                             ("showing", "STATE_SHOWING"),
+                             ("visible", "STATE_VISIBLE")):
+            try:
+                if ss.contains(getattr(self._p, const)):
+                    out.add(label)
+            except Exception:
+                continue
+        return frozenset(out)
+
     def grab_focus(self, n) -> bool:
         """Component.grabFocus, when the node exposes one."""
         fn = getattr(n, "grabFocus", None) or getattr(n, "grab_focus", None)
@@ -300,6 +327,21 @@ class GiBackend:
             return list(n.get_attributes() or [])
         except Exception:
             return []
+
+    def states(self, n) -> frozenset[str]:
+        """See PyAtspiBackend.states: the ranked subset of the node's state
+        set, empty when the toolkit exposes none."""
+        try:
+            ss = n.get_state_set()
+            if ss is None:
+                return frozenset()
+            t = self._a.StateType
+            return frozenset(label for label, const in
+                             (("active", t.ACTIVE), ("focused", t.FOCUSED),
+                              ("showing", t.SHOWING), ("visible", t.VISIBLE))
+                             if ss.contains(const))
+        except Exception:
+            return frozenset()
 
     def grab_focus(self, n) -> bool:
         try:
@@ -448,6 +490,37 @@ def readiness(config_path: Path | None = None,
     if not backend_available(finder):
         return False, NO_CLIENT_REASON
     return True, ""
+
+
+def _states(be, node) -> frozenset[str]:
+    """The ranked state names of a node. A backend without the accessor (an
+    older fake, a foreign client) means NO ranking information — which falls
+    back to the merged walk, never to a guessed window."""
+    fn = getattr(be, "states", None)
+    if fn is None:
+        return frozenset()
+    try:
+        return frozenset(fn(node) or ())
+    except Exception:
+        return frozenset()
+
+
+def _rank(be, app) -> int:
+    """1 when this application node — or one of its windows — is the one the
+    user is on (AT-SPI STATE_ACTIVE / STATE_FOCUSED), else 0."""
+    if _states(be, app) & ACTIVE_STATES:
+        return 1
+    try:
+        windows = be.child_count(app)
+    except Exception:
+        return 0
+    for i in range(windows):
+        try:
+            if _states(be, be.child(app, i)) & ACTIVE_STATES:
+                return 1
+        except Exception:
+            continue
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -658,17 +731,25 @@ class AtspiHub:
 
     # -- the tree ----------------------------------------------------------
     def interactive(self, app_name: str | None) -> list[UINode]:
-        """Every actionable element of the focused app, in walk order.
+        """Every actionable element of the focused app — of the focused
+        WINDOW, as far as the toolkit says which one that is.
 
         `app_name` is the lower-cased identity from focused_window_class();
         it is matched against the AT-SPI application names case-insensitively
         in both directions of containment, because the bus names are the
         toolkit's own ("konsole", "Dolphin", "Firefox") and the identity may
-        be the reverse-DNS form (org.kde.konsole -> konsole). Several bus
-        apps share one name (one row per window: the probe saw six
-        dolphins), so all of them are walked under ONE shared node cap and
-        wall-clock budget, and identical name+role elements are de-duplicated
-        later in resolve().
+        be the reverse-DNS form (org.kde.konsole -> konsole).
+
+        One program shows up as SEVERAL application nodes (the probe's host
+        run carried three konsole and six dolphin rows), so "the app" is not
+        enough — a name that exists in a background window would otherwise be
+        clicked there. The state set decides: the matching nodes whose app or
+        frame carries `active`/`focused` are the ONLY ones walked, and their
+        elements are what `click <name>` can see. When no toolkit on this bus
+        exposes a state (measured by `--dump-nodes`, which records states for
+        exactly this question), the walk falls back to every same-named node
+        under ONE shared cap and budget and resolve() reports the duplicates
+        as an ambiguity — it still never picks a window silently.
 
         An application node with no children is a ghost — the bus keeps
         entries for apps that registered and never built a tree — and
@@ -685,17 +766,28 @@ class AtspiHub:
             _log(f"desktop unreadable ({e.__class__.__name__}: {e})")
             return []
         wanted = _app_keys(app_name)
-        deadline = time.monotonic() + self._budget_s
-        cap = self._cap
-        out: list[UINode] = []
+        candidates: list[tuple[int, object]] = []
         for i in range(count):
             try:
                 app = be.child(desktop, i)
-                name = be.name(app)
-                if not _app_matches(wanted, name):
+                if not _app_matches(wanted, be.name(app)):
                     continue
                 if be.child_count(app) == 0:      # ghost app: nothing to do
                     continue
+                candidates.append((_rank(be, app), app))
+            except Exception as e:
+                _log(f"app {i} unreadable ({e.__class__.__name__}: {e})")
+                continue
+        best = max((score for score, _ in candidates), default=0)
+        # Ranking is per-utterance, never cached: focus moves between words.
+        chosen = [app for score, app in candidates
+                  if score == best] if best else [app for _, app in candidates]
+
+        deadline = time.monotonic() + self._budget_s
+        cap = self._cap
+        out: list[UINode] = []
+        for app in chosen:
+            try:
                 nodes, walked = self._collect(be, app, cap, deadline)
                 if walked <= THIN_TREE_NODES:
                     # Chromium/Electron: the tree exists but is empty until
@@ -712,7 +804,7 @@ class AtspiHub:
                 out += nodes
                 cap = max(0, cap - walked)
             except Exception as e:
-                _log(f"app {i} unreadable ({e.__class__.__name__}: {e})")
+                _log(f"app unreadable ({e.__class__.__name__}: {e})")
                 continue
             if cap == 0 or time.monotonic() >= deadline:
                 break
@@ -721,7 +813,12 @@ class AtspiHub:
     def _collect(self, be, app, cap: int, deadline: float
                  ) -> tuple[list[UINode], int]:
         """Iterative walk of one app subtree (no recursion, so a 3000-node
-        tree never touches the stack). Read-only: nothing is fired here."""
+        tree never touches the stack). Read-only: nothing is fired here.
+
+        The app's own children are its windows: an active/focused one is
+        pushed so it is walked FIRST, and its breadcrumb segment carries the
+        window title (`frame:Dolphin`), so an element that does come from a
+        background window is legible in a report instead of anonymous."""
         nodes: list[UINode] = []
         walked = 0
         stack: list[tuple[object, str]] = [(app, "")]
@@ -734,7 +831,11 @@ class AtspiHub:
             except Exception:
                 continue
             walked += 1
-            here = f"{path}/{role}" if path else role
+            label = role
+            if role == "frame":
+                title = (be.name(n) or "").strip()[:48]
+                label = f"frame:{title}" if title else role
+            here = f"{path}/{label}" if path else label
             if role in INTERACTIVE_ROLES:
                 actions = tuple(a for a in (be.actions(n) or ()) if a)
                 name = (be.name(n) or "").strip()
@@ -747,6 +848,18 @@ class AtspiHub:
                 children = be.child_count(n)
             except Exception:
                 children = 0
+            if path == "" and children:      # the app's windows: active first
+                ranked = []
+                for i in range(children):
+                    try:
+                        window = be.child(n, i)
+                        ranked.append((window, _states(be, window)))
+                    except Exception:
+                        continue
+                ranked.sort(key=lambda pair: bool(pair[1] & ACTIVE_STATES))
+                for window, _ in ranked:      # LIFO: weakest pushed first
+                    stack.append((window, here))
+                continue
             for i in range(children):
                 try:
                     stack.append((be.child(n, i), here))

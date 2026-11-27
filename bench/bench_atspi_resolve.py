@@ -16,6 +16,10 @@ the answer is exactly one element, so ONE is what the owner can actually
 click by name; AMBIG(n) is the "name it more precisely" report; NONE is a
 phrase that needs an alias or a different word. The table shows the winner
 and the runner-up, so both the misses and the confusions are actionable.
+A dump from a current probe carries the window in each line's `path`
+(`frame:Title/…`, plus a `frame` field with that window's state set), so an
+AMBIG row can be read for what it is: two windows of one program holding the
+same name, or one window genuinely offering two elements with it.
 
 There is no expectation column on purpose: the dump is the ground truth, and
 a guessed expectation would be a number nobody measured. It prints what the

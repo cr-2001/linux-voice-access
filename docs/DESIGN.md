@@ -376,8 +376,15 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   the Chromium `getAttributes` poke, the deterministic name ladder +
   `[atspi].aliases`, the destructive-name blocklist, `IsEnabled` written at
   startup, `[atspi]` config); the executor reports in element names and
-  never quotes the spoken argument. Proof: `tests/test_atspi.py` (112
-  headless checks on a fake node tree), `bench/probe_atspi.py
-  --dump-nodes` + `bench/bench_atspi_resolve.py` for the host replay.
+  never quotes the spoken argument. One program is one application node per
+  window on the bus (three konsole, six dolphin rows measured), so the walk
+  takes only the node whose own or frame state set carries `active`/`focused`
+  — a name that lives in a background window is not clicked there; where no
+  toolkit exposes those states, every same-named window is walked and a name
+  found twice is an ambiguity, never a guess. Proof: `tests/test_atspi.py`
+  (120 headless checks on a fake node tree), `bench/probe_atspi.py
+  --dump-nodes` (records each window's title and state set, which is what
+  settles how much of that preference is real per toolkit) +
+  `bench/bench_atspi_resolve.py` for the host replay.
   Live-host proof (GTK/Qt/Firefox) is the owner's remaining step; the
   Selection-interface list rows stay VS-25.

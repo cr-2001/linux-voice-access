@@ -133,6 +133,17 @@ keystrokes, and the refusal. That closes AC#1.
 Accerciser: Dolphin menu tree visible? plasmashell row: do task buttons have
 names (source says yes — confirm rects too, VS-25 uses them)?
 
+**Which window is meant (VS-24).** One program is one application node **per
+window** on the bus — the host run measured three konsole rows and six dolphin
+rows — so `interactive()` walks only the node whose own state set or whose
+frame's state set carries `active`/`focused`. That is what stops `click ok`
+from firing a button in a background window. Where a toolkit exposes neither
+state, every same-named window is walked and a name found in two of them is
+reported as an ambiguity instead of being picked. `--dump-nodes` records
+`"frame": "window title|active,showing,visible"` per element line, so a host
+dump settles per toolkit how much of the preference is real; replay with
+`bench/bench_atspi_resolve.py`.
+
 ## What feeds the decision
 
 | Observation in | Decides |

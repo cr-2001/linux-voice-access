@@ -158,6 +158,23 @@ class PyAtspiBackend:
             pass
         return False
 
+    def states(self, n):
+        """Ranked state names (VS-24 picks the ACTIVE/FOCUSED window). Dumped
+        per frame so a host run shows which toolkits expose them at all."""
+        try:
+            ss = n.queryState()
+        except Exception:
+            return []
+        out = []
+        for label, const in (("active", "STATE_ACTIVE"), ("focused", "STATE_FOCUSED"),
+                             ("showing", "STATE_SHOWING"), ("visible", "STATE_VISIBLE")):
+            try:
+                if ss.contains(getattr(self._p, const)):
+                    out.append(label)
+            except Exception:
+                continue
+        return out
+
 
 class GiBackend:
     """Fallback: GObject-introspection Atspi directly (what pyatspi wraps).
@@ -225,6 +242,20 @@ class GiBackend:
         except Exception:
             pass
         return False
+
+    def states(self, n):
+        """See PyAtspiBackend.states — the ranked state names of a node."""
+        try:
+            ss = n.get_state_set()
+            if ss is None:
+                return []
+            t = self._a.StateType
+            return [label for label, const in
+                    (("active", t.ACTIVE), ("focused", t.FOCUSED),
+                     ("showing", t.SHOWING), ("visible", t.VISIBLE))
+                    if ss.contains(const)]
+        except Exception:
+            return []
 
 
 def make_backend(choice):
@@ -331,23 +362,32 @@ def walk_app(be, app, cap, budget):
 
 def dump_nodes(be, app, cap, budget, out):
     """VS-24: write one JSONL line per interactive node of `app`
-    ({"app","name","role","actions","path"}) so bench/bench_atspi_resolve.py
-    can replay the name resolver offline. Iterative, read-only, same
-    cap/budget discipline as walk_app; `path` is the last three roles of the
-    breadcrumb, which is what the daemon prints in an ambiguity report."""
+    ({"app","frame","name","role","actions","states","path"}) so
+    bench/bench_atspi_resolve.py can replay the name resolver offline.
+    `frame` is "window title|its states" — the record that answers whether
+    this host's toolkits expose ACTIVE/FOCUSED at all, which is what decides
+    if `click <name>` can prefer the focused window over a background one.
+    Iterative, read-only, same cap/budget discipline as walk_app; `path` is
+    the last three breadcrumb segments, as the daemon prints them."""
     t0 = time.monotonic()
     written = walked = 0
-    stack = [(app, "")]
+    stack = [(app, "", "")]
     while stack:
         if walked >= cap or time.monotonic() - t0 > budget:
             break
-        n, path = stack.pop()
+        n, path, frame = stack.pop()
         try:
             role = be.role(n)
         except Exception:
             continue
         walked += 1
-        here = f"{path}/{role}" if path else role
+        label = role
+        if role == "frame":
+            title = (be.name(n) or "").strip()[:48]
+            states = ",".join(sorted(be.states(n))) if hasattr(be, "states") else ""
+            frame = f"{title}|{states}" if title or states else role
+            label = f"frame:{title}" if title else role
+        here = f"{path}/{label}" if path else label
         if role in INTERACTIVE_ROLES:
             try:
                 acts = [a for a in (be.actions(n) or ()) if a]
@@ -355,9 +395,11 @@ def dump_nodes(be, app, cap, budget, out):
                 acts = []
             out.write(json.dumps({
                 "app": be.name(app) or "",
+                "frame": frame,
                 "name": (be.name(n) or "").strip(),
                 "role": role,
                 "actions": acts,
+                "states": sorted(be.states(n)) if hasattr(be, "states") else [],
                 "path": "/".join(here.split("/")[-3:]),
             }, ensure_ascii=False) + "\n")
             written += 1
@@ -367,7 +409,7 @@ def dump_nodes(be, app, cap, budget, out):
             cc = 0
         for i in range(cc):
             try:
-                stack.append((be.child(n, i), here))
+                stack.append((be.child(n, i), here, frame))
             except Exception:
                 continue
     return written, walked

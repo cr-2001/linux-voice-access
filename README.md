@@ -222,8 +222,12 @@ a stderr-only backend and there is nothing to click.
   (so `save as` finds `Save As…`), name-prefix, all-words-in-name, then
   difflib at 0.8 — over one walk capped at 1500 nodes / 1.5 s, with
   `[atspi].aliases` bridging what people say to what toolkits name
-  (`address bar` → `url bar` …). Exactly one element fires; several print
-  the candidates and fire nothing; none reports and says to ask
+  (`address bar` → `url bar` …). The window is picked, not guessed: a program
+  is one application node per window on the bus, and only the one whose state
+  set says `active`/`focused` is walked, so a name that exists only in a
+  background window is not clicked there (where no toolkit exposes states,
+  such a name is reported as an ambiguity instead). Exactly one element fires;
+  several print the candidates and fire nothing; none reports and says to ask
   `what can I click`. Nothing fires without a name, `SetFocus` is never
   chosen as a click, and the destructive-name blocklist (delete / remove /
   empty trash / close / quit / force / kill / format / shutdown / restart /

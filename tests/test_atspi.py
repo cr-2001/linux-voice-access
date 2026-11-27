@@ -68,7 +68,8 @@ class Node:
     def __init__(self, name: str = "", role: str = "filler",
                  actions: tuple[str, ...] = (), children: list["Node"] = (),
                  grow_on_poke: list["Node"] | None = None,
-                 focusable: bool = True, raise_on_fire: bool = False):
+                 focusable: bool = True, raise_on_fire: bool = False,
+                 states: tuple[str, ...] = ()):
         self.name = name
         self.role = role
         self.actions = list(actions)
@@ -76,6 +77,7 @@ class Node:
         self.grow_on_poke = grow_on_poke or []
         self.focusable = focusable
         self.raise_on_fire = raise_on_fire
+        self.states = frozenset(states)
         self.fired: list[int] = []
         self.pokes = 0
         self.focus_calls = 0
@@ -135,6 +137,24 @@ class FakeBackend:
     def grab_focus(self, n) -> bool:
         return bool(n.grab_focus())
 
+    def states(self, n):
+        return sorted(n.states)
+
+
+class NoStateBackend(FakeBackend):
+    """A client that exposes no state set at all — the fallback path: the
+    hub must walk every same-named window and let resolve() report the
+    duplicates instead of picking one."""
+
+    states = None
+
+
+class ThrowingStateBackend(FakeBackend):
+    """A state query that raises mid-walk must degrade the same way."""
+
+    def states(self, n):
+        raise RuntimeError("D-Bus timeout")
+
 
 def app(*names_nodes, name: str = "konsole") -> Node:
     """An application node named `name` with the given children."""
@@ -143,12 +163,60 @@ def app(*names_nodes, name: str = "konsole") -> Node:
 
 def hub_for(*apps: Node, sleeper=None, cap: int = atspi.WALK_CAP,
             budget_s: float = 10.0, config_path: Path | None = None,
-            runner=None) -> tuple[atspi.AtspiHub, FakeBackend]:
-    be = FakeBackend(list(apps))
+            runner=None, backend_cls=FakeBackend
+            ) -> tuple[atspi.AtspiHub, FakeBackend]:
+    be = backend_cls(list(apps))
     hub = atspi.AtspiHub(be, sleeper=sleeper or (lambda s: None), cap=cap,
                          budget_s=budget_s, config_path=config_path,
                          runner=runner or (lambda *a, **k: None))
     return hub, be
+
+
+def t_focused_window():
+    """One program is several application nodes on the bus (one per window),
+    so the state set — not the walk order — has to decide which window a
+    name belongs to. When no toolkit says, the merged walk reports duplicates
+    instead of guessing."""
+    def win(title, states=(), label="New Tab"):
+        return Node(title, "frame", children=[Node(label, "push button",
+                                                   ("Press",))],
+                    states=states)
+
+    bg = app(win("Background window"), name="konsole")
+    act = app(win("Active window", ("active",)), name="konsole")
+    h, _ = hub_for(bg, act)                       # background first on the bus
+    nodes = h.interactive("konsole")
+    check("the active window's tree is the one walked",
+          len(nodes) == 1 and "frame:Active window" in nodes[0].path)
+    h, _ = hub_for(act, bg)                       # and in the other bus order
+    nodes = h.interactive("konsole")
+    check("bus order cannot outvote the active state",
+          len(nodes) == 1 and "frame:Active window" in nodes[0].path)
+    h, _ = hub_for(app(win("Only window"), name="konsole"))
+    check("the window title lands in the path, so a report says WHERE",
+          h.interactive("konsole")[0].path
+          == "application/frame:Only window/push button")
+    h, _ = hub_for(app(win("Background window"), win("Active window",
+                                                     ("focused",)),
+                       name="konsole"))
+    check("inside one app node the focused window is walked first",
+          "frame:Active window" in h.interactive("konsole")[0].path)
+    h, _ = hub_for(app(win("A"), win("B"), name="konsole"))   # no states
+    check("no state anywhere -> both windows walked (never a guess)",
+          len(h.interactive("konsole")) == 2)
+    h, _ = hub_for(bg, act, backend_cls=NoStateBackend)
+    check("a client with no state accessor falls back the same way",
+          len(h.interactive("konsole")) == 2)
+    h, _ = hub_for(bg, act, backend_cls=ThrowingStateBackend)
+    check("a state query that raises degrades to the merged walk",
+          len(h.interactive("konsole")) == 2)
+    quiet = app(Node("w", "frame", states=("showing", "visible"),
+                     children=[Node("Tab", "push button", ("Press",))]),
+                name="konsole")
+    h, be = hub_for(quiet)
+    check("showing/visible alone is not mistaken for active",
+          atspi._rank(h.backend(), be.apps[0]) == 0
+          and len(h.interactive("konsole")) == 1)
 
 
 N = atspi.UINode
@@ -763,9 +831,9 @@ def t_import_purity():
 
 for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_role_filter, t_app_matching, t_walk_bounds_and_roles,
-             t_wake_poke, t_action_choice, t_blocklist, t_focus,
-             t_ensure_enabled, t_config, t_readiness, t_executor_reports,
-             t_deliver_routing, t_import_purity):
+             t_focused_window, t_wake_poke, t_action_choice, t_blocklist,
+             t_focus, t_ensure_enabled, t_config, t_readiness,
+             t_executor_reports, t_deliver_routing, t_import_purity):
     print(f"--- {test.__name__}")
     test()
 
