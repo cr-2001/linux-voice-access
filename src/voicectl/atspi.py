@@ -140,12 +140,30 @@ NO_CLIENT_REASON = f"no AT-SPI client importable — {_PACKAGES}"
 class UINode:
     """One actionable element of a walked tree. Plain data on purpose: a
     test builds these from a dict tree, and `node` is the opaque live
-    handle (None for a synthetic node, which cannot be activated)."""
+    handle (None for a synthetic node, which cannot be activated).
+
+    `app`/`frame` say WHICH window the element came from (the breadcrumb
+    carries the same title, but the debug dump is read line by line, as the
+    probe's `--dump-nodes` JSONL is — `dump_line()` maps onto exactly those
+    fields). `states` is filled only by a traced walk: it costs one D-Bus
+    round-trip per element, and nothing outside the dump reads it."""
     name: str
     role: str
     actions: tuple[str, ...]
     path: str                      # role breadcrumbs, last 3, for the report
     node: object | None = None
+    app: str = ""                  # bus application name it was walked under
+    frame: str = ""                # "window title|active,showing" ("" = none)
+    states: tuple[str, ...] = ()   # traced walk only; never a match key
+
+
+def dump_line(n: UINode) -> dict:
+    """One node as a `bench/probe_atspi.py --dump-nodes` JSONL object, so a
+    daemon's per-command capture replays through
+    `bench/bench_atspi_resolve.py` like any host dump."""
+    return {"app": n.app, "frame": n.frame, "name": n.name, "role": n.role,
+            "actions": list(n.actions), "states": list(n.states),
+            "path": n.path}
 
 
 class DestructiveActionError(Exception):
@@ -532,6 +550,20 @@ def _rank(be, app) -> int:
 # ---------------------------------------------------------------------------
 # resolution
 
+def _pick_reason(total: int, best: int, score: int) -> str:
+    """Why this candidate application node was or was not walked — the
+    trace's one-line answer to "why THAT window": `only` (one name-matched
+    app on the bus), `active-state` (this one is active, the others are not),
+    `background` (another one was active), `no-states-fallback` (nothing on
+    the bus claimed an active window, so every same-named node was walked and
+    the walk order decides — which is exactly what the capture must show)."""
+    if total == 1:
+        return "only"
+    if best and score != best:
+        return "background"
+    return "active-state" if best else "no-states-fallback"
+
+
 def _role_filter(query: str) -> tuple[str, tuple[str, ...]]:
     """(query minus the role words, allowed AT-SPI roles) — "click button
     ok" means a button named ok, "click ok" means anything named ok. A query
@@ -575,7 +607,8 @@ def _role_filter(query: str) -> tuple[str, tuple[str, ...]]:
 
 
 def resolve(nodes: Sequence[UINode], query: str,
-            aliases: Mapping[str, Sequence[str]] = {}) -> list[UINode]:
+            aliases: Mapping[str, Sequence[str]] = {},
+            trace: dict | None = None) -> list[UINode]:
     """Rank `nodes` for the spoken `query`; best first, [] for no match.
 
     Deterministic ladder, first non-empty rung wins (no scores, no
@@ -594,8 +627,18 @@ def resolve(nodes: Sequence[UINode], query: str,
     -> "url bar" ...). Identical name+role pairs are de-duplicated,
     keeping the first (the shallowest) path: the same toolbar in six app
     windows must not read as six candidates.
+
+    `trace` (opt-in debug capture; see AtspiHub.interactive) is filled, never
+    read: {"query": as received, "normalized": the key it became, "alias":
+    the canonical name that answered or None, "rung": the answering rung
+    (0 = the role word alone answered), "role_filter": the role words peeled
+    off or None, "matches": the top 10 as {"name","role","path"}}. Passing it
+    cannot change the answer — tests/test_atspi.py pins that.
     """
     key = normalize(query)
+    if trace is not None:
+        trace.update({"query": query, "normalized": key, "alias": None,
+                      "rung": 0, "role_filter": None, "matches": []})
     if not key:
         return []
     role_query, roles = _role_filter(key)
@@ -605,7 +648,12 @@ def resolve(nodes: Sequence[UINode], query: str,
         # The query named a role and nothing else ("button"): the role filter
         # IS the answer — every button, deduplicated, and the caller decides
         # whether that is one element or an ambiguity report.
-        return _dedupe(filtered)
+        only = _dedupe(filtered)
+        if trace is not None:
+            trace.update({"role_filter": _role_words(key, role_query),
+                          "matches": [_match(m)
+                                      for m in only[:_TRACE_MATCHES]]})
+        return only
     queries = [base]
     for probe in dict.fromkeys((base, key)):
         for alias, names in (aliases or {}).items():
@@ -618,10 +666,23 @@ def resolve(nodes: Sequence[UINode], query: str,
         if roles and len(filtered) != len(nodes):
             pools.append(list(nodes))
         for pool in pools:
-            rung = _ladder(pool, q)
-            if rung:
-                return _dedupe(rung)
+            rung, hit = _ladder(pool, q)
+            if not hit:
+                continue
+            out = _dedupe(hit)
+            if trace is not None:
+                trace.update({"rung": rung,
+                              "role_filter": _role_words(key, role_query),
+                              "alias": q if q not in (base, key) else None,
+                              "matches": [_match(m)
+                                          for m in out[:_TRACE_MATCHES]]})
+            return out
     return []
+
+
+def _match(n: UINode) -> dict:
+    """One resolution candidate as the trace records it."""
+    return {"name": n.name or "<unnamed>", "role": n.role, "path": n.path}
 
 
 def _ladder(pool: Sequence[UINode], key: str) -> list[UINode]:
@@ -736,7 +797,8 @@ class AtspiHub:
                  + ") — named activation will report this")
 
     # -- the tree ----------------------------------------------------------
-    def interactive(self, app_name: str | None) -> list[UINode]:
+    def interactive(self, app_name: str | None,
+                    trace: dict | None = None) -> list[UINode]:
         """Every actionable element of the focused app — of the focused
         WINDOW, as far as the toolkit says which one that is.
 
@@ -754,14 +816,32 @@ class AtspiHub:
         elements are what `click <name>` can see. When no toolkit on this bus
         exposes a state (measured by `--dump-nodes`, which records states for
         exactly this question), the walk falls back to every same-named node
-        under ONE shared cap and budget and resolve() reports the duplicates
-        as an ambiguity — it still never picks a window silently.
+        under ONE shared cap and budget — it still never picks a window
+        silently.
 
         An application node with no children is a ghost — the bus keeps
         entries for apps that registered and never built a tree — and
         contributes nothing. A tree that is thin but present gets the
         Chromium poke (attributes() on each frame, one wait, one re-walk).
+
+        `trace` is the opt-in debug capture (daemon.py, VS-24 observability
+        ruling 2026-11-28): a plain dict this call FILLS, so the owner can
+        reconstruct the window choice from the capture alone —
+
+            {"identity": app_name,
+             "candidates": [{"name","windows","states","picked","reason"}],
+             "picked_frame": "title|active,showing", "walked": n,
+             "nodes": [dump_line(...) per node], "truncated": bool, "ms": int}
+
+        with reason "only" (one name-matched app), "active-state" (this node
+        is the active one), "no-states-fallback" (nothing on the bus said
+        which window is active, so every same-named node was walked) or
+        "background" (another candidate was active). Filling it costs the
+        extra state reads it needs; with None nothing is read, built or
+        logged and the returned list is identical. Nothing here logs —
+        `voicectl/atspi.py` stays pure data so the daemon owns the writing.
         """
+        t0 = time.monotonic()
         be = self.backend()
         if be is None:
             return []
@@ -772,29 +852,50 @@ class AtspiHub:
             _log(f"desktop unreadable ({e.__class__.__name__}: {e})")
             return []
         wanted = _app_keys(app_name)
-        candidates: list[tuple[int, object]] = []
+        candidates: list[tuple[int, str, object]] = []
+        cand_states: list[list[str]] = []      # trace-only, index-parallel
+        cand_windows: list[int] = []
         for i in range(count):
             try:
                 app = be.child(desktop, i)
-                if not _app_matches(wanted, be.name(app)):
+                bus_name = be.name(app) or ""
+                if not _app_matches(wanted, bus_name):
                     continue
-                if be.child_count(app) == 0:      # ghost app: nothing to do
+                windows = be.child_count(app)
+                if windows == 0:                    # ghost app: nothing to do
                     continue
-                candidates.append((_rank(be, app), app))
+                candidates.append((_rank(be, app), bus_name, app))
+                if trace is not None:
+                    # The states the ranking actually saw: the app node's own
+                    # plus its windows' (Qt puts ACTIVE on the window, not on
+                    # the app), so a captured "active-state" reason is always
+                    # backed by a visible `active` in this list.
+                    mine = set(_states(be, app))
+                    try:
+                        for w in range(windows):
+                            mine |= _states(be, be.child(app, w))
+                    except Exception:
+                        pass
+                    cand_states.append(sorted(mine))
+                    cand_windows.append(windows)
             except Exception as e:
                 _log(f"app {i} unreadable ({e.__class__.__name__}: {e})")
                 continue
-        best = max((score for score, _ in candidates), default=0)
+        best = max((score for score, _, _ in candidates), default=0)
         # Ranking is per-utterance, never cached: focus moves between words.
-        chosen = [app for score, app in candidates
-                  if score == best] if best else [app for _, app in candidates]
+        chosen = [app for score, _, app in candidates if score == best]
 
         deadline = time.monotonic() + self._budget_s
         cap = self._cap
         out: list[UINode] = []
+        walked_total = 0
+        truncated = False
+        picked_frame = ""
         for app in chosen:
             try:
-                nodes, walked = self._collect(be, app, cap, deadline)
+                nodes, walked, cut, frame = self._collect(
+                    be, app, cap, deadline, states=trace is not None)
+                picked_frame = picked_frame or frame
                 if walked <= THIN_TREE_NODES:
                     # Chromium/Electron: the tree exists but is empty until
                     # poked (bench/results/atspi.md:30-33). Once, never twice.
@@ -804,34 +905,60 @@ class AtspiHub:
                     # Bound per utterance: one walk + one wait + one walk.
                     self._poke(be, app)
                     self._sleeper(WAKE_POKE_S)
-                    nodes2, _ = self._collect(
-                        be, app, cap, time.monotonic() + self._budget_s)
-                    nodes = nodes2
+                    nodes2, _, cut2, frame2 = self._collect(
+                        be, app, cap, time.monotonic() + self._budget_s,
+                        states=trace is not None)
+                    nodes, cut = nodes2, cut or cut2
+                    picked_frame = picked_frame or frame2
                 out += nodes
+                walked_total += walked
+                truncated = truncated or cut
                 cap = max(0, cap - walked)
             except Exception as e:
                 _log(f"app unreadable ({e.__class__.__name__}: {e})")
                 continue
             if cap == 0 or time.monotonic() >= deadline:
+                truncated = True          # more same-named windows left
                 break
+        if trace is not None:
+            walked_apps = {id(app) for app in chosen}
+            trace["identity"] = app_name
+            trace["candidates"] = [
+                {"name": name, "windows": cand_windows[k],
+                 "states": cand_states[k], "picked": id(app) in walked_apps,
+                 "reason": _pick_reason(len(candidates), best, score)}
+                for k, (score, name, app) in enumerate(candidates)]
+            trace["picked_frame"] = picked_frame
+            trace["walked"] = walked_total
+            trace["nodes"] = [dump_line(n) for n in out]
+            trace["truncated"] = truncated
+            trace["ms"] = int((time.monotonic() - t0) * 1000)
         return out
 
-    def _collect(self, be, app, cap: int, deadline: float
-                 ) -> tuple[list[UINode], int]:
+    def _collect(self, be, app, cap: int, deadline: float, *, states: bool
+                 ) -> tuple[list[UINode], int, bool, str]:
         """Iterative walk of one app subtree (no recursion, so a 3000-node
         tree never touches the stack). Read-only: nothing is fired here.
 
-        The app's own children are its windows: an active/focused one is
-        pushed so it is walked FIRST, and its breadcrumb segment carries the
-        window title (`frame:Dolphin`), so an element that does come from a
-        background window is legible in a report instead of anonymous."""
+        Returns `(nodes, walked, truncated, frame)`. The app's own children
+        are its windows: an active/focused one is pushed so it is walked
+        FIRST, and every element carries that window's descriptor
+        `frame` = "title|active,showing" — in the breadcrumb (`frame:Dolphin`)
+        so a report says WHERE an element lives, and on the node itself for
+        the debug dump. `truncated` means nodes were still unvisited when the
+        cap or the deadline stopped the walk. `states` adds one state query
+        per element and is set only by a traced walk."""
         nodes: list[UINode] = []
         walked = 0
-        stack: list[tuple[object, str]] = [(app, "")]
+        truncated = False
+        app_name = (be.name(app) or "").strip()
+        first_frame = active_frame = ""
+        stack: list[tuple[object, str, str]] = [(app, "", "")]
         while stack:
             if walked >= cap or time.monotonic() >= deadline:
+                truncated = True                      # nodes left unvisited
                 break
-            n, path = stack.pop()
+            n, path, frame = stack.pop()
             try:
                 role = be.role(n)
             except Exception:
@@ -839,7 +966,14 @@ class AtspiHub:
             walked += 1
             label = role
             if role == "frame":
-                title = (be.name(n) or "").strip()[:48]
+                if not frame:                 # a frame below the window level
+                    title = (be.name(n) or "").strip()[:48]
+                    frame = f"{title}|{','.join(sorted(_states(be, n)))}"
+                first_frame = first_frame or frame
+                if not active_frame and (set(frame.partition("|")[2]
+                                             .split(",")) & ACTIVE_STATES):
+                    active_frame = frame
+                title = frame.partition("|")[0]
                 label = f"frame:{title}" if title else role
             here = f"{path}/{label}" if path else label
             if role in INTERACTIVE_ROLES:
@@ -849,7 +983,9 @@ class AtspiHub:
                     nodes.append(UINode(name=name, role=role,
                                         actions=actions,
                                         path="/".join(here.split("/")[-3:]),
-                                        node=n))
+                                        node=n, app=app_name, frame=frame,
+                                        states=tuple(sorted(_states(be, n)))
+                                               if states else ()))
             try:
                 children = be.child_count(n)
             except Exception:
@@ -859,19 +995,22 @@ class AtspiHub:
                 for i in range(children):
                     try:
                         window = be.child(n, i)
-                        ranked.append((window, _states(be, window)))
+                        win_states = _states(be, window)
+                        title = (be.name(window) or "").strip()[:48]
+                        ranked.append((window, win_states,
+                                       f"{title}|{','.join(sorted(win_states))}"))
                     except Exception:
                         continue
-                ranked.sort(key=lambda pair: bool(pair[1] & ACTIVE_STATES))
-                for window, _ in ranked:      # LIFO: weakest pushed first
-                    stack.append((window, here))
+                ranked.sort(key=lambda row: bool(row[1] & ACTIVE_STATES))
+                for window, _, descriptor in ranked:   # LIFO: weakest pushed 1st
+                    stack.append((window, here, descriptor))
                 continue
             for i in range(children):
                 try:
-                    stack.append((be.child(n, i), here))
+                    stack.append((be.child(n, i), here, frame))
                 except Exception:
                     continue
-        return nodes, walked
+        return nodes, walked, truncated, (active_frame or first_frame)
 
     def _poke(self, be, app) -> None:
         """GetAttributes on each of the app's frames: the call Chromium

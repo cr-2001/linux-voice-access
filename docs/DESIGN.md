@@ -388,3 +388,14 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   `bench/bench_atspi_resolve.py` for the host replay.
   Live-host proof (GTK/Qt/Firefox) is the owner's remaining step; the
   Selection-interface list rows stay VS-25.
+- 2026-11-28: VS-24 debug trace (owner ruling: an atspi decision must be
+  reconstructable from the opt-in capture, not from a bench run) — every
+  named-activation command now writes one whitelisted `atspi` event and one
+  `atspi-<sid>-<g>.jsonl` node dump (probe `--dump-nodes` schema, so it
+  replays in `bench/bench_atspi_resolve.py`) into the same session directory:
+  bus candidates with their states and the window pick reason, the picked
+  frame, the resolution ladder run, the verdict and the fired action.
+  `atspi.interactive`/`resolve` and the executor take a `trace` dict (pure
+  data, no logging, results pinned identical with and without it); `DebugLog`
+  gained `write_text()`, sessionless-safe like `event()`. Debug mode off
+  writes nothing and the production stderr lines are unchanged.

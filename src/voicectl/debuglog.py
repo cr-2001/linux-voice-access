@@ -6,7 +6,10 @@ Privacy: the default is off, and off is a total no-op (AGENTS.md §Non-negotiabl
 run: the bytes the pipeline actually saw are written under one session
 directory so a later analysis pass can line up what the detector fired on with
 what the engine heard. Transcript bytes appear only in ``events.jsonl`` — that
-file is the single place text is ever written, and it is written only here.
+file is the single place anything the speaker said is ever written, and it is
+written only here. The one other file a session writes (VS-24's
+``atspi-<sid>-<g>.jsonl`` node dump) holds the application's own element names
+and paths, never transcript text.
 
 This module only WRITES; nothing is read back — the analyzer that reads these
 files is separate code. The layout below is the contract between the two, and
@@ -16,6 +19,8 @@ it is fixed:
       chunk-000.wav, chunk-001.wav ...    continuous capture, 16 kHz mono s16le
       seg-g3.wav                          exact samples handed to transcribe()
       events.jsonl                        one JSON object per line, flushed each line
+      atspi-s3-g7.jsonl                   one named-activation command's tree (VS-24):
+                                          probe --dump-nodes lines, element names only
     <root>/orphan-events.jsonl            same line shape, the press-time events
 
 ``orphan-events.jsonl`` exists because the daemon's press decision happens
@@ -89,6 +94,22 @@ EVENTS: dict[str, tuple[str, ...]] = {
     # kwin activeEffects list or the probe failure) — no audio, no transcript
     "deliver": ("sid", "g", "route", "cmd", "action", "target", "app", "error",
                 "overview"),
+    # named activation (VS-24, owner ruling 2026-11-28: the window choice and
+    # the name resolution must be checkable from events.jsonl alone, not from
+    # a bench run). app is the focused identity as deliver read it; query is
+    # the normalized argument phrase the resolver received — the debug surface
+    # that already records transcribe.text, so nothing reaches the journal or
+    # stderr that was not there before; verdict is ONE (the route ended with an
+    # answer and fired nothing: a focus, or a listing) | AMBIG | NONE | FIRED |
+    # REFUSED (the destructive-name blocklist) | ERROR; nodes is the elements
+    # the resolver could see, walked the nodes the walk touched, ms the walk
+    # time, truncated whether the node cap or the time budget cut it; file is
+    # the per-command node dump (atspi-<sid>-<g>.jsonl) whose lines are the
+    # bench/probe_atspi.py --dump-nodes schema, so the tree this decision was
+    # made from replays in bench/bench_atspi_resolve.py; detail is the outcome
+    # in the app's own element names.
+    "atspi": ("sid", "g", "app", "query", "verdict", "nodes", "walked",
+              "ms", "truncated", "file", "detail"),
     # screen-lock guard (VS-13): one line per refusal, so a vanished utterance is
     # explainable from events.jsonl alone. action: "refuse" (a press that never
     # opened a session), "abort" (a live session torn down mid-session),
@@ -234,6 +255,9 @@ class DebugLog:
         # write fails, so a dead filesystem costs one warning, not one per
         # press.
         self._orphans = None
+        # write_text() failure already reported? One stderr line per run, the
+        # same courtesy the orphan handle gives a dead filesystem.
+        self._text_warned = False
         # Ambient fields merged into every event before explicit fields
         # (daemon.py sets {"sid","g"} around a deliver call, the only seam
         # where the segment context is not a local). Cleared by the owner.
@@ -334,6 +358,32 @@ class DebugLog:
         w.write(pcm)
         w.close()
         self.segments += 1
+        return name
+
+    # --- extra capture files ----------------------------------------------
+
+    def write_text(self, name: str, text: str) -> str | None:
+        """Write one text file into the open session directory and return
+        `name` — the value a `file` field carries. None when there is nowhere
+        to put it: disabled, or no session open, which is the same sessionless
+        drop ``event()`` does.
+
+        The per-command AT-SPI node dump (VS-24) is its user, so the decision
+        (one event line) and the tree it was made from (the dump) sit in one
+        directory. Never raises: a debug file that cannot be written must not
+        cost the owner their command, so an OSError is reported once per run
+        on stderr and every later write is skipped quietly."""
+        if not self.enabled or self.dir is None:
+            return None
+        try:
+            (self.dir / name).write_text(text, encoding="utf-8")
+        except OSError as e:
+            if not self._text_warned:
+                self._text_warned = True
+                print(f"voicectl.debuglog: cannot write {name} to "
+                      f"{self.dir / name} ({e.__class__.__name__}: {e}) "
+                      "— capture files skipped", file=sys.stderr)
+            return None
         return name
 
     # --- events -----------------------------------------------------------

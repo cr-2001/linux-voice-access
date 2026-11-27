@@ -30,7 +30,11 @@ Proven:
      copy, unused deliver fields omitted,
   8. contract enforcement: an unknown event name or field raises ValueError,
   9. close_session(): state reset, idempotent, calls after close ignored,
-     reopen works, and same-second sessions get the -2/-3 dir suffix.
+     reopen works, and same-second sessions get the -2/-3 dir suffix,
+ 10. write_text(): the VS-24 node dump lands beside events.jsonl and returns
+     its name; with no session open, or disabled, it drops to None exactly
+     like event() — no stray file, no raise — and the "atspi" event's
+     contract is enforced like every other.
 """
 from __future__ import annotations
 
@@ -533,9 +537,55 @@ def t_close_and_reopen():
           wav_info(root / stamps[-1] / "chunk-000.wav")[4] == 32)
 
 
+# --- 9. the atspi event and the extra capture file (VS-24) ---------------------
+
+def t_atspi_event_and_write_text():
+    """Named activation records one event line plus one node-dump file per
+    command. The file writer behaves exactly like `event()`: sessionless or
+    disabled means dropped, never raised, never a stray file."""
+    root = Path(tempfile.mkdtemp())
+    dlog = new_log(root)
+    sid = dlog.open_session("toggle", True, {})
+    dlog.context = {"sid": sid, "g": 3}
+    check("write_text in an open session writes beside events.jsonl",
+          dlog.write_text("atspi-s1-g3.jsonl", '{"kind": "atspi-dump"}\n')
+          == "atspi-s1-g3.jsonl"
+          and (dlog.dir / "atspi-s1-g3.jsonl").is_file())
+    check("and returns what it stored for the event's file field",
+          (dlog.dir / "atspi-s1-g3.jsonl").read_text()
+          == '{"kind": "atspi-dump"}\n')
+    dlog.event("atspi", app="konsole", query="new tab", verdict="FIRED",
+               nodes=41, walked=612, ms=28, truncated=False,
+               file="atspi-s1-g3.jsonl",
+               detail="New Tab (push button @ frame:Konsole/tool bar)")
+    dlog.close_session()
+    d = next(p for p in root.iterdir() if p.is_dir())
+    ev = [e for e in read_events(d / "events.jsonl") if e["ev"] == "atspi"]
+    check("the atspi event lands with its contract fields",
+          len(ev) == 1 and {"app", "query", "verdict", "nodes", "walked", "ms",
+                            "truncated", "file", "detail"} <= set(ev[0]))
+    check("sid/g arrive from the ambient context like every deliver event",
+          ev[0]["sid"] == sid and ev[0]["g"] == 3)
+    check("an unknown atspi field is refused at the call site",
+          "candidate" in err_msg(dlog.event, "atspi", app="konsole",
+                                 candidate="konsole"))
+
+    check("write_text with no session open returns None and writes nothing",
+          dlog.write_text("atspi-s9-g9.jsonl", "{}\n") is None
+          and not any(p.name.startswith("atspi-") for p in root.iterdir()))
+    check("so does a disabled log, without touching the filesystem",
+          dbg.DebugLog(root=root, enabled=False).write_text(
+              "atspi-s1-g1.jsonl", "{}\n") is None
+          and not any(p.name.startswith("atspi-") for p in root.iterdir()))
+    orphan_free = not (root / "orphan-events.jsonl").exists() or \
+        "atspi" not in (root / "orphan-events.jsonl").read_text()
+    check("a sessionless atspi event is dropped like any stale one",
+          orphan_free)
+
+
 for t in (t_disabled_noop, t_dir_only_on_open, t_resolve_root, t_rotation,
           t_abandoned_chunk, t_segment_file, t_events, t_contract_typos,
-          t_close_and_reopen):
+          t_atspi_event_and_write_text, t_close_and_reopen):
     print(f"--- {t.__name__}")
     t()
 

@@ -176,7 +176,7 @@ def available(action: str, finder=shutil.which, *,
 def run(cmd, app_class: str | None,
         runner=subprocess.run, finder=shutil.which, *,
         backend: str = "xdotool", keyboard=None,
-        arg: str | None = None, hub=None) -> None:
+        arg: str | None = None, hub=None, trace: dict | None = None) -> None:
     """Execute one routed command against the focused app's WM_CLASS class
     (lower-cased, or None). Raises RuntimeError when the tool is missing,
     vanished or exits nonzero — naming the tool, the target (config, safe to
@@ -189,9 +189,11 @@ def run(cmd, app_class: str | None,
 
     arg/hub belong to `atspi` (VS-24): `arg` is the spoken name of the
     element (`click save as` -> "save as"), `hub` the AtspiHub to walk — the
-    startup singleton when it is not given. Every atspi outcome that is not
-    an activation is a raise with the sentence to say back to the owner, so
-    the router's loud-and-consumed rule covers this lane for free."""
+    startup singleton when it is not given, `trace` the debug capture's dict
+    for the same lane (debuglog "atspi" event; ignored by every other action).
+    Every atspi outcome that is not an activation is a raise with the sentence
+    to say back to the owner, so the router's loud-and-consumed rule covers
+    this lane for free."""
     action = cmd.action
     if action not in ACTIONS:
         raise ValueError(f"unknown action {action!r} (known: {', '.join(ACTIONS)})")
@@ -199,7 +201,8 @@ def run(cmd, app_class: str | None,
     target = chord_for_app(app_class, cmd.target, cmd.in_)
 
     if action == "atspi":
-        _run_atspi(hub if hub is not None else _HUB, target, app_class, arg)
+        _run_atspi(hub if hub is not None else _HUB, target, app_class, arg,
+                   trace)
         return
     if action == "keys" and backend == "uinput":
         # The per-app override resolved above applies identically on both
@@ -261,7 +264,7 @@ _ATSPI_SUBS = ("click", "focus", "list")
 
 
 def _run_atspi(hub, sub: str, app_class: str | None,
-               arg: str | None) -> None:
+               arg: str | None, trace: dict | None = None) -> None:
     """`click <name>` / `focus on <name>` / `what can I click`, on the focused
     app's accessibility tree.
 
@@ -271,27 +274,41 @@ def _run_atspi(hub, sub: str, app_class: str | None,
     that is what makes a VS-24 failure loud and consumed in deliver
     (daemon.py): a command that matched never becomes dictated prose. The
     blocklist lives in atspi.py and raises DestructiveActionError, which
-    propagates through here untouched: refusing is loud too."""
+    propagates through here untouched: refusing is loud too.
+
+    `trace` is the debug capture's dict (daemon.py), filled on the way out of
+    EVERY branch, including the raising ones, so events.jsonl alone explains a
+    failed click: "verdict" ONE|AMBIG|NONE|FIRED|REFUSED|ERROR, "detail" in
+    the app's own words, plus "action"/"action_index" when something fired.
+    The hub's walk and the resolver write their halves of the same dict. With
+    trace=None nothing is built and every line below behaves byte-identically
+    to the non-debug run."""
     if hub is None:
         raise RuntimeError("atspi action but no hub wired — daemon bug "
                            "(executors.set_hub at startup)")
     reason = hub.reason
     if reason:
+        _trace(trace, verdict="ERROR", detail=reason)
         raise RuntimeError(f"atspi: {reason}")
     if sub not in _ATSPI_SUBS:
         raise ValueError(f"atspi target {sub!r} must be one of "
                          f"{'|'.join(_ATSPI_SUBS)} — map validation should "
                          "have rejected it")
     app = app_class or "<no focused app>"
-    nodes = hub.interactive(app_class)
+    nodes = hub.interactive(app_class, trace=trace)
 
     if sub == "list":
         lines, total = hub.describe(nodes, limit=_LIST_LIMIT)
         if not lines:
+            _trace(trace, verdict="NONE",
+                   detail=f"nothing clickable for {app} (tree empty or absent)")
             raise RuntimeError(
                 f"atspi: nothing clickable for {app} — either it is not on "
                 "the accessibility bus or its tree is empty "
                 "(bench/ATSPI-PROBE.md §1)")
+        # `what can I click` resolves nothing, so its verdict is ONE in the
+        # contract's sense: the route ended with an answer and fired nothing.
+        _trace(trace, verdict="ONE", detail=f"listed {len(lines)} of {total}")
         shown = str(len(lines)) + (f" of {total}" if total > len(lines) else "")
         print(f"{_PREFIX}{shown} clickable in {app} — say \"click <name>\":",
               file=sys.stderr)
@@ -300,28 +317,84 @@ def _run_atspi(hub, sub: str, app_class: str | None,
         return
 
     if not arg:
+        _trace(trace, verdict="NONE", detail=f"{sub} reached without a name")
         raise RuntimeError(f'atspi {sub} needs a name — say e.g. "{sub} ok"')
-    matches = atspi.resolve(nodes, arg, hub.aliases)
+    matches = atspi.resolve(nodes, arg, hub.aliases, trace=trace)
     # No message here quotes the spoken name — it is transcript content, and
     # these lines land in the journal (AGENTS.md #3). The candidates, which
     # are the app's own element names, carry the whole diagnostic.
     if not matches:
+        _trace(trace, verdict="NONE",
+               detail=f"no clickable element in {app} matched")
         raise RuntimeError(f'atspi: nothing clickable in {app} matches that '
                            'name — say "what can I click"')
     if len(matches) > 1:
         options = "; ".join(f"{m.name or '<unnamed>'} ({m.role} @ {m.path})"
                             for m in matches[:_AMBIGUITY_SHOWN])
+        _trace(trace, verdict="AMBIG", detail=f"{len(matches)} candidates")
         raise RuntimeError(f"atspi: that name is ambiguous "
                            f"({len(matches)}): {options} — name it more "
                            "precisely")
     node = matches[0]
     if sub == "focus":
         if not hub.focus(node):
+            _trace(trace, verdict="ERROR",
+                   detail=f"{node.name!r} ({node.role}) exposes no focus path")
             raise RuntimeError(f"atspi: {node.name!r} ({node.role}) exposes no "
                                "way to focus it")
+        _trace(trace, verdict="ONE",
+               detail=f"focused {node.name!r} ({node.role} @ {node.path})")
         print(f"{_PREFIX}focus -> {node.name!r} ({node.role})",
               file=sys.stderr)
         return
-    fired = hub.activate(node, verb="click")
+    try:
+        fired = hub.activate(node, verb="click")
+    except atspi.DestructiveActionError:
+        word = _blocked_word(hub, node)
+        _trace(trace, verdict="REFUSED",
+               detail=f"blocklist word {word!r} on {node.name!r}"
+                      if word else f"destructive name {node.name!r}")
+        raise
+    _trace(trace, verdict="FIRED",
+           detail=f"{node.name!r} ({node.role} @ {node.path})",
+           action=fired, action_index=_action_index(node, fired))
     print(f"{_PREFIX}clicked {node.name!r} ({node.role}) via {fired} "
           f"[{node.path}]", file=sys.stderr)
+
+
+def _trace(trace: dict | None, **fields) -> None:
+    """Fill the debug trace when one is open; with None this is a no-op, which
+    is what keeps the production path free of any capture work."""
+    if trace is not None:
+        trace.update(fields)
+
+
+def _action_index(node, fired: str) -> int | None:
+    """Which of the element's own action names was fired (the index the AT-SPI
+    Action interface received), None when the name is not one of them — the
+    hub fires an action it read from the node, so None means a hub bug."""
+    for i, name in enumerate(node.actions):
+        if name.lower() == (fired or "").lower():
+            return i
+    return None
+
+
+def _blocked_word(hub, node) -> str:
+    """The blocklist word that refused this node, searched in the element name
+    first and then in its action names ("" when the hub exposes no pattern,
+    which is what a test seam looks like). Element and action names are the
+    app's words, never the speaker's, so quoting one is allowed."""
+    fn = getattr(hub, "dangerous", None)
+    if fn is None:
+        return ""
+    try:
+        pattern = fn()
+    except Exception:
+        return ""
+    if pattern is None:
+        return ""
+    for text in (node.name or "", *node.actions):
+        m = pattern.search(text)
+        if m:
+            return m.group(0)
+    return ""

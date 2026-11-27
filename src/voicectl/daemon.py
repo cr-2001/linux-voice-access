@@ -61,6 +61,7 @@ is left running, and systemd reads a SIGTERM stop as clean.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import queue
 import signal
@@ -1475,6 +1476,56 @@ def _opens_new_console(cmd: Command) -> bool:
     return (cmd.action, cmd.target) == _CONSOLE_LAUNCH
 
 
+def _atspi_capture(dbg, trace: dict, app: str | None,
+                   error: str | None = None) -> None:
+    """Land one named-activation command in the debug capture (VS-24, owner
+    ruling 2026-11-28: the whole decision must be reconstructable from the
+    capture, not from a bench run). Called only when debug mode is on, with
+    the dict `executors._run_atspi` filled.
+
+    Two artifacts, one directory. `atspi-<sid>-<g>.jsonl`: a header line with
+    what the walk saw (the bus applications that matched the focused identity,
+    their states, which one won and why, the window that was picked) and what
+    the resolver did (query, normalization, alias, rung, matches), then one
+    line per interactive element in the `bench/probe_atspi.py --dump-nodes`
+    schema — so the very tree this decision was made from replays through
+    `bench/bench_atspi_resolve.py`. And one `atspi` event line: the counts,
+    the verdict, and the file name. A dump write that fails leaves `file` out
+    of the event; the line itself still lands (`DebugLog.write_text` never
+    raises). Element names are the app's words; the argument is transcript
+    content and stays on the debug surface, never in the journal."""
+    nodes = trace.get("nodes") or []
+    resolution = {k: trace[k] for k in ("query", "normalized", "alias", "rung",
+                                        "role_filter", "matches")
+                  if k in trace}
+    verdict = trace.get("verdict") or "ERROR"
+    detail = trace.get("detail") or (error or "no outcome recorded")
+    sid = dbg.context.get("sid") or dbg.sid or "s0"
+    g = dbg.context.get("g", "-")
+    header = {"kind": "atspi-dump", "identity": trace.get("identity"),
+              "app": app, "candidates": trace.get("candidates", []),
+              "picked_frame": trace.get("picked_frame", ""),
+              "walked": trace.get("walked", 0), "nodes": len(nodes),
+              "truncated": trace.get("truncated", False),
+              "ms": trace.get("ms", 0), "resolution": resolution,
+              "verdict": verdict, "detail": detail}
+    for key in ("action", "action_index"):
+        if key in trace:
+            header[key] = trace[key]
+    if error:
+        header["error"] = error
+    lines = [json.dumps(header, default=str)]
+    lines += [json.dumps(n, default=str) for n in nodes]
+    name = dbg.write_text(f"atspi-{sid}-{g}.jsonl", "\n".join(lines) + "\n")
+    fields = {"app": app, "query": resolution.get("normalized"),
+              "verdict": verdict, "nodes": len(nodes),
+              "walked": trace.get("walked", 0), "ms": trace.get("ms", 0),
+              "truncated": trace.get("truncated", False), "detail": detail}
+    if name:
+        fields["file"] = name
+    dbg.event("atspi", **fields)
+
+
 def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                  paste_keys_by_class: dict[str, str],
                  dbg: DebugLog | None = None,
@@ -1621,17 +1672,28 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
         # The argument never reaches a log line or an event: it is transcript
         # content (AGENTS.md #3), while cmd.raw/target are reviewed map
         # config. What got fired is reported by the executor, in element
-        # names — the app's words, not the speaker's.
+        # names — the app's words, not the speaker's. Debug mode is the one
+        # surface the owner asked to be able to reconstruct an atspi decision
+        # from (ruling 2026-11-28), so the atspi lane alone gets a trace dict,
+        # which becomes one event plus one node dump when the command ends.
+        trace: dict | None = None
+        if dbg.enabled and cmd.action == "atspi":
+            trace = {}
         try:
             executors.run(cmd, app, backend=backend, keyboard=keyboard,
-                          arg=arg)
+                          arg=arg, trace=trace)
         except Exception as e:  # RuntimeError/ValueError from the executors
+            if trace is not None:
+                _atspi_capture(dbg, trace, app,
+                               error=f"{e.__class__.__name__}: {e}")
             dbg.event("deliver", route="command", cmd=cmd.raw, action=cmd.action,
                       target=target, app=app,
                       error=f"{e.__class__.__name__}: {e}")
             print(f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} "
                   f"FAILED: {e.__class__.__name__}: {e}", file=sys.stderr)
             return
+        if trace is not None:
+            _atspi_capture(dbg, trace, app)
         dbg.event("deliver", route="command", cmd=cmd.raw, action=cmd.action,
                   target=target, app=app)
         print(f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} {target}"

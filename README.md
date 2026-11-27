@@ -341,8 +341,13 @@ a stderr-only backend and there is nothing to click.
   rotated every `[debug].chunk_s` seconds; `seg-gN.wav` files holding the
   exact audio handed to the engine; and `events.jsonl` with when the VAD
   triggered and ended (global sample offsets), what was emitted, and each
-  transcription's latency/text and delivery route. That is the corpus for
-  "it never heard my first word":
+  transcription's latency/text and delivery route — plus, for a named-activation
+  command, one `atspi` line (the bus applications that matched the focused
+  window, their states and which one won, the walked/considered counts, the
+  verdict, the argument the resolver received) next to `atspi-<sid>-<g>.jsonl`,
+  the full tree that decision was made from, in the `bench/probe_atspi.py
+  --dump-nodes` schema so it replays in `bench/bench_atspi_resolve.py`. That
+  is the corpus for "it never heard my first word":
   `.venv/bin/python -m voicectl.debuganalyze debug-captures/session-<ts>`
   ranks sustained loud windows that carry **no** VAD event as CANDIDATE
   missed-speech clues with exact slice coordinates — a quiet room makes

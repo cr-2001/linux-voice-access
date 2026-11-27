@@ -21,13 +21,21 @@ display, a bus or a native library; the shipped map is loaded as-is.
      fires, anything else raises so deliver stays loud-and-consumed;
   5. deliver: a prefix hit consumes the utterance (never a paste), a miss
      still dictates, and a static phrase outranks a verb prefix;
-  6. import purity with DISPLAY unset (no gi, no pyatspi, no bus).
+  6. the debug trace (owner ruling 2026-11-28): the bus candidates with their
+     states and the window's pick reason, the picked window, the elements in
+     the probe's dump schema, the ladder rung and alias, every verdict the
+     executor can reach — and identical answers with and without a trace;
+     plus the real DebugLog capture: one "atspi" event and one node-dump file
+     per command, nothing at all when debug mode is off;
+  7. import purity with DISPLAY unset (no gi, no pyatspi, no bus).
 """
 from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -408,7 +416,8 @@ def t_wake_poke():
     slept: list[float] = []
     h._sleeper = slept.append
     check("a thin tree is empty before the poke",
-          [n.name for n in h._collect(be, be.apps[0], 100, 1e9)[0]] == [])
+          [n.name for n in h._collect(be, be.apps[0], 100, 1e9, states=False)[0]]
+          == [])
     nodes = h.interactive("firefox")
     check("the poke + one re-walk finds the Chromium tree",
           [n.name for n in nodes] == ["Reload"])
@@ -626,8 +635,13 @@ class FakeHub:
         self.focused: list[str] = []
         self.walked: list[str | None] = []
 
-    def interactive(self, app_name):
+    def interactive(self, app_name, trace=None):
         self.walked.append(app_name)
+        if trace is not None:      # the real hub fills this; the seam fills
+            trace.update({"identity": app_name, "candidates": [],  # enough of
+                          "picked_frame": "", "walked": len(self.nodes),      # it for
+                          "nodes": [atspi.dump_line(n) for n in self.nodes],  # deliver
+                          "truncated": False, "ms": 1})
         return list(self.nodes)
 
     def activate(self, node, verb=None):
@@ -647,11 +661,13 @@ def Cmd(action="atspi", target="click", in_=None):
                                  in_=in_ or {}, say=target, raw=target)
 
 
-def run_atspi(target, arg, hub, app_class="konsole") -> str:
+def run_atspi(target, arg, hub, app_class="konsole",
+              trace: dict | None = None) -> str:
     """One executor call, returning its stderr log."""
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
-        executors.run(Cmd(target=target), app_class, arg=arg, hub=hub)
+        executors.run(Cmd(target=target), app_class, arg=arg, hub=hub,
+                      trace=trace)
     return err.getvalue()
 
 
@@ -721,32 +737,38 @@ DELIVER_MAP = CommandMap(path=Path("/test/commands.toml"), sha256="x",
 
 class Seams:
     """The make_deliver seams, recorded and restored (test_commands.py's
-    pattern) plus the executors hub singleton."""
+    pattern) plus the executors hub singleton. real_run=True leaves
+    executors.run alone, so the utterance goes through the REAL executor into
+    the fake hub — which is what a debug-capture check needs, because the
+    trace dict is the executor's to fill."""
 
-    def __init__(self, hub):
+    def __init__(self, hub, real_run: bool = False):
         self.pastes: list[str] = []
         self.runs: list[tuple] = []
         self.hub = hub
+        self.real_run = real_run
         self._saved: dict = {}
 
     def __enter__(self):
         for mod, name in ((daemon, "paste_text"),
                           (daemon, "focused_window_class"),
                           (daemon, "overview_active"),
-                          (daemon, "text_probe_status"),
-                          (executors, "run")):
+                          (daemon, "text_probe_status")):
             self._saved[(mod, name)] = getattr(mod, name)
         daemon.paste_text = lambda text, **kw: self.pastes.append(text)
         daemon.overview_active = lambda: False
         daemon.text_probe_status = lambda: "test"
         daemon.focused_window_class = lambda: "konsole"
+        if not self.real_run:
+            self._saved[(executors, "run")] = executors.run
 
-        def run(cmd, app_class, **kw):
-            self.runs.append((cmd.raw, app_class, kw.get("arg")))
-            if cmd.raw == "click" and getattr(self, "raise_on_click", False):
-                raise RuntimeError("atspi: nothing clickable in konsole "
-                                   "matches that name")
-        executors.run = run
+            def run(cmd, app_class, **kw):
+                self.runs.append((cmd.raw, app_class, kw.get("arg")))
+                if cmd.raw == "click" and getattr(self, "raise_on_click",
+                                                  False):
+                    raise RuntimeError("atspi: nothing clickable in konsole "
+                                       "matches that name")
+            executors.run = run
         self._saved_hub = executors.get_hub()
         executors.set_hub(self.hub)
         return self
@@ -798,7 +820,289 @@ def t_deliver_routing():
           s.pastes == ["clicky thing"] and not s.runs)
 
 
-# --- 6. import purity ---------------------------------------------------------
+# --- 6. the debug trace: everything one command saw and decided ---------------
+
+def _win(title: str, states=(), label="New Tab") -> Node:
+    return Node(title, "frame", children=[Node(label, "push button",
+                                               ("Press",))],
+                states=states)
+
+
+class CountingBackend(FakeBackend):
+    """Counts the state queries a walk issues, to pin that only a traced walk
+    pays for the per-element ones."""
+
+    def __init__(self, apps):
+        super().__init__(apps)
+        self.state_calls = 0
+
+    def states(self, n):
+        self.state_calls += 1
+        return super().states(n)
+
+
+class RefusingHub(FakeHub):
+    """A hub whose activation the blocklist stops — the REFUSED branch, with
+    the real pattern so the recorded word is a real one."""
+
+    def activate(self, node, verb=None):
+        raise atspi.DestructiveActionError(node.name, "action 'Empty Trash'")
+
+    def dangerous(self):
+        return atspi.build_dangerous()
+
+
+def t_atspi_trace():
+    """The trace dict is what makes the owner's question ("why THAT window?")
+    answerable from the capture: bus candidates with states and a pick reason,
+    the picked window, the elements, the ladder rung — and it must never
+    change an answer."""
+    bg = app(_win("Background window"), name="konsole")
+    act = app(_win("Active window", ("active",)), name="konsole")
+    h, _ = hub_for(bg, act)
+    tr: dict = {}
+    nodes = h.interactive("konsole", trace=tr)
+    cand = tr["candidates"]
+    check("both same-named bus apps are listed, exactly one picked",
+          len(cand) == 2 and sum(c["picked"] for c in cand) == 1)
+    check("the pick reasons say why: active-state vs background",
+          sorted(c["reason"] for c in cand) == ["active-state", "background"])
+    check("the states that decided it are recorded",
+          any(c["states"] == ["active"] for c in cand)
+          and any(c["states"] == [] for c in cand))
+    check("each candidate carries its bus name and window count",
+          {c["name"] for c in cand} == {"konsole"}
+          and all(c["windows"] == 1 for c in cand))
+    check("the picked window is named with its states",
+          tr["picked_frame"].startswith("Active window|")
+          and "active" in tr["picked_frame"])
+    check("the node lines use the probe --dump-nodes schema",
+          {frozenset(d) for d in tr["nodes"]}
+          == {frozenset({"app", "frame", "name", "role", "actions", "states",
+                         "path"})}
+          and tr["nodes"][0]["frame"].startswith("Active window|"))
+    check("walked/nodes/ms/truncated describe the walk",
+          tr["walked"] >= len(nodes) and tr["nodes"]
+          and isinstance(tr["ms"], int) and tr["truncated"] is False)
+    check("identity is the focused name it was handed",
+          tr["identity"] == "konsole")
+    h, _ = hub_for(bg, act, backend_cls=NoStateBackend)
+    tr = {}
+    h.interactive("konsole", trace=tr)
+    check("a walk with no states to rank by says so for every candidate",
+          {c["reason"] for c in tr["candidates"]} == {"no-states-fallback"}
+          and all(c["picked"] for c in tr["candidates"]))
+    h, _ = hub_for(app(_win("Only"), name="konsole"))
+    tr = {}
+    h.interactive("konsole", trace=tr)
+    check("one app on the bus is reason 'only'",
+          [c["reason"] for c in tr["candidates"]] == ["only"])
+
+    def rtrace(query, nodes=TREE, aliases=atspi.BUILTIN_ALIASES):
+        tr: dict = {}
+        return tr, atspi.resolve(nodes, query, aliases, trace=tr)
+
+    tr, _ = rtrace("url bar", nodes=[ui("url bar", "entry")])
+    check("rung 1 (name equals the normalized query) recorded, no alias",
+          tr["rung"] == 1 and tr["alias"] is None)
+    tr, _ = rtrace("ok")
+    check("rung 2 (exact after normalize) recorded with the key",
+          tr["rung"] == 2 and tr["normalized"] == "ok" and tr["query"] == "ok")
+    tr, _ = rtrace("new t")
+    check("rung 3 (name prefix) recorded", tr["rung"] == 3)
+    tr, _ = rtrace("as save")
+    check("rung 4 (every word, any order) recorded", tr["rung"] == 4)
+    tr, _ = rtrace("serch and adress bar")
+    check("rung 5 (difflib slack) recorded", tr["rung"] == 5)
+    tr, out = rtrace("address bar", nodes=[ui("URL Bar", "entry")])
+    check("an alias records the canonical name it answered on",
+          tr["alias"] == "url bar" and tr["rung"] == 2
+          and out[0].name == "URL Bar")
+    tr, _ = rtrace("menu save")
+    check("a role word is recorded as the filter", tr["role_filter"] == "menu")
+    tr, out = rtrace("button")
+    check("a bare role word answers at rung 0 with the role recorded",
+          tr["rung"] == 0 and tr["role_filter"] == "button" and out)
+    tr, out = rtrace("zzz nonexistent widget")
+    check("a miss still records the query and says no rung answered",
+          tr["rung"] == 0 and tr["matches"] == [] and out == [])
+    many = [ui(f"Marker {i}", "push button", ("Press",), "tool bar")
+            for i in range(14)]
+    tr, out = rtrace("marker", nodes=many)
+    check("the trace keeps at most ten candidates",
+          len(tr["matches"]) == 10 and len(out) > 10
+          and set(tr["matches"][0]) == {"name", "role", "path"})
+
+    same = all(atspi.resolve(TREE, q, atspi.BUILTIN_ALIASES)
+               == atspi.resolve(TREE, q, atspi.BUILTIN_ALIASES, trace={})
+               for q in ("save", "new tab", "button", "address bar", "zzz", ""))
+    check("the ladder answers identically with and without a trace", same)
+    h, be = hub_for(app(_win("W", ("active",)), name="konsole"))
+    plain = [(n.name, n.role, n.path) for n in h.interactive("konsole")]
+    traced = [(n.name, n.role, n.path) for n in h.interactive("konsole",
+                                                              trace={})]
+    check("the walk answers identically with and without a trace",
+          plain == traced)
+    h, be = hub_for(app(_win("W", ("active",)), name="konsole"),
+                    backend_cls=CountingBackend)
+    h.interactive("konsole")
+    plain_calls = be.state_calls
+    be.state_calls = 0
+    h.interactive("konsole", trace={})
+    check("only a traced walk pays for the per-element state reads",
+          be.state_calls > plain_calls)
+
+    one = [ui("New Tab", "push button", ("Press",), "tool bar")]
+    tr = {}
+    log = run_atspi("click", "new tab", FakeHub(nodes=one), trace=tr)
+    check("a fired click records verdict, action and which action",
+          tr["verdict"] == "FIRED" and tr["action"] == "Press"
+          and tr["action_index"] == 0 and "New Tab" in tr["detail"])
+    tr = {}
+    raises_msg(RuntimeError, run_atspi, "click", "new tab", FakeHub(nodes=one),
+               trace=tr)
+    check("with no trace open the executor's stderr is unchanged",
+          run_atspi("click", "new tab", FakeHub(nodes=one)) == log)
+    two = [ui("Tab A", "page tab", path="notebook"),
+           ui("Tab B", "page tab", path="notebook")]
+    tr = {}
+    raises_msg(RuntimeError, run_atspi, "click", "tab", FakeHub(nodes=two),
+               trace=tr)
+    check("an ambiguous name records AMBIG with the count",
+          tr["verdict"] == "AMBIG" and tr["detail"] == "2 candidates"
+          and len(tr["matches"]) == 2)
+    tr = {}
+    raises_msg(RuntimeError, run_atspi, "click", "nope", FakeHub(nodes=one),
+               trace=tr)
+    check("a miss records NONE and quotes no spoken word",
+          tr["verdict"] == "NONE" and "nope" not in tr["detail"])
+    tr = {}
+    raises_msg(atspi.DestructiveActionError, run_atspi, "click", "empty trash",
+               RefusingHub(nodes=[ui("Empty Trash", "push button",
+                                     ("Empty Trash",))]), trace=tr)
+    check("a blocklist refusal records REFUSED with the matched word",
+          tr["verdict"] == "REFUSED" and "'Empty Trash'" in tr["detail"]
+          and "blocklist word" in tr["detail"])
+    tr = {}
+    raises_msg(RuntimeError, run_atspi, "click", "new tab",
+               FakeHub(nodes=one, reason="atspi: no client"), trace=tr)
+    check("an unavailable hub records ERROR with its reason",
+          tr["verdict"] == "ERROR" and "no client" in tr["detail"])
+    tr = {}
+    log = run_atspi("list", None, FakeHub(nodes=one, described=(["1) x"], 9)),
+                    trace=tr)
+    check("the listing route records ONE with what it listed",
+          tr["verdict"] == "ONE" and tr["detail"] == "listed 1 of 9")
+
+
+def t_debug_capture():
+    """The capture side: one debug session holds one event line per atspi
+    command plus the node dump it was decided from, and debug mode off leaves
+    no trace of either."""
+    tmp = Path(tempfile.mkdtemp(prefix="vs24-capture-"))
+    quiet = Path(tempfile.mkdtemp(prefix="vs24-quiet-"))
+    hub = FakeHub(nodes=[ui("New Tab", "push button", ("Press",), "tool bar")])
+    try:
+        dbg = daemon.DebugLog(root=tmp, enabled=True)
+        sid = dbg.open_session("toggle", True, {})
+        dbg.context = {"sid": sid, "g": 3}
+        err = io.StringIO()
+        with Seams(hub, real_run=True), contextlib.redirect_stderr(err):
+            daemon.make_deliver(DELIVER_MAP, 750, "ctrl+v", {},
+                                dbg)("click new tab")
+        dbg.close_session()
+        session = sorted(d for d in tmp.iterdir() if d.is_dir())[0]
+        events = [json.loads(x) for x in
+                  (session / "events.jsonl").read_text().splitlines()
+                  if x.strip()]
+        ev = [e for e in events if e["ev"] == "atspi"]
+        check("one atspi event per atspi command", len(ev) == 1)
+        check("the event carries every contract field",
+              {"app", "query", "verdict", "nodes", "walked", "ms", "truncated",
+               "file", "detail"} <= set(ev[0]))
+        check("the event reports the walk, the verdict and the argument",
+              ev[0]["app"] == "konsole" and ev[0]["verdict"] == "FIRED"
+              and ev[0]["nodes"] == 1 and ev[0]["query"] == "new tab"
+              and "New Tab" in ev[0]["detail"])
+        check("the node dump is named after the session and segment",
+              ev[0]["file"] == f"atspi-{sid}-3.jsonl"
+              and (session / ev[0]["file"]).is_file())
+        dump = [json.loads(x) for x in
+                (session / ev[0]["file"]).read_text().splitlines() if x.strip()]
+        check("the dump opens with the decision header",
+              dump[0]["kind"] == "atspi-dump"
+              and dump[0]["identity"] == "konsole"
+              and dump[0]["verdict"] == "FIRED"
+              and dump[0]["resolution"]["query"] == "new tab")
+        check("the dump's element lines are probe-schema lines",
+              {frozenset(d) for d in dump[1:]}
+              == {frozenset({"app", "frame", "name", "role", "actions",
+                             "states", "path"})}
+              and dump[1]["name"] == "New Tab")
+        check("the dump replays through the bench reader",
+              bench_load(session / ev[0]["file"]))
+        check("the command behaved the same with the capture on",
+              "clicked 'New Tab' (push button) via Press" in err.getvalue())
+
+        # A failing click lands in the same two artifacts, error included.
+        dbg2 = daemon.DebugLog(root=tmp, enabled=True)
+        dbg2.context = {"sid": (sid2 := dbg2.open_session("toggle", True, {})),
+                        "g": 4}
+        err = io.StringIO()
+        with Seams(hub, real_run=True), contextlib.redirect_stderr(err):
+            daemon.make_deliver(DELIVER_MAP, 750, "ctrl+v", {},
+                                dbg2)("click nope")
+        dbg2.close_session()
+        s2 = sorted(d for d in tmp.iterdir() if d.is_dir())[-1]
+        ev2 = [json.loads(x) for x in (s2 / "events.jsonl").read_text()
+               .splitlines() if x.strip() and json.loads(x)["ev"] == "atspi"]
+        check("a failed click is captured too, with its verdict",
+              len(ev2) == 1 and ev2[0]["verdict"] == "NONE"
+              and (s2 / ev2[0]["file"]).is_file()
+              and "RuntimeError" in json.loads(
+                  (s2 / ev2[0]["file"]).read_text().splitlines()[0])["error"])
+
+        # Debug off: the same utterance runs and leaves no file anywhere.
+        dbg3 = daemon.DebugLog(root=quiet, enabled=False)
+        err = io.StringIO()
+        with Seams(hub, real_run=True), contextlib.redirect_stderr(err):
+            daemon.make_deliver(DELIVER_MAP, 750, "ctrl+v", {},
+                                dbg3)("click new tab")
+        check("debug off writes nothing and still runs the command",
+              not any(quiet.iterdir())
+              and "clicked 'New Tab'" in err.getvalue())
+
+        # Debug on, a non-atspi command: no atspi event, no dump.
+        dbg4 = daemon.DebugLog(root=tmp, enabled=True)
+        dbg4.context = {"sid": dbg4.open_session("toggle", True, {}), "g": 5}
+        keys_map = CommandMap(path=Path("/t"), sha256="x", commands=(ENTER,))
+        err = io.StringIO()
+        with Seams(hub, real_run=True), contextlib.redirect_stderr(err):
+            daemon.make_deliver(keys_map, 750, "ctrl+v", {},
+                                dbg4)("press enter")
+        s4 = sorted(d for d in tmp.iterdir() if d.is_dir())[-1]
+        names = [json.loads(x)["ev"] for x in (s4 / "events.jsonl")
+                 .read_text().splitlines() if x.strip()]
+        check("a keys command writes no atspi event and no dump",
+              "atspi" not in names and not list(s4.glob("atspi-*")))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(quiet, ignore_errors=True)
+
+
+def bench_load(path: Path) -> bool:
+    """The capture file parses as a node dump for bench/bench_atspi_resolve.py
+    (the point of keeping the probe's schema). The app key comes from the
+    walked tree, which in this fixture is a synthetic one — so the check is
+    that the header was skipped and the element came back."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
+    from bench_atspi_resolve import load_dump     # noqa: E402 - seam test
+    apps = load_dump(path)
+    return (sum(len(v) for v in apps.values()) == 1
+            and any(n.name == "New Tab" for v in apps.values() for n in v))
+
+
+# --- 7. import purity ---------------------------------------------------------
 
 def t_backend_states():
     # Host truth 2026-11-28: pyatspi Accessible exposes getStates(), not
@@ -879,8 +1183,8 @@ for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_role_filter, t_app_matching, t_walk_bounds_and_roles,
              t_focused_window, t_wake_poke, t_action_choice, t_blocklist,
              t_focus, t_ensure_enabled, t_config, t_readiness,
-             t_executor_reports, t_deliver_routing, t_backend_states,
-             t_import_purity):
+             t_executor_reports, t_deliver_routing, t_atspi_trace,
+             t_debug_capture, t_backend_states, t_import_purity):
     print(f"--- {test.__name__}")
     test()
 

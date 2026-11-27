@@ -63,8 +63,11 @@ QUERIES = {
 
 
 def load_dump(path: Path) -> dict[str, list[UINode]]:
-    """JSONL (probe_atspi.py --dump-nodes) -> {app name: [UINode, ...]}.
-    `node` stays None: a replayed tree cannot be activated, only resolved."""
+    """JSONL (probe_atspi.py --dump-nodes, or a debug session's
+    atspi-<sid>-<g>.jsonl) -> {app name: [UINode, ...]}.
+    `node` stays None: a replayed tree cannot be activated, only resolved.
+    A daemon capture opens with one `"kind": "atspi-dump"` header line — that
+    is the decision the capture recorded, not an element, so it is skipped."""
     apps: dict[str, list[UINode]] = {}
     for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(),
                                   1):
@@ -72,13 +75,15 @@ def load_dump(path: Path) -> dict[str, list[UINode]]:
             continue
         try:
             rec = json.loads(line)
+            if rec.get("kind") == "atspi-dump":
+                continue
             apps.setdefault(str(rec.get("app") or "").strip().lower(),
                             []).append(UINode(
                                 name=str(rec.get("name") or ""),
                                 role=str(rec.get("role") or ""),
                                 actions=tuple(rec.get("actions") or ()),
                                 path=str(rec.get("path") or ""), node=None))
-        except (json.JSONDecodeError, TypeError) as e:
+        except (json.JSONDecodeError, AttributeError, TypeError) as e:
             raise SystemExit(f"{path}:{lineno}: not a dump line: {e}") from e
     return apps
 
