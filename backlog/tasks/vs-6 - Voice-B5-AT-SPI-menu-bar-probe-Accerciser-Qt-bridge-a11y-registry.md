@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@agent'
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T16:25:00Z'
+updated_date: '2026-11-27T04:42:00Z'
 labels:
   - stt
   - h
@@ -53,4 +53,6 @@ Deferred, not adopted: numbers-direction (qutebrowser :hint = free win; Firefox/
 Migration provenance (wave 2, plan docs): source docs/voice-control-plan.md, phase .
 
 Phase detail (restored from pre-rewrite description): B5 / v1.5 app-level surface
+
+Research pass 2026-11-27 (three source-read agents) corrects this card's VERIFY assumptions: (a) no toolkit wakes on 'client appears' — at-spi2 >= 2.61 flips org.a11y.Status IsEnabled when a client REGISTERS EVENTS, and Qt6 (dbusconnection.cpp checkEnabledState) reacts at runtime; (b) QT_ACCESSIBILITY is a Qt6 no-op (qtbase v6.9.0 grep) — Chromium-only env gate; (c) Chromium tree-build detect is an orca /proc scan + GetRelationSet/GetAttributes on-demand hook; flag = guaranteed lane; (d) Firefox gates on IsEnabled too (+force_disabled pref); ScreenReaderEnabled removed in at-spi2 2.62. Host work reduced to the §1-§5 runbook in bench/ATSPI-PROBE.md (probe: bench/probe_atspi.py).
 <!-- SECTION:NOTES:END -->
