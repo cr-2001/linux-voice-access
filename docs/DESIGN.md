@@ -20,7 +20,11 @@ in-process behind the `transcribe` boundary (B1 measured 1 s cold — no subproc
 ## Pipeline
 
 1. **Wake:** **toggle — voice detection**, the only trigger (owner ruling
-   2026-11-26: passive Xlib/pynput listener; one press arms, Silero VAD gates
+   2026-11-26; activation source switch `[ptt].source` since VS-33
+   2026-11-27: `listener` = passive Xlib/pynput listener (X11 only),
+   `shortcut` = the desktop's global shortcut calls the daemon's
+   org.voicectl.Activation.Toggle() on the session bus — the Wayland door,
+   listener never built; either way one press arms, Silero VAD gates
    each utterance, a second press disarms; push-to-talk `hold` retired the
    same day by decision-7 — see changelog) · **hot-mic**
    (parked design idea, quiet room): mic live,
@@ -276,3 +280,25 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   or kreadconfig anywhere fails the suite; the fake-runner conversation
   pins ListNames->unload->load->run order and the -1 retry; the
   dbus-run-session peer serves the new Probe(s) member.
+- 2026-11-27: VS-33 bound activation (`src/voicectl/activation.py`):
+  org.voicectl.Activation /Activation `Toggle() -> s` served IN the daemon
+  (identity.py's bus-thread pattern; no session bus = one log line, never
+  fatal), handler = the daemon's own press/release closures through
+  activation.make_toggle — lockgate fail-closed refusal, tray state and
+  press/locked debug events are then press() internals, gate parity by
+  construction; replies `armed` / `disarmed` / `refused: screen locked`
+  so qdbus shows the state. Config `[ptt].source` = listener (default) |
+  shortcut; shortcut => daemon.build_trigger builds NO Ptt (AC#2: one
+  press, exactly one toggle), the service starts under both sources. CLI
+  `toggle` subcommand: the same call with a `toggle: <state>` line, exit
+  2 + visible reason when nothing answers — no engine, no config load.
+  KDE binding (Plasma 6.5): no khotkeys Custom Shortcuts page anymore —
+  a command shortcut is a .desktop under ~/.local/share/kglobalaccel
+  executed through the desktop-entry argv parser (NOT a shell: pipes and
+  redirections never work), bound in the Shortcuts KCM, stored by
+  kglobalacceld in kglobalshortcutsrc (not kshortcutsrc); README carries
+  the steps, docs/voicectl.kshortcutsrc is best-effort import only.
+  Proof: tests/test_activation.py — dbus-run-session round trip (raw wire
+  call + production client, refusal and error: replies, exactly-one
+  callback per Toggle), the listener-skip seam, pynput-free headless
+  import, and the no-daemon CLI walk (exit 2, no traceback).

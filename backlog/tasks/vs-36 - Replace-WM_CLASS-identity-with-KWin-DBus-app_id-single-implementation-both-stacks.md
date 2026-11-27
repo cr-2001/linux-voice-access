@@ -1,11 +1,11 @@
 ---
 id: VS-36
 title: App identity via KWin scripting push (single implementation, both stacks)
-status: In Progress
+status: Done
 assignee:
   - '@agent'
 created_date: '2026-11-26T21:00:00Z'
-updated_date: '2026-11-27T00:22:00Z'
+updated_date: '2026-11-27T00:41:00Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -30,11 +30,11 @@ OPEN OWNER RULINGS: (1) deployment A vs B (recommend A); (2) dbus-fast dependenc
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 focused_window_class() is fed by the KWin scripting push (windowActivated -> callDBus -> org.voicectl.Identity cache), one implementation live on both kwin_x11 and kwin_wayland; python-xlib identity path deleted; pynput remains only for the Pause listener
-- [ ] #2 identity core: lowercase resourceClass/desktopFileName, table lookup exact + reverse-DNS short-name (org.kde.konsole->konsole), null activations keep last identity (or as owner rules); empty cache -> default chord + once-logged warning; startup readiness line names the identity source
-- [ ] #3 deployment per owner option (A default): install/uninstall commands manage the script dir + kwinrc key; identity survives a KWin restart unaided; NameOwnerChanged(org.kde.KWin) resets/resyncs the cache
-- [ ] #4 headless proof: dbus-run-session fake-KWin test drives loadScript + a real windowActivated->callDBus push into the daemon cache; identity-core units cover X11-lowercase, X11-mixed-case, wayland flatpak app_id, null activation; paste/overview per-app suites green with stubbed cache; full suite green
-- [ ] #5 host drill on X11: dictate into konsole + firefox + qutebrowser, per-app overrides resolve as today, install-kwin-script and uninstall each run cleanly; notes record the evidence
+- [x] #1 focused_window_class() is fed by the KWin scripting push (windowActivated -> callDBus -> org.voicectl.Identity cache), one implementation live on both kwin_x11 and kwin_wayland; python-xlib identity path deleted; pynput remains only for the Pause listener
+- [x] #2 identity core: lowercase resourceClass/desktopFileName, table lookup exact + reverse-DNS short-name (org.kde.konsole->konsole), null activations keep last identity (or as owner rules); empty cache -> default chord + once-logged warning; startup readiness line names the identity source
+- [x] #3 deployment per owner option (A default): install/uninstall commands manage the script dir + kwinrc key; identity survives a KWin restart unaided; NameOwnerChanged(org.kde.KWin) resets/resyncs the cache
+- [x] #4 headless proof: dbus-run-session fake-KWin test drives loadScript + a real windowActivated->callDBus push into the daemon cache; identity-core units cover X11-lowercase, X11-mixed-case, wayland flatpak app_id, null activation; paste/overview per-app suites green with stubbed cache; full suite green
+- [x] #5 host drill on X11: dictate into konsole + firefox + qutebrowser, per-app overrides resolve as today, install-kwin-script and uninstall each run cleanly; notes record the evidence
 <!-- AC:END -->
 
 ## Definition of Done
@@ -58,3 +58,9 @@ HOST DRILL (owner, 2 debug sessions): dictation into konsole works after a focus
 
 OWNER RULING 2026-11-27 (supersedes deployment option 1): staging REMOVED — nothing is installed on disk. Script loads via /Scripting loadScript straight from the repo (plain JS file OK, kwin-finegrained-load.md §2) and is unloaded+reloaded EVERY daemon start (running content == repo content; load-time push doubles as daemon-start refresh). kwinrc key, kwriteconfig6/kreadconfig6, metadata staging all deleted; kde-cli-tools no longer required. Rationale: external [Plugins] writes are inert in a running session (watcher ignores them); a KWin-persisted script without the daemon pushes into a void (silent drop, no bus owner); KWin-restart-with-daemon covered by NameOwnerChanged watcher -> ensure_loaded. install-kwin-script=manual load, uninstall-kwin-script=unload only. Upstream flicker/Alt+Tab bug split to VS-37 (file at bugs.kde.org).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Identity is now a repo-loaded KWin script: every daemon start (and KWin restart via NameOwnerChanged) unloads, loads from src/voicectl/kwin_script/main.js over /Scripting, and runs it — the load-time push fixes dictation into the window focused at launch. Nothing is installed on disk (owner ruling 2026-11-27): staging, kwinrc key, metadata.json and the kwriteconfig6 dependency are gone. KWin is never reconfigured — the host-proven cause of the black flicker and Alt+Tab focus-chain wipe; pinned upstream bug split to VS-37. Verification: full 18-suite green incl. dbus-run-session fake-KWin round-trip and a regression sweep forbidding reconfigure/compositor/kwinconfig calls; zero-footprint walk (XDG_DATA_HOME never created); host drill 2026-11-27: no flicker, dictation into focused konsole immediate, Alt+Tab order preserved after startup. Committed 5a38a25. Follow-up: file VS-37 upstream.
+<!-- SECTION:FINAL_SUMMARY:END -->

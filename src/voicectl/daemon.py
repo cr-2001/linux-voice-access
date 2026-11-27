@@ -6,7 +6,13 @@ process that puts speech into the focused app.
                                                # press again to disarm)
     kill -TERM <pid>                           # or Ctrl-C: graceful shutdown
 
-One process, threads only: the pynput passive listener owns the key, the STT
+One process, threads only: a trigger owns the key — the pynput passive
+listener (X11), or no listener at all when [ptt].source = "shortcut"
+(VS-33, Wayland-ready) hands the key to a KDE global shortcut that calls
+activation.py's org.voicectl.Activation.Toggle() on the session bus,
+whose handler is these same press/release closures — so arm/disarm is
+one code path whatever rings the bell. That service starts under both
+sources (README: bound shortcut activation). The STT
 engine is warm from startup (DESIGN §4: ~1 s cold load, so no per-utterance
 subprocess tax), the tray shows the live capture state, and the kill switch is
 the tray button — `wpctl` mutes the mic, one click away (safety invariants).
@@ -44,8 +50,9 @@ LiveSession.rearm_after_unlock, which presses again through the normal path
 and re-arms the key gate (Ptt.engage_session) so the next press is the normal
 stop. A stop the owner made, or the kill switch, never rearms.
 
-Shutdown (SIGINT or SIGTERM) stops the recorder, the listener, the tray and the
-lock poller.
+Shutdown (SIGINT or SIGTERM) stops the recorder, the listener (if the
+source built one), the tray, the lock poller and the two session-bus
+names (identity, activation).
 Measured in-container: that cleanup runs to the end, and once the engine is
 warm the process is still reported as killed by the signal (exit 130 / 143),
 because the engine's native libraries re-arm the default disposition. Nothing
@@ -71,7 +78,7 @@ import numpy as np  # frame bytes -> DenoiseStage int16 arrays; denoise.py
                     # (imported below) is a numpy module anyway
 
 from . import executors
-from . import identity, kwinscript
+from . import activation, identity, kwinscript
 from .capture import Recorder, next_wav, tmpfs_dir
 from .commandgate import UNK, CommandGate
 from .debuglog import DebugLog
@@ -1715,6 +1722,21 @@ def make_gate_match(cmap: CommandMap) -> Callable[[str], bool]:
     return gate_match
 
 
+def build_trigger(args, press, release) -> Ptt | None:
+    """VS-33 AC#2 (the double-toggle hazard): build the physical key
+    listener, or none at all when [ptt].source = "shortcut" says the
+    desktop owns the key and org.voicectl.Activation.Toggle is the only
+    trigger. Not constructing the Ptt at all — rather than constructing it
+    and skipping start() — is the point: while the object exists, any later
+    refactor can start it again and one press flips twice. The default
+    getattr keeps hand-built Namespaces on today's behaviour, like every
+    other args read here. A pure constructor (pynput stays lazy inside
+    Ptt.start), so tests/test_activation.py pins both branches headless."""
+    if getattr(args, "ptt_source", activation.DEFAULT_SOURCE) == "shortcut":
+        return None
+    return Ptt(key=args.key, on_press=press, on_release=release)
+
+
 def run(args) -> int:
     """Start every resident piece, then wait for a trigger or a signal."""
     profile = load_profile(args.config)
@@ -1987,7 +2009,7 @@ def run(args) -> int:
                         energy_rescue=getattr(args, "energy_rescue", True),
                         rescue_min_snr_db=getattr(args, "rescue_min_snr_db",
                                                   DEFAULT_RESCUE_MIN_SNR_DB),
-                        # VS-13: the same gate object deliver() has, so press,
+                        # VS-13 recovery: the same gate object deliver() has, so press,
                         # the live frame loop and the rescue lane all read one
                         # cached screen-lock state.
                         lock_gate=lock,
@@ -1995,13 +2017,15 @@ def run(args) -> int:
                         # auto-repeat gate — the aborted session's keyup may
                         # never reach the listener (locker grab), and an armed
                         # gate would silently drop every press after the
-                        # unlock (owner field report 2026-11-26).
-                        ptt_disarm=lambda: parts["ptt"].disarm(),
+                        # unlock (owner field report 2026-11-26). VS-33:
+                        # parts["ptt"] is None under [ptt].source "shortcut"
+                        # (no listener to disarm) — the seams no-op there.
+                        ptt_disarm=lambda: (p := parts.get("ptt")) and p.disarm(),
                         # VS-13 auto-resume: the mirror seam — once the unlock
                         # edge re-opens the toggle session, the voice-detection
                         # gate is told a session is open, so the owner's next
                         # press is the normal stop, not a second start.
-                        ptt_engage=lambda: parts["ptt"].engage_session(),
+                        ptt_engage=lambda: (p := parts.get("ptt")) and p.engage_session(),
                         stream_vad=lambda: stream_vad,
                         dbg=dbg, engine_snapshot=dbg_cfg)
             if args.live else None)
@@ -2085,23 +2109,55 @@ def run(args) -> int:
         close_dbg()
         set_state("idle")
 
-    ptt = Ptt(key=args.key, on_press=press, on_release=release)
-    parts["ptt"] = ptt
-    try:
-        ptt.start()
-    except Exception as e:  # bad key name, or no X display (headless dev box)
-        print(f"voicectl.daemon: no PTT listener ({e.__class__.__name__}: {_flat(e)}) — "
-              "running with no trigger; the key needs the X11 session", file=sys.stderr)
+    # Bound activation (VS-33): org.voicectl.Activation.Toggle on the
+    # session bus, started under BOTH sources — the `toggle` CLI and the
+    # KDE global shortcut are how a Wayland session arms the daemon at all,
+    # and unlike the identity receiver there is no load-order constraint
+    # here (nothing pushes unprompted), but it must come after the press/
+    # release closures exist because they ARE the handler: the same
+    # closures the pynput listener drives, so lockgate refusal fail-closed,
+    # tray state and press/locked debug events apply by construction
+    # (AC#1). A Toggle lands on the service loop thread — press() already
+    # tolerates foreign-thread callers (the lockgate poll thread rearms
+    # through it). Nothing here is startup-fatal: one visible line, and the
+    # other trigger still works.
+    act_svc = activation.Service(
+        on_toggle=activation.make_toggle(press, release))
+    act_err = act_svc.start()
+    if act_err:
+        print(f"voicectl.daemon: activation: {act_err}", file=sys.stderr)
+        act_svc = None
     else:
-        if args.live:
-            how = (f"press {args.key} to start live dictation — each utterance "
-                   "pastes when you stop speaking, press again to end")
+        print(f"voicectl.daemon: activation: Toggle ready — "
+              f"`{activation.QDBUS_COMMAND}` (Fedora binary qdbus-qt6) or "
+              "`python -m voicectl.daemon toggle` arms or disarms",
+              file=sys.stderr)
+    # The trigger itself (VS-33 AC#2): [ptt].source "shortcut" builds no
+    # listener at all, so one desktop key press is exactly one Toggle and
+    # can never flip twice; "listener" keeps everything as today.
+    ptt = build_trigger(args, press, release)
+    parts["ptt"] = ptt
+    if ptt is not None:
+        try:
+            ptt.start()
+        except Exception as e:  # bad key name, or no X display (headless dev box)
+            print(f"voicectl.daemon: no PTT listener ({e.__class__.__name__}: {_flat(e)}) — "
+                  "running with no trigger; the key needs the X11 session", file=sys.stderr)
         else:
-            how = f"press {args.key} to start, press again to stop"
-        print(f"voicectl.daemon: {how}; tray kill switch mutes the mic; Ctrl-C quits",
+            if args.live:
+                how = (f"press {args.key} to start live dictation — each utterance "
+                       "pastes when you stop speaking, press again to end")
+            else:
+                how = f"press {args.key} to start, press again to stop"
+            print(f"voicectl.daemon: {how}; tray kill switch mutes the mic; Ctrl-C quits",
+                  file=sys.stderr)
+    else:
+        print("voicectl.daemon: trigger: [ptt].source = shortcut — no key "
+              f"listener; arm/disarm via the desktop shortcut (`{activation.QDBUS_COMMAND}`)",
               file=sys.stderr)
     if parts.get("killed"):  # the kill button beat the listener to it
-        ptt.stop()
+        if ptt is not None:
+            ptt.stop()
         stop.set()
 
     try:
@@ -2113,12 +2169,15 @@ def run(args) -> int:
         rec = session.pop("rec", None)
         if rec is not None:
             rec.stop().unlink(missing_ok=True)  # mid-utterance exit: audio must not linger
-        ptt.stop()
+        if ptt is not None:  # VS-33: "shortcut" source has no listener
+            ptt.stop()
         if tray is not None:
             tray.stop()
         lock.stop()  # VS-13: the lock poller is a resident piece like the rest
         if ident_svc is not None:  # VS-36: the bus name goes back cleanly,
             ident_svc.stop()       # so the next daemon instance can own it
+        if act_svc is not None:    # VS-33: same for the activation name
+            act_svc.stop()
         if keyboard is not None:  # VS-14: the uinput device goes with the daemon
             keyboard.close()
         eng = None  # last reference; the process exits next and frees the model
@@ -2187,6 +2246,22 @@ def identity_probe_cli() -> int:
     return 0
 
 
+def toggle_cli() -> int:
+    """toggle (VS-33): one org.voicectl.Activation.Toggle() round trip
+    against the running daemon, printed — the KDE global shortcut's CLI
+    twin for scripts, tests and hands. Exit discipline as in
+    identity-probe: 0 when the daemon answered (armed, disarmed and a
+    screen-lock refusal are all real answers), 2 with one visible line
+    when there is nothing to answer to (no bus, no name, timeout). No
+    config, no engine: this path never loads a model."""
+    code, line = activation.client_toggle()
+    if code == 0:
+        print(f"toggle: {line}")
+    else:
+        print(f"voicectl.daemon: toggle: {line}", file=sys.stderr)
+    return code
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="python -m voicectl.daemon",
@@ -2232,16 +2307,32 @@ def main(argv: list[str] | None = None) -> int:
                         "current window through the loaded script and print "
                         "what KWin reports (needs the bus name: stop the "
                         "daemon first)")
+    # Bound activation (VS-33): the client half of org.voicectl.Activation.
+    # The KDE global shortcut stores the raw qdbus line (README: bound
+    # shortcut activation); this subcommand is the same call with a human
+    # line, for scripts and the test suite.
+    sub.add_parser("toggle",
+                   help="ask the running daemon to arm/disarm: one "
+                        "org.voicectl.Activation.Toggle() call, prints "
+                        "'toggle: armed' / 'toggle: disarmed' / "
+                        "'toggle: refused: screen locked' (exit 2 with a "
+                        "visible line when no daemon answers)")
     args = ap.parse_args(argv)
 
     if args.command in ("install-kwin-script", "uninstall-kwin-script"):
         return kwinscript_cli(args.command)
     if args.command == "identity-probe":
         return identity_probe_cli()
+    if args.command == "toggle":
+        return toggle_cli()
 
     try:
         args.key = args.key or ptt_key(args.config)
         ptt_mode(args.config)  # validate [ptt].mode even though only one exists
+        # VS-33: which trigger arms the mic — pynput listener (default) or
+        # the bound D-Bus shortcut (no listener built at all). An invalid
+        # value fails here with the same exit-2 path as the mode typo.
+        args.ptt_source = activation.ptt_source(args.config)
         args.live = not args.no_live and ptt_live(args.config)
         args.end_silence_s = ptt_end_silence_s(args.config)
         args.vad_threshold = ptt_vad_threshold(args.config)

@@ -43,6 +43,15 @@ threads = 4
 # (or a retired mode) is never silently ignored.
 mode = "toggle"
 
+# Activation source (VS-33): "listener" (default) = the daemon's pynput
+# passive listener reads Pause itself — X11 only. "shortcut" = the listener
+# is never built; the KDE global shortcut (scripts/install-toggle-shortcut.sh,
+# README "Bound shortcut activation") calls org.voicectl.Activation.Toggle —
+# works on Wayland too, and one press is exactly one toggle.
+# Read by voicectl.activation.ptt_source. Any other value fails at startup.
+# Rollback: set back to "listener" (or delete) and restart.
+source = "shortcut"
+
 # Speech-probability threshold for the live Silero segmenter
 # (voicectl.ptt.ptt_vad_threshold, clamped 0.1-0.9, default 0.5).
 # 2026-11-24: measured on this mic (debug capture session-20261123T233329) —

@@ -23,13 +23,16 @@ threads = 4
 # cpus = [0, 1, 2, 3]
 
 [ptt]
-# Hold-to-talk key for `python -m voicectl.ptt` (voicectl.ptt.ptt_key reads this).
-# Any pynput keyboard.Key attribute name. Default when unset: "pause" — the
-# Pause/Break key has no solo action in Plasma/Firefox/Konsole, unlike Super/Cmd
-# (held Super triggers the KDE activity overview). Documented alternates:
-# "ctrl_r" (right Ctrl, also passive-safe) and "f13".."f24" for keyboards or
-# foot pedals that can emit them (the B5 hardware lanes). The KDE global-shortcut
-# fallback (systemsettings shortcut -> voicectl.ptt --file) stays untouched.
+# Trigger key for the daemon's listener (voicectl.ptt.ptt_key reads this):
+# voice detection — one press arms, the next press disarms; the key is up
+# while you talk. Any pynput keyboard.Key attribute name. Default when
+# unset: "pause" — the Pause/Break key has no solo action in
+# Plasma/Firefox/Konsole, unlike Super/Cmd (held Super triggers the KDE
+# activity overview). Documented alternates: "ctrl_r" (right Ctrl, also
+# passive-safe) and "f13".."f24" for keyboards or foot pedals that can
+# emit them (the B5 hardware lanes). Wayland has no passive listener:
+# bind the key in the desktop instead and set source below (README:
+# bound shortcut activation).
 # key = "pause"
 
 # Trigger mode: "toggle" (voice detection) is the ONLY mode — push-to-talk
@@ -43,6 +46,18 @@ threads = 4
 # at startup: which press opens the mic is a safety behaviour, so a typo
 # (or a retired mode) is never silently ignored.
  mode = "toggle"
+
+# Activation source (VS-33, read by voicectl.activation.ptt_source): which
+# key path arms the mic.
+#   listener  (default) — the daemon's own pynput passive listener watches
+#             [ptt].key (X11 only; a Wayland session never sees the key).
+#   shortcut  — no listener is built at all: a KDE global shortcut calls
+#             org.voicectl.Activation.Toggle() on the session bus
+#             (Wayland-proof, zero device privileges). One press, exactly
+#             one toggle — the point of not building the listener.
+# Any other value fails at startup (same rule as mode). The Toggle service
+# starts under BOTH sources; see README "Bound shortcut activation".
+# source = "listener"
 
 # Live segment-wise dictation (HS-76.5): true (default) — one press opens an
 # open-ended capture, and EACH utterance is transcribed and pasted the moment

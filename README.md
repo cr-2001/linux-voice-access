@@ -129,6 +129,12 @@ its kill switch mutes the mic.
   from its repo at every start — nothing is installed and KWin is never
   reconfigured, and `uninstall-kwin-script` just unloads it from the
   running KWin.
+- **Activation source (`[ptt] source`, VS-33):** beside the key listener the
+  daemon always serves `org.voicectl.Activation.Toggle()` on the session
+  bus — the same press/release pair a physical press drives. `shortcut`
+  mode builds no listener at all and arms/disarms through a KDE global
+  shortcut (the Wayland-ready path; section "Bound shortcut activation
+  (Wayland-ready)"). The `toggle` subcommand is its human client.
 - **Overview dictation is typed, not pasted (2026-11-25):** while kwin's
   Overview effect is open, the paste chord never lands — its search field
   lives in kwin's overlay window, where the Ctrl+V shortcut does not fire but
@@ -311,7 +317,77 @@ the argv builders; `tests/test_commands.py` the router wiring in the daemon;
 `tests/test_debuglog.py` the capture writer (chunk WAVs, events);
 `tests/test_debuganalyze.py` the peak-vs-event analyzer;
 `tests/test_debugwire.py` the daemon seams (off = byte-identical, missed
-audio reaches the analyzer, segment == sample-offset slice).
+audio reaches the analyzer, segment == sample-offset slice);
+`tests/test_activation.py` the Toggle service + client, the source config
+and the shortcut-source listener skip (a real dbus-run-session round trip).
+
+## Bound shortcut activation (Wayland-ready)
+
+Voice activation has two sources (`[ptt] source`). The default `listener`
+is the daemon's own pynput passive key listener — it reads the X11
+keyboard and is blind to Wayland input. `shortcut` retires it (the
+listener is not even built, so one press is exactly one toggle) and lets
+the desktop own the key: a KDE global shortcut calls the daemon over the
+session bus. No device permissions, no shell, nothing setuid — this is
+the sanctioned Wayland path, and it works on X11 too.
+
+The daemon always serves `org.voicectl.Activation` at `/Activation`,
+whatever the source says. One method: `Toggle()` — it replies one
+human-readable line, `armed`, `disarmed` or `refused: screen locked`.
+It drives the same press/release pair a physical key press drives, so
+the screen-lock gate refuses fail-closed and the tray and debug events
+update exactly as with the listener. Two clients, same call:
+
+```bash
+qdbus-qt6 org.voicectl.Activation /Activation org.voicectl.Activation.Toggle
+.venv/bin/python -m voicectl.daemon toggle    # prints "toggle: armed", exit 2 if no daemon
+```
+
+`qdbus-qt6` is Fedora's name for the Qt 6 qdbus (package `qt6-qttools`);
+on other distros the binary is plain `qdbus`.
+
+### Bind the key in KDE (Plasma 6.5)
+
+Plasma 6 removed khotkeys and its Custom Shortcuts page. A command-bearing
+global shortcut is now a `.desktop` file that kglobalacceld loads from
+`~/.local/share/kglobalaccel/`, and the runner executes the `Exec` line
+through the desktop-entry argument parser — NOT a shell. Pipes,
+redirections and `&&` in a shortcut never work, so the command below is
+deliberately plain argv.
+
+1. Start the daemon, then check the call from a terminal: the qdbus line
+   (or the `toggle` subcommand) above should print `armed`, then
+   `disarmed`.
+2. Run the installer:
+
+   ```bash
+   scripts/install-toggle-shortcut.sh          # undo: ... remove
+   ```
+
+   It writes only the kglobalacceld component
+   `~/.local/share/kglobalaccel/voicectl-toggle.desktop` — our command,
+   our file. The `Exec` line is plain argv because the runner is an
+   argv parser, not a shell. The key itself belongs to
+   `~/.config/kglobalshortcutsrc`, which is the Shortcuts KCM's property:
+   bind it there in step 3 rather than scripting it (`kwriteconfig6`
+   mangles the nested `[services][…]` group name — host-observed).
+
+3. Log out and back in (kglobalacceld scans that directory when it
+   starts), then System Settings → Shortcuts, search "voicectl", press
+   Pause, Apply. One-time; the entry stays bound from then on.
+4. Set `[ptt] source = "shortcut"` in `voicectl.toml` and restart the
+   daemon — on X11 that retires the pynput listener, so a Pause press can
+   only reach the one Toggle.
+
+One Pause press arms, the next disarms; arming at a locked screen is
+refused. `docs/voicectl.kshortcutsrc` is a best-effort hand-written
+import for the same binding; read its header — the GUI path above is the
+documented default.
+
+Hold-to-talk needs the B5 pedal on any stack: no Plasma 6 global-shortcut
+API reports key release, so the shortcut path — Wayland or X11 — is
+toggle-only by design (hold is the physical-key state lane, X11 pynput or
+the pedal).
 
 ## Ground rules (see AGENTS.md)
 

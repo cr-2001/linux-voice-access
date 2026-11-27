@@ -1,0 +1,47 @@
+# voicectl.kshortcutsrc — reference for the bound-activation binding
+# (VS-33). The component file comes from scripts/install-toggle-shortcut.sh;
+# the key is bound once through System Settings -> Shortcuts (the KCM is
+# the supported writer of kglobalshortcutsrc). This file documents the
+# exact on-disk format and the mechanics, all read from the kglobalacceld
+# sources (invent.kde.org/plasma/kglobalacceld, globalshortcutsregistry.cpp)
+# and partly host-observed 2026-11-27.
+
+# What Plasma 6 actually reads for a command shortcut — TWO files:
+#   ~/.local/share/kglobalaccel/voicectl-toggle.desktop   the component
+#   ~/.config/kglobalshortcutsrc                          the key (below)
+# NOT kshortcutsrc — that is the per-application KStandardShortcut file
+# (Copy/Paste defaults) and kglobalacceld never reads it; the card name
+# predates this correction.
+
+# Mechanics that make hand-writing this tricky (each bit is loadSettings()/
+# migrateConfig() behavior, not folklore):
+#   * The component list is built ONLY at registry startup; the later
+#     sycoca-driven refresh only adds apps carrying X-KDE-Shortcuts. So:
+#     restart plasma-kglobalaccel.service or re-login after writing files.
+#   * The startup scan registers every *.desktop in the kglobalaccel
+#     directories that is NOT NoDisplay — do not add NoDisplay here.
+#   * The group is NESTED: [services][voicectl-toggle.desktop]. Passing a
+#     bracketed group name to kwriteconfig6 creates a junk top-level group
+#     (hex-escaped name) the registry ignores (host-observed); hand-writing
+#     the group works but fights the daemon's own file — use the KCM.
+#   * The registry keeps an in-memory copy and rewrites kglobalshortcutsrc
+#     on its own writes, so edit while it runs at your own risk — this is
+#     exactly why the KCM, not a script, should write the key.
+#   * A group without its .desktop logs "could not create a component"
+#     and does nothing.
+
+[services][voicectl-toggle.desktop]
+_launch=Pause
+_k_friendly_name=voicectl: toggle dictation
+
+# Format: new-style values are the bare key (_launch=Pause) — that is what
+# migrateConfig() writes; the legacy triplet "key,alternate,description"
+# still parses, and the registry may rewrite your value as a triplet after
+# a KCM apply. Pause with no modifiers is legal for kglobalaccel; if your
+# session already claims it, pick another key — the daemon only cares
+# that Toggle() answers.
+
+# Verify: `qdbus org.kde.kglobalaccel /kglobalaccel allMainComponents | grep -i voicectl`
+# shows the component once loaded; System Settings -> Shortcuts shows the
+# key. If a hand-written entry is ignored, delete the group, restart the
+# service, and bind through the GUI — supported, one click.
