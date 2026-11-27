@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-11-26T18:53:00Z'
-updated_date: '2026-11-27T02:05:00Z'
+updated_date: '2026-11-27T02:08:00Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -54,6 +54,8 @@ Host debug 2026-11-27 (owner drill): daemon half GREEN (qdbus Toggle -> armed). 
 Owner pushback 2026-11-27 (accepted): manual kglobalshortcutsrc writing dropped ENTIRELY — the hex-escaped junk group the owner pasted (kwriteconfig6 escaping my bracketed group name) proved shell-writes to that daemon-owned file are the wrong route, and the hand-written group + prune machinery only existed to undo that own-goal. Script reduced to the honest scope: write/remove our component .desktop only; the KEY is bound once via System Settings -> Shortcuts (KCM = supported writer). prune_group gone; owner already cleaned the junk group from the host by hand. README + kshortcutsrc reference reworded. Host next: re-login (component registers at registry startup; the unit-restart-not-taking remains unexplained), KCM-bind voicectl->Pause, restart daemon, press Pause = AC4.
 
 AC4 PASSED on host 2026-11-27 (X11 Plasma 6.5): component appeared in System Settings -> Shortcuts, owner bound Pause via KCM, one press arms / one press disarms, dictation flows — confirmed working live by owner. Registration chain settled: plasma-kglobalaccel.service (static, D-Bus activated) -> kglobalacceld PID = org.kde.kglobalaccel owner (verified via systemctl+busctl+ps); no logout required, a unit restart reloads it — the earlier 'restart changed nothing' was most plausibly my 1s-sleep verification racing the daemon's load (honest uncertainty; UI is ground truth). Lock-screen refusal through this door was proven headlessly (fail-closed via lockgate in the dbus-run-session walk); spot-check whenever convenient, gate is shared with the physical-press path. Final shape shipped: script = component file only; key binding = KCM (supported writer); no kglobalshortcutsrc scripting anywhere.
+
+Ghost-entry root cause (owner-observed, explained 2026-11-27): v1's hex-escaped junk group WAS shown in the KCM as a bound-but-dead 'System Services' entry — loadSettings treats non-.desktop-ending top-level groups as components, so the junk group became one named 'voicectl: toggle dictation' holding the bogus _launch=Pause; no desktop file behind it => presses went nowhere. The real component (directory scan) appeared unbound under commands; owner bound it (works) and deleted the ghost (correct cleanup). Committed 280e9e9af2 (12 paths, clean tree).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
