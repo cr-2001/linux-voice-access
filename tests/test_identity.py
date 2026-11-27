@@ -4,17 +4,20 @@
 Sections: (1) identity cache units (process/get/keep-last), (2) short_name,
 (3) match exact-then-short, (4) the paste route resolving a wayland-style
 identity, (5) the JS asset vs the Python contract (drift = the real bug),
-(6) kwinscript install/reload/uninstall against a fake runner, (7) the
-transport end to end under dbus-run-session: a real dbus-fast peer serves
-Set(s), the client issues EXACTLY the call main.js's callDBus literals
-describe, and keep-last holds over the wire. Plain script (house style):
-.venv/bin/python tests/test_identity.py, exit 0 + footer on pass.
+(6) kwinscript ensure_loaded/uninstall against a fake runner —
+including the v3 gate that NO subprocess anywhere names reconfigure or
+/Compositor — (6b) refresh_push's generated script + the Probe cache,
+(7) the transport end to end under dbus-run-session: a real dbus-fast peer
+serves Set(s) and Probe(s), the client issues EXACTLY the calls main.js's
+callDBus literals and refresh_script_source describe, keep-last holds over
+the wire, and the Probe(uuid\tid) receipt lands in probe_result(). Plain
+script (house style): .venv/bin/python tests/test_identity.py, exit 0 +
+footer on pass.
 """
 from __future__ import annotations
 
 import contextlib
 import io
-import json
 import os
 import re
 import shutil
@@ -164,122 +167,174 @@ def t_asset_contract():
     check("script null-checks the window (keep-last)", "if (!w)" in js)
     check("script prefers desktopFileName over resourceClass",
           "w.desktopFileName || w.resourceClass" in js)
-    meta = json.loads((ASSETS / "metadata.json").read_text(encoding="utf-8"))
-    check("metadata KPackageStructure is KWin/Script",
-          meta.get("KPackageStructure") == "KWin/Script")
-    check("metadata X-Plasma-API is javascript",
-          meta.get("X-Plasma-API") == "javascript")
-    check("metadata main script matches the installed layout",
-          "contents/" + meta.get("X-Plasma-MainScript", "")
-          == kwinscript._FILES["main.js"])
-    check("metadata Id is the script id",
-          meta["KPlugin"]["Id"] == kwinscript.SCRIPT_ID)
-    check("kwinrc key pinned: <id>Enabled",
-          kwinscript.KWINRC_KEY == "voicectl-identityEnabled"
-          and kwinscript.KWINRC_KEY == kwinscript.SCRIPT_ID + "Enabled")
-    check("kwinrc group pinned: Plugins", kwinscript.KWINRC_GROUP == "Plugins")
+    check("load-time push fires at body top level (the run primes the cache)",
+          "pushIdentity(workspace.activeWindow);" in js)
+    check("every activation re-pushes through the same function",
+          "workspace.windowActivated.connect(pushIdentity)" in js)
+    check("the repo main.js kwinscript loadScripts exists",
+          (kwinscript.ASSETS_DIR / "main.js").is_file())
 
 
-# --- 6. kwinscript install / reload / uninstall (fake runner) ----------------
+# --- 6. kwinscript ensure_loaded / uninstall (fake runner) -------------------
+#
+# The v3 conversation (owner ruling 2026-11-27: nothing on disk): ListNames
+# (KWin presence), unloadScript (reply false is normal), loadScript of the
+# REPO main.js -> int id, Script<id> run. No staging, no kwinrc, no
+# kreadconfig6/kwriteconfig6, no reconfigure, no /Compositor — one bad
+# call anywhere fails the whole section.
 
 def fake_finder(name: str):
-    return name if name in ("qdbus-qt6", "kwriteconfig6") else None
+    return name if name in ("qdbus-qt6",) else None
 
 
 class FakeRunner:
-    """Records argv; org.kde.KWin answers ListNames unless told otherwise."""
+    """Records argv; answers the v3 conversation: ListNames (KWin present
+    unless told otherwise), unloadScript -> 'false' (the honest not-loaded
+    reply), loadScript (replies from load_ids, then empty), else ''."""
 
-    def __init__(self, kwin_on_bus: bool = True) -> None:
+    def __init__(self, kwin_on_bus: bool = True,
+                 load_ids: tuple[str, ...] = ("7",)) -> None:
         self.calls: list[list[str]] = []
         self.kwin_on_bus = kwin_on_bus
+        self.load_ids = list(load_ids)
+        RUNNERS.append(self)
 
     def __call__(self, argv, **kw):
         self.calls.append(list(argv))
+        joined = " ".join(argv)
         stdout = ""
         if argv[-1] == "org.freedesktop.DBus.ListNames":
             stdout = ("org.kde.KWin\n:1.42\n" if self.kwin_on_bus else ":1.42\n")
+        elif "unloadScript" in joined:
+            stdout = "false\n"
+        elif "Scripting.loadScript" in joined:
+            stdout = (self.load_ids.pop(0) if self.load_ids else "") + "\n"
         return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
 
     def index(self, needle: str) -> int | None:
-        # substring match: the member arrives as "…Scripting.unloadScript"
+        # substring match; use the dotted member names — plain "loadScript"
+        # is also a substring of "unloadScript"
         return next((i for i, a in enumerate(self.calls)
                      if needle in " ".join(a)), None)
 
+    def all(self, needle: str) -> list[list[str]]:
+        return [a for a in self.calls if needle in " ".join(a)]
+
+
+RUNNERS: list[FakeRunner] = []  # every fake ever built, for the sweep
+
+
+def check_no_forbidden_calls() -> None:
+    """The whole point of v3: no subprocess in ANY conversation may name
+    reconfigure or /Compositor (the poke is host-proven to flash the
+    screen and rewrite the Alt+Tab focus chain — upstream bug, chain
+    pinned in docs/research/kwin-finegrained-load.md §7: slotReconfigure
+    -> applyWindowRules -> setOnActivities calling updateActivities
+    unguarded -> focusChain MakeFirst per window, window.cpp:3214/3251),
+    nor kwriteconfig/kreadconfig (owner ruling 2026-11-27: nothing
+    persists on disk, the kde-cli-tools dependency is retired)."""
+    forbidden = ("reconfigure", "/Compositor", "kwriteconfig", "kreadconfig")
+    bad = [a for r in RUNNERS for a in r.calls
+           if any(f in " ".join(a) for f in forbidden)]
+    total = sum(len(r.calls) for r in RUNNERS)
+    check(f"zero reconfigure / Compositor / k*write*config calls across all "
+          f"{len(RUNNERS)} conversations ({total} subprocess calls)", not bad)
+    for a in bad:
+        print(f"      offending: {' '.join(a)}")
+
 
 def t_kwinscript():
-    home = Path(tempfile.mkdtemp())
-    pkg = kwinscript.package_dir(home)
+    repo_js = str(ASSETS / "main.js")  # == kwinscript.ASSETS_DIR / "main.js"
+    check("kwinscript loads the repo asset dir this test reads",
+          str(kwinscript.ASSETS_DIR) == str(ASSETS))
+
+    # the full fresh-load conversation, in order
     r = FakeRunner()
-
-    st = kwinscript.ensure_installed(ASSETS, home, finder=fake_finder, runner=r)
-    check("fresh install -> loaded", st == "loaded")
-    check("metadata.json installed byte-identical",
-          (pkg / "metadata.json").read_bytes()
-          == (ASSETS / "metadata.json").read_bytes())
-    check("main.js installed at contents/code/main.js byte-identical",
-          (pkg / kwinscript._FILES["main.js"]).read_bytes()
-          == (ASSETS / "main.js").read_bytes())
-    check("kwinrc key written: kwriteconfig6 Plugins <id>Enabled true",
-          r.index("kwriteconfig6") is not None
-          and fake_finder("kwriteconfig6")
-          and ["--file", "kwinrc", "--group", "Plugins", "--key",
-               "voicectl-identityEnabled", "true"]
-          == r.calls[r.index("kwriteconfig6")][1:])
-    check("KWin presence checked via ListNames",
-          r.index("org.freedesktop.DBus.ListNames") is not None)
-    check("fresh install pokes reconfigure, no unloadScript",
-          r.index("reconfigure") is not None and r.index("unloadScript") is None)
-
-    calls = len(r.calls)
-    st = kwinscript.ensure_installed(ASSETS, home, finder=fake_finder, runner=r)
-    check("second run -> unchanged", st == "unchanged")
-    unload_idx = r.index("unloadScript")
-    rereconf = [i for i, a in enumerate(r.calls)
-                if "reconfigure" in a and i >= calls]
-    check("unchanged run does not unload",
-          unload_idx is None and rereconf)  # reconfigure still keeps it live
-
-    (pkg / kwinscript._FILES["main.js"]).write_bytes(b"// stale\n")
-    st = kwinscript.ensure_installed(ASSETS, home, finder=fake_finder, runner=r)
-    check("content change -> reloaded", st == "reloaded")
-    check("restored byte-identical asset",
-          (pkg / kwinscript._FILES["main.js"]).read_bytes()
-          == (ASSETS / "main.js").read_bytes())
-    u = r.index("unloadScript")
-    c = [i for i, a in enumerate(r.calls) if "reconfigure" in a and i > u][-1]
-    check("reload order: unloadScript before reconfigure",
-          u is not None and c > u
-          and f"{kwinscript._SCRIPTING_IFACE}.unloadScript" in r.calls[u]
+    st = kwinscript.ensure_loaded(finder=fake_finder, runner=r)
+    check("fresh load -> loaded", st == "loaded")
+    check("KWin presence checked first via ListNames",
+          r.index("org.freedesktop.DBus.ListNames") == 0)
+    u = r.index("Scripting.unloadScript")
+    l = r.index("Scripting.loadScript")
+    n = r.index("org.kde.kwin.Script.run")
+    check("order: ListNames, unloadScript (reply false ignored), loadScript, run",
+          u is not None and l is not None and n is not None and 0 < u < l < n
           and kwinscript.SCRIPT_ID in r.calls[u])
+    check("loadScript gets the ABS REPO main.js + the script id",
+          repo_js in " ".join(r.calls[l])
+          and kwinscript.SCRIPT_ID in r.calls[l])
+    check("load reply 7 -> /Scripting/Script7 run",
+          f"{kwinscript._SCRIPTING_PATH}/Script7" in " ".join(r.calls[n]))
+    check("one fresh load unloads exactly once before loading",
+          len(r.all("Scripting.unloadScript")) == 1)
 
-    # KWin absent: visible disabled status, files still in place, never raises
-    home2 = Path(tempfile.mkdtemp())
-    r2 = FakeRunner(kwin_on_bus=False)
-    st = kwinscript.ensure_installed(ASSETS, home2, finder=fake_finder, runner=r2)
+    # loadScript -1 (name still busy): unload again + one retry
+    r2 = FakeRunner(load_ids=("-1", "5"))
+    st = kwinscript.ensure_loaded(finder=fake_finder, runner=r2)
+    check("loadScript -1 -> unload+load retry -> loaded", st == "loaded")
+    check("retried once (2 loads, 2 unloads) and ran id 5",
+          len(r2.all("Scripting.loadScript")) == 2
+          and len(r2.all("Scripting.unloadScript")) == 2
+          and r2.index("/Scripting/Script5") is not None)
+
+    # loadScript -1 twice: visible status, no run
+    r3 = FakeRunner(load_ids=("-1", "-1"))
+    st = kwinscript.ensure_loaded(finder=fake_finder, runner=r3)
+    check("loadScript busy twice -> disabled: script name busy",
+          st == "disabled: script name busy"
+          and r3.index("org.kde.kwin.Script.run") is None)
+
+    # KWin absent: visible disabled status and NOTHING else poked
+    r4 = FakeRunner(kwin_on_bus=False)
+    st = kwinscript.ensure_loaded(finder=fake_finder, runner=r4)
     check("KWin not on the bus -> disabled status",
           st.startswith("disabled") and "KWin" in st)
-    check("files still staged for the next KWin start",
-          (kwinscript.package_dir(home2) / "metadata.json").is_file())
-    st = kwinscript.ensure_installed(ASSETS, home2,
-                                     finder=lambda n: None, runner=FakeRunner())
-    check("no qdbus and no kwriteconfig6 -> disabled, never raises",
-          st.startswith("disabled"))
-    st = kwinscript.ensure_installed(home2 / "no-such-assets", home2,
-                                     finder=fake_finder, runner=FakeRunner())
-    check("unreadable assets -> disabled status, never raises (contract)",
-          st.startswith("disabled") and "asset" in st)
+    check("no KWin -> ListNames only, no load/unload",
+          len(r4.calls) == 1 and r4.index("Scripting") is None)
+    st = kwinscript.ensure_loaded(finder=lambda n: None, runner=FakeRunner())
+    check("no qdbus -> disabled naming qdbus-qt6, never raises",
+          st.startswith("disabled") and "qdbus" in st)
 
-    # uninstall: unload, delete key, reconfigure, dir gone
-    r3 = FakeRunner()
-    st = kwinscript.uninstall(home, finder=fake_finder, runner=r3)
-    check("uninstall -> removed", st.startswith("removed"))
-    check("uninstall deleted the kwinrc key",
-          "--delete" in r3.calls[r3.index("kwriteconfig6")])
-    check("uninstall unloaded from KWin and reconfigured",
-          r3.index("unloadScript") is not None and r3.index("reconfigure") is not None)
-    check("package directory removed", not pkg.exists())
-    shutil.rmtree(home, ignore_errors=True)
-    shutil.rmtree(home2, ignore_errors=True)
+    # uninstall = unloadScript ONLY (nothing exists on disk to remove)
+    r5 = FakeRunner()
+    st = kwinscript.uninstall(finder=fake_finder, runner=r5)
+    check("uninstall -> unloaded, message says nothing is installed",
+          st.startswith("unloaded from the running KWin")
+          and "installs nothing on disk" in st)
+    check("uninstall poked exactly one unloadScript and nothing else",
+          len(r5.calls) == 1 and r5.index("Scripting.unloadScript") == 0)
+    check_no_forbidden_calls()
+
+
+# --- 6b. refresh_push's one-shot script: contract literals + payload shape ---
+
+def t_refresh():
+    src = kwinscript.refresh_script_source(True)
+    for lit in (identity.BUS_NAME, identity.OBJECT_PATH, identity.INTERFACE,
+                identity.METHOD):
+        check(f"refresh script carries the identity.py literal {lit}",
+              f'"{lit}"' in src)
+    check("refresh script reads workspace.activeWindow (null-safe)",
+          "workspace.activeWindow" in src
+          and "w ? (w.desktopFileName || w.resourceClass || \"\") : \"\"" in src)
+    check("refresh script pushes Set(id)", '"Set", id)' in src)
+    check("probe script adds Probe(uuid + tab + id)",
+          '"Probe", uuid4() + "\\t" + id' in src)
+    plain = kwinscript.refresh_script_source(False)
+    check("non-probe script: Set only, never Probe",
+          '"Set", id)' in plain and "Probe" not in plain)
+    # module-level cache pair (what refresh_push/identity-probe read)
+    identity.clear_probe()
+    check("probe_result starts None", identity.probe_result() is None)
+    if identity._DBUS_IMPORT_ERROR is None:
+        fired: list[str] = []
+        iface = identity._make_interface(fired.append)
+        iface.Probe("ab12-4000-8000\tkonsole")  # the member refresh calls
+        check("Probe stores payload + fires on_probe callback",
+              identity.probe_result() == "ab12-4000-8000\tkonsole"
+              and fired == ["ab12-4000-8000\tkonsole"])
+        identity.clear_probe()
+        check("clear_probe resets", identity.probe_result() is None)
 
 
 # --- 7. transport under dbus-run-session: the JS call, served by the real
@@ -294,6 +349,7 @@ sys.path.insert(0, sys.argv[1])
 import voicectl.identity as identity
 
 SVC, PATH, IFACE, MEMBER, VALUE = sys.argv[2:7]
+PROBE_PAYLOAD = sys.argv[7]  # "uuid\tid", exactly what refresh sends Probe
 
 
 async def call_from_js_script():
@@ -308,6 +364,21 @@ async def call_from_js_script():
                       signature="s", body=[val])
         reply = await bus.call(msg)
         assert reply.message_type == MessageType.METHOD_RETURN, reply
+    await asyncio.sleep(0.1)
+    bus.disconnect()
+
+
+async def call_probe():
+    """Issue EXACTLY the Probe call refresh_push's one-shot script makes:
+    member Probe, one string arg (signature s), payload uuid<TAB>id."""
+    from dbus_fast import BusType, Message, MessageType
+    from dbus_fast.aio import MessageBus
+    bus = await MessageBus(bus_type=BusType.SESSION).connect()
+    msg = Message(message_type=MessageType.METHOD_CALL, path=PATH,
+                  destination=SVC, interface=IFACE, member="Probe",
+                  signature="s", body=[PROBE_PAYLOAD])
+    reply = await bus.call(msg)
+    assert reply.message_type == MessageType.METHOD_RETURN, reply
     await asyncio.sleep(0.1)
     bus.disconnect()
 
@@ -346,14 +417,18 @@ def main():
     async def run():
         await call_from_js_script()
         print(f"PEER cache_after_sets={identity.get()!r}")
+        await call_probe()
+        print(f"PEER probe_result={identity.probe_result()!r}")
         await fake_kwin_startup(restarted)
     asyncio.run(run())
 
     got = identity.get()
     cache_ok = got is None  # the fake KWin start cleared the stale cache
-    print(f"PEER cache_after_push={VALUE.lower()!r} kept={cache_ok}")
-    ok = cache_ok and restarted.is_set()
-    print("PEER OK" if ok else "PEER FAIL: keep-last/caching/watcher")
+    probe_ok = identity.probe_result() == PROBE_PAYLOAD
+    print(f"PEER cache_after_push={VALUE.lower()!r} kept={cache_ok} "
+          f"probe_ok={probe_ok}")
+    ok = cache_ok and probe_ok and restarted.is_set()
+    print("PEER OK" if ok else "PEER FAIL: keep-last/caching/probe/watcher")
     svc.stop()
     return 0 if ok else 1
 
@@ -368,13 +443,14 @@ def t_transport():
         check("dbus-run-session available (/usr/bin/dbus-run-session)", False)
         return
     svc, path, iface, member = js_literals()
+    probe_payload = "5f0e5f00-4a1b-4c2d-8e3f-9a8b7c6d5e4f\torg.kde.konsole"
     peer = Path(tempfile.mkdtemp()) / "identity_peer.py"
     peer.write_text(PEER, encoding="utf-8")
     env = {k: v for k, v in os.environ.items()
            if k != "DBUS_SESSION_BUS_ADDRESS"}
     proc = subprocess.run(
         [dbus_run_session, "--", sys.executable, str(peer), str(SRC),
-         svc, path, iface, member, "org.kde.konsole"],
+         svc, path, iface, member, "org.kde.konsole", probe_payload],
         capture_output=True, text=True, timeout=60, env=env)
     out = proc.stdout + proc.stderr
     print(out, end="" if out.endswith("\n") else "\n")
@@ -382,13 +458,15 @@ def t_transport():
           proc.returncode == 0 and "PEER OK" in out)
     check("wire keep-last: Set + Set('') cache the lower-cased id",
           "PEER cache_after_sets='org.kde.konsole'" in out)
+    check("Probe(uuid\\tid) round-trips and lands in probe_result()",
+          f"PEER probe_result={probe_payload!r}" in out)
     check("KWin (re)start NameOwnerChanged clears the cache",
           "PEER cache_after_push='org.kde.konsole' kept=True" in out)
     peer.unlink(missing_ok=True)
 
 
 for test in (t_cache, t_short_name, t_match, t_paste_resolution,
-             t_asset_contract, t_kwinscript, t_transport):
+             t_asset_contract, t_kwinscript, t_refresh, t_transport):
     print(f"--- {test.__name__}")
     test()
 

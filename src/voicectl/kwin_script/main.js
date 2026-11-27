@@ -1,19 +1,30 @@
 // voicectl-identity (VS-36): push the focused window's app identity to the
-// voicectl daemon on every activation. Installed and enabled by the daemon
-// itself (src/voicectl/kwinscript.py); auto-loaded by KWin on every start
-// because kwinrc [Plugins] carries "voicectl-identityEnabled"=true
-// (KWin v6.5.0 src/scripting/scripting.cpp:709,720 — configChanged ->
-// Scripting::start(), scripting.cpp:637).
+// voicectl daemon — at load time once, and on every activation. Loaded
+// fresh from the voicectl repo by the daemon at every start via the
+// /Scripting DBus API (src/voicectl/kwinscript.py: unloadScript ->
+// loadScript this file -> Script<N> run). Nothing is installed on disk,
+// no kwinrc key, and KWin is never reconfigured (owner ruling 2026-11-27;
+// the /Scripting path is the flicker-free one, docs/research/
+// kwin-finegrained-load.md §8). `uninstall-kwin-script` just unloads it.
+//
+// The load-time push runs once per run(): the `workspace` global is bound
+// before this body evaluates (scripting.cpp:229-231, 276), so it fires
+// with whatever window is active right now. Because the daemon re-loads
+// (unload + load + run) this script at every start, that push doubles as
+// the daemon-start refresh — a restarted daemon sees the current window
+// without waiting for the next activation change.
 //
 // CONTRACT: the four callDBus literals below are the wire identity of the
 // daemon service and MUST match BUS_NAME, OBJECT_PATH, INTERFACE and METHOD
 // in src/voicectl/identity.py; tests/test_identity.py reads them from this
-// file and fails on drift. The single argument is a plain string (signature s).
+// file and fails on drift. The single argument is a plain string
+// (signature s).
 
-workspace.windowActivated.connect(function (w) {
+function pushIdentity(w) {
     // null window = focus left the workspace (activation.cpp:279 emits with a
-    // null pointer). Owner ruling 2026-11-26, keep-last: say nothing, the
-    // daemon holds the previous identity.
+    // null pointer), and workspace.activeWindow is null when nothing is
+    // active (workspace_wrapper.cpp:82-85). Owner ruling 2026-11-26,
+    // keep-last: say nothing, the daemon holds the previous identity.
     if (!w) {
         return;
     }
@@ -33,4 +44,7 @@ workspace.windowActivated.connect(function (w) {
              "org.voicectl.Identity",
              "Set",
              id);
-});
+}
+
+pushIdentity(workspace.activeWindow);
+workspace.windowActivated.connect(pushIdentity);

@@ -61,8 +61,11 @@ in-process behind the `transcribe` boundary (B1 measured 1 s cold — no subproc
    session-specific tool — xclip on X11, wl-copy ≥ 2.3 on Wayland, chosen once
    at startup and logged — plus one synthetic paste
    chord, resolved per app by the focused window's app identity (VS-36): the
-   `voicectl-identity` KWin script pushes KWin's own id on every activation —
-   lower-cased WM_CLASS class on X11, app_id on Wayland — and tables resolve
+   `voicectl-identity` KWin script pushes KWin's own id on every activation
+   and at load time — loaded from the repo by the daemon at every start,
+   nothing installed on disk, KWin never reconfigured (owner ruling
+   2026-11-27) — lower-cased WM_CLASS class on X11, app_id on Wayland —
+   and tables resolve
    exact-id-then-reverse-DNS-short-name, so one entry `konsole` hits on both
    stacks — terminals swallow
    Ctrl+V, so the built-in table maps Konsole to Ctrl+Shift+V — plus clipboard
@@ -235,3 +238,41 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   scripting.cpp:637). Proof: `tests/test_identity.py` (units + a
   dbus-run-session transport test that reads the four callDBus literals from
   the JS asset and issues exactly that call; asset/contract drift fails it).
+- 2026-11-27: VS-36 v3 — the identity script's deployment and activation
+  rebuilt around ONE ruling: never reconfigure KWin, and install nothing
+  on disk. `reconfigure` was host-proven (window uuid + pid stable across a
+  manual call, so no KWin restart; Alt+Tab recency lost between) to wreck
+  the session through an upstream bug: slotReconfigure -> evaluateWindowRules
+  per window -> applyWindowRules (window.cpp:4379-4382) re-applies
+  unconditionally -> setOnActivities calls updateActivities even when the
+  list did not change (the guard at window.cpp:3207 covers
+  doSetOnActivities only, the :3214 call is outside it) -> updateActivities
+  does focusChain()->update(this, MakeFirst) per window (window.cpp:3251)
+  — the whole Alt+Tab MRU chain rewritten into management order
+  (docs/research/kwin-finegrained-load.md §7; the black flicker is
+  decoration-suspect, DecorationBridge::reconfigure, unproven).
+  Replacement (finegrained §8): `/Scripting` only — unloadScript (reply
+  ignored) -> loadScript <ABS repo main.js> -> /Scripting/Script<N> run.
+  Owner ruling 2026-11-27 extends this to persistence itself: nothing is
+  staged under ~/.local/share, no metadata.json requirement, no kwinrc
+  [Plugins] key — KWin never re-reads an external [Plugins] write without
+  a reconfigure (kwin-reconfigure-scope §1), a persisted script outliving
+  the daemon only pushes into a void (no bus name owner => silent drop),
+  and KWin restarts are watched via NameOwnerChanged. So kwinscript.py
+  ensure_loaded() reloads `src/voicectl/kwin_script/main.js` from the repo
+  at every daemon start (running content == repo content, always) and the
+  kwriteconfig6 dependency is retired. The launch-focus gap ("no identity
+  until first activation change") closes at the source: main.js pushes
+  workspace.activeWindow once at load time (global bound before body
+  eval, scripting.cpp:229-231), and the fresh per-start load makes that
+  push the daemon-start refresh; the daemon starts identity.Service
+  BEFORE loading (a push with no name owner is silently dropped).
+  `identity-probe` CLI: owns the bus name (refuses, exit 2, when a daemon
+  holds it), injects a one-shot script that answers Set + Probe(uuid + tab
+  + id) and prints what KWin reports. `install-kwin-script` = manual re-load,
+  `uninstall-kwin-script` = unloadScript only. Status taxonomy: loaded /
+  disabled: <why>. Proof: tests/test_identity.py greps every recorded
+  subprocess argv — one mention of reconfigure, /Compositor, kwriteconfig
+  or kreadconfig anywhere fails the suite; the fake-runner conversation
+  pins ListNames->unload->load->run order and the -1 retry; the
+  dbus-run-session peer serves the new Probe(s) member.

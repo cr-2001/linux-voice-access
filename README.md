@@ -118,14 +118,17 @@ its kill switch mutes the mic.
   breath — that is the fast close doing its job.
 - `[exec] paste_keys = "ctrl+v"` + `[exec].paste_keys_by_class`: the paste
   chord per app, chosen by the focused window's app identity (VS-36): the
-  daemon self-installs a tiny KWin script that pushes the focused window's
-  id on every activation — KWin's lower-cased value, the WM_CLASS class on
+  daemon loads a tiny KWin script from its repo at every start and the
+  script pushes the focused window's id at load time and on every
+  activation — KWin's lower-cased value, the WM_CLASS class on
   X11 and the app_id on Wayland, so the key `konsole` matches on both stacks
   (the table also tries the app_id's short name). Terminals ignore Ctrl+V,
   so Konsole ships mapped to Ctrl+Shift+V; unknown apps keep the default.
   A chord typo fails at startup. `install-kwin-script` /
-  `uninstall-kwin-script` manage the script by hand; the daemon installs it
-  itself at every startup.
+  `uninstall-kwin-script` manage the script by hand; the daemon loads it
+  from its repo at every start — nothing is installed and KWin is never
+  reconfigured, and `uninstall-kwin-script` just unloads it from the
+  running KWin.
 - **Overview dictation is typed, not pasted (2026-11-25):** while kwin's
   Overview effect is open, the paste chord never lands — its search field
   lives in kwin's overlay window, where the Ctrl+V shortcut does not fire but

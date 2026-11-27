@@ -1,16 +1,22 @@
 """identity.py — VS-36: the focused app's identity, pushed by KWin.
 
 One implementation, both stacks (owner ruling 2026-11-26): a KWin JavaScript
-script (src/voicectl/kwin_script/, self-installed by kwinscript.py) calls
-`callDBus` on every `workspace.windowActivated` and this module's service
-receives it. A pull from KWin was never possible — org.kde.KWin exposes no
-active-window method or signal (docs/research/kwin-identity-api.md §Q1-Q2,
+script (src/voicectl/kwin_script/, loaded from the repo into the running
+KWin by kwinscript.py — nothing installed on disk) calls
+`callDBus` on every `workspace.windowActivated` — plus once at load time,
+for the current window — and this module's service receives it. A pull
+from KWin was never possible — org.kde.KWin exposes no active-window
+method or signal (docs/research/kwin-identity-api.md §Q1-Q2,
 docs/research/kwin-push-mechanisms.md §1.4).
 
-The wire contract is exactly one method, Set(s), on BUS_NAME/OBJECT_PATH/
-INTERFACE below; the JS asset hard-codes the same four literals and
-tests/test_identity.py fails on drift. A push carries KWin's raw identity
-string (desktopFileName, else resourceClass — KWin's own precedence,
+The wire contract is one method, Set(s), on BUS_NAME/OBJECT_PATH/INTERFACE
+below; the JS asset hard-codes the same four literals and
+tests/test_identity.py fails on drift. A second served method, Probe(s)
+(VS-36 v3), answers the daemon's one-shot refresh injection with a
+"uuid\\tid" round-trip receipt (probe_result()/clear_probe(), and the
+Service's optional on_probe callback) — the identity-probe CLI's proof.
+A push carries KWin's raw identity string (desktopFileName, else
+resourceClass — KWin's own precedence,
 window.cpp:1753-1755): X11 WM_CLASS class values (`konsole`) and Wayland
 app_ids (`org.kde.konsole`) both arrive here as-is.
 
@@ -49,6 +55,7 @@ except ImportError as e:  # pragma: no cover - dev box without the dep
 
 _LOCK = threading.Lock()
 _cache: str | None = None  # last non-empty raw push, exactly as KWin sent it
+_probe_cache: str | None = None  # last Probe payload (see probe_result)
 
 
 def process(raw: object) -> None:
@@ -74,6 +81,24 @@ def clear() -> None:
     global _cache
     with _LOCK:
         _cache = None
+
+
+def probe_result() -> str | None:
+    """The last Probe payload, exactly as received ("uuid\\tid" from
+    kwinscript.refresh_push's one-shot script), or None since the last
+    clear_probe(). VS-36 v3: the round-trip receipt — receiving it proves
+    the injected script ran and the bus path works, even when the id part
+    is empty (no active window)."""
+    with _LOCK:
+        return _probe_cache
+
+
+def clear_probe() -> None:
+    """Drop the probe cache (before a refresh_push, so the next arrival is
+    this injection's answer)."""
+    global _probe_cache
+    with _LOCK:
+        _probe_cache = None
 
 
 def short_name(identity_id: str) -> str:
@@ -120,8 +145,9 @@ class Service:
     is no loop to join). start() never raises: every failure comes back as a
     visible error string and the daemon degrades to default chords."""
 
-    def __init__(self, on_kwin_restart=None) -> None:
+    def __init__(self, on_kwin_restart=None, on_probe=None) -> None:
         self._on_kwin_restart = on_kwin_restart
+        self._on_probe = on_probe
         self._ready = threading.Event()
         self._error: str | None = None
         self._thread: threading.Thread | None = None
@@ -175,7 +201,7 @@ class Service:
                            "identity pushes disabled")
             self._ready.set()
             return
-        bus.export(OBJECT_PATH, _make_interface())
+        bus.export(OBJECT_PATH, _make_interface(self._on_probe))
         bus.add_message_handler(self._on_message)
         # dbus only delivers signals to connections that asked: install the
         # NameOwnerChanged match rule (AddMatch, plain session-bus call) so
@@ -199,23 +225,39 @@ class Service:
         self._stop_requested = asyncio.Event()
         self._ready.set()
         await self._stop_requested.wait()
-        released = await bus.release_name(BUS_NAME)
-        if released != ReleaseNameReply.RELEASED:
-            print(f"voicectl.identity: releasing {BUS_NAME} returned {released}",
-                  file=sys.stderr)
-        bus.disconnect()
+        # On a headless dev box another component's teardown can close the
+        # bus socket under us (observed: pynput/Xlib failure-path fd
+        # double-close on a DISPLAY-less box, before this daemon ever
+        # touches the bus again). Shutdown then degrades with ONE visible
+        # line instead of an asyncio future-dump pile: the broker reclaims
+        # the name at process exit either way.
+        try:
+            released = await bus.release_name(BUS_NAME)
+        except OSError as e:
+            print(f"voicectl.identity: {BUS_NAME} release skipped "
+                  f"({e.__class__.__name__}: {e}) — the broker reclaims "
+                  "the name at exit", file=sys.stderr)
+        else:
+            if released != ReleaseNameReply.RELEASED:
+                print(f"voicectl.identity: releasing {BUS_NAME} returned "
+                      f"{released}", file=sys.stderr)
+        try:
+            bus.disconnect()
+        except OSError as e:  # already-dead connection: nothing left to do
+            print(f"voicectl.identity: disconnect ({e.__class__.__name__}: "
+                  f"{e})", file=sys.stderr)
 
     def _on_message(self, msg: Message) -> None:
         """Runs on the loop thread: only NameOwnerChanged for org.kde.KWin
         matters — a KWin (re)start invalidates the pushed identity, and the
-        kwinrc-enabled script reloads itself inside KWin (scripting.cpp:637,
-        709-721), so there is nothing to re-inject, only to re-verify."""
+        fresh KWin has no script of ours at all (nothing persists on disk,
+        owner ruling 2026-11-27), so the callback re-loads it."""
         if (msg.member == "NameOwnerChanged"
                 and msg.message_type == MessageType.SIGNAL
                 and msg.body and msg.body[0] == KWIN_SERVICE
                 and len(msg.body) > 2 and msg.body[2]):
             if self._on_kwin_restart is not None:
-                # The callback re-runs ensure_installed (blocking subprocesses)
+                # The callback re-runs ensure_loaded (blocking subprocesses)
                 # — keep it off the loop thread.
                 threading.Thread(target=self._safe_restart_cb,
                                  name="voicectl-kwin-restarted",
@@ -229,11 +271,15 @@ class Service:
                   f"({e.__class__.__name__}: {e})", file=sys.stderr)
 
 
-def _make_interface() -> "ServiceInterface":
-    """The exported object: one method, Set(s), writing straight to the cache.
-    Defined on call so the module imports cleanly without dbus-fast. The
-    __annotations__ rewrite is needed because PEP 563 (future annotations)
-    would hand dbus-fast the quoted source text of a literal signature."""
+def _make_interface(on_probe=None) -> "ServiceInterface":
+    """The exported object: Set(s) writes straight to the identity cache;
+    Probe(s) (VS-36 v3) records the round-trip receipt and, when the
+    Service was built with an on_probe callback, fires it (Event.set() is
+    thread-safe, so a plain call from this loop thread needs no
+    call_soon_threadsafe dance). Defined on call so the module imports
+    cleanly without dbus-fast. The __annotations__ rewrite is needed
+    because PEP 563 (future annotations) would hand dbus-fast the quoted
+    source text of a literal signature."""
 
     class KwinIdentity(ServiceInterface):
         def __init__(self) -> None:
@@ -242,6 +288,16 @@ def _make_interface() -> "ServiceInterface":
     def Set(self, identity) -> None:  # noqa: N802 - the member name
         process(identity)
 
+    def Probe(self, payload) -> None:  # noqa: N802 - the member name
+        global _probe_cache
+        if isinstance(payload, str):
+            with _LOCK:
+                _probe_cache = payload
+        if on_probe is not None:
+            on_probe(payload)
+
     Set.__annotations__ = {"identity": "s"}
+    Probe.__annotations__ = {"payload": "s"}
     KwinIdentity.Set = method()(Set)
+    KwinIdentity.Probe = method()(Probe)
     return KwinIdentity()

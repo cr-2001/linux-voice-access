@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@agent'
 created_date: '2026-11-26T21:00:00Z'
-updated_date: '2026-11-26T23:16:00Z'
+updated_date: '2026-11-27T00:22:00Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -55,4 +55,6 @@ Created from owner challenge to VS-32 scoping: "byte-identical X11" was migrated
 Implemented 2026-11-26 (subagent KwinIdentityPush + Main verify). Main's verification fixes beyond the subagent: (1) SECURITY — lockgate.delivery_allowed locker compare was exact-match; now identity.short_name-based so Wayland-form ids (org.kde.kscreenlocker_greet(.desktop)) still read as locker (shortest-fail was poll-unknown + locker focus -> ALLOWED); None-safe; 3 regression cases in test_lockgate delivery table. (2) ensure_installed asset-read guard (never-raises contract; missing wheel data -> disabled status) + test. (3) grammar/commands.toml in-key comment cut over from xprop wording + SHA256SUMS re-bless. Verified: 18/18 suites exit 0; live CLI walk (disabled reason visible, exit 1); live daemon boot prints 'identity: disabled: kwriteconfig6 not found ... default chords until KWin is reachable'; install layout metadata.json+contents/code/main.js correct. PENDING OWNER: commit OK + host drill (restart daemon -> 'identity: kwinscript loaded|unchanged' line; dictate konsole/firefox/qutebrowser; ls ~/.local/share/kwin/scripts/voicectl-identity).
 
 HOST DRILL (owner, 2 debug sessions): dictation into konsole works after a focus switch; per-app behavior otherwise normal. TWO HOST BUGS FOUND — card stays open, NOT production-ready: (1) no initial identity: the script pushes only on activation CHANGE, and the daemon startup does not re-push, so whatever window held focus when the daemon launched stays unknown (default chords) until the next activation change; also affects daemon restart with the script already 'unchanged'. (2) STARTUP FLICKER + ALT-TAB ORDER LOSS: every daemon start rewrites the kwinrc key AND explicitly calls org.kde.KWin /KWin reconfigure (ensure_installed pokes unconditionally) — owner observes black flash and destroyed Alt+Tab usage order (cycle acts randomly until he re-establishes recency). Reconfigure must stop being a startup ritual.
+
+OWNER RULING 2026-11-27 (supersedes deployment option 1): staging REMOVED — nothing is installed on disk. Script loads via /Scripting loadScript straight from the repo (plain JS file OK, kwin-finegrained-load.md §2) and is unloaded+reloaded EVERY daemon start (running content == repo content; load-time push doubles as daemon-start refresh). kwinrc key, kwriteconfig6/kreadconfig6, metadata staging all deleted; kde-cli-tools no longer required. Rationale: external [Plugins] writes are inert in a running session (watcher ignores them); a KWin-persisted script without the daemon pushes into a void (silent drop, no bus owner); KWin-restart-with-daemon covered by NameOwnerChanged watcher -> ensure_loaded. install-kwin-script=manual load, uninstall-kwin-script=unload only. Upstream flicker/Alt+Tab bug split to VS-37 (file at bugs.kde.org).
 <!-- SECTION:NOTES:END -->

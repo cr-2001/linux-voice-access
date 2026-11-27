@@ -1,119 +1,105 @@
-"""kwinscript.py — install/uninstall the voicectl-identity KWin script (VS-36).
+"""kwinscript.py — load the voicectl-identity KWin script from the repo (VS-36 v3).
 
-Deployment option 1 (owner ruling 2026-11-26): the daemon self-installs at
-startup, no manual step. An installed KWin script enabled in kwinrc is the
-only push channel that survives a KWin restart and works unchanged on
-kwin_x11 and kwin_wayland (docs/research/kwin-push-mechanisms.md §5-§5.2);
-the one-off `loadScript` injection route (§C2, what kdotool does) dies with
-KWin and is not used.
+Owner ruling 2026-11-27 (v3 final shape): NOTHING is installed on disk.
+The script lives in this repo (src/voicectl/kwin_script/main.js) and every
+daemon start loads it into the running KWin through the /Scripting DBus
+API: unloadScript (ignore the reply) -> loadScript <abs repo main.js> ->
+/Scripting/Script<N> run. Reload-every-start guarantees the running
+content equals the repo content, and the script's load-time push of
+workspace.activeWindow (kwin_script/main.js) doubles as the daemon-start
+refresh — so refresh_push below is used only by the identity-probe CLI.
+No package staging, no metadata.json requirement, no kwinrc key, no
+kwriteconfig6/kreadconfig6, no kde-cli-tools dependency. Why persistence
+was dropped: KWin never re-reads an external [Plugins] write without a
+reconfigure (docs/research/kwin-reconfigure-scope.md §1 — its kwinrc
+watcher reacts only to [Xwayland]), a persisted script outliving the
+daemon just pushes into a void (no bus name owner => silent drop), and a
+KWin restart while the daemon runs is already covered by the
+NameOwnerChanged watcher (daemon.py). Simpler wins.
 
-The pieces pinned from KWin v6.5.0 source (paths relative to kwin's src/):
-  * package layout   queryScriptsToLoad looks the script file up at
-      <GenericDataLocation>/kwin[-wayland]/scripts/<id>/contents/code/main.js
-      (scripting.cpp:712-715, 736-739), with metadata.json in the package
-      root; KPackage only lists it as a "KWin/Script" when metadata.json
-      declares KPackageStructure/X-Plasma-API (scripting.cpp:717, 722-726).
-  * enable key       KConfigGroup(config, "Plugins").entryMap() is consulted
-      with key  pluginId + "Enabled"  (scripting.cpp:709, 720), so the exact
-      kwinrc line is  [Plugins] voicectl-identityEnabled=true  — group name
-      "Plugins", key suffix "Enabled" with that exact capitalization, key
-      case-sensitive (KConfig does not fold keys).
-  * reload           org.kde.KWin /KWin reconfigure -> Workspace::reconfigure
-      (workspace.cpp:856, 200 ms debounce) -> configChanged -> Scripting::start
-      (scripting.cpp:637), which (re)loads every enabled, not-yet-loaded
-      script from disk. Content changes therefore need unloadScript first —
-      start() skips already-loaded ids, and loadScript returns -1 on a
-      duplicate (scripting.cpp:816-819) — and unloadScript is deleteLater()
-      (scripting.cpp:790-798), so the two qdbus calls must stay separate
-      bus round-trips, which they are.
-  * bus poking       the same qdbus fallback chain as the kde executor
+NEVER reconfigure, never kwriteconfig (owner ruling 2026-11-26; the test
+suite greps every subprocess call for both): v2 poked
+`org.kde.KWin /KWin reconfigure` at every startup; host proof (window uuid
++ pid stable across a manual reconfigure, so no KWin restart) ties the
+observed black-screen flicker + Alt+Tab recency wipe to that call through
+an upstream bug: slotReconfigure -> evaluateWindowRules per window ->
+applyWindowRules (window.cpp:4379-4382, 4429) -> setOnActivities calls
+updateActivities UNGUARDED even when nothing changed (window.cpp:3207
+covers doSetOnActivities only, the call at :3214 is outside it) ->
+updateActivities -> focusChain()->update(this, MakeFirst) per window
+(window.cpp:3251) rewrites the whole MRU chain; the flicker is
+decoration-suspect (DecorationBridge::reconfigure) but unproven
+(docs/research/kwin-finegrained-load.md §7). The whole /Scripting
+load/run/unload path touches no Scene/Compositor/effect code (§3, §8:
+"Nothing on the /Scripting load/run/stop path ... reaches Scene,
+Compositor, options->updateSettings(), ScreenEdges, or DecorationBridge"),
+so it is the flicker-free activation route, and no /Compositor call is
+ever made.
+
+Protocol details pinned from KWin v6.5.0 source (paths relative to kwin's
+src/; docs/research/kwin-finegrained-load.md):
+  * loadScript takes the plain JS FILE — the repo main.js directly.
+      Script::loadScriptFromFile opens the literal path
+      (scripting.cpp:183-190); metadata.json is ignored on the DBus path
+      (only the autoload scan reads it, scripting.cpp:714-716).
+  * loadScript(path, name) returns the script id; -1 while the name is
+      loaded (scripting.cpp:815-819) — unloadScript(name) then retry once
+      after a beat.
+  * the id addresses /Scripting/Script<N> (interface org.kde.kwin.Script,
+      methods run/stop); ids are scripts.size() at load (scripting.cpp:821)
+      — re-derived from every loadScript reply, never cached.
+  * unloadScript is deleteLater() (scripting.cpp:789-799): sequential
+      subprocess round-trips are enough for the DeferredDelete to run.
+  * run() evaluates the body; globals (workspace included) are bound
+      before it (scripting.cpp:229-231, 276) — that is what makes the
+      load-time push valid.
+  * bus poking   the same qdbus fallback chain as the kde executor
       (_KDE_TOOLS imported from executors.py, never duplicated).
 
-Every failure returns a status string for the caller to log — installing the
-identity script is never startup-fatal.
+ensure_loaded returns "loaded" or "disabled: <why>" — a visible warning
+that the daemon logs and is never startup-fatal. It never raises.
 """
 from __future__ import annotations
 
 import os
 import shutil
 import subprocess
+import tempfile
+import time
 from pathlib import Path
 
+from . import identity
 from .executors import _KDE_TOOLS
 
 SCRIPT_ID = "voicectl-identity"
 ASSETS_DIR = Path(__file__).resolve().parent / "kwin_script"
 
-KWINRC = "kwinrc"
-KWINRC_GROUP = "Plugins"               # scripting.cpp:709 (v6.5.0)
-KWINRC_KEY = SCRIPT_ID + "Enabled"     # scripting.cpp:720: pluginId + "Enabled"
-
 KWIN_SERVICE = "org.kde.KWin"
 _SCRIPTING_PATH = "/Scripting"                       # scripting.cpp:636
 _SCRIPTING_IFACE = "org.kde.kwin.Scripting"          # scripting.h:316
-_UNLOAD = f"{_SCRIPTING_IFACE}.unloadScript"
-_RECONFIGURE = "reconfigure"                         # org.kde.KWin.xml
+_UNLOAD = f"{_SCRIPTING_IFACE}.unloadScript"         # scripting.h:329
+_LOAD = f"{_SCRIPTING_IFACE}.loadScript"             # scripting.h:327
+_SCRIPT_IFACE = "org.kde.kwin.Script"                # org.kde.kwin.Script.xml
+_RUN = f"{_SCRIPT_IFACE}.run"
 _LIST_NAMES = ("org.freedesktop.DBus", "/org/freedesktop/DBus",
                "org.freedesktop.DBus.ListNames")
-_KWRITECONFIG = "kwriteconfig6"
-
-# repo asset name -> path inside the installed package (contents/code/main.js
-# is the location queryScriptsToLoad hard-codes for X-Plasma-API=javascript).
-_FILES = {"metadata.json": "metadata.json", "main.js": "contents/code/main.js"}
 
 _TIMEOUT_S = 10.0  # same guard as the kde executor: these calls return at once
 
 
-def package_dir(data_home: str | os.PathLike | None = None) -> Path:
-    """The installed package directory: $XDG_DATA_HOME (else ~/.local/share)
-    under kwin/scripts/<id> — the folder the daemon owns."""
-    home = (Path(data_home) if data_home is not None
-            else Path(os.environ.get("XDG_DATA_HOME")
-                      or Path.home() / ".local" / "share"))
-    return home / "kwin" / "scripts" / SCRIPT_ID
+def ensure_loaded(assets_dir: str | os.PathLike = ASSETS_DIR, *,
+                  finder=shutil.which,
+                  runner=subprocess.run) -> str:
+    """Load the repo script into the running KWin, fresh — the whole
+    deployment: unloadScript (reply ignored; "not loaded" -> false is the
+    normal case) -> loadScript <abs repo main.js> -> Script<N> run.
+    Unconditional: every daemon start re-loads, so what runs is always
+    this repo's file, and the run's load-time push primes the identity
+    cache (the daemon-start refresh needs no extra moving part).
 
-
-def ensure_installed(assets_dir: str | os.PathLike = ASSETS_DIR,
-                     data_home: str | os.PathLike | None = None, *,
-                     finder=shutil.which,
-                     runner=subprocess.run) -> str:
-    """Install/refresh the script, enable it in kwinrc, make KWin (re)load it.
-
-    Statuses the caller logs: "loaded" (installed now), "unchanged",
-    "reloaded" (content changed; forced via unloadScript + reconfigure), or
-    "disabled: <why>" (a visible warning — KWin not on the bus, no qdbus, no
-    kwriteconfig6; files and kwinrc are still left in place so the next KWin
-    start picks them up). Never raises."""
-    assets = Path(assets_dir)
-    pkg = package_dir(data_home)
-    fresh = not pkg.is_dir()
-
-    try:
-        payload = {asset: (assets / asset).read_bytes() for asset in _FILES}
-    except OSError as e:
-        return f"disabled: identity-script asset unreadable ({e})"
-
-    changed = False
-    for asset, rel in _FILES.items():
-        data = payload[asset]
-        dst = pkg / rel
-        try:
-            current = dst.read_bytes()
-        except OSError:
-            current = None
-        if current != data:  # byte-identical installs skip the write
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(data)
-            changed = True
-
-    if finder(_KWRITECONFIG) is None:
-        return (f"disabled: {_KWRITECONFIG} not found — dnf install "
-                "kde-cli-tools (kwinrc enable key cannot be written)")
-    proc = _call(runner, [_KWRITECONFIG, "--file", KWINRC,
-                          "--group", KWINRC_GROUP, "--key", KWINRC_KEY, "true"])
-    if proc is None or proc.returncode != 0:
-        return f"disabled: {_KWRITECONFIG} failed to set {KWINRC_KEY}"
-
+    KWin presence is checked first (ListNames): with no org.kde.KWin on
+    the bus nothing is poked at all. A loadScript -1 (name still busy)
+    gets one unload+load retry after a beat. Never raises."""
     tool = _qdbus(finder)
     if tool is None:
         return ("disabled: none of " + ", ".join(_KDE_TOOLS)
@@ -121,50 +107,165 @@ def ensure_installed(assets_dir: str | os.PathLike = ASSETS_DIR,
     names = _call(runner, [tool, *_LIST_NAMES])
     if (names is None or names.returncode != 0
             or KWIN_SERVICE not in names.stdout.split()):
-        # Files + kwinrc are in place: KWin loads them itself when it starts.
         return "disabled: KWin is not on the session bus"
 
-    if changed and not fresh:
-        # Force reload of a script KWin already has: unload first (start()
-        # would otherwise skip the loaded id, scripting.cpp:816-819), then
-        # let the reconfigure below re-run start() over the fresh files.
-        _call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _UNLOAD, SCRIPT_ID])
-    poke = _call(runner, [tool, KWIN_SERVICE, "/KWin", _RECONFIGURE])
-    if poke is None or poke.returncode != 0:
-        return "disabled: org.kde.KWin /KWin reconfigure failed"
+    script = str(Path(assets_dir) / "main.js")  # a plain JS file: §2
+    _call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _UNLOAD, SCRIPT_ID])
+    proc = _call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _LOAD,
+                          script, SCRIPT_ID])
+    sid = _parse_script_id(proc)
+    if sid == -1:  # name still loaded (deleteLater settling): unload again
+        time.sleep(0.3)
+        _call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _UNLOAD,
+                       SCRIPT_ID])
+        sid = _parse_script_id(_call(
+            runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _LOAD,
+                     script, SCRIPT_ID]))
+    if sid < 0:
+        return ("disabled: script name busy" if sid == -1
+                else f"disabled: {KWIN_SERVICE} loadScript failed")
+    run = _call(runner, [tool, KWIN_SERVICE,
+                         f"{_SCRIPTING_PATH}/Script{sid}", _RUN])
+    if run is None or run.returncode != 0:
+        return f"disabled: {KWIN_SERVICE} /Scripting/Script{sid} run failed"
+    return "loaded"
 
-    if not changed:
-        return "unchanged"
-    return "reloaded" if not fresh else "loaded"
 
-
-def uninstall(data_home: str | os.PathLike | None = None, *,
-              finder=shutil.which, runner=subprocess.run) -> str:
-    """Reverse of ensure_installed: unload from the running KWin (best
-    effort), delete the kwinrc key, poke reconfigure so start() drops the
-    script for good, remove the package directory. Status string for the
-    CLI; never raises."""
-    pkg = package_dir(data_home)
-    notes: list[str] = []
-
+def uninstall(*, finder=shutil.which, runner=subprocess.run) -> str:
+    """uninstall-kwin-script: best-effort unloadScript from the running
+    KWin — that is the entire undo, because nothing was installed on disk
+    (owner ruling 2026-11-27). The reply is ignored (false when not
+    loaded is normal). Never raises."""
     tool = _qdbus(finder)
     if tool is None:
-        notes.append("no qdbus — KWin was not told (it forgets on next start)")
-    else:
-        _call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _UNLOAD, SCRIPT_ID])
-    if finder(_KWRITECONFIG) is None:
-        notes.append(f"{_KWRITECONFIG} missing — {KWINRC} [{KWINRC_GROUP}]"
-                     f".{KWINRC_KEY} key left in place")
-    else:
-        proc = _call(runner, [_KWRITECONFIG, "--file", KWINRC,
-                              "--group", KWINRC_GROUP, "--key", KWINRC_KEY,
-                              "--delete"])
-        if proc is None or proc.returncode != 0:
-            notes.append(f"{_KWRITECONFIG} could not delete {KWINRC_KEY}")
-        elif tool is not None:
-            _call(runner, [tool, KWIN_SERVICE, "/KWin", _RECONFIGURE])
-    shutil.rmtree(pkg, ignore_errors=True)
-    return "removed" + (" — " + "; ".join(notes) if notes else "")
+        return ("disabled: none of " + ", ".join(_KDE_TOOLS)
+                + " found — KWin was not told (a KWin restart drops the "
+                "script by itself)")
+    _call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _UNLOAD, SCRIPT_ID])
+    return ("unloaded from the running KWin "
+            "(voicectl installs nothing on disk)")
+
+
+def refresh_script_source(probe: bool) -> str:
+    """JS source of the one-shot re-push script used by identity-probe:
+    read workspace.activeWindow (valid at load time — the global is bound
+    before the body evaluates, finegrained §6) and push Set(id) to the
+    daemon NOW, mirroring main.js's id derivation. With probe=True the
+    script also calls Probe(uuid + "\\t" + id) — the probe CLI's
+    round-trip receipt, where uuid is a throwaway marker proving the
+    received push is this injection's, not some activation's (the CLI
+    owns the bus name, so no one else can answer). The literals come from
+    identity.py — one source; the asset-contract test pins the same
+    values for main.js."""
+    id_expr = '(w ? (w.desktopFileName || w.resourceClass || "") : "")'
+    base = (
+        'var w = workspace.activeWindow;\n'
+        f'var id = {id_expr};\n'
+        f'callDBus("{identity.BUS_NAME}", "{identity.OBJECT_PATH}", '
+        f'"{identity.INTERFACE}", "{identity.METHOD}", id);\n')
+    if not probe:
+        return base
+    return base + (
+        'function uuid4() {\n'
+        '    var h = "0123456789abcdef";\n'
+        '    var s = "";\n'
+        '    for (var i = 0; i < 36; i++) {\n'
+        '        s += (i === 8 || i === 13 || i === 18 || i === 23) ? "-"\n'
+        '             : (i === 14) ? "4"\n'
+        '             : h.charAt(Math.floor(Math.random() * 16));\n'
+        '    }\n'
+        '    return s;\n'
+        '}\n'
+        f'callDBus("{identity.BUS_NAME}", "{identity.OBJECT_PATH}", '
+        f'"{identity.INTERFACE}", "Probe", uuid4() + "\\t" + id);\n')
+
+
+def refresh_push(timeout_s: float = 5.0, *, probe: bool = False,
+                 finder=shutil.which,
+                 runner=subprocess.run) -> str:
+    """One-shot re-push of the CURRENT active window's identity — used
+    only by identity-probe (the daemon's own start needs no refresh:
+    ensure_loaded re-runs the resident script, whose load-time push
+    re-primes the cache). This injects a tiny script that pushes
+    immediately, waits for the arrival, and unloads itself. Zero
+    reconfigure, zero trace (DBus-loaded scripts are memory-only,
+    finegrained §3).
+
+    Waits on identity.probe_result() with probe=True (any Probe payload
+    counts; the empty id after the tab is the real "no active window"
+    answer) or, without probe, on the identity cache moving (keep-last
+    ignores an empty Set, so a dead script and an empty push land the
+    same — both mean no usable identity). Call with the identity service
+    already owning the bus name: a push with no name owner is silently
+    dropped. Never raises."""
+    identity.clear_probe()
+    before = identity.get()
+    name = f"{SCRIPT_ID}-refresh-{time.time_ns()}"
+    tool = _qdbus(finder)
+    if tool is None:
+        return ("disabled: none of " + ", ".join(_KDE_TOOLS)
+                + " found — dnf install qdbus-qt6 (KWin cannot be reached)")
+    names = _call(runner, [tool, *_LIST_NAMES])
+    if (names is None or names.returncode != 0
+            or KWIN_SERVICE not in names.stdout.split()):
+        return "disabled: KWin is not on the session bus"
+
+    fd, tmp = tempfile.mkstemp(prefix=name + "-", suffix=".js", text=True)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(refresh_script_source(probe))
+        proc = _call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _LOAD,
+                              tmp, name])
+        sid = _parse_script_id(proc)
+        if sid == -1:  # never expected: the name embeds time_ns
+            time.sleep(0.3)
+            sid = _parse_script_id(_call(
+                runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _LOAD,
+                         tmp, name]))
+        if sid < 0:
+            return "disabled: script name busy"
+        run = _call(runner, [tool, KWIN_SERVICE,
+                             f"{_SCRIPTING_PATH}/Script{sid}", _RUN])
+        if run is None or run.returncode != 0:
+            return f"disabled: {KWIN_SERVICE} /Scripting/Script{sid} run failed"
+
+        arrived = _wait_for_push(timeout_s, probe=probe, before=before)
+    finally:
+        # Unload first: by the time the unload reply is back KWin has
+        # finished evaluating (and with it the async read of tmp).
+        _call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _UNLOAD, name])
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+    return "pushed" if arrived else "no active window"
+
+
+def _wait_for_push(timeout_s: float, *, probe: bool,
+                   before: str | None) -> bool:
+    """Poll the arrival of the refresh push for up to timeout_s. See
+    refresh_push — probe=True watches the Probe receipt, otherwise the
+    identity cache moving is the flag."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if probe:
+            if identity.probe_result() is not None:
+                return True
+        elif identity.get() != before:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _parse_script_id(proc) -> int:
+    """loadScript's int reply; -1 = name busy, -2 = no parseable reply
+    (the -1/-2 distinction keeps the retry policy off the parse failure)."""
+    if proc is None or proc.returncode != 0:
+        return -2
+    try:
+        return int(proc.stdout.strip())
+    except ValueError:
+        return -2
 
 
 def _qdbus(finder):
