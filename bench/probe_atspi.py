@@ -84,7 +84,11 @@ class PyAtspiBackend:
         return n.childCount
 
     def child(self, n, i):
-        return n.childAtIndex(i)
+        # Fedora pyatspi builds expose camelCase wrappers (getChildAtIndex);
+        # accept either spelling — the wrong one raises AttributeError deep in
+        # every walk and looked exactly like a dead Qt bridge.
+        fn = getattr(n, "getChildAtIndex", None) or n.childAtIndex
+        return fn(i)
 
     @staticmethod
     def _act_count(ia):
