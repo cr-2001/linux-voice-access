@@ -482,3 +482,36 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   `title: matched|no-match|no-title` on every frame row so the capture explains
   itself. Proof: `tests/test_atspi.py`, `tests/test_atspi_host.py` (the wire
   handshake), `tests/test_identity.py`.
+- 2026-11-27: VS-47 states fix + the VS-47 visibility gate. Every AT-SPI state
+  read on the host returned empty (557/557 pool nodes, frames included) while
+  `states_api` reported the constants resolved — because
+  `PyAtspiBackend.states()` called `Accessible.getStates()`, then `queryState()`,
+  and NEITHER EXISTS in the gi-based pyatspi 2.58.2 this box ships: the only
+  state accessor is `get_state_set()` (aliased `getState()`); the `STATE_*`
+  constants were always fine, which is why the trace looked healthy. Both names
+  raised `AttributeError`, both were swallowed, so the window-preference rule
+  silently degraded to walk-all for the whole life of the feature
+  (`bench/ATSPI-STATES.md` has the live probe and the numbers). Fixed to the one
+  real accessor with nothing caught, so a future rename raises into the reader
+  instead of into silence — and the reader now tallies every read on the
+  backend: once a walk has read states for 20+ nodes and not one answered, the
+  hub logs it once per process (`atspi: every state read came back empty ...`),
+  because an all-empty read is otherwise indistinguishable from a toolkit that
+  publishes nothing. `bench/probe_atspi.py`, which duplicates the resolver, and
+  `tests/fakepkg/pyatspi.py`, which had invented the phantom name and so hid the
+  bug from every fake-tree test, speak the real surface now. With states
+  finally readable, the same capture showed the other half of the problem: 14
+  hidden-tab documents and 417 closed-menu rows among 4293 interactive nodes of
+  one two-window Firefox dump (`bench/results/firefox-full.jsonl`), all pooled
+  as if visible. Owner ruling: what the speaker cannot see is never
+  interactable, so `_collect` gates two masses — a role starting `document` that
+  does not report SHOWING+VISIBLE is not descended into at all, and a `menu`
+  that is not showing keeps its own node (the named menu-bar entry a click
+  opens) but none of its unrealized items, an unnamed parked context menu
+  vanishing entirely. States first, component extents (`rect()` on both
+  backends, zero area = hidden) where a toolkit publishes no states, and
+  NEITHER signal means today's walk unchanged — with the counts and the signal
+  in the trace (`prune`, `gate`) and in the debug capture header, because a
+  gate that says nothing is a gate that is not working. Proof:
+  `tests/test_atspi.py` (`t_visibility_gate`, `t_states_selftest`,
+  `t_backend_rect`, rewritten `t_backend_states`).
