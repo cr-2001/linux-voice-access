@@ -547,6 +547,10 @@ def _rank(be, app) -> int:
     return 0
 
 
+# How many resolution candidates the debug trace keeps (an ambiguity
+# report shows three; ten is enough to see what the ladder was choosing between).
+_TRACE_MATCHES = 10
+
 # ---------------------------------------------------------------------------
 # resolution
 
@@ -685,26 +689,37 @@ def _match(n: UINode) -> dict:
     return {"name": n.name or "<unnamed>", "role": n.role, "path": n.path}
 
 
-def _ladder(pool: Sequence[UINode], key: str) -> list[UINode]:
+def _ladder(pool: Sequence[UINode], key: str) -> tuple[int, list[UINode]]:
+    """The five rungs in order, as `(rung number, matches)`; (0, []) for no
+    answer. The number exists for the debug trace — the ladder's order is the
+    whole policy, so nothing else reads it."""
     named = [(n, normalize(n.name)) for n in pool]
     if not named:
-        return []
+        return 0, []
     exact_name = [n for n in pool if n.name == key]
     if exact_name:
-        return exact_name
+        return 1, exact_name
     exact = [n for n, nk in named if nk == key]
     if exact:
-        return exact
+        return 2, exact
     prefix = [n for n, nk in named if nk.startswith(key)]
     if prefix:
-        return prefix
+        return 3, prefix
     words = key.split()
     tokens = [n for n, nk in named if all(w in nk.split() for w in words)]
     if tokens:
-        return tokens
+        return 4, tokens
     close = set(get_close_matches(key, [nk for _, nk in named], n=len(named),
                                   cutoff=0.8))
-    return [n for n, nk in named if nk in close]
+    return (5, [n for n, nk in named if nk in close]) if close else (0, [])
+
+
+def _role_words(key: str, role_query: str) -> str | None:
+    """The role words the query carried ("menu file" -> "menu"), None when it
+    carried none — the trace's record of why the pool was filtered."""
+    rest = set((role_query or "").split())
+    words = [w for w in key.split() if w not in rest]
+    return " ".join(words) if words else None
 
 
 def _dedupe(nodes: Sequence[UINode]) -> list[UINode]:
