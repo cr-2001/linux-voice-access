@@ -14,11 +14,30 @@
 // the daemon-start refresh — a restarted daemon sees the current window
 // without waiting for the next activation change.
 //
-// CONTRACT: the four callDBus literals below are the wire identity of the
-// daemon service and MUST match BUS_NAME, OBJECT_PATH, INTERFACE and METHOD
-// in src/voicectl/identity.py; tests/test_identity.py reads them from this
-// file and fails on drift. The single argument is a plain string
+// CONTRACT: the callDBus literals below are the wire identity of the daemon
+// service and MUST match BUS_NAME, OBJECT_PATH, INTERFACE, METHOD and
+// TITLE_METHOD in src/voicectl/identity.py; tests/test_identity.py reads them
+// from this file and fails on drift. Each call carries a single plain string
 // (signature s).
+
+function pushTitle(w) {
+    // The active window's caption (VS-43). The AT-SPI walk of a Gecko window
+    // exposes no focus state at all, so this string is the only signal that
+    // says WHICH of the program's frames the speaker is looking at.
+    // `caption` is the spelling this repo's probes use (KWin window.h:394);
+    // `title` is what newer KWin scripting calls it — whichever exists wins.
+    // Keep-last, same as the identity: a null window or an empty caption says
+    // nothing, and the daemon holds the previous caption.
+    const title = w.caption || w.title || "";
+    if (!title) {
+        return;
+    }
+    callDBus("org.voicectl.Identity",
+             "/Identity",
+             "org.voicectl.Identity",
+             "SetTitle",
+             title);
+}
 
 function pushIdentity(w) {
     // null window = focus left the workspace (activation.cpp:279 emits with a
@@ -28,6 +47,7 @@ function pushIdentity(w) {
     if (!w) {
         return;
     }
+    pushTitle(w);
     // desktopFileName wins over resourceClass (KWin's own precedence,
     // window.cpp:1753-1755): "org.kde.konsole(.desktop)" / "org.mozilla.firefox"
     // where set, the WM_CLASS class where not. Lower-casing and short-name

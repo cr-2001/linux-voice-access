@@ -40,6 +40,7 @@ BUS_NAME = "org.voicectl.Identity"
 OBJECT_PATH = "/Identity"
 INTERFACE = "org.voicectl.Identity"
 METHOD = "Set"  # Set(s identity), no return; the script sends no callback
+TITLE_METHOD = "SetTitle"  # SetTitle(s title), no return; the window caption
 
 KWIN_SERVICE = "org.kde.KWin"  # watched for NameOwnerChanged (restart)
 
@@ -56,6 +57,8 @@ except ImportError as e:  # pragma: no cover - dev box without the dep
 _LOCK = threading.Lock()
 _cache: str | None = None  # last non-empty raw push, exactly as KWin sent it
 _probe_cache: str | None = None  # last Probe payload (see probe_result)
+_title_cache: str | None = None  # last non-empty raw title push
+_title_arrivals = 0  # title pushes since the daemon started
 
 
 def process(raw: object) -> None:
@@ -77,10 +80,46 @@ def get() -> str | None:
 
 
 def clear() -> None:
-    """Drop the cache (KWin restart: the pushed identity is stale)."""
-    global _cache
+    """Drop the caches (KWin restart: the pushed identity and window title are
+    stale — the new KWin has pushed nothing yet)."""
+    global _cache, _title_cache
     with _LOCK:
         _cache = None
+        _title_cache = None
+
+
+def title_process(raw: object) -> None:
+    """Store one pushed window title. Keep-last exactly like `process`: a
+    blank push (no window focused, a window on its way out) never clears the
+    cache, because the previous caption is the only answer there is and the AT-SPI
+    side treats a wrong title as "no match" — never as a guess."""
+    global _title_cache, _title_arrivals
+    if isinstance(raw, str) and raw.strip():
+        with _LOCK:
+            _title_cache = raw
+            _title_arrivals += 1
+
+
+def title() -> str | None:
+    """The cached active-window title, lower-cased (mirrors `get`; the hub
+    normalizes before matching), or None until the first push lands.
+
+    This is a CACHE of what KWin pushed when focus last moved, not a live read:
+    a browser renames its window on every page load, so the caption can be
+    minutes older than the page. Anyone who must not act on a stale caption
+    checks it against the app's own frame names first (`AtspiHub.interactive`).
+    """
+    with _LOCK:
+        raw = _title_cache
+    return raw.lower() if raw else None
+
+
+def title_arrivals() -> int:
+    """How many title pushes have arrived since the daemon started — the count
+    `kwinscript.refresh_title` watches (read it before injecting, wait until it
+    grows, and the value in `title()` is current)."""
+    with _LOCK:
+        return _title_arrivals
 
 
 def probe_result() -> str | None:
@@ -273,8 +312,9 @@ class Service:
 
 def _make_interface(on_probe=None) -> "ServiceInterface":
     """The exported object: Set(s) writes straight to the identity cache;
-    Probe(s) (VS-36 v3) records the round-trip receipt and, when the
-    Service was built with an on_probe callback, fires it (Event.set() is
+    SetTitle(s) (VS-43) writes the active window's caption to the parallel
+    title cache; Probe(s) (VS-36 v3) records the round-trip receipt and, when
+    the Service was built with an on_probe callback, fires it (Event.set() is
     thread-safe, so a plain call from this loop thread needs no
     call_soon_threadsafe dance). Defined on call so the module imports
     cleanly without dbus-fast. The __annotations__ rewrite is needed
@@ -288,6 +328,9 @@ def _make_interface(on_probe=None) -> "ServiceInterface":
     def Set(self, identity) -> None:  # noqa: N802 - the member name
         process(identity)
 
+    def SetTitle(self, title) -> None:  # noqa: N802 - the member name
+        title_process(title)
+
     def Probe(self, payload) -> None:  # noqa: N802 - the member name
         global _probe_cache
         if isinstance(payload, str):
@@ -297,7 +340,9 @@ def _make_interface(on_probe=None) -> "ServiceInterface":
             on_probe(payload)
 
     Set.__annotations__ = {"identity": "s"}
+    SetTitle.__annotations__ = {"title": "s"}
     Probe.__annotations__ = {"payload": "s"}
     KwinIdentity.Set = method()(Set)
+    KwinIdentity.SetTitle = method()(SetTitle)
     KwinIdentity.Probe = method()(Probe)
     return KwinIdentity()

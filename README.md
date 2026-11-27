@@ -226,14 +226,23 @@ a stderr-only backend and there is nothing to click.
   order, so a browser's tab strip and toolbars are in the pool before the web
   page behind them, and a window holding a document gets 6000 nodes / 3 s
   instead — that is what makes `click <tab>`, `click home` and the hamburger
-  menu work in Firefox at all. The window is picked, not guessed: a program
+  menu work in Firefox at all. Which window holds a document is hunted three
+  levels down (a Gecko frame keeps `document web` below its first row of
+  children), over at most 800 role reads shared by that app's windows; a hunt
+  that cannot finish says so in the capture (`doc_scan_error`) instead of
+  quietly answering "no document". The window is picked, not guessed: a program
   reaches the bus as several application nodes and, inside each one, several
   frames, and only those whose state set says `active`/`focused` are walked —
   a background window's widgets are never pooled, listed or clicked. Where no
-  toolkit exposes states, every window is walked and a name that lives in two
-  of them is reported as an ambiguity instead of being guessed — and when the
-  client library does not expose its state constants at all, the debug capture
-  says `states_api: unknown` rather than pretending no window is active.
+  state is readable — which is exactly what Firefox frames do here — the window
+  KWin says is active decides: only the frames whose names match that caption
+  are walked, and a caption that matches none of them (the window renamed
+  itself since the last focus change) is re-read from KWin once before the walk
+  falls back to every window, so a name living in two of them is reported as an
+  ambiguity instead of being guessed. The capture carries both answers per
+  window (`title`: matched / no-match / no-title) — and when the client library
+  does not expose its state constants at all, it says `states_api: unknown`
+  rather than pretending no window is active.
   Exactly one element fires; several print the candidates and fire nothing;
   none reports and says to ask `what can I click`. Nothing fires without a name,
   `SetFocus` is never

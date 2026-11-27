@@ -46,7 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import voicectl.daemon as daemon
 import voicectl.executors as executors
-from voicectl import atspi
+from voicectl import atspi, identity
 from voicectl.grammar import Command, CommandMap, load_map
 
 FAILS: list[str] = []
@@ -162,6 +162,17 @@ class ThrowingStateBackend(FakeBackend):
 
     def states(self, n):
         raise RuntimeError("D-Bus timeout")
+
+
+class ThrowingRoleBackend(FakeBackend):
+    """A role read that raises — live ATK objects do. Used to prove the
+    document scan reports the failure instead of answering False in silence
+    (VS-45, the same lesson as the STATE_ constants)."""
+
+    def role(self, n):
+        if n.name == "poison":
+            raise RuntimeError("D-Bus timeout")
+        return super().role(n)
 
 
 def app(*names_nodes, name: str = "konsole") -> Node:
@@ -640,11 +651,191 @@ def t_walk_order():
                                       "New Tab", "Open menu", "Home"]
           and tr["truncated"] is True)
     h, _ = hub_for(browser(), cap=8)
-    check("_has_document answers from a bounded hunt, not a walk",
-          h._has_document(h.backend(), h.backend().apps[0]) is True)
+    window = h.backend().apps[0].children[0]
+    found, why, left = h._scan_document(h.backend(), window,
+                                        atspi._DOCUMENT_SCAN_READS)
+    check("_scan_document finds the document and owes no explanation",
+          found is True and why == "" and left < atspi._DOCUMENT_SCAN_READS)
     h, _ = hub_for(browser(junk_role="panel"), cap=8)
-    check("and says False when there is nothing document-shaped to find",
-          h._has_document(h.backend(), h.backend().apps[0]) is False)
+    window = h.backend().apps[0].children[0]
+    found, why, left = h._scan_document(h.backend(), window,
+                                        atspi._DOCUMENT_SCAN_READS)
+    check("and says False, with nothing to explain, when nothing is "
+          "document-shaped", found is False and why == "")
+
+
+def t_document_scan():
+    """How far the document hunt looks, and what it says when it cannot finish
+    (VS-45). Measured failure (capture session-20261127T182722): every Firefox
+    walk stopped at walked=1500 truncated:true at ~225 ms — the hunt that sizes
+    the walk looked only at the frame's first row of children, and on Gecko the
+    `document web` sits one level below it, so it answered False in silence and
+    the 6000-node allowance never engaged: no article link was ever reachable."""
+    def page(deeper: bool = False, doc_role: str = "document web"):
+        chrome = Node("tool bar", "tool bar", children=[
+            Node("Open menu", "push button", ("Press",)),
+            Node("Home", "push button", ("Press",))])
+        pad = [Node(f"filler {i}", "filler") for i in range(4)]
+        links = [Node(f"citation {i}", "link", ("jump",)) for i in range(30)]
+        doc = Node("Web Content", doc_role, children=links)
+        body = Node("scroll pane", "panel", children=[doc]) if deeper else doc
+        return app(Node("Probe Item - Mozilla Firefox", "frame",
+                        states=("active",), children=[chrome, *pad, body]),
+                   name="firefox")
+
+    # Depth 3 (window > child > grandchild): past the row the one-level hunt
+    # could see, which is where a real Gecko frame keeps the page.
+    h, _ = hub_for(page(deeper=True), cap=8)
+    tr = {}
+    nodes = h.interactive("firefox", trace=tr)
+    check("a document one level deeper engages the big allowance: chrome AND "
+          "page, nothing truncated",
+          len(nodes) == 32 and tr["truncated"] is False and tr["walked"] > 8)
+    check("and the window row records the document it found",
+          [(r["document"], r["walked"]) for r in tr["frames"]] == [(True, True)])
+    h, _ = hub_for(page(doc_role="panel"), cap=8)
+    tr = {}
+    nodes = h.interactive("firefox", trace=tr)
+    check("a window with no document keeps the small allowance, and says "
+          "document: false rather than nothing",
+          [n.name for n in nodes] == ["Open menu", "Home"]
+          and tr["truncated"] is True
+          and [(r["document"], r["walked"]) for r in tr["frames"]]
+          == [(False, True)])
+
+    # A scan that cannot finish answers in words (the STATE_ constants lesson).
+    poisoned = app(Node("Probe Item - Mozilla Firefox", "frame",
+                        states=("active",),
+                        children=[Node("poison", "filler"),
+                                  Node("Web Content", "document web",
+                                       children=[Node("Open menu",
+                                                      "push button",
+                                                      ("Press",))])]),
+                   name="firefox")
+    h, _ = hub_for(poisoned, cap=8, backend_cls=ThrowingRoleBackend)
+    tr = {}
+    h.interactive("firefox", trace=tr)
+    err = tr["frames"][0].get("doc_scan_error", "")
+    check("a role read that raises surfaces as doc_scan_error, never as a "
+          "silent False",
+          tr["frames"][0]["document"] is False
+          and err.startswith("RuntimeError: ") and "D-Bus timeout" in err)
+
+    # The one budget is shared across the app's windows; the window it runs out
+    # on says so instead of pretending to have looked.
+    def wide(tag: str) -> Node:
+        return Node(f"{tag} - Mozilla Firefox", "frame",
+                    states=("active",),
+                    children=[Node(f"sec {tag}-{i}", "panel",
+                                   children=[Node(f"cell {tag}-{i}-{k}",
+                                                  "filler")
+                                             for k in range(
+                                                 atspi._DOCUMENT_SCAN_CHILDREN)])
+                              for i in range(atspi._DOCUMENT_SCAN_CHILDREN)])
+
+    h, _ = hub_for(app(wide("First"), wide("Second"), name="firefox"), cap=8)
+    tr = {}
+    h.interactive("firefox", trace=tr)
+    rows = sorted(tr["frames"], key=lambda r: r["name"])
+    check("the shared role-read budget is honest about which window it "
+          "exhausted on",
+          "doc_scan_error" not in rows[0]
+          and rows[1].get("doc_scan_error", "").startswith(
+              "scan budget exhausted")
+          and f"({atspi._DOCUMENT_SCAN_READS} role reads)"
+          in rows[1]["doc_scan_error"])
+
+
+def t_active_title():
+    """Which window the speaker is looking at when the toolkit says nothing
+    (VS-43). Owner ruling: what the speaker cannot see is never interactable.
+    Measured failure (capture session-20261127T182722, group g14): two Firefox
+    windows, both frames `states: []`, reason `no-states-fallback` — the pool
+    merged both tabs and a click fired in the window nobody was looking at. The
+    one signal left is the caption KWin says the ACTIVE window has."""
+    def win(title: str, label: str, states: tuple[str, ...] = ()):
+        return Node(title, "frame", states=states,
+                    children=[Node(label, "push button", ("Press",))])
+
+    def browser():
+        # The first caption is 49 characters: `_collect` truncates frame names
+        # to 48, so matching has to be prefix-first (the real Firefox capture
+        # reads "Probe Item - Wikipedia — Mozilla Firef").
+        return app(win("Probe Item - Wikipedia — Mozilla Firefox",
+                       "Open menu"),
+                   win("Cat - Wikipedia — Mozilla Firefox", "Close tab"),
+                   name="firefox")
+
+    h, _ = hub_for(browser())
+    tr = {}
+    nodes = h.interactive("firefox", trace=tr,
+                          active_title="Probe Item - Wikipedia "
+                                       "— Mozilla Firefox")
+    check("only the window KWin says is active contributes elements",
+          [n.name for n in nodes] == ["Open menu"])
+    check("the other window's element never reaches the pool",
+          "Close tab" not in [n.name for n in nodes])
+    check("the walk says why it picked, and what it left alone",
+          [(r["name"], r["walked"], r["reason"]) for r in tr["frames"]]
+          == [("Probe Item - Wikipedia — Mozilla Firef", True,
+               "active-title"),
+              ("Cat - Wikipedia — Mozilla Firefox", False, "background")])
+    check("a truncated frame name still matches the full caption",
+          {r["title"] for r in tr["frames"]} == {"matched"})
+
+    h, _ = hub_for(browser())
+    tr = {}
+    nodes = h.interactive("firefox", trace=tr)
+    check("with no caption at all the walk is today's walk-all, and says "
+          "no-title rather than guessing",
+          sorted(n.name for n in nodes) == ["Close tab", "Open menu"]
+          and {r["title"] for r in tr["frames"]} == {"no-title"}
+          and {r["reason"] for r in tr["frames"] if r["walked"]}
+          == {"no-states-fallback"})
+
+    # KWin pushes a caption when focus MOVES; a page load renames the window
+    # silently, so a caption naming none of these frames is normal and gets one
+    # re-read, not a fallback and not a guess.
+    calls: list[int] = []
+
+    def refresher() -> str:
+        calls.append(1)
+        return "Cat - Wikipedia — Mozilla Firefox"
+
+    h, _ = hub_for(browser())
+    h._title_refresher = refresher
+    tr = {}
+    nodes = h.interactive("firefox", trace=tr,
+                          active_title="A page that has since loaded")
+    check("a caption naming none of these windows is re-read once",
+          calls == [1])
+    check("and the fresh caption is what picks the window",
+          [n.name for n in nodes] == ["Close tab"]
+          and [r["name"] for r in tr["frames"] if r["walked"]]
+          == ["Cat - Wikipedia — Mozilla Firefox"])
+    tr2 = {}
+    nodes2 = h.interactive("firefox", trace=tr2,
+                           active_title="A page that has since loaded")
+    check("the stale caption is NOT re-read again inside the refresh gate",
+          calls == [1]
+          and sorted(n.name for n in nodes2) == ["Close tab", "Open menu"])
+    check("and the capture says the caption did not match",
+          {r["title"] for r in tr2["frames"]} == {"no-match"}
+          and {r["reason"] for r in tr2["frames"] if r["walked"]}
+          == {"no-states-fallback"})
+
+    both = app(win("Probe Item - Mozilla Firefox", "Open menu"),
+               win("Cat - Mozilla Firefox", "Close tab", states=("active",)),
+               name="firefox")
+    h, _ = hub_for(both)
+    tr = {}
+    nodes = h.interactive("firefox", trace=tr,
+                          active_title="Probe Item - Mozilla Firefox")
+    check("a frame the toolkit itself marks active outranks the cached caption",
+          [n.name for n in nodes] == ["Close tab"]
+          and {r["title"] for r in tr["frames"]} == {"matched"}
+          and {r["reason"] for r in tr["frames"] if r["walked"]}
+          == {"active-state"})
 
 
 def t_wake_poke():
@@ -872,14 +1063,17 @@ class FakeHub:
         self.activated: list[tuple[str, str | None]] = []
         self.focused: list[str] = []
         self.walked: list[str | None] = []
+        self.titles: list[str | None] = []
 
-    def interactive(self, app_name, trace=None):
+    def interactive(self, app_name, trace=None, active_title=None):
         self.walked.append(app_name)
+        self.titles.append(active_title)
         if trace is not None:      # the real hub fills this; the seam fills
             trace.update({"identity": app_name, "candidates": [],  # enough of
                           "picked_frame": "", "walked": len(self.nodes),      # it for
                           "nodes": [atspi.dump_line(n) for n in self.nodes],  # deliver
-                          "truncated": False, "ms": 1})
+                          "states_api": "fake_cached",                        # and
+                          "frames": [], "truncated": False, "ms": 1})  # capture
         return list(self.nodes)
 
     def activate(self, node, verb=None):
@@ -916,6 +1110,22 @@ def t_executor_reports():
     check("a single match is activated with the verb as hint",
           hub.activated == [("New Tab", "click")]
           and "clicked 'New Tab' (push button) via Press" in log)
+    # VS-43 wiring: the walk is told which window the speaker is looking at,
+    # from the caption KWin pushed. An empty cache is "no caption", not an
+    # empty guess.
+    identity.clear()
+    hub = FakeHub(nodes=one)
+    run_atspi("click", "new tab", hub)
+    check("with no caption cached the walk is asked to match nothing",
+          hub.titles == [None])
+    identity.title_process("Probe Item - Mozilla Firefox")
+    try:
+        hub = FakeHub(nodes=one)
+        run_atspi("click", "new tab", hub)
+        check("the cached KWin caption rides along to the walk",
+              hub.titles == ["probe item - mozilla firefox"])
+    finally:
+        identity.clear()
     hub = FakeHub()
     msg = raises_msg(RuntimeError, run_atspi, "click", "nope", hub)
     check("no match is loud and says what to say instead",
@@ -1272,6 +1482,9 @@ def t_debug_capture():
               and dump[0]["identity"] == "konsole"
               and dump[0]["verdict"] == "FIRED"
               and dump[0]["resolution"]["query"] == "new tab")
+        check("the header names the state-constant namespace the walk used "
+              "(VS-45: a capture full of no-states-fallback has to say why)",
+              dump[0]["states_api"] == "fake_cached")
         check("the dump's element lines are probe-schema lines",
               {frozenset(d) for d in dump[1:]}
               == {frozenset({"app", "frame", "name", "role", "actions",
@@ -1422,7 +1635,8 @@ def t_import_purity():
 for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_role_filter, t_app_matching, t_walk_bounds_and_roles,
              t_focused_window, t_exclusive_frames, t_state_constants,
-             t_walk_order, t_wake_poke, t_action_choice,
+             t_walk_order, t_document_scan, t_active_title, t_wake_poke,
+             t_action_choice,
              t_blocklist, t_focus, t_ensure_enabled, t_config, t_readiness,
              t_executor_reports, t_deliver_routing, t_atspi_trace,
              t_debug_capture, t_backend_states, t_import_purity):

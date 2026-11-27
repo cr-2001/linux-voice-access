@@ -427,10 +427,69 @@ def t_real_subprocess_smoke():
         d.cleanup()
 
 
+def t_active_title_over_the_wire():
+    """VS-43 across the pipe: the caption the daemon holds travels down, the
+    window rows the helper decided travel back, and a caption that names
+    nothing is re-read once and the walk asked for again — with the child, not
+    the daemon, holding the tree."""
+    real_registry = pyatspi.Registry
+
+    def frame(title: str, label: str):
+        # Gecko on this box: a frame with no state set at all — nothing for the
+        # toolkit rule to bite on, which is why the caption is needed.
+        return pyatspi.Accessible(title, "frame", children=[
+            pyatspi.Accessible(label, "push button", ("Press",))])
+
+    class TwoWindows:
+        @staticmethod
+        def getDesktop(index=0):
+            return pyatspi.Accessible("", "desktop", children=[
+                pyatspi.Accessible("firefox", "application", children=[
+                    frame("Probe Item - Wikipedia — Mozilla Firefox", "Open menu"),
+                    frame("Cat - Wikipedia — Mozilla Firefox", "Close tab")])])
+
+    pyatspi.Registry = TwoWindows
+    try:
+        hub, factory, keep = hub_with(
+            title_refresher=lambda: "Cat - Wikipedia — Mozilla Firefox")
+        tr: dict = {}
+        nodes = hub.interactive("firefox", trace=tr,
+                                active_title="A page that has since loaded")
+        walks = [r for r in factory.procs[0].requests
+                 if r["op"] == "interactive"]
+        check("the walk request carries the caption the daemon holds",
+              [r.get("active_title") for r in walks]
+              == ["A page that has since loaded",
+                  "Cat - Wikipedia — Mozilla Firefox"])
+        check("a caption naming no window is re-read once and the walk asked "
+              "for again", len(walks) == 2)
+        check("only the window the fresh caption names is walked, in the child",
+              [n.name for n in nodes] == ["Close tab"])
+        check("the capture says the retry happened and what the child picked",
+              tr["title_refreshed"] is True
+              and [(r["name"], r["walked"], r["title"]) for r in tr["frames"]]
+              == [("Cat - Wikipedia — Mozilla Firefox", True, "matched"),
+                  ("Probe Item - Wikipedia — Mozilla Firefox", False, "matched")])
+        answer = atspi_host.Server(
+            config_path=keep[1],
+            backend=atspi.PyAtspiBackend(pyatspi)).handle(
+                {"op": "interactive", "app": "firefox",
+                 "active_title": "Probe Item - Wikipedia — Mozilla Firefox"})
+        check("an untraced walk still answers with the window rows — the "
+              "client's no-match cue",
+              [(r["name"], r["walked"], r["reason"]) for r in answer["frames"]]
+              == [("Probe Item - Wikipedia — Mozilla Firefox", True,
+                   "active-title"),
+                  ("Cat - Wikipedia — Mozilla Firefox", False, "background")])
+    finally:
+        pyatspi.Registry = real_registry
+
+
 # --- runner ------------------------------------------------------------------
 
 for _test in (t_protocol_round_trip, t_destructive_refusal_over_the_wire,
               t_unknown_node_id, t_enable_enabled_over_the_wire,
+              t_active_title_over_the_wire,
               t_helper_dies_mid_request, t_helper_hangs_is_killed_and_reported,
               t_helper_restart_gate_uses_wall_clock,
               t_helper_without_a_client_is_not_respawned,

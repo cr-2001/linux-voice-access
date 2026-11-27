@@ -112,7 +112,13 @@ class Server:
             return self._no_client()
         trace = {} if req.get("trace") else None
         started = time.monotonic()
-        nodes = hub.interactive(req.get("app"), trace=trace)
+        # The window rows go back whether or not we are tracing: the daemon
+        # reads `title: no-match` out of them to decide whether to re-read the
+        # active window's title and ask for the walk again.
+        frames: list[dict] = []
+        nodes = hub.interactive(req.get("app"), trace=trace,
+                                active_title=req.get("active_title"),
+                                frames=frames)
         self.refs = {}
         rows = []
         for node in nodes:
@@ -125,7 +131,7 @@ class Server:
             # The client's capture shows how long the child really spent, next
             # to the walk's own "ms" (which is measured inside the hub).
             trace["helper_ms"] = int((time.monotonic() - started) * 1000)
-        return {"ok": True, "nodes": rows, "trace": trace or {}}
+        return {"ok": True, "nodes": rows, "frames": frames, "trace": trace or {}}
 
     def _activate(self, node, verb) -> dict:
         try:

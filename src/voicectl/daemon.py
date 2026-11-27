@@ -1506,12 +1506,17 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
               "app": app, "candidates": trace.get("candidates", []),
               "picked_frame": trace.get("picked_frame", ""),
               "frames": trace.get("frames", []),
+              # Which namespace answered the state-constant lookup, or
+              # "unknown": without it a capture full of `no-states-fallback`
+              # cannot say whether the resolver found nothing or was never
+              # asked (VS-45).
+              "states_api": trace.get("states_api", ""),
               "helper_restarts": trace.get("helper_restarts", 0),
               "walked": trace.get("walked", 0), "nodes": len(nodes),
               "truncated": trace.get("truncated", False),
               "ms": trace.get("ms", 0), "resolution": resolution,
               "verdict": verdict, "detail": detail}
-    for key in ("action", "action_index", "helper_error"):
+    for key in ("action", "action_index", "helper_error", "title_refreshed"):
         if key in trace:
             header[key] = trace[key]
     if error:
@@ -1967,7 +1972,8 @@ def run(args) -> int:
     # Constructing the hub imports no AT-SPI library and never raises; a
     # missing client or a dead a11y bus costs the three named commands, never
     # the daemon.
-    atspi_hub = atspi.AtspiHub(config_path=args.config)
+    atspi_hub = atspi.AtspiHub(config_path=args.config,
+                               title_refresher=kwinscript.refresh_title)
     executors.set_hub(atspi_hub)
     try:
         atspi_hub.ensure_enabled()

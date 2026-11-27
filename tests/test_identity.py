@@ -64,6 +64,21 @@ def t_cache():
     check("non-string pushes ignored", identity.get() == "org.kde.konsole")
     identity.clear()
     check("clear() empties", identity.get() is None)
+    # The caption cache (VS-43) follows the same rules, on its own counter.
+    arrivals = identity.title_arrivals()
+    identity.title_process("Probe Item - Wikipedia — Mozilla Firefox")
+    check("title(): the pushed caption, lower-cased",
+          identity.title() == "probe item - wikipedia — mozilla firefox")
+    identity.title_process("")
+    identity.title_process("   ")
+    identity.title_process(None)
+    check("title keep-last: blank and non-string pushes never clear it",
+          identity.title() == "probe item - wikipedia — mozilla firefox")
+    check("every accepted push is counted, so a refresh can wait for one",
+          identity.title_arrivals() == arrivals + 1)
+    identity.clear()
+    check("clear() drops the caption too (a restarted KWin pushed nothing)",
+          identity.title() is None)
 
 
 # --- 2. short_name -----------------------------------------------------------
@@ -149,10 +164,20 @@ def read_main_js() -> str:
     return (ASSETS / "main.js").read_text(encoding="utf-8")
 
 
+def js_calls() -> list[tuple[str, str, str, str]]:
+    """Every callDBus(...) literal block in main.js, in source order."""
+    return [m.groups() for m in CALL_DBUS_RE.finditer(read_main_js())]
+
+
 def js_literals() -> tuple[str, str, str, str]:
-    m = CALL_DBUS_RE.search(read_main_js())
-    assert m, "no callDBus(...) call found in main.js"
-    return m.group(1), m.group(2), m.group(3), m.group(4)
+    """The identity push's literals — the call whose member is METHOD. The
+    title push (VS-43) rides the same service with a different member and is
+    pinned separately below, so the peer round-trip keeps testing exactly one
+    call."""
+    for svc, path, iface, member in js_calls():
+        if member == identity.METHOD:
+            return svc, path, iface, member
+    raise AssertionError(f"main.js never calls {identity.METHOD}")
 
 
 def t_asset_contract():
@@ -173,6 +198,18 @@ def t_asset_contract():
           "workspace.windowActivated.connect(pushIdentity)" in js)
     check("the repo main.js kwinscript loadScripts exists",
           (kwinscript.ASSETS_DIR / "main.js").is_file())
+    # VS-43: the caption push, on the same service under its own member.
+    calls = js_calls()
+    check("main.js pushes exactly two things: identity and caption",
+          sorted(m for *_x, m in calls) == sorted(
+              [identity.METHOD, identity.TITLE_METHOD]))
+    check("both pushes name the same service, path and interface",
+          {(s, p, i) for s, p, i, _m in calls}
+          == {(identity.BUS_NAME, identity.OBJECT_PATH, identity.INTERFACE)})
+    check("the caption push reads the window caption (KWin window.h:394)",
+          "w.caption || w.title" in js)
+    check("the caption rides the activation push, not its own signal",
+          "pushTitle(w);" in js)
 
 
 # --- 6. kwinscript ensure_loaded / uninstall (fake runner) -------------------
@@ -311,13 +348,16 @@ def t_kwinscript():
 def t_refresh():
     src = kwinscript.refresh_script_source(True)
     for lit in (identity.BUS_NAME, identity.OBJECT_PATH, identity.INTERFACE,
-                identity.METHOD):
+                identity.METHOD, identity.TITLE_METHOD):
         check(f"refresh script carries the identity.py literal {lit}",
               f'"{lit}"' in src)
     check("refresh script reads workspace.activeWindow (null-safe)",
           "workspace.activeWindow" in src
           and "w ? (w.desktopFileName || w.resourceClass || \"\") : \"\"" in src)
     check("refresh script pushes Set(id)", '"Set", id)' in src)
+    check("refresh script pushes the caption too (one injection, both caches)",
+          f'"{identity.TITLE_METHOD}", (w ? (w.caption || w.title || "") : ""))'
+          in src)
     check("probe script adds Probe(uuid + tab + id)",
           '"Probe", uuid4() + "\\t" + id' in src)
     plain = kwinscript.refresh_script_source(False)
@@ -335,6 +375,53 @@ def t_refresh():
               and fired == ["ab12-4000-8000\tkonsole"])
         identity.clear_probe()
         check("clear_probe resets", identity.probe_result() is None)
+        iface.SetTitle("Cat - Wikipedia — Mozilla Firefox")  # main.js's member
+        check("SetTitle stores the caption in the title cache",
+              identity.title() == "cat - wikipedia — mozilla firefox")
+        identity.clear()
+
+
+class PushingRunner(FakeRunner):
+    """The v3 conversation plus the EFFECT of the injected script: when KWin
+    is told to `run` it, the caption arrives on the bus — here that means
+    straight into identity's cache, which is what `refresh_title` waits for."""
+
+    def __call__(self, argv, **kw):
+        out = super().__call__(argv, **kw)
+        joined = " ".join(argv)
+        if "Script.run" in joined:
+            identity.title_process("Probe Item - Wikipedia — Mozilla Firefox")
+        return out
+
+
+def t_refresh_title():
+    """refresh_title: the hub's one way to re-read a caption KWin never pushed
+    (VS-43 — a page load renames the window, KWin pushes on activation only)."""
+    identity.clear()
+    runner = PushingRunner()
+    got = kwinscript.refresh_title(finder=fake_finder, runner=runner)
+    check("refresh_title injects the one-shot and returns the fresh caption",
+          got == "probe item - wikipedia — mozilla firefox"
+          and identity.title() == got)
+    check("over the same v3 conversation: ListNames, loadScript, run, unload",
+          runner.calls[0][-1] == "org.freedesktop.DBus.ListNames"
+          and runner.index("Scripting.loadScript") is not None
+          and runner.index("/Scripting/Script") is not None
+          and runner.all("Scripting.unloadScript"))
+    check("the one-shot it injects is a temp .js named after the script id",
+          (path := runner.all("Scripting.loadScript")[0][-2]).endswith(".js")
+          and kwinscript.SCRIPT_ID in path)
+    identity.clear()
+    quiet = FakeRunner()
+    check("a caption that never arrives is None — never the stale value",
+          kwinscript.refresh_title(timeout_s=0.05, finder=fake_finder,
+                                   runner=quiet) is None
+          and identity.title() is None)
+    no_kwin = FakeRunner(kwin_on_bus=False)
+    check("no KWin on the bus is a named 'disabled', not a hang",
+          kwinscript.refresh_title(timeout_s=0.05, finder=fake_finder,
+                                   runner=no_kwin) is None
+          and no_kwin.index("loadScript") is None)
 
 
 # --- 7. transport under dbus-run-session: the JS call, served by the real
@@ -383,6 +470,22 @@ async def call_probe():
     bus.disconnect()
 
 
+async def call_set_title():
+    """Issue EXACTLY the caption call main.js makes (VS-43): member TITLE_METHOD
+    on the same service, one string argument (signature s)."""
+    from dbus_fast import BusType, Message, MessageType
+    from dbus_fast.aio import MessageBus
+    bus = await MessageBus(bus_type=BusType.SESSION).connect()
+    msg = Message(message_type=MessageType.METHOD_CALL, path=PATH,
+                  destination=SVC, interface=IFACE,
+                  member=identity.TITLE_METHOD, signature="s",
+                  body=["Probe Item - Wikipedia — Mozilla Firefox"])
+    reply = await bus.call(msg)
+    assert reply.message_type == MessageType.METHOD_RETURN, reply
+    await asyncio.sleep(0.1)
+    bus.disconnect()
+
+
 async def fake_kwin_startup(restarted):
     """Become org.kde.KWin for a moment: a KWin (re)start is exactly one
     NameOwnerChanged with a non-empty new owner; the service must notice."""
@@ -414,20 +517,30 @@ def main():
               f"{(SVC, PATH, IFACE, MEMBER)}")
         return 1
 
+    seen: dict[str, str | None] = {}
+
     async def run():
         await call_from_js_script()
         print(f"PEER cache_after_sets={identity.get()!r}")
         await call_probe()
         print(f"PEER probe_result={identity.probe_result()!r}")
+        await call_set_title()
+        seen["title"] = identity.title()
+        print(f"PEER title_cache={seen['title']!r}")
         await fake_kwin_startup(restarted)
     asyncio.run(run())
 
     got = identity.get()
     cache_ok = got is None  # the fake KWin start cleared the stale cache
     probe_ok = identity.probe_result() == PROBE_PAYLOAD
+    title_ok = seen.get("title") == "probe item - wikipedia — mozilla firefox"
+    # ... and the caption cache with it: a restarted KWin has pushed nothing.
+    title_cleared = identity.title() is None
     print(f"PEER cache_after_push={VALUE.lower()!r} kept={cache_ok} "
-          f"probe_ok={probe_ok}")
-    ok = cache_ok and probe_ok and restarted.is_set()
+          f"probe_ok={probe_ok} title_ok={title_ok} "
+          f"title_cleared={title_cleared}")
+    ok = (cache_ok and probe_ok and title_ok and title_cleared
+          and restarted.is_set())
     print("PEER OK" if ok else "PEER FAIL: keep-last/caching/probe/watcher")
     svc.stop()
     return 0 if ok else 1
@@ -466,7 +579,8 @@ def t_transport():
 
 
 for test in (t_cache, t_short_name, t_match, t_paste_resolution,
-             t_asset_contract, t_kwinscript, t_refresh, t_transport):
+             t_asset_contract, t_refresh_title, t_kwinscript, t_refresh,
+             t_transport):
     print(f"--- {test.__name__}")
     test()
 

@@ -44,7 +44,7 @@ import shutil
 import subprocess
 import sys
 
-from . import atspi
+from . import atspi, identity
 from .text import chord_for_app
 
 # One subprocess guard per action: these binaries return immediately (key
@@ -295,7 +295,11 @@ def _run_atspi(hub, sub: str, app_class: str | None,
                          f"{'|'.join(_ATSPI_SUBS)} — map validation should "
                          "have rejected it")
     app = app_class or "<no focused app>"
-    nodes = hub.interactive(app_class, trace=trace)
+    # The cached KWin caption rides along: a Gecko frame exposes no focus
+    # state, so this is the only thing that says which of the program's
+    # windows the speaker is looking at (VS-43).
+    nodes = hub.interactive(app_class, trace=trace,
+                            active_title=identity.title())
 
     if sub == "list":
         lines, total = hub.describe(nodes, limit=_LIST_LIMIT)

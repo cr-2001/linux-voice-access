@@ -114,12 +114,19 @@ _BUDGET_DOCUMENT = 3.0
 # spreadsheet" (LibreOffice) — so it is matched as a prefix, and the first
 # document seen settles the walk allowance for that window.
 DOCUMENT_ROLE = "document"
-#: how far the pre-walk hunt for a document reaches: the app's first few
-#: windows, each of those windows' first few children (a Gecko frame holds its
-#: toolbars and the document side by side, a WebKit one nests it one level in,
-#: and both are answered within these bounds at ~20 extra role reads)
-_DOCUMENT_SCAN_WINDOWS = 8
-_DOCUMENT_SCAN_CHILDREN = 16
+#: how deep and how wide the hunt for a document reaches: the window's first
+#: `_DOCUMENT_SCAN_CHILDREN` children, and each of those children's first
+#: `_DOCUMENT_SCAN_CHILDREN` children. Depth 3 is not a preference — the host
+#: capture (session-20261127T182722) showed every Firefox walk stopping at the
+#: 1500-node cap because Gecko does not keep its `document web` in the frame's
+#: first row of children, so the old one-level hunt answered False in silence
+#: and no article link was ever reachable. `_DOCUMENT_SCAN_READS` bounds the
+#: role reads ONE walk spends on this hunt, across all the windows it covers:
+#: the worst case is 24 + 24*24 = 600 reads per window, and the host measures a
+#: role read at well under a tenth of a millisecond (1500 walked nodes cost
+#: 218-299 ms), so the hunt cannot eclipse the walk it is deciding for.
+_DOCUMENT_SCAN_CHILDREN = 24
+_DOCUMENT_SCAN_READS = 800
 
 # Chromium's tree is built on demand: any GetAttributes call wakes it and it
 # needs ~0.5 s to fill in (bench/results/atspi.md:30-33). Poke + wait + one
@@ -863,6 +870,31 @@ def _dedupe(nodes: Sequence[UINode]) -> list[UINode]:
     return out
 
 
+# How long a refresh of the active-window title is remembered before the hub
+# would ask KWin again (the refresh re-loads a KWin script: correct to do once
+# after a mismatch, wrong to do per utterance).
+TITLE_REFRESH_S = 30.0
+
+
+def _title_matches(frame_name: str, active_title: str) -> bool:
+    """Does an AT-SPI frame name name the SAME window as the title KWin says is
+    active? Both sides are whatever some toolkit chose to put in a title bar,
+    and `_collect` truncates frame names to 48 characters, so the test is
+    prefix equality of the SHORTER normalized string:
+
+        "Probe Item - Wikipedia — Mozilla Firef"  (AT-SPI, truncated)
+        "Probe Item - Wikipedia — Mozilla Firefox" (KWin caption)
+
+    Normalizing drops case and punctuation, so the em dash and the double space
+    a title carries do not decide the match.
+    """
+    have, want = normalize(frame_name or ""), normalize(active_title or "")
+    if not have or not want:
+        return False
+    short, long_ = (have, want) if len(have) <= len(want) else (want, have)
+    return long_.startswith(short)
+
+
 # ---------------------------------------------------------------------------
 # the hub
 
@@ -1020,7 +1052,8 @@ class AtspiHub:
                  runner=subprocess.run, sleeper=time.sleep,
                  cap: int = WALK_CAP, budget_s: float = WALK_BUDGET_S,
                  popen=subprocess.Popen,
-                 helper_timeout_s: float = HELPER_TIMEOUT_S) -> None:
+                 helper_timeout_s: float = HELPER_TIMEOUT_S,
+                 title_refresher=None) -> None:
         self._backend = backend
         self._tried = backend is not None
         #: None backend -> the library lives in the helper child, not here
@@ -1038,6 +1071,10 @@ class AtspiHub:
         self._helper_failure = ""
         self._helper_no_client = ""
         self._helper_reported = 0.0
+        #: asks KWin to re-push the active window's title (kwinscript); None in
+        #: the AT-SPI child, which has no business poking KWin
+        self._title_refresher = title_refresher
+        self._title_refreshed_at = 0.0
         try:
             self._config = atspi_config(config_path)
         except ValueError as e:
@@ -1159,12 +1196,24 @@ class AtspiHub:
         return HELPER_UNAVAILABLE
 
     def _remote_interactive(self, app_name: str | None,
-                            trace: dict | None) -> list[UINode]:
+                            trace: dict | None,
+                            active_title: str | None = None) -> list[UINode]:
         """The walk, done in the child: the answer is probe-schema dicts plus a
-        node id, and the live handles stay on that side of the pipe."""
-        answer = self._request("interactive", app=app_name, cap=self._cap,
-                               budget=self._budget_s,
-                               trace=trace is not None)
+        node id, and the live handles stay on that side of the pipe.
+
+        The title rule is decided there, because the child is the one who can
+        see the frame names — so a stale KWin caption comes back as
+        `title: no-match` rows. That is the client's cue: re-read the title
+        once per TITLE_REFRESH_S (the child has no business poking KWin) and,
+        when the fresh title names a window the child listed, ask for the walk
+        again with it. One extra round trip after a page rename, never per
+        utterance."""
+        def walk(title: str) -> dict | None:
+            return self._request("interactive", app=app_name, cap=self._cap,
+                                 budget=self._budget_s,
+                                 trace=trace is not None, active_title=title)
+
+        answer = walk(active_title or "")
         if answer is None:
             if trace is not None:
                 trace["helper_error"] = self._helper_failure
@@ -1174,6 +1223,15 @@ class AtspiHub:
             if trace is not None:
                 trace["helper_error"] = self._helper_failure
             return self._trace_restarts(trace, [])
+        retried = ""
+        rows = answer.get("frames") or []
+        if active_title and rows and all(
+                row.get("title") == "no-match" for row in rows):
+            fresh = self._refreshed_title([row.get("name", "") for row in rows])
+            if fresh:
+                again = walk(fresh)
+                if again is not None and again.get("ok"):
+                    answer, retried = again, fresh
         out = [UINode(name=d.get("name", ""), role=d.get("role", ""),
                       actions=tuple(d.get("actions") or ()),
                       path=d.get("path", ""), node=d.get("id"),
@@ -1182,6 +1240,8 @@ class AtspiHub:
                for d in answer.get("nodes") or []]
         if trace is not None:
             trace.update(answer.get("trace") or {})
+            if retried:
+                trace["title_refreshed"] = True
         return self._trace_restarts(trace, out)
 
     def _trace_restarts(self, trace: dict | None,
@@ -1210,11 +1270,91 @@ class AtspiHub:
         answer = self._request("focus", node=node.node)
         return bool(answer and answer.get("ok") and answer.get("focused"))
 
+    # -- the active window (VS-43) -----------------------------------------
+    def _title_gate_ok(self) -> bool:
+        """May the active-window title be re-read now? One refresh per
+        TITLE_REFRESH_S: asking KWin means loading a script, which is right
+        after a mismatch and wrong per utterance."""
+        now = time.monotonic()
+        if self._title_refresher is None or now - self._title_refreshed_at < TITLE_REFRESH_S:
+            return False
+        self._title_refreshed_at = now
+        return True
+
+    def _refreshed_title(self, names) -> str:
+        """The active window's title, re-read from KWin once if the gate allows;
+        "" when that is not possible or the fresh title names none of `names`
+        (this app's window titles, already read)."""
+        if not self._title_gate_ok():
+            return ""
+        try:
+            fresh = (self._title_refresher() or "").strip()
+        except Exception as e:
+            _log(f"could not re-read the active window title "
+                 f"({e.__class__.__name__}: {e}) — keeping the cached one")
+            return ""
+        want = normalize(fresh)
+        if not want or not any(_title_matches(name, want) for name in names):
+            return ""              # KWin says another window is active after all
+        return fresh
+
+    def _window_names(self, be, app) -> list[tuple[str, frozenset]]:
+        """(title, states) for each of this app node's windows — a couple of
+        reads, the cheapest way to know what the frames are called before
+        deciding which one may be walked."""
+        out: list[tuple[str, frozenset]] = []
+        try:
+            count = be.child_count(app)
+        except Exception:
+            return out
+        for i in range(count):
+            try:
+                window = be.child(app, i)
+                out.append(((be.name(window) or "").strip()[:48],
+                            _states(be, window)))
+            except Exception:
+                continue
+        return out
+
+    def _active_title(self, be, app, title: str | None) -> str:
+        """The title to match against this app's frame names.
+
+        KWin pushes the active window's title when focus MOVES; Gecko renames
+        its frame on every page load. So a cached title that names none of this
+        app's windows is expected, not a contradiction — ask KWin once, and use
+        the answer only when it really names one of these windows. Anything
+        else returns the cached title and lets the walk fall back the way the
+        capture can explain (no exclusivity, `title: no-match`)."""
+        want = normalize(title or "")
+        if not want:
+            return ""
+        names = self._window_names(be, app)
+        if any(states & ACTIVE_STATES for _name, states in names):
+            return title           # the toolkit marks focus itself; states win
+        if any(_title_matches(name, want) for name, _states in names):
+            return title
+        return self._refreshed_title([name for name, _ in names]) or title
+
     # -- the tree ----------------------------------------------------------
     def interactive(self, app_name: str | None,
-                    trace: dict | None = None) -> list[UINode]:
+                    trace: dict | None = None,
+                    active_title: str | None = None,
+                    frames: list | None = None) -> list[UINode]:
         """Every actionable element of the focused app — of the focused
         WINDOW, as far as the toolkit says which one that is.
+
+        `frames`, when given, is filled with the per-window rows described on
+        `_collect` — free to build, and the AT-SPI child always asks for them,
+        because a `no-match` title row is the client's cue to re-read the
+        window title (below) even in a run with the debug capture off.
+
+        `active_title` is the title KWin says the ACTIVE window has
+        (identity.title()); when the toolkit exposes no focus state, the frames
+        whose names match it are the only ones walked — Gecko frames expose no
+        states at all, and without this a click could fire in a window the
+        speaker was not looking at (VS-43). A stale title is refreshed once
+        before the walk falls back to today's walk-all, and the `frames` rows
+        say which of the three happened.
 
         `app_name` is the lower-cased identity from focused_window_class();
         it is matched against the AT-SPI application names case-insensitively
@@ -1238,8 +1378,8 @@ class AtspiHub:
 
         Within a window the walk follows the toolkit's own child order, which
         is the order a sighted user scans: a browser's tab strip and nav bar
-        come before the page. A window whose tree holds a document
-        (`_has_document`) is walked under the larger document allowance —
+        come before the page. A window whose scan found a document
+        (`_scan_document`) is walked under the larger document allowance —
         `_CAP_DOCUMENT` nodes inside `_BUDGET_DOCUMENT` — because that is the
         only way the chrome in front of a 3000-node page and the top of the
         page can both be in the pool; every other window keeps
@@ -1257,7 +1397,8 @@ class AtspiHub:
 
             {"identity": app_name,
              "candidates": [{"name","windows","states","picked","reason"}],
-             "frames": [{"name","states","walked","reason"} per window],
+             "frames": [{"name","states","walked","reason","title","document",
+                         "doc_scan_error"?} per window],
              "states_api": "pyatspi" | "pyatspi.state" | "Atspi.StateType"
                            | "unknown",
              "picked_frame": "title|active,showing", "walked": n,
@@ -1267,7 +1408,10 @@ class AtspiHub:
         is the active one), "no-states-fallback" (nothing on the bus said
         which window is active, so every same-named node was walked) or
         "background" (another candidate was active). `frames` repeats that at
-        window level, where "background" means the frame was never read.
+        window level, where "background" means the frame was never read, and
+        adds the two axes the walk decided on: `title` ("matched" / "no-match"
+        / "no-title" against the KWin caption, VS-43) and `document` (what the
+        scan answered, with `doc_scan_error` when it could not answer, VS-45).
         `states_api` is present only when the client can say where its state
         constants came from; "unknown" means no namespace had them, which is
         exactly why every `frames` row then reads `no-states-fallback`.
@@ -1277,7 +1421,7 @@ class AtspiHub:
         writing.
         """
         if self._remote:
-            return self._remote_interactive(app_name, trace)
+            return self._remote_interactive(app_name, trace, active_title)
         t0 = time.monotonic()
         be = self.backend()
         if be is None:
@@ -1328,23 +1472,19 @@ class AtspiHub:
         walked_total = 0
         truncated = False
         picked_frame = ""
-        frame_rows: list[dict] = []     # one per window of the walked app(s)
+        frame_rows = frames if frames is not None else []   # one per window
         for app in chosen:
-            # How big this window's walk may be: a document window needs room
-            # for the content behind the chrome (_CAP_DOCUMENT), anything else
-            # shares the one small per-utterance budget. Decided by a bounded
-            # pre-hunt, not by walking and running out.
-            document = self._has_document(be, app)
-            cap_app = max(cap, _CAP_DOCUMENT) if document else cap
-            budget_s = _BUDGET_DOCUMENT if document else self._budget_s
-            # A document window starts its own clock (it is allowed longer);
-            # any other window keeps the one shared per-utterance deadline.
-            deadline_app = (time.monotonic() + budget_s if document
-                            else deadline)
+            # Which window the speaker means. `_collect` sizes its own walk
+            # (a document window raises the allowance there), so all the loop
+            # decides is the title to match: the cached KWin one, refreshed
+            # once when it matches none of this app's frame names — Gecko
+            # renames its frame on every page load while KWin pushes on
+            # activation, so a stale caption is normal, not a contradiction.
+            title = self._active_title(be, app, active_title)
             try:
                 nodes, walked, cut, frame = self._collect(
-                    be, app, cap_app, deadline_app, states=trace is not None,
-                    frames=frame_rows)
+                    be, app, cap, deadline, states=trace is not None,
+                    frames=frame_rows, active_title=title)
                 picked_frame = picked_frame or frame
                 if walked <= THIN_TREE_NODES:
                     # Chromium/Electron: the tree exists but is empty until
@@ -1356,8 +1496,8 @@ class AtspiHub:
                     self._poke(be, app)
                     self._sleeper(WAKE_POKE_S)
                     nodes2, _, cut2, frame2 = self._collect(
-                        be, app, cap_app, time.monotonic() + budget_s,
-                        states=trace is not None)
+                        be, app, cap, time.monotonic() + self._budget_s,
+                        states=trace is not None, active_title=title)
                     nodes, cut = nodes2, cut or cut2
                     picked_frame = picked_frame or frame2
                 out += nodes
@@ -1398,7 +1538,7 @@ class AtspiHub:
         return out
 
     def _collect(self, be, app, cap: int, deadline: float, *, states: bool,
-                 frames: list | None = None
+                 frames: list | None = None, active_title: str = ""
                  ) -> tuple[list[UINode], int, bool, str]:
         """Iterative walk of one app subtree (no recursion, so a 3000-node
         tree never touches the stack). Read-only: nothing is fired here.
@@ -1410,20 +1550,26 @@ class AtspiHub:
         capped walk that visits them backwards spends its whole budget on the
         document and never offers the chrome (host capture
         session-20261127T170359). The one reordering is at the top: the app's
-        children are its windows, and when any window exposes ACTIVE/FOCUSED
-        ONLY those windows are walked — a background window of the same program
-        contributes no elements to the pool, the dump, or a click (a name that
-        lives only there belongs to the window the speaker is not looking at).
+        children are its windows, and only the window the speaker is looking at
+        is walked — the one the toolkit marks ACTIVE/FOCUSED, or, when no state
+        is readable, the one whose name matches `active_title` (the window KWin
+        says is active; VS-43). A background window contributes no element to
+        the pool, the dump, or a click. A window whose scan found a document
+        raises this walk's own allowance to `_CAP_DOCUMENT` / `_BUDGET_DOCUMENT`
+        — decided here, where the windows are known, never by a pre-hunt.
         Every element carries its window's descriptor `frame` =
         "title|active,showing" — in the breadcrumb (`frame:Dolphin`) so a
         report says WHERE an element lives, and on the node itself for the
         debug dump. `truncated` means nodes were still unvisited when the cap
         or the deadline stopped the walk. `states` adds one state query per
         element and is set only by a traced walk. `frames`, when given, gets
-        one row per window of this app node — {name, states, walked, reason},
-        reason "active-state" (walked), "background" (not walked) or
-        "no-states-fallback" (nothing readable, so all windows are walked) —
-        which is how the debug dump shows the window choice."""
+        one row per window of this app node — {name, states, walked, reason,
+        title, document, doc_scan_error?}: reason "active-state" or
+        "active-title" (walked because the toolkit or KWin picked it),
+        "background" (not walked), "no-states-fallback" (nothing readable, all
+        walked); title "matched" / "no-match" / "no-title"; document what the
+        scan answered, with doc_scan_error when it could not answer. That is
+        how the debug dump shows the window choice."""
         nodes: list[UINode] = []
         walked = 0
         truncated = False
@@ -1468,48 +1614,79 @@ class AtspiHub:
                 children = 0
             if path == "" and children:      # the app's windows
                 windows = []
+                scan_left = _DOCUMENT_SCAN_READS
                 for i in range(children):
                     try:
                         window = be.child(n, i)
                         win_states = _states(be, window)
                         title = (be.name(window) or "").strip()[:48]
-                        windows.append((window, win_states, title,
-                                        f"{title}|{','.join(sorted(win_states))}"))
                     except Exception:
                         continue
-                # One program is several frames under one app node, and the one
-                # the speaker is looking at is the only one they mean. When any
-                # frame exposes ACTIVE/FOCUSED the walk is EXCLUSIVE: only those
-                # frames are visited, and a background frame's widgets never
-                # reach the pool, the debug dump, or a click. With no frame
-                # marked but the app node itself marked there is no finer
-                # signal, so all its frames are walked; with no states readable
-                # anywhere (a toolkit that publishes none) all frames are
-                # walked too, active first, and a name living in two of them
-                # comes back as an ambiguity instead of a guess.
-                marked = [row for row in windows if row[1] & ACTIVE_STATES]
-                skipped = [row for row in windows
-                           if not row[1] & ACTIVE_STATES]
+                    # Scanned before deciding anything, so a window that is not
+                    # walked still has an answer in the capture.
+                    document, doc_error, scan_left = self._scan_document(
+                        be, window, scan_left)
+                    row = {"window": window, "states": win_states,
+                           "title": title, "document": document,
+                           "descriptor":
+                               f"{title}|{','.join(sorted(win_states))}"}
+                    if doc_error:
+                        row["doc_scan_error"] = doc_error
+                    windows.append(row)
+                # WHICH windows may be walked. Two independent signals, in this
+                # order: the toolkit's own `active`/`focused` state (VS-24),
+                # then the window KWin says is active, matched by title (VS-43,
+                # owner ruling: what the speaker cannot see is never
+                # interactable — Gecko frames expose no states at all, which is
+                # how one click landed in a window nobody was looking at).
+                # Neither signal present: every same-named window is walked and
+                # a name in two of them is reported as an ambiguity, never
+                # guessed at.
+                want = normalize(active_title or "")
+                marked = [r for r in windows if r["states"] & ACTIVE_STATES]
+                hits = ([r for r in windows if _title_matches(r["title"], want)]
+                        if want else [])
                 if marked:
-                    chosen, skipped, reason = marked, skipped, "active-state"
+                    # The app's own statement about focus outranks a cached
+                    # caption, which lags a page rename by design.
+                    chosen, reason = marked, "active-state"
+                elif hits:
+                    chosen, reason = hits, "active-title"
                 elif _states(be, n) & ACTIVE_STATES:
-                    chosen, skipped, reason = windows, [], "active-state"
+                    chosen, reason = windows, "active-state"
                 else:
-                    chosen, skipped, reason = windows, [], "no-states-fallback"
+                    chosen, reason = windows, "no-states-fallback"
+                picked = {id(r) for r in chosen}
+                skipped = [r for r in windows if id(r) not in picked]
+                # Its own axis: whether the title said anything, independent of
+                # which rule ended up choosing (states win when both speak).
+                title_axis = ("no-title" if not want
+                              else "matched" if hits else "no-match")
                 if frames is not None:
-                    for _, win_states, title, _d in chosen:
-                        frames.append({"name": title, "walked": True,
-                                       "states": sorted(win_states),
-                                       "reason": reason})
-                    for _, win_states, title, _d in skipped:
-                        frames.append({"name": title, "walked": False,
-                                       "states": sorted(win_states),
-                                       "reason": "background"})
+                    for rows, walked_flag, why in (
+                            (chosen, True, reason),
+                            (skipped, False, "background")):
+                        for r in rows:
+                            row = {"name": r["title"], "walked": walked_flag,
+                                   "states": sorted(r["states"]),
+                                   "reason": why, "title": title_axis,
+                                   "document": r["document"]}
+                            if "doc_scan_error" in r:
+                                row["doc_scan_error"] = r["doc_scan_error"]
+                            frames.append(row)
+                if any(r["document"] for r in chosen):
+                    # A document window needs room for the content behind the
+                    # chrome (`_CAP_DOCUMENT`) and a clock of its own. Decided
+                    # here, where the windows and the exclusivity result are
+                    # known — the pre-hunt that used to decide it could not see
+                    # either, and could not say why it said False (VS-45).
+                    cap = max(cap, _CAP_DOCUMENT)
+                    deadline = max(deadline, time.monotonic() + _BUDGET_DOCUMENT)
                 # Active windows first; inside each group, child-index order.
                 order = sorted(chosen,
-                               key=lambda row: not (row[1] & ACTIVE_STATES))
-                for window, _, _title, descriptor in reversed(order):
-                    stack.append((window, here, descriptor))
+                               key=lambda row: not (row["states"] & ACTIVE_STATES))
+                for row in reversed(order):
+                    stack.append((row["window"], here, row["descriptor"]))
                 continue
             # Push in REVERSE index order: the stack is LIFO, so popping
             # reproduces the toolkit's own child order. That order is the
@@ -1525,29 +1702,53 @@ class AtspiHub:
                     continue
         return nodes, walked, truncated, (active_frame or first_frame)
 
-    def _has_document(self, be, app) -> bool:
-        """Does one of this app's windows show a document (role starting
-        "document")? Answered before the walk, because it decides the walk's
-        size (see _CAP_DOCUMENT): a browser needs room for the document behind
-        the chrome, and everything else keeps the small default. The hunt
-        covers the first few windows and each one's first few children — a
-        Gecko frame keeps its toolbars and its document side by side, and one
-        level of nesting is all a WebKit frame adds — so the cost is a couple
-        of dozen role reads, never a walk."""
+    def _scan_document(self, be, window, reads: int) -> tuple[bool, str, int]:
+        """Is there a document (role starting `DOCUMENT_ROLE`) inside this
+        window, and if not, why not? Returns `(found, why_not, role_reads_left)`;
+        `reads` is what the caller's budget still allows, so one walk pays for
+        the hunt across all its windows together.
+
+        Per window, and before that window is walked, because it decides how
+        big the walk may be (`_CAP_DOCUMENT`). Depth 3, breadth bounded, cost
+        bounded — see `_DOCUMENT_SCAN_CHILDREN`. A scan that could not finish
+        answers in WORDS rather than False: the host's Gecko frames hide the
+        `document web` below the frame's first row of children, and the old
+        one-level hunt that said False in silence is why every Firefox walk
+        died at 1500 nodes with no article link reachable (VS-45; the same
+        silence as the STATE_ constants bug)."""
+        left = reads
         try:
-            windows = min(be.child_count(app), _DOCUMENT_SCAN_WINDOWS)
-        except Exception:
-            return False
-        for i in range(windows):
+            kids = min(be.child_count(window), _DOCUMENT_SCAN_CHILDREN)
+        except Exception as e:
+            return False, f"{e.__class__.__name__}: {e}", left
+        for j in range(kids):
+            if left <= 0:
+                return False, (f"scan budget exhausted "
+                               f"({_DOCUMENT_SCAN_READS} role reads)"), 0
             try:
-                window = be.child(app, i)
-                kids = min(be.child_count(window), _DOCUMENT_SCAN_CHILDREN)
-                for j in range(kids):
-                    if be.role(be.child(window, j)).startswith(DOCUMENT_ROLE):
-                        return True
+                child = be.child(window, j)
+                role = be.role(child)
+            except Exception as e:
+                return False, f"{e.__class__.__name__}: {e}", left - 1
+            left -= 1
+            if role.startswith(DOCUMENT_ROLE):
+                return True, "", left
+            try:
+                grand = min(be.child_count(child), _DOCUMENT_SCAN_CHILDREN)
             except Exception:
-                continue
-        return False
+                grand = 0
+            for k in range(grand):
+                if left <= 0:
+                    return False, (f"scan budget exhausted "
+                                   f"({_DOCUMENT_SCAN_READS} role reads)"), 0
+                try:
+                    inner = be.role(be.child(child, k))
+                except Exception as e:
+                    return False, f"{e.__class__.__name__}: {e}", left - 1
+                left -= 1
+                if inner.startswith(DOCUMENT_ROLE):
+                    return True, "", left
+        return False, "", left
 
     def _poke(self, be, app) -> None:
         """GetAttributes on each of the app's frames: the call Chromium

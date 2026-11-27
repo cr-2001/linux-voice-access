@@ -147,10 +147,13 @@ def uninstall(*, finder=shutil.which, runner=subprocess.run) -> str:
 
 
 def refresh_script_source(probe: bool) -> str:
-    """JS source of the one-shot re-push script used by identity-probe:
-    read workspace.activeWindow (valid at load time — the global is bound
+    """JS source of the one-shot re-push script: read
+    workspace.activeWindow (valid at load time — the global is bound
     before the body evaluates, finegrained §6) and push Set(id) to the
-    daemon NOW, mirroring main.js's id derivation. With probe=True the
+    daemon NOW, mirroring main.js's id derivation, then SetTitle(caption)
+    for the same window (VS-43: the caption is the AT-SPI walk's only
+    "which window" signal for a toolkit that publishes no focus state, so
+    refreshing one refreshes both). With probe=True the
     script also calls Probe(uuid + "\\t" + id) — the probe CLI's
     round-trip receipt, where uuid is a throwaway marker proving the
     received push is this injection's, not some activation's (the CLI
@@ -158,11 +161,15 @@ def refresh_script_source(probe: bool) -> str:
     identity.py — one source; the asset-contract test pins the same
     values for main.js."""
     id_expr = '(w ? (w.desktopFileName || w.resourceClass || "") : "")'
+    title_expr = '(w ? (w.caption || w.title || "") : "")'
     base = (
         'var w = workspace.activeWindow;\n'
         f'var id = {id_expr};\n'
         f'callDBus("{identity.BUS_NAME}", "{identity.OBJECT_PATH}", '
-        f'"{identity.INTERFACE}", "{identity.METHOD}", id);\n')
+        f'"{identity.INTERFACE}", "{identity.METHOD}", id);\n'
+        f'callDBus("{identity.BUS_NAME}", "{identity.OBJECT_PATH}", '
+        f'"{identity.INTERFACE}", "{identity.TITLE_METHOD}", '
+        f'{title_expr});\n')
     if not probe:
         return base
     return base + (
@@ -180,26 +187,14 @@ def refresh_script_source(probe: bool) -> str:
         f'"{identity.INTERFACE}", "Probe", uuid4() + "\\t" + id);\n')
 
 
-def refresh_push(timeout_s: float = 5.0, *, probe: bool = False,
-                 finder=shutil.which,
-                 runner=subprocess.run) -> str:
-    """One-shot re-push of the CURRENT active window's identity — used
-    only by identity-probe (the daemon's own start needs no refresh:
-    ensure_loaded re-runs the resident script, whose load-time push
-    re-primes the cache). This injects a tiny script that pushes
-    immediately, waits for the arrival, and unloads itself. Zero
-    reconfigure, zero trace (DBus-loaded scripts are memory-only,
-    finegrained §3).
-
-    Waits on identity.probe_result() with probe=True (any Probe payload
-    counts; the empty id after the tab is the real "no active window"
-    answer) or, without probe, on the identity cache moving (keep-last
-    ignores an empty Set, so a dead script and an empty push land the
-    same — both mean no usable identity). Call with the identity service
-    already owning the bus name: a push with no name owner is silently
-    dropped. Never raises."""
-    identity.clear_probe()
-    before = identity.get()
+def _one_shot(source: str, timeout_s: float, arrived, *, finder,
+              runner=subprocess.run) -> bool | str:
+    """Inject `source` as a one-shot script in the running KWin, run it, and
+    poll `arrived()` for up to timeout_s before unloading it again. Returns
+    True/False — did the expected arrival land — or a "disabled:" string
+    naming why KWin could not be told. Nothing is written outside a temp file
+    that is unlinked again; KWin is never reconfigured (DBus-loaded scripts
+    are memory-only, finegrained §3). Never raises."""
     name = f"{SCRIPT_ID}-refresh-{time.time_ns()}"
     tool = _qdbus(finder)
     if tool is None:
@@ -213,7 +208,7 @@ def refresh_push(timeout_s: float = 5.0, *, probe: bool = False,
     fd, tmp = tempfile.mkstemp(prefix=name + "-", suffix=".js", text=True)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(refresh_script_source(probe))
+            f.write(source)
         proc = _call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _LOAD,
                               tmp, name])
         sid = _parse_script_id(proc)
@@ -229,7 +224,12 @@ def refresh_push(timeout_s: float = 5.0, *, probe: bool = False,
         if run is None or run.returncode != 0:
             return f"disabled: {KWIN_SERVICE} /Scripting/Script{sid} run failed"
 
-        arrived = _wait_for_push(timeout_s, probe=probe, before=before)
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            if arrived():
+                return True
+            time.sleep(0.05)
+        return False
     finally:
         # Unload first: by the time the unload reply is back KWin has
         # finished evaluating (and with it the async read of tmp).
@@ -238,23 +238,55 @@ def refresh_push(timeout_s: float = 5.0, *, probe: bool = False,
             os.unlink(tmp)
         except OSError:
             pass
-    return "pushed" if arrived else "no active window"
 
 
-def _wait_for_push(timeout_s: float, *, probe: bool,
-                   before: str | None) -> bool:
-    """Poll the arrival of the refresh push for up to timeout_s. See
-    refresh_push — probe=True watches the Probe receipt, otherwise the
-    identity cache moving is the flag."""
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        if probe:
-            if identity.probe_result() is not None:
-                return True
-        elif identity.get() != before:
-            return True
-        time.sleep(0.05)
-    return False
+def _push_arrived(probe: bool, before: str | None) -> bool:
+    """Has the refresh push landed? probe=True watches the Probe receipt,
+    otherwise the identity cache moving is the flag (keep-last ignores an
+    empty Set, so a dead script and an empty push land the same — both mean
+    no usable identity)."""
+    if probe:
+        return identity.probe_result() is not None
+    return identity.get() != before
+
+
+def refresh_push(timeout_s: float = 5.0, *, probe: bool = False,
+                 finder=shutil.which,
+                 runner=subprocess.run) -> str:
+    """One-shot re-push of the CURRENT active window's identity (and caption)
+    — used only by identity-probe (the daemon's own start needs no refresh:
+    ensure_loaded re-runs the resident script, whose load-time push
+    re-primes the cache).
+
+    Waits on identity.probe_result() with probe=True (any Probe payload
+    counts; the empty id after the tab is the real "no active window"
+    answer) or, without probe, on the identity cache moving. Call with the
+    identity service already owning the bus name: a push with no name owner
+    is silently dropped. Never raises."""
+    identity.clear_probe()
+    before = identity.get()
+    result = _one_shot(refresh_script_source(probe), timeout_s,
+                       lambda: _push_arrived(probe, before),
+                       finder=finder, runner=runner)
+    if isinstance(result, str):
+        return result
+    return "pushed" if result else "no active window"
+
+
+def refresh_title(timeout_s: float = 1.0, *, finder=shutil.which,
+                  runner=subprocess.run) -> str | None:
+    """Re-read the ACTIVE window's caption from KWin once and return it; None
+    when nothing arrived or KWin could not be reached. Never raises.
+
+    The AT-SPI hub calls this when the cached caption names none of the
+    focused app's frames: KWin pushes a caption when focus MOVES, so a window
+    that renamed itself — a page load — stays invisible to the cache until the
+    next activation or until here."""
+    before = identity.title_arrivals()
+    result = _one_shot(refresh_script_source(False), timeout_s,
+                       lambda: identity.title_arrivals() > before,
+                       finder=finder, runner=runner)
+    return identity.title() if result is True else None
 
 
 def _parse_script_id(proc) -> int:
