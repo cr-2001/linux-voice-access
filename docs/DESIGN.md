@@ -409,3 +409,14 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   `hamburger` / `hamburger menu` / `app menu` alias Firefox's "Open menu".
   `bench/probe_atspi.py` walks in the same order so a capture cannot lie about
   it again.
+- 2026-11-28: VS-24 frame exclusivity (owner ruling): the active-window rule now
+  applies INSIDE one application node, whose children are that program's
+  frames. When any frame exposes `active`/`focused`, only the marked frames are
+  walked — a background window's elements never reach the pool, the debug dump
+  or a click, whatever the cap. All frames of a node are walked only when no
+  state is readable anywhere (then a name in two frames is an ambiguity), or
+  when the node itself is the marked one and no frame is, which leaves no finer
+  signal. The debug trace gains `frames`: one row per window — name, states,
+  `walked`, and reason `active-state` / `background` (not walked) /
+  `no-states-fallback` — so a capture shows the frame choice, not just the
+  picked one.

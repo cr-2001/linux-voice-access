@@ -207,8 +207,9 @@ def t_focused_window():
     h, _ = hub_for(app(win("Background window"), win("Active window",
                                                      ("focused",)),
                        name="konsole"))
-    check("inside one app node the focused window is walked first",
-          "frame:Active window" in h.interactive("konsole")[0].path)
+    nodes = h.interactive("konsole")
+    check("inside one app node only the focused frame is walked",
+          len(nodes) == 1 and "frame:Active window" in nodes[0].path)
     h, _ = hub_for(app(win("A"), win("B"), name="konsole"))   # no states
     check("no state anywhere -> both windows walked (never a guess)",
           len(h.interactive("konsole")) == 2)
@@ -225,6 +226,77 @@ def t_focused_window():
     check("showing/visible alone is not mistaken for active",
           atspi._rank(h.backend(), be.apps[0]) == 0
           and len(h.interactive("konsole")) == 1)
+
+
+def t_exclusive_frames():
+    """Frames under ONE app node are exclusive, not merely first: a frame
+    that says `active`/`focused` is the only one walked, so a background
+    window of the same program is neither pooled nor dumped, whatever the
+    cap. All frames are walked only where no state is readable anywhere, and
+    there a name in two frames comes back as two candidates, never a pick."""
+    def frame(title, states=(), widgets=(("push button", "Save"),)):
+        return Node(title, "frame", states=states,
+                    children=[Node(label, role, ("Press",))
+                              for role, label in widgets])
+
+    # [active "Editor", plain "Notes"]: the cap must not rescue "Notes".
+    h, _ = hub_for(app(frame("Editor", ("active",)),
+                       frame("Notes", (),
+                             (("push button", "Search notes"),)),
+                       name="konsole"), cap=8000)
+    tr: dict = {}
+    pool = h.interactive("konsole", trace=tr)
+    check("a background frame of the same program is not walked",
+          [n.name for n in pool] == ["Save"])
+    check("its name is therefore unresolvable, not misclicked",
+          atspi.resolve(pool, "search notes", atspi.BUILTIN_ALIASES) == [])
+    check("the dump holds only the active frame's elements",
+          tr["nodes"] and all(d["frame"].split("|")[0] == "Editor"
+                              for d in tr["nodes"]))
+    check("the trace says which frame was walked and which was skipped",
+          [(r["name"], r["walked"], r["reason"]) for r in tr["frames"]]
+          == [("Editor", True, "active-state"),
+              ("Notes", False, "background")])
+    check("the poke re-walk adds no duplicate frame rows",
+          len(tr["frames"]) == 2)
+
+    # No states anywhere: both frames walked, a shared name unresolved.
+    both = app(frame("A", (), (("push button", "Sync"),)),
+               frame("B", (), (("toggle button", "Sync"),)), name="konsole")
+    h, _ = hub_for(both)
+    tr = {}
+    pool = h.interactive("konsole", trace=tr)
+    check("with no state readable the fallback walks every frame",
+          sorted(n.name for n in pool) == ["Sync", "Sync"]
+          and all(r["walked"] and r["reason"] == "no-states-fallback"
+                  for r in tr["frames"]))
+    hits = atspi.resolve(pool, "sync", atspi.BUILTIN_ALIASES)
+    check("a name living in two frames is an ambiguity, never a guess",
+          len(hits) == 2 and {h_.frame.split("|")[0] for h_ in hits}
+          == {"A", "B"})
+
+    # The app node itself marked, no frame marked: no finer signal exists.
+    marked = Node(name="konsole", role="application", states=("active",),
+                  children=[frame("A", (), (("push button", "Sync"),)),
+                            frame("B", (), (("toggle button", "Sync"),))])
+    h, _ = hub_for(marked)
+    tr = {}
+    pool = h.interactive("konsole", trace=tr)
+    check("an app node that is the marked one walks all its frames",
+          len(pool) == 2 and all(r["walked"] for r in tr["frames"]))
+
+    # One frame per app node, with and without states: as before.
+    h, _ = hub_for(app(frame("Solo", ("active",)), name="konsole"))
+    tr = {}
+    check("a single active frame is unchanged",
+          [n.name for n in h.interactive("konsole", trace=tr)] == ["Save"]
+          and [(r["name"], r["walked"]) for r in tr["frames"]]
+          == [("Solo", True)])
+    h, _ = hub_for(app(frame("Solo"), name="konsole"))
+    tr = {}
+    check("a single stateless frame is unchanged",
+          [n.name for n in h.interactive("konsole", trace=tr)] == ["Save"]
+          and tr["frames"][0]["reason"] == "no-states-fallback")
 
 
 N = atspi.UINode
@@ -1244,7 +1316,8 @@ def t_import_purity():
 
 for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_role_filter, t_app_matching, t_walk_bounds_and_roles,
-             t_focused_window, t_walk_order, t_wake_poke, t_action_choice,
+             t_focused_window, t_exclusive_frames, t_walk_order,
+             t_wake_poke, t_action_choice,
              t_blocklist, t_focus, t_ensure_enabled, t_config, t_readiness,
              t_executor_reports, t_deliver_routing, t_atspi_trace,
              t_debug_capture, t_backend_states, t_import_purity):

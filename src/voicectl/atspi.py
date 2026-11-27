@@ -863,7 +863,10 @@ class AtspiHub:
         exposes a state (measured by `--dump-nodes`, which records states for
         exactly this question), the walk falls back to every same-named node
         under ONE shared cap and budget — it still never picks a window
-        silently.
+        silently. The rule holds INSIDE a node too: its children are that
+        program's frames, and when any of them exposes the state only the
+        marked frames are walked, so a background window of the same program
+        is never clickable either.
 
         Within a window the walk follows the toolkit's own child order, which
         is the order a sighted user scans: a browser's tab strip and nav bar
@@ -886,13 +889,16 @@ class AtspiHub:
 
             {"identity": app_name,
              "candidates": [{"name","windows","states","picked","reason"}],
+             "frames": [{"name","states","walked","reason"} per window],
              "picked_frame": "title|active,showing", "walked": n,
              "nodes": [dump_line(...) per node], "truncated": bool, "ms": int}
 
         with reason "only" (one name-matched app), "active-state" (this node
         is the active one), "no-states-fallback" (nothing on the bus said
         which window is active, so every same-named node was walked) or
-        "background" (another candidate was active). Filling it costs the
+        "background" (another candidate was active). `frames` repeats that at
+        window level, where "background" means the frame was never read.
+        Filling it costs the
         extra state reads it needs; with None nothing is read, built or
         logged and the returned list is identical. Nothing here logs —
         `voicectl/atspi.py` stays pure data so the daemon owns the writing.
@@ -947,6 +953,7 @@ class AtspiHub:
         walked_total = 0
         truncated = False
         picked_frame = ""
+        frame_rows: list[dict] = []     # one per window of the walked app(s)
         for app in chosen:
             # How big this window's walk may be: a document window needs room
             # for the content behind the chrome (_CAP_DOCUMENT), anything else
@@ -961,7 +968,8 @@ class AtspiHub:
                             else deadline)
             try:
                 nodes, walked, cut, frame = self._collect(
-                    be, app, cap_app, deadline_app, states=trace is not None)
+                    be, app, cap_app, deadline_app, states=trace is not None,
+                    frames=frame_rows)
                 picked_frame = picked_frame or frame
                 if walked <= THIN_TREE_NODES:
                     # Chromium/Electron: the tree exists but is empty until
@@ -998,13 +1006,15 @@ class AtspiHub:
                  "reason": _pick_reason(len(candidates), best, score)}
                 for k, (score, name, app) in enumerate(candidates)]
             trace["picked_frame"] = picked_frame
+            trace["frames"] = frame_rows
             trace["walked"] = walked_total
             trace["nodes"] = [dump_line(n) for n in out]
             trace["truncated"] = truncated
             trace["ms"] = int((time.monotonic() - t0) * 1000)
         return out
 
-    def _collect(self, be, app, cap: int, deadline: float, *, states: bool
+    def _collect(self, be, app, cap: int, deadline: float, *, states: bool,
+                 frames: list | None = None
                  ) -> tuple[list[UINode], int, bool, str]:
         """Iterative walk of one app subtree (no recursion, so a 3000-node
         tree never touches the stack). Read-only: nothing is fired here.
@@ -1015,14 +1025,21 @@ class AtspiHub:
         frame lists its tab strip and nav bar before the web document, and a
         capped walk that visits them backwards spends its whole budget on the
         document and never offers the chrome (host capture
-        session-20261127T170359). The only reordering is at the top: the app's
-        children are its windows, and an active/focused one is visited first.
+        session-20261127T170359). The one reordering is at the top: the app's
+        children are its windows, and when any window exposes ACTIVE/FOCUSED
+        ONLY those windows are walked — a background window of the same program
+        contributes no elements to the pool, the dump, or a click (a name that
+        lives only there belongs to the window the speaker is not looking at).
         Every element carries its window's descriptor `frame` =
         "title|active,showing" — in the breadcrumb (`frame:Dolphin`) so a
         report says WHERE an element lives, and on the node itself for the
         debug dump. `truncated` means nodes were still unvisited when the cap
         or the deadline stopped the walk. `states` adds one state query per
-        element and is set only by a traced walk."""
+        element and is set only by a traced walk. `frames`, when given, gets
+        one row per window of this app node — {name, states, walked, reason},
+        reason "active-state" (walked), "background" (not walked) or
+        "no-states-fallback" (nothing readable, so all windows are walked) —
+        which is how the debug dump shows the window choice."""
         nodes: list[UINode] = []
         walked = 0
         truncated = False
@@ -1065,21 +1082,49 @@ class AtspiHub:
                 children = be.child_count(n)
             except Exception:
                 children = 0
-            if path == "" and children:      # the app's windows: active first
+            if path == "" and children:      # the app's windows
                 windows = []
                 for i in range(children):
                     try:
                         window = be.child(n, i)
                         win_states = _states(be, window)
                         title = (be.name(window) or "").strip()[:48]
-                        windows.append((window, win_states,
+                        windows.append((window, win_states, title,
                                         f"{title}|{','.join(sorted(win_states))}"))
                     except Exception:
                         continue
+                # One program is several frames under one app node, and the one
+                # the speaker is looking at is the only one they mean. When any
+                # frame exposes ACTIVE/FOCUSED the walk is EXCLUSIVE: only those
+                # frames are visited, and a background frame's widgets never
+                # reach the pool, the debug dump, or a click. With no frame
+                # marked but the app node itself marked there is no finer
+                # signal, so all its frames are walked; with no states readable
+                # anywhere (a toolkit that publishes none) all frames are
+                # walked too, active first, and a name living in two of them
+                # comes back as an ambiguity instead of a guess.
+                marked = [row for row in windows if row[1] & ACTIVE_STATES]
+                skipped = [row for row in windows
+                           if not row[1] & ACTIVE_STATES]
+                if marked:
+                    chosen, skipped, reason = marked, skipped, "active-state"
+                elif _states(be, n) & ACTIVE_STATES:
+                    chosen, skipped, reason = windows, [], "active-state"
+                else:
+                    chosen, skipped, reason = windows, [], "no-states-fallback"
+                if frames is not None:
+                    for _, win_states, title, _d in chosen:
+                        frames.append({"name": title, "walked": True,
+                                       "states": sorted(win_states),
+                                       "reason": reason})
+                    for _, win_states, title, _d in skipped:
+                        frames.append({"name": title, "walked": False,
+                                       "states": sorted(win_states),
+                                       "reason": "background"})
                 # Active windows first; inside each group, child-index order.
-                order = sorted(windows,
+                order = sorted(chosen,
                                key=lambda row: not (row[1] & ACTIVE_STATES))
-                for window, _, descriptor in reversed(order):
+                for window, _, _title, descriptor in reversed(order):
                     stack.append((window, here, descriptor))
                 continue
             # Push in REVERSE index order: the stack is LIFO, so popping
