@@ -265,8 +265,12 @@ a stderr-only backend and there is nothing to click.
   `_atspi_dbus_handle_event` during a walk — and a child the daemon restarts
   turns that crash into one failed utterance instead of a dead session. Startup
   writes `org.a11y.Status IsEnabled=true`
-  once (required on this box's at-spi2 2.58.9 — `bench/ATSPI-PROBE.md`), and
+  once (required on this box's at-spi2 2.58.9 — `bench/ATSPI-PROBE.md`), logs
+  the accessibility-bus address it resolved, and
   a Chromium-family tree is poked once with `getAttributes` and re-walked.
+  An app that was already running when the accessibility bus last restarted
+  stays invisible forever (VS-50): when a capture's header shows no candidates
+  and its `bus_apps` list lacks the app, the fix is relaunching the app.
   Accepted tradeoff: dictation that STARTS with `click` is a command
   ("click the link in the mail" tries to click "the link") — a wrong guess
   fires nothing and is reported like any failed command, never pasted.

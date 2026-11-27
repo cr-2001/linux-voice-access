@@ -308,8 +308,9 @@ def _run_atspi(hub, sub: str, app_class: str | None,
                    detail=f"nothing clickable for {app} (tree empty or absent)")
             raise RuntimeError(
                 f"atspi: nothing clickable for {app} — either it is not on "
-                "the accessibility bus or its tree is empty "
-                "(bench/ATSPI-PROBE.md §1)")
+                "the accessibility bus or its tree is empty; if it was "
+                "running before the accessibility bus restarted, relaunch "
+                "it (bench/ATSPI-PROBE.md §1)")
         # `what can I click` resolves nothing, so its verdict is ONE in the
         # contract's sense: the route ended with an answer and fired nothing.
         _trace(trace, verdict="ONE", detail=f"listed {len(lines)} of {total}")

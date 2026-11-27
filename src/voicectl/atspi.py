@@ -172,6 +172,17 @@ _BUSCTL_TIMEOUT_S = 5.0
 _ENABLE_ARGV = ("busctl", "--user", "set-property", "org.a11y.Bus",
                 "/org/a11y/bus", "org.a11y.Status", "IsEnabled", "b", "true")
 
+# The startup line VS-49 asked for: org.a11y.Bus answers which bus a fresh
+# client is sent to. When apps sit orphaned on a dead launcher generation
+# (VS-50), this line is the daemon's half of the two-truths comparison.
+_ADDRESS_ARGV = ("busctl", "--user", "call", "org.a11y.Bus", "/org/a11y/bus",
+                 "org.a11y.Bus", "GetAddress")
+
+# VS-49 (owner ruling 2026-11-28): an empty candidate list must not hide
+# WHETHER the app was on the bus at all — when nothing matched, the trace
+# records what the bus DID report, ghost (children=0) registrations included.
+_BUS_APPS_CAP = 40
+
 
 def enable_accessibility(runner=subprocess.run) -> None:
     """Write org.a11y.Status IsEnabled=true (ATSPI-PROBE.md ruling 1: this
@@ -194,6 +205,21 @@ def enable_accessibility(runner=subprocess.run) -> None:
         _log(f"could not enable the accessibility bus (busctl exited "
              f"{proc.returncode}" + (f": {detail[:160]}" if detail else "")
              + ") — named activation will report this")
+        return
+    # Name the bus this process just enabled and will read, once, at the
+    # same startup moment (VS-49: a capture and this line together tell the
+    # owner whether daemon and apps were ever on the same bus).
+    try:
+        got = runner(list(_ADDRESS_ARGV), timeout=_BUSCTL_TIMEOUT_S,
+                     capture_output=True)
+        # busctl prints the returned variant as `s <len> "<address>"`.
+        words = (got.stdout or b"").decode("utf-8", "replace").split()
+        if got.returncode == 0 and len(words) >= 3 and words[0] == "s":
+            _log(f"accessibility bus address (org.a11y.Bus): "
+                 f"{words[2].strip(chr(34))}")
+    except Exception as e:
+        _log(f"accessibility bus address unreadable "
+             f"({e.__class__.__name__}: {e})")
 
 
 # Built-in name aliases: what people call a widget vs the names toolkits
@@ -1584,6 +1610,9 @@ class AtspiHub:
 
             {"identity": app_name,
              "candidates": [{"name","windows","states","picked","reason"}],
+             "bus_apps": [{"name","children"} for every bus app] ONLY when
+                      candidates is empty (VS-49: absent vs unmatched), plus
+                      "bus_apps_total" only when the cap cut the list,
              "frames": [{"name","states","walked","reason","title","document",
                          "doc_scan_error"?} per window],
              "docs": [{"role","uri","name"} per document node, first
@@ -1629,13 +1658,17 @@ class AtspiHub:
         candidates: list[tuple[int, str, object]] = []
         cand_states: list[list[str]] = []      # trace-only, index-parallel
         cand_windows: list[int] = []
+        bus_seen: list[tuple[str, int]] = []   # trace-only: every bus app,
+        # so an empty candidate list can say what the bus held instead (VS-49)
         for i in range(count):
             try:
                 app = be.child(desktop, i)
                 bus_name = be.name(app) or ""
+                windows = be.child_count(app)
+                if trace is not None:
+                    bus_seen.append((bus_name, windows))
                 if not _app_matches(wanted, bus_name):
                     continue
-                windows = be.child_count(app)
                 if windows == 0:                    # ghost app: nothing to do
                     continue
                 candidates.append((_rank(be, app), bus_name, app))
@@ -1728,6 +1761,15 @@ class AtspiHub:
                  "states": cand_states[k], "picked": id(app) in walked_apps,
                  "reason": _pick_reason(len(candidates), best, score)}
                 for k, (score, name, app) in enumerate(candidates)]
+            if not candidates:
+                # The indistinguishable failure ends here: with no match the
+                # capture names every app the bus reported ("absent" vs
+                # "present-but-unmatched", VS-49). Past the cap, the total.
+                trace["bus_apps"] = [
+                    {"name": n, "children": c}
+                    for n, c in bus_seen[:_BUS_APPS_CAP]]
+                if len(bus_seen) > _BUS_APPS_CAP:
+                    trace["bus_apps_total"] = len(bus_seen)
             trace["picked_frame"] = picked_frame
             trace["frames"] = frame_rows
             trace["docs"] = doc_rows

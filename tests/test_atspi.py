@@ -1054,11 +1054,17 @@ def t_ensure_enabled():
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
         h.ensure_enabled()
-    check("startup writes org.a11y.Status IsEnabled=true through busctl",
+    check("startup writes org.a11y.Status IsEnabled=true through busctl, "
+          "then names the bus it resolved (VS-49; no address line when the "
+          "reply carries no value)",
           ok.calls == [(["busctl", "--user", "set-property", "org.a11y.Bus",
                          "/org/a11y/bus", "org.a11y.Status", "IsEnabled",
                          "b", "true"],
-                        {"timeout": 5.0, "capture_output": True})])
+                        {"timeout": 5.0, "capture_output": True}),
+                       (["busctl", "--user", "call", "org.a11y.Bus",
+                         "/org/a11y/bus", "org.a11y.Bus", "GetAddress"],
+                        {"timeout": 5.0, "capture_output": True})]
+          and "accessibility bus address" not in err.getvalue())
     bad = Runner(rc=1, stderr=b"Transport endpoint is not connected")
     h2, _ = hub_for(runner=bad)
     with contextlib.redirect_stderr(err):
@@ -1589,6 +1595,9 @@ def t_debug_capture():
         check("the header names the state-constant namespace the walk used "
               "(VS-45: a capture full of no-states-fallback has to say why)",
               dump[0]["states_api"] == "fake_cached")
+        check("a matched walk's header carries no bus_apps (VS-49: the "
+              "inventory appears only when nothing matched)",
+              "bus_apps" not in dump[0] and "bus_apps_total" not in dump[0])
         check("the header carries the pages the walked windows show (VS-44)",
               dump[0]["docs"] == [{"role": "document web",
                                    "name": "Web Content",
@@ -2000,6 +2009,48 @@ def t_backend_rect():
                 sys.modules[k] = v
 
 
+def t_bus_inventory():
+    """VS-49 (owner ruling): an empty candidate list must not hide WHETHER
+    the app was on the bus at all — the trace answers absent-vs-unmatched,
+    and startup names the bus it resolved."""
+    h, _ = hub_for(app(_win("Page"), name="Firefox"), app(name="kate"),
+                   app(_win("W"), name="org.kde.dolphin"))
+    tr: dict = {}
+    h.interactive("transmission", trace=tr)
+    check("no match -> the capture names every app on the bus, ghosts too",
+          tr["candidates"] == []
+          and {(b["name"], b["children"]) for b in tr["bus_apps"]}
+              == {("Firefox", 1), ("kate", 0), ("org.kde.dolphin", 1)})
+    h, _ = hub_for(app(_win("Only"), name="konsole"))
+    tr = {}
+    h.interactive("konsole", trace=tr)
+    check("a matched walk records no bus_apps",
+          "bus_apps" not in tr and "bus_apps_total" not in tr)
+    h, _ = hub_for(*[app(name=f"app{i}") for i in range(45)])
+    tr = {}
+    h.interactive("nothing-here", trace=tr)
+    check("the inventory is capped and says how big the bus really was",
+          len(tr["bus_apps"]) == atspi._BUS_APPS_CAP
+          and tr["bus_apps_total"] == 45)
+    # Startup address line: same runner seam as the IsEnabled write.
+    calls, logs = [], []
+    def runner(argv, timeout=None, capture_output=None):
+        calls.append(argv)
+        return types.SimpleNamespace(
+            returncode=0, stderr=b"",
+            stdout=b's 24 "unix:path=/run/user/1000/at-spi/bus_0"\n')
+    real, atspi._log = atspi._log, logs.append
+    try:
+        atspi.enable_accessibility(runner)
+    finally:
+        atspi._log = real
+    check("startup writes IsEnabled and then names the bus it resolved",
+          len(calls) == 2 and calls[0][:2] == ["busctl", "--user"]
+          and calls[1][6] == "GetAddress"
+          and any("accessibility bus address" in m
+                  and "/at-spi/bus_0" in m for m in logs))
+
+
 for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_role_filter, t_app_matching, t_walk_bounds_and_roles,
              t_focused_window, t_exclusive_frames, t_state_constants,
@@ -2009,7 +2060,8 @@ for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_blocklist, t_focus, t_ensure_enabled, t_config, t_readiness,
              t_executor_reports, t_deliver_routing, t_atspi_trace,
              t_visibility_gate, t_states_selftest, t_backend_rect,
-             t_debug_capture, t_backend_states, t_import_purity):
+             t_debug_capture, t_backend_states, t_bus_inventory,
+             t_import_purity):
     print(f"--- {test.__name__}")
     test()
 

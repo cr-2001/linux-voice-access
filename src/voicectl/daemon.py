@@ -1531,7 +1531,10 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
               "truncated": trace.get("truncated", False),
               "ms": trace.get("ms", 0), "resolution": resolution,
               "verdict": verdict, "detail": detail}
-    for key in ("action", "action_index", "helper_error", "title_refreshed"):
+    # bus_apps: the whole bus as seen, only when nothing matched (VS-49) —
+    # conditional like the others, so a matched walk's header stays minimal.
+    for key in ("action", "action_index", "helper_error", "title_refreshed",
+                "bus_apps", "bus_apps_total"):
         if key in trace:
             header[key] = trace[key]
     if error:

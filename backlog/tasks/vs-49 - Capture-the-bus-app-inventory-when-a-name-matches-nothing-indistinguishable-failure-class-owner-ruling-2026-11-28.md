@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-27T22:30:00Z'
-updated_date: '2026-11-27T22:43:00Z'
+updated_date: '2026-11-27T23:07:00Z'
 labels:
   - bug
 milestone: m-5
@@ -35,3 +35,15 @@ ordinal: 259000
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-11-27T23:07:00Z
+
+---
+
+Implemented (this commit): trace bus_apps inventory on empty candidates (cap 40 + bus_apps_total, ghosts included); sidecar header carries both conditionally; startup logs 'accessibility bus address (org.a11y.Bus): <addr>' (busctl GetAddress, same seam as the IsEnabled write); nothing-clickable error adds the relaunch hint; README documents orphaning. Suites green. Owner to verify against the OLD orphaned Dolphin window: capture must show candidates:[] + bus_apps WITHOUT dolphin.
+
+---
+<!-- COMMENTS:END -->

@@ -3,9 +3,10 @@ id: VS-47
 title: >-
   AT-SPI state reads return empty for EVERY node (557/557) although Orca proves
   Firefox/Konsole expose states — audit PyAtspiBackend.states
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-27T19:53:00Z'
+updated_date: '2026-11-27T23:07:00Z'
 labels:
   - bug
   - needs-host
@@ -40,3 +41,15 @@ S3 gi-vs-pyatspi enum mismatch: pyatspi.STATE_* are ints while getStates() retur
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-11-27T23:07:00Z
+
+---
+
+Host proof closed by owner ruling 2026-11-28: fresh instances of Dolphin, Konsole and Transmission answer the interface click commands correctly on the desktop. The earlier empty results were VS-50 app orphaning, not this feature. Firefox-side evidence already captured (session-20261127T221004: ladder upgrades to active-state, 11 hidden docs + 36 closed menus pruned, real states).
+
+---
+<!-- COMMENTS:END -->
