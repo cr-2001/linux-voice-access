@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-27T22:53:00Z'
-updated_date: '2026-11-27T22:53:00Z'
+updated_date: '2026-11-27T23:21:00Z'
 labels:
   - bug
   - needs-research
@@ -55,3 +55,15 @@ Root cause named with evidence (which component, which event); a fix or reliable
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-11-27T23:21:00Z
+
+---
+
+First self-captured evidence (no owner commands needed): session-20261127T231850 sidecars g0/g1 show orphaned Dolphin AND Konsole absent from the bus inventory while Firefox/Chromium/kate(1) sit on it — per-app selectivity inside one live session, new constraint for the H1/H2/H3 matrix (a bus-wide death would also drop Firefox; fresh kate re-registered with children=1 next to a stale kate ghost with children=0).
+
+---
+<!-- COMMENTS:END -->

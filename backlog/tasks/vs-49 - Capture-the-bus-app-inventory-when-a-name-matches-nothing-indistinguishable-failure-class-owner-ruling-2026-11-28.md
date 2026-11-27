@@ -3,10 +3,10 @@ id: VS-49
 title: >-
   Capture the bus app inventory when a name matches nothing
   (indistinguishable-failure class, owner ruling 2026-11-28)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-27T22:30:00Z'
-updated_date: '2026-11-27T23:07:00Z'
+updated_date: '2026-11-27T23:21:00Z'
 labels:
   - bug
 milestone: m-5
@@ -44,6 +44,14 @@ created: 2026-11-27T23:07:00Z
 ---
 
 Implemented (this commit): trace bus_apps inventory on empty candidates (cap 40 + bus_apps_total, ghosts included); sidecar header carries both conditionally; startup logs 'accessibility bus address (org.a11y.Bus): <addr>' (busctl GetAddress, same seam as the IsEnabled write); nothing-clickable error adds the relaunch hint; README documents orphaning. Suites green. Owner to verify against the OLD orphaned Dolphin window: capture must show candidates:[] + bus_apps WITHOUT dolphin.
+
+---
+
+created: 2026-11-27T23:21:00Z
+
+---
+
+HOST-VERIFIED 2026-11-28 (owner session-20261127T231850): old-Dolphin and old-Konsole 'what can I click' -> verdict NONE, relaunch hint spoken, and the sidecars settle it outright: candidates:[] + bus_apps = [xdg-desktop-portal-gtk(0), seapplet(0), Firefox(2), Chromium(3), kate(1), kate(0), daemon.py(0)] — neither app on the bus, no manual probe needed. Fresh-Dolphin walk header: candidates matched (dolphin, active/showing/visible, reason 'only', frame title 'matched' via active-state), 314 clickables, NO bus_apps key as specced. Overview + transcription healthy in the same session.
 
 ---
 <!-- COMMENTS:END -->
