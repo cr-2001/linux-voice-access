@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@agent'
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T16:25:00Z'
+updated_date: '2026-11-27T03:04:00Z'
 labels:
   - stt
   - commands
@@ -30,9 +30,9 @@ Migrated from probe HS-76.21 2026-11-25 (plan HS-176). Original created 2026-11-
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Map gains the 20 batch commands (35 total); 'pause' merged as alias of 'play' with the standalone XF86AudioPause entry removed; loader parses with zero phrase collisions; grammar/SHA256SUMS re-blessed
-- [ ] #2 bench/check_map_vocab.py: 100% of map phrases decodable by vosk small-en; bench/rescue_guard_matrix.py rerun on the grown map: noisy 14/14, quiet 10/10, guards 0/2, no new crosstalk >= 0.7
-- [ ] #3 All headless test suites green (tests/test_*.py via repo venv); README command-map section updated to the new set
+- [x] #1 Map gains the 20 batch commands (35 total); 'pause' merged as alias of 'play' with the standalone XF86AudioPause entry removed; loader parses with zero phrase collisions; grammar/SHA256SUMS re-blessed
+- [x] #2 bench/check_map_vocab.py: 100% of map phrases decodable by vosk small-en; bench/rescue_guard_matrix.py rerun on the grown map: noisy 14/14, quiet 10/10, guards 0/2, no new crosstalk >= 0.7
+- [x] #3 All headless test suites green (tests/test_*.py via repo venv); README command-map section updated to the new set
 - [x] #4 Owner live drill after daemon restart: cycle, desktop three, previous desktop, mute, volume up, save, lock - each fires on first try
 <!-- AC:END -->
 
@@ -50,6 +50,8 @@ Migrated from probe HS-76.21 2026-11-25 (plan HS-176). Original created 2026-11-
 IMPLEMENTED 2026-11-25 (subagent MapBatch, verified by Main, UNCOMMITTED — owner commits /project/voicectl): map 16->31 commands / 17->41 phrases (card AC#1 said '35 total' — wrong arithmetic, the map is 31 entries: 11 kept + 20 new, pause surviving as alias). play gains also=[pause], XF86AudioPause entry deleted. New: switch window/cycle (Alt+Tab); desktop one..ten -> kwin/Switch to Desktop N; next/previous desktop (+ desktop next/previous/back aliases); mute/volume up/volume down; save/find/new tab; lock (ksmserver/Lock Session, HS-161 hazard noted in map comment). SHA256SUMS re-blessed (43a2093…), sha256sum -c OK. MAIN VERIFICATION (rerun, not inherited): 13/13 suites rc=0; check_map_vocab 41/41; rescue_guard_matrix HEADLINE noisy 14/14, quiet 10/10, guards 0/2 — unchanged from baseline; 'down'/'volume down' 0.533, 'back'/'desktop back' 0.500. Tests test_grammar/test_commands got minimal map-content expectation updates (12->31, 17->41, pause route -> XF86AudioPlay). FUZZY PROBE (Main, real CommandGate.match, new behavior to watch): truncations resolve by best-ratio — 'volume'->volume up (0.80 tie, map order), 'desktop'->desktop one, 'desktop te'->ten, 'desktop nin'->nine; within-family pairs >=0.7 (desktop numbers pairwise, volume up/down exactly 0.700). Effect: garbled/clipped number-word decodes pick a NEARBY desktop or volume direction; harmless+visible actions, consistent with owner's destructive-deferral ruling. If live drills show wrong-desktop fires, follow-up candidate: family-exact rule in commandgate (no fuzzy slack inside number-word families) — owner call. AC#4 owner drill pending.
 
 ROUND-2 DRILL 2026-11-25: owner tested switch window, pause, volume down, next desktop, previous desktop, find, new tab — all fired as expected. Every new phrase now field-verified at least once; volume down specifically cleared the 0.700 fuzzy-boundary risk vs volume up. Batch commit voicectl 91dcf7c.
+
+ACs checked 2026-11-27 by owner attestation: commands work on the host live session (owner ruling in session); cards already Done.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

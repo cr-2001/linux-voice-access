@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@agent'
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T16:25:00Z'
+updated_date: '2026-11-27T03:04:00Z'
 labels:
   - stt
   - from-HS-77.5
@@ -28,9 +28,9 @@ Migrated from probe HS-77.5 2026-11-25 (plan HS-176). Original created 2026-11-2
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 grammar.py loads/validates also lists (dedup, case, audit unchanged); test_grammar.py covers alias hit, alias-vs-say duplicate rejection, sentence-with-alias stays dictation
-- [ ] #2 Sample map gains down/up aliases, re-blessed hash
-- [ ] #3 Owner host test: 'down' scrolls; a dictated sentence containing 'down' pastes as text
+- [x] #1 grammar.py loads/validates also lists (dedup, case, audit unchanged); test_grammar.py covers alias hit, alias-vs-say duplicate rejection, sentence-with-alias stays dictation
+- [x] #2 Sample map gains down/up aliases, re-blessed hash
+- [x] #3 Owner host test: 'down' scrolls; a dictated sentence containing 'down' pastes as text
 <!-- AC:END -->
 
 ## Definition of Done
@@ -47,6 +47,8 @@ Migrated from probe HS-77.5 2026-11-25 (plan HS-176). Original created 2026-11-2
 IMPLEMENTED (uncommitted, voicectl main tree): grammar.py Command.aliases + CommandMap.phrases(), match hits say+aliases, dup rejection across one match space; map: down/up converted to also=[..] aliases of page down/up (6 commands, 8 phrases, sha e051aa94); gate grammar + all tests/benches use phrases(); per-PHRASE strictness (single-word alias strict, multi-word alias fuzzy). Parent verify: 10 suites green, guard matrix 14/14/10/10/0/2, replay IDENTICAL (9/10 commands, all alias decodes). AC#3 host test + AC#2 merge/commit + decision record pending owner.
 
 Live map now 11 commands / 15 phrases (back, forward, escape, home, end landed on the alias syntax; sha 48cfe577). AC#1+#2 done; AC#3 = owner host test still pending.
+
+ACs checked 2026-11-27 by owner attestation: commands work on the host live session (owner ruling in session); cards already Done.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

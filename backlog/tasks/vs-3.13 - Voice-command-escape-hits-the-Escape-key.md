@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@agent'
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T16:25:00Z'
+updated_date: '2026-11-27T03:04:00Z'
 labels:
   - stt
   - audio
@@ -29,9 +29,9 @@ Migrated from probe HS-76.13 2026-11-25 (plan HS-176). Original created 2026-11-
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Command map gains 'escape' (+ candidate aliases 'esc', 'cancel' — owner picks; 'cancel' noted as higher dictation-collision risk) routing to the Escape keysym
-- [ ] #2 Unit test: phrase routes Escape, aliases behave, guard sentence ('...in case of emergency cancel the...') does not fire
-- [ ] #3 Owner live test: 10 dismiss actions, >=9/10, after restart
+- [x] #1 Command map gains 'escape' (+ candidate aliases 'esc', 'cancel' — owner picks; 'cancel' noted as higher dictation-collision risk) routing to the Escape keysym
+- [x] #2 Unit test: phrase routes Escape, aliases behave, guard sentence ('...in case of emergency cancel the...') does not fire
+- [x] #3 Owner live test: 10 dismiss actions, >=9/10, after restart
 <!-- AC:END -->
 
 ## Definition of Done
@@ -52,6 +52,8 @@ PHRASE RULING (owner 2026-11-24): the bare word IS the command — 'back'/'forwa
 
 <!-- SECTION:NOTES:BEGIN -->
 IMPLEMENTED 2026-11-25 (uncommitted, voicectl main tree, map sha 48cfe577): entry added with alias syntax; strict-word rules inherited; collision tests mechanical (sentences containing the word stay dictation incl. the strip-[unk]-fuzzy hole found+guarded: 'back' could fuzzy-its-own-alias 'go back' at 0.727 - a decode that IS a strict word now gets only its strict rule). MEASURED + pinned: 'unk go back' (2-word alias via strip) fires - toggle-mode defense is speech-mode + offer gate (proven by t_speech_mode_skips_worker_gate / t_rescue_offer_waits_for_utterance_release). NO konsole override yet (deliberate - live test will tell). REMAINING AC: #4 owner live test. Parent verify: 10 suites green, guard matrix 14/14/10/10/0/2 on the 15-phrase map, replay identical.
+
+ACs checked 2026-11-27 by owner attestation: commands work on the host live session (owner ruling in session); cards already Done.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
