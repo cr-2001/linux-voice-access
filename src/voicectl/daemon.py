@@ -72,6 +72,7 @@ import time
 import tomllib
 import wave
 from collections import deque
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
@@ -1489,7 +1490,10 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
     the resolver did (query, normalization, alias, rung, matches), then one
     line per interactive element in the `bench/probe_atspi.py --dump-nodes`
     schema — so the very tree this decision was made from replays through
-    `bench/bench_atspi_resolve.py`. And one `atspi` event line: the counts,
+    `bench/bench_atspi_resolve.py`. The header self-dates (`ts`, ISO-8601 with
+    offset) because the fade experiment times tree staleness across utterances,
+    and carries `docs`: which page each walked window shows, per
+    `AtspiHub.interactive`'s trace. And one `atspi` event line: the counts,
     the verdict, and the file name. A dump write that fails leaves `file` out
     of the event; the line itself still lands (`DebugLog.write_text` never
     raises). Element names are the app's words; the argument is transcript
@@ -1502,10 +1506,16 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
     detail = trace.get("detail") or (error or "no outcome recorded")
     sid = dbg.context.get("sid") or dbg.sid or "s0"
     g = dbg.context.get("g", "-")
-    header = {"kind": "atspi-dump", "identity": trace.get("identity"),
+    header = {"kind": "atspi-dump",
+              # ISO-8601 local with offset: the sidecar has to be datable on
+              # its own — the fade experiment measures a tree going stale
+              # between two utterances, and both files are in the session.
+              "ts": datetime.now().astimezone().isoformat(timespec="seconds"),
+              "identity": trace.get("identity"),
               "app": app, "candidates": trace.get("candidates", []),
               "picked_frame": trace.get("picked_frame", ""),
               "frames": trace.get("frames", []),
+              "docs": trace.get("docs", []),
               # Which namespace answered the state-constant lookup, or
               # "unknown": without it a capture full of `no-states-fallback`
               # cannot say whether the resolver found nothing or was never

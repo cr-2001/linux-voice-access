@@ -128,6 +128,12 @@ DOCUMENT_ROLE = "document"
 _DOCUMENT_SCAN_CHILDREN = 24
 _DOCUMENT_SCAN_READS = 800
 
+#: how many document nodes a TRACED walk names in `trace["docs"]` (VS-44: the
+#: stale-Gecko-tree experiment needs to know which page each window is showing
+#: and how its tree reads; four is enough to cover the windows of one app).
+#: Only a traced walk pays: one GetAttributes call per document, first four.
+_TRACE_DOCS = 4
+
 # Chromium's tree is built on demand: any GetAttributes call wakes it and it
 # needs ~0.5 s to fill in (bench/results/atspi.md:30-33). Poke + wait + one
 # re-walk, never a loop.
@@ -384,10 +390,15 @@ class PyAtspiBackend:
 
     def attributes(self, n) -> list[str]:
         """The Chromium tree wake (probe header: any GetAttributes call
-        builds the renderer tree). Never raises: the poke is best-effort."""
+        builds the renderer tree). Never raises: the poke is best-effort.
+        A mapping comes back as "key:value" strings — flattened with list()
+        it would lose every value, and a traced walk reads them back
+        (`trace["docs"]`, VS-44)."""
         try:
             fn = getattr(n, "getAttributes", None) or n.get_attributes
-            return list(fn() or [])
+            raw = fn() or []
+            return ([f"{k}:{v}" for k, v in raw.items()]
+                    if hasattr(raw, "items") else list(raw))
         except Exception:
             return []
 
@@ -483,8 +494,12 @@ class GiBackend:
             return False
 
     def attributes(self, n) -> list[str]:
+        """See PyAtspiBackend.attributes: the same "key:value" strings either
+        way, so a traced walk can read the values back."""
         try:
-            return list(n.get_attributes() or [])
+            raw = n.get_attributes() or []
+            return ([f"{k}:{v}" for k, v in raw.items()]
+                    if hasattr(raw, "items") else list(raw))
         except Exception:
             return []
 
@@ -893,6 +908,45 @@ def _title_matches(frame_name: str, active_title: str) -> bool:
         return False
     short, long_ = (have, want) if len(have) <= len(want) else (want, have)
     return long_.startswith(short)
+
+
+def _attr(attrs: object, key: str) -> str:
+    """One value out of an AT-SPI GetAttributes result. Both clients hand back
+    a list of "key:value" strings; a mapping is accepted too (pyatspi versions
+    differ), and a value keeps its own colons, so a URL survives the split.
+    "" when the key is not there."""
+    want = key.lower()
+    if not attrs:
+        return ""
+    try:
+        pairs = (list(attrs.items()) if hasattr(attrs, "items")
+                 else [str(a).split(":", 1) for a in attrs])
+    except Exception:
+        return ""
+    for pair in pairs:
+        k, v = pair if len(pair) == 2 else (pair[0], "")
+        if str(k).strip().lower() == want:
+            return str(v).strip()
+    return ""
+
+
+def _document_info(be, node, role: str) -> dict:
+    """What a traced walk records about a document node (VS-44): its role, the
+    URL the toolkit names for it — which page is this window really showing —
+    and the node's own name. Every read is guarded and answers "" on failure:
+    a trace never breaks a walk, and an unreadable attribute is a finding, not
+    an exception."""
+    try:
+        attrs = be.attributes(node)
+    except Exception:
+        attrs = None
+    try:
+        name = (be.name(node) or "").strip()[:48]
+    except Exception:
+        name = ""
+    return {"role": role,
+            "uri": _attr(attrs, "url") or _attr(attrs, "URI"),
+            "name": name}
 
 
 # ---------------------------------------------------------------------------
@@ -1399,6 +1453,10 @@ class AtspiHub:
              "candidates": [{"name","windows","states","picked","reason"}],
              "frames": [{"name","states","walked","reason","title","document",
                          "doc_scan_error"?} per window],
+             "docs": [{"role","uri","name"} per document node, first
+                      `_TRACE_DOCS` only — the page each walked window shows
+                      (VS-44); a document whose attributes do not answer gets
+                      uri ""],
              "states_api": "pyatspi" | "pyatspi.state" | "Atspi.StateType"
                            | "unknown",
              "picked_frame": "title|active,showing", "walked": n,
@@ -1473,6 +1531,7 @@ class AtspiHub:
         truncated = False
         picked_frame = ""
         frame_rows = frames if frames is not None else []   # one per window
+        doc_rows: list[dict] = []     # VS-44 page identity, traced walks only
         for app in chosen:
             # Which window the speaker means. `_collect` sizes its own walk
             # (a document window raises the allowance there), so all the loop
@@ -1484,7 +1543,8 @@ class AtspiHub:
             try:
                 nodes, walked, cut, frame = self._collect(
                     be, app, cap, deadline, states=trace is not None,
-                    frames=frame_rows, active_title=title)
+                    frames=frame_rows, active_title=title,
+                    docs=doc_rows if trace is not None else None)
                 picked_frame = picked_frame or frame
                 if walked <= THIN_TREE_NODES:
                     # Chromium/Electron: the tree exists but is empty until
@@ -1495,9 +1555,11 @@ class AtspiHub:
                     # Bound per utterance: one walk + one wait + one walk.
                     self._poke(be, app)
                     self._sleeper(WAKE_POKE_S)
-                    nodes2, _, cut2, frame2 = self._collect(
+                    doc_rows.clear()      # the tree that answers is the one
+                    nodes2, _, cut2, frame2 = self._collect(  # worth naming
                         be, app, cap, time.monotonic() + self._budget_s,
-                        states=trace is not None, active_title=title)
+                        states=trace is not None, active_title=title,
+                        docs=doc_rows if trace is not None else None)
                     nodes, cut = nodes2, cut or cut2
                     picked_frame = picked_frame or frame2
                 out += nodes
@@ -1531,6 +1593,7 @@ class AtspiHub:
                 for k, (score, name, app) in enumerate(candidates)]
             trace["picked_frame"] = picked_frame
             trace["frames"] = frame_rows
+            trace["docs"] = doc_rows
             trace["walked"] = walked_total
             trace["nodes"] = [dump_line(n) for n in out]
             trace["truncated"] = truncated
@@ -1538,7 +1601,8 @@ class AtspiHub:
         return out
 
     def _collect(self, be, app, cap: int, deadline: float, *, states: bool,
-                 frames: list | None = None, active_title: str = ""
+                 frames: list | None = None, active_title: str = "",
+                 docs: list | None = None
                  ) -> tuple[list[UINode], int, bool, str]:
         """Iterative walk of one app subtree (no recursion, so a 3000-node
         tree never touches the stack). Read-only: nothing is fired here.
@@ -1569,7 +1633,10 @@ class AtspiHub:
         "background" (not walked), "no-states-fallback" (nothing readable, all
         walked); title "matched" / "no-match" / "no-title"; document what the
         scan answered, with doc_scan_error when it could not answer. That is
-        how the debug dump shows the window choice."""
+        how the debug dump shows the window choice. `docs`, when given, gets
+        one `_document_info` row per document node (role, uri, name) up to
+        `_TRACE_DOCS` — the VS-44 page identity, paid for only by a traced
+        walk."""
         nodes: list[UINode] = []
         walked = 0
         truncated = False
@@ -1598,6 +1665,12 @@ class AtspiHub:
                 title = frame.partition("|")[0]
                 label = f"frame:{title}" if title else role
             here = f"{path}/{label}" if path else label
+            if (docs is not None and role.startswith(DOCUMENT_ROLE)
+                    and len(docs) < _TRACE_DOCS):
+                # VS-44: which page is this window showing, and does its tree
+                # still answer? One GetAttributes per document, first four,
+                # every read guarded — a trace never breaks a walk.
+                docs.append(_document_info(be, n, role))
             if role in INTERACTIVE_ROLES:
                 actions = tuple(a for a in (be.actions(n) or ()) if a)
                 name = (be.name(n) or "").strip()

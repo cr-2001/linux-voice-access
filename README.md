@@ -370,6 +370,10 @@ a stderr-only backend and there is nothing to click.
   verdict, the argument the resolver received) next to `atspi-<sid>-<g>.jsonl`,
   the full tree that decision was made from, in the `bench/probe_atspi.py
   --dump-nodes` schema so it replays in `bench/bench_atspi_resolve.py`. That
+  file's own header self-dates (`ts`, ISO-8601 with offset) and names the
+  walked windows (`frames`: which one was picked and why, its title match and
+  its document scan) and the pages they show (`docs`: role, url and name of the
+  first four document nodes, from a traced walk only). That
   is the corpus for "it never heard my first word":
   `.venv/bin/python -m voicectl.debuganalyze debug-captures/session-<ts>`
   ranks sustained loud windows that carry **no** VAD event as CANDIDATE

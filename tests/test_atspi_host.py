@@ -485,11 +485,44 @@ def t_active_title_over_the_wire():
         pyatspi.Registry = real_registry
 
 
+def t_docs_over_the_wire():
+    """VS-44 across the pipe: the page identity the CHILD reads ships inside
+    the trace the client captures — and a mapping-shaped GetAttributes (what a
+    pyatspi build that hands back a dict gives) keeps its values on the way."""
+    real_registry = pyatspi.Registry
+    doc = pyatspi.Accessible("Web Content", "document web",
+                             children=[pyatspi.Accessible(
+                                 "Open menu", "push button", ("Press",))])
+    doc.getAttributes = lambda: {"url":
+                                 "https://example.org/wiki/Probe_Item"}
+    page = pyatspi.Accessible("Probe Item - Mozilla Firefox", "frame",
+                              states=("active", "showing"), children=[doc])
+
+    class OneDocument:
+        @staticmethod
+        def getDesktop(index=0):
+            return pyatspi.Accessible("", "desktop", children=[
+                pyatspi.Accessible("firefox", "application", children=[page])])
+
+    pyatspi.Registry = OneDocument
+    try:
+        hub, factory, keep = hub_with()
+        tr: dict = {}
+        nodes = hub.interactive("firefox", trace=tr)
+        check("the child's document rows arrive in the client's trace",
+              tr["docs"] == [{"role": "document web", "name": "Web Content",
+                              "uri": "https://example.org/wiki/Probe_Item"}])
+        check("and the walk still returns its elements",
+              [n.name for n in nodes] == ["Open menu"])
+    finally:
+        pyatspi.Registry = real_registry
+
+
 # --- runner ------------------------------------------------------------------
 
 for _test in (t_protocol_round_trip, t_destructive_refusal_over_the_wire,
               t_unknown_node_id, t_enable_enabled_over_the_wire,
-              t_active_title_over_the_wire,
+              t_active_title_over_the_wire, t_docs_over_the_wire,
               t_helper_dies_mid_request, t_helper_hangs_is_killed_and_reported,
               t_helper_restart_gate_uses_wall_clock,
               t_helper_without_a_client_is_not_respawned,

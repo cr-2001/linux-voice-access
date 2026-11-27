@@ -35,6 +35,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -77,7 +78,7 @@ class Node:
                  actions: tuple[str, ...] = (), children: list["Node"] = (),
                  grow_on_poke: list["Node"] | None = None,
                  focusable: bool = True, raise_on_fire: bool = False,
-                 states: tuple[str, ...] = ()):
+                 states: tuple[str, ...] = (), attrs: dict | None = None):
         self.name = name
         self.role = role
         self.actions = list(actions)
@@ -86,6 +87,8 @@ class Node:
         self.focusable = focusable
         self.raise_on_fire = raise_on_fire
         self.states = frozenset(states)
+        #: GetAttributes content, so a test can say what a node reports
+        self.attrs = dict(attrs or {})
         self.fired: list[int] = []
         self.pokes = 0
         self.focus_calls = 0
@@ -106,6 +109,7 @@ class FakeBackend:
         self.root = Node(role="desktop", children=list(apps))
         self.fired: list[tuple[str, int]] = []
         self.errors: list[str] = []
+        self.attr_reads = 0      # how often a walk asked for GetAttributes
 
     def desktop(self):
         return self.root
@@ -136,11 +140,13 @@ class FakeBackend:
         return True
 
     def attributes(self, n):
+        self.attr_reads += 1
         n.pokes += 1
         if n.grow_on_poke:                      # Chromium: the tree appears
             n.children.extend(n.grow_on_poke)
             n.grow_on_poke = []
-        return ["toolkit:fake"]
+        return ["toolkit:fake",
+                *(f"{k}:{v}" for k, v in n.attrs.items())]
 
     def grab_focus(self, n) -> bool:
         return bool(n.grab_focus())
@@ -173,6 +179,17 @@ class ThrowingRoleBackend(FakeBackend):
         if n.name == "poison":
             raise RuntimeError("D-Bus timeout")
         return super().role(n)
+
+
+class ThrowingAttrBackend(FakeBackend):
+    """A GetAttributes that raises: the VS-44 docs trace has to swallow it —
+    an attribute the toolkit will not answer is a finding (uri ""), never a
+    broken walk."""
+
+    def attributes(self, n):
+        self.attr_reads += 1
+        n.pokes += 1
+        raise RuntimeError("D-Bus timeout")
 
 
 def app(*names_nodes, name: str = "konsole") -> Node:
@@ -838,6 +855,66 @@ def t_active_title():
           == {"active-state"})
 
 
+def t_trace_docs():
+    """What a TRACED walk records about the pages it walked (VS-44): the
+    owner's stale-tree experiment needs the URL each document node answers
+    with, bounded and guarded so the trace can never cost or break a walk."""
+    def page(role: str = "document web", name: str = "Web Content",
+             attrs: dict | None = None):
+        return Node(name, role, attrs=attrs,
+                    children=[Node(f"go {name}", "push button", ("Press",))])
+
+    tree = app(Node("Probe Item - Mozilla Firefox", "frame", states=("active",),
+                    children=[page(attrs={"url":
+                                          "https://example.org/wiki/Probe_Item"}),
+                              page("document frame", "Second",
+                                   # the other spelling toolkits use (VS-44
+                                   # reads url first, then URI)
+                                   {"URI": "https://example.org/second"})]),
+               name="firefox")
+    h, be = hub_for(tree)
+    tr = {}
+    nodes = h.interactive("firefox", trace=tr)
+    check("a traced walk names the documents it walked, with their urls",
+          tr["docs"] == [
+              {"role": "document web", "name": "Web Content",
+               "uri": "https://example.org/wiki/Probe_Item"},
+              {"role": "document frame", "name": "Second",
+               "uri": "https://example.org/second"}])
+    check("and the walk itself is unaffected", len(nodes) == 2)
+    check("one attribute read per document, not one per node",
+          be.attr_reads == 2)
+    be.attr_reads = 0
+    h.interactive("firefox")
+    check("an untraced walk pays nothing for it", be.attr_reads == 0)
+
+    many = app(Node("Firefox", "frame", states=("active",),
+                    children=[page(name=f"D{i}",
+                                   attrs={"url": f"https://e.org/{i}"})
+                              for i in range(6)]), name="firefox")
+    h, _ = hub_for(many)
+    tr = {}
+    h.interactive("firefox", trace=tr)
+    check("the docs trace stops at the first four documents, in walk order",
+          len(tr["docs"]) == atspi._TRACE_DOCS == 4
+          and [d["name"] for d in tr["docs"]] == ["D0", "D1", "D2", "D3"])
+
+    h, _ = hub_for(tree, backend_cls=ThrowingAttrBackend)
+    tr = {}
+    nodes = h.interactive("firefox", trace=tr)
+    check("an attribute read that raises leaves uri empty and the walk intact",
+          [d["uri"] for d in tr["docs"]] == ["", ""]
+          and [d["role"] for d in tr["docs"]]
+          == ["document web", "document frame"] and len(nodes) == 2)
+    check("_attr reads a key case-insensitively, keeps the value's own colons, "
+          "and takes a mapping or a list of strings",
+          atspi._attr(["URL:https://e.org/a:b"], "url") == "https://e.org/a:b"
+          and atspi._attr({"Document-URI": "https://e.org"}, "document-uri")
+          == "https://e.org"
+          and atspi._attr(None, "url") == "" and atspi._attr(["junk"], "url")
+          == "")
+
+
 def t_wake_poke():
     late = Node("Reload", "push button", ("Press",))
     frame = Node("firefox", "frame", grow_on_poke=[late])
@@ -1073,6 +1150,8 @@ class FakeHub:
                           "picked_frame": "", "walked": len(self.nodes),      # it for
                           "nodes": [atspi.dump_line(n) for n in self.nodes],  # deliver
                           "states_api": "fake_cached",                        # and
+                          "docs": [{"role": "document web", "name": "Web Content",
+                                    "uri": "https://example.org/here"}],
                           "frames": [], "truncated": False, "ms": 1})  # capture
         return list(self.nodes)
 
@@ -1485,6 +1564,15 @@ def t_debug_capture():
         check("the header names the state-constant namespace the walk used "
               "(VS-45: a capture full of no-states-fallback has to say why)",
               dump[0]["states_api"] == "fake_cached")
+        check("the header carries the pages the walked windows show (VS-44)",
+              dump[0]["docs"] == [{"role": "document web",
+                                   "name": "Web Content",
+                                   "uri": "https://example.org/here"}])
+        check("and it self-dates in ISO-8601 with offset, so two sidecars of "
+              "one session can be ordered in time",
+              re.fullmatch(
+                  r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}",
+                  dump[0]["ts"]) is not None)
         check("the dump's element lines are probe-schema lines",
               {frozenset(d) for d in dump[1:]}
               == {frozenset({"app", "frame", "name", "role", "actions",
@@ -1635,7 +1723,8 @@ def t_import_purity():
 for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_role_filter, t_app_matching, t_walk_bounds_and_roles,
              t_focused_window, t_exclusive_frames, t_state_constants,
-             t_walk_order, t_document_scan, t_active_title, t_wake_poke,
+             t_walk_order, t_document_scan, t_active_title, t_trace_docs,
+             t_wake_poke,
              t_action_choice,
              t_blocklist, t_focus, t_ensure_enabled, t_config, t_readiness,
              t_executor_reports, t_deliver_routing, t_atspi_trace,
