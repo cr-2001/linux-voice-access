@@ -1,0 +1,39 @@
+# probe_atspi — backend=pyatspi  python=3.14.10  apps on bus=47  time=2026-11-27 00:43:06
+env: {}
+flag-gated processes: codium(142384) NO-FLAG
+
+=== transmission-gtk ===
+ windows: 1 (frame)   menu bar: File, Edit, Torrent, View, Help
+ nodes: 60 in 29 ms   interactive: 12
+ named: 9 (75%)   action: 5 (42%)   rect-ok: 12/12 (100%)
+ text nodes: 0   vocab: {'click': 5}
+
+=== kcalc ===
+ windows: 1 (frame)   menu bar: File, Edit, Settings, Help
+ nodes: 236 in 49 ms   interactive: 101
+ named: 36 (36%)   action: 37 (37%)   rect-ok: 30/101 (30%)
+ text nodes: 0   vocab: {'Press': 26, 'Toggle': 10, 'ShowMenu': 5, 'SetFocus': 5}
+ WARNING: rects unreliable — overlay risk
+ WARNING: name coverage low — prefer numbers over names
+
+=== Firefox ===
+ windows: 2 (frame)   menu bar: NOT FOUND
+ nodes: 3000 in 517 ms   interactive: 684
+ named: 676 (99%)   action: 684 (100%)   rect-ok: 610/684 (89%)
+ text nodes: 593   vocab: {'jump': 316, 'clickAncestor': 228, 'select': 67, 'press': 39, 'click': 20, 'switch': 6}
+ WARNING: tree truncated
+
+=== codium ===
+ windows: 1 (frame)   menu bar: NOT FOUND
+ nodes: 2 in 0 ms   interactive: 0
+ named: 0 (None%)   action: 0 (None%)   rect-ok: 0/0 (None%)
+ text nodes: 0   vocab: {}
+ node errors: 1
+ WARNING: ZERO actionable nodes — IsEnabled gate? (ATSPI-PROBE.md §1/§2) or Chromium registration at launch (§4)
+
+| app | windows | menu bar | nodes | ms | interactive | named% | action% | rect% | text |
+|---|---|---|---|---|---|---|---|---|---|
+| transmission-gtk | 1 | yes | 60 | 29 | 12 | 75 | 42 | 100 | 0 |
+| kcalc | 1 | yes | 236 | 49 | 101 | 36 | 37 | 30 | 0 |
+| Firefox | 2 | NO | 3000 | 517 | 684 | 99 | 100 | 89 | 593 |
+| codium | 1 | NO | 2 | 0 | 0 | None | None | None | 0 |

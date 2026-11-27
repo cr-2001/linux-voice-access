@@ -1,0 +1,648 @@
+{
+ "time": "2026-11-27 00:38:17",
+ "backend": "pyatspi",
+ "python": "3.14.10",
+ "env": {
+  "QT_ACCESSIBILITY": null,
+  "QT_LINUX_ACCESSIBILITY_ALWAYS_ON": null,
+  "NO_AT_BRIDGE": null,
+  "GTK_MODULES": null,
+  "ACCESSIBILITY_ENABLED": null
+ },
+ "procs": [],
+ "apps": [
+  {
+   "app": "konsole",
+   "windows": [
+    "frame"
+   ],
+   "menuBar": [
+    "File",
+    "Edit",
+    "View",
+    "Bookmarks",
+    "Plugins",
+    "Settings",
+    "",
+    "Help"
+   ],
+   "stats": {
+    "walked": 645,
+    "interactive": 217,
+    "named": 205,
+    "with_action": 217,
+    "rect_ok": 185,
+    "rect_seen": 214,
+    "text_nodes": 6,
+    "errors": 0,
+    "ms": 108,
+    "truncated": false
+   },
+   "namedPct": 94,
+   "actionPct": 100,
+   "rectPct": 86,
+   "vocab": {
+    "Press": 181,
+    "ShowMenu": 34,
+    "Toggle": 31,
+    "SetFocus": 24
+   },
+   "warn": []
+  },
+  {
+   "app": "konsole",
+   "windows": [
+    "frame"
+   ],
+   "menuBar": [
+    "File",
+    "Edit",
+    "View",
+    "Bookmarks",
+    "Plugins",
+    "Settings",
+    "",
+    "Help"
+   ],
+   "stats": {
+    "walked": 501,
+    "interactive": 202,
+    "named": 195,
+    "with_action": 202,
+    "rect_ok": 180,
+    "rect_seen": 199,
+    "text_nodes": 6,
+    "errors": 0,
+    "ms": 72,
+    "truncated": false
+   },
+   "namedPct": 97,
+   "actionPct": 100,
+   "rectPct": 90,
+   "vocab": {
+    "Press": 166,
+    "ShowMenu": 34,
+    "Toggle": 21,
+    "SetFocus": 14
+   },
+   "warn": []
+  },
+  {
+   "app": "konsole",
+   "windows": [
+    "frame"
+   ],
+   "menuBar": [
+    "File",
+    "Edit",
+    "View",
+    "Bookmarks",
+    "Plugins",
+    "Settings",
+    "",
+    "Help"
+   ],
+   "stats": {
+    "walked": 487,
+    "interactive": 202,
+    "named": 195,
+    "with_action": 202,
+    "rect_ok": 180,
+    "rect_seen": 199,
+    "text_nodes": 6,
+    "errors": 0,
+    "ms": 69,
+    "truncated": false
+   },
+   "namedPct": 97,
+   "actionPct": 100,
+   "rectPct": 90,
+   "vocab": {
+    "Press": 166,
+    "ShowMenu": 34,
+    "Toggle": 21,
+    "SetFocus": 14
+   },
+   "warn": []
+  },
+  {
+   "app": "kate",
+   "windows": [
+    "frame"
+   ],
+   "menuBar": [
+    "File",
+    "Edit",
+    "Selection",
+    "View",
+    "Go",
+    "Projects",
+    "LSP Client",
+    "Sessions",
+    "Tools",
+    "Settings",
+    "",
+    "Help"
+   ],
+   "stats": {
+    "walked": 2177,
+    "interactive": 843,
+    "named": 813,
+    "with_action": 837,
+    "rect_ok": 818,
+    "rect_seen": 833,
+    "text_nodes": 6,
+    "errors": 2,
+    "ms": 332,
+    "truncated": false
+   },
+   "namedPct": 96,
+   "actionPct": 99,
+   "rectPct": 98,
+   "vocab": {
+    "Press": 462,
+    "Toggle": 304,
+    "ShowMenu": 95,
+    "SetFocus": 7,
+    "Increase": 1,
+    "Decrease": 1
+   },
+   "warn": []
+  },
+  {
+   "app": "dolphin",
+   "windows": [
+    "frame"
+   ],
+   "menuBar": [
+    "File",
+    "Edit",
+    "View",
+    "Go",
+    "",
+    "Tools",
+    "Settings",
+    "",
+    "Help"
+   ],
+   "stats": {
+    "walked": 676,
+    "interactive": 350,
+    "named": 341,
+    "with_action": 259,
+    "rect_ok": 333,
+    "rect_seen": 349,
+    "text_nodes": 0,
+    "errors": 0,
+    "ms": 114,
+    "truncated": false
+   },
+   "namedPct": 97,
+   "actionPct": 74,
+   "rectPct": 95,
+   "vocab": {
+    "Press": 203,
+    "Toggle": 30,
+    "ShowMenu": 29,
+    "SetFocus": 13,
+    "Increase": 6,
+    "Decrease": 6
+   },
+   "warn": []
+  },
+  {
+   "app": "dolphin",
+   "windows": [
+    "frame"
+   ],
+   "menuBar": [
+    "File",
+    "Edit",
+    "View",
+    "Go",
+    "",
+    "Tools",
+    "Settings",
+    "",
+    "Help"
+   ],
+   "stats": {
+    "walked": 2185,
+    "interactive": 1796,
+    "named": 1785,
+    "with_action": 263,
+    "rect_ok": 1362,
+    "rect_seen": 1795,
+    "text_nodes": 0,
+    "errors": 1,
+    "ms": 396,
+    "truncated": false
+   },
+   "namedPct": 99,
+   "actionPct": 15,
+   "rectPct": 76,
+   "vocab": {
+    "Press": 206,
+    "Toggle": 31,
+    "ShowMenu": 28,
+    "SetFocus": 16,
+    "Increase": 8,
+    "Decrease": 8
+   },
+   "warn": []
+  },
+  {
+   "app": "dolphin",
+   "windows": [
+    "frame"
+   ],
+   "menuBar": [
+    "File",
+    "Edit",
+    "View",
+    "Go",
+    "",
+    "Tools",
+    "Settings",
+    "",
+    "Help"
+   ],
+   "stats": {
+    "walked": 3000,
+    "interactive": 2727,
+    "named": 2721,
+    "with_action": 198,
+    "rect_ok": 965,
+    "rect_seen": 2726,
+    "text_nodes": 1,
+    "errors": 14,
+    "ms": 785,
+    "truncated": true
+   },
+   "namedPct": 100,
+   "actionPct": 7,
+   "rectPct": 35,
+   "vocab": {
+    "Press": 150,
+    "Toggle": 31,
+    "ShowMenu": 21,
+    "SetFocus": 12,
+    "Increase": 5,
+    "Decrease": 5
+   },
+   "warn": [
+    "tree truncated",
+    "rects unreliable \u2014 overlay risk"
+   ]
+  },
+  {
+   "app": "dolphin",
+   "windows": [
+    "frame"
+   ],
+   "menuBar": [
+    "File",
+    "Edit",
+    "View",
+    "Go",
+    "",
+    "Tools",
+    "Settings",
+    "",
+    "Help"
+   ],
+   "stats": {
+    "walked": 734,
+    "interactive": 389,
+    "named": 380,
+    "with_action": 197,
+    "rect_ok": 370,
+    "rect_seen": 388,
+    "text_nodes": 1,
+    "errors": 14,
+    "ms": 115,
+    "truncated": false
+   },
+   "namedPct": 98,
+   "actionPct": 51,
+   "rectPct": 95,
+   "vocab": {
+    "Press": 143,
+    "Toggle": 35,
+    "ShowMenu": 21,
+    "SetFocus": 14,
+    "Increase": 7,
+    "Decrease": 7
+   },
+   "warn": []
+  },
+  {
+   "app": "dolphin",
+   "windows": [
+    "frame"
+   ],
+   "menuBar": [
+    "File",
+    "Edit",
+    "View",
+    "Go",
+    "",
+    "Tools",
+    "Settings",
+    "",
+    "Help"
+   ],
+   "stats": {
+    "walked": 3000,
+    "interactive": 2747,
+    "named": 2741,
+    "with_action": 263,
+    "rect_ok": 2084,
+    "rect_seen": 2746,
+    "text_nodes": 0,
+    "errors": 0,
+    "ms": 619,
+    "truncated": true
+   },
+   "namedPct": 100,
+   "actionPct": 10,
+   "rectPct": 76,
+   "vocab": {
+    "Press": 209,
+    "Toggle": 30,
+    "ShowMenu": 29,
+    "SetFocus": 11,
+    "Increase": 4,
+    "Decrease": 4
+   },
+   "warn": [
+    "tree truncated"
+   ]
+  },
+  {
+   "app": "dolphin",
+   "windows": [
+    "frame"
+   ],
+   "menuBar": [
+    "File",
+    "Edit",
+    "View",
+    "Go",
+    "",
+    "Tools",
+    "Settings",
+    "",
+    "Help"
+   ],
+   "stats": {
+    "walked": 431,
+    "interactive": 256,
+    "named": 252,
+    "with_action": 249,
+    "rect_ok": 249,
+    "rect_seen": 255,
+    "text_nodes": 0,
+    "errors": 0,
+    "ms": 81,
+    "truncated": false
+   },
+   "namedPct": 98,
+   "actionPct": 97,
+   "rectPct": 98,
+   "vocab": {
+    "Press": 198,
+    "Toggle": 30,
+    "ShowMenu": 29,
+    "SetFocus": 8,
+    "Increase": 1,
+    "Decrease": 1
+   },
+   "warn": []
+  },
+  {
+   "app": "kate",
+   "windows": [],
+   "menuBar": [],
+   "stats": {
+    "walked": 1,
+    "interactive": 0,
+    "named": 0,
+    "with_action": 0,
+    "rect_ok": 0,
+    "rect_seen": 0,
+    "text_nodes": 0,
+    "errors": 0,
+    "ms": 0,
+    "truncated": false
+   },
+   "namedPct": null,
+   "actionPct": null,
+   "rectPct": null,
+   "vocab": {},
+   "warn": [
+    "ZERO actionable nodes \u2014 IsEnabled gate? (ATSPI-PROBE.md \u00a71/\u00a72) or Chromium registration at launch (\u00a74)"
+   ]
+  },
+  {
+   "app": "dolphin",
+   "windows": [
+    "frame"
+   ],
+   "menuBar": [
+    "File",
+    "Edit",
+    "View",
+    "Go",
+    "",
+    "Tools",
+    "Settings",
+    "",
+    "Help"
+   ],
+   "stats": {
+    "walked": 434,
+    "interactive": 262,
+    "named": 259,
+    "with_action": 250,
+    "rect_ok": 255,
+    "rect_seen": 261,
+    "text_nodes": 1,
+    "errors": 0,
+    "ms": 73,
+    "truncated": false
+   },
+   "namedPct": 99,
+   "actionPct": 95,
+   "rectPct": 98,
+   "vocab": {
+    "Press": 198,
+    "Toggle": 31,
+    "ShowMenu": 29,
+    "SetFocus": 8,
+    "Increase": 1,
+    "Decrease": 1
+   },
+   "warn": []
+  },
+  {
+   "app": "kate",
+   "windows": [],
+   "menuBar": [],
+   "stats": {
+    "walked": 1,
+    "interactive": 0,
+    "named": 0,
+    "with_action": 0,
+    "rect_ok": 0,
+    "rect_seen": 0,
+    "text_nodes": 0,
+    "errors": 0,
+    "ms": 0,
+    "truncated": false
+   },
+   "namedPct": null,
+   "actionPct": null,
+   "rectPct": null,
+   "vocab": {},
+   "warn": [
+    "ZERO actionable nodes \u2014 IsEnabled gate? (ATSPI-PROBE.md \u00a71/\u00a72) or Chromium registration at launch (\u00a74)"
+   ]
+  },
+  {
+   "app": "kate",
+   "windows": [],
+   "menuBar": [],
+   "stats": {
+    "walked": 1,
+    "interactive": 0,
+    "named": 0,
+    "with_action": 0,
+    "rect_ok": 0,
+    "rect_seen": 0,
+    "text_nodes": 0,
+    "errors": 0,
+    "ms": 0,
+    "truncated": false
+   },
+   "namedPct": null,
+   "actionPct": null,
+   "rectPct": null,
+   "vocab": {},
+   "warn": [
+    "ZERO actionable nodes \u2014 IsEnabled gate? (ATSPI-PROBE.md \u00a71/\u00a72) or Chromium registration at launch (\u00a74)"
+   ]
+  },
+  {
+   "app": "kate",
+   "windows": [],
+   "menuBar": [],
+   "stats": {
+    "walked": 1,
+    "interactive": 0,
+    "named": 0,
+    "with_action": 0,
+    "rect_ok": 0,
+    "rect_seen": 0,
+    "text_nodes": 0,
+    "errors": 0,
+    "ms": 0,
+    "truncated": false
+   },
+   "namedPct": null,
+   "actionPct": null,
+   "rectPct": null,
+   "vocab": {},
+   "warn": [
+    "ZERO actionable nodes \u2014 IsEnabled gate? (ATSPI-PROBE.md \u00a71/\u00a72) or Chromium registration at launch (\u00a74)"
+   ]
+  },
+  {
+   "app": "kate",
+   "windows": [],
+   "menuBar": [],
+   "stats": {
+    "walked": 1,
+    "interactive": 0,
+    "named": 0,
+    "with_action": 0,
+    "rect_ok": 0,
+    "rect_seen": 0,
+    "text_nodes": 0,
+    "errors": 0,
+    "ms": 0,
+    "truncated": false
+   },
+   "namedPct": null,
+   "actionPct": null,
+   "rectPct": null,
+   "vocab": {},
+   "warn": [
+    "ZERO actionable nodes \u2014 IsEnabled gate? (ATSPI-PROBE.md \u00a71/\u00a72) or Chromium registration at launch (\u00a74)"
+   ]
+  },
+  {
+   "app": "kate",
+   "windows": [],
+   "menuBar": [],
+   "stats": {
+    "walked": 1,
+    "interactive": 0,
+    "named": 0,
+    "with_action": 0,
+    "rect_ok": 0,
+    "rect_seen": 0,
+    "text_nodes": 0,
+    "errors": 0,
+    "ms": 0,
+    "truncated": false
+   },
+   "namedPct": null,
+   "actionPct": null,
+   "rectPct": null,
+   "vocab": {},
+   "warn": [
+    "ZERO actionable nodes \u2014 IsEnabled gate? (ATSPI-PROBE.md \u00a71/\u00a72) or Chromium registration at launch (\u00a74)"
+   ]
+  },
+  {
+   "app": "plasmashell",
+   "windows": [
+    "frame",
+    "frame",
+    "frame",
+    "frame",
+    "frame",
+    "frame",
+    "frame",
+    "frame",
+    "frame",
+    "frame"
+   ],
+   "menuBar": [],
+   "stats": {
+    "walked": 1248,
+    "interactive": 97,
+    "named": 78,
+    "with_action": 78,
+    "rect_ok": 36,
+    "rect_seen": 62,
+    "text_nodes": 2,
+    "errors": 0,
+    "ms": 117,
+    "truncated": false
+   },
+   "namedPct": 80,
+   "actionPct": 80,
+   "rectPct": 58,
+   "vocab": {
+    "Press": 68,
+    "SetFocus": 28,
+    "Toggle": 20,
+    "Increase": 12,
+    "Decrease": 12
+   },
+   "warn": []
+  }
+ ]
+}

@@ -1,11 +1,11 @@
 ---
 id: VS-6
 title: 'Voice B5: AT-SPI menu-bar probe (Accerciser, Qt bridge, a11y registry)'
-status: To Do
+status: Done
 assignee:
   - '@agent'
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-27T04:42:00Z'
+updated_date: '2026-11-27T05:50:00Z'
 labels:
   - stt
   - h
@@ -30,7 +30,7 @@ Migrated from probe HS-79 2026-11-25 (plan HS-176). Original created 2026-11-08T
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Accerciser sees the Dolphin menu tree, the Qt bridge is on, and doAction() fires a menu item without keystrokes; the Plasma (QML) shell is explicitly out of scope.
+- [x] #1 Accerciser sees the Dolphin menu tree, the Qt bridge is on, and doAction() fires a menu item without keystrokes; the Plasma (QML) shell is explicitly out of scope.
 <!-- AC:END -->
 
 ## Definition of Done
@@ -55,4 +55,12 @@ Migration provenance (wave 2, plan docs): source docs/voice-control-plan.md, pha
 Phase detail (restored from pre-rewrite description): B5 / v1.5 app-level surface
 
 Research pass 2026-11-27 (three source-read agents) corrects this card's VERIFY assumptions: (a) no toolkit wakes on 'client appears' — at-spi2 >= 2.61 flips org.a11y.Status IsEnabled when a client REGISTERS EVENTS, and Qt6 (dbusconnection.cpp checkEnabledState) reacts at runtime; (b) QT_ACCESSIBILITY is a Qt6 no-op (qtbase v6.9.0 grep) — Chromium-only env gate; (c) Chromium tree-build detect is an orca /proc scan + GetRelationSet/GetAttributes on-demand hook; flag = guaranteed lane; (d) Firefox gates on IsEnabled too (+force_disabled pref); ScreenReaderEnabled removed in at-spi2 2.62. Host work reduced to the §1-§5 runbook in bench/ATSPI-PROBE.md (probe: bench/probe_atspi.py).
+
+2026-11-27 host probe complete (bench/results/atspi.md + atspi-2026-11-27.json). AC#1 evidence: Dolphin menu tree walked (named 97-99%, menu bar File..Help), doAction(0) [ShowMenu] opened Help with zero keystrokes, 'Delete' refused by blocklist. Deviation: Accerciser not installed on host — bench/probe_atspi.py is the same libatspi client path, cross-validated by Orca 49.7 reading all probed UIs. Root cause of earlier ghost trees: probe childAtIndex vs getChildAtIndex (fixed 87ed3c8), NOT an app problem. Ruling: decision-10.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+AT-SPI readability + doAction proven on the real host across Qt (konsole/kate/dolphin/kcalc/plasmashell), GTK (transmission), Gecko (Firefox Flatpak incl. web content, 593 Text nodes) and Electron (VSCodium after frame getAttributes() wake-poke 2->215 nodes). Enable contract ruled in decision-10: daemon writes IsEnabled=true at start + keeps an event-listening AT client; Chromium wake-poke before walk; no QT_ACCESSIBILITY wrapper (Qt 6.10.3 ignores the flag on this box). Coverage numbers fix m-5 design: VS-24 names-first GO, VS-8.2 generated labels + region scoping, VS-25 Selection-interface list rows. Probe tool committed with runbook v3.1.
+<!-- SECTION:FINAL_SUMMARY:END -->

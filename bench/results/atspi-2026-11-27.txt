@@ -1,0 +1,146 @@
+# probe_atspi — backend=pyatspi  python=3.14.10  apps on bus=46  time=2026-11-27 00:38:14
+env: {}
+
+=== konsole ===
+ windows: 1 (frame)   menu bar: File, Edit, View, Bookmarks, Plugins, Settings, Help
+ nodes: 645 in 108 ms   interactive: 217
+ named: 205 (94%)   action: 217 (100%)   rect-ok: 185/214 (86%)
+ text nodes: 6   vocab: {'Press': 181, 'ShowMenu': 34, 'Toggle': 31, 'SetFocus': 24}
+
+=== konsole ===
+ windows: 1 (frame)   menu bar: File, Edit, View, Bookmarks, Plugins, Settings, Help
+ nodes: 501 in 72 ms   interactive: 202
+ named: 195 (97%)   action: 202 (100%)   rect-ok: 180/199 (90%)
+ text nodes: 6   vocab: {'Press': 166, 'ShowMenu': 34, 'Toggle': 21, 'SetFocus': 14}
+
+=== konsole ===
+ windows: 1 (frame)   menu bar: File, Edit, View, Bookmarks, Plugins, Settings, Help
+ nodes: 487 in 69 ms   interactive: 202
+ named: 195 (97%)   action: 202 (100%)   rect-ok: 180/199 (90%)
+ text nodes: 6   vocab: {'Press': 166, 'ShowMenu': 34, 'Toggle': 21, 'SetFocus': 14}
+
+=== kate ===
+ windows: 1 (frame)   menu bar: File, Edit, Selection, View, Go, Projects, LSP Client, Sessions, Tools, Settings, Help
+ nodes: 2177 in 332 ms   interactive: 843
+ named: 813 (96%)   action: 837 (99%)   rect-ok: 818/833 (98%)
+ text nodes: 6   vocab: {'Press': 462, 'Toggle': 304, 'ShowMenu': 95, 'SetFocus': 7, 'Increase': 1, 'Decrease': 1}
+ node errors: 2
+
+=== dolphin ===
+ windows: 1 (frame)   menu bar: File, Edit, View, Go, Tools, Settings, Help
+ nodes: 676 in 114 ms   interactive: 350
+ named: 341 (97%)   action: 259 (74%)   rect-ok: 333/349 (95%)
+ text nodes: 0   vocab: {'Press': 203, 'Toggle': 30, 'ShowMenu': 29, 'SetFocus': 13, 'Increase': 6, 'Decrease': 6}
+
+=== dolphin ===
+ windows: 1 (frame)   menu bar: File, Edit, View, Go, Tools, Settings, Help
+ nodes: 2185 in 396 ms   interactive: 1796
+ named: 1785 (99%)   action: 263 (15%)   rect-ok: 1362/1795 (76%)
+ text nodes: 0   vocab: {'Press': 206, 'Toggle': 31, 'ShowMenu': 28, 'SetFocus': 16, 'Increase': 8, 'Decrease': 8}
+ node errors: 1
+
+=== dolphin ===
+ windows: 1 (frame)   menu bar: File, Edit, View, Go, Tools, Settings, Help
+ nodes: 3000 in 785 ms   interactive: 2727
+ named: 2721 (100%)   action: 198 (7%)   rect-ok: 965/2726 (35%)
+ text nodes: 1   vocab: {'Press': 150, 'Toggle': 31, 'ShowMenu': 21, 'SetFocus': 12, 'Increase': 5, 'Decrease': 5}
+ node errors: 14
+ WARNING: tree truncated
+ WARNING: rects unreliable — overlay risk
+
+=== dolphin ===
+ windows: 1 (frame)   menu bar: File, Edit, View, Go, Tools, Settings, Help
+ nodes: 734 in 115 ms   interactive: 389
+ named: 380 (98%)   action: 197 (51%)   rect-ok: 370/388 (95%)
+ text nodes: 1   vocab: {'Press': 143, 'Toggle': 35, 'ShowMenu': 21, 'SetFocus': 14, 'Increase': 7, 'Decrease': 7}
+ node errors: 14
+
+=== dolphin ===
+ windows: 1 (frame)   menu bar: File, Edit, View, Go, Tools, Settings, Help
+ nodes: 3000 in 619 ms   interactive: 2747
+ named: 2741 (100%)   action: 263 (10%)   rect-ok: 2084/2746 (76%)
+ text nodes: 0   vocab: {'Press': 209, 'Toggle': 30, 'ShowMenu': 29, 'SetFocus': 11, 'Increase': 4, 'Decrease': 4}
+ WARNING: tree truncated
+
+=== dolphin ===
+ windows: 1 (frame)   menu bar: File, Edit, View, Go, Tools, Settings, Help
+ nodes: 431 in 81 ms   interactive: 256
+ named: 252 (98%)   action: 249 (97%)   rect-ok: 249/255 (98%)
+ text nodes: 0   vocab: {'Press': 198, 'Toggle': 30, 'ShowMenu': 29, 'SetFocus': 8, 'Increase': 1, 'Decrease': 1}
+
+=== kate ===
+ windows: 0 (-)   menu bar: NOT FOUND
+ nodes: 1 in 0 ms   interactive: 0
+ named: 0 (None%)   action: 0 (None%)   rect-ok: 0/0 (None%)
+ text nodes: 0   vocab: {}
+ WARNING: ZERO actionable nodes — IsEnabled gate? (ATSPI-PROBE.md §1/§2) or Chromium registration at launch (§4)
+
+=== dolphin ===
+ windows: 1 (frame)   menu bar: File, Edit, View, Go, Tools, Settings, Help
+ nodes: 434 in 73 ms   interactive: 262
+ named: 259 (99%)   action: 250 (95%)   rect-ok: 255/261 (98%)
+ text nodes: 1   vocab: {'Press': 198, 'Toggle': 31, 'ShowMenu': 29, 'SetFocus': 8, 'Increase': 1, 'Decrease': 1}
+
+=== kate ===
+ windows: 0 (-)   menu bar: NOT FOUND
+ nodes: 1 in 0 ms   interactive: 0
+ named: 0 (None%)   action: 0 (None%)   rect-ok: 0/0 (None%)
+ text nodes: 0   vocab: {}
+ WARNING: ZERO actionable nodes — IsEnabled gate? (ATSPI-PROBE.md §1/§2) or Chromium registration at launch (§4)
+
+=== kate ===
+ windows: 0 (-)   menu bar: NOT FOUND
+ nodes: 1 in 0 ms   interactive: 0
+ named: 0 (None%)   action: 0 (None%)   rect-ok: 0/0 (None%)
+ text nodes: 0   vocab: {}
+ WARNING: ZERO actionable nodes — IsEnabled gate? (ATSPI-PROBE.md §1/§2) or Chromium registration at launch (§4)
+
+=== kate ===
+ windows: 0 (-)   menu bar: NOT FOUND
+ nodes: 1 in 0 ms   interactive: 0
+ named: 0 (None%)   action: 0 (None%)   rect-ok: 0/0 (None%)
+ text nodes: 0   vocab: {}
+ WARNING: ZERO actionable nodes — IsEnabled gate? (ATSPI-PROBE.md §1/§2) or Chromium registration at launch (§4)
+
+=== kate ===
+ windows: 0 (-)   menu bar: NOT FOUND
+ nodes: 1 in 0 ms   interactive: 0
+ named: 0 (None%)   action: 0 (None%)   rect-ok: 0/0 (None%)
+ text nodes: 0   vocab: {}
+ WARNING: ZERO actionable nodes — IsEnabled gate? (ATSPI-PROBE.md §1/§2) or Chromium registration at launch (§4)
+
+=== kate ===
+ windows: 0 (-)   menu bar: NOT FOUND
+ nodes: 1 in 0 ms   interactive: 0
+ named: 0 (None%)   action: 0 (None%)   rect-ok: 0/0 (None%)
+ text nodes: 0   vocab: {}
+ WARNING: ZERO actionable nodes — IsEnabled gate? (ATSPI-PROBE.md §1/§2) or Chromium registration at launch (§4)
+
+=== plasmashell ===
+ windows: 10 (frame)   menu bar: NOT FOUND
+ nodes: 1248 in 117 ms   interactive: 97
+ named: 78 (80%)   action: 78 (80%)   rect-ok: 36/62 (58%)
+ text nodes: 2   vocab: {'Press': 68, 'SetFocus': 28, 'Toggle': 20, 'Increase': 12, 'Decrease': 12}
+
+| app | windows | menu bar | nodes | ms | interactive | named% | action% | rect% | text |
+|---|---|---|---|---|---|---|---|---|---|
+| konsole | 1 | yes | 645 | 108 | 217 | 94 | 100 | 86 | 6 |
+| konsole | 1 | yes | 501 | 72 | 202 | 97 | 100 | 90 | 6 |
+| konsole | 1 | yes | 487 | 69 | 202 | 97 | 100 | 90 | 6 |
+| kate | 1 | yes | 2177 | 332 | 843 | 96 | 99 | 98 | 6 |
+| dolphin | 1 | yes | 676 | 114 | 350 | 97 | 74 | 95 | 0 |
+| dolphin | 1 | yes | 2185 | 396 | 1796 | 99 | 15 | 76 | 0 |
+| dolphin | 1 | yes | 3000 | 785 | 2727 | 100 | 7 | 35 | 1 |
+| dolphin | 1 | yes | 734 | 115 | 389 | 98 | 51 | 95 | 1 |
+| dolphin | 1 | yes | 3000 | 619 | 2747 | 100 | 10 | 76 | 0 |
+| dolphin | 1 | yes | 431 | 81 | 256 | 98 | 97 | 98 | 0 |
+| kate | 0 | NO | 1 | 0 | 0 | None | None | None | 0 |
+| dolphin | 1 | yes | 434 | 73 | 262 | 99 | 95 | 98 | 1 |
+| kate | 0 | NO | 1 | 0 | 0 | None | None | None | 0 |
+| kate | 0 | NO | 1 | 0 | 0 | None | None | None | 0 |
+| kate | 0 | NO | 1 | 0 | 0 | None | None | None | 0 |
+| kate | 0 | NO | 1 | 0 | 0 | None | None | None | 0 |
+| kate | 0 | NO | 1 | 0 | 0 | None | None | None | 0 |
+| plasmashell | 10 | NO | 1248 | 117 | 97 | 80 | 80 | 58 | 2 |
+
+wrote bench/results/atspi-2026-11-27.json

@@ -4,7 +4,7 @@ title: Voice-select taskbar items and list entries via AT-SPI
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T16:25:00Z'
+updated_date: '2026-11-27T05:50:00Z'
 labels:
   - from-HS-173
 milestone: m-5
@@ -34,4 +34,6 @@ Migrated from probe HS-173 2026-11-25 (plan HS-176). Original created 2026-11-25
 
 <!-- SECTION:NOTES:BEGIN -->
 macOS research scope correction: menu/list numbering is the SAME overlay walk as element numbering on macOS (menus always numbered) - fold list/menu numbering into HS-154.2/HS-172; this card keeps ONLY Plasma panel/tray enumeration.
+
+decision-10 evidence: plasmashell exposes task entries (Press x68, 80% named, 10 windows); file-view rows named-but-actionless -> click item N via Selection interface; panel applets thin (58% rect) - applets stay keystroke-bound.
 <!-- SECTION:NOTES:END -->

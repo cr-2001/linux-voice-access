@@ -4,7 +4,7 @@ title: Activate named UI elements by voice ('click <name>') via AT-SPI
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T16:25:00Z'
+updated_date: '2026-11-27T05:50:00Z'
 labels:
   - from-HS-172
 milestone: m-5
@@ -34,4 +34,6 @@ Migrated from probe HS-172 2026-11-25 (plan HS-176). Original created 2026-11-25
 
 <!-- SECTION:NOTES:BEGIN -->
 macOS research: AX->AT-SPI mapping is 1:1 (AXPress/doAction, getExtents, Text; AT-SPI even exposes action NAMES for free matching). Real deltas: Chromium/Electron need --force-renderer-accessibility on Linux (auto on macOS) + no per-character extents guarantee. Leave a slot for a later offline re-ranker (Apple Intelligence-style 'tap the blue button').
+
+decision-10 evidence (bench/results/atspi.md): names-first GO — Qt named 94-100%, Gecko web content 99% named/100% action. Verb matching case-insensitive per toolkit (Press/click/jump). Chromium/Electron apps need frame getAttributes() wake-poke before first walk (2->215 on VSCodium). Windowless reused app nodes exist (kate) — tolerate windows:0. Daemon writes IsEnabled=true at start; no QT_ACCESSIBILITY wrapper.
 <!-- SECTION:NOTES:END -->
