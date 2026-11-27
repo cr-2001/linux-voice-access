@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-27T22:30:00Z'
+updated_date: '2026-11-27T22:43:00Z'
 labels:
   - bug
 milestone: m-5
@@ -18,10 +19,13 @@ ordinal: 259000
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
 ## Owner ruling
-'If you can't diagnose it just from those logs, you have another logging gap.' Correct: in the Dolphin/Transmission regression the sidecar showed candidates:[] - but 'app absent from the bus' and 'our matcher rejects a present app' look IDENTICAL. Only a manual probe --list-apps run could tell them apart (result: apps genuinely absent - World B).
+'If you can't diagnose it just from those logs, you have another logging gap.' Correct: in the Dolphin/Transmission regression the sidecar showed candidates:[] - but 'app absent from the bus' and 'our matcher rejects a present app' look IDENTICAL. bench/GATE-REGRESSION-1.md settled it manually this time (probe --list-apps); never again.
 
-## Fix (small)
-When a walk's candidate list is EMPTY, enumerate the desktop app nodes (name + child_count, already how candidates are found) and put them in the trace as 'bus_apps': [{name, children}] - bounded (cap ~40, plus a '...N more' count). The capture then says outright whether the target was missing or merely unmatched. Trace-only (untraced walks unchanged); sidecar header carries bus_apps (daemon whitelist). Test: fake desktop with unmatched apps -> header lists them; matching app -> no bus_apps key.
+## Fix bundle (same family: bus-state observability, all small)
+1. Empty candidates -> trace 'bus_apps': [{name, children}] capped ~40 (+ '...N more'), trace-only; sidecar header carries it (daemon whitelist). Test: unmatched apps listed; match -> key absent.
+2. Startup: hub/helper logs the RESOLVED a11y bus address (one line) - when apps sit on a dead generation, the log says which bus we read.
+3. executors.py:308 error text: after 'nothing clickable for <app>' add ' - if it was running before the accessibility bus restarted, relaunch it' (the actual 2026-11-28 remedy: apps orphaned by a launcher generation change never re-register).
+4. docs/README atspi section: one sentence - after an at-spi2-core upgrade or launcher restart, running Qt/GTK apps are orphaned; relaunch or re-login fixes it.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done
