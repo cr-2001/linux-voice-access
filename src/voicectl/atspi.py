@@ -243,11 +243,17 @@ class PyAtspiBackend:
     def states(self, n) -> frozenset[str]:
         """The four states this module ranks on, as a lowercase subset of
         {"active","focused","showing","visible"}. Empty means the node (or
-        this wrapper) exposes no state set — never guess a window's rank."""
+        this wrapper) exposes no state set — never guess a window's rank.
+        Host truth 2026-11-28: pyatspi Accessible exposes getStates(), NOT
+        queryState() — the wrong name made every read silently empty and
+        window ranking degrade to walk-all."""
         try:
-            ss = n.queryState()
+            ss = n.getStates()
         except Exception:
-            return frozenset()
+            try:
+                ss = n.queryState()
+            except Exception:
+                return frozenset()
         out = set()
         for label, const in (("active", "STATE_ACTIVE"),
                              ("focused", "STATE_FOCUSED"),

@@ -800,6 +800,52 @@ def t_deliver_routing():
 
 # --- 6. import purity ---------------------------------------------------------
 
+def t_backend_states():
+    # Host truth 2026-11-28: pyatspi Accessible exposes getStates(), not
+    # queryState(). The wrong name silently emptied every state read, so
+    # focused-window ranking degraded to walk-all on the real host while all
+    # fake-backend checks stayed green. This test pins the REAL API name by
+    # injecting a fake `pyatspi` module — the fakes in the rest of this file
+    # speak our own duck-type and cannot catch such a mismatch.
+    class StateSet:
+        def __init__(self, consts):
+            self._c = set(consts)
+
+        def contains(self, c):
+            return c in self._c
+
+    class Good:                                    # pyatspi as it really is
+        def getStates(self):
+            return StateSet((1, 4))
+
+        def queryState(self):                      # must NOT exist; prove order
+            raise AttributeError("queryState")
+
+    class Legacy:                                  # a future/alt binding
+        def getStates(self):
+            raise AttributeError("getStates")
+
+        def queryState(self):
+            return StateSet((2,))
+
+    mod = types.ModuleType("pyatspi")
+    mod.STATE_ACTIVE, mod.STATE_FOCUSED = 1, 2
+    mod.STATE_SHOWING, mod.STATE_VISIBLE = 4, 8
+    saved = sys.modules.get("pyatspi")
+    sys.modules["pyatspi"] = mod
+    try:
+        be = atspi.PyAtspiBackend()
+        check("PyAtspiBackend.states reads getStates() (real pyatspi name)",
+              be.states(Good()) == frozenset({"active", "showing"}))
+        check("PyAtspiBackend.states falls back to queryState()",
+              be.states(Legacy()) == frozenset({"focused"}))
+    finally:
+        if saved is None:
+            del sys.modules["pyatspi"]
+        else:
+            sys.modules["pyatspi"] = saved
+
+
 def t_import_purity():
     saved = os.environ.pop("DISPLAY", None)
     try:
@@ -833,7 +879,8 @@ for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_role_filter, t_app_matching, t_walk_bounds_and_roles,
              t_focused_window, t_wake_poke, t_action_choice, t_blocklist,
              t_focus, t_ensure_enabled, t_config, t_readiness,
-             t_executor_reports, t_deliver_routing, t_import_purity):
+             t_executor_reports, t_deliver_routing, t_backend_states,
+             t_import_purity):
     print(f"--- {test.__name__}")
     test()
 
