@@ -1,0 +1,507 @@
+#!/usr/bin/env python3
+"""probe_atspi.py — VS-6 probe: measure the AT-SPI surface app by app on this host.
+
+RUN WITH SYSTEM python3 (not the venv):
+    dnf install python3-pyatspi          # backend 1 (preferred)
+    dnf install python3-gobject         # backend 2 fallback (gi Atspi, no pyatspi)
+    python3 bench/probe_atspi.py [options]
+
+WHAT IT MEASURES, per AT-SPI app matching --app (default: the toolkit
+representatives from bench/ATSPI-PROBE.md):
+  walked       node count and wall time of the tree walk (D-Bus cost)
+  interactive  nodes that are actionable or role-interactive
+  named        share of interactive nodes with a usable name
+               (own name, or a LABELLED_BY relation)
+  action       share exposing an Action interface with >=1 action
+  rect-ok      share whose Component rect is plausible (w>0, h>0)
+  text         nodes exposing Text with >0 characters
+  menu bar     child names of the first menu bar found (the File/Edit/View proof)
+  vocab        action names seen (the verb-matching vocabulary)
+
+SAFETY: the walk is READ-ONLY. Actions are never fired except via the explicit
+--fire mode, which only fires menu-role elements, refuses dangerous names
+(delete/close/quit/...), and prints what it did. The open menu/dialog is
+dismissed BY HAND (Escape).
+
+Outputs: human matrix on stdout, a paste-ready markdown table, and with
+--json an artifact for bench/results/ (evidence — commit it).
+Findings writeup + the enablement experiments (lazy Qt bridge, Chromium flag,
+Flatpak) live in bench/ATSPI-PROBE.md.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import time
+from collections import Counter
+
+INTERACTIVE_ROLES = {
+    "push button", "toggle button", "check box", "radio button",
+    "menu", "menu item", "check menu item", "radio menu item",
+    "entry", "password text", "combo box", "list item", "table cell",
+    "link", "slider", "spin button", "page tab",
+    "column header", "row header",
+}
+# --fire refuses these verbs outright (repo invariant: no destructive actions).
+DANGEROUS = re.compile(
+    r"(?i)\b(delete|remove|empty trash|trash|quit|close|force|kill|format|"
+    r"shutdown|restart|log ?out|erase|clear|discard|revert|cancel)\b")
+# Processes whose AT-SPI tree is flag-gated (Chromium family / Electron).
+FLAGGED_PROC = re.compile(
+    r"(?i)^(chrome|chromium|chromium-browser|google-chrome|code|codium|"
+    r"electron|slack|spotify|vivaldi|opera|brave-browser|teams|discord)$")
+FIRE_ACTIONS = ("click", "press", "open", "select")
+
+
+class PyAtspiBackend:
+    """Preferred path: the pyatspi wrapper. query* raises NotImplementedError
+    when a node lacks the interface; every accessor stays defensive because
+    the tree may die mid-walk (app exits, D-Bus timeout)."""
+
+    id = "pyatspi"
+
+    def __init__(self):
+        import pyatspi  # noqa: F401
+        self._p = pyatspi
+
+    def desktop(self):
+        return self._p.Registry.getDesktop(0)
+
+    def name(self, n):
+        return n.name or ""
+
+    def role(self, n):
+        return n.getRoleName()
+
+    def child_count(self, n):
+        return n.childCount
+
+    def child(self, n, i):
+        return n.childAtIndex(i)
+
+    @staticmethod
+    def _act_count(ia):
+        n = getattr(ia, "nActions", None)
+        if n is None:
+            n = ia.get_n_actions()
+        return n
+
+    @staticmethod
+    def _act_name(ia, i):
+        fn = getattr(ia, "getName", None) or ia.get_action_name
+        return fn(i)
+
+    def actions(self, n):
+        try:
+            ia = n.queryAction()
+        except (NotImplementedError, Exception) as e:
+            if isinstance(e, NotImplementedError):
+                return None
+            raise
+        names = []
+        for i in range(self._act_count(ia)):
+            try:
+                names.append(self._act_name(ia, i) or "")
+            except Exception:
+                names.append("")
+        return names
+
+    def do_action(self, n, idx):
+        return self._act_do(n, idx)
+
+    def _act_do(self, n, idx):
+        ia = n.queryAction()
+        fn = getattr(ia, "doAction", None) or ia.do_action
+        return fn(idx)
+
+    def rect_ok(self, n):
+        try:
+            ic = n.queryComponent()
+            x, y, w, h = ic.getExtents(self._p.DESKTOP_COORDS)
+        except NotImplementedError:
+            return None
+        except Exception:
+            return False
+        return w > 0 and h > 0 and abs(x) < 32768 and abs(y) < 32768
+
+    def text_chars(self, n):
+        try:
+            it = n.queryText()
+        except NotImplementedError:
+            return None
+        except Exception:
+            return False
+        try:
+            return int(getattr(it, "characterCount", 0) or 0)
+        except Exception:
+            return -1
+
+    def labelled_by(self, n):
+        try:
+            for i in range(n.getRelationCount()):
+                if n.getRelation(i).getRelationType() == self._p.RELATION_LABELLED_BY:
+                    return True
+        except Exception:
+            pass
+        return False
+
+
+class GiBackend:
+    """Fallback: GObject-introspection Atspi directly (what pyatspi wraps).
+    Interfaces come back as None when unsupported."""
+
+    id = "gi-Atspi"
+
+    def __init__(self):
+        import gi
+        gi.require_version("Atspi", "2.0")
+        from gi.repository import Atspi
+        Atspi.init()
+        self._a = Atspi
+
+    def desktop(self):
+        return self._a.get_desktop(0)
+
+    def name(self, n):
+        return n.get_name() or ""
+
+    def role(self, n):
+        return n.get_role_name()
+
+    def child_count(self, n):
+        return n.get_child_count()
+
+    def child(self, n, i):
+        return n.get_child_at_index(i)
+
+    def actions(self, n):
+        ia = n.get_action_iface()
+        if ia is None:
+            return None
+        return [ia.get_action_name(i) or "" for i in range(ia.get_n_actions())]
+
+    def do_action(self, n, idx):
+        return n.get_action_iface().do_action(idx)
+
+    def rect_ok(self, n):
+        ic = n.get_component_iface()
+        if ic is None:
+            return None
+        try:
+            r = ic.get_extents(self._a.CoordType.SCREEN)
+            if isinstance(r, tuple):  # GI out-arg style: (bool, Rect)
+                r = r[-1]
+            return r.width > 0 and r.height > 0 and abs(r.x) < 32768 and abs(r.y) < 32768
+        except Exception:
+            return False
+
+    def text_chars(self, n):
+        it = n.get_text_iface()
+        if it is None:
+            return None
+        try:
+            return int(it.get_character_count())
+        except Exception:
+            return -1
+
+    def labelled_by(self, n):
+        try:
+            for rel in n.get_relation_set() or []:
+                if rel.get_relation_type() == self._a.RelationType.LABELLED_BY:
+                    return True
+        except Exception:
+            pass
+        return False
+
+
+def make_backend(choice):
+    errs = []
+    if choice == "auto":
+        order = (PyAtspiBackend, GiBackend)
+    elif choice == "pyatspi":
+        order = (PyAtspiBackend,)
+    else:
+        order = (GiBackend,)
+    for cls in order:
+        try:
+            return cls()
+        except Exception as e:
+            errs.append(f"{cls.__name__}: {e}")
+    sys.exit("no AT-SPI client importable — install one:\n  dnf install python3-pyatspi\n"
+             "or\n  dnf install python3-gobject\n" + "\n".join(errs))
+
+
+def walk_app(be, app, cap, budget):
+    """Iterative walk; returns per-app measurement dict. Read-only."""
+    t0 = time.monotonic()
+    stats = dict(walked=0, interactive=0, named=0, with_action=0, rect_ok=0,
+                 rect_seen=0, text_nodes=0, errors=0)
+    menu_names = []
+    window_roles = []
+    vocab = Counter()
+    stack = [app]
+    truncated = False
+    while stack:
+        if time.monotonic() - t0 > budget:
+            truncated = True
+            break
+        n = stack.pop()
+        try:
+            role = be.role(n)
+        except Exception:
+            stats["errors"] += 1
+            continue
+        stats["walked"] += 1
+        if role == "menu bar" and not menu_names:
+            for i in range(min(be.child_count(n), 24)):
+                try:
+                    menu_names.append(be.name(be.child(n, i)))
+                except Exception:
+                    stats["errors"] += 1
+        names = None
+        if role in INTERACTIVE_ROLES:
+            stats["interactive"] += 1
+            try:
+                names = be.actions(n)
+            except Exception:
+                stats["errors"] += 1
+            if names:
+                stats["with_action"] += 1
+                vocab.update(a for a in names if a)
+            node_name = (be.name(n) or "").strip()
+            if node_name or be.labelled_by(n):
+                stats["named"] += 1
+            try:
+                r = be.rect_ok(n)
+            except Exception:
+                stats["errors"] += 1
+                r = None
+            if r is not None:
+                stats["rect_seen"] += 1
+                stats["rect_ok"] += r
+            try:
+                t = be.text_chars(n)
+            except Exception:
+                stats["errors"] += 1
+                t = None
+            if t:
+                stats["text_nodes"] += 1
+        elif role == "text" or role.startswith("document"):
+            try:
+                t = be.text_chars(n)
+            except Exception:
+                t = None
+            if t:
+                stats["text_nodes"] += 1
+        if stats["walked"] >= cap:
+            truncated = True
+            break
+        try:
+            cc = be.child_count(n)
+        except Exception:
+            stats["errors"] += 1
+            cc = 0
+        for i in range(cc):
+            try:
+                stack.append(be.child(n, i))
+            except Exception:
+                stats["errors"] += 1
+    for i in range(min(be.child_count(app), 40)):  # windows = app's children
+        try:
+            window_roles.append(be.role(be.child(app, i)))
+        except Exception:
+            stats["errors"] += 1
+    stats["ms"] = round((time.monotonic() - t0) * 1000)
+    stats["truncated"] = truncated
+    return stats, menu_names, window_roles, vocab
+
+
+def pct(part, whole):
+    return round(100.0 * part / whole) if whole else None
+
+
+def proc_flags():
+    """Chromium/Electron processes visible to this user and whether the
+    renderer-accessibility flag is on their cmdline."""
+    out = []
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                parts = f.read().split(b"\0")
+            argv = [p.decode("utf-8", "replace") for p in parts if p]
+            if not argv:
+                continue
+            exe = os.path.basename(argv[0])
+            if FLAGGED_PROC.match(exe):
+                out.append(dict(pid=int(pid), exe=exe,
+                                flag=any("force-renderer-accessibility" in a for a in argv),
+                                exe_path=argv[0]))
+        except OSError:
+            continue
+    return out
+
+
+def fire(be, app_root, app_pat, name_pat):
+    """Explicit opt-in action test (VS-6 AC#1). Menu-role nodes only, unique
+    match, non-dangerous name, or refuse."""
+    matches = []
+
+    def rec(n, depth=0):
+        if depth > 60:
+            return
+        try:
+            role = be.role(n)
+            name = be.name(n)
+            if role in ("menu", "menu item") and name_pat.lower() in (name or "").lower():
+                matches.append(n)
+            for i in range(be.child_count(n)):
+                rec(be.child(n, i), depth + 1)
+        except Exception:
+            pass
+
+    rec(app_root)
+    if not matches:
+        sys.exit(f"fire: no menu/menu-item under {app_pat!r} matching {name_pat!r}")
+    if len(matches) > 1:
+        sys.exit("fire: ambiguous — narrow the name ({} matches)".format(len(matches)))
+    n = matches[0]
+    name = be.name(n)
+    role = be.role(n)
+    if DANGEROUS.search(name or ""):
+        sys.exit(f"fire: REFUSED — {name!r} looks destructive (blocklist)")
+    names = be.actions(n) or []
+    if not names:
+        sys.exit(f"fire: {name!r} exposes no Action interface")
+    idx = 0
+    for want in FIRE_ACTIONS:
+        if want in names:
+            idx = names.index(want)
+            break
+    print(f"fire: {role} {name!r} -> doAction({idx}) [{names[idx]!r} of {names}]")
+    try:
+        be.do_action(n, idx)
+    except Exception as e:
+        sys.exit(f"fire: doAction raised: {e}")
+    print("fired OK — dismiss any opened menu/dialog manually (Escape)")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[1][:600])
+    ap.add_argument("--app", default=r"dolphin|konsole|kate|firefox|chromium|code|electron|plasmashell|plasma-desktop",
+                    help="regex matching AT-SPI app node names (case-insensitive)")
+    ap.add_argument("--list-apps", action="store_true", help="print every app on the bus and exit")
+    ap.add_argument("--cap", type=int, default=3000, help="max nodes per app (default 3000)")
+    ap.add_argument("--budget", type=float, default=20.0, help="max wall seconds per app (default 20)")
+    ap.add_argument("--json", metavar="PATH", help="write the full matrix as JSON here")
+    ap.add_argument("--backend", choices=["auto", "pyatspi", "gi"], default="auto")
+    ap.add_argument("--fire", nargs=2, metavar=("APP_RE", "NAME"),
+                    help="EXPLICIT ACTION TEST: fire doAction on the single unique "
+                         "menu/menu-item named NAME under APP_RE (safety rules in header)")
+    args = ap.parse_args()
+
+    be = make_backend(args.backend)
+
+    desktop = be.desktop()
+    apps = []
+    i = 0
+    while True:
+        try:
+            a = desktop[i]
+        except Exception:
+            break
+        if a is not None:
+            apps.append(a)
+        i += 1
+    if not apps:
+        sys.exit("AT-SPI desktop is EMPTY — is the a11y bus up? "
+                 "(check: busctl --user list | grep a11y ; see ATSPI-PROBE.md §1)")
+
+    pat = re.compile(args.app, re.I)
+    if args.list_apps:
+        for a in apps:
+            try:
+                print(f"{be.name(a)!r}  children={be.child_count(a)}")
+            except Exception as e:
+                print(f"<unreadable app node: {e}>")
+        return
+
+    if args.fire:
+        app_re = re.compile(args.fire[0], re.I)
+        root = next((a for a in apps if app_re.search(be.name(a) or "")), None)
+        if root is None:
+            sys.exit(f"fire: no AT-SPI app matches {args.fire[0]!r} (try --list-apps)")
+        fire(be, root, args.fire[0], args.fire[1])
+        return
+
+    rows = []
+    print(f"# probe_atspi — backend={be.id}  python={sys.version.split()[0]}  "
+          f"apps on bus={len(apps)}  time={time.strftime('%F %T')}")
+    env_flags = {k: os.environ.get(k) for k in
+                 ("QT_ACCESSIBILITY", "QT_LINUX_ACCESSIBILITY_ALWAYS_ON",
+                  "NO_AT_BRIDGE", "GTK_MODULES", "ACCESSIBILITY_ENABLED")}
+    print("env:", {k: v for k, v in env_flags.items() if v})
+    flagged = proc_flags()
+    if flagged:
+        print("flag-gated processes:", ", ".join(
+            f"{p['exe']}({p['pid']}){' +force-renderer-accessibility' if p['flag'] else ' NO-FLAG'}"
+            for p in flagged))
+
+    for a in apps:
+        aname = be.name(a) or "<no name>"
+        if not pat.search(aname):
+            continue
+        stats, menu_names, window_roles, vocab = walk_app(be, a, args.cap, args.budget)
+        warn = []
+        if stats["interactive"] == 0:
+            warn.append("ZERO actionable nodes — bridge silent? (ATSPI-PROBE.md §3/§4)")
+        if stats["truncated"]:
+            warn.append("tree truncated")
+        rp = pct(stats["rect_ok"], stats["rect_seen"])
+        np_ = pct(stats["named"], stats["interactive"])
+        if stats["interactive"] and rp is not None and rp < 50:
+            warn.append("rects unreliable — overlay risk")
+        if stats["interactive"] and np_ is not None and np_ < 50:
+            warn.append("name coverage low — prefer numbers over names")
+        row = dict(app=aname, windows=window_roles, menuBar=menu_names,
+                   stats=stats, namedPct=np_,
+                   actionPct=pct(stats["with_action"], stats["interactive"]),
+                   rectPct=rp, vocab=dict(vocab.most_common(8)), warn=warn)
+        rows.append(row)
+        print(f"\n=== {aname} ===")
+        print(f" windows: {len(window_roles)} ({', '.join(sorted(set(window_roles))) or '-'})"
+              f"   menu bar: {', '.join(m for m in menu_names if m) or 'NOT FOUND'}")
+        print(f" nodes: {stats['walked']} in {stats['ms']} ms"
+              f"   interactive: {stats['interactive']}")
+        print(f" named: {stats['named']} ({np_}%)   action: {stats['with_action']}"
+              f" ({pct(stats['with_action'], stats['interactive'])}%)"
+              f"   rect-ok: {stats['rect_ok']}/{stats['rect_seen']} ({rp}%)")
+        print(f" text nodes: {stats['text_nodes']}   vocab: {dict(vocab.most_common(6))}")
+        if stats["errors"]:
+            print(f" node errors: {stats['errors']}")
+        for w in warn:
+            print(f" WARNING: {w}")
+
+    if not rows:
+        print(f"\nno bus apps matched /{args.app}/ — try --list-apps")
+        return
+    print("\n| app | windows | menu bar | nodes | ms | interactive | named% | action% | rect% | text |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for r in rows:
+        s = r["stats"]
+        print(f"| {r['app']} | {len(r['windows'])} | "
+              f"{'yes' if r['menuBar'] else 'NO'} | {s['walked']} | {s['ms']} | "
+              f"{s['interactive']} | {r['namedPct']} | {r['actionPct']} | {r['rectPct']} | "
+              f"{s['text_nodes']} |")
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump(dict(time=time.strftime("%F %T"), backend=be.id,
+                           python=sys.version.split()[0], env=env_flags,
+                           procs=flagged, apps=rows), f, indent=1)
+        print(f"\nwrote {args.json}")
+
+
+if __name__ == "__main__":
+    main()
