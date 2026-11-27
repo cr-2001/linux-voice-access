@@ -327,3 +327,46 @@ target = "Ctrl+Prior"
 say = "lock"
 action = "kde"
 target = "ksmserver/Lock Session"
+
+# Named activation (VS-24). These three rows are the AT-SPI lane: the name
+# spoken after the verb is resolved against the FOCUSED APP'S accessibility
+# tree and that element's own action is fired (src/voicectl/atspi.py) — no
+# chord, no `[command.in]` table, and identical on kwin_x11 and
+# kwin_wayland because the tree is session-bus D-Bus (AGENTS.md cross-stack
+# rule). `args = true` makes the phrase a VERB: "click save as" routes this
+# entry with the argument "save as" (grammar.match_prefixed), and exact
+# matches keep priority — "press enter" is still the `enter` chord above,
+# never a click on something called "enter". `target` carries the
+# sub-command: click (resolve + activate), focus (SetFocus), list (report).
+#
+# Guardrails: atspi.py's destructive-name blocklist refuses to fire
+# anything named delete/remove/close/quit/... (the probe's proven regex,
+# extended), an ambiguous name fires nothing and prints the candidates, and
+# a failure is loud and consumed like every other command — never pasted.
+# Accepted tradeoff (owner ruling 2026-11-28, README): dictation that STARTS
+# with the verb is a command — "click the link in the mail" tries to click
+# "the link"; a wrong guess says "no match" and buys nothing but a log line.
+#
+# `press` is deliberately NOT an alias of this entry, though Windows Voice
+# Access says it that way: "press" already opens the `enter` entry's
+# "press enter" alias family, and pinning it here would turn the guarded
+# dictation sentence "press escape in case of emergency cancel the dialog"
+# (tests/test_commands.py) into a click. The verb is `click`, full stop.
+
+[[command]]
+say = "click"
+action = "atspi"
+target = "click"
+args = true
+
+[[command]]
+say = "focus on"
+action = "atspi"
+target = "focus"
+args = true
+
+[[command]]
+say = "what can I click"
+also = ["what can you click", "list clickable"]
+action = "atspi"
+target = "list"

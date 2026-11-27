@@ -15,6 +15,15 @@ same exact whole-utterance match, same command when hit. `say` and
 `also` are one match space, so load_map rejects a phrase listed twice
 wherever it sits — the router must never have two answers for one word.
 
+One entry shape may add `args = true` (VS-24): the phrase is then a VERB,
+and the rest of the utterance is its argument — `click save as` routes the
+`click` entry with arg "save as". Nothing about exact matching changes:
+`match()` still only answers when the whole utterance IS a phrase, and
+`match_prefixed()` is consulted by the caller ONLY after that miss, so a
+static phrase always wins over a verb prefix ("press enter" is still the
+`enter` command, never a click on something named "enter"). The argument
+is the normalized remainder — the same match space resolve() uses.
+
 Headless purity: stdlib only (tomllib, hashlib, unicodedata); importing
 this module needs no X, no DISPLAY, no binaries. Deciding which command
 was said is all this module does — running it belongs to the executors.
@@ -27,10 +36,14 @@ Map layout (grammar/commands.toml):
     say = "page down"          # exact phrase, matched after normalize()
     also = ["down"]            # OPTIONAL extra phrases, matched exactly like
                                # say (one easy word for a two-word command)
-    action = "keys"            # keys | kde | launch
+    action = "keys"            # keys | kde | launch | atspi
     target = "Next"            # keys: xdotool keysym list; kde:
                                # "<component>/<shortcut name>" (e.g.
-                               # "kwin/Overview"); launch: shell-quoted line
+                               # "kwin/Overview"); launch: shell-quoted
+                               # line; atspi: the sub-command
+                               # ("click" | "focus" | "list")
+    args = true                # OPTIONAL: the phrase is a verb; anything
+                               # after it is the argument (match_prefixed)
     [command.in]               # OPTIONAL per-app overrides, key = the
     konsole = "Shift+Next"     # WM_CLASS class, lower-cased (resolve_target)
 
@@ -47,9 +60,9 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ACTIONS = frozenset({"keys", "kde", "launch"})
+ACTIONS = frozenset({"keys", "kde", "launch", "atspi"})
 
-_ENTRY_KEYS = frozenset({"say", "also", "action", "target", "in"})
+_ENTRY_KEYS = frozenset({"say", "also", "action", "target", "in", "args"})
 _DOC_KEYS = frozenset({"version", "command"})
 
 
@@ -80,6 +93,9 @@ class Command:
     #                               WM_CLASS class (lower) -> target override
     aliases: tuple[str, ...] = ()  # TOML key "also": normalized extra
     #                               phrases, matched exactly like say
+    args: bool = False             # TOML key "args": this entry is a verb —
+    #                               match_prefixed hands it the rest of the
+    #                               utterance (VS-24); match() is unchanged
 
 
 @dataclass(frozen=True)
@@ -102,6 +118,41 @@ class CommandMap:
             if cmd.say == key or key in cmd.aliases:
                 return cmd
         return None
+
+    def match_prefixed(self, text: str) -> tuple[Command, str] | None:
+        """(verb entry, argument) when this utterance is an `args = true`
+        phrase followed by an argument — `click save as` -> (click, "save
+        as"), the bare verb -> (click, ""). None means no verb prefix, and
+        that is the normal answer.
+
+        This is NOT a replacement for match(): the caller routes exact
+        matches first (that is what keeps "press enter" the `enter` command
+        and not a click on something called "enter"), so this method is only
+        ever consulted on a miss. Only entries flagged `args = true` can
+        answer, the verb boundary is a space (so "clicky thing" matches no
+        verb), and the argument is the REST of the normalized utterance —
+        casefolded and punctuation-free, which is the space the atspi
+        resolver compares node names in. When two verbs could both match
+        ("focus" and "focus on"), the LONGEST phrase wins; equal lengths are
+        settled by map order, never by a guess.
+        """
+        key = normalize(text)
+        if not key:
+            return None
+        best: tuple[Command, str, int] | None = None
+        for cmd in self.commands:
+            if not cmd.args:
+                continue
+            for phrase in (cmd.say, *cmd.aliases):
+                if key == phrase:
+                    arg = ""
+                elif key.startswith(phrase + " "):
+                    arg = key[len(phrase) + 1:].strip()
+                else:
+                    continue
+                if best is None or len(phrase) > best[2]:
+                    best = (cmd, arg, len(phrase))
+        return (best[0], best[1]) if best else None
 
     def phrases(self) -> tuple[str, ...]:
         """Every matchable phrase of the map — each `say` plus its `also`
@@ -240,8 +291,15 @@ def _parse_entry(path: Path, index: int, entry: object) -> Command:
                              f"that normalizes to a non-empty phrase, got "
                              f"{raw_alias!r}")
         aliases.append(normalize(raw_alias))
+
+    # A verb entry is a routing decision, not a decoration: `args = "yes"`
+    # must not become true by accident (same rule as [ptt].live).
+    args = entry.get("args", False)
+    if not isinstance(args, bool):
+        raise ValueError(f"{where}: 'args' must be a boolean, got {args!r}")
     return Command(say=normalize(raw_say), raw=raw_say, action=action,
-                   target=target, in_=in_lower, aliases=tuple(aliases))
+                   target=target, in_=in_lower, aliases=tuple(aliases),
+                   args=args)
 
 
 def _reject_duplicates(path: Path, commands: tuple[Command, ...]) -> None:

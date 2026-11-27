@@ -121,7 +121,10 @@ threads = 4
 # kitty = "ctrl+shift+v"
 # xterm = "shift+insert"
 
-# Command map (HS-76.3): TOML of exact phrases -> keys/kde/launch actions.
+# Command map (HS-76.3): TOML of exact phrases -> keys/kde/launch/atspi
+# actions. An entry may add `args = true`: the phrase becomes a verb and the
+# rest of the utterance is its argument (`click save as`), still only after
+# the exact whole-utterance match missed.
 # Default grammar/commands.toml (relative paths resolve against the repo
 # root); an absent file = commands disabled, dictation only. The daemon
 # refuses to start if the map's bytes do not match grammar/SHA256SUMS —
@@ -151,6 +154,37 @@ threads = 4
 # session types default to xclip with a warning. With backend = "uinput"
 # the paste chord itself rides the virtual keyboard too, so the whole
 # dictation route works on Wayland.
+
+# Named activation (VS-24): `click <name>`, `focus on <name>` and
+# `what can I click` fire ONE element of the focused app's AT-SPI tree
+# instead of a chord. Needs an AT-SPI client on the interpreter's path:
+#   dnf install python3-pyatspi        (preferred)  or  python3-gobject
+# Startup writes org.a11y.Status IsEnabled=true once (at-spi2 <= 2.58 writes
+# nothing itself — bench/ATSPI-PROBE.md), and browsers must be STARTED AFTER
+# that write to register. An unusable lane is one startup line, never a
+# failing daemon. Read at startup; changing this table needs a restart.
+[atspi]
+# Master switch. false = the three commands report "atspi disabled in config"
+# and no IsEnabled write happens; everything else is untouched.
+# enabled = true
+
+# Words added to the destructive-name blocklist. The blocklist is checked
+# against the element name AND the action about to be fired, before any D-Bus
+# call: matched (word-bounded, case-insensitive) -> refused, loudly. The
+# built-in list already covers delete, remove, empty trash, trash, quit,
+# close, force, kill, format, shutdown, restart, log out, erase, clear,
+# discard, revert, cancel, empty. Entries must be valid regex words; a bad
+# one fails daemon startup rather than silently stopping the block.
+# extra_destructive = ["nuke", "wipe"]
+
+# Names people say -> names toolkits expose, merged over the built-ins
+# ("address bar" -> url bar / search and address bar / location entry /
+# address bar text, plus "url bar" and "location bar"). Keys and values are
+# normalized (casefolded, punctuation dropped), so spell freely; the resolver
+# tries the listed names in order.
+# [atspi.aliases]
+# "volume slider" = "volume"
+# "hamburger" = "application menu"
 
 # Debug capture (HS-76.8): off by default. When on (--debug or enabled),
 # every session writes under debug-captures/ (root override:

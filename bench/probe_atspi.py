@@ -29,8 +29,10 @@ EVENTS — this walk registers none, so thin/absent Qt rows here are expected
 until the §3 listener trigger. The walk does double as the Chromium tree wake
 (GetRelationSet/GetAttributes). Browsers also need the gate true at LAUNCH.
 
-Outputs: human matrix on stdout, a paste-ready markdown table, and with
---json an artifact for bench/results/ (evidence — commit it).
+Outputs: human matrix on stdout, a paste-ready markdown table, with
+--json an artifact for bench/results/ (evidence — commit it), and with
+--dump-nodes PATH the interactive nodes as JSONL — the input of
+bench/bench_atspi_resolve.py, which replays VS-24's name resolver offline.
 Findings writeup + the enablement experiments (IsEnabled A/B, lazy Qt bridge,
 Chromium wake sequence) live in bench/ATSPI-PROBE.md.
 """
@@ -327,6 +329,50 @@ def walk_app(be, app, cap, budget):
     return stats, menu_names, window_roles, vocab
 
 
+def dump_nodes(be, app, cap, budget, out):
+    """VS-24: write one JSONL line per interactive node of `app`
+    ({"app","name","role","actions","path"}) so bench/bench_atspi_resolve.py
+    can replay the name resolver offline. Iterative, read-only, same
+    cap/budget discipline as walk_app; `path` is the last three roles of the
+    breadcrumb, which is what the daemon prints in an ambiguity report."""
+    t0 = time.monotonic()
+    written = walked = 0
+    stack = [(app, "")]
+    while stack:
+        if walked >= cap or time.monotonic() - t0 > budget:
+            break
+        n, path = stack.pop()
+        try:
+            role = be.role(n)
+        except Exception:
+            continue
+        walked += 1
+        here = f"{path}/{role}" if path else role
+        if role in INTERACTIVE_ROLES:
+            try:
+                acts = [a for a in (be.actions(n) or ()) if a]
+            except Exception:
+                acts = []
+            out.write(json.dumps({
+                "app": be.name(app) or "",
+                "name": (be.name(n) or "").strip(),
+                "role": role,
+                "actions": acts,
+                "path": "/".join(here.split("/")[-3:]),
+            }, ensure_ascii=False) + "\n")
+            written += 1
+        try:
+            cc = be.child_count(n)
+        except Exception:
+            cc = 0
+        for i in range(cc):
+            try:
+                stack.append((be.child(n, i), here))
+            except Exception:
+                continue
+    return written, walked
+
+
 def pct(part, whole):
     return round(100.0 * part / whole) if whole else None
 
@@ -406,6 +452,10 @@ def main():
     ap.add_argument("--cap", type=int, default=3000, help="max nodes per app (default 3000)")
     ap.add_argument("--budget", type=float, default=20.0, help="max wall seconds per app (default 20)")
     ap.add_argument("--json", metavar="PATH", help="write the full matrix as JSON here")
+    ap.add_argument("--dump-nodes", metavar="PATH",
+                    help="ALSO write one JSONL line per interactive node "
+                         "({app,name,role,actions,path}) for the apps walked "
+                         "below — the input of bench/bench_atspi_resolve.py")
     ap.add_argument("--backend", choices=["auto", "pyatspi", "gi"], default="auto")
     ap.add_argument("--fire", nargs=2, metavar=("APP_RE", "NAME"),
                     help="EXPLICIT ACTION TEST: fire doAction on the single unique "
@@ -459,11 +509,15 @@ def main():
             f"{p['exe']}({p['pid']}){' +force-renderer-accessibility' if p['flag'] else ' NO-FLAG'}"
             for p in flagged))
 
+    dump = open(args.dump_nodes, "w", encoding="utf-8") if args.dump_nodes else None
     for a in apps:
         aname = be.name(a) or "<no name>"
         if not pat.search(aname):
             continue
         stats, menu_names, window_roles, vocab = walk_app(be, a, args.cap, args.budget)
+        if dump is not None:
+            written, _ = dump_nodes(be, a, args.cap, args.budget, dump)
+            print(f" dumped: {written} interactive nodes -> {args.dump_nodes}")
         warn = []
         if stats["interactive"] == 0:
             warn.append("ZERO actionable nodes — IsEnabled gate? (ATSPI-PROBE.md §1/§2) "
@@ -494,6 +548,10 @@ def main():
             print(f" node errors: {stats['errors']}")
         for w in warn:
             print(f" WARNING: {w}")
+
+    if dump is not None:
+        dump.close()
+        print(f"\nwrote the interactive-node dump to {args.dump_nodes}")
 
     if not rows:
         print(f"\nno bus apps matched /{args.app}/ — try --list-apps")

@@ -172,11 +172,16 @@ a stderr-only backend and there is nothing to click.
 - **Commands (HS-76.3):** every finished utterance is first matched against
   the command map (`grammar/commands.toml`, default on). The match is exact
   after normalization — the whole utterance must equal a mapped phrase, so a
-  dictated sentence can never fire a command. A hit runs the action instead
+  dictated sentence can never fire a command. The one exception (VS-24): an
+  entry marked `args = true` is a VERB, and the rest of the utterance is its
+  argument (`click save as`). Exact matches keep priority over verb prefixes,
+  so `press enter` is still the `enter` chord and never a click on something
+  called "enter". A hit runs the action instead
   of pasting: `keys` (xdotool, or the uinput virtual keyboard via
   `[delivery].backend` — the Wayland-ready door, see `voicectl.example.toml`),
   `kde` (kglobalaccel), `launch`
-  (`systemd-run --user`), with per-app target overrides by WM_CLASS. An
+  (`systemd-run --user`), `atspi` (the focused app's accessibility tree —
+  see the named-activation bullet), with per-app target overrides by WM_CLASS. An
   entry can add `also = ["refresh"]`: extra phrases (HS-77.5), each
   normalized and matched exactly like `say`, and the loader refuses any
   phrase a map entry already claims — `say` and `also` are one match space,
@@ -184,7 +189,7 @@ a stderr-only backend and there is nothing to click.
   refuses to start unless its bytes match `grammar/SHA256SUMS`, so every
   edit — aliases included — is reviewed like an outbox script and then
   blessed (`cd grammar && sha256sum commands.toml > SHA256SUMS`). Sample
-  map (40 commands, 51 phrases): page up/down (Konsole-aware) and the
+  map (43 commands, 56 phrases): page up/down (Konsole-aware) and the
   single-word arrows `left`/`right`/`up`/`down` plus `enter` with the aliases
   `hit enter`/`press enter` — `up`/`down` used to be the one-word aliases of
   the page commands and are the arrow keys themselves now (owner ruling
@@ -203,8 +208,37 @@ a stderr-only backend and there is nothing to click.
   `save`/`find`/`new tab`, tab switching `previous tab` with the alias
   `cycle tab` (Ctrl+Tab) / `next tab` (Ctrl+Shift+Tab) — owner-convention
   pair, the inverse of the browser default, ruled after field drills — and
-  `tab right`/`tab left` (Ctrl+Next/Ctrl+Prior), `show overview`, `lock`, and
-  `open console`. No map file = commands off.
+  `tab right`/`tab left` (Ctrl+Next/Ctrl+Prior), `show overview`, `lock`,
+  `open console`, and the three verb entries `click <name>`,
+  `focus on <name>` and `what can I click` (aliases `what can you click`,
+  `list clickable`). No map file = commands off.
+- **Named activation (VS-24):** `click ok`, `focus on url bar` and
+  `what can I click` work on the FOCUSED APP'S accessibility tree
+  (`src/voicectl/atspi.py`) instead of on keys: the name is resolved against
+  the app's interactive elements and that element's own action is fired, so
+  one phrase works in Qt, GTK and browser trees alike and the door is the
+  same under kwin_x11 and kwin_wayland (the tree is session-bus D-Bus).
+  Resolution is a deterministic ladder — exact name, exact normalized
+  (so `save as` finds `Save As…`), name-prefix, all-words-in-name, then
+  difflib at 0.8 — over one walk capped at 1500 nodes / 1.5 s, with
+  `[atspi].aliases` bridging what people say to what toolkits name
+  (`address bar` → `url bar` …). Exactly one element fires; several print
+  the candidates and fire nothing; none reports and says to ask
+  `what can I click`. Nothing fires without a name, `SetFocus` is never
+  chosen as a click, and the destructive-name blocklist (delete / remove /
+  empty trash / close / quit / force / kill / format / shutdown / restart /
+  log out / clear / revert / cancel …, extendable with
+  `[atspi].extra_destructive`) refuses both the element and the action
+  before any D-Bus call. Startup writes `org.a11y.Status IsEnabled=true`
+  once (required on this box's at-spi2 2.58.9 — `bench/ATSPI-PROBE.md`), and
+  a Chromium-family tree is poked once with `getAttributes` and re-walked.
+  Accepted tradeoff: dictation that STARTS with `click` is a command
+  ("click the link in the mail" tries to click "the link") — a wrong guess
+  fires nothing and is reported like any failed command, never pasted.
+  The spoken name is never logged (it is transcript content); the reports
+  quote the app's element names. Measure it offline with
+  `python3 bench/probe_atspi.py --dump-nodes /tmp/nodes.jsonl` (host) then
+  `.venv/bin/python bench/bench_atspi_resolve.py /tmp/nodes.jsonl`.
 - **Vosk command gate:** live sessions with a non-empty command map arm a
   second, routing-only decoder. Its grammar is the full command map (every
   `say` and `also` phrase + `[unk]`), it decodes each segment's ±0.5 s
@@ -215,7 +249,7 @@ a stderr-only backend and there is nothing to click.
   and any decode that matched nothing is dropped without ever being pasted.
   Single-word phrases (`down`, `up`, `back`, `forward`, `escape`, `home`,
   `end`, `enter`, `left`, `right`, `reload`, `refresh`, `play`, `pause`,
-  `cycle`, `mute`, `save`, `find`, `lock`) are strict — the decode must be
+  `cycle`, `mute`, `save`, `find`, `lock`, `click`) are strict — the decode must be
   that word alone (no `[unk]` neighbours, no fuzzy slack) from speech at
   most 1.3 s long:
   closed-grammar decodes attract single words out of full sentences (owner
@@ -223,6 +257,11 @@ a stderr-only backend and there is nothing to click.
   word decode also never fuzzy-fires through its own multi-word alias
   (`[unk] back [unk]` is a sentence, not `go back` at 0.727) — a phrase
   that IS a map word gets only its strict rule.
+  A verb entry (`args = true`) gains nothing from the gate and needs nothing
+  from it: `click ok` is not a map phrase, so the gate drops it and the full
+  transcription delivers the utterance to the router, which captures the
+  argument there. Only a bare "click" takes the fast lane (and answers with
+  "say it with a name").
   Multi-word neighbours keep the fuzzy slack, and two families are
   near-strings of each other: the ten `desktop <number>` phrases reach
   0.870 pairwise, and a clipped "volume down" that loses its last word
@@ -238,7 +277,7 @@ a stderr-only backend and there is nothing to click.
   2026-11-24, pinned by `tests/test_gate.py`). Vosk silently drops any
   grammar word outside its vocabulary, and such a phrase can then never
   fire: `bench/check_map_vocab.py` names the dead ones after every map
-  change. The live 51-phrase map checks 51/51; the only phrase that ever
+  change. The live 56-phrase map checks 56/56; the only phrase that ever
   died that way was `open konsole`, rephrased to `open console` (owner
   ruling). The
   daemon-side router stays the confirmation gate: only

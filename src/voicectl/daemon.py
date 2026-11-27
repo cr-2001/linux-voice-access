@@ -78,7 +78,7 @@ import numpy as np  # frame bytes -> DenoiseStage int16 arrays; denoise.py
                     # (imported below) is a numpy module anyway
 
 from . import executors
-from . import activation, identity, kwinscript
+from . import activation, atspi, identity, kwinscript
 from .capture import Recorder, next_wav, tmpfs_dir
 from .commandgate import UNK, CommandGate
 from .debuglog import DebugLog
@@ -1521,6 +1521,7 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
 
     def deliver(text: str) -> None:
         cmd = cmap.match(text)
+        arg: str | None = None    # the argument of an `args = true` command
         ov: bool | None = None
         app: str | None = None
         focus_read = False  # one query per utterance, guard and route alike
@@ -1552,6 +1553,17 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                       "declined, dictated to the search field instead",
                       file=sys.stderr)
                 cmd = None
+        if cmd is None:
+            # VS-24 argument capture: an `args = true` entry is a VERB, so
+            # "click save as" is a command whose argument is "save as". Only
+            # reachable after the exact match above missed, which is what
+            # keeps a static phrase on top ("press enter" stays the `enter`
+            # chord, never a click on something called "enter"). From here it
+            # is an ordinary command hit: the same loud-and-consumed failure
+            # route, never a paste of the utterance.
+            prefixed = cmap.match_prefixed(text)
+            if prefixed is not None:
+                cmd, arg = prefixed
         if cmd is None:
             # One overview probe per dictation (the console decline above
             # reuses its outcome); it and the focused window class land in
@@ -1606,8 +1618,13 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
         if not focus_read:  # the guard above already looked, once
             app = focused_window_class()
         target = resolve_target(cmd, app)
+        # The argument never reaches a log line or an event: it is transcript
+        # content (AGENTS.md #3), while cmd.raw/target are reviewed map
+        # config. What got fired is reported by the executor, in element
+        # names — the app's words, not the speaker's.
         try:
-            executors.run(cmd, app, backend=backend, keyboard=keyboard)
+            executors.run(cmd, app, backend=backend, keyboard=keyboard,
+                          arg=arg)
         except Exception as e:  # RuntimeError/ValueError from the executors
             dbg.event("deliver", route="command", cmd=cmd.raw, action=cmd.action,
                       target=target, app=app,
@@ -1874,6 +1891,28 @@ def run(args) -> int:
         # a daemon restart needs no separate refresh step.
         print(f"voicectl.daemon: identity: kwinscript {ident_status}",
               file=sys.stderr)
+    # Named activation (VS-24): one stateless AtspiHub for the process,
+    # installed as the singleton the `atspi` executor reads. Startup does two
+    # things and nothing else: write org.a11y.Status IsEnabled=true once (on
+    # this box's at-spi2 2.58.9 NOTHING else turns the accessibility trees on
+    # — bench/ATSPI-PROBE.md ruling 1, and browsers must launch after it) and
+    # report readiness once, so an unusable lane is one visible line instead
+    # of a failure per utterance. Constructing the hub imports no AT-SPI
+    # library and never raises; a missing client or a dead a11y bus costs the
+    # three named commands, never the daemon.
+    atspi_hub = atspi.AtspiHub(config_path=args.config)
+    executors.set_hub(atspi_hub)
+    try:
+        atspi_hub.ensure_enabled()
+    except Exception as e:  # the hub guards this itself; belt-and-braces
+        print(f"voicectl.daemon: atspi: enablement raised "
+              f"({e.__class__.__name__}: {e}) — named activation will report "
+              "this per command", file=sys.stderr)
+    atspi_ok, atspi_why = executors.available("atspi")
+    print("voicectl.daemon: atspi: named activation ready (click / focus on / "
+          "what can I click)" if atspi_ok
+          else f"voicectl.daemon: atspi: unavailable — {atspi_why}",
+          file=sys.stderr)
     # Debug capture (HS-76.8): off unless [debug].enabled or --debug. The
     # object always exists; disabled means every call site is a no-op and
     # no directory is ever created.
@@ -2408,6 +2447,9 @@ def main(argv: list[str] | None = None) -> int:
             commands_rescue_config(args.config)
         args.paste_keys, args.paste_keys_by_class = exec_paste_keys(args.config)
         args.delivery_backend = delivery_backend(args.config)
+        atspi.atspi_config(args.config)  # validate [atspi] — the hub reads
+        # the same table at startup; a typo'd blocklist entry exits 2 here,
+        # never silently stops blocking mid-session.
         args.command_map = load_map(exec_command_map_path(args.config))
         dbg_on, args.debug_chunk_s = debug_config(args.config)
         args.debug = args.debug or dbg_on

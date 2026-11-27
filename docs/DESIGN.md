@@ -102,6 +102,20 @@ Row = `phrase(s) -> executor -> args -> confirmation`. The map is the attack sur
 human-readable, versioned, reviewed like a script. Wake-prefix + mode announcements per
 EasySpeak's anti-injection pattern.
 
+Executors: `keys` (xdotool / uinput), `kde` (kglobalaccel), `launch`
+(systemd-run), `atspi` (VS-24 — the focused app's accessibility tree; `target`
+is the sub-command `click`/`focus`/`list`). `also = [...]` adds first-class
+phrases to one entry; `args = true` makes the phrase a verb and captures the
+rest of the utterance as its argument (`click save as` → `save as`). Exact
+whole-utterance matches keep priority over every verb prefix, so a static
+phrase is never swallowed by a verb; the loader still refuses a phrase claimed
+twice, and nothing is fuzzy at the routing layer. The `atspi` lane's safety
+net is inside the executor: one element fires or none does, and a destructive
+name (delete/close/quit/trash/…, `[atspi].extra_destructive` extends it) is
+refused before any D-Bus call — the "no destructive verbs" invariant holds
+without a typed-confirmation flow, because the dangerous names are not
+reachable at all.
+
 ## Safety invariants
 
 Transcripts: non-persistent, non-logged, non-networked. Mic muted outside sessions.
@@ -352,3 +366,18 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
  first walk; no `QT_ACCESSIBILITY` wrapper. VS-24 names-first GO, VS-8.2
  overlay needs generated labels + region scoping, list-row clicks go via
  the Selection interface.
+- 2026-11-28: VS-24 shipped — named activation on the accessibility bus:
+  `click <name>`, `focus on <name>`, `what can I click` (`action = "atspi"`,
+  `target` = click/focus/list) plus the grammar's first argument capture,
+  `args = true`: a verb entry routes on a phrase prefix AFTER the exact
+  match missed, so `press enter` stays the `enter` chord. New
+  `src/voicectl/atspi.py` holds the whole lane (duck-typed pyatspi/gi
+  backends copied from `bench/probe_atspi.py`, a 1500-node/1.5 s walk with
+  the Chromium `getAttributes` poke, the deterministic name ladder +
+  `[atspi].aliases`, the destructive-name blocklist, `IsEnabled` written at
+  startup, `[atspi]` config); the executor reports in element names and
+  never quotes the spoken argument. Proof: `tests/test_atspi.py` (112
+  headless checks on a fake node tree), `bench/probe_atspi.py
+  --dump-nodes` + `bench/bench_atspi_resolve.py` for the host replay.
+  Live-host proof (GTK/Qt/Firefox) is the owner's remaining step; the
+  Selection-interface list rows stay VS-25.

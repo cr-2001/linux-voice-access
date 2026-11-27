@@ -1,0 +1,892 @@
+"""atspi.py — named activation on the AT-SPI accessibility bus (VS-24).
+
+`click ok`, `focus on url bar` and `what can I click` are answered here.
+The daemon asks for the focused app's interactive elements, resolves the
+spoken name against them, and fires the element's OWN action — no chord, no
+per-app keymap, and the same door on kwin_x11 and kwin_wayland because the
+tree is session-bus D-Bus, not X (bench/ATSPI-PROBE.md).
+
+The AT-SPI client is a duck-typed pair of backends (pyatspi, then gi's
+Atspi) copied from the proven bench/probe_atspi.py: both expose the same
+accessors (name/role/child_count/child/actions/do_action/rect_ok/attributes)
+and both hide the camelCase-vs-snake_case traps of the two Fedora wrappers
+behind those accessors (probe_atspi.py:86-126 — the wrong spelling raised
+deep in every walk and looked exactly like a dead Qt bridge). The probe
+stays the measurement tool; this module is the runtime path.
+
+Headless purity: `gi` and `pyatspi` exist only on the host's system python,
+never in the dev venv, so they are imported INSIDE the backend constructors
+and nowhere else. Importing this module, constructing an AtspiHub and
+loading a fake tree needs no display, no bus and no native library —
+tests/tests/test_atspi.py drives the whole lane over an injected fake
+backend, exactly like tests/test_executors.py injects runner/finder.
+
+Safety: nothing fires unless the name resolved to exactly one element, and
+the destructive-name blocklist (the probe's DANGEROUS regex, extended with
+trash/shutdown/restart/kill/format/empty) refuses both the element name and
+the action name — DestructiveActionError, before any D-Bus call. `click`
+therefore cannot delete, close, quit or empty anything; the repo invariant
+"no destructive verbs" (DESIGN.md safety) holds on this lane too. Focus is
+not an activation and is not blocklisted.
+
+Enablement (bench/ATSPI-PROBE.md ruling 1, measured on at-spi2 2.58.9):
+nothing turns the tree on by itself here — the daemon WRITES
+org.a11y.Status IsEnabled=true once at startup and tolerates the failure
+visibly. Chromium-family trees additionally stay empty until something
+touches them, so a thin walk pokes each frame with getAttributes() and
+re-walks once (probe_atspi.py:29-30, results/atspi.md:30-33).
+"""
+from __future__ import annotations
+
+import importlib.util
+import os
+import re
+import subprocess
+import sys
+import time
+import tomllib
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from difflib import get_close_matches
+from pathlib import Path
+
+from .grammar import normalize
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# Roles that can be acted on. Same set the probe measured with
+# (bench/probe_atspi.py:45-51), so "interactive" means the same thing in the
+# probe matrix and in the runtime path.
+INTERACTIVE_ROLES = frozenset({
+    "push button", "toggle button", "check box", "radio button",
+    "menu", "menu item", "check menu item", "radio menu item",
+    "entry", "password text", "combo box", "list item", "table cell",
+    "link", "slider", "spin button", "page tab",
+    "column header", "row header",
+})
+
+# The blocklist: names that must never be fired by voice. Ported from
+# bench/probe_atspi.py:53-55 (the probe's --fire refusal) and extended with
+# the trash/power words VS-24 can reach in a file manager or a system
+# dialog. Word-bounded and case-insensitive, matched against the element
+# name AND the action name.
+_DANGEROUS_WORDS = (r"delete|remove|empty trash|trash|quit|close|force|kill|"
+                    r"format|shutdown|restart|log ?out|erase|clear|discard|"
+                    r"revert|cancel|empty")
+
+# Action names that are never an activation verb: SetFocus moves focus
+# without pressing anything, so `click` must not settle for it.
+_FOCUS_ACTIONS = ("setfocus", "focus")
+
+# Verb preference for choosing WHICH exposed action to fire, case-"insensitive.
+# Qt hands out Press/ShowMenu/Toggle/SetFocus, GTK "click", Gecko
+# press/jump/select/clickAncestor/switch (bench/results/atspi.md:38-40), so
+# the order is toolkit-tolerant: press before click, jump/select (a real
+# activation in Gecko) ahead of toggle, showmenu late because it opens a
+# menu instead of following the target, open last.
+ACTION_PREFERENCE = ("press", "click", "jump", "select", "toggle", "check",
+                     "showmenu", "open")
+
+# One utterance's tree walk. The probe walked 3000 nodes in 0.8 s
+# (bench/results/atspi.md), so 1500 nodes inside 1.5 s stays well under the
+# per-utterance budget of the worker thread while covering a konsole (645)
+# or a dolphin (up to 3000, truncated) window.
+WALK_CAP = 1500
+WALK_BUDGET_S = 1.5
+
+# Chromium's tree is built on demand: any GetAttributes call wakes it and it
+# needs ~0.5 s to fill in (bench/results/atspi.md:30-33). Poke + wait + one
+# re-walk, never a loop.
+THIN_TREE_NODES = 2
+WAKE_POKE_S = 1.0
+
+# The enablement write and its guard. 2.58.9 leaves IsEnabled false on KDE
+# unless a client writes it (ATSPI-PROBE.md §1/§2, ruling 1); busctl is in
+# every systemd image, and a failure is a logged line, never a dead daemon.
+_BUSCTL_TIMEOUT_S = 5.0
+_ENABLE_ARGV = ("busctl", "--user", "set-property", "org.a11y.Bus",
+                "/org/a11y/bus", "org.a11y.Status", "IsEnabled", "b", "true")
+
+# Built-in name aliases: what people call a widget vs the names toolkits
+# actually expose (bench/results/atspi-2026-11-27.json vocab). A config
+# [atspi].aliases table merges over these.
+BUILTIN_ALIASES: Mapping[str, tuple[str, ...]] = {
+    "address bar": ("url bar", "search and address bar", "location entry",
+                    "address bar text"),
+    "url bar": ("search and address bar", "location entry", "address bar"),
+    "location bar": ("url bar", "search and address bar", "location entry"),
+}
+
+# Words that name a ROLE: "click button ok" means filter to buttons.
+ROLE_WORDS = ("menu", "button", "checkbox", "tab", "link", "entry", "combo",
+              "slider", "item", "cell")
+
+CONFIG_DEFAULTS = {"enabled": True}
+
+_PACKAGES = "dnf install python3-pyatspi (or python3-gobject)"
+#: the two reasons named activation cannot work, phrased once
+DISABLED_REASON = "atspi disabled in config ([atspi].enabled = false)"
+NO_CLIENT_REASON = f"no AT-SPI client importable — {_PACKAGES}"
+
+
+@dataclass(slots=True)
+class UINode:
+    """One actionable element of a walked tree. Plain data on purpose: a
+    test builds these from a dict tree, and `node` is the opaque live
+    handle (None for a synthetic node, which cannot be activated)."""
+    name: str
+    role: str
+    actions: tuple[str, ...]
+    path: str                      # role breadcrumbs, last 3, for the report
+    node: object | None = None
+
+
+class DestructiveActionError(Exception):
+    """Refused to fire a destructive name. `.name` is the offending
+    element name; the message quotes both name and action."""
+
+    def __init__(self, name: str, detail: str = "") -> None:
+        super().__init__(f"refused to activate {name!r}"
+                         + (f" — {detail}" if detail else "")
+                         + " (destructive name, blocklist)")
+        self.name = name
+
+
+# ---------------------------------------------------------------------------
+# the AT-SPI backends (host-only imports, constructors only)
+
+class PyAtspiBackend:
+    """Preferred client: the pyatspi wrapper. query* raises NotImplementedError
+    when a node lacks the interface; every accessor stays defensive because
+    the tree can die mid-walk (app exits, D-Bus timeout)."""
+
+    id = "pyatspi"
+
+    def __init__(self) -> None:
+        import pyatspi  # host system python only
+        self._p = pyatspi
+
+    def desktop(self):
+        return self._p.Registry.getDesktop(0)
+
+    def name(self, n) -> str:
+        return n.name or ""
+
+    def role(self, n) -> str:
+        return n.getRoleName()
+
+    def child_count(self, n) -> int:
+        return n.childCount
+
+    def child(self, n, i):
+        # Fedora pyatspi exposes camelCase wrappers (getChildAtIndex); accept
+        # either spelling — the wrong one raises deep in every walk.
+        fn = getattr(n, "getChildAtIndex", None) or n.childAtIndex
+        return fn(i)
+
+    @staticmethod
+    def _act_count(ia) -> int:
+        n = getattr(ia, "nActions", None)
+        return n if n is not None else ia.get_n_actions()
+
+    @staticmethod
+    def _act_name(ia, i) -> str:
+        fn = getattr(ia, "getName", None) or ia.get_action_name
+        return fn(i) or ""
+
+    def actions(self, n) -> list[str] | None:
+        try:
+            ia = n.queryAction()
+        except NotImplementedError:
+            return None
+        except Exception:
+            return None
+        out = []
+        for i in range(self._act_count(ia)):
+            try:
+                out.append(self._act_name(ia, i))
+            except Exception:
+                out.append("")
+        return out
+
+    def do_action(self, n, idx: int):
+        ia = n.queryAction()
+        fn = getattr(ia, "doAction", None) or ia.do_action
+        return fn(idx)
+
+    def rect_ok(self, n) -> bool | None:
+        try:
+            ic = n.queryComponent()
+            x, y, w, h = ic.getExtents(self._p.DESKTOP_COORDS)
+        except NotImplementedError:
+            return None
+        except Exception:
+            return False
+        return w > 0 and h > 0 and abs(x) < 32768 and abs(y) < 32768
+
+    def attributes(self, n) -> list[str]:
+        """The Chromium tree wake (probe header: any GetAttributes call
+        builds the renderer tree). Never raises: the poke is best-effort."""
+        try:
+            fn = getattr(n, "getAttributes", None) or n.get_attributes
+            return list(fn() or [])
+        except Exception:
+            return []
+
+    def grab_focus(self, n) -> bool:
+        """Component.grabFocus, when the node exposes one."""
+        fn = getattr(n, "grabFocus", None) or getattr(n, "grab_focus", None)
+        if fn is None:
+            return False
+        try:
+            fn()
+            return True
+        except Exception:
+            return False
+
+
+class GiBackend:
+    """Fallback: GObject-introspection Atspi directly (what pyatspi wraps).
+    Interfaces come back as None when unsupported."""
+
+    id = "gi-Atspi"
+
+    def __init__(self) -> None:
+        import gi
+        gi.require_version("Atspi", "2.0")
+        from gi.repository import Atspi
+        Atspi.init()
+        self._a = Atspi
+
+    def desktop(self):
+        return self._a.get_desktop(0)
+
+    def name(self, n) -> str:
+        return n.get_name() or ""
+
+    def role(self, n) -> str:
+        return n.get_role_name()
+
+    def child_count(self, n) -> int:
+        return n.get_child_count()
+
+    def child(self, n, i):
+        return n.get_child_at_index(i)
+
+    def actions(self, n) -> list[str] | None:
+        ia = n.get_action_iface()
+        if ia is None:
+            return None
+        return [ia.get_action_name(i) or "" for i in range(ia.get_n_actions())]
+
+    def do_action(self, n, idx: int):
+        return n.get_action_iface().do_action(idx)
+
+    def rect_ok(self, n) -> bool | None:
+        ic = n.get_component_iface()
+        if ic is None:
+            return None
+        try:
+            r = ic.get_extents(self._a.CoordType.SCREEN)
+            if isinstance(r, tuple):      # GI out-arg style: (bool, Rect)
+                r = r[-1]
+            return (r.width > 0 and r.height > 0
+                    and abs(r.x) < 32768 and abs(r.y) < 32768)
+        except Exception:
+            return False
+
+    def attributes(self, n) -> list[str]:
+        try:
+            return list(n.get_attributes() or [])
+        except Exception:
+            return []
+
+    def grab_focus(self, n) -> bool:
+        try:
+            return bool(n.grab_focus())
+        except Exception:
+            return False
+
+
+_BACKEND_CLASSES = (PyAtspiBackend, GiBackend)
+#: module names whose presence means an AT-SPI client is importable
+CLIENT_MODULES = ("pyatspi", "gi")
+
+
+def make_backend(finder=importlib.util.find_spec) -> object | None:
+    """The first AT-SPI client that imports, or None when neither is
+    installed. `finder` is the headless seam: it answers "is this importable"
+    without executing the library."""
+    if not any(finder(name) for name in CLIENT_MODULES):
+        return None
+    for cls in _BACKEND_CLASSES:
+        try:
+            return cls()
+        except Exception as e:
+            _log(f"{cls.__name__} unavailable ({e.__class__.__name__}: {e})")
+    return None
+
+
+def backend_available(finder=importlib.util.find_spec) -> bool:
+    """Is any AT-SPI client importable on this interpreter? Probes, never
+    imports: readiness must not need a display or a bus."""
+    return any(finder(name) for name in CLIENT_MODULES)
+
+
+# ---------------------------------------------------------------------------
+# config: [atspi] (each module reads its own table, like ptt._ptt_table)
+
+@dataclass(slots=True)
+class AtspiConfig:
+    """The validated [atspi] table."""
+    enabled: bool = True
+    extra_destructive: tuple[str, ...] = ()
+    aliases: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+    def dangerous(self) -> re.Pattern[str]:
+        """The blocklist regex in force: the built-in words plus
+        `extra_destructive`, validated by `atspi_config` at load."""
+        return build_dangerous(self.extra_destructive)
+
+
+def _config_path(config_path: Path | None) -> Path:
+    """Config file for the [atspi] table, same search order as the other
+    tables (explicit --config, $VOICECTL_CONFIG, repo voicectl.toml)."""
+    if config_path is not None:
+        return config_path
+    env = os.environ.get("VOICECTL_CONFIG")
+    return Path(env) if env else _REPO_ROOT / "voicectl.toml"
+
+
+def _atspi_table(config_path: Path | None = None) -> dict:
+    cfg = _config_path(config_path)
+    if not cfg.is_file():
+        return {}
+    with cfg.open("rb") as fh:
+        return tomllib.load(fh).get("atspi", {})
+
+
+def atspi_config(config_path: Path | None = None) -> AtspiConfig:
+    """[atspi] validated: `enabled` a boolean (default true),
+    `extra_destructive` a list of non-empty words (appended to the blocklist;
+    a word that is not a valid regex raises), `aliases` a table
+    alias = ["canonical", ...] merged over BUILTIN_ALIASES. Strict types, the
+    same rule as every other table: a boolean is not a guess and a typo'd
+    blocklist must not quietly stop blocking."""
+    table = _atspi_table(config_path)
+    enabled = table.get("enabled", CONFIG_DEFAULTS["enabled"])
+    if not isinstance(enabled, bool):
+        raise ValueError(f"[atspi].enabled {enabled!r} is not a boolean")
+    extra_raw = table.get("extra_destructive", [])
+    if not isinstance(extra_raw, list):
+        raise ValueError("[atspi].extra_destructive must be an array of "
+                         "strings (words to refuse)")
+    extra: list[str] = []
+    for word in extra_raw:
+        if not isinstance(word, str) or not word.strip():
+            raise ValueError("[atspi].extra_destructive entries must be "
+                             f"non-empty strings, got {word!r}")
+        extra.append(word.strip())
+    try:
+        build_dangerous(extra)
+    except re.error as e:
+        raise ValueError(f"[atspi].extra_destructive is not a usable "
+                         f"blocklist: {e}") from e
+    aliases = _aliases(table.get("aliases", {}))
+    return AtspiConfig(enabled=enabled, extra_destructive=tuple(extra),
+                       aliases=aliases)
+
+
+def _aliases(raw: object) -> dict[str, tuple[str, ...]]:
+    """[atspi].aliases validated and merged over the built-ins: the table
+    maps what people SAY to the name(s) toolkits expose. Keys and values are
+    normalized here, so lookups never re-fold."""
+    if not isinstance(raw, dict):
+        raise ValueError('[atspi].aliases must be a table of '
+                         'alias = ["name", ...] entries')
+    out: dict[str, tuple[str, ...]] = {
+        normalize(k): tuple(v) for k, v in BUILTIN_ALIASES.items()}
+    for key, value in raw.items():
+        values = [value] if isinstance(value, str) else value
+        if not isinstance(values, list) or not values:
+            raise ValueError(f"[atspi].aliases.{key} must be a string or a "
+                             "non-empty array of strings")
+        names = []
+        for name in values:
+            if not isinstance(name, str) or not normalize(name):
+                raise ValueError(f"[atspi].aliases.{key} entries must be "
+                                 f"strings, got {name!r}")
+            norm = normalize(name)
+            if norm not in names:
+                names.append(norm)
+        out[normalize(str(key))] = tuple(names)
+    return out
+
+
+def build_dangerous(extra: Sequence[str] = ()) -> re.Pattern[str] | None:
+    """The destructive-name blocklist: the probe's word list plus `extra`
+    (config), word-bounded and case-insensitive. Raises re.error for a bad
+    pattern so the config loader can name the key."""
+    words = _DANGEROUS_WORDS
+    if extra:
+        words += "|" + "|".join(extra)
+    return re.compile(rf"(?i)\b({words})\b")
+
+
+def readiness(config_path: Path | None = None,
+              finder=importlib.util.find_spec) -> tuple[bool, str]:
+    """(ok, why_not) for the named-activation lane at startup: config says
+    enabled AND an AT-SPI client is importable. Probes imports, never does
+    one, so this runs headless; a broken [atspi] table is a (False, reason)
+    here and a startup exit 2 when the daemon reads the same table itself."""
+    try:
+        cfg = atspi_config(config_path)
+    except ValueError as e:
+        return False, str(e)
+    if not cfg.enabled:
+        return False, DISABLED_REASON
+    if not backend_available(finder):
+        return False, NO_CLIENT_REASON
+    return True, ""
+
+
+# ---------------------------------------------------------------------------
+# resolution
+
+def _role_filter(query: str) -> tuple[str, tuple[str, ...]]:
+    """(query minus the role words, allowed AT-SPI roles) — "click button
+    ok" means a button named ok, "click ok" means anything named ok. A query
+    with no role word is unfiltered.
+
+    The filter PREFERS the right role, it never vetoes a name: resolve()
+    retries the unfiltered pool when the filtered one has no answer, because
+    "tab"/"item"/"menu" are ordinary words inside real widget names ("New Tab"
+    is a push button, not a page tab)."""
+    words = query.split()
+    hits: list[str] = []
+    rest: list[str] = []
+    for word in words:
+        if word in ROLE_WORDS:
+            hits.append(word)
+        else:
+            rest.append(word)
+    if not hits:
+        return query, ()
+    allowed: list[str] = []
+    for word in dict.fromkeys(hits):
+        if word == "button":
+            allowed += ["push button", "toggle button"]
+        elif word == "checkbox":
+            allowed += ["check box", "check menu item"]
+        elif word == "menu":
+            allowed += ["menu", "menu bar", "menu item"]
+        elif word == "tab":
+            allowed += ["page tab"]
+        elif word == "link":
+            allowed += ["link"]
+        elif word == "entry":
+            allowed += ["entry", "password text"]
+        elif word == "combo":
+            allowed += ["combo box"]
+        elif word == "slider":
+            allowed += ["slider"]
+        else:                                  # item / cell
+            allowed += ["list item", "table cell", "menu item"]
+    return " ".join(rest), tuple(dict.fromkeys(allowed))
+
+
+def resolve(nodes: Sequence[UINode], query: str,
+            aliases: Mapping[str, Sequence[str]] = {}) -> list[UINode]:
+    """Rank `nodes` for the spoken `query`; best first, [] for no match.
+
+    Deterministic ladder, first non-empty rung wins (no scores, no
+    thresholds except the last rung's): 1 exact name; 2 exact after
+    normalize() (so "save as" finds `Save As…` — the ellipsis is
+    punctuation and normalize drops it); 3 name starts with the query; 4
+    every query word appears in the name, any order ("new tab" matches
+    "Tab New" and "New Tab (Ctrl+T)"); 5 difflib close matches at 0.8, the
+    only rung with slack and the reason the ladder is ordered at all.
+
+    Role words are peeled off first and filter the candidate pool instead of
+    the name ("menu file" will not answer with a button named "File", and
+    "button" alone means every button). Aliases come next: a query that is an
+    alias (role words already stripped) tries each canonical name through the
+    ladder, and the first canonical name that answers decides ("address bar"
+    -> "url bar" ...). Identical name+role pairs are de-duplicated,
+    keeping the first (the shallowest) path: the same toolbar in six app
+    windows must not read as six candidates.
+    """
+    key = normalize(query)
+    if not key:
+        return []
+    role_query, roles = _role_filter(key)
+    base = role_query or key
+    filtered = [n for n in nodes if not roles or n.role in roles]
+    if not role_query:
+        # The query named a role and nothing else ("button"): the role filter
+        # IS the answer — every button, deduplicated, and the caller decides
+        # whether that is one element or an ambiguity report.
+        return _dedupe(filtered)
+    queries = [base]
+    for probe in dict.fromkeys((base, key)):
+        for alias, names in (aliases or {}).items():
+            if normalize(alias) == probe:
+                queries += [normalize(c) for c in names]
+    for q in dict.fromkeys(queries):
+        # Role-filtered first; the full pool second, so a role word that is
+        # really part of the name ("new tab") still resolves.
+        pools = [filtered]
+        if roles and len(filtered) != len(nodes):
+            pools.append(list(nodes))
+        for pool in pools:
+            rung = _ladder(pool, q)
+            if rung:
+                return _dedupe(rung)
+    return []
+
+
+def _ladder(pool: Sequence[UINode], key: str) -> list[UINode]:
+    named = [(n, normalize(n.name)) for n in pool]
+    if not named:
+        return []
+    exact_name = [n for n in pool if n.name == key]
+    if exact_name:
+        return exact_name
+    exact = [n for n, nk in named if nk == key]
+    if exact:
+        return exact
+    prefix = [n for n, nk in named if nk.startswith(key)]
+    if prefix:
+        return prefix
+    words = key.split()
+    tokens = [n for n, nk in named if all(w in nk.split() for w in words)]
+    if tokens:
+        return tokens
+    close = set(get_close_matches(key, [nk for _, nk in named], n=len(named),
+                                  cutoff=0.8))
+    return [n for n, nk in named if nk in close]
+
+
+def _dedupe(nodes: Sequence[UINode]) -> list[UINode]:
+    out: list[UINode] = []
+    seen: set[tuple[str, str]] = set()
+    for n in nodes:
+        ident = (normalize(n.name), n.role)
+        if ident in seen:
+            continue
+        seen.add(ident)
+        out.append(n)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# the hub
+
+class AtspiHub:
+    """One AT-SPI connection, walked per utterance. Stateless between calls
+    on purpose: no cache to stale out when a window closes, no thread, so
+    startup can hand it to executors and never tear it down.
+
+    `backend` is the injected-seam parameter (a fake node-tree backend in
+    tests); with None the real client is built on first use, so merely
+    constructing the hub never imports gi/pyatspi. `sleeper` and `runner`
+    are the headless seams for the Chromium wake wait and the enablement
+    write."""
+
+    def __init__(self, backend=None, *, config_path: Path | None = None,
+                 runner=subprocess.run, sleeper=time.sleep,
+                 cap: int = WALK_CAP, budget_s: float = WALK_BUDGET_S) -> None:
+        self._backend = backend
+        self._tried = backend is not None
+        self._client_reason = ""
+        self._runner = runner
+        self._sleeper = sleeper
+        self._cap = cap
+        self._budget_s = budget_s
+        try:
+            self._config = atspi_config(config_path)
+        except ValueError as e:
+            # A bad [atspi] table is a startup error for the daemon (it
+            # prints and exits 2); a hub built without that check — or a
+            # table that broke since — must still answer honestly.
+            _log(f"config ignored ({e}) — using defaults")
+            self._config = AtspiConfig()
+
+    # -- readiness ---------------------------------------------------------
+    def backend(self) -> object | None:
+        """The live client, built once on demand; None when this interpreter
+        has no AT-SPI client at all (`reason` says so)."""
+        if not self._tried:
+            self._tried = True
+            self._backend = make_backend()
+            if self._backend is None:
+                self._client_reason = (f"no AT-SPI client importable — "
+                                       f"{_PACKAGES}")
+        return self._backend
+
+    @property
+    def reason(self) -> str:
+        """Why the hub cannot activate anything ("" when it can)."""
+        if not self._config.enabled:
+            return DISABLED_REASON
+        if self.backend() is None:
+            return self._client_reason or NO_CLIENT_REASON
+        return ""
+
+    def ensure_enabled(self) -> None:
+        """Write org.a11y.Status IsEnabled=true (ATSPI-PROBE.md ruling 1:
+        this box's at-spi2 2.58.9 leaves it false on KDE, and a false gate
+        means every app's tree is empty). Idempotent, once at startup, and
+        failure is ONE visible line — a missing bus or busctl must not stop
+        the daemon, which still has dictation and every key command."""
+        if not self._config.enabled:
+            _log("atspi disabled in config — IsEnabled not written")
+            return
+        try:
+            proc = self._runner(list(_ENABLE_ARGV),
+                                timeout=_BUSCTL_TIMEOUT_S,
+                                capture_output=True)
+        except Exception as e:
+            _log(f"could not enable the accessibility bus ({e.__class__.__name__}: "
+                 f"{e}) — named activation will report this")
+            return
+        if proc.returncode != 0:
+            detail = (proc.stderr or b"").decode("utf-8", "replace").strip()
+            _log(f"could not enable the accessibility bus (busctl exited "
+                 f"{proc.returncode}" + (f": {detail[:160]}" if detail else "")
+                 + ") — named activation will report this")
+
+    # -- the tree ----------------------------------------------------------
+    def interactive(self, app_name: str | None) -> list[UINode]:
+        """Every actionable element of the focused app, in walk order.
+
+        `app_name` is the lower-cased identity from focused_window_class();
+        it is matched against the AT-SPI application names case-insensitively
+        in both directions of containment, because the bus names are the
+        toolkit's own ("konsole", "Dolphin", "Firefox") and the identity may
+        be the reverse-DNS form (org.kde.konsole -> konsole). Several bus
+        apps share one name (one row per window: the probe saw six
+        dolphins), so all of them are walked under ONE shared node cap and
+        wall-clock budget, and identical name+role elements are de-duplicated
+        later in resolve().
+
+        An application node with no children is a ghost — the bus keeps
+        entries for apps that registered and never built a tree — and
+        contributes nothing. A tree that is thin but present gets the
+        Chromium poke (attributes() on each frame, one wait, one re-walk).
+        """
+        be = self.backend()
+        if be is None:
+            return []
+        try:
+            desktop = be.desktop()
+            count = be.child_count(desktop)
+        except Exception as e:
+            _log(f"desktop unreadable ({e.__class__.__name__}: {e})")
+            return []
+        wanted = _app_keys(app_name)
+        deadline = time.monotonic() + self._budget_s
+        cap = self._cap
+        out: list[UINode] = []
+        for i in range(count):
+            try:
+                app = be.child(desktop, i)
+                name = be.name(app)
+                if not _app_matches(wanted, name):
+                    continue
+                if be.child_count(app) == 0:      # ghost app: nothing to do
+                    continue
+                nodes, walked = self._collect(be, app, cap, deadline)
+                if walked <= THIN_TREE_NODES:
+                    # Chromium/Electron: the tree exists but is empty until
+                    # poked (bench/results/atspi.md:30-33). Once, never twice.
+                    # The re-walk gets a FRESH budget: the wait is already
+                    # ~1 s, and a poke whose re-walk is starved by the
+                    # deadline it did not spend would be a poke for nothing.
+                    # Bound per utterance: one walk + one wait + one walk.
+                    self._poke(be, app)
+                    self._sleeper(WAKE_POKE_S)
+                    nodes2, _ = self._collect(
+                        be, app, cap, time.monotonic() + self._budget_s)
+                    nodes = nodes2
+                out += nodes
+                cap = max(0, cap - walked)
+            except Exception as e:
+                _log(f"app {i} unreadable ({e.__class__.__name__}: {e})")
+                continue
+            if cap == 0 or time.monotonic() >= deadline:
+                break
+        return out
+
+    def _collect(self, be, app, cap: int, deadline: float
+                 ) -> tuple[list[UINode], int]:
+        """Iterative walk of one app subtree (no recursion, so a 3000-node
+        tree never touches the stack). Read-only: nothing is fired here."""
+        nodes: list[UINode] = []
+        walked = 0
+        stack: list[tuple[object, str]] = [(app, "")]
+        while stack:
+            if walked >= cap or time.monotonic() >= deadline:
+                break
+            n, path = stack.pop()
+            try:
+                role = be.role(n)
+            except Exception:
+                continue
+            walked += 1
+            here = f"{path}/{role}" if path else role
+            if role in INTERACTIVE_ROLES:
+                actions = tuple(a for a in (be.actions(n) or ()) if a)
+                name = (be.name(n) or "").strip()
+                if name or actions:
+                    nodes.append(UINode(name=name, role=role,
+                                        actions=actions,
+                                        path="/".join(here.split("/")[-3:]),
+                                        node=n))
+            try:
+                children = be.child_count(n)
+            except Exception:
+                children = 0
+            for i in range(children):
+                try:
+                    stack.append((be.child(n, i), here))
+                except Exception:
+                    continue
+        return nodes, walked
+
+    def _poke(self, be, app) -> None:
+        """GetAttributes on each of the app's frames: the call Chromium
+        listens for. Best-effort by construction — attributes() swallows."""
+        try:
+            for i in range(be.child_count(app)):
+                be.attributes(be.child(app, i))
+        except Exception:
+            pass
+
+    # -- activation --------------------------------------------------------
+    def activate(self, node: UINode, verb: str | None = None) -> str:
+        """Fire node's own action; returns the action name fired.
+
+        Refuses FIRST on the element name, then on the action names: the
+        blocklist decides which action to fire among the SAFE ones, so a
+        node offering ["Delete", "Press"] gets Press, and a node whose only
+        action is destructive raises DestructiveActionError without a D-Bus
+        call. Which action, in order: the caller's verb hint (case-"insensitive
+        exact match), the toolkit-tolerant ACTION_PREFERENCE order, then the
+        first safe action — SetFocus is never an activation verb.
+        """
+        if node.node is None:
+            raise RuntimeError(f"{node.name!r} is not a live tree node")
+        be = self.backend()
+        if be is None:
+            raise RuntimeError(f"atspi: {self.reason or 'no client'}")
+        danger = self.dangerous()
+        if danger.search(node.name or ""):
+            raise DestructiveActionError(node.name or "<unnamed>")
+        names = [a for a in node.actions if a.strip()]
+        if not names:
+            raise RuntimeError(f"atspi: {node.name!r} ({node.role}) exposes "
+                               "no action to fire")
+        safe = [a for a in names if not danger.search(a)]
+        if not safe:
+            raise DestructiveActionError(node.name or "<unnamed>",
+                                         f"only actions {', '.join(names)}")
+        chosen = _choose_action(safe, verb)
+        index = node.actions.index(chosen)
+        try:
+            be.do_action(node.node, index)
+        except Exception as e:
+            raise RuntimeError(f"atspi: do_action({chosen!r}) on "
+                               f"{node.name!r} raised {e.__class__.__name__}: "
+                               f"{e}") from e
+        return chosen
+
+    def dangerous(self) -> re.Pattern[str]:
+        return self._config.dangerous()
+
+    def focus(self, node: UINode) -> bool:
+        """Move the toolkit's focus to `node`: the SetFocus action when the
+        node exposes one, otherwise Component.grabFocus. False means this
+        widget cannot be focused by name — reported, never guessed at."""
+        be = self.backend()
+        if be is None or node.node is None:
+            return False
+        for index, name in enumerate(node.actions):
+            if name.strip().lower() in _FOCUS_ACTIONS:
+                try:
+                    be.do_action(node.node, index)
+                    return True
+                except Exception:
+                    return False
+        try:
+            return bool(be.grab_focus(node.node))
+        except Exception:
+            return False
+
+    # -- reporting ---------------------------------------------------------
+    @property
+    def aliases(self) -> Mapping[str, tuple[str, ...]]:
+        """Name aliases in force ([atspi].aliases over the built-ins), for
+        the caller that runs `resolve`."""
+        return self._config.aliases
+
+    def describe(self, nodes: Sequence[UINode],
+                 limit: int = 15) -> tuple[list[str], int]:
+        """(`report lines`, `total`) for `what can I click`: deduplicated by
+        name+role, first path kept, lines capped at `limit` — a 1500-node
+        tree is not a dictation target, and the point is to show what naming
+        would work. The total is the full deduplicated count, so the caller
+        can say honestly how much was left out."""
+        every = _dedupe(nodes)
+        lines = []
+        for i, n in enumerate(every[:limit], 1):
+            label = n.name or "<unnamed>"
+            lines.append(f"{i}) {label} ({n.role}) {n.path}")
+        return lines, len(every)
+
+
+def _choose_action(safe: Sequence[str], verb: str | None) -> str:
+    """Which action to fire, case-insensitively; ACTION_PREFERENCE order,
+    then the first remaining safe action."""
+    lower = {a.lower(): a for a in safe}
+    if verb:
+        hit = lower.get(normalize(verb))
+        if hit:
+            return hit
+    for want in ACTION_PREFERENCE:
+        if want in lower:
+            return lower[want]
+    return safe[0]
+
+
+def _app_keys(app_name: str | None) -> tuple[str, ...]:
+    """The names an AT-SPI application node may answer to for this identity:
+    the identity as given, and its reverse-DNS short name (identity.short_name
+    — `org.kde.konsole` and `org.mozilla.firefox` arrive that way on
+    Wayland). The import of identity is lazy for the same reason gi is: it
+    pulls the bus module, and atspi must stay import-pure."""
+    name = (app_name or "").strip().lower()
+    if not name:
+        return ()
+    from . import identity
+    short = identity.short_name(name)
+    return tuple(dict.fromkeys([name, short]))
+
+
+def _app_matches(wanted: Sequence[str], node_name: str) -> bool:
+    """App name vs bus name: equal, or either containing the other. Loose on
+    purpose — the bus carries "Firefox", "Dolphin" and toolkit-version
+    suffixes, and a wrong app can still only ever be reported or refused by
+    the blocklist. An unnamed identity matches nothing (no guessing)."""
+    have = normalize(node_name)
+    if not have:
+        return False
+    for want in wanted:
+        key = normalize(want)
+        if key and (key == have or key in have or have in key):
+            return True
+    return False
+
+
+def _log(msg: str) -> None:
+    print(f"voicectl.atspi: {msg}", file=sys.stderr)
