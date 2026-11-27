@@ -4,7 +4,7 @@ title: Activate named UI elements by voice ('click <name>') via AT-SPI
 status: In Progress
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-27T06:59:00Z'
+updated_date: '2026-11-27T07:44:00Z'
 labels:
   - from-HS-172
 milestone: m-5
@@ -40,4 +40,6 @@ decision-10 evidence (bench/results/atspi.md): names-first GO — Qt named 94-10
 UX gap owner raised 2026-11-28: users cannot see accessible names (URL bar case). Mitigations in scope: built-in alias table (address bar -> URL/Location bar per toolkit) + 'what can I click' list-names command reading the same resolver. Discoverability is a first-class feature of VS-24, not an afterthought.
 
 2026-11-28 implemented (code committed 2b78da0): prefix-args grammar, atspi.py, 112 headless checks green. Awaiting owner live-host acceptance (AC: GTK/Qt/Firefox press + bench artifact) before Done.
+
+GTK evidence 2026-11-28 (host): GTK3 menu items expose no Action/Selection (see bug card) — GTK acceptance lane = action-bearing widgets (e.g. Transmission toggles). Window-preference was silently degraded to walk-all during the first host run due to the queryState/getStates bug (fixed a0653253d6) — re-test the ambiguous-tab cases after restart.
 <!-- SECTION:NOTES:END -->
