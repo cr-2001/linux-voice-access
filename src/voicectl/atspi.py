@@ -94,6 +94,30 @@ ACTION_PREFERENCE = ("press", "click", "jump", "select", "toggle", "check",
 WALK_CAP = 1500
 WALK_BUDGET_S = 1.5
 
+# A browser window is a different animal: the document is thousands of nodes
+# and the chrome the speaker aims at (tab strip, nav bar) is a small branch in
+# front of it. Measured on the host through the debug capture
+# (debug-captures/session-20261127T170359): a Firefox walk used its whole
+# 1500-node budget in 255-300 ms, came back truncated, and every one of its
+# 577 elements was web content — no chrome at all. The probe's matrix
+# (bench/results/atspi-2026-11-27-part2.txt) walked 3000 nodes in 517 ms, so
+# 6000 nodes costs about 1.0-1.2 s: enough for the whole chrome branch plus the
+# article's top, inside a 3.0 s ceiling that still leaves room for a slow bus.
+_CAP_DOCUMENT = 6000
+_BUDGET_DOCUMENT = 3.0
+
+# A window showing a document. AT-SPI names the role after the content kind —
+# "document web" (Firefox), "document frame" (Epiphany), "document
+# spreadsheet" (LibreOffice) — so it is matched as a prefix, and the first
+# document seen settles the walk allowance for that window.
+DOCUMENT_ROLE = "document"
+#: how far the pre-walk hunt for a document reaches: the app's first few
+#: windows, each of those windows' first few children (a Gecko frame holds its
+#: toolbars and the document side by side, a WebKit one nests it one level in,
+#: and both are answered within these bounds at ~20 extra role reads)
+_DOCUMENT_SCAN_WINDOWS = 8
+_DOCUMENT_SCAN_CHILDREN = 16
+
 # Chromium's tree is built on demand: any GetAttributes call wakes it and it
 # needs ~0.5 s to fill in (bench/results/atspi.md:30-33). Poke + wait + one
 # re-walk, never a loop.
@@ -122,6 +146,13 @@ BUILTIN_ALIASES: Mapping[str, tuple[str, ...]] = {
                     "address bar text"),
     "url bar": ("search and address bar", "location entry", "address bar"),
     "location bar": ("url bar", "search and address bar", "location entry"),
+    # Firefox 140's app menu is the "Open menu" button in the nav bar. The
+    # name is UNVERIFIED on the host (no capture has reached browser chrome
+    # yet — see the walk-order fix), and a dead alias costs nothing: it is
+    # tried through the ladder and simply answers nothing if absent.
+    "hamburger": ("open menu",),
+    "hamburger menu": ("open menu",),
+    "app menu": ("open menu",),
 }
 
 # Words that name a ROLE: "click button ok" means filter to buttons.
@@ -834,6 +865,16 @@ class AtspiHub:
         under ONE shared cap and budget — it still never picks a window
         silently.
 
+        Within a window the walk follows the toolkit's own child order, which
+        is the order a sighted user scans: a browser's tab strip and nav bar
+        come before the page. A window whose tree holds a document
+        (`_has_document`) is walked under the larger document allowance —
+        `_CAP_DOCUMENT` nodes inside `_BUDGET_DOCUMENT` — because that is the
+        only way the chrome in front of a 3000-node page and the top of the
+        page can both be in the pool; every other window keeps
+        `WALK_CAP`/`budget_s`. `truncated` in the trace says honestly when
+        either limit stopped the walk with nodes left unvisited.
+
         An application node with no children is a ghost — the bus keeps
         entries for apps that registered and never built a tree — and
         contributes nothing. A tree that is thin but present gets the
@@ -907,9 +948,20 @@ class AtspiHub:
         truncated = False
         picked_frame = ""
         for app in chosen:
+            # How big this window's walk may be: a document window needs room
+            # for the content behind the chrome (_CAP_DOCUMENT), anything else
+            # shares the one small per-utterance budget. Decided by a bounded
+            # pre-hunt, not by walking and running out.
+            document = self._has_document(be, app)
+            cap_app = max(cap, _CAP_DOCUMENT) if document else cap
+            budget_s = _BUDGET_DOCUMENT if document else self._budget_s
+            # A document window starts its own clock (it is allowed longer);
+            # any other window keeps the one shared per-utterance deadline.
+            deadline_app = (time.monotonic() + budget_s if document
+                            else deadline)
             try:
                 nodes, walked, cut, frame = self._collect(
-                    be, app, cap, deadline, states=trace is not None)
+                    be, app, cap_app, deadline_app, states=trace is not None)
                 picked_frame = picked_frame or frame
                 if walked <= THIN_TREE_NODES:
                     # Chromium/Electron: the tree exists but is empty until
@@ -921,7 +973,7 @@ class AtspiHub:
                     self._poke(be, app)
                     self._sleeper(WAKE_POKE_S)
                     nodes2, _, cut2, frame2 = self._collect(
-                        be, app, cap, time.monotonic() + self._budget_s,
+                        be, app, cap_app, time.monotonic() + budget_s,
                         states=trace is not None)
                     nodes, cut = nodes2, cut or cut2
                     picked_frame = picked_frame or frame2
@@ -932,7 +984,9 @@ class AtspiHub:
             except Exception as e:
                 _log(f"app unreadable ({e.__class__.__name__}: {e})")
                 continue
-            if cap == 0 or time.monotonic() >= deadline:
+            if len(chosen) > 1 and (cap == 0 or time.monotonic() >= deadline):
+                # Only honest with more than one window to walk: with one
+                # window there is nothing left, whatever the counter says.
                 truncated = True          # more same-named windows left
                 break
         if trace is not None:
@@ -955,14 +1009,20 @@ class AtspiHub:
         """Iterative walk of one app subtree (no recursion, so a 3000-node
         tree never touches the stack). Read-only: nothing is fired here.
 
-        Returns `(nodes, walked, truncated, frame)`. The app's own children
-        are its windows: an active/focused one is pushed so it is walked
-        FIRST, and every element carries that window's descriptor
-        `frame` = "title|active,showing" — in the breadcrumb (`frame:Dolphin`)
-        so a report says WHERE an element lives, and on the node itself for
-        the debug dump. `truncated` means nodes were still unvisited when the
-        cap or the deadline stopped the walk. `states` adds one state query
-        per element and is set only by a traced walk."""
+        Returns `(nodes, walked, truncated, frame)`. Children are visited in
+        their own index order — the stack is LIFO, so they are pushed in
+        reverse — which is the order a sighted user scans a window: a browser
+        frame lists its tab strip and nav bar before the web document, and a
+        capped walk that visits them backwards spends its whole budget on the
+        document and never offers the chrome (host capture
+        session-20261127T170359). The only reordering is at the top: the app's
+        children are its windows, and an active/focused one is visited first.
+        Every element carries its window's descriptor `frame` =
+        "title|active,showing" — in the breadcrumb (`frame:Dolphin`) so a
+        report says WHERE an element lives, and on the node itself for the
+        debug dump. `truncated` means nodes were still unvisited when the cap
+        or the deadline stopped the walk. `states` adds one state query per
+        element and is set only by a traced walk."""
         nodes: list[UINode] = []
         walked = 0
         truncated = False
@@ -1006,26 +1066,59 @@ class AtspiHub:
             except Exception:
                 children = 0
             if path == "" and children:      # the app's windows: active first
-                ranked = []
+                windows = []
                 for i in range(children):
                     try:
                         window = be.child(n, i)
                         win_states = _states(be, window)
                         title = (be.name(window) or "").strip()[:48]
-                        ranked.append((window, win_states,
-                                       f"{title}|{','.join(sorted(win_states))}"))
+                        windows.append((window, win_states,
+                                        f"{title}|{','.join(sorted(win_states))}"))
                     except Exception:
                         continue
-                ranked.sort(key=lambda row: bool(row[1] & ACTIVE_STATES))
-                for window, _, descriptor in ranked:   # LIFO: weakest pushed 1st
+                # Active windows first; inside each group, child-index order.
+                order = sorted(windows,
+                               key=lambda row: not (row[1] & ACTIVE_STATES))
+                for window, _, descriptor in reversed(order):
                     stack.append((window, here, descriptor))
                 continue
-            for i in range(children):
+            # Push in REVERSE index order: the stack is LIFO, so popping
+            # reproduces the toolkit's own child order. That order is the
+            # sighted user's scan — a browser frame lists its tab strip and
+            # nav bar before the web document — and with a capped walk it is
+            # the difference between reaching the chrome and reading nothing
+            # but the article (host capture session-20261127T170359 walked the
+            # children backwards and its whole budget went to web content).
+            for i in range(children - 1, -1, -1):
                 try:
                     stack.append((be.child(n, i), here, frame))
                 except Exception:
                     continue
         return nodes, walked, truncated, (active_frame or first_frame)
+
+    def _has_document(self, be, app) -> bool:
+        """Does one of this app's windows show a document (role starting
+        "document")? Answered before the walk, because it decides the walk's
+        size (see _CAP_DOCUMENT): a browser needs room for the document behind
+        the chrome, and everything else keeps the small default. The hunt
+        covers the first few windows and each one's first few children — a
+        Gecko frame keeps its toolbars and its document side by side, and one
+        level of nesting is all a WebKit frame adds — so the cost is a couple
+        of dozen role reads, never a walk."""
+        try:
+            windows = min(be.child_count(app), _DOCUMENT_SCAN_WINDOWS)
+        except Exception:
+            return False
+        for i in range(windows):
+            try:
+                window = be.child(app, i)
+                kids = min(be.child_count(window), _DOCUMENT_SCAN_CHILDREN)
+                for j in range(kids):
+                    if be.role(be.child(window, j)).startswith(DOCUMENT_ROLE):
+                        return True
+            except Exception:
+                continue
+        return False
 
     def _poke(self, be, app) -> None:
         """GetAttributes on each of the app's frames: the call Chromium

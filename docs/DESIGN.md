@@ -399,3 +399,13 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   data, no logging, results pinned identical with and without it); `DebugLog`
   gained `write_text()`, sessionless-safe like `event()`. Debug mode off
   writes nothing and the production stderr lines are unchanged.
+- 2026-11-28: VS-24 browser fix, found in that capture's first real session:
+  the walk visited a window's children backwards, so a capped Firefox walk put
+  all 1500 nodes on web content and never offered the tab strip or toolbars
+  (`click <tab>` was impossible, `click home` fired a citation link by fuzzy
+  accident). Children are now visited in toolkit child-index order, a window
+  whose tree holds a `document*` role walks under a measured 6000-node / 3 s
+  allowance (`_CAP_DOCUMENT`: 1500 nodes cost 255-300 ms on the host), and
+  `hamburger` / `hamburger menu` / `app menu` alias Firefox's "Open menu".
+  `bench/probe_atspi.py` walks in the same order so a capture cannot lie about
+  it again.

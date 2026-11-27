@@ -409,6 +409,69 @@ def t_walk_bounds_and_roles():
           <= 2)
 
 
+def t_walk_order():
+    """A capped walk decides what is clickable, so it must visit children in
+    the toolkit's own order — a browser lists its tab strip and toolbars
+    BEFORE the page — and give a document window the room that needs. Measured
+    failure (capture session-20261127T170359): a Firefox walk that visited
+    backwards used all 1500 nodes on web content and offered no chrome."""
+    def browser(junk_role="document web"):
+        tabs = Node("Page tab list", "page tab list", children=[
+            Node("Probe Item - Wikipedia", "page tab", ("Press",)),
+            Node("New Tab", "page tab", ("Press",))])
+        bar = Node("tool bar", "tool bar", children=[
+            Node("Open menu", "push button", ("Press",)),
+            Node("Home", "push button", ("Press",))])
+        body = Node("Web Content", junk_role,
+                    children=[Node(f"citation {i}", "link", ("jump",))
+                              for i in range(12)])
+        return app(Node("Probe Item - Mozilla Firefox", "frame",
+                        states=("active",), children=[tabs, bar, body]),
+                   name="firefox")
+
+    h, _ = hub_for(browser())
+    check("elements are collected in child-index order: chrome, then the page",
+          [n.name for n in h.interactive("firefox")]
+          == ["Probe Item - Wikipedia", "New Tab", "Open menu",
+              "Home"] + [f"citation {i}" for i in range(12)])
+    pool = h.interactive("firefox")
+    check("a browser TAB is now in the pool the resolver answers from",
+          [n.name for n in atspi.resolve(pool, "mastic",
+                                         atspi.BUILTIN_ALIASES)]
+          == ["Probe Item - Wikipedia"])
+    check("and so is the nav-bar app menu, via the new alias",
+          [n.name for n in atspi.resolve(pool, "hamburger menu",
+                                         atspi.BUILTIN_ALIASES)]
+          == ["Open menu"])
+    check("every hamburger phrasing reaches it (the name is unverified, "
+          "the alias is harmless either way)",
+          all([n.name for n in atspi.resolve(pool, phrase,
+                                             atspi.BUILTIN_ALIASES)]
+              == ["Open menu"]
+              for phrase in ("hamburger", "hamburger menu", "app menu")))
+
+    # The document allowance, measured against the same tree with a role that
+    # is not a document: with cap 8 the plain walk stops inside the chrome.
+    h, _ = hub_for(browser(), cap=8)
+    tr = {}
+    nodes = h.interactive("firefox", trace=tr)
+    check("a document window is walked past the small cap, not truncated by it",
+          len(nodes) == 16 and tr["truncated"] is False)
+    h, _ = hub_for(browser(junk_role="filler"), cap=8)
+    tr = {}
+    nodes = h.interactive("firefox", trace=tr)
+    check("a window with no document keeps the small allowance and says so",
+          [n.name for n in nodes] == ["Probe Item - Wikipedia",
+                                      "New Tab", "Open menu", "Home"]
+          and tr["truncated"] is True)
+    h, _ = hub_for(browser(), cap=8)
+    check("_has_document answers from a bounded hunt, not a walk",
+          h._has_document(h.backend(), h.backend().apps[0]) is True)
+    h, _ = hub_for(browser(junk_role="panel"), cap=8)
+    check("and says False when there is nothing document-shaped to find",
+          h._has_document(h.backend(), h.backend().apps[0]) is False)
+
+
 def t_wake_poke():
     late = Node("Reload", "push button", ("Press",))
     frame = Node("firefox", "frame", grow_on_poke=[late])
@@ -1181,8 +1244,8 @@ def t_import_purity():
 
 for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_role_filter, t_app_matching, t_walk_bounds_and_roles,
-             t_focused_window, t_wake_poke, t_action_choice, t_blocklist,
-             t_focus, t_ensure_enabled, t_config, t_readiness,
+             t_focused_window, t_walk_order, t_wake_poke, t_action_choice,
+             t_blocklist, t_focus, t_ensure_enabled, t_config, t_readiness,
              t_executor_reports, t_deliver_routing, t_atspi_trace,
              t_debug_capture, t_backend_states, t_import_purity):
     print(f"--- {test.__name__}")

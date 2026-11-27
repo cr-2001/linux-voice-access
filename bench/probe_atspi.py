@@ -348,7 +348,11 @@ def walk_app(be, app, cap, budget):
         except Exception:
             stats["errors"] += 1
             cc = 0
-        for i in range(cc):
+        # Reverse push: the stack is LIFO, so this visits children in their
+        # own index order — the order a sighted user scans a window, and the
+        # only way a capped walk reaches a browser's tab strip and toolbars
+        # before the web document behind them (matches src/voicectl/atspi.py).
+        for i in reversed(range(cc)):
             try:
                 stack.append(be.child(n, i))
             except Exception:
@@ -415,7 +419,9 @@ def dump_nodes(be, app, cap, budget, out):
             cc = be.child_count(n)
         except Exception:
             cc = 0
-        for i in range(cc):
+        # Reverse push for child-index visit order — see walk_app: a dump that
+        # visits a browser backwards is a dump about web content only.
+        for i in reversed(range(cc)):
             try:
                 stack.append((be.child(n, i), here, frame))
             except Exception:

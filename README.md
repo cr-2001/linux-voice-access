@@ -222,7 +222,11 @@ a stderr-only backend and there is nothing to click.
   (so `save as` finds `Save As…`), name-prefix, all-words-in-name, then
   difflib at 0.8 — over one walk capped at 1500 nodes / 1.5 s, with
   `[atspi].aliases` bridging what people say to what toolkits name
-  (`address bar` → `url bar` …). The window is picked, not guessed: a program
+  (`address bar` → `url bar` …). The walk visits children in the toolkit's own
+  order, so a browser's tab strip and toolbars are in the pool before the web
+  page behind them, and a window holding a document gets 6000 nodes / 3 s
+  instead — that is what makes `click <tab>`, `click home` and the hamburger
+  menu work in Firefox at all. The window is picked, not guessed: a program
   is one application node per window on the bus, and only the one whose state
   set says `active`/`focused` is walked, so a name that exists only in a
   background window is not clicked there (where no toolkit exposes states,
