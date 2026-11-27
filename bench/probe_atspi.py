@@ -162,9 +162,12 @@ class PyAtspiBackend:
         """Ranked state names (VS-24 picks the ACTIVE/FOCUSED window). Dumped
         per frame so a host run shows which toolkits expose them at all."""
         try:
-            ss = n.queryState()
+            ss = n.getStates()
         except Exception:
-            return []
+            try:
+                ss = n.queryState()
+            except Exception:
+                return []
         out = []
         for label, const in (("active", "STATE_ACTIVE"), ("focused", "STATE_FOCUSED"),
                              ("showing", "STATE_SHOWING"), ("visible", "STATE_VISIBLE")):
@@ -350,7 +353,12 @@ def walk_app(be, app, cap, budget):
                 stack.append(be.child(n, i))
             except Exception:
                 stats["errors"] += 1
-    for i in range(min(be.child_count(app), 40)):  # windows = app's children
+    try:
+        nwin = min(be.child_count(app), 40)  # windows = app's children
+    except Exception:                        # app vanished mid-run (GError:
+        stats["errors"] += 1                 # "application no longer exists")
+        nwin = 0
+    for i in range(nwin):
         try:
             window_roles.append(be.role(be.child(app, i)))
         except Exception:
@@ -556,10 +564,14 @@ def main():
         aname = be.name(a) or "<no name>"
         if not pat.search(aname):
             continue
-        stats, menu_names, window_roles, vocab = walk_app(be, a, args.cap, args.budget)
-        if dump is not None:
-            written, _ = dump_nodes(be, a, args.cap, args.budget, dump)
-            print(f" dumped: {written} interactive nodes -> {args.dump_nodes}")
+        try:
+            stats, menu_names, window_roles, vocab = walk_app(be, a, args.cap, args.budget)
+            if dump is not None:
+                written, _ = dump_nodes(be, a, args.cap, args.budget, dump)
+                print(f" dumped: {written} interactive nodes -> {args.dump_nodes}")
+        except Exception as e:      # app died mid-sweep (windowless reused
+            print(f"\n=== {aname} === app vanished mid-run: {e} — continuing")
+            continue                # processes like kate's can exit under us)
         warn = []
         if stats["interactive"] == 0:
             warn.append("ZERO actionable nodes — IsEnabled gate? (ATSPI-PROBE.md §1/§2) "
