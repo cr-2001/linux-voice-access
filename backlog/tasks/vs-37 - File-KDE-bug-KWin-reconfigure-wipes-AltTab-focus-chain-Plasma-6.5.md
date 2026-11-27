@@ -4,10 +4,11 @@ title: 'File KDE bug: KWin reconfigure wipes Alt+Tab focus chain (Plasma 6.5)'
 status: To Do
 assignee: []
 created_date: '2026-11-27T00:11:00Z'
+updated_date: '2026-11-27T23:42:00Z'
 labels:
   - upstream
   - identity
-milestone: m-0
+milestone: m-8
 dependencies: []
 priority: low
 type: bug
