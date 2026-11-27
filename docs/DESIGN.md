@@ -443,3 +443,42 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   above are unchanged — they moved into the child, which is the only process that
   imports pyatspi or gi at runtime. An injected backend (tests) still walks
   in-process.
+- 2026-11-28: VS-45 document hunt, deepened and made to speak. The owner's
+  Firefox capture (session-20261127T182722) walked 1500 nodes and stopped
+  `truncated: true` at ~225 ms on every command: the 6000-node document
+  allowance never engaged, so no article link was ever reachable. Cause: the
+  per-window hunt that sizes the walk looked only at the frame's first 16
+  children, and a Gecko frame keeps `document web` one level below that — it
+  answered False and said nothing about why, the same silence as the
+  `STATE_`-constants bug. The hunt (`AtspiHub._scan_document`) now goes three
+  levels down, 24 children per level, inside one budget of 800 role reads
+  shared by that app's windows, and it answers in words: every window gets a
+  `document: true/false` row in the capture, a hunt that could not finish adds
+  `doc_scan_error` ("<Class>: <message>", or "scan budget exhausted (800 role
+  reads)"), and the allowance decision moved into `_collect`, where the windows
+  and the window-choice result are both known (the old pre-hunt could see
+  neither). The pre-scan pass and `_DOCUMENT_SCAN_WINDOWS` are gone. The
+  sidecar header also carries `states_api` (VS-45's other half: a capture full
+  of `no-states-fallback` had no way to say whether the state-constant resolver
+  found nothing or was never asked). Proof: `tests/test_atspi.py`.
+- 2026-11-28: VS-43 the active window's title picks the window. Owner ruling:
+  what the speaker cannot see is never interactable. The same capture (group
+  g14) had two Firefox windows whose frames expose `states: []`, so the rule
+  fell back to walk-all, both tabs merged into one pool, and `click` fired in
+  the window nobody was looking at. The toolkit's own `active`/`focused` state
+  still wins when it exists; when it does not, the window KWin says is active
+  decides, matched by caption: `identity` keeps a second cache beside the
+  identity, fed by `SetTitle(s)` from the same activation push
+  (`kwin_script/main.js`), cleared with it on a KWin restart, and
+  `AtspiHub.interactive(..., active_title=...)` walks only the frames whose
+  names prefix-match it (frame names are truncated to 48 characters, so the
+  shorter normalized string must be a prefix of the longer). A caption naming
+  none of them is normal — KWin pushes on activation, a browser renames on
+  every page load — so the hub re-reads it once per 30 s
+  (`kwinscript.refresh_title`, the same one-shot injection as identity-probe;
+  over the subprocess pipe the child reports `title: no-match` rows and the
+  client re-asks once) and uses the fresh caption only if it really names one
+  of those windows. No caption, or still no match: today's walk-all, with
+  `title: matched|no-match|no-title` on every frame row so the capture explains
+  itself. Proof: `tests/test_atspi.py`, `tests/test_atspi_host.py` (the wire
+  handshake), `tests/test_identity.py`.
