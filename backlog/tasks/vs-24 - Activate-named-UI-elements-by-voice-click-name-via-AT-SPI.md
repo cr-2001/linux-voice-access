@@ -1,10 +1,10 @@
 ---
 id: VS-24
 title: Activate named UI elements by voice ('click <name>') via AT-SPI
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-27T06:09:00Z'
+updated_date: '2026-11-27T06:59:00Z'
 labels:
   - from-HS-172
 milestone: m-5
@@ -38,4 +38,6 @@ macOS research: AX->AT-SPI mapping is 1:1 (AXPress/doAction, getExtents, Text; A
 decision-10 evidence (bench/results/atspi.md): names-first GO — Qt named 94-100%, Gecko web content 99% named/100% action. Verb matching case-insensitive per toolkit (Press/click/jump). Chromium/Electron apps need frame getAttributes() wake-poke before first walk (2->215 on VSCodium). Windowless reused app nodes exist (kate) — tolerate windows:0. Daemon writes IsEnabled=true at start; no QT_ACCESSIBILITY wrapper.
 
 UX gap owner raised 2026-11-28: users cannot see accessible names (URL bar case). Mitigations in scope: built-in alias table (address bar -> URL/Location bar per toolkit) + 'what can I click' list-names command reading the same resolver. Discoverability is a first-class feature of VS-24, not an afterthought.
+
+2026-11-28 implemented (code committed 2b78da0): prefix-args grammar, atspi.py, 112 headless checks green. Awaiting owner live-host acceptance (AC: GTK/Qt/Firefox press + bench artifact) before Done.
 <!-- SECTION:NOTES:END -->
