@@ -1,0 +1,8 @@
+'xdg-desktop-portal-gtk'  children=0
+'seapplet'  children=0
+'Firefox'  children=2
+'daemon.py'  children=0
+'Chromium'  children=3
+'transmission-gtk'  children=1
+'kate'  children=1
+'dolphin'  children=1

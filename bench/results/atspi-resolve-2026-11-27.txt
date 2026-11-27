@@ -1,0 +1,21 @@
+# bench_atspi_resolve — dump=bench/results/atspi-nodes.jsonl apps_in_dump=1 time=2026-11-27 02:50:33
+aliases: 0 from config over 3 built-in
+
+| app | query | verdict | winner |
+|---|---|---|---|
+| konsole | file menu | ONE | File [menu item] frame:probe-dir : bash — Konsole/menu bar/menu item |
+| konsole | settings | ONE | Settings [menu item] frame:probe-dir : bash — Konsole/menu bar/menu item |
+| konsole | help | ONE | Help [menu item] frame:probe-dir : bash — Konsole/menu bar/menu item |
+| konsole | new tab | AMBIG(3) | New Bookmark Folder… [menu item] menu item/popup menu/menu item  (+2 more, next: New Tab) |
+| konsole | reload | NONE | - |
+| konsole | address bar | NONE | - |
+| konsole | edit current profile | ONE | Edit Current Profile... [menu item] menu item/popup menu/menu item |
+| konsole | split view | ONE | Split View [menu item] menu item/popup menu/menu item |
+| konsole | bookmark current session | NONE | - |
+| konsole | environment profiles | NONE | - |
+| konsole | searchable text | NONE | - |
+| konsole | clear contents | NONE | - |
+| **konsole** | 12 phrases | ONE 5 / AMBIG 1 / NONE 6 | one answer = a clickable name |
+| kate | (no app in the dump) | - | dump has: konsole |
+| dolphin | (no app in the dump) | - | dump has: konsole |
+| firefox | (no app in the dump) | - | dump has: konsole |

@@ -1,0 +1,621 @@
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press"], "states": [], "path": "frame:probe-dir : bash — Konsole/tool bar/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Don't Change", "role": "combo box", "actions": ["ShowMenu", "Press"], "states": [], "path": "filler/filler/combo box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Profile 1", "role": "list item", "actions": ["Toggle"], "states": [], "path": "combo box/list/list item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Built-in", "role": "list item", "actions": ["Toggle"], "states": [], "path": "combo box/list/list item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Don't Change", "role": "list item", "actions": ["Toggle"], "states": [], "path": "combo box/list/list item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "SSH Config", "role": "combo box", "actions": ["ShowMenu", "Press"], "states": [], "path": "filler/filler/combo box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "SSH Config", "role": "list item", "actions": ["Toggle"], "states": [], "path": "combo box/list/list item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Use ~/.ssh/config for key", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "filler/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Manage profile", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "panel/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Invert", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "panel/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Warnings", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Command", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Default", "role": "combo box", "actions": ["ShowMenu", "Press"], "states": [], "path": "filler/filler/combo box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Default", "role": "list item", "actions": ["Toggle"], "states": [], "path": "combo box/list/list item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Invert", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "filler/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press"], "states": [], "path": "frame:probe-dir : bash — Konsole/tool bar/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "probe-tab-e : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "probe-tab-h : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "probe-tab-g : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "probe-dir : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "probeapp : python", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "probe-tab-i : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "probe-tab-l : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "probe-tab-j : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "probe-tab-f : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "probe-tab-f : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Help", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probe-dir : bash — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "About KDE", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "About Konsole", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Donate", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Report Bug…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Find Action…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "What's This?", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Konsole Handbook", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Settings", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probe-dir : bash — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Configure Konsole…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Configure Notifications…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Configure Toolbars…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Configure Keyboard Shortcuts…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Configure Language…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Toolbars Shown", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Session Toolbar", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Main Toolbar", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Show Menubar", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Window Color Scheme", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Reactionary", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "QPlatinum2", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Krita neutral", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Krita darker", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Krita dark orange", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Krita dark", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Krita bright", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Krita blender", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Irixium", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Breeze Light", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Breeze Dark", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Breeze Classic", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Default", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Manage Profiles...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Switch Profile", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Edit Current Profile...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Plugins", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probe-dir : bash — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Show SSH Manager", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Show Quick Commands", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Bookmarks", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probe-dir : bash — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Edit Bookmarks…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "New Bookmark Folder…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Bookmark Tabs as Folder…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Add Bookmark", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "View", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probe-dir : bash — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Full Screen Mode", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Clear Scrollback and Reset", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Clear Scrollback", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Set Encoding", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Other", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "TSCII", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "IBM874", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "windows-1258", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Unicode", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 10646-UCS-2", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ucs2", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "utf7", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "UTF-16", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "UTF-8", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Thai", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-11", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "TIS620", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Hebrew", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1255", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-8-I", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-8", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Arabic", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1256", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-6", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Greek", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1253", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-7", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Japanese", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "EUC-JP", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO-2022-JP", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "sjis", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Korean", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "windows-949", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "EUC-KR", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Chinese Simplified", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "GB2312", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "GBK", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "GB18030", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Chinese Traditional", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Big5-HKSCS", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Big5", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Cyrillic", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "IBM866", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "KOI8-U", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1251", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-5", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "KOI8-R", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Turkish", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-9", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1254", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "South-Eastern Europe", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-16", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Baltic", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1257", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-13", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-4", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Central European", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1250", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-3", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-2", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Western European", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "IBM850", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1252", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-14", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-15", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-1", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Default", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Shrink Font", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Reset Font Size", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Enlarge Font", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Allow Mouse Tracking", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Read-Only", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Monitor for Process Finishing", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Monitor for Activity", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Monitor for Silence", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Monitor for Prompt", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "One-Shot Monitors", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Load Tab Layout...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Save Tab Layout...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Detach Current View", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Detach Current Tab", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Split View", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Equal size to all views", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Toggle maximize current view", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Shrink View", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Expand View", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Split View Top/Bottom from next tab", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Split View Left/Right from next tab", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Split View Top/Bottom", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Split View Left/Right", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Edit", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probe-dir : bash — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Find Previous", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Find Next", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Find…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ZModem Upload...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Configure or Rename Tab...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Send Signal", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "User Signal 2 (USR2)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "User Signal 1 (USR1)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Kill Task (KILL)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Terminate Task (TERM)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Interrupt Task (INT)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Hangup (HUP)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Continue Task (CONT)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Suspend Task (STOP)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Copy Input To", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "None", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Select Tabs...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "All Tabs in Current Window", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Select Mode", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Select All", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Paste", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Copy", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "File", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probe-dir : bash — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Close Window", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Close Session", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Open File Manager", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Print Screen...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Stop Auto Save", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Auto Save Output As...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Save Output As...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Clone Tab", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "New Tab", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Profile 1", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Default profile", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Built-in", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "New Window", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press"], "states": [], "path": "frame:probeapp-0.2.13 : python — Konsole/tool bar/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Don't Change", "role": "combo box", "actions": ["ShowMenu", "Press"], "states": [], "path": "filler/filler/combo box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Profile 1", "role": "list item", "actions": ["Toggle"], "states": [], "path": "combo box/list/list item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Built-in", "role": "list item", "actions": ["Toggle"], "states": [], "path": "combo box/list/list item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Don't Change", "role": "list item", "actions": ["Toggle"], "states": [], "path": "combo box/list/list item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "SSH Config", "role": "combo box", "actions": ["ShowMenu", "Press"], "states": [], "path": "filler/filler/combo box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "SSH Config", "role": "list item", "actions": ["Toggle"], "states": [], "path": "combo box/list/list item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Use ~/.ssh/config for key", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "filler/filler/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Manage profile", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "panel/filler/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Invert", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "panel/filler/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Warnings", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Command", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Default", "role": "combo box", "actions": ["ShowMenu", "Press"], "states": [], "path": "filler/filler/combo box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Default", "role": "list item", "actions": ["Toggle"], "states": [], "path": "combo box/list/list item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Invert", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "filler/filler/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press"], "states": [], "path": "frame:probeapp-0.2.13 : python — Konsole/tool bar/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "probeapp-0.2.13 : python", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "llama.cpp : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "probe-tab-m : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "probe-tab-d : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "probe-tab-d : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Help", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probeapp-0.2.13 : python — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "About KDE", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "About Konsole", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Donate", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Report Bug…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Find Action…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "What's This?", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Konsole Handbook", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Settings", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probeapp-0.2.13 : python — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Configure Konsole…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Configure Notifications…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Configure Toolbars…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Configure Keyboard Shortcuts…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Configure Language…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Toolbars Shown", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Session Toolbar", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Main Toolbar", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Show Menubar", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Window Color Scheme", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Reactionary", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "QPlatinum2", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Krita neutral", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Krita darker", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Krita dark orange", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Krita dark", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Krita bright", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Krita blender", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Irixium", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Breeze Light", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Breeze Dark", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Breeze Classic", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Default", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Manage Profiles...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Switch Profile", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Edit Current Profile...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Plugins", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probeapp-0.2.13 : python — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Show SSH Manager", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Show Quick Commands", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Bookmarks", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probeapp-0.2.13 : python — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Edit Bookmarks…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "New Bookmark Folder…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Bookmark Tabs as Folder…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Add Bookmark", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "View", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probeapp-0.2.13 : python — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Full Screen Mode", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Clear Scrollback and Reset", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Clear Scrollback", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Set Encoding", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Other", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "TSCII", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "IBM874", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "windows-1258", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Unicode", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 10646-UCS-2", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ucs2", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "utf7", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "UTF-16", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "UTF-8", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Thai", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 8859-11", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "TIS620", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Hebrew", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "cp 1255", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 8859-8-I", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 8859-8", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Arabic", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "cp 1256", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 8859-6", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Greek", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "cp 1253", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 8859-7", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Japanese", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "EUC-JP", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO-2022-JP", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "sjis", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Korean", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "windows-949", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "EUC-KR", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Chinese Simplified", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "GB2312", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "GBK", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "GB18030", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Chinese Traditional", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Big5-HKSCS", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Big5", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Cyrillic", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "IBM866", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "KOI8-U", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "cp 1251", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 8859-5", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "KOI8-R", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Turkish", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 8859-9", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "cp 1254", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "South-Eastern Europe", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 8859-16", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Baltic", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "cp 1257", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 8859-13", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 8859-4", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Central European", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "cp 1250", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 8859-3", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 8859-2", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Western European", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "IBM850", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "cp 1252", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 8859-14", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 8859-15", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ISO 8859-1", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Default", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Shrink Font", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Reset Font Size", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Enlarge Font", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Allow Mouse Tracking", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Read-Only", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Monitor for Process Finishing", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Monitor for Activity", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Monitor for Silence", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Monitor for Prompt", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "One-Shot Monitors", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Load Tab Layout...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Save Tab Layout...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Detach Current View", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Detach Current Tab", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Split View", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Equal size to all views", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Toggle maximize current view", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Shrink View", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Expand View", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Split View Top/Bottom from next tab", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Split View Left/Right from next tab", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Split View Top/Bottom", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Split View Left/Right", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Edit", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probeapp-0.2.13 : python — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Find Previous", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Find Next", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Find…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "ZModem Upload...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Configure or Rename Tab...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Send Signal", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "User Signal 2 (USR2)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "User Signal 1 (USR1)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Kill Task (KILL)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Terminate Task (TERM)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Interrupt Task (INT)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Hangup (HUP)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Continue Task (CONT)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Suspend Task (STOP)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Copy Input To", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "None", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Select Tabs...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "All Tabs in Current Window", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Select Mode", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Select All", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Paste", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Copy", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "File", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probeapp-0.2.13 : python — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Close Window", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Close Session", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Open File Manager", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Print Screen...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Stop Auto Save", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Auto Save Output As...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Save Output As...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Clone Tab", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "New Tab", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Profile 1", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Default profile", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Built-in", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "New Window", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press"], "states": [], "path": "frame:probe-dir : bash — Konsole/tool bar/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Don't Change", "role": "combo box", "actions": ["ShowMenu", "Press"], "states": [], "path": "filler/filler/combo box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Profile 1", "role": "list item", "actions": ["Toggle"], "states": [], "path": "combo box/list/list item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Built-in", "role": "list item", "actions": ["Toggle"], "states": [], "path": "combo box/list/list item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Don't Change", "role": "list item", "actions": ["Toggle"], "states": [], "path": "combo box/list/list item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "SSH Config", "role": "combo box", "actions": ["ShowMenu", "Press"], "states": [], "path": "filler/filler/combo box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "SSH Config", "role": "list item", "actions": ["Toggle"], "states": [], "path": "combo box/list/list item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Use ~/.ssh/config for key", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "filler/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Manage profile", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "panel/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Invert", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "panel/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Warnings", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Command", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Default", "role": "combo box", "actions": ["ShowMenu", "Press"], "states": [], "path": "filler/filler/combo box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Default", "role": "list item", "actions": ["Toggle"], "states": [], "path": "combo box/list/list item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Invert", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "filler/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press"], "states": [], "path": "frame:probe-dir : bash — Konsole/tool bar/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "probe-tab-a : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "probe-tab-b : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "probe-dir : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "probe-dir : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "probe-dir : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Help", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probe-dir : bash — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "About KDE", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "About Konsole", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Donate", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Report Bug…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Find Action…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "What's This?", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Konsole Handbook", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Settings", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probe-dir : bash — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Configure Konsole…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Configure Notifications…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Configure Toolbars…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Configure Keyboard Shortcuts…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Configure Language…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Toolbars Shown", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Session Toolbar", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Main Toolbar", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Show Menubar", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Window Color Scheme", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Reactionary", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "QPlatinum2", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Krita neutral", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Krita darker", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Krita dark orange", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Krita dark", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Krita bright", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Krita blender", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Irixium", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Breeze Light", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Breeze Dark", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Breeze Classic", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Default", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Manage Profiles...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Switch Profile", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Edit Current Profile...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Plugins", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probe-dir : bash — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Show SSH Manager", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Show Quick Commands", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Bookmarks", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probe-dir : bash — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Edit Bookmarks…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "New Bookmark Folder…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Bookmark Tabs as Folder…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Add Bookmark", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "View", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probe-dir : bash — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Full Screen Mode", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Clear Scrollback and Reset", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Clear Scrollback", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Set Encoding", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Other", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "TSCII", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "IBM874", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "windows-1258", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Unicode", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 10646-UCS-2", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ucs2", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "utf7", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "UTF-16", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "UTF-8", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Thai", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-11", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "TIS620", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Hebrew", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1255", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-8-I", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-8", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Arabic", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1256", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-6", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Greek", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1253", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-7", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Japanese", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "EUC-JP", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO-2022-JP", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "sjis", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Korean", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "windows-949", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "EUC-KR", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Chinese Simplified", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "GB2312", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "GBK", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "GB18030", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Chinese Traditional", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Big5-HKSCS", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Big5", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Cyrillic", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "IBM866", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "KOI8-U", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1251", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-5", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "KOI8-R", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Turkish", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-9", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1254", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "South-Eastern Europe", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-16", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Baltic", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1257", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-13", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-4", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Central European", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1250", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-3", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-2", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Western European", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "IBM850", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "cp 1252", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-14", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-15", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ISO 8859-1", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Default", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Shrink Font", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Reset Font Size", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Enlarge Font", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Allow Mouse Tracking", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Read-Only", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Monitor for Process Finishing", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Monitor for Activity", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Monitor for Silence", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Monitor for Prompt", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "One-Shot Monitors", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Load Tab Layout...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Save Tab Layout...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Detach Current View", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Detach Current Tab", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Split View", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Equal size to all views", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Toggle maximize current view", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Shrink View", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Expand View", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Split View Top/Bottom from next tab", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Split View Left/Right from next tab", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Split View Top/Bottom", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Split View Left/Right", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Edit", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probe-dir : bash — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Find Previous", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Find Next", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Find…", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "ZModem Upload...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Configure or Rename Tab...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Send Signal", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "User Signal 2 (USR2)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "User Signal 1 (USR1)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Kill Task (KILL)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Terminate Task (TERM)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Interrupt Task (INT)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Hangup (HUP)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Continue Task (CONT)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Suspend Task (STOP)", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Copy Input To", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "None", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Select Tabs...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "All Tabs in Current Window", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Select Mode", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Select All", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Paste", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Copy", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "File", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "frame:probe-dir : bash — Konsole/menu bar/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Close Window", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Close Session", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Open File Manager", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Print Screen...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Stop Auto Save", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Auto Save Output As...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Save Output As...", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Clone Tab", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "New Tab", "role": "menu item", "actions": ["ShowMenu"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Profile 1", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Default profile", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "Built-in", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
+{"app": "konsole", "frame": "probe-dir : bash — Konsole|", "name": "New Window", "role": "menu item", "actions": ["Press"], "states": [], "path": "menu item/popup menu/menu item"}
