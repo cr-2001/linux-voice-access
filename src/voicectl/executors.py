@@ -1,6 +1,6 @@
-"""executors.py — the `keys`, `kde`, `launch` and `atspi` executors
-(DESIGN.md pipeline 7): turn a routed command into one argv-only subprocess
-call, or into one action on the accessibility bus.
+"""executors.py — the `keys`, `kde`, `launch`, `atspi` and `move_window`
+executors (DESIGN.md pipeline 7): turn a routed command into one argv-only
+subprocess call, or into one action on the accessibility bus.
 
 Zero privilege, no shell (AGENTS.md #4): every action maps to a fixed argv
 list built per the command-map contract — `keys` is xdotool or the uinput
@@ -52,9 +52,9 @@ from .text import chord_for_app
 # is broken — fail loudly at the timeout rather than wedge the daemon.
 _RUN_TIMEOUT_S = 10.0
 
-# The four executors of the command-map contract; grammar.py validates
+# The five executors of the command-map contract; grammar.py validates
 # against this set, run() re-checks as belt-and-braces.
-ACTIONS = ("keys", "kde", "launch", "atspi")
+ACTIONS = ("keys", "kde", "launch", "atspi", "move_window")
 
 # Named activation (VS-24) talks to the accessibility bus through the
 # daemon's one AtspiHub — a module singleton set once at startup, because
@@ -117,7 +117,7 @@ _KGA_IFACE_METHOD = "org.kde.kglobalaccel.Component.invokeShortcut"
 # Fedora package per binary, so every failure message names what to install.
 _PACKAGES = {"xdotool": "xdotool", "qdbus-qt6": "qdbus-qt6",
              "qdbus6": "qdbus-qt6", "qdbus": "qdbus-qt5",
-             "systemd-run": "systemd"}
+             "systemd-run": "systemd", "kdotool": "kdotool"}
 
 
 def _missing(binary: str) -> str:
@@ -133,6 +133,56 @@ def _uinput_missing() -> str:
     return (f"{_UINPUT_DEV} is not writable — run "
             "scripts/install-uinput-rule.sh (uaccess tag + module load), "
             "then restart the daemon")
+
+# move_window (VS-31) hands the focused window to a desktop through kdotool's
+# set_desktop_for_window — a WINDOW operation, the lane kdotool is valid for
+# (see the _KDE_TOOLS note: it stays excluded from shortcut firing only).
+# The window id must come from kdotool itself: its id space is KWin's
+# internalId (README: NOT an X11 window id), and its window actions match
+# `w.internalId == "<id>"` verbatim, so any foreign id is a silent no-op.
+# The desktop number is the SPOKEN one (1..10, the ten blessed number
+# words): kdotool looks up KWin's x11DesktopNumber, which KWin assigns as
+# `position + 1` (src/virtualdesktops.cpp createDesktop), so "desktop one"
+# already addresses the first desktop — no xdotool-style 0-based shift.
+# MOVE ONLY by owner ruling: the view does not follow the window; going to
+# it is the shipped `desktop <number>` verb. A follow-switch later is one
+# more argv through the same runner tail.
+_DESKTOP_MIN, _DESKTOP_MAX = 1, 10
+
+
+def _desktop_number(target: str) -> int:
+    """The map's target for a move_window entry, validated as a desktop
+    number. The spoken range is the whole map (ten number words bless
+    1..10), so anything else is a contract break — a ValueError like the
+    kde target-shape rule, which map validation should have prevented."""
+    try:
+        n = int(target)
+    except ValueError:
+        n = _DESKTOP_MIN - 1
+    if not _DESKTOP_MIN <= n <= _DESKTOP_MAX:
+        raise ValueError(
+            f"move_window target {target!r} must be a desktop number "
+            f"{_DESKTOP_MIN}..{_DESKTOP_MAX} — map validation should have "
+            "rejected it")
+    return n
+
+
+def active_window_id(runner=subprocess.run) -> str | None:
+    """The window a `move_window` command acts on: the active window's id
+    in kdotool's own id space, read with `kdotool getactivewindow` — one
+    argv-only subprocess through the same runner seam as the actions, no X
+    connection and no new dependency. A nonzero exit — no active window, or
+    no KWin to ask — is None, and run() turns that into the loud raise the
+    router contract demands (consumed utterance, never a paste fallback)."""
+    try:
+        proc = runner(["kdotool", "getactivewindow"], timeout=_RUN_TIMEOUT_S,
+                      capture_output=True)
+    except FileNotFoundError:
+        raise RuntimeError(_missing("kdotool")) from None
+    if proc.returncode != 0:
+        return None
+    first = (proc.stdout or b"").decode("utf-8", "replace").split("\n", 1)[0]
+    return first.strip() or None
 
 
 def available(action: str, finder=shutil.which, *,
@@ -162,6 +212,10 @@ def available(action: str, finder=shutil.which, *,
         if any(finder(tool) for tool in _KDE_TOOLS):
             return True, ""
         return False, _kde_missing()
+    if action == "move_window":
+        # The one tool of this lane is kdotool: it resolves the active
+        # window AND applies the desktop, over KWin scripting.
+        return (True, "") if finder("kdotool") else (False, _missing("kdotool"))
     if action == "atspi":
         # The wired hub answers (it can, it tried); with none, the module's
         # own probe says whether this interpreter could. `hub=` is the test
@@ -176,7 +230,8 @@ def available(action: str, finder=shutil.which, *,
 def run(cmd, app_class: str | None,
         runner=subprocess.run, finder=shutil.which, *,
         backend: str = "xdotool", keyboard=None,
-        arg: str | None = None, hub=None, trace: dict | None = None) -> None:
+        arg: str | None = None, hub=None, trace: dict | None = None,
+        focus=None) -> None:
     """Execute one routed command against the focused app's WM_CLASS class
     (lower-cased, or None). Raises RuntimeError when the tool is missing,
     vanished or exits nonzero — naming the tool, the target (config, safe to
@@ -191,9 +246,14 @@ def run(cmd, app_class: str | None,
     element (`click save as` -> "save as"), `hub` the AtspiHub to walk — the
     startup singleton when it is not given, `trace` the debug capture's dict
     for the same lane (debuglog "atspi" event; ignored by every other action).
-    Every atspi outcome that is not an activation is a raise with the sentence
+    Every outcome that is not an activation is a raise with the sentence
     to say back to the owner, so the router's loud-and-consumed rule covers
-    this lane for free."""
+    this lane for free.
+
+    focus belongs to `move_window` (VS-31): a callable answering the
+    active window's kdotool id (or None when nothing is active) — the test
+    seam and daemon override. With it absent the id is read live with
+    `kdotool getactivewindow` through `runner` (see active_window_id)."""
     action = cmd.action
     if action not in ACTIONS:
         raise ValueError(f"unknown action {action!r} (known: {', '.join(ACTIONS)})")
@@ -233,6 +293,18 @@ def run(cmd, app_class: str | None,
                 "rejected it")
         argv = [tool, _KGA_SERVICE, f"/component/{component}",
                 _KGA_IFACE_METHOD, shortcut]
+    elif action == "move_window":
+        if not finder("kdotool"):
+            raise RuntimeError(_missing("kdotool"))
+        # Validate the desktop before anything is exec'd or asked (a broken
+        # map entry must not spend a KWin round-trip), then the window the
+        # move applies to — focus() when wired, else the live kdotool read.
+        desktop = _desktop_number(target)
+        window_id = focus() if focus is not None else active_window_id(runner)
+        if not window_id:
+            raise RuntimeError("no active window to move — kdotool "
+                               "getactivewindow answered nothing")
+        argv = ["kdotool", "set_desktop_for_window", window_id, str(desktop)]
     else:  # launch: no presence precheck — systemd-run is always there.
         argv = ["systemd-run", "--user", "--collect", "--", *shlex.split(target)]
 

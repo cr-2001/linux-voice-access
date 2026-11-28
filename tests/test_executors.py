@@ -1,5 +1,6 @@
 #!/usr/bin/env python
-"""tests/test_executors.py — keys/kde/launch executors, headless proof.
+"""tests/test_executors.py — keys/kde/launch/move_window executors,
+headless proof.
 
 Executors are the tail of the router pipeline (DESIGN.md pipeline 7). The
 runner/finder seams let this test prove exact argv, per-app target overrides,
@@ -344,8 +345,112 @@ def t_backends():
           not ok and "install-uinput-rule.sh" in why)
 
 
+# --- 10. move_window (VS-31) -----------------------------------------------------
+
+def t_move_window():
+    WID = "{1b2a3c4d-0000-0000-0000-000000000003}"
+    asked: list[str] = []
+
+    def focus():
+        asked.append("focus")
+        return WID
+
+    # The id is opaque: kdotool's space is KWin's internalId, and the
+    # executor must pass whatever the focus helper answers through verbatim.
+    r = FakeRunner()
+    f = FakeFinder(ALL)
+    ex.run(Cmd("move_window", "3"), None, runner=r, finder=f, focus=focus)
+    check("move argv is [kdotool set_desktop_for_window <id> <n>] "
+          "— spoken three is argv three, id verbatim",
+          r.calls == [(["kdotool", "set_desktop_for_window", WID, "3"],
+                       {"timeout": ex._RUN_TIMEOUT_S,
+                        "capture_output": True})])
+    check("move_window probes only kdotool and asks focus once",
+          f.queries == ["kdotool"] and asked == ["focus"])
+
+    # No focus injected: the id comes from kdotool itself, one argv-only
+    # subprocess through the same runner (KWin's internalId is the only id
+    # kdotool's window actions match, so the id must come from kdotool).
+    seen: list[list[str]] = []
+
+    def live_runner(argv, timeout=None, capture_output=False):
+        seen.append(list(argv))
+        return types.SimpleNamespace(returncode=0, stdout=b"{id-active}\n",
+                                     stderr=b"")
+
+    ex.run(Cmd("move_window", "1"), None, runner=live_runner,
+           finder=FakeFinder(ALL))
+    check("without focus the id is read live with kdotool getactivewindow "
+          "first, then applied",
+          seen == [["kdotool", "getactivewindow"],
+                   ["kdotool", "set_desktop_for_window", "{id-active}",
+                    "1"]])
+
+    # Out-of-range / unparseable N: ValueError per the router contract
+    # (loud, consumed, no paste fallback) BEFORE anything is asked or exec'd.
+    asked.clear()
+    for bad in ("11", "0", "banana"):
+        r = FakeRunner()
+        msg = raises_msg(ValueError, ex.run, Cmd("move_window", bad), None,
+                         runner=r, finder=FakeFinder(ALL), focus=focus)
+        check(f"move_window target {bad!r} rejected with the 1..10 contract, "
+              "focus untouched, nothing exec'd",
+              msg is not None and "1..10" in msg and r.calls == []
+              and asked == [])
+
+    # No active window id: RuntimeError, nothing exec'd (both the injected
+    # answer and the live read — the default FakeRunner answers stdout=b"",
+    # which is exactly how a live kdotool with nothing active lands).
+    r = FakeRunner()
+    msg = raises_msg(RuntimeError, ex.run, Cmd("move_window", "2"), None,
+                     runner=r, finder=FakeFinder(ALL),
+                     focus=lambda: None)
+    check("focus answers None -> RuntimeError naming the active window, "
+          "nothing exec'd",
+          msg is not None and "active window" in msg and r.calls == [])
+    r = FakeRunner()
+    msg = raises_msg(RuntimeError, ex.run, Cmd("move_window", "2"), None,
+                     runner=r, finder=FakeFinder(ALL))
+    check("live id read empty -> RuntimeError, the id read is the only "
+          "subprocess attempted",
+          msg is not None and "active window" in msg
+          and [c[0] for c in r.calls] == [["kdotool", "getactivewindow"]])
+
+    msg = raises_msg(RuntimeError, ex.run, Cmd("move_window", "2"), None,
+                     runner=FakeRunner(error=FileNotFoundError("kdotool")),
+                     finder=FakeFinder(ALL))
+    check("vanished kdotool during the id read -> RuntimeError naming the "
+          "dnf package", msg is not None and "dnf install kdotool" in msg)
+
+    msg = raises_msg(RuntimeError, ex.run, Cmd("move_window", "2"), None,
+                     runner=FakeRunner(), finder=FakeFinder(("xdotool",)),
+                     focus=focus)
+    check("missing kdotool -> RuntimeError naming dnf before exec, focus "
+          "not even consulted",
+          msg is not None and "dnf" in msg and asked == [])
+
+    r = FakeRunner(returncode=1,
+                   stderr=b"ERROR: Invalid desktop number 11\n")
+    msg = raises_msg(RuntimeError, ex.run, Cmd("move_window", "4"), None,
+                     runner=r, finder=FakeFinder(ALL), focus=focus)
+    check("kdotool nonzero exit names kdotool, the target, the code and "
+          "quotes the tool's stderr",
+          msg is not None and "kdotool" in msg and "'4'" in msg
+          and "exited 1" in msg and "Invalid desktop number" in msg)
+
+    check("move_window ok with kdotool present",
+          ex.available("move_window", finder=FakeFinder(("kdotool",)))
+          == (True, ""))
+    ok, why = ex.available("move_window", finder=FakeFinder(()))
+    check("available(move_window) false without kdotool, why names dnf",
+          not ok and "kdotool" in why and "dnf" in why)
+    check("move_window availability probes only kdotool",
+          _queries_after(ex.available, "move_window") == ["kdotool"])
+
+
 for test in (t_keys, t_launch, t_overrides, t_kde_fallback, t_failures,
-             t_unknown_action, t_available, t_import_purity, t_backends):
+             t_unknown_action, t_available, t_import_purity, t_backends,
+             t_move_window):
     print(f"--- {test.__name__}")
     test()
 

@@ -36,12 +36,13 @@ Map layout (grammar/commands.toml):
     say = "page down"          # exact phrase, matched after normalize()
     also = ["down"]            # OPTIONAL extra phrases, matched exactly like
                                # say (one easy word for a two-word command)
-    action = "keys"            # keys | kde | launch | atspi
+    action = "keys"            # keys | kde | launch | atspi | move_window
     target = "Next"            # keys: xdotool keysym list; kde:
                                # "<component>/<shortcut name>" (e.g.
                                # "kwin/Overview"); launch: shell-quoted
                                # line; atspi: the sub-command
-                               # ("click" | "focus" | "list")
+                               # ("click" | "focus" | "list"); move_window:
+                               # the desktop number ("1" .. "10")
     args = true                # OPTIONAL: the phrase is a verb; anything
                                # after it is the argument (match_prefixed)
     [command.in]               # OPTIONAL per-app overrides, key = the
@@ -60,7 +61,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ACTIONS = frozenset({"keys", "kde", "launch", "atspi"})
+ACTIONS = frozenset({"keys", "kde", "launch", "atspi", "move_window"})
 
 _ENTRY_KEYS = frozenset({"say", "also", "action", "target", "in", "args"})
 _DOC_KEYS = frozenset({"version", "command"})

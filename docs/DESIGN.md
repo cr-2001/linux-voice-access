@@ -88,7 +88,8 @@ engines are resident in-process behind the `transcribe` boundary (B1 measured 1 
    and it reaches the screen locker too, which makes the VS-13 lock guard the
    mitigation, not an option. `kde`/`launch` never touch the backend.
    v1 verbs: page/scroll, overview, grid
-   view, switch window, desktop next/prev, press <key>, launch <app>, media.
+   view, switch window, desktop next/prev, move window to desktop
+   <number>, press <key>, launch <app>, media.
 7. **Feedback:** `spd-say` one word / plasma notification.
 
 **v1.5:** AT-SPI menu-bar lane (`pyatspi`, `doAction` on menu items — app-agnostic,
@@ -538,3 +539,14 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   file named: every persisted artifact (voxtype ships history ON by default —
   direct conflict with no-transcript-persistence), cloud engines and the LLM
   post-process pipe (FOSS + no-LLM-in-execution invariants).
+- 2026-11-28: VS-31 `move window to desktop <one..ten>` (split from VS-17).
+  Mechanism facts verified against kdotool v0.3.0 + KWin sources, recorded here
+  because they bite the next window op: kdotool's id space is KWin's internalId
+  — a foreign X11 hex id is a SILENT no-op — so the active window is read with
+  `kdotool getactivewindow` itself (runner seam, no X connection); and KWin's
+  x11DesktopNumber is position+1 (virtualdesktops.cpp), so the spoken number
+  passes verbatim, no xdotool 0-based shift. MOVE ONLY shipped (view stays put,
+  Meta+Shift+Num muscle memory); follow-switch is one extra argv, pending the
+  owner's stay-put/follow ruling. Map blessed (66 phrases, vocab 66/66, rescue
+  matrix unchanged), `t_move_window` covers argv shape, live-resolver order,
+  out-of-range/no-window failing loud.
