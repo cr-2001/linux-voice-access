@@ -1,12 +1,12 @@
 ---
 id: VS-8.2
 title: >-
-  Desktop hints lane: AT-SPI element rects -> letter overlay -> doAction
+  Desktop hints lane: AT-SPI element rects -> NUMBER overlay -> doAction
   (go/no-go spike)
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-27T05:50:00Z'
+updated_date: '2026-11-28T02:44:00Z'
 labels:
   - stt
   - from-HS-154.2
@@ -21,10 +21,22 @@ ordinal: 203000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-As the admin, I want the Vimium hint experience outside the browser. Mechanic: enumerate interactive AT-SPI descendants of the focused window (role filter: push button, link, menu item...), map each to a screen rect via the component interface, render a transparent override-redirect overlay with letter labels, then activate by AT-SPI doAction (preferred, keystroke-free) or synthesized click at the rect center. Go/no-go evidence this card must produce BEFORE building: in Kate, Dolphin, Firefox and one Electron app - how many actionable elements expose usable rects, and what fraction of Electron trees are opaque. If Electron is opaque and GTK/Qt coverage is thin, record the verdict and leave only the browser lane.
+## Amended 2026-11-28 by owner ruling (was: letter overlay)
+Owner asked "so numbers are better than letters?" - answered yes for voice (letter confusion B/D/P/T/V/E/Z under a small-vocabulary STT; number words are proven through this repo's vocab gate by the shipped desktop-number verbs; Windows Voice Access and macOS Voice Control both chose numbers; letters persist in Vimium only because TYPING disambiguates them). Story retargeted to NUMBERS.
 
----
-Migrated from probe HS-154.2 2026-11-25 (plan HS-176). Original created 2026-11-23T22:25:00Z, last updated None.
+## Spike question (unchanged): can we draw numbered tags over clickable elements and click them?
+Take the walk's element rects (VS-45 chrome acceptance now guarantees Firefox toolbar/links are reachable), draw number tags next to each interactive element via the KWin-script surface (src/voicectl/kwin_script/), and fire doAction on "click <number>".
+
+## Semantics to validate (research findings baked in, docs/DISCOVERABILITY-UX.md §2.3/§4)
+- SNAPSHOT, not live: the tags are one walk's answer; they are DISMISSED on activation change / focus change (KWin script already receives these events) - never left pointing at stale geometry.
+- Click-time validation: before doAction, re-check the numbered element is still the one walked (tree re-read of just that path); mismatch = refuse + "say show numbers again".
+- Number words must clear bench/check_map_vocab.py (extend the one..ten ladder; document the ceiling the spike finds, e.g. how high numbering goes before phrases get unreliable).
+- Destructive blocklist applies before any numbered click.
+
+## Acceptance (spike verdict, go/no-go with evidence)
+- Tagged Firefox page (chrome + content) and Dolphin; "click <n>" fires the right element >= the bar VS-24 set for named clicks;
+- dismissal + click-time validation demonstrably prevent stale clicks (unit-replay of a changed tree);
+- verdict note recorded; persistence mode is explicitly OUT of scope (separate story, VS-59).
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done
