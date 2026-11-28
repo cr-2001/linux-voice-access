@@ -515,3 +515,26 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   gate that says nothing is a gate that is not working. Proof:
   `tests/test_atspi.py` (`t_visibility_gate`, `t_states_selftest`,
   `t_backend_rect`, rewritten `t_backend_states`).
+- 2026-11-28: VS-49 bus observability + the orphaning lesson (owner ruling: if
+  the owner can measure it and the logs cannot, that is a logging bug). An empty
+  candidate list had been hiding two different failures — app absent from the
+  accessibility bus vs present-but-unmatched — and only a manual host probe told
+  them apart. Now a no-match walk traces `bus_apps` (every bus app with its child
+  count, ghosts included, cap 40 + total) into the capture header; startup logs
+  the resolved a11y bus address (`org.a11y.Bus GetAddress`); the failure speech
+  gained the actual remedy. Operational truth measured on this host (VS-50 open):
+  a Qt/GTK app that was running when the accessibility bus last restarted is
+  invisible forever — fresh instances register, orphans never do — so "nothing
+  clickable for X" with X missing from `bus_apps` means relaunch the app.
+- 2026-11-28: decision-11 — voxtype mining (VS-12) closed research-bench (m-6).
+  peteonrails/voxtype (MIT, local-first Linux dictation) read area by area into
+  `docs/VOXTYPE-MINING.md`, every claim cited both sides. Six harvest candidates
+  adopted-for-consideration: spoken-punctuation table on the dictation route,
+  `[dictation] replacements` phrase map (the deterministic successor to the
+  retired glossary prompt lane, decision-5), sha256-pinned model verification
+  before atomic publish, a dead-input guard for silent captures, MPRIS
+  pause/resume around dictation (resume only what we paused), and a
+  `status --follow` JSON line for external panels. Rejected with the conflicting
+  file named: every persisted artifact (voxtype ships history ON by default —
+  direct conflict with no-transcript-persistence), cloud engines and the LLM
+  post-process pipe (FOSS + no-LLM-in-execution invariants).
