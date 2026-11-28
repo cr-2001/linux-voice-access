@@ -1,9 +1,10 @@
 ---
 id: VS-31
 title: Move the focused window to a virtual desktop by voice
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-11-26T16:51:00Z'
+updated_date: '2026-11-28T00:20:00Z'
 labels:
   - split-from-VS-17
 milestone: m-3
@@ -43,3 +44,21 @@ Close-out duties like any map batch: bless grammar/SHA256SUMS, run bench/check_m
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Mechanism facts (VS-31, verified against kdotool v0.3.0 + KWin 6 sources): kdotool window actions match KWin's internalId verbatim (README: 'the window id this program uses is KWin's internal window id … not an X11 window id') — any foreign id (e.g. an X11 hex id from _NET_ACTIVE_WINDOW) is a SILENT no-op, so the id must come from 'kdotool getactivewindow' itself; the executor does exactly that through the runner seam (no X connection, no new dependency; run() gains a focus= injection seam). No 0-based shift: kdotool set_desktop_for_window looks up KWin's x11DesktopNumber, which KWin assigns position + 1 (src/virtualdesktops.cpp createDesktop), so the spoken 1..10 is the correct argv value — unlike xdotool's documented 0-based desktop numbers. MOVE ONLY shipped: the view stays put (Meta+Shift+Num muscle memory); a follow-to-desktop switch is one extra argv through the same runner tail (executors.py comment block), pending the owner's stay-put/follow ruling.
+<!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-11-28T00:20:00Z
+
+---
+
+Implemented (this commit): executors.py move_window + active_window_id via kdotool getactivewindow runner seam; grammar 10 entries blessed (sha 4a4443ba, 66 phrases); t_move_window (argv shape, live-resolver order, 11/0/banana fail loud zero execs, no-window RuntimeError, prechecks); DESIGN verb list + changelog. Gates: 23/23 suites green, check_map_vocab 66/66, rescue matrix noisy 14/14 quiet 10/10 guards 0/2. AC #1 (follow ruling) and AC #4 (host drill across 3 desktops) remain open for the owner.
+
+---
+<!-- COMMENTS:END -->
