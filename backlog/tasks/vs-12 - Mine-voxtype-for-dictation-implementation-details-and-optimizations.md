@@ -1,10 +1,10 @@
 ---
 id: VS-12
 title: Mine voxtype for dictation implementation details and optimizations
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T16:25:00Z'
+updated_date: '2026-11-28T00:11:00Z'
 labels:
   - from-HS-160
 milestone: m-6
@@ -29,3 +29,15 @@ Migrated from probe HS-160 2026-11-25 (plan HS-176). Original created 2026-11-25
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-11-28T00:11:00Z
+
+---
+
+Research delivered: docs/VOXTYPE-MINING.md (12 areas, both-side citations, privacy/license screen, top-5 harvest list) + decision-11 (accepted, full content). DoD: no code touched (unit tests untouched, green in VS-31 run); no numeric perf claims so no bench artifact owed; decision recorded; DESIGN changelog updated (dc5fdca + changelog entry). Follow-up work candidates await owner story approval per owner ruling - intentionally no cards created.
+
+---
+<!-- COMMENTS:END -->
