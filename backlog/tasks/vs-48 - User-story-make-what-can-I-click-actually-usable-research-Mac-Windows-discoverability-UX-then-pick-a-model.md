@@ -3,9 +3,10 @@ id: VS-48
 title: >-
   User story: make 'what can I click' actually usable (research Mac/Windows
   discoverability UX, then pick a model)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-27T22:30:00Z'
+updated_date: '2026-11-28T02:45:00Z'
 labels:
   - needs-research
   - ux
@@ -38,3 +39,15 @@ Doc lands in docs/ or decision recorded via backlog decision; follow-up implemen
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-11-28T02:45:00Z
+
+---
+
+Closed: research doc (f9c1898), owner picked the two-tier model via story rulings 2026-11-28, follow-ups approved and created (VS-57 surface, VS-58 speech answering, VS-59 persistence; VS-8.2 retargeted to numbers; VS-56 parked grid fallback; VS-45 acceptance extended). Model recorded as decision-12. VS-8 parent: letter framing superseded per decision-12, card status left to owner.
+
+---
+<!-- COMMENTS:END -->

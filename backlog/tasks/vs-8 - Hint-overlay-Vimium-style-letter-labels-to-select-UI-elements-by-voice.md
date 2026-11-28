@@ -4,7 +4,7 @@ title: 'Hint overlay: Vimium-style letter labels to select UI elements by voice'
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T16:25:00Z'
+updated_date: '2026-11-28T02:45:00Z'
 labels:
   - stt
   - from-HS-154
@@ -42,3 +42,15 @@ Migrated from probe HS-154 2026-11-25 (plan HS-176). Original created 2026-11-23
 <!-- SECTION:NOTES:BEGIN -->
 macOS research: overlay design inputs - item-names overlay (getAccessibleName rendering), persistent+fade-after-idle mode (absent from VA AND Talon - genuinely ours to copy), 7x4 grid with unframed-leaf bare-number rule, near-miss 'Suggested Commands' panel (completes HS-155).
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-11-28T02:45:00Z
+
+---
+
+decision-12 (2026-11-28): this story's LETTER-label framing is superseded - the desktop lane (VS-8.2) retargeted to NUMBER tags (voice acoustics; Windows/macOS parity). The overlay endgame itself lives on through VS-8.2 + VS-59; status left open for the owner.
+
+---
+<!-- COMMENTS:END -->
