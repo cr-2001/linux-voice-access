@@ -6,7 +6,9 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-27T18:40:00Z'
-labels: []
+updated_date: '2026-11-28T01:58:00Z'
+labels:
+  - needs-research
 milestone: m-5
 dependencies: []
 priority: medium
@@ -33,3 +35,15 @@ The guard exists for doAction labels like 'Close Tab'/'Delete'. Options: (a) mat
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-11-28T01:58:00Z
+
+---
+
+Owner ruling 2026-11-28: cannot rule a/b/c yet — research and brainstorming first. Required memo before any ruling: map the destructive-guard false-positive/false-negative surface across Qt/GTK/Gecko/Electron (action labels vs element names vs roles; real miss today: tab title 'Deploy app servers close to your users' matched 'close'), evaluate what each of a/b/c would have missed or wrongly allowed, present options + recommendation; owner rules after the memo. Do NOT implement a/b/c before it.
+
+---
+<!-- COMMENTS:END -->
