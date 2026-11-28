@@ -4,7 +4,7 @@ title: Spoken punctuation and capitalization in dictation
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T15:51:00Z'
+updated_date: '2026-11-28T01:41:00Z'
 labels:
   - from-HS-167
 milestone: m-0
@@ -35,3 +35,15 @@ Migrated from probe HS-167 2026-11-25 (plan HS-176). Original created 2026-11-25
 <!-- SECTION:NOTES:BEGIN -->
 macOS research: adopt Apple's verbatim phrase table incl. stateful spans (caps on/off, no space on/off, numeral, roman numeral, tab key) - see macos doc §vocabulary.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-11-28T01:41:00Z
+
+---
+
+Harvest merged (decision-11 / docs/VOXTYPE-MINING.md §2, owner GO 2026-11-28 via story merge): voxtype's shipped mechanism is an ORDERED phrase table (~40 entries) applied in TextProcessor::apply_spoken_punctuation (/tmp/voxtype src/text/mod.rs:416-458) with word-boundary matching so 'new line' never rewrites 'renew lined'. Adopt for VS-19: small ordered table, dictation route ONLY, applied AFTER the exact-phrase command map (grammar keeps priority — a phrase that is also a command stays a command); ordered so longer phrases match first; config-bypassable per the card's AC. This also satisfies the card's own design note ('voxtype ships this... may harvest') and combines with the macOS verbatim-table note already in the implementation notes (stateful spans like caps-on/off ride the same ordered-table design).
+
+---
+<!-- COMMENTS:END -->

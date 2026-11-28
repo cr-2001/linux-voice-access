@@ -1,10 +1,10 @@
 ---
 id: VS-31
 title: Move the focused window to a virtual desktop by voice
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-26T16:51:00Z'
-updated_date: '2026-11-28T00:20:00Z'
+updated_date: '2026-11-28T01:41:00Z'
 labels:
   - split-from-VS-17
 milestone: m-3
@@ -59,6 +59,14 @@ created: 2026-11-28T00:20:00Z
 ---
 
 Implemented (this commit): executors.py move_window + active_window_id via kdotool getactivewindow runner seam; grammar 10 entries blessed (sha 4a4443ba, 66 phrases); t_move_window (argv shape, live-resolver order, 11/0/banana fail loud zero execs, no-window RuntimeError, prechecks); DESIGN verb list + changelog. Gates: 23/23 suites green, check_map_vocab 66/66, rescue matrix noisy 14/14 quiet 10/10 guards 0/2. AC #1 (follow ruling) and AC #4 (host drill across 3 desktops) remain open for the owner.
+
+---
+
+created: 2026-11-28T01:41:00Z
+
+---
+
+AC #1 CLOSED by owner ruling 2026-11-28: stay-put is CORRECT (move only, no follow) — shipped behavior stands. AC #4 CLOSED: owner live drill passed, 'tested the desktop moving feature and it works' (2026-11-28).
 
 ---
 <!-- COMMENTS:END -->
