@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""lib/inject_main.py — in-guest text injector: deliver phrases at the
+deliver() seam, skipping audio/engines/tray/VAD/gate/lockgate.
+
+RUNS INSIDE THE GUEST, launched by run_scenario.py's ctx.inject() as:
+    ~/voicectl/.venv/bin/python ~/voicectl/tests/e2e/lib/inject_main.py \
+        --phrases F [--debug-dir D] [--dry-run]
+The repo sync (lib/guest.py) guarantees ~/voicectl/src and the venv exist;
+this file locates the repo from __file__, never from cwd.
+
+It mirrors daemon.run() (daemon.py:1885-2075) MINUS audio/engines/tray/VAD/
+gate/lockgate, in the same construction order, because the order is the
+behavior:
+  1. src/ on sys.path; load_profile (honors $VOICECTL_CONFIG)
+  2. grammar.load_map (sha256 fail-closed audit stays ON)
+  3. text.clipboard_tool(session_type, wl-copy version probe)
+  4. daemon.delivery_backend(config) -> VirtualKeyboard() when "uinput"
+  5. identity.clear() + identity.Service BEFORE kwinscript.ensure_loaded()
+     — the script's load-time push with no bus owner is silently dropped
+  6. debuglog.DebugLog(enabled=True, root=--debug-dir) + one open session:
+     deliver events have no contract slot in orphan-events.jsonl, so without
+     a session every route line would be dropped as a "stale call".
+  7. daemon.make_deliver(..., lock_gate=None) — no-arg guard scenarios;
+     B11 tests the guard with the real daemon instead.
+Then one phrase per line (# comments skipped, empty line = extra 2.5 s
+pause): deliver(p), print "PHRASE <i> delivered", pause 2.5 s. deliver()
+returns None — every result is observed via events.jsonl + probes.
+
+--dry-run: steps 1-4 + 7 only (identity/kwinscript and the debug dir need a
+live Plasma), prints "WIRING OK", exits 0 WITHOUT touching the desktop. It
+must pass inside the dev container: a missing /dev/uinput or wl-copy
+degrades to keyboard=None / a printed clipboard note, never a crash, and no
+pyatspi/gi import happens (those are child-process-only in voicectl).
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]  # tests/e2e/lib/inject_main.py
+PHRASE_PAUSE_S = 2.5  # generous timing is a feature (contract)
+
+
+def log(msg: str) -> None:
+    print(f"[inject {time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(
+        description="VS-62 in-guest injector — see module docstring")
+    ap.add_argument("--phrases", metavar="F",
+                    help="phrase file: one phrase per line, '#' comments, "
+                         "empty line = extra pause (required unless --dry-run)")
+    ap.add_argument("--debug-dir", metavar="D",
+                    help="DebugLog root (one session dir is created under it)")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="wire check only: steps 1-4+7, print WIRING OK, "
+                         "never touch the desktop")
+    args = ap.parse_args()
+    if not args.dry_run and not args.phrases:
+        ap.error("--phrases is required unless --dry-run")
+
+    # 1. repo src + config (VOICECTL_CONFIG honored inside load_profile)
+    sys.path.insert(0, str(REPO / "src"))
+    # The AT-SPI helper child runs `sys.executable -m voicectl.atspi_host`:
+    # it does NOT inherit the parent's sys.path, and the guest venv has
+    # no editable voicectl install — without src on PYTHONPATH the helper
+    # dies "No module named voicectl.atspi_host" (b8 round 3, 2026-11-29).
+    os.environ["PYTHONPATH"] = os.pathsep.join(
+        [str(REPO / "src")] + ([os.environ["PYTHONPATH"]]
+                               if os.environ.get("PYTHONPATH") else []))
+    from voicectl import (atspi, daemon, executors, grammar, identity,
+                          kwinscript, text, uinput)
+    from voicectl.debuglog import DebugLog
+    from voicectl.stt import load_profile
+
+    config_path = Path(os.environ.get("VOICECTL_CONFIG")
+                       or REPO / "voicectl.toml")
+    profile = load_profile(config_path)
+    log(f"config {config_path} engine={profile.engine}")
+
+    # 2. command map, audit ON (a tampered map must kill the injector)
+    map_path = daemon.exec_command_map_path(config_path)
+    cmap = grammar.load_map(map_path)
+    log(f"command map {map_path} sha256={cmap.sha256[:12] or 'empty'} "
+        f"commands={len(cmap.commands)}")
+
+    # 3. clipboard backend: same one startup decision the daemon makes
+    session_type = os.environ.get("XDG_SESSION_TYPE")
+    wl_version = None
+    if (session_type or "").strip().lower() == "wayland":
+        try:
+            wl_version = subprocess.run(["wl-copy", "--version"],
+                                        capture_output=True, text=True,
+                                        timeout=2.0).stdout
+        except Exception:
+            wl_version = None  # no wl-copy to ask: old by definition
+    clipboard, clip_note = text.clipboard_tool(session_type, wl_version)
+    log(f"clipboard: {clipboard}" + (f" — {clip_note}" if clip_note else ""))
+
+    # 4. key delivery backend (degrades, never crashes, for --dry-run)
+    backend = daemon.delivery_backend(config_path)
+    keyboard = None
+    if backend == "uinput":
+        try:
+            keyboard = uinput.VirtualKeyboard()
+            log(f"keys backend uinput: virtual keyboard '{keyboard.name}'")
+        except RuntimeError as e:
+            log(f"WARNING: uinput unavailable ({e}) — keyboard=None")
+            if not args.dry_run:
+                return 1  # a live run with no keys lane is a fake result
+
+    # 6b. AT-SPI hub, mirroring daemon.py startup (set_hub before any
+    # deliver can hit an atspi action — without it 'focus' raises
+    # "no hub wired", the exact b8 round-1 failure 2026-11-29).
+    atspi_hub = atspi.AtspiHub(config_path=config_path,
+                               title_refresher=kwinscript.refresh_title)
+    executors.set_hub(atspi_hub)
+    try:
+        atspi_hub.ensure_enabled()
+    except Exception as e:  # the hub guards this itself; daemon parity
+        log(f"WARNING: atspi enablement raised ({e.__class__.__name__}: "
+            f"{e}) — atspi commands will report it per call")
+
+    # 7. (before 5/6 so --dry-run shares this exact code) the deliver seam
+    restore_ms = daemon.exec_restore_ms(config_path)
+    paste_keys, paste_keys_by_class = daemon.exec_paste_keys(config_path)
+    dbg = DebugLog(enabled=False)  # replaced below for a live run
+    if args.dry_run:
+        daemon.make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class,
+                            dbg, lock_gate=None, backend=backend,
+                            keyboard=keyboard, clipboard=clipboard)
+        print("WIRING OK", flush=True)
+        return 0
+
+    # 5. identity service BEFORE the script load: a push with no bus owner
+    # is dropped, so the receiver must own the name first.
+    identity.clear()
+    svc = identity.Service(on_kwin_restart=lambda: None)
+    err = svc.start()
+    if err:
+        log(f"WARNING: identity service: {err}")
+    status = kwinscript.ensure_loaded()
+    log(f"kwinscript: {status}")
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline and identity.get() is None:
+        time.sleep(0.2)  # first push arrives at script load; poll, no blind sleep
+    if identity.get() is None:
+        log("WARNING: no identity push within 10 s — per-app paste keys "
+            "will fall back to the default chord")
+
+    # 6. debug capture into one session (deliver lines need a session open)
+    root = Path(args.debug_dir) if args.debug_dir else REPO / "debug-captures"
+    root.mkdir(parents=True, exist_ok=True)
+    dbg = DebugLog(enabled=True, root=root)
+    sid = dbg.open_session("inject", live=False,
+                           cfg={"engine": profile.engine, "mode": "inject",
+                                "backend": backend, "clipboard": clipboard,
+                                "map_sha256": cmap.sha256})
+    deliver = daemon.make_deliver(cmap, restore_ms, paste_keys,
+                                  paste_keys_by_class, dbg, lock_gate=None,
+                                  backend=backend, keyboard=keyboard,
+                                  clipboard=clipboard)
+
+    # 8. the phrase loop
+    lines = Path(args.phrases).read_text(encoding="utf-8").splitlines()
+    n = 0
+    for line in lines:
+        if not line.strip():
+            time.sleep(PHRASE_PAUSE_S)  # empty line = extra pause
+            continue
+        if line.lstrip().startswith("#"):
+            continue
+        n += 1
+        dbg.context = {"sid": sid, "g": f"i{n}"}
+        deliver(line)
+        print(f"PHRASE {n} delivered", flush=True)
+        time.sleep(PHRASE_PAUSE_S)
+
+    # 9. close everything so the scp back sees complete files
+    dbg.context = {}
+    dbg.close_session()
+    svc.stop()
+    print("INJECT-DONE", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

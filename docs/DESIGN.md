@@ -578,3 +578,15 @@ the decision-6 uaccess rule is a standard install step. Guest naming
 pinned tonight: on Fedora 43/44 `plasma.desktop` IS the Wayland session,
 X11 is `plasmax11.desktop`, and X11 autologin needs sddm
 `DisplayServer=x11` (rootless user-X has no Xwrap path).
+- 2026-11-29: VM test bench recorded (decision-14, VS-51 closed): the agent-drivable
+KDE bench is bare QEMU/KVM inside the dev container — qcow2 golden (Fedora 43, Plasma
+versionlocked: upstream deletes the X11 session at 6.8), SeaBIOS + aio=threads (no
+io_uring/pflash — snapshot-savevm constraints), QMP snapshot-save/load control plane,
+SLIRP hostfwd SSH (:2201 x11 / :2202 wayland), linked per-stack clones, internal
+snapshots for the break/revert loop. Owner-granted host prereqs (kvm group,
+container_use_devices) per docs/VM-HOST-SETUP-PLAN.md. The audio-replay harness
+(scripts/e2e_replay.py + fake pw-record) replayed a real debug session on the Wayland
+guest: 75/75 deliver events, divergences only build skew — no defects. The functional
+feature suite (versioned desktop state + deliver() text injection, no audio) continues
+as VS-62 (+scenario subtasks); baseline re-recording deferred (VS-61 Low); parity drill
+and VS-50 repro parked (VS-63/VS-64). Playbook: docs/VM-PLAYBOOK.md.

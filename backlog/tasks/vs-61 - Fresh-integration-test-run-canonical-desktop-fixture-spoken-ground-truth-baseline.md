@@ -6,10 +6,11 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-29T07:34:00Z'
+updated_date: '2026-11-29T16:52:00Z'
 labels: []
 milestone: m-7
 dependencies: []
-priority: medium
+priority: low
 type: feature
 ordinal: 271000
 ---
@@ -39,3 +40,9 @@ Standing capability (the point): once landed, any feature PR touching routing/ex
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+DEFERRED by owner ruling 2026-11-29: the spoken-baseline re-record is a different, lower-priority story; the high-value VM capability is FUNCTIONAL testing (versioned desktop state + command injection, no audio) tracked as VS-62 with scenario subtasks VS-62.1-11. Keep the recording story for later regression gating; VS-62's fake-mic smoke reuses existing captures meanwhile.
+<!-- SECTION:NOTES:END -->
