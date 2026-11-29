@@ -1918,7 +1918,7 @@ def run(args) -> int:
               f"'{keyboard.name}' created on /dev/uinput", file=sys.stderr)
     # Clipboard backend (VS-32): dictation writes the transcript to the
     # clipboard before the paste chord, and the tool is session-specific —
-    # xclip on X11, wl-copy >= 2.3 on Wayland. One decision at startup, one
+    # xclip on X11, wl-copy >= 2.2 on Wayland. One decision at startup, one
     # log line, and the same choice threads into paste_text and into the
     # availability warning below: the two views of the clipboard must not
     # diverge. The version probe runs only on Wayland. "disabled" is not

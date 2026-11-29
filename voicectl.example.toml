@@ -149,7 +149,7 @@ threads = 4
 
 # Clipboard (VS-32): no config key — the daemon picks the dictation
 # clipboard tool at startup from XDG_SESSION_TYPE and logs the choice:
-# xclip on x11, wl-copy (>= 2.3.0, dnf install wl-clipboard) on Wayland;
+# xclip on x11, wl-copy (>= 2.2.0, dnf install wl-clipboard) on Wayland;
 # an old or missing wl-copy disables the paste route VISIBLY, unknown
 # session types default to xclip with a warning. With backend = "uinput"
 # the paste chord itself rides the virtual keyboard too, so the whole

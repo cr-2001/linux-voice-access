@@ -67,7 +67,7 @@ engines are resident in-process behind the `transcribe` boundary (B1 measured 1 
    (`grammar/`); match → named action; no match → dictation path. No LLM in execution.
 6. **Executors (X11, zero privilege):** `keys` (xdotool; **per-app-class keymaps** —
    Konsole `Shift+Prior` vs browser `Prior`), `text` (clipboard via the
-   session-specific tool — xclip on X11, wl-copy ≥ 2.3 on Wayland, chosen once
+   session-specific tool — xclip on X11, wl-copy ≥ 2.2 on Wayland, chosen once
    at startup and logged — plus one synthetic paste
    chord, resolved per app by the focused window's app identity (VS-36): the
    `voicectl-identity` KWin script pushes KWin's own id on every activation
@@ -550,3 +550,17 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
   owner's stay-put/follow ruling. Map blessed (66 phrases, vocab 66/66, rescue
   matrix unchanged), `t_move_window` covers argv shape, live-resolver order,
   out-of-range/no-window failing loud.
+- 2026-11-29: VS-60 — the Wayland clipboard floor drops 2.3.0 -> 2.2.0. The
+ owner's Fedora 44 Wayland boot ran wl-clipboard 2.2.1^git20251124.e808203
+ (dnf: already installed) while the VS-32 gate demanded >= 2.3.0, so
+ clipboard_tool() disabled the dictation paste route on the one stack the
+ host now runs. The floor was never justified against the pinned argv: the
+ 2.2.0 manpage documents -p/--primary and -t/--type for both tools and
+ wl-paste -n predates 2.0; 2.3.0 (2026-03-22) adds only ext-data-control-v1
+ and --sensitive (password-manager hint), neither invoked here — every flag
+ _wl_argv emits exists since 2.2.0. Fedora 44, Debian trixie and Ubuntu
+ resolute ship 2.2.1, so 2.2.0 is also the newest floor every target distro
+ satisfies. Proof: `tests/test_paste.py` decision table re-pinned at 2.2.0
+ and 2.1.9, plus the host's exact `wl-copy --version` string shape as the
+ regression check; live proof = owner restart: startup line flips to
+ `clipboard: wl-copy (wayland)` and dictation lands.

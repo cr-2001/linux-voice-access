@@ -310,10 +310,22 @@ def t_clipboard_tool():
           text.clipboard_tool("wayland", "3.0.0") == ("wl-copy", ""))
     check("wayland + '2.3' (no patch digit) accepted",
           text.clipboard_tool("wayland", "2.3") == ("wl-copy", ""))
-    check("wayland + 2.2.0 rejected -> disabled",
-          text.clipboard_tool("wayland", "wl-copy 2.2.0")[0] == "disabled")
-    check("wayland + '2.2' rejected -> disabled",
-          text.clipboard_tool("wayland", "2.2")[0] == "disabled")
+    check("wayland + 2.2.0 (the floor) -> wl-copy",
+          text.clipboard_tool("wayland", "wl-copy 2.2.0") == ("wl-copy", ""))
+    check("wayland + '2.2' (no patch digit) accepted",
+          text.clipboard_tool("wayland", "2.2") == ("wl-copy", ""))
+    # VS-60: the exact shape of Fedora 44's wl-copy --version (2.2.1 base,
+    # git snapshot suffix) — the old 2.3.0 floor rejected it and disabled
+    # dictation on the owner's live Wayland session despite a working install.
+    check("wayland + Fedora 44 snapshot string accepted",
+          text.clipboard_tool(
+              "wayland",
+              "wl-clipboard v2.2.1 (+git.20251124.e808203)")
+          == ("wl-copy", ""))
+    check("wayland + 2.1.9 rejected -> disabled",
+          text.clipboard_tool("wayland", "wl-copy 2.1.9")[0] == "disabled")
+    check("wayland + '2.1' rejected -> disabled",
+          text.clipboard_tool("wayland", "2.1")[0] == "disabled")
     check("wayland + None version -> disabled",
           text.clipboard_tool("wayland", None)[0] == "disabled")
     check("wayland + unparseable version -> disabled",
@@ -321,7 +333,7 @@ def t_clipboard_tool():
           == "disabled")
     note = text.clipboard_tool("wayland", None)[1]
     check("disabled note names the package and the consequence",
-          "wl-copy >= 2.3.0 not found (dnf install wl-clipboard)" in note
+          "wl-copy >= 2.2.0 not found (dnf install wl-clipboard)" in note
           and "dictation paste route disabled" in note)
     for unknown in (None, "", "tty", "banana"):
         tool, why = text.clipboard_tool(unknown, None)
@@ -350,7 +362,7 @@ def t_available_backends():
               not ok and "wl-clipboard" in why)
         ok, why = text.available("disabled")
         check("disabled is its own honest answer",
-              not ok and "2.3.0" in why
+              not ok and "2.2.0" in why
               and "dictation paste route disabled" in why)
         text.shutil = types.SimpleNamespace(which=lambda n: "/usr/bin/xclip")
         ok, why = text.available()
@@ -464,9 +476,9 @@ def t_backends_via_paste_text():
             msg = None
         except RuntimeError as e:
             msg = str(e)
-        check("disabled clipboard raises naming wl-copy + 2.3.0, before "
+        check("disabled clipboard raises naming wl-copy + 2.2.0, before "
               "touching any clipboard",
-              msg is not None and "wl-copy" in msg and "2.3.0" in msg
+              msg is not None and "wl-copy" in msg and "2.2.0" in msg
               and "dictation paste route disabled" in msg
               and len(fake.calls) == n_before)
 

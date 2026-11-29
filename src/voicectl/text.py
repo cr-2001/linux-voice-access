@@ -152,12 +152,16 @@ def focused_window_class() -> str | None:
 # through wl-clipboard. The daemon decides once at startup: clipboard_tool()
 # turns (XDG_SESSION_TYPE, `wl-copy --version`) into the choice, paste_text's
 # clipboard argument applies it, and _read/_write_selection dispatch on the
-# chosen tool. wl-copy older than this is refused for the paste route: the
-# owner gate for dictation on Wayland is wl-clipboard 2.3.0, and an older
-# install disables the paste route visibly instead of pasting unreliably.
-_WL_MIN_VERSION = (2, 3, 0)
+# chosen tool. The floor is the oldest release whose documented argv covers
+# everything we invoke: -p/--primary and -t/--type for both tools are in the
+# 2.2.0 manpage, wl-paste -n predates 2.0 (VS-60: the earlier 2.3.0 floor was
+# never justified against our argv and disabled the paste route on Fedora 44,
+# which ships 2.2.1^git — 2.3.0 adds only ext-data-control-v1 and --sensitive,
+# neither used here). An install older than the floor disables the paste route
+# visibly instead of pasting unreliably.
+_WL_MIN_VERSION = (2, 2, 0)
 _WL_VERSION_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
-_CLIPBOARD_DISABLED = ("wl-copy >= 2.3.0 not found (dnf install wl-clipboard) "
+_CLIPBOARD_DISABLED = ("wl-copy >= 2.2.0 not found (dnf install wl-clipboard) "
                        "— dictation paste route disabled")
 
 _CLIPBOARD = "xclip"  # the backend _read/_write_selection dispatch on
@@ -170,7 +174,7 @@ def clipboard_tool(session_type: str | None,
     no print. tool is "xclip" | "wl-copy" | "disabled"; note is what to log
     about the decision ("" when it is clean).
 
-    wayland: wl-copy, but only with a parsed version >= 2.3.0 — `wl-copy
+    wayland: wl-copy, but only with a parsed version >= 2.2.0 — `wl-copy
     --version` output is parsed defensively (first N.M or N.M.P number; no
     number, or a missing probe result, counts as too old) and too old
     disables the paste route with the install message. x11: xclip. Anything
