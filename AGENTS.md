@@ -24,11 +24,15 @@ carries its origin id as a `from-HS-<id>` label.
 6. **Hardware truth:** the host is not reachable from dev containers; host facts come
    from owner-run one-liners, info collector scripts, or OS/DE docs. Verify, never assume
    (session type, devices, package presence).
-7. **Both stacks:** the Wayland porting effort is closed (decision-9, 2026-11-27).
-   Every new feature works under both kwin_x11 and kwin_wayland, or ships per-stack
-   implementations behind a stack gate (clipboard_tool()/delivery-backend pattern).
-   X11-only needs a recorded exception; pynput-style passive key listening is banned
-   for new features. The deferred Wayland cutover drill is the standing acceptance test.
+7. **Wayland-first, both stacks:** Wayland is the primary target and primary
+   test environment (decision-13, 2026-11-29 — the owner runs Fedora 44
+   kwin_wayland). X11 (kwin_x11) stays the secondary regression stack; the
+   Wayland porting effort remains closed (decision-9, 2026-11-27). Every new
+   feature works under both kwin_wayland and kwin_x11, or ships per-stack
+   implementations behind a stack gate (clipboard_tool()/delivery-backend
+   pattern); X11-only needs a recorded exception; pynput-style passive key
+   listening is banned for new features. The Wayland cutover drill is the
+   standing acceptance test and runs on the primary stack routinely.
 
 ## Working style
 

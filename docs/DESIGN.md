@@ -6,9 +6,12 @@ Changes here require a changelog line at the bottom.
 
 ## Target platform
 
-Fedora, KDE Plasma 6, **X11 session** (re-confirmed 2026-11-02; hygiene check
-`loginctl show-session <id> -p Type`). Zen-class x86-64, CPU-only ASR, PipeWire, Python 3.14.
-Wayland = supported appendix (ydotool + one udev `uaccess` rule; wtype dead on KWin).
+Fedora 44, KDE Plasma 6, **Wayland session** — primary (decision-13,
+2026-11-29, owner ruling after the Fedora 44 upgrade moved the host to
+kwin_wayland; hygiene check `loginctl show-session <id> -p Type`). Zen-class
+x86-64, CPU-only ASR, PipeWire, Python 3.14. X11 (kwin_x11) = secondary
+regression stack, same both-stacks rule; uinput + wl-clipboard are the
+primary delivery pair (decision-6), xdotool/xclip the fallback.
 
 ## Process model
 
@@ -564,3 +567,14 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed conf
  and 2.1.9, plus the host's exact `wl-copy --version` string shape as the
  regression check; live proof = owner restart: startup line flips to
  `clipboard: wl-copy (wayland)` and dictation lands.
+- 2026-11-29: decision-13 — Wayland-first. The Fedora 44 upgrade put the
+owner's session on kwin_wayland (VS-60 fixed the paste route there the same
+evening); the owner ruled Wayland the primary target and primary test
+environment. X11 demotes to the secondary regression stack; the
+both-stacks rule and decision-9 stand, the default flips. Consequences:
+the VS-51 wayland VM clone is the default bench and the cutover drill
+becomes routine; uinput+wl-copy are the no-opt-in primary delivery path;
+the decision-6 uaccess rule is a standard install step. Guest naming
+pinned tonight: on Fedora 43/44 `plasma.desktop` IS the Wayland session,
+X11 is `plasmax11.desktop`, and X11 autologin needs sddm
+`DisplayServer=x11` (rootless user-X has no Xwrap path).

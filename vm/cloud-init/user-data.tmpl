@@ -1,0 +1,96 @@
+#cloud-config
+# Golden-guest recipe for the VS-51 KDE test VM (scripts/vm.sh build renders
+# __SSH_PUBKEY__ and packages this as a NoCloud seed).
+#
+# Fedora 43 Cloud Base is the substrate: host-distro parity, official qcow2,
+# and Plasma <= 6.7 still ships the X11 session. Plasma 6.8 upstream deleted
+# the X11 session tarballs (kwin-x11/plasma-workspace-x11, last published at
+# 6.7.6) and Fedora's single-stream policy pushes one Plasma version into
+# every release — so the versionlock below is load-bearing: a routine
+# `dnf upgrade` would otherwise remove the X11 session mid-life.
+
+hostname: voicectl-vm
+users:
+  - name: tester
+    groups: [wheel, input, video]
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys:
+      - __SSH_PUBKEY__
+
+write_files:
+  # sddm autologin; Session lives in the zz- file so `vm.sh stack` can swap
+  # stacks by rewriting one small file. sddm merges conf.d alphabetically.
+  - path: /etc/sddm.conf.d/voicectl-autologin.conf
+    permissions: "0644"
+    content: |
+      [Autologin]
+      User=tester
+      Relogin=true
+  - path: /etc/sddm.conf.d/zz-voicectl-stack.conf
+    permissions: "0644"
+    content: |
+      [Autologin]
+      # Fedora 43 names: xsessions/plasmax11.desktop (X11),
+      # wayland-sessions/plasma.desktop (Wayland). "plasma.desktop" alone
+      # resolves to the WAYLAND session — autologin proved it 2026-11-29.
+      Session=plasmax11.desktop
+  # A locked or blanked desktop defeats an unattended test harness.
+  - path: /home/tester/.config/kscreenlockerrc
+    owner: tester:tester
+    permissions: "0644"
+    content: |
+      [Daemon]
+      Autostart=false
+
+runcmd:
+  - |
+    set -euxo pipefail
+    # Grow / into the golden's full 22G. cloud-init's growpart module is
+    # present but leaves the btrfs subvolume root (/dev/vda4[/root], the
+    # F43 Cloud layout) unresized; growpart the partition then btrfs-resize
+    # the filesystem. Idempotent: NOCHANGE + already-max both pass through.
+    ROOTSRC=$(findmnt -no SOURCE / | cut -d'[' -f1)   # /dev/vda4[/root] -> /dev/vda4
+    growpart -v /dev/vda "${ROOTSRC#/dev/vda}" || true
+    btrfs filesystem resize max /
+    # Grow failed => every big install dies at ~5 min with "needs XXXXM more
+    # space"; fail in seconds instead, loudly, with what to look at.
+    root_gb=$(df -BG --output=size / | tail -1 | tr -dc '0-9')
+    [ "$root_gb" -ge 15 ] || { echo "ROOT-NOT-GROWN: / is ${root_gb}G — root grow failed"; exit 1; }
+    dnf -y install dnf5-plugins
+    # Fedora 43 comps group is kde-desktop ("KDE"); "KDE Plasma Workspaces"
+    # is the RHEL name and does not resolve here (build 2026-11-29 died on it).
+    dnf -y group install kde-desktop
+    dnf -y install kwin-x11 plasma-workspace-x11
+    # test fixtures per card: at-spi stack + the named apps + desktop drivers
+    # (+ wl-clipboard: the VS-32/decision-6 Wayland text backend — its absence
+    # disabled the paste route in-guest on 2026-11-29, same failure as VS-60)
+    dnf -y install at-spi2-core at-spi2-atk python3-pyatspi \
+      dolphin firefox konsole transmission wmctrl xdotool xclip kdotool \
+      pipewire-utils python3 python3-pip git wl-clipboard
+    # Pin the Plasma stack below 6.8 (X11-session-killer). dnf5 versionlock.
+    dnf -y versionlock add 'kwin*' 'plasma*' libplasma
+    systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
+    systemctl set-default graphical.target
+    systemctl enable sddm
+    # cloud-init write_files creates parent dirs root-owned; an unchowned
+    # home bricks the tester account (seen 2026-11-29: mkdir Permission denied).
+    chown -R tester:tester /home/tester
+    dnf clean all
+    # Build success marker = provenance record; poweroff fires only when it exists.
+    rpm -q kwin kwin-x11 plasma-workspace plasma-workspace-x11 plasma-desktop \
+      > /var/log/voicectl-build.ok
+    # Success shout onto the serial console: scripts/vm.sh greps this line,
+    # so a killed-or-timed-out boot can never look like a finished build.
+    echo VSBUILD-OK
+
+# Grow the root partition/rootfs into the qcow2's full virtual size on first
+# boot (the golden is created much larger than the Cloud Base's ~3G default).
+grow_partition: true
+resize_rootfs: growpart
+
+# Only power off when the build actually finished (see runcmd marker).
+power_state:
+  mode: poweroff
+  delay: "now"
+  condition: test -s /var/log/voicectl-build.ok
