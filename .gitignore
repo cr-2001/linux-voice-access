@@ -12,3 +12,10 @@ bench/models/  # HS-76.11 denoiser weights downloaded by bench/measure_denoise.p
 *.tar.gz
 .dev/null
 debug-captures/
+# VS-51 test-VM state (default lives at ../voicectl-vm; guarded in case VOICCTL_VM_DIR points here)
+vm/images/
+vm/keys/
+vm/seed/
+vm/*.log
+# one-off script backups (e.g. vm.sh.bak.<epoch>); git history covers rollback
+scripts/*.bak.*
