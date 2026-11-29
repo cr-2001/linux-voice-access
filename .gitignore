@@ -17,5 +17,3 @@ vm/images/
 vm/keys/
 vm/seed/
 vm/*.log
-# one-off script backups (e.g. vm.sh.bak.<epoch>); git history covers rollback
-scripts/*.bak.*
