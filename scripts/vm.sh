@@ -214,9 +214,18 @@ cmd_ssh() {
 }
 
 cmd_down() {
+  # Shutdown order: ssh systemctl poweroff first, ACPI button only as
+  # fallback. F43 logind RECEIVES the QMP power button ("Power key pressed
+  # short." in the journal) but does not act on it in this headless image
+  # — measured 2026-11-29: down burned the full 90 s budget with the guest
+  # still query-status "running". systemctl poweroff over the proven ssh
+  # channel lands in seconds.
   local stack="${1:-x11}"; valid_stack "$stack"
   running_pid "$stack" >/dev/null || { echo "$stack not running"; return; }
-  qmp "$stack" powerdown
+  ssh -p "$(stack_port "$stack")" -i "$ID" \
+      -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$VM_DIR/known_hosts" \
+      -o ConnectTimeout=5 "tester@127.0.0.1" 'sudo systemctl poweroff' || \
+    qmp "$stack" powerdown
   for _ in $(seq 1 45); do
     running_pid "$stack" >/dev/null || { echo "$stack down"; return; }
     sleep 2
