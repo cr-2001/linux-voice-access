@@ -28,8 +28,28 @@ GOLDEN="$VM_DIR/golden.qcow2"
 # Co-tenancy caps: the host GPU belongs to the LLM server; keep the guest CPU-pinned modest.
 SMP="${VM_SMP:-4}"
 MEM="${VM_MEM:-6144}"
+# Read-only 9p share of the model offload root (guest: virtio-9p mount_tag
+# voicectl-offload). Empty or missing dir = no share (clones boot anyway).
+# Paths are resolved by the qemu process, so use the view the script runs in:
+#   container: /offload/voicectl (bind of the host offload volume)
+#   host:      /run/media/<user>/offload/agent-models/voicectl
+VM_SHARE="${VM_SHARE:-}"
+if [ -z "$VM_SHARE" ]; then
+  for _cand in /offload/voicectl /run/media/<user>/offload/agent-models/voicectl; do
+    [ -d "$_cand" ] && { VM_SHARE="$_cand"; break; }
+  done
+fi
 
 die() { echo "vm: $*" >&2; exit 1; }
+
+# ssh WITHOUT exec (cmd_ssh exec's, which would end the script at the first
+# call site when used inside another command — found 2026-11-29 in cmd_stack)
+_ssh() {
+  local stack="$1"; shift
+  ssh -p "$(stack_port "$stack")" -i "$ID" -o StrictHostKeyChecking=accept-new \
+      -o UserKnownHostsFile="$VM_DIR/known_hosts" -o BatchMode=yes \
+      tester@127.0.0.1 "$@"
+}
 
 stack_port()  { [ "$1" = x11 ] && echo 2201 || echo 2202; }
 stack_vnc()   { [ "$1" = x11 ] && echo 1    || echo 2; }
@@ -158,6 +178,11 @@ cmd_up() {
   fi
   local hostfwd
   hostfwd="127.0.0.1:$(stack_port "$stack")-:22"
+  local fsdev=()
+  if [ -n "$VM_SHARE" ] && [ -d "$VM_SHARE" ]; then
+    fsdev=(-fsdev "local,id=fs0,path=$VM_SHARE,security_model=none,readonly=on"
+           -device virtio-9p-pci,fsdev=fs0,mount_tag=voicectl-offload)
+  fi
   nohup qemu-system-x86_64 \
     -enable-kvm -cpu host -smp "$SMP" -m "$MEM" \
     -drive file="$disk",if=none,id=d0,format=qcow2,aio=threads \
@@ -167,7 +192,7 @@ cmd_up() {
     -qmp "unix:$(sock_of "$stack"),server=on,wait=off" \
     -serial "file:$(serial_of "$stack")" \
     -audiodev none,id=a0 -rtc base=utc \
-    -pidfile "$(pid_of "$stack")" "${loadvm[@]}" \
+    -pidfile "$(pid_of "$stack")" "${loadvm[@]}" "${fsdev[@]}" \
     >"$VM_DIR/qemu-$stack.out" 2>&1 &
   disown
   echo -n "booting $stack guest (ssh 127.0.0.1:$(stack_port "$stack"), vnc :$(stack_vnc "$stack")) ..."
@@ -175,6 +200,7 @@ cmd_up() {
   for _ in $(seq 1 60); do
     sleep 2
     ssh -p "$port" -i "$ID" -o StrictHostKeyChecking=accept-new \
+        -o UserKnownHostsFile="$VM_DIR/known_hosts" \
         -o ConnectTimeout=3 -o BatchMode=yes tester@127.0.0.1 true 2>/dev/null &&
       { echo " up"; return; }
   done
@@ -183,7 +209,8 @@ cmd_up() {
 
 cmd_ssh() {
   local stack="${1:-x11}"; valid_stack "$stack"
-  exec ssh -p "$(stack_port "$stack")" -i "$ID" -o StrictHostKeyChecking=accept-new "tester@127.0.0.1" "${@:2}"
+  exec ssh -p "$(stack_port "$stack")" -i "$ID" -o StrictHostKeyChecking=accept-new \
+    -o UserKnownHostsFile="$VM_DIR/known_hosts" "tester@127.0.0.1" "${@:2}"
 }
 
 cmd_down() {
@@ -269,16 +296,16 @@ cmd_stack() {
   fi
   # The golden's cloud-init ships /etc/sddm.conf.d/zz-voicectl-stack.conf; rewriting
   # it and bouncing sddm re-autologins into the other session on the SAME disk.
-  cmd_ssh "$stack" sudo tee /etc/sddm.conf.d/zz-voicectl-stack.conf >/dev/null <<EOF
+  _ssh "$stack" sudo tee /etc/sddm.conf.d/zz-voicectl-stack.conf >/dev/null <<EOF
 [Autologin]
 Session=$session
 EOF
-  cmd_ssh "$stack" sudo tee /etc/sddm.conf.d/00-displayserver.conf >/dev/null <<EOF
+  _ssh "$stack" sudo tee /etc/sddm.conf.d/00-displayserver.conf >/dev/null <<EOF
 [General]
 DisplayServer=$server
 EOF
   echo "stack -> $target ($session); rebooting into it ..."
-  cmd_ssh "$stack" sudo systemctl reboot
+  _ssh "$stack" sudo systemctl reboot
 }
 
 cmd_qmp() { local stack="${1:-x11}"; shift; qmp "$stack" "$@"; }
