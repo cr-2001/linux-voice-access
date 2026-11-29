@@ -112,21 +112,15 @@ _BUDGET_DOCUMENT = 3.0
 # A window showing a document. AT-SPI names the role after the content kind —
 # "document web" (Firefox), "document frame" (Epiphany), "document
 # spreadsheet" (LibreOffice) — so it is matched as a prefix, and the first
-# document seen settles the walk allowance for that window.
+# on-screen document the WALK itself pops settles that walk's allowance
+# (`_CAP_DOCUMENT`). There is no separate pre-scan that could disagree with
+# the tree: the hunt this replaced read a bounded slice of the frame's
+# children, and a live Firefox frame (VM run 2026-11-29) keeps its
+# `document web` past that slice, so the hunt answered False in silence and
+# no article link was reachable — the original VS-45 failure mode,
+# reintroduced through the breadth cap (owner ruling 2026-11-29: one walk,
+# one truth).
 DOCUMENT_ROLE = "document"
-#: how deep and how wide the hunt for a document reaches: the window's first
-#: `_DOCUMENT_SCAN_CHILDREN` children, and each of those children's first
-#: `_DOCUMENT_SCAN_CHILDREN` children. Depth 3 is not a preference — the host
-#: capture (session-20261127T182722) showed every Firefox walk stopping at the
-#: 1500-node cap because Gecko does not keep its `document web` in the frame's
-#: first row of children, so the old one-level hunt answered False in silence
-#: and no article link was ever reachable. `_DOCUMENT_SCAN_READS` bounds the
-#: role reads ONE walk spends on this hunt, across all the windows it covers:
-#: the worst case is 24 + 24*24 = 600 reads per window, and the host measures a
-#: role read at well under a tenth of a millisecond (1500 walked nodes cost
-#: 218-299 ms), so the hunt cannot eclipse the walk it is deciding for.
-_DOCUMENT_SCAN_CHILDREN = 24
-_DOCUMENT_SCAN_READS = 800
 
 #: how many document nodes a TRACED walk names in `trace["docs"]` (VS-44: the
 #: stale-Gecko-tree experiment needs to know which page each window is showing
@@ -1591,13 +1585,19 @@ class AtspiHub:
 
         Within a window the walk follows the toolkit's own child order, which
         is the order a sighted user scans: a browser's tab strip and nav bar
-        come before the page. A window whose scan found a document
-        (`_scan_document`) is walked under the larger document allowance —
-        `_CAP_DOCUMENT` nodes inside `_BUDGET_DOCUMENT` — because that is the
-        only way the chrome in front of a 3000-node page and the top of the
-        page can both be in the pool; every other window keeps
-        `WALK_CAP`/`budget_s`. `truncated` in the trace says honestly when
-        either limit stopped the walk with nodes left unvisited.
+        come before the page. The first on-screen document the walk itself
+        pops raises that walk's allowance to `_CAP_DOCUMENT` nodes inside
+        `_BUDGET_DOCUMENT`, because that is the only way the chrome in front
+        of a 3000-node page and the top of the page can both be in the pool.
+        A walk that never reaches a document keeps `WALK_CAP`/`budget_s`, and
+        so does a walk that only reaches a document the visibility gate
+        prunes: a hidden tab buys no room for content nobody can see.
+        Deciding mid-walk is what makes the decision agree with the tree:
+        the separate pre-scan this replaces looked at a bounded slice of the
+        frame's children, and on Gecko the `document web` sits below that
+        slice, so the big allowance never engaged (VS-45). `truncated` in the
+        trace says honestly when either limit stopped the walk with nodes
+        left unvisited.
 
         An application node with no children is a ghost — the bus keeps
         entries for apps that registered and never built a tree — and
@@ -1613,8 +1613,8 @@ class AtspiHub:
              "bus_apps": [{"name","children"} for every bus app] ONLY when
                       candidates is empty (VS-49: absent vs unmatched), plus
                       "bus_apps_total" only when the cap cut the list,
-             "frames": [{"name","states","walked","reason","title","document",
-                         "doc_scan_error"?} per window],
+             "frames": [{"name","states","walked","reason","title","document"}
+                      per window],
              "docs": [{"role","uri","name"} per document node, first
                       `_TRACE_DOCS` only — the page each walked window shows
                       (VS-44); a document whose attributes do not answer gets
@@ -1624,7 +1624,9 @@ class AtspiHub:
              "states_api": "pyatspi" | "pyatspi.state" | "Atspi.StateType"
                            | "unknown",
              "picked_frame": "title|active,showing", "walked": n,
-             "nodes": [dump_line(...) per node], "truncated": bool, "ms": int}
+             "nodes": [dump_line(...) per node], "truncated": bool,
+             "role_read_errors": n ONLY when some popped node's role read
+                      raised, "ms": int}
 
         with reason "only" (one name-matched app), "active-state" (this node
         is the active one), "no-states-fallback" (nothing on the bus said
@@ -1632,8 +1634,13 @@ class AtspiHub:
         "background" (another candidate was active). `frames` repeats that at
         window level, where "background" means the frame was never read, and
         adds the two axes the walk decided on: `title` ("matched" / "no-match"
-        / "no-title" against the KWin caption, VS-43) and `document` (what the
-        scan answered, with `doc_scan_error` when it could not answer, VS-45).
+        / "no-title" against the KWin caption, VS-43) and `document` — True
+        when the walk reached an on-screen document inside that frame, False
+        when it walked the frame and did not, and None for a background frame
+        it never walked (VS-45: the answer comes from the walk itself, so it
+        cannot disagree with the tree). `role_read_errors`, present only when
+        nonzero, counts popped nodes whose role read raised — a failing
+        accessor surfaces as a count in the capture, never as a silent skip.
         `states_api` is present only when the client can say where its state
         constants came from; "unknown" means no namespace had them, which is
         exactly why every `frames` row then reads `no-states-fallback`.
@@ -1697,23 +1704,26 @@ class AtspiHub:
         out: list[UINode] = []
         walked_total = 0
         truncated = False
+        role_errors = 0
         picked_frame = ""
         frame_rows = frames if frames is not None else []   # one per window
         doc_rows: list[dict] = []     # VS-44 page identity, traced walks only
         gate = _GateCount()           # VS-47 prune counters for this walk
         for app in chosen:
             # Which window the speaker means. `_collect` sizes its own walk
-            # (a document window raises the allowance there), so all the loop
-            # decides is the title to match: the cached KWin one, refreshed
-            # once when it matches none of this app's frame names — Gecko
-            # renames its frame on every page load while KWin pushes on
-            # activation, so a stale caption is normal, not a contradiction.
+            # (the first on-screen document it pops raises the allowance
+            # there), so all the loop decides is the title to match: the
+            # cached KWin one, refreshed once when it matches none of this
+            # app's frame names — Gecko renames its frame on every page load
+            # while KWin pushes on activation, so a stale caption is normal,
+            # not a contradiction.
             title = self._active_title(be, app, active_title)
             try:
-                nodes, walked, cut, frame = self._collect(
+                nodes, walked, cut, frame, errs = self._collect(
                     be, app, cap, deadline, states=trace is not None,
                     frames=frame_rows, active_title=title,
                     docs=doc_rows if trace is not None else None, gate=gate)
+                role_errors += errs
                 picked_frame = picked_frame or frame
                 if walked <= THIN_TREE_NODES:
                     # Chromium/Electron: the tree exists but is empty until
@@ -1724,12 +1734,14 @@ class AtspiHub:
                     # Bound per utterance: one walk + one wait + one walk.
                     self._poke(be, app)
                     self._sleeper(WAKE_POKE_S)
-                    doc_rows.clear()      # the tree that answers is the one
-                    nodes2, _, cut2, frame2 = self._collect(  # worth naming
+                    # the tree that answers is the one worth naming (VS-44)
+                    doc_rows.clear()
+                    nodes2, _, cut2, frame2, errs2 = self._collect(
                         be, app, cap, time.monotonic() + self._budget_s,
                         states=trace is not None, active_title=title,
                         docs=doc_rows if trace is not None else None,
                         gate=gate)
+                    role_errors += errs2
                     nodes, cut = nodes2, cut or cut2
                     picked_frame = picked_frame or frame2
                 out += nodes
@@ -1778,6 +1790,10 @@ class AtspiHub:
             trace["walked"] = walked_total
             trace["nodes"] = [dump_line(n) for n in out]
             trace["truncated"] = truncated
+            if role_errors:
+                # A role read that raised skipped a node; the capture says
+                # how often instead of leaving the walk silently short.
+                trace["role_read_errors"] = role_errors
             trace["ms"] = int((time.monotonic() - t0) * 1000)
         self._selftest(be)
         return out
@@ -1804,37 +1820,40 @@ class AtspiHub:
     def _collect(self, be, app, cap: int, deadline: float, *, states: bool,
                  frames: list | None = None, active_title: str = "",
                  docs: list | None = None, gate: "_GateCount | None" = None
-                 ) -> tuple[list[UINode], int, bool, str]:
+                 ) -> tuple[list[UINode], int, bool, str, int]:
         """Iterative walk of one app subtree (no recursion, so a 3000-node
         tree never touches the stack). Read-only: nothing is fired here.
 
-        Returns `(nodes, walked, truncated, frame)`. Children are visited in
-        their own index order — the stack is LIFO, so they are pushed in
-        reverse — which is the order a sighted user scans a window: a browser
-        frame lists its tab strip and nav bar before the web document, and a
-        capped walk that visits them backwards spends its whole budget on the
-        document and never offers the chrome (host capture
+        Returns `(nodes, walked, truncated, frame, role_errors)`. Children are
+        visited in their own index order — the stack is LIFO, so they are
+        pushed in reverse — which is the order a sighted user scans a window:
+        a browser frame lists its tab strip and nav bar before the web
+        document, and a capped walk that visits them backwards spends its
+        whole budget on the document and never offers the chrome (host capture
         session-20261127T170359). The one reordering is at the top: the app's
         children are its windows, and only the window the speaker is looking at
         is walked — the one the toolkit marks ACTIVE/FOCUSED, or, when no state
         is readable, the one whose name matches `active_title` (the window KWin
         says is active; VS-43). A background window contributes no element to
-        the pool, the dump, or a click. A window whose scan found a document
-        raises this walk's own allowance to `_CAP_DOCUMENT` / `_BUDGET_DOCUMENT`
-        — decided here, where the windows are known, never by a pre-hunt.
-        Every element carries its window's descriptor `frame` =
+        the pool, the dump, or a click. The first on-screen document the walk
+        pops raises this walk's own allowance to `_CAP_DOCUMENT` /
+        `_BUDGET_DOCUMENT` — the walk that pools the elements decides, so the
+        allowance and the tree can never disagree. Every element carries its
+        window's descriptor `frame` =
         "title|active,showing" — in the breadcrumb (`frame:Dolphin`) so a
         report says WHERE an element lives, and on the node itself for the
         debug dump. `truncated` means nodes were still unvisited when the cap
         or the deadline stopped the walk. `states` adds one state query per
         element and is set only by a traced walk. `frames`, when given, gets
         one row per window of this app node — {name, states, walked, reason,
-        title, document, doc_scan_error?}: reason "active-state" or
+        title, document}: reason "active-state" or
         "active-title" (walked because the toolkit or KWin picked it),
         "background" (not walked), "no-states-fallback" (nothing readable, all
-        walked); title "matched" / "no-match" / "no-title"; document what the
-        scan answered, with doc_scan_error when it could not answer. That is
-        how the debug dump shows the window choice. `docs`, when given, gets
+        walked); title "matched" / "no-match" / "no-title"; document True/False
+        for a walked window — whether the walk itself reached an on-screen
+        document below it — and None for a background window it never walked.
+        That is how the debug dump shows the window choice. `docs`, when
+        given, gets
         one `_document_info` row per document node (role, uri, name) up to
         `_TRACE_DOCS` — the VS-44 page identity, paid for only by a traced
         walk. The VS-47 visibility gate always runs (a document that is not on
@@ -1845,17 +1864,25 @@ class AtspiHub:
         nodes: list[UINode] = []
         walked = 0
         truncated = False
+        role_errors = 0
+        doc_raised = False
         app_name = (be.name(app) or "").strip()
         first_frame = active_frame = ""
-        stack: list[tuple[object, str, str]] = [(app, "", "")]
+        # The fourth stack slot is the `frames` row of the window this
+        # subtree belongs to (None when untraced), so a popped document can
+        # fill in the answer of ITS window: two windows sharing a descriptor
+        # string still get independent answers.
+        stack: list[tuple[object, str, str, dict | None]] = [
+            (app, "", "", None)]
         while stack:
             if walked >= cap or time.monotonic() >= deadline:
                 truncated = True                      # nodes left unvisited
                 break
-            n, path, frame = stack.pop()
+            n, path, frame, mark = stack.pop()
             try:
                 role = be.role(n)
             except Exception:
+                role_errors += 1          # counted, never silently skipped
                 continue
             walked += 1
             label = role
@@ -1890,6 +1917,19 @@ class AtspiHub:
                 pruned = on_screen is False
                 if gate is not None:
                     gate.judge(signal, pruned, document)
+            if role.startswith(DOCUMENT_ROLE) and not pruned:
+                # The first on-screen document the walk reaches raises its
+                # allowance once: the same walk that pools the elements
+                # decides, so the allowance cannot disagree with the tree.
+                # A document the gate prunes (a hidden tab) pops without
+                # buying room for content nobody can see.
+                if mark is not None:
+                    mark["document"] = True   # THIS frame reached its page
+                if not doc_raised:
+                    doc_raised = True
+                    cap = max(cap, _CAP_DOCUMENT)
+                    deadline = max(deadline,
+                                   time.monotonic() + _BUDGET_DOCUMENT)
             if role in INTERACTIVE_ROLES:
                 actions = tuple(a for a in (be.actions(n) or ()) if a)
                 name = (be.name(n) or "").strip()
@@ -1912,7 +1952,6 @@ class AtspiHub:
                 children = 0
             if path == "" and children:      # the app's windows
                 windows = []
-                scan_left = _DOCUMENT_SCAN_READS
                 for i in range(children):
                     try:
                         window = be.child(n, i)
@@ -1920,17 +1959,10 @@ class AtspiHub:
                         title = (be.name(window) or "").strip()[:48]
                     except Exception:
                         continue
-                    # Scanned before deciding anything, so a window that is not
-                    # walked still has an answer in the capture.
-                    document, doc_error, scan_left = self._scan_document(
-                        be, window, scan_left)
-                    row = {"window": window, "states": win_states,
-                           "title": title, "document": document,
-                           "descriptor":
-                               f"{title}|{','.join(sorted(win_states))}"}
-                    if doc_error:
-                        row["doc_scan_error"] = doc_error
-                    windows.append(row)
+                    windows.append({"window": window, "states": win_states,
+                                    "title": title,
+                                    "descriptor":
+                                        f"{title}|{','.join(sorted(win_states))}"})
                 # WHICH windows may be walked. Two independent signals, in this
                 # order: the toolkit's own `active`/`focused` state (VS-24),
                 # then the window KWin says is active, matched by title (VS-43,
@@ -1964,27 +1996,26 @@ class AtspiHub:
                     for rows, walked_flag, why in (
                             (chosen, True, reason),
                             (skipped, False, "background")):
-                        for r in rows:
-                            row = {"name": r["title"], "walked": walked_flag,
-                                   "states": sorted(r["states"]),
+                        for w in rows:
+                            # A walked frame starts at False and turns True
+                            # when an on-screen document pops below it; a
+                            # background frame is never read, so its answer
+                            # is None, not a False the walk never earned.
+                            # The row travels the stack with the subtree,
+                            # so frames that share a descriptor string still
+                            # get independent answers.
+                            row = {"name": w["title"], "walked": walked_flag,
+                                   "states": sorted(w["states"]),
                                    "reason": why, "title": title_axis,
-                                   "document": r["document"]}
-                            if "doc_scan_error" in r:
-                                row["doc_scan_error"] = r["doc_scan_error"]
+                                   "document": False if walked_flag else None}
+                            w["row"] = row
                             frames.append(row)
-                if any(r["document"] for r in chosen):
-                    # A document window needs room for the content behind the
-                    # chrome (`_CAP_DOCUMENT`) and a clock of its own. Decided
-                    # here, where the windows and the exclusivity result are
-                    # known — the pre-hunt that used to decide it could not see
-                    # either, and could not say why it said False (VS-45).
-                    cap = max(cap, _CAP_DOCUMENT)
-                    deadline = max(deadline, time.monotonic() + _BUDGET_DOCUMENT)
                 # Active windows first; inside each group, child-index order.
                 order = sorted(chosen,
                                key=lambda row: not (row["states"] & ACTIVE_STATES))
-                for row in reversed(order):
-                    stack.append((row["window"], here, row["descriptor"]))
+                for w in reversed(order):
+                    stack.append((w["window"], here, w["descriptor"],
+                                  w.get("row")))
                 continue
             # Push in REVERSE index order: the stack is LIFO, so popping
             # reproduces the toolkit's own child order. That order is the
@@ -1995,58 +2026,11 @@ class AtspiHub:
             # children backwards and its whole budget went to web content).
             for i in range(children - 1, -1, -1):
                 try:
-                    stack.append((be.child(n, i), here, frame))
+                    stack.append((be.child(n, i), here, frame, mark))
                 except Exception:
                     continue
-        return nodes, walked, truncated, (active_frame or first_frame)
-
-    def _scan_document(self, be, window, reads: int) -> tuple[bool, str, int]:
-        """Is there a document (role starting `DOCUMENT_ROLE`) inside this
-        window, and if not, why not? Returns `(found, why_not, role_reads_left)`;
-        `reads` is what the caller's budget still allows, so one walk pays for
-        the hunt across all its windows together.
-
-        Per window, and before that window is walked, because it decides how
-        big the walk may be (`_CAP_DOCUMENT`). Depth 3, breadth bounded, cost
-        bounded — see `_DOCUMENT_SCAN_CHILDREN`. A scan that could not finish
-        answers in WORDS rather than False: the host's Gecko frames hide the
-        `document web` below the frame's first row of children, and the old
-        one-level hunt that said False in silence is why every Firefox walk
-        died at 1500 nodes with no article link reachable (VS-45; the same
-        silence as the STATE_ constants bug)."""
-        left = reads
-        try:
-            kids = min(be.child_count(window), _DOCUMENT_SCAN_CHILDREN)
-        except Exception as e:
-            return False, f"{e.__class__.__name__}: {e}", left
-        for j in range(kids):
-            if left <= 0:
-                return False, (f"scan budget exhausted "
-                               f"({_DOCUMENT_SCAN_READS} role reads)"), 0
-            try:
-                child = be.child(window, j)
-                role = be.role(child)
-            except Exception as e:
-                return False, f"{e.__class__.__name__}: {e}", left - 1
-            left -= 1
-            if role.startswith(DOCUMENT_ROLE):
-                return True, "", left
-            try:
-                grand = min(be.child_count(child), _DOCUMENT_SCAN_CHILDREN)
-            except Exception:
-                grand = 0
-            for k in range(grand):
-                if left <= 0:
-                    return False, (f"scan budget exhausted "
-                                   f"({_DOCUMENT_SCAN_READS} role reads)"), 0
-                try:
-                    inner = be.role(be.child(child, k))
-                except Exception as e:
-                    return False, f"{e.__class__.__name__}: {e}", left - 1
-                left -= 1
-                if inner.startswith(DOCUMENT_ROLE):
-                    return True, "", left
-        return False, "", left
+        return (nodes, walked, truncated,
+                active_frame or first_frame, role_errors)
 
     def _poke(self, be, app) -> None:
         """GetAttributes on each of the app's frames: the call Chromium

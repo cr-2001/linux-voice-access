@@ -188,9 +188,10 @@ class ThrowingStateBackend(FakeBackend):
 
 
 class ThrowingRoleBackend(FakeBackend):
-    """A role read that raises — live ATK objects do. Used to prove the
-    document scan reports the failure instead of answering False in silence
-    (VS-45, the same lesson as the STATE_ constants)."""
+    """A role read that raises — live ATK objects do. Used to prove the walk
+    counts the failure (`role_read_errors` in the trace) instead of silently
+    skipping what it could not read (VS-45, the same lesson as the STATE_
+    constants)."""
 
     def role(self, n):
         if n.name == "poison":
@@ -679,8 +680,12 @@ def t_walk_order():
               for phrase in ("hamburger", "hamburger menu", "app menu")))
 
     # The document allowance, measured against the same tree with a role that
-    # is not a document: with cap 8 the plain walk stops inside the chrome.
-    h, _ = hub_for(browser(), cap=8)
+    # is not a document. The walk pops the document as its 9th node (the tab
+    # strip and nav bar are walked first), and only a walk that gets that far
+    # raises its own allowance — so the cap here is 9. With 8 the walk stops
+    # one node short of the document and truncates, exactly like the filler
+    # case below.
+    h, _ = hub_for(browser(), cap=9)
     tr = {}
     nodes = h.interactive("firefox", trace=tr)
     check("a document window is walked past the small cap, not truncated by it",
@@ -692,27 +697,18 @@ def t_walk_order():
           [n.name for n in nodes] == ["Probe Item - Wikipedia",
                                       "New Tab", "Open menu", "Home"]
           and tr["truncated"] is True)
-    h, _ = hub_for(browser(), cap=8)
-    window = h.backend().apps[0].children[0]
-    found, why, left = h._scan_document(h.backend(), window,
-                                        atspi._DOCUMENT_SCAN_READS)
-    check("_scan_document finds the document and owes no explanation",
-          found is True and why == "" and left < atspi._DOCUMENT_SCAN_READS)
-    h, _ = hub_for(browser(junk_role="panel"), cap=8)
-    window = h.backend().apps[0].children[0]
-    found, why, left = h._scan_document(h.backend(), window,
-                                        atspi._DOCUMENT_SCAN_READS)
-    check("and says False, with nothing to explain, when nothing is "
-          "document-shaped", found is False and why == "")
 
 
-def t_document_scan():
-    """How far the document hunt looks, and what it says when it cannot finish
-    (VS-45). Measured failure (capture session-20261127T182722): every Firefox
-    walk stopped at walked=1500 truncated:true at ~225 ms — the hunt that sizes
-    the walk looked only at the frame's first row of children, and on Gecko the
-    `document web` sits one level below it, so it answered False in silence and
-    the 6000-node allowance never engaged: no article link was ever reachable."""
+def t_document_allowance():
+    """Who decides the size of the walk: the walk itself (owner ruling
+    2026-11-29: one walk, one truth). The measured failure (capture
+    session-20261127T182722, and the VM run of 2026-11-29): a live Firefox
+    frame lists 31 children — 25 collapsed menu pieces first — and keeps the
+    `document web` inside a scroll pane around child 26. The separate
+    pre-scan that used to size the walk looked only at the frame's first 24
+    children, answered False in silence, the 6000-node allowance never
+    engaged, and no article link was reachable. The allowance now raises
+    mid-walk, at the document node itself."""
     def page(deeper: bool = False, doc_role: str = "document web"):
         chrome = Node("tool bar", "tool bar", children=[
             Node("Open menu", "push button", ("Press",)),
@@ -725,15 +721,17 @@ def t_document_scan():
                         states=("active",), children=[chrome, *pad, body]),
                    name="firefox")
 
-    # Depth 3 (window > child > grandchild): past the row the one-level hunt
-    # could see, which is where a real Gecko frame keeps the page.
-    h, _ = hub_for(page(deeper=True), cap=8)
+    # The document pops as the 11th node of the walk (app, frame, tool bar,
+    # its two buttons, four fillers, the scroll pane, and the document one
+    # level deeper). A cap of 11 is where the old walk truncated and the new
+    # one instead raises its own allowance.
+    h, _ = hub_for(page(deeper=True), cap=11)
     tr = {}
     nodes = h.interactive("firefox", trace=tr)
     check("a document one level deeper engages the big allowance: chrome AND "
           "page, nothing truncated",
-          len(nodes) == 32 and tr["truncated"] is False and tr["walked"] > 8)
-    check("and the window row records the document it found",
+          len(nodes) == 32 and tr["truncated"] is False and tr["walked"] > 11)
+    check("and the window row records the document the walk itself reached",
           [(r["document"], r["walked"]) for r in tr["frames"]] == [(True, True)])
     h, _ = hub_for(page(doc_role="panel"), cap=8)
     tr = {}
@@ -745,47 +743,100 @@ def t_document_scan():
           and [(r["document"], r["walked"]) for r in tr["frames"]]
           == [(False, True)])
 
-    # A scan that cannot finish answers in words (the STATE_ constants lesson).
-    poisoned = app(Node("Probe Item - Mozilla Firefox", "frame",
-                        states=("active",),
-                        children=[Node("poison", "filler"),
-                                  Node("Web Content", "document web",
-                                       children=[Node("Open menu",
-                                                      "push button",
-                                                      ("Press",))])]),
-                   name="firefox")
-    h, _ = hub_for(poisoned, cap=8, backend_cls=ThrowingRoleBackend)
+    # The measured Firefox shape (VM run 2026-11-29): the tool bar, then 25
+    # collapsed menu pieces — frame children 2 through 26, past any
+    # first-row scan — then a filler, and the scroll pane with the page only
+    # at child 28. The walk pops through all of it and raises the allowance
+    # when the document itself arrives as node 33 of the walk.
+    gecko = app(Node("Probe Item - Mozilla Firefox", "frame",
+                     states=("active",),
+                     children=[Node("tool bar", "tool bar",
+                                    children=[
+                                        Node("Open menu", "push button",
+                                             ("Press",)),
+                                        Node("Home", "push button",
+                                             ("Press",))]),
+                               *[Node("", "menu",
+                                      states=("enabled", "selectable"))
+                                 for _ in range(25)],
+                               Node("filler", "filler"),
+                               Node("scroll pane", "panel",
+                                    children=[Node("Web Content",
+                                                   "document web",
+                                                   children=[
+                                       Node(f"citation {i}", "link",
+                                            ("jump",))
+                                       for i in range(30)])])]),
+                name="firefox")
+    h, _ = hub_for(gecko, cap=33)
     tr = {}
-    h.interactive("firefox", trace=tr)
-    err = tr["frames"][0].get("doc_scan_error", "")
-    check("a role read that raises surfaces as doc_scan_error, never as a "
-          "silent False",
-          tr["frames"][0]["document"] is False
-          and err.startswith("RuntimeError: ") and "D-Bus timeout" in err)
-
-    # The one budget is shared across the app's windows; the window it runs out
-    # on says so instead of pretending to have looked.
-    def wide(tag: str) -> Node:
-        return Node(f"{tag} - Mozilla Firefox", "frame",
-                    states=("active",),
-                    children=[Node(f"sec {tag}-{i}", "panel",
-                                   children=[Node(f"cell {tag}-{i}-{k}",
-                                                  "filler")
-                                             for k in range(
-                                                 atspi._DOCUMENT_SCAN_CHILDREN)])
-                              for i in range(atspi._DOCUMENT_SCAN_CHILDREN)])
-
-    h, _ = hub_for(app(wide("First"), wide("Second"), name="firefox"), cap=8)
+    nodes = h.interactive("firefox", trace=tr)
+    check("links behind 27 children of chrome and closed-menu junk are "
+          "reachable: the allowance raised at the document, not at child 24",
+          [n.name for n in nodes]
+          == ["Open menu", "Home"] + [f"citation {i}" for i in range(30)]
+          and tr["truncated"] is False)
+    h, _ = hub_for(gecko, cap=32)
     tr = {}
-    h.interactive("firefox", trace=tr)
-    rows = sorted(tr["frames"], key=lambda r: r["name"])
-    check("the shared role-read budget is honest about which window it "
-          "exhausted on",
-          "doc_scan_error" not in rows[0]
-          and rows[1].get("doc_scan_error", "").startswith(
-              "scan budget exhausted")
-          and f"({atspi._DOCUMENT_SCAN_READS} role reads)"
-          in rows[1]["doc_scan_error"])
+    nodes = h.interactive("firefox", trace=tr)
+    check("a walk that stops one pop before the document never raised its "
+          "allowance: truncated, no links, document false",
+          [n.name for n in nodes] == ["Open menu", "Home"]
+          and tr["truncated"] is True
+          and [(r["document"], r["walked"]) for r in tr["frames"]]
+          == [(False, True)])
+
+    # A hidden tab's document pops too, but the VS-47 gate prunes it, and
+    # content nobody can see buys no room: the walk truncates on the 40-node
+    # panel behind it exactly as if the frame held no document at all.
+    hidden = app(Node("Probe Item - Mozilla Firefox", "frame",
+                      states=("active",),
+                      children=[
+                          Node("Web Content", "document web",
+                               states=("enabled", "selectable", "focusable"),
+                               children=[Node(f"citation {i}", "link",
+                                              ("jump",))
+                                         for i in range(30)]),
+                          Node("panel", "panel",
+                               children=[Node(f"filler {i}", "filler")
+                                         for i in range(40)])]),
+                  name="firefox")
+    h, _ = hub_for(hidden, cap=8)
+    tr = {}
+    nodes = h.interactive("firefox", trace=tr)
+    check("a document that is not on screen is pruned and does NOT raise "
+          "the allowance: the walk truncates, the row stays false",
+          tr["truncated"] is True
+          and tr["prune"]["docs_hidden"] == 1
+          and not any(n.role == "link" for n in nodes)
+          and [(r["document"], r["walked"]) for r in tr["frames"]]
+          == [(False, True)])
+
+    # A role read that raises is neither a document nor a silent skip: the
+    # walk works past it, and the capture counts the failures — the VS-45
+    # doctrine, now `role_read_errors` instead of a pre-scan error string.
+    poison = app(Node("Probe Item - Mozilla Firefox", "frame",
+                      states=("active",),
+                      children=[Node("tool bar", "tool bar",
+                                     children=[
+                                         Node("Open menu", "push button",
+                                              ("Press",)),
+                                         Node("Home", "push button",
+                                              ("Press",))]),
+                                Node("poison", "filler",
+                                     children=[Node("Web Content",
+                                                    "document web",
+                                                    children=[
+                                        Node("citation 0", "link",
+                                             ("jump",))])])]),
+                 name="firefox")
+    h, _ = hub_for(poison, cap=8, backend_cls=ThrowingRoleBackend)
+    tr = {}
+    nodes = h.interactive("firefox", trace=tr)
+    check("a walk past a raising role read still pools the chrome, and "
+          "role_read_errors says how many role reads failed",
+          [n.name for n in nodes] == ["Open menu", "Home"]
+          and tr.get("role_read_errors", 0) >= 1)
 
 
 def t_active_title():
@@ -2054,7 +2105,7 @@ def t_bus_inventory():
 for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_role_filter, t_app_matching, t_walk_bounds_and_roles,
              t_focused_window, t_exclusive_frames, t_state_constants,
-             t_walk_order, t_document_scan, t_active_title, t_trace_docs,
+             t_walk_order, t_document_allowance, t_active_title, t_trace_docs,
              t_wake_poke,
              t_action_choice,
              t_blocklist, t_focus, t_ensure_enabled, t_config, t_readiness,

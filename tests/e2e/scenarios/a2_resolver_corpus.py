@@ -266,24 +266,23 @@ def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
             f.get("document") is True for f in walked_frames)
         if not hunt_ok:
             findings.append(
-                "ROOT CAUSE of hunt-answered, live-measured 2026-11-29: "
-                "Firefox's frame exposes 31 children and the 25 collapsed "
-                "menu-bar children come FIRST — 'document web' sits at "
-                "index >= 25, past _DOCUMENT_SCAN_CHILDREN=24, so the "
-                "pre-scan answers document:False while the full walk "
-                "clearly finds the document (docs[] row 'document web'). "
-                "The silent-False mode VS-45 exists to prevent, reintroduced "
-                "by the scan's BREADTH cap. Product fix (owner decision — "
-                "outside VS-62 scope): drop the breadth cap and let "
-                "_DOCUMENT_SCAN_READS bound the walk of children, or scan "
-                "the tail too; the existing contract test (t_document_scan) "
-                "pins behavior, not the number 24")
+                "hunt-answered REGRESSION: the walk never reached its "
+                "document, so the big allowance stayed unengaged. "
+                "Historic shape (live 2026-11-29, the bug this scenario "
+                "caught): a separate pre-scan saw only the frame's first "
+                "24 children; Firefox's page sits at child ~26 behind 25 "
+                "collapsed menus, so it answered document:False in "
+                "silence. Fixed 2026-11-29: the pre-scan is deleted — "
+                "the walk raises its own allowance at the first "
+                "on-screen document node it pops (t_document_allowance "
+                "pins the 31-children shape)")
         check("hunt-answered", hunt_ok,
               f"walked frames rows: {walked_frames!r} — document hunt must "
               "answer True for every walked window")
-        scan_err = [f for f in walked_frames if f.get("doc_scan_error")]
-        check("no-doc-scan-error", not scan_err,
-              f"doc_scan_error rows: {scan_err!r}", hard=False)
+        rre = header.get("role_read_errors", 0)
+        check("no-role-read-errors", not rre,
+              f"role_read_errors={rre!r} — role reads raised during the "
+              "walk (nodes counted out, not silently skipped)", hard=False)
         no_match = [f for f in walked_frames if f.get("title") == "no-match"]
         check("title-matched", not no_match,
               f"frames rows with title=no-match: {no_match!r} "

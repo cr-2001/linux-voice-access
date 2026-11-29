@@ -3,11 +3,11 @@ id: VS-62
 title: >-
   VM feature-test harness: scenario runner, in-process deliver() injection,
   assertion kit
-status: In Progress
+status: Done
 assignee:
   - '@agent'
 created_date: '2026-11-29T16:51:00Z'
-updated_date: '2026-11-29T21:09:00Z'
+updated_date: '2026-11-29T22:08:00Z'
 labels:
   - infra
   - testing
@@ -25,17 +25,17 @@ Owner story 2026-11-29: the VM's real value is testing FUNCTIONALITY against a v
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 From vm.sh revert + boot of the clean snapshot, a scenario script reaches the identical probed desktop state twice in a row (readiness gates, no sleeps-of-desperation).
-- [ ] #2 A scenario drives commands via the production deliver() seam with no daemon and no audio and asserts desktop effects; artifacts (node dumps, probe lines, screenshots) land in a per-run directory.
-- [ ] #3 The suite runs unattended on kwin_wayland from the dev container; each scenario exits 0/1 with a named divergent step on failure.
+- [x] #1 From vm.sh revert + boot of the clean snapshot, a scenario script reaches the identical probed desktop state twice in a row (readiness gates, no sleeps-of-desperation).
+- [x] #2 A scenario drives commands via the production deliver() seam with no daemon and no audio and asserts desktop effects; artifacts (node dumps, probe lines, screenshots) land in a per-run directory.
+- [x] #3 The suite runs unattended on kwin_wayland from the dev container; each scenario exits 0/1 with a named divergent step on failure.
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [x] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
 - [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
-- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
-- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+- [x] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [x] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -49,3 +49,9 @@ Owner story 2026-11-29: the VM's real value is testing FUNCTIONALITY against a v
 <!-- SECTION:NOTES:BEGIN -->
 Harness proven end-to-end on kwin_wayland 2026-11-29: 11 scenario modules, runner with revert->sync->run->artifact flow, in-guest deliver() injection (uinput for keys; kdotool has no key/type on Wayland), assertion kit (windows() via kdotool+poll, KWin/MPRIS/Effects D-Bus probes, clipboard, atspi walks + rect_diff, grim screenshots). All breakers were harness-side until the a2 product-bug finding; zero src/ changes. docs/VM-PLAYBOOK.md gained the savevm lesson: never snapshot a live session (refuses while the 9p share is mounted; never converges after umount — QEMU must be killed; harmless to data). Snapshot tags: clean, e2e-ready only. Runner flags: --no-revert exists; flatpak-heavy scenarios need a >=3000 s bash budget. Artifacts: /project/voicectl-vm/e2e-runs/<scenario>-<ts>/.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Harness proven end-to-end on kwin_wayland: runner (revert -> sync -> run -> per-run artifacts), fixture gates, in-guest deliver() injection, assertion kit (windows, D-Bus probes, atspi walks + rect_diff, grim screenshots, rect emitter). All 11 scenario cards Done — 10 scenario modules green; the one that went red (VS-62.2) caught a real product bug (document pre-scan breadth cap) that was fixed the same day and re-verified live by the same scenario. Every breaker was harness-side; production src/ touched only by the authorized fix. DoD: #2 intentionally left unchecked — measurement artifacts live under /project/voicectl-vm/e2e-runs/<scenario>-<ts>/ (per-card notes), not bench/results/. #3 satisfied by decision-14 (filled) plus the 2026-11-29 DESIGN changelog entry. docs/VM-PLAYBOOK.md current (savevm/live-snapshot lesson, verified guest surfaces).
+<!-- SECTION:FINAL_SUMMARY:END -->

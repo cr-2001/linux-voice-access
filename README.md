@@ -226,11 +226,13 @@ a stderr-only backend and there is nothing to click.
   order, so a browser's tab strip and toolbars are in the pool before the web
   page behind them, and a window holding a document gets 6000 nodes / 3 s
   instead — that is what makes `click <tab>`, `click home` and the hamburger
-  menu work in Firefox at all. Which window holds a document is hunted three
-  levels down (a Gecko frame keeps `document web` below its first row of
-  children), over at most 800 role reads shared by that app's windows; a hunt
-  that cannot finish says so in the capture (`doc_scan_error`) instead of
-  quietly answering "no document". The window is picked, not guessed: a program
+  menu work in Firefox at all. Whether a window hosts a web page is not
+  guessed up front by a separate hunt — the walk itself decides: the first
+  on-screen `document` node it reaches raises that walk's allowance from
+  1,500 to 6,000 nodes, and a document nobody can see (a background tab)
+  is pruned without buying room for it. A role read that raises is counted
+  in the capture (`role_read_errors`), never skipped in silence. The window
+  is picked, not guessed: a program
   reaches the bus as several application nodes and, inside each one, several
   frames, and only those whose state set says `active`/`focused` are walked —
   a background window's widgets are never pooled, listed or clicked. Where no

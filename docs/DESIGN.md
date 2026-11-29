@@ -590,3 +590,21 @@ guest: 75/75 deliver events, divergences only build skew — no defects. The fun
 feature suite (versioned desktop state + deliver() text injection, no audio) continues
 as VS-62 (+scenario subtasks); baseline re-recording deferred (VS-61 Low); parity drill
 and VS-50 repro parked (VS-63/VS-64). Playbook: docs/VM-PLAYBOOK.md.
+- 2026-11-29: the VS-45 hunt retires — the walk decides its own allowance (VS-62.2).
+The VM gap-suite caught the pre-scan's death mode live: Firefox's frame lists 31
+children, 25 collapsed menus first, and keeps `document web` under child ~26 — past
+the pre-scan's 24-child breadth, so it answered `document: false` in silence and
+every Firefox walk got 1500 nodes for a 3000-node page; the citations stayed
+unreachable. Owner ruling: no second tree-model at all. `_scan_document`,
+`_DOCUMENT_SCAN_CHILDREN` and `_DOCUMENT_SCAN_READS` are deleted; the walk pops
+nodes in the sighted user's order already, so the first ON-SCREEN document node it
+reaches raises that walk to `_CAP_DOCUMENT`/`_BUDGET_DOCUMENT` mid-stride — a
+pruned (hidden-tab) document never buys the room. The frames-row `document` answer
+now comes from the walk itself (background windows: null — unknown, not a False
+never earned); role reads that raise are counted (`role_read_errors`, also in the
+sidecar header), keeping VS-45's no-silent-False doctrine without any scan words.
+Proof: `t_document_allowance` in `tests/test_atspi.py` pins the 31-children shape
+and the hidden-tab contrast; the A2 VM scenario's `hunt-answered` is the live
+regression test. Same owner ruling opened VS-66: showing|visible does not mean
+inside the window's box — element-vs-box culling for all window kinds is the third
+visibility axis, to be measured first (the corpus dump recorded no rects).
