@@ -83,6 +83,9 @@ busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled 
 python3 bench/probe_atspi.py --json bench/results/atspi-$(date +%F).json | tee bench/results/atspi-$(date +%F).txt
 ```
 
+NOTE 2026-11-30: `probe_atspi.py` now writes IsEnabled itself at startup (same busctl call, one
+stderr line on failure), so §2's busctl line is redundant and §3's step (1) is no longer pre-flip.
+
 Record: per-app rows + every WARNING. The numbers that decide the lane:
 named% (names vs numbers first), rect-ok% (overlay go/no-go), Text counts.
 Firefox row ZERO despite the flip → sandbox: §0's flatpak override, restart it,
@@ -143,6 +146,52 @@ reported as an ambiguity instead of being picked. `--dump-nodes` records
 `"frame": "window title|active,showing,visible"` per element line, so a host
 dump settles per toolkit how much of the preference is real; replay with
 `bench/bench_atspi_resolve.py`.
+
+**Dump line schema** (`--dump-nodes`; the daemon's debug captures reuse the
+same line objects — `dump_line` in `src/voicectl/atspi.py`). One JSON object
+per interactive node, keys:
+
+| key | meaning |
+|---|---|
+| `app` | bus application name of the walked app node |
+| `frame` | `"window title\|active,showing,visible"` — the window the line belongs to, with its states |
+| `name` | element name, whitespace-stripped |
+| `role` | AT-SPI role name |
+| `actions` | Action-interface names (empty strings dropped) |
+| `states` | the element's own ranked states |
+| `path` | role breadcrumb, last 3 segments (`frame:Title/panel/push button`) |
+| `rect` | `[x, y, w, h]` absolute, or `null` — see below |
+
+**The `rect` convention (added 2026-11-29 for VS-66):** absolute component
+extents in desktop/screen coordinates. `null` when no rect could be read —
+no Component interface, the read raised, or the toolkit answered (0,0,0,0).
+The key is present on EVERY line; `null` is the single "no rect" spelling,
+so a consumer never has to distinguish absent from unreadable. The probe
+counts the nulls per app (`dumped: N interactive nodes (M rect=null)`) and
+in the final footer — an accessor drift shows up as an all-null run, not as
+silence (the same lesson `bench/ATSPI-STATES.md` records for states).
+
+## §7 — off-view fractions and rect cost (VS-66)
+
+`bench/measure_offview.py` answers the culling question the rect rows exist
+for: per app and per frame, WHAT FRACTION of the interactive pool lies fully
+outside the window's own box — `outside` (fully beyond an edge, the cull
+candidate) vs `partial` (crosses an edge, kept under any rule) vs `inside`,
+with `rect_null` and `unjudged_frame` kept and counted, never dropped. The
+frame boxes are read LIVE (the dump records node rects only) through the
+probe's own backend machinery; if not one node can be judged the tool exits
+1 with an error instead of printing ratios of zeros. It also times every
+live rect read and prints the dump's line count, so a human prices
+walk-ms/node against the §2 matrix rows. `--out` writes one auditable
+classification line per input line into bench/results/.
+
+```bash
+# dump first (rects need the 2026-11-29 probe), then measure, per app:
+python3 bench/probe_atspi.py --app konsole --dump-nodes /tmp/ov-konsole.jsonl \
+  && python3 bench/measure_offview.py --dump /tmp/ov-konsole.jsonl --app konsole \
+       --out bench/results/offview-konsole.jsonl
+# firefox / transmission: same one-liner with the app name swapped.
+```
 
 ## What feeds the decision
 

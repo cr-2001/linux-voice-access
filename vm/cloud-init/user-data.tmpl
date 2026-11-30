@@ -65,8 +65,14 @@ runcmd:
     # test fixtures per card: at-spi stack + the named apps + desktop drivers
     # (+ wl-clipboard: the VS-32/decision-6 Wayland text backend — its absence
     # disabled the paste route in-guest on 2026-11-29, same failure as VS-60)
+    # (+ chromium kate mpv clementine for the VS-66 measurement step — all
+    # four resolve in the Fedora 43 repos (repoquery --releasever=43,
+    # 2026-11-29), so no flatpak route. mpv-mpris is load-bearing for mpv:
+    # Fedora 43's mpv 0.40 has no built-in MPRIS and lib/fixture.py's
+    # mpv_idle gate waits on the org.mpris.MediaPlayer2.mpv bus name.)
     dnf -y install at-spi2-core at-spi2-atk python3-pyatspi \
-      dolphin firefox konsole transmission wmctrl xdotool xclip kdotool \
+      dolphin firefox konsole transmission chromium kate mpv mpv-mpris \
+      clementine wmctrl xdotool xclip kdotool \
       pipewire-utils python3 python3-pip git wl-clipboard
     # Pin the Plasma stack below 6.8 (X11-session-killer). dnf5 versionlock.
     dnf -y versionlock add 'kwin*' 'plasma*' libplasma

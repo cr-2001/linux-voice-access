@@ -23,10 +23,11 @@ SAFETY: the walk is READ-ONLY. Actions are never fired except via the explicit
 (delete/close/quit/...), and prints what it did. The open menu/dialog is
 dismissed BY HAND (Escape).
 
-KDE NOTE (source-settled, see bench/ATSPI-PROBE.md): on at-spi2 >= 2.61 the
-gate is org.a11y.Status IsEnabled, which turns true when a client REGISTERS
-EVENTS — this walk registers none, so thin/absent Qt rows here are expected
-until the §3 listener trigger. The walk does double as the Chromium tree wake
+KDE NOTE (source-settled, see bench/ATSPI-PROBE.md): the gate is org.a11y.Status
+IsEnabled, and this probe writes it true at startup exactly as the daemon does —
+on at-spi2 >= 2.61 a client that REGISTERS EVENTS would flip it instead, and this
+walk registers none. Absent/thin Qt rows after the write mean the app predates
+the enable: relaunch it. The walk does double as the Chromium tree wake
 (GetRelationSet/GetAttributes). Browsers also need the gate true at LAUNCH.
 
 Outputs: human matrix on stdout, a paste-ready markdown table, with
@@ -40,6 +41,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from collections import Counter
@@ -131,15 +133,30 @@ class PyAtspiBackend:
         fn = getattr(ia, "doAction", None) or ia.do_action
         return fn(idx)
 
+    def _extents(self, n):
+        """The component extents (x, y, w, h) in desktop coordinates, raising
+        whatever the toolkit raises — the two readers decide differently."""
+        ic = n.queryComponent()
+        x, y, w, h = ic.getExtents(self._p.DESKTOP_COORDS)
+        return int(x), int(y), int(w), int(h)
+
     def rect_ok(self, n):
         try:
-            ic = n.queryComponent()
-            x, y, w, h = ic.getExtents(self._p.DESKTOP_COORDS)
+            x, y, w, h = self._extents(n)
         except NotImplementedError:
             return None
         except Exception:
             return False
         return w > 0 and h > 0 and abs(x) < 32768 and abs(y) < 32768
+
+    def rect(self, n):
+        """(x, y, w, h) for `--dump-nodes`, or None when the node is not a
+        Component or the read fails — the same contract as rect() on both
+        backends of src/voicectl/atspi.py, mirrored deliberately."""
+        try:
+            return self._extents(n)
+        except Exception:
+            return None
 
     def text_chars(self, n):
         try:
@@ -249,17 +266,32 @@ class GiBackend:
     def do_action(self, n, idx):
         return n.get_action_iface().do_action(idx)
 
-    def rect_ok(self, n):
+    def _extents(self, n):
+        """See PyAtspiBackend._extents: screen coordinates here."""
         ic = n.get_component_iface()
         if ic is None:
-            return None
+            raise NotImplementedError("no Component interface")
+        r = ic.get_extents(self._a.CoordType.SCREEN)
+        if isinstance(r, tuple):      # GI out-arg style: (bool, Rect)
+            r = r[-1]
+        return int(r.x), int(r.y), int(r.width), int(r.height)
+
+    def rect_ok(self, n):
+        """See PyAtspiBackend.rect_ok: None = no Component interface."""
         try:
-            r = ic.get_extents(self._a.CoordType.SCREEN)
-            if isinstance(r, tuple):  # GI out-arg style: (bool, Rect)
-                r = r[-1]
-            return r.width > 0 and r.height > 0 and abs(r.x) < 32768 and abs(r.y) < 32768
+            x, y, w, h = self._extents(n)
+        except NotImplementedError:
+            return None
         except Exception:
             return False
+        return w > 0 and h > 0 and abs(x) < 32768 and abs(y) < 32768
+
+    def rect(self, n):
+        """See PyAtspiBackend.rect: the rect the dump persists per node."""
+        try:
+            return self._extents(n)
+        except Exception:
+            return None
 
     def text_chars(self, n):
         it = n.get_text_iface()
@@ -426,15 +458,18 @@ def _dump_states(be, n) -> list:
 
 def dump_nodes(be, app, cap, budget, out):
     """VS-24: write one JSONL line per interactive node of `app`
-    ({"app","frame","name","role","actions","states","path"}) so
+    ({"app","frame","name","role","actions","states","path","rect"}) so
     bench/bench_atspi_resolve.py can replay the name resolver offline.
     `frame` is "window title|its states" — the record that answers whether
     this host's toolkits expose ACTIVE/FOCUSED at all, which is what decides
     if `click <name>` can prefer the focused window over a background one.
-    Iterative, read-only, same cap/budget discipline as walk_app; `path` is
-    the last three breadcrumb segments, as the daemon prints them."""
+    `rect` is the node's absolute [x, y, w, h] (VS-66 measures against it);
+    null when the rect cannot be read or is (0,0,0,0) — the key is on every
+    line, unreadable is a value, never an absence. Iterative, read-only, same
+    cap/budget discipline as walk_app; `path` is the last three breadcrumb
+    segments, as the daemon prints them. Returns (written, walked, no_rect)."""
     t0 = time.monotonic()
-    written = walked = 0
+    written = walked = no_rect = 0
     stack = [(app, "", "")]
     while stack:
         if walked >= cap or time.monotonic() - t0 > budget:
@@ -457,6 +492,11 @@ def dump_nodes(be, app, cap, budget, out):
                 acts = [a for a in (be.actions(n) or ()) if a]
             except Exception:
                 acts = []
+            rect = be.rect(n)
+            if rect == (0, 0, 0, 0):    # all-zero is some toolkits' way of
+                rect = None             # answering "no rect" (VS-66)
+            if rect is None:
+                no_rect += 1
             out.write(json.dumps({
                 "app": be.name(app) or "",
                 "frame": frame,
@@ -465,6 +505,7 @@ def dump_nodes(be, app, cap, budget, out):
                 "actions": acts,
                 "states": _dump_states(be, n),
                 "path": "/".join(here.split("/")[-3:]),
+                "rect": list(rect) if rect is not None else None,
             }, ensure_ascii=False) + "\n")
             written += 1
         try:
@@ -478,7 +519,7 @@ def dump_nodes(be, app, cap, budget, out):
                 stack.append((be.child(n, i), here, frame))
             except Exception:
                 continue
-    return written, walked
+    return written, walked, no_rect
 
 
 def pct(part, whole):
@@ -552,6 +593,34 @@ def fire(be, app_root, app_pat, name_pat):
     print("fired OK — dismiss any opened menu/dialog manually (Escape)")
 
 
+# The gate the daemon writes at startup, mirrored here (src/voicectl/atspi.py
+# ::enable_accessibility, ATSPI-PROBE.md ruling 1): on at-spi2 <= 2.58 nothing
+# else flips IsEnabled on KDE, so a fresh guest session measures an empty bus
+# while the desktop is healthy. Same argv, same one-line-on-failure rule.
+_BUSCTL_TIMEOUT_S = 5.0
+_ENABLE_ARGV = ("busctl", "--user", "set-property", "org.a11y.Bus",
+                "/org/a11y/bus", "org.a11y.Status", "IsEnabled", "b", "true")
+
+
+def enable_accessibility():
+    """Write org.a11y.Status IsEnabled=true once, before touching the desktop.
+    Silent on success; any failure — no busctl in this container, no --user
+    bus, a timeout — is ONE stderr line, never a crash, because the probe is
+    still worth running against whatever bus there is."""
+    try:
+        proc = subprocess.run(_ENABLE_ARGV, timeout=_BUSCTL_TIMEOUT_S,
+                              capture_output=True)
+    except Exception as e:
+        print(f"probe: IsEnabled write failed "
+              f"({e.__class__.__name__}: {e})", file=sys.stderr)
+        return
+    if proc.returncode != 0:
+        detail = (proc.stderr or b"").decode("utf-8", "replace").strip()
+        print(f"probe: IsEnabled write failed (busctl exited "
+              f"{proc.returncode}" + (f": {detail[:160]}" if detail else "")
+              + ")", file=sys.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[1][:600])
     ap.add_argument("--app", default=r"dolphin|konsole|kate|firefox|chromium|code|electron|plasmashell",
@@ -562,13 +631,19 @@ def main():
     ap.add_argument("--json", metavar="PATH", help="write the full matrix as JSON here")
     ap.add_argument("--dump-nodes", metavar="PATH",
                     help="ALSO write one JSONL line per interactive node "
-                         "({app,name,role,actions,path}) for the apps walked "
-                         "below — the input of bench/bench_atspi_resolve.py")
+                         "({app,frame,name,role,actions,states,path,rect}) "
+                         "for the apps walked below — the input of "
+                         "bench/bench_atspi_resolve.py; rect is [x,y,w,h] "
+                         "or null when unreadable")
     ap.add_argument("--backend", choices=["auto", "pyatspi", "gi"], default="auto")
     ap.add_argument("--fire", nargs=2, metavar=("APP_RE", "NAME"),
                     help="EXPLICIT ACTION TEST: fire doAction on the single unique "
                          "menu/menu-item named NAME under APP_RE (safety rules in header)")
     args = ap.parse_args()
+
+    # Once, before any walk or --list-apps read: the walk itself registers no
+    # events, so on 2.58 the bus stays shut unless we write the gate here.
+    enable_accessibility()
 
     be = make_backend(args.backend)
 
@@ -618,6 +693,7 @@ def main():
             for p in flagged))
 
     dump = open(args.dump_nodes, "w", encoding="utf-8") if args.dump_nodes else None
+    dump_written = dump_no_rect = 0
     for a in apps:
         aname = be.name(a) or "<no name>"
         if not pat.search(aname):
@@ -625,8 +701,11 @@ def main():
         try:
             stats, menu_names, window_roles, vocab = walk_app(be, a, args.cap, args.budget)
             if dump is not None:
-                written, _ = dump_nodes(be, a, args.cap, args.budget, dump)
-                print(f" dumped: {written} interactive nodes -> {args.dump_nodes}")
+                written, _, no_rect = dump_nodes(be, a, args.cap, args.budget, dump)
+                dump_written += written
+                dump_no_rect += no_rect
+                print(f" dumped: {written} interactive nodes "
+                      f"({no_rect} rect=null) -> {args.dump_nodes}")
         except Exception as e:      # app died mid-sweep (windowless reused
             print(f"\n=== {aname} === app vanished mid-run: {e} — continuing")
             continue                # processes like kate's can exit under us)
@@ -663,10 +742,13 @@ def main():
 
     if dump is not None:
         dump.close()
-        print(f"\nwrote the interactive-node dump to {args.dump_nodes}")
+        print(f"\nwrote {dump_written} dumped nodes to {args.dump_nodes} — "
+              f"{dump_no_rect} with rect=null (unreadable or (0,0,0,0))")
 
     if not rows:
         print(f"\nno bus apps matched /{args.app}/ — try --list-apps")
+        print(" WARNING: IsEnabled write may have failed (or apps predate the "
+              "bus - relaunch)")
         return
     print("\n| app | windows | menu bar | nodes | ms | interactive | named% | action% | rect% | text |")
     print("|---|---|---|---|---|---|---|---|---|---|")

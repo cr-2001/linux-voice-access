@@ -46,13 +46,18 @@ scripts/vm.sh build    # boots the base with a NoCloud seed (vm/cloud-init/user-
 
 `build` runs the golden recipe through cloud-install: KDE Plasma group + `kwin-x11
 plasma-workspace-x11` + the fixture set (Firefox/Dolphin/Konsole/Transmission,
-at-spi2/pyatspi, wmctrl/xdotool/xclip/kdotool, paplay), sddm autologin as `tester`,
+Chromium/Kate/mpv/Clementine, at-spi2/pyatspi, wmctrl/xdotool/xclip/kdotool,
+paplay), sddm autologin as `tester`,
 lock/sleep disabled, and a `dnf versionlock` of `kwin* plasma* libplasma`. The lock is
 load-bearing: upstream deleted the X11 session at Plasma 6.8 and Fedora's single-stream
 policy would otherwise delete it from the guest with the next `dnf upgrade`.
 `power_state` powers the guest off only when `/var/log/voicectl-build.ok` exists —
 a failed build leaves the box up and `build` times out loudly; fix, `rm golden.qcow2`,
 rebuild. The marker records the exact locked RPM versions (provenance).
+The `build` wrapper supervises the qemu process: killing the wrapper kills the build
+VM mid-install (proven 2026-11-29 — a backgrounded run reaped at its 300 s deadline
+left a half-written golden and a serial log frozen at package 555/1165). Run it as a
+job with no deadline; after any interrupted build, `rm golden.qcow2` before retrying.
 
 ## Daily use
 
@@ -104,8 +109,33 @@ snap costs a killed guest.
 - Desktop state: `wmctrl -lp`, `kdotool getactivewindow`, clipboard reads.
 - A11y: `bench/probe_atspi.py --dump-nodes` (scp'd in) answers bus-membership and
   tree questions; VS-49's `bus_apps` trace lands in the debug capture.
-- Screenshots (vision): `spectacle -b -n /tmp/s.png` then `vm.sh ssh ... cat` or scp
-  back; `read` decodes the PNG. VNC (`:5901`/`:5902`) for the owner's eyeballs.
+- **The idle screensaver falsifies AT-SPI on kwin_wayland** (live 2026-11-30, cost
+  several a7 runs): the locked/blanked session occludes every surface, Gecko then
+  strips `showing` from document nodes (they read `['visible']` only — chrome
+  keeps both), the daemon's visibility gate honestly prunes the page, and a
+  scenario silently measures chrome only. Diagnose: `busctl --user call
+  org.freedesktop.ScreenSaver /ScreenSaver org.freedesktop.ScreenSaver GetActive`
+  must be `false`, and a document's states must include `showing`.
+  `ensure_runtime` disables the locker daemon + the DPMS/dim/suspend timers in
+  config, holds lifetime inhibits, and clears an engaged blank — but the
+  CONFIGS ONLY APPLY TO SESSIONS BOOTED AFTER THEM: a running session keeps
+  its live locker (killing `kscreenlocker_greet` just respawns it, and no
+  unlock D-Bus API exists on ksmserver/ksmserver /KSMServer) — after first
+  writing them, REBOOT the guest. Inhibit detail: powerdevil6 ignores
+  `org.freedesktop.ScreenSaver.Inhibit` AND `org.freedesktop.PowerManagement.Inhibit`;
+  the one that stops DPMS is `org.kde.Solid.PowerManagement.PolicyAgent`
+  `/org/kde/Solid/PowerManagement/PolicyAgent` `AddInhibition(us s)` — the
+  shipped inhibit holds all three. Also: `pkill -f` over ssh matches the
+  launching shell's own cmdline — self-kill, exit 255; use a pidfile.
+- Screenshots (vision): `spectacle -b -n -o /tmp/s.png` (the `-o` is REQUIRED —
+  a bare path is accepted and silently ignored, proven 2026-11-29) then
+  `vm.sh ssh ... cat` or scp back; `read` decodes the PNG. grim IS in the guest
+  image but useless there: it always answers "compositor doesn't support the
+  screen capture protocol" (live 2026-11-30, both stacks — NOT a sickness, do
+  not revert over it), so the screenshot helper tries grim then falls back to
+  spectacle and verifies a NON-EMPTY file (spectacle on X11 can return 0
+  before the PNG lands — end.png was silently missing until the file check).
+  VNC (`:5901`/`:5902`) for the owner's eyeballs.
 - Serial console: `../voicectl-vm/serial-<stack>.log` catches pre-login breakage;
   `qemu-<stack>.out` is the qemu-side error stream.
 - File findings: sidecars/dumps come back into `debug-captures/`-shaped artifacts and
