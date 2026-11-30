@@ -3,11 +3,11 @@ id: VS-66
 title: >-
   Cull off-view elements from the clickable pool: element rect vs the window's
   visible box, all window kinds
-status: In Progress
+status: Done
 assignee:
   - '@agent'
 created_date: '2026-11-29T21:41:00Z'
-updated_date: '2026-11-30T08:40:00Z'
+updated_date: '2026-11-30T16:08:00Z'
 labels:
   - atspi
   - visibility
@@ -88,4 +88,6 @@ oov 51). t_box_gate_subtree rewritten to the candidates-only contract.
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
 The shared walk now culls pool nodes whose component rect lies fully outside the walked window's frame box, read from AT-SPI itself (frame component extents; decision-15) — no KWin geometry, single coordinate space. A failed box read culls nothing and counts boxes_unjudged; rect misses count as rects_unjudged (AC#3). Trace: prune.out_of_view per walk, box on the frames row; hidden-tab/closed-menu state pruning untouched and separately counted (a3/a2 show docs_hidden/menus_closed alongside out_of_view). Culled names stay commands: below-the-fold 'click Deep Reference Lane' is verdict NONE with a loud executor error (a7 step D, both stacks); scrolled in it FIRES (a2 step C, a3 step 0+1). Verification: pytest 12 passed (t_box_gate* + t_offview_fixtures replay of 470-row dumps: 26 kept/444 culled, both stacks); a7 PASS on kwin_wayland (20261130T022848) and kwin_x11 (20261130T023152); a1/a2/a3 PASS on wayland; per-node cost ~0.5-1.5 ms, no budget change. Artifact: bench/results/offview-2026-11-29.md (AC#1 94.5% + in-walk table + provenance note). Decision-15 recorded; DESIGN.md changelog line appended. FOLLOW-UPS for the owner: (1) the AC#1 bench page that produced the 470-row dumps is not reproducible from git — recreate a rich fixture page as a stress case only as a new card; (2) latent pkill -f self-kill traps remain in b11_lockguard (:178,:362), b12_media (:416) and kit stop_guest_watcher, same class as the close_all bug fixed here; (3) all changes are uncommitted pending owner commit.
+
+Closed 2026-11-30: the same-day follow-up VS-66.1 (commit 647e89d2ed) refined the contract — the box verdict judges CLICKABLES only, since Gecko reports scrolled wrapper containers with lying extents and the all-nodes gate blacked out articles at one such node. Scenario floors are clickables-only now (measured 3 top / 51 scrolled-wiki). All five ACs verified on the final contract; both-stack scenario runs green (a7 T083822/T083959, a2 T084110).
 <!-- SECTION:FINAL_SUMMARY:END -->
