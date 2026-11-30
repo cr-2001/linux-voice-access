@@ -15,8 +15,10 @@ display, a bus or a native library; the shipped map is loaded as-is.
   3. AtspiHub over the fake tree: app-name matching (including the
      reverse-DNS identity), ghost apps, the node cap, the one-shot Chromium
      wake-poke, action choice (case-insensitive verbs, the toolkit
-     preference, dangerous actions skipped), the destructive blocklist,
-     focus, the IsEnabled write, and the [atspi] config validation;
+     preference, dangerous actions skipped), the destructive blocklist, the
+     selection lane (VS-25 increment 1: an actionless named row is selected
+     through its list, everything else refuses loudly), focus, the IsEnabled
+     write, and the [atspi] config validation;
   4. executors: what each of the three sub-commands reports — one match
      fires, anything else raises so deliver stays loud-and-consumed;
   5. deliver: a prefix hit consumes the utterance (never a paste), a miss
@@ -79,11 +81,17 @@ class Node:
                  grow_on_poke: list["Node"] | None = None,
                  focusable: bool = True, raise_on_fire: bool = False,
                  states: tuple[str, ...] = (), attrs: dict | None = None,
-                 rect: tuple[int, int, int, int] | None = None):
+                 rect: tuple[int, int, int, int] | None = None,
+                 selected_children: tuple["Node", ...] | None = ()):
         self.name = name
         self.role = role
         self.actions = list(actions)
         self.children = list(children)
+        #: the walk reads parents for the selection lane (VS-25 increment 1),
+        #: so the fake tree answers through the parent like the bus does
+        self.parent: Node | None = None
+        for child in self.children:
+            child.parent = self
         self.grow_on_poke = grow_on_poke or []
         self.focusable = focusable
         self.raise_on_fire = raise_on_fire
@@ -92,6 +100,12 @@ class Node:
         self.rect = rect
         #: GetAttributes content, so a test can say what a node reports
         self.attrs = dict(attrs or {})
+        #: what a Selection interface would report: the selected CHILDREN
+        #: themselves (VS-67: a tab list says which page tab is active by
+        #: handing the tab node back, never an index or a state), or None
+        #: for "this node exposes no Selection interface at all"
+        self.selected_children = (None if selected_children is None
+                                  else list(selected_children))
         self.fired: list[int] = []
         self.pokes = 0
         self.focus_calls = 0
@@ -113,6 +127,8 @@ class FakeBackend:
         self.fired: list[tuple[str, int]] = []
         self.errors: list[str] = []
         self.attr_reads = 0      # how often a walk asked for GetAttributes
+        #: every select_via_parent that landed, as (element name, index)
+        self.selects: list[tuple[str, int]] = []
 
     def desktop(self):
         return self.root
@@ -148,6 +164,55 @@ class FakeBackend:
         then has no second signal and must keep the node, exactly as before."""
         return n.rect
 
+    def selected_child_index(self, n):
+        """The Selection read the two real backends answer with (VS-67):
+        the position, among `n`'s children with role "page tab", of the
+        child the node reports as selected — the CHILD node itself is what
+        a Selection interface hands back, so the fake stores that shape and
+        this method mirrors PyAtspiBackend.selected_child_index exactly:
+        None unless exactly one child is selected and it is one of the
+        page tabs."""
+        if n.selected_children is None or len(n.selected_children) != 1:
+            return None
+        selected = n.selected_children[0]
+        pos = 0
+        for child in n.children:
+            if child.role != atspi.PAGE_TAB_ROLE:
+                continue
+            if child is selected:
+                return pos
+            pos += 1
+        return None
+
+    def parent_child_index(self, n):
+        """The read-only half of the two real backends' selection lane
+        (VS-25 increment 1): `n`'s position among its direct parent's
+        children, counted only when that parent exposes a Selection
+        interface (selected_children is not None); identity first,
+        role+name equality as the fallback pass."""
+        parent = n.parent
+        if parent is None or parent.selected_children is None:
+            return None
+        for i, kid in enumerate(parent.children):
+            if kid is n:
+                return i
+        for i, kid in enumerate(parent.children):
+            if kid.role == n.role and kid.name == n.name:
+                return i
+        return None
+
+    def select_via_parent(self, n):
+        """Mirror of PyAtspiBackend.select_via_parent: locate `n`, move the
+        parent's Selection onto it, record the landing, return the index —
+        None when the lane does not exist."""
+        index = self.parent_child_index(n)
+        if index is None:
+            return None
+        parent = n.parent
+        parent.selected_children.append(parent.children[index])
+        self.selects.append((n.name, index))
+        return index
+
     def attributes(self, n):
         self.attr_reads += 1
         n.pokes += 1
@@ -178,6 +243,14 @@ class NoRectBackend(FakeBackend):
     walk must be exactly what it was before the gate existed."""
 
     rect = None
+
+
+class NoSelectionBackend(FakeBackend):
+    """A client whose nodes expose no Selection interface and whose backend
+    has no `selected_child_index` at all (VS-67): the tab gate's axis must
+    stay off, counted, and the walk must be what it was before the gate."""
+
+    selected_child_index = None
 
 
 class ThrowingStateBackend(FakeBackend):
@@ -1070,6 +1143,60 @@ def t_blocklist():
     check("a safe name is not refused", msg is None)
 
 
+def t_selection_click():
+    """VS-25 increment 1: `click <name>` on a named row that exposes no
+    Action at all moves the parent list's Selection — reported by that one
+    fired lane's name — and every other outcome stays a loud refusal."""
+    plain = Node("report.pdf", "list item")
+    presser = Node("photo.jpg", "list item", ("Press",))
+    danger = Node("Delete forever", "list item")
+    button = Node("Undo", "push button")
+    lst = Node("files", "layered pane", children=[plain, presser, danger],
+               selected_children=())
+    toolbar = Node("", "tool bar", children=[button],
+                   selected_children=None)          # no Selection interface
+    tab = Node("Page Two", "page tab")
+    strip = Node("", "page tab list", children=[tab], selected_children=())
+    offrole = Node("widget", "push button")
+    gadget = Node("dials", "panel", children=[offrole],
+                  selected_children=())             # selectable, wrong role
+    orphan = Node("stray.txt", "list item")         # never attached: no parent
+    frame = Node("w", "frame", children=[lst, toolbar, strip, gadget])
+    h, be = hub_for(app(frame))
+
+    def act(n):
+        return h.activate(atspi.UINode(name=n.name, role=n.role,
+                                       actions=tuple(n.actions), path="p",
+                                       node=n))
+
+    check("an actionless list item fires the selection lane, named",
+          act(plain) == "Selection")
+    check("the list received selectChild at the row's own index",
+          be.selects == [("report.pdf", 0)]
+          and lst.selected_children == [plain])
+    check("a row that HAS Press still fires Press, never selection",
+          act(presser) == "Press" and presser.fired == [0]
+          and be.selects == [("report.pdf", 0)])
+    check("the page tab role reaches selection the same way",
+          act(tab) == "Selection" and strip.selected_children == [tab])
+    selected_so_far = list(be.selects)
+    msg = raises_msg(atspi.DestructiveActionError, act, danger)
+    check("the blocklist refuses the row BEFORE any selection attempt",
+          msg is not None and be.selects == selected_so_far
+          and lst.selected_children == [plain])
+    msg = raises_msg(RuntimeError, act, button)
+    check("an actionless push button without a selectable parent raises, "
+          "old text extended with the selection lane's failure",
+          msg is not None and "no action to fire" in msg
+          and "cannot be selected via its list" in msg)
+    msg = raises_msg(RuntimeError, act, orphan)
+    check("no parent at all is the same loud refusal",
+          msg is not None and "cannot be selected via its list" in msg)
+    msg = raises_msg(RuntimeError, act, offrole)
+    check("a selectable parent does NOT widen selection to unlisted roles",
+          msg is not None and be.selects == selected_so_far)
+
+
 def t_focus():
     sf = Node("Filter", "entry", ("Press", "SetFocus"))
     gf = Node("Document View", "document frame", ())
@@ -1872,7 +1999,8 @@ def t_visibility_gate():
                           "rects_unjudged": 0,
                           # the window node carries no rect: the VS-66 box
                           # gate says so instead of silently not running
-                          "boxes_unjudged": 1})
+                          "boxes_unjudged": 1,
+                          "off_tabs": 0, "tabs_unjudged": 0})
     check("a closed menu keeps its named bar entry - click opens it",
           ("File", "menu") in pool and ("View", "menu") in pool)
     check("but none of its unrealized items are pooled",
@@ -1918,7 +2046,8 @@ def t_visibility_gate():
           tn["gate"] == "unavailable"
           and tn["prune"] == {"docs_hidden": 0, "docs_unjudged": 1,
                               "menus_closed": 0, "out_of_view": 0,
-                              "rects_unjudged": 0, "boxes_unjudged": 1})
+                              "rects_unjudged": 0, "boxes_unjudged": 1,
+                              "off_tabs": 0, "tabs_unjudged": 0})
 
 
 def t_box_gate():
@@ -2074,8 +2203,12 @@ def t_box_gate_subtree():
     h, be = hub_for(tree, backend_cls=VisitingBackend)
     tr: dict = {}
     pool = [n.name for n in h.interactive("konsole", trace=tr)]
+    # 2 = the node's own pop + ONE VS-67 strip-probe read: the node is a
+    # child of a scanned parent (children 2..64 pop -> the parent's first
+    # children are role-read ONCE, cached). A probe reads, it does not
+    # descend — the deep children stay at their single pop visit.
     check("an outside container is descended, not culled itself",
-          be.visits.get("scroller") == 1)
+          be.visits.get("scroller") == 2)
     check("its clickable children are judged and culled one by one",
           be.visits.get("deep-1") == 1 and be.visits.get("deep-2") == 1
           and tr["prune"]["out_of_view"] == 3)
@@ -2084,7 +2217,7 @@ def t_box_gate_subtree():
           and be.rect_reads.get("deep-2") == 1)
     check("nothing outside survives the pool", pool == ["in-child"])
     check("a partial container is descended into and judged child by child",
-          be.visits.get("half") == 1 and be.visits.get("in-child") == 1
+          be.visits.get("half") == 2 and be.visits.get("in-child") == 1
           and be.visits.get("out-child") == 1)
 
 
@@ -2158,6 +2291,209 @@ def t_box_gate_axes():
     check("the closed-but-named menu stays pooled under VS-47's rule "
           "whatever its geometry says", ("File", "menu") in pool_on
           and ("Reload", "menu item") in pool_on)
+
+
+def t_tab_gate():
+    """VS-67 tab-structure gate, SELF-SERVED at the container's own pop,
+    measured 2026-11-30 (a8_dolphin_tabs, wayland guest, Dolphin KF6,
+    tabs e2e-tabA-dir / e2e-tabB-dir, tabB active). The live dump is the
+    fixture's child order: filler -> [layered pane, page tab list] — the
+    CONTAINER before the strip, which is what killed the first trigger:
+    a decision taken at the strip's pop arrived after DFS had already
+    walked the hidden page's whole 500-row subtree (the run proved it:
+    off_tabs:1 with hidden rows in the pool). Self-service fixes the
+    trigger, not the rules: a popped node asks its PARENT's strip (cached
+    scan), and if its own child count answers the tab count it prunes its
+    own hidden pages — in either child order."""
+    def page(letter):
+        """One tab's page: the live filler answers NO name (the tabs
+        carry them), and its cells read the measured LIE — active+
+        showing+visible even under a hidden tab."""
+        return Node("", "filler", states=("active", "showing", "visible"),
+                    children=[Node(f"file-{letter}-{i:03d}.txt",
+                                   "list item", (),
+                                   states=("active", "showing", "visible"))
+                              for i in range(1, 4)])
+
+    def tree(sel, order="qt", n_pages=2, decoy=None, n_tabs=2):
+        """The measured subtree: a filler holding the layered pane
+        "Location View" (child i = tab i's page) and the page tab list
+        (named by the ACTIVE tab, carrying the tabs AND two scroll
+        buttons). order="qt" is the live child order that exposed the
+        bug; order="gecko" swaps the two to prove order-blindness. A
+        decoy pops first and answers the tab count before the box does."""
+        tab_a = Node("e2e-tabA-dir", "page tab", ("Press",))
+        tab_b = Node("e2e-tabB-dir", "page tab", ("Press",))
+        tabs = [tab_a, tab_b] if n_tabs == 2 else [tab_a]
+        strip = Node("e2e-tabB-dir", "page tab list",
+                     states=("showing", "visible"),
+                     children=[*tabs,
+                               Node("Scroll Left", "push button", ("Press",)),
+                               Node("Scroll Right", "push button",
+                                    ("Press",))],
+                     selected_children=sel(tab_a, tab_b))
+        box_kids = [page("a"), page("b")]
+        if n_pages == 3:
+            box_kids.append(Node("extra", "filler"))
+        box = Node("Location View", "layered pane", children=box_kids)
+        kids = [box, strip] if order == "qt" else [strip, box]
+        if decoy is not None:
+            kids = [decoy] + kids
+        return app(Node("e2e-tabB-dir — Dolphin", "frame",
+                        states=("active", "showing", "visible"),
+                        children=[Node("", "filler", children=kids)]))
+
+    def sel_second(_a, b):
+        return [b]
+
+    # The PRIMARY leg is the live child order: container before strip.
+    # Selection answers the SECOND tab; tab A's rows must never exist.
+    h, _ = hub_for(tree(sel_second))
+    tr: dict = {}
+    pool = [n.name for n in h.interactive("konsole", trace=tr)]
+    check("live Qt child order [container, strip]: the active tab's cells "
+          "are pooled",
+          all(f"file-b-{i:03d}.txt" in pool for i in range(1, 4)))
+    check("...and the hidden tab's rows are absent from pool AND dump — "
+          "its subtree never entered the walk",
+          not any(n.startswith("file-a-") for n in pool)
+          and not any(d["name"].startswith("file-a-") for d in tr["nodes"]))
+    check("...the tab strip itself is untouched: tabs and scroll buttons "
+          "stay pooled", all(k in pool for k in
+                             ("e2e-tabA-dir", "e2e-tabB-dir",
+                              "Scroll Left", "Scroll Right")))
+    check("...the pruned page is counted on its own axis, not a silent "
+          "skip",
+          tr["prune"]["off_tabs"] == 1
+          and tr["prune"]["tabs_unjudged"] == 0
+          and tr["prune"]["docs_hidden"] == 0
+          and tr["prune"]["menus_closed"] == 0
+          and tr["prune"]["out_of_view"] == 0)
+    check("...the pages rows follow the frames pattern and are NAMED by "
+          "the paired tab - the live page fillers answer no name",
+          [(r["name"], r["walked"], r["reason"]) for r in tr["pages"]]
+          == [("e2e-tabA-dir", False, "off-tab"),
+              ("e2e-tabB-dir", True, "selected-tab")]
+          and set(tr["pages"][0]) == {"name", "states", "walked", "reason"}
+          and tr["pages"][0]["states"] == ["active", "showing", "visible"])
+    check("...an untraced walk takes the identical decisions",
+          [n.name for n in h.interactive("konsole")] == pool)
+
+    hg, _ = hub_for(tree(sel_second, order="gecko"))
+    tg: dict = {}
+    pg = [n.name for n in hg.interactive("konsole", trace=tg)]
+    check("Gecko child order [strip, container]: identical pool, counters "
+          "and rows - self-service is order-blind and the audit sweep "
+          "does not preempt the container still ahead of the walk",
+          sorted(pg) == sorted(pool) and tg["prune"] == tr["prune"]
+          and tg["pages"] == tr["pages"])
+
+    # Axis-off legs: the walk stays exactly what it was before this gate
+    # existed, and says so — one tabs_unjudged and one strip-named row.
+    # The container self-serves in all of them; the SELECTION is what
+    # fails.
+    def off(why, appnode, backend_cls=FakeBackend, reason="no-selection"):
+        h, _ = hub_for(appnode, backend_cls=backend_cls)
+        t: dict = {}
+        got = [n.name for n in h.interactive("konsole", trace=t)]
+        check(f"{why}: axis off - hidden tab's cells stay pooled, and "
+              "counted, never silent",
+              any(n.startswith("file-a-") for n in got)
+              and t["prune"]["off_tabs"] == 0
+              and t["prune"]["tabs_unjudged"] == 1)
+        check(f"...{why}: one row naming the strip, reason {reason}",
+              [(r["name"], r["walked"], r["reason"]) for r in t["pages"]]
+              == [("e2e-tabB-dir", False, reason)])
+        return t
+
+    off("no Selection accessor at all", tree(sel_second),
+        NoSelectionBackend)
+    off("no selected child", tree(lambda a, b: []))
+    off("two selected children", tree(lambda a, b: [a, b]))
+    off("the selected child is not a page tab",
+        tree(lambda a, b: [Node("Scroll Left", "push button")]))
+
+    # The no-container evidence line: NO child answers the strip's tab
+    # count (the layered pane grew a third page), so no self-service
+    # ever fires and the walk's audit sweep counts the witnessed strip.
+    t = off("no child's child_count matches the tabs",
+            tree(sel_second, n_pages=3), reason="no-container")
+    check("...and the sweep says it once, after the walk",
+          len(t["pages"]) == 1)
+
+    # Two children answer the count (the ambiguous live shape): the
+    # FIRST to pop evaluates, marks the parent, and prunes; the second
+    # must NOT re-evaluate or re-count — deterministic in child order.
+    h, _ = hub_for(tree(sel_second,
+                        decoy=Node("ghost", "filler",
+                                   children=[
+                                       Node("x", "push button", ("Press",)),
+                                       Node("y", "push button",
+                                            ("Press",))])))
+    te: dict = {}
+    got = [n.name for n in h.interactive("konsole", trace=te)]
+    check("first-matched sibling prunes exactly one page (the decoy's "
+          "index-0 child), once",
+          "x" not in got and "y" in got
+          and te["prune"]["off_tabs"] == 1
+          and te["prune"]["tabs_unjudged"] == 0)
+    check("the second matching child never re-evaluates: exactly ONE "
+          "pages pair, named by the tabs",
+          [(r["name"], r["walked"], r["reason"]) for r in te["pages"]]
+          == [("e2e-tabA-dir", False, "off-tab"),
+              ("e2e-tabB-dir", True, "selected-tab")])
+    check("the untouched real container still pools both tabs' cells - "
+          "the parent is evaluated, the axis ran once",
+          any(n.startswith("file-a-") for n in got)
+          and any(n.startswith("file-b-") for n in got))
+
+    # Lookahead cost guard: a node with more children than the tab-page
+    # ceiling is not a tab stack and pays NO strip probe. The walk reads
+    # exactly one role per popped node, so role reads == walked proves
+    # the probe read nothing at all for this tree.
+    class RoleCounter(FakeBackend):
+        def __init__(self, apps):
+            super().__init__(apps)
+            self.role_reads = 0
+
+        def role(self, n):
+            self.role_reads += 1
+            return super().role(n)
+
+    wide = app(Node("W", "frame", states=("active",),
+                    children=[Node("wide", "filler",
+                                   children=[Node(f"c{i}", "filler")
+                                             for i in range(129)])]))
+    h, be = hub_for(wide, backend_cls=RoleCounter)
+    t3: dict = {}
+    h.interactive("konsole", trace=t3)
+    check("a 129-child node pops with zero strip probes: role reads equal "
+          "the walk's own pops, nothing counted",
+          be.role_reads == t3["walked"]
+          and t3["prune"]["tabs_unjudged"] == 0)
+
+    # A single-tab strip is not a tabbed window: no pruning logic runs
+    # and not ONE counter moves — konsole's and dolphin's single-tab
+    # trees are exactly as untouched as an app with no strip at all.
+    h, _ = hub_for(tree(sel_second, n_tabs=1))
+    t1: dict = {}
+    got1 = [n.name for n in h.interactive("konsole", trace=t1)]
+    check("one tab: both pages walked, nothing counted, no rows",
+          any(n.startswith("file-a-") for n in got1)
+          and any(n.startswith("file-b-") for n in got1)
+          and t1["prune"]["off_tabs"] == 0
+          and t1["prune"]["tabs_unjudged"] == 0 and t1["pages"] == [])
+
+    # Non-regression: a tree with no page tab list keeps the identical
+    # pool and identical counters the pre-VS-67 walk produced.
+    h, _ = hub_for(app(Node("W", "frame", states=("active",),
+                            children=[Node("ok", "push button",
+                                           ("Press",))])))
+    t2: dict = {}
+    check("an app with no tab strip: same pool, both tab counters zero, "
+          "no rows", [n.name for n in h.interactive("konsole", trace=t2)]
+          == ["ok"] and t2["prune"]["off_tabs"] == 0
+          and t2["prune"]["tabs_unjudged"] == 0 and t2["pages"] == [])
 
 
 def t_offview_fixtures():
@@ -2357,6 +2693,121 @@ def t_backend_rect():
                 sys.modules[k] = v
 
 
+def t_backend_selection():
+    """`selected_child_index`, pinned against the REAL Selection surface
+    (VS-47's lying-fake lesson): `querySelection()` answering
+    `nSelectedChildren` and `getSelectedChild(i)` with the selected CHILD
+    NODE for the pyatspi path, `get_selection_iface()` /
+    `get_n_selected_children()` / `get_selected_child(0)` for the gi path —
+    and the position counted among the ROLE-FILTERED "page tab" children,
+    never the raw ones. Every unclear answer is None, so the tab gate's
+    axis stays off rather than guessing."""
+    t0 = types.SimpleNamespace(getRoleName=lambda: "page tab")
+    t1 = types.SimpleNamespace(getRoleName=lambda: "page tab")
+
+    class Sel:
+        def __init__(self, kids):
+            self.nSelectedChildren = len(kids)
+            self._kids = kids
+
+        def getSelectedChild(self, i):
+            return self._kids[i]
+
+    def pstrip(sel):
+        """A pyatspi-shaped strip: tab, button, tab, button — a selected
+        tab must read as position 1, not raw child index 3."""
+        def plain():
+            return types.SimpleNamespace(getRoleName=lambda: "push button")
+        kids = [t0, plain(), t1, plain()]
+
+        def child(i):
+            return kids[i]
+        return types.SimpleNamespace(querySelection=lambda: sel,
+                                     childCount=4,
+                                     getChildAtIndex=child)
+
+    mod = types.ModuleType("pyatspi")
+    saved = sys.modules.get("pyatspi")
+    sys.modules["pyatspi"] = mod
+    try:
+        be = atspi.PyAtspiBackend()
+        check("PyAtspiBackend reads the Selection surface and counts "
+              "POSITION among the page tabs",
+              be.selected_child_index(pstrip(Sel([t1]))) == 1)
+        check("0 or 2 selected children is no answer",
+              be.selected_child_index(pstrip(Sel([]))) is None
+              and be.selected_child_index(pstrip(Sel([t0, t1]))) is None)
+        check("a selected child that is not a page tab is no answer",
+              be.selected_child_index(pstrip(Sel(["scroll-left"]))) is None)
+
+        def no_iface():
+            raise NotImplementedError("no selection interface")
+        check("no Selection interface is no answer, not index 0",
+              be.selected_child_index(types.SimpleNamespace(
+                  querySelection=no_iface)) is None)
+
+        def dying():
+            raise RuntimeError("D-Bus timeout")
+        check("a raising read is no answer either",
+              be.selected_child_index(types.SimpleNamespace(
+                  querySelection=dying)) is None)
+    finally:
+        if saved is None:
+            del sys.modules["pyatspi"]
+        else:
+            sys.modules["pyatspi"] = saved
+
+    class GiSel:
+        def __init__(self, kids):
+            self._kids = kids
+
+        def get_n_selected_children(self):
+            return len(self._kids)
+
+        def get_selected_child(self, i):
+            return self._kids[i]
+
+    gi = types.ModuleType("gi")
+    gi.require_version = lambda *a: None
+    repo = types.ModuleType("gi.repository")
+    ns = types.ModuleType("gi.repository.Atspi")
+    ns.init = lambda: None
+    repo.Atspi = ns
+    saved = {k: sys.modules.get(k) for k in
+             ("gi", "gi.repository", "gi.repository.Atspi")}
+    sys.modules.update({"gi": gi, "gi.repository": repo,
+                        "gi.repository.Atspi": ns})
+    try:
+        gb = atspi.GiBackend()
+        tab0 = types.SimpleNamespace(get_role_name=lambda: "page tab")
+        scroll = types.SimpleNamespace(get_role_name=lambda: "push button")
+        tab1 = types.SimpleNamespace(get_role_name=lambda: "page tab")
+        kids = [tab0, scroll, tab1]
+        node = types.SimpleNamespace(
+            get_selection_iface=lambda: GiSel([tab1]),
+            get_child_count=lambda: len(kids),
+            get_child_at_index=lambda i: kids[i])
+        check("GiBackend reads the gi Selection surface and counts "
+              "position among the page tabs, not raw children",
+              gb.selected_child_index(node) == 1)
+
+        class Dying:
+            def get_n_selected_children(self):
+                raise RuntimeError("D-Bus timeout")
+        check("a raising gi read is no answer",
+              gb.selected_child_index(types.SimpleNamespace(
+                  get_selection_iface=lambda: Dying())) is None)
+        check("a null Selection interface is no signal",
+              gb.selected_child_index(types.SimpleNamespace(
+                  get_selection_iface=lambda: None)) is None)
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                del sys.modules[k]
+            else:
+                sys.modules[k] = v
+
+
 def t_bus_inventory():
     """VS-49 (owner ruling): an empty candidate list must not hide WHETHER
     the app was on the bus at all — the trace answers absent-vs-unmatched,
@@ -2405,11 +2856,12 @@ for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_walk_order, t_document_allowance, t_active_title, t_trace_docs,
              t_wake_poke,
              t_action_choice,
-             t_blocklist, t_focus, t_ensure_enabled, t_config, t_readiness,
+             t_blocklist, t_selection_click, t_focus, t_ensure_enabled,
+             t_config, t_readiness,
              t_executor_reports, t_deliver_routing, t_atspi_trace,
              t_visibility_gate, t_box_gate, t_box_gate_subtree,
-             t_box_gate_axes, t_offview_fixtures,
-             t_states_selftest, t_backend_rect,
+             t_box_gate_axes, t_tab_gate, t_offview_fixtures,
+             t_states_selftest, t_backend_rect, t_backend_selection,
              t_debug_capture, t_backend_states, t_bus_inventory,
              t_import_purity):
     print(f"--- {test.__name__}")

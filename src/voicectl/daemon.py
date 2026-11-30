@@ -1515,6 +1515,7 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
               "app": app, "candidates": trace.get("candidates", []),
               "picked_frame": trace.get("picked_frame", ""),
               "frames": trace.get("frames", []),
+              "pages": trace.get("pages", []),
               "docs": trace.get("docs", []),
               # VS-47: the visibility gate must show it is working OR failing —
               # prune counts what it dropped and gate names the signal that

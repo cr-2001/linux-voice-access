@@ -448,8 +448,9 @@ def _trace(trace: dict | None, **fields) -> None:
 
 def _action_index(node, fired: str) -> int | None:
     """Which of the element's own action names was fired (the index the AT-SPI
-    Action interface received), None when the name is not one of them — the
-    hub fires an action it read from the node, so None means a hub bug."""
+    Action interface received), None when the name is not one of them: today
+    only the Selection lane (a list-row activation carries no Action name);
+    any other None means a hub bug."""
     for i, name in enumerate(node.actions):
         if name.lower() == (fired or "").lower():
             return i

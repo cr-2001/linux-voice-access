@@ -24,9 +24,17 @@ land in the daemon's journal rather than in the protocol.
       -> {"id":3,"ok":true,"nodes":[{...probe-schema...,"id":7}],"trace":{...}}
     {"id":4,"op":"activate","node":7,"verb":"click"}
       -> {"id":4,"ok":true,"action":"Press","index":0}
+      -> {"id":4,"ok":true,"action":"Selection","index":3}
       -> {"id":4,"ok":false,"error":"DestructiveActionError:Delete dialog","detail":"..."}
     {"id":5,"op":"focus","node":7}
       -> {"id":5,"ok":true,"focused":true}
+
+An activation answers either with the Action it fired — `action` its name,
+`index` the index `doAction` received — or, for a named row with no Action
+interface of a selectable role (VS-25 increment 1), with the pseudo-action
+"Selection" and `index` the child index the parent list's
+`Selection.selectChild` received. Refusals and failures keep the same
+`{"ok":false,"error":...,"detail":...}` shape in both lanes.
 
 Node handles cannot cross a process boundary, so `interactive` hands back the
 same dicts `atspi.dump_line()` writes for the debug dump plus a small integer
@@ -44,7 +52,8 @@ import time
 from pathlib import Path
 
 from .atspi import (AtspiHub, DestructiveActionError, NO_CLIENT_REASON,
-                    dump_line, enable_accessibility, make_backend)
+                    SELECTION_ACTION, dump_line, enable_accessibility,
+                    make_backend)
 
 #: one request's own walk budget, clamped so it cannot outlive the client's
 #: read timeout; the timeout is what ends a request stuck in native code
@@ -142,8 +151,15 @@ class Server:
         except (RuntimeError, ValueError) as e:
             return {"ok": False, "error": "RuntimeError", "detail": str(e)}
         actions = tuple(node.actions or ())
-        return {"ok": True, "action": fired,
-                "index": actions.index(fired) if fired in actions else None}
+        if fired in actions:
+            index = actions.index(fired)
+        elif fired == SELECTION_ACTION:
+            # The hub already selected; this only reads back which child
+            # index it selected, so the wire names it (VS-25 increment 1).
+            index = self.backend().parent_child_index(node.node)
+        else:
+            index = None
+        return {"ok": True, "action": fired, "index": index}
 
 
 def _as_int(value) -> int:

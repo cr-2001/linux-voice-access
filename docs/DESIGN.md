@@ -630,3 +630,38 @@ blackened the article at that container (pool 71→5, walked 269→66). VS-47's 
 gate owns subtree cuts; geometry owns the fold. Floors are clickables-only now
 (fixture top 3, scrolled wiki 51); a7 gained a live-Wikipedia regression leg — no
 local page reproduces the lying rects (measured, seven wrapper variants).
+- 2026-11-30: decision-16 — the tab-structure pool gate ships (VS-67). Hidden browser/file-manager
+tabs pool as clickable when the toolkit lies: the live Dolphin repro (a8, 2026-11-30, wayland)
+showed hidden-tab file cells reporting states (active,focused,showing,visible) AND an in-window
+rect — both the VS-47 states axis and the decision-15 box axis are blind to that shape. The gate
+judges structure instead: a `page tab list` with >=2 `page tab` children (the strip's own
+Selection interface, nSelectedChildren == 1, is the only selection truth — Qt tab widgets expose
+no `selected` state anywhere), and the stacked container is the strip-parent's child whose
+child_count equals the role-filtered tab count, paired positionally page i <-> tab i. Judgement
+runs at the CONTAINER's own pop (parent-strip peek over its first 4 children, cached per parent)
+so the skip applies before any hidden page is ever pushed — order-blind by construction, because
+Qt orders [container, strip] and Gecko [strip, container]: a first cut that registered at the
+strip pop counted `off_tabs` while the DFS had already pooled the hidden tab's 500 rows (19:00
+run: 2 file-a rows survived with off_tabs:1 — a counter can only be trusted next to a pool
+assertion, which is why a8 gates the pool itself). No usable signal (no interface, 0 or 2
+selected, no count-matching child — the latter audited after the walk as one `no-container` row)
+counts `tabs_unjudged` and the walk proceeds unchanged: never a guess. Trace: `prune.off_tabs` /
+`prune.tabs_unjudged`, `pages` rows (one per page, named by tab i, reason selected-tab/off-tab/
+axis leg). Live both stacks (a8): 0 hidden-tab rows pooled, tab-switch by name then click there
+FIRES, and the walk gets cheaper (Dolphin out_of_view 1002->536 — the hidden subtree is no
+longer descended at all); Firefox stays the state gate's business — the axis honestly declines
+there (`tabs_unjudged: 1` with its row) and the a-suite floors are unchanged.
+- 2026-11-30: decision-17 — Selection-based activation ships (VS-25 increment 1): `click <name>`
+on a named row that exposes no Action at all moves the parent list's Selection interface
+(selectChild at the row's own index) and reports the fired lane by the pseudo-action name
+"Selection" — one thing fired, it is named, the trace records `action: "Selection",
+action_index: null`. Roles: list item, table cell, page tab — so `click <tab dir>` SWITCHES the
+tab and the next click lands there (a8's tab-switch leg, both stacks). Press beats Selection
+always: selection only replaces the old no-action ERROR site; the blocklist refuses destructive
+names BEFORE any selection attempt; a failed selection raises (old message + "cannot be selected
+via its list"), never falls back. The subprocess wire answers
+{"ok":true,"action":"Selection","index":<child index>}. Measurement note for the doctrine:
+selectChild SUCCEEDS on a hidden tab's list — the refusal of off-tab names is the decision-16
+pool gate's job, not the toolkit's; past-fold names stay refused via decision-15 (a8 fold leg:
+AMBIG/NONE, never fire). Remaining VS-25 scope: taskbar lane, "click item N" ordinals,
+breadcrumb disambiguation.

@@ -242,6 +242,34 @@ def t_destructive_refusal_over_the_wire():
           and "blocklist" in answer["detail"])
 
 
+def t_selection_over_the_wire():
+    """VS-25 increment 1: a named file row with no Action interface is
+    activated inside the helper through its list's own Selection interface,
+    and the wire answer carries the pseudo-action name and the index it
+    selected — the same judgement as the in-process hub, one fired thing."""
+    real = pyatspi.Registry.getDesktop
+    pyatspi.Registry.getDesktop = lambda index=0: pyatspi.DOLPHIN_DESKTOP
+    try:
+        hub, factory, keep = hub_with()
+        nodes = hub.interactive("dolphin")
+        row = named(nodes, "notes.txt")
+        fired = hub.activate(row, verb="click")
+        check("the actionless row answers with the selection lane",
+              fired == "Selection"
+              and pyatspi.SELECT_LOG == [("notes.txt", 1)]
+              and pyatspi.DO_ACTION_LOG == []
+              and pyatspi.FILE_VIEW.selected == [pyatspi.ROW_NOTES])
+        answer = factory.procs[0].server.handle({"op": "activate",
+                                                 "node": row.node})
+        check("the wire form of the selection activation is the documented one",
+              answer["ok"] is True and answer["action"] == "Selection"
+              and answer["index"] == 1)
+    finally:
+        pyatspi.Registry.getDesktop = real
+        pyatspi.SELECT_LOG.clear()
+        pyatspi.FILE_VIEW.selected.clear()
+
+
 def t_unknown_node_id():
     """A node id from a helper that has since been restarted or re-walked is
     refused, not guessed at."""
@@ -521,6 +549,7 @@ def t_docs_over_the_wire():
 # --- runner ------------------------------------------------------------------
 
 for _test in (t_protocol_round_trip, t_destructive_refusal_over_the_wire,
+              t_selection_over_the_wire,
               t_unknown_node_id, t_enable_enabled_over_the_wire,
               t_active_title_over_the_wire, t_docs_over_the_wire,
               t_helper_dies_mid_request, t_helper_hangs_is_killed_and_reported,

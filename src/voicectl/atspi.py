@@ -151,6 +151,26 @@ SHOWN_STATES = frozenset({"showing", "visible"})
 #: bar is always on screen and its items are reached through this node.
 MENU_ROLE = "menu"
 
+# The tab strip and its page role (VS-67): the tab-structure gate keys on
+# these. Qt keeps every tab page laid out, so neither the VS-47 states nor
+# the VS-66 box can tell a hidden tab's content from the shown one
+# (measured 2026-11-30, a8_dolphin_tabs: every hidden-tab cell reads
+# showing+visible inside the window box); the strip's own structure and its
+# Selection interface are the only truth (see `_tab_axis`).
+PAGE_TAB_LIST_ROLE = "page tab list"
+PAGE_TAB_ROLE = "page tab"
+
+# The selection lane (VS-25 increment 1): rows a speaker can name but that
+# expose no Action interface at all — a 500-row Dolphin file list answers
+# `actions` with nothing on every row (measured 2026-11-30, wayland guest),
+# while the LIST behind them exposes Selection and selectChild(INDEX) moves
+# the selection (nSelectedChildren 0->1). These are the only roles activate
+# may reach that way; every other actionless node stays an honest failure.
+SELACTABLE_ROLES = frozenset({"list item", "table cell", "page tab"})
+#: the fired-lane name reported when selection, not an Action, did the work:
+#: one fired thing, named, in the trace and in the executor line
+SELECTION_ACTION = "Selection"
+
 # The walk's own lie detector (VS-47): a client library whose state accessor
 # name has drifted returns empty for EVERY node, which is indistinguishable
 # from a desktop with no states at all — and it silently degrades every window
@@ -416,6 +436,114 @@ class PyAtspiBackend:
         fn = getattr(ia, "doAction", None) or ia.do_action
         return fn(idx)
 
+    @staticmethod
+    def _sel_count(isel) -> int:
+        n = getattr(isel, "nSelectedChildren", None)
+        return n if n is not None else isel.get_n_selected_children()
+
+    @staticmethod
+    def _sel_child(isel, i):
+        fn = getattr(isel, "getSelectedChild", None) or isel.get_selected_child
+        return fn(i)
+
+    def selected_child_index(self, n) -> int | None:
+        """The position, among the children whose role is "page tab", of the
+        child this node's Selection interface reports as selected (VS-67:
+        the Qt tab strip exposes no `selected` state on the tabs themselves
+        — the active tab is the one the LIST reports selected, measured
+        2026-11-30). None — never a guess — when the node has no Selection
+        interface, the count is not exactly one (0 or several selected is
+        no answer either), the reported child is not one of the page tabs,
+        or any read raises."""
+        try:
+            isel = n.querySelection()
+        except Exception:
+            return None
+        if isel is None:
+            return None
+        try:
+            if self._sel_count(isel) != 1:
+                return None
+            selected = self._sel_child(isel, 0)
+        except Exception:
+            return None
+        if selected is None:
+            return None
+        pos = 0
+        try:
+            for i in range(self.child_count(n)):
+                child = self.child(n, i)
+                if self.role(child) != PAGE_TAB_ROLE:
+                    continue
+                if child is selected or child == selected:
+                    return pos
+                pos += 1
+        except Exception:
+            return None
+        return None
+
+    @staticmethod
+    def _parent(n):
+        """The direct parent, or None when the node has no parent accessor
+        or the read raises: `getParent` is the pyatspi-side spelling,
+        `get_parent` the gi one that pyatspi inherits."""
+        fn = getattr(n, "getParent", None) or getattr(n, "get_parent", None)
+        if fn is None:
+            return None
+        try:
+            return fn()
+        except Exception:
+            return None
+
+    def parent_child_index(self, n) -> int | None:
+        """The position of `n` among its direct parent's children, counted
+        only when the parent exposes Selection (VS-25 increment 1: the file
+        row itself has no Action interface; the list's Selection interface
+        is addressed by child index). None — never a guess — when the node
+        has no parent, the parent exposes no Selection interface, any read
+        raises, or `n` is not among the parent's children. Children are
+        matched by identity first; the same accessible can arrive as a
+        fresh wrapper, so role+name equality is the fallback pass."""
+        parent = self._parent(n)
+        if parent is None:
+            return None
+        try:
+            if parent.querySelection() is None:
+                return None
+            kids = [self.child(parent, i)
+                    for i in range(self.child_count(parent))]
+        except Exception:
+            return None
+        for i, kid in enumerate(kids):
+            if kid is n:
+                return i
+        try:
+            role, name = self.role(n), self.name(n)
+            for i, kid in enumerate(kids):
+                if (kid is not None and self.role(kid) == role
+                        and self.name(kid) == name):
+                    return i
+        except Exception:
+            return None
+        return None
+
+    def select_via_parent(self, n) -> int | None:
+        """Move the parent list's Selection onto `n` (VS-25 increment 1):
+        locate it with parent_child_index, then selectChild(index) on the
+        parent. Returns the index selected; None when the lane does not
+        exist or raises — the caller reports that loudly, nothing
+        falls back silently."""
+        index = self.parent_child_index(n)
+        if index is None:
+            return None
+        try:
+            isel = self._parent(n).querySelection()
+            fn = getattr(isel, "selectChild", None) or isel.select_child
+            fn(index)
+        except Exception:
+            return None
+        return index
+
     def _extents(self, n) -> tuple[int, int, int, int]:
         """The component extents (x, y, w, h) in desktop coordinates, raising
         whatever the toolkit raises — the two readers decide differently."""
@@ -531,6 +659,70 @@ class GiBackend:
 
     def do_action(self, n, idx: int):
         return n.get_action_iface().do_action(idx)
+
+    def selected_child_index(self, n) -> int | None:
+        """See PyAtspiBackend.selected_child_index: the same judgement on the
+        gi client, where an unsupported interface comes back as None from
+        `get_selection_iface` instead of raising."""
+        isel = n.get_selection_iface()
+        if isel is None:
+            return None
+        try:
+            if isel.get_n_selected_children() != 1:
+                return None
+            selected = isel.get_selected_child(0)
+            if selected is None:
+                return None
+            pos = 0
+            for i in range(self.child_count(n)):
+                child = self.child(n, i)
+                if self.role(child) != PAGE_TAB_ROLE:
+                    continue
+                if child == selected:
+                    return pos
+                pos += 1
+        except Exception:
+            return None
+        return None
+
+    def parent_child_index(self, n) -> int | None:
+        """See PyAtspiBackend.parent_child_index: the same judgement on the
+        gi client, where no parent or no Selection interface comes back as
+        None from `get_parent` / `get_selection_iface` instead of raising."""
+        try:
+            parent = n.get_parent()
+            if parent is None or parent.get_selection_iface() is None:
+                return None
+            kids = [self.child(parent, i)
+                    for i in range(self.child_count(parent))]
+        except Exception:
+            return None
+        for i, kid in enumerate(kids):
+            if kid is n or kid == n:
+                return i
+        try:
+            role, name = self.role(n), self.name(n)
+            for i, kid in enumerate(kids):
+                if (kid is not None and self.role(kid) == role
+                        and self.name(kid) == name):
+                    return i
+        except Exception:
+            return None
+        return None
+
+    def select_via_parent(self, n) -> int | None:
+        """See PyAtspiBackend.select_via_parent: locate `n` in the parent,
+        then `select_child(index)` on the parent's Selection interface."""
+        index = self.parent_child_index(n)
+        if index is None:
+            return None
+        try:
+            isel = n.get_parent().get_selection_iface()
+            fn = getattr(isel, "selectChild", None) or isel.select_child
+            fn(index)
+        except Exception:
+            return None
+        return index
 
     def _extents(self, n) -> tuple[int, int, int, int]:
         ic = n.get_component_iface()
@@ -1102,20 +1294,143 @@ def _window_box(be, window) -> tuple | None:
     return box
 
 
+#: how many of a parent's children the VS-67 strip scan reads (2026-11-30
+#: live dump: Qt lists the strip at index 1 behind the layered pane, Gecko
+#: at index 0 of the tool bar — four is the honest ceiling, and it is paid
+#: at most once per parent per walk).
+_STRIP_SCAN = 4
+#: the child-count ceiling for a tab stack (VS-67): a page count beyond
+#: this is not a tab page — a 500-row list would pay the strip probe for
+#: nothing on every pop.
+_MAX_TAB_PAGES = 64
+
+
+def _page_row(be, node, walked: bool, reason: str,
+              named_by=None) -> dict:
+    """One `pages` trace row of VS-67: one per page-tab widget, the
+    `frames` row pattern at page level — name, states, walked, reason.
+    `named_by` supplies the NAME while the states are read from `node`:
+    the live Qt page fillers have an empty name and the strip's i-th tab
+    names the i-th page, so a page row is named by its tab — the
+    positional pairing is exactly what the gate asserts, and naming the
+    row by it is what makes the capture readable. Both reads are guarded:
+    a trace never breaks a walk, and the rows for PRUNED pages are read
+    at decision time, so the capture can name what was hidden even when a
+    capped walk never pops that container again."""
+    try:
+        name = (be.name(node if named_by is None else named_by)
+                or "").strip()[:48]
+    except Exception:
+        name = ""
+    return {"name": name, "states": sorted(_states(be, node)),
+            "walked": walked, "reason": reason}
+
+
+def _page_tabs(be, tab_list) -> list:
+    """The role-filtered page tabs of a strip, in child order: a Qt strip
+    also carries scroll buttons — they are not tabs and never join the
+    count. Guarded throughout: a child that cannot be read is not a tab."""
+    try:
+        kids = be.child_count(tab_list)
+    except Exception:
+        kids = 0
+    tabs = []
+    for i in range(kids):
+        try:
+            kid = be.child(tab_list, i)
+            if be.role(kid) == PAGE_TAB_ROLE:
+                tabs.append(kid)
+        except Exception:
+            continue
+    return tabs
+
+
+def _parent_strip(be, parent, cache: dict):
+    """The page tab list among a node's first children, as
+    `(child-index, node)`, or None — cached per parent (the key holds the
+    parent, so a collected node cannot have its id reused) so each parent
+    pays one child count plus at most `_STRIP_SCAN` role reads ONCE per
+    walk call, however many of its children pop."""
+    key = (id(parent), parent)
+    if key in cache:                      # cached answer, None included
+        return cache[key]
+    found = None
+    try:
+        kids = be.child_count(parent)
+    except Exception:
+        kids = 0
+    for i in range(min(kids, _STRIP_SCAN)):
+        try:
+            kid = be.child(parent, i)
+            if be.role(kid) == PAGE_TAB_LIST_ROLE:
+                found = (i, kid)
+                break
+        except Exception:
+            continue
+    cache[key] = found
+    return found
+
+
+def _tab_axis(be, tab_list, container, tabs: list,
+              pages: list | None) -> tuple[str, frozenset[int] | None]:
+    """The VS-67 tab-structure gate, self-served by the stacked container
+    at its own pop: which of a tabbed window's pages the speaker is
+    looking at. Qt tab pages are plain containers, so the VS-47 states
+    gate never touches them and the VS-66 box gate cannot either —
+    QStackedLayout keeps hidden pages laid out inside the window's box
+    (measured 2026-11-30, a8_dolphin_tabs: every hidden-tab cell reads
+    ['active','showing','visible'] at an in-window rect). The structure is
+    the only truth: this node has exactly as many children as the strip
+    has (role-filtered) page tabs — child i IS tab i's content, the
+    positional pairing the live 2026-11-30 full-path probe confirmed —
+    and the strip's Selection interface names the active tab.
+    Returns `(why, skip)`: "judged" with the page indices to skip
+    (everything but the selected one), or "no-selection" with None — no
+    accessor, no Selection interface, 0 or 2+ selected children, or a
+    reported child that is not one of the tabs: the active tab stays
+    unknown, so no page may be pruned. An axis-off verdict appends ONE
+    row naming the tab strip (live: the strip answers the ACTIVE tab's
+    name); a judged walk appends one row per page, reason
+    "selected-tab"/"off-tab", named by its tab. `pages` None (an
+    untraced walk) appends nothing and pays no row reads; the decision
+    itself never depends on the trace."""
+    n_tabs = len(tabs)
+    read_sel = getattr(be, "selected_child_index", None)
+    pos = read_sel(tab_list) if read_sel is not None else None
+    if pos is None or not 0 <= pos < n_tabs:
+        if pages is not None:
+            pages.append(_page_row(be, tab_list, False, "no-selection"))
+        return "no-selection", None
+    if pages is not None:
+        for j, tab in enumerate(tabs):
+            try:
+                page = be.child(container, j)
+            except Exception:
+                continue              # the child vanished mid-walk
+            pages.append(_page_row(be, page, j == pos,
+                                   "selected-tab" if j == pos
+                                   else "off-tab", named_by=tab))
+    return ("judged",
+            frozenset(j for j in range(n_tabs) if j != pos))
+
+
 @dataclass(slots=True)
 class _GateCount:
     """What the visibility gate did during one walk: the counters the debug
-    capture shows and which signal produced the judgements. Two axes:
-    VS-47 (document/menu states) and VS-66 (geometry against the window's
-    own box) — separate counters, never one node counted by both. Counters
-    exist so a capture can tell "nothing was hidden" from "we could not tell"
-    — a silent gate is not a working gate."""
+    capture shows and which signal produced the judgements. Three axes:
+    VS-47 (document/menu states), VS-66 (geometry against the window's own
+    box) and VS-67 (tab structure) — separate counters, never one node
+    counted by both. Counters exist so a capture can tell "nothing was
+    hidden" from "we could not tell" — a silent gate is not a working
+    gate."""
     docs_hidden: int = 0
     docs_unjudged: int = 0
     menus_closed: int = 0
     out_of_view: int = 0        # VS-66: nodes culled as fully off the box
     rects_unjudged: int = 0     # VS-66: node rects that did not answer
     boxes_unjudged: int = 0     # VS-66: windows with no usable own box
+    off_tabs: int = 0           # VS-67: hidden-tab pages pruned
+    tabs_unjudged: int = 0      # VS-67: tab strips the axis could not judge
     by_states: int = 0
     by_rect: int = 0
 
@@ -1139,7 +1454,9 @@ class _GateCount:
                 "menus_closed": self.menus_closed,
                 "out_of_view": self.out_of_view,
                 "rects_unjudged": self.rects_unjudged,
-                "boxes_unjudged": self.boxes_unjudged}
+                "boxes_unjudged": self.boxes_unjudged,
+                "off_tabs": self.off_tabs,
+                "tabs_unjudged": self.tabs_unjudged}
 
     def signal(self) -> str:
         """Which signal judged THIS walk; "unavailable" when nothing did —
@@ -1671,8 +1988,20 @@ class AtspiHub:
                       `_TRACE_DOCS` only — the page each walked window shows
                       (VS-44); a document whose attributes do not answer gets
                       uri ""],
+             "pages": [{"name","states","walked","reason"} per page-tab
+                      widget of a multi-tab strip this walk judged (VS-67):
+                      one row per page, reason "selected-tab" (the page
+                      walked) / "off-tab" (a page pruned because its tab
+                      is hidden), NAMEED by the page's paired tab — the
+                      live Qt page fillers answer no name; or, the
+                      axis-off legs, one row naming the strip:
+                      "no-selection" (its Selection did not answer one
+                      of the tabs) / "no-container" (no child answered
+                      its tab count — see `_tab_axis`); empty for a walk
+                      that saw no multi-tab strip,
              "prune": {"docs_hidden","docs_unjudged","menus_closed",
-                       "out_of_view","rects_unjudged","boxes_unjudged"},
+                       "out_of_view","rects_unjudged","boxes_unjudged",
+                       "off_tabs","tabs_unjudged"},
              "gate": "states" | "rect" | "states+rect" | "unavailable",
              "states_api": "pyatspi" | "pyatspi.state" | "Atspi.StateType"
                            | "unknown",
@@ -1767,7 +2096,8 @@ class AtspiHub:
         picked_frame = ""
         frame_rows = frames if frames is not None else []   # one per window
         doc_rows: list[dict] = []     # VS-44 page identity, traced walks only
-        gate = _GateCount()     # VS-47 + VS-66 prune counters for this walk
+        page_rows: list[dict] = []    # VS-67 page-tab rows, traced walks only
+        gate = _GateCount()     # VS-47 + VS-66 + VS-67 counters for this walk
         for app in chosen:
             # Which window the speaker means. `_collect` sizes its own walk
             # (the first on-screen document it pops raises the allowance
@@ -1781,7 +2111,9 @@ class AtspiHub:
                 nodes, walked, cut, frame, errs = self._collect(
                     be, app, cap, deadline, states=trace is not None,
                     frames=frame_rows, active_title=title,
-                    docs=doc_rows if trace is not None else None, gate=gate)
+                    docs=doc_rows if trace is not None else None,
+                    pages=page_rows if trace is not None else None,
+                    gate=gate)
                 role_errors += errs
                 picked_frame = picked_frame or frame
                 if walked <= THIN_TREE_NODES:
@@ -1795,10 +2127,12 @@ class AtspiHub:
                     self._sleeper(WAKE_POKE_S)
                     # the tree that answers is the one worth naming (VS-44)
                     doc_rows.clear()
+                    page_rows.clear()
                     nodes2, _, cut2, frame2, errs2 = self._collect(
                         be, app, cap, time.monotonic() + self._budget_s,
                         states=trace is not None, active_title=title,
                         docs=doc_rows if trace is not None else None,
+                        pages=page_rows if trace is not None else None,
                         gate=gate)
                     role_errors += errs2
                     nodes, cut = nodes2, cut or cut2
@@ -1844,6 +2178,7 @@ class AtspiHub:
             trace["picked_frame"] = picked_frame
             trace["frames"] = frame_rows
             trace["docs"] = doc_rows
+            trace["pages"] = page_rows
             trace["prune"] = gate.prune()
             trace["gate"] = gate.signal()
             trace["walked"] = walked_total
@@ -1878,7 +2213,8 @@ class AtspiHub:
 
     def _collect(self, be, app, cap: int, deadline: float, *, states: bool,
                  frames: list | None = None, active_title: str = "",
-                 docs: list | None = None, gate: "_GateCount | None" = None
+                 docs: list | None = None, pages: list | None = None,
+                 gate: "_GateCount | None" = None
                  ) -> tuple[list[UINode], int, bool, str, int]:
         """Iterative walk of one app subtree (no recursion, so a 3000-node
         tree never touches the stack). Read-only: nothing is fired here.
@@ -1924,9 +2260,19 @@ class AtspiHub:
         rect that did not answer, keep the node; containers are never
         judged and geometry never cuts a subtree — measured 2026-11-30,
         Gecko reports scrolled wrapper containers with lying extents while
-        their children stay correct); `gate`, when
+        their children stay correct), and so does the VS-67 tab gate
+        (a node whose child count equals the role-filtered page-tab count
+        of its parent's "page tab list" IS that strip's stacked pages:
+        every page but the Selection-answered active one is skipped in
+        the push loop, at the container's own pop so the trigger is
+        order-independent, and a single-tab strip is ignored — not even
+        counted; a witnessed multi-tab strip no child ever answered is
+        counted once by the audit sweep at the walk's end); `gate`, when
         given, collects the counters the capture shows — the decision itself
-        never depends on it."""
+        never depends on it. `pages`, when given, gets the VS-67 `pages`
+        rows described on `interactive` — one per page-tab widget of each
+        strip the walk judged, read at decision time, paid for only by a
+        traced walk."""
         nodes: list[UINode] = []
         walked = 0
         truncated = False
@@ -1939,14 +2285,36 @@ class AtspiHub:
         # fill in the answer of ITS window: two windows sharing a descriptor
         # string still get independent answers. The fifth is that window's
         # VS-66 box (None = axis off for this subtree), read once when the
-        # window is enumerated.
-        stack: list[tuple[object, str, str, dict | None,
-                          tuple | None]] = [(app, "", "", None, None)]
+        # window is enumerated. The sixth is the node's origin — the
+        # (parent, child-index) pair it was pushed from, None for the app
+        # node — what lets the VS-67 tab gate self-serve at the container's
+        # own pop (the pair carries the parent object, so its id stays
+        # valid while an entry referencing it can still be popped).
+        stack: list[tuple[object, str, str, dict | None, tuple | None,
+                          tuple | None]] = [(app, "", "", None, None, None)]
+        # VS-67 per-parent state of the tab gate, keyed (id(parent),
+        # parent) or id(parent) with the parent held in the value so a
+        # collected node can never have its id reused: where a parent's
+        # page tab list is (cached scan, `tab_strips`), which parents
+        # showed a >=2-tab strip at its pop (`tab_witness`), and whether
+        # this walk already evaluated that strip's pages
+        # (`tab_evaluated`) — one evaluation per strip per walk call, so
+        # the two children of the ambiguous live shape cannot
+        # double-count, and the audit sweep knows which witnessed strips
+        # no child ever answered.
+        tab_strips: dict[tuple[int, object], tuple | None] = {}
+        tab_witness: dict[int, tuple] = {}
+        tab_evaluated: dict[int, object] = {}
         while stack:
             if walked >= cap or time.monotonic() >= deadline:
                 truncated = True                      # nodes left unvisited
                 break
-            n, path, frame, mark, box = stack.pop()
+            n, path, frame, mark, box, src = stack.pop()
+            # VS-67: page indices this node must not hand to the walk —
+            # empty unless this pop is the decided container of a tab
+            # stack (set by the self-service block below, just before the
+            # children are pushed).
+            skip_children: frozenset[int] = frozenset()
             try:
                 role = be.role(n)
             except Exception:
@@ -1998,6 +2366,19 @@ class AtspiHub:
                     cap = max(cap, _CAP_DOCUMENT)
                     deadline = max(deadline,
                                    time.monotonic() + _BUDGET_DOCUMENT)
+            # VS-67 audit witness at the strip's pop (never-silent
+            # doctrine): remember that this parent HAS a >=2-tab strip.
+            # The tally itself waits for the walk's end — in the Gecko
+            # child order the strip pops before the container ever got
+            # its chance to self-serve, so auditing mid-walk would count
+            # a container that is still ahead of the walk. A strip with
+            # fewer than two role-filtered tabs is not a tabbed window:
+            # no witness, no count (the scroll buttons a Qt strip carries
+            # never join the count).
+            if role == PAGE_TAB_LIST_ROLE and src is not None:
+                if len(_page_tabs(be, n)) >= 2:
+                    # (Held pair: the key is the parent's id.)
+                    tab_witness[id(src[0])] = (src[0], n)
             if role in INTERACTIVE_ROLES:
                 actions = tuple(a for a in (be.actions(n) or ()) if a)
                 name = (be.name(n) or "").strip()
@@ -2074,7 +2455,7 @@ class AtspiHub:
                     except Exception:
                         continue
                     windows.append({"window": window, "states": win_states,
-                                    "title": title,
+                                    "title": title, "src": (n, i),
                                     "descriptor":
                                         f"{title}|{','.join(sorted(win_states))}"})
                 # WHICH windows may be walked. Two independent signals, in this
@@ -2146,8 +2527,41 @@ class AtspiHub:
                                key=lambda row: not (row["states"] & ACTIVE_STATES))
                 for w in reversed(order):
                     stack.append((w["window"], here, w["descriptor"],
-                                  w.get("row"), w.get("box")))
+                                  w.get("row"), w.get("box"), w["src"]))
                 continue
+            # VS-67 tab gate, self-served by a stacked container at its
+            # OWN pop. DFS visits siblings in child-index order, and the
+            # live a8 dump (2026-11-30) lists the layered pane BEFORE the
+            # strip — a decision taken at the strip's pop arrives after
+            # the hidden page was already walked (the run proved it:
+            # off_tabs:1 with tab A's rows in the pool, registered too
+            # late to skip anything). So the container decides for itself:
+            # the parent's strip (cached scan, first children only), this
+            # node's own child count equal to the strip's role-filtered
+            # tab count, and the strip not yet evaluated this walk are the
+            # whole test, and the skip set goes straight into the push
+            # loop below — order-independent, one evaluation per strip.
+            # A child count beyond _MAX_TAB_PAGES is not a tab stack and
+            # pays no probe: the walk's own pops dominate the cost.
+            if src is not None and 2 <= children <= _MAX_TAB_PAGES:
+                parent, ci = src
+                strip = _parent_strip(be, parent, tab_strips)
+                if (strip is not None and ci != strip[0]
+                        and id(parent) not in tab_evaluated):
+                    tabs = _page_tabs(be, strip[1])
+                    if len(tabs) >= 2 and children == len(tabs):
+                        # Hold the parent: the evaluated key is its id.
+                        tab_evaluated[id(parent)] = parent
+                        why, skip = _tab_axis(be, strip[1], n, tabs, pages)
+                        if why == "judged":
+                            skip_children = skip
+                            if gate is not None:
+                                gate.off_tabs += len(skip)
+                        elif gate is not None:
+                            gate.tabs_unjudged += 1
+                        # (children != len(tabs): this sibling is not the
+                        # stack — no count, no mark. The child that DOES
+                        # answer the tab count self-evaluates on its pop.)
             # Push in REVERSE index order: the stack is LIFO, so popping
             # reproduces the toolkit's own child order. That order is the
             # sighted user's scan — a browser frame lists its tab strip and
@@ -2156,10 +2570,26 @@ class AtspiHub:
             # but the article (host capture session-20261127T170359 walked the
             # children backwards and its whole budget went to web content).
             for i in range(children - 1, -1, -1):
+                if i in skip_children:
+                    continue    # VS-67: a hidden tab's page is not a subtree
                 try:
-                    stack.append((be.child(n, i), here, frame, mark, box))
+                    stack.append((be.child(n, i), here, frame, mark, box,
+                                  (n, i)))
                 except Exception:
                     continue
+        # VS-67 audit sweep: every witnessed multi-tab strip whose parent
+        # NO child ever answered with a matching child count is an axis
+        # that stayed off — count each once and name why, after the walk
+        # so neither child order can silence it or make it jump the
+        # container's chance to self-serve. A judged window's parent sits
+        # in tab_evaluated and never lands here.
+        for pid, (_parent, strip) in tab_witness.items():
+            if pid in tab_evaluated:
+                continue
+            if gate is not None:
+                gate.tabs_unjudged += 1
+            if pages is not None:
+                pages.append(_page_row(be, strip, False, "no-container"))
         return (nodes, walked, truncated,
                 active_frame or first_frame, role_errors)
 
@@ -2183,6 +2613,13 @@ class AtspiHub:
         call. Which action, in order: the caller's verb hint (case-"insensitive
         exact match), the toolkit-tolerant ACTION_PREFERENCE order, then the
         first safe action — SetFocus is never an activation verb.
+
+        A node with NO action at all, of a SELACTABLE role, is selected
+        through its parent list's Selection interface instead
+        (VS-25 increment 1): the answer is then the pseudo-action name
+        SELECTION_ACTION, because one thing fired and it is named. Press
+        beats Selection always — selection never competes with a real
+        action, and a failed selection raises, it does not fall back.
         """
         if node.node is None:
             raise RuntimeError(f"{node.name!r} is not a live tree node")
@@ -2196,8 +2633,12 @@ class AtspiHub:
             raise DestructiveActionError(node.name or "<unnamed>")
         names = [a for a in node.actions if a.strip()]
         if not names:
+            if node.role in SELACTABLE_ROLES:
+                if be.select_via_parent(node.node) is not None:
+                    return SELECTION_ACTION
             raise RuntimeError(f"atspi: {node.name!r} ({node.role}) exposes "
-                               "no action to fire")
+                               "no action to fire and cannot be selected "
+                               "via its list")
         safe = [a for a in names if not danger.search(a)]
         if not safe:
             raise DestructiveActionError(node.name or "<unnamed>",

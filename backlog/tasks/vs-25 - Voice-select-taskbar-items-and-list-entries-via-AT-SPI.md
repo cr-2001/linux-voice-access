@@ -1,10 +1,10 @@
 ---
 id: VS-25
 title: Voice-select taskbar items and list entries via AT-SPI
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-27T17:31:00Z'
+updated_date: '2026-11-30T19:30:00Z'
 labels:
   - from-HS-173
 milestone: m-5
@@ -35,4 +35,8 @@ macOS research scope correction: menu/list numbering is the SAME overlay walk as
 decision-10 evidence: plasmashell exposes task entries (Press x68, 80% named, 10 windows); file-view rows named-but-actionless -> click item N via Selection interface; panel applets thin (58% rect) - applets stay keystroke-bound.
 
 Owner ruling 2026-11-28: plasmashell-always-in-scope design approved; this card carries it (was: 'show taskbar' + numbers). Complements the VS-24 exclusivity work (background windows never clickable; active window = focused app only).
+
+Increment 1 scoped in by owner 2026-11-30: make 'click <file>' work in list views (Selection-interface selectChild on named-but-Actionless rows) — shipped together with the VS-67 tab gate (owner: 'no point fixing the tab bug if I still cannot click files'). VM-proven prerequisites (live probe 2026-11-30, wayland guest, Dolphin): list.querySelection().selectChild(INDEX) works on the 500-row file list (nSelectedChildren 0->1); tab-strip page tab list exposes Selection getSelectedChild(0) = the active tab; hidden-tab lists lie (active,showing,visible) so the VS-67 gate must run BEFORE selection can be trusted. Remaining VS-25 scope after increment 1: plasmashell always-resolved taskbar entries, 'click item N' ordinal lane, breadcrumb 'panel:' disambiguation.
+
+Increment 1 SHIPPED 2026-11-30 (decision-17): actionless named rows in roles list item/table cell/page tab activate via the parent list's Selection interface (selectChild at the row's own index; identity then role+name match); fired lane reported as pseudo-action 'Selection' (trace action_index null); Press beats Selection; blocklist refuses BEFORE any selection attempt; failed selection raises loudly (message + 'cannot be selected via its list'); wire: {"ok":true,"action":"Selection","index":N}. Live proof a8 both stacks: click file-b-001 FIRED + selected.png shows the row selected; click <tab dir> SWITCHES the tab (page tab lane), then the formerly-hidden file FIRES there (switched.png); Vision-reviewed. Doctrine note: selectChild SUCCEEDS on a hidden tab's list — off-tab refusal comes from the decision-16 pool gate, not the toolkit. Unit: t_selection_click, t_selection_over_the_wire, fakepkg _Selection real members. Remaining scope unchanged (taskbar lane, item-N ordinals, breadcrumb disambiguation).
 <!-- SECTION:NOTES:END -->
