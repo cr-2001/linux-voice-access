@@ -1058,15 +1058,64 @@ def _on_screen(be, node) -> tuple[bool | None, str]:
     return (w > 0 and h > 0), "rect"
 
 
+def _box_verdict(rect: tuple | None, box: tuple) -> str:
+    """One node's AABB verdict against its window's box — the tested rule of
+    bench/measure_offview.py's `classify`, edge semantics copied exactly:
+    full containment is "inside" (a point rect inside the window counts as
+    inside); any overlap that crosses an edge is "partial"; edge-tangent is
+    no overlap to see = "outside". A rect that did not answer is "null":
+    unjudged, never culled. `box` is a validated window rect
+    (`_window_box` answered non-None), so the bench rule's
+    "unjudged_frame" branch has no counterpart here."""
+    if rect is None:
+        return "null"
+    x, y, w, h = rect
+    fx, fy, fw, fh = box
+    if x >= fx and y >= fy and x + w <= fx + fw and y + h <= fy + fh:
+        return "inside"
+    if x < fx + fw and x + w > fx and y < fy + fh and y + h > fy:
+        return "partial"
+    return "outside"
+
+
+def _window_box(be, window) -> tuple | None:
+    """The walked window's own component rect — the box the VS-66 gate
+    judges against, read ONCE per window per walk call (the frame-box read
+    measures 0.32 ms median, bench/results/offview-2026-11-29.md; per-node
+    reads would price the whole walk out). None — axis OFF for this window,
+    walk it unchanged — when the accessor is absent, the read raises, it
+    answers None, or the answer has zero area: there is no visible window to
+    judge inside. The caller counts every None as `boxes_unjudged`; an axis
+    silently off is not an axis."""
+    read_rect = getattr(be, "rect", None)
+    if read_rect is None:
+        return None
+    try:
+        box = read_rect(window)
+    except Exception:
+        return None
+    if box is None:
+        return None
+    _x, _y, w, h = box
+    if w <= 0 or h <= 0:
+        return None
+    return box
+
+
 @dataclass(slots=True)
 class _GateCount:
-    """What the visibility gate did during one walk: the three counters the
-    debug capture shows and which signal produced the judgements. Counters
+    """What the visibility gate did during one walk: the counters the debug
+    capture shows and which signal produced the judgements. Two axes:
+    VS-47 (document/menu states) and VS-66 (geometry against the window's
+    own box) — separate counters, never one node counted by both. Counters
     exist so a capture can tell "nothing was hidden" from "we could not tell"
     — a silent gate is not a working gate."""
     docs_hidden: int = 0
     docs_unjudged: int = 0
     menus_closed: int = 0
+    out_of_view: int = 0        # VS-66: nodes culled as fully off the box
+    rects_unjudged: int = 0     # VS-66: node rects that did not answer
+    boxes_unjudged: int = 0     # VS-66: windows with no usable own box
     by_states: int = 0
     by_rect: int = 0
 
@@ -1087,7 +1136,10 @@ class _GateCount:
     def prune(self) -> dict:
         return {"docs_hidden": self.docs_hidden,
                 "docs_unjudged": self.docs_unjudged,
-                "menus_closed": self.menus_closed}
+                "menus_closed": self.menus_closed,
+                "out_of_view": self.out_of_view,
+                "rects_unjudged": self.rects_unjudged,
+                "boxes_unjudged": self.boxes_unjudged}
 
     def signal(self) -> str:
         """Which signal judged THIS walk; "unavailable" when nothing did —
@@ -1613,13 +1665,14 @@ class AtspiHub:
              "bus_apps": [{"name","children"} for every bus app] ONLY when
                       candidates is empty (VS-49: absent vs unmatched), plus
                       "bus_apps_total" only when the cap cut the list,
-             "frames": [{"name","states","walked","reason","title","document"}
-                      per window],
+             "frames": [{"name","states","walked","reason","title","document",
+                         "box","out_of_view"} per window],
              "docs": [{"role","uri","name"} per document node, first
                       `_TRACE_DOCS` only — the page each walked window shows
                       (VS-44); a document whose attributes do not answer gets
                       uri ""],
-             "prune": {"docs_hidden","docs_unjudged","menus_closed"},
+             "prune": {"docs_hidden","docs_unjudged","menus_closed",
+                       "out_of_view","rects_unjudged","boxes_unjudged"},
              "gate": "states" | "rect" | "states+rect" | "unavailable",
              "states_api": "pyatspi" | "pyatspi.state" | "Atspi.StateType"
                            | "unknown",
@@ -1633,12 +1686,17 @@ class AtspiHub:
         which window is active, so every same-named node was walked) or
         "background" (another candidate was active). `frames` repeats that at
         window level, where "background" means the frame was never read, and
-        adds the two axes the walk decided on: `title` ("matched" / "no-match"
-        / "no-title" against the KWin caption, VS-43) and `document` — True
+        adds the axes the walk decided on: `title` ("matched" / "no-match"
+        / "no-title" against the KWin caption, VS-43); `document` — True
         when the walk reached an on-screen document inside that frame, False
         when it walked the frame and did not, and None for a background frame
         it never walked (VS-45: the answer comes from the walk itself, so it
-        cannot disagree with the tree). `role_read_errors`, present only when
+        cannot disagree with the tree); and `box` — the window's own
+        component rect the VS-66 box gate judged its subtree against, read
+        once for a walked window and `null` when it never got one (the
+        `boxes_unjudged` prune counter then says so). `out_of_view` on the
+        row counts the nodes that gate culled under this window, present
+        only where the axis actually ran. `role_read_errors`, present only when
         nonzero, counts popped nodes whose role read raised — a failing
         accessor surfaces as a count in the capture, never as a silent skip.
         `states_api` is present only when the client can say where its state
@@ -1708,7 +1766,7 @@ class AtspiHub:
         picked_frame = ""
         frame_rows = frames if frames is not None else []   # one per window
         doc_rows: list[dict] = []     # VS-44 page identity, traced walks only
-        gate = _GateCount()           # VS-47 prune counters for this walk
+        gate = _GateCount()     # VS-47 + VS-66 prune counters for this walk
         for app in chosen:
             # Which window the speaker means. `_collect` sizes its own walk
             # (the first on-screen document it pops raises the allowance
@@ -1858,7 +1916,13 @@ class AtspiHub:
         `_TRACE_DOCS` — the VS-44 page identity, paid for only by a traced
         walk. The VS-47 visibility gate always runs (a document that is not on
         screen and a menu that is not showing are never descended into; a
-        closed named menu stays pooled so it can still be opened); `gate`, when
+        closed named menu stays pooled so it can still be opened), and so does
+        the VS-66 box gate (under a window whose own component rect answered,
+        a node lying FULLY outside it — edge-tangent counts as outside — is
+        not pooled and its subtree is not descended into; partial overlap,
+        and a rect that did not answer, keep the node; the one accepted
+        edge: sticky or fixed content inside an off-screen scroller is
+        culled with the scroller and never gets its own look); `gate`, when
         given, collects the counters the capture shows — the decision itself
         never depends on it."""
         nodes: list[UINode] = []
@@ -1871,14 +1935,16 @@ class AtspiHub:
         # The fourth stack slot is the `frames` row of the window this
         # subtree belongs to (None when untraced), so a popped document can
         # fill in the answer of ITS window: two windows sharing a descriptor
-        # string still get independent answers.
-        stack: list[tuple[object, str, str, dict | None]] = [
-            (app, "", "", None)]
+        # string still get independent answers. The fifth is that window's
+        # VS-66 box (None = axis off for this subtree), read once when the
+        # window is enumerated.
+        stack: list[tuple[object, str, str, dict | None,
+                          tuple | None]] = [(app, "", "", None, None)]
         while stack:
             if walked >= cap or time.monotonic() >= deadline:
                 truncated = True                      # nodes left unvisited
                 break
-            n, path, frame, mark = stack.pop()
+            n, path, frame, mark, box = stack.pop()
             try:
                 role = be.role(n)
             except Exception:
@@ -1917,6 +1983,39 @@ class AtspiHub:
                 pruned = on_screen is False
                 if gate is not None:
                     gate.judge(signal, pruned, document)
+            # VS-66 box gate: the same ruling taken geometrically — a node
+            # whose rect lies FULLY outside the walked window's own box is
+            # what the speaker cannot see (bench/results/offview-2026-11-29:
+            # 94.5% of a Firefox article pool sits below the fold). A SEPARATE
+            # axis from VS-47, counted separately: what that gate already
+            # pruned is not re-judged here, so nothing is culled twice. The
+            # frame defines its window's box, so it never self-culls; a node
+            # whose rect does not answer is kept. Culled with the node goes
+            # its whole subtree — never visited, never rect-read (the one
+            # accepted edge: sticky/fixed content inside an off-screen
+            # scroller dies with the scroller). A (0,0,0,0) answer is
+            # "some toolkits' way of answering no rect" (bench/probe_atspi.py
+            # normalizes the same sentinel): judged RAW against an X11 box
+            # that starts BELOW the origin (a title bar, e.g. [0,28,...])
+            # the sentinel sits fully outside and would be culled, while on
+            # Wayland it lands "inside" — a stack-dependent verdict for an
+            # unjudgeable node. Normalized, it is "null" on every stack.
+            if box is not None and not pruned and role != "frame":
+                try:
+                    read = be.rect(n)
+                    if read == (0, 0, 0, 0):
+                        read = None
+                    verdict = _box_verdict(read, box)
+                except Exception:
+                    verdict = "null"
+                if verdict == "outside":
+                    if gate is not None:
+                        gate.out_of_view += 1
+                    if mark is not None and "out_of_view" in mark:
+                        mark["out_of_view"] += 1
+                    continue        # not pooled, subtree not descended into
+                if verdict == "null" and gate is not None:
+                    gate.rects_unjudged += 1
             if role.startswith(DOCUMENT_ROLE) and not pruned:
                 # The first on-screen document the walk reaches raises its
                 # allowance once: the same walk that pools the elements
@@ -2007,15 +2106,32 @@ class AtspiHub:
                             row = {"name": w["title"], "walked": walked_flag,
                                    "states": sorted(w["states"]),
                                    "reason": why, "title": title_axis,
-                                   "document": False if walked_flag else None}
+                                   "document": False if walked_flag else None,
+                                   "box": None}   # VS-66: filled below
                             w["row"] = row
                             frames.append(row)
+                # VS-66: one box read per WALKED window per walk call (a
+                # background window is never descended into, so it gets no
+                # read and no unjudged count; the poke re-walk is a second
+                # walk call and reads fresh). The row learns the box so the
+                # capture shows WHAT the gate judged against, and starts its
+                # own cull tally only where the axis actually runs.
+                for w in chosen:
+                    box = w["box"] = _window_box(be, w["window"])
+                    if box is None:
+                        if gate is not None:
+                            gate.boxes_unjudged += 1
+                    else:
+                        row = w.get("row")
+                        if row is not None:
+                            row["box"] = list(box)
+                            row["out_of_view"] = 0
                 # Active windows first; inside each group, child-index order.
                 order = sorted(chosen,
                                key=lambda row: not (row["states"] & ACTIVE_STATES))
                 for w in reversed(order):
                     stack.append((w["window"], here, w["descriptor"],
-                                  w.get("row")))
+                                  w.get("row"), w.get("box")))
                 continue
             # Push in REVERSE index order: the stack is LIFO, so popping
             # reproduces the toolkit's own child order. That order is the
@@ -2026,7 +2142,7 @@ class AtspiHub:
             # children backwards and its whole budget went to web content).
             for i in range(children - 1, -1, -1):
                 try:
-                    stack.append((be.child(n, i), here, frame, mark))
+                    stack.append((be.child(n, i), here, frame, mark, box))
                 except Exception:
                     continue
         return (nodes, walked, truncated,
