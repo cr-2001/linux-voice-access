@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-27T22:53:00Z'
-updated_date: '2026-11-27T23:21:00Z'
+updated_date: '2026-11-29T22:49:00Z'
 labels:
   - bug
   - needs-research
@@ -55,6 +55,12 @@ Root cause named with evidence (which component, which event); a fix or reliable
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner ruling 2026-11-29: cancel. The shipped half is VS-49 (bus_apps trace + relaunch remedy in the failure speech); the owner saw orphaning exactly once during heavy a11y testing and never again - too rare to fund deeper research. Operational fact stays recorded in VS-49's notes and the DESIGN changelog.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

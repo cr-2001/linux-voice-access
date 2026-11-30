@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-29T16:52:00Z'
+updated_date: '2026-11-29T22:49:00Z'
 labels:
   - deferred
   - testing
@@ -29,3 +30,9 @@ PARKED by owner 2026-11-29: unproven whether orphaning recurs. The VM scenario (
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner ruling 2026-11-29: archive together with cancelled VS-50 - a repro harness for a won't-fix observation funds nothing.
+<!-- SECTION:NOTES:END -->
