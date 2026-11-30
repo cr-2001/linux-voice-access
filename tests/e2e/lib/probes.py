@@ -240,13 +240,23 @@ def screenshot(g, path: Path) -> str:
     """Full-screen PNG back to host `path`: grim on Wayland, spectacle
     fallback (both are the documented guest tools). Returns the host path."""
     remote = f"/tmp/e2e-shot-{int(time.time())}.png"
-    r = g.sh_try(f"{g.env_pre} grim {shlex.quote(remote)}")
+    spec = f"{g.env_pre} spectacle -b -n -o {shlex.quote(remote)}"
+    r = g.sh_try(f"{g.env_pre} grim {shlex.quote(remote)};"
+                 f" test -s {shlex.quote(remote)}")
     if r.startswith("ERR"):
-        r = g.sh_try(f"{g.env_pre} spectacle -b -n -o "
-                     f"{shlex.quote(remote)}")
-        if r.startswith("ERR"):
+        # On the X11 stack grim exits 1 (no WAYLAND_DISPLAY) even though it
+        # is installed, so presence of a NON-EMPTY file — not the exit code
+        # — is the success test: spectacle activates over D-Bus and can
+        # return 0 a moment before the PNG lands (x11 clone, 2026-11-30:
+        # three runs with a silent empty end.png).
+        g.sh_try(spec)
+        r2 = g.sh_try(f"test -s {shlex.quote(remote)} || "
+                      f"{{ sleep 3; test -s {shlex.quote(remote)} || "
+                      f"{{ {spec}; sleep 3; }} }};"
+                      f" test -s {shlex.quote(remote)}")
+        if r2.startswith("ERR"):
             raise ProbeError(f"screenshot: grim and spectacle both failed: "
-                             f"{r[:200]}")
+                             f"{r[:120]} / {r2[:120]}")
     try:
         g.get(remote, Path(path))
     except subprocess.CalledProcessError as e:

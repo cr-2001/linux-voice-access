@@ -34,6 +34,10 @@ code-derived expectation; the divergence is a finding in result.json.
 
   step | phrase                      | expected event                    | expected OS effect
   -----+-----------------------------+-----------------------------------+---------------------
+  0      | end                         | deliver command/keys target End;  | active tab scrolled to
+         |                             | dump rects settle (a2 helper)     | the page bottom (VS-66:
+         |                             |                                   | the box cull refuses the
+         |                             |                                   | off-view click below)
   1    | click Deep Reference Lane   | deliver command/atspi target click| w1's ACTIVE tab navigates
        |   (w1 active, 4x page A;    | + atspi verdict FIRED; frames:    | to Beta (wmctrl row w1
        |    w2 = article2, inactive) | Beta frame walked=false reason    | Alpha->Beta); w2 title
@@ -62,8 +66,10 @@ from pathlib import Path
 if __package__ in (None, ""):  # direct-run fallback (not how run_scenario imports)
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from s2_helpers import kit
+    from a2_resolver_corpus import scrolled_into_view
 else:
     from .s2_helpers import kit
+    from .a2_resolver_corpus import scrolled_into_view
 
 GUEST_PAGES = "/home/tester/voicectl/tests/e2e/pages"
 LONG_URL = f"file://{GUEST_PAGES}/long-article.html"
@@ -75,6 +81,13 @@ ALPHA = "E2E Article Alpha"   # tests/e2e/pages/long-article.html <title>
 BETA = "E2E Article Beta"     # tests/e2e/pages/article2.html <title>
 
 STEP_TABLE = [
+    {"step": "0", "phrase": "end",
+     "expected_event": "deliver route=command action=keys target=End; dump "
+                       "rects of the deep link settle lifted (a2 helper)",
+     "expected_effect": "window 1's active tab scrolled to the bottom, so "
+                        "'Deep Reference Lane' is inside the frame box — "
+                        "VS-66 (decision-15) makes the off-view click a "
+                        "refusal, and a3 measures the VS-47 gate instead"},
     {"step": "1", "phrase": "click Deep Reference Lane",
      "expected_event": "deliver route=command action=atspi target=click; "
                        "atspi verdict FIRED; frames: Beta frame "
@@ -235,9 +248,46 @@ def run(ctx) -> int:  # noqa: C901 — linear evidence script, by design
                         "rows — every tab's document should be in the raw "
                         "probe dump (the probe has no visibility gate)")
 
-    # -- step 1: click Deep Reference Lane (window 1 active) ------------------
+    # -- step 0 (VS-66): scroll the deep link into view ------------------------
+    # Since the box cull (decision-15) `click Deep Reference Lane` at the top
+    # of the page is a REFUSED off-view command — a7 owns that refusal proof
+    # and a2 step C owns the refuse→scroll→fire arc. a3 measures the VS-47
+    # hidden-tab gate, so its step-1 click must start with the link ON
+    # SCREEN: one injected `end` chord (map HS-76.15), settle-gated with a2's
+    # dump helper (the dump rect moves; three stable polls AND a real lift).
+    # Window 1 is already the active window (activate_wid gate above), which
+    # is also what steps 2-4 rely on for the chord to reach it.
     inj = 0  # tracks ctx's inject order: the pulled debug dir is
              # <art>/inject-<N>/debug for the Nth ctx.inject call
+    deep_ys_before = [r["rect"][1] for r in before
+                      if r.get("role") == "link"
+                      and kit.norm(str(r.get("name", "")))
+                      == kit.norm("Deep Reference Lane")
+                      and kit.norm(ALPHA) in kit.norm(str(r.get("frame", "")))
+                      and isinstance(r.get("rect"), list)
+                      and len(r.get("rect", [])) == 4]
+    events_end = ctx.inject(["end"])
+    inj += 1
+    de_end = kit.event_for(events_end, kit.deliver_tags(["end"])[0],
+                           "deliver")
+    if not (de_end and de_end.get("action") == "keys"
+            and de_end.get("target") == "End" and not de_end.get("error")):
+        ctx.fail(f"a3/end-route: expected deliver action=keys target=End "
+                 f"(the map's End chord, HS-76.15), got {de_end!r}")
+        return finish(1)
+    scroll = scrolled_into_view(ctx, "Deep Reference Lane", ALPHA,
+                                f"{GUEST_TMP}-settle.jsonl",
+                                min(deep_ys_before) if deep_ys_before
+                                else None)
+    result["scroll"] = scroll
+    if not scroll["settled"]:
+        ctx.fail(f"a3/scroll-settled: 'Deep Reference Lane' never came to "
+                 f"rest on screen (polls={scroll['polls']}, y "
+                 f"{scroll['y_before']} -> {scroll['y_last']}) — the End "
+                 "chord never reached window 1")
+        return finish(1)
+
+    # -- step 1: click Deep Reference Lane (window 1 active, scrolled in) -----
     phrases = ["click Deep Reference Lane"]
     tags = kit.deliver_tags(phrases)
     events = ctx.inject(phrases)

@@ -27,6 +27,16 @@ ENV_PRE = ("XDG_RUNTIME_DIR=/run/user/1000 "
            "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "
            "WAYLAND_DISPLAY=wayland-0 XDG_SESSION_TYPE=wayland "
            "HOME=/home/tester")
+# The x11 clone speaks X11 (startplasma-x11): a WAYLAND_DISPLAY that cannot
+# be opened makes clients die ("no Qt platform plugin", Firefox "no DISPLAY")
+# instead of falling back, so the stack decides which door they get.
+# Proven live 2026-11-30: the a7 x11 run's Firefox never formed a window
+# until this env, not the scenario, was wrong.
+ENV_PRE_X11 = ("XDG_RUNTIME_DIR=/run/user/1000 "
+               "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "
+               "DISPLAY=:0 XAUTHORITY=/home/tester/.Xauthority "
+               "XDG_SESSION_TYPE=x11 "
+               "HOME=/home/tester")
 # The guest venv pins, same set as e2e_replay.setup(): the injector runs with
 # this interpreter, so voicectl's imports (dbus-fast, numpy) must resolve.
 PIP_PINS = ("'dbus-fast>=5.2' 'numpy==2.5.4' 'pystray==0.19.5' "
@@ -101,7 +111,10 @@ def connect(stack: str = "wayland") -> Guest:
     if stack not in PORTS:
         raise ValueError(f"unknown stack {stack!r} — known: "
                          + ", ".join(sorted(PORTS)))
-    return Guest(PORTS[stack])
+    g = Guest(PORTS[stack])
+    if stack == "x11":
+        g.env_pre = ENV_PRE_X11
+    return g
 
 
 def ensure_runtime(g: Guest) -> None:
@@ -148,6 +161,70 @@ def sync_repo(g: Guest) -> None:
         tar.stdout.close()
     if tar.wait() != 0 or ssh.wait() != 0:
         raise RuntimeError("repo sync to guest failed")
+    # The emulated NIC drops big downloads (numpy 16 MB "incomplete-download"
+    # twice on fresh clones, 2026-11-29/30): retry the resume, and give the
+    # whole step room — the default 120s ssh timeout cuts a healthy install.
     g.sh("python3 -m venv --system-site-packages ~/voicectl/.venv 2>/dev/null;"
-         f" ~/voicectl/.venv/bin/pip -q install {PIP_PINS} > /dev/null")
+         " ~/voicectl/.venv/bin/pip -q install"
+         " --resume-retries 5 --timeout 60"
+         f" {PIP_PINS} > /dev/null", timeout=900)
     g.sh("command -v grim >/dev/null || sudo dnf -y install grim > /dev/null")
+    # The idle screensaver/locker falsifies AT-SPI: on kwin_wayland the
+    # locked surface occludes every window and Gecko strips SHOWING from
+    # documents — the visibility gate then (correctly) prunes the whole
+    # page and a scenario measures chrome only (measured 2026-11-30: an
+    # entire a7 run lost this way, GetActive=true). Hold lifetime D-Bus
+    # inhibits on ALL THREE APIs: the screensaver honours its own Inhibit,
+    # powerdevil's DPMS timer ignores it (blank engaged at ~5 min WITH
+    # that inhibit held), and powerdevil6 only listens to its own
+    # PolicyAgent AddInhibition — a run died with the first two held and
+    # re-blanked within the first minute. Also turn the locker daemon off
+    # in config for new boots.
+    INHIBIT_SRC = (
+        "import time, gi\n"
+        "from gi.repository import Gio, GLib\n"
+        "bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)\n"
+        "calls = [\n"
+        "    ('org.freedesktop.ScreenSaver', '/ScreenSaver',\n"
+        "     'org.freedesktop.ScreenSaver', 'Inhibit', '(ss)',\n"
+        "     ('voicectl-e2e', 'scenario')),\n"
+        "    ('org.freedesktop.PowerManagement.Inhibit',\n"
+        "     '/org/freedesktop/PowerManagement/Inhibit',\n"
+        "     'org.freedesktop.PowerManagement.Inhibit', 'Inhibit', '(ss)',\n"
+        "     ('voicectl-e2e', 'scenario')),\n"
+        "    ('org.kde.Solid.PowerManagement.PolicyAgent',\n"
+        "     '/org/kde/Solid/PowerManagement/PolicyAgent',\n"
+        "     'org.kde.Solid.PowerManagement.PolicyAgent', 'AddInhibition',\n"
+        "     '(uss)', (3, 'voicectl-e2e', 'scenario')),\n"
+        "]\n"
+        "for svc, path, iface, method, sig, args in calls:\n"
+        "    try:\n"
+        "        bus.call_sync(svc, path, iface, method,\n"
+        "                      GLib.Variant(sig, args), None,\n"
+        "                      Gio.DBusCallFlags.NONE, -1, None)\n"
+        "    except GLib.Error as e:\n"
+        "        print(svc, 'ERR', e, flush=True)\n"
+        "time.sleep(100000)\n")
+    g.sh("cat > /tmp/e2e-inhibit.py <<'PYEOF'\n" + INHIBIT_SRC
+         + "PYEOF\n"
+         # NOT pkill -f: the remote shell's own cmdline contains the
+         # script path (the launch line below), so any -f pattern that
+         # matches the daemon also matches — and kills — the session
+         # (exit 255, proven live 2026-11-30). Pidfile instead.
+         "[ -f /tmp/e2e-inhibit.pid ] && kill \"$(cat /tmp/e2e-inhibit.pid)\" 2>/dev/null; true\n"
+         "setsid python3 /tmp/e2e-inhibit.py"
+         " >/tmp/e2e-inhibit.log 2>&1 </dev/null &\n"
+         "echo $! > /tmp/e2e-inhibit.pid\ntrue")
+    g.sh_try("kwriteconfig6 --file kscreenlockerrc --group Daemon "
+             "--key Autostart false")
+    # Screen Energy Saving / dim / suspend timers off too — the DPMS blank
+    # is what engages the occluding saver on a VM with no power button.
+    g.sh_try("for g in 'DPMS timeout' 'DPMSInfo displayPowerOffTimeout' "
+             "'DimDisplay timeout' 'SuspendSession idleTimeout'; do "
+             "kwriteconfig6 --file powermanagementprofilesrc --group AC "
+             "--group \"${g%% *}\" --key \"${g##* }\" 0; done")
+    # Inhibits prevent engagement but never release an engaged saver:
+    # clear a blank from the previous run (DPMS-only — the locker daemon
+    # is off, so there is no lock surface to unlock).
+    g.sh_try(f"{g.env_pre} busctl --user call org.freedesktop.ScreenSaver "
+             "/ScreenSaver org.freedesktop.ScreenSaver SetActive b false")

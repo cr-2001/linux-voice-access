@@ -19,7 +19,7 @@ import shlex
 import time
 from pathlib import Path
 
-from .guest import REPO
+from .guest import PORTS, REPO
 from .probes import ProbeError, windows
 
 PAGES_DIR = REPO / "tests" / "e2e" / "pages"
@@ -91,10 +91,26 @@ class Fixture:
         if new_window:
             argv.append("--new-window")
         argv.append(url)
-        # Firefox refuses to CREATE the --profile dir: a missing path
-        # yields a "Profile Missing" dialog and no page window (live
-        # 2026-11-29, b9 breaker) — pre-create it.
-        self.g.sh(f"mkdir -p {shlex.quote(profile)}")
+        # Deterministic profile. Session-restore and the first-run Privacy
+        # Notice each open a tab that can win the VISIBLE slot, and the walk
+        # then (correctly) culls the article as a hidden document — seen on
+        # the wayland clone 2026-11-30: docs_hidden=3, frames-row
+        # document:false, a 6-row chrome-only pool, all while the raw probe
+        # dump showed the complete page. Wipe + seed only when NO Firefox
+        # runs, so a second firefox_page (a2's extra window) never deletes
+        # a live profile. startup.page=0 kills restore; the datareporting
+        # prefs are the documented pre-acceptance of the policy notification
+        # (same effect a human gets from clicking through it once).
+        alive = not self.g.sh_try("pgrep firefox").startswith("ERR")
+        if not alive:
+            p = shlex.quote(profile)
+            self.g.sh(f"rm -rf {p} && mkdir -p {p} && printf "
+                      "'user_pref(\"browser.startup.page\", 0);\\n"
+                      "user_pref(\"datareporting.policy.dataSubmissionPolicyAccepted\", true);\\n"
+                      "user_pref(\"datareporting.policy.dataSubmissionPolicyBypassNotification\", true);\\n' "
+                      f"> {p}/user.js")
+        else:
+            self.g.sh(f"mkdir -p {shlex.quote(profile)}")
         self.launch("firefox", *argv)
         title = _page_title(url)
         if title is not None:
@@ -155,14 +171,16 @@ class Fixture:
 
     def mpv_idle(self, media: str = "", pause: bool = False) -> None:
         """mpv with a window, registered on MPRIS (gate: the bus name,
-        30 s). Missing binary fails LOUD (the image lacks mpv — callers
-        install it). `media` = a path mpv loads (looped): PlaybackStatus
+        30 s). Missing binary fails LOUD — the golden image ships mpv +
+        mpv-mpris, so a scenario's own `dnf install` line is defense in
+        depth, never the source of the binary.
+        `media` = a path mpv loads (looped): PlaybackStatus
         can then actually transition — with bare --idle and no stream
         there is nothing to play, so 'play' keys leave it Stopped forever
         (live 2026-11-29); `pause` starts it paused so the first key
         press reads a Playing transition. NOTE Fedora 43's mpv 0.40 core
-        has no MPRIS at all — the `mpv-mpris` plugin package must be
-        installed too (b12 installs both)."""
+        has no MPRIS at all, which is why the image ships the `mpv-mpris`
+        plugin next to it; without the plugin this gate can never open."""
         if self.g.sh_try("command -v mpv").startswith("ERR"):
             raise ProbeError("mpv is not installed on the guest")
         argv = ["--force-window"]
@@ -186,6 +204,61 @@ class Fixture:
                              "guest")
         self.launch("transmission-gtk")
         self.wait_window(r"(?i)transmission", timeout=30)
+
+    def chromium_page(self, url: str,
+                      profile: str = "/tmp/e2e-chrome") -> None:
+        """Open url in Chromium. Own --user-data-dir (Chromium's profile
+        LOCK, unlike Firefox's --no-remote, is what makes a second launch
+        join the first window instead of opening the page), plus
+        --no-first-run --no-default-browser-check so neither wizard owns
+        the window. Gate: the page's <title> in the KWin window list
+        within 30 s — the same primitive firefox_page uses for a pinned
+        fixture page; a non-repo url gates on any Chromium window."""
+        argv = [f"--user-data-dir={profile}", "--no-first-run",
+                "--no-default-browser-check"]
+        # --ozone-platform-hint=auto: Fedora's chromium defaults to XWayland
+        # without it, and the VS-66 rect work needs the real Wayland surface
+        # (native class, decorations, a11y tree). Neither ctx nor Guest
+        # carries the stack name (connect(stack) keeps only the port), so it
+        # is read back through guest.PORTS — the same table connect
+        # consulted — and unknown ports keep the flag: `auto` selects X11 by
+        # itself when no Wayland compositor answers, so passing it too
+        # broadly is harmless while omitting it on Wayland is not.
+        if self._stack() != "x11":
+            argv.append("--ozone-platform-hint=auto")
+        argv.append(url)
+        self.launch(self._bin("chromium", "chromium-browser"), *argv)
+        title = _page_title(url)
+        if title is not None:
+            self.wait_window(re.escape(title), timeout=30)
+        else:
+            self.wait_window(r"(?i)\bchromium\b", timeout=30)
+
+    def kate_window(self, path: str) -> None:
+        """Kate editing `path` (a not-yet-existing path opens as an empty
+        document, so callers may point this at a fresh scratch file). Gate:
+        a window title carrying the standalone word kate, 30 s. The pattern
+        is word-boundary anchored, not a bare 'kate', because 'kate' is a
+        substring of ordinary titles ("Skate …", any filename ending in
+        -kate) and such a window would be counted as ours."""
+        self.launch(self._bin("kate"), path)
+        self.wait_window(r"(?i)\bkate\b", timeout=30)
+
+    def clementine_ready(self) -> None:
+        """Clementine running and registered on MPRIS (gate: the bus name
+        org.mpris.MediaPlayer2.clementine, 30 s, read the same qdbus-over-
+        ssh way as mpv_idle). No media argument: Clementine ships MPRIS
+        natively — no plugin package, unlike mpv — and the name appears as
+        soon as the app is up, so callers drive it through the bus."""
+
+        def registered() -> bool:
+            return any("mpris" in ln and ".clementine" in ln
+                       for ln in self.g.sh_try(
+                           f"{self.g.env_pre} {self.qdbus()}").splitlines())
+
+        self.launch(self._bin("clementine"))
+        _wait(registered, 30,
+              "clementine registered org.mpris.MediaPlayer2.clementine")
 
     # -- windows ------------------------------------------------------------
 
@@ -254,12 +327,33 @@ class Fixture:
                          f"matching {title_regex!r}")
 
     def close_all(self) -> None:
-        """pkill the fixture apps; gate: wmctrl shows none of their classes
-        within 15 s (a dying window still listed would poison the next
-        scenario's window probes)."""
-        self.g.sh_try("pkill -f firefox; pkill -f konsole; pkill -f dolphin; "
-                      "pkill -f 'mpv '; pkill -f transmission; true")
-        pat = re.compile(r"(?i)firefox|konsole|dolphin|mpv|transmission")
+        """pkill the fixture apps; gate: the KWin window list
+        (probes.windows) shows none of their title patterns within 15 s (a
+        dying window still listed would poison the next scenario's window
+        probes).
+
+        Every app is killed by PROCESS NAME (no -f): the command line of
+        the ssh shell running this chain contains the whole kill list, so
+        `pkill -f konsole` matches (and kills) this very shell — a
+        self-kill proven live on konsole 2026-11-30 (the chain died at
+        exit 255 mid-list, leaving every window open). A comm match is
+        exact-process, yet still reaches every child that inherits the
+        binary's comm (truncated to 15 chars: transmission-gtk →
+        transmission-, which `pkill transmission` still matches). Konsole
+        with live shell tabs ignores SIGTERM (confirm-close dialog), so a
+        KILL pass runs 2 s after TERM, before the window gate starts.
+        The title patterns are word-boundary anchored: 'kate' is a
+        substring of ordinary window titles."""
+        self.g.sh_try("pkill firefox; pkill konsole; pkill dolphin; "
+                      "pkill -x mpv; pkill transmission; "
+                      "pkill chromium; pkill kate; pkill clementine; true")
+        time.sleep(2)
+        self.g.sh_try("pkill -9 firefox; pkill -9 konsole; "
+                      "pkill -9 dolphin; pkill -9 -x mpv; "
+                      "pkill -9 transmission; pkill -9 chromium; "
+                      "pkill -9 kate; pkill -9 clementine; true")
+        pat = re.compile(r"(?i)firefox|konsole|dolphin|mpv|transmission"
+                         r"|\bchromium\b|\bkate\b|\bclementine\b")
 
         def gone() -> bool:
             return not any(pat.search(w["title"])
@@ -332,6 +426,25 @@ class Fixture:
             else:
                 raise ProbeError("no qdbus binary (dnf install qdbus-qt6)")
         return self._qdbus_tool
+
+    def _bin(self, *names: str) -> str:
+        """The first executable this guest actually ships, among names —
+        the qdbus() discovery pattern, used where distros spell the same
+        app differently (chromium vs chromium-browser). A missing app fails
+        LOUD naming every candidate, like mpv_idle."""
+        for name in names:
+            if "ERR" not in self.g.sh_try(f"command -v {name}"):
+                return name
+        raise ProbeError(f"none of {', '.join(names)} is installed on the "
+                         f"guest")
+
+    def _stack(self) -> str | None:
+        """'wayland' / 'x11' for this handle, None for a port the harness
+        does not know. Guest stores only the SSH port — connect(stack)
+        drops the name and Ctx hands Fixture just the handle — so the stack
+        is read back through guest.PORTS, the very table connect() used to
+        resolve the name."""
+        return {port: name for name, port in PORTS.items()}.get(self.g.port)
 
     def _dbus_members(self, service: str, path: str, iface: str) -> list[str]:
         """Method/signal/property names of one interface, from qdbus' own

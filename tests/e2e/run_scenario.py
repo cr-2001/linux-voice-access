@@ -122,6 +122,7 @@ def main() -> int:
     module = importlib.import_module(f"scenarios.{args.scenario}")
     g = guest_mod.connect(args.stack)
     ctx = Ctx(g, art)
+    ctx.stack = args.stack  # scenarios that measure per-stack (a7)
     ctx.log(f"scenario={args.scenario} stack={args.stack} art={art}")
     guest_mod.ensure_runtime(g)
     guest_mod.sync_repo(g)
