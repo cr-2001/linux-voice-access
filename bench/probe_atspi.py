@@ -64,6 +64,28 @@ FLAGGED_PROC = re.compile(
 FIRE_ACTIONS = ("click", "press", "open", "select")
 #: the state names the dump records, in the spelling STATE_<UPPER> uses
 _STATE_LABELS = ("active", "focused", "showing", "visible")
+#: --inspect-node reads these: the dump's four plus the selection/focus
+#: states that decide whether a focus-then-read name path is viable (VS-41)
+_WIDE_STATE_LABELS = ("active", "focused", "selected", "showing", "visible",
+                      "expandable", "expanded")
+
+
+def _try_accessors(obj, names):
+    """`--inspect-node` single-name reads: try each accessor spelling the
+    binding may use (camelCase pyatspi vs snake_case gi), return the first
+    string it yields. A failure is reported as an ``ERR:<Exc>`` sentinel
+    and a missing accessor as ``NO-ACCESSOR`` — both are evidence: WHICH
+    spelling fails is part of the name-path answer."""
+    for nm in names:
+        fn = getattr(obj, nm, None)
+        if fn is None:
+            continue
+        try:
+            v = fn()
+        except Exception as e:
+            return f"ERR:{e.__class__.__name__}"
+        return v if isinstance(v, str) else ("" if v is None else str(v))
+    return "NO-ACCESSOR"
 
 
 class PyAtspiBackend:
@@ -77,6 +99,7 @@ class PyAtspiBackend:
         import pyatspi  # noqa: F401
         self._p = pyatspi
         self._consts: dict | None = None
+        self._wconsts: dict | None = None
         self.states_api = ""
 
     def desktop(self):
@@ -178,6 +201,98 @@ class PyAtspiBackend:
         except Exception:
             pass
         return False
+
+    # -- name-path readers for --inspect-node (VS-41) --------------------------
+
+    def visible_name(self, n):
+        return _try_accessors(n, ("getVisibleName", "get_visible_name"))
+
+    def localized_name(self, n):
+        return _try_accessors(n, ("getLocalizedName", "get_localized_name"))
+
+    def description(self, n):
+        try:
+            return n.description or ""
+        except Exception:
+            return _try_accessors(n, ("getDescription", "get_description"))
+
+    def labelled_by_names(self, n):
+        """LABELLED_BY relation targets as "role:name" strings — GTK3
+        popups hang the item text on label children or relations, so this
+        is one of the candidate name paths."""
+        out = []
+        try:
+            for i in range(n.getRelationCount()):
+                rel = n.getRelation(i)
+                if rel.getRelationType() != self._p.RELATION_LABELLED_BY:
+                    continue
+                for j in range(rel.getTargetCount()):
+                    try:
+                        t = rel.getTarget(j)
+                        out.append(f"{t.getRoleName()}:{(t.name or '').strip()}")
+                    except Exception as e:
+                        out.append(f"ERR:{e.__class__.__name__}")
+        except Exception as e:
+            out.append(f"ERR:{e.__class__.__name__}")
+        return out
+
+    def text(self, n):
+        """The Text interface's whole string: None = no Text interface,
+        "" = empty text, else the text or an ERR sentinel."""
+        try:
+            it = n.queryText()
+        except NotImplementedError:
+            return None
+        except Exception:
+            return "ERR:no-Text"
+        try:
+            count = int(getattr(it, "characterCount", 0)
+                        or it.getCharacterCount())
+        except Exception:
+            count = -1
+        if count == 0:
+            return ""
+        if count < 0:
+            count = 256
+        last = None
+        for nm, end in (("getText", count), ("queryText", max(count - 1, 0))):
+            fn = getattr(it, nm, None)
+            if fn is None:
+                continue
+            try:
+                return fn(0, end) or ""
+            except Exception as e:
+                last = e.__class__.__name__
+        return f"ERR:{last or 'no-text-method'}"
+
+    def _wide_consts(self):
+        """The --inspect-node state set: _state_consts' four plus
+        _WIDE_STATE_LABELS' extras, resolved once (same drift discipline —
+        a missing STATE_SELECTED must not silently read as "not
+        selected")."""
+        if self._wconsts is None:
+            consts = dict(self._state_consts())
+            for ns in (self._p, getattr(self._p, "state", None)):
+                if ns is None:
+                    continue
+                for lab in _WIDE_STATE_LABELS:
+                    if lab not in consts:
+                        v = getattr(ns, f"STATE_{lab.upper()}", None)
+                        if v is not None:
+                            consts[lab] = v
+            self._wconsts = consts
+        return self._wconsts
+
+    def wide_states(self, n):
+        consts = self._wide_consts()
+        try:
+            ss = n.get_state_set()
+        except Exception:
+            return []
+        if ss is None:
+            return []
+        return sorted(lab for lab, const in consts.items()
+                      if ss.contains(const))
 
     def _state_consts(self):
         """The four STATE_* constants, resolved ONCE per client across the
@@ -310,6 +425,71 @@ class GiBackend:
         except Exception:
             pass
         return False
+
+    # -- name-path readers for --inspect-node (VS-41; mirror of pyatspi's) ----
+
+    def visible_name(self, n):
+        return _try_accessors(n, ("get_visible_name", "getVisibleName"))
+
+    def localized_name(self, n):
+        return _try_accessors(n, ("get_localized_name", "getLocalizedName"))
+
+    def description(self, n):
+        return _try_accessors(n, ("get_description", "getDescription"))
+
+    def labelled_by_names(self, n):
+        out = []
+        try:
+            for rel in n.get_relation_set() or []:
+                if rel.get_relation_type() != self._a.RelationType.LABELLED_BY:
+                    continue
+                for j in range(rel.get_n_targets()):
+                    try:
+                        t = rel.get_target(j)
+                        out.append(f"{t.get_role_name()}:"
+                                   f"{(t.get_name() or '').strip()}")
+                    except Exception as e:
+                        out.append(f"ERR:{e.__class__.__name__}")
+        except Exception as e:
+            out.append(f"ERR:{e.__class__.__name__}")
+        return out
+
+    def text(self, n):
+        try:
+            it = n.get_text_iface()
+        except Exception:
+            return "ERR:no-Text"
+        if it is None:
+            return None
+        try:
+            count = int(it.get_character_count())
+        except Exception:
+            count = -1
+        if count == 0:
+            return ""
+        if count < 0:
+            count = 256
+        last = None
+        for args in ((0, count), (0, count, count)):
+            try:
+                return it.get_text(*args) or ""
+            except Exception as e:
+                last = e.__class__.__name__
+        return f"ERR:{last or 'no-text-method'}"
+
+    def wide_states(self, n):
+        """See PyAtspiBackend.wide_states — _WIDE_STATE_LABELS' names."""
+        try:
+            ss = n.get_state_set()
+            if ss is None:
+                return []
+            t = self._a.StateType
+            return sorted(lab for lab, const in
+                          ((lab, getattr(t, lab.upper(), None))
+                           for lab in _WIDE_STATE_LABELS)
+                          if const is not None and ss.contains(const))
+        except Exception:
+            return []
 
     def states(self, n):
         """See PyAtspiBackend.states — the ranked state names of a node."""
@@ -456,7 +636,7 @@ def _dump_states(be, n) -> list:
         return []
 
 
-def dump_nodes(be, app, cap, budget, out):
+def dump_nodes(be, app, cap, budget, out, all_roles=False):
     """VS-24: write one JSONL line per interactive node of `app`
     ({"app","frame","name","role","actions","states","path","rect"}) so
     bench/bench_atspi_resolve.py can replay the name resolver offline.
@@ -467,7 +647,10 @@ def dump_nodes(be, app, cap, budget, out):
     null when the rect cannot be read or is (0,0,0,0) — the key is on every
     line, unreadable is a value, never an absence. Iterative, read-only, same
     cap/budget discipline as walk_app; `path` is the last three breadcrumb
-    segments, as the daemon prints them. Returns (written, walked, no_rect)."""
+    segments, as the daemon prints them. `all_roles` (VS-41, --dump-all)
+    writes every node, not just INTERACTIVE_ROLES — the role vocabulary a
+    menu popup carries (label children and their absence included).
+    Returns (written, walked, no_rect)."""
     t0 = time.monotonic()
     written = walked = no_rect = 0
     stack = [(app, "", "")]
@@ -487,7 +670,7 @@ def dump_nodes(be, app, cap, budget, out):
             frame = f"{title}|{states}" if title or states else role
             label = f"frame:{title}" if title else role
         here = f"{path}/{label}" if path else label
-        if role in INTERACTIVE_ROLES:
+        if all_roles or role in INTERACTIVE_ROLES:
             try:
                 acts = [a for a in (be.actions(n) or ()) if a]
             except Exception:
@@ -520,6 +703,88 @@ def dump_nodes(be, app, cap, budget, out):
             except Exception:
                 continue
     return written, walked, no_rect
+
+
+#: --inspect-node safety valves: each match costs a dozen extra D-Bus
+#: reads (children included), and a live desktop's menu tree can be wide.
+_INSPECT_MAX = 60
+_INSPECT_CHILD_CAP = 8
+
+
+def inspect_nodes(be, app, pat, cap, budget):
+    """VS-41 (--inspect-node): one `INSPECT {json}` stdout line per node
+    whose full role breadcrumb OR role matches `pat`, carrying every
+    candidate name path at once — plain name, visible name, localized
+    name, description, Text interface string, LABELLED_BY targets, and a
+    summary of each direct child (GTK3 may hide the item text on a label
+    child). `states` is the _WIDE_STATE_LABELS set, so focused/selected
+    moves are visible. Read-only; same cap/budget discipline as the
+    dump. Returns the number of records emitted."""
+    t0 = time.monotonic()
+    walked = emitted = 0
+    stack = [(app, [(be.name(app) or "<app>")])]
+    while stack:
+        if walked >= cap or time.monotonic() - t0 > budget:
+            print(f"inspect: cap/budget hit after {emitted} records",
+                  file=sys.stderr)
+            break
+        n, segs = stack.pop()
+        try:
+            role = be.role(n)
+        except Exception:
+            continue
+        walked += 1
+        label = role
+        if role == "frame":
+            title = (be.name(n) or "").strip()[:48]
+            label = f"frame:{title}" if title else role
+        path = "/".join(segs + [label])
+        try:
+            cc = be.child_count(n)
+        except Exception:
+            cc = 0
+        # children first, then the match: every visited node must be
+        # pushed whether or not it is itself a match (iterative walk,
+        # see dump_nodes)
+        for i in reversed(range(cc)):
+            try:
+                stack.append((be.child(n, i), segs + [label]))
+            except Exception:
+                continue
+        if role == "application" or not (pat.search(role) or pat.search(path)):
+            continue
+        if emitted >= _INSPECT_MAX:
+            print(f"inspect: {_INSPECT_MAX}-record cap reached — "
+                  "narrow the regex", file=sys.stderr)
+            break
+        try:
+            kids = []
+            for i in range(min(cc, _INSPECT_CHILD_CAP)):
+                try:
+                    c = be.child(n, i)
+                    kids.append({"role": be.role(c),
+                                 "name": (be.name(c) or "").strip(),
+                                 "visible": be.visible_name(c),
+                                 "localized": be.localized_name(c),
+                                 "text": be.text(c)})
+                except Exception as e:
+                    kids.append({"ERR": e.__class__.__name__})
+            rec = {"app": be.name(app) or "", "path": path, "role": role,
+                   "states": be.wide_states(n),
+                   "name": (be.name(n) or "").strip(),
+                   "visible": be.visible_name(n),
+                   "localized": be.localized_name(n),
+                   "text": be.text(n),
+                   "text_chars": be.text_chars(n),
+                   "description": be.description(n),
+                   "labelled_by": be.labelled_by_names(n),
+                   "children": kids}
+        except Exception as e:      # node died between the two passes
+            rec = {"app": be.name(app) or "", "path": path, "role": role,
+                   "ERR": f"{e.__class__.__name__}: {e}"}
+        print("INSPECT " + json.dumps(rec, ensure_ascii=False))
+        emitted += 1
+    return emitted
 
 
 def pct(part, whole):
@@ -635,6 +900,17 @@ def main():
                          "for the apps walked below — the input of "
                          "bench/bench_atspi_resolve.py; rect is [x,y,w,h] "
                          "or null when unreadable")
+    ap.add_argument("--dump-all", action="store_true",
+                    help="with --dump-nodes: write EVERY node, not just "
+                         "INTERACTIVE_ROLES — the full role vocabulary "
+                         "including label children (VS-41)")
+    ap.add_argument("--inspect-node", metavar="RE",
+                    help="extra read-only pass: one `INSPECT {json}` "
+                         "stdout line per node whose full role-path or "
+                         "role matches RE, with every name path measured "
+                         "at once (name/visible/localized/description/"
+                         "Text/labelled_by/children) plus the wide state "
+                         "set (focused, selected included)")
     ap.add_argument("--backend", choices=["auto", "pyatspi", "gi"], default="auto")
     ap.add_argument("--fire", nargs=2, metavar=("APP_RE", "NAME"),
                     help="EXPLICIT ACTION TEST: fire doAction on the single unique "
@@ -701,10 +977,12 @@ def main():
         try:
             stats, menu_names, window_roles, vocab = walk_app(be, a, args.cap, args.budget)
             if dump is not None:
-                written, _, no_rect = dump_nodes(be, a, args.cap, args.budget, dump)
+                written, _, no_rect = dump_nodes(be, a, args.cap, args.budget,
+                                                 dump, all_roles=args.dump_all)
                 dump_written += written
                 dump_no_rect += no_rect
-                print(f" dumped: {written} interactive nodes "
+                print(f" dumped: {written} "
+                      f"{'all' if args.dump_all else 'interactive'} nodes "
                       f"({no_rect} rect=null) -> {args.dump_nodes}")
         except Exception as e:      # app died mid-sweep (windowless reused
             print(f"\n=== {aname} === app vanished mid-run: {e} — continuing")
@@ -739,6 +1017,23 @@ def main():
             print(f" node errors: {stats['errors']}")
         for w in warn:
             print(f" WARNING: {w}")
+
+    if args.inspect_node:
+        # Second read-only pass, after the stdout matrix so the INSPECT
+        # lines land contiguously at the end of the run (grep "INSPECT ").
+        if dump is not None:
+            dump.flush()    # the dump file is complete from here on
+        ipat = re.compile(args.inspect_node, re.I)
+        for a in apps:
+            aname = be.name(a) or "<no name>"
+            if not pat.search(aname):
+                continue
+            try:
+                n_insp = inspect_nodes(be, a, ipat, args.cap, args.budget)
+                print(f"inspect {aname}: {n_insp} record(s)")
+            except Exception as e:
+                print(f"inspect {aname}: app vanished mid-walk: {e}",
+                      file=sys.stderr)
 
     if dump is not None:
         dump.close()
