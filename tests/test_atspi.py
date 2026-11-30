@@ -2030,9 +2030,16 @@ def t_box_gate():
 
 
 def t_box_gate_subtree():
-    """VS-66: culling a container culls its WHOLE subtree by geometry —
-    the children are never popped, never rect-read; a container that
-    only partially overlaps is descended into and judged child by child."""
+    """The box verdict judges CLICKABLES only — containers are always
+    descended into. Measured 2026-11-30 on both guest stacks: scrolled,
+    Gecko reported Wikipedia's article wrapper section with y shifted by
+    the scroll and the height pinned to the viewport ([0,-5113,1280,669],
+    showing=false) while every link inside stayed correct and showing —
+    a subtree cull at that one lying container blacked the whole article
+    out (pool 71→5). So the off-screen container "scroller" is descended,
+    and its clickable children (deep-1, deep-2 at y=500) are rect-read
+    and culled ONE BY ONE. A container crossing the box edge ("half")
+    was always judged child by child."""
     class VisitingBackend(FakeBackend):
         """Counts what a walk actually touched, so "never descended into"
         is proven by zero visits, not by an empty pool."""
@@ -2067,13 +2074,15 @@ def t_box_gate_subtree():
     h, be = hub_for(tree, backend_cls=VisitingBackend)
     tr: dict = {}
     pool = [n.name for n in h.interactive("konsole", trace=tr)]
-    check("an outside container is culled and its children never pooled",
-          pool == ["in-child"])
-    check("its children are NEVER visited, the container counted once",
-          be.visits.get("scroller") == 1 and "deep-1" not in be.visits
-          and "deep-2" not in be.visits and tr["prune"]["out_of_view"] == 2)
-    check("never rect-read either — the cull saves the subtree's cost",
-          "deep-1" not in be.rect_reads and "deep-2" not in be.rect_reads)
+    check("an outside container is descended, not culled itself",
+          be.visits.get("scroller") == 1)
+    check("its clickable children are judged and culled one by one",
+          be.visits.get("deep-1") == 1 and be.visits.get("deep-2") == 1
+          and tr["prune"]["out_of_view"] == 3)
+    check("the judgement costs a rect read per child",
+          be.rect_reads.get("deep-1") == 1
+          and be.rect_reads.get("deep-2") == 1)
+    check("nothing outside survives the pool", pool == ["in-child"])
     check("a partial container is descended into and judged child by child",
           be.visits.get("half") == 1 and be.visits.get("in-child") == 1
           and be.visits.get("out-child") == 1)

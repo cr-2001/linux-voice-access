@@ -622,3 +622,11 @@ scenario floors come from the 2026-11-30 measurement (provenance note in
 bench/results/offview-2026-11-29.md). Guest screensaver/DPMS off + triple inhibit
 joined the measurement contract: a blanked wayland session strips document
 `showing` and silently fakes a thin tree (docs/VM-PLAYBOOK.md).
+- 2026-11-30 (same day): decision-15 correction — the box verdict judges CLICKABLES
+only, containers are never box-judged (VS-66.1). Live repro both stacks: scrolled,
+Gecko reports Wikipedia's article wrapper section with lying extents
+([0,-5113,1280,669], showing=false) while its links stay correct; the all-nodes gate
+blackened the article at that container (pool 71→5, walked 269→66). VS-47's states
+gate owns subtree cuts; geometry owns the fold. Floors are clickables-only now
+(fixture top 3, scrolled wiki 51); a7 gained a live-Wikipedia regression leg — no
+local page reproduces the lying rects (measured, seven wrapper variants).

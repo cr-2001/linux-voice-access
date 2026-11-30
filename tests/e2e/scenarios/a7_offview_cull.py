@@ -33,7 +33,8 @@ owner; it is NOT this scenario's floor source.)
      Reference Lane, Contact Page) and DO contain the page-top nav link
      (Chapter One Origin, taken from the fixture page itself).
   B. The trace says so honestly, from the same capture: prune.out_of_view
-     >= OUT_OF_VIEW_FLOOR (measured 32 wayland / 33 x11), the walked frames
+     >= OUT_OF_VIEW_FLOOR (clickables only; measured 3 top-of-fixture,
+     51 scrolled-wiki), the walked frames
      row carries `box` (a
      full-screen-ish [x,y,w,h]) and its own `out_of_view` >= the floor,
      truncated False — the walk still VISITED the whole page (walked >=
@@ -49,6 +50,12 @@ owner; it is NOT this scenario's floor source.)
      fold: verdict NONE with the deliver line carrying the executor's
      loud error, and the window title proves nothing navigated. (The
      scrolled-into-view FIRE of the same phrase is a2's scroll step.)
+  E. Scroll regression (2026-11-30, both stacks): End chord, dump-gated
+     settle, re-list — BOTH below-the-fold names must now be IN the pool
+     and above-fold ones out. Gecko reports the fixture's (and Wikipedia's)
+     wrapper <section> with above-screen extents once scrolled; a box test
+     on every node blacked the article out at that container, so the box
+     test judges clickables only and containers are always descended.
 
 Artifacts: <art>/dump-a7-page.jsonl (the raw rect-carrying node dump of
 the fixture state — replays through bench/bench_atspi_resolve.py), the
@@ -71,7 +78,8 @@ if __package__ in (None, ""):  # direct-run fallback (not how run_scenario
     from a2_resolver_corpus import PROFILE, open_firefox_tabs
 else:
     from .s1_helpers import atspi_evidence_helpers as kit
-    from .a2_resolver_corpus import PROFILE, open_firefox_tabs
+    from .a2_resolver_corpus import (PROFILE, open_firefox_tabs,
+                                     scrolled_into_view)
 
 PAGES = Path(__file__).resolve().parents[1] / "pages"
 GUEST_PAGES = "/home/tester/voicectl/tests/e2e/pages"
@@ -97,7 +105,11 @@ CLICK_PHRASE = f"click {DEEP_LINK_NAME}"
 #: leaks ~90 rows into the pool, a swallowed pool reads 0, a vanished
 #: counter reads None — all trip these brackets.
 POOL_CEILING = 60
-OUT_OF_VIEW_FLOOR = 25
+#: clickables only since the 2026-11-30 fix (containers are never box-
+#: judged, so paragraphs/sections no longer inflate the count): the top
+#: fixture walk culls exactly the below-the-fold links (measured 3, both
+#: stacks); the scrolled wiki leg culled 51 above-fold ones (mirror).
+OUT_OF_VIEW_FLOOR = 2
 WALKED_FLOOR = 90
 #: the warm retry's walk budget after re-activating accessibility
 WARM_WAIT_S = 20
@@ -327,7 +339,8 @@ def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
     check("prune-out-of-view",
           isinstance(oov1, int) and oov1 >= OUT_OF_VIEW_FLOOR,
           f"prune={prune1!r} — out_of_view must be an int >= "
-          f"{OUT_OF_VIEW_FLOOR} on a committed tree (measured 32-33)")
+          f"{OUT_OF_VIEW_FLOOR} on a committed tree (measured 3: only "
+          "below-the-fold CLICKABLES count since 2026-11-30)")
     for k in ("rects_unjudged", "boxes_unjudged"):
         v = prune1.get(k)
         check(f"prune-{k.replace('_', '-')}-present", isinstance(v, int),
@@ -438,6 +451,149 @@ def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
     check("nothing-navigated", kit.title_matches(title_now, alpha_title),
           f"window {wid1} shows {title_now!r} after the refused click — it "
           f"must still carry {alpha_title!r}")
+
+    # -- E. scrolling makes the article clickable (2026-11-30 regression) ------
+    # Live both-stack measurement (Wikipedia, guests 2026-11-30): scrolled to
+    # the bottom, Gecko reports the article's wrapper section with extents
+    # ABOVE the screen (y scroll-shifted, height viewport-pinned, showing
+    # flipped false) while every leaf inside it stays correct. A box test on
+    # EVERY node blacks the article out at that one container (pool 71->5,
+    # walked 269->66, out_of_view 26->4); the box test may only judge the
+    # clickables themselves. The fixture's body is wrapped in exactly that
+    # <section> shape, so this step is the scenario's regression: after the
+    # End chord settles, the below-the-fold names must BE in the pool.
+    events4 = ctx.inject(["end"])
+    de4 = kit.event_for(events4, "i1", "deliver")
+    check("end-route",
+          de4 is not None and de4.get("route") == "command"
+          and de4.get("action") == "keys" and de4.get("target") == "End"
+          and not de4.get("error"),
+          f"expected the map's End chord (HS-76.15), got {de4!r}")
+    scroll = scrolled_into_view(ctx, DEEP_LINK_NAME, alpha_title,
+                                f"{GUEST_TMP}-settle.jsonl", None)
+    result["scroll"] = scroll
+    check("scroll-settled", scroll["settled"],
+          f"the deep link's dump rects never came to rest after End "
+          f"(polls={scroll['polls']}, y_last={scroll['y_last']}) — the "
+          "chord never reached window 1")
+    events5 = ctx.inject(["what can I click"])
+    ae5 = kit.event_for(events5, "i1", "atspi")
+    check("bottom-walk-answered", ae5 is not None
+          and ae5.get("verdict") == "ONE",
+          f"listing after scroll: {ae5!r}")
+    if ae5 is not None:
+        header5, pool_rows5, _ = kit.sidecar(art, "inject-5", ae5)
+        if header5 is None:
+            check("sidecar-5-present", False,
+                  f"no sidecar behind {ae5.get('file')!r}")
+        else:
+            pool_names5 = {kit.norm(str(r.get("name", "")))
+                           for r in (pool_rows5 or [])}
+            result["trace_scrolled"] = {
+                "prune": header5.get("prune"),
+                "walked": header5.get("walked"),
+                "pool": len(pool_rows5 or [])}
+            check("pool-has-deep-link-when-scrolled",
+                  kit.norm(DEEP_LINK_NAME) in pool_names5,
+                  f"{DEEP_LINK_NAME!r} still culled after scrolling to it — "
+                  "a wrapper container with wrong extents must not black "
+                  "out the article (measured 2026-11-30, both stacks)")
+            check("pool-has-footer-link-when-scrolled",
+                  kit.norm(FOOTER_LINK_NAME) in pool_names5,
+                  f"{FOOTER_LINK_NAME!r} still culled after scrolling to it")
+            check("culled-now-above-fold",
+                  (header5.get("prune") or {}).get("out_of_view", 0) > 0,
+                  f"after End the ABOVE-fold links must leave the pool: "
+                  f"prune={header5.get('prune')!r}")
+
+    # -- E2. the REAL page: Wikipedia, live, same guest (owner ruling) ---------
+    # The bug was found on en.wikipedia.org/wiki/Variable_shadowing and NO
+    # local page reproduces its broken scrolled extents (measured: seven CSS
+    # wrapper variants report honest rects), so the regression that matters
+    # runs against the real page. Offline guest -> loud SKIP note, never a
+    # silent pass; page loads but links missing -> FAIL.
+    WIKI_URL = "https://en.wikipedia.org/wiki/Variable_shadowing"
+    WIKI_TITLE = "Probe Item 2 - Wikipedia"
+    WIKI_NAMES = ("overloading", "type polymorphism", "name binding")
+    try:
+        ctx.fixture.firefox_page(WIKI_URL, new_window=True)
+    except (ctx.probes.ProbeError, RuntimeError) as e:
+        notes.append(f"E2/wiki SKIP: window never formed ({kit.truncate(e)}) "
+                     "— offline guest? the real-page regression did NOT run")
+    else:
+        loaded = False
+        for attempt in range(1, 13):
+            try:
+                wiki_text = ctx.probes.atspi_dump(
+                    ctx.g, f"{GUEST_TMP}-wiki.jsonl",
+                    art / "dump-a7-wiki.jsonl")
+            except ctx.probes.ProbeError as e:
+                ctx.log(f"E2/wiki: dump failed ({kit.truncate(e)})")
+                time.sleep(10)
+                continue
+            hits = sum(wiki_text.lower().count(f'"name": "{n}"'.lower())
+                       for n in WIKI_NAMES)
+            ctx.log(f"E2/wiki poll {attempt}: name-rows={hits}")
+            if hits >= 3:
+                loaded = True
+                break
+            time.sleep(10)
+        if not loaded:
+            notes.append("E2/wiki SKIP: article never loaded in 120 s — "
+                         "offline guest? the real-page regression did NOT "
+                         "run")
+        else:
+            try:
+                ctx.fixture.focus_window(re.escape(WIKI_TITLE))
+            except ctx.probes.ProbeError as e:
+                ctx.fail(f"a7/wiki-focus: {e}")
+            else:
+                ev_w1 = ctx.inject(["end"])
+                de_w1 = kit.event_for(ev_w1, "i1", "deliver")
+                check("wiki-end-route",
+                      de_w1 is not None
+                      and de_w1.get("action") == "keys"
+                      and de_w1.get("target") == "End"
+                      and not de_w1.get("error"),
+                      f"End chord for the wiki window: {de_w1!r}")
+                scroll_w = scrolled_into_view(
+                    ctx, "Overloading", WIKI_TITLE,
+                    f"{GUEST_TMP}-wiki-settle.jsonl", None)
+                result["wiki_scroll"] = scroll_w
+                check("wiki-scroll-settled", scroll_w["settled"],
+                      f"'Overloading' rects never settled after End "
+                      f"(polls={scroll_w['polls']})")
+                ev_w2 = ctx.inject(["what can I click"])
+                ae_w = kit.event_for(ev_w2, "i1", "atspi")
+                check("wiki-walk-answered", ae_w is not None
+                      and ae_w.get("verdict") == "ONE",
+                      f"listing over the wiki window: {ae_w!r}")
+                if ae_w is not None:
+                    header_w, pool_w, path_w = kit.sidecar(
+                        art, "inject-7", ae_w)
+                    result["wiki_sidecar"] = str(path_w)
+                    if header_w is None:
+                        check("wiki-sidecar-present", False,
+                              f"no sidecar behind {ae_w.get('file')!r}")
+                    else:
+                        pool_names_w = {kit.norm(str(r.get("name", "")))
+                                        for r in (pool_w or [])}
+                        result["wiki_trace"] = {
+                            "prune": header_w.get("prune"),
+                            "walked": header_w.get("walked"),
+                            "pool": len(pool_w or [])}
+                        missing = [n for n in WIKI_NAMES
+                                   if kit.norm(n) not in pool_names_w]
+                        check("wiki-bottom-links-pooled", not missing,
+                              f"visible bottom-of-page wiki links missing "
+                              f"from the pool after scrolling to them: "
+                              f"{missing} — this is the 2026-11-30 "
+                              "container-rect blackout")
+                        check("wiki-walk-descended",
+                              (ae_w.get("walked") or 0) >= 90,
+                              f"walked={ae_w.get('walked')} — the wiki "
+                              "article must be enumerated (measured 269 "
+                              "at top, 378-tree)")
 
     headers = ["check", "pass", "detail"]
     result["checks_table"] = kit.table_text(

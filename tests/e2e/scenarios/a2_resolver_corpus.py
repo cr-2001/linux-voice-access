@@ -83,16 +83,15 @@ CLICK_PHRASE = f"click {DEEP_LINK_NAME}"
 WALK_CAP = 1500
 CAP_DOCUMENT = 6000
 
-#: VS-66 expectations measured on this exact fixture (repo page, guests
-#: 2026-11-30, both stacks: pool 8 kept of ~105 visited, ~32-33 outside the
-#: frame box; see bench/results/offview-2026-11-29.md — the older
-#: 470/26/444 triple measured a richer bench page that never lived in git).
-#: POOL_CEILING is a generous ceiling over the kept pool (chrome + tab strip
-#: + visible page); OUT_OF_VIEW_FLOOR a floor under the ~32-33 culled — the
-#: assertions catch a cull that vanished or swallowed the whole pool, not
-#: the last decimal.
+#: VS-66 expectations on this exact fixture (repo page). Since the
+#: 2026-11-30 fix the box verdict judges CLICKABLES only (containers
+#: report lying extents when scrolled — measured, both stacks), so the
+#: count dropped from the all-nodes ~32-33 to the below-the-fold
+#: clickables alone (measured 3). POOL_CEILING stays the generous ceiling
+#: over the kept pool (chrome + tab strip + visible page);
+#: OUT_OF_VIEW_FLOOR catches a cull that vanished, not the last decimal.
 POOL_CEILING = 60
-OUT_OF_VIEW_FLOOR = 25
+OUT_OF_VIEW_FLOOR = 2
 
 
 def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
@@ -294,7 +293,8 @@ def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
         check("out-of-view-counted",
               isinstance(oov1, int) and oov1 >= OUT_OF_VIEW_FLOOR,
               f"prune={prune1!r} — out_of_view must be present and >= "
-              f"{OUT_OF_VIEW_FLOOR} on this page (measured 32-33); the "
+              f"{OUT_OF_VIEW_FLOOR} on this page (clickables only, "
+              "measured 3); the "
               "hidden-tab documents count under docs_hidden, never here")
         for k in ("rects_unjudged", "boxes_unjudged"):
             notes.append(f"refused-walk prune.{k}={prune1.get(k)!r} "

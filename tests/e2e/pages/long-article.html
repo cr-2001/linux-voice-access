@@ -15,6 +15,12 @@ footer { margin-top: 3em; }
 </style>
 </head>
 <body>
+<section class="page">
+<!-- Structural wrapper (tall container around the article body). NOTE:
+     measured 2026-11-30, NO local wrapper style reproduces the broken
+     scrolled extents of Wikipedia's body-mapped section (seven CSS
+     variants all reported honest rects) — the real-shape regression is
+     a7 step E's live Wikipedia leg, not this page. -->
 <h1>E2E Article Alpha: The Long Read</h1>
 <nav>
 <a href="#chapter-one">Chapter One Origin</a>
@@ -71,5 +77,6 @@ footer { margin-top: 3em; }
 <footer>
 <p>Filed under long reads. <a href="article2.html">Contact Page</a></p>
 </footer>
+</section>
 </body>
 </html>

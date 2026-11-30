@@ -42,6 +42,20 @@ asked for the third visibility axis: element position vs window box.
 - `a7_offview_cull` (new) plus `a2_resolver_corpus` assertions pin the
   contract on both stacks; `t_offview_fixtures` pins the box verdict
   offline (26 kept / 444 culled on the recorded dumps, both stacks).
+- **Correction, measured 2026-11-30 (same-day live repro, VS-66 follow-up
+  card): the box verdict judges CLICKABLES only — containers are never
+  box-judged and geometry never cuts a subtree.** Scrolled, Gecko reports
+  wrapper containers with lying extents (Wikipedia's article section:
+  y shifted by the scroll, height pinned to the viewport, `showing`
+  flipped false — `[0,-5113,1280,669]` — while every link inside read
+  correct and showing). The all-nodes gate cut the whole article at that
+  one container (pool 71→5, walked 269→66, out_of_view 26→4, reproduced
+  on kwin_wayland AND kwin_x11; zero AT-SPI events fire on scroll, so no
+  subscription fixes it). VS-47's states gate owns whole-subtree pruning;
+  geometry owns the fold. The scenario floors moved from the all-nodes
+  32-33 to clickables-only counts (3 top-of-fixture, 51 scrolled-wiki),
+  and a7 gained a live-Wikipedia leg because no local page reproduces
+  the lying extents (seven CSS wrapper variants all report honest rects).
 - The box test adds no measurable walk cost (~0.5–1.5 ms/node on both
   stacks); the VS-50 walk budget needs no change.
 - docs/VM-PLAYBOOK.md now documents the screensaver falsification, the

@@ -1692,7 +1692,8 @@ class AtspiHub:
         when it walked the frame and did not, and None for a background frame
         it never walked (VS-45: the answer comes from the walk itself, so it
         cannot disagree with the tree); and `box` — the window's own
-        component rect the VS-66 box gate judged its subtree against, read
+        component rect the VS-66 box gate judged its pooled clickables
+        against, read
         once for a walked window and `null` when it never got one (the
         `boxes_unjudged` prune counter then says so). `out_of_view` on the
         row counts the nodes that gate culled under this window, present
@@ -1916,13 +1917,14 @@ class AtspiHub:
         `_TRACE_DOCS` — the VS-44 page identity, paid for only by a traced
         walk. The VS-47 visibility gate always runs (a document that is not on
         screen and a menu that is not showing are never descended into; a
-        closed named menu stays pooled so it can still be opened), and so does
-        the VS-66 box gate (under a window whose own component rect answered,
-        a node lying FULLY outside it — edge-tangent counts as outside — is
-        not pooled and its subtree is not descended into; partial overlap,
-        and a rect that did not answer, keep the node; the one accepted
-        edge: sticky or fixed content inside an off-screen scroller is
-        culled with the scroller and never gets its own look); `gate`, when
+        closed named menu stays pooled so it can still be opened), and so
+        does the VS-66 box gate (under a window whose own component rect
+        answered, a POOLED clickable lying FULLY outside it — edge-tangent
+        counts as outside — is dropped and counted; partial overlap, and a
+        rect that did not answer, keep the node; containers are never
+        judged and geometry never cuts a subtree — measured 2026-11-30,
+        Gecko reports scrolled wrapper containers with lying extents while
+        their children stay correct); `gate`, when
         given, collects the counters the capture shows — the decision itself
         never depends on it."""
         nodes: list[UINode] = []
@@ -1983,39 +1985,6 @@ class AtspiHub:
                 pruned = on_screen is False
                 if gate is not None:
                     gate.judge(signal, pruned, document)
-            # VS-66 box gate: the same ruling taken geometrically — a node
-            # whose rect lies FULLY outside the walked window's own box is
-            # what the speaker cannot see (bench/results/offview-2026-11-29:
-            # 94.5% of a Firefox article pool sits below the fold). A SEPARATE
-            # axis from VS-47, counted separately: what that gate already
-            # pruned is not re-judged here, so nothing is culled twice. The
-            # frame defines its window's box, so it never self-culls; a node
-            # whose rect does not answer is kept. Culled with the node goes
-            # its whole subtree — never visited, never rect-read (the one
-            # accepted edge: sticky/fixed content inside an off-screen
-            # scroller dies with the scroller). A (0,0,0,0) answer is
-            # "some toolkits' way of answering no rect" (bench/probe_atspi.py
-            # normalizes the same sentinel): judged RAW against an X11 box
-            # that starts BELOW the origin (a title bar, e.g. [0,28,...])
-            # the sentinel sits fully outside and would be culled, while on
-            # Wayland it lands "inside" — a stack-dependent verdict for an
-            # unjudgeable node. Normalized, it is "null" on every stack.
-            if box is not None and not pruned and role != "frame":
-                try:
-                    read = be.rect(n)
-                    if read == (0, 0, 0, 0):
-                        read = None
-                    verdict = _box_verdict(read, box)
-                except Exception:
-                    verdict = "null"
-                if verdict == "outside":
-                    if gate is not None:
-                        gate.out_of_view += 1
-                    if mark is not None and "out_of_view" in mark:
-                        mark["out_of_view"] += 1
-                    continue        # not pooled, subtree not descended into
-                if verdict == "null" and gate is not None:
-                    gate.rects_unjudged += 1
             if role.startswith(DOCUMENT_ROLE) and not pruned:
                 # The first on-screen document the walk reaches raises its
                 # allowance once: the same walk that pools the elements
@@ -2032,11 +2001,57 @@ class AtspiHub:
             if role in INTERACTIVE_ROLES:
                 actions = tuple(a for a in (be.actions(n) or ()) if a)
                 name = (be.name(n) or "").strip()
+                # VS-66 box gate, CLICKABLES ONLY: a node whose rect lies
+                # FULLY outside the walked window's own box (edge-tangent
+                # counts as outside) is what the speaker cannot see
+                # (bench/results/offview-2026-11-29: 94.5% of a Firefox
+                # article pool sits below the fold) — it leaves the pool,
+                # counted on its own axis. A SEPARATE axis from VS-47:
+                # what that gate already pruned is not re-judged here (a
+                # named closed menu stays pooled on VS-47's ruling
+                # whatever its geometry says). Measured 2026-11-30 on
+                # both guest stacks, this verdict may ONLY judge nodes
+                # about to be pooled: scrolled, Gecko reports an article
+                # wrapper section with the scroll shifted into y and the
+                # height pinned to the viewport (Wikipedia:
+                # [0,-5113,1280,669], showing=false, while every link
+                # inside read correct and showing) — judging containers
+                # blacked the whole article out at that one lying node
+                # (pool 71→5, walked 269→66). So containers are NEVER
+                # judged and geometry never cuts a subtree: VS-47's
+                # states gate owns whole-subtree pruning, geometry owns
+                # the fold. A rect that does not answer keeps the node,
+                # counted: a (0,0,0,0) answer is "some toolkits' way of
+                # answering no rect" (bench/probe_atspi.py normalizes the
+                # same sentinel) — judged RAW against an X11 box that
+                # starts BELOW the origin (a title bar, e.g. [0,28,...])
+                # the sentinel sits fully outside and would be culled,
+                # while on Wayland it lands "inside": a stack-dependent
+                # verdict for an unjudgeable node. Normalized, it is
+                # "null" on every stack.
+                culled = False
+                if box is not None and not pruned:
+                    try:
+                        read = be.rect(n)
+                        if read == (0, 0, 0, 0):
+                            read = None
+                        verdict = _box_verdict(read, box)
+                    except Exception:
+                        verdict = "null"
+                    if verdict == "outside":
+                        culled = True
+                        if gate is not None:
+                            gate.out_of_view += 1
+                        if mark is not None and "out_of_view" in mark:
+                            mark["out_of_view"] += 1
+                    elif verdict == "null" and gate is not None:
+                        gate.rects_unjudged += 1
                 # A pruned menu keeps only what a sighted user can still aim
                 # at: the named menu-bar entry ("File"), which opens on a
                 # click. An unnamed parked context menu is invisible, so the
                 # speaker could not name it either, and it goes.
-                if (name or actions) and not (pruned and not name):
+                if (name or actions) and not (pruned and not name) \
+                        and not culled:
                     nodes.append(UINode(name=name, role=role,
                                         actions=actions,
                                         path="/".join(here.split("/")[-3:]),

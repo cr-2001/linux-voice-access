@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@agent'
 created_date: '2026-11-29T21:41:00Z'
-updated_date: '2026-11-30T02:43:00Z'
+updated_date: '2026-11-30T08:40:00Z'
 labels:
   - atspi
   - visibility
@@ -62,6 +62,26 @@ AC#1 numbers 2026-11-29 (kwin_wayland guest, golden w/ new fixture set): off-vie
 AC#1 REPRODUCED from the clean snapshot same evening: fresh Firefox (new profile), pool 470 / outside 444 / 94.5%, identical frame box - the fixture is deterministic. Vision confirmation: spectacle screenshot of the measured state (article at page top). Session caveat logged in the artifact: one-off guest display freeze (compositor output died, AT-SPI+geometry kept answering) starved a mid-session re-dump to 44 nodes; revert fixed it - watch for a pattern.
 
 Verification 2026-11-30: box cull implemented in _collect on the AT-SPI frame component extents (decision-15; frames row carries box, prune.out_of_view/rects_unjudged/boxes_unjudged reported). Units: pytest 12 passed (t_box_gate* + t_offview_fixtures replaying recorded dumps: 26 kept / 444 culled both stacks). VM evidence (host /project/voicectl-vm/e2e-runs/): a7_offview_cull PASS wayland 20261130T022848 (walked 105-111, pool 5-8, out_of_view 32, 48-119 ms/walk, truncation only on the known >cap page) and x11 20261130T023152 (walked 102-107, pool 7-9, oov 33); a2_resolver_corpus PASS wl 20261130T023348 (refuse->End->fire arc + counted cull); a1_vs24_evidence PASS wl 20261130T023436; a3_visibility_gate PASS wl 20261130T024128 (gained step 0 injected End: the off-view refusal is now the contract, so a3's DRL click starts scrolled-in). Guest hygiene landed: screensaver+DPMS+dim+suspend disabled in guest config before session boot + triple D-Bus inhibit (powerdevil needs PolicyAgent AddInhibition) — a blanked kwin_wayland session strips document SHOWING and silently fakes a thin tree (docs/VM-PLAYBOOK.md). Provenance: scenario floors re-derived on the repo page 2026-11-30 (111/8/32 wl, 105/8/33 x11); the 470-row dumps measured a richer bench page that never lived in git — fixtures stay unit evidence, not floor source; rich-page recreation is a candidate follow-up card (owner).
+
+---
+
+## 2026-11-30 fix: the box gate trusted lying container rects (→ VS-66.1)
+
+Live Wikipedia repro, both guest stacks: scrolled, Gecko reports the article wrapper
+section as [0,-5113,1280,669] showing=false while every link inside reads correct;
+the all-nodes gate cut the whole subtree there — pool 71→5, walked 269→66,
+out_of_view 26→4 (x11 69→5/266→63/4). Zero AT-SPI events fire on scroll; wait and
+jiggle do not help; screenshots prove the links visible (see VS-66.1 body).
+
+Fix (owner OK 2026-11-30, tracked by VS-66.1): the box verdict now runs ONLY on
+INTERACTIVE_ROLES candidates about to be pooled (atspi.py, candidate branch; the
+VS-47 pruned-skip stands); containers are always descended, geometry never cuts a
+subtree. Floors re-measured clickables-only: fixture top 3 (was 32-33), scrolled
+wiki 51; OUT_OF_VIEW_FLOOR 25→2 in a7+a2. a7 gained step E (local scroll: below-fold
+fixture names pooled after End) + E2 (live Wikipedia bottom links; loud SKIP offline).
+Evidence: un-fixed red run a7_offview_cull-20261130T083057 (wiki-bottom-links-pooled
+FAIL, walked=67), fixed green a7_offview_cull-20261130T083822 (pool 101, walked 425,
+oov 51). t_box_gate_subtree rewritten to the candidates-only contract.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
