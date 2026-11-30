@@ -3,15 +3,15 @@ id: VS-41
 title: >-
   GTK3 menu items expose no Action over AT-SPI on Fedora 43 — research the
   solution space
-status: In Progress
+status: To Do
 assignee: []
 created_date: '2026-11-27T07:44:00Z'
-updated_date: '2026-11-30T17:41:00Z'
+updated_date: '2026-11-30T23:51:00Z'
 labels:
   - atspi
 milestone: m-5
 dependencies: []
-priority: medium
+priority: low
 type: bug
 ordinal: 251000
 ---
@@ -49,4 +49,11 @@ RESEARCH COMPLETE (VM, transmission-gtk 4.1.4, wayland guest, scenario tests/e2e
 2. OPENING: no AT-SPI route exists (no action, no focus). WORKS via keyboard into the focused window — uinput alt+f opened the File menu THROUGH THE DAEMON'S OWN VirtualKeyboard (opened_by 'fixture-keyboard (uinput alt+f)'). xdotool/XTEST attempts error on wayland (dead channel, per uinput.py header — confirmed live twice).
 3. OPENED menu: six 'menu item' rows realized under panel/panel, states focused?/showing/visible, actions ['click'] — but NAME EMPTY on the bus (production sidecar AND the pinned raw probe agree) and NO label child rows in the dump. So a name-based resolver can NEVER match 'open torrent' even with the menu open: verdict_difference measured closed:NONE -> open:NONE.
 Solution-space consequence: the 2026-11-28 candidate design (open parent, re-walk, doAction the item) dies at the NAME step, not the action step. Implementable shapes left: (a) read the label from the Text interface on realized items (untested — probe has queryText; next probe question) and inherit it as the node name when name=='' ; (b) positional menu navigation (voice names the BAR item which IS named, then uinput Down* k + Return — no names needed; pairs with VS-58 spoken-number UX); (c) declare GTK3 menus out of the atspi lane and document the keyboard-lane design. (a)+(b) combo is the likely winner. Card stays open pending owner ruling on which lane to build.
+
+DEEP RESEARCH COMPLETE 2026-11-30 (2 agents; full evidence local://vs41-gtk3-web-research.md + local://vs41-gtk3-bus-probe.md incl. activation PoC). SCOPE: the gap follows the MECHANISM, not the app — model-driven GMenu surfaces are affected (transmission-gtk GTK3 AND file-roller GTK4 popovers measured empty-named); classic widget menus are fine (eog popover: role button, named, click FIRED). Code-wide: gtkmenuitemaccessible.c identical gtk-3-22/3-24, no Fedora a11y patches. Upstream will not fix: ebassi 2026-04-27 'extremely unlikely ... frozen toolkit like GTK3'; 3.24.52 NEWS = crash-fixes-only, ~final GTK3 Mar 2027; !6790 (GTK3 menubar focus, Wayland) open since 2024-06 zero replies.
+NAME='' IS REAL (our stale-cache theory REFUTED live): arrows move focused state correctly across realized items, names stay empty, app emits zero accessible-name signals; getVisibleName/getLocalizedName/Text/LABELLED_BY all dead; label children never exist under items (children = one unnamed panel). Orca-equivalent reads would fail on these items too.
+THE WORKING CHANNEL (measured, GO): org.gtk.Menus.Start on the SESSION bus (/com/transmissionbt/transmission/menus/menubar; Wayland: derive from app id, bus name com.transmissionbt.Transmission) returns the whole menu tree CLOSED — labels, mnemonics (_Open), action ids (win.open-torrent), ACCELS (<control>O). org.gtk.Actions activation DEAD on transmission (DescribeAll empty app root AND window/1 — actions live in a private SimpleActionGroup). ACTIVATION PROVEN two ways: (A) accel keystroke uinput Ctrl+O with menu CLOSED -> 'Open a Torrent' window; (B) Alt+F opens (consecutive runs stable; F10+Down too), then doAction('click') on the realized item at the MODEL INDEX (model order == realized order CONFIRMED File 6/6, Edit 3/3, items identified via getKeyBinding since names empty) — worked with and WITHOUT accel (Preferences). DESIGN CONSEQUENCES: read from the model; activate accel-first, positional-doAction fallback; re-verify the index mapping per menu family (separator handling caveat); verify effects with GLOBAL window+atspi diffs — transmission's Open dialog belongs to xdg-desktop-portal-kde, invisible to app-scoped checks; one unreproducible focus flake (all keys inert after windowactivate) logged. RECOMMENDED LANE (pending owner ruling): org.gtk.Menus menu lane (model read + mnemonic open + accel/positional fire); AT-SPI menu walking declared dead; keyboard-only fallback stays for non-GTK/opaque apps.
+
+OWNER RULING 2026-11-30: PARK — do not build the org.gtk.Menus workaround. Rationale (owner): implementing the workaround would be supporting GTK maintainers whose recorded posture (quotes above) is neglect; owner rarely uses GTK apps. Full research + proven lane design stay on this card for future revival — revive trigger: user demand. If revived, design = org.gtk.Menus model read + mnemonic-open + accel/positional-doAction (all measured GO on this card + local://vs41-gtk3-bus-probe.md §activation-PoC); also reconsider org.gtk.Actions.Activate per-app (works wherever actions ARE exported, unlike transmission's private win group).
+SCOPE EXTENSION (owner live test 2026-11-30, Fedora 44 desktop): the GNOME Files app (nautilus, GTK4) does not work AT ALL with our click commands — not just menus. Card scope is therefore GENERAL GTK-app compatibility, Transmission merely the probe species. Lab agreement: file-roller (GTK4) menu popovers measured empty-named too (bus probe Q3). Status parked, priority Low.
 <!-- SECTION:NOTES:END -->

@@ -3,10 +3,10 @@ id: VS-67
 title: >-
   Dolphin: hidden-tab content pools as clickable — 'what can I click' lists
   tab-1 items while speaking on a later tab
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-30T16:30:00Z'
-updated_date: '2026-11-30T19:30:00Z'
+updated_date: '2026-11-30T22:11:00Z'
 labels:
   - atspi
 milestone: m-5
@@ -30,18 +30,18 @@ Owner note on scale: real tabs hold hundreds to thousands of files. The repro co
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A VM repro scenario (multi-tab Dolphin, hundreds of files per tab) shows the pool / 'what can I click' list containing hidden-tab items while a later tab is active; the node dump + gate counters are attached to this card
-- [ ] #2 For hidden-tab elements the states + rect reads are recorded, and the gate fix is chosen from that measurement (recorded on the card)
-- [ ] #3 After the fix: pool and list contain only the active tab's elements; a name present in two tabs is never fired in a hidden tab (ambiguity or active-tab resolution, per the recorded ruling)
-- [ ] #4 The repro scenario flipped to regression legs passes, and the existing a-suite floors do not move
+- [x] #1 A VM repro scenario (multi-tab Dolphin, hundreds of files per tab) shows the pool / 'what can I click' list containing hidden-tab items while a later tab is active; the node dump + gate counters are attached to this card
+- [x] #2 For hidden-tab elements the states + rect reads are recorded, and the gate fix is chosen from that measurement (recorded on the card)
+- [x] #3 After the fix: pool and list contain only the active tab's elements; a name present in two tabs is never fired in a hidden tab (ambiguity or active-tab resolution, per the recorded ruling)
+- [x] #4 The repro scenario flipped to regression legs passes, and the existing a-suite floors do not move
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
-- [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
-- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
-- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+- [x] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [x] #2 perf/accuracy claims backed by a bench artifact in bench/results/
+- [x] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [x] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
 
 ## Implementation Notes
@@ -59,3 +59,9 @@ Repro scenario landed GREEN as the repro leg: tests/e2e/scenarios/a8_dolphin_tab
 
 REPRO CONFIRMED (a8, 2026-11-30, wayland): hidden-tab file cells report states (active,focused,showing,visible) AND an in-window rect — both VS-47 (states) and VS-66 (box) axes are structurally blind to Qt tab pages; 500-row hidden list entered the walk (out_of_view 1002, file-a rows pooled with tabB active). Fix chosen by measurement (AC#2): structure gate — page tab list Selection (nSelectedChildren==1; no selected state anywhere on Qt tabs) + positional page<->tab pairing on the strip-parent child whose child_count==tab count; skip applied at the container's own pop (order-blind: Qt orders [container, strip], Gecko [strip, container] — a strip-pop trigger registered too late, caught by the pool assertion at 19:00). Axis-off (no interface / 0-or-2 selected / no count-matching child) counts tabs_unjudged and walks unchanged. AC#3: pool+list carry only the active tab (a8: 0 file-a rows); hidden names refuse (AMBIG via rung-5 fuzzy, never fire); tab switch by name then click lands (FIRED). AC#4: a8 regression legs PASS both stacks (wayland 19:26, x11 19:28, Vision screenshots in artifacts); a2/a6/a7 floors unchanged post-fix. Counters: prune.off_tabs/tabs_unjudged; trace pages rows named by tab i. Walk cheaper: Dolphin out_of_view 1002->536.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Measurement first: hidden-tab Qt cells lie on BOTH gate axes (states showing/visible + in-window rect), so the fix keys on tab STRUCTURE (page-tab Selection + positional page-strip pairing), skipping hidden tab containers at the pool pop. Repro + evidence artifacts recorded on card (a8 2 tabs x 500 files). After fix: pool active-tab only; formerly-hidden names fire after switching tabs. Regression: a-suite a1-a3,a5-a8 PASS on final code (runs 2026-11-30T22:05-22:08, wayland). decision-16; commits 11921a4 + d96910948d. Owner accepted 2026-11-30.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -1,10 +1,10 @@
 ---
 id: VS-25
 title: Voice-select taskbar items and list entries via AT-SPI
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-30T19:30:00Z'
+updated_date: '2026-11-30T22:11:00Z'
 labels:
   - from-HS-173
 milestone: m-5
@@ -21,10 +21,10 @@ As the admin, I want taskbar/panel entries always reachable by voice and 'click 
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
-- [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
-- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
-- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+- [x] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [x] #2 perf/accuracy claims backed by a bench artifact in bench/results/
+- [x] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [x] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
 
 ## Implementation Notes
@@ -40,3 +40,9 @@ Increment 1 scoped in by owner 2026-11-30: make 'click <file>' work in list view
 
 Increment 1 SHIPPED 2026-11-30 (decision-17): actionless named rows in roles list item/table cell/page tab activate via the parent list's Selection interface (selectChild at the row's own index; identity then role+name match); fired lane reported as pseudo-action 'Selection' (trace action_index null); Press beats Selection; blocklist refuses BEFORE any selection attempt; failed selection raises loudly (message + 'cannot be selected via its list'); wire: {"ok":true,"action":"Selection","index":N}. Live proof a8 both stacks: click file-b-001 FIRED + selected.png shows the row selected; click <tab dir> SWITCHES the tab (page tab lane), then the formerly-hidden file FIRES there (switched.png); Vision-reviewed. Doctrine note: selectChild SUCCEEDS on a hidden tab's list — off-tab refusal comes from the decision-16 pool gate, not the toolkit. Unit: t_selection_click, t_selection_over_the_wire, fakepkg _Selection real members. Remaining scope unchanged (taskbar lane, item-N ordinals, breadcrumb disambiguation).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Increments shipped: Selection-lane activation of named-but-actionless rows (decision-17, pseudo-action Selection), page-tab switching, and VS-25.1 clear-then-select + Return gated on verified single selection. VM-proven both stacks, a8 43/43, Vision-reviewed. Remaining scope (always-resolved plasmashell taskbar entries, click item N ordinals, panel: breadcrumb disambiguation) split out to VS-25.2 by owner ruling 2026-11-30; card closed same day.
+<!-- SECTION:FINAL_SUMMARY:END -->

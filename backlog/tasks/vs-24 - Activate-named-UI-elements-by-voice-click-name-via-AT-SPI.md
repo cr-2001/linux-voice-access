@@ -1,10 +1,10 @@
 ---
 id: VS-24
 title: Activate named UI elements by voice ('click <name>') via AT-SPI
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-27T07:44:00Z'
+updated_date: '2026-11-30T22:11:00Z'
 labels:
   - from-HS-172
 milestone: m-5
@@ -24,10 +24,10 @@ Migrated from probe HS-172 2026-11-25 (plan HS-176). Original created 2026-11-25
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
-- [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
-- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
-- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+- [x] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [x] #2 perf/accuracy claims backed by a bench artifact in bench/results/
+- [x] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [x] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
 
 ## Implementation Notes
@@ -43,3 +43,9 @@ UX gap owner raised 2026-11-28: users cannot see accessible names (URL bar case)
 
 GTK evidence 2026-11-28 (host): GTK3 menu items expose no Action/Selection (see bug card) — GTK acceptance lane = action-bearing widgets (e.g. Transmission toggles). Window-preference was silently degraded to walk-all during the first host run due to the queryState/getStates bug (fixed a0653253d6) — re-test the ambiguous-tab cases after restart.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+click <name> / focus on <name> / what can I click shipped: prefix-args grammar, AT-SPI resolver (names-first, decision-10), destructive-name blocklist, visibility gates (VS-47/66/67), per-stack clipboard/delivery. bench/results/atspi.md evidence; regression scenarios a1-a3 green on final code. Live acceptance = owner daily use through 2026-11-30. Open edges live on their own cards (VS-39, VS-45, VS-57, VS-58, VS-24.1, VS-41). Closed by owner 2026-11-30.
+<!-- SECTION:FINAL_SUMMARY:END -->
