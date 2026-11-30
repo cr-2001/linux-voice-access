@@ -1,9 +1,20 @@
+---
+id: decision-15
+title: Off-view box culling of the clickable pool (VS-66)
+date: '2026-11-30T02:34:00Z'
+status: accepted
+---
+## Context
+
 The walk pool kept every node answering showing|visible. Measured 2026-11-29
 (bench/results/offview-2026-11-29.md): 94.5% of the Firefox clickable pool
 (444 of 470 rows) sat OUTSIDE the window's frame box — below the fold or in
 collapsed chrome. A sighted user can neither see nor click those, yet they
 diluted listings and resolver matches. VS-66 (origin card from probe)
 asked for the third visibility axis: element position vs window box.
+
+## Decision
+
 - **Box source: the AT-SPI frame component's own extents, not KWin
   geometry.** The daemon reads the walked window's frame box once per walk
   and culls pool nodes whose component rect misses it; on a failed box read
@@ -25,6 +36,9 @@ asked for the third visibility axis: element position vs window box.
   dim and suspend are disabled in guest config BEFORE the session boots and
   three D-Bus inhibits are held — a blanked wayland session strips
   `showing` from document nodes and silently fakes a thin tree.
+
+## Consequences
+
 - `a7_offview_cull` (new) plus `a2_resolver_corpus` assertions pin the
   contract on both stacks; `t_offview_fixtures` pins the box verdict
   offline (26 kept / 444 culled on the recorded dumps, both stacks).
@@ -34,4 +48,5 @@ asked for the third visibility axis: element position vs window box.
   config boot-order trap, the powerdevil PolicyAgent inhibit, and the
   grim-always-fails-on-guests fact, so the next measurement does not burn
   a night on it.
+
 

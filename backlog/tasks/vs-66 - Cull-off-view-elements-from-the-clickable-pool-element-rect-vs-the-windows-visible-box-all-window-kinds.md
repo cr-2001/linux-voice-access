@@ -3,9 +3,11 @@ id: VS-66
 title: >-
   Cull off-view elements from the clickable pool: element rect vs the window's
   visible box, all window kinds
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@agent'
 created_date: '2026-11-29T21:41:00Z'
+updated_date: '2026-11-30T02:43:00Z'
 labels:
   - atspi
   - visibility
@@ -31,17 +33,39 @@ Open design questions the implementation must answer with measurements, not tast
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Bench probe persists per-node rects; a re-dump quantifies the off-view fraction for Firefox, Konsole, and one GTK app (numbers in the task notes)
-- [ ] #2 Walk culls nodes whose rect lies fully outside the window's visible box; trace reports the count under its own key; hidden-tab/closed-menu pruning unchanged and still counted separately
-- [ ] #3 Rect unreadable => element stays in the pool and the miss is counted (never silently dropped)
-- [ ] #4 Contract tests in tests/test_atspi.py pin: fully-outside culled, partially-inside kept, unjudged kept+counted, per-stack geometry source proven on kwin_x11 AND kwin_wayland (e2e scenario or unit over recorded fixture)
-- [ ] #5 A long scrolled page's pool loses its below-the-fold links and the A2-style walk no longer truncates on them
+- [x] #1 Bench probe persists per-node rects; a re-dump quantifies the off-view fraction for Firefox, Konsole, and one GTK app (numbers in the task notes)
+- [x] #2 Walk culls nodes whose rect lies fully outside the window's visible box; trace reports the count under its own key; hidden-tab/closed-menu pruning unchanged and still counted separately
+- [x] #3 Rect unreadable => element stays in the pool and the miss is counted (never silently dropped)
+- [x] #4 Contract tests in tests/test_atspi.py pin: fully-outside culled, partially-inside kept, unjudged kept+counted, per-stack geometry source proven on kwin_x11 AND kwin_wayland (e2e scenario or unit over recorded fixture)
+- [x] #5 A long scrolled page's pool loses its below-the-fold links and the A2-style walk no longer truncates on them
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
-- [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
-- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
-- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+- [x] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [x] #2 perf/accuracy claims backed by a bench artifact in bench/results/
+- [x] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [x] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Probe persists per-node rects (bench/probe_atspi.py --dump-nodes; subagent ProbeRects). 2. Golden fixture set gains chromium/mpv/clementine/kate, golden rebuild + re-clone both stacks (VS-66 needs the GTK app clementine + scrolled-page Firefox case anyway). 3. Rect re-dumps from canonical guest state (Firefox long scrolled fixture page, Konsole, Transmission): off-view fraction per app onto this card (AC#1). 4. Design answers from measurements: which box (KWin client geometry vs frame component rect), nested-scroll clipping or window-box only, unjudged keep+count, per-node rect-read cost priced on host. 5. Implement cull in the shared walk with its own trace key pruned_out_of_view; contract tests incl. both stacks (AC#2-#5).
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+AC#1 numbers 2026-11-29 (kwin_wayland guest, golden w/ new fixture set): off-view fraction vs frame component rect — Firefox long-article pool 470 nodes: 444 outside (94.5%; composition link 157 / list item 124 / table cell 98 / menu 29 / menu item 25 / col header 9 / entry 1 / combo 1), inside 26, partial 0, rect-null 0. Konsole 179: 4 outside (2.2%), 14 rect-null (7.8% unjudged class is real on Qt). Transmission-gtk 12: 0 outside. Cost: live frame-box rect reads median 0.32 ms max 0.57 ms (n=15) -> projected +1.9 s at the 6000-node document allowance, implementation must price per-node reads in-walk. Artifact: bench/results/offview-2026-11-29.md (+ raw jsonl in /project/voicectl-vm/offview-20261129/). Also measured: fresh guest boots IsEnabled=false and konsole stays off the a11y bus until written true - ATSPI-PROBE.md finding 3 does not replicate on the VM's newer qt6; daemon already writes it, probe should too (probe gap).
+
+AC#1 REPRODUCED from the clean snapshot same evening: fresh Firefox (new profile), pool 470 / outside 444 / 94.5%, identical frame box - the fixture is deterministic. Vision confirmation: spectacle screenshot of the measured state (article at page top). Session caveat logged in the artifact: one-off guest display freeze (compositor output died, AT-SPI+geometry kept answering) starved a mid-session re-dump to 44 nodes; revert fixed it - watch for a pattern.
+
+Verification 2026-11-30: box cull implemented in _collect on the AT-SPI frame component extents (decision-15; frames row carries box, prune.out_of_view/rects_unjudged/boxes_unjudged reported). Units: pytest 12 passed (t_box_gate* + t_offview_fixtures replaying recorded dumps: 26 kept / 444 culled both stacks). VM evidence (host /project/voicectl-vm/e2e-runs/): a7_offview_cull PASS wayland 20261130T022848 (walked 105-111, pool 5-8, out_of_view 32, 48-119 ms/walk, truncation only on the known >cap page) and x11 20261130T023152 (walked 102-107, pool 7-9, oov 33); a2_resolver_corpus PASS wl 20261130T023348 (refuse->End->fire arc + counted cull); a1_vs24_evidence PASS wl 20261130T023436; a3_visibility_gate PASS wl 20261130T024128 (gained step 0 injected End: the off-view refusal is now the contract, so a3's DRL click starts scrolled-in). Guest hygiene landed: screensaver+DPMS+dim+suspend disabled in guest config before session boot + triple D-Bus inhibit (powerdevil needs PolicyAgent AddInhibition) — a blanked kwin_wayland session strips document SHOWING and silently fakes a thin tree (docs/VM-PLAYBOOK.md). Provenance: scenario floors re-derived on the repo page 2026-11-30 (111/8/32 wl, 105/8/33 x11); the 470-row dumps measured a richer bench page that never lived in git — fixtures stay unit evidence, not floor source; rich-page recreation is a candidate follow-up card (owner).
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The shared walk now culls pool nodes whose component rect lies fully outside the walked window's frame box, read from AT-SPI itself (frame component extents; decision-15) — no KWin geometry, single coordinate space. A failed box read culls nothing and counts boxes_unjudged; rect misses count as rects_unjudged (AC#3). Trace: prune.out_of_view per walk, box on the frames row; hidden-tab/closed-menu state pruning untouched and separately counted (a3/a2 show docs_hidden/menus_closed alongside out_of_view). Culled names stay commands: below-the-fold 'click Deep Reference Lane' is verdict NONE with a loud executor error (a7 step D, both stacks); scrolled in it FIRES (a2 step C, a3 step 0+1). Verification: pytest 12 passed (t_box_gate* + t_offview_fixtures replay of 470-row dumps: 26 kept/444 culled, both stacks); a7 PASS on kwin_wayland (20261130T022848) and kwin_x11 (20261130T023152); a1/a2/a3 PASS on wayland; per-node cost ~0.5-1.5 ms, no budget change. Artifact: bench/results/offview-2026-11-29.md (AC#1 94.5% + in-walk table + provenance note). Decision-15 recorded; DESIGN.md changelog line appended. FOLLOW-UPS for the owner: (1) the AC#1 bench page that produced the 470-row dumps is not reproducible from git — recreate a rich fixture page as a stress case only as a new card; (2) latent pkill -f self-kill traps remain in b11_lockguard (:178,:362), b12_media (:416) and kit stop_guest_watcher, same class as the close_all bug fixed here; (3) all changes are uncommitted pending owner commit.
+<!-- SECTION:FINAL_SUMMARY:END -->

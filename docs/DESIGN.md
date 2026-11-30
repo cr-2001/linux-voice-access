@@ -608,3 +608,17 @@ and the hidden-tab contrast; the A2 VM scenario's `hunt-answered` is the live
 regression test. Same owner ruling opened VS-66: showing|visible does not mean
 inside the window's box — element-vs-box culling for all window kinds is the third
 visibility axis, to be measured first (the corpus dump recorded no rects).
+- 2026-11-30: decision-15 — off-view box culling ships (VS-66). The pool now keeps
+only nodes whose component rect intersects the walked window's frame box — the box
+read from AT-SPI itself (frame component extents), never KWin geometry, so the
+daemon's coordinate space stays single-sourced; a failed box read culls nothing and
+counts `boxes_unjudged`. The cull is counted (`prune.out_of_view`, `box` on the
+frames row) and never silent: culled names stay commands (`click <off-view name>`
+= verdict NONE + loud executor error; scrolled into view it FIRES — the a2 scroll
+step). Floors re-derived live on the repo fixture, both stacks (walked 105-111,
+pool 5-9, out_of_view 32-33): the 470-row bench dump of 2026-11-29 measures a
+richer page that never existed in git — recorded dumps stay unit-fixture evidence,
+scenario floors come from the 2026-11-30 measurement (provenance note in
+bench/results/offview-2026-11-29.md). Guest screensaver/DPMS off + triple inhibit
+joined the measurement contract: a blanked wayland session strips document
+`showing` and silently fakes a thin tree (docs/VM-PLAYBOOK.md).
