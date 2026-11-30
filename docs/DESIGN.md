@@ -665,3 +665,17 @@ selectChild SUCCEEDS on a hidden tab's list — the refusal of off-tab names is 
 pool gate's job, not the toolkit's; past-fold names stay refused via decision-15 (a8 fold leg:
 AMBIG/NONE, never fire). Remaining VS-25 scope: taskbar lane, "click item N" ordinals,
 breadcrumb disambiguation.
+- 2026-11-30 (same day): decision-17 increment 2 — click OPENS (VS-25.1). Live use showed
+selectChild ADDs to the selection (consecutive Voice clicks accumulated a multi-selection) and
+"selected but not opened" is half a click. The lane now clears the parent selection before
+selecting (clear-raise = "could not clear", never an aborted select) and, on a `list item` only,
+presses Return through the daemon's uinput keyboard — gated on CERTAINTY read back from the bus:
+`selection_count == 1` (null/unreadable blocks, never a guessed 1) and the row took focus; skips
+name their reason (`selection count unreadable` / `N items selected` / `row not focusable` /
+`no keyboard`). page tab and table cell never receive Return. Trace + atspi debug event carry
+selection_count/key/open_note (the debuglog event contract is strict — new event fields must
+extend it AND ship a real-DebugLog leg, learned from the first live run's ValueError). Live
+frictions pinned in a8: openers map 1-3 s ASYNC (cleanup must poll, never snapshot-diff),
+xdg-mime defaults don't steer Dolphin's open same-session, and the opener holding focus steals
+later phrase resolution (Kate's persisted recent-files menu items can match spoken names) —
+scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screenshots).

@@ -29,9 +29,11 @@ gate):
   1. fixture.close_all()  (also the teardown: a crashed tab-switch leg
      never leaks a switched tab to the next scenario)
   2. one bash brace-expansion command creates /home/tester/e2e-tabA-dir
-     (file-a-001.txt..file-a-500.txt) and /home/tester/e2e-tabB-dir
-     (file-b-001.txt..file-b-500.txt) — 1000 empty files, ONE ssh call,
-     names unique across the dirs and greppable by prefix
+     (file-a-001.txt..file-a-500.txt + the e2e-sub-open folder) and
+     /home/tester/e2e-tabB-dir (file-b-001.txt..file-b-500.txt + the
+     e2e-sub-open folder) — 1000 empty files, ONE ssh call, names unique
+     across the dirs and greppable by prefix (counts read back with
+     find -maxdepth 1 -type f so the folders never skew them)
   3. fixture.launch("dolphin", DIR_A, DIR_B) — KF6 Dolphin opens
      multiple url arguments as TABS OF ONE WINDOW (verified against the
      source: main.cpp -> DolphinMainWindow::openDirectories -> Dolphin-
@@ -62,10 +64,12 @@ gate):
      more off-tab with the tab names (fresh session only — kit.sidecar
      resolves by the event's own _session), pool-sane >= 10,
      one-walked-frame, list-route/answered.
-  8. Evidence pass B (tab B still active), ONE inject call:
-     `click file-b-001.txt`  -> must FIRE (FIRED, deliver carries no
-        error) through the Selection.selectChild lane; the fired lane
-        string is RECORDED from the sidecar (header action), not gated.
+  8. evidence pass B (tab B still active), ONE inject call, REFUSALS
+     FIRST and the firing open click LAST: the refusals run before the
+     opening click because its Return-Open steals the focused identity
+     and every later phrase would resolve in the opener's tree (live
+     run 204312: the file-a refusal FIRED on a Kate recent-files
+     entry).
      `click file-a-001.txt`  -> must be REFUSED, never fire. Strict
         NONE is recorded, but the gate accepts NONE or AMBIG: the pool
         holds ~40 sibling names at edit-distance 1 ("file b 001 txt" vs
@@ -76,19 +80,73 @@ gate):
      `click file-b-500.txt`  -> fold honesty (decision-15 must not
         regress): the past-fold name stays refused — same
         NONE-or-AMBIG shape, strict reading recorded.
-     Then spectacle screenshot `selected.png`.
-  9. TAB SWITCH leg, ONE inject call: `click e2e-tabA-dir` (the hidden
-     page tab, fired through the same Selection lane) then
-     `click file-a-001.txt` -> FIRED. GATE: probes.active_window
-     (kdotool getactivewindow getwindowname, pinned env) now names
-     e2e-tabA-dir — the gate follows the user across switches. Then
-     screenshot `switched.png`.
+     `click file-b-001.txt`  -> must FIRE (FIRED, deliver carries no
+        error) through the Selection.selectChild lane; the fired lane
+        string is RECORDED from the sidecar (header action), not gated.
+     Then the opener cleanup (click-b's own Return opens the default
+     app ASYNC — a Kate window lands 1-3 s late, live run 204312; gate
+     opener-cleanup-passB: no opener window survives, Dolphin active),
+     then spectacle screenshot `selected.png`.
+  9. TAB SWITCH leg, TWO inject calls (reordered after run 204312):
+     `click e2e-tabA-dir` (the hidden page tab, fired through the same
+     Selection lane) — GATE FIRST: probes.active_window (kdotool
+     getactivewindow getwindowname, pinned env) now names
+     e2e-tabA-dir, the gate follows the user across switches; a page
+     tab gets no Return so nothing can open before the title. THEN
+     `click file-a-001.txt` -> FIRED, opener cleanup
+     (gate opener-cleanup-switch), then screenshot `switched.png`
+     (file-a-001 selected, Dolphin active, no Kate).
 
 PASS gate: every capture exists AND every post-fix gate green. Any
 harness breakage (window count wrong, tabs never formed, capture
 missing) ctx.fail()s with its own named step; the captures stay on disk
 either way. result.json "repro" keeps the OLD bug-signature reading
 (file-a rows pooled) — post-fix it must read False.
+
+VS-25.1 OPEN LEGS (added 2026-11-30; this scenario passes ONLY with the
+VS-25.1 code — pre-code the open-fields gates fail with a named step):
+the click lane now clears the parent selection before selecting a row,
+and presses Return ONLY when the selection is certain — exactly one
+item, the row focusable, a keyboard wired. Two new legs measure it,
+between the VS-67 legs, and every new event row must carry
+selection_count (int|null), key ("Return"|null), open_note (null|reason
+string) — missing keys read as the old event shape and fail clearly:
+  * 8b single-selection file-open leg (tab B still active), TWO injects:
+    `click file-b-002.txt` (X1) then `click file-b-003.txt` (X2), never
+    one inject. WHY: the Return opens the file with the desktop's REAL
+    handler — measured live 2026-11-30: Kate — and containment is not
+    available (a same-session xdg-mime default of org.kde.dolphin
+    .desktop is ignored, the KService cache keeps serving Kate; crash
+    run 20261130T203135 + a manual inject both proved it). The opened
+    editor steals the focused identity, and every inject resolves
+    against the focused window: a second click delivered from X1's
+    inject would walk KATE's tree (manual inject on the Kate window
+    answered AMBIG with kate nodes). So each click owns one inject,
+    each followed by the cleanup an owner would do — and the open is
+    ASYNC (live run 204312: the Kate window maps 1-3 s AFTER the
+    Return), so the kill must POLL, not snapshot-diff: _clean_opener
+    hunts OPEN_WINDOW_TITLE_MATCH titles every 0.7 s for 5 s, pkills
+    the opener process blunt, and re-focuses Dolphin. The same
+    cleanup guards pass B (gate opener-cleanup-passB), the tab-switch
+    leg's file click (opener-cleanup-switch) and the folder leg's
+    start (folder-leg-extra-windows-closed). GATES per click: FIRED,
+    the new fields present, selection_count == 1 (the owner gate — X1
+    proves clear-then-select against pass B's selection of file-b-001,
+    X2 proves it ACROSS the clicks with 002 cleared), and key "Return"
+    XOR open_note holding the honest skip reason. Screenshot
+    `openfiles.png` after X2's cleanup: exactly file-b-003.txt
+    selected (002 must NOT stay selected — that is the clear leg), no
+    editor over the list.
+  * 9b open-folder leg, LAST (after the tab-switch leg, so the title
+    assertions cannot clash): in the now-active tab A,
+    `click e2e-sub-open` (the folder the fixture made in BOTH dirs).
+    The Return must NAVIGATE: probes.active_window names e2e-sub-open
+    within 8 s of polling. Screenshot `openfolder.png`: the folder view
+    inside the tab (title bar e2e-sub-open, empty pane).
+Teardown (a finally around the whole run, so early exits still land):
+close every Dolphin-titled AND opener-titled (Kate) window still on
+the desktop. An opener the polled cleanup could not close is already
+named by its gate, and the next scenario's close_all pkills it.
 """
 from __future__ import annotations
 
@@ -120,6 +178,26 @@ B_PREFIX = "file-b-"
 FILE_A = f"{A_PREFIX}001.txt"         # name present ONLY in the hidden tab
 FILE_B = f"{B_PREFIX}001.txt"         # name present ONLY in the active tab
 FILE_B_FOLD = f"{B_PREFIX}500.txt"    # active-tab name PAST the fold
+FILE_B_2 = f"{B_PREFIX}002.txt"       # single-selection leg, first click
+FILE_B_3 = f"{B_PREFIX}003.txt"       # single-selection leg, opening click
+SUB_BASE = "e2e-sub-open"             # folder inside BOTH tab dirs; its
+                                      # Return must navigate (open-folder leg)
+#: keys the VS-25.1 code adds to the list-row atspi events (daemon.py
+# forwards them where action/verdict are copied). Missing keys = the old
+# event shape: THIS SCENARIO PASSES ONLY WITH THE VS-25.1 CODE — the
+# field-presence gates fail clearly (named open-fields-* steps) pre-code.
+OPEN_FIELDS = ("selection_count", "key", "open_note")
+#: The app a fired Return-open launches maps its window LATE — live run
+# 204312 measured Kate landing 1-3 s after the click, which is why
+# opener cleanup is a polled title match (_clean_opener), never a
+# pre/post window snapshot diff. Today the opener is Kate; extend the
+# title words + process names together when the guest's default handler
+# changes and nothing else.
+OPEN_WINDOW_TITLE_MATCH = ("kate",)   #: case-insensitive substring of
+                                      # the opener's window title
+OPEN_WINDOW_PROCESSES = ("kate",)     # blunt-close targets (pkill -x)
+OPEN_CLEAN_S = 5.0                    # poll budget per cleanup pass
+OPEN_POLL_S = 0.7                     # pause between window listings
 GUEST_TMP = "/home/tester/e2e-a8"     # absolute: probes shlex-quotes the
                                       # remote path, "~/" would not expand
 DOLPHIN_WM = r"(?i)dolphin"
@@ -161,15 +239,21 @@ TREE_WAIT_S = 15
 
 def _make_fixture_dirs(ctx) -> bool:
     """ONE guest bash command (brace expansion, 1000 empty files in one
-    touch) rebuilds both fixture dirs and prints the two file counts.
-    Idempotent: rm -rf of exactly these two paths first, so re-runs on
-    an unrestored guest measure the same tree. Returns False (after a
-    named ctx.fail) when the counts never read back."""
+    touch) rebuilds both fixture dirs — each ALSO gains the e2e-sub-open
+    folder (the VS-25.1 open-folder leg navigates into it; it lives in
+    BOTH dirs so the name resolves whichever tab is active) — and prints
+    the two file counts. Idempotent: rm -rf of exactly these two paths
+    first, so re-runs on an unrestored guest measure the same tree. The
+    counts read files only (find -maxdepth 1 -type f) so the subdirs
+    never skew them. Returns False (after a named ctx.fail) when the
+    counts never read back."""
     n = FILES_PER_TAB
     cmd = (f"bash -c 'set -e; rm -rf {DIR_A} {DIR_B}; mkdir -p {DIR_A} "
-           f"{DIR_B}; touch {DIR_A}/{A_PREFIX}{{001..{n}}}.txt "
+           f"{DIR_B} {DIR_A}/{SUB_BASE} {DIR_B}/{SUB_BASE}; "
+           f"touch {DIR_A}/{A_PREFIX}{{001..{n}}}.txt "
            f"{DIR_B}/{B_PREFIX}{{001..{n}}}.txt; "
-           f"echo $(ls {DIR_A} | wc -l) $(ls {DIR_B} | wc -l)'")
+           f"echo $(find {DIR_A} -maxdepth 1 -type f | wc -l) "
+           f"$(find {DIR_B} -maxdepth 1 -type f | wc -l)'")
     out = ctx.g.sh_try(cmd, timeout=180)
     want = f"{n} {n}"
     if want not in out:
@@ -238,6 +322,156 @@ def _lie_tally(pool_rows: list[dict], prefix: str, info: dict,
             "rect_unknown": len(rows) - joined}
 
 
+def _close_windows(ctx, wids: list[str]) -> list[str]:
+    """Ask KWin to close these window ids (kdotool closewindow, braced id
+    — the same kdotool dialect as focus_window — then the xdotool
+    windowclose fallback), polling probes.windows for the goodbye.
+    Returns the ids STILL listed after 6 s: the Return legs tolerate a
+    file-open window APPEARING, so this is the tolerated fallback kill;
+    a window that refuses to die is the caller's named finding."""
+    for wid in wids:
+        s = str(wid).strip().strip("{}")
+        ctx.g.sh_try(f"{ctx.g.env_pre} kdotool closewindow {{{s}}}")
+        ctx.g.sh_try(f"{ctx.g.env_pre} xdotool windowclose {s}")
+    deadline = time.monotonic() + 6.0
+    while True:
+        alive = set(ctx.probes.windows(ctx.g))
+        left = [w for w in wids if w in alive]
+        if not left or time.monotonic() >= deadline:
+            return left
+
+
+def _open_fields_ok(check, label: str, ae: dict) -> bool:
+    """Every VS-25.1 event must carry selection_count, key and open_note.
+    A row missing ANY of them is the OLD event shape (pre-code daemon):
+    the named gate says exactly that, because this scenario is written
+    to pass only post-code — silently skipping the new gates would let a
+    stale build read green."""
+    missing = [k for k in OPEN_FIELDS if k not in ae]
+    return check(f"open-fields-{label}", not missing,
+                 f"the {label} atspi event carries no "
+                 f"{', '.join(missing)!r} — old event shape (pre VS-25.1 "
+                 "code); the selection-open gates below need the "
+                 "forwarded fields, and this scenario passes only with "
+                 "the new build")
+
+
+def _open_key_note(check, label: str, ae: dict) -> bool:
+    """key/open_note consistency: the key lane either fired (key ==
+    "Return", open_note null) or skipped (key null, open_note the reason
+    string). A row reading both or neither lies about what the Return
+    lane did; an unusable value is named too — the value must stay
+    HONEST either way."""
+    key = ae.get("key")
+    note = ae.get("open_note")
+    if key is not None and key != "Return":
+        return check(f"open-return-{label}", False,
+                     f"key field reads {key!r} — the only key the lane "
+                     "can press is 'Return'")
+    if key == "Return" and note is not None:
+        return check(f"open-return-{label}", False,
+                     f"key=='Return' but open_note also reads "
+                     f"{note!r} — fired and skipped at once; the pair "
+                     "lies")
+    if key is None:
+        ok = isinstance(note, str) and bool(note.strip())
+        return check(f"open-skip-note-{label}", ok,
+                     f"key is null so open_note must record the skip "
+                     f"reason, got {note!r} — a null key with a null/blank "
+                     "note is an unreported skip")
+    return check(f"open-return-{label}", True,
+                 "key=='Return' with open_note null — the lane pressed "
+                 "the key after a certain single selection")
+
+
+def _is_opener(title: str) -> bool:
+    """Does this window title belong to the opener app (the app a fired
+    Return opened the file with — Kate on the live guest)?"""
+    t = str(title or "").lower()
+    return any(word in t for word in OPEN_WINDOW_TITLE_MATCH)
+
+
+def _clean_opener(ctx, reason: str) -> dict:
+    """The owner-style cleanup after every click whose Return may have
+    opened a file. THE OPEN IS ASYNC (live run 204312: the Kate window
+    maps 1-3 s AFTER the click, so the old pre/post window snapshot diff
+    closed nothing and the next click resolved against Kate's tree):
+    this POLLS. For OPEN_CLEAN_S, every OPEN_POLL_S, list the windows
+    and close every opener-titled one via _close_windows (late mappers
+    get caught by a later poll). Then pkill -x every
+    OPEN_WINDOW_PROCESSES name (|| true — the blunt close for a window
+    KWin never listed), sleep 0.4 so dying maps leave the KWin list, run
+    a final closing pass, and re-focus Dolphin (the opener stole the
+    focused identity; the next inject must resolve against the Dolphin
+    tree). Logs how many windows it closed. Returns
+    {closed, survivors, active, focused} for the caller's gate: closed
+    = wid->title of the windows it killed, survivors = [(wid, title)]
+    still listed, active = the post-focus active-window title, focused
+    = Dolphin ended up active."""
+    closed: dict[str, str] = {}
+    deadline = time.monotonic() + OPEN_CLEAN_S
+    while True:
+        found = {wid: w["title"] for wid, w in
+                 ctx.probes.windows(ctx.g).items()
+                 if _is_opener(w["title"]) and wid not in closed}
+        if found:
+            left = _close_windows(ctx, list(found))
+            closed.update({wid: t for wid, t in found.items()
+                           if wid not in left})
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(OPEN_POLL_S)
+    for proc in OPEN_WINDOW_PROCESSES:
+        ctx.g.sh_try(f"pkill -x {proc}; true")
+    time.sleep(0.4)
+    late = {wid: w["title"] for wid, w in ctx.probes.windows(ctx.g).items()
+            if _is_opener(w["title"]) and wid not in closed}
+    if late:
+        left = _close_windows(ctx, list(late))
+        closed.update({wid: t for wid, t in late.items() if wid not in left})
+    survivors = [(wid, str(w["title"])) for wid, w in
+                 ctx.probes.windows(ctx.g).items() if _is_opener(w["title"])]
+    if closed:
+        ctx.log(f"a8: opener cleanup ({reason}): closed {len(closed)} "
+                f"window(s) {kit.truncate(closed, 160)}")
+    focus_err = ""
+    try:
+        ctx.fixture.focus_window(r"Dolphin")
+    except ctx.probes.ProbeError as e:
+        focus_err = str(e)
+    try:
+        act = ctx.probes.active_window(ctx.g)
+    except ctx.probes.ProbeError as e:
+        act = f"<probe error: {e}>"
+    focused = not focus_err and "dolphin" in act.lower()
+    if not focused:
+        ctx.log(f"a8: opener cleanup ({reason}): focus did NOT land on "
+                f"Dolphin (active={act!r}, error={focus_err!r})")
+    return {"closed": closed, "survivors": survivors, "active": act,
+            "focused": focused}
+
+
+def _teardown(ctx) -> None:
+    """Scenario teardown, run from a finally so early exits still land
+    here: close every Dolphin window AND every opener window (Kate)
+    still on the desktop — the main window, any window a Return spawned,
+    and any opener a per-click _clean_opener could not kill (such a
+    survivor is already named by its gate; the next scenario's
+    close_all pkills it too). Logging only: result.json is already
+    written at this point, so a teardown miss logs an honest TEARDOWN
+    line, never mutates the verdict."""
+    try:
+        wids = [wid for wid, w in ctx.probes.windows(ctx.g).items()
+                if re.search(DOLPHIN_WM, w["title"])
+                or _is_opener(w["title"])]
+        left = _close_windows(ctx, wids)
+        if left:
+            ctx.log(f"a8: TEARDOWN — window(s) {left} survived the "
+                    "close (the next scenario's close_all pkills them)")
+    except Exception as e:  # noqa: BLE001 — teardown never raises
+        ctx.log(f"a8: TEARDOWN close-window raised {e!r}")
+
+
 def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
     art = ctx.art
     stack = getattr(ctx, "stack", "wayland")
@@ -254,24 +488,43 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
                                  "old repro reading (file-a rows pooled) "
                                  "is now a named failure"),
               "fixture_order": ["close_all",
-                                "create 2 dirs x FILES_PER_TAB files "
-                                "(one bash command)",
+                                "create 2 dirs x FILES_PER_TAB files + "
+                                "e2e-sub-open each (one bash command)",
                                 "dolphin DIR_A DIR_B (tabs of one window)",
                                 "exactly-one-window + active-tab title",
                                 "raw dump gate (page tabs, file-b present)",
                                 "node_rects read-only pass",
                                 "inject: what can I click (pool must hold "
                                 "only tab B, prune/pages counters)",
-                                "inject: click file-b-001 (FIRED); click "
-                                "file-a-001 (refused); click file-b-500 "
-                                "(fold-refused) -> selected.png",
-                                "inject: click e2e-tabA-dir (switch); "
-                                "click file-a-001 (FIRED) + title names "
-                                "tab A -> switched.png"],
+                                "inject: click file-a-001 (refused); "
+                                "click file-b-500 (fold-refused); click "
+                                "file-b-001 (FIRED, LAST — refusals "
+                                "before the opener steals focus) + "
+                                "opener cleanup -> selected.png",
+                                "inject X1: click file-b-002 (FIRED; its "
+                                "Return opens the default app ASYNC, so "
+                                "the polled opener cleanup closes it and "
+                                "re-focuses Dolphin)",
+                                "inject X2: click file-b-003 (FIRED, "
+                                "selection_count 1 ACROSS the clicks) + "
+                                "same cleanup -> openfiles.png",
+                                "inject: click e2e-tabA-dir (switch) + "
+                                "title names tab A FIRST",
+                                "inject: click file-a-001 (FIRED) + "
+                                "opener cleanup -> switched.png",
+                                "inject: folder-leg opener cleanup, then "
+                                "click e2e-sub-open (Return navigates; "
+                                "title names e2e-sub-open within 8 s) -> "
+                                "openfolder.png",
+                                "teardown: close dolphin+opener windows "
+                                "(finally)"],
               "phrases_delivered": [
-                  "what can I click", f"click {FILE_B}",
+                  "what can I click",
                   f"click {FILE_A}", f"click {FILE_B_FOLD}",
-                  f"click {A_BASE}", f"click {FILE_A}"],
+                  f"click {FILE_B}",
+                  f"click {FILE_B_2}", f"click {FILE_B_3}",
+                  f"click {A_BASE}", f"click {FILE_A}",
+                  f"click {SUB_BASE}"],
               "checks": checks, "findings": findings, "notes": notes,
               "metrics": {}, "repro": None}
     metrics: dict = result["metrics"]
@@ -569,14 +822,25 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         # answer AMBIG where a plain name would answer NONE — both are
         # refusals; the strict reading and the answering rung are
         # recorded so the capture says which one this was.
-        phrases_b = [f"click {FILE_B}", f"click {FILE_A}",
-                     f"click {FILE_B_FOLD}"]
+        # REFUSALS FIRST, the firing open click LAST (live run 204312):
+        # click-b's Return maps Kate mid-inject and the editor steals
+        # the focused identity, so every LATER phrase resolves in the
+        # OPENER's tree — 'click file-a-001.txt' then FIRED on a Kate
+        # recent-files entry and the refusal gates silently measured
+        # the wrong app. Delivering the refusals first runs them while
+        # Dolphin still holds focus; the opener lands only after the
+        # trio has asserted everything. Each gate keys off the event
+        # carrying ITS OWN phrase's delivery tag (kit.deliver_tags over
+        # this list), so reordering cannot cross-wire the assertions.
+        phrases_b = [f"click {FILE_A}", f"click {FILE_B_FOLD}",
+                     f"click {FILE_B}"]
         tags_b = kit.deliver_tags(phrases_b)
         events2 = ctx.inject(phrases_b)
         click_rows: dict[str, dict] = {}
         missing = []
-        for label, tag in (("click_b", tags_b[0]), ("click_a", tags_b[1]),
-                           ("click_fold", tags_b[2])):
+        for label, tag in (("click_a", tags_b[0]),
+                           ("click_fold", tags_b[1]),
+                           ("click_b", tags_b[2])):
             ae = kit.event_for(events2, tag, "atspi")
             de = kit.event_for(events2, tag, "deliver")
             if ae is None:
@@ -641,6 +905,22 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
                              f"{click_rows[label].get('candidates')}) — "
                              "rung-5 near-sibling effect, still refused")
 
+        # Pass B is NOT opener-free (live run 204312: click-b's FIRED
+        # selection + Return mapped a Kate window late). The polled
+        # cleanup closes it and re-focuses Dolphin before the shot and
+        # the open leg — selected.png must see the file list, and the
+        # open leg must resolve against the Dolphin tree, not Kate's.
+        clean_b = _clean_opener(ctx, "pass B")
+        metrics["opener_cleanup_passB"] = {
+            "closed": clean_b["closed"], "survivors": clean_b["survivors"]}
+        check("opener-cleanup-passB",
+              not clean_b["survivors"] and clean_b["focused"],
+              f"after pass B: opener survivors {clean_b['survivors']!r}, "
+              f"active window {clean_b['active']!r} — click-b's Return "
+              "opens the default app ASYNC (run 204312); selected.png "
+              "and the whole open leg below need a clean, "
+              "Dolphin-focused desktop")
+
         # Vision artifact after the click leg: tab B active, file-b-001
         # selected, no file-a row selected anywhere (probes.screenshot:
         # grim first, spectacle -b -n -o fallback, non-empty verified).
@@ -655,57 +935,133 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
 
         _shot("selected.png")
 
-        # -- 9. TAB SWITCH leg: click the tab, then its own file ---------
-        # The gate follows the user: firing the page tab switches the
-        # window, the next walk pools tab A, file-a-001 fires, and KWin
-        # agrees the title moved. close_all (every scenario's first
-        # call) is the teardown — a crashed leg leaks no switched tab.
-        phrases_c = [f"click {A_BASE}", f"click {FILE_A}"]
-        tags_c = kit.deliver_tags(phrases_c)
-        events3 = ctx.inject(phrases_c)
-        ae_sw = kit.event_for(events3, tags_c[0], "atspi")
-        de_sw = kit.event_for(events3, tags_c[0], "deliver")
-        ae_ca = kit.event_for(events3, tags_c[1], "atspi")
-        de_ca = kit.event_for(events3, tags_c[1], "deliver")
-        if ae_sw is None or ae_ca is None:
-            ctx.fail("a8/atspi-events-switch: the tab-switch capture "
-                     "lost an atspi event — the chain is unmeasurable")
+        # -- 8b. VS-25.1 SINGLE-SELECTION OPEN leg (tab B still active) --
+        # The owner's gate: a fresh click always lands on exactly ONE
+        # selection (clear-then-select), and the Return lane opens only
+        # when that is CERTAIN. TWO injects: X1 clicks file-b-002 (its
+        # count==1 reading is the clear-before-select proof against pass
+        # B's selection of file-b-001), X2 clicks file-b-003 (its
+        # count==1 is the owner gate ACROSS the clicks — 002 cleared).
+        # TWO because the Return opens the file with the desktop's real
+        # handler — Kate live-measured, xdg defaults do not take for a
+        # fresh same-session set — and the editor steals the focused
+        # identity: a click from X1's inject after the Return would walk
+        # Kate's tree. So each click is one inject, each followed by
+        # owner-style cleanup: close every window that appeared since
+        # the recorded pre-click list (fallback kill), re-focus Dolphin.
+        # openfiles.png lands after X2's cleanup: ONLY file-b-003.txt
+        # selected, no editor over the list.
+        def _open_click(label: str, phrase: str) -> bool:
+            """One opening click + gates, then the polled opener
+            cleanup (_clean_opener: close every late-mapping opener
+            window, pkill the blunt process, re-focus Dolphin). False =
+            the capture lost the event (caller finishes 1); gate
+            failures themselves ride on check() like every other leg."""
+            evs = ctx.inject([phrase])
+            tag = kit.deliver_tags([phrase])[0]
+            ae_o = kit.event_for(evs, tag, "atspi")
+            de_o = kit.event_for(evs, tag, "deliver")
+            if ae_o is None:
+                ctx.fail(f"a8/atspi-event-{label}: the opening-click "
+                         f"capture lost {phrase!r} (g={tag}) — the open "
+                         "gates are unmeasurable")
+                return False
+            row = {"phrase": phrase,
+                   "verdict": str(ae_o.get("verdict") or ""),
+                   "selection_count": ae_o.get("selection_count"),
+                   "key": ae_o.get("key"),
+                   "open_note": ae_o.get("open_note"),
+                   "deliver_error": bool(de_o and de_o.get("error"))}
+            metrics[label] = row
+            fired = check(f"{label}-fires",
+                          row["verdict"] == "FIRED"
+                          and not row["deliver_error"],
+                          f"{label} ({phrase!r}) verdict "
+                          f"{row['verdict']!r}, deliver error="
+                          f"{row['deliver_error']} — recorded: "
+                          f"{kit.truncate(row)}")
+            if fired and _open_fields_ok(check, label, ae_o):
+                check(f"single-selection-{label}",
+                      ae_o.get("selection_count") == 1,
+                      f"selection_count reads "
+                      f"{ae_o.get('selection_count')!r} after "
+                      f"{phrase!r} — the owner gate: the lane clears the "
+                      "parent selection before selecting, so every "
+                      "fresh click lands on exactly one item (X1 proves "
+                      "it against pass B's selection, X2 across the "
+                      "clicks; null = the count was unreadable, which "
+                      "also blocks the key)")
+                _open_key_note(check, label, ae_o)
+            # The Return opened the file with the desktop's default app
+            # (Kate on the live guest) — and mapped it 1-3 s LATE (run
+            # 204312), so the cleanup POLLS for opener-titled windows
+            # instead of diffing window snapshots, then re-focuses
+            # Dolphin: the next inject must resolve against the
+            # Dolphin tree, never Kate's.
+            clean = _clean_opener(ctx, label)
+            metrics[f"{label}_spawned_windows"] = clean["closed"]
+            check(f"{label}-windows-closed",
+                  not clean["survivors"] and clean["focused"],
+                  f"{label}: opener windows closed={clean['closed']!r}, "
+                  f"survivors={clean['survivors']!r}, active="
+                  f"{clean['active']!r} — a surviving opener (or focus "
+                  "left on it) makes the next click and the openfiles "
+                  "shot measure Kate, not the file list")
+            return True
+
+        if not _open_click("click_b2", f"click {FILE_B_2}"):
             return finish(1)
-        sw_row = {"phrase": phrases_c[0],
+        if not _open_click("click_b3", f"click {FILE_B_3}"):
+            return finish(1)
+        _shot("openfiles.png")
+
+        # -- 9. TAB SWITCH leg: tab click + title FIRST, then the file --
+        # The gate follows the user: firing the page tab switches the
+        # window and KWin agrees the title moved; only THEN the file
+        # click runs in the switched-to tab. REORDERED after live run
+        # 204312: the old ONE-inject order clicked the file before the
+        # title poll, its Return mapped Kate, and title-follows-tab read
+        # 'file-a-001.txt — Kate'. A page-tab click fires no key lane
+        # (not a list row) so nothing opens between the switch and the
+        # title; the file click gets its own inject + polled opener
+        # cleanup, and switched.png sees file-a-001 selected, Dolphin
+        # active, no Kate. close_all (every scenario's first call) is
+        # the teardown — a crashed leg leaks no switched tab.
+        phrases_sw = [f"click {A_BASE}"]
+        tags_sw = kit.deliver_tags(phrases_sw)
+        events_sw = ctx.inject(phrases_sw)
+        ae_sw = kit.event_for(events_sw, tags_sw[0], "atspi")
+        de_sw = kit.event_for(events_sw, tags_sw[0], "deliver")
+        if ae_sw is None:
+            ctx.fail("a8/atspi-event-switch: the tab-click capture lost "
+                     "its atspi event — the chain is unmeasurable")
+            return finish(1)
+        sw_row = {"phrase": phrases_sw[0],
                   "verdict": str(ae_sw.get("verdict") or ""),
                   "error": kit.truncate(ae_sw.get("detail")
                                         or (de_sw or {}).get("error") or ""),
                   "deliver_error": bool(de_sw and de_sw.get("error"))}
-        ca_row = {"phrase": phrases_c[1],
-                  "verdict": str(ae_ca.get("verdict") or ""),
-                  "error": kit.truncate(ae_ca.get("detail")
-                                        or (de_ca or {}).get("error") or ""),
-                  "deliver_error": bool(de_ca and de_ca.get("error"))}
-        header_ca, pool_ca, _ = kit.sidecar(art, "inject-3", ae_ca)
-        if header_ca is not None:
-            ca_row["file_a_rows_in_pool"] = _count_prefix(pool_ca or [],
-                                                          A_PREFIX)
-        header_sw, _, _ = kit.sidecar(art, "inject-3", ae_sw)
+        # Runner dirs are inject-<call number>: 1 listing (pass A), 2
+        # click trio (pass B), 3 open click X1 (file-b-002), 4 open click
+        # X2 (file-b-003), 5 this tab click, 6 the post-switch file
+        # click, 7 folder (9b). (8b's open clicks and this split shifted
+        # these from inject-3.)
+        header_sw, _, _ = kit.sidecar(art, "inject-5", ae_sw)
         if header_sw is not None:
             sw_row["lane"] = str(header_sw.get("action") or "")
         metrics["tab_switch"] = sw_row
-        metrics["click_a_after_switch"] = ca_row
         check("tab-switch-fires",
               sw_row["verdict"] == "FIRED" and not sw_row["deliver_error"],
               f"clicking the page tab {A_BASE!r} read "
               f"{sw_row['verdict']!r} (deliver error="
               f"{sw_row['deliver_error']}) — the Selection lane must "
               "switch tabs")
-        check("hidden-name-fires-after-switch",
-              ca_row["verdict"] == "FIRED" and not ca_row["deliver_error"],
-              f"after the switch, click {FILE_A!r} read "
-              f"{ca_row['verdict']!r} — the gate must follow the user: "
-              "the former hidden tab is now the selected one and its "
-              "names fire")
 
-        # Title truth (pinned env, kdotool getactivewindow getwindowname
-        # — probes.active_window). Poll briefly: the switch landed via
-        # D-Bus and KWin's caption follows within the inject pacing.
+        # Title truth BEFORE any file click (pinned env, kdotool
+        # getactivewindow getwindowname — probes.active_window). The
+        # switch landed via D-Bus; KWin's caption follows within the
+        # poll. Nothing can open a window in this window of time — the
+        # page tab gets no Return.
         title_now = ""
         for _ in range(8):
             try:
@@ -719,7 +1075,119 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         check("title-follows-tab", A_BASE in title_now,
               f"the active window title reads {title_now!r} after "
               f"switching tabs — it must name {A_BASE!r}")
+
+        phrases_ca = [f"click {FILE_A}"]
+        tags_ca = kit.deliver_tags(phrases_ca)
+        events_ca = ctx.inject(phrases_ca)
+        ae_ca = kit.event_for(events_ca, tags_ca[0], "atspi")
+        de_ca = kit.event_for(events_ca, tags_ca[0], "deliver")
+        if ae_ca is None:
+            ctx.fail("a8/atspi-event-click-a: the post-switch file-click "
+                     "capture lost its atspi event — the chain is "
+                     "unmeasurable")
+            return finish(1)
+        ca_row = {"phrase": phrases_ca[0],
+                  "verdict": str(ae_ca.get("verdict") or ""),
+                  "error": kit.truncate(ae_ca.get("detail")
+                                        or (de_ca or {}).get("error") or ""),
+                  "deliver_error": bool(de_ca and de_ca.get("error"))}
+        header_ca, pool_ca, _ = kit.sidecar(art, "inject-6", ae_ca)
+        if header_ca is not None:
+            ca_row["file_a_rows_in_pool"] = _count_prefix(pool_ca or [],
+                                                          A_PREFIX)
+        metrics["click_a_after_switch"] = ca_row
+        check("hidden-name-fires-after-switch",
+              ca_row["verdict"] == "FIRED" and not ca_row["deliver_error"],
+              f"after the switch, click {FILE_A!r} read "
+              f"{ca_row['verdict']!r} — the gate must follow the user: "
+              "the former hidden tab is now the selected one and its "
+              "names fire")
+        clean_sw = _clean_opener(ctx, "switch file click")
+        metrics["opener_cleanup_switch"] = {
+            "closed": clean_sw["closed"], "survivors": clean_sw["survivors"]}
+        check("opener-cleanup-switch",
+              not clean_sw["survivors"] and clean_sw["focused"],
+              f"after the post-switch file click: opener survivors "
+              f"{clean_sw['survivors']!r}, active window "
+              f"{clean_sw['active']!r} — the Return opened the default "
+              "app async (run 204312 stole the title check here once); "
+              "switched.png below needs file-a-001 selected under a "
+              "focused Dolphin")
         _shot("switched.png")
+
+        # -- 9b. VS-25.1 OPEN-FOLDER leg, LAST (tab A is now active) -----
+        # LAST on purpose: the navigation renames the window title, so
+        # it runs after every title assertion that expects the tab
+        # names. The fixture folder lives in BOTH dirs; with tab A the
+        # walked tab its row fires through the same list lane, and with
+        # a certain single selection the lane presses Return — on a
+        # folder that NAVIGATES the tab, and the active title is the
+        # proof. The leg opens with an opener cleanup (fact 2/3: pass
+        # B's, X1's, X2's and the switch file click's Returns may each
+        # have mapped a late Kate): _clean_opener closes every opener-
+        # titled window and re-focuses Dolphin, so the leg's baseline is
+        # a no-opener desktop; then the click, then the title poll.
+        clean_f = _clean_opener(ctx, "folder leg")
+        metrics["folder_leg_opener_cleanup"] = {
+            "closed": clean_f["closed"], "survivors": clean_f["survivors"]}
+        check("folder-leg-extra-windows-closed",
+              not clean_f["survivors"] and clean_f["focused"],
+              f"at the folder leg's start: opener survivors "
+              f"{clean_f['survivors']!r}, active window "
+              f"{clean_f['active']!r} — a surviving opener (or focus "
+              "left on it) means the folder click and openfolder.png "
+              "below land in / measure the wrong window")
+        phrases_f = [f"click {SUB_BASE}"]
+        tags_f = kit.deliver_tags(phrases_f)
+        events_f = ctx.inject(phrases_f)
+        ae_f = kit.event_for(events_f, tags_f[0], "atspi")
+        de_f = kit.event_for(events_f, tags_f[0], "deliver")
+        if ae_f is None:
+            ctx.fail("a8/atspi-event-folder: the open-folder capture "
+                     "wrote no atspi event — the leg is unmeasurable")
+            return finish(1)
+        folder_row = {
+            "phrase": phrases_f[0],
+            "verdict": str(ae_f.get("verdict") or ""),
+            "selection_count": ae_f.get("selection_count"),
+            "key": ae_f.get("key"),
+            "open_note": ae_f.get("open_note"),
+            "deliver_error": bool(de_f and de_f.get("error"))}
+        metrics["folder_open"] = folder_row
+        fired_f = check("folder-click-fires",
+                        folder_row["verdict"] == "FIRED"
+                        and not folder_row["deliver_error"],
+                        f"clicking the folder row read "
+                        f"{folder_row['verdict']!r} (deliver error="
+                        f"{folder_row['deliver_error']}) — recorded: "
+                        f"{kit.truncate(folder_row)}")
+        if fired_f and _open_fields_ok(check, "folder", ae_f):
+            check("single-selection-folder",
+                  ae_f.get("selection_count") == 1,
+                  f"selection_count reads "
+                  f"{ae_f.get('selection_count')!r} after the folder "
+                  "click — the owner gate: exactly one item must be "
+                  "certain before the key lane may press Return")
+            _open_key_note(check, "folder", ae_f)
+        # The navigation proof (same pinned kdotool probe as the switch
+        # leg): the active title follows the tab into e2e-sub-open. The
+        # 8 s poll absorbs the D-Bus + KWin caption lag; a null key with
+        # a skip reason above reads as an honest title failure here.
+        title_nav = ""
+        for _ in range(8):
+            try:
+                title_nav = ctx.probes.active_window(ctx.g)
+            except ctx.probes.ProbeError as e:
+                title_nav = f"<probe error: {e}>"
+            if SUB_BASE in title_nav:
+                break
+            time.sleep(1)
+        metrics["title_after_folder_open"] = title_nav
+        check("title-follows-folder", SUB_BASE in title_nav,
+              f"the active window title reads {title_nav!r} after the "
+              f"folder click — the Return lane must NAVIGATE the tab "
+              f"into {SUB_BASE!r} (event: {kit.truncate(folder_row)})")
+        _shot("openfolder.png")
 
         # -- bug-signature reading (recorded; the gate above enforces) ---
         repro = a_in_pool > 0
@@ -744,3 +1212,7 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         ctx.fail("a8/raised: scenario crashed:\n"
                  + traceback.format_exc()[-1200:])
         return finish(1)
+    finally:
+        # (e): early exits still land here — close every Dolphin window
+        # (main + spawned alike). Logging only, never flips the verdict.
+        _teardown(ctx)

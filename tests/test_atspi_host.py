@@ -246,7 +246,9 @@ def t_selection_over_the_wire():
     """VS-25 increment 1: a named file row with no Action interface is
     activated inside the helper through its list's own Selection interface,
     and the wire answer carries the pseudo-action name and the index it
-    selected — the same judgement as the in-process hub, one fired thing."""
+    selected — the same judgement as the in-process hub, one fired thing.
+    Increment 2 (VS-25.1): the `selection-count` op reads that list's
+    nSelectedChildren back over the same pipe, int or honest null."""
     real = pyatspi.Registry.getDesktop
     pyatspi.Registry.getDesktop = lambda index=0: pyatspi.DOLPHIN_DESKTOP
     try:
@@ -264,6 +266,33 @@ def t_selection_over_the_wire():
         check("the wire form of the selection activation is the documented one",
               answer["ok"] is True and answer["action"] == "Selection"
               and answer["index"] == 1)
+
+        # VS-25.1: the selection-count readback crosses the same pipe,
+        # as an int or an honest null — the Return gate's only evidence.
+        check("the client reads the parent list's count over the pipe",
+              hub.selection_state(row) == 1)
+        wire_req = factory.procs[0].requests[-1]
+        check("the request is the pinned op, addressed by node id",
+              wire_req["op"] == "selection-count"
+              and wire_req["node"] == row.node)
+        check("the Server answers the stored node's parent, int-shaped",
+              factory.procs[0].server.handle(
+                  {"op": "selection-count", "node": row.node})
+              == {"ok": True, "count": 1})
+        saved_sel = pyatspi.FILE_VIEW.selected
+        pyatspi.FILE_VIEW.selected = None   # the list stops answering
+        try:
+            check("an unreadable parent crosses as null — never a guessed 1",
+                  hub.selection_state(row) is None
+                  and factory.procs[0].server.handle(
+                      {"op": "selection-count", "node": row.node})["count"]
+                  is None)
+        finally:
+            pyatspi.FILE_VIEW.selected = saved_sel
+        check("a stale node id is refused on the new op too",
+              factory.procs[0].server.handle(
+                  {"op": "selection-count", "node": 9999})["error"]
+              == "unknown node id")
     finally:
         pyatspi.Registry.getDesktop = real
         pyatspi.SELECT_LOG.clear()

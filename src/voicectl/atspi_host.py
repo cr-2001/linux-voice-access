@@ -28,6 +28,9 @@ land in the daemon's journal rather than in the protocol.
       -> {"id":4,"ok":false,"error":"DestructiveActionError:Delete dialog","detail":"..."}
     {"id":5,"op":"focus","node":7}
       -> {"id":5,"ok":true,"focused":true}
+    {"id":6,"op":"selection-count","node":7}
+      -> {"id":6,"ok":true,"count":1}
+      -> {"id":6,"ok":true,"count":null}
 
 An activation answers either with the Action it fired — `action` its name,
 `index` the index `doAction` received — or, for a named row with no Action
@@ -35,6 +38,12 @@ interface of a selectable role (VS-25 increment 1), with the pseudo-action
 "Selection" and `index` the child index the parent list's
 `Selection.selectChild` received. Refusals and failures keep the same
 `{"ok":false,"error":...,"detail":...}` shape in both lanes.
+
+`selection-count` answers with `count`: how many children the stored node's
+direct parent reports selected (VS-25.1 readback, nSelectedChildren) — an
+int, or null when the read is impossible (no parent, no Selection interface,
+a raising read). null is never a guessed 1: it is what blocks the client's
+Return-to-open.
 
 Node handles cannot cross a process boundary, so `interactive` hands back the
 same dicts `atspi.dump_line()` writes for the debug dump plus a small integer
@@ -103,13 +112,17 @@ class Server:
             return {"ok": True}
         if op == "interactive":
             return self._interactive(req)
-        if op in ("activate", "focus"):
+        if op in ("activate", "focus", "selection-count"):
             node = self.refs.get(_as_int(req.get("node")))
             if node is None:
                 return {"ok": False, "error": "unknown node id",
                         "detail": "the helper was restarted or re-walked since"}
             if op == "focus":
                 return {"ok": True, "focused": bool(self.hub().focus(node))}
+            if op == "selection-count":
+                # The stored node's parent list is read here, where the live
+                # handles are (VS-25.1); an unreadable count crosses as null.
+                return {"ok": True, "count": self.hub().selection_state(node)}
             return self._activate(node, req.get("verb"))
         return {"ok": False, "error": f"unknown op {op!r}"}
 

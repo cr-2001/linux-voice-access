@@ -17,7 +17,9 @@ display, a bus or a native library; the shipped map is loaded as-is.
      wake-poke, action choice (case-insensitive verbs, the toolkit
      preference, dangerous actions skipped), the destructive blocklist, the
      selection lane (VS-25 increment 1: an actionless named row is selected
-     through its list, everything else refuses loudly), focus, the IsEnabled
+     through its list, everything else refuses loudly; increment 2: the
+     select is preceded by a clear, and the parent list's count reads back
+     through the hub as an int or an honest null), focus, the IsEnabled
      write, and the [atspi] config validation;
   4. executors: what each of the three sub-commands reports — one match
      fires, anything else raises so deliver stays loud-and-consumed;
@@ -129,6 +131,9 @@ class FakeBackend:
         self.attr_reads = 0      # how often a walk asked for GetAttributes
         #: every select_via_parent that landed, as (element name, index)
         self.selects: list[tuple[str, int]] = []
+        #: the selection lane's steps in the ORDER they reached the backend
+        #: (VS-25.1): ("clear", parent label) before ("select", row, index)
+        self.sel_ops: list[tuple] = []
 
     def desktop(self):
         return self.root
@@ -201,15 +206,36 @@ class FakeBackend:
                 return i
         return None
 
+    def parent(self, n):
+        """The backend's direct-parent accessor, as the real ones answer it
+        (VS-25.1: the hub's readback reaches the parent THROUGH the
+        backend, never through the node's own attributes)."""
+        return n.parent
+
+    def selection_state(self, parent):
+        """The readback the two real backends answer with (VS-25.1): how
+        many children this node reports selected — an int (0 and several
+        are honest answers), None when the node is None or exposes no
+        Selection interface at all."""
+        if parent is None or parent.selected_children is None:
+            return None
+        return len(parent.selected_children)
+
     def select_via_parent(self, n):
-        """Mirror of PyAtspiBackend.select_via_parent: locate `n`, move the
-        parent's Selection onto it, record the landing, return the index —
-        None when the lane does not exist."""
+        """Mirror of PyAtspiBackend.select_via_parent: locate `n`, CLEAR
+        the parent's selection (VS-25.1: selectChild ADDs, so clear-then-
+        select is the shape that makes the click the only selection), move
+        it onto `n`, record the landing, return the index — None when the
+        lane does not exist. `sel_ops` records the two steps in the order
+        they landed, so a test can pin the ORDER, not just the outcome."""
         index = self.parent_child_index(n)
         if index is None:
             return None
         parent = n.parent
+        parent.selected_children.clear()
+        self.sel_ops.append(("clear", parent.name or parent.role))
         parent.selected_children.append(parent.children[index])
+        self.sel_ops.append(("select", n.name, index))
         self.selects.append((n.name, index))
         return index
 
@@ -1146,7 +1172,10 @@ def t_blocklist():
 def t_selection_click():
     """VS-25 increment 1: `click <name>` on a named row that exposes no
     Action at all moves the parent list's Selection — reported by that one
-    fired lane's name — and every other outcome stays a loud refusal."""
+    fired lane's name — and every other outcome stays a loud refusal.
+    Increment 2 (VS-25.1): each such select is preceded by a CLEAR (the
+    order is recorded), and the hub reads the parent's selected-count back
+    as an int or None — the evidence the Return gate runs on."""
     plain = Node("report.pdf", "list item")
     presser = Node("photo.jpg", "list item", ("Press",))
     danger = Node("Delete forever", "list item")
@@ -1195,6 +1224,38 @@ def t_selection_click():
     msg = raises_msg(RuntimeError, act, offrole)
     check("a selectable parent does NOT widen selection to unlisted roles",
           msg is not None and be.selects == selected_so_far)
+
+    # VS-25.1: the click CLEARS before it selects — selectChild adds, so
+    # without the clear two consecutive clicks would leave the list with
+    # two selections and the Return gate would have nothing to stand on.
+    plain_b = Node("photo copy.jpg", "list item")   # another row, same list
+    lst.children.append(plain_b)                    # (parent backref set by
+    plain_b.parent = lst                            #  Node.__init__ only)
+    act(plain_b)
+    check("clear precedes select, on every click, in that order",
+          be.sel_ops == [("clear", "files"), ("select", "report.pdf", 0),
+                         ("clear", "page tab list"),
+                         ("select", "Page Two", 0),
+                         ("clear", "files"), ("select", "photo copy.jpg", 3)])
+    check("the second click REPLACES the selection, never accumulates",
+          lst.selected_children == [plain_b]
+          and strip.selected_children == [tab])
+    node_b = atspi.UINode(plain_b.name, plain_b.role, (), "p", plain_b)
+    check("the hub reads the parent list's count back (one selected)",
+          h.selection_state(node_b) == 1)
+    lst.selected_children.append(plain)
+    check("two selected is reported as two — the count is not clamped",
+          h.selection_state(node_b) == 2)
+    lst.selected_children.remove(plain)
+    check("a node whose parent has no Selection interface reads None",
+          h.selection_state(atspi.UINode("Undo", "push button", (), "p",
+                                         button)) is None)
+    check("a node with no parent at all reads None, never a guess",
+          h.selection_state(atspi.UINode("gone", "list item", (), "p",
+                                         orphan)) is None)
+    check("no live node is None too",
+          h.selection_state(atspi.UINode("gone", "list item", (), "p",
+                                         None)) is None)
 
 
 def t_focus():
@@ -1339,7 +1400,8 @@ class FakeHub:
     """The hub surface executors uses, with the answers a test wants."""
 
     def __init__(self, nodes=(), reason="", aliases=None, fire_result="Press",
-                 focus_ok=True, described=([], 0)):
+                 focus_ok=True, described=([], 0), sel_result=None):
+        self.sel_result = sel_result
         self.nodes = list(nodes)
         self.reason = reason
         self.aliases = aliases or {}
@@ -1371,6 +1433,9 @@ class FakeHub:
     def focus(self, node):
         self.focused.append(node.name)
         return self.focus_ok
+
+    def selection_state(self, node):
+        return self.sel_result
 
     def describe(self, nodes, limit=15):
         return self.described
@@ -1812,6 +1877,44 @@ def t_debug_capture():
               and (s2 / ev2[0]["file"]).is_file()
               and "RuntimeError" in json.loads(
                   (s2 / ev2[0]["file"]).read_text().splitlines()[0])["error"])
+
+        # VS-25.1: the open lane rides the REAL DebugLog contract (the live
+        # a8 run crashed the capture on unlisted fields — an event answer
+        # must survive dbg.event's contract check, not just the trace dict).
+        kb_sent: list[str] = []
+        kb = types.SimpleNamespace(send=kb_sent.append)
+        row_hub = FakeHub(nodes=[ui("photo.jpg", "list item", (), "list")],
+                          fire_result="Selection", sel_result=1)
+        dbg5 = daemon.DebugLog(root=tmp, enabled=True)
+        sid5 = dbg5.open_session("toggle", True, {})
+        errs = io.StringIO()
+        with contextlib.redirect_stderr(errs):
+            for g, deliver in ((6, daemon.make_deliver(
+                    DELIVER_MAP, 750, "ctrl+v", {}, dbg5, keyboard=kb)),
+                    (7, daemon.make_deliver(
+                        DELIVER_MAP, 750, "ctrl+v", {}, dbg5))):
+                dbg5.context = {"sid": sid5, "g": g}
+                with Seams(row_hub, real_run=True):
+                    deliver("click photo.jpg")
+            dbg5.context = {"sid": sid5, "g": 8}
+            with Seams(hub, real_run=True):
+                daemon.make_deliver(DELIVER_MAP, 750, "ctrl+v", {},
+                                    dbg5)("click new tab")
+        dbg5.context = {}
+        dbg5.close_session()
+        s5 = sorted(d for d in tmp.iterdir() if d.is_dir())[-1]
+        ev5 = {e["g"]: e for e in (json.loads(x) for x in
+                                   (s5 / "events.jsonl").read_text()
+                                   .splitlines() if x.strip())
+               if e["ev"] == "atspi"}
+        check("the opened row's event answers with count, key and null note",
+              ev5[6]["selection_count"] == 1 and ev5[6]["key"] == "Return"
+              and ev5[6]["open_note"] is None and kb_sent == ["Return"])
+        check("the keyboard-less click says exactly why it did not open",
+              ev5[7]["selection_count"] == 1 and ev5[7]["key"] is None
+              and ev5[7]["open_note"] == "no keyboard")
+        check("a click outside the open lane carries none of its fields",
+              not {"selection_count", "key", "open_note"} & set(ev5[8]))
 
         # Debug off: the same utterance runs and leaves no file anywhere.
         dbg3 = daemon.DebugLog(root=quiet, enabled=False)
@@ -2751,6 +2854,61 @@ def t_backend_selection():
         check("a raising read is no answer either",
               be.selected_child_index(types.SimpleNamespace(
                   querySelection=dying)) is None)
+
+        # --- VS-25.1 through the fakepkg pyatspi stand-in: the REAL
+        # member names (nSelectedChildren, clearSelection, selectChild,
+        # get_parent) reached through PyAtspiBackend itself. Loaded from
+        # its file because this leg's outer fixture parks a state-constant
+        # stub under the name "pyatspi" in sys.modules.
+        import importlib.util
+        fakepy = (Path(__file__).resolve().parents[0] / "fakepkg"
+                  / "pyatspi.py")
+        spec = importlib.util.spec_from_file_location("_fake_pyatspi",
+                                                      fakepy)
+        fp = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fp)
+        pbe = atspi.PyAtspiBackend(fp)
+        check("selection_state counts nSelectedChildren through the "
+              "fake pyatspi Selection interface",
+              pbe.selection_state(fp.FILE_VIEW) == 0)
+        fp.FILE_VIEW.selected.append(fp.ROW_PHOTO)
+        fp.FILE_VIEW.selected.append(fp.ROW_NOTES)
+        check("two selected reads two (0 and several are honest answers)",
+              pbe.selection_state(fp.FILE_VIEW) == 2)
+        fp.FILE_VIEW.selected.clear()
+        fp.FILE_VIEW.selected.append(fp.ROW_PHOTO)
+        idx = pbe.select_via_parent(fp.ROW_NOTES)
+        check("clearSelection precedes selectChild on the real member "
+              "names: the standing selection is replaced, not added to",
+              idx == 1 and fp.FILE_VIEW.selected == [fp.ROW_NOTES]
+              and fp.SELECT_LOG == [("notes.txt", 1)])
+        check("the readback after that clear-then-select is exactly 1",
+              pbe.selection_state(fp.FILE_VIEW) == 1)
+        check("no Selection interface (querySelection raises) is None",
+              pbe.selection_state(fp.BAR) is None)
+        check("a raising count is None, never a guess",
+              pbe.selection_state(types.SimpleNamespace(
+                  querySelection=dying)) is None)
+
+        landed = []
+
+        class SelRaiseClear:
+            nSelectedChildren = 0
+
+            def clearSelection(self):
+                raise RuntimeError("D-Bus timeout")
+
+            def selectChild(self, i):
+                landed.append(i)
+                return True
+        rsel = SelRaiseClear()
+        rrow = types.SimpleNamespace(
+            getParent=lambda: types.SimpleNamespace(
+                querySelection=lambda: rsel, childCount=1,
+                getChildAtIndex=lambda i: rrow))
+        check("a raise in clearSelection does not abort the select — "
+              "it only means 'could not clear'",
+              pbe.select_via_parent(rrow) == 0 and landed == [0])
     finally:
         if saved is None:
             del sys.modules["pyatspi"]
@@ -2800,6 +2958,43 @@ def t_backend_selection():
         check("a null Selection interface is no signal",
               gb.selected_child_index(types.SimpleNamespace(
                   get_selection_iface=lambda: None)) is None)
+
+        # --- VS-25.1 on the gi side: count readback + clear-then-select
+        # (gi member `clear_selection`, camel-first lookup like the select).
+        check("GiBackend.selection_state counts the gi surface",
+              gb.selection_state(types.SimpleNamespace(
+                  get_selection_iface=lambda: GiSel([tab0, tab1]))) == 2)
+        check("gi selection_state: None node, null iface or raising read "
+              "are all None — never a guess",
+              gb.selection_state(None) is None
+              and gb.selection_state(types.SimpleNamespace(
+                  get_selection_iface=lambda: None)) is None
+              and gb.selection_state(types.SimpleNamespace(
+                  get_selection_iface=lambda: Dying())) is None)
+        ops = []
+        grow = types.SimpleNamespace(
+            get_parent=lambda: types.SimpleNamespace(
+                get_selection_iface=lambda: types.SimpleNamespace(
+                    clear_selection=lambda: ops.append("clear"),
+                    select_child=lambda i: ops.append(f"select:{i}")),
+                get_child_count=lambda: 1,
+                get_child_at_index=lambda i: grow))
+        check("GiBackend clears before selecting (gi clear_selection)",
+              gb.select_via_parent(grow) == 0
+              and ops == ["clear", "select:0"])
+
+        def raise_clear():
+            raise RuntimeError("D-Bus timeout")
+        grow2 = types.SimpleNamespace(
+            get_parent=lambda: types.SimpleNamespace(
+                get_selection_iface=lambda: types.SimpleNamespace(
+                    clear_selection=raise_clear,
+                    select_child=lambda i: ops.append(f"select2:{i}")),
+                get_child_count=lambda: 1,
+                get_child_at_index=lambda i: grow2))
+        check("a raising gi clear does not abort the select",
+              gb.select_via_parent(grow2) == 0
+              and ops[-1] == "select2:0")
     finally:
         for k, v in saved.items():
             if v is None:

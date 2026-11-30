@@ -1,6 +1,6 @@
 #!/usr/bin/env python
-"""tests/test_executors.py — keys/kde/launch/move_window executors,
-headless proof.
+"""tests/test_executors.py — keys/kde/launch/move_window executors and the
+atspi click policy (VS-25.1 Return-to-open), headless proof.
 
 Executors are the tail of the router pipeline (DESIGN.md pipeline 7). The
 runner/finder seams let this test prove exact argv, per-app target overrides,
@@ -9,7 +9,9 @@ execing anything, and without any binary present.
 """
 from __future__ import annotations
 
+import contextlib
 import importlib
+import io
 import os
 import sys
 import types
@@ -18,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import voicectl.executors as ex
+from voicectl import atspi
 
 FAILS: list[str] = []
 
@@ -448,9 +451,156 @@ def t_move_window():
           _queries_after(ex.available, "move_window") == ["kdotool"])
 
 
+# --- 11. the atspi selection click and its gated Return (VS-25.1) --------------
+
+class PolicyHub:
+    """The hub surface the open lane uses: activate answers with the
+    Selection pseudo-action (or the blocklist raises), selection_state
+    answers the count readback, focus answers the focus gate — and every
+    call is recorded, so a check can pin what was NEVER called."""
+
+    def __init__(self, node, count=1, focus_ok=True, fire="Selection"):
+        self.node = node
+        self.reason = ""
+        self.aliases = {}
+        self.count = count
+        self.focus_ok = focus_ok
+        self.fire = fire
+        self.activated: list[str] = []
+        self.count_calls: list[str] = []
+        self.focus_calls: list[str] = []
+
+    def interactive(self, app_name, trace=None, active_title=None):
+        return [self.node]
+
+    def activate(self, node, verb=None):
+        if self.fire == "refuse":
+            raise atspi.DestructiveActionError(node.name, "action 'Delete'")
+        self.activated.append(node.name)
+        return self.fire
+
+    def selection_state(self, node):
+        self.count_calls.append(node.name)
+        return self.count
+
+    def focus(self, node):
+        self.focus_calls.append(node.name)
+        return self.focus_ok
+
+
+class BreakingKeyboard:
+    """A keyboard whose press raises — the lane must report it, not die."""
+
+    def send(self, target):
+        raise RuntimeError("device destroyed")
+
+
+def open_lane(count=1, focus_ok=True, keyboard=True, fire="Selection",
+              role="list item", name="photo.jpg"):
+    """One `click <name>` through the REAL executor onto a hub with the
+    given open-lane answers; (exception or None, stderr, trace, hub, kb).
+    keyboard=True wires a FakeKeyboard, False passes keyboard=None (the
+    xdotool delivery backend), anything else is the object handed to run."""
+    node = atspi.UINode(name, role, (), "layered pane", object())
+    hub = PolicyHub(node, count=count, focus_ok=focus_ok, fire=fire)
+    kb = FakeKeyboard() if keyboard is True else (None if keyboard is False
+                                                  else keyboard)
+    trace: dict = {}
+    err = io.StringIO()
+    exc = None
+    with contextlib.redirect_stderr(err):
+        try:
+            ex.run(Cmd("atspi", "click"), "dolphin", hub=hub, arg=name,
+                   trace=trace, keyboard=kb)
+        except Exception as e:
+            exc = e
+    return exc, err.getvalue(), trace, hub, kb
+
+
+def t_atspi_open_policy():
+    """VS-25.1 (owner ruling: the Return lane "will not fire unless you're
+    certain that only one item is selected"): a selection click on a LIST
+    ROW presses Return only on count == 1 + a focusable row + a wired
+    keyboard; every other case skips with its reason on the line and in
+    the trace, and the blocklist still refuses before any of it."""
+    exc, log, tr, hub, kb = open_lane()
+    check("count 1 + focusable + keyboard: Return pressed exactly once",
+          exc is None and kb.sent == ["Return"]
+          and hub.focus_calls == ["photo.jpg"])
+    check("the clicked line extends with the opening",
+          "clicked 'photo.jpg' (list item) via Selection [layered pane]; "
+          "opened with Return" in log)
+    check("the trace records the firing: count, key, no note, FIRED",
+          tr["selection_count"] == 1 and tr["key"] == "Return"
+          and tr["open_note"] is None and tr["verdict"] == "FIRED"
+          and tr["action"] == "Selection")
+
+    exc, log, tr, hub, kb = open_lane(count=2)
+    check("two selected: no key, the exact skip reason on the line",
+          exc is None and kb.sent == [] and hub.focus_calls == []
+          and "; open skipped: 2 items selected" in log)
+    check("the trace says 2, no key, the reason — and FIRED anyway",
+          tr["selection_count"] == 2 and tr["key"] is None
+          and tr["open_note"] == "2 items selected"
+          and tr["verdict"] == "FIRED")
+
+    exc, log, tr, hub, kb = open_lane(count=None)
+    check("an unreadable count BLOCKS the key — never a guessed 1",
+          exc is None and kb.sent == [] and hub.focus_calls == []
+          and "; open skipped: selection count unreadable" in log)
+    check("the trace keeps the null, not a stand-in number",
+          tr["selection_count"] is None
+          and tr["open_note"] == "selection count unreadable")
+
+    exc, log, tr, hub, kb = open_lane(focus_ok=False)
+    check("a row the toolkit will not focus never gets the key",
+          exc is None and kb.sent == []
+          and hub.focus_calls == ["photo.jpg"]
+          and "; open skipped: row not focusable" in log)
+    check("the trace names the focus gate",
+          tr["key"] is None and tr["open_note"] == "row not focusable")
+
+    exc, log, tr, hub, kb = open_lane(keyboard=False)
+    check("no keyboard wired: the selection still fires, the key skips",
+          exc is None and hub.activated == ["photo.jpg"]
+          and "; open skipped: no keyboard" in log)
+    check("the trace names the missing keyboard",
+          tr["open_note"] == "no keyboard" and tr["key"] is None
+          and tr["verdict"] == "FIRED")
+
+    exc, log, tr, hub, kb = open_lane(keyboard=BreakingKeyboard())
+    check("a keyboard that raises is a reported skip, not a crash",
+          exc is None and "; open skipped: keyboard raised RuntimeError: "
+          "device destroyed" in log and tr["verdict"] == "FIRED")
+
+    exc, log, tr, hub, kb = open_lane(role="page tab")
+    check("a page tab never reaches the readback or the key",
+          exc is None and hub.count_calls == [] and kb.sent == []
+          and "; open" not in log and "; opened" not in log)
+    check("and the trace carries no open-lane keys at all",
+          not {"selection_count", "key", "open_note"} & set(tr))
+
+    exc, log, tr, hub, kb = open_lane(role="table cell")
+    check("a table cell never reaches them either (Enter edits cells)",
+          exc is None and hub.count_calls == [] and kb.sent == [])
+
+    exc, log, tr, hub, kb = open_lane(fire="Press")
+    check("a real Action click is untouched by the open lane",
+          exc is None and hub.count_calls == [] and kb.sent == []
+          and "; opened" not in log and tr["verdict"] == "FIRED")
+
+    exc, log, tr, hub, kb = open_lane(fire="refuse")
+    check("the blocklist still preempts everything: refuse raises before "
+          "the readback, the focus or the key",
+          isinstance(exc, atspi.DestructiveActionError)
+          and hub.count_calls == [] and hub.focus_calls == []
+          and kb.sent == [] and not {"key", "open_note"} & set(tr)
+          and tr["verdict"] == "REFUSED")
+
+
 for test in (t_keys, t_launch, t_overrides, t_kde_fallback, t_failures,
              t_unknown_action, t_available, t_import_purity, t_backends,
-             t_move_window):
+             t_move_window, t_atspi_open_policy):
     print(f"--- {test.__name__}")
     test()
 

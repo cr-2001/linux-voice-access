@@ -483,10 +483,11 @@ class PyAtspiBackend:
         return None
 
     @staticmethod
-    def _parent(n):
+    def parent(n):
         """The direct parent, or None when the node has no parent accessor
         or the read raises: `getParent` is the pyatspi-side spelling,
-        `get_parent` the gi one that pyatspi inherits."""
+        `get_parent` the gi one that pyatspi inherits. Public because the
+        hub's VS-25.1 readback addresses the parent's Selection too."""
         fn = getattr(n, "getParent", None) or getattr(n, "get_parent", None)
         if fn is None:
             return None
@@ -504,7 +505,7 @@ class PyAtspiBackend:
         raises, or `n` is not among the parent's children. Children are
         matched by identity first; the same accessible can arrive as a
         fresh wrapper, so role+name equality is the fallback pass."""
-        parent = self._parent(n)
+        parent = self.parent(n)
         if parent is None:
             return None
         try:
@@ -529,20 +530,56 @@ class PyAtspiBackend:
 
     def select_via_parent(self, n) -> int | None:
         """Move the parent list's Selection onto `n` (VS-25 increment 1):
-        locate it with parent_child_index, then selectChild(index) on the
-        parent. Returns the index selected; None when the lane does not
-        exist or raises — the caller reports that loudly, nothing
-        falls back silently."""
+        locate it with parent_child_index, CLEAR the selection that is
+        there, then selectChild(index) on the parent. The clear is
+        VS-25.1: selectChild ADDS to the selection, so without
+        clearSelection first successive clicks accumulate a
+        multi-selection — and clear-then-select is the only shape under
+        which "exactly one selected" can ever become true. A raise in the
+        clear does not abort the select — it only means "could not clear",
+        and the selection_state readback tells the caller the truth.
+        Returns the index selected; None when the lane does not
+        exist or the select raises — the caller reports that loudly,
+        nothing falls back silently."""
         index = self.parent_child_index(n)
         if index is None:
             return None
         try:
-            isel = self._parent(n).querySelection()
+            isel = self.parent(n).querySelection()
+            clear = (getattr(isel, "clearSelection", None)
+                     or getattr(isel, "clear_selection", None))
+            if clear is not None:
+                try:
+                    clear()
+                except Exception:
+                    pass        # could not clear: the select continues
             fn = getattr(isel, "selectChild", None) or isel.select_child
             fn(index)
         except Exception:
             return None
         return index
+
+    def selection_state(self, parent) -> int | None:
+        """How many children the parent list's Selection interface reports
+        selected right now (VS-25.1: the readback that gates Return —
+        selectChild adds, so only this read can say whether the click left
+        exactly one selection). nSelectedChildren as int, None — never a
+        guess — when `parent` is None, exposes no Selection interface, or
+        the read raises. Mirrors selected_child_index's structure, but
+        stops at the COUNT: 0 and several are honest answers here, not
+        "no answer"."""
+        if parent is None:
+            return None
+        try:
+            isel = parent.querySelection()
+        except Exception:
+            return None
+        if isel is None:
+            return None
+        try:
+            return int(self._sel_count(isel))
+        except Exception:
+            return None
 
     def _extents(self, n) -> tuple[int, int, int, int]:
         """The component extents (x, y, w, h) in desktop coordinates, raising
@@ -660,6 +697,14 @@ class GiBackend:
     def do_action(self, n, idx: int):
         return n.get_action_iface().do_action(idx)
 
+    def parent(self, n):
+        """The direct parent, or None when the read raises: the gi spelling
+        of PyAtspiBackend.parent (the same bus accessor, snake-cased)."""
+        try:
+            return n.get_parent()
+        except Exception:
+            return None
+
     def selected_child_index(self, n) -> int | None:
         """See PyAtspiBackend.selected_child_index: the same judgement on the
         gi client, where an unsupported interface comes back as None from
@@ -689,8 +734,8 @@ class GiBackend:
         """See PyAtspiBackend.parent_child_index: the same judgement on the
         gi client, where no parent or no Selection interface comes back as
         None from `get_parent` / `get_selection_iface` instead of raising."""
+        parent = self.parent(n)
         try:
-            parent = n.get_parent()
             if parent is None or parent.get_selection_iface() is None:
                 return None
             kids = [self.child(parent, i)
@@ -712,17 +757,41 @@ class GiBackend:
 
     def select_via_parent(self, n) -> int | None:
         """See PyAtspiBackend.select_via_parent: locate `n` in the parent,
-        then `select_child(index)` on the parent's Selection interface."""
+        CLEAR its selection (VS-25.1: selectChild adds, so the clear is
+        what makes the click the only selection; a raise there only means
+        "could not clear"), then `select_child(index)` on the parent's
+        Selection interface."""
         index = self.parent_child_index(n)
         if index is None:
             return None
         try:
-            isel = n.get_parent().get_selection_iface()
+            isel = self.parent(n).get_selection_iface()
+            clear = (getattr(isel, "clearSelection", None)
+                     or getattr(isel, "clear_selection", None))
+            if clear is not None:
+                try:
+                    clear()
+                except Exception:
+                    pass        # could not clear: the select continues
             fn = getattr(isel, "selectChild", None) or isel.select_child
             fn(index)
         except Exception:
             return None
         return index
+
+    def selection_state(self, parent) -> int | None:
+        """See PyAtspiBackend.selection_state: the same judgement on the gi
+        client, where no Selection interface comes back as None from
+        `get_selection_iface` instead of raising."""
+        if parent is None:
+            return None
+        try:
+            isel = parent.get_selection_iface()
+            if isel is None:
+                return None
+            return int(isel.get_n_selected_children())
+        except Exception:
+            return None
 
     def _extents(self, n) -> tuple[int, int, int, int]:
         ic = n.get_component_iface()
@@ -1846,6 +1915,14 @@ class AtspiHub:
         answer = self._request("focus", node=node.node)
         return bool(answer and answer.get("ok") and answer.get("focused"))
 
+    def _remote_selection_count(self, node: UINode) -> int | None:
+        if node.node is None:
+            return None
+        answer = self._request("selection-count", node=node.node)
+        if not answer or not answer.get("ok"):
+            return None
+        return answer.get("count")
+
     # -- the active window (VS-43) -----------------------------------------
     def _title_gate_ok(self) -> bool:
         """May the active-window title be re-read now? One refresh per
@@ -2676,6 +2753,28 @@ class AtspiHub:
             return bool(be.grab_focus(node.node))
         except Exception:
             return False
+
+    def selection_state(self, node: UINode) -> int | None:
+        """How many children the node's DIRECT PARENT list reports selected
+        right now (VS-25.1: the readback that gates Return-to-open —
+        selectChild ADDS, so a clear-then-select is only CERTAIN to have
+        left one selection when this read says so). None — never a guess —
+        when the node is not a live tree node, there is no backend, or the
+        parent / count read cannot be answered (no parent, no Selection
+        interface, a raising read); the caller must treat None as
+        blocking the key."""
+        if node.node is None:
+            return None
+        if self._remote:
+            return self._remote_selection_count(node)
+        be = self.backend()
+        if be is None:
+            return None
+        try:
+            parent = be.parent(node.node)
+        except Exception:
+            return None
+        return be.selection_state(parent)
 
     # -- reporting ---------------------------------------------------------
     @property

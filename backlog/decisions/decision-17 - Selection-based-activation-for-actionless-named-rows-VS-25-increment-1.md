@@ -34,9 +34,22 @@ bug if I still cannot click files").
   cannot be selected via its list"), never falls back or no-ops.
 - **Refusal of off-tab names is the pool gate's job**: the probe showed
   selectChild SUCCEEDS on a hidden tab's list — the toolkit will happily
-  select invisible rows. Decision-16's pool pruning is what makes
+  select invisible rows. Decision-16's pool gate is what makes
   `click <hidden name>` a refusal; selection must never be widened to
   roles outside the set (unit-pinned).
+- **Same-day increment 2 (VS-25.1, owner ruling): `selectChild` ADDs to
+  the selection** — successive clicks accumulated a multi-selection; the
+  lane now CLEARS the parent selection before selecting (a failed clear
+  means "could not clear", never an aborted select). And **click means
+  open**: after a selection click on a `list item`, Return is pressed
+  through the daemon's uinput keyboard — but ONLY on CERTAINTY, read back
+  from the bus after the select: `selection_count == 1` (null/unreadable
+  or N blocks), plus the row took focus. `page tab` and `table cell`
+  never receive Return (switching is the tab's open; Enter edits a
+  spreadsheet cell). Skips name their reason on the executor line and in
+  the trace (`selection_count`/`key`/`open_note`, on the strict debuglog
+  atspi event contract). a8 both stacks: consecutive clicks stay
+  single-selected, folder clicks navigate the tab.
 
 ## Consequences
 

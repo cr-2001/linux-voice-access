@@ -108,8 +108,13 @@ EVENTS: dict[str, tuple[str, ...]] = {
     # bench/probe_atspi.py --dump-nodes schema, so the tree this decision was
     # made from replays in bench/bench_atspi_resolve.py; detail is the outcome
     # in the app's own element names.
+    # VS-25.1 adds the open lane, conditional like the rest (a click that
+    # never entered it writes none): selection_count is the post-selection
+    # readback (null = unreadable), key the pressed key ("Return") or null,
+    # open_note the skip reason or null.
     "atspi": ("sid", "g", "app", "query", "verdict", "nodes", "walked",
-              "ms", "truncated", "file", "detail"),
+              "ms", "truncated", "file", "detail",
+              "selection_count", "key", "open_note"),
     # screen-lock guard (VS-13): one line per refusal, so a vanished utterance is
     # explainable from events.jsonl alone. action: "refuse" (a press that never
     # opened a session), "abort" (a live session torn down mid-session),

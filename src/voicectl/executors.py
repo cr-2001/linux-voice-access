@@ -246,6 +246,11 @@ def run(cmd, app_class: str | None,
     element (`click save as` -> "save as"), `hub` the AtspiHub to walk — the
     startup singleton when it is not given, `trace` the debug capture's dict
     for the same lane (debuglog "atspi" event; ignored by every other action).
+    `keyboard` reaches the atspi lane too (VS-25.1): it is the same
+    VirtualKeyboard the uinput `keys` path uses, and the only way a
+    selection click can press Return to open its row — None (the xdotool
+    delivery backend) means that lane honestly reports "no keyboard" and
+    stays unpressed.
     Every outcome that is not an activation is a raise with the sentence
     to say back to the owner, so the router's loud-and-consumed rule covers
     this lane for free.
@@ -262,7 +267,7 @@ def run(cmd, app_class: str | None,
 
     if action == "atspi":
         _run_atspi(hub if hub is not None else _HUB, target, app_class, arg,
-                   trace)
+                   trace, keyboard=keyboard)
         return
     if action == "keys" and backend == "uinput":
         # The per-app override resolved above applies identically on both
@@ -336,7 +341,8 @@ _ATSPI_SUBS = ("click", "focus", "list")
 
 
 def _run_atspi(hub, sub: str, app_class: str | None,
-               arg: str | None, trace: dict | None = None) -> None:
+               arg: str | None, trace: dict | None = None, *,
+               keyboard=None) -> None:
     """`click <name>` / `focus on <name>` / `what can I click`, on the focused
     app's accessibility tree.
 
@@ -354,7 +360,12 @@ def _run_atspi(hub, sub: str, app_class: str | None,
     the app's own words, plus "action"/"action_index" when something fired.
     The hub's walk and the resolver write their halves of the same dict. With
     trace=None nothing is built and every line below behaves byte-identically
-    to the non-debug run."""
+    to the non-debug run.
+
+    A click that fired the Selection pseudo-action on a LIST ROW opens its
+    row too — but only under `_return_to_open`'s certainty gates (VS-25.1);
+    every skipped opening says its reason on this line and in the trace, and
+    the verdict stays FIRED because the selection itself fired."""
     if hub is None:
         raise RuntimeError("atspi action but no hub wired — daemon bug "
                            "(executors.set_hub at startup)")
@@ -435,8 +446,54 @@ def _run_atspi(hub, sub: str, app_class: str | None,
     _trace(trace, verdict="FIRED",
            detail=f"{node.name!r} ({node.role} @ {node.path})",
            action=fired, action_index=_action_index(node, fired))
-    print(f"{_PREFIX}clicked {node.name!r} ({node.role}) via {fired} "
-          f"[{node.path}]", file=sys.stderr)
+    line = (f"{_PREFIX}clicked {node.name!r} ({node.role}) via {fired} "
+            f"[{node.path}]")
+    if fired == atspi.SELECTION_ACTION and node.role == "list item":
+        # VS-25.1: a list row that was SELECTED is opened too, once the
+        # gates are certain one row — and only one — is selected. Page tabs
+        # and table cells never reach this line: switching IS the tab's
+        # open, and Enter edits a spreadsheet cell (owner ruling 2026-11-30).
+        line += _return_to_open(hub, node, trace, keyboard)
+    print(line, file=sys.stderr)
+
+
+def _return_to_open(hub, node, trace: dict | None, keyboard) -> str:
+    """The VS-25.1 open lane, run after a selection click landed on a list
+    row: press Return — through the daemon's keyboard — ONLY on certainty
+    that exactly one item is selected, read back from the parent list,
+    never assumed (selectChild ADDs, so an uncleared or a foreign
+    multi-selection must block the key). The gates, in order, each with
+    its own reason: an unreadable count (null blocks — never a guessed 1),
+    a count that is not one, a row the toolkit will not focus, no keyboard
+    wired, a keyboard that raises on the press. Returns the suffix for the
+    clicked line — opened, or skipped with the reason — and fills
+    "selection_count" (int|null), "key" ("Return"|null) and "open_note"
+    (null|reason) in the trace. The caller's verdict stays FIRED: it is
+    the selection's verdict, and the selection fired."""
+    count = hub.selection_state(node)
+    _trace(trace, selection_count=count)
+    if count is None:
+        return _open_skipped(trace, "selection count unreadable")
+    if count != 1:
+        return _open_skipped(trace, f"{count} items selected")
+    if not hub.focus(node):
+        return _open_skipped(trace, "row not focusable")
+    if keyboard is None:
+        return _open_skipped(trace, "no keyboard")
+    try:
+        keyboard.send("Return")
+    except Exception as e:
+        return _open_skipped(
+            trace, f"keyboard raised {e.__class__.__name__}: {e}")
+    _trace(trace, key="Return", open_note=None)
+    return "; opened with Return"
+
+
+def _open_skipped(trace: dict | None, reason: str) -> str:
+    """One open-gate refusal, worded the same on the executor line and in
+    the trace: the key did not go, and this says why."""
+    _trace(trace, key=None, open_note=reason)
+    return f"; open skipped: {reason}"
 
 
 def _trace(trace: dict | None, **fields) -> None:

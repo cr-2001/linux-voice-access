@@ -1535,7 +1535,10 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
     # bus_apps: the whole bus as seen, only when nothing matched (VS-49) —
     # conditional like the others, so a matched walk's header stays minimal.
     for key in ("action", "action_index", "helper_error", "title_refreshed",
-                "bus_apps", "bus_apps_total", "role_read_errors"):
+                "bus_apps", "bus_apps_total", "role_read_errors",
+                # VS-25.1: the open lane — which count gated Return, whether
+                # the key went, and if not, why.
+                "selection_count", "key", "open_note"):
         if key in trace:
             header[key] = trace[key]
     if error:
@@ -1547,6 +1550,14 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
               "verdict": verdict, "nodes": len(nodes),
               "walked": trace.get("walked", 0), "ms": trace.get("ms", 0),
               "truncated": trace.get("truncated", False), "detail": detail}
+    # VS-25.1: the atspi event line alone must answer whether a selection
+    # click opened its row: selection_count is what the readback said,
+    # key names the pressed key ("Return") or null, open_note the skip
+    # reason or null. Conditional, like the header copy: a click that
+    # never entered the open lane adds no keys.
+    for key in ("selection_count", "key", "open_note"):
+        if key in trace:
+            fields[key] = trace[key]
     if name:
         fields["file"] = name
     dbg.event("atspi", **fields)
