@@ -1868,7 +1868,11 @@ def t_visibility_gate():
           ("Subscribe", "link") not in pool)
     check("and is counted as pruned, never silently skipped",
           tr["prune"] == {"docs_hidden": 1, "docs_unjudged": 0,
-                          "menus_closed": 2})
+                          "menus_closed": 2, "out_of_view": 0,
+                          "rects_unjudged": 0,
+                          # the window node carries no rect: the VS-66 box
+                          # gate says so instead of silently not running
+                          "boxes_unjudged": 1})
     check("a closed menu keeps its named bar entry - click opens it",
           ("File", "menu") in pool and ("View", "menu") in pool)
     check("but none of its unrealized items are pooled",
@@ -1913,7 +1917,291 @@ def t_visibility_gate():
     check("counted as unjudged under an unavailable gate",
           tn["gate"] == "unavailable"
           and tn["prune"] == {"docs_hidden": 0, "docs_unjudged": 1,
-                              "menus_closed": 0})
+                              "menus_closed": 0, "out_of_view": 0,
+                              "rects_unjudged": 0, "boxes_unjudged": 1})
+
+
+def t_box_gate():
+    """VS-66 box cull, the grid: what lies FULLY outside the walked
+    window's own component rect is never pooled (edge-tangent is outside,
+    the bench rule's edge semantics); a partial overlap is kept, and so is
+    any node whose rect did not answer — counted, never silently culled.
+    A window whose own box is unreadable walks exactly as before, saying
+    `boxes_unjudged`."""
+    class ThrowingRectBackend(FakeBackend):
+        """A component-extents read that raises for one node — a dead
+        accessible mid-walk: the node stays pooled and counted."""
+
+        def rect(self, n):
+            if n.name == "boom":
+                raise RuntimeError("D-Bus timeout")
+            return super().rect(n)
+
+    def boxwin(rect):
+        """One active 200x100 window carrying the full classification grid
+        as its children."""
+        kids = [
+            Node("inside", "push button", ("Press",), rect=(10, 10, 50, 20)),
+            Node("point", "push button", ("Press",), rect=(5, 5, 0, 0)),
+            Node("partial-left", "push button", ("Press",),
+                 rect=(-10, 40, 50, 20)),
+            Node("partial-right", "push button", ("Press",),
+                 rect=(180, 40, 40, 20)),
+            Node("no-rect", "push button", ("Press",)),
+            Node("zero", "push button", ("Press",), rect=(0, 0, 0, 0)),
+            Node("boom", "push button", ("Press",), rect=(10, 50, 50, 20)),
+            Node("out-left", "push button", ("Press",),
+                 rect=(-60, 40, 50, 20)),
+            Node("out-right", "push button", ("Press",),
+                 rect=(201, 40, 50, 20)),
+            Node("out-above", "push button", ("Press",),
+                 rect=(40, -30, 50, 20)),
+            Node("out-below", "push button", ("Press",),
+                 rect=(40, 101, 50, 20)),
+            Node("tangent-left", "push button", ("Press",),
+                 rect=(-50, 40, 50, 20)),
+            Node("tangent-right", "push button", ("Press",),
+                 rect=(200, 40, 50, 20)),
+            Node("tangent-above", "push button", ("Press",),
+                 rect=(40, -20, 50, 20)),
+            Node("tangent-below", "push button", ("Press",),
+                 rect=(40, 100, 50, 20)),
+        ]
+        return app(Node("W", "frame", states=("active", "showing", "visible"),
+                        rect=rect, children=kids))
+
+    h, _ = hub_for(boxwin((0, 0, 200, 100)), backend_cls=ThrowingRectBackend)
+    tr: dict = {}
+    pool = sorted(n.name for n in h.interactive("konsole", trace=tr))
+    check("inside, point-inside and both partials stay pooled",
+          pool == ["boom", "inside", "no-rect", "partial-left",
+                   "partial-right", "point", "zero"])
+    check("fully-outside left/right/above/below and all four tangents cull",
+          tr["prune"]["out_of_view"] == 8)
+    check("a null rect, the (0,0,0,0) sentinel and a raised read keep the "
+          "node, counted unjudged - never judged inside either",
+          tr["prune"]["rects_unjudged"] == 3
+          and tr["prune"]["boxes_unjudged"] == 0)
+    check("the frame row carries the box the axis judged and its own tally",
+          tr["frames"][0]["box"] == [0, 0, 200, 100]
+          and tr["frames"][0]["out_of_view"] == 8)
+    check("an untraced walk takes the identical decisions",
+          sorted(n.name for n in h.interactive("konsole")) == pool)
+
+    for bad, why in ((None, "no component interface"),
+                     ((0, 0, 0, 0), "zero-area box")):
+        h, _ = hub_for(boxwin(bad), backend_cls=ThrowingRectBackend)
+        tb: dict = {}
+        got = sorted(n.name for n in h.interactive("konsole", trace=tb))
+        check(f"box unreadable ({why}): the walk is unchanged",
+              len(got) == 15 and tb["prune"]["out_of_view"] == 0)
+        check(f"...and says so ({why})",
+              tb["prune"]["boxes_unjudged"] == 1
+              and tb["frames"][0]["box"] is None
+              and "out_of_view" not in tb["frames"][0])
+    h, _ = hub_for(boxwin((0, 0, 200, 100)), backend_cls=NoRectBackend)
+    tn: dict = {}
+    check("a backend with no extents accessor at all walks unchanged",
+          len(h.interactive("konsole", trace=tn)) == 15
+          and tn["prune"]["boxes_unjudged"] == 1)
+
+    # The (0,0,0,0) sentinel is "some toolkits' way of answering no rect"
+    # (bench/probe_atspi.py), never a position: RAW, it sits fully ABOVE an
+    # X11 client-area box that starts below the origin (title bar, as in
+    # tests/fixtures/offview-x11-firefox.jsonl's [0,28,...]) and would be
+    # culled there while landing "inside" a Wayland [0,0,...] box — the
+    # unjudged verdict must not depend on the stack. The origin-box case is
+    # the `zero` grid node above: pooled AND counted unjudged, not "inside".
+    x11 = app(Node("W", "frame", states=("active", "showing", "visible"),
+                   rect=(0, 28, 200, 100),
+                   children=[
+                       Node("zero", "push button", ("Press",),
+                            rect=(0, 0, 0, 0)),
+                       Node("below", "push button", ("Press",),
+                            rect=(0, 200, 50, 20)),
+                   ]))
+    h, _ = hub_for(x11)
+    tx: dict = {}
+    got = [n.name for n in h.interactive("konsole", trace=tx)]
+    check("a (0,0,0,0) sentinel under an X11 box starting below the origin "
+          "is pooled and counted unjudged, NOT culled",
+          got == ["zero"] and tx["prune"]["out_of_view"] == 1
+          and tx["prune"]["rects_unjudged"] == 1)
+
+
+def t_box_gate_subtree():
+    """VS-66: culling a container culls its WHOLE subtree by geometry —
+    the children are never popped, never rect-read; a container that
+    only partially overlaps is descended into and judged child by child."""
+    class VisitingBackend(FakeBackend):
+        """Counts what a walk actually touched, so "never descended into"
+        is proven by zero visits, not by an empty pool."""
+
+        def __init__(self, apps):
+            super().__init__(apps)
+            self.visits: dict[str, int] = {}
+            self.rect_reads: dict[str, int] = {}
+
+        def role(self, n):
+            self.visits[n.name] = self.visits.get(n.name, 0) + 1
+            return super().role(n)
+
+        def rect(self, n):
+            self.rect_reads[n.name] = self.rect_reads.get(n.name, 0) + 1
+            return super().rect(n)
+
+    def deep(name):
+        return Node(name, "push button", ("Press",), rect=(0, 500, 100, 20))
+
+    tree = app(Node("W", "frame", states=("active", "showing", "visible"),
+                    rect=(0, 0, 200, 100), children=[
+                        Node("scroller", "panel", rect=(0, 500, 300, 200),
+                             children=[deep("deep-1"), deep("deep-2")]),
+                        Node("half", "panel", rect=(0, 90, 200, 30),
+                             children=[
+                                 Node("in-child", "push button", ("Press",),
+                                      rect=(0, 90, 200, 10)),
+                                 Node("out-child", "push button", ("Press",),
+                                      rect=(0, 130, 200, 20))]),
+                    ]))
+    h, be = hub_for(tree, backend_cls=VisitingBackend)
+    tr: dict = {}
+    pool = [n.name for n in h.interactive("konsole", trace=tr)]
+    check("an outside container is culled and its children never pooled",
+          pool == ["in-child"])
+    check("its children are NEVER visited, the container counted once",
+          be.visits.get("scroller") == 1 and "deep-1" not in be.visits
+          and "deep-2" not in be.visits and tr["prune"]["out_of_view"] == 2)
+    check("never rect-read either — the cull saves the subtree's cost",
+          "deep-1" not in be.rect_reads and "deep-2" not in be.rect_reads)
+    check("a partial container is descended into and judged child by child",
+          be.visits.get("half") == 1 and be.visits.get("in-child") == 1
+          and be.visits.get("out-child") == 1)
+
+
+def t_box_gate_axes():
+    """VS-66 vs VS-47: two axes, two counter sets. The hidden-document and
+    closed-menu cases keep their old counters with box culling ON, and
+    what the states gate pruned is never re-judged — so nothing the box
+    culls is counted by both gates."""
+    def doc(title, uri, shown, rect, *kids):
+        return Node(title, "document web",
+                    states=("showing", "visible") if shown
+                    else ("enabled", "selectable", "focusable"),
+                    rect=rect, attrs={"URL": uri}, children=list(kids))
+
+    def menu(label, shown, rect, *items):
+        return Node(label, "menu", ("click",),
+                    states=("showing", "visible", "enabled") if shown
+                    else ("enabled", "selectable"),
+                    rect=rect, children=list(items))
+
+    def browser(win_rect):
+        return app(Node("Browser", "frame",
+                        states=("active", "showing", "visible"),
+                        rect=win_rect,
+                        children=[
+                            Node("menubar", "menu bar", rect=(0, 0, 1200, 30),
+                                 children=[
+                                     menu("File", False, (0, 1500, 60, 20),
+                                          Node("New Window", "menu item",
+                                               ("click",))),
+                                     menu("View", True, (0, 4, 60, 22),
+                                          Node("Reload", "menu item",
+                                               ("click",), rect=(0, 26, 120, 24))),
+                                     menu("", False, (0, 1600, 60, 20),
+                                          Node("Parked", "menu item",
+                                               ("click",))),
+                                 ]),
+                             doc("Fedora", "https://fedoraproject.org", True,
+                                 (0, 30, 1200, 800),
+                                 Node("Download", "link", ("jump",),
+                                      rect=(10, 40, 200, 30)),
+                                 Node("BelowFold", "link", ("jump",),
+                                      rect=(0, 1500, 300, 40))),
+                             doc("Tube", "https://youtube.com", False,
+                                 (0, 2000, 1200, 600),
+                                 Node("Subscribe", "link", ("jump",),
+                                      rect=(0, 2010, 100, 30))),
+                         ]))
+
+    h, _ = hub_for(browser((0, 0, 1200, 900)))
+    on: dict = {}
+    pool_on = sorted((n.name, n.role) for n in h.interactive("konsole",
+                                                              trace=on))
+    h, _ = hub_for(browser(None))
+    off: dict = {}
+    pool_off = sorted((n.name, n.role) for n in h.interactive("konsole",
+                                                               trace=off))
+    check("the states-gate counters are identical with the box axis ON",
+          {k: on["prune"][k] for k in ("docs_hidden", "docs_unjudged",
+                                       "menus_closed")}
+          == {k: off["prune"][k] for k in ("docs_hidden", "docs_unjudged",
+                                           "menus_closed")}
+          == {"docs_hidden": 1, "docs_unjudged": 0, "menus_closed": 2})
+    check("box culling removes exactly the below-fold link, nothing else",
+          set(pool_off) - set(pool_on) == {("BelowFold", "link")})
+    check("the outside hidden tab and the VS-47-pruned menus are NOT also "
+          "out_of_view - no node is culled by both axes",
+          on["prune"]["out_of_view"] == 1
+          and on["prune"]["rects_unjudged"] == 0
+          and on["prune"]["boxes_unjudged"] == 0)
+    check("the closed-but-named menu stays pooled under VS-47's rule "
+          "whatever its geometry says", ("File", "menu") in pool_on
+          and ("Reload", "menu item") in pool_on)
+
+
+def t_offview_fixtures():
+    """VS-66 against the recorded VM runs: for every
+    tests/fixtures/offview-*.jsonl (header line {"box":...}, then the
+    interactive-pool rows bench/measure_offview.py classified against that
+    box), the walk must reproduce the recorded classification exactly:
+    inside/partial/null rows pooled, outside rows culled and counted,
+    and the Firefox fixtures keep their measured 26 kept / 444 culled."""
+    paths = sorted(Path(__file__).resolve().parent.glob(
+        "fixtures/offview-*.jsonl"))
+    if not paths:
+        print("NOTE: tests/fixtures/offview-*.jsonl absent - "
+              "recorded-fixture checks not run")
+        return
+    for path in paths:
+        lines = [ln for ln in path.read_text(encoding="utf-8").splitlines()
+                 if ln.strip()]
+        header = json.loads(lines[0])
+        box = tuple(header["box"])
+        rows = [json.loads(ln) for ln in lines[1:]]
+        app_name = rows[0].get("app") or "firefox"
+        leaves = [Node(name=r.get("name", ""), role=r["role"],
+                       actions=("click",),
+                       rect=tuple(r["rect"]) if r.get("rect") is not None
+                       else None,
+                       states=("enabled", "showing", "visible"))
+                  for r in rows]
+        tree = app(Node("F", "frame",
+                        states=("active", "showing", "visible"),
+                        rect=box,
+                        children=[Node("", "filler", rect=box,
+                                       children=leaves)]),
+                   name=app_name)
+        h, _ = hub_for(tree)
+        tr: dict = {}
+        pool = h.interactive(app_name, trace=tr)
+        want_pool = sum(1 for r in rows
+                        if r.get("class") in ("inside", "partial", "null"))
+        want_out = sum(1 for r in rows if r.get("class") == "outside")
+        check(f"{path.name}: pooled == the inside/partial/null rows "
+              f"({want_pool})", len(pool) == want_pool)
+        check(f"{path.name}: out_of_view == the outside rows ({want_out})",
+              tr["prune"]["out_of_view"] == want_out)
+        check(f"{path.name}: nothing unjudged that the bench judged",
+              tr["prune"]["rects_unjudged"]
+              == sum(1 for r in rows if r.get("class") == "null")
+              and tr["prune"]["boxes_unjudged"] == 0)
+        if "firefox" in path.name.lower():
+            # The measured fixture numbers (bench/results/offview-2026-11-29):
+            # 26 of 470 pool rows inside the [0,0,1280,754] frame box.
+            check(f"{path.name}: the measured Firefox totals 26 kept / 444 "
+                  "culled", want_pool == 26 and want_out == 444)
 
 
 def t_states_selftest():
@@ -2110,7 +2398,9 @@ for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_action_choice,
              t_blocklist, t_focus, t_ensure_enabled, t_config, t_readiness,
              t_executor_reports, t_deliver_routing, t_atspi_trace,
-             t_visibility_gate, t_states_selftest, t_backend_rect,
+             t_visibility_gate, t_box_gate, t_box_gate_subtree,
+             t_box_gate_axes, t_offview_fixtures,
+             t_states_selftest, t_backend_rect,
              t_debug_capture, t_backend_states, t_bus_inventory,
              t_import_purity):
     print(f"--- {test.__name__}")
