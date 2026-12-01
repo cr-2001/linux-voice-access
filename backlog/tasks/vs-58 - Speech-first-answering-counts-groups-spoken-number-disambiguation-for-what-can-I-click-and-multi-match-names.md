@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-28T02:33:00Z'
+updated_date: '2026-12-01T00:47:00Z'
 labels: []
 milestone: m-5
 dependencies: []
@@ -43,3 +44,9 @@ When the owner asks "what can I click", the spoken answer leads with COUNTS and 
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OWNER RULING 2026-12-01: multi-match UX follows WINDOWS VOICE ACCESS exactly, verified against the MS doc (support.microsoft.com 'use voice to interact with items on the screen'): 'If your command results in multiple items that could be a possible match, voice access attaches a number to each of them and asks you to pick which one you want to interact with' — numbered labels ATTACHED ON THE CANDIDATES themselves (overlay-style), selection by spoken number; overlays dismiss on selection, on any successful voice command, and on mouse/keyboard use. The 'spoken-only' stance in the original story is superseded: candidate numbers must also be VISIBLE (same drawing path decision as VS-57's surface; VS-8's full overlay reuses it later).
+<!-- SECTION:NOTES:END -->

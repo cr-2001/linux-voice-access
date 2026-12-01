@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-27T18:40:00Z'
-updated_date: '2026-11-28T01:58:00Z'
+updated_date: '2026-12-01T00:25:00Z'
 labels:
   - needs-research
 milestone: m-5
@@ -35,6 +35,12 @@ The guard exists for doAction labels like 'Close Tab'/'Delete'. Options: (a) mat
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OWNER DESIGN RULING 2026-12-01: NOT low-hanging — the precision question (where may a block word appear before a name counts as destructive?) is genuinely hard and must NOT be solved by simply loosening the match, because the blocklist is currently the ONLY gate between click and destructive activation. The accepted end-state is THREE-TIER: (1) safe names fire directly; (2) destructive-detected names REQUIRE an explicit confirmation shown on screen (owner: 'a confirmation dialogue that pops up whenever a destructive command is detected'); (3) never-permitted names (format/shutdown/empty-trash class) stay hard-refused even then. Under confirmation the false-positive cost drops from refusal to one extra confirm, which is what makes VS-46 solvable — the word-boundary refinement lands WITH the confirmation lane, not before it. Sequencing: confirmation UI rides the answer surface (VS-57) + spoken-number disambiguation (VS-58); the destructive COMMAND catalog (VS-3.21 'close tab'/'quit', currently deferred 'destructive until stability') is the same subsystem and should be designed once, with blocklist hard-refusal kept as the interim regime. Confirmation gesture must survive STT mistrust (see the 2026-11-30 'enter' mishear incident): prefer keyboard/number-confirm + auto-expire over any voice word that alone fires.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

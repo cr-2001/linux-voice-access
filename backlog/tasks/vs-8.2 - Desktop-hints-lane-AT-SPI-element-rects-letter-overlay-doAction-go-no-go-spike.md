@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-28T02:44:00Z'
+updated_date: '2026-12-01T02:26:00Z'
 labels:
   - stt
   - from-HS-154.2
@@ -51,4 +51,10 @@ Take the walk's element rects (VS-45 chrome acceptance now guarantees Firefox to
 
 <!-- SECTION:NOTES:BEGIN -->
 decision-10 evidence: rects fine for menus/toolbars (86-100%) but kcalc 30% rect/36% named and 3000-node trees walk <1s -> overlay must generate short labels for unnamed nodes and scope per region (show numbers here semantics). Selection interface (not Action) for list rows per VS-25 note.
+
+SPIKE BRIEF UPDATED 2026-12-01: target mechanism = declarative QML effect loaded via DBus (see VS-57 notes correction). Deliverables: (1) ~30 sample number chips (rounded rect + crisp text + opacity, arbitrary color/font) drawn at AT-SPI rect positions under BOTH kwin_wayland and kwin_x11; (2) global-attach vs per-window scene-view answer; (3) dismissal via compositor input events; (4) owner eyeball = the visual acceptance test (owner asked whether it looks integrated, not basic). Reference looks: Windows Voice Access number chips, macOS Voice Control labels - both are just rounded chips + system font, which Qt Quick renders natively.
+
+SPIKE BRIEF v2 2026-12-01 (supersedes v1, per local://kde-overlay-mechanisms.md): build the minimal KWin/Effect package: metadata.json (KPackageStructure KWin/Effect, X-Plasma-API declarativescript) + SceneEffect root, visible-property toggle, per-screen delegate drawing ~30 sample chips (rounded Rectangle+Text at chosen coords), fed from a hardcoded list first, then from a daemon-owned org.voicectl DBus interface (org.kde.kwin DBusCall). Install kpackagetool6 --type KWin/Effect; toggle org.kde.kwin /Effects loadEffect/toggleEffect. CHECKS (hardware, both stacks): (1) chips render over fullscreen apps, both monitors; (2) mouse pass-through where delegates have NO handlers (click-through to apps); (3) Keys/focus behavior (can the effect see key events at all while visible - ShortcutHandler as fallback trigger); (4) perf ~300 chips; (5) reload story (no hot-reload - unload/reinstall cycle documented); (6) OWNER EYEBALL acceptance on visual quality. GO = 1+2 green on kwin_wayland and kwin_x11. NO-GO -> fallback [B] layer-shell helper (VS-57 notes).
+
+SPIKE v3 NOTE 2026-12-01: mechanism choice (A SceneEffect / B layer-shell helper) PENDING OWNER after deliberation; spike target follows the ruling. v2 brief = A checks. If B: same hardware list minus effect specifics - helper = gtk4-layer-shell (GI/Python) full-output overlay-layer surface, keyboard_interactivity=none, input region = chip rects; kwin_x11 leg = same helper via keep-above/DOCK window; checks: chips over fullscreen apps both stacks, click-through via input region, ~300-chip perf, daemon->helper JSON-lines seam, owner eyeball. GO on either = build VS-8/57/68 UI on the chosen mechanism.
 <!-- SECTION:NOTES:END -->
