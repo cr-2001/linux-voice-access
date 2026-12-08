@@ -131,7 +131,13 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     try:
         ctx.fixture.close_all()
         kit.enable_a11y(ctx)
-        ctx.fixture.firefox_page(kit.LONG_URL)
+        # "#notes" scrolls the entry into the viewport at load: below-fold
+        # page nodes carry SHOWING=false and the daemon's visibility gate
+        # prunes them, so an unscrolled page made "focus on Notes field"
+        # match nothing (b8 failure 2026-12-08, both stacks; the old passes
+        # rode the persisted profile's restored scroll position). b13's
+        # cells solve the same gate by scrolling (ctrl+End) before focus.
+        ctx.fixture.firefox_page(kit.LONG_URL + "#notes")
         ctx.fixture.konsole_tabs(1, "VS-62.7")
     except ctx.probes.ProbeError as e:
         ctx.fail(f"b8/fixture: fixture state never formed: {e}")

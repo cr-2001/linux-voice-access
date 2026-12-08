@@ -67,7 +67,10 @@ class Ctx:
         blocks here — inject calls are synchronous by contract."""
         self._inject_seq += 1
         tag = f"inject-{self._inject_seq}"
-        remote = f"~/e2e-inject/{tag}"
+        # run-id namespacing: tag names recycle across runs, and a bare
+        # inject-<n> debug dir would re-pull older runs' sessions into this
+        # run's parse (b8 failure 2026-12-08). Guest sessions all stay.
+        remote = f"~/e2e-inject/{self.art.name}/{tag}"
         phrases_file = self.art / f"{tag}-phrases.txt"
         phrases_file.write_text("\n".join(phrases) + "\n", encoding="utf-8")
         self.g.sh(f"mkdir -p {remote}/debug")

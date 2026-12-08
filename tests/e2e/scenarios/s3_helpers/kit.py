@@ -117,7 +117,10 @@ def inject(ctx, phrases: list[str], timeout_extra_s: int = 0) -> Inject:
     non-zero instead of a bare RuntimeError with nothing in it."""
     ctx._inject_seq += 1                      # keep runner numbering coherent
     tag = f"inject-{ctx._inject_seq}"
-    remote = f"{GUEST_HOME}/e2e-inject/{tag}"
+    # run-id namespacing: tag names recycle across runs, and a bare
+    # inject-<n> debug dir would re-pull older runs' sessions into this
+    # run's parse (b8 failure 2026-12-08). Guest sessions all stay.
+    remote = f"{GUEST_HOME}/e2e-inject/{ctx.art.name}/{tag}"
     art_dir = ctx.art / tag
     phrases_file = ctx.art / f"{tag}-phrases.txt"
     phrases_file.write_text("\n".join(phrases) + "\n", encoding="utf-8")

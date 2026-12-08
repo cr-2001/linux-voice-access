@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@agent'
 created_date: '2026-11-29T16:51:00Z'
-updated_date: '2026-11-29T22:08:00Z'
+updated_date: '2026-12-08T06:04:00Z'
 labels:
   - infra
   - testing
@@ -48,6 +48,8 @@ Owner story 2026-11-29: the VM's real value is testing FUNCTIONALITY against a v
 
 <!-- SECTION:NOTES:BEGIN -->
 Harness proven end-to-end on kwin_wayland 2026-11-29: 11 scenario modules, runner with revert->sync->run->artifact flow, in-guest deliver() injection (uinput for keys; kdotool has no key/type on Wayland), assertion kit (windows() via kdotool+poll, KWin/MPRIS/Effects D-Bus probes, clipboard, atspi walks + rect_diff, grim screenshots). All breakers were harness-side until the a2 product-bug finding; zero src/ changes. docs/VM-PLAYBOOK.md gained the savevm lesson: never snapshot a live session (refuses while the 9p share is mounted; never converges after umount — QEMU must be killed; harmless to data). Snapshot tags: clean, e2e-ready only. Runner flags: --no-revert exists; flatpak-heavy scenarios need a >=3000 s bash budget. Artifacts: /project/voicectl-vm/e2e-runs/<scenario>-<ts>/.
+
+Harness fixes 2026-12-08 (owner ruling: guest debug sessions stay, fix the test): (1) inject remote dirs recycled tag names (~/e2e-inject/inject-N), so a new run re-pulled older runs' debug sessions into its parse (b8 cross-run event pollution) -> run-id namespacing in run_scenario.py + s3 kit; nothing is deleted, all sessions accumulate under their run. (2) b8 real failure: below-viewport Gecko nodes carry SHOWING=false and the daemon's visibility gate prunes them; 'focus on Notes field' matched nothing on an unscrolled page - old passes rode the persisted firefox profile's scroll restore [inference] -> fixture now loads LONG_URL#notes (field in viewport at load); b13 always survived this via ctrl+End before focus. RULE for future fixtures: any assertion on page elements must guarantee viewport visibility (anchor, scroll, or fold-size page). b8 PASS x11+wayland+x11 after fix.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
