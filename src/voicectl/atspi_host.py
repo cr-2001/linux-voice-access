@@ -20,8 +20,9 @@ land in the daemon's journal rather than in the protocol.
     {"id":2,"op":"ensure_enabled"}
       -> {"id":2,"ok":true}
     {"id":3,"op":"interactive","app":"firefox","cap":1500,"budget":1.5,
-     "trace":true}
-      -> {"id":3,"ok":true,"nodes":[{...probe-schema...,"id":7}],"trace":{...}}
+     "trace":true,"with_rect":true}
+      -> {"id":3,"ok":true,"nodes":[{...probe-schema...,"id":7,
+         "rect":[x,y,w,h]}],"trace":{...}}   (rect only when with_rect)
     {"id":4,"op":"activate","node":7,"verb":"click"}
       -> {"id":4,"ok":true,"action":"Press","index":0}
       -> {"id":4,"ok":true,"action":"Selection","index":3}
@@ -144,11 +145,16 @@ class Server:
                                 frames=frames)
         self.refs = {}
         rows = []
+        want_rect = bool(req.get("with_rect"))
         for node in nodes:
             self._next += 1
             self.refs[self._next] = node
             row = dump_line(node)
             row["id"] = self._next
+            if want_rect:
+                # one getExtents round-trip per row, only on request
+                # (VS-8.2: the hint overlay places tags from these)
+                row["rect"] = self.backend().rect(node.node)
             rows.append(row)
         if trace is not None:
             # The client's capture shows how long the child really spent, next

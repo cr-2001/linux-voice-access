@@ -225,6 +225,24 @@ def t_protocol_round_trip():
     pyatspi.DO_ACTION_LOG.clear()
 
 
+def t_with_rect_over_the_wire():
+    """VS-8.2: `with_rect` adds `rect` to every row — the hint overlay
+    places its numbered tags from it — and without the flag rows stay
+    exactly as they were."""
+    _hub, _factory, keep = hub_with()
+    probe = atspi_host.Server(config_path=keep[1],
+                              backend=atspi.PyAtspiBackend(pyatspi))
+    plain = probe.handle({"op": "interactive", "app": "firefox"})
+    tagged = probe.handle({"op": "interactive", "app": "firefox",
+                           "with_rect": True})
+    check("a plain row still carries no rect",
+          all("rect" not in row for row in plain["nodes"]))
+    check("with_rect adds the key to every row",
+          all("rect" in row for row in tagged["nodes"]))
+    check("a toolkit with no Component answers None, never a guess",
+          all(row["rect"] is None for row in tagged["nodes"]))
+
+
 def t_destructive_refusal_over_the_wire():
     """The blocklist refuses in the helper, and the client still raises the
     exception executors catch — with the element's name in it."""
@@ -577,7 +595,8 @@ def t_docs_over_the_wire():
 
 # --- runner ------------------------------------------------------------------
 
-for _test in (t_protocol_round_trip, t_destructive_refusal_over_the_wire,
+for _test in (t_protocol_round_trip, t_with_rect_over_the_wire,
+              t_destructive_refusal_over_the_wire,
               t_selection_over_the_wire,
               t_unknown_node_id, t_enable_enabled_over_the_wire,
               t_active_title_over_the_wire, t_docs_over_the_wire,

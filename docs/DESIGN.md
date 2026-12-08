@@ -796,3 +796,34 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
  option piloted: focus-bound, zero routing code). Measurement and
  attribution tables stay in `bench/results/vs30-media-routing-2026-12-08.md`,
  including the flatpak service-name finding (`mpv.instance-<rand>`).
+- 2026-12-08: VS-8.2 spike verdict GO (decision-21) — the hint overlay is a
+  layer-shell surface drawn by a distro-python3 PySide6 helper (org.kde.layershell
+  QML, no compile, no C++ helper): one full-output transparent Overlay-layer
+  window, `Qt.WindowTransparentForInput` for pointer pass-through (Qt 6.10
+  Wayland turns that flag into an empty input region; `QWindow.setMask` is
+  ignored on Wayland) and keyboardInteractivity None. Chips are display-only;
+  every activation stays a voice/daemon action. The chain proved on the
+  wayland guest end-to-end: `voicectl.atspi_host` walk with new `with_rect`
+  rows → numbered chips at element rects (Firefox tabs/links, Dolphin grid —
+  rects exact) → `activate click` fired the right element (tab `switch`,
+  link `jump`, folder `Selection`); the helper refuses stale node ids after
+  a re-walk, the guard the click-time validation rides on. Findings for
+  VS-8: Firefox's hidden GTK menubar tags at y=0 must be gated out; the
+  walk needs KWin's `active_title` on Gecko; a cap=60 walk truncated
+  before the document popped while 400 reached content. X11 stays behind
+  the stack gate (owner ruling).
+  Evidence and measurements: `bench/results/vs82-overlay-spike-2026-12-08.md`.
+- 2026-12-08: VS-8 reopen ruling recorded retroactively (owner requests of
+  2026-11-23/12-01, decision-12; the changelog line itself was never written):
+  the 2026-11-02 "screen grids rejected" ruling is SUPERSEDED for hint labels —
+  labels go on the elements themselves, spoken to activate. Letter codes were
+  deprecated (letter words collide in the STT vocabulary); digit words are the
+  scheme; both `show numbers` and `show names` modes, macOS-Voice-Control
+  style, dismissed by voice/hit or focus change. Grid coordinates stay
+  disfavored and unimplemented.
+- 2026-12-08: decision-22 (owner rulings): chips not a grid; tag count is not
+  a legibility cap — the number is read off the chip, the ceiling is ASR
+  decode accuracy measured on-model; the spoken-number resolver folds
+  "a"/"an"->one, drops "and", accepts digit transcriptions, and refuses
+  anything else rather than guessing; synthetic-pointer coordinate clicking is
+  NOT planned. VS-8 In Progress on this plan (`backlog task view VS-8`).
