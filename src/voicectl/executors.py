@@ -436,7 +436,13 @@ def _run_atspi(hub, sub: str, app_class: str | None,
               file=sys.stderr)
         return
     try:
-        fired = hub.activate(node, verb="click")
+        # VS-46 (owner ruling 2026-12-08): the blocklist NAME check is
+        # skipped only when the spoken phrase carried the tab role word
+        # AND the match is a page tab — 'click tab <name>' names the
+        # target kind; a bare 'click <name>' keeps the refusal (until the
+        # VS-68 confirmation lane replaces it).
+        fired = hub.activate(node, verb="click",
+                             tab_qualified=atspi.names_tab_role(arg))
     except atspi.DestructiveActionError:
         word = _blocked_word(hub, node)
         _trace(trace, verdict="REFUSED",

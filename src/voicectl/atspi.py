@@ -72,7 +72,8 @@ INTERACTIVE_ROLES = frozenset({
 # bench/probe_atspi.py:53-55 (the probe's --fire refusal) and extended with
 # the trash/power words VS-24 can reach in a file manager or a system
 # dialog. Word-bounded and case-insensitive, matched against the element
-# name AND the action name.
+# name AND the action name; the element-name half exempts the page-tab role
+# (VS-46: a tab title is prose, and switching a tab is never destructive).
 _DANGEROUS_WORDS = (r"delete|remove|empty trash|trash|quit|close|force|kill|"
                     r"format|shutdown|restart|log ?out|erase|clear|discard|"
                     r"revert|cancel|empty")
@@ -1064,6 +1065,13 @@ def _pick_reason(total: int, best: int, score: int) -> str:
     return "active-state" if best else "no-states-fallback"
 
 
+def names_tab_role(query: str) -> bool:
+    """True when the spoken phrase carries the tab role word ('click tab
+    <name>') — the phrasing that skips the destructive-NAME guard for a
+    page tab (VS-46, owner ruling 2026-12-08)."""
+    return PAGE_TAB_ROLE in _role_filter(query)[1]
+
+
 def _role_filter(query: str) -> tuple[str, tuple[str, ...]]:
     """(query minus the role words, allowed AT-SPI roles) — "click button
     ok" means a button named ok, "click ok" means anything named ok. A query
@@ -1895,10 +1903,12 @@ class AtspiHub:
             trace["helper_restarts"] = self._helper_restarts
         return out
 
-    def _remote_activate(self, node: UINode, verb: str | None) -> str:
+    def _remote_activate(self, node: UINode, verb: str | None,
+                         tab_qualified: bool) -> str:
         if node.node is None:
             raise RuntimeError(f"{node.name!r} is not a live tree node")
-        answer = self._request("activate", node=node.node, verb=verb)
+        answer = self._request("activate", node=node.node, verb=verb,
+                               tab_qualified=tab_qualified)
         if answer is None:
             raise RuntimeError(self._helper_error())
         error = answer.get("error") or ""
@@ -2680,10 +2690,17 @@ class AtspiHub:
             pass
 
     # -- activation --------------------------------------------------------
-    def activate(self, node: UINode, verb: str | None = None) -> str:
+    def activate(self, node: UINode, verb: str | None = None,
+                 tab_qualified: bool = False) -> str:
         """Fire node's own action; returns the action name fired.
 
-        Refuses FIRST on the element name, then on the action names: the
+        `tab_qualified` marks the request as spoken with the tab role word
+        ('click tab <name>') — the only phrasing that skips the destructive
+        NAME guard, and only for a page tab (VS-46, owner ruling
+        2026-12-08); see the guard site.
+
+        Refuses FIRST on the element name (skipped only for a
+        tab-qualified page tab, VS-46), then on the action names: the
         blocklist decides which action to fire among the SAFE ones, so a
         node offering ["Delete", "Press"] gets Press, and a node whose only
         action is destructive raises DestructiveActionError without a D-Bus
@@ -2701,12 +2718,22 @@ class AtspiHub:
         if node.node is None:
             raise RuntimeError(f"{node.name!r} is not a live tree node")
         if self._remote:
-            return self._remote_activate(node, verb)
+            return self._remote_activate(node, verb, tab_qualified)
         be = self.backend()
         if be is None:
             raise RuntimeError(f"atspi: {self.reason or 'no client'}")
         danger = self.dangerous()
-        if danger.search(node.name or ""):
+        # The destructive NAME guard is skipped ONLY for a tab-qualified
+        # request landing on a page tab (VS-46, owner ruling 2026-12-08):
+        # 'click tab <name>' names the target kind, so the risk the guard
+        # answers — a bare 'click' landing on a Close button — is absent,
+        # and a tab title like 'Deploy app servers close to your users' is
+        # page prose, not a destructive label. A bare 'click <name>' that
+        # resolves to the same tab stays refused until the VS-68
+        # confirmation lane replaces refusal with confirm. The ACTION-name
+        # guard below stays in force for every request, tab-qualified too.
+        if not (tab_qualified and node.role == PAGE_TAB_ROLE) \
+                and danger.search(node.name or ""):
             raise DestructiveActionError(node.name or "<unnamed>")
         names = [a for a in node.actions if a.strip()]
         if not names:

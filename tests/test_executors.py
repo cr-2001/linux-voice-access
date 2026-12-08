@@ -467,16 +467,18 @@ class PolicyHub:
         self.focus_ok = focus_ok
         self.fire = fire
         self.activated: list[str] = []
+        self.flags: list[bool] = []
         self.count_calls: list[str] = []
         self.focus_calls: list[str] = []
 
     def interactive(self, app_name, trace=None, active_title=None):
         return [self.node]
 
-    def activate(self, node, verb=None):
+    def activate(self, node, verb=None, tab_qualified=False):
         if self.fire == "refuse":
             raise atspi.DestructiveActionError(node.name, "action 'Delete'")
         self.activated.append(node.name)
+        self.flags.append(tab_qualified)
         return self.fire
 
     def selection_state(self, node):
@@ -598,9 +600,27 @@ def t_atspi_open_policy():
           and tr["verdict"] == "REFUSED")
 
 
+def t_tab_qualified_flag():
+    # VS-46 (owner ruling 2026-12-08): the skip flag rides the PHRASE —
+    # the tab role word in the spoken argument sets it, a bare name does
+    # not; the hub then decides the exemption on flag + page-tab role.
+    def run(arg):
+        node = atspi.UINode("Close to the Edge", "page tab", ("switch",),
+                            "t", object())
+        hub = PolicyHub(node)
+        with contextlib.redirect_stderr(io.StringIO()):
+            ex.run(Cmd("atspi", "click"), "firefox", hub=hub, arg=arg,
+                   trace={})
+        return hub.flags
+    check("VS-46: 'click tab <name>' reaches the hub flag-qualified",
+          run("tab edge") == [True])
+    check("VS-46: bare 'click <name>' reaches the hub unqualified",
+          run("edge") == [False])
+
+
 for test in (t_keys, t_launch, t_overrides, t_kde_fallback, t_failures,
              t_unknown_action, t_available, t_import_purity, t_backends,
-             t_move_window, t_atspi_open_policy):
+             t_move_window, t_atspi_open_policy, t_tab_qualified_flag):
     print(f"--- {test.__name__}")
     test()
 

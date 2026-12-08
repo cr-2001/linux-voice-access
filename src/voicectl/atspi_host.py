@@ -123,7 +123,8 @@ class Server:
                 # The stored node's parent list is read here, where the live
                 # handles are (VS-25.1); an unreadable count crosses as null.
                 return {"ok": True, "count": self.hub().selection_state(node)}
-            return self._activate(node, req.get("verb"))
+            return self._activate(node, req.get("verb"),
+                                  bool(req.get("tab_qualified")))
         return {"ok": False, "error": f"unknown op {op!r}"}
 
     def _interactive(self, req: dict) -> dict:
@@ -155,9 +156,10 @@ class Server:
             trace["helper_ms"] = int((time.monotonic() - started) * 1000)
         return {"ok": True, "nodes": rows, "frames": frames, "trace": trace or {}}
 
-    def _activate(self, node, verb) -> dict:
+    def _activate(self, node, verb, tab_qualified: bool = False) -> dict:
         try:
-            fired = self.hub().activate(node, verb=verb)
+            fired = self.hub().activate(node, verb=verb,
+                                        tab_qualified=tab_qualified)
         except DestructiveActionError as e:
             return {"ok": False, "error": f"DestructiveActionError:{e.name}",
                     "detail": str(e)}

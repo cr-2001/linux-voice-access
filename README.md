@@ -264,7 +264,13 @@ a stderr-only backend and there is nothing to click.
   empty trash / close / quit / force / kill / format / shutdown / restart /
   log out / clear / revert / cancel …, extendable with
   `[atspi].extra_destructive`) refuses both the element and the action
-  before any D-Bus call. The accessibility client library never runs in the
+  before any D-Bus call. One skip (VS-46, owner ruling 2026-12-08): the
+  spoken phrase **`click tab <name>`** names the target kind, so for a
+  **page tab** it consults no name blocklist at all — a tab titled "...close
+  to your users" switches. A **bare** `click <name>` resolving to the same
+  tab stays refused until the VS-68 confirmation lane replaces refusal with
+  confirm; the action-name guard applies to every request. The accessibility client
+  library never runs in the
   daemon itself: the walk and the activation happen in a child process
   (`src/voicectl/atspi_host.py`, one JSON object per line over a pipe), because
   libatspi 2.58.9 aborts on this box — measured as a double-free core dump in

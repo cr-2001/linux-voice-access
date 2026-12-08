@@ -4,7 +4,7 @@ title: 'Destructive-action confirmation lane: arm, show, confirm, then fire'
 status: To Do
 assignee: []
 created_date: '2026-12-01T00:47:00Z'
-updated_date: '2026-12-08T00:51:00Z'
+updated_date: '2026-12-08T17:55:00Z'
 labels:
   - atspi
   - safety
@@ -39,6 +39,12 @@ Owner ruling 2026-12-01. Today the AT-SPI blocklist hard-refuses destructive nam
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+SCOPE ADDENDUM (owner ruling 2026-12-08, VS-46 split): when this lane lands, a bare 'click <name>' whose resolved element NAME matches the destructive blocklist becomes an arm/show/confirm candidate instead of a hard refusal — the VS-46 fix keeps the refusal until then. Page-tab NAME exemption already shipped (tab titles are never confirmation material; action-name refusals stay refusals).
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

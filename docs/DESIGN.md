@@ -747,6 +747,14 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
  `combo box` as focused, with no `EditableText` on it, not the inner editable
  child. All code, tests and the both-stack b13 scenario stay merged; un-parking
  needs focused-combo-box child evidence and a real terminal mechanism.
+- 2026-12-08: VS-46 shipped — the destructive-NAME blocklist guard is
+  skipped only for the tab-qualified phrase `click tab <name>` landing on a
+  page tab (owner ruling: the phrase names the target kind, so the
+  Close-button risk the guard answers for is absent; `click tab` consults
+  no name blocklist). Bare `click <name>` on a tab whose title contains a
+  block word stays refused until the VS-68 confirmation lane replaces
+  refusal with confirm; the action-name guard applies to every request,
+  qualified or not.
 - 2026-12-08: VS-53 shipped — dead-input guard. A live session whose every
   captured frame sat at digital silence (|sample| peak <= 4 over >= 1 s of
   audio) logs one `DEAD INPUT` line — frames, seconds, peak, and the

@@ -1168,6 +1168,37 @@ def t_blocklist():
     msg = raises_msg(atspi.DestructiveActionError, fire, "OK")
     check("a safe name is not refused", msg is None)
 
+    # VS-46 (owner ruling 2026-12-08): the NAME guard is skipped ONLY for a
+    # tab-qualified request ('click tab <name>') landing on a page tab.
+    # A bare click on the same tab stays refused until VS-68 replaces
+    # refusal with confirmation; the action guard stays for all requests.
+    def fire_tab(name, actions, qualified):
+        tnode = Node(name, "page tab", actions)
+        h, _ = hub_for(app(Node("w", "frame", children=[tnode])))
+        return h.activate(atspi.UINode(name=name, role="page tab",
+                                       actions=tuple(actions), path="t",
+                                       node=tnode), tab_qualified=qualified)
+
+    slogan = "Deploy app servers close to your users * Fly"
+    check("VS-46: 'click tab' switches a tab whose title says 'close'",
+          fire_tab(slogan, ("Press",), True) == "Press")
+    msg = raises_msg(atspi.DestructiveActionError,
+                     fire_tab, slogan, ("Press",), False)
+    check("VS-46: a BARE click on the same tab stays refused (VS-68 lane)",
+          msg is not None)
+    check("VS-46: tab-qualified Close+Press picks Press",
+          fire_tab(slogan, ("Close", "Press"), True) == "Press")
+    msg = raises_msg(atspi.DestructiveActionError,
+                     fire_tab, slogan, ("Close",), True)
+    check("VS-46: the action guard stays even tab-qualified",
+          msg is not None)
+    msg2 = raises_msg(atspi.DestructiveActionError, fire, "Close Tab")
+    check("VS-46: the same words on a menu item stay refused",
+          msg2 is not None)
+    check("VS-46: the flag follows the phrase",
+          atspi.names_tab_role("tab users") and not
+          atspi.names_tab_role("users"))
+
 
 def t_selection_click():
     """VS-25 increment 1: `click <name>` on a named row that exposes no
@@ -1426,7 +1457,7 @@ class FakeHub:
                           "frames": [], "truncated": False, "ms": 1})  # capture
         return list(self.nodes)
 
-    def activate(self, node, verb=None):
+    def activate(self, node, verb=None, tab_qualified=False):
         self.activated.append((node.name, verb))
         return self.fire_result
 
@@ -1646,7 +1677,7 @@ class RefusingHub(FakeHub):
     """A hub whose activation the blocklist stops — the REFUSED branch, with
     the real pattern so the recorded word is a real one."""
 
-    def activate(self, node, verb=None):
+    def activate(self, node, verb=None, tab_qualified=False):
         raise atspi.DestructiveActionError(node.name, "action 'Empty Trash'")
 
     def dangerous(self):
