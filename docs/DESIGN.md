@@ -679,3 +679,24 @@ frictions pinned in a8: openers map 1-3 s ASYNC (cleanup must poll, never snapsh
 xdg-mime defaults don't steer Dolphin's open same-session, and the opener holding focus steals
 later phrase resolution (Kate's persisted recent-files menu items can match spoken names) —
 scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screenshots).
+- 2026-12-08: decision-18 — the VS-7 paste gate's mechanism ruled (card restated,
+ not yet implemented). Focus source: a raw AT-SPI D-Bus event listener in the
+ daemon's existing dbus-fast bus block — one
+ `RegisterEvent("object:state-changed:focused")` on `org.a11y.atspi.Registry`,
+ keep-last `(bus, path)` cache fed by `Event.Object.StateChanged`, invalidated
+ by the identity activation push; the
+ editable verdict is three single-property reads of the event's source object
+ (`GetRoleName`, `GetState`, `GetInterfaces`) run at focus-change time, never a
+ walk. No libatspi/pyatspi in the lane: the event API is libatspi dispatch
+ (GLib-main-loop bound) and `atspi_host` answers one request at a time, so a
+ gate read there would queue pastes behind tree walks — the placement follows
+ from process shape, not from the VS-42 bug (owner ruling: known bugs must not
+ steer unrelated design). Policy `[exec] paste_gate = off|block`: while on,
+ paste ONLY on a positive editable verdict; UNKNOWN (no event, stale cache, app
+ off the a11y bus, query raise/timeout) refuses with a named reason — no caret,
+ no paste is a security posture (background speech and misheard commands drop);
+ the flag off is the escape hatch. Role `password text` refuses before the
+ editable check (no-credential-entry invariant). The card's `ask` mode needs
+ the confirmation popup, so its criteria move to VS-68 (new AC #5, same
+ gesture/expiry rules). VS-7 AC #1 probe measures the open facts: per-toolkit
+ focused-event emission, Konsole `terminal`-role editable truth, query latency.
