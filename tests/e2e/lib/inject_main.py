@@ -21,7 +21,10 @@ behavior:
      deliver events have no contract slot in orphan-events.jsonl, so without
      a session every route line would be dropped as a "stale call".
   7. daemon.make_deliver(..., lock_gate=None) — no-arg guard scenarios;
-     B11 tests the guard with the real daemon instead.
+     B11 tests the guard with the real daemon instead. The VS-7 paste gate
+     is NOT skipped: [exec].paste_gate=block grows the same FocusGate the
+     daemon wires, so the e2e gate scenario measures production verdicts at
+     this seam (config-gated; with the default off nothing changes).
 Then one phrase per line (# comments skipped, empty line = extra 2.5 s
 pause): deliver(p), print "PHRASE <i> delivered", pause 2.5 s. deliver()
 returns None — every result is observed via events.jsonl + probes.
@@ -73,8 +76,8 @@ def main() -> int:
     os.environ["PYTHONPATH"] = os.pathsep.join(
         [str(REPO / "src")] + ([os.environ["PYTHONPATH"]]
                                if os.environ.get("PYTHONPATH") else []))
-    from voicectl import (atspi, daemon, executors, grammar, identity,
-                          kwinscript, text, uinput)
+    from voicectl import (atspi, daemon, executors, focusgate, grammar,
+                          identity, kwinscript, text, uinput)
     from voicectl.debuglog import DebugLog
     from voicectl.stt import load_profile
 
@@ -129,18 +132,41 @@ def main() -> int:
     # 7. (before 5/6 so --dry-run shares this exact code) the deliver seam
     restore_ms = daemon.exec_restore_ms(config_path)
     paste_keys, paste_keys_by_class = daemon.exec_paste_keys(config_path)
+    # VS-7 paste gate: same config table the daemon reads. With block the
+    # injector grows the SAME FocusGate the daemon wires, so the e2e
+    # scenario measures the production refuse/paste decision at the same
+    # deliver() seam (the a11y bus is up: ensure_enabled ran above).
+    paste_gate_value = daemon.exec_paste_gate(config_path)
+    paste_gate = None
+    if paste_gate_value == "block":
+        allow_apps = daemon.exec_paste_gate_allow(config_path)
+        paste_gate = focusgate.FocusGate(allow_apps=allow_apps, log=log)
+        gate_err = paste_gate.start()
+        log("paste gate: block"
+            + (f" — WARNING listener down ({gate_err}), pastes will refuse"
+               if gate_err else " (focused-editable verdict required)")
+            + (f" (paste_gate_allow: {', '.join(sorted(allow_apps))})"
+               if allow_apps else " (paste_gate_allow: [])"))
     dbg = DebugLog(enabled=False)  # replaced below for a live run
     if args.dry_run:
         daemon.make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class,
                             dbg, lock_gate=None, backend=backend,
-                            keyboard=keyboard, clipboard=clipboard)
+                            keyboard=keyboard, clipboard=clipboard,
+                            paste_gate=paste_gate)
         print("WIRING OK", flush=True)
         return 0
 
     # 5. identity service BEFORE the script load: a push with no bus owner
     # is dropped, so the receiver must own the name first.
     identity.clear()
-    svc = identity.Service(on_kwin_restart=lambda: None)
+
+    def on_kwin_restart() -> None:
+        """Daemon parity (daemon.py): a restarted KWin invalidates the
+        paste gate's focus cache — the fresh KWin pushed nothing yet."""
+        if paste_gate is not None:
+            paste_gate.clear()
+
+    svc = identity.Service(on_kwin_restart=on_kwin_restart)
     err = svc.start()
     if err:
         log(f"WARNING: identity service: {err}")
@@ -164,7 +190,7 @@ def main() -> int:
     deliver = daemon.make_deliver(cmap, restore_ms, paste_keys,
                                   paste_keys_by_class, dbg, lock_gate=None,
                                   backend=backend, keyboard=keyboard,
-                                  clipboard=clipboard)
+                                  clipboard=clipboard, paste_gate=paste_gate)
 
     # 8. the phrase loop
     lines = Path(args.phrases).read_text(encoding="utf-8").splitlines()
@@ -184,6 +210,8 @@ def main() -> int:
     # 9. close everything so the scp back sees complete files
     dbg.context = {}
     dbg.close_session()
+    if paste_gate is not None:
+        paste_gate.stop()
     svc.stop()
     print("INJECT-DONE", flush=True)
     return 0

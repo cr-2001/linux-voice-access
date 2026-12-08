@@ -42,6 +42,31 @@ write_files:
     content: |
       [Daemon]
       Autostart=false
+  # VS-70: no KDE Wallet, so the kwalletd "create wallet" modal can never
+  # spawn and steal keyboard focus (while it is up, every windowactivate
+  # is a silent no-op — b13 wayland 2026-12-08). Enabled=false is the
+  # official off-switch; the Hidden=true overrides stop D-Bus activation
+  # of kwalletd5/6 for this user outright. The plasma-wallet *stack* is
+  # file-owned by other packages (rpm -q plasma-wallet: not installed on
+  # a wallet-prompting guest), so uninstalling is not the mechanism.
+  - path: /home/tester/.config/kwalletrc
+    owner: tester:tester
+    permissions: "0644"
+    content: |
+      [Wallet]
+      Enabled=false
+  - path: /home/tester/.local/share/dbus-1/services/org.kde.kwalletd5.service
+    owner: tester:tester
+    permissions: "0644"
+    content: |
+      [D-Bus Service]
+      Hidden=true
+  - path: /home/tester/.local/share/dbus-1/services/org.kde.kwalletd6.service
+    owner: tester:tester
+    permissions: "0644"
+    content: |
+      [D-Bus Service]
+      Hidden=true
 
 runcmd:
   - |

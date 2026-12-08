@@ -141,6 +141,31 @@ snap costs a killed guest.
 - File findings: sidecars/dumps come back into `debug-captures/`-shaped artifacts and
   get attached to the card (`backlog task edit VS-N --append-notes`).
 
+## Feature-test doctrine (owner ruling 2026-12-08, from the VS-7 b13 experience)
+
+1. **Pilot real before scripting.** Before writing a scenario, boot the REAL daemon
+   in the guest (not the injector) and drive the feature with real clicks/keys,
+   reading `spectacle` screenshots back with `read` as the first truth. It kills
+   stack/toolkit dead-ends in one screenshot: the focus-gate probe's kdotool
+   `windowactivate` cells emitted nothing on wayland (activation never landed), and
+   a scripted run lost windowed budget learning the same fact the pilot sees
+   immediately.
+2. **Every listener lane self-reports.** Any lane whose failure mode is silence —
+   D-Bus signal subscriptions, event pumps — logs its state as it starts:
+   registration accepted (with the reply), first event seen (with its source), and
+   a no-signal timeout ("registered, 0 focused events in 30 s"), all to stderr and
+   the debug event log. VS-7 proved the cost of the alternative: the harness
+   connection silently never received Qt/GTK focused events, and the bug was
+   invisible until a temporary signal-dump lane was bolted on mid-debug. This
+   extends the VS-49 rule — if the owner can measure it and the logs cannot, that
+   is a logging bug — to *absence*: silence must name itself.
+3. **The scripted e2e run stays the acceptance bar.** The pilot proves the feature
+   works when a human drives the real boot order; only the scripted run catches the
+   production-wiring class of bug — VS-7's interface+member-filtered AddMatch rule
+   silently dropped focused events for late-registered connections, and no amount
+   of clicking would have hit it. Vision-read screenshots per cell remain mandatory
+   (VS-62 contract); the pilot complements the suite, never replaces it.
+
 ## Feature-test harness (VS-62)
 
 `tests/e2e/` drives feature scenarios against a booted guest over SSH:

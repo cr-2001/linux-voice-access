@@ -117,10 +117,30 @@ def connect(stack: str = "wayland") -> Guest:
     return g
 
 
+def _disable_wallet(g: Guest) -> None:
+    """VS-70: a walletless seat must never reach the kwalletd "create
+    wallet" prompt — while that modal holds keyboard focus every
+    windowactivate is a silent no-op (b13 wayland 2026-12-08). The
+    official off-switch is kwalletrc [Wallet] Enabled=false (what the
+    settings page writes); the per-user Hidden=true overrides stop
+    D-Bus activation of kwalletd5/6 outright, and the kill clears an
+    already-spawned daemon after snapshot restores. Idempotent."""
+    g.sh("""
+mkdir -p ~/.config ~/.local/share/dbus-1/services
+grep -q '^Enabled=false' ~/.config/kwalletrc 2>/dev/null || printf '[Wallet]\\nEnabled=false\\n' >> ~/.config/kwalletrc
+for s in org.kde.kwalletd5 org.kde.kwalletd6; do
+  printf '[D-Bus Service]\\nHidden=true\\n' > ~/.local/share/dbus-1/services/$s.service
+done
+pkill -x kwalletd6; pkill -x kwalletd5; true
+""")
+
+
 def ensure_runtime(g: Guest) -> None:
-    """Runtime-only state a reboot wipes: the 9p models mount and the uinput
+    """Runtime-only state a reboot wipes: the 9p models mount, the uinput
     module+ACL (copied verbatim in shape from e2e_replay.ensure_runtime —
-    module/udev rule persist, the loaded module + logind ACL do not)."""
+    module/udev rule persist, the loaded module + logind ACL do not), and
+    the VS-70 wallet kill-switch."""
+    _disable_wallet(g)
     g.sh("sudo mkdir -p /mnt/offload; mountpoint -q /mnt/offload || "
          "sudo mount -t 9p -o trans=virtio,ro voicectl-offload /mnt/offload; "
          "ls /mnt/offload/models/silero_vad.onnx > /dev/null")

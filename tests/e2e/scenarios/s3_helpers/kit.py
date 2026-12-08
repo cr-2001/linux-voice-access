@@ -296,7 +296,11 @@ def clipboard_read(ctx) -> str | None:
 def primary_read(ctx) -> str | None:
     """PRIMARY selection text (probes has no primary probe; paste_text
     restores PRIMARY as well as CLIPBOARD, so B8 checks both)."""
-    out = ctx.g.sh_try(f"{ctx.g.env_pre} wl-paste -n -p")
+    if getattr(ctx, "stack", "wayland") == "x11":
+        out = ctx.g.sh_try(f"{ctx.g.env_pre} timeout 5 "
+                           "xclip -o -selection primary")
+    else:
+        out = ctx.g.sh_try(f"{ctx.g.env_pre} wl-paste -n -p")
     if out.startswith("ERR"):
         return None
     return out
@@ -313,7 +317,19 @@ def seed_selections(ctx, text: str) -> None:
     # must live inside sh -c behind the env prefix. (2) wl-copy forks a
     # owner-daemon that INHERITS the ssh channel — without redirecting it,
     # ssh never sees EOF and the call "hangs" even though the copy
-    # succeeded; stdio to /dev/null.
+    # succeeded; stdio to /dev/null. X11 stack (b13, 2026-12-08): the
+    # wl-tools have no display there — xclip owns selections instead, the
+    # same choice src/voicectl/text.py makes at daemon start; xclip forks
+    # the same way, so the /dev/null rule carries over.
+    if getattr(ctx, "stack", "wayland") == "x11":
+        for sel, label in (("clipboard", "clipboard"), ("primary", "primary")):
+            inner = (f"printf %s {shlex.quote(text)} | xclip -selection {sel} "
+                     "-i >/dev/null 2>&1")
+            out = ctx.g.sh_try(f"{ctx.g.env_pre} sh -c {shlex.quote(inner)}")
+            if out.startswith("ERR"):
+                raise KitError(f"could not seed the {label} selection: "
+                               f"{out[:160]}")
+        return
     for flag, label in (("", "clipboard"), ("-p", "primary")):
         inner = (f"printf %s {shlex.quote(text)} | wl-copy {flag} "
                  ">/dev/null 2>&1")
