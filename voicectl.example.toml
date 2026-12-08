@@ -121,6 +121,34 @@ threads = 4
 # kitty = "ctrl+shift+v"
 # xterm = "shift+insert"
 
+# Paste gate (VS-7, decision-18): "off" (default) pastes dictation as
+# before; "block" pastes ONLY when the AT-SPI focus listener in the daemon
+# positively identifies a focused editable text field (role entry/text,
+# EDITABLE state, EditableText interface — measured at every focus change,
+# checked from the keep-last cache at paste time). Everything else REFUSES
+# visibly and names its reason: no focus event yet, cache older than the
+# last window activation, the app absent from the accessibility bus, a
+# query that raised or timed out, a non-editable focus, or a password
+# field (never filled, invariant). Commands and the overview search field
+# are untouched; a refused paste never touches the clipboard. Turning the
+# flag off is the escape hatch; an unknown value fails at startup.
+# paste_gate = "off"
+
+# Force-allow list while paste_gate = "block" (owner ruling 2026-12-08):
+# app ids that may receive a dictation paste whenever the focused object
+# reports focused — the escape hatch for roles the built-in rule refuses
+# before the editable-evidence check ("terminal"). Ids resolve like the
+# paste-chord tables (exact lower-cased id, then reverse-DNS short name,
+# so "org.kde.konsole" hits on both stacks). DEFAULT = ["org.kde.konsole"]:
+# konsole ships allowed as the stopgap until a better terminal mechanism
+# is designed — that means the caret trusts the terminal: a stray
+# transcript can land on the prompt line (no Enter is ever sent, so
+# nothing executes). Set paste_gate_allow = [] for the strict behavior
+# (Konsole refuses like any non-editable focus). Editable fields need no
+# entry here: the evidence check already pastes them. A non-list or a
+# non-string entry fails at startup.
+# paste_gate_allow = ["org.kde.konsole"]
+
 # Command map (HS-76.3): TOML of exact phrases -> keys/kde/launch/atspi
 # actions. An entry may add `args = true`: the phrase becomes a verb and the
 # rest of the utterance is its argument (`click save as`), still only after

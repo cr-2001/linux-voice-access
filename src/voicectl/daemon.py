@@ -80,7 +80,7 @@ import numpy as np  # frame bytes -> DenoiseStage int16 arrays; denoise.py
                     # (imported below) is a numpy module anyway
 
 from . import executors
-from . import activation, atspi, identity, kwinscript
+from . import activation, atspi, focusgate, identity, kwinscript
 from .capture import Recorder, next_wav, tmpfs_dir
 from .commandgate import UNK, CommandGate
 from .debuglog import DebugLog
@@ -1370,6 +1370,55 @@ def exec_paste_keys(config_path: Path | None = None) -> tuple[str, dict[str, str
     return chord, overrides
 
 
+def exec_paste_gate(config_path: Path | None = None) -> str:
+    """[exec] paste_gate (VS-7, decision-18): the dictation paste policy —
+    "off" (default: the paste route unchanged) or "block" (paste ONLY on a
+    positive focused-editable verdict; unknown refuses, visibly). An unknown
+    value raises at startup, the same fail-loud rule as a [ptt].mode typo:
+    a security gate silently ignored is a security gate not working. The
+    `ask` tier lands with VS-68, not here."""
+    cfg = _config_path(config_path)
+    table: dict = {}
+    if cfg.is_file():
+        with cfg.open("rb") as fh:
+            table = tomllib.load(fh).get("exec", {})
+    value = str(table.get("paste_gate", "off")).strip().lower()
+    if value not in ("off", "block"):
+        raise ValueError("[exec].paste_gate must be \"off\" or \"block\" "
+                         f"(got {value!r})")
+    return value
+
+
+def exec_paste_gate_allow(config_path: Path | None = None) -> frozenset[str]:
+    """[exec] paste_gate_allow (owner ruling 2026-12-08): list of app ids
+    that force-allow the dictation paste while paste_gate = block — the
+    escape hatch for the roles the built-in ladder refuses (role
+    'terminal'). A listed id pastes whenever the cached focus object
+    reports STATE_FOCUSED (a password field refuses BEFORE any allow-list
+    effect). Ids resolve through identity.match — exact lower-cased id,
+    then reverse-DNS short name — the same resolution the paste-chord
+    tables use, so "org.kde.konsole" hits on both stacks. DEFAULT (key
+    absent) = ["org.kde.konsole"]: konsole ships allowed, the stopgap
+    until a better terminal mechanism is designed. A non-list or a
+    non-string entry raises at startup, the same fail-loud rule as a
+    [ptt].mode typo."""
+    cfg = _config_path(config_path)
+    table: dict = {}
+    if cfg.is_file():
+        with cfg.open("rb") as fh:
+            table = tomllib.load(fh).get("exec", {})
+    raw = table.get("paste_gate_allow",
+                    sorted(focusgate.DEFAULT_ALLOW_APPS))
+    if not isinstance(raw, (list, tuple)):
+        raise ValueError("[exec].paste_gate_allow must be a list of app-id "
+                         f"strings (got {raw!r})")
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError("[exec].paste_gate_allow must hold only "
+                             f"non-empty strings (got {item!r})")
+    return frozenset(item.strip() for item in raw)
+
+
 def delivery_backend(config_path: Path | None = None) -> str:
     """[delivery].backend (VS-14): how the `keys` executor delivers chords
     — "xdotool" (the default, X11) or "uinput" (kernel virtual keyboard,
@@ -1569,7 +1618,8 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                  lock_gate: LockGate | None = None,
                  backend: str = "xdotool",
                  keyboard: VirtualKeyboard | None = None,
-                 clipboard: str = "xclip") -> Callable[[str], None]:
+                 clipboard: str = "xclip",
+                 paste_gate: focusgate.FocusGate | None = None) -> Callable[[str], None]:
     """Route one finished utterance (DESIGN.md pipeline 5): a mapped phrase
     fires its action, anything else is dictation — pasted as usual, or typed
     character by character while kwin's overview effect is open (its search
@@ -1689,6 +1739,29 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                 print(f"voicectl.daemon: typed {len(text)} chars into the open "
                       "overview (kwin effect detected)", file=sys.stderr)
                 return
+            # Paste gate (VS-7, decision-18): with paste_gate wired
+            # ([exec] paste_gate = block) the dictation paste needs a
+            # POSITIVE focused-editable verdict — a keep-last cache read,
+            # never a D-Bus round trip here. Every other answer (no focus
+            # event, stale cache, app off the a11y bus, password field,
+            # non-editable role, listener down) refuses: one visible stderr
+            # line naming the reason, the utterance consumed, and NOTHING
+            # touched — no clipboard write, no paste chord (the
+            # save/restore invariant stays intact because nothing fires).
+            # The command routes above and the overview typing below never
+            # consult the gate: keys/kde/launch executors are not the paste
+            # path (ruling 2026-12-08).
+            if paste_gate is not None:
+                if not focus_read:
+                    app = focused_window_class()
+                    focus_read = True
+                gate_ok, gate_why = paste_gate.check(app)
+                if not gate_ok:
+                    dbg.event("deliver", route="paste_refused", app=app,
+                              reason=gate_why)
+                    print(f"voicectl.daemon: dictation NOT pasted — paste "
+                          f"gate: {gate_why}", file=sys.stderr)
+                    return
             # VS-32 threading, one exception: with both defaults (xclip, no
             # uinput keyboard) paste_text is reached with exactly the
             # pre-VS-32 kwargs — the existing overview suite pins that call
@@ -1969,11 +2042,39 @@ def run(args) -> int:
         """KWin (re)started (NameOwnerChanged): the pushed identity is
         stale — clear it. Fresh KWin holds no script of ours (nothing
         persists on disk), so ensure_loaded re-loads it — and the run's
-        load-time push re-primes the cache."""
+        load-time push re-primes the cache. The paste gate's focus cache
+        clears with the identity (decision-18): after a KWin restart,
+        whatever focused before it is a guess until a fresh event lands."""
         identity.clear()
+        if paste_gate is not None:
+            paste_gate.clear()
         status = kwinscript.ensure_loaded()
         print(f"voicectl.daemon: identity: KWin (re)started — cache "
               f"cleared, kwinscript {status}", file=sys.stderr)
+
+    # Paste gate (VS-7, decision-18): [exec] paste_gate = block puts the
+    # dictation paste behind a focused-editable verdict. The listener
+    # (focusgate.FocusGate — a dbus-fast loop thread on the accessibility
+    # bus, the same process shape as the identity service below) starts
+    # BEFORE the identity service so a verdict can be cached from the first
+    # focus change on. start() failing is ONE visible line, and the gate
+    # stays wired: on `block`, a listener that cannot listen must refuse
+    # every paste by name — the escape hatch is the flag off, never a
+    # silent fail-open.
+    paste_gate: focusgate.FocusGate | None = None
+    if getattr(args, "paste_gate", "off") == "block":
+        allow_apps = getattr(args, "paste_gate_allow", frozenset())
+        paste_gate = focusgate.FocusGate(allow_apps=allow_apps)
+        paste_gate_err = paste_gate.start()
+        if paste_gate_err:
+            print(f"voicectl.daemon: paste gate: listener down "
+                  f"({paste_gate_err}) — dictation will NOT paste until "
+                  "the gate reads a focused editable field", file=sys.stderr)
+        else:
+            print("voicectl.daemon: paste gate: block — dictation pastes "
+                  "only into a focused editable text field"
+                  + (f" (paste_gate_allow: {', '.join(sorted(allow_apps))})"
+                     if allow_apps else ""), file=sys.stderr)
 
     ident_svc = identity.Service(on_kwin_restart=on_kwin_restart)
     ident_err = ident_svc.start()
@@ -2068,7 +2169,8 @@ def run(args) -> int:
     lock = LockGate(on_unlock=rearm_on_unlock)
     deliver = make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class,
                            dbg, lock_gate=lock, backend=backend,
-                           keyboard=keyboard, clipboard=clipboard)
+                           keyboard=keyboard, clipboard=clipboard,
+                           paste_gate=paste_gate)
 
     try:  # warm now, not on the first utterance (DESIGN §4)
         eng = get_engine(profile.engine, profile)
@@ -2381,6 +2483,8 @@ def run(args) -> int:
         lock.stop()  # VS-13: the lock poller is a resident piece like the rest
         if ident_svc is not None:  # VS-36: the bus name goes back cleanly,
             ident_svc.stop()       # so the next daemon instance can own it
+        if paste_gate is not None:  # VS-7: the a11y-bus listener thread
+            paste_gate.stop()
         if act_svc is not None:    # VS-33: same for the activation name
             act_svc.stop()
         if keyboard is not None:  # VS-14: the uinput device goes with the daemon
@@ -2549,6 +2653,8 @@ def main(argv: list[str] | None = None) -> int:
         args.energy_rescue, args.rescue_min_snr_db = \
             commands_rescue_config(args.config)
         args.paste_keys, args.paste_keys_by_class = exec_paste_keys(args.config)
+        args.paste_gate = exec_paste_gate(args.config)
+        args.paste_gate_allow = exec_paste_gate_allow(args.config)
         args.delivery_backend = delivery_backend(args.config)
         atspi.atspi_config(args.config)  # validate [atspi] — the hub reads
         # the same table at startup; a typo'd blocklist entry exits 2 here,

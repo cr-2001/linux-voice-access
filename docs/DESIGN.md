@@ -679,6 +679,45 @@ frictions pinned in a8: openers map 1-3 s ASYNC (cleanup must poll, never snapsh
 xdg-mime defaults don't steer Dolphin's open same-session, and the opener holding focus steals
 later phrase resolution (Kate's persisted recent-files menu items can match spoken names) —
 scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screenshots).
+- 2026-12-08: VS-7 shipped per decision-18, ladder corrected by the same-day
+  ruling — `focusgate.FocusGate` runs the raw AT-SPI focus listener in the
+  daemon's dbus-fast block (AddMatch + one RegisterEvent, keep-last verdict,
+  freshness anchored on the identity activation push);
+  `[exec] paste_gate = off|block` (default off) gates the dictation paste in
+  `deliver()` — paste only on the EVIDENCE pair
+  (`org.a11y.atspi.EditableText` interface + EDITABLE state; FOCUSED, not
+  DEFUNCT/STALE/READ_ONLY), every unknown answers with one visible stderr
+  line and no clipboard touch. Gecko quirk measured live: its StateChanged
+  variant carries no object — the source rides on the signal's sender+path.
+  LADDER CORRECTION (ruling 2026-12-08): decision-18's role allowlist
+  {entry, text} contradicted its own AC "measured, never assumed" — the
+  toolkits name one widget class four ways (Qt `text`, Gecko `entry`, GTK
+  `text box`, Firefox URL bar `combo box`), so role names may not decide;
+  `password text` and `terminal` still refuse before the evidence check,
+  and `[exec] paste_gate_allow = [app-id, …]` (startup-validated, resolved
+  like the paste-chord ids — exact lower-cased id then reverse-DNS short
+  name) force-allows a listed app
+  while the focused object reports FOCUSED — the Konsole terminal hatch
+  pending the owner's final ruling. OWNER RULINGS THE SAME DAY close both
+  loose ends: (A) paste-time focus RE-VERIFICATION — before check() allows,
+  ONE GetState round trip on the cached source must show FOCUSED present
+  and DEFUNCT/STALE absent; a raise/timeout/dead object refuses (this
+  amends decision-18's "cache reads only, zero round trips at paste time"
+  clause; the decision file stays as recorded, the delta lives here);
+  (B) paste_gate_allow DEFAULTS to ["org.kde.konsole"] — konsole ships
+  allowed, the caret-trusts-the-terminal stopgap (stray transcript lands
+  on the prompt line; no Enter, nothing executes) until a better terminal
+  mechanism is designed. Probe + 73 gate unit checks +
+  `tests/e2e/scenarios/b13_paste_gate` (vision-verified, both stacks);
+  per-app truth in bench/results/focus-gate-2026-12-08.md. The lane
+  self-reports per the VM-PLAYBOOK doctrine (2026-12-08):
+  "listening (RegisterEvent accepted)" at startup, a line naming any
+  registration failure, the first focused event with its source and role,
+  and one silence-watchdog line when a paste is refused after 30 s of zero
+  events. The first-reported "gate hears nothing inside the e2e harness"
+  proved a lifetime artifact, not bus routing: the inject run exited and
+  dictated before the armed focus move landed; b13 now pads pacing between
+  warm-up and dictation so focus moves land inside the listening window.
 - 2026-12-08: decision-18 — the VS-7 paste gate's mechanism ruled (card restated,
  not yet implemented). Focus source: a raw AT-SPI D-Bus event listener in the
  daemon's existing dbus-fast bus block — one
@@ -700,3 +739,11 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
  the confirmation popup, so its criteria move to VS-68 (new AC #5, same
  gesture/expiry rules). VS-7 AC #1 probe measures the open facts: per-toolkit
  focused-event emission, Konsole `terminal`-role editable truth, query latency.
+- 2026-12-08 (same day, host test): VS-7 PARKED by owner ruling — host config runs
+ `paste_gate = "off"`. Block mode works as specified on the host (named refusal
+ reasons, clipboard untouched), but two false-refusal classes block daily use:
+ Konsole has no editable evidence at all (the `paste_gate_allow` stopgap papers
+ over it), and the Dolphin location bar refuses — AT-SPI reports the outer
+ `combo box` as focused, with no `EditableText` on it, not the inner editable
+ child. All code, tests and the both-stack b13 scenario stay merged; un-parking
+ needs focused-combo-box child evidence and a real terminal mechanism.

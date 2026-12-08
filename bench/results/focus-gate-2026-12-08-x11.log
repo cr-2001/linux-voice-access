@@ -1,0 +1,24 @@
+handshake: {"kind": "handshake", "address": "unix:path=/run/user/1000/at-spi/bus_0", "register_event": "object:state-changed:focused", "register_ok": true}
+[probe 01:37:46] killed for isolation: firefox
+  konsole/window:terminal: event=True role='terminal' states=['FOCUSED'] EditableText=False editable=False reason="the focused object is not an editable text field (role 'terminal')" lat={'role': 0.78, 'state': 0.42, 'ifaces': 0.31}
+[probe 01:37:48] killed for isolation: konsole
+  kate/window:editor: event=True role='text' states=['EDITABLE', 'FOCUSED'] EditableText=True editable=True reason=None lat={'role': 0.68, 'state': 0.73, 'ifaces': 0.32}
+[probe 01:37:50] killed for isolation: kate
+  dolphin/window:fileview: event=False (no focused=true event within the wait)
+  dolphin/ctrl+f:searchfield: event=True role='text' states=['EDITABLE', 'FOCUSED'] EditableText=True editable=True reason=None lat={'role': 0.72, 'state': 0.35, 'ifaces': 0.47}
+[probe 01:37:55] killed for isolation: dolphin
+  transmission-gtk/window:default: event=False (no focused=true event within the wait)
+  transmission-gtk/tab:1: event=True role='toggle button' states=['FOCUSED'] EditableText=False editable=False reason="the focused object is not an editable text field (role 'toggle button')" lat={'role': 3.97, 'state': 8.04, 'ifaces': 8.07}
+  transmission-gtk/tab:2: event=True role='toggle button' states=['FOCUSED'] EditableText=False editable=False reason="the focused object is not an editable text field (role 'toggle button')" lat={'role': 0.79, 'state': 0.27, 'ifaces': 0.25}
+  transmission-gtk/tab:3: event=True role='text box' states=['EDITABLE', 'FOCUSED'] EditableText=True editable=False reason="the focused object is not an editable text field (role 'text box')" lat={'role': 0.71, 'state': 0.3, 'ifaces': 0.27}
+  firefox/window:focusable: event=False (no focused=true event within the wait)
+  firefox/ctrl+l:urlbar: event=True role='combo box' states=['EDITABLE', 'FOCUSED'] EditableText=True editable=False reason="the focused object is not an editable text field (role 'combo box')" lat={'role': 0.47, 'state': 0.25, 'ifaces': 0.18}
+  firefox/tab:1: event=True role='button' states=['FOCUSED'] EditableText=True editable=False reason="the focused object is not an editable text field (role 'button')" lat={'role': 0.51, 'state': 0.23, 'ifaces': 0.19}
+  firefox/tab:2: event=True role='button' states=['FOCUSED'] EditableText=False editable=False reason="the focused object is not an editable text field (role 'button')" lat={'role': 0.4, 'state': 0.36, 'ifaces': 0.22}
+  firefox/tab:3: event=True role='link' states=['FOCUSED'] EditableText=True editable=False reason="the focused object is not an editable text field (role 'link')" lat={'role': 0.52, 'state': 0.24, 'ifaces': 0.21}
+  firefox/tab:4: event=True role='link' states=['FOCUSED'] EditableText=True editable=False reason="the focused object is not an editable text field (role 'link')" lat={'role': 0.51, 'state': 0.24, 'ifaces': 0.18}
+  firefox/tab:5: event=True role='link' states=['FOCUSED'] EditableText=True editable=False reason="the focused object is not an editable text field (role 'link')" lat={'role': 0.56, 'state': 0.28, 'ifaces': 0.19}
+  firefox/tab:6: event=True role='entry' states=['EDITABLE', 'FOCUSED'] EditableText=True editable=True reason=None lat={'role': 0.45, 'state': 0.22, 'ifaces': 0.17}
+  firefox/escape:page-content: event=False (no focused=true event within the wait)
+summary: {"kind": "summary", "cells": 17, "focused_events_seen": 23, "query_total_ms": {"min": 0.86, "max": 20.13}}
+jsonl written: /tmp/focus-x11-v2.jsonl

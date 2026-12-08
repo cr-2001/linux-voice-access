@@ -86,6 +86,9 @@ dynamic_end_silence = true
 # (voicectl.text.RESTORE_MS); override per run with `--restore-ms`.
 # restore_ms = 750
 
+# Paste gate (decision-18): paste dictation only on a focused-editable verdict; "off" disables.
+paste_gate = "off"
+
 [delivery]
 # Key delivery backend (VS-14): "xdotool" (X11 XTEST) or "uinput" (kernel
 # virtual keyboard — the Wayland-surviving door, decision-6). ON THIS HOST

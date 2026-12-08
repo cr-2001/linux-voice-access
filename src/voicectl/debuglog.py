@@ -92,8 +92,10 @@ EVENTS: dict[str, tuple[str, ...]] = {
     "transcribe": ("sid", "g", "ms", "chars", "text"),
     # overview: the probe outcome on dictation routes (focused class + the
     # kwin activeEffects list or the probe failure) — no audio, no transcript
+    # reason: the paste-gate refusal line's named reason (VS-7), present only
+    # on route=paste_refused — which object verdict stopped the paste
     "deliver": ("sid", "g", "route", "cmd", "action", "target", "app", "error",
-                "overview"),
+                "overview", "reason"),
     # named activation (VS-24, owner ruling 2026-11-28: the window choice and
     # the name resolution must be checkable from events.jsonl alone, not from
     # a bench run). app is the focused identity as deliver read it; query is

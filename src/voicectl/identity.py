@@ -59,15 +59,19 @@ _cache: str | None = None  # last non-empty raw push, exactly as KWin sent it
 _probe_cache: str | None = None  # last Probe payload (see probe_result)
 _title_cache: str | None = None  # last non-empty raw title push
 _title_arrivals = 0  # title pushes since the daemon started
+_arrivals = 0  # Set() identity pushes since the daemon started — the
+               # paste gate's freshness anchor (VS-7: a focus cache older
+               # than the last activation push is UNKNOWN, decision-18)
 
 
 def process(raw: object) -> None:
     """Store one pushed identity. Keep-last: empty/whitespace and
     non-string pushes are ignored, never overwrite."""
-    global _cache
+    global _cache, _arrivals
     if isinstance(raw, str) and raw.strip():
         with _LOCK:
             _cache = raw
+            _arrivals += 1
 
 
 def get() -> str | None:
@@ -120,6 +124,15 @@ def title_arrivals() -> int:
     grows, and the value in `title()` is current)."""
     with _LOCK:
         return _title_arrivals
+
+
+def arrivals() -> int:
+    """How many identity Set() pushes have arrived since the daemon started.
+    The paste gate (VS-7, focusgate) anchors its cache freshness here: a
+    focus cache stamped before the newest activation push predates the
+    current window and answers UNKNOWN, never a guess."""
+    with _LOCK:
+        return _arrivals
 
 
 def probe_result() -> str | None:
