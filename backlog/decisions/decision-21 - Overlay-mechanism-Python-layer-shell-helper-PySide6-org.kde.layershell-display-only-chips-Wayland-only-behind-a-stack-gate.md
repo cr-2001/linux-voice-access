@@ -1,3 +1,13 @@
+---
+id: decision-21
+title: >-
+  Overlay mechanism: Python layer-shell helper (PySide6 + org.kde.layershell),
+  display-only chips, Wayland-only behind a stack gate
+date: '2026-12-08T19:52:00Z'
+status: accepted
+---
+## Context
+
 VS-8/8.2 (numbers/names overlay), VS-57 (answer surface) and VS-68 (confirmation lane) need
 an on-screen surface that draws chips over other apps on the owner's primary stack
 (kwin_wayland, decision-13). The 2026-12-01 deliberation left the mechanism open (VS-8.2
@@ -5,6 +15,7 @@ SPIKE v3 note: A SceneEffect vs B layer-shell helper, PENDING OWNER). Owner rule
 2026-12-08: layer-shell (B), no GTK (desktop-stack consistency), no direct interaction with
 the chips (they are display-only guidance; all activation stays on the voice route through
 AT-SPI/uinput), X11 deferred behind a stack gate.
+
 Mechanism facts verified 2026-12-08: the Wayland guest (kwin 6.7.6) advertises
 `zwlr_layer_shell_v1` version 5 via wayland-info; Fedora 44 stable ships kwin 6.8.4.
 `layer-shell-qt` 6.8.4 (fc44) / 6.7.6 (fc43) is KDE-maintained, Fedora-packaged, and its
@@ -19,7 +30,11 @@ PySide6 docs (Package Details) state the PyPI wheels bundle their own Qt binarie
 Qt plugin docs (QPluginLoader) state plugins must be linked against the same Qt version as
 the application: a distro-Qt-built QML plugin cannot load under wheel Qt, hence the
 distro-PySide6 requirement (Dynamic Island states the same operational rule).
+
+## Decision
+
 The overlay is a **layer-shell helper process in Python**:
+
 - Wayland path: `zwlr_layer_shell_v1` through the distro `layer-shell-qt` package's
   `org.kde.layershell` QML module, driven by **distro `python3-pyside6`** running on the
   system interpreter. PyPI `PySide6` is banned inside the repo venv (bundled Qt collides
@@ -38,6 +53,9 @@ The overlay is a **layer-shell helper process in Python**:
 - VS-57 (answer surface) and VS-68 (confirmation) build on this same helper once the
   VS-8.2 spike verifies chips-over-fullscreen, dismissal and the empty-input-region check
   on both guest stacks (X11 leg of the spike = deferred).
+
+## Consequences
+
 - New runtime dependencies, both Fedora-packaged, on host and guest golden:
   `layer-shell-qt` (+ its QML module), `python3-pyside6`, and the Qt6 declarative/wayland
   runtime they pull in. No GTK, no compiled voicectl code, no KWin install or reconfigure.
@@ -49,3 +67,4 @@ The overlay is a **layer-shell helper process in Python**:
   answer surface answer honestly on X11 until the deferred X11 card lands.
 - If the distro-PySide6 rule is ever violated by the venv tooling, the helper fails loudly
   at QML import (plugin version mismatch), not silently.
+

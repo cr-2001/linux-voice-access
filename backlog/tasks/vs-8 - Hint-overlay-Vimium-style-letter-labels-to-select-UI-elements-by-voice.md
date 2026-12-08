@@ -3,10 +3,10 @@ id: VS-8
 title: >-
   Hint overlay: voice element selection via 'show numbers' / 'show names' label
   modes
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-01T00:54:00Z'
+updated_date: '2026-12-08T21:44:00Z'
 labels:
   - stt
   - from-HS-154
@@ -39,6 +39,12 @@ Migrated from probe HS-154 2026-11-25 (plan HS-176). Original created 2026-11-23
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Spike GO (VS-8.2), decisions 21+22 recorded. Desktop lane only; VS-8.1 stays Blocked. Contract written by integrator first (src/voicectl/hints.py pure core + src/voicectl/overlay_helper.py client protocol), then two parallel work packages with disjoint files, then integration. 1) hints core (pure, unit-tested): number-word generator 1-999 shared by labels+lookup; spoken_number normalizer (digits branch, a/an->one, drop and, refuse-never-guess); build_tags from interactive+with_rect rows (drop zero-position menu ghosts, dedupe identical/nested rects keeping the actionable ancestor, clamp rects to window visible box, drop off-viewport, walk-order numbering, cap from [hints] config, greedy chip de-overlap offsets); both modes: numbers + names (names mode = same pipeline, label text = accessible name, activation rides the existing named-click resolve). 2) overlay_qt process (agent-1, files scripts/overlay_qt.py + qml + tests/test_overlay_qt.py): persistent JSON-lines server (show/hide/quit) over the VS-8.2 QML pattern (full-output transparent, WindowTransparentForInput, keyboardInteractivity None), one surface per output, model replaces without restart. 3) daemon wiring (agent-2, files daemon.py/executors.py/grammar map+SHA256SUMS/tests): commands show numbers, show names, hide numbers -> atspi executor targets; click arg resolution = spoken_number lookup in active hint session FIRST, else today's name resolve; session holds walked node ids in the atspi host (stale refusal is the guard); auto-dismiss on focus/activation change (existing kwinscript events) and after successful activation; Wayland stack gate (X11 answers not-available-on-X11-yet); tag text never logged (privacy invariant), counts only. 4) integration + tests green (owner commits). 5) guest pilot with real daemon (show numbers -> chips -> click variants -> dismiss) BEFORE scripting e2e; bench: number-word decode accuracy curve + check_map_vocab run for new phrases -> bench artifact; DESIGN.md + board final.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
@@ -47,6 +53,8 @@ macOS research: overlay design inputs - item-names overlay (getAccessibleName re
 OWNER ELEVATION 2026-12-01: 'what can I click' must SHOW its answer (pop-up or labels) — raised to High with VS-57/58/68. Reference behavior researched (both vendors, official docs): NEITHER ships a text list as the answer. Windows Voice Access: 'show numbers' numbers every interactable item on screen ('here'/'everywhere'/'on taskbar' scopes); ambiguity also rides numbered labels on the candidates; grid overlay is the fallback for unnamed regions. macOS Voice Control: 'Show numbers' AND 'Show names' label each onscreen item in place (say the number/name to act; 'Hide ...' off); 'Show grid' drills down by number; only COMMAND HELP ('Show commands') is a text window. CONSEQUENCE FOR DESIGN: the overlay IS the answer surface for discoverability; the VS-57 panel carries counts/status/confirmation instead of name lists. Scheme recommendation (pending owner nod): NUMBERS not letters — Windows+macOS parity, matches the VS-58 ambiguity grammar ('click 12'), avoids a second vocabulary; letters (Vimium habit) would fork the command surface. The macOS 'show names' mode maps straight onto our known UX gap (users cannot see accessible names — VS-24 notes 2026-11-28): a names-mode is the natural second display.
 
 OWNER RULING 2026-12-01 (scheme): LETTERS DEPRECATED — digit words transcribe consistently, letter words (Vimium-style 'a/alpha') do not (STT vocabulary collisions). Adopt the macOS Voice Control model: BOTH 'show numbers' AND 'show names' overlay modes, toggled by voice, dismissed by voice/hit. Title's 'letter labels' is superseded by this ruling.
+
+Owner rulings 2026-12-08 recorded as decision-22 (chips not grid; legibility is not the tag-count cap, ASR accuracy is; spoken-number folding of a/and/digits; coordinate clicks NOT planned). Label-specific engineering folded into plan step 1 (dedupe, clamp, de-overlap) and step 3 (dismissal, per-output, privacy). Pop-up re-show policy after an activation is an open UX question for the pilot.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
