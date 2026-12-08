@@ -31,7 +31,7 @@ Proven:
      paste-only day the daemon has today),
   7. resolve_target: per-WM_CLASS-class override, case-insensitive both
      ways, unknown/missing class -> the default target,
-  8. the shipped grammar/commands.toml loads clean (53 commands, 66 phrases)
+  8. the shipped grammar/commands.toml loads clean (54 commands, 70 phrases)
      and its load log line is path + sha256 + count with no phrase contents
      (provenance).
 """
@@ -373,15 +373,15 @@ def t_shipped_map():
     with contextlib.redirect_stderr(buf):
         cm = grammar.load_map(SHIPPED_MAP)
     log = buf.getvalue()
-    check("shipped map loads clean", len(cm.commands) == 53)
-    check("shipped map carries 66 matchable phrases",
-          len(cm.phrases()) == 66)
+    check("shipped map loads clean", len(cm.commands) == 54)
+    check("shipped map carries 70 matchable phrases",
+          len(cm.phrases()) == 70)
     check("shipped actions all known",
           all(c.action in grammar.ACTIONS for c in cm.commands))
     check("shipped targets all non-empty",
           all(c.target.strip() for c in cm.commands))
     check("shipped phrases (say + also) unique",
-          len(set(cm.phrases())) == len(cm.phrases()) == 66)
+          len(set(cm.phrases())) == len(cm.phrases()) == 70)
     # The HS-77.5 one-word page aliases are gone (owner ruling 2026-11-25):
     # "up"/"down" are the arrow entries now, so a rescued word is a cursor
     # move and the page commands page only when said in full.
@@ -406,12 +406,25 @@ def t_shipped_map():
           cm.match("go back") is cm.match("back")
           and cm.match("go forward") is cm.match("forward")
           and cm.match("press enter") is cm.match("enter"))
+    # VS-71: the focused-window toggle is one keys entry; Space reaches the
+    # app's own binding (KWin consumes no shortcut for it), the aliases are
+    # sayings of the SAME entry, and the media key stays untouched.
+    space = cm.match("space")
+    check("space is a keys entry on the Space keysym",
+          space is not None and space.action == "keys"
+          and space.target == "Space")
+    check("the focused-toggle aliases fire the same entry",
+          all(cm.match(a) is space for a in
+              ("space bar", "pause this", "play this")))
+    check("the media toggle is still the consumer keysym",
+          cm.match("pause").action == "keys"
+          and cm.match("play").target == "XF86AudioPlay")
     sums = (SHIPPED_MAP.parent / "SHA256SUMS").read_text(encoding="utf-8")
     check("SHA256SUMS holds the live hash",
           sums.split() == [cm.sha256, "commands.toml"])
     check("log line has path + sha256 + count",
           str(SHIPPED_MAP.name) in log and cm.sha256 in log
-          and "53 commands" in log)
+          and "54 commands" in log)
     lowered = log.lower()
     check("log line carries no phrases/targets",
           all(word not in lowered

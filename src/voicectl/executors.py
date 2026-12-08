@@ -185,122 +185,6 @@ def active_window_id(runner=subprocess.run) -> str | None:
     return first.strip() or None
 
 
-# --- media play/pause routing (VS-30) -----------------------------------------
-#
-# The map's play/pause entry fires the consumer keysym XF86AudioPlay. Plasma
-# consumes it as the global shortcut "playpausemedia" (kglobalshortcutsrc:
-# Media Play → component media_keys) and picks the MPRIS player to fire with
-# its own "active player" heuristic. Measured on the wayland VM guest
-# 2026-12-08, production uinput path: the keysym followed neither KWin's
-# active window nor the last-clicked player — with clementine focused mpv
-# toggled, and with mpv focused clementine toggled. The deterministic route:
-# when the FOCUSED app owns its own org.mpris.MediaPlayer2.* service, send
-# PlayPause to that service over the session bus (the same argv-only qdbus
-# pattern as `kde`), and let the keysym keep serving everything else — the
-# fallback the owner wants unchanged: "pause" still pauses the player running
-# behind a browser window.
-_MEDIA_TOGGLE_KEYSYM = "XF86AudioPlay"
-_MPRIS_PREFIX = "org.mpris.MediaPlayer2."
-_MPRIS_PATH = "/org/mpris/MediaPlayer2"
-_MPRIS_TOGGLE = "org.mpris.MediaPlayer2.Player.PlayPause"
-_LIST_NAMES = ("org.freedesktop.DBus", "/org/freedesktop/DBus",
-               "org.freedesktop.DBus.ListNames")
-
-
-def _mpris_candidates(app_class: str | None) -> list[str]:
-    """Identity tokens the focused app could register a player under, in
-    match order: the pushed id first, then the reverse-DNS short name — the
-    same resolution order as the paste-chord tables ("mpv" answers mpv,
-    "org.kde.clementine" answers clementine). Lower-cased like the identity
-    cache, ".desktop" (the X11 desktopFileName form) stripped; tokens with
-    characters a bus name cannot carry are dropped."""
-    if not app_class:
-        return []
-    ident = app_class.strip().lower()
-    if ident.endswith(".desktop"):
-        ident = ident[: -len(".desktop")]
-    cands = []
-    for cand in dict.fromkeys([ident, identity.short_name(ident)]):
-        if cand and all(c.isalnum() or c in "._-" for c in cand):
-            cands.append(cand)
-    return cands
-
-
-def _pick_service(cands: list[str], names: list[str]) -> str | None:
-    """The focused app's own service among the live MPRIS names. Identity
-    candidates keep their order (full id before short name); inside one
-    candidate, three match classes in priority: exact case, then
-    case-insensitive, then the FLATPAK INSTANCE form — a name
-    `<base>.instance-<rand>` matches on its lower-cased base, because
-    flatpak MPV 0.42 (measured on the wayland guest 2026-12-08) registers
-    `org.mpris.MediaPlayer2.mpv.instance-wubzCWdq` while the pushed
-    identity is the lower-cased app id `io.mpv.mpv`; the first two classes
-    alone declined it and reproduced the whole VS-30 symptom for flatpak.
-    Each class breaks ties sorted, never on bus order. One documented
-    limit: with a plain `mpv` AND an `mpv.instance-*` both live, the
-    flatpak window's short candidate takes the plain name — the names
-    carry nothing that could tell the two windows apart."""
-    suffixes = {n: n[len(_MPRIS_PREFIX):] for n in names
-                if n.startswith(_MPRIS_PREFIX)}
-    for cand in cands:
-        exact = sorted(n for n, s in suffixes.items() if s == cand)
-        if exact:
-            return exact[0]
-        ci = sorted(n for n, s in suffixes.items() if s.lower() == cand)
-        if ci:
-            return ci[0]
-        base = sorted(n for n, s in suffixes.items()
-                      if s.lower().split(".instance-", 1)[0] == cand)
-        if base:
-            return base[0]
-    return None
-
-
-def _route_media_to_focused(app_class: str | None, runner, finder) -> bool:
-    """Play/pause straight to the focused app's own MPRIS player. True only
-    after a successful PlayPause reply — the caller then skips the keysym.
-    Every negative (no qdbus tool, focused app owns no player, the player
-    died between the two bus calls, a bus error) answers False and the
-    keysym path runs unchanged: this lane may reroute the key, never eat
-    it. A matched player that fails on the bus gets one stderr line —
-    silence here would hide a live routing failure (VS-49 rule)."""
-    tool = next((t for t in _KDE_TOOLS if finder(t)), None)
-    if tool is None:
-        return False
-    candidates = _mpris_candidates(app_class)
-    if not candidates:
-        return False
-    try:
-        proc = runner([tool, *_LIST_NAMES], timeout=_RUN_TIMEOUT_S,
-                      capture_output=True)
-    except FileNotFoundError:
-        return False
-    if proc.returncode != 0:
-        print(f"{_PREFIX}media lane: {tool} ListNames exited "
-              f"{proc.returncode} — play/pause falls back to the keysym",
-              file=sys.stderr)
-        return False
-    names = (proc.stdout or b"").decode("utf-8", "replace").split()
-    service = _pick_service(candidates, names)
-    if service is None:
-        return False
-    try:
-        proc = runner([tool, service, _MPRIS_PATH, _MPRIS_TOGGLE],
-                      timeout=_RUN_TIMEOUT_S, capture_output=True)
-    except FileNotFoundError:
-        return False
-    if proc.returncode != 0:
-        detail = (proc.stderr or b"").decode("utf-8", "replace").strip()
-        print(f"{_PREFIX}media lane: {service} refused PlayPause "
-              f"(exited {proc.returncode}"
-              + (f": {detail[:200]}" if detail else "")
-              + ") — play/pause falls back to the keysym", file=sys.stderr)
-        return False
-    print(f"{_PREFIX}media: play/pause -> focused player {service}",
-          file=sys.stderr)
-    return True
-
-
 def available(action: str, finder=shutil.which, *,
               backend: str = "xdotool", access=os.access,
               hub=None) -> tuple[bool, str]:
@@ -385,11 +269,6 @@ def run(cmd, app_class: str | None,
         _run_atspi(hub if hub is not None else _HUB, target, app_class, arg,
                    trace, keyboard=keyboard)
         return
-    if action == "keys" and target == _MEDIA_TOGGLE_KEYSYM:
-        # VS-30: the focused app's own MPRIS player answers when it has one;
-        # both delivery backends below stay the no-player-focused path.
-        if _route_media_to_focused(app_class, runner, finder):
-            return
     if action == "keys" and backend == "uinput":
         # The per-app override resolved above applies identically on both
         # backends. No runner/finder here at all: the daemon opened the

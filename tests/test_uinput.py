@@ -88,7 +88,7 @@ def t_coverage():
         print(f"      unmapped tokens: {missing}")
     targets = {cmd["target"] for cmd in cmap["command"]
                if cmd["action"] == "keys"}
-    check(f"map carries the expected {25} keys targets", len(targets) == 25)
+    check("map carries the expected 26 keys targets", len(targets) == 26)
 
 
 # --- 2. exact codes (linux/input-event-codes.h) --------------------------------

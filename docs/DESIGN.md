@@ -747,37 +747,36 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
  `combo box` as focused, with no `EditableText` on it, not the inner editable
  child. All code, tests and the both-stack b13 scenario stay merged; un-parking
  needs focused-combo-box child evidence and a real terminal mechanism.
-- 2026-12-08: VS-30 shipped — play/pause reaches the focused app's own player.
- The key was never ours to route: `XF86AudioPlay` is consumed by Plasma's
- `media_keys` global shortcut (kglobalshortcutsrc `playpausemedia=Media Play`),
- which picks the MPRIS player with its own "active player" heuristic. Measured
- on the wayland guest with mouse-free kdotool focus moves: clementine focused
- -> mpv toggled; mpv focused -> clementine toggled; the heuristic followed
- neither the active window nor the last-clicked player
- (`bench/results/vs30-media-routing-2026-12-08.md`). `executors.run` now
- resolves a media-target keys entry (`_MEDIA_TOGGLE_KEYSYM`) before delivery:
- if the focused identity's `org.mpris.MediaPlayer2.<exact id | reverse-DNS
- short name>` is registered on the session bus, `PlayPause` goes to that
- service over qdbus argv (the `kde` action's `_KDE_TOOLS` chain), naming the
- routed player on stderr. Every negative falls through to the keysym path
- unchanged — no qdbus tool, no player for the focused app, or a bus error
- (the last two log one line): "pause" behind a browser still pauses what is
- playing (the owner's kept fallback). No playerctl (decision-11's voxtype
- mining: direct bus calls, playerctl unreliable). Proof: `tests/test_executors.py`
- `t_media_lane` (12 checks, scripted bus runner) + the `b12_media` focused
- legs asserting mpv-focused / clementine-focused / konsole-fallback, PASS on
- both stacks.
-- 2026-12-08 (same day, VS-30 correction, owner host report): the first
- matcher declined FLATPAK players. Measured on the guest with io.mpv.Mpv
- 0.42: the registered service is `org.mpris.MediaPlayer2.mpv.instance-
- <rand>` (a random instance suffix, not the app id) while the pushed
- identity is the lower-cased app id `io.mpv.mpv` — an exact compare
- matched neither, and the keysym fallback reproduced the whole bug for the
- owner's MPV. `_pick_service` now tries three classes per identity
- candidate (full id, then short name): exact case, case-insensitive, then
- the `.instance-<rand>` base. Ties sort, never bus order. Documented limit:
- with a plain `mpv` AND an `mpv.instance-*` both live, the flatpak window's
- short candidate takes the plain name — the names carry no distinguishing
- signal. Proof: `t_media_lane` flatpak legs (9 checks) + two-player guest
- pilot (flatpak focused -> routed `mpv.instance-wubzCWdq`, clementine
- untouched); `t_media_lane` is now 21 checks.
+- 2026-12-08: VS-71 shipped — `space` command play/pauses the FOCUSED app
+  (owner ruling after the VS-30 finding: keep keyboard parity, add the
+  missing capability as its own command). One map entry (`say = "space"`,
+  aliases `space bar`/`pause this`/`play this`, `action = keys`,
+  `target = Space`), zero executor code: Space binds to no global shortcut,
+  so KWin delivers it to the focused window and the app's own play/pause
+  binding runs — focus-bound by construction, unlike the consumed
+  `XF86AudioPlay` (decision-20). Real-daemon guest pilot ("space"/"pause
+  this" over STT) and scenario `b14_space_toggle` PASS on both stacks:
+  focused player pauses within 10 s, the unfocused player verifiably does
+  not move (`b14_space_toggle-20261208T162152` wayland,
+  `b14_space_toggle-20261208T162230` x11). Map counts 54 commands / 70
+  phrases; `t_shipped_map` + `t_uinput` coverage updated; SHA256SUMS
+  regenerated.
+- 2026-12-08: VS-30 CLOSED not-a-bug (owner ruling, decision-20 supersedes
+ decision-19; the same-day MPRIS-routing experiment is reverted, code back to
+ the plain keysym). Voice "play"/"pause" was reported to reach the wrong
+ player. Measurement with dbus-monitor attribution plus upstream sources
+ shows the desktop, not the daemon, decides — identically for a physical key
+ and an injected one (no device branch in KWin's key path; a raw uinput
+ press reproduced the exact misroute): KWin's shortcut registry consumes
+ `XF86AudioPlay` (a bound global shortcut never reaches the focused window),
+ and kded's `MprisService` toggles the sticky last-played player
+ (plasma-workspace `libkmpris` `Multiplexer::activePlayer` — window focus has
+ no role by design). A physical keyboard behaves the same way once its
+ last-played player differs from the focused one; the field reports came
+ from voice media commands re-pointing that sticky player. Since the daemon
+ already delivers exactly what the hardware delivers, keyboard parity is the
+ shipped behavior (`grammar/commands.toml` keys → `XF86AudioPlay`, nothing
+ else); a focused-window toggle is a separate usability ask (space-bar
+ option piloted: focus-bound, zero routing code). Measurement and
+ attribution tables stay in `bench/results/vs30-media-routing-2026-12-08.md`,
+ including the flatpak service-name finding (`mpv.instance-<rand>`).

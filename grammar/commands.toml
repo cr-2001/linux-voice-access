@@ -149,6 +149,23 @@ also = ["pause"]
 action = "keys"
 target = "XF86AudioPlay"
 
+# Focused-window play/pause (VS-71, owner ruling 2026-12-08): Space is NOT
+# bound to any global shortcut, so KWin delivers it to the focused window
+# and the app's own play/pause binding runs — focus-bound by construction,
+# unlike XF86AudioPlay, which KWin's registry consumes and kded answers
+# with its sticky last-played player (decision-20, decision-19 superseded;
+# measurements in bench/results/vs30-media-routing-2026-12-08.md). mpv,
+# Clementine and most players bind Space to play/pause; at a non-player
+# window it is the spacebar — the same "whole utterance is the command"
+# bargain as `enter`. Said as "pause this"/"play this" when the player in
+# front is not the one the media key answers.
+
+[[command]]
+say = "space"
+also = ["space bar", "pause this", "play this"]
+action = "keys"
+target = "Space"
+
 # Plasma workspace. action = kde: qdbus6/qdbus calls KGlobalAccel's own
 # API — org.kde.kglobalaccel /component/<component> invokeShortcut — so the
 # target is "<component>/<internal shortcut name>". The internal name is the

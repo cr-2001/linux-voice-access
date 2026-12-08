@@ -6,9 +6,10 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-11-26T00:36:00Z'
-updated_date: '2026-12-08T13:41:00Z'
+updated_date: '2026-12-08T15:54:00Z'
 labels:
   - bug
+  - not-a-bug
 milestone: m-2
 dependencies: []
 priority: low
@@ -51,6 +52,12 @@ Repro + fix on the VM bench (decision-13: wayland guest is the primary bench; ca
 Correction same day (owner host report): the shipped matcher declined the owner's FLATPAK MPV. Guest measurement (io.mpv.Mpv 0.42, flathub): service = org.mpris.MediaPlayer2.mpv.instance-<rand> (NOT the app id), identity push = 'io.mpv.mpv' -> exact compare declined, keysym fallback reproduced the symptom. _pick_service now matches exact-case, then case-insensitive, then the .instance-<rand> base, per candidate (full id, short name), sorted ties; documented limit when plain mpv and mpv.instance-* run at once. Verified: t_media_lane 21 checks (9 flatpak), two-player guest pilot (flatpak focused -> routed instance name, clementine untouched), full pytest green, b12 re-run both stacks after the change (ids in prior notes + this run).
 
 Regression after all changes: b12 PASS wayland b12_media-20261208T133810 + x11 b12_media-20261208T133939; full pytest 12 passed. One interim wayland run (T133131) failed only in the scenario's own assertions: the fallback step's predicate assumed the previous leg's state, and the clementine leg raced a stale player state; the leg now forces both players Playing immediately before the press and answers are judged as a change from a pre-press snapshot.
+
+Mechanism finalized same day (2 source-research agents + dbus-monitor attribution of raw uinput injections, media lane bypassed): physical and injected KEY_PLAYPAUSE are indistinguishable to KWin (no device branch in the key path; ID_INPUT_KEY alone classifies the uinput device as a keyboard); the bound media shortcut is consumed in-process and NEVER reaches the focused window; kded MprisService onPlayPause toggles libkmpris Multiplexer::activePlayer — sticky last-played-wins, focus-blind (plasma-workspace libkmpris/kded/mprisservice.cpp, libkmpris/multiplexer.cpp). Original crosstalk reproduced with raw injection (replay press 1: clementine focused -> kded paused mpv); clean probe cases = sticky state coinciding with focus; every press attributable to kded6 pid 1210. Consequence: the lane is kept — it provides focus routing Plasma has no notion of; the earlier 'kded is focus-aware' interim reading is withdrawn. Falsifiable host check proposed to owner (pause all, play+pause clementine from its UI, click MPV, physical key -> clementine resumes). Bench record updated with attribution table + sources; executors comment names the real algorithm.
+
+CLOSED not-a-bug (owner ruling 2026-12-08): owner reproduced the routing with the PHYSICAL keyboard — it is KDE's design (KWin consumes the bound media shortcut; kded libkmpris Multiplexer::activePlayer is a sticky last-played-wins toggle, focus-blind, identical for physical and injected presses — dbus-monitor attribution + upstream sources, see bench record). VS-30 shipped same day as a lane experiment and reverted same day (decision-20 supersedes decision-19): shipped behavior is the plain keysym, keyboard parity. Usability follow-up (focused-window toggle) proposed separately: space-bar command piloted focus-bound in guest (mpv-only / clementine-only pauses). Final state: code at pre-lane f537529 content for executors.py/test_executors.py/b12_media.py; full pytest + script suite green; b12 both stacks re-run after revert (ids in this note's edits).
+
+Revert regression ids: b12_media PASS wayland b12_media-20261208T155205 + x11 b12_media-20261208T155315; pytest tests/ 12 passed; script suite ALL CHECKS PASSED.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

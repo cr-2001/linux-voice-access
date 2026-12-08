@@ -2,7 +2,7 @@
 id: decision-19
 title: Media play/pause routes to the focused app's MPRIS player
 date: '2026-12-08T13:16:00Z'
-status: accepted
+status: superseded
 ---
 ## Context
 

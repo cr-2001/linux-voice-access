@@ -200,7 +200,11 @@ a stderr-only backend and there is nothing to click.
   (HS-76.12–15), `reload` with the alias `refresh` (Ctrl+r, Konsole and
   Dolphin resolve to F5), media — one `play` entry with `pause` as its alias
   plus `mute`/`volume up`/`volume down`, because the consumer key and the
-  MPRIS/KDE action are a single toggle (probe decision-332) — window
+  MPRIS/KDE action are a single toggle (probe decision-332), and the
+  focused-window play/pause `space` with the aliases `space bar`/`pause
+  this`/`play this` — a plain Space to the focused window, whose own binding
+  runs, because the media key answers Plasma's sticky last-played player
+  whatever is focused (decision-20) — window
   switching `switch window` with the alias `cycle` (Alt+Tab), the Plasma
   desktops `desktop one` … `desktop ten` (number WORDS: vosk transcribes
   digits as words) with `next desktop`/`previous desktop` and their aliases
@@ -290,7 +294,7 @@ a stderr-only backend and there is nothing to click.
   and any decode that matched nothing is dropped without ever being pasted.
   Single-word phrases (`down`, `up`, `back`, `forward`, `escape`, `home`,
   `end`, `enter`, `left`, `right`, `reload`, `refresh`, `play`, `pause`,
-  `cycle`, `mute`, `save`, `find`, `lock`, `click`) are strict — the decode must be
+  `space`, `cycle`, `mute`, `save`, `find`, `lock`, `click`) are strict — the decode must be
   that word alone (no `[unk]` neighbours, no fuzzy slack) from speech at
   most 1.3 s long:
   closed-grammar decodes attract single words out of full sentences (owner
