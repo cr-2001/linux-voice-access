@@ -1,0 +1,153 @@
+"""overlay_helper.py — daemon-side client for the hint overlay helper (VS-8).
+
+The overlay window lives in a SEPARATE process (`scripts/overlay_qt.py`,
+PySide6 + layer-shell — the VS-8.2 spike shape): the daemon must never import
+PySide6, and losing a compositor-side surface must cost a hint, not the
+session. This client owns that process: it starts it, speaks JSON lines to it,
+and reports whether it is still there. Restarting a dead helper is the
+daemon's job (it already does exactly this for `atspi_host` via `AtspiHub`).
+
+Protocol, one JSON object per line, in each direction:
+
+    {"op":"show","chips":[{"num":1,"label":"1","x":100,"y":176}, ...]}
+      -> {"ok":true}
+    {"op":"hide"}          -> {"ok":true}
+    {"op":"quit"}          -> {"ok":true}   (then the helper exits)
+
+Every request waits for its answer, so a show is on the compositor before the
+daemon tells the user to speak. A helper that stops answering (crash, hung
+compositor call) is reported dead by `alive()`; the client never blocks past
+`timeout` and never retries silently.
+
+Privacy: chips carry element text (names mode) across the pipe, so logging
+here is COUNTS ONLY — never labels.
+"""
+from __future__ import annotations
+
+import json
+import select
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+DEFAULT_SCRIPT = str(Path(__file__).resolve().parents[2]
+                     / "scripts" / "overlay_qt.py")
+
+
+class OverlayHelper:
+    """One helper process, one request in flight (the daemon is single-
+    threaded around the hint session — same shape as AtspiHub)."""
+
+    def __init__(self, *, python: str | None = None, script: str | None = None,
+                 popener=None, log=None, timeout: float = 2.0) -> None:
+        self.python = python or sys.executable
+        self.script = script or DEFAULT_SCRIPT
+        # popener injects a fake subprocess.Popen in tests; production never
+        # passes it.
+        self._popener = popener or subprocess.Popen
+        self._log = log or (lambda msg: None)
+        self.timeout = timeout
+        # Popen in production, a fake with .stdin/.stdout/.poll/.wait/.kill in
+        # tests — typed Any so neither side needs a cast.
+        self.proc: Any = None
+
+    def start(self) -> bool:
+        if self.alive():
+            return True
+        try:
+            self.proc = self._popener(
+                [self.python, self.script],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                text=True, bufsize=1)
+        except OSError as e:
+            self._log(f"overlay helper start failed: {e.__class__.__name__}")
+            self.proc = None
+            return False
+        self._log("overlay helper started")
+        return True
+
+    def alive(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+    def _read_answer(self, stream) -> str | None:
+        """One answer line, at most `timeout` seconds away. Real helper pipes
+        are selectable, so a hung helper cannot freeze the daemon; test fake
+        streams answer instantly and need no select."""
+        deadline = time.monotonic() + self.timeout
+        try:
+            fd = stream.fileno()
+        except (AttributeError, OSError, ValueError):
+            fd = None
+        while True:
+            if fd is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._log("overlay helper no answer")
+                    return None
+                try:
+                    ready, _, _ = select.select([fd], [], [], remaining)
+                except (OSError, ValueError):
+                    return None
+                if not ready:
+                    self._log("overlay helper no answer")
+                    return None
+            try:
+                line = stream.readline()
+            except (OSError, ValueError):
+                self._log("overlay helper read failed")
+                return None
+            if not line:
+                self._log("overlay helper stopped answering")
+                return None
+            line = line.strip()
+            if line:
+                return line
+
+    def _request(self, obj: dict) -> bool:
+        proc = self.proc
+        if proc is None or proc.poll() is not None:
+            return False
+        try:
+            proc.stdin.write(json.dumps(obj, separators=(",", ":")) + "\n")
+            proc.stdin.flush()
+        except (OSError, ValueError):
+            # pipe closed under us — the helper died between poll and write.
+            self._log("overlay helper pipe closed")
+            return False
+        line = self._read_answer(proc.stdout)
+        if line is None:
+            return False
+        try:
+            answer = json.loads(line)
+        except json.JSONDecodeError:
+            self._log("overlay helper answered non-JSON")
+            return False
+        if not answer.get("ok"):
+            # the helper names its own failure; the label never passes here.
+            self._log(f"overlay helper refused: {answer.get('error', '?')}")
+            return False
+        return True
+
+    def show(self, chips: list[dict]) -> bool:
+        """Draw these chips NOW (replaces any previous set). Counts-only log."""
+        if not self._request({"op": "show", "chips": chips}):
+            return False
+        self._log(f"overlay show: {len(chips)} chips")
+        return True
+
+    def hide(self) -> bool:
+        ok = self._request({"op": "hide"})
+        if ok:
+            self._log("overlay hidden")
+        return ok
+
+    def quit(self) -> None:
+        if self.alive():
+            self._request({"op": "quit"})
+            try:
+                self.proc.wait(timeout=self.timeout)
+            except Exception:
+                self.proc.kill()
+        self.proc = None
