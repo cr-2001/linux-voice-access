@@ -4,13 +4,15 @@ title: 'Destructive-action confirmation lane: arm, show, confirm, then fire'
 status: To Do
 assignee: []
 created_date: '2026-12-01T00:47:00Z'
-updated_date: '2026-12-01T00:49:00Z'
+updated_date: '2026-12-08T00:51:00Z'
 labels:
   - atspi
   - safety
 milestone: m-5
 dependencies:
   - VS-57
+references:
+  - decision-18
 priority: high
 ordinal: 292000
 ---
@@ -27,6 +29,7 @@ Owner ruling 2026-12-01. Today the AT-SPI blocklist hard-refuses destructive nam
 - [ ] #2 A detected destructive click arms a visible confirmation naming target + action; without confirm NOTHING fires (wire/trace shows arm, not fire); confirm within expiry fires exactly the original action
 - [ ] #3 Never-permit class stays refused even from the confirmation state
 - [ ] #4 VM legs both stacks for an arm->expire and an arm->confirm->fire pair; unit tests pin the tier logic
+- [ ] #5 paste_gate ask tier (split out of VS-7 by owner ruling 2026-12-08): when the paste gate's caret verdict is UNKNOWN - not a definite not-editable - the same on-screen confirmation surfaces with the paste as the confirmed action; same gesture rules (keyboard/mouse/number, never a spoken word) and auto-expire; prerequisite: this card's confirmation surface and VS-7's shipped gate
 <!-- AC:END -->
 
 ## Definition of Done
@@ -36,3 +39,15 @@ Owner ruling 2026-12-01. Today the AT-SPI blocklist hard-refuses destructive nam
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-08T00:51:00Z
+
+---
+
+Owner ruling 2026-12-08: VS-7's 'ask' mode requires a UI popup, so its criteria merge into this card (decision-18). VS-7 itself ships paste_gate = off|block only.
+
+---
+<!-- COMMENTS:END -->
