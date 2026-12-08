@@ -14,8 +14,10 @@ map stay literal words, never syntax.
 
 `atspi` (VS-24) is the one executor that is not a subprocess: `arg` is the
 name the speaker gave the element, `target` the sub-command (click / focus /
-list), and all of the AT-SPI mechanics — the tree walk, the name resolver,
-the destructive-name blocklist — live in atspi.py. This module only decides
+list, plus the VS-8 hint lane: show_numbers / show_names / hide_numbers), and
+all of the AT-SPI mechanics — the tree walk, the name resolver, the
+destructive-name blocklist, the hint tagging in hints.py over the overlay
+helper — live elsewhere. This module only decides
 what to report: every outcome is one stderr line in the house style (a
 failure raises, and deliver makes it loud), and it never pastes the
 utterance instead.
@@ -44,7 +46,8 @@ import shutil
 import subprocess
 import sys
 
-from . import atspi, identity
+from . import atspi, hints, identity
+from .overlay_helper import OverlayHelper
 from .text import chord_for_app
 
 # One subprocess guard per action: these binaries return immediately (key
@@ -337,7 +340,97 @@ def run(cmd, app_class: str | None,
 _PREFIX = "voicectl.executors: "
 _LIST_LIMIT = 15
 _AMBIGUITY_SHOWN = 3
-_ATSPI_SUBS = ("click", "focus", "list")
+_ATSPI_SUBS = ("click", "focus", "list",
+               "show_numbers", "show_names", "hide_numbers")
+
+# --- hint sessions (VS-8) -------------------------------------------------------
+#
+# A hint session is the tag list currently drawn on the screen plus the one
+# overlay helper that drew it. Module singletons, like `_HUB`: the daemon is
+# single-threaded around this lane, and the commands that read it (`show_*`
+# build it, `click <number>` spends it, `hide_numbers` and a focus change
+# tear it down) all run through this executor. Privacy is the walk's rule
+# (AGENTS.md #3): every line logged here carries counts, tag numbers and
+# fixed words only — never chip labels, never what the speaker said.
+
+#: one screenful; past this the chips overlap into noise
+_HINT_CAP = 40
+
+
+class _HintSession:
+    """The tags on screen: the walked UINodes keyed by the number the
+    speaker says, plus the mode that labeled the chips (for the report)."""
+
+    __slots__ = ("mode", "nodes")
+
+    def __init__(self, mode: str, nodes: dict[int, object]) -> None:
+        self.mode = mode
+        self.nodes = nodes
+
+
+_SESSION: _HintSession | None = None
+_OVERLAY: OverlayHelper | None = None
+
+# The overlay maps a Wayland layer-shell surface (AGENTS.md #7): the daemon
+# calls set_overlay_allowed at startup from the same XDG_SESSION_TYPE read as
+# the clipboard decision. True is the unwired-process default — a helper that
+# cannot spawn in reality fails show() loudly anyway, and the unit lanes
+# exercise the session without daemon startup.
+_OVERLAY_ALLOWED = True
+
+
+def set_overlay_allowed(allowed: bool) -> None:
+    """Install the stack gate for the hint overlay: False makes
+    `show_numbers`/`show_names` raise the not-available sentence and
+    `hide_numbers` a silent no-op, the per-stack pattern of AGENTS.md #7."""
+    global _OVERLAY_ALLOWED
+    _OVERLAY_ALLOWED = bool(allowed)
+
+
+def get_overlay_allowed() -> bool:
+    """The stack gate in force."""
+    return _OVERLAY_ALLOWED
+
+
+def set_overlay(helper) -> None:
+    """Install the process-wide OverlayHelper (daemon configuration, test
+    seam); None restores the lazy default instance."""
+    global _OVERLAY
+    _OVERLAY = helper
+
+
+def get_overlay() -> OverlayHelper:
+    """The helper the hint lane draws to: the installed one, else one built
+    on first use — one helper per daemon, started lazily by the show path,
+    and a helper that died is restarted there (start() checks alive first)."""
+    global _OVERLAY
+    if _OVERLAY is None:
+        _OVERLAY = OverlayHelper(
+            log=lambda m: print(_PREFIX + m, file=sys.stderr))
+    return _OVERLAY
+
+
+def hint_session():
+    """The active session (mode + numbered nodes), or None when no chips are
+    up — the accessor the click lane, the daemon and the tests share."""
+    return _SESSION
+
+
+def dismiss_hint_session(reason: str) -> bool:
+    """Hide the chips and forget the tags: after `reason`, a number must not
+    fire the old window's elements again. The reason is one of the fixed
+    words ("focus change", "hide numbers", "activated"), never transcript
+    content (AGENTS.md #3). Returns whether a session was actually up."""
+    global _SESSION
+    if _SESSION is None:
+        return False
+    _SESSION = None
+    if _OVERLAY is not None:
+        # A dead helper answers False here and has no chips to hide anyway;
+        # the reference stays so the next show restarts it.
+        _OVERLAY.hide()
+    print(f"{_PREFIX}hint session dismissed ({reason})", file=sys.stderr)
+    return True
 
 
 def _run_atspi(hub, sub: str, app_class: str | None,
@@ -345,6 +438,15 @@ def _run_atspi(hub, sub: str, app_class: str | None,
                keyboard=None) -> None:
     """`click <name>` / `focus on <name>` / `what can I click`, on the focused
     app's accessibility tree.
+
+    The VS-8 hint lane is decided BEFORE the walk, because it does its own
+    (with rects) or none: `show_numbers`/`show_names` build a tag session and
+    draw chips through `_show_hints`, `hide_numbers` tears the session down
+    (both chip styles at once), and a `click <number>` with a session up
+    fires the tagged element through `_activate_hint`. The stack gate
+    (AGENTS.md #7) refuses the overlay commands on X11 with the sentence the
+    owner hears, and lets `hide_numbers` through as the no-op it is there.
+    Every other atspi call below behaves exactly as before the lane existed.
 
     Exactly one outcome activates an element, and it prints what it fired.
     Every other outcome RAISES with the sentence the owner needs to hear —
@@ -378,6 +480,44 @@ def _run_atspi(hub, sub: str, app_class: str | None,
                          f"{'|'.join(_ATSPI_SUBS)} — map validation should "
                          "have rejected it")
     app = app_class or "<no focused app>"
+    if sub in ("show_numbers", "show_names"):
+        if not _OVERLAY_ALLOWED:
+            # Stack gate (AGENTS.md #7): the helper maps a Wayland
+            # layer-shell surface; on X11 there is nothing to draw on.
+            _trace(trace, verdict="ERROR", detail="stack gate: X11")
+            raise RuntimeError("hint overlay is not available on X11 yet")
+        _show_hints(hub, sub.removeprefix("show_"), app_class, trace)
+        return
+    if sub == "hide_numbers":
+        if not _OVERLAY_ALLOWED:
+            _trace(trace, verdict="ONE", detail="stack gate: X11, nothing up")
+            return
+        # One hide covers both chip styles: the session holds whichever mode
+        # was shown, and the chips themselves carry no mode marker.
+        gone = dismiss_hint_session("hide numbers")
+        _trace(trace, verdict="ONE",
+               detail="hint session dismissed" if gone
+                      else "no hint session was up")
+        return
+    if sub == "click" and _SESSION is not None and arg:
+        # VS-8: with chips on screen, a decoded number is an address, not a
+        # name. This runs BEFORE the walk on purpose: the AT-SPI child keys
+        # its node handles to its LAST walk, so activating after a fresh
+        # walk could fire whatever reused the tagged id. A refused decode
+        # ("click blue"), a number past the tags, or no session falls
+        # through to the name path untouched.
+        num = hints.spoken_number(arg)
+        if num is not None:
+            node = _SESSION.nodes.get(num)
+            if node is not None:
+                _activate_hint(hub, num, node, trace, keyboard)
+                return
+    if _SESSION is not None:
+        # Any walk re-keys the child's handles; the tags on screen address
+        # the tree this command is about to discard, so they come down
+        # first — a spoken number must never fire an element it was not
+        # spoken against.
+        dismiss_hint_session("replaced by a new walk")
     # The cached KWin caption rides along: a Gecko frame exposes no focus
     # state, so this is the only thing that says which of the program's
     # windows the speaker is looking at (VS-43).
@@ -459,6 +599,89 @@ def _run_atspi(hub, sub: str, app_class: str | None,
         # gates are certain one row — and only one — is selected. Page tabs
         # and table cells never reach this line: switching IS the tab's
         # open, and Enter edits a spreadsheet cell (owner ruling 2026-11-30).
+        line += _return_to_open(hub, node, trace, keyboard)
+    print(line, file=sys.stderr)
+
+
+def _show_hints(hub, mode: str, app_class: str | None,
+                trace: dict | None) -> None:
+    """`show numbers` / `show names`: walk the focused app asking for rects,
+    tag the rows through hints.build_tags, and draw the chips.
+
+    The walked UINodes are keyed by the tag number the speaker will say, so
+    `click <number>` fires the exact element its chip covered. The row id
+    handed to build_tags is the hub's node id when it IS one (the remote
+    child's wire handle — hints.Tag stores int(id)); an in-process walk
+    hands out live tree handles, which cannot survive the int() build_tags
+    does, so those rows key on their walk position instead and the mapping
+    back uses the same key.
+
+    Nothing becomes session state before the chips are actually up: a
+    helper that will not start or will not draw raises the consumed
+    sentence with the session left exactly as it was — a failed overlay is
+    loud like every other failed lane, and never a silent name path."""
+    global _SESSION
+    app = app_class or "<no focused app>"
+    nodes = hub.interactive(app_class, trace=trace,
+                            active_title=identity.title(), with_rect=True)
+    rows: list[dict] = []
+    by_key: dict[int, object] = {}
+    for i, n in enumerate(nodes):
+        try:
+            key = int(n.node)          # remote: the child's wire handle
+        except (TypeError, ValueError):
+            key = i                    # in-process: live handles are not ids
+        by_key[key] = n
+        rows.append({"id": key, "role": n.role, "name": n.name,
+                     "rect": list(n.rect) if n.rect else None})
+    tags = hints.build_tags(rows, mode=mode, cap=_HINT_CAP, visible_box=None)
+    if not tags:
+        _trace(trace, verdict="NONE",
+               detail=f"no visible element to tag in {app}")
+        raise RuntimeError(f"atspi: nothing visible to tag in {app} — say "
+                           '"what can I click"')
+    payload = hints.chips(tags)
+    overlay = get_overlay()
+    if not overlay.start():
+        _trace(trace, verdict="ERROR", detail="overlay helper did not start")
+        raise RuntimeError("atspi: the hint overlay helper did not start — "
+                           "restart the overlay or say \"hide numbers\"")
+    if not overlay.show(payload):
+        _trace(trace, verdict="ERROR", detail="overlay helper refused to draw")
+        raise RuntimeError("atspi: the hint overlay refused to draw — say "
+                           '"hide numbers" and try again')
+    _SESSION = _HintSession(mode, {t.num: by_key[t.node_id] for t in tags})
+    _trace(trace, verdict="ONE", detail=f"tagged {len(tags)} of {len(nodes)}")
+    print(f"{_PREFIX}show_{mode}: tagged {len(tags)} of {len(nodes)} in {app}",
+          file=sys.stderr)
+
+
+def _activate_hint(hub, num: int, node, trace: dict | None,
+                   keyboard) -> None:
+    """Fire the element a chip numbered, then dismiss the session: the screen
+    changed under the chips, so no later number may fire the old tree again.
+    The blocklist guard is not bypassed (hub.activate answers
+    DestructiveActionError and the session stays up for a safer number);
+    the report line matches the name path's shape with the tag number in
+    place of a resolved name — element names are the app's words and may be
+    quoted, the speaker's number address is never re-quoted."""
+    try:
+        fired = hub.activate(node, verb="click", tab_qualified=False)
+    except atspi.DestructiveActionError:
+        word = _blocked_word(hub, node)
+        _trace(trace, verdict="REFUSED",
+               detail=f"blocklist word {word!r} on {node.name!r}"
+                      if word else f"destructive name {node.name!r}")
+        raise
+    dismiss_hint_session("activated")
+    _trace(trace, verdict="FIRED",
+           detail=f"hint {num} -> {node.name!r} ({node.role} @ {node.path})",
+           action=fired, action_index=_action_index(node, fired))
+    line = (f"{_PREFIX}clicked {num} {node.name!r} ({node.role}) via {fired} "
+            f"[{node.path}]")
+    if fired == atspi.SELECTION_ACTION and node.role == "list item":
+        # Same open lane the named click runs: a selected row is opened once
+        # the gates are certain (VS-25.1), number or name address aside.
         line += _return_to_open(hub, node, trace, keyboard)
     print(line, file=sys.stderr)
 

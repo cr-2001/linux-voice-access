@@ -41,7 +41,9 @@ Map layout (grammar/commands.toml):
                                # "<component>/<shortcut name>" (e.g.
                                # "kwin/Overview"); launch: shell-quoted
                                # line; atspi: the sub-command
-                               # ("click" | "focus" | "list"); move_window:
+                               # ("click" | "focus" | "list" |
+                               # "show_numbers" | "show_names" |
+                               # "hide_numbers"); move_window:
                                # the desktop number ("1" .. "10")
     args = true                # OPTIONAL: the phrase is a verb; anything
                                # after it is the argument (match_prefixed)

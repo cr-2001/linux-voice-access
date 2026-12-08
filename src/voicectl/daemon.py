@@ -2139,6 +2139,22 @@ def run(args) -> int:
                   + (f" (paste_gate_allow: {', '.join(sorted(allow_apps))})"
                      if allow_apps else ""), file=sys.stderr)
 
+    # VS-8: a hint session is drawn against the window it walked. The KWin
+    # script pushes the identity on every activation, and that push landing
+    # in identity.process IS the daemon's active-window-change listener, so
+    # the hint dismiss rides on it: chips left over from a window that lost
+    # focus would otherwise sit clickable-looking over the new one. The
+    # exported dbus handlers resolve `process` through the module when a
+    # push arrives, so wrapping the name here intercepts every push without
+    # identity.py growing a callback.
+    _identity_push = identity.process
+
+    def _identity_push_dismisses_hints(raw: object) -> None:
+        _identity_push(raw)
+        executors.dismiss_hint_session("focus change")
+
+    identity.process = _identity_push_dismisses_hints
+
     ident_svc = identity.Service(on_kwin_restart=on_kwin_restart)
     ident_err = ident_svc.start()
     if ident_err:
@@ -2164,11 +2180,17 @@ def run(args) -> int:
     # (voicectl/atspi_host.py), which is what owns pyatspi: libatspi aborts
     # this box, so it lives somewhere the daemon can lose and restart.
     # Constructing the hub imports no AT-SPI library and never raises; a
-    # missing client or a dead a11y bus costs the three named commands, never
-    # the daemon.
+    # missing client or a dead a11y bus costs the named-activation commands,
+    # never the daemon.
     atspi_hub = atspi.AtspiHub(config_path=args.config,
                                title_refresher=kwinscript.refresh_title)
     executors.set_hub(atspi_hub)
+    # VS-8 stack gate (AGENTS.md #7): the hint overlay maps a Wayland
+    # layer-shell surface, so on X11 `show numbers`/`show names` raise the
+    # not-available sentence and `hide_numbers` stays a silent no-op. The
+    # same startup XDG_SESSION_TYPE read as the clipboard_tool decision above.
+    executors.set_overlay_allowed(
+        (session_type or "").strip().lower() == "wayland")
     try:
         atspi_hub.ensure_enabled()
     except Exception as e:  # the hub guards this itself; belt-and-braces
@@ -2177,7 +2199,8 @@ def run(args) -> int:
               "this per command", file=sys.stderr)
     atspi_ok, atspi_why = executors.available("atspi")
     print("voicectl.daemon: atspi: named activation ready (click / focus on / "
-          "what can I click)" if atspi_ok
+          "what can I click / show numbers / show names / hide numbers)"
+          if atspi_ok
           else f"voicectl.daemon: atspi: unavailable — {atspi_why}",
           file=sys.stderr)
     # Debug capture (HS-76.8): off unless [debug].enabled or --debug. The

@@ -285,6 +285,10 @@ class UINode:
     app: str = ""                  # bus application name it was walked under
     frame: str = ""                # "window title|active,showing" ("" = none)
     states: tuple[str, ...] = ()   # traced walk only; never a match key
+    # (x, y, w, h) component extents, filled ONLY by an interactive() call
+    # that asked with_rect=True (VS-8: the hint overlay places its chips
+    # from these). None = not asked for, or the element has no Component.
+    rect: tuple[int, int, int, int] | None = None
 
 
 def dump_line(n: UINode) -> dict:
@@ -1850,9 +1854,13 @@ class AtspiHub:
 
     def _remote_interactive(self, app_name: str | None,
                             trace: dict | None,
-                            active_title: str | None = None) -> list[UINode]:
+                            active_title: str | None = None,
+                            with_rect: bool = False) -> list[UINode]:
         """The walk, done in the child: the answer is probe-schema dicts plus a
-        node id, and the live handles stay on that side of the pipe.
+        node id, and the live handles stay on that side of the pipe. With
+        `with_rect` the request asks for the component rects too (VS-8: the
+        hint overlay places its chips from them; one extra round-trip per row
+        is spent only on request).
 
         The title rule is decided there, because the child is the one who can
         see the frame names — so a stale KWin caption comes back as
@@ -1862,9 +1870,12 @@ class AtspiHub:
         again with it. One extra round trip after a page rename, never per
         utterance."""
         def walk(title: str) -> dict | None:
-            return self._request("interactive", app=app_name, cap=self._cap,
-                                 budget=self._budget_s,
-                                 trace=trace is not None, active_title=title)
+            fields = {"app": app_name, "cap": self._cap,
+                      "budget": self._budget_s,
+                      "trace": trace is not None, "active_title": title}
+            if with_rect:
+                fields["with_rect"] = True
+            return self._request("interactive", **fields)
 
         answer = walk(active_title or "")
         if answer is None:
@@ -1889,7 +1900,8 @@ class AtspiHub:
                       actions=tuple(d.get("actions") or ()),
                       path=d.get("path", ""), node=d.get("id"),
                       app=d.get("app", ""), frame=d.get("frame", ""),
-                      states=tuple(d.get("states") or ()))
+                      states=tuple(d.get("states") or ()),
+                      rect=tuple(d["rect"]) if d.get("rect") else None)
                for d in answer.get("nodes") or []]
         if trace is not None:
             trace.update(answer.get("trace") or {})
@@ -2002,7 +2014,8 @@ class AtspiHub:
     def interactive(self, app_name: str | None,
                     trace: dict | None = None,
                     active_title: str | None = None,
-                    frames: list | None = None) -> list[UINode]:
+                    frames: list | None = None,
+                    with_rect: bool = False) -> list[UINode]:
         """Every actionable element of the focused app — of the focused
         WINDOW, as far as the toolkit says which one that is.
 
@@ -2010,6 +2023,12 @@ class AtspiHub:
         `_collect` — free to build, and the AT-SPI child always asks for them,
         because a `no-match` title row is the client's cue to re-read the
         window title (below) even in a run with the debug capture off.
+
+        `with_rect` fills every returned UINode's `rect` through the
+        backend's `rect()` accessor — one extra component read per element,
+        so only the hint overlay (VS-8) asks. Both modes answer alike: the
+        child sends the rects on the wire, the in-process walk reads the
+        same accessor here; a node whose read fails stays None.
 
         `active_title` is the title KWin says the ACTIVE window has
         (identity.title()); when the toolkit exposes no focus state, the frames
@@ -2125,7 +2144,8 @@ class AtspiHub:
         writing.
         """
         if self._remote:
-            return self._remote_interactive(app_name, trace, active_title)
+            return self._remote_interactive(app_name, trace, active_title,
+                                            with_rect)
         t0 = time.monotonic()
         be = self.backend()
         if be is None:
@@ -2276,6 +2296,14 @@ class AtspiHub:
                 # how often instead of leaving the walk silently short.
                 trace["role_read_errors"] = role_errors
             trace["ms"] = int((time.monotonic() - t0) * 1000)
+        if with_rect:
+            # The same accessor the visibility gate uses (both real backends
+            # answer rect or None, never raise); only asked-for walks pay the
+            # read, and a synthetic node (no live handle) has no geometry.
+            read_rect = getattr(be, "rect", None)
+            if read_rect is not None:
+                for n in out:
+                    n.rect = read_rect(n.node) if n.node is not None else None
         self._selftest(be)
         return out
 

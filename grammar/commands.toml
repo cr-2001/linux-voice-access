@@ -448,3 +448,33 @@ say = "what can I click"
 also = ["what can you click", "list clickable"]
 action = "atspi"
 target = "list"
+
+# Hint overlay (VS-8). `show numbers` tags every clickable of the FOCUSED
+# WINDOW with a numbered chip, drawn by the separate overlay helper process
+# (scripts/overlay_qt.py); the speaker reads a chip and says `click <number>`
+# — the `click` verb entry above fires exactly the tagged element, no name
+# resolution. `show names` is the same with name labels, and `hide numbers`
+# clears the chips — one phrase covers both chip styles. A focus change
+# dismisses the chips by itself; the phrase is for clearing them early.
+#
+# Stack gate (AGENTS.md #7): the chips are a Wayland layer-shell surface.
+# On X11 the show phrases raise the named refusal and the hide phrase is a
+# silent no-op; `click <number>` on X11 (no session can be up there) just
+# keeps resolving the name. These entries are whole phrases — never
+# `args = true`: there is nothing to speak after them.
+
+[[command]]
+say = "show numbers"
+action = "atspi"
+target = "show_numbers"
+
+[[command]]
+say = "show names"
+action = "atspi"
+target = "show_names"
+
+[[command]]
+say = "hide numbers"
+also = ["hide names"]
+action = "atspi"
+target = "hide_numbers"
