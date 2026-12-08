@@ -42,14 +42,26 @@ and records every transition; the ordered sequence in one file IS the
      the helper inventory records name/Identity/PID/full command line for both
      (the command line is the only thing that tells two mpv instances apart),
      and the watcher for THIS press names which player changed state and which
-     stayed put. That is the observation VS-30 needs; no fix, no assertion.
+     stayed put.
 
-Cleanup is a gate, not a hope: the extra player is killed and its bus name is
-required to disappear (the default player is left alone; close_all of the next
-scenario owns it).
+  3. pause, three focus positions       -> VS-30 fix, ASSERTED
+     (org.mpris.MediaPlayer2.clementine joins as a second APP — the second
+     mpv instance shares identity "mpv", so it can never prove per-app
+     routing):
+       mpv focused          -> mpv goes Paused, clementine stays Playing
+       clementine focused   -> clementine goes Paused (identity
+                               org.kde.clementine -> the short service name),
+                               mpv stays put
+       konsole (no player)  -> the keysym fallback still fires and some
+                               player answers — the owner's kept fallback
+     "stays put" is proven with a change-poll that must time out.
 
-Exit 0 = the flip rows held and cleanup verified. The inventory part can
-contribute findings and notes but never a failed step.
+Cleanup is a gate, not a hope: the extra player and clementine are killed and
+their bus names are required to disappear (the default player is left alone;
+close_all of the next scenario owns it).
+
+Exit 0 = the flip rows, the three focused-player steps and cleanup verified.
+The inventory part can contribute findings and notes but never a failed step.
 """
 from __future__ import annotations
 
@@ -153,7 +165,7 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
             f"{ctx.g.env_pre} {ctx.fixture.qdbus()} {name} "
             f"/org/mpris/MediaPlayer2 org.freedesktop.DBus.Properties.Get "
             f"org.mpris.MediaPlayer2.Player PlaybackStatus")
-        return "<unreadable>" if out.startswith("ERR") else out
+        return "<unreadable>" if out.startswith("ERR") else out.strip()
 
     def inventory(tag: str) -> dict:
         """The in-guest MPRIS inventory (bus name, Identity, PID, command
@@ -402,15 +414,154 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
             else "no focused-vs-other conclusion: see the rows above"),
     }
     findings.append(
-        "VS-30 observation, no fix attempted: with the players "
+        "VS-30 inventory press: with the players "
         f"{', '.join(baselined) or 'none seen'}, focused player "
-        f"{focused_player_now or 'unknown'}, the consumer key moved "
+        f"{focused_player_now or 'unknown'}, the press moved "
         f"{reacted or 'nobody'} and left {silent or 'nobody'} alone")
-    notes.append("the consumer key reaches mpv either as a focused-window "
-                 "keypress (mpv's own PLAY binding) or through Plasma's "
-                 "media-key handler talking to one MPRIS name; this scenario "
-                 "records which one the guest did, which is exactly the "
-                 "last-clicked-vs-focused question VS-30 has to settle")
+    notes.append("with the VS-30 fix the focused player answers from the "
+                 "executor itself (executors._route_media_to_focused): a "
+                 "media-target keys whose focused app owns an MPRIS name is "
+                 "sent PlayPause on the bus instead of the keysym; the "
+                 "inventory above now records that route, and the leg below "
+                 "asserts it")
+
+    # -- VS-30 fix: the focused player answers (asserted leg) ----------------
+    CLEM = "org.mpris.MediaPlayer2.clementine"
+
+    def qbus_call(name: str, member: str, *extra: str) -> str:
+        return ctx.g.sh_try(
+            f"{ctx.g.env_pre} {ctx.fixture.qdbus()} {name} "
+            f"/org/mpris/MediaPlayer2 {member}"
+            + "".join(f" {shlex.quote(x)}" for x in extra))
+
+    def focus_app(app: str) -> tuple[bool, str]:
+        """Focus one app's window, by PID then exact title (the fixture's
+        own search path): titles can be TRACK names (clementine shows
+        "tone", a substring of mpv's "e2e-tone.wav - MPV"), so the PID
+        picks the window and the regex is anchored — an unanchored
+        substring match once activated mpv while meaning clementine."""
+        raw = ctx.g.sh_try(f"pgrep -x {shlex.quote(app)}")
+        pids = {ln.strip() for ln in raw.splitlines()
+                if ln.strip().isdigit()}
+        if not pids:
+            return False, f"no {app} process"
+        try:
+            wins = ctx.probes.windows(ctx.g)
+        except ctx.probes.ProbeError as e:
+            return False, f"windows probe failed: {e}"
+        for wid, w in wins.items():
+            if str(w["pid"]) in pids:
+                try:
+                    ctx.fixture.focus_window(rf"^{re.escape(w['title'])}$")
+                except ctx.probes.ProbeError as e:
+                    return False, f"focus_window({w['title']!r}) failed: {e}"
+                return True, (f"activated window {wid} titled "
+                              f"{w['title']!r} (pid {w['pid']})")
+        return False, f"no window listed for {app} pids {sorted(pids)}"
+
+    try:
+        ctx.fixture.clementine_ready()
+        qbus_call(CLEM, "org.mpris.MediaPlayer2.Player.OpenUri",
+                  "file:///tmp/e2e-tone.wav")
+        qbus_call(CLEM, "org.mpris.MediaPlayer2.Player.Play")
+        qbus_call(MPV_DEFAULT, "org.mpris.MediaPlayer2.Player.Play")
+    except (ctx.probes.ProbeError, RuntimeError) as e:
+        ctx.fail(f"b12/vs30-leg: clementine never became a registered "
+                 f"player: {e}")
+        return finish(1)
+    ok, _ = kit.poll(lambda: status(CLEM) == "Playing", 15.0, 2.0)
+    step("two-players-playing", "(fixture)",
+         "mpv and clementine both report PlaybackStatus Playing",
+         f"mpv={status(MPV_DEFAULT)!r} clementine={status(CLEM)!r}", ok)
+
+    # 1. mpv focused: pause reaches mpv, clementine does not move.
+    fok, fnote, _ftitle = focus_default_mpv()
+    kit.active_wait(ctx, r"(?i)mpv", timeout=6.0)
+    result["phrases"].append([PAUSE_ALIAS])
+    if fok:
+        try:
+            kit.inject(ctx, [PAUSE_ALIAS])
+        except (kit.KitError, RuntimeError) as e:
+            ctx.fail(f"b12/inject-focus-mpv: {e}")
+            return finish(1)
+        moved, _ = kit.poll(lambda: status(MPV_DEFAULT) == "Paused", 10.0,
+                            2.0)
+        step("focus-mpv-pauses-mpv", PAUSE_ALIAS,
+             "the focused player's own MPRIS status goes to Paused",
+             f"mpv={status(MPV_DEFAULT)!r} ({fnote})", moved)
+        drifted, _ = kit.poll(lambda: status(CLEM) != "Playing", 4.0, 2.0)
+        step("focus-mpv-keeps-clementine", PAUSE_ALIAS,
+             "the unfocused clementine stays Playing for 4 s "
+             "(no misroute, no Plasma side-effect)",
+             f"clementine={status(CLEM)!r}", not drifted)
+
+    # 2. clementine focused: pause reaches clementine, mpv does not move.
+    #    Both players are put Playing immediately before this press (the
+    #    leg's own precondition, live 2026-12-08: a press that lands
+    #    nowhere must not be able to hide behind a stale leg-1 state) — so
+    #    correct routing ends (clementine Paused, mpv Playing) and any
+    #    misroute ends the opposite way.
+    qbus_call(CLEM, "org.mpris.MediaPlayer2.Player.Play")
+    qbus_call(MPV_DEFAULT, "org.mpris.MediaPlayer2.Player.Play")
+    kit.poll(lambda: status(CLEM) == "Playing"
+             and status(MPV_DEFAULT) == "Playing", 10.0, 2.0)
+    fok, fnote = focus_app("clementine")
+    if not step("focus-clementine-window", "(fixture)",
+                "clementine's window becomes the active window", fnote, fok):
+        findings.append("the clementine leg is weaker: " + fnote)
+    if fok:
+        kit.active_wait(ctx, r"(?i)clementine|tone", timeout=6.0)
+        result["phrases"].append([PAUSE_ALIAS])
+        try:
+            kit.inject(ctx, [PAUSE_ALIAS])
+        except (kit.KitError, RuntimeError) as e:
+            ctx.fail(f"b12/inject-focus-clementine: {e}")
+            return finish(1)
+        moved, _ = kit.poll(lambda: status(CLEM) == "Paused", 10.0, 2.0)
+        step("focus-clementine-pauses-clementine", PAUSE_ALIAS,
+             "clementine's own MPRIS status goes to Paused (identity "
+             "org.kde.clementine resolves to the clementine service)",
+             f"clementine={status(CLEM)!r} mpv={status(MPV_DEFAULT)!r}",
+             moved)
+        drifted, _ = kit.poll(lambda: status(MPV_DEFAULT) != "Playing",
+                              4.0, 2.0)
+        step("focus-clementine-keeps-mpv", PAUSE_ALIAS,
+             "the unfocused mpv stays Playing for 4 s",
+             f"mpv={status(MPV_DEFAULT)!r}", not drifted)
+
+    # 3. Fallback invariant: with NO player focused, the keysym still
+    #    fires and a player still answers — the owner's kept behavior.
+    fallback: dict = {}
+    result["vs30_inventory"]["fallback"] = fallback
+    try:
+        ctx.fixture.launch("konsole")
+        ctx.fixture.wait_window(r"Konsole", timeout=30)
+        fok3, fnote3 = focus_app("konsole")
+        if not fok3:
+            raise ctx.probes.ProbeError(f"konsole focus: {fnote3}")
+        # Answering is proven as a CHANGE from the pre-press snapshot, not
+        # against an assumed permutation of the two players' states: with
+        # any player Playing, the keysym must move something within 10 s.
+        before = {MPV_DEFAULT: status(MPV_DEFAULT), CLEM: status(CLEM)}
+        qbus_call(MPV_DEFAULT, "org.mpris.MediaPlayer2.Player.Play")
+        kit.poll(lambda: status(MPV_DEFAULT) == "Playing", 10.0, 2.0)
+        before[MPV_DEFAULT] = status(MPV_DEFAULT)
+        result["phrases"].append([PAUSE_ALIAS])
+        kit.inject(ctx, [PAUSE_ALIAS])
+
+        def answered() -> bool:
+            return any(status(n) != v for n, v in before.items())
+        ok, _ = kit.poll(answered, 10.0, 2.0)
+        fallback = {"before": before, "mpv": status(MPV_DEFAULT),
+                    "clementine": status(CLEM), "answered": ok}
+        result["vs30_inventory"]["fallback"] = fallback
+        step("fallback-nonplayer-focus", PAUSE_ALIAS,
+             "konsole focused: no MPRIS name for the focused app, the "
+             "keysym fires and some player's status changes",
+             f"before={ {k.rsplit('.', 1)[-1]: v for k, v in before.items()} } "
+             f"after={ {n: status(n) for n in before} }", ok)
+    except (ctx.probes.ProbeError, kit.KitError, RuntimeError) as e:
+        ctx.fail(f"b12/fallback-leg: {e}")
 
     # -- cleanup -------------------------------------------------------------
     ctx.g.sh_try(f"pkill -f {shlex.quote(EXTRA_ARG)}")
@@ -425,6 +576,18 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     result["cleanup"]["extra_player_gone"] = gone
     step("cleanup-extra-player", "(cleanup)",
          f"{MPV_EXTRA} gone from the bus (the next scenario starts clean)",
+         f"gone={gone}", gone)
+    ctx.g.sh_try("pkill -x clementine")
+    gone, _ = kit.poll(
+        lambda: not kit.bus_names_matching(ctx, re.escape(CLEM)), 20.0, 2.0)
+    if not gone:
+        ctx.g.sh_try("pkill -9 -x clementine")
+        gone, _ = kit.poll(
+            lambda: not kit.bus_names_matching(ctx, re.escape(CLEM)),
+            10.0, 2.0)
+    result["cleanup"]["clementine_gone"] = gone
+    step("cleanup-clementine", "(cleanup)",
+         f"{CLEM} gone from the bus (the next scenario starts clean)",
          f"gone={gone}", gone)
     stop_watchers()
     result["cleanup"]["watchers_stopped"] = watchers

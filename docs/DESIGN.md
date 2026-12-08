@@ -747,3 +747,37 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
  `combo box` as focused, with no `EditableText` on it, not the inner editable
  child. All code, tests and the both-stack b13 scenario stay merged; un-parking
  needs focused-combo-box child evidence and a real terminal mechanism.
+- 2026-12-08: VS-30 shipped — play/pause reaches the focused app's own player.
+ The key was never ours to route: `XF86AudioPlay` is consumed by Plasma's
+ `media_keys` global shortcut (kglobalshortcutsrc `playpausemedia=Media Play`),
+ which picks the MPRIS player with its own "active player" heuristic. Measured
+ on the wayland guest with mouse-free kdotool focus moves: clementine focused
+ -> mpv toggled; mpv focused -> clementine toggled; the heuristic followed
+ neither the active window nor the last-clicked player
+ (`bench/results/vs30-media-routing-2026-12-08.md`). `executors.run` now
+ resolves a media-target keys entry (`_MEDIA_TOGGLE_KEYSYM`) before delivery:
+ if the focused identity's `org.mpris.MediaPlayer2.<exact id | reverse-DNS
+ short name>` is registered on the session bus, `PlayPause` goes to that
+ service over qdbus argv (the `kde` action's `_KDE_TOOLS` chain), naming the
+ routed player on stderr. Every negative falls through to the keysym path
+ unchanged — no qdbus tool, no player for the focused app, or a bus error
+ (the last two log one line): "pause" behind a browser still pauses what is
+ playing (the owner's kept fallback). No playerctl (decision-11's voxtype
+ mining: direct bus calls, playerctl unreliable). Proof: `tests/test_executors.py`
+ `t_media_lane` (12 checks, scripted bus runner) + the `b12_media` focused
+ legs asserting mpv-focused / clementine-focused / konsole-fallback, PASS on
+ both stacks.
+- 2026-12-08 (same day, VS-30 correction, owner host report): the first
+ matcher declined FLATPAK players. Measured on the guest with io.mpv.Mpv
+ 0.42: the registered service is `org.mpris.MediaPlayer2.mpv.instance-
+ <rand>` (a random instance suffix, not the app id) while the pushed
+ identity is the lower-cased app id `io.mpv.mpv` — an exact compare
+ matched neither, and the keysym fallback reproduced the whole bug for the
+ owner's MPV. `_pick_service` now tries three classes per identity
+ candidate (full id, then short name): exact case, case-insensitive, then
+ the `.instance-<rand>` base. Ties sort, never bus order. Documented limit:
+ with a plain `mpv` AND an `mpv.instance-*` both live, the flatpak window's
+ short candidate takes the plain name — the names carry no distinguishing
+ signal. Proof: `t_media_lane` flatpak legs (9 checks) + two-player guest
+ pilot (flatpak focused -> routed `mpv.instance-wubzCWdq`, clementine
+ untouched); `t_media_lane` is now 21 checks.

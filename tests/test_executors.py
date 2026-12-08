@@ -598,9 +598,178 @@ def t_atspi_open_policy():
           and tr["verdict"] == "REFUSED")
 
 
+# --- media play/pause lane (VS-30) -------------------------------------------
+
+class BusRunner:
+    """Session-bus stand-in for the media lane: answers ListNames with
+    `names`, the PlayPause call with toggle_rc, everything else (the
+    fallback keysym argv) with success. Records every argv so the test can
+    prove the keysym never rode alongside."""
+
+    def __init__(self, names: str, toggle_rc: int = 0, list_rc: int = 0):
+        self.names = names
+        self.toggle_rc = toggle_rc
+        self.list_rc = list_rc
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv, timeout=None, capture_output=False):
+        self.calls.append(list(argv))
+        if argv[-1] == "org.freedesktop.DBus.ListNames":
+            return types.SimpleNamespace(
+                returncode=self.list_rc,
+                stdout=self.names.encode() if not self.list_rc else b"",
+                stderr=b"bus down" if self.list_rc else b"")
+        if argv[-1] == "org.mpris.MediaPlayer2.Player.PlayPause":
+            return types.SimpleNamespace(
+                returncode=self.toggle_rc, stdout=b"",
+                stderr=b"player died" if self.toggle_rc else b"")
+        return types.SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+
+
+def t_media_lane():
+    MPV = "org.mpris.MediaPlayer2.mpv"
+    CLEM = "org.mpris.MediaPlayer2.clementine"
+    names = f"org.kde.kglobalaccel {MPV} {CLEM}"
+
+    def run_media(cmd, app, bus, present=ALL, backend="xdotool", kb=None):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            ex.run(cmd, app, runner=bus, finder=FakeFinder(present),
+                   backend=backend, keyboard=kb)
+        return bus.calls, err.getvalue()
+
+    # 1. Focused player owned by the focused app: PlayPause rides the bus,
+    #    the keysym never fires (xdotool backend).
+    bus = BusRunner(names)
+    calls, out = run_media(Cmd("keys", "XF86AudioPlay"), "mpv", bus)
+    check("focused player: exactly ListNames + PlayPause, no keysym",
+          len(calls) == 2
+          and calls[0][0] == "qdbus-qt6"
+          and calls[0][-1] == "org.freedesktop.DBus.ListNames"
+          and calls[1] == ["qdbus-qt6", MPV, "/org/mpris/MediaPlayer2",
+                           "org.mpris.MediaPlayer2.Player.PlayPause"]
+          and out.strip().endswith(f"focused player {MPV}"))
+
+    # 2. Reverse-DNS identity resolves to the short service name.
+    bus = BusRunner(names)
+    calls, _ = run_media(Cmd("keys", "XF86AudioPlay"), "org.kde.clementine",
+                         bus)
+    check("short-name identity hits its player (org.kde.clementine -> "
+          "clementine)", len(calls) == 2 and calls[1][1] == CLEM)
+
+    # 3. No player for the focused app: the keysym path runs unchanged.
+    bus = BusRunner(names)
+    calls, _ = run_media(Cmd("keys", "Prior"), "firefox", bus)
+    bus = BusRunner("org.kde.kglobalaccel only")
+    calls, out = run_media(Cmd("keys", "XF86AudioPlay"), "firefox", bus)
+    check("no matching player -> plain xdotool keysym fallback",
+          len(calls) == 2 and calls[1] == ["xdotool", "key", "XF86AudioPlay"]
+          and "media" not in out)
+
+    # 4. uinput backend keeps the same two answers.
+    bus = BusRunner(names)
+    kb = FakeKeyboard()
+    calls, _ = run_media(Cmd("keys", "XF86AudioPlay"), "mpv", bus,
+                         backend="uinput", kb=kb)
+    check("uinput + focused player: bus route, virtual key stays quiet",
+          calls[1][1] == MPV and kb.sent == [])
+    bus = BusRunner("nothing")
+    kb = FakeKeyboard()
+    calls, _ = run_media(Cmd("keys", "XF86AudioPlay"), "mpv", bus,
+                         backend="uinput", kb=kb)
+    check("uinput + no player: keysym through the virtual keyboard",
+          len(calls) == 1 and kb.sent == ["XF86AudioPlay"])
+
+    # 5. No qdbus anywhere: zero bus calls, keysym unchanged.
+    bus = BusRunner(names)
+    calls, _ = run_media(Cmd("keys", "XF86AudioPlay"), "mpv", bus,
+                         present=("xdotool", "systemd-run"))
+    check("no qdbus tool: lane never speaks, keysym fires",
+          calls == [["xdotool", "key", "XF86AudioPlay"]])
+
+    # 6. Bus errors answer honestly and still deliver the keysym.
+    bus = BusRunner(names, list_rc=1)
+    calls, out = run_media(Cmd("keys", "XF86AudioPlay"), "mpv", bus)
+    check("ListNames failure: named stderr line, then keysym",
+          len(calls) == 2 and "ListNames exited 1" in out
+          and calls[1] == ["xdotool", "key", "XF86AudioPlay"])
+    bus = BusRunner(names, toggle_rc=1)
+    calls, out = run_media(Cmd("keys", "XF86AudioPlay"), "mpv", bus)
+    check("dead player at PlayPause time: named stderr line, then keysym",
+          len(calls) == 3 and "player died" in out
+          and calls[2] == ["xdotool", "key", "XF86AudioPlay"])
+
+    # 7. Every other keys command spends zero bus calls; no identity is the
+    #    no-identity fast path even for the media keysym.
+    bus = BusRunner(names)
+    calls, _ = run_media(Cmd("keys", "Return"), "mpv", bus)
+    check("non-media keys target never probes the bus",
+          calls == [["xdotool", "key", "Return"]])
+    bus = BusRunner(names)
+    calls, _ = run_media(Cmd("keys", "XF86AudioPlay"), None, bus)
+    check("no focused identity: keysym straight away",
+          calls == [["xdotool", "key", "XF86AudioPlay"]])
+
+    # 8. Flatpak players (the host's real MPV): the service keeps the app
+    #    id's mixed case (org.mpris.MediaPlayer2.io.mpv.Mpv) while the
+    #    identity cache lower-cases the push — an exact case-sensitive
+    #    compare once declined the flatpak player and the keysym went to
+    #    Plasma instead (the unfixed VS-30 symptom, host 2026-12-08).
+    FLAT = "org.mpris.MediaPlayer2.io.mpv.Mpv"
+    bus = BusRunner(FLAT)
+    calls, _ = run_media(Cmd("keys", "XF86AudioPlay"), "io.mpv.mpv", bus)
+    check("flatpak service: lower-cased identity hits the mixed-case name",
+          len(calls) == 2 and calls[1][1] == FLAT)
+    bus = BusRunner(FLAT)
+    calls, _ = run_media(Cmd("keys", "XF86AudioPlay"), "io.mpv.mpv.desktop",
+                         bus)
+    check("desktopFileName push (.desktop suffix) routes too",
+          len(calls) == 2 and calls[1][1] == FLAT)
+    bus = BusRunner(f"org.mpris.MediaPlayer2.audacious {FLAT}")
+    calls, _ = run_media(Cmd("keys", "XF86AudioPlay"), "io.mpv.mpv", bus)
+    check("several players: the identity's own service wins",
+          len(calls) == 2 and calls[1][1] == FLAT)
+    both = f"{MPV} {FLAT}"
+    bus = BusRunner(both)
+    calls, _ = run_media(Cmd("keys", "XF86AudioPlay"), "io.mpv.mpv", bus)
+    check("rpm + flatpak mpv both up, flatpak window focused -> flatpak",
+          len(calls) == 2 and calls[1][1] == FLAT)
+    bus = BusRunner(both)
+    calls, _ = run_media(Cmd("keys", "XF86AudioPlay"), "mpv", bus)
+    check("rpm + flatpak mpv both up, rpm window focused -> rpm",
+          len(calls) == 2 and calls[1][1] == MPV)
+
+    # 9. The real flatpak shape, measured on the wayland guest 2026-12-08
+    #    (io.mpv.Mpv 0.42): the registered name carries a random instance
+    #    suffix — org.mpris.MediaPlayer2.mpv.instance-wubzCWdq — and the
+    #    pushed identity is the lower-cased app id "io.mpv.mpv". Matching
+    #    is on the base before ".instance-".
+    INST = "org.mpris.MediaPlayer2.mpv.instance-wubzCWdq"
+    bus = BusRunner(INST)
+    calls, _ = run_media(Cmd("keys", "XF86AudioPlay"), "io.mpv.mpv", bus)
+    check("instance-suffixed flatpak name: app-id identity routes",
+          len(calls) == 2 and calls[1][1] == INST)
+    bus = BusRunner(INST)
+    calls, _ = run_media(Cmd("keys", "XF86AudioPlay"), "mpv", bus)
+    check("instance-suffixed name: short identity routes too",
+          len(calls) == 2 and calls[1][1] == INST)
+    bus = BusRunner(f"org.mpris.MediaPlayer2.io.vlc.instance-aB1 {INST}")
+    calls, _ = run_media(Cmd("keys", "XF86AudioPlay"), "mpv", bus)
+    check("another app's instance name is not a match (base must equal)",
+          len(calls) == 2 and calls[1][1] == INST)
+    both_i = f"{MPV} {INST}"
+    bus = BusRunner(both_i)
+    calls, out = run_media(Cmd("keys", "XF86AudioPlay"), "io.mpv.mpv", bus)
+    check("rpm + flatpak mpv both up: plain-name priority documented "
+          "(short candidate takes the exact plain name; the flatpak "
+          "window's press then reaches the plain-mpv player)",
+          len(calls) == 2 and calls[1][1] == MPV
+          and f"focused player {MPV}" in out)
+
+
 for test in (t_keys, t_launch, t_overrides, t_kde_fallback, t_failures,
              t_unknown_action, t_available, t_import_purity, t_backends,
-             t_move_window, t_atspi_open_policy):
+             t_move_window, t_atspi_open_policy, t_media_lane):
     print(f"--- {test.__name__}")
     test()
 
