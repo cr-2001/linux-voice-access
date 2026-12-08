@@ -747,6 +747,14 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
  `combo box` as focused, with no `EditableText` on it, not the inner editable
  child. All code, tests and the both-stack b13 scenario stay merged; un-parking
  needs focused-combo-box child evidence and a real terminal mechanism.
+- 2026-12-08: VS-53 shipped — dead-input guard. A live session whose every
+  captured frame sat at digital silence (|sample| peak <= 4 over >= 1 s of
+  audio) logs one `DEAD INPUT` line — frames, seconds, peak, and the
+  `wpctl` source name — and writes a `dead_input` debug event; every other
+  session shape is untouched (recorder-dead keeps its 0-frames line, any
+  loud frame clears the verdict). Counts and device only: no audio, no
+  transcript, no behavior change (owner ruling 2026-11-28, voxtype
+  input_guard donor).
 - 2026-12-08: VS-71 shipped — `space` command play/pauses the FOCUSED app
   (owner ruling after the VS-30 finding: keep keyboard parity, add the
   missing capability as its own command). One map entry (`say = "space"`,

@@ -1077,6 +1077,54 @@ def t_gate_ctx_and_armed_phrases():
 
 # -------------------------------------------- non-live pynput gates intact
 
+def t_dead_input_logging():
+    # VS-53: the recorder streams frames but the source delivers only
+    # digital silence — one diagnostic line names it; every other shape
+    # stays silent about it. The wpctl probe is patched for determinism.
+    orig = daemon_mod.default_source_name
+    daemon_mod.default_source_name = lambda: "USB Microphone Analog Stereo"
+    try:
+        sess, p = make_session([silence(0.05)] * 32, [])  # 1.6 s of nothing
+        sess.press()
+        wait_until(p["rec"].idle)
+        time.sleep(0.1)
+        sess.release()
+        lines = "\n".join(p["logs"])
+        check("dead input: silent source logs exactly one DEAD INPUT line",
+              sum("DEAD INPUT" in s for s in p["logs"]) == 1)
+        check("dead input: the line carries peak, seconds and device name",
+              "peak 0/32767" in lines and "1.6 s" in lines
+              and "USB Microphone Analog Stereo" in lines)
+        check("dead input: the verdict changes no behavior",
+              not p["pastes"] and not p["emitted"])
+
+        sess, p = make_session([burst(0.4, 300), silence(0.35)]
+                               + [silence(0.05)] * 20, ["x"])
+        sess.press()
+        wait_until(p["rec"].idle)
+        time.sleep(0.15)
+        sess.release()
+        check("dead input: a session that heard speech never logs it",
+              not any("DEAD INPUT" in s for s in p["logs"]))
+
+        sess, p = make_session([silence(0.05)] * 8, [])  # 0.4 s: too short
+        sess.press()
+        wait_until(p["rec"].idle)
+        time.sleep(0.1)
+        sess.release()
+        check("dead input: a sub-second silent arm logs nothing",
+              not any("DEAD INPUT" in s for s in p["logs"]))
+
+        sess, p = make_session([], [])  # dead recorder keeps its own shape
+        sess.press()
+        time.sleep(0.1)
+        sess.release()
+        check("dead input: a zero-frame session does not double-report",
+              not any("DEAD INPUT" in s for s in p["logs"]))
+    finally:
+        daemon_mod.default_source_name = orig
+
+
 def t_ptt_gates_unchanged():
     events: list[str] = []
     t = Ptt(key="pause", on_press=lambda: events.append("press"),
@@ -1107,6 +1155,7 @@ for test in (t_live_pastes_without_release_in_order,
              t_denoise_off_frame_path_identical,
              t_denoise_on_cleaned_path,
              t_gate_ctx_and_armed_phrases,
+             t_dead_input_logging,
              t_ptt_gates_unchanged):
     print(f"--- {test.__name__}")
     test()

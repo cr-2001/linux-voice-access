@@ -89,6 +89,12 @@ EVENTS: dict[str, tuple[str, ...]] = {
     "segment_emit": ("sid", "g", "start_sample", "end_sample", "pad_applied",
                      "file"),
     "recorder_eof": ("sid", "frames", "zero_frames"),
+    # dead_input (VS-53): the recorder delivered frames but every sample sat
+    # at digital silence — a muted or mis-routed default source, diagnosable
+    # after the fact. Counts, duration, peak and the source name only — no
+    # audio, no text, no behavior change.
+    "dead_input": ("sid", "frames", "samples", "peak", "duration_s",
+                   "device"),
     "transcribe": ("sid", "g", "ms", "chars", "text"),
     # overview: the probe outcome on dictation routes (focused class + the
     # kwin activeEffects list or the probe failure) — no audio, no transcript

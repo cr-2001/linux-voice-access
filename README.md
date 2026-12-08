@@ -382,7 +382,10 @@ a stderr-only backend and there is nothing to click.
   rotated every `[debug].chunk_s` seconds; `seg-gN.wav` files holding the
   exact audio handed to the engine; and `events.jsonl` with when the VAD
   triggered and ended (global sample offsets), what was emitted, and each
-  transcription's latency/text and delivery route — plus, for a named-activation
+  transcription's latency/text and delivery route, a `dead_input` line
+  naming the capture source when a whole session was digital silence
+  (VS-53: a muted or mis-routed mic, diagnosable after the fact) — plus,
+  for a named-activation
   command, one `atspi` line (the bus applications that matched the focused
   window, their states and which one won, the walked/considered counts, the
   verdict, the argument the resolver received) next to `atspi-<sid>-<g>.jsonl`,

@@ -234,6 +234,8 @@ def t_debug_live_flow():
         check("on: recorder_eof reports the frame count",
               len(eof) == 1 and eof[0]["frames"] >= 4
               and eof[0]["zero_frames"] is False)
+        check("on: a session with real audio writes NO dead_input",
+              not any(e["ev"] == "dead_input" for e in evs))
         close_ev = [e for e in evs if e["ev"] == "session_close"][0]
         check("on: session_close counts frames and segments",
               close_ev["frames"] >= 4 and close_ev["segments"] == 0)
@@ -251,6 +253,33 @@ def t_debug_live_flow():
 
 
 # -------------------------------------- 3. missed audio -> CANDIDATE (fake)
+
+def t_dead_input_event():
+    # VS-53: a session whose source delivered only digital silence lands
+    # ONE dead_input event in events.jsonl, contract fields and all.
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        orig = daemon.default_source_name
+        daemon.default_source_name = lambda: "Dead Mic"
+        try:
+            sess, p = make_session(tmp, [silence(0.05)] * 32, [],
+                                   dbg_enabled=True)
+            sess.press()
+            wait_until(lambda: not p["rec"]._q)
+            sess.release()
+            evs = read_events(session_dirs(tmp)[0])
+            di = [e for e in evs if e["ev"] == "dead_input"]
+            check("on: dead session writes exactly one dead_input event",
+                  len(di) == 1)
+            check("on: dead_input carries samples, peak, duration, device",
+                  di and di[0]["samples"] == int(32 * 0.05 * SAMPLE_RATE)
+                  and di[0]["peak"] == 0 and di[0]["duration_s"] == 1.6
+                  and di[0]["device"] == "Dead Mic")
+            check("on: the event's sid matches the session's other events",
+                  di and {di[0]["sid"]} == {e["sid"] for e in evs})
+        finally:
+            daemon.default_source_name = orig
+
 
 def t_missed_audio_candidate():
     """The owner's loop in one process: a test-double VAD emits segments
@@ -503,7 +532,8 @@ def t_debug_config():
               r.returncode == 0 and "--debug" in r.stdout)
 
 
-for fn in [t_off_is_no_change, t_debug_live_flow, t_missed_audio_candidate,
+for fn in [t_off_is_no_change, t_debug_live_flow, t_dead_input_event,
+           t_missed_audio_candidate,
            t_real_vad_positions, t_deliver_events, t_worker_died_event,
            t_debug_config]:
     print(f"--- {fn.__name__}")

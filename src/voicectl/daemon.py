@@ -110,6 +110,13 @@ TRAY_NAME = "voicectl"
 # PipeWire/WirePlumber alias, not a fixed node id: the mute must follow the mic
 # even after a device swap (host-profile.md §Audio).
 DEFAULT_AUDIO_SOURCE = "@DEFAULT_AUDIO_SOURCE@"
+# dead-input guard (VS-53, owner ruling 2026-11-28): a session whose every
+# frame sits at or below this |sample| peak gets ONE log line — muted and
+# mis-routed sources stream digital silence (0-1 LSB), while the quietest
+# live mic's noise floor measures in the dozens. Judge only sessions that
+# captured at least this much audio: a shorter arm proves nothing.
+DEAD_INPUT_PEAK_S16 = 4
+DEAD_INPUT_MIN_S = 1.0
 # Repo root: src/voicectl/daemon.py -> parents[2].
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 # [denoise] table (HS-76.11): the AGC target of the cleanup stage, in dBFS.
@@ -941,6 +948,9 @@ class LiveSession:
                                # clock the hold is measured on (identical
                                # audio to pending_samples, just not reset
                                # at close)
+        dead_input = True      # VS-53: stays True while every captured
+        peak = 0               # frame so far sits at (near) digital
+                               # silence; the first loud frame clears it
         offer_after = int(self.RESCUE_OFFER_DELAY_S * SAMPLE_RATE)
         # screen-lock guard (VS-13): `lock_gate.is_locked()` is the whole
         # per-frame cost — an attribute read under a lock, never a subprocess
@@ -964,6 +974,15 @@ class LiveSession:
                 self._dbg.frame(frame)  # no-op unless debug mode is on;
                                         # always the RAW mic frame — the tee
                                         # is evidence of what the mic gave
+                # dead-input guard (VS-53): RAW tap again, before any
+                # cleaning could lower the evidence. Once one frame proves
+                # the source alive, the check costs one bool test for the
+                # rest of the session.
+                if dead_input:
+                    peak = max(peak, int(np.abs(np.frombuffer(
+                        frame, np.int16).astype(np.int32)).max(initial=0)))
+                    if peak > DEAD_INPUT_PEAK_S16:
+                        dead_input = False
                 # energy rescue (HS-76.18): same RAW tap as the tee — the
                 # denoise stage attenuates short words (HS-76.17), so the
                 # catcher must never see its output. VAD/ASR stay cleaned.
@@ -1070,6 +1089,25 @@ class LiveSession:
             self._log("live capture: 0 audio frames — recorder exited before "
                       "the first frame; check pw-record startup "
                       "(`pw-record --rate=16000 --channels=1` on a file)")
+        if (locked is None and dead_input and frames > 0
+                and audio_pos >= DEAD_INPUT_MIN_S * SAMPLE_RATE):
+            # VS-53 (owner ruling 2026-11-28, voxtype input_guard donor):
+            # the recorder delivered frames but the source delivered
+            # nothing — every sample at digital silence. A muted or
+            # mis-routed default source is otherwise indistinguishable
+            # from "the owner said nothing". One line, counts and device
+            # only, no behavior change.
+            device = default_source_name()
+            secs = round(audio_pos / SAMPLE_RATE, 1)
+            self._log(f"live capture: DEAD INPUT — {frames} frames over "
+                      f"{secs} s, peak {peak}/32767: the source delivered "
+                      f"no audio at all"
+                      + (f" (device: {device})" if device else "")
+                      + "; check `wpctl status` and the tray mute state")
+            if self._dbg.enabled and self._sid:
+                self._dbg.event("dead_input", sid=self._sid, frames=frames,
+                                samples=audio_pos, peak=peak,
+                                duration_s=secs, device=device)
         if locked is not None:
             # VS-13: the loop ended because the desktop locked, not because the
             # owner released the key — finish the kill-switch-shaped teardown
@@ -1832,6 +1870,31 @@ def mute_capture(alias: str = DEFAULT_AUDIO_SOURCE) -> None:
         subprocess.run(["wpctl", "set-mute", alias, "1"], check=False)
     except OSError as e:  # wpctl absent (a container without pipewire)
         print(f"voicectl.daemon: could not run wpctl to mute capture: {e}", file=sys.stderr)
+
+
+def default_source_name() -> str:
+    """Human name of the current default capture source for the dead-input
+    log (VS-53) — "" on any failure: a container without pipewire must not
+    turn one diagnostic into two. Only ever called on the dead path, so the
+    two wpctl round trips cost a normal session nothing."""
+    try:
+        got = subprocess.run(["wpctl", "get-default", "audio.source"],
+                             capture_output=True, text=True, timeout=1.0)
+        node = got.stdout.strip().split(":", 1)[0].strip()
+        if not node:
+            return ""
+        info = subprocess.run(["wpctl", "info", node], capture_output=True,
+                              text=True, timeout=1.0)
+        for line in info.stdout.splitlines():
+            line = line.strip()
+            if line.startswith(("node.description = ", "media.name = ")):
+                _, _, rest = line.partition('"')
+                name = rest.split('"', 1)[0]
+                if name:
+                    return name
+        return node  # a numbered id still beats naming nothing
+    except (OSError, subprocess.TimeoutExpired):  # wpctl absent (a container
+        return ""                               # without pipewire) or hung
 
 
 def _start_tray(name: str, on_kill, on_toggle=None):
