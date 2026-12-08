@@ -1,11 +1,11 @@
 ---
 id: VS-3
 title: Build the voicectl STT daemon v0 (PTT listener → VAD → ASR → router/executors)
-status: To Do
+status: Done
 assignee:
   - '@agent'
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T15:51:00Z'
+updated_date: '2026-12-08T16:50:00Z'
 labels:
   - stt
   - h
@@ -53,4 +53,6 @@ B2 prerequisites (remaining host VERIFY, 4 one-liners): dnf list installed xdoto
 Resource rule: 4–8 threads pinned away from Strata cores (AllowedCPUs/taskset), keep STT off the GPU; full stack ~3 GB resident.
 
 Split 2026-11-08: the B2 host VERIFY, the capture/VAD slice, the router/executors slice and the ASR-tier slice are children. The pilot needs owner GO (it is the first install). Evidence: docs/voice-control-plan.md (B2 target architecture, decision lock 2026-11-02); state.md §Priority project lanes → STT bullet ("Command layer = vibed X11 daemon, zero privilege elevation"); decision-113.
+
+CLOSED by owner ruling 2026-12-08: shipped long ago and hardened since. AC1/2: single daemon process (daemon.py) + tray (tray.py), VAD trim (vad.py), resident ASR behind one transcribe() boundary (stt/), exact-phrase router (grammar.py/commandgate.py), keys/text/kde/launch executors (executors.py), transcript-never-persisted invariant (AGENTS #3, debug lanes carry routing metadata only). AC wording predates decision-7: capture is voice-detection toggle (hold retired). AC3: thread pinning (taskset/OMP_NUM_THREADS in the host unit) + CPU ASR are live config, ~3 GB resident observed on the host. Follow-up work lives in its own cards (VS-3.17/3.19/3.21/3.22).
 <!-- SECTION:NOTES:END -->

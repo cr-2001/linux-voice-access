@@ -3,10 +3,10 @@ id: VS-27
 title: >-
   voicectl: 'console' types as English, KDE Overview searches 'konsole' — no
   match (homophone gap)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T16:25:00Z'
+updated_date: '2026-12-08T16:52:00Z'
 labels:
   - stt
   - from-HS-175
@@ -48,3 +48,9 @@ Migrated from probe HS-175 2026-11-25 (plan HS-176). Original created 2026-11-25
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+CLOSED 2026-12-08 by owner housekeeping ruling: the ask is shipped as the console-specific special case — the daemon rewrites the overview-search dictation 'console' to the launch (daemon.py _CONSOLE_LAUNCH, live since 2026-11-25, field note in-code) and the map carries 'open console'. Generalizing beyond the special case is tracked, with its own scope, by VS-54; nothing else remains here.
+<!-- SECTION:NOTES:END -->
