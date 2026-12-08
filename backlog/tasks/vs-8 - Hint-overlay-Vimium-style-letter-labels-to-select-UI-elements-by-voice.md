@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-08T21:44:00Z'
+updated_date: '2026-12-08T23:41:00Z'
 labels:
   - stt
   - from-HS-154
@@ -55,6 +55,16 @@ OWNER ELEVATION 2026-12-01: 'what can I click' must SHOW its answer (pop-up or l
 OWNER RULING 2026-12-01 (scheme): LETTERS DEPRECATED — digit words transcribe consistently, letter words (Vimium-style 'a/alpha') do not (STT vocabulary collisions). Adopt the macOS Voice Control model: BOTH 'show numbers' AND 'show names' overlay modes, toggled by voice, dismissed by voice/hit. Title's 'letter labels' is superseded by this ruling.
 
 Owner rulings 2026-12-08 recorded as decision-22 (chips not grid; legibility is not the tag-count cap, ASR accuracy is; spoken-number folding of a/and/digits; coordinate clicks NOT planned). Label-specific engineering folded into plan step 1 (dedupe, clamp, de-overlap) and step 3 (dismissal, per-output, privacy). Pop-up re-show policy after an activation is an open UX question for the pilot.
+
+Implementation 2026-12-08 (uncommitted, for owner test): hints.py + overlay_helper.py committed at bd939b9;
+overlay_qt.py/overlay_hints.qml + daemon lane (show numbers/show names/hide numbers + click-by-number, focus-change dismiss, X11 gate) in working tree.
+Unit suites green (9 files incl. test_hint_session). REAL-DAEMON PILOT PASS on wayland guest: show numbers tagged 6/17 firefox
+elements, chips drawn by production overlay (screenshots), 'click two'/'click three' fired the exact page tab via switch — BETA page
+came up and chips cleared; show names labels legible (chips grow); hide numbers clears; 'click blue' without session keeps today's name
+refusal. Guest grim broken (no screencopy) — spectacle fallback used, mirrors probes.screenshot.
+BENCH: bench/results/vs8-number-decode-2026-12-08.md — the production command gate is vosk restricted decode (daemon.py:1957);
+spoken one..ten decode 10/10, eleven..forty 0/30 with DANGEROUS truncations (eighteen->eight, thirty one->one). Cap >10 needs an owner
+ruling (three options in the artifact). check_map_vocab: 74/74 phrases in vocabulary incl. the 4 new ones.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -65,6 +75,14 @@ created: 2026-11-28T02:45:00Z
 ---
 
 decision-12 (2026-11-28): this story's LETTER-label framing is superseded - the desktop lane (VS-8.2) retargeted to NUMBER tags (voice acoustics; Windows/macOS parity). The overlay endgame itself lives on through VS-8.2 + VS-59; status left open for the owner.
+
+---
+
+created: 2026-12-08T23:41:00Z
+
+---
+
+Overlay no-paint fix, 2026-12-08 late. Three stacked bugs, each proven on the pilot guest with pixel captures. (1) 'chips' context property registered AFTER qml_engine.load(): a 'model: chips' binding that raises ReferenceError at instantiation is never re-armed, so show() answered ok over an unpainted surface (owner host stderr: overlay_hints.qml:42 ReferenceError: chips is not defined). main() now registers setContextProperty('chips', []) BEFORE load. (2) The intermediate declared-root-property + setProperty design is dead on the paint path: guest probe shows the property updates and read-back is correct while zero delegates paint - reverted to the context route. (3) The helper loop blocked on stdin readline() outside app.exec(), starving the QSG render thread: first show painted nothing until a second show. Now QSocketNotifier on stdin + app.exec(). Added repaintTick tint rect forcing whole-surface damage (software-GL stacks ghost moved/removed chips otherwise). Pristine-session guest run: first show paints all six chips pixel-exact, hide clears, re-show clean, no ghosts. test_overlay_qt.py + test_hint_session.py ALL CHECKS PASSED; new regression tests t_chips_defined_before_qml_load, t_stdin_rides_the_qt_event_loop, t_qt_engine_paints_through_the_context. Awaiting owner ./run-debug retest under kwin_wayland.
 
 ---
 <!-- COMMENTS:END -->
