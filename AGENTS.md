@@ -46,6 +46,21 @@ carries its origin id as a `from-HS-<id>` label.
 - Boring design: stdlib-first Python 3.14, single daemon process, TOML config, no frameworks.
 - Every command-map change is reviewable like an outbox script (diff + rationale).
 - Keep `docs/DESIGN.md` current when decisions change; log decisions in its changelog.
+- **Pilot real before scripting:** a VM-verified feature gets a real-daemon pilot in
+  the guest (real clicks, screenshots read back) before it gets a `tests/e2e/`
+  scenario; the scripted both-stack run stays the acceptance bar. Doctrine:
+  `docs/VM-PLAYBOOK.md` §Feature-test doctrine.
+- **Listener lanes self-report:** any lane whose failure mode is silence (D-Bus
+  signal subscription, event pump) logs registration accepted, first event seen,
+  and a no-event timeout. The VS-49 logging rule covers absence too — silence must
+  name itself (decision-18 lesson, 2026-12-08).
+- **Step with a debugger when state beats prints:** if the question is "what state
+  does this run have that the working one does not", put identical breakpoints in
+  the working and the failing path and step (`breakpoint()` over a guest ssh pty,
+  debugpy attach, gdb for native crashes) instead of adding another round of
+  logging. "Did the message arrive at all?" is bus/socket observation
+  (`dbus-monitor`), not stepping — the loop blocks while frames do or don't land.
+  Debugger scaffolding stays out of the committed tree.
 
 ## Scope discipline
 
