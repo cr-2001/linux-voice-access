@@ -385,7 +385,10 @@ a stderr-only backend and there is nothing to click.
   full evidence per session under `debug-captures/` (`VOICECTL_DEBUG_DIR`
   overrides the root): a **continuous WAV of the entire open session** —
   every frame the mic delivered, whether or not the detector ever fired —
-  rotated every `[debug].chunk_s` seconds; `seg-gN.wav` files holding the
+  rotated every `[debug].chunk_s` seconds; a `run-<ts>.log` in the capture
+  root holding the run's whole terminal output — daemon lines and every
+  helper child's stderr included, so an overlay that paints nothing leaves
+  its Qt errors in the capture (VS-8) —; `seg-gN.wav` files holding the
   exact audio handed to the engine; and `events.jsonl` with when the VAD
   triggered and ended (global sample offsets), what was emitted, and each
   transcription's latency/text and delivery route, a `dead_input` line

@@ -15,6 +15,10 @@ This module only WRITES; nothing is read back — the analyzer that reads these
 files is separate code. The layout below is the contract between the two, and
 it is fixed:
 
+    <root>/run-YYYYMMDDTHHMMSS.log        the run's whole stderr — daemon lines AND
+                                          helper children's (VS-8: the overlay's
+                                          QML errors were terminal-only and died
+                                          with the terminal)
     <root>/session-YYYYMMDDTHHMMSS/       (root: $VOICECTL_DEBUG_DIR or debug-captures/)
       chunk-000.wav, chunk-001.wav ...    continuous capture, 16 kHz mono s16le
       seg-g3.wav                          exact samples handed to transcribe()
@@ -55,6 +59,7 @@ import json
 import os
 import struct
 import sys
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -271,6 +276,9 @@ class DebugLog:
         # write_text() failure already reported? One stderr line per run, the
         # same courtesy the orphan handle gives a dead filesystem.
         self._text_warned = False
+        # start_run_log() state: (path, saved_stderr_fd, pipe_read_fd, file,
+        # pump_thread) while the tee is live; None otherwise.
+        self._run_log: tuple | None = None
         # Ambient fields merged into every event before explicit fields
         # (daemon.py sets {"sid","g"} around a deliver call, the only seam
         # where the segment context is not a local). Cleared by the owner.
@@ -332,6 +340,89 @@ class DebugLog:
 
     def _chunk_name(self) -> str:
         return f"chunk-{self._chunk_index:03d}.wav"
+
+    # --- run log ----------------------------------------------------------
+
+    def start_run_log(self) -> Path | None:
+        """Record everything the run prints to stderr into ``run-<stamp>.log``
+        in the capture root — terminal output included, not replaced.
+
+        The session files prove what the pipeline heard and decided, but an
+        overlay that painted nothing stayed invisible in them: the helper's
+        ReferenceError went to the terminal and died with the terminal
+        (VS-8 owner run, 2026-12-08). fd 2 is dup2'd onto a pipe whose reader
+        thread copies every chunk to the original fd AND the file, so output
+        lands in the log no matter who writes it: Python prints, native Qt
+        or EGL warnings, and child processes spawned after this call. Call
+        once at startup, before any child is spawned. Returns the path, or
+        None when disabled or already running or the root is unwritable."""
+        if not self.enabled or self._run_log is not None:
+            return None
+        stamp = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}"
+        path = self.root / f"run-{stamp}.log"
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+            file = path.open("ab")
+            keep = os.dup(2)
+            read_fd, write_fd = os.pipe()
+            os.dup2(write_fd, 2)
+            os.close(write_fd)
+        except OSError as e:
+            print(f"voicectl.debuglog: run log NOT started ({e.__class__.__name__}: "
+                  f"{e}) — capture files only this run", file=sys.stderr)
+            return None
+        pump = threading.Thread(target=self._pump_run_log,
+                                args=(read_fd, keep, file), daemon=True)
+        self._run_log = (path, keep, read_fd, file, pump)
+        pump.start()
+        return path
+
+    def stop_run_log(self) -> None:
+        """Give fd 2 back to its original sink and drain what is already in
+        the pipe. Child processes still holding the write end can delay EOF,
+        so the drain waits only briefly; the pump then closes its fds."""
+        if self._run_log is None:
+            return
+        _path, keep, _read_fd, _file, pump = self._run_log
+        self._run_log = None
+        try:
+            os.dup2(keep, 2)
+        except OSError:
+            pass
+        pump.join(timeout=2.0)
+
+    @staticmethod
+    def _pump_run_log(read_fd: int, keep: int, file) -> None:
+        """Copy the pipe to the original stderr fd and the log file until
+        EOF; either destination dying (terminal closed, disk full) must not
+        stop the other."""
+        try:
+            while True:
+                try:
+                    data = os.read(read_fd, 8192)
+                except OSError:
+                    break
+                if not data:
+                    break
+                try:
+                    os.write(keep, data)
+                except OSError:
+                    pass
+                try:
+                    file.write(data)
+                    file.flush()
+                except OSError:
+                    pass
+        finally:
+            for fd in (read_fd, keep):
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            try:
+                file.close()
+            except OSError:
+                pass
 
     # --- audio ------------------------------------------------------------
 

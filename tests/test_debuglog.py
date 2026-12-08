@@ -34,7 +34,12 @@ Proven:
  10. write_text(): the VS-24 node dump lands beside events.jsonl and returns
      its name; with no session open, or disabled, it drops to None exactly
      like event() — no stray file, no raise — and the "atspi" event's
-     contract is enforced like every other.
+     contract is enforced like every other,
+ 11. start_run_log(): with debug on, EVERYTHING written to fd 2 — Python
+     prints, raw fd writes, and child-process stderr — is tee'd into
+     run-<stamp>.log in the capture root while the original sink keeps
+     receiving it (VS-8: the overlay helper's ReferenceError was visible
+     only in a terminal nobody could re-open).
 """
 from __future__ import annotations
 
@@ -44,6 +49,7 @@ import math
 import os
 import re
 import struct
+import subprocess
 import sys
 import tempfile
 import wave
@@ -583,9 +589,60 @@ def t_atspi_event_and_write_text():
           orphan_free)
 
 
+def t_run_log():
+    """The run log tees fd 2 — this process's prints, raw fd writes, and a
+    child process's stderr — into the capture root while the original sink
+    keeps receiving every byte. The test parks fd 2 in a scratch file first
+    so the tee's pass-through copy is inspectable."""
+    root = Path(tempfile.mkdtemp())
+    with (root / "sink.txt").open("wb") as sink:
+        saved = os.dup(2)
+        sys.stderr.flush()
+        os.dup2(sink.fileno(), 2)
+        try:
+            dlog = DebugLog(root=root, enabled=True)
+            path = dlog.start_run_log()
+            check("start_run_log returns a run-<stamp>.log path",
+                  path is not None and path.name.startswith("run-")
+                  and path.suffix == ".log")
+            print("daemon-line-one", file=sys.stderr)
+            os.write(2, b"raw-fd2-line\n")
+            subprocess.run([sys.executable, "-c",
+                            "import sys; print('child-stderr-line', "
+                            "file=sys.stderr)"], check=True)
+            dlog.stop_run_log()
+            logged = path.read_text() if path is not None else ""
+            check("the run log holds the daemon's own stderr line",
+                  "daemon-line-one" in logged)
+            check("the run log holds a raw fd-2 write",
+                  "raw-fd2-line" in logged)
+            check("the run log holds the child process's stderr",
+                  "child-stderr-line" in logged)
+            print("after-stop-line", file=sys.stderr)
+        finally:
+            os.dup2(saved, 2)
+            os.close(saved)
+    sink_txt = (root / "sink.txt").read_text()
+    check("the original sink still received the daemon line",
+          "daemon-line-one" in sink_txt)
+    check("the original sink still received the child line",
+          "child-stderr-line" in sink_txt)
+    check("after stop_run_log, stderr bypasses the run log",
+          "after-stop-line" in sink_txt
+          and "after-stop-line" not in logged)
+    check("a disabled log never starts a run log",
+          DebugLog(root=root, enabled=False).start_run_log() is None)
+    d2 = DebugLog(root=root, enabled=True)
+    first = d2.start_run_log()
+    second = d2.start_run_log()
+    check("a second start_run_log is a no-op (one tee per run)",
+          first is not None and second is None)
+    d2.stop_run_log()
+
+
 for t in (t_disabled_noop, t_dir_only_on_open, t_resolve_root, t_rotation,
           t_abandoned_chunk, t_segment_file, t_events, t_contract_typos,
-          t_atspi_event_and_write_text, t_close_and_reopen):
+          t_atspi_event_and_write_text, t_close_and_reopen, t_run_log):
     print(f"--- {t.__name__}")
     t()
 

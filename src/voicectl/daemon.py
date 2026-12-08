@@ -2037,6 +2037,22 @@ def run(args) -> int:
         profile.engine = args.engine
     pin_threads(profile)  # before any engine/VAD native lib import (OMP ordering)
     startup_diagnostics()  # before any warm/press path can fail
+    # Debug capture (HS-76.8): off unless [debug].enabled or --debug. The
+    # object always exists; disabled means every call site is a no-op and
+    # no directory is ever created. Built here, before any child process or
+    # native warning can print: with --debug the whole run's stderr — daemon
+    # lines AND helper children's — is also recorded to a run log (VS-8:
+    # the overlay's ReferenceError was terminal-only and invisible to the
+    # capture that was meant to explain it).
+    dbg = DebugLog(enabled=getattr(args, "debug", False),
+                   chunk_s=getattr(args, "debug_chunk_s", 300))
+    if dbg.enabled:
+        run_log = dbg.start_run_log()
+        note = (f"; everything printed here is recorded to {run_log}"
+                if run_log is not None else "")
+        print(f"voicectl.daemon: DEBUG capture ON — every session writes full "
+              f"audio + an event log under {dbg.root} until deleted by hand "
+              f"(README: debug mode){note}", file=sys.stderr)
     restore_ms = args.restore_ms if args.restore_ms is not None else exec_restore_ms(args.config)
     # main() validates these at startup; getattr keeps hand-built Namespaces
     # (probes, tools) working with the executor's own defaults.
@@ -2203,15 +2219,8 @@ def run(args) -> int:
           if atspi_ok
           else f"voicectl.daemon: atspi: unavailable — {atspi_why}",
           file=sys.stderr)
-    # Debug capture (HS-76.8): off unless [debug].enabled or --debug. The
-    # object always exists; disabled means every call site is a no-op and
-    # no directory is ever created.
-    dbg = DebugLog(enabled=getattr(args, "debug", False),
-                   chunk_s=getattr(args, "debug_chunk_s", 300))
-    if dbg.enabled:
-        print(f"voicectl.daemon: DEBUG capture ON — every session writes full "
-              f"audio + an event log under {dbg.root} until deleted by hand "
-              "(README: debug mode)", file=sys.stderr)
+    # (dbg was built — and its run log started — at the top of run(), so
+    # every startup line below is in the run log too.)
     dbg_cfg = {"engine": profile.engine, "mode": "toggle", "live": args.live,
                "end_silence_s": args.end_silence_s, "threads": profile.threads,
                # HS-76.16: a debug session is unreadable without knowing which
@@ -2577,6 +2586,7 @@ def run(args) -> int:
             keyboard.close()
         eng = None  # last reference; the process exits next and frees the model
         print("voicectl.daemon: stopped", file=sys.stderr)
+        dbg.stop_run_log()  # last: the line above belongs in the log too
     return 0
 
 
