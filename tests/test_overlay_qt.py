@@ -129,6 +129,13 @@ def t_bad_requests_name_their_problem():
          "misses y", "chip missing a key named"),
         (request(op="show", chips=[{"num": 1, "label": "1", "x": "5", "y": 2}]),
          "non-integer x", "chip with a string x named"),
+        # The wire stays integer-only on purpose (VS-8, owner host
+        # 2026-12-09): executors round the fractional-scale shift before
+        # the payload, so a fractional chip here means a producer bug —
+        # refusing the frame is the validator doing its job.
+        (request(op="show", chips=[{"num": 1, "label": "1", "x": 5.5,
+                                    "y": 2}]),
+         "non-integer x", "chip with a fractional x named"),
         (request(op="show", chips=[[1, "1", 5, 2]]), "not an object",
          "chip that is a list named"),
     ]

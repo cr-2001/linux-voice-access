@@ -86,6 +86,13 @@ def t_cache():
     identity.geom_process("100,200,640,480")
     check("geom(): the pushed (x, y, w, h)", identity.geom() ==
           (100, 200, 640, 480))
+    # The regression this whole cache exists for (owner host 2026-12-09):
+    # KWin scripting sends QRectF values snapped to the device-pixel grid,
+    # so a 125%-scaled output legitimately sends fractional fields — an
+    # int() parser dropped EVERY push there and chips lost their position.
+    identity.geom_process("508.75,10,2002.5,1627.5")
+    check("geom(): fractional-scale fields parse (KWin QRectF)",
+          identity.geom() == (508.75, 10.0, 2002.5, 1627.5))
     identity.geom_process(" -12 , 34 , 500 , 260 ")
     check("geom(): signed and spaced fields parse",
           identity.geom() == (-12, 34, 500, 260))

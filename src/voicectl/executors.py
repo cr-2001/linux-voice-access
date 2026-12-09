@@ -604,19 +604,22 @@ def _run_atspi(hub, sub: str, app_class: str | None,
 
 
 def _hint_rect_delta(frames: list[dict],
-                     client: tuple[int, int, int, int] | None
-                     ) -> tuple[tuple[int, int], dict]:
+                     client: tuple[float, float, float, float] | None
+                     ) -> tuple[tuple[float, float], dict]:
     """(delta, provenance) for translating one hint walk's rects into screen
     space: delta = KWin's client-area origin − the walked frame's AT-SPI box
     origin. (0,0) — translate nothing — whenever either side is unknown:
     no frames reported, no walked frame carrying a box, or no SetGeometry
-    push yet. `where` carries both rectangles for the debug trace."""
+    push yet. `where` always carries both rectangles (None when unknown):
+    the capture must be able to tell "no shift needed" from "no geometry
+    received" (VS-8, owner host 2026-12-09 — silence hid exactly that)."""
     box = next((f["box"] for f in frames
                 if f.get("walked") and f.get("box")), None)
+    where = {"frame_box": list(box) if box else None,
+             "client": list(client) if client else None}
     if box is None or client is None:
-        return (0, 0), {}
-    return ((client[0] - box[0], client[1] - box[1]),
-            {"frame_box": list(box), "client": list(client)})
+        return (0, 0), where
+    return ((client[0] - box[0], client[1] - box[1]), where)
 
 
 def _show_hints(hub, mode: str, app_class: str | None,
@@ -643,16 +646,19 @@ def _show_hints(hub, mode: str, app_class: str | None,
                             active_title=identity.title(), frames=frames,
                             with_rect=True)
     delta, where = _hint_rect_delta(frames, identity.geom())
-    if delta != (0, 0):
-        # Wayland toolkits anchor their AT-SPI rects to an origin they keep
-        # internally, and Gecko's copy goes stale when a window is restored:
-        # a mid-screen Firefox reports (44,44)-anchored extents wherever KWin
-        # put it, so its chips formed an L at the screen's top-left
-        # (owner capture 2026-12-09). KWin's client-area origin says where
-        # the frame really is — shift every rect of the walk into that space.
-        # On kwin_x11 the two origins coincide and delta is (0,0): no-op.
-        print(f"{_PREFIX}show_{mode}: rects translated by "
-              f"({delta[0]},{delta[1]})", file=sys.stderr)
+    # One line per show, always: both origins and the shift, so a capture
+    # distinguishes a native window (delta 0 by right) from a lost geometry
+    # push (delta 0 by amnesia) — the VS-49 rule that silence must name
+    # itself, applied to the VS-8 translation.
+    print(f"{_PREFIX}show_{mode}: rects frame-box {where['frame_box']} "
+          f"client {where['client'] or 'UNSET (no SetGeometry received)'} "
+          f"-> delta {delta}", file=sys.stderr)
+    # Why a shift exists at all: Wayland toolkits anchor their AT-SPI rects
+    # to an origin they keep internally, and Gecko's copy goes stale when a
+    # window is restored — a mid-screen Firefox reports (44,44)-anchored
+    # extents wherever KWin put it (owner capture 2026-12-09). KWin's
+    # client-area origin says where the frame really is. On kwin_x11 the
+    # two origins coincide and delta is (0,0): no-op.
     if trace is not None:
         trace["rect_translation"] = {"delta": list(delta), **where}
     # VS-69: chips only for the window the walk picked. Other windows of
@@ -666,7 +672,10 @@ def _show_hints(hub, mode: str, app_class: str | None,
     raw_box = picked_row["box"] if picked_row is not None else None
     visible_box = None
     if raw_box is not None:
-        visible_box = [raw_box[0] + delta[0], raw_box[1] + delta[1],
+        # Rounded with the same rule as the shifted rects: box and rects
+        # are compared against each other, so they travel in one space.
+        visible_box = [round(raw_box[0] + delta[0]),
+                       round(raw_box[1] + delta[1]),
                        raw_box[2], raw_box[3]]
         print(f"{_PREFIX}show_{mode}: visible-box: {picked_row['name']}",
               file=sys.stderr)
@@ -684,8 +693,15 @@ def _show_hints(hub, mode: str, app_class: str | None,
         by_key[key] = n
         rect = list(n.rect) if n.rect else None
         if rect is not None and delta != (0, 0):
-            rect[0] += delta[0]
-            rect[1] += delta[1]
+            # The last int boundary (VS-8, owner host 2026-12-09): a
+            # fractional-scale client origin makes the shifted rect
+            # fractional, and the overlay's wire validator takes integers
+            # only — a fractional chip made it refuse the WHOLE frame, so
+            # nothing drew at all. Round the shift here and the payload
+            # stays integral everywhere downstream; the sub-pixel error is
+            # under a pixel and the validator keeps rejecting garbage.
+            rect[0] = round(rect[0] + delta[0])
+            rect[1] = round(rect[1] + delta[1])
         rows.append({"id": key, "role": n.role, "name": n.name,
                      "rect": rect})
     outside = 0
@@ -711,6 +727,13 @@ def _show_hints(hub, mode: str, app_class: str | None,
         raise RuntimeError(f"atspi: nothing visible to tag in {app} — say "
                            '"what can I click"')
     payload = hints.chips(tags)
+    # The chip payload lands in the debug capture (VS-8, 2026-12-09):
+    # without the placed coordinates, a capture cannot say WHERE the
+    # chips went — both the guest ambiguity and the host "refused" run
+    # needed numbers cross-checkable against the screenshot. Recorded
+    # before the draw so a refused payload is captured too.
+    if trace is not None:
+        trace["chips"] = payload
     overlay = get_overlay()
     if not overlay.start():
         _trace(trace, verdict="ERROR", detail="overlay helper did not start")

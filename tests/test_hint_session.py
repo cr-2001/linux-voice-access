@@ -15,6 +15,7 @@ dismiss paths, and the X11 stack gate (AGENTS.md #7).
 """
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
 import queue
@@ -320,18 +321,27 @@ def t_rect_translation_gecko_origin():
     helper, popener = make_overlay()
     ex.set_overlay(helper)
     tr: dict = {}
-    run("show_numbers", hub, trace=tr)
+    err = io.StringIO()
+    with redirect_stderr(err):
+        run("show_numbers", hub, trace=tr)
     chips = popener.procs[0].requests[0]["chips"]
     check("no geometry pushed: chips travel raw, no translation, "
           "and the box-gated menu rule still drops the ghost at the "
           "window origin",
           [(c["x"], c["y"]) for c in chips] == [(100, 116), (100, 156)]
-          and tr["rect_translation"] == {"delta": [0, 0]})
+          and tr["rect_translation"] == {"delta": [0, 0],
+                                         "frame_box": [45, 45, 620, 420],
+                                         "client": None})
+    check("the log names the missing geometry, never hides delta 0",
+          "client UNSET (no SetGeometry received) -> delta (0, 0)"
+          in err.getvalue())
     run("hide_numbers", hub)
     # KWin says the window's client area starts at (350,250): delta (305,205)
     identity.geom_process("350,250,620,420")
     tr = {}
-    run("show_numbers", hub, trace=tr)
+    err = io.StringIO()
+    with redirect_stderr(err):
+        run("show_numbers", hub, trace=tr)
     chips = popener.procs[0].requests[-1]["chips"]
     check("walked rects shift by KWin origin minus frame box origin",
           [(c["x"], c["y"]) for c in chips] == [(405, 321), (405, 361)])
@@ -339,6 +349,50 @@ def t_rect_translation_gecko_origin():
           tr["rect_translation"] == {"frame_box": [45, 45, 620, 420],
                                      "client": [350, 250, 620, 420],
                                      "delta": [305, 205]})
+    check("the log prints both origins with the shift",
+          "rects frame-box [45, 45, 620, 420] "
+          "client [350.0, 250.0, 620.0, 420.0] -> delta (305.0, 205.0)"
+          in err.getvalue())
+    run("hide_numbers", hub)
+    # Fractional client origin, exactly what a 125%-scaled KWin sends
+    # (QRectF on the device-pixel grid): the delta and the chips keep
+    # their sub-pixels, which the QML delegate accepts (owner host,
+    # 2026-12-09 — int() parsing dropped these pushes and every class
+    # of window lost its position).
+    identity.geom_process("350.75,250.25,620,420")
+    tr = {}
+    run("show_numbers", hub, trace=tr)
+    chips = popener.procs[0].requests[-1]["chips"]
+    check("fractional client origin shifts chips by fractional delta",
+          [(c["x"], c["y"]) for c in chips] == [(406, 321), (406, 361)]
+          and tr["rect_translation"]["delta"] == [305.75, 205.25])
+    # The regression that blanked the overlay on the owner's host
+    # (2026-12-09): the SHIFTED payload is now fed through the real
+    # overlay validator — the one that refused the whole frame with
+    # "chip 0 has a non-integer x". It must answer ok and paint.
+    spec = importlib.util.spec_from_file_location(
+        "overlay_qt_prod", ROOT / "scripts" / "overlay_qt.py")
+    overlay_qt_prod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(overlay_qt_prod)
+
+    class _Recorder:
+        def __init__(self):
+            self.shown = None
+
+        def show(self, chips):
+            self.shown = chips
+
+        def hide(self):
+            pass
+
+        def quit(self):
+            pass
+
+    rec = _Recorder()
+    ans = json.loads(overlay_qt_prod.handle_line(
+        json.dumps(popener.procs[0].requests[-1]), rec))
+    check("the real overlay validator draws the shifted chips",
+          ans.get("ok") is True and rec.shown == chips)
     run("hide_numbers", hub)
     # a frame whose own box is unreadable: nothing anchors the shift, raw
     identity.geom_process("350,250,620,420")

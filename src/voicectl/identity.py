@@ -42,10 +42,14 @@ INTERFACE = "org.voicectl.Identity"
 METHOD = "Set"  # Set(s identity), no return; the script sends no callback
 TITLE_METHOD = "SetTitle"  # SetTitle(s title), no return; the window caption
 GEOM_METHOD = "SetGeometry"  # SetGeometry(s "x,y,w,h"), client-area global
-# geometry (VS-8): Wayland toolkits translate their AT-SPI rects against a
-# stale origin Gecko holds (restored Firefox reports (44,45)-anchored extents
-# no matter where KWin put the window), so the daemon shifts walked rects by
-# the difference between this and the frame's own AT-SPI box.
+# geometry (VS-8): on Wayland no client knows its window's screen position
+# — Qt/GTK report AT-SPI rects anchored at (0,0) and Gecko at its CSD margin
+# ((44,44), move-immune) — so the daemon shifts walked rects by the
+# difference between this and the frame's own AT-SPI box. KWin's geometry
+# is qreal on the output's device-pixel grid: fractional scaling (125%)
+# makes fields like "508.75" NORMAL (kwin core/pixelgrid.h snapToPixels),
+# so the parser reads floats — int() dropped every push on the owner's
+# host and the chips lost their only position source (2026-12-09).
 
 KWIN_SERVICE = "org.kde.KWin"  # watched for NameOwnerChanged (restart)
 
@@ -63,7 +67,8 @@ _LOCK = threading.Lock()
 _cache: str | None = None  # last non-empty raw push, exactly as KWin sent it
 _probe_cache: str | None = None  # last Probe payload (see probe_result)
 _title_cache: str | None = None  # last non-empty raw title push
-_geom_cache: tuple[int, int, int, int] | None = None  # last client geometry
+# last client geometry; floats — see GEOM_METHOD above
+_geom_cache: tuple[float, float, float, float] | None = None
 _title_arrivals = 0  # title pushes since the daemon started
 _arrivals = 0  # Set() identity pushes since the daemon started — the
                # paste gate's freshness anchor (VS-7: a focus cache older
@@ -125,29 +130,50 @@ def title() -> str | None:
     return raw.lower() if raw else None
 
 
+def _note(msg: str) -> None:
+    """One status line on stderr — the daemon's debug run log records it
+    (the fd2 tee), so a push that arrives, and one that gets dropped, both
+    leave a trace (VS-8 lesson 2026-12-09: a silently-dropped SetGeometry
+    turned the host's hint overlay into a silent no-op fix)."""
+    print(f"voicectl.identity: {msg}", file=sys.stderr)
+
+
 def geom_process(raw: object) -> None:
     """Store one pushed client geometry, sent as "x,y,w,h" (a plain string:
     the wire contract is one string per method, same as Set and SetTitle).
-    Keep-last like the others, and a malformed push is dropped rather than
-    guessed — a wrong geometry would move hint chips off their elements."""
+    The fields are floats, not ints: KWin scripting hands out QRectF values
+    snapped to the output's device-pixel grid, so a fractional-scale output
+    legitimately sends "508.75,10,2002.5,1627.5" (owner host 125%,
+    2026-12-09). Keep-last like the others, and a malformed push is dropped
+    rather than guessed — a wrong geometry would move hint chips off their
+    elements. Every drop, and every acceptance, is logged: the three
+    coordinate-space producers (KWin, AT-SPI, the overlay) must be
+    comparable from the capture alone."""
     global _geom_cache
     if not isinstance(raw, str):
+        _note(f"SetGeometry dropped: payload is {type(raw).__name__}, "
+              "not a string")
         return
     parts = raw.split(",")
     if len(parts) != 4:
+        _note(f'SetGeometry dropped: "{raw}" is not four comma-separated '
+              "fields")
         return
     try:
-        values = tuple(int(part.strip()) for part in parts)
+        values = tuple(float(part.strip()) for part in parts)
     except ValueError:
+        _note(f'SetGeometry dropped: "{raw}" carries a non-numeric field')
         return
     with _LOCK:
         _geom_cache = values
+    _note(f"SetGeometry cached {values}")
 
 
-def geom() -> tuple[int, int, int, int] | None:
+def geom() -> tuple[float, float, float, float] | None:
     """The active window's client-area (x, y, w, h) in global scene
-    coordinates — the rectangle the AT-SPI hint rects must be measured
-    against — or None until the first well-formed SetGeometry push lands."""
+    coordinates — fractional where the output's scale makes them so —
+    the rectangle the AT-SPI hint rects must be measured against —
+    or None until the first well-formed SetGeometry push lands."""
     with _LOCK:
         return _geom_cache
 

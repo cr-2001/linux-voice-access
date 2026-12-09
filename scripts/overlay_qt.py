@@ -207,6 +207,23 @@ def main() -> int:
         window.setProperty("screen", screen)
         window.setProperty("visible", True)
 
+    # Per-output self-report: chips are drawn at modelData.x/y straight
+    # onto a surface sized in LOGICAL pixels (Screen.width), so what a chip
+    # position means on screen depends entirely on this ratio. NOTE: on a
+    # fractional-scale output Qt Wayland renders at ceil(scale) with a
+    # wp_viewport downscale, so the printed dpr is the BUFFER ratio (125%
+    # prints 2.0) — the logical geometry on the same line is the ruler the
+    # chips use. A host whose AT-SPI rects arrive in device pixels while
+    # these windows speak logical scales the whole layout by 1/dpr —
+    # invisible at dpr 1 (VM), obvious on a 4K panel (owner host, VS-8,
+    # 2026-12-09). One line per output says which space this overlay
+    # actually paints in.
+    for screen in screens:
+        g = screen.geometry()
+        print(f"overlay: output {screen.name()} logical "
+              f"{g.width()}x{g.height()}+{g.x()}+{g.y()} "
+              f"buffer-dpr {screen.devicePixelRatio()}", file=sys.stderr)
+
     engine = QtEngine(qml_engine.rootContext(), windows, QCoreApplication.quit)
 
     # stdin rides Qt's own event loop: a blocking readline() between requests

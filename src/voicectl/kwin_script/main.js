@@ -35,30 +35,54 @@ function pushGeometry(w) {
     }
     const g = w.clientGeometry;
     if (!g) {
+        // "no push because the property is absent" must be tellable apart
+        // from "no push because the hook never ran": KWin scripting's print
+        // lands in the journal (journalctl --user -e), not the run log.
+        print("voicectl-identity: no clientGeometry on window, geometry "
+              + "not pushed");
         return;
     }
+    const payload = g.x + "," + g.y + "," + g.width + "," + g.height;
+    print("voicectl-identity: geometry " + payload);
     callDBus("org.voicectl.Identity",
              "/Identity",
              "org.voicectl.Identity",
              "SetGeometry",
-             g.x + "," + g.y + "," + g.width + "," + g.height);
+             payload);
 }
 
 var lastGeometryHook = null;
+var signalMissNoted = false;
 
 function hookGeometry(w) {
-    // Re-push on every move/resize of the active window. KWin scripting has
-    // no way to disconnect a connect() closure we no longer hold, so the
-    // hook is attached once per window id: re-activating the same window
-    // does not stack duplicate connections, and a new window (destroyed
-    // old ones included, since ids do not outlive them) gets its own hook.
-    if (!w || !w.clientGeometryChanged || w.id === lastGeometryHook) {
+    // Push the active window's client origin afresh on EVERY activation:
+    // the daemon shifts every hint walk's AT-SPI rects by this origin, so
+    // a stale one drags chips back to wherever the window that was active
+    // at script load sat — the owner's host stuck every window's chips to
+    // the launch terminal's geometry (2026-12-09). The previous dedup here
+    // keyed on `w.id`, which this KWin scripting does not define: the
+    // guard compared undefined === undefined and silently dropped every
+    // activation push after the load-time one (guest probe, same Fedora
+    // build). The push itself is one cheap D-Bus message and the daemon's
+    // cache is last-write-wins, so never gate it; only the signal
+    // connect (which KWin cannot disconnect) is deduped, best effort on
+    // the window object — duplicate connections just resend identical
+    // rects, which is harmless, while missing move updates is not.
+    if (!w) {
         return;
     }
-    lastGeometryHook = w.id;
-    w.clientGeometryChanged.connect(function () {
-        pushGeometry(w);
-    });
+    if (w.clientGeometryChanged) {
+        if (lastGeometryHook !== w) {
+            lastGeometryHook = w;
+            w.clientGeometryChanged.connect(function () {
+                pushGeometry(w);
+            });
+        }
+    } else if (!signalMissNoted) {
+        signalMissNoted = true;
+        print("voicectl-identity: geometry-change signal unavailable — "
+              + "move/resize while active will not re-push");
+    }
     pushGeometry(w);
 }
 

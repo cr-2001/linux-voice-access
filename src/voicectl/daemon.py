@@ -1625,7 +1625,15 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
                 "bus_apps", "bus_apps_total", "role_read_errors",
                 # VS-25.1: the open lane — which count gated Return, whether
                 # the key went, and if not, why.
-                "selection_count", "key", "open_note"):
+                "selection_count", "key", "open_note",
+                # VS-8: the rect space must be datable from the capture —
+                # which nodes carried rects, and what shift (if any) moved
+                # them into screen space. Absent on a host capture meant
+                # the fix's own evidence was thrown away (2026-12-09).
+                "rects", "rect_translation",
+                # The placed chip payload (num,label,x,y per chip): the
+                # capture must be able to say where the chips went.
+                "chips"):
         if key in trace:
             header[key] = trace[key]
     if error:
