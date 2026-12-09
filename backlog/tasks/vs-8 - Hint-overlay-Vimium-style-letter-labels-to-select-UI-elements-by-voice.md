@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-08T23:41:00Z'
+updated_date: '2026-12-09T01:19:00Z'
 labels:
   - stt
   - from-HS-154
@@ -65,6 +65,8 @@ refusal. Guest grim broken (no screencopy) — spectacle fallback used, mirrors 
 BENCH: bench/results/vs8-number-decode-2026-12-08.md — the production command gate is vosk restricted decode (daemon.py:1957);
 spoken one..ten decode 10/10, eleven..forty 0/30 with DANGEROUS truncations (eighteen->eight, thirty one->one). Cap >10 needs an owner
 ruling (three options in the artifact). check_map_vocab: 74/74 phrases in vocabulary incl. the 4 new ones.
+
+2026-12-09 chips-misplacement fix (commit 5a17069): kwin_wayland Gecko reports element rects against a STALE frame origin (probe: constant 45,44; move-immune), so a mid-screen Firefox's chips formed an L at the screen top-left. Fix: main.js pushes clientGeometry (SetGeometry) on activation and on move/resize; the walk hands the picked frame's AT-SPI box to the executor; show_numbers/show_names shift rects by client origin minus frame box origin (kwin_x11: delta 0, no-op). The picked frame's box also clamps tags ('visible-box' log + trace rects counts) so elements of other windows stop stealing numbers, and the hidden-menubar ghost skip follows the box top, not screen y 0. Guest proof (VM, kwin_wayland Firefox): chips over the window at three placements, SetGeometry re-push followed a windowmove; screenshots debug-captures/coord-probe2-*.png. kdotool windowstate MAXIMIZED is a no-op under kwin_wayland - the maximize case must be re-run on the host (Meta+Up). kscreenlocker auto-lock disabled on the VM for capture stability.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
