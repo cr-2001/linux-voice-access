@@ -603,6 +603,22 @@ def _run_atspi(hub, sub: str, app_class: str | None,
     print(line, file=sys.stderr)
 
 
+def _hint_rect_delta(frames: list[dict],
+                     client: tuple[int, int, int, int] | None
+                     ) -> tuple[tuple[int, int], dict]:
+    """(delta, provenance) for translating one hint walk's rects into screen
+    space: delta = KWin's client-area origin − the walked frame's AT-SPI box
+    origin. (0,0) — translate nothing — whenever either side is unknown:
+    no frames reported, no walked frame carrying a box, or no SetGeometry
+    push yet. `where` carries both rectangles for the debug trace."""
+    box = next((f["box"] for f in frames
+                if f.get("walked") and f.get("box")), None)
+    if box is None or client is None:
+        return (0, 0), {}
+    return ((client[0] - box[0], client[1] - box[1]),
+            {"frame_box": list(box), "client": list(client)})
+
+
 def _show_hints(hub, mode: str, app_class: str | None,
                 trace: dict | None) -> None:
     """`show numbers` / `show names`: walk the focused app asking for rects,
@@ -622,8 +638,42 @@ def _show_hints(hub, mode: str, app_class: str | None,
     loud like every other failed lane, and never a silent name path."""
     global _SESSION
     app = app_class or "<no focused app>"
+    frames: list[dict] = []
     nodes = hub.interactive(app_class, trace=trace,
-                            active_title=identity.title(), with_rect=True)
+                            active_title=identity.title(), frames=frames,
+                            with_rect=True)
+    delta, where = _hint_rect_delta(frames, identity.geom())
+    if delta != (0, 0):
+        # Wayland toolkits anchor their AT-SPI rects to an origin they keep
+        # internally, and Gecko's copy goes stale when a window is restored:
+        # a mid-screen Firefox reports (44,44)-anchored extents wherever KWin
+        # put it, so its chips formed an L at the screen's top-left
+        # (owner capture 2026-12-09). KWin's client-area origin says where
+        # the frame really is — shift every rect of the walk into that space.
+        # On kwin_x11 the two origins coincide and delta is (0,0): no-op.
+        print(f"{_PREFIX}show_{mode}: rects translated by "
+              f"({delta[0]},{delta[1]})", file=sys.stderr)
+    if trace is not None:
+        trace["rect_translation"] = {"delta": list(delta), **where}
+    # VS-69: chips only for the window the walk picked. Other windows of
+    # the app live in the same screen space, and their elements steal the
+    # number tags from the window the speaker is looking at. The picked
+    # frame's box is carried by the same walk (no second bus round-trip);
+    # it travels into screen space exactly like the rects, so rect and box
+    # are always compared in one space. No box → nothing is dropped: an
+    # unjudged axis is not an axis, same rule as VS-66.
+    picked_row = next((f for f in frames if f.get("picked")), None)
+    raw_box = picked_row["box"] if picked_row is not None else None
+    visible_box = None
+    if raw_box is not None:
+        visible_box = [raw_box[0] + delta[0], raw_box[1] + delta[1],
+                       raw_box[2], raw_box[3]]
+        print(f"{_PREFIX}show_{mode}: visible-box: {picked_row['name']}",
+              file=sys.stderr)
+    else:
+        print(f"{_PREFIX}show_{mode}: visible-box: unknown "
+              "(the walk did not single out a frame with a readable box)",
+              file=sys.stderr)
     rows: list[dict] = []
     by_key: dict[int, object] = {}
     for i, n in enumerate(nodes):
@@ -632,9 +682,29 @@ def _show_hints(hub, mode: str, app_class: str | None,
         except (TypeError, ValueError):
             key = i                    # in-process: live handles are not ids
         by_key[key] = n
+        rect = list(n.rect) if n.rect else None
+        if rect is not None and delta != (0, 0):
+            rect[0] += delta[0]
+            rect[1] += delta[1]
         rows.append({"id": key, "role": n.role, "name": n.name,
-                     "rect": list(n.rect) if n.rect else None})
-    tags = hints.build_tags(rows, mode=mode, cap=_HINT_CAP, visible_box=None)
+                     "rect": rect})
+    outside = 0
+    if visible_box is not None:
+        # Same ruler build_tags uses: the box survives only where at least
+        # 8 px of the rect overlap it (hints.build_tags clamp-and-drop).
+        vx, vy, vw, vh = visible_box
+
+        def _sliver(r: list) -> bool:
+            return (min(r[0] + r[2], vx + vw) - max(r[0], vx) < 8
+                    or min(r[1] + r[3], vy + vh) - max(r[1], vy) < 8)
+        outside = sum(1 for r in rows
+                      if r["rect"] is not None and _sliver(r["rect"]))
+    _trace(trace, rects={"requested": len(nodes),
+                         "with": sum(1 for r in rows if r["rect"]),
+                         "outside": outside,
+                         "visible_box": visible_box})
+    tags = hints.build_tags(rows, mode=mode, cap=_HINT_CAP,
+                            visible_box=visible_box)
     if not tags:
         _trace(trace, verdict="NONE",
                detail=f"no visible element to tag in {app}")

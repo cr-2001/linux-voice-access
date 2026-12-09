@@ -79,6 +79,23 @@ def t_cache():
     identity.clear()
     check("clear() drops the caption too (a restarted KWin pushed nothing)",
           identity.title() is None)
+    # The client-geometry cache (VS-8) follows the same rules, and a
+    # malformed push must be dropped rather than guessed: a wrong geometry
+    # moves every hint chip off the element it labels.
+    check("empty geometry cache -> geom() None", identity.geom() is None)
+    identity.geom_process("100,200,640,480")
+    check("geom(): the pushed (x, y, w, h)", identity.geom() ==
+          (100, 200, 640, 480))
+    identity.geom_process(" -12 , 34 , 500 , 260 ")
+    check("geom(): signed and spaced fields parse",
+          identity.geom() == (-12, 34, 500, 260))
+    for junk in ("", "1,2,3", "1,2,3,4,5", "x,y,w,h", "1,2,3,4x",
+                 None, 7, ["1,2,3,4"]):
+        identity.geom_process(junk)
+    check("geom(): malformed and non-string pushes never clear (keep-last)",
+          identity.geom() == (-12, 34, 500, 260))
+    identity.clear()
+    check("clear() drops the geometry too", identity.geom() is None)
 
 
 # --- 2. short_name -----------------------------------------------------------
@@ -200,16 +217,27 @@ def t_asset_contract():
           (kwinscript.ASSETS_DIR / "main.js").is_file())
     # VS-43: the caption push, on the same service under its own member.
     calls = js_calls()
-    check("main.js pushes exactly two things: identity and caption",
+    check("main.js pushes exactly three things: identity, caption, geometry",
           sorted(m for *_x, m in calls) == sorted(
-              [identity.METHOD, identity.TITLE_METHOD]))
-    check("both pushes name the same service, path and interface",
+              [identity.METHOD, identity.TITLE_METHOD, identity.GEOM_METHOD]))
+    check("all pushes name the same service, path and interface",
           {(s, p, i) for s, p, i, _m in calls}
           == {(identity.BUS_NAME, identity.OBJECT_PATH, identity.INTERFACE)})
     check("the caption push reads the window caption (KWin window.h:394)",
           "w.caption || w.title" in js)
     check("the caption rides the activation push, not its own signal",
           "pushTitle(w);" in js)
+    # VS-8: the client-geometry push, same service, its own member.
+    check("the geometry push reads clientGeometry, not the frame geometry",
+          "w.clientGeometry" in js and "w.geometry" not in js)
+    check("the geometry goes over as x,y,w,h",
+          "g.x + \",\" + g.y + \",\" + g.width + \",\" + g.height" in js)
+    check("the geometry rides the activation push",
+          "hookGeometry(w);" in js)
+    check("moves of the active window re-push it",
+          "w.clientGeometryChanged.connect" in js)
+    check("one signal hook per window id, never stacked",
+          "lastGeometryHook" in js)
 
 
 # --- 6. kwinscript ensure_loaded / uninstall (fake runner) -------------------

@@ -41,6 +41,11 @@ OBJECT_PATH = "/Identity"
 INTERFACE = "org.voicectl.Identity"
 METHOD = "Set"  # Set(s identity), no return; the script sends no callback
 TITLE_METHOD = "SetTitle"  # SetTitle(s title), no return; the window caption
+GEOM_METHOD = "SetGeometry"  # SetGeometry(s "x,y,w,h"), client-area global
+# geometry (VS-8): Wayland toolkits translate their AT-SPI rects against a
+# stale origin Gecko holds (restored Firefox reports (44,45)-anchored extents
+# no matter where KWin put the window), so the daemon shifts walked rects by
+# the difference between this and the frame's own AT-SPI box.
 
 KWIN_SERVICE = "org.kde.KWin"  # watched for NameOwnerChanged (restart)
 
@@ -58,6 +63,7 @@ _LOCK = threading.Lock()
 _cache: str | None = None  # last non-empty raw push, exactly as KWin sent it
 _probe_cache: str | None = None  # last Probe payload (see probe_result)
 _title_cache: str | None = None  # last non-empty raw title push
+_geom_cache: tuple[int, int, int, int] | None = None  # last client geometry
 _title_arrivals = 0  # title pushes since the daemon started
 _arrivals = 0  # Set() identity pushes since the daemon started — the
                # paste gate's freshness anchor (VS-7: a focus cache older
@@ -84,12 +90,13 @@ def get() -> str | None:
 
 
 def clear() -> None:
-    """Drop the caches (KWin restart: the pushed identity and window title are
-    stale — the new KWin has pushed nothing yet)."""
-    global _cache, _title_cache
+    """Drop the caches (KWin restart: the pushed identity, window title and
+    client geometry are stale — the new KWin has pushed nothing yet)."""
+    global _cache, _title_cache, _geom_cache
     with _LOCK:
         _cache = None
         _title_cache = None
+        _geom_cache = None
 
 
 def title_process(raw: object) -> None:
@@ -116,6 +123,33 @@ def title() -> str | None:
     with _LOCK:
         raw = _title_cache
     return raw.lower() if raw else None
+
+
+def geom_process(raw: object) -> None:
+    """Store one pushed client geometry, sent as "x,y,w,h" (a plain string:
+    the wire contract is one string per method, same as Set and SetTitle).
+    Keep-last like the others, and a malformed push is dropped rather than
+    guessed — a wrong geometry would move hint chips off their elements."""
+    global _geom_cache
+    if not isinstance(raw, str):
+        return
+    parts = raw.split(",")
+    if len(parts) != 4:
+        return
+    try:
+        values = tuple(int(part.strip()) for part in parts)
+    except ValueError:
+        return
+    with _LOCK:
+        _geom_cache = values
+
+
+def geom() -> tuple[int, int, int, int] | None:
+    """The active window's client-area (x, y, w, h) in global scene
+    coordinates — the rectangle the AT-SPI hint rects must be measured
+    against — or None until the first well-formed SetGeometry push lands."""
+    with _LOCK:
+        return _geom_cache
 
 
 def title_arrivals() -> int:
@@ -344,6 +378,9 @@ def _make_interface(on_probe=None) -> "ServiceInterface":
     def SetTitle(self, title) -> None:  # noqa: N802 - the member name
         title_process(title)
 
+    def SetGeometry(self, geometry) -> None:  # noqa: N802 - the member name
+        geom_process(geometry)
+
     def Probe(self, payload) -> None:  # noqa: N802 - the member name
         global _probe_cache
         if isinstance(payload, str):
@@ -354,8 +391,10 @@ def _make_interface(on_probe=None) -> "ServiceInterface":
 
     Set.__annotations__ = {"identity": "s"}
     SetTitle.__annotations__ = {"title": "s"}
+    SetGeometry.__annotations__ = {"geometry": "s"}
     Probe.__annotations__ = {"payload": "s"}
     KwinIdentity.Set = method()(Set)
     KwinIdentity.SetTitle = method()(SetTitle)
+    KwinIdentity.SetGeometry = method()(SetGeometry)
     KwinIdentity.Probe = method()(Probe)
     return KwinIdentity()

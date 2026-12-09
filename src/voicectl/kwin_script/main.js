@@ -15,10 +15,52 @@
 // without waiting for the next activation change.
 //
 // CONTRACT: the callDBus literals below are the wire identity of the daemon
-// service and MUST match BUS_NAME, OBJECT_PATH, INTERFACE, METHOD and
-// TITLE_METHOD in src/voicectl/identity.py; tests/test_identity.py reads them
-// from this file and fails on drift. Each call carries a single plain string
-// (signature s).
+// service and MUST match BUS_NAME, OBJECT_PATH, INTERFACE, METHOD,
+// TITLE_METHOD and GEOM_METHOD in src/voicectl/identity.py;
+// tests/test_identity.py reads them from this file and fails on drift. Each
+// call carries a single plain string (signature s).
+
+function pushGeometry(w) {
+    // The active window's client-area rectangle, "x,y,w,h" (VS-8). Wayland
+    // toolkits translate their AT-SPI rects against an origin they hold
+    // internally, and Gecko's copy goes stale the moment the window is
+    // restored — a mid-screen Firefox reports (44,44)-anchored extents no
+    // matter where KWin actually put it. The daemon compares the walked
+    // frame's AT-SPI box against THIS rectangle and shifts the hint rects
+    // by the difference, so every element of the frame moves together.
+    // clientGeometry (not geometry) is the client area: the decoration
+    // origin would add the titlebar height to every chip.
+    if (!w) {
+        return;
+    }
+    const g = w.clientGeometry;
+    if (!g) {
+        return;
+    }
+    callDBus("org.voicectl.Identity",
+             "/Identity",
+             "org.voicectl.Identity",
+             "SetGeometry",
+             g.x + "," + g.y + "," + g.width + "," + g.height);
+}
+
+var lastGeometryHook = null;
+
+function hookGeometry(w) {
+    // Re-push on every move/resize of the active window. KWin scripting has
+    // no way to disconnect a connect() closure we no longer hold, so the
+    // hook is attached once per window id: re-activating the same window
+    // does not stack duplicate connections, and a new window (destroyed
+    // old ones included, since ids do not outlive them) gets its own hook.
+    if (!w || !w.clientGeometryChanged || w.id === lastGeometryHook) {
+        return;
+    }
+    lastGeometryHook = w.id;
+    w.clientGeometryChanged.connect(function () {
+        pushGeometry(w);
+    });
+    pushGeometry(w);
+}
 
 function pushTitle(w) {
     // The active window's caption (VS-43). The AT-SPI walk of a Gecko window
@@ -48,6 +90,7 @@ function pushIdentity(w) {
         return;
     }
     pushTitle(w);
+    hookGeometry(w);
     // desktopFileName wins over resourceClass (KWin's own precedence,
     // window.cpp:1753-1755): "org.kde.konsole(.desktop)" / "org.mozilla.firefox"
     // where set, the WM_CLASS class where not. Lower-casing and short-name

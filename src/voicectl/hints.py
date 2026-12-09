@@ -119,7 +119,9 @@ def build_tags(rows: list[dict], *, mode: str = "numbers", cap: int = 40,
     """Turn walk rows (with `rect`) into numbered, placed tags.
 
     In walk order: skip a row with no usable rect; skip a menu bar row whose y
-    is 0 — Firefox's hidden GTK menubar tags there (VS-8.2 finding) and would
+    is the window's top — screen y 0, or the `visible_box` top when a
+    translated walk moved the window origin (VS-8) — because Firefox's hidden
+    GTK menubar tags there (VS-8.2 finding) and would
     eat tag one; clamp a row's rect to `visible_box` and drop it when less
     than 8 px of it survive (a clipped sliver is not clickable-adjacent);
     drop a row whose rect is contained in an earlier kept row's rect — the
@@ -130,6 +132,11 @@ def build_tags(rows: list[dict], *, mode: str = "numbers", cap: int = 40,
     placed chip (greedy, in walk order — the earlier tag keeps its spot)."""
     kept: list[tuple[int, int, int, int]] = []
     tags: list[Tag] = []
+    # The menu skip follows the WINDOW origin, not the screen's y=0: the
+    # hidden GTK menubar ghosts anchor at the frame's rect origin (VS-8.2),
+    # and a translated walk puts that origin wherever KWin placed the window
+    # (visible_box top). Without a box the old screen-top rule stands.
+    menu_top = visible_box[1] if visible_box is not None else 0
     for row in rows:
         rect = row.get("rect")
         if not rect or len(rect) != 4:
@@ -137,7 +144,7 @@ def build_tags(rows: list[dict], *, mode: str = "numbers", cap: int = 40,
         x, y, w, h = rect
         if w <= 0 or h <= 0:
             continue
-        if row.get("role") == "menu" and y == 0:
+        if row.get("role") == "menu" and y == menu_top:
             continue
         if visible_box is not None:
             vx, vy, vw, vh = visible_box

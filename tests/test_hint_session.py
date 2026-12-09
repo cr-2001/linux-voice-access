@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import voicectl.executors as ex  # noqa: E402
-from voicectl import atspi, hints, atspi_host  # noqa: E402
+from voicectl import atspi, hints, atspi_host, identity  # noqa: E402
 from voicectl.overlay_helper import OverlayHelper  # noqa: E402
 
 FAILS: list[str] = []
@@ -300,6 +300,118 @@ def t_with_rect_in_process():
           noref[0].interactive("konsole", with_rect=True)[0].rect is None)
 
 
+def t_rect_translation_gecko_origin():
+    """Wayland Gecko reports element rects against a STALE constant window
+    origin (owner run-log + probe capture 2026-12-09: chips stacked in the
+    screen's top-left). show_* translate the walked rects by the KWin
+    client-area origin minus the walked frame's own AT-SPI box origin
+    (identity.geom() - frame box); with no geometry pushed or no frame box
+    the rects travel raw, exactly as before."""
+    reset()
+    identity.clear()
+    alpha = button("alpha", (100, 180, 80, 24))
+    save = button("save", (100, 140, 80, 24))
+    # the frame's AT-SPI box sits at (45,45) — the lying origin
+    # `menus` is the hidden GTK menubar ghost anchored at that origin
+    menus = Node("File", "menu", ("Click",), rect=(45, 45, 35, 25))
+    frame = Node("Only window", "frame", states=("active",),
+                 rect=(45, 45, 620, 420), children=[menus, save, alpha])
+    hub, be = hub_for(app(frame))
+    helper, popener = make_overlay()
+    ex.set_overlay(helper)
+    tr: dict = {}
+    run("show_numbers", hub, trace=tr)
+    chips = popener.procs[0].requests[0]["chips"]
+    check("no geometry pushed: chips travel raw, no translation, "
+          "and the box-gated menu rule still drops the ghost at the "
+          "window origin",
+          [(c["x"], c["y"]) for c in chips] == [(100, 116), (100, 156)]
+          and tr["rect_translation"] == {"delta": [0, 0]})
+    run("hide_numbers", hub)
+    # KWin says the window's client area starts at (350,250): delta (305,205)
+    identity.geom_process("350,250,620,420")
+    tr = {}
+    run("show_numbers", hub, trace=tr)
+    chips = popener.procs[0].requests[-1]["chips"]
+    check("walked rects shift by KWin origin minus frame box origin",
+          [(c["x"], c["y"]) for c in chips] == [(405, 321), (405, 361)])
+    check("the trace records the shift's sources",
+          tr["rect_translation"] == {"frame_box": [45, 45, 620, 420],
+                                     "client": [350, 250, 620, 420],
+                                     "delta": [305, 205]})
+    run("hide_numbers", hub)
+    # a frame whose own box is unreadable: nothing anchors the shift, raw
+    identity.geom_process("350,250,620,420")
+    hub2, _ = hub_for(app(Node("Only window", "frame", states=("active",),
+                               children=[button("save", (100, 140, 80, 24))])))
+    helper2, popener2 = make_overlay()
+    ex.set_overlay(helper2)
+    tr = {}
+    run("show_numbers", hub2, trace=tr)
+    chips = popener2.procs[0].requests[0]["chips"]
+    check("frame box unreadable: rects raw, trace says delta 0",
+          [(c["x"], c["y"]) for c in chips] == [(100, 116)]
+          and tr["rect_translation"]["delta"] == [0, 0])
+    run("hide_numbers", hub2)
+    identity.clear()
+
+
+def t_visible_box_culls_foreign_windows():
+    """VS-69: elements of another window of the same app must not steal the
+    tag numbers from the window the walk picked. The picked frame is the one
+    the walk will really walk (states, then the KWin caption); its box
+    clamps build_tags. Without a readable box nothing may be dropped."""
+    reset()
+    identity.clear()
+    identity.title_process("Main")
+    far = button("far", (950, 150, 80, 24))
+    here = button("here", (50, 60, 80, 24))
+    # two windows share the caption: the title axis walks BOTH (VS-43
+    # ambiguity), and the picked frame — the first the caption names — is
+    # what the box must tell apart
+    main = Node("Main", "frame", rect=(0, 0, 400, 300), children=[here])
+    other = Node("Main", "frame", rect=(900, 100, 400, 300),
+                 children=[far])
+    hub, be = hub_for(app(main, other))
+    helper, popener = make_overlay()
+    ex.set_overlay(helper)
+    tr: dict = {}
+    err = io.StringIO()
+    with redirect_stderr(err):
+        run("show_numbers", hub, trace=tr)
+    log = err.getvalue()
+    check("the caption names the picked frame and the log says so",
+          "visible-box: Main" in log
+          and sum(1 for f in tr["frames"] if f.get("picked")) == 1
+          and tr["frames"][0]["name"] == "Main"
+          and tr["frames"][0]["picked"] is True)
+    chips = popener.procs[0].requests[0]["chips"]
+    check("rows of the other window are never tagged",
+          [c["label"] for c in chips] == ["1"]
+          and (chips[0]["x"], chips[0]["y"]) == (50, 36))
+    check("the trace counts what the box culled",
+          tr["rects"] == {"requested": 2, "with": 2, "outside": 1,
+                          "visible_box": [0, 0, 400, 300]})
+    run("hide_numbers", hub)
+    # a picked frame with no readable box: every row stays eligible
+    one = Node("Main", "frame",
+               children=[button("here", (50, 60, 80, 24)), far])
+    hub2, _ = hub_for(app(one))
+    helper2, popener2 = make_overlay()
+    ex.set_overlay(helper2)
+    tr = {}
+    err = io.StringIO()
+    with redirect_stderr(err):
+        run("show_numbers", hub2, trace=tr)
+    check("no box: the log says unknown and nothing is culled",
+          "visible-box: unknown" in err.getvalue()
+          and len(popener2.procs[0].requests[0]["chips"]) == 2
+          and tr["rects"]["visible_box"] is None
+          and tr["rects"]["outside"] == 0)
+    run("hide_numbers", hub2)
+    identity.clear()
+
+
 # --- the remote child harness (from tests/test_atspi_host.py) -----------------
 
 class _HostProc:
@@ -556,11 +668,20 @@ def t_wire_flag():
               reqs[1].get("with_rect") is True)
         check("rects come back onto the nodes (fakepy answers None)",
               len(nodes) == 3 and all(n.rect is None for n in nodes))
+        rows: list = []
+        hub.interactive("firefox", frames=rows)
+        check("the walked frame rows cross the wire into the caller's list "
+              "(VS-8: the frame box is the translation's anchor)",
+              len(rows) >= 1 and all(
+                  isinstance(r, dict) and "walked" in r and "box" in r
+                  for r in rows))
         HOST_POPEN = None
 
 
 for _test in (t_show_numbers_tags_the_walk, t_show_names_labels_are_names,
-              t_with_rect_in_process, t_click_number_fires_the_tag,
+              t_with_rect_in_process, t_rect_translation_gecko_origin,
+              t_visible_box_culls_foreign_windows,
+              t_click_number_fires_the_tag,
               t_click_number_without_session,
               t_click_garbage_takes_the_name_path,
               t_focus_change_dismisses, t_new_walk_invalidates_tags,

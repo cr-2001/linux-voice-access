@@ -1855,7 +1855,8 @@ class AtspiHub:
     def _remote_interactive(self, app_name: str | None,
                             trace: dict | None,
                             active_title: str | None = None,
-                            with_rect: bool = False) -> list[UINode]:
+                            with_rect: bool = False,
+                            frames: list | None = None) -> list[UINode]:
         """The walk, done in the child: the answer is probe-schema dicts plus a
         node id, and the live handles stay on that side of the pipe. With
         `with_rect` the request asks for the component rects too (VS-8: the
@@ -1896,6 +1897,11 @@ class AtspiHub:
                 again = walk(fresh)
                 if again is not None and again.get("ok"):
                     answer, retried = again, fresh
+        if frames is not None:
+            # The per-window rows the child walked, into the caller's list:
+            # the walked frame's box is what the VS-8 hint translation needs
+            # to know whether the toolkit's rect origin can be trusted.
+            frames.extend(answer.get("frames") or [])
         out = [UINode(name=d.get("name", ""), role=d.get("role", ""),
                       actions=tuple(d.get("actions") or ()),
                       path=d.get("path", ""), node=d.get("id"),
@@ -2010,6 +2016,42 @@ class AtspiHub:
             return title
         return self._refreshed_title([name for name, _ in names]) or title
 
+    def _picked_frame(self, be, app, want: str) -> int | None:
+        """The CHILD INDEX of the frame this walk WILL walk: the window the
+        toolkit marks ACTIVE/FOCUSED, else the frame KWin names (empty
+        `want` → no name axis), else None — an honest "I don't know", which
+        keeps the VS-69 visible-box gate off rather than pointed at a guess.
+        Same precedence the walk uses: states win, then the name, then child
+        order; same candidate set: every child of the app node, with no role
+        read spent — the walk itself never filters windows by role, and a
+        probe budget it holds must stay true here. Index, not handle: two
+        `be.child` reads of one window need not return the same object."""
+        order: list[tuple[bool, int]] = []
+        try:
+            count = be.child_count(app)
+        except Exception:
+            return None
+        for i in range(count):
+            try:
+                order.append((not bool(_states(be, be.child(app, i))
+                                       & ACTIVE_STATES), i))
+            except Exception:
+                continue
+        if not order:
+            return None
+        order.sort()
+        if not order[0][0]:
+            return order[0][1]
+        if want:
+            for _active, i in order:
+                try:
+                    name = (be.name(be.child(app, i)) or "").strip()
+                except Exception:
+                    continue
+                if _title_matches(name, want):
+                    return i
+        return None
+
     # -- the tree ----------------------------------------------------------
     def interactive(self, app_name: str | None,
                     trace: dict | None = None,
@@ -2088,7 +2130,8 @@ class AtspiHub:
              "bus_apps": [{"name","children"} for every bus app] ONLY when
                       candidates is empty (VS-49: absent vs unmatched), plus
                       "bus_apps_total" only when the cap cut the list,
-             "frames": [{"name","states","walked","reason","title","document",
+             "frames": [{"name","states","walked","picked","reason","title",
+                         "document",
                          "box","out_of_view"} per window],
              "docs": [{"role","uri","name"} per document node, first
                       `_TRACE_DOCS` only — the page each walked window shows
@@ -2145,7 +2188,7 @@ class AtspiHub:
         """
         if self._remote:
             return self._remote_interactive(app_name, trace, active_title,
-                                            with_rect)
+                                            with_rect, frames)
         t0 = time.monotonic()
         be = self.backend()
         if be is None:
@@ -2355,8 +2398,8 @@ class AtspiHub:
         debug dump. `truncated` means nodes were still unvisited when the cap
         or the deadline stopped the walk. `states` adds one state query per
         element and is set only by a traced walk. `frames`, when given, gets
-        one row per window of this app node — {name, states, walked, reason,
-        title, document}: reason "active-state" or
+        one row per window of this app node — {name, states, walked, picked,
+        reason, title, document}: reason "active-state" or
         "active-title" (walked because the toolkit or KWin picked it),
         "background" (not walked), "no-states-fallback" (nothing readable, all
         walked); title "matched" / "no-match" / "no-title"; document True/False
@@ -2603,6 +2646,11 @@ class AtspiHub:
                 title_axis = ("no-title" if not want
                               else "matched" if hits else "no-match")
                 if frames is not None:
+                    # VS-69: the row of the frame the walk will really walk,
+                    # even when a second frame shares the walked flag (no
+                    # states readable → every window walked). Its box is the
+                    # visible box the hint overlay culls against.
+                    pick = self._picked_frame(be, app, want)
                     for rows, walked_flag, why in (
                             (chosen, True, reason),
                             (skipped, False, "background")):
@@ -2615,6 +2663,8 @@ class AtspiHub:
                             # so frames that share a descriptor string still
                             # get independent answers.
                             row = {"name": w["title"], "walked": walked_flag,
+                                   "picked": pick is not None
+                                             and w["src"][1] == pick,
                                    "states": sorted(w["states"]),
                                    "reason": why, "title": title_axis,
                                    "document": False if walked_flag else None,
