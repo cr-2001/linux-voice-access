@@ -3,10 +3,10 @@ id: VS-8
 title: >-
   Hint overlay: voice element selection via 'show numbers' / 'show names' label
   modes
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-09T01:19:00Z'
+updated_date: '2026-12-09T03:35:00Z'
 labels:
   - stt
   - from-HS-154
@@ -27,8 +27,8 @@ Migrated from probe HS-154 2026-11-25 (plan HS-176). Original created 2026-11-23
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Owner ruling line exists in the repo DESIGN.md changelog recording the reopen (2026-11-02 rejection superseded)
-- [ ] #2 Both lanes scoped in subtasks with go/no-go evidence before any overlay code is written
+- [x] #1 Owner ruling line exists in the repo DESIGN.md changelog recording the reopen (2026-11-02 rejection superseded)
+- [x] #2 Both lanes scoped in subtasks with go/no-go evidence before any overlay code is written
 <!-- AC:END -->
 
 ## Definition of Done
@@ -67,6 +67,8 @@ spoken one..ten decode 10/10, eleven..forty 0/30 with DANGEROUS truncations (eig
 ruling (three options in the artifact). check_map_vocab: 74/74 phrases in vocabulary incl. the 4 new ones.
 
 2026-12-09 chips-misplacement fix (commit 5a17069): kwin_wayland Gecko reports element rects against a STALE frame origin (probe: constant 45,44; move-immune), so a mid-screen Firefox's chips formed an L at the screen top-left. Fix: main.js pushes clientGeometry (SetGeometry) on activation and on move/resize; the walk hands the picked frame's AT-SPI box to the executor; show_numbers/show_names shift rects by client origin minus frame box origin (kwin_x11: delta 0, no-op). The picked frame's box also clamps tags ('visible-box' log + trace rects counts) so elements of other windows stop stealing numbers, and the hidden-menubar ghost skip follows the box top, not screen y 0. Guest proof (VM, kwin_wayland Firefox): chips over the window at three placements, SetGeometry re-push followed a windowmove; screenshots debug-captures/coord-probe2-*.png. kdotool windowstate MAXIMIZED is a no-op under kwin_wayland - the maximize case must be re-run on the host (Meta+Up). kscreenlocker auto-lock disabled on the VM for capture stability.
+
+Closed on owner verification 2026-12-09 (host 4K@125% kwin_wayland: 'I tested it and it actually works'). Final geometry fixes: commits 6a71c0c (float QRectF parse; round shifted rects before the integer-only overlay wire; re-push client geometry on EVERY activation — w.id undefined on Fedora KWin silently froze the daemon on the launch-terminal origin) + 18b8a28 (walk cap 40 -> 999 = spoken-number table ceiling, owner ruling same day). Merged to main (fast-forward, branch feature/vs8-hint-overlay). VM proof chain at scale 1.25 incl. first-ever reproduction of the stale-push bug before the fix. Follow-ups recorded, not blocking: chip pile-up on dense columns (placement strategy), SIGINT traceback at helper-child stop, no scripted both-stack hint e2e yet.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -88,3 +90,9 @@ Overlay no-paint fix, 2026-12-08 late. Three stacked bugs, each proven on the pi
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+show numbers / show names draw digit-tagged chips on the focused window's clickables via the Python layer-shell helper (decision-21); click <number> fires the tagged element; focus change or hide numbers dismisses. Root-caused and fixed the final Wayland geometry defects (fractional KWin pushes, integer-wire boundary, activation-push dropout). Merged to main 18b8a28. VS-8.1 (browser hints lane) remains a separate open lane under this card.
+<!-- SECTION:FINAL_SUMMARY:END -->

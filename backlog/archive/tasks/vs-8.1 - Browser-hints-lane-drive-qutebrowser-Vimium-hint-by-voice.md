@@ -4,7 +4,7 @@ title: 'Browser hints lane: drive qutebrowser/Vimium :hint by voice'
 status: Blocked
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-27T05:57:00Z'
+updated_date: '2026-12-09T03:37:00Z'
 labels:
   - stt
   - from-HS-154.1
@@ -36,4 +36,6 @@ Migrated from probe HS-154.1 2026-11-25 (plan HS-176). Original created 2026-11-
 
 <!-- SECTION:NOTES:BEGIN -->
 PARKED by owner 2026-11-28, may return. decision-10 evidence: Firefox/VSCodium expose full named DOM trees over AT-SPI (99% named, jump/click actions), so VS-24 click <name> covers browser voice-clicking directly - Vimium/qutebrowser :hint redundant for voice. Residual value only if: browser a11y disabled (force_disabled=1), non-voice keyboard hint UX, or AT-SPI-less browser. Re-evaluate when VS-24 lands.
+
+Closed superseded, owner ruling 2026-12-09: the VS-8 hint overlay works in Firefox directly (owner: 'works perfectly well inside Firefox') - chips come from the AT-SPI tree with zero browser cooperation, so driving qutebrowser/Vimium :hint adds nothing for voice. Its two blockers (label readability without screen reading, spoken short-token reliability) will not be solved; the card's own residual-value conditions (force_disabled=1, keyboard-only UX, AT-SPI-less browser) are out of scope for the voice plane. Archive records the cancellation.
 <!-- SECTION:NOTES:END -->

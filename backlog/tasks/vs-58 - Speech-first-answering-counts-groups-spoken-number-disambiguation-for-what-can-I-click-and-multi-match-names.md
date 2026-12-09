@@ -1,12 +1,12 @@
 ---
 id: VS-58
 title: >-
-  Speech-first answering: counts + groups + spoken-number disambiguation for
-  'what can I click' and multi-match names
+  Numbered disambiguation for multi-match names: chips on the candidates, say a
+  number, click <number> picks
 status: To Do
 assignee: []
 created_date: '2026-11-28T02:33:00Z'
-updated_date: '2026-12-01T00:47:00Z'
+updated_date: '2026-12-09T03:44:00Z'
 labels: []
 milestone: m-5
 dependencies: []
@@ -18,24 +18,49 @@ ordinal: 268000
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
 ## Story
-When the owner asks "what can I click", the spoken answer leads with COUNTS and GROUPS ("12 links, 4 buttons, 2 menus here; say a name or a number"), and when a name matches many elements (the 37-menu-items storm from the Firefox capture) the system asks for a NUMBER and clicks the numbered element - the Windows Voice Access "say the number" pattern, but spoken-only.
+As the admin, I want a name that matches several elements to attach visible numbers
+to the candidates and let me answer with a number, so an ambiguous click resolves
+in-dialogue instead of failing with 'that name is ambiguous'.
 
-## The reference behavior (read these before designing)
-- Microsoft Voice Access, interact with items: https://support.microsoft.com/en-us/accessibility/windows/voice-access/use-voice-to-interact-with-items-on-the-screen - "Show numbers" numbers items; "Click 12" acts; numbers re-issue on demand.
-- Microsoft Voice Access command list: https://support.microsoft.com/en-us/accessibility/windows/voice-access/voice-access-command-list - the "show numbers" / "click <number>" command pair.
-- Voicectl-side analysis with per-system sync semantics: docs/DISCOVERABILITY-UX.md §2.3 (Windows) and §4 (option d - this card is its voice tier).
+## Rescoped by owner ruling 2026-12-09
+The original story also covered a spoken COUNTS+GROUPS answer for 'what can I
+click'. That half is dropped: real usage shows the phrase is superseded by
+`show numbers` / `show names` - the overlay itself is the answer, and a spoken
+listing of the same content is unwanted. The command's current behavior stays
+as-is; answering design lives no more.
 
-## Scope boundaries
-- This card = WHAT the system says and the number→element binding (numbers assigned per walk, valid until the screen changes or the next utterance).
-- WHERE answers render is the sibling story ("Answer surface...", same milestone) - this card must work voice-only even if that surface never ships.
-- Ordering (visible-first, on-screen ranking) belongs to VS-24.1 ("Rank on-screen candidates first in the AT-SPI resolver") - consume its order, do not reinvent it.
-- Destructive blocklist still applies before any numbered click.
+## Scope (the surviving half - owner ruling 2026-12-01, Windows Voice Access)
+- `click <name>` / `focus on <name>` resolving to several elements opens the
+  VS-8 hint session over THE CANDIDATES ONLY: number chips attached to each
+  matching element via the existing layer-shell overlay, spoken prompt asks
+  for a number. Bare `click <number>` (or a bare number) then fires exactly
+  that candidate. Numbers live only for the dialogue: dismissed on the pick,
+  on a focus change, or on any unrelated utterance.
+- Click-time validation and the destructive blocklist run unchanged inside the
+  dialogue; a blocklisted candidate stays REFUSED even when its number is
+  said.
+- Threshold: every multi-match (2+) enters the dialogue; if implementation
+  shows a cheap lower bound deserves different handling, record the decision
+  before shipping.
+- Reuse, do not reinvent: the numbering, session state, and dismissal already
+  ship (VS-8, merged at 18b8a28); consume VS-24.1 resolver ordering where the
+  candidate order matters.
 
-## Acceptance
-- "what can I click" answers with per-role counts + the few best names, never a silent 15-line dump, for the 314-element Dolphin and 481-element Firefox captures (replay fixtures exist under bench/results/);
-- a name matching >3 elements triggers "say a number" and "3" fires the right one (numbering echoed in the answer AND, when the overlay story ships, on screen);
-- deterministic unit tests (fake trees), suite green.
+## Out of scope
+- Spoken per-role counts / groups for 'what can I click' (dropped, ruling
+  above); the phrase's terminal listing (unchanged); ordering research
+  (VS-24.1); confirmation lane for destructive actions (VS-68 - this card's
+  dialogue is the pattern VS-68 reuses).
 <!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 click <name> matching 2+ elements shows chips numbered over exactly the candidates and asks for a number; nothing fires yet
+- [ ] #2 a spoken number then fires exactly that candidate and dismisses the chips
+- [ ] #3 focus change or a non-matching utterance during disambiguation dismisses with nothing fired
+- [ ] #4 blocklisted candidates inside a multi-match stay refused even when their number is spoken
+- [ ] #5 deterministic unit tests over fake trees; suite green
+<!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
@@ -49,4 +74,6 @@ When the owner asks "what can I click", the spoken answer leads with COUNTS and 
 
 <!-- SECTION:NOTES:BEGIN -->
 OWNER RULING 2026-12-01: multi-match UX follows WINDOWS VOICE ACCESS exactly, verified against the MS doc (support.microsoft.com 'use voice to interact with items on the screen'): 'If your command results in multiple items that could be a possible match, voice access attaches a number to each of them and asks you to pick which one you want to interact with' — numbered labels ATTACHED ON THE CANDIDATES themselves (overlay-style), selection by spoken number; overlays dismiss on selection, on any successful voice command, and on mouse/keyboard use. The 'spoken-only' stance in the original story is superseded: candidate numbers must also be VISIBLE (same drawing path decision as VS-57's surface; VS-8's full overlay reuses it later).
+
+OWNER RULING 2026-12-09, rescoped: the spoken counts+groups answering of 'what can I click' is DROPPED from this card - in real use the phrase is superseded by show numbers / show names (owner), the overlay is the answer. Scope is now ONLY the multi-match disambiguation dialogue demanded by the 2026-12-01 Windows-Voice-Access ruling. Current behavior to replace: executors.py:563 fails the utterance with 'that name is ambiguous (N candidates)'. The drawing + click <number> path exists since VS-8 (merged 18b8a28); this card wires the resolver into it.
 <!-- SECTION:NOTES:END -->

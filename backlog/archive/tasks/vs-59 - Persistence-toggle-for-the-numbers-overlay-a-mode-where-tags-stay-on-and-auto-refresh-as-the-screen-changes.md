@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-28T02:44:00Z'
+updated_date: '2026-12-09T03:39:00Z'
 labels: []
 milestone: m-5
 dependencies: []
@@ -39,3 +40,9 @@ Default stays the safe snapshot (VS-8.2 semantics: dismiss on change). The toggl
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+NOT PLANNED - owner ruling 2026-12-09, closed after VS-8 landed: real usage showed dense number/name chips already make screen content hard to read, so a mode that keeps them permanently on and auto-refreshes would make the worst property constant. The dismiss-on-change snapshot semantics (VS-8.2) stay the only behavior; toggle phrases, refresh triggers, and number-stability machinery are all moot. Archived to record the cancellation; the design questions above stay as context if readability ever changes character (e.g. sparse per-region tagging).
+<!-- SECTION:NOTES:END -->
