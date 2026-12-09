@@ -353,8 +353,12 @@ _ATSPI_SUBS = ("click", "focus", "list",
 # (AGENTS.md #3): every line logged here carries counts, tag numbers and
 # fixed words only — never chip labels, never what the speaker said.
 
-#: one screenful; past this the chips overlap into noise
-_HINT_CAP = 40
+#: walk budget, not a legibility ceiling (decision-22); owner ruling
+#: 2026-12-09: the old one-screenful value of 40 cut real web pages and
+#: folders mid-list — practical usage must never hit it, so it sits at
+#: the spoken-number table's ceiling (MAX_NUMBER): everything taggable is
+#: addressable, and the cap remains only a runaway-walk guard.
+_HINT_CAP = hints.MAX_NUMBER
 
 
 class _HintSession:
