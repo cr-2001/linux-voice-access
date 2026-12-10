@@ -68,7 +68,11 @@ whole paragraph. A second press flushes a mid-sentence tail and returns to
 idle. The tray shows the live capture state;
 its right-click menu carries "Toggle voice input" — the same toggle the
 key and the D-Bus door run (VS-38) — above the kill switch that mutes the
-mic. The menu exists only on a real tray: with no session bus the tray is
+mic. Dictation assumes headphones (owner ruling 2026-12-10, VS-55 closed):
+loud speaker output during a session is transcribed as if it were speech,
+and neither echo cancellation nor media auto-pause is planned — AEC would
+degrade the measured transcript accuracy and auto-pause was rejected as UX.
+The menu exists only on a real tray: with no session bus the tray is
 a stderr-only backend and there is nothing to click.
 
 - `[ptt] live = true` (default): segment-wise pasting. `false` (or
