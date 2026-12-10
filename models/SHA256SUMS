@@ -12,12 +12,10 @@
 #
 #   VOICECTL_BLESS_SUMS=1 ./bench/fetch_models.sh
 #
-# Deliberately unpinned (the fetcher logs `WARN: unpinned: <name>` and proceeds,
-# bless it the same way once trusted):
-#   vosk-model-small-en-us-0.15.zip                      — no digest published upstream
-#
-# The kws tarball is pinned (VS-73): upstream publishes no digest for it either,
-# so its line came from a trusted fetch through the blessing path above.
+# Every staged download is pinned. The two alphacephei/gigaspeech assets that
+# upstream publishes no digest for (vosk small-en-us, the kws tarball) came from
+# trusted double fetches through the blessing path above (VS-73, 2026-12-10);
+# a fresh fetch that fails its pin is deleted, never published.
 # Out of scope by design: whisper large-v3-turbo (HF hub cache) and the moonshine
 # loads are downloaded by their loader libraries, not by fetch_models.sh, so they
 # are not pinned here.
@@ -25,3 +23,4 @@
 1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9  sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
 99f63605b3a85a54c250c0869670a687b7d6598a47bf2421515e1f839a76e150  sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming.tar.bz2
 f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a  sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2
+30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  vosk-model-small-en-us-0.15.zip
