@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@omp'
 created_date: '2026-11-28T01:41:00Z'
-updated_date: '2026-12-10T17:36:00Z'
+updated_date: '2026-12-10T17:57:00Z'
 labels:
   - from-decision-11
 milestone: m-0
@@ -54,6 +54,8 @@ src/setup/model.rs:1690-1845).
 
 <!-- SECTION:NOTES:BEGIN -->
 Shipped by subagent ModelSums, reviewed and re-verified on board: models/SHA256SUMS pins 3 of 5 dl() targets (silero live-hashed 2.3 MB ONNX; tdt + unified tarballs from GitHub release-asset digests); vosk and the kws tarball stay WARN-unpinned until blessed. Proof: 43-check deterministic suite (tests/test_model_sums.py, ALL CHECKS PASSED re-run at finalization); real-script happy path on temp VOICECTL_OFFLOAD (sum ok + WARN lines observed); mismatch path proven through dl()'s exact checker invocation (.part deleted, exit 1, nothing renamed); bash -n clean. Full unit suite 26/28 — the two failures are dbus-run-session absence in the dev container, pre-existing and untouched by this card.
+
+Follow-through 2026-12-10: the vosk WARN-unpinned gap is closed — blessed from two byte-identical fetches (sha256 30f26242c4eb..., 41,205,931 B) into models/SHA256SUMS; all five staged downloads are now pinned and every fresh fetch is byte-checked.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
