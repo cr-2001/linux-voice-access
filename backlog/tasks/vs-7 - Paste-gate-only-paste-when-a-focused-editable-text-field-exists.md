@@ -1,10 +1,10 @@
 ---
 id: VS-7
 title: 'Paste gate: only paste when a focused editable text field exists'
-status: Blocked
+status: Done
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-08T05:44:00Z'
+updated_date: '2026-12-10T22:34:00Z'
 labels:
   - stt
   - from-HS-153
@@ -70,7 +70,5 @@ OWNER PARKED 2026-12-08 (host test): paste_gate set to "off" in the host voicect
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-Gate implemented in the daemon's dbus-fast block per decision-18: src/voicectl/focusgate.py (RegisterEvent focus listener, keep-last verdict from GetRoleName/GetState/GetInterfaces, Gecko sender+path fallback), freshness anchored on the identity activation push (identity.arrivals), [exec] paste_gate = off|block validated at startup, deliver()'s dictation branch refuses everything but a positive editable verdict with one visible stderr line and zero clipboard touch (tests pin refusal-leaves-clipboard), role 'password text' refuses first. Verification: 21 deterministic unit tests (tests/test_focusgate.py) + full headless suite green (23/23 files, 2026-12-08); AC#1 probe ran inside both VM guests with per-cell app isolation - per-app verdicts, RegisterEvent emission per toolkit, Konsole terminal-role truth and latencies in bench/results/focus-gate-2026-12-08.md; the gate refusal was demonstrated live on the x11 guest (events.jsonl route=paste_refused + named reason). Open for owner: (a) Konsole terminal and Firefox combo-box URL bar REFUSE under block - exempt/allowlist ruling owed, gate policy kept hard per ruling; (b) Electron row impossible on the guest image (no Electron installed) and LibreWolf absent; (c) wayland probe activation cells unresolved (kdotool activation emitted no focus event under the probe's ssh env) - tests/e2e/scenarios/b13_paste_gate.py (refusals-first, screenshot per cell) is wired and green-pending on the fixture's activation lane; AC#3 stays for the owner host test.
-
-Gate debug closed 2026-12-08: late-gate silence was a harness lifetime artifact, not bus routing (padded repro shows focused events and a landing paste); the activation-push STALE race fixed with per-app push-free re-anchors (Kate F4+F4, Konsole click); wayland activation poison = kdotool (?i) regex killing the KWin scripting bridge, fixed by enumerating windows; wallet-prompt focus grab dismissed at boot (kit2.dismiss_dialogs). Gate self-report lines live per owner doctrine, with unit tests. b13 e2e 11/11 on both stacks, all 22 screenshots vision-verified. Open: AC#3 owner host test, b8 debug-dir event scoping, b11 regression rerun.
+CLOSED by owner ruling 2026-12-10 — blocked indefinitely, never a parity requirement. Parity finding (owner question): Windows Voice Access/voice typing and macOS dictation both deliver text as keystroke-level input to the focused element with NO focused-editable verification — Microsoft guidance is 'move focus to a text box then dictate', Apple's is 'enter text anywhere you can type'; non-editable surfaces simply drop the input (or app-interprets it, e.g. Finder type-select). What protects users is the receiving app, not the dictation service. Our paste route behaves the same (Ctrl+V into non-editable focus is dropped by most apps), so block mode was our own hardening beyond market parity — and bench/results/focus-gate-2026-12-08.md measured its cost in daily use (Konsole, Dolphin location-bar false refusals; the paste_gate_allow stopgap papering over Konsole). Owner already runs paste_gate=off. Shipped code, tests and the both-stack b13 scenario stay merged as a config escape hatch; un-park conditions (focused-combo-box child evidence, real terminal mechanism) are moot — block mode is not planned. DoD/AC #3 left unchecked: the refusal UX never went live by choice, not by failure.
 <!-- SECTION:FINAL_SUMMARY:END -->
