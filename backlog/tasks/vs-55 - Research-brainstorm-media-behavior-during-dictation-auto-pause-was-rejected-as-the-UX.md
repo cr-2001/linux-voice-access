@@ -3,9 +3,10 @@ id: VS-55
 title: >-
   Research/brainstorm: media behavior during dictation (auto-pause was rejected
   as the UX)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-28T01:54:00Z'
+updated_date: '2026-12-10T22:31:00Z'
 labels:
   - needs-research
   - from-decision-11
@@ -38,3 +39,9 @@ Short memo: options table (auto-pause / per-focused-app playerctl / ducking / ma
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+CLOSED won't-fix by owner ruling 2026-12-10 — the memo is this record. Problem restated: media played through SPEAKERS during a dictation session is captured by the mic and transcribed as speech. Options weighed, each against the owner's standing bar ('prefer invisible behavior or zero behavior'): auto-pause via MPRIS — rejected earlier by owner ('don't really like what that solution is'), fragile (browsers need flags, daemon-death watchdog, per-app targeting unsolved per VS-30); per-focused-app playerctl — same targeting gap; WirePlumber ducking — adds behavior surface for a use case the owner's setup doesn't produce; speaker-echo cancellation — PipeWire/WirePlumber module-echo-cancel makes real AEC one config line, so not exotic, but AEC processing degrades exactly what this product measures: parakeet WER is 0.00 med / 0.086 mean on clean corpus audio and feeding AEC-mangled frames risks that baseline; heuristic confidence-triggered anything — complexity machine for a nonexistent use case. Decision: zero code; the supported configuration is mic + headphones (no speaker->mic path exists). Residual accepted degradation: loud speaker output transcribes as speech; documented in README usage section (one-liner added at close). Escape hatch for a future speaker user, not implemented: WirePlumber echo-cancel or ducking is a user-side config choice, not a daemon feature. DoD left unchecked: no tests/bench/decision-record owed by a card closed with zero implementation.
+<!-- SECTION:FINAL_SUMMARY:END -->
