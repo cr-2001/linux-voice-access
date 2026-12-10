@@ -13,8 +13,18 @@
 #       from the host OR the container; both land in the same place. Idempotent.
 # NETWORK: YES — github.com releases, huggingface.co, download.moonshine.ai
 #       (~3.5 GB total on first run).
-# CHANGES: $ROOT/models and $ROOT/cache only. Nothing else; no system state.
-# VERIFY: prints "FETCH OK" + a per-model size list.
+# CHANGES: $ROOT/models and $ROOT/cache only, plus models/SHA256SUMS when
+#       VOICECTL_BLESS_SUMS=1. Nothing else; no system state.
+# VERIFY: each download is sha256-checked against models/SHA256SUMS
+#       (bench/model_sums.py) BEFORE the atomic rename: ok -> one "sum ok" line;
+#       mismatch -> the .part is deleted, a loud ERROR names the file and both
+#       digest prefixes, the run aborts, nothing is published; no pin line -> WARN
+#       naming the file, proceed. Re-bless a reviewed download the way the
+#       command map is re-audited: VOICECTL_BLESS_SUMS=1 ./bench/fetch_models.sh
+#       (rewrites that target's line in models/SHA256SUMS). NOT pinned here: the
+#       whisper (HF hub) and moonshine loads are downloaded by their loader
+#       libraries, not by dl(), so they are out of this audit's scope.
+#       Prints "FETCH OK" + a per-model size list.
 # ROLLBACK: rm -rf "$ROOT"  (weights only; no repo or system state touched)
 # RISK: low
 # ============================================================
@@ -26,12 +36,42 @@ else ROOT="${VOICECTL_OFFLOAD:-/offload/voicectl}"; fi
 mkdir -p "$ROOT/models" "$ROOT/cache/hf"
 export HF_HOME="$ROOT/cache/hf" XDG_CACHE_HOME="$ROOT/cache"
 log "root: $ROOT"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # the repo, not offload
+SUMS="$REPO/models/SHA256SUMS"   # the download audit file, VS-52
+SYSPY="$(command -v python3.14 || command -v python3)"   # model_sums.py is stdlib-only
 
-dl() { # dl URL DEST — idempotent curl
-  local url="$1" dest="$2"
+bless() { # bless FILE — record FILE's sha256 in $SUMS under its published name
+  local target="$1" name line tmp
+  name="$(basename "$target" .part)"   # the key dl() verifies against
+  line="$(sha256sum -- "$target")"
+  line="${line%% *}  $name"            # sha256sum prints the path as given
+  tmp="$SUMS.tmp.$$"
+  awk -v entry="$line" -v name="$name" \
+    '/^[[:space:]]*#/ || NF != 2 { print; next }
+     $2 == name            { print entry; seen = 1; next }
+                           { print }
+     END { if (!seen) print entry }' "$SUMS" > "$tmp" && mv "$tmp" "$SUMS"
+  log "blessed: $line"
+}
+
+dl() { # dl URL DEST — idempotent curl, sha256-verified before the rename
+  local url="$1" dest="$2" out rc=0
   [ -s "$dest" ] && { log "skip (exists): $(basename "$dest")"; return 0; }
   log "download: $url"
-  curl -fL --retry 3 -o "$dest.part" "$url" && mv "$dest.part" "$dest"
+  curl -fL --retry 3 -o "$dest.part" "$url" || return 1
+  if [ "${VOICECTL_BLESS_SUMS:-}" = 1 ]; then
+    bless "$dest.part"   # trusted fetch: record the line, no check this run
+  else
+    out="$("$SYSPY" "$REPO/bench/model_sums.py" "$SUMS" "$dest.part" 2>&1)" || rc=$?
+    case "$rc" in
+      0) log "sum ok: $(basename "$dest")" ;;
+      3) log "WARN: $out — unverified; bless once reviewed: VOICECTL_BLESS_SUMS=1 $0" ;;
+      *) rm -f "$dest.part"
+         echo "ERROR: $out — $dest.part deleted, nothing published" >&2
+         exit 1 ;;
+    esac
+  fi
+  mv "$dest.part" "$dest"
 }
 unpacked() { # unpack ARCHIVE URL MARKER — tar.bz2|zip idempotent by marker dir
   local url="$1" marker="$2" dest="$ROOT/models"
@@ -43,24 +83,25 @@ unpacked() { # unpack ARCHIVE URL MARKER — tar.bz2|zip idempotent by marker di
 }
 
 M=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
+# KWS asset lives under its own tag since 2026-12-10 (VS-73): upstream moved
+# sherpa-onnx-kws-zipformer-gigaspeech-3.3M-* out of asr-models, which now 404s.
+K=https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models
 log "silero vad v5 -> models/silero_vad.onnx (idempotent)"
 # v5 per DESIGN.md pipeline 1; canonical URL from k2-fsa.github.io VAD docs table.
 # Saved as silero_vad.onnx — the filename vad.py loads from $ROOT/models/.
 dl https://github.com/snakers4/silero-vad/raw/refs/tags/v5.0/files/silero_vad.onnx \
    "$ROOT/models/silero_vad.onnx"
 unpacked https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip vosk-model-small-en-us-0.15
-unpacked $M/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2 sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+unpacked $K/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2 sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
 unpacked $M/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2 sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
 unpacked $M/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming.tar.bz2 sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming
 
 # The two HF/CDN models need their loader libraries; use the bench venv if present,
 # else a small tooling venv inside the offload cache.
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # the repo, not offload
 PYBIN="$REPO/.venv/bin/python"
 [ -x "$PYBIN" ] || PYBIN="$ROOT/cache/tool-venv/bin/python"
 if [ ! -x "$PYBIN" ]; then
   log "no bench venv — making tool venv for model preload"
-  SYSPY="$(command -v python3.14 || command -v python3)"
   "$SYSPY" -m venv "$ROOT/cache/tool-venv"
   "$ROOT/cache/tool-venv/bin/pip" -q install faster-whisper moonshine-voice
 fi

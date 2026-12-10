@@ -16,7 +16,9 @@ README table (upstream PR target #1).
 
 1. `./b0_hostfacts.sh | tee results/hostfacts.md` — read-only host facts (done 2026-11-22)
 2. `./fetch_models.sh` — stage all model weights + caches to offload (idempotent;
-   runs from host OR container; ~3.5 GB, network)
+   runs from host OR container; ~3.5 GB, network). Each download is sha256-checked
+   against `models/SHA256SUMS` before it is published; bless a reviewed fetch with
+   `VOICECTL_BLESS_SUMS=1 ./bench/fetch_models.sh` (rewrites that model's line there)
 3. `./setup_env.sh` — host-only: venv + pip + model-presence check (`SETUP OK`)
 4. `./record_corpus.sh` — record the corpus (below)
 5. `../.venv/bin/python bench_asr.py` + `python bench_grammar_ab.py`
