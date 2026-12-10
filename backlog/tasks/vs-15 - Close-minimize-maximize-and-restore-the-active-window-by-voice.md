@@ -1,14 +1,15 @@
 ---
 id: VS-15
-title: Close, minimize, maximize and restore the active window by voice
+title: Close or minimize the active window by voice
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T16:25:00Z'
+updated_date: '2026-12-10T22:46:00Z'
 labels:
   - from-HS-163
 milestone: m-3
-dependencies: []
+dependencies:
+  - VS-68
 priority: medium
 ordinal: 223000
 ---
@@ -16,10 +17,7 @@ ordinal: 223000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-As the admin, I want to say 'close this window', 'minimize', 'maximize', 'restore' so I can run the window lifecycle hands-free. Scope: four map entries + a new 'window' executor action calling kdotool windowclose / windowminimize / windowstate and one inline kwin-script call for maximize (setMaximize - the maximizeMode property is read-only, see docs/research/talon-gap-analysis-2026-11-25.md gap row 1). Works on X11 today and under Plasma Wayland later - kdotool needs no uinput. Non-goals: targeting a window BY NAME (see window-switching card), snapping (separate card). Acceptance: fires reliably in konsole, dolphin and firefox; executor argv unit tests; suite + replay unchanged.
-
----
-Migrated from probe HS-163 2026-11-25 (plan HS-176). Original created 2026-11-25T02:33:00Z, last updated None.
+As the admin, I want `minimize` and `close` for the active window by voice. Owner ruling 2026-12-10: maximize/restore moved to the geometry card (VS-16); this card keeps the lifecycle verbs only. `minimize` is safe from day one (KWin minimize action via the kde executor). `close` waits on the VS-68 confirmation lane — closing is destructive and the current name blocklist would refuse it outright; ship minimize first if that unblocks earlier review.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done
