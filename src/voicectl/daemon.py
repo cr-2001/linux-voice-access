@@ -1662,7 +1662,11 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
                 "rects", "rect_translation",
                 # The placed chip payload (num,label,x,y per chip): the
                 # capture must be able to say where the chips went.
-                "chips"):
+                "chips",
+                # VS-78: what each chip numbers (num/role/name per chip,
+                # chip order) — the capture-side answer to "which number
+                # is my tab".
+                "tagged"):
         if key in trace:
             header[key] = trace[key]
     if error:

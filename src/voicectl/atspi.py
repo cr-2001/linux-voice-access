@@ -168,6 +168,13 @@ SHOWN_STATES = frozenset({"showing", "visible"})
 #: the menu container itself: `menu bar` and `menu item` are NOT gated — the
 #: bar is always on screen and its items are reached through this node.
 MENU_ROLE = "menu"
+#: the Qt SURFACE roles whose own extents decide visibility (VS-78): the
+#: bar, its popup surfaces, a tab strip, and the collapsed combo with its
+#: unrealized list. See the walk gate.
+MENU_BAR_ROLE = "menu bar"
+POPUP_MENU_ROLE = "popup menu"
+COMBO_BOX_ROLE = "combo box"
+LIST_ROLE = "list"
 
 # The tab strip and its page role (VS-67): the tab-structure gate keys on
 # these. Qt keeps every tab page laid out, so neither the VS-47 states nor
@@ -2588,6 +2595,32 @@ class AtspiHub:
                 pruned = on_screen is False
                 if gate is not None:
                     gate.judge(signal, pruned, document)
+            elif role in (MENU_BAR_ROLE, POPUP_MENU_ROLE, PAGE_TAB_LIST_ROLE,
+                          COMBO_BOX_ROLE, LIST_ROLE):
+                # VS-78 (konsole on kwin_wayland, owner capture 2026-12-11):
+                # Qt answers SHOWING|VISIBLE for a menu bar it hides, for
+                # every popup surface it never realized, for a decoy tab
+                # strip it parked off-layout, and for collapsed combos with
+                # unrealized lists — and it anchors each of their children's
+                # extents in the surface's own unmapped space (raw guest
+                # probe: all four report [0,0,0,0] while their items carry
+                # phantom rects; 75 invisible rows, and the numbered chips
+                # painted them as a wall down the window). For a SURFACE
+                # node its own extents decide, before the state flags: a
+                # definite zero-area answer is an unmapped surface whatever
+                # the states claim — the same fact VS-66 normalized for the
+                # fold gate, read where it is authoritative: a surface with
+                # no area cannot show its children. No answer is no answer
+                # (VS-66 doctrine): the subtree then walks as it did before.
+                read_rect = getattr(be, "rect", None)
+                try:
+                    area = read_rect(n) if read_rect is not None else None
+                except Exception:
+                    area = None
+                pruned = area is not None and (area[2] <= 0 or area[3] <= 0)
+                if gate is not None:
+                    gate.judge("rect" if area is not None else "",
+                               pruned, False)
             if role.startswith(DOCUMENT_ROLE) and not pruned:
                 # The first on-screen document the walk reaches raises its
                 # allowance once: the same walk that pools the elements
@@ -2609,8 +2642,10 @@ class AtspiHub:
             # a container that is still ahead of the walk. A strip with
             # fewer than two role-filtered tabs is not a tabbed window:
             # no witness, no count (the scroll buttons a Qt strip carries
-            # never join the count).
-            if role == PAGE_TAB_LIST_ROLE and src is not None:
+            # never join the count), and a strip the VS-78 surface gate
+            # pruned was never mapped on screen — its tabs are not tabs
+            # the speaker sees.
+            if role == PAGE_TAB_LIST_ROLE and src is not None and not pruned:
                 if len(_page_tabs(be, n)) >= 2:
                     # (Held pair: the key is the parent's id.)
                     tab_witness[id(src[0])] = (src[0], n)

@@ -821,7 +821,9 @@ def _run_atspi(hub, sub: str, app_class: str | None,
     (with rects) or none: `show_numbers`/`show_names` build a tag session and
     draw chips through `_show_hints`, `hide_numbers` tears the session down
     (both chip styles at once), and a `click <number>` with a session up
-    fires the tagged element through `_activate_hint`. The stack gate
+    fires the tagged element through `_activate_hint` — which runs the same
+    tier decision as a named click (VS-78), so no click path bypasses the
+    confirmation lane. The stack gate
     (AGENTS.md #7) refuses the overlay commands on X11 with the sentence the
     owner hears, and lets `hide_numbers` through as the no-op it is there.
     Every other atspi call below behaves exactly as before the lane existed.
@@ -1127,6 +1129,14 @@ def _show_hints(hub, mode: str, app_class: str | None,
     # before the draw so a refused payload is captured too.
     if trace is not None:
         trace["chips"] = payload
+        # VS-78: what each chip numbers, in chip order. Element names and
+        # roles are the app's words — the same disclosure the node dump
+        # already makes — so the VM scenarios can resolve "which number is
+        # my tab" from events.jsonl alone.
+        trace["tagged"] = [{"num": t.num,
+                            "role": by_key[t.node_id].role,
+                            "name": by_key[t.node_id].name,
+                            "rect": [t.x, t.y, t.w, t.h]} for t in tags]
     overlay = get_overlay()
     if not overlay.start():
         _trace(trace, verdict="ERROR", detail="overlay helper did not start")
@@ -1146,13 +1156,34 @@ def _activate_hint(hub, num: int, node, trace: dict | None,
                    keyboard) -> None:
     """Fire the element a chip numbered, then dismiss the session: the screen
     changed under the chips, so no later number may fire the old tree again.
-    The blocklist guard is not bypassed (hub.activate answers
-    DestructiveActionError and the session stays up for a safer number);
-    the report line matches the name path's shape with the tag number in
-    place of a resolved name — element names are the app's words and may be
-    quoted, the speaker's number address is never re-quoted."""
+
+    VS-78: the numbered path runs the SAME tier decision as the named path
+    (`_run_atspi`), on the hub's single `name_tier` ladder — no second
+    heuristic. A never-permit catalog name is refused outright (the session
+    stays up for a safer number); a dangerous NAME arms the VS-68 lane with
+    the real element — the panel names it with its role, and the chips come
+    down before the arm: the panel replaces them, and the stored handle
+    fires exactly once. `[exec] confirm = off` fires an armable name on
+    first contact; the ACTION-name guard inside `hub.activate` applies to
+    every outcome alike. The report line matches the name path's shape with
+    the tag number in place of a resolved name — element names are the
+    app's words and may be quoted, the speaker's number address is never
+    re-quoted."""
+    tier, word = hub.name_tier(node.name)
+    if tier == atspi.TIER_NEVER:
+        _trace(trace, verdict="REFUSED",
+               detail=f"never-permit catalog word {word!r} on {node.name!r}")
+        raise atspi.DestructiveActionError(node.name or "<unnamed>",
+                                          f"never-permit word {word!r}")
+    if tier == atspi.TIER_ARM and _CONFIRM_ON:
+        dismiss_hint_session("armed")
+        _trace(trace, verdict="ARMED",
+               detail=f"blocklist word {word!r} on {node.name!r} "
+                      f"({node.role} @ {node.path})")
+        raise atspi.ConfirmRequired(node, word)
     try:
-        fired = hub.activate(node, verb="click", tab_qualified=False)
+        fired = hub.activate(node, verb="click", tab_qualified=False,
+                             bypass_name_guard=(tier == atspi.TIER_ARM))
     except atspi.DestructiveActionError:
         word = _blocked_word(hub, node)
         _trace(trace, verdict="REFUSED",

@@ -1059,3 +1059,81 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   Artifacts in /project/voicectl-vm/e2e-runs/b17_close_tab_quit-
   20261211T194056 (wayland), -20261211T193937 (x11), and the failing
   first x11 run -20261211T193158 that reproduced the identity bug.
+- 2026-12-11: VS-78 — numbered clicks share the dangerous-name tier
+  decision with named clicks, and chips reach page tabs. The numbered path
+  in `executors` now runs the same `name_tier` decision the named path
+  runs: a tier-3 (never-permit) name is REFUSED outright —
+  `DestructiveActionError`, the chip session survives, the number is not
+  consumed; a tier-2 (arm) name dismisses the chip session ("armed" — the
+  panel replaces the chips, so fired-once is structural) and raises
+  `ConfirmRequired`, which the daemon's gate arms with the RESOLVED element
+  and its role, revalidates at fire time, and fires once (tab = select,
+  link = navigate: the element's OWN action, owner ruling — no close
+  semantics on numbers); `confirm = "off"` fires the arm tier directly,
+  safe targets are untouched. `show numbers` gains `tagged` rows
+  (num/role/name in chip order) in its trace, written by the daemon into
+  the atspi sidecar header for machine-readable proof, and the injector
+  wires the daemon's own overlay stack gate so an X11 guest measures the
+  production refusal (decision-21 stands; the X11 chips-parity gap is
+  recorded on the VS-78 card for the owner). Pinned by the role x path x
+  tier matrix in tests/test_hint_session.py (14 failures before the fix).
+  Scenario b18_numbered_confirm PASS on both stacks: wayland proves chips
+  and tagged rows on konsole AND Firefox tabs, numbered selects read back
+  through the frame-title oracle (konsole tabs expose Press, Firefox tabs
+  switch, links jump), arm -> `yes` selects the named tab and navigates
+  the named link, `no`/silence leave everything still, and the catalog
+  name stays refused on a tab chip and a link chip; x11 pins the unchanged
+  refusal at the deliver seam plus the named-path tier decision (ARMED
+  names the tab with its role, `no` cancels, catalog refused, safe click
+  fires). Measured boundaries, reported not built around: a Gecko web
+  `<button>` exposes the AT-SPI role `button`, which is not in
+  INTERACTIVE_ROLES, so no chip sits on a web button; a fresh Gecko page
+  can answer the first walk short (lazy tree), so the scenario warms the
+  tree before censusing; konsole menu items enumerate only while a menu is
+  realized. The map is untouched (80 commands, sha unchanged). Artifacts
+  /project/voicectl-vm/e2e-runs/b18_numbered_confirm-20261211T205200
+  (wayland), -20261211T205530 (x11), and the failing runs
+  -20261211T204610 (chip census before the fixture name fix) and
+  -20261211T204724 (lazy-tree chip shift) that reproduced both.
+- 2026-12-12: VS-78 owner-review round — the chip wall was konsole's
+  phantom surfaces, and chips now sit ON the elements. The owner read the
+  first wayland grabs: step-2 showed zero chips (a fixed 7.0 s grab beat
+  the draw — the walk finished after it), and step-4 showed a wall of
+  chips down the window's left edge with the tab chips stranded above the
+  visible box. Raw guest probe (konsole, kwin_wayland, three tabs): Qt
+  answers SHOWING|VISIBLE for a hidden menu bar, for every never-realized
+  popup, for a decoy tab strip, and for collapsed combos with unrealized
+  lists — all seven surfaces report a [0,0,0,0] own-rect while their
+  children carry popup-local phantom extents (75 invisible rows; the
+  greedy de-overlap descent stepped every colliding chip down 24 px, the
+  phantom mass pushed the tab chips off the screen). Fix, pinned by
+  tests/test_atspi.py `t_zero_area_surfaces`: the walk now gates the
+  SURFACE roles (`menu bar`, `popup menu`, `page tab list`, `combo box`,
+  `list`) on their OWN extents before the state flags — a definite
+  zero-area answer is an unmapped surface and its subtree is never
+  descended (counted as menus_closed; a pruned surface keeps only its own
+  nameable node, the VS-47 rule; no answer keeps the subtree, the VS-66
+  doctrine). The chip anchor moved inside: `hints._free_slot` places the
+  chip at the top-left INSIDE the element's rect (was 24 px above — that
+  band is the title bar on a translated walk) and the de-overlap descent
+  may not leave the visible box; a row whose chip finds no slot inside the
+  box drops before numbering, so numbers stay contiguous and every drawn
+  chip is on-screen. `executors` now records the clamped rect on the
+  `tagged` trace rows (num/role/name/rect), so a capture alone answers
+  "which number is which element and where". b18 grabs are event-driven:
+  each waits for the daemon's proof line in the live injector's stderr
+  (the chip payload line, the overlay helper's panel-shown line — the
+  gate's ARMED line sits on stdout and cannot anchor a grab) with a 25 s
+  cap that fails the step instead of shooting blind, and the arm legs add
+  a shot of the chips sitting on the DANGEROUS tabs after the rename,
+  before the numbered click. Final artifacts
+  /project/voicectl-vm/e2e-runs/b18_numbered_confirm-20261211T214222
+  (wayland: 3 chips = 3 tabs on konsole, 7 on Firefox = 2 tabs + urlbar
+  + 3 links, every chip ON its element) and -20261211T214225 (x11), with
+  the pre-fix wall capture -20261211T205200 and the intermediate
+  -20261211T212935 (menu gate only: 7 of 20 rows still carried konsole's
+  phantom decoy tabs and combo list items, and its step-2 grab proved the
+  timing defect — the draw lands after a fixed delay) that drove the
+  surface-role extension and the raw probe behind it). Konsole now
+  enumerates 3 chips from 14 rows, not 82 from 177; the map is untouched
+  (80 commands, sha unchanged).

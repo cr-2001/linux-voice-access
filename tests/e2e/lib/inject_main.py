@@ -112,6 +112,12 @@ def main() -> int:
     # measure what the real daemon would do on this stack.
     executors.set_wayland_only_allowed(
         (session_type or "").strip().lower() == "wayland")
+    # 3c. VS-8 hint-lane stack gate, daemon parity (daemon.py): the hint
+    # overlay is Wayland-only (decision-21), so on X11 the injector must
+    # measure the same loud refusal the production daemon raises for
+    # show_numbers/show_names — and hide_numbers the same silent no-op.
+    executors.set_overlay_allowed(
+        (session_type or "").strip().lower() == "wayland")
 
     # 4. key delivery backend (degrades, never crashes, for --dry-run)
     backend = daemon.delivery_backend(config_path)

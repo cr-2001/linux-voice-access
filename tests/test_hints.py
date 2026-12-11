@@ -138,24 +138,51 @@ def t_chip_positions_chain():
     rows = [row(1, [100, 100, 40, 20]), row(2, [105, 102, 40, 20])]
     tags = hints.build_tags(rows, visible_box=BOX)
     pos = hints.chip_positions(tags)
-    check("first chip anchors top-left of its rect", pos[0] == (100, 76))
+    check("chip sits ON its rect: top-left inside (VS-78 owner ruling)",
+          pos[0] == (100, 100))
     check("colliding chip steps down one chip height",
-          pos[1] == (105, 102))
-    top = hints.build_tags([row(1, [50, 5, 40, 20])], visible_box=BOX)
-    check("chip never painted above y=0", hints.chip_positions(top)[0][1] == 0)
+          pos[1] == (105, 126))
+    shifted = (300, 200, 800, 400)
+    edge = hints.build_tags([row(1, [300, 200, 41, 26])],
+                            visible_box=shifted)
+    check("a rect at a translated box top keeps its chip inside the box, "
+          "not in the title-bar band above the client",
+          hints.chips(edge)[0]["y"] == 200)
+
+
+def t_chip_placement_stays_in_box():
+    # VS-78 (owner capture, kwin_wayland): the greedy de-overlap descent
+    # walked colliding chips down past the bottom of the screen — numbers
+    # the speaker can neither see nor aim at (a phantom wall pushed the tab
+    # chips off the desktop entirely). A row whose chip cannot fit inside
+    # the visible box drops before numbering, and numbering stays
+    # contiguous.
+    box = (0, 0, 200, 60)
+    # x steps of 4 keep the rects distinct (a fully nested rect is deduped
+    # by the containment rule, which is a different feature) but far too
+    # close for chips: every placement after the first collides.
+    rows = [row(i + 1, [10 + 4 * i, 10, 60, 40]) for i in range(6)]
+    tags = hints.build_tags(rows, visible_box=box)
+    check("only chips that fit inside the box are kept", len(tags) == 2)
+    check("numbering stays contiguous", [t.num for t in tags] == [1, 2])
+    ys = [c["y"] for c in hints.chips(tags)]
+    check("no chip is painted below the visible box",
+          all(y + hints.CHIP_H <= 60 for y in ys))
+    check("the first chip sits ON its rect", ys == [10, 34])
 
 
 def t_chips_payload():
     rows = [row(1, [100, 100, 40, 20], name="OK")]
     payload = hints.chips(hints.build_tags(rows, visible_box=BOX))
     check("payload keys", payload == [
-        {"num": 1, "label": "1", "x": 100, "y": 76}])
+        {"num": 1, "label": "1", "x": 100, "y": 100}])
 
 
 for _test in (t_number_words_canonical, t_words_inverse_exact,
               t_spoken_number_folds, t_spoken_number_refuses,
               t_build_tags_skips_and_numbers, t_nested_rect_deduped,
-              t_cap_and_mode, t_chip_positions_chain, t_chips_payload):
+              t_cap_and_mode, t_chip_positions_chain,
+              t_chip_placement_stays_in_box, t_chips_payload):
     print(f"--- {_test.__name__}")
     _test()
 

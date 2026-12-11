@@ -2203,6 +2203,71 @@ def t_visibility_gate():
                               "off_tabs": 0, "tabs_unjudged": 0})
 
 
+def t_zero_area_surfaces():
+    # VS-78 (konsole on kwin_wayland, owner capture 2026-12-11): Qt answers
+    # SHOWING|VISIBLE for a menu bar it hides and for every popup surface it
+    # never realized, and anchors the popup items' extents in the popup's own
+    # unmapped surface — phantom rects the hint chips would paint mid-window
+    # (the 75-chip wall). For the surface nodes themselves the extents decide,
+    # before states: a zero-area answer is an unmapped surface whatever the
+    # state flags claim. No answer at all is no answer (VS-66 doctrine).
+    def node(name, role, actions=(), rect=None, kids=()):
+        return Node(name, role, actions, states=("showing", "visible"),
+                    rect=rect, children=list(kids))
+
+    popup = node("", "popup menu", rect=(0, 0, 0, 0),
+                 kids=[node("Print Screen...", "menu item", ("Press",),
+                            rect=(4, 159, 270, 29))])
+    zero_bar = node("", "menu bar", rect=(0, 0, 0, 0),
+                    kids=[node("File", "menu item", ("ShowMenu",),
+                               rect=(0, 0, 41, 26), kids=[popup])])
+    real_bar = node("", "menu bar", rect=(0, 0, 410, 26),
+                    kids=[node("Help", "menu item", ("ShowMenu",),
+                               rect=(320, 0, 60, 26))])
+    # The same lie on the other two surfaces konsole serves (raw guest
+    # probe 2026-12-11): the decoy tab strip answers [0,0,0,0] while its
+    # tab rows carry phantom popup-local extents, and the collapsed
+    # profile combos ([0,0,0,0]) anchor their unrealized list items as
+    # full-width bands at the surface origin.
+    decoy = node("Command", "page tab list", rect=(0, 0, 0, 0),
+                 kids=[node("Warnings", "page tab", ("Press",),
+                            rect=(86, 319, 80, 30))])
+    combo = node("SSH Config", "combo box", rect=(0, 0, 0, 0),
+                 kids=[node("", "list", rect=(0, 0, 0, 0),
+                            kids=[node("SSH Config", "list item",
+                                       ("Press",), rect=(0, 0, 640, 27))])])
+    real_strip = node("~ : bash", "page tab list", rect=(0, 46, 773, 31),
+                      kids=[node("Tab2", "page tab", ("Press",),
+                                 rect=(87, 46, 87, 30))])
+    tree = app(Node("Term", "frame",
+                    states=("active", "showing", "visible"),
+                    rect=(0, 0, 800, 600),
+                    children=[zero_bar, real_bar, decoy, combo, real_strip,
+                              node("Tab1", "page tab", ("Press",),
+                                   rect=(0, 46, 87, 30))]))
+    h, be = hub_for(tree)
+    tr: dict = {}
+    pool = [(n.name, n.role) for n in h.interactive("konsole", trace=tr)]
+    check("a zero-area menu bar is not descended into",
+          ("File", "menu item") not in pool
+          and ("Print Screen...", "menu item") not in pool)
+    check("a menu bar with real extents keeps its named bar entry",
+          ("Help", "menu item") in pool)
+    check("a zero-area tab strip loses its phantom tabs",
+          ("Warnings", "page tab") not in pool)
+    check("a collapsed combo box loses its unrealized list items",
+          ("SSH Config", "list item") not in pool)
+    check("a pruned surface keeps only its own nameable node (VS-47)",
+          ("SSH Config", "combo box") in pool
+          and ("Command", "page tab list") not in pool)
+    check("page tabs are untouched by the menu-surface rule",
+          ("Tab1", "page tab") in pool)
+    check("a tab strip with real extents keeps its tabs",
+          ("Tab2", "page tab") in pool)
+    check("the pruned surface is counted, never silently skipped",
+          tr["prune"]["menus_closed"] >= 1)
+
+
 def t_box_gate():
     """VS-66 box cull, the grid: what lies FULLY outside the walked
     window's own component rect is never pooled (edge-tangent is outside,
@@ -3104,7 +3169,8 @@ for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_blocklist, t_selection_click, t_focus, t_ensure_enabled,
              t_config, t_readiness,
              t_executor_reports, t_deliver_routing, t_atspi_trace,
-             t_visibility_gate, t_box_gate, t_box_gate_subtree,
+             t_visibility_gate, t_zero_area_surfaces, t_box_gate,
+             t_box_gate_subtree,
              t_box_gate_axes, t_tab_gate, t_offview_fixtures,
              t_states_selftest, t_backend_rect, t_backend_selection,
              t_debug_capture, t_backend_states, t_bus_inventory,

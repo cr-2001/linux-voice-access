@@ -79,6 +79,7 @@ class FakeBackend:
         self.apps = apps
         self.root = Node(role="desktop", children=list(apps))
         self.fired: list[tuple[str, int]] = []
+        self.selected: list[str] = []
 
     def desktop(self):
         return self.root
@@ -102,6 +103,12 @@ class FakeBackend:
         n.fired.append(idx)
         self.fired.append((n.name, idx))
         return True
+
+    def select_via_parent(self, n):
+        """The VS-25 Selection lane (actionless rows): answer 1 — a child
+        is selected — and record it like do_action records a press."""
+        self.selected.append(n.name)
+        return 1
 
     def rect(self, n):
         return n.rect
@@ -263,9 +270,9 @@ def t_show_numbers_tags_the_walk():
           [c["num"] for c in got] == [1, 2, 3])
     check("a chip carries label/x/y only",
           all(set(c) == {"num", "label", "x", "y"} for c in got))
-    check("chips sit just above their element's top-left",
-          [(c["x"], c["y"]) for c in got] == [(100, 76), (100, 116),
-                                              (100, 156)]
+    check("chips sit ON their element's top-left (VS-78 owner design)",
+          [(c["x"], c["y"]) for c in got] == [(100, 100), (100, 140),
+                                              (100, 180)]
           and all(c["label"] == str(c["num"]) for c in got))
     check("trace says tagged, counts only",
           tr["verdict"] == "ONE" and tr["detail"] == "tagged 3 of 4")
@@ -328,7 +335,7 @@ def t_rect_translation_gecko_origin():
     check("no geometry pushed: chips travel raw, no translation, "
           "and the box-gated menu rule still drops the ghost at the "
           "window origin",
-          [(c["x"], c["y"]) for c in chips] == [(100, 116), (100, 156)]
+          [(c["x"], c["y"]) for c in chips] == [(100, 140), (100, 180)]
           and tr["rect_translation"] == {"delta": [0, 0],
                                          "frame_box": [45, 45, 620, 420],
                                          "client": None})
@@ -344,7 +351,7 @@ def t_rect_translation_gecko_origin():
         run("show_numbers", hub, trace=tr)
     chips = popener.procs[0].requests[-1]["chips"]
     check("walked rects shift by KWin origin minus frame box origin",
-          [(c["x"], c["y"]) for c in chips] == [(405, 321), (405, 361)])
+          [(c["x"], c["y"]) for c in chips] == [(405, 345), (405, 385)])
     check("the trace records the shift's sources",
           tr["rect_translation"] == {"frame_box": [45, 45, 620, 420],
                                      "client": [350, 250, 620, 420],
@@ -364,7 +371,7 @@ def t_rect_translation_gecko_origin():
     run("show_numbers", hub, trace=tr)
     chips = popener.procs[0].requests[-1]["chips"]
     check("fractional client origin shifts chips by fractional delta",
-          [(c["x"], c["y"]) for c in chips] == [(406, 321), (406, 361)]
+          [(c["x"], c["y"]) for c in chips] == [(406, 345), (406, 385)]
           and tr["rect_translation"]["delta"] == [305.75, 205.25])
     # The regression that blanked the overlay on the owner's host
     # (2026-12-09): the SHIFTED payload is now fed through the real
@@ -404,7 +411,7 @@ def t_rect_translation_gecko_origin():
     run("show_numbers", hub2, trace=tr)
     chips = popener2.procs[0].requests[0]["chips"]
     check("frame box unreadable: rects raw, trace says delta 0",
-          [(c["x"], c["y"]) for c in chips] == [(100, 116)]
+          [(c["x"], c["y"]) for c in chips] == [(100, 140)]
           and tr["rect_translation"]["delta"] == [0, 0])
     run("hide_numbers", hub2)
     identity.clear()
@@ -442,7 +449,7 @@ def t_visible_box_culls_foreign_windows():
     chips = popener.procs[0].requests[0]["chips"]
     check("rows of the other window are never tagged",
           [c["label"] for c in chips] == ["1"]
-          and (chips[0]["x"], chips[0]["y"]) == (50, 36))
+          and (chips[0]["x"], chips[0]["y"]) == (50, 60))
     check("the trace counts what the box culled",
           tr["rects"] == {"requested": 2, "with": 2, "outside": 1,
                           "visible_box": [0, 0, 400, 300]})
@@ -698,6 +705,155 @@ def t_dead_helper_restarts_on_next_show():
           popener.procs[1].requests[-1] == {"op": "hide"})
 
 
+# --- 8. VS-78: the numbered path shares the named path's tier decision --------
+
+# (name, role, tier, word) — one target per role per tier; the actionless
+# page tabs ride the VS-25 Selection lane (a tab click IS a select).
+TIER_MATRIX = [
+    ("open report", "push button", atspi.TIER_SAFE, ""),
+    ("close account", "push button", atspi.TIER_ARM, "close"),
+    ("format drive", "push button", atspi.TIER_NEVER, "format"),
+    ("save as", "menu item", atspi.TIER_SAFE, ""),
+    ("delete bookmark", "menu item", atspi.TIER_ARM, "delete"),
+    ("log out", "menu item", atspi.TIER_NEVER, "log out"),
+    ("vs78tab1", "page tab", atspi.TIER_SAFE, ""),
+    ("vs78tab2 close window", "page tab", atspi.TIER_ARM, "close"),
+    ("vs78tab3 shutdown now", "page tab", atspi.TIER_NEVER, "shutdown"),
+    ("read more", "link", atspi.TIER_SAFE, ""),
+    ("discard draft", "link", atspi.TIER_ARM, "discard"),
+    ("erase disk", "link", atspi.TIER_NEVER, "erase"),
+]
+
+
+def tier_env():
+    """One window carrying every tier matrix row as a rect-carrying element
+    (button, menu item, page tab, link) + a fake overlay."""
+    actions = {"push button": ("Press",), "menu item": ("Click",),
+               "link": ("jump",), "page tab": ()}
+    kids = [Node(name, role, actions[role], rect=(40, 40 + 30 * i, 120, 20))
+            for i, (name, role, _tier, _word) in enumerate(TIER_MATRIX)]
+    frame = Node("Only window", "frame", states=("active",),
+                 rect=(0, 0, 400, 500), children=kids)
+    hub, be = hub_for(app(frame))
+    helper, popener = make_overlay()
+    ex.set_overlay(helper)
+    return hub, be, popener
+
+
+def outcome(hub, arg):
+    """One click through the real lane: (exception-or-None, trace)."""
+    tr: dict = {}
+    try:
+        with redirect_stderr(io.StringIO()):
+            run("click", hub, arg=arg, trace=tr)
+        return None, tr
+    except Exception as e:                        # noqa: BLE001
+        return e, tr
+
+
+def expect_verdict(tag, hub, be, exc, tr, name, tier, word):
+    """The one verdict a tier demands, on either click path, with the
+    Selection lane answering for actionless tabs."""
+    is_tab = "tab" in name
+    if tier == atspi.TIER_SAFE:
+        fired_ok = ((be.selected == [name] and tr.get("action")
+                     == atspi.SELECTION_ACTION) if is_tab
+                    else be.fired == [(name, 0)])
+        check(f"{tag} {name!r}: the safe target fires",
+              exc is None and fired_ok)
+    elif tier == atspi.TIER_ARM:
+        check(f"{tag} {name!r}: the dangerous name arms, nothing fires",
+              isinstance(exc, atspi.ConfirmRequired)
+              and exc.word == word and exc.node.name == name
+              and tr.get("verdict") == "ARMED"
+              and not be.fired and not be.selected)
+    else:
+        check(f"{tag} {name!r}: the catalog name stays refused",
+              isinstance(exc, atspi.DestructiveActionError)
+              and "never-permit word" in str(exc) and word in str(exc)
+              and tr.get("verdict") == "REFUSED"
+              and not be.fired and not be.selected)
+
+
+def t_numbered_clicks_share_the_tier_decision():
+    """VS-78 AC#2/#3/#4: role x click path x tier. Every path that
+    resolves to a dangerous-NAMED element arms the VS-68 lane with the
+    real element and word; the never-permit catalog stays refused with no
+    arm and no fire; safe targets (tabs included, via Selection) fire
+    directly. The decision is the hub's single name_tier ladder — no
+    second heuristic on the numbered path."""
+    for path in ("named", "numbered"):
+        for name, _role, tier, word in TIER_MATRIX:
+            reset()
+            hub, be, popener = tier_env()
+            if path == "numbered":
+                run("show_numbers", hub)
+                num = next(k for k, n in ex.hint_session().nodes.items()
+                           if n.name == name)
+                exc, tr = outcome(hub, hints.number_words(num))
+            else:
+                exc, tr = outcome(hub, name)
+            expect_verdict(path, hub, be, exc, tr, name, tier, word)
+            if path == "numbered" and tier != atspi.TIER_SAFE:
+                # a refusal keeps the chips up (a safer number may follow);
+                # an arm takes them down — the panel replaced them and the
+                # stored handle fires exactly once
+                check(f"numbered {name!r}: session "
+                      + ("stays up after the refusal"
+                         if tier == atspi.TIER_NEVER
+                         else "is gone once the arm is up"),
+                      (ex.hint_session() is not None)
+                      == (tier == atspi.TIER_NEVER))
+    # enumeration pins: the numbered set reaches every role, tabs included
+    reset()
+    hub, be, popener = tier_env()
+    check("the walk pools page tabs at all (INTERACTIVE_ROLES)",
+          "page tab" in atspi.INTERACTIVE_ROLES)
+    run("show_numbers", hub)
+    names = {n.name for n in ex.hint_session().nodes.values()}
+    check("buttons, menu items, page tabs and links all get chips",
+          names >= {n for n, _r, _t, _w in TIER_MATRIX})
+    # confirm = off: an armable number fires on first contact (decision-23),
+    # the catalog still refuses
+    reset()
+    hub, be, _ = tier_env()
+    ex.set_confirm_enabled(False)
+    try:
+        run("show_numbers", hub)
+        num = next(k for k, n in ex.hint_session().nodes.items()
+                   if n.name == "close account")
+        exc, tr = outcome(hub, hints.number_words(num))
+        check("confirm = off: the numbered armable fires directly",
+              exc is None and be.fired == [("close account", 0)]
+              and tr.get("verdict") == "FIRED")
+        run("show_numbers", hub)
+        num = next(k for k, n in ex.hint_session().nodes.items()
+                   if n.name == "format drive")
+        exc, tr = outcome(hub, hints.number_words(num))
+        check("confirm = off never buys back the catalog on the numbered "
+              "path", isinstance(exc, atspi.DestructiveActionError))
+    finally:
+        ex.set_confirm_enabled(True)
+
+
+def t_show_numbers_trace_names_the_tags():
+    """VS-78: the capture names what each chip numbers (role + name — the
+    app's words, the policy the node dump already follows), so a VM
+    scenario resolves 'which number is my tab' from events.jsonl."""
+    reset()
+    hub, be, popener = tier_env()
+    tr: dict = {}
+    run("show_numbers", hub, trace=tr)
+    tagged = tr.get("tagged")
+    check("the trace carries one {num, role, name} per chip, chip order",
+          tagged is not None
+          and [t["num"] for t in tagged] == list(range(1, 13))
+          and {t["name"] for t in tagged}
+          >= {"vs78tab1", "vs78tab2 close window", "read more"}
+          and next(t for t in tagged if t["name"] == "vs78tab1")["role"]
+          == "page tab")
+
+
 # --- the with_rect wire flag (separate popener bookkeeping) --------------------
 
 def t_wire_flag():
@@ -740,7 +896,10 @@ for _test in (t_show_numbers_tags_the_walk, t_show_names_labels_are_names,
               t_click_garbage_takes_the_name_path,
               t_focus_change_dismisses, t_new_walk_invalidates_tags,
               t_x11_gate, t_show_failure_is_loud,
-              t_dead_helper_restarts_on_next_show, t_wire_flag):
+              t_dead_helper_restarts_on_next_show,
+              t_numbered_clicks_share_the_tier_decision,
+              t_show_numbers_trace_names_the_tags,
+              t_wire_flag):
     print(f"--- {_test.__name__}")
     _test()
 
