@@ -220,6 +220,44 @@ class QtEngine:
     def hide(self) -> None:
         self._paint([])
 
+    def confirm(self, panel: dict | None) -> None:
+        """Draw (or, with None, take down) the VS-68 confirmation panel. Same
+        discipline as the chips: the context property is written, then every
+        window's `repaintTick` bumps so a software-GL stack cannot ghost the
+        old frame. The countdown is the panel's own field — the daemon owns the
+        deadline and this process only paints what it was told."""
+        self._context.setContextProperty("confirm", panel or {})
+        self._tick += 1
+        for window in self.windows:
+            window.setProperty("repaintTick", self._tick)
+
+    def grab(self, path: str) -> None:
+        """Render every mapped surface into a PNG and return when the files exist.
+
+        Why here instead of a screenshot tool: the picture is evidence for a
+        card that must run on kwin_wayland, where the compositor offers no
+        screen-capture protocol to `grim` and the fallback (`spectacle -b`) is
+        the tool that crashes kwin_wayland (AGENTS.md #7). `grabWindow()` renders
+        this window's own scene graph, so it needs no compositor cooperation.
+        Measured on the 2026-12-11 guests: it is also the only render-to-file
+        path that answers at all on the software-GL wayland guest —
+        `QQuickItem.grabToImage` never calls back there, on either surface host.
+
+        One screen per file: the panel draws on every screen, so the first
+        mapped surface writes `path` and the others insert `-2`, `-3` ... before
+        the extension.
+        """
+        mapped = [window for window in self.windows if window.isVisible()]
+        if not mapped:
+            raise RuntimeError("no visible surface to grab")
+        for index, window in enumerate(mapped, start=1):
+            target = path if index == 1 else f"{path[:-4]}-{index}.png"
+            image = window.grabWindow()
+            if image.isNull():
+                raise RuntimeError(f"the surface rendered nothing for {target}")
+            if not image.save(target):
+                raise RuntimeError(f"the surface could not write {target}")
+
     def quit(self) -> None:
         self.quit_requested = True
         self._quitter()

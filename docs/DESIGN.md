@@ -958,3 +958,14 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   and land locked on revert — take `vs77-off`-class snapshots from the baked
   golden instead (fresh boot + savevm/restore + 10 min idle probe outputs in
   /project/voicectl-vm/e2e-runs/vs77-20261211T003354/).
+- 2026-12-11: VS-68 confirmation lane shipped (decision-23). `[exec]
+  confirm = "on"|"off"` (default on) plus `confirm_timeout_s` (default 10 s,
+  floor 1); `src/voicectl/confirm.py` owns the armed window (one arm at a
+  time, one consumption per nonce, revalidation of the stored element before
+  any fire, `ARMED/FIRED/FAILED/CANCELLED/EXPIRED` in the event log, counts and
+  fixed words only). `Command.confirm` in the map loader; `atspi.name_tier`
+  splits the dangerous-name list into tier 2 (arm) and tier 3 (never). The
+  overlay grows a `confirm` op and `ConfirmPanel.qml` (countdown bar + both
+  gestures), `overlay_panel.qml` carries it to the stacks without layer-shell.
+  `no` also cancels a locked delivery; the gate is consulted before the router,
+  so `yes` is a confirmation while an arm is up and an ordinary phrase otherwise.

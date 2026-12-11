@@ -27,6 +27,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 OVERLAY_PY = SCRIPTS / "overlay_qt.py"
 OVERLAY_QML = SCRIPTS / "overlay_hints.qml"
+PANEL_QML = SCRIPTS / "overlay_panel.qml"
+CONFIRM_QML = SCRIPTS / "ConfirmPanel.qml"
 
 sys.path.insert(0, str(SCRIPTS))
 
@@ -232,11 +234,6 @@ def t_grab_op_records_the_picture():
     wins = [win(), win(), win()]
     eng = QtEngine(Ctx(), wins, lambda: None)
     got = answer(request(op="grab", path="/tmp/panel.png"), eng)
-    check("grab answers {\"ok\":true} only after the file was written",
-          got == {"ok": True} and wins[0].image.saved == ["/tmp/panel.png"])
-    wins = [win(), win(), win()]
-    eng = QtEngine(Ctx(), wins, lambda: None)
-    got = answer(request(op="grab", path="/tmp/panel.png"), eng)
     check("every mapped screen gets its own file",
           got == {"ok": True}
           and [w.image.saved for w in wins] == [["/tmp/panel.png"],
@@ -388,13 +385,46 @@ def t_chips_defined_before_qml_load():
     check("qml tint rect binds the repaint tick", "repaintTick % 2" in qml)
 
 
-    # A surface that fails to COMPILE otherwise looks healthy: the wire keeps
-    # answering {"ok":true} over nothing (guest xcb, 2026-12-11 — a QQuickItem
-    # FINAL property override in ConfirmPanel.qml cost a whole VM run).
-    main_src = next(n for n in ast.walk(tree)
-                    if isinstance(n, ast.FunctionDef) and n.name == "main")
-    check("main compiles the qml and prints the loader's error lines",
+def t_confirm_panel_files_contract():
+    """VS-68: the panel is painted from three files and one context property.
+    The Python writes `confirm` (never a root property — the chips regression
+    in t_chips_defined_before_qml_load is why), ConfirmPanel.qml reads the
+    fields the daemon sends, and each compositor host wires the component in.
+    A missing needle here is a panel that shows nothing on that stack."""
+    tree = ast.parse(OVERLAY_PY.read_text())
+    main = next(n for n in ast.walk(tree)
+                if isinstance(n, ast.FunctionDef) and n.name == "main")
+    defined = [n.args[0].value for n in ast.walk(main)
+               if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+               and n.func.attr == "setContextProperty" and n.args
+               and isinstance(n.args[0], ast.Constant)]
+    check("main registers the chips and the panel before the load",
+          {"chips", "confirm"} <= set(defined))
+    engine = next(n for n in ast.walk(tree)
+                  if isinstance(n, ast.ClassDef) and n.name == "QtEngine")
+    confirm_fn = next(n for n in ast.walk(engine)
+                      if isinstance(n, ast.FunctionDef) and n.name == "confirm")
+    check("QtEngine.confirm writes the panel through the context",
           any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+              and n.func.attr == "setContextProperty" and n.args
+              and getattr(n.args[0], "value", None) == "confirm"
+              for n in ast.walk(confirm_fn)))
+    check("QtEngine.confirm bumps the repaint tick",
+          any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+              and n.func.attr == "setProperty" for n in ast.walk(confirm_fn)))
+    hints = OVERLAY_QML.read_text()
+    panel_qml = PANEL_QML.read_text()
+    confirm_qml = CONFIRM_QML.read_text()
+    check("the wayland host embeds the panel", "ConfirmPanel {" in hints)
+    check("the wayland host keeps the panel click-through",
+          "WindowTransparentForInput" in hints
+          and "KeyboardInteractivityNone" in hints)
+    check("the x11 host is a frameless override-redirect window",
+          "Qt.FramelessWindowHint" in panel_qml
+          and "Qt.WindowStaysOnTopHint" in panel_qml
+          and "Qt.WindowTransparentForInput" in panel_qml
+          and "Qt.X11BypassWindowManagerHint" in panel_qml)
+    check("the x11 host embeds the panel too", "ConfirmPanel {" in panel_qml)
     # A surface that fails to COMPILE otherwise looks healthy: the wire keeps
     # answering {"ok":true} over nothing (guest xcb, 2026-12-11 — a QQuickItem
     # FINAL property override in ConfirmPanel.qml cost a whole VM run).
@@ -404,6 +434,24 @@ def t_chips_defined_before_qml_load():
           any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
               and n.func.attr == "loadUrl" for n in ast.walk(main_src))
           and "overlay: qml error:" in ast.get_source_segment(OVERLAY_PY.read_text(), main_src))
+    check("both hosts use the confirm context property",
+          "property var arm: (typeof confirm !== \"undefined\" && confirm"
+          in confirm_qml)
+    for banned in ("property var data", "property int left", "onDataChanged"):
+        check(f"no QQuickItem FINAL property overridden ({banned})",
+              banned not in confirm_qml)
+    for field in ("title", "action", "target", "gesture", "cancel", "seconds"):
+        check(f"ConfirmPanel.qml reads the {field} field",
+              f"panel.arm.{field}" in confirm_qml)
+    for needle, name in [("Timer {", "a per-second countdown tick"),
+                         ("onArmChanged: panel.shownAt = panel.localTick",
+                          "a re-arm restarts the bar"),
+                         ("visible: panel.shown",
+                          "an empty payload hides the panel"),
+                         ("repaintTick % 2", "the software-GL damage trick")]:
+        check(f"ConfirmPanel.qml has {name}", needle in confirm_qml)
+
+
 def t_stdin_rides_the_qt_event_loop():
     """Regression (guest 2026-12-08): the loop blocked on readline() between
     requests, starving the QSG render thread — the first show answered ok
@@ -482,6 +530,8 @@ for _test in (t_show_records_exact_chips, t_hide_and_quit_dispatch,
               t_engine_failure_is_reported_not_fatal, t_no_qt_at_module_level,
               t_qt_engine_paints_through_the_context,
               t_chips_defined_before_qml_load,
+              t_confirm_panel_dispatch, t_grab_op_records_the_picture,
+              t_confirm_panel_files_contract,
               t_stdin_rides_the_qt_event_loop,
               t_qml_surface_contract, t_real_helper_round_trip):
     print(f"--- {_test.__name__}")
