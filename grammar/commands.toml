@@ -325,6 +325,154 @@ say = "move window to desktop ten"
 action = "move_window"
 target = "10"
 
+# Window geometry (VS-16, owner ruling 2026-12-10): tiling hands-free.
+# Mechanism priority: where KWin registers a native global action, `kde`
+# fires it through invokeShortcut — every internal name below was read off
+# BOTH VM guests (kglobalshortcutsrc [kwin] + a live invokeShortcut on a
+# real window, 2026-12-10), never guessed from docs. Halves and corners
+# are KWin's quick-tile actions, maximize is 'Window Maximize' (a TOGGLE
+# on both stacks, guest-proven: said twice the window comes back), and
+# minimize is 'Window Minimize' (Meta+PgDown, registered on both stacks).
+# Moving between screens is NOT here — that verb lives on its own card
+# (VS-76). Thirds, two-thirds and center have no native action on either
+# stack, so they ride
+# `geometry`: arithmetic on the active window and the one enabled
+# output's rect (kscreen-doctor -o answers the same "Geometry" line on
+# both stacks; kdotool v0.2.3 has NO getdisplaygeometry — guest-proven),
+# applied with kdotool windowsize + windowmove in kdotool's own internalId
+# space (the VS-31 foreign-id rule).
+
+# Halves: KWin quick tile. `snap up`/`snap down` alias the vertical pair
+# (KWin's own bindings are Meta+Up/Meta+Down); the whole-utterance rule
+# keeps them apart from the `up`/`down` arrows.
+
+[[command]]
+say = "snap left"
+action = "kde"
+target = "kwin/Window Quick Tile Left"
+
+[[command]]
+say = "snap right"
+action = "kde"
+target = "kwin/Window Quick Tile Right"
+
+[[command]]
+say = "snap top"
+also = ["snap up"]
+action = "kde"
+target = "kwin/Window Quick Tile Top"
+
+[[command]]
+say = "snap bottom"
+also = ["snap down"]
+action = "kde"
+target = "kwin/Window Quick Tile Bottom"
+
+# Corners: KWin's quarter rects. Registered UNBOUND on both stacks, and an
+# invokeShortcut on an unbound action still fires it (guest-proven:
+# neither guest binds Meta+Alt+Left, yet the corner lands).
+
+[[command]]
+say = "snap top left"
+action = "kde"
+target = "kwin/Window Quick Tile Top Left"
+
+[[command]]
+say = "snap top right"
+action = "kde"
+target = "kwin/Window Quick Tile Top Right"
+
+[[command]]
+say = "snap bottom left"
+action = "kde"
+target = "kwin/Window Quick Tile Bottom Left"
+
+[[command]]
+say = "snap bottom right"
+action = "kde"
+target = "kwin/Window Quick Tile Bottom Right"
+
+# Maximize and restore. 'Window Maximize' toggles on both stacks, so
+# `maximize` alone also means "unmaximize"; `unmaximize` itself is NOT an
+# alias — the vosk model drops the word (check_map_vocab: OOV), so it
+# could never fire. `restore` is the exact verb — and the one stack-gated
+# row here: kwin_wayland registers 'Window Restore', kwin_x11 does not
+# (no [kwin] entry, and live a maximized AND a tiled window stayed put —
+# kglobalacceld answers unknown names with exit 0, a silent no-op). On
+# X11 the daemon's stack gate makes the phrase raise the named refusal.
+
+[[command]]
+say = "maximize"
+action = "kde"
+target = "kwin/Window Maximize"
+
+[[command]]
+say = "restore"
+action = "kde"
+target = "kwin/Window Restore"
+
+# Minimize: 'Window Minimize', bound to Meta+PgDown on BOTH stacks
+# (kglobalshortcutsrc 2026-12-10). Coming back is activation, not this
+# verb: Task Manager, the Taskbar, or `kdotool windowactivate <id>`.
+
+[[command]]
+say = "minimize"
+also = ["minimize this"]
+action = "kde"
+target = "kwin/Window Minimize"
+
+# Thirds and two-thirds bands (`geometry`): full height for the left/right
+# columns, full width for the top/bottom rows, the far border pinned to
+# the screen edge. The vertical rows ship because the band arithmetic is
+# shared. `center` keeps the window's own size and moves it to the
+# middle — KWin's unbound 'Window Move Center' exists on both stacks, but
+# the owner ruling keeps center on the thirds' mechanism.
+
+[[command]]
+say = "snap left third"
+action = "geometry"
+target = "left-third"
+
+[[command]]
+say = "snap left two thirds"
+action = "geometry"
+target = "left-two-thirds"
+
+[[command]]
+say = "snap right third"
+action = "geometry"
+target = "right-third"
+
+[[command]]
+say = "snap right two thirds"
+action = "geometry"
+target = "right-two-thirds"
+
+[[command]]
+say = "snap top third"
+action = "geometry"
+target = "top-third"
+
+[[command]]
+say = "snap top two thirds"
+action = "geometry"
+target = "top-two-thirds"
+
+[[command]]
+say = "snap bottom third"
+action = "geometry"
+target = "bottom-third"
+
+[[command]]
+say = "snap bottom two thirds"
+action = "geometry"
+target = "bottom-two-thirds"
+
+[[command]]
+say = "center"
+action = "geometry"
+target = "center"
+
 # Media volume (HS-77.6 history): consumer keysyms, like play, with Plasma's
 # media-keys handling doing the rest. Field-verify each one the way play was
 # verified before trusting it.

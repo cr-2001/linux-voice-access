@@ -858,3 +858,39 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   "a"/"an"->one, drops "and", accepts digit transcriptions, and refuses
   anything else rather than guessing; synthetic-pointer coordinate clicking is
   NOT planned. VS-8 In Progress on this plan (`backlog task view VS-8`).
+- 2026-12-10: VS-16 geometry verbs shipped — `snap left/right/top/bottom`
+  (+`snap up`/`snap down`), the four corners, eight thirds/two-thirds
+  bands, `maximize`/`restore`, `center`, `minimize` (+`minimize this`):
+  20 entries, 23 phrases; map blessed at 77 commands / 97 phrases, vocab
+  97/97 (`unmaximize` was NOT aliased — the vosk model drops the word,
+  OOV). Moving between screens is NOT part of this card (VS-76 owns it).
+  Mechanism per the owner ruling, every internal name read off BOTH VM
+  guests, never guessed: halves and corners ride `kde` invokeShortcut on
+  KWin's "Window Quick Tile <side>[ <corner>]" (the corners are
+  registered unbound — an invoke on an unbound action fires it,
+  guest-proven); `maximize` is "Window Maximize", a TOGGLE on both
+  stacks (a second invoke restores); `minimize` is "Window Minimize"
+  (Meta+PgDown on both stacks — the pilot's restore-back leg activates
+  the window by its kdotool id, the executors' own tool). Thirds and
+  `center` have no native action, so the sixth executor `geometry` does
+  the arithmetic: active id through the VS-31 seam, window size via
+  kdotool getwindowgeometry, the screen rect via `kscreen-doctor -o`
+  (kdotool v0.2.3 has NO getdisplaygeometry — guest-proven "Unknown
+  command"; the tool colorizes even piped, so SGR codes are stripped
+  before parsing; one enabled output or a loud refusal), then kdotool
+  windowsize + windowmove, `center` move-only to keep the window's own
+  size. KWin's unbound "Window Move Center" exists on both stacks; the
+  ruling keeps center on the thirds' mechanism anyway. One stack gate:
+  "Window Restore" is kwin_wayland-only (no [kwin] entry on kwin_x11,
+  and a live invoke left a maximized AND a tiled window in place —
+  invokeShortcut answers unknown names with exit 0, a silent no-op), so
+  the daemon's XDG_SESSION_TYPE gate (mirroring the overlay gate) makes
+  `restore` name the refusal on X11 instead. No-geometry-guessing
+  invariant: verified action names only, one reported screen rect or a
+  raise, a raise on any unparseable tool answer. Proof: t_geometry
+  argv-pins every rect against a fixed 1920x1080 fixture (offset outputs
+  included) plus the no-window and zero/two-output refusals,
+  t_kde_fallback pins the shortcut argv by name, t_wayland_only_gate
+  pins the gate, t_shipped_map pins the names and alias shapes;
+  both-guest real-daemon pilots (deliver() lane, screenshots read back)
+  under /project/voicectl-vm/e2e-runs/vs16-geometry-{wayland,x11}-*.

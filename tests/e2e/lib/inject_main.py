@@ -105,6 +105,14 @@ def main() -> int:
     clipboard, clip_note = text.clipboard_tool(session_type, wl_version)
     log(f"clipboard: {clipboard}" + (f" — {clip_note}" if clip_note else ""))
 
+    # 3b. VS-16 stack gate, daemon parity (daemon.py): map rows whose KDE
+    # action is kwin_wayland-only must raise the named refusal on X11
+    # instead of firing a shortcut KWin does not know (invokeShortcut on
+    # an unknown name is a silent exit-0 no-op) — the injector must
+    # measure what the real daemon would do on this stack.
+    executors.set_wayland_only_allowed(
+        (session_type or "").strip().lower() == "wayland")
+
     # 4. key delivery backend (degrades, never crashes, for --dry-run)
     backend = daemon.delivery_backend(config_path)
     keyboard = None

@@ -1,11 +1,13 @@
 #!/usr/bin/env python
-"""tests/test_executors.py — keys/kde/launch/move_window executors and the
-atspi click policy (VS-25.1 Return-to-open), headless proof.
+"""tests/test_executors.py — keys/kde/launch/move_window/geometry executors
+and the atspi click policy (VS-25.1 Return-to-open), headless proof.
 
 Executors are the tail of the router pipeline (DESIGN.md pipeline 7). The
 runner/finder seams let this test prove exact argv, per-app target overrides,
 the kde fallback order and the failure messages without an X session, without
-execing anything, and without any binary present.
+execing anything, and without any binary present. The geometry lane (VS-16)
+is pinned against a fixed 1920x1080 fixture screen read through the same
+seam, so its rect arithmetic is deterministic.
 """
 from __future__ import annotations
 
@@ -93,7 +95,8 @@ class FakeKeyboard:
         self.sent.append(target)
 
 
-ALL = ("xdotool", "kdotool", "qdbus-qt6", "qdbus6", "qdbus", "systemd-run")
+ALL = ("xdotool", "kdotool", "qdbus-qt6", "qdbus6", "qdbus", "systemd-run",
+       "kscreen-doctor")
 
 
 # --- 1. keys argv ------------------------------------------------------------
@@ -189,6 +192,21 @@ def t_kde_fallback():
         check(f"kde target {bad!r} rejected before exec with the exact "
               "component/name contract",
               msg is not None and "<component>/<shortcut name>" in msg)
+
+    # VS-16 shortcut rows, pinned by name: the snap family, maximize,
+    # restore and minimize all ride the one invokeShortcut argv shape —
+    # component kwin plus the internal name the guests' [kwin] section
+    # carries (verified 2026-12-10, both stacks). A window action with
+    # nothing active is KWin's business: kglobalacceld answers every
+    # invokeShortcut with exit 0 (unknown names included), so the lane
+    # has no window state to check — the loud no-window failure lives in
+    # the geometry lane (t_geometry) where the executor itself resolves
+    # the active window.
+    for name in ("Window Quick Tile Left", "Window Quick Tile Top Right",
+                 "Window Maximize", "Window Minimize"):
+        check(f"shortcut row fires invokeShortcut kwin/{name!r} verbatim",
+              kde_argv(ALL, f"kwin/{name}")
+              == ["qdbus-qt6", *kga, name])
 
 
 def _raises(exc: type, cmd, present) -> bool:
@@ -618,9 +636,260 @@ def t_tab_qualified_flag():
           run("edge") == [False])
 
 
+# --- 13. geometry (VS-16): thirds/center arithmetic, exact argv ----------------
+
+# The one enabled output of the fixture: 1920x1080 at the origin, in
+# kscreen-doctor -o's block format (tab-indented fields, "Geometry:"
+# carrying the origin pair — the real guest output shape, 2026-12-10).
+SCREEN_ONE = (b"Output: 1 HDMI-1\n\tenabled\n\tconnected\n"
+              b"\tGeometry: 0,0 1920x1080\n\tScale: 1\n")
+# The fixture window: 800x468 (kdotool getwindowgeometry's real shape).
+WINDOW_SIZE = (b"Window {1b2a3c4d-0000-0000-0000-000000000003}\n"
+               b"  Position: 240,143\n  Geometry: 800x468\n")
+
+
+def geom_runner(screen=SCREEN_ONE, window=WINDOW_SIZE, active=b"{id-live}\n",
+                window_rc=0, screen_rc=0, write_rc=0, write_err=b""):
+    """A runner that answers the geometry chain's reads and records every
+    argv: getactivewindow -> active, getwindowgeometry -> window,
+    kscreen-doctor -> screen, windowsize/windowmove -> exit write_rc."""
+    seen: list[list[str]] = []
+
+    def r(argv, timeout=None, capture_output=False):
+        seen.append(list(argv))
+        joined = " ".join(argv)
+        if "getactivewindow" in joined:
+            return types.SimpleNamespace(returncode=0, stdout=active,
+                                         stderr=b"")
+        if "getwindowgeometry" in joined:
+            return types.SimpleNamespace(returncode=window_rc, stdout=window,
+                                         stderr=write_err)
+        if "kscreen-doctor" in joined:
+            return types.SimpleNamespace(returncode=screen_rc, stdout=screen,
+                                         stderr=b"")
+        return types.SimpleNamespace(returncode=write_rc, stdout=b"",
+                                     stderr=write_err)
+    return r, seen
+
+
+def t_geometry():
+    WID = "{1b2a3c4d-0000-0000-0000-000000000003}"
+    focus = lambda: WID
+    # Exact rects on the 1920x1080 fixture, window 800x468: bands are
+    # W//3 / 2W//3 (640 / 1280) and H//3 / 2H//3 (360 / 720), pinned to
+    # the far edge; center keeps the window's own size (no windowsize).
+    FIXTURE = {"left-third": (640, 1080, 0, 0),
+               "left-two-thirds": (1280, 1080, 0, 0),
+               "right-third": (640, 1080, 1280, 0),
+               "right-two-thirds": (1280, 1080, 640, 0),
+               "top-third": (1920, 360, 0, 0),
+               "top-two-thirds": (1920, 720, 0, 0),
+               "bottom-third": (1920, 360, 0, 720),
+               "bottom-two-thirds": (1920, 720, 0, 360),
+               "center": (None, None, 560, 306)}
+    for target, (w, h, x, y) in FIXTURE.items():
+        r, seen = geom_runner()
+        ex.run(Cmd("geometry", target), None, runner=r,
+               finder=FakeFinder(ALL), focus=focus)
+        want = [["kdotool", "getwindowgeometry", WID],
+                ["kscreen-doctor", "-o"]]
+        if w is not None:
+            want.append(["kdotool", "windowsize", WID, str(w), str(h)])
+        want.append(["kdotool", "windowmove", WID, str(x), str(y)])
+        check(f"geometry {target!r}: reads size+screen then applies {want[-2:]}",
+              seen == want)
+    # The kwargs pin, once, on one representative call.
+    calls: list[dict] = []
+    r2, _ = geom_runner()
+
+    def pin_kwargs(argv, timeout=None, capture_output=False):
+        calls.append({"timeout": timeout, "capture_output": capture_output})
+        return r2(argv, timeout, capture_output)
+    ex.run(Cmd("geometry", "left-third"), None, runner=pin_kwargs,
+           finder=FakeFinder(ALL), focus=focus)
+    check("geometry pins timeout>0 and capture_output on every subprocess",
+          calls == [{"timeout": ex._RUN_TIMEOUT_S, "capture_output": True}]
+          * len(calls))
+
+    # The placement arithmetic runs in the OUTPUT's own coordinate space:
+    # a single output that starts at an offset places relative to it.
+    screen_off = (b"Output: 1 DP-1\n\tenabled\n"
+                  b"\tGeometry: 1920,0 1920x1080\n")
+    r, seen = geom_runner(screen=screen_off)
+    ex.run(Cmd("geometry", "left-third"), None, runner=r,
+           finder=FakeFinder(ALL), focus=focus)
+    check("an offset output places at its own origin",
+          seen[-2:] == [["kdotool", "windowsize", WID, "640", "1080"],
+                        ["kdotool", "windowmove", WID, "1920", "0"]])
+
+    # No focus injected: the id comes from kdotool itself, first (the
+    # VS-31 rule — kdotool actions only match kdotool's own ids).
+    r, seen = geom_runner()
+    ex.run(Cmd("geometry", "left-third"), None, runner=r,
+           finder=FakeFinder(ALL))
+    check("without focus the id is read live with getactivewindow first",
+          seen[0] == ["kdotool", "getactivewindow"]
+          and seen[1] == ["kdotool", "getwindowgeometry", "{id-live}"])
+
+    # Loud no-window failure, both answers (the focus seam and the live
+    # read — a dead kdotool getactivewindow lands as the empty stdout the
+    # default answers here, exactly the VS-31 no-window shape).
+    r = FakeRunner()
+    msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"), None,
+                     runner=r, finder=FakeFinder(ALL), focus=lambda: None)
+    check("geometry focus None -> RuntimeError naming the active window, "
+          "nothing exec'd",
+          msg is not None and "active window" in msg and r.calls == [])
+    r = FakeRunner()
+    msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"), None,
+                     runner=r, finder=FakeFinder(ALL))
+    check("geometry live id read empty -> RuntimeError, the id read is the "
+          "only subprocess attempted",
+          msg is not None and "active window" in msg
+          and [c[0] for c in r.calls] == [["kdotool", "getactivewindow"]])
+
+    # Unknown placement: ValueError before any probe or exec (map contract
+    # break, same class as move_window's out-of-range desktop).
+    r, seen = geom_runner()
+    f = FakeFinder(ALL)
+    msg = raises_msg(ValueError, ex.run, Cmd("geometry", "banana"), None,
+                     runner=r, finder=f, focus=focus)
+    check("geometry target 'banana' rejected with the closed-set contract, "
+          "no probe, no exec", msg is not None and "left-third" in msg
+          and seen == [] and f.queries == [])
+
+    # An unparseable size line is a raise, never a placement on a guess.
+    r, seen = geom_runner(window=b"Window {x}\n  Position: 1,2\n")
+    msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"), None,
+                     runner=r, finder=FakeFinder(ALL), focus=focus)
+    check("unparseable getwindowgeometry output raises before the screen "
+          "read (center needs the size)",
+          msg is not None and "getwindowgeometry" in msg and len(seen) == 1)
+
+    # kscreen-doctor colorizes EVEN when piped (guest-proven 2026-12-10,
+    # both stacks): the SGR codes must be stripped before the parse.
+    colored = (b"\x1b[01;32mOutput:\x1b[0;0m 1 Virtual-1\n\t"
+               b"\x1b[01;32menabled\x1b[0;0m\n\t"
+               b"\x1b[01;32mGeometry:\x1b[0;0m 0,0 1920x1080\n")
+    r, seen = geom_runner(screen=colored)
+    ex.run(Cmd("geometry", "left-third"), None, runner=r,
+           finder=FakeFinder(ALL), focus=focus)
+    check("piped kscreen-doctor color codes are stripped before parsing",
+          seen == [["kdotool", "getwindowgeometry", WID],
+                   ["kscreen-doctor", "-o"],
+                   ["kdotool", "windowsize", WID, "640", "1080"],
+                   ["kdotool", "windowmove", WID, "0", "0"]])
+
+    # Screen rect refusals: kscreen-doctor answering zero or two enabled
+    # outputs must name the single-output invariant, never pick one.
+    two = (b"Output: 1 DP-1\n\tenabled\n\tGeometry: 0,0 1920x1080\n"
+           b"Output: 2 DP-2\n\tenabled\n\tGeometry: 1920,0 2560x1440\n")
+    r, seen = geom_runner(screen=two)
+    msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "left-third"),
+                     None, runner=r, finder=FakeFinder(ALL), focus=focus)
+    check("two enabled outputs -> RuntimeError naming 2, nothing written",
+          msg is not None and "2 enabled outputs" in msg
+          and seen == [["kdotool", "getwindowgeometry", WID],
+                       ["kscreen-doctor", "-o"]])
+    zero = b"Output: 1 DP-1\n\tdisabled\n\tGeometry: 0,0 1920x1080\n"
+    r, seen = geom_runner(screen=zero)
+    msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "left-third"),
+                     None, runner=r, finder=FakeFinder(ALL), focus=focus)
+    check("zero enabled outputs -> RuntimeError naming 0",
+          msg is not None and "0 enabled outputs" in msg)
+
+    # Missing tools name the dnf package before the id read; the finder
+    # order is kdotool then kscreen-doctor.
+    asked: list[str] = []
+    f = FakeFinder(("xdotool", "qdbus-qt6"))
+    r, seen = geom_runner()
+    msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"), None,
+                     runner=r, finder=f,
+                     focus=lambda: asked.append("f") or WID)
+    check("missing kdotool -> RuntimeError naming dnf, focus untouched",
+          msg is not None and "dnf install kdotool" in msg and asked == []
+          and f.queries == ["kdotool"])
+    f = FakeFinder(ALL[:5])  # every tool except kscreen-doctor
+    r, seen = geom_runner()
+    msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"), None,
+                     runner=r, finder=f, focus=focus)
+    check("missing kscreen-doctor -> RuntimeError naming libkscreen before "
+          "any exec", msg is not None and "dnf install libkscreen" in msg
+          and seen == [] and f.queries == ["kdotool", "kscreen-doctor"])
+
+    # A nonzero window op is the house failure: tool, target, code, stderr.
+    r, seen = geom_runner(write_rc=1,
+                          write_err=b"ERROR: window vanished\n")
+    msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "left-third"),
+                     None, runner=r, finder=FakeFinder(ALL), focus=focus)
+    check("nonzero windowsize raises naming kdotool, the target, the code "
+          "and the stderr",
+          msg is not None and "kdotool" in msg and "'left-third'" in msg
+          and "exited 1" in msg and "window vanished" in msg
+          and seen == [["kdotool", "getwindowgeometry", WID],
+                       ["kscreen-doctor", "-o"],
+                       ["kdotool", "windowsize", WID, "640", "1080"]])
+
+    check("geometry ok with kdotool + kscreen-doctor present",
+          ex.available("geometry", finder=FakeFinder(ALL)) == (True, ""))
+    ok, why = ex.available("geometry", finder=FakeFinder(("kdotool",)))
+    check("available(geometry) false without kscreen-doctor, why names "
+          "libkscreen", not ok and "kscreen-doctor" in why and "libkscreen"
+          in why)
+    ok, why = ex.available("geometry", finder=FakeFinder(()))
+    check("available(geometry) names the first missing tool",
+          not ok and "kdotool" in why)
+    check("geometry availability probes kdotool then kscreen-doctor",
+          _queries_after(ex.available, "geometry")
+          == ["kdotool", "kscreen-doctor"])
+
+
+# --- 14. the kwin_wayland-only stack gate (`restore`, VS-16) --------------------
+
+def t_wayland_only_gate():
+    def kde_argv(target):
+        r = FakeRunner()
+        ex.run(Cmd("kde", target), None, runner=r, finder=FakeFinder(ALL))
+        return [c[0] for c in r.calls]
+
+    want = ["qdbus-qt6", "org.kde.kglobalaccel", "/component/kwin",
+            "org.kde.kglobalaccel.Component.invokeShortcut", "Window Restore"]
+    # Gate open (the unwired default): the phrase fires the action the
+    # wayland guest registers (Meta+Backspace's internal name).
+    check("restore fires invokeShortcut kwin/Window Restore with the gate "
+          "open", kde_argv("kwin/Window Restore") == [want])
+
+    ex.set_wayland_only_allowed(False)
+    try:
+        r = FakeRunner()
+        msg = raises_msg(RuntimeError, ex.run, Cmd("kde",
+                                                   "kwin/Window Restore"),
+                         None, runner=r, finder=FakeFinder(ALL))
+        check("gate closed: RuntimeError naming the wayland-only action, "
+              "nothing exec'd",
+              msg is not None and "kwin_wayland-only" in msg
+              and "Window Restore" in msg and r.calls == [])
+        # The gate is per-target: every other kde row is untouched —
+        # including the maximize toggle that X11 users fall back to.
+        check("gate closed: kwin/Window Maximize still fires",
+              kde_argv("kwin/Window Maximize") == [want[:-1]
+                                                   + ["Window Maximize"]])
+        check("gate closed: a different component still fires",
+              kde_argv("ksmserver/Lock Session") == [[
+                  "qdbus-qt6", "org.kde.kglobalaccel",
+                  "/component/ksmserver",
+                  "org.kde.kglobalaccel.Component.invokeShortcut",
+                  "Lock Session"]])
+    finally:
+        ex.set_wayland_only_allowed(True)
+    check("gate reopens (daemon default)", ex.get_wayland_only_allowed()
+          and kde_argv("kwin/Window Restore") == [want])
+
+
 for test in (t_keys, t_launch, t_overrides, t_kde_fallback, t_failures,
              t_unknown_action, t_available, t_import_purity, t_backends,
-             t_move_window, t_atspi_open_policy, t_tab_qualified_flag):
+             t_move_window, t_atspi_open_policy, t_tab_qualified_flag,
+             t_geometry, t_wayland_only_gate):
     print(f"--- {test.__name__}")
     test()
 

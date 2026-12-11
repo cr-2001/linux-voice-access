@@ -2215,6 +2215,13 @@ def run(args) -> int:
     # same startup XDG_SESSION_TYPE read as the clipboard_tool decision above.
     executors.set_overlay_allowed(
         (session_type or "").strip().lower() == "wayland")
+    # VS-16 stack gate (same rule, same read): KWin's "Window Restore"
+    # action is kwin_wayland-only — the [kwin] section carries it on the
+    # wayland guest and not at all on the x11 guest, where the live
+    # invokeShortcut is a silent exit-0 no-op. On X11 the `restore` phrase
+    # must name the refusal, never fire a shortcut KWin does not know.
+    executors.set_wayland_only_allowed(
+        (session_type or "").strip().lower() == "wayland")
     try:
         atspi_hub.ensure_enabled()
     except Exception as e:  # the hub guards this itself; belt-and-braces

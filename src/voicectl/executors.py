@@ -1,6 +1,7 @@
-"""executors.py — the `keys`, `kde`, `launch`, `atspi` and `move_window`
-executors (DESIGN.md pipeline 7): turn a routed command into one argv-only
-subprocess call, or into one action on the accessibility bus.
+"""executors.py — the `keys`, `kde`, `launch`, `atspi`, `move_window` and
+`geometry` executors (DESIGN.md pipeline 7): turn a routed command into one
+argv-only subprocess call (`geometry` into a fixed chain of them, and the
+`atspi` lane into one bus action).
 
 Zero privilege, no shell (AGENTS.md #4): every action maps to a fixed argv
 list built per the command-map contract — `keys` is xdotool or the uinput
@@ -41,6 +42,7 @@ tests/test_executors.py prove exact argv without an X session.
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -55,9 +57,9 @@ from .text import chord_for_app
 # is broken — fail loudly at the timeout rather than wedge the daemon.
 _RUN_TIMEOUT_S = 10.0
 
-# The five executors of the command-map contract; grammar.py validates
+# The six executors of the command-map contract; grammar.py validates
 # against this set, run() re-checks as belt-and-braces.
-ACTIONS = ("keys", "kde", "launch", "atspi", "move_window")
+ACTIONS = ("keys", "kde", "launch", "atspi", "move_window", "geometry")
 
 # Named activation (VS-24) talks to the accessibility bus through the
 # daemon's one AtspiHub — a module singleton set once at startup, because
@@ -120,7 +122,8 @@ _KGA_IFACE_METHOD = "org.kde.kglobalaccel.Component.invokeShortcut"
 # Fedora package per binary, so every failure message names what to install.
 _PACKAGES = {"xdotool": "xdotool", "qdbus-qt6": "qdbus-qt6",
              "qdbus6": "qdbus-qt6", "qdbus": "qdbus-qt5",
-             "systemd-run": "systemd", "kdotool": "kdotool"}
+             "systemd-run": "systemd", "kdotool": "kdotool",
+             "kscreen-doctor": "libkscreen"}
 
 
 def _missing(binary: str) -> str:
@@ -171,12 +174,13 @@ def _desktop_number(target: str) -> int:
 
 
 def active_window_id(runner=subprocess.run) -> str | None:
-    """The window a `move_window` command acts on: the active window's id
-    in kdotool's own id space, read with `kdotool getactivewindow` — one
-    argv-only subprocess through the same runner seam as the actions, no X
-    connection and no new dependency. A nonzero exit — no active window, or
-    no KWin to ask — is None, and run() turns that into the loud raise the
-    router contract demands (consumed utterance, never a paste fallback)."""
+    """The window a `move_window` or `geometry` command acts on: the active
+    window's id in kdotool's own id space, read with `kdotool
+    getactivewindow` — one argv-only subprocess through the same runner seam
+    as the actions, no X connection and no new dependency. A nonzero exit —
+    no active window, or no KWin to ask — is None, and run() turns that
+    into the loud raise the router contract demands (consumed utterance,
+    never a paste fallback)."""
     try:
         proc = runner(["kdotool", "getactivewindow"], timeout=_RUN_TIMEOUT_S,
                       capture_output=True)
@@ -186,6 +190,165 @@ def active_window_id(runner=subprocess.run) -> str | None:
         return None
     first = (proc.stdout or b"").decode("utf-8", "replace").split("\n", 1)[0]
     return first.strip() or None
+
+
+# --- the geometry lane (VS-16) -------------------------------------------------
+
+# Halves, corners, maximize and window-to-next-screen ride KWin's own
+# actions through the `kde` lane. The thirds/two-thirds bands and center
+# have no native action on either stack (live 2026-12-10, both VM guests),
+# so `geometry` computes the rect itself: reads the window size and the one
+# enabled output's rect, does the arithmetic, applies it with kdotool's
+# window ops. The screen rect comes from `kscreen-doctor -o` — both stacks
+# answer the same "Geometry: x,y WxH" line; kdotool v0.2.3 has no
+# getdisplaygeometry (guest-proven: "Unknown command") and an id-less lane
+# must never inherit xdotool. The target grammar is this closed set:
+# "<side>-third", "<side>-two-thirds", "center". Bands span the full axis
+# perpendicular to their edge and pin the far border to the screen edge,
+# so a rounding remainder never leaves a gap.
+_GEOMETRY_TARGETS = ("left-third", "left-two-thirds",
+                     "right-third", "right-two-thirds",
+                     "top-third", "top-two-thirds",
+                     "bottom-third", "bottom-two-thirds",
+                     "center")
+
+# kdotool prints "Window {id}" + Position + "Geometry: WxH"; kscreen-doctor
+# prints one block per output with "\tGeometry: x,y WxH". The two Geometry
+# lines differ by that origin pair, which is the whole regex difference.
+_WINDOW_GEOMETRY = re.compile(r"^[^\S\n]*Geometry: (\d+)x(\d+)$", re.M)
+_SCREEN_GEOMETRY = re.compile(
+    r"^[^\S\n]*Geometry: (-?\d+),(-?\d+) (\d+)x(\d+)$", re.M)
+# kscreen-doctor wraps its key words in SGR color codes even when stdout
+# is a pipe (guest-proven 2026-12-10, both stacks), so every structural
+# anchor of the parse would sit behind an escape — strip first.
+_ANSI_SGR = re.compile(r"\x1b\[[0-9;]*m")
+
+# Stack gate (mirrors the overlay gate below, AGENTS.md #7): KWin's
+# "Window Restore" action is kwin_wayland-only. [kwin] carries it on the
+# wayland guest (Meta+Backspace) and not at all on the x11 guest, and a
+# live invokeShortcut on kwin_x11 left a maximized AND a quick-tiled
+# window exactly where they were — exit 0, no effect: kglobalacceld drops
+# unknown names SILENTLY, the VS-31 class of trap. So the `restore` map
+# row must name the refusal on X11, never no-op; "Window Maximize" is a
+# toggle on both stacks (guest-proven), so the X11 speaker has that word.
+# The daemon wires the gate from the same XDG_SESSION_TYPE read as the
+# overlay gate; True is the unwired-process default, like the overlay's.
+_WAYLAND_ONLY_KDE = frozenset({"kwin/Window Restore"})
+_WAYLAND_ONLY_ALLOWED = True
+
+
+def set_wayland_only_allowed(allowed: bool) -> None:
+    """Install the stack gate for map rows whose KDE action exists only on
+    kwin_wayland: False makes those phrases raise the named refusal
+    instead of firing a shortcut the compositor does not know."""
+    global _WAYLAND_ONLY_ALLOWED
+    _WAYLAND_ONLY_ALLOWED = bool(allowed)
+
+
+def get_wayland_only_allowed() -> bool:
+    """The gate in force."""
+    return _WAYLAND_ONLY_ALLOWED
+
+
+def _tool_line(runner, argv, target: str) -> str:
+    """One read of the geometry chain: run argv, require exit 0, return
+    stdout. The message is the tail's house wording (tool, target, code,
+    quoted stderr) so a mid-chain failure reads like every other executor
+    failure in the journal."""
+    try:
+        proc = runner(argv, timeout=_RUN_TIMEOUT_S, capture_output=True)
+    except FileNotFoundError:
+        raise RuntimeError(_missing(argv[0])) from None
+    if proc.returncode != 0:
+        detail = (proc.stderr or b"").decode("utf-8", "replace").strip()
+        raise RuntimeError(f"{argv[0]} {target!r} exited {proc.returncode}"
+                           + (f": {detail[:200]}" if detail else ""))
+    return (proc.stdout or b"").decode("utf-8", "replace")
+
+
+def _window_size(out: str) -> tuple[int, int]:
+    """Current (width, height) from kdotool getwindowgeometry output."""
+    m = _WINDOW_GEOMETRY.search(out)
+    if not m:
+        raise RuntimeError("kdotool getwindowgeometry answered no "
+                           f"\"Geometry: WxH\" line: {out[:200]!r}")
+    return int(m.group(1)), int(m.group(2))
+
+
+def _screen_rect(out: str) -> tuple[int, int, int, int]:
+    """(x, y, width, height) of the one ENABLED output kscreen-doctor -o
+    reports. An output block counts when it carries the lone `enabled`
+    line; zero or several enabled geometries raise — which screen the
+    speaker means is not a thing to guess (moving a window between
+    outputs is the separate VS-76 lane, not this arithmetic)."""
+    rects: list[tuple[int, int, int, int]] = []
+    stripped = _ANSI_SGR.sub("", out)
+    for block in re.split(r"(?m)^Output:", "\n" + stripped)[1:]:
+        if not re.search(r"(?m)^[^\S\n]*enabled$", block):
+            continue
+        m = _SCREEN_GEOMETRY.search(block)
+        if m:
+            rects.append((int(m.group(1)), int(m.group(2)),
+                          int(m.group(3)), int(m.group(4))))
+    if len(rects) != 1:
+        raise RuntimeError("the geometry verbs place against one screen — "
+                           f"kscreen-doctor -o reported {len(rects)} enabled "
+                           "outputs")
+    return rects[0]
+
+
+def _placement_rect(target: str, screen: tuple[int, int, int, int],
+                    size: tuple[int, int]) -> tuple[int, int, int, int]:
+    """(x, y, w, h) for one geometry target: the band of the screen rect
+    the target names, or the window's own size centered in it. The
+    placement's coordinate space is the output's own origin, so the
+    arithmetic holds even if a single output starts at an offset."""
+    ox, oy, w_screen, h_screen = screen
+    if target == "center":
+        w, h = size
+        return (ox + (w_screen - w) // 2, oy + (h_screen - h) // 2, w, h)
+    side, fraction = target.split("-", 1)
+    num = 2 if fraction == "two-thirds" else 1
+    if side in ("left", "right"):
+        band = w_screen * num // 3
+        x = ox if side == "left" else ox + w_screen - band
+        return x, oy, band, h_screen
+    band = h_screen * num // 3
+    y = oy if side == "top" else oy + h_screen - band
+    return ox, y, w_screen, band
+
+
+def _run_geometry(target: str, runner, finder, focus) -> None:
+    """`geometry` (VS-16): place the active window as a thirds/two-thirds
+    band or centered. Fixed read-then-write order, all through the one
+    runner seam: the id (the VS-31 rule — kdotool's internalId; a foreign
+    id is a silent no-op, so the id must come from kdotool or the wired
+    focus seam), the window size, the one screen rect, then windowsize +
+    windowmove. center keeps the window's size — move only, never a
+    resize: rounding the user's own window is not what "center" said."""
+    if target not in _GEOMETRY_TARGETS:
+        raise ValueError(
+            f"geometry target {target!r} must be one of "
+            f"{', '.join(_GEOMETRY_TARGETS)} — map validation should have "
+            "rejected it")
+    if not finder("kdotool"):
+        raise RuntimeError(_missing("kdotool"))
+    if not finder("kscreen-doctor"):
+        raise RuntimeError(_missing("kscreen-doctor"))
+    window_id = focus() if focus is not None else active_window_id(runner)
+    if not window_id:
+        raise RuntimeError("no active window to place — kdotool "
+                           "getactivewindow answered nothing")
+    size = _window_size(_tool_line(runner, ["kdotool", "getwindowgeometry",
+                                            window_id], target))
+    screen = _screen_rect(_tool_line(runner, ["kscreen-doctor", "-o"],
+                                     target))
+    x, y, w, h = _placement_rect(target, screen, size)
+    if target != "center":
+        _tool_line(runner, ["kdotool", "windowsize", window_id,
+                            str(w), str(h)], target)
+    _tool_line(runner, ["kdotool", "windowmove", window_id,
+                        str(x), str(y)], target)
 
 
 def available(action: str, finder=shutil.which, *,
@@ -219,6 +382,16 @@ def available(action: str, finder=shutil.which, *,
         # The one tool of this lane is kdotool: it resolves the active
         # window AND applies the desktop, over KWin scripting.
         return (True, "") if finder("kdotool") else (False, _missing("kdotool"))
+    if action == "geometry":
+        # The VS-16 arithmetic lane needs both of its tools: kdotool for
+        # the window ops, kscreen-doctor for the one screen rect the
+        # placement is computed against (kdotool v0.2.3 has no
+        # getdisplaygeometry — guest-proven).
+        if not finder("kdotool"):
+            return False, _missing("kdotool")
+        if not finder("kscreen-doctor"):
+            return False, _missing("kscreen-doctor")
+        return True, ""
     if action == "atspi":
         # The wired hub answers (it can, it tried); with none, the module's
         # own probe says whether this interpreter could. `hub=` is the test
@@ -258,10 +431,11 @@ def run(cmd, app_class: str | None,
     to say back to the owner, so the router's loud-and-consumed rule covers
     this lane for free.
 
-    focus belongs to `move_window` (VS-31): a callable answering the
-    active window's kdotool id (or None when nothing is active) — the test
-    seam and daemon override. With it absent the id is read live with
-    `kdotool getactivewindow` through `runner` (see active_window_id)."""
+    focus belongs to `move_window` and `geometry` (VS-31, VS-16): a
+    callable answering the active window's kdotool id (or None when nothing
+    is active) — the test seam and daemon override. With it absent the id
+    is read live with `kdotool getactivewindow` through `runner` (see
+    active_window_id)."""
     action = cmd.action
     if action not in ACTIONS:
         raise ValueError(f"unknown action {action!r} (known: {', '.join(ACTIONS)})")
@@ -271,6 +445,11 @@ def run(cmd, app_class: str | None,
     if action == "atspi":
         _run_atspi(hub if hub is not None else _HUB, target, app_class, arg,
                    trace, keyboard=keyboard)
+        return
+    if action == "geometry":
+        # VS-16: a fixed chain of reads and writes, not one argv — see
+        # _run_geometry. Every step through the same runner/finder seams.
+        _run_geometry(target, runner, finder, focus)
         return
     if action == "keys" and backend == "uinput":
         # The per-app override resolved above applies identically on both
@@ -299,6 +478,12 @@ def run(cmd, app_class: str | None,
                 f"kde target {target!r} must be '<component>/<shortcut "
                 "name>', e.g. 'kwin/Overview' — map validation should have "
                 "rejected it")
+        if target in _WAYLAND_ONLY_KDE and not _WAYLAND_ONLY_ALLOWED:
+            raise RuntimeError(
+                f"{shortcut!r} is a kwin_wayland-only action (guest-proven "
+                "2026-12-10: kwin_x11 does not register it, and KWin drops "
+                "unknown shortcut names silently) — on X11, 'maximize' "
+                "toggles a maximized window back")
         argv = [tool, _KGA_SERVICE, f"/component/{component}",
                 _KGA_IFACE_METHOD, shortcut]
     elif action == "move_window":

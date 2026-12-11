@@ -31,7 +31,7 @@ Proven:
      paste-only day the daemon has today),
   7. resolve_target: per-WM_CLASS-class override, case-insensitive both
      ways, unknown/missing class -> the default target,
-  8. the shipped grammar/commands.toml loads clean (54 commands, 70 phrases)
+  8. the shipped grammar/commands.toml loads clean (77 commands, 97 phrases)
      and its load log line is path + sha256 + count with no phrase contents
      (provenance).
 """
@@ -373,15 +373,15 @@ def t_shipped_map():
     with contextlib.redirect_stderr(buf):
         cm = grammar.load_map(SHIPPED_MAP)
     log = buf.getvalue()
-    check("shipped map loads clean", len(cm.commands) == 57)
-    check("shipped map carries 74 matchable phrases",
-          len(cm.phrases()) == 74)
+    check("shipped map loads clean", len(cm.commands) == 77)
+    check("shipped map carries 97 matchable phrases",
+          len(cm.phrases()) == 97)
     check("shipped actions all known",
           all(c.action in grammar.ACTIONS for c in cm.commands))
     check("shipped targets all non-empty",
           all(c.target.strip() for c in cm.commands))
     check("shipped phrases (say + also) unique",
-          len(set(cm.phrases())) == len(cm.phrases()) == 74)
+          len(set(cm.phrases())) == len(cm.phrases()) == 97)
     # The HS-77.5 one-word page aliases are gone (owner ruling 2026-11-25):
     # "up"/"down" are the arrow entries now, so a rescued word is a cursor
     # move and the page commands page only when said in full.
@@ -419,12 +419,52 @@ def t_shipped_map():
     check("the media toggle is still the consumer keysym",
           cm.match("pause").action == "keys"
           and cm.match("play").target == "XF86AudioPlay")
+    # VS-16: the geometry verbs. Native rows name the internal action the
+    # guests' [kwin] section carries (verified 2026-12-10, both stacks);
+    # the arithmetic rows carry the closed placement-target grammar; the
+    # snap-up/snap-down and move-window-to-screen sayings are ALIASES.
+    check("the snap halves and corners name the quick-tile actions",
+          all(cm.match(p).action == "kde"
+              and cm.match(p).target == f"kwin/Window Quick Tile {act}"
+              for p, act in (("snap left", "Left"), ("snap right", "Right"),
+                             ("snap top", "Top"), ("snap bottom", "Bottom"),
+                             ("snap top left", "Top Left"),
+                             ("snap top right", "Top Right"),
+                             ("snap bottom left", "Bottom Left"),
+                             ("snap bottom right", "Bottom Right"))))
+    check("snap up/snap down are aliases of the vertical halves",
+          cm.match("snap up") is cm.match("snap top")
+          and cm.match("snap down") is cm.match("snap bottom")
+          and not {"snap up", "snap down"} & {c.say for c in cm.commands})
+    check("thirds ride the arithmetic lane with closed-set targets",
+          all(cm.match(p).action == "geometry"
+              and cm.match(p).target == t
+              for p, t in (("snap left third", "left-third"),
+                           ("snap left two thirds", "left-two-thirds"),
+                           ("snap right third", "right-third"),
+                           ("snap right two thirds", "right-two-thirds"),
+                           ("snap top third", "top-third"),
+                           ("snap top two thirds", "top-two-thirds"),
+                           ("snap bottom third", "bottom-third"),
+                           ("snap bottom two thirds", "bottom-two-thirds"),
+                           ("center", "center"))))
+    check("maximize/restore/minimize name the guest-verified actions",
+          cm.match("maximize").target == "kwin/Window Maximize"
+          and cm.match("restore").target == "kwin/Window Restore"
+          and cm.match("minimize").action == "kde"
+          and cm.match("minimize").target == "kwin/Window Minimize")
+    check("minimize this is an alias of minimize, not an entry",
+          cm.match("minimize this") is cm.match("minimize")
+          and "minimize this" not in {c.say for c in cm.commands})
+    check("the moved-off screen verbs are absent from the map",
+          cm.match("window to next screen") is None
+          and cm.match("window to previous screen") is None)
     sums = (SHIPPED_MAP.parent / "SHA256SUMS").read_text(encoding="utf-8")
     check("SHA256SUMS holds the live hash",
           sums.split() == [cm.sha256, "commands.toml"])
     check("log line has path + sha256 + count",
           str(SHIPPED_MAP.name) in log and cm.sha256 in log
-          and "57 commands" in log)
+          and "77 commands" in log)
     lowered = log.lower()
     check("log line carries no phrases/targets",
           all(word not in lowered
