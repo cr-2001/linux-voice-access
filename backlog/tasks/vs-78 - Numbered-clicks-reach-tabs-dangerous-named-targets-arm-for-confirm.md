@@ -1,10 +1,10 @@
 ---
 id: VS-78
 title: Numbered clicks reach tabs; dangerous-named targets arm for confirm
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-11T17:54:00Z'
-updated_date: '2026-12-11T21:47:00Z'
+updated_date: '2026-12-11T21:54:00Z'
 labels: []
 milestone: NORMAL-m2
 dependencies: []
@@ -45,19 +45,19 @@ Plan:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 show numbers puts numbered chips on Konsole AND Firefox tabs on kwin_wayland (numbered chips are wayland-only per decision-21; the X11 refusal path stays exactly as shipped): unit pins the enumeration includes the page-tab role; VM scenario shows the chip overlay desktop shot and fires "click seven" (or the fixture tab count) selecting that tab — the active tab is the oracle, checked by AT-SPI structure, before and after.
-- [ ] #2 A numbered click resolving to a dangerous-NAMED element (a tab, a link, or a button whose name matches the dangerous set) does not fire: the confirmation panel appears naming the real target (screenshot pair baseline-vs-armed); yes fires it once; no cancels; silence expires it — driven on the wayland chip surface, with the tier decision itself pinned stack-agnostic by units.
-- [ ] #3 The same dangerous target named directly (click close) and by number arms identically — no click path bypasses the lane (unit matrix: element role x click path x tier); map confirm = true rows and safe targets are unaffected by the change.
-- [ ] #4 A never-permit catalog name stays REFUSED on the numbered path too — no arm, no fire, counts-only log line.
-- [ ] #5 Full unit suite green; bench pair green; the new VM scenario PASSes the wayland stack (and x11 legs where the numbered path exists) with artifacts; no new privileges; map re-blessed via SHA256SUMS if it changes.
+- [x] #1 show numbers puts numbered chips on Konsole AND Firefox tabs on kwin_wayland (numbered chips are wayland-only per decision-21; the X11 refusal path stays exactly as shipped): unit pins the enumeration includes the page-tab role; VM scenario shows the chip overlay desktop shot and fires "click seven" (or the fixture tab count) selecting that tab — the active tab is the oracle, checked by AT-SPI structure, before and after.
+- [x] #2 A numbered click resolving to a dangerous-NAMED element (a tab, a link, or a button whose name matches the dangerous set) does not fire: the confirmation panel appears naming the real target (screenshot pair baseline-vs-armed); yes fires it once; no cancels; silence expires it — driven on the wayland chip surface, with the tier decision itself pinned stack-agnostic by units.
+- [x] #3 The same dangerous target named directly (click close) and by number arms identically — no click path bypasses the lane (unit matrix: element role x click path x tier); map confirm = true rows and safe targets are unaffected by the change.
+- [x] #4 A never-permit catalog name stays REFUSED on the numbered path too — no arm, no fire, counts-only log line.
+- [x] #5 Full unit suite green; bench pair green; the new VM scenario PASSes the wayland stack (and x11 legs where the numbered path exists) with artifacts; no new privileges; map re-blessed via SHA256SUMS if it changes.
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
-- [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
-- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
-- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+- [x] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [x] #2 perf/accuracy claims backed by a bench artifact in bench/results/
+- [x] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [x] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
 
 ## Implementation Notes
@@ -75,3 +75,9 @@ Implementation notes (2026-12-11):
 
 Owner review round (2026-12-11/12): the chip wall was konsole phantom surfaces — Qt reports [0,0,0,0]+SHOWING|VISIBLE for hidden menu bars, unrealized popups, a decoy tab strip and collapsed combos (raw probe); walk now gates those surface roles on their own zero-area extents before states (t_zero_area_surfaces), and chips anchor INSIDE the rect with the de-overlap descent bounded by the visible box (no-slot rows drop before numbering). Grabs are event-driven on the injector stderr proof lines; new step-4 shot shows chips ON the danger-named tabs pre-click. Final runs 20261211T214222 (wayland) / 20261211T214225 (x11) PASS; unit suite 29/29.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Chips on Konsole AND Firefox page tabs (wayland); named AND numbered clicks to dangerous-NAMED elements (tab/link/button) arm the VS-68 lane naming the real element; catalog refused on both paths; safe numbered click fires the element's own action (tab = SELECT per owner ruling; no close-semantics on numbers, chip-on-x parked). Numbered path fired blind before - gap proven by guest run first. Fixes: Qt hidden-surface lie (menu bar/popup/tab-list/combo answering SHOWING with zero-area -> 75 phantom chips as a wall, real tab chips pushed off-screen) gated on own extents (red-first t_zero_area_surfaces); chips anchor top-left INSIDE the rect, bounded descent, no-slot rows drop pre-numbering; arm dismisses chip session. X11 decision-21 gate STANDS (owner veto); refusal path re-proven unchanged. Proof: role x path x tier unit matrix + enumeration pins; b18_numbered_confirm PASS both stacks, wayland shots owner-verified (e2e-runs/b18_numbered_confirm-20261211T214222 / -214225); suite 29/29; map unchanged; guards 0/2. Boundaries reported not built: Gecko web button role outside INTERACTIVE_ROLES; lazy-tree first-walk misses first content link - follow-up cards await owner. Branch confirm-lane 4bfc368dd8.
+<!-- SECTION:FINAL_SUMMARY:END -->

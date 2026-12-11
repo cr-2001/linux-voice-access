@@ -1,10 +1,10 @@
 ---
 id: VS-15
 title: Close the active window by voice (behind the confirmation lane)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-11T18:11:00Z'
+updated_date: '2026-12-11T21:54:00Z'
 labels:
   - from-HS-163
 milestone: m-3
@@ -22,10 +22,10 @@ As the admin, I want `close` for the active window by voice. Owner rulings: 2026
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
-- [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
-- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
-- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+- [x] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [x] #2 perf/accuracy claims backed by a bench artifact in bench/results/
+- [x] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [x] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
 
 ## Implementation Notes
@@ -39,3 +39,9 @@ As the admin, I want `close` for the active window by voice. Owner rulings: 2026
 - src seam (1 line): arm_command's log_line now carries the resolved target -> `ARMED command 'close window' -> kde kwin/Window Close`, so ARMED and FIRED log the same action identity.
 - Scenario b16_close_window (both stacks PASS): fixture = dedicated `konsole --nofork` renamed via org.kde.konsole.Session.setTitle(1, "VS15CLOSE") — guest has NO xterm and konsole has NO --caption (measured: "konsole: Unknown option 'caption'"); presence read two independent ways (KWin list via probes.windows + `ps -p <pid>`; window pid == konsole pid asserted per leg); per-leg konsole teardown uses pkill BY NAME (-f self-kills the ssh shell, playbook). Legs: panel baseline-vs-armed changed-band proof (wayland 1273x320 / x11 720x186 px in the panel band), yes -> ARMED+FIRED window GONE both oracles + after-shot, no -> CANCELLED present, silence -> EXPIRED present, confirm=off -> no event, closes first contact. Artifacts: /project/voicectl-vm/e2e-runs/b16_close_window-20261211T180708 (wayland), -20261211T180859 (x11). DESIGN.md changelog entry added.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+close window (2 aliases) -> kde kwin/Window Close, confirm = true: arms the VS-68 lane, yes/phrase/gesture fires after revalidation, no/silence cancel, confirm=off direct-fires. Close action read off both guests and live-invoked on each stack before shipping. Proof: t_shipped_map + t_shipped_close_row_lane on audited bytes; b16_close_window PASS both stacks (panel grabs, window list + ps oracles; e2e-runs/b16_close_window-20261211T180708 / -180859); suite 29/29; vocab 100/100; guards 0/2. No perf claims (DoD2 vacuous); tier governed by decision-23. Branch confirm-lane 591275d1e3; host drill pending owner pull.
+<!-- SECTION:FINAL_SUMMARY:END -->
