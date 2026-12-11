@@ -36,12 +36,21 @@ write_files:
       # resolves to the WAYLAND session — autologin proved it 2026-11-29.
       Session=plasmax11.desktop
   # A locked or blanked desktop defeats an unattended test harness.
+  # (VS-77 moved the full idle/quiet policy — DPMS, suspend, Night Color,
+  # session restore, sounds, indexer, crash popups — into
+  # vm/provision/apply-policy.sh, run from runcmd below; Autolock/Timeout are
+  # the real idle-lock switch — the daemon lives inside ksmserver/kwin, so
+  # Autostart alone never stopped the 5-minute auto-lock.)
   - path: /home/tester/.config/kscreenlockerrc
     owner: tester:tester
     permissions: "0644"
     content: |
       [Daemon]
       Autostart=false
+      Autolock=false
+      Timeout=0
+      LockOnResume=false
+      LockOnStart=false
   # VS-70: no KDE Wallet, so the kwalletd "create wallet" modal can never
   # spawn and steal keyboard focus (while it is up, every windowactivate
   # is a silent no-op — b13 wayland 2026-12-08). Enabled=false is the
@@ -116,6 +125,15 @@ runcmd:
     # cloud-init write_files creates parent dirs root-owned; an unchowned
     # home bricks the tester account (seen 2026-11-29: mkdir Permission denied).
     chown -R tester:tester /home/tester
+    # VS-77: idle/quiet policy (no DPMS/locker/suspend, quiet session, ssh
+    # keepalive) — the script rides on this seed ISO (vm.sh cmd_seed), the same
+    # one `vm.sh provision` pipes later. Install it so clones ship a copy, then
+    # run it as tester (its system part uses sudo -n: wheel NOPASSWD).
+    mkdir -p /usr/local/lib/voicectl
+    SEED_SCRIPT=$(find /var/lib/cloud/seed -name apply-policy.sh | head -1)
+    [ -n "$SEED_SCRIPT" ] || { echo "VS77-POLICY-MISSING from seed"; exit 1; }
+    install -m 0755 "$SEED_SCRIPT" /usr/local/lib/voicectl/apply-policy.sh
+    su tester -c 'bash /usr/local/lib/voicectl/apply-policy.sh'
     dnf clean all
     # Build success marker = provenance record; poweroff fires only when it exists.
     rpm -q kwin kwin-x11 plasma-workspace plasma-workspace-x11 plasma-desktop \

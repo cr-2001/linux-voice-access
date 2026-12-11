@@ -932,3 +932,17 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   still names the old size-then-move order — that file is sha256-audited, so
   re-word it together with `sha256sum commands.toml > SHA256SUMS` the next
   time the map changes.
+- 2026-12-11: VS-77 — the idle/quiet policy is baked into the golden guest, not a
+  runtime step (docs/VM-PLAYBOOK.md "Idle & quiet policy"): the golden now boots
+  incapable of DPMS blank, idle auto-lock, or suspend, with the update stack,
+  crash popups, baloo, session restore, Night Color, and notification sounds off
+  and sshd keepalive set — every key measured on this image (the auto-lock lever
+  is kscreenlockerrc [Daemon] Autolock/Timeout, NOT the old Autostart knob; the
+  powermanagementprofilesrc DPMS timers have no reader here at all). Single source
+  vm/provision/apply-policy.sh: run by the build recipe, by `vm.sh up` at a fresh
+  clone's first boot, by `vm.sh provision <stack>`, and by `sync_repo` each
+  scenario; the runtime triple inhibit stays as belt-and-braces only. Snapshots
+  older than the bake (clean/e2e-ready/apps-20261130) still freeze a live locker
+  and land locked on revert — take `vs77-off`-class snapshots from the baked
+  golden instead (fresh boot + savevm/restore + 10 min idle probe outputs in
+  /project/voicectl-vm/e2e-runs/vs77-20261211T003354/).

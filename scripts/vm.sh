@@ -115,14 +115,20 @@ cmd_seed() {
   mkdir -p "$VM_DIR/seed"
   sed "s|__SSH_PUBKEY__|$(cat "$(make_key).pub")|" "$REPO/vm/cloud-init/user-data.tmpl" > "$VM_DIR/seed/user-data"
   cp "$REPO/vm/cloud-init/meta-data" "$VM_DIR/seed/meta-data"
+  # VS-77: the NoCloud volume also carries the in-guest policy script; cloud-init
+  # mirrors the seed into /var/lib/cloud/seed/, and the build runcmd installs it
+  # into /usr/local/lib/voicectl/ and runs it, so golden AND every clone ship it.
+  cp "$REPO/vm/provision/apply-policy.sh" "$VM_DIR/seed/"
   local seed="$VM_DIR/seed.iso" mkiso
   mkiso="$(command -v mkisofs || command -v genisoimage || command -v xorriso)"
   # xorriso needs -as mkisofs; mkisofs/genisoimage take the args directly.
   case "$mkiso" in
     *xorriso) "$mkiso" -as mkisofs -volid cidata -joliet -rock -o "$seed" \
-                "$VM_DIR/seed/user-data" "$VM_DIR/seed/meta-data" >/dev/null ;;
+                "$VM_DIR/seed/user-data" "$VM_DIR/seed/meta-data" \
+                "$VM_DIR/seed/apply-policy.sh" >/dev/null ;;
     *)        "$mkiso" -volid cidata -joliet -rock -o "$seed" \
-                "$VM_DIR/seed/user-data" "$VM_DIR/seed/meta-data" >/dev/null ;;
+                "$VM_DIR/seed/user-data" "$VM_DIR/seed/meta-data" \
+                "$VM_DIR/seed/apply-policy.sh" >/dev/null ;;
   esac
   echo "seed ready: $seed"
 }
@@ -171,7 +177,11 @@ cmd_up() {
     die "$stack already up (pid $(running_pid "$stack"))"
   fi
   local disk; disk="$(disk_of "$stack")"
-  [ -f "$disk" ] || qemu-img create -f qcow2 -F qcow2 -b "$GOLDEN" "$disk" >/dev/null
+  local fresh=0
+  if [ ! -f "$disk" ]; then
+    qemu-img create -f qcow2 -F qcow2 -b "$GOLDEN" "$disk" >/dev/null
+    fresh=1
+  fi
   local loadvm=()
   if [ -n "${VM_SNAPSHOT:-}" ]; then
     loadvm=(-loadvm "$VM_SNAPSHOT")
@@ -202,7 +212,16 @@ cmd_up() {
     ssh -p "$port" -i "$ID" -o StrictHostKeyChecking=accept-new \
         -o UserKnownHostsFile="$VM_DIR/known_hosts" \
         -o ConnectTimeout=3 -o BatchMode=yes tester@127.0.0.1 true 2>/dev/null &&
-      { echo " up"; return; }
+      { echo " up"
+        # First boot of a freshly created clone: (re-)apply the VS-77 policy before
+        # anyone touches the desktop. A VS-77 golden already ships it baked — the
+        # script is idempotent, so the extra pass is a no-op there; a clone made
+        # from a pre-VS-77 golden gets the full policy this way.
+        if [ "$fresh" = 1 ]; then
+          echo "provisioning $stack (VS-77 idle/quiet policy) ..."
+          provision "$stack"
+        fi
+        return; }
   done
   echo; die "$stack did not come up — check $(serial_of "$stack") and $VM_DIR/qemu-$stack.out"
 }
@@ -211,6 +230,21 @@ cmd_ssh() {
   local stack="${1:-x11}"; valid_stack "$stack"
   exec ssh -p "$(stack_port "$stack")" -i "$ID" -o StrictHostKeyChecking=accept-new \
     -o UserKnownHostsFile="$VM_DIR/known_hosts" "tester@127.0.0.1" "${@:2}"
+}
+
+# VS-77: pipe the policy script into a running guest. Idempotent — safe on every
+# boot; `vm.sh up` calls it once per freshly created clone, `vm.sh provision`
+# applies it on demand (e.g. after reverting to a snapshot older than the policy).
+provision() {
+  local stack="$1"
+  _ssh "$stack" 'bash -s' < "$REPO/vm/provision/apply-policy.sh" ||
+    die "provision failed on $stack"
+}
+
+cmd_provision() {
+  local stack="${1:-x11}"; valid_stack "$stack"
+  running_pid "$stack" >/dev/null || die "$stack is not up"
+  provision "$stack"
 }
 
 cmd_down() {
@@ -333,6 +367,7 @@ usage: $0 <command> [args]
   revert <stack> <name>    snapshot-load live (or -loadvm boot when stopped)
   snapdel <stack> <name>   delete a snapshot (stopped guest only)
   stack  <stack> <target>  switch the guest session plasma.desktop <-> plasma-wayland.desktop
+  provision [x11|wayland]  re-apply the VS-77 idle/quiet policy in the guest (idempotent)
   down   [x11|wayland]     ACPI powerdown   kill [x11|wayland]  SIGTERM
   qmp    [stack] <sub>     raw escape hatch: status|powerdown|reset|hmp|save|load
 NOTE: take a snap before the container stops — a container stop hard-kills the guest.
@@ -351,6 +386,7 @@ case "${1:-}" in
   revert) shift; cmd_revert "$@";;
   snapdel) shift; cmd_snapdel "$@";;
   stack) shift; cmd_stack "$@";;
+  provision) shift; cmd_provision "$@";;
   down) shift; cmd_down "$@";;
   kill) shift; cmd_kill "$@";;
   qmp) shift; cmd_qmp "$@";;

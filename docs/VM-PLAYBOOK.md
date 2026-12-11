@@ -104,24 +104,91 @@ snap costs a killed guest.
 - Co-tenancy: `-smp 4 -m 6144` default (`VM_SMP`/`VM_MEM` env overrides). The the host GPU
   XTX belongs to the LLM server; the guest renders on virtio-gpu software paths.
 
+## Idle & quiet policy (VS-77) — baked into the image, not applied at runtime
+
+The golden ships the test-VM policy; no run, scenario, or probe has to remember
+steps. Single source of truth: `vm/provision/apply-policy.sh` (idempotent, runs
+as `tester`). It executes: at golden build (cloud-init runcmd installs it into
+`/usr/local/lib/voicectl/` and runs it — the script rides on the seed ISO via
+`cmd_seed`), at the first boot of every freshly created clone (`vm.sh up`
+detects the new disk and calls `provision`), on demand (`scripts/vm.sh
+provision <stack>` — use it after restoring a snapshot older than the bake),
+and inside every scenario (`sync_repo` re-runs the synced copy). All keys below
+were MEASURED on this image (Fedora 43, Plasma 6.7.6, both stacks, 2026-12-11)
+— evidence in `/project/voicectl-vm/e2e-runs/vs77-20261211T003354/`.
+
+### The three idle/power triggers
+
+| Trigger | File | Group | Key: before (default) → off | Notes (measured) |
+|---|---|---|---|---|
+| Idle auto-LOCK (both stacks) | `~/.config/kscreenlockerrc` | `[Daemon]` | `Autolock` true → **false**; `Timeout` 5 → 0; `LockOnResume` true → false | THE trigger. ksldapp.cpp arms the KIdleTime timer only when `autolock() && timeout() > 0`; default 5 min locked a fresh armed session at ~5:55 idle. `Autostart=false` is NOT the switch (daemon is hosted by ksmserver on X11 / kwin_wayland on Wayland; it locked anyway with Autostart=false) — kept for legacy hygiene. |
+| Screen-power / DPMS idle | `~/.config/powermanagementprofilesrc` | `[AC][DPMS]`, `[AC][DPMSInfo]`, `[AC][DimDisplay]` | `timeout`/`displayPowerOffTimeout` → 0 | **No reader exists on this image**: armed at 60 s, nothing blanked on either stack; no `sleepdisplay` kwin plugin file ships, and no shipped binary/library contains `displayPowerOffTimeout`. Zeroed as belt-and-braces. |
+| Idle SUSPEND | same file + systemd | `[AC][SuspendSession]` + targets | `idleTimeout` → 0; `sleep/suspend/hibernate/hybrid-sleep.target` masked | Armed at 60 s: no attempt in the journal; targets masked (double lock). |
+
+Battery/LowBattery profile groups do not exist (no battery hardware) — AC-only
+is the complete set.
+
+### Quiet-session policy (per-finding verdicts)
+
+| Item | State on image | Policy applied |
+|---|---|---|
+| apper | NOT installed (`rpm -q apper`) | n/a |
+| dnf-automatic | NOT installed | n/a |
+| flatpak update/refresh timers | NOT present (only `flatpak-add-fedora-repos.service`, enabled) | disable the service |
+| PackageKit | installed, `packagekit.service` static (D-Bus-activated) | mask `packagekit.service` + `packagekit-offline-update.service` |
+| dnf-makecache.timer | enabled (repo-metadata refresh) | disable |
+| Discover update applet | autostarts (`org.kde.discover.notifier.desktop`) | user autostart `Hidden=true` + kill |
+| Crash dialogs (drkonqi) | `plasma-drkonqi` present, rides `systemd-coredump`; guest also ships abrt (`abrtd` enabled, applet autostarts) | mask abrtd chain + drkonqi-coredump user units; core dumps are off anyway (RLIMIT_CORE=0 — a deliberate `kill -SEGV` konsole produced no dialog, both stacks: "terminated abnormally without generating a coredump", zero handler processes, desktop-only window list) |
+| abrt applet D-Bus name | activatable (`org.freedesktop.problems.applet`) | autostart `Hidden=true` + mask the user unit |
+| baloo indexer | running (`baloo_file`) | `~/.config/baloofilerc [Basic Settings] Indexing-Enabled=false` — measured: `baloo_file.desktop`'s `X-KDE-autostart-condition` reads exactly this key, so next login does not start it |
+| localsearch (GNOME indexer) | autostart entry present, process absent | `Hidden=true` |
+| KWin/ksmserver session restore | default restores (`ksmserverrc` absent; ksmserver restores when `loginMode` is `restorePreviousLogout`/`restoreSavedSession` — binary-measured) | `[General] loginMode=none` + `org.kde.plasma-fallback-session-restore` autostart `Hidden=true` |
+| Night Color | off by default; `nightlightsettings.kcfg`: `[NightColor] Active` default false, NO automation keys in Plasma 6.7 | explicit `Active=false` (pixel stability) |
+| Notification SOUNDS | no sound hardware at all (`-audiodev none`; 0 PCI audio devices, `/dev/snd` empty, PipeWire sink `auto_null`); sound-carrying notification probe: zero audio streams | config too: `kdeglobals [Sounds] PlayEventSounds=false` |
+| Notification POPUPS | plasmashell daemon (`org.freedesktop.Notifications`), popups work | **kept ON** (recorded verdict: voicectl's own KDE notifications are the daemon feedback path; third-party popup sources are the disabled applets above) |
+| Fedora first-login / welcome | `plasma-welcome` package installed, NO autostart entry on disk anywhere, `~/.config/plasma-welcomerc` already seeded, no firstlogin kioslave hints | nothing to disable (recorded) |
+| harness SSH idle-drops | `ClientAlive` unset | `/etc/ssh/sshd_config.d/99-voicectl-keepalive.conf`: `ClientAliveInterval 60`, `ClientAliveCountMax 1000` |
+
+### Idle proof & the snapshot trap
+
+Armed with a 60 s tripwire, the pre-fix image locked both stacks at ~5 min idle
+(`GetActive=true`, `LockedHint=yes`, greeter `--graceTime 5000` = `LockGrace`).
+With the baked off-state, 8.5-minute idle on both stacks: no greeter process,
+`GetActive=false`, `LockedHint=no`, non-black screenshots, no suspend entries,
+same boot_id (probe outputs: `e2e-runs/vs77-20261211T003354/t2b-*`).
+
+Golden-bake method: **booted the golden once** (no seed, hostfwd `:2203`,
+serial to `serial-golden-bake.log`) and piped the policy in. Chosen because the
+container has no qemu-nbd module, no fuse, and no libguestfs — offline mounts
+are impossible here — and a full `vm.sh build` rebuild (30–60 min) was not
+needed to change config files. `golden.pre-vs77.qcow2` is the pre-bake backup.
+**Snapshots taken BEFORE 2026-12-11 (`clean`, `e2e-ready`, `apps-20261130`)
+predate the bake**: they still freeze the armed pre-policy config plus a live
+locker in RAM, so `revert` into them lands at a locked screen (the SnapVerbs
+2026-12-10 failure mode) — take fresh snapshots from a clone of the baked
+golden and retire the old tags instead of reverting into them.
+
 ## Debug and evidence from inside the guest
 
 - Desktop state: `wmctrl -lp`, `kdotool getactivewindow`, clipboard reads.
 - A11y: `bench/probe_atspi.py --dump-nodes` (scp'd in) answers bus-membership and
   tree questions; VS-49's `bus_apps` trace lands in the debug capture.
-- **The idle screensaver falsifies AT-SPI on kwin_wayland** (live 2026-11-30, cost
-  several a7 runs): the locked/blanked session occludes every surface, Gecko then
-  strips `showing` from document nodes (they read `['visible']` only — chrome
+- **The idle screensaver falsifies AT-SPI on kwin_wayland** (live 2026-11-30,
+  cost several a7 runs): the locked/blanked session occludes every surface, Gecko
+  then strips `showing` from document nodes (they read `['visible']` only — chrome
   keeps both), the daemon's visibility gate honestly prunes the page, and a
   scenario silently measures chrome only. Diagnose: `busctl --user call
   org.freedesktop.ScreenSaver /ScreenSaver org.freedesktop.ScreenSaver GetActive`
   must be `false`, and a document's states must include `showing`.
-  `ensure_runtime` disables the locker daemon + the DPMS/dim/suspend timers in
-  config, holds lifetime inhibits, and clears an engaged blank — but the
-  CONFIGS ONLY APPLY TO SESSIONS BOOTED AFTER THEM: a running session keeps
-  its live locker (killing `kscreenlocker_greet` just respawns it, and no
-  unlock D-Bus API exists on ksmserver/ksmserver /KSMServer) — after first
-  writing them, REBOOT the guest. Inhibit detail: powerdevil6 ignores
+  SINCE VS-77 THE TRIGGERS ARE OFF IN THE IMAGE (section above) — a clone of
+  the baked golden, and every snapshot taken from it, boots and restores with
+  no DPMS blank, no idle auto-lock, no suspend. What still holds: guest
+  CONFIG governs only sessions booted after it, so an un-baked image (or a
+  pre-2026-12-11 snapshot) keeps its live locker — there is no unlock D-Bus
+  API on ksmserver/KSMServer, and killing `kscreenlocker_greet` just respawns
+  it; the fix there is to apply `vm/provision/apply-policy.sh` and REBOOT.
+  The runtime triple inhibit (`ensure_runtime`) stays as belt-and-braces for
+  measurement runs on un-baked images: powerdevil6 ignores
   `org.freedesktop.ScreenSaver.Inhibit` AND `org.freedesktop.PowerManagement.Inhibit`;
   the one that stops DPMS is `org.kde.Solid.PowerManagement.PolicyAgent`
   `/org/kde/Solid/PowerManagement/PolicyAgent` `AddInhibition(us s)` — the
@@ -185,7 +252,9 @@ scripts/vm.sh up wayland                                   # owner/main session
 
 Exit 0 prints `scenario <name>: PASS`, exit 1 names the failed `ctx.fail()`
 step. Each run re-syncs the repo and the venv pins into `~/voicectl`
-(idempotent) and runs `ensure_runtime` (9p models mount + uinput ACL).
+(idempotent) and runs `ensure_runtime` (9p models mount + uinput ACL, plus the
+VS-77 policy re-assert via `vm/provision/apply-policy.sh` — see "Idle & quiet
+policy").
 
 **Artifacts per run:** `/project/voicectl-vm/e2e-runs/<scenario>-<UTCts>/` —
 `probe.log`, the uploaded phrase files, per-injection debug dirs

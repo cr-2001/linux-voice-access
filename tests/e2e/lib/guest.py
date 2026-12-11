@@ -193,13 +193,17 @@ def sync_repo(g: Guest) -> None:
     # locked surface occludes every window and Gecko strips SHOWING from
     # documents — the visibility gate then (correctly) prunes the whole
     # page and a scenario measures chrome only (measured 2026-11-30: an
-    # entire a7 run lost this way, GetActive=true). Hold lifetime D-Bus
-    # inhibits on ALL THREE APIs: the screensaver honours its own Inhibit,
-    # powerdevil's DPMS timer ignores it (blank engaged at ~5 min WITH
-    # that inhibit held), and powerdevil6 only listens to its own
+    # entire a7 run lost this way, GetActive=true). The IDLE/LOCK/SUSPEND
+    # TRIGGERS THEMSELVES ARE OFF IN THE IMAGE (VS-77): the golden bakes
+    # vm/provision/apply-policy.sh, whose locker/DPMS/suspend keys were all
+    # measured on this guest (docs/VM-PLAYBOOK.md "Idle & power policy"), so
+    # a fresh boot — and any snapshot taken after the bake — never arms a
+    # greeter. The lifetime D-Bus inhibits below stay as belt-and-braces for
+    # measurement runs on un-baked images: the screensaver honours its own
+    # Inhibit, powerdevil's DPMS timer ignores it (blank engaged at ~5 min
+    # WITH that inhibit held), and powerdevil6 only listens to its own
     # PolicyAgent AddInhibition — a run died with the first two held and
-    # re-blanked within the first minute. Also turn the locker daemon off
-    # in config for new boots.
+    # re-blanked within the first minute.
     INHIBIT_SRC = (
         "import time, gi\n"
         "from gi.repository import Gio, GLib\n"
@@ -235,16 +239,15 @@ def sync_repo(g: Guest) -> None:
          "setsid python3 /tmp/e2e-inhibit.py"
          " >/tmp/e2e-inhibit.log 2>&1 </dev/null &\n"
          "echo $! > /tmp/e2e-inhibit.pid\ntrue")
-    g.sh_try("kwriteconfig6 --file kscreenlockerrc --group Daemon "
-             "--key Autostart false")
-    # Screen Energy Saving / dim / suspend timers off too — the DPMS blank
-    # is what engages the occluding saver on a VM with no power button.
-    g.sh_try("for g in 'DPMS timeout' 'DPMSInfo displayPowerOffTimeout' "
-             "'DimDisplay timeout' 'SuspendSession idleTimeout'; do "
-             "kwriteconfig6 --file powermanagementprofilesrc --group AC "
-             "--group \"${g%% *}\" --key \"${g##* }\" 0; done")
+    # VS-77: re-assert the whole idle/quiet policy BY KEY — the same
+    # vm/provision/apply-policy.sh the golden bakes at build time and
+    # `vm.sh up` runs at first clone boot (single source of truth, idempotent).
+    # On the baked golden this confirms the off-state (cheap insurance after a
+    # snapshot restore that rolled config back); on a pre-VS-77 clone it
+    # applies the policy outright. The repo copy is the one just tar-piped.
+    g.sh("bash ~/voicectl/vm/provision/apply-policy.sh")
     # Inhibits prevent engagement but never release an engaged saver:
-    # clear a blank from the previous run (DPMS-only — the locker daemon
-    # is off, so there is no lock surface to unlock).
+    # clear a blank from the previous run (the locker daemon is off in the
+    # image, so there is normally no lock surface to unlock).
     g.sh_try(f"{g.env_pre} busctl --user call org.freedesktop.ScreenSaver "
              "/ScreenSaver org.freedesktop.ScreenSaver SetActive b false")
