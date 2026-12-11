@@ -894,3 +894,41 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   pins the gate, t_shipped_map pins the names and alias shapes;
   both-guest real-daemon pilots (deliver() lane, screenshots read back)
   under /project/voicectl-vm/e2e-runs/vs16-geometry-{wayland,x11}-*.
+- 2026-12-11: VS-16 fractional scaling parsed — at a fractional Wayland
+  scale kdotool answers DECIMALS ("Geometry: 1846.4x1676" from the host's
+  failing stderr; "340.79999999999995x640" at scale 1.25 on the wayland
+  guest) and the integer-only regex rejected the line, so every thirds,
+  two-thirds and center verb died with 'no "Geometry: WxH" line'. The
+  Geometry and Position numbers now take an optional fractional part,
+  parsed as float and rounded with round() before any argv goes out, so
+  one read yields one placement; a non-numeric or missing line still
+  raises the same loud message. The gap stayed invisible because BOTH
+  guests run scale 1: the integer output is all the VS-16 pilots could
+  see. kscreen-doctor keeps the output rect integral at every scale
+  measured on the guest (1.1 -> 1164x728, 1.25 -> 1024x640,
+  1.5 -> 854x534, 1.75 -> 732x458), so the decimals it accepts are
+  readiness for a KWin that rounds the layout rect differently, not a
+  live workaround. Proof: the captured host read as a verbatim fixture
+  plus fractional thirds/two-thirds/center argv pinned to the rounded
+  ints, a negative fractional Position, float noise, and the unparseable
+  raises, all in t_geometry; and a live scale-1.25 run (the host's
+  message reproduced first, then the three verbs, screenshots read back
+  over QMP) under /project/voicectl-vm/e2e-runs/vs16-frac-wayland-*.
+- 2026-12-11: the geometry chain is move-then-resize, and it reads back
+  what it wrote — KWin re-positions a window while resizing it and drops a
+  windowmove issued in the same burst as a windowsize, with exit 0 (guest
+  probe: 3 of 12 size-then-move pairs kept the old position, 0 of 12
+  move-then-size pairs did), so the move goes first and the chain now ends
+  with getwindowgeometry checking position AND size within 2 px (one
+  fractional-scale rounding step either side is the placement the speaker
+  asked for). A mismatch retries the dropped op once and re-reads, then
+  raises naming the wanted rect and the geometry read before and after; an
+  empty read-back — kdotool answers nothing in that same burst sometimes —
+  is polled through for the settle window instead of being taken as a
+  verdict. Proof: 20 consecutive runs per moving verb at scale 1.25 and at
+  1 through the deliver() lane, plus the argv-pinned drop, retry and
+  tolerance cases in t_geometry, in the same vs16-frac-wayland-* artifacts.
+  Left undone on purpose: the mechanism comment in grammar/commands.toml
+  still names the old size-then-move order — that file is sha256-audited, so
+  re-word it together with `sha256sum commands.toml > SHA256SUMS` the next
+  time the map changes.

@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@omp'
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-11T00:08:00Z'
+updated_date: '2026-12-11T01:32:00Z'
 labels:
   - from-HS-164
 milestone: m-3
@@ -49,6 +49,7 @@ As the admin, I want window geometry by voice — `snap left/right/top/bottom`, 
 
 <!-- SECTION:NOTES:BEGIN -->
 Guest-verified KWin action names (from BOTH guests' [kwin] kglobalshortcutsrc, never assumed): halves+corners = Quick Tile actions (corners present but UNBOUND — invoke still fires, guest-proven); maximize toggle = 'Window Maximize'; minimize = 'Window Minimize' (Meta+PgDown both stacks); 'Window Restore' exists ONLY meaningfully on kwin_wayland — x11 invoke is a silent no-op, so it sits behind a _WAYLAND_ONLY_KDE gate and x11 names the refusal (the pilot shows refused restore then 'maximize' toggling back). 'Window Move Center' exists on both but stays unused per owner ruling (center = arithmetic lane). Geometry lane: getactivewindow (internalId, VS-31 trap respected) -> getwindowgeometry -> kscreen-doctor -o with ANSI strip + one-enabled-output rule -> windowsize/windowmove; center is move-only; kdotool v0.2.3 has NO getdisplaygeometry (guest-proven) — hence the kscreen path. 'unmaximize' deliberately not aliased: word is OOV in the vosk gate model. kde invokeShortcut rows cannot detect no-active-window (kglobalacceld always rc 0, KWin drops silently) — pre-existing family trait; loud no-window failure exists in the geometry lane and is tested. Geometry places against the FULL output rect (panel area can be covered) — matches unit-pinned fixture design.
+POST-SHIP FIX 2026-12-11 (owner report, uncommitted): two defects found by host use, both fixed + verified. (1) FRACTIONAL PARSE: under Wayland fractional scaling kdotool answers 'Geometry: 1846.4x1676'-style decimals (host capture; guest reproduced at scale 1.25 via kscreen-doctor) — the int-only regex rejected every read, so thirds/two-thirds/center raised 'no Geometry: WxH line'. Fix: optional fractional part in both geometry regexes, round(float) to one int per number before any argv; kscreen-doctor output rect measured integral at every scale (1.1->1164x728 .. 1.75->732x458), decimals there kept as readiness. (2) PRE-EXISTING RACE: windowsize-then-windowmove dropped the move 3/12 at scale 1 (probe race-probe-raw-windowmove.log); fix = move-then-size (0/12) + read-back verify of position AND size within 2px (read-back is new: old verify was size-only, so dropped moves passed silently), one retry then loud fail naming both reads. Proof: stress 120/120 (20 runs x 3 moving verbs x scale 1.25 and 1) e2e-runs/vs16-frac-wayland-20261211T003938/stress-wayland-120runs.csv; pre-fix repro e2e-runs/vs16-frac-pre-fix/unit-before-fix.log; full suite 28/28; map mechanism comment corrected + SHA256SUMS re-blessed (31cbfe34...). Files: src/voicectl/executors.py, tests/test_executors.py, docs/DESIGN.md, grammar/commands.toml+SHA256SUMS.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

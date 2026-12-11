@@ -339,8 +339,11 @@ target = "10"
 # `geometry`: arithmetic on the active window and the one enabled
 # output's rect (kscreen-doctor -o answers the same "Geometry" line on
 # both stacks; kdotool v0.2.3 has NO getdisplaygeometry — guest-proven),
-# applied with kdotool windowsize + windowmove in kdotool's own internalId
-# space (the VS-31 foreign-id rule).
+# applied with kdotool windowmove + windowsize (MOVE FIRST: size-then-move
+# dropped the move 3 of 12 times on kwin_wayland, guest-proven 2026-12-11)
+# in kdotool's own internalId space (the VS-31 foreign-id rule), then
+# verified by reading the window rect back: placement and size within 2 px,
+# one retry, then a loud fail naming both reads.
 
 # Halves: KWin quick tile. `snap up`/`snap down` alias the vertical pair
 # (KWin's own bindings are Meta+Up/Meta+Down); the whole-utterance rule

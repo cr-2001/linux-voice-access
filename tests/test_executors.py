@@ -646,14 +646,61 @@ SCREEN_ONE = (b"Output: 1 HDMI-1\n\tenabled\n\tconnected\n"
 # The fixture window: 800x468 (kdotool getwindowgeometry's real shape).
 WINDOW_SIZE = (b"Window {1b2a3c4d-0000-0000-0000-000000000003}\n"
                b"  Position: 240,143\n  Geometry: 800x468\n")
+# The host's fractional-scaling read, VERBATIM from the failing daemon
+# stderr (debug-captures/run-20261211T001414.log, 2026-12-11): at a
+# fractional Wayland scale kdotool prints decimal sizes and positions, so
+# the size line is "1846.4x1676" and the position "842.8192954738197,0".
+# kdotool can also answer float noise — "600x380.0000000000001" — which
+# the VS-8 fractional pilot read back off the wayland guest on 2026-12-09.
+WINDOW_FRACTIONAL = (b"Window {ec89107a-8093-40ce-a399-d379566ca31d}\n"
+                     b"  Position: 842.8192954738197,0\n"
+                     b"  Geometry: 1846.4x1676\n")
+# The same condition on the screen read: a 3840x2160 output at a scale of
+# 1.25 reports the LOGICAL rect, and kscreen-doctor keeps that integral
+# (guest-proven 2026-12-09, VS-8: 1280x800 at 1.25 -> "Geometry: 0,0
+# 1024x640" + "Scale: 1.25"). The window above fits this rect the way the
+# host's window fit its own screen.
+SCREEN_SCALE125 = (b"Output: 1 DP-1\n\tenabled\n\tconnected\n"
+                   b"\tGeometry: 0,0 3072x1728\n\tScale: 1.25\n")
+
+
+def _writes(seen: list[list[str]]) -> list[list[str]]:
+    """Only the write argvs of a recorded geometry run. The read-backs
+    belong to the verify loop; pinning them into every placement check
+    would bury the ordering these checks are about."""
+    return [a for a in seen if len(a) > 1 and a[0] == "kdotool"
+            and a[1] in ("windowsize", "windowmove")]
 
 
 def geom_runner(screen=SCREEN_ONE, window=WINDOW_SIZE, active=b"{id-live}\n",
-                window_rc=0, screen_rc=0, write_rc=0, write_err=b""):
-    """A runner that answers the geometry chain's reads and records every
-    argv: getactivewindow -> active, getwindowgeometry -> window,
-    kscreen-doctor -> screen, windowsize/windowmove -> exit write_rc."""
+                window_rc=0, screen_rc=0, move_rc=0, size_rc=0, write_err=b"",
+                drop_move_times: int = 0, drop_size_times: int = 0,
+                nudge: int = 0, blank_read_times: int = 0):
+    """A runner that answers the geometry chain and records every argv:
+    getactivewindow -> active, getwindowgeometry -> the window's CURRENT
+    frame, kscreen-doctor -> screen, windowmove/windowsize -> applied to
+    that frame, exit move_rc / size_rc. The frame is what makes the lane's
+    read-back testable: the reads answer what the writes asked for, except
+    the first `drop_move_times` moves and `drop_size_times` resizes, which
+    are recorded and ignored — the KWin race the executor now verifies
+    against (guest probe 2026-12-11: a windowmove issued in the same burst
+    as a windowsize is sometimes dropped with exit 0). `nudge` shifts every
+    applied axis by that many px, the way a compositor's own rounding puts
+    the read a px or two off the request. `blank_read_times` answers that
+    many of the reads after the first with NOTHING — the empty stdout kdotool
+    itself produced mid-placement on the guest, 2026-12-11."""
     seen: list[list[str]] = []
+    try:
+        state = list(ex._window_frame(window.decode()))
+    except RuntimeError:  # an unparseable fixture never reaches a read-back
+        state = [0, 0, 0, 0]
+    head = window.split(b"\n", 1)[0]        # the "Window {id}" line
+    reads = [0]
+    dropped = [drop_move_times, drop_size_times, blank_read_times]
+
+    def frame_out() -> bytes:
+        return (head + b"\n  Position: " + f"{state[0]},{state[1]}".encode()
+                + b"\n  Geometry: " + f"{state[2]}x{state[3]}".encode() + b"\n")
 
     def r(argv, timeout=None, capture_output=False):
         seen.append(list(argv))
@@ -662,12 +709,35 @@ def geom_runner(screen=SCREEN_ONE, window=WINDOW_SIZE, active=b"{id-live}\n",
             return types.SimpleNamespace(returncode=0, stdout=active,
                                          stderr=b"")
         if "getwindowgeometry" in joined:
-            return types.SimpleNamespace(returncode=window_rc, stdout=window,
+            # The first read is the fixture verbatim (that is the read the
+            # arithmetic is built from); later ones are the applied state,
+            # and the first `blank_read_times` of those come back empty.
+            reads[0] += 1
+            if reads[0] > 1 and dropped[2] > 0:
+                dropped[2] -= 1
+                out = b""
+            else:
+                out = window if reads[0] == 1 else frame_out()
+            return types.SimpleNamespace(returncode=window_rc, stdout=out,
                                          stderr=write_err)
         if "kscreen-doctor" in joined:
             return types.SimpleNamespace(returncode=screen_rc, stdout=screen,
                                          stderr=b"")
-        return types.SimpleNamespace(returncode=write_rc, stdout=b"",
+        if argv[1] == "windowmove":
+            if dropped[0] > 0:
+                dropped[0] -= 1
+            else:
+                state[0] = int(argv[3]) + nudge
+                state[1] = int(argv[4]) + nudge
+            rc = move_rc
+        else:
+            if dropped[1] > 0:
+                dropped[1] -= 1
+            else:
+                state[2] = int(argv[3]) + nudge
+                state[3] = int(argv[4]) + nudge
+            rc = size_rc
+        return types.SimpleNamespace(returncode=rc, stdout=b"",
                                      stderr=write_err)
     return r, seen
 
@@ -691,13 +761,25 @@ def t_geometry():
         r, seen = geom_runner()
         ex.run(Cmd("geometry", target), None, runner=r,
                finder=FakeFinder(ALL), focus=focus)
-        want = [["kdotool", "getwindowgeometry", WID],
-                ["kscreen-doctor", "-o"]]
+        want = [["kdotool", "windowmove", WID, str(x), str(y)]]
         if w is not None:
             want.append(["kdotool", "windowsize", WID, str(w), str(h)])
-        want.append(["kdotool", "windowmove", WID, str(x), str(y)])
-        check(f"geometry {target!r}: reads size+screen then applies {want[-2:]}",
-              seen == want)
+        check(f"geometry {target!r}: reads size+screen then applies {want}",
+              _writes(seen) == want)
+    # The whole chain once: read the frame, read the screen, MOVE, RESIZE,
+    # then the read-back that proves it landed. The move comes first
+    # because that is the order KWin does not drop (guest probe 2026-12-11,
+    # executors._GEOMETRY_TOLERANCE_PX), and the read-back is what turns a
+    # silently dropped op into a raise.
+    r, seen = geom_runner()
+    ex.run(Cmd("geometry", "left-third"), None, runner=r,
+           finder=FakeFinder(ALL), focus=focus)
+    check("the geometry chain reads frame+screen, moves, resizes, reads back",
+          seen == [["kdotool", "getwindowgeometry", WID],
+                   ["kscreen-doctor", "-o"],
+                   ["kdotool", "windowmove", WID, "0", "0"],
+                   ["kdotool", "windowsize", WID, "640", "1080"],
+                   ["kdotool", "getwindowgeometry", WID]])
     # The kwargs pin, once, on one representative call.
     calls: list[dict] = []
     r2, _ = geom_runner()
@@ -719,8 +801,8 @@ def t_geometry():
     ex.run(Cmd("geometry", "left-third"), None, runner=r,
            finder=FakeFinder(ALL), focus=focus)
     check("an offset output places at its own origin",
-          seen[-2:] == [["kdotool", "windowsize", WID, "640", "1080"],
-                        ["kdotool", "windowmove", WID, "1920", "0"]])
+          _writes(seen) == [["kdotool", "windowmove", WID, "1920", "0"],
+                            ["kdotool", "windowsize", WID, "640", "1080"]])
 
     # No focus injected: the id comes from kdotool itself, first (the
     # VS-31 rule — kdotool actions only match kdotool's own ids).
@@ -766,6 +848,92 @@ def t_geometry():
           "read (center needs the size)",
           msg is not None and "getwindowgeometry" in msg and len(seen) == 1)
 
+    # Fractional scaling (host, live 2026-12-11): at a scale != 1 kdotool
+    # answers decimal sizes, and the integer-only parse rejected the line
+    # — every verb died with 'no "Geometry: WxH" line'. The size is parsed
+    # as a float and rounded (round(), so the same output always yields the
+    # same argv) before the argv goes out. Host read verbatim, screen
+    # 3072x1728: bands 1024 / 2048, center moves a 1846x1676 window to
+    # ((3072-1846)//2, (1728-1676)//2) = (613, 26) — an int-truncated parse
+    # would land at 612, so the pin tells rounding from truncation.
+    FWID = "{ec89107a-8093-40ce-a399-d379566ca31d}"
+    ffocus = lambda: FWID
+    FRAC_FIXTURE = {"left-third": (1024, 1728, 0, 0),
+                    "left-two-thirds": (2048, 1728, 0, 0),
+                    "right-third": (1024, 1728, 2048, 0),
+                    "right-two-thirds": (2048, 1728, 1024, 0),
+                    "center": (None, None, 613, 26)}
+    for target, (w, h, x, y) in FRAC_FIXTURE.items():
+        r, seen = geom_runner(screen=SCREEN_SCALE125, window=WINDOW_FRACTIONAL)
+        ex.run(Cmd("geometry", target), None, runner=r,
+               finder=FakeFinder(ALL), focus=ffocus)
+        want = [["kdotool", "windowmove", FWID, str(x), str(y)]]
+        if w is not None:
+            want.append(["kdotool", "windowsize", FWID, str(w), str(h)])
+        check(f"fractional window 1846.4x1676: {target!r} rounds to ints "
+              f"and applies {want}", _writes(seen) == want)
+
+    # Fractional Position with a negative x, and decimals on both size
+    # axes: 1676.6 -> 1677 is the rounding proof on the size, and the
+    # negative x is the proof that the Position read-back parse takes the
+    # sign and the decimal — center's y = (1728 - 1677)//2 = 25, where
+    # truncation would give 26.
+    r, seen = geom_runner(
+        screen=SCREEN_SCALE125,
+        window=b"Window {ec89107a-8093-40ce-a399-d379566ca31d}\n"
+               b"  Position: -842.8192954738197,-108.5\n"
+               b"  Geometry: 1846.4x1676.6\n")
+    ex.run(Cmd("geometry", "center"), None, runner=r, finder=FakeFinder(ALL),
+           focus=ffocus)
+    check("negative fractional Position and fractional height parse, "
+          "height rounds up", _writes(seen) == [["kdotool", "windowmove",
+                                                 FWID, "613", "25"]])
+
+    # The float-noise shape the guest answered in the VS-8 pilot.
+    r, seen = geom_runner(
+        window=b"Window {x}\n  Position: 329.6,168.4\n"
+               b"  Geometry: 600x380.0000000000001\n")
+    ex.run(Cmd("geometry", "center"), None, runner=r, finder=FakeFinder(ALL),
+           focus=focus)
+    check("float noise 600x380.0000000000001 reads as 600x380",
+          _writes(seen) == [["kdotool", "windowmove", WID, "660", "350"]])
+
+    # A Geometry line that is not numeric still raises the loud message —
+    # the optional decimal never turns a bad read into a guessed placement.
+    for bad, why in ((b"Window {x}\n  Position: 1.5,2.5\n"
+                      b"  Geometry: 1846.x1676\n", "dangling decimal point"),
+                     (b"Window {x}\n  Geometry: about 800 wide\n", "words"),
+                     (b"Window {x}\n  Geometry: 12.5x\n", "missing height")):
+        r, seen = geom_runner(window=bad)
+        msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"),
+                         None, runner=r, finder=FakeFinder(ALL), focus=focus)
+        check(f"{why} in the Geometry line still raises the loud message",
+              msg is not None and 'no "Geometry: WxH" line' in msg
+              and len(seen) == 1)
+
+    # A read with no Position line is the same class of failure: the
+    # read-back below the writes cannot prove a move without it.
+    r, seen = geom_runner(window=b"Window {x}\n  Geometry: 800x468\n")
+    msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"), None,
+                     runner=r, finder=FakeFinder(ALL), focus=focus)
+    check("a getwindowgeometry read with no Position line raises the loud "
+          "message before the screen read",
+          msg is not None and 'no "Position: x,y" line' in msg
+          and len(seen) == 1)
+
+    # The screen read takes the same optional decimals and the same
+    # rounding, with the origin pair still signed: -1920.6,-108.25
+    # 1846.4x1676.6 -> (-1921, -108) 1846x1677, band 1846//3 = 615.
+    r, seen = geom_runner(
+        screen=b"Output: 1 DP-1\n\tenabled\n"
+               b"\tGeometry: -1920.6,-108.25 1846.4x1676.6\n",
+        window=WINDOW_FRACTIONAL)
+    ex.run(Cmd("geometry", "left-third"), None, runner=r,
+           finder=FakeFinder(ALL), focus=ffocus)
+    check("a fractional output rect rounds and places in its own space",
+          _writes(seen) == [["kdotool", "windowmove", FWID, "-1921", "-108"],
+                            ["kdotool", "windowsize", FWID, "615", "1677"]])
+
     # kscreen-doctor colorizes EVEN when piped (guest-proven 2026-12-10,
     # both stacks): the SGR codes must be stripped before the parse.
     colored = (b"\x1b[01;32mOutput:\x1b[0;0m 1 Virtual-1\n\t"
@@ -777,8 +945,9 @@ def t_geometry():
     check("piped kscreen-doctor color codes are stripped before parsing",
           seen == [["kdotool", "getwindowgeometry", WID],
                    ["kscreen-doctor", "-o"],
+                   ["kdotool", "windowmove", WID, "0", "0"],
                    ["kdotool", "windowsize", WID, "640", "1080"],
-                   ["kdotool", "windowmove", WID, "0", "0"]])
+                   ["kdotool", "getwindowgeometry", WID]])
 
     # Screen rect refusals: kscreen-doctor answering zero or two enabled
     # outputs must name the single-output invariant, never pick one.
@@ -818,17 +987,108 @@ def t_geometry():
           and seen == [] and f.queries == ["kdotool", "kscreen-doctor"])
 
     # A nonzero window op is the house failure: tool, target, code, stderr.
-    r, seen = geom_runner(write_rc=1,
-                          write_err=b"ERROR: window vanished\n")
+    # The move goes first, so a window that died mid-chain fails there,
+    # before anything tries to resize it.
+    r, seen = geom_runner(move_rc=1, write_err=b"ERROR: window vanished\n")
     msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "left-third"),
                      None, runner=r, finder=FakeFinder(ALL), focus=focus)
-    check("nonzero windowsize raises naming kdotool, the target, the code "
-          "and the stderr",
+    check("nonzero windowmove raises naming kdotool, the target, the code "
+          "and the stderr, before any resize",
           msg is not None and "kdotool" in msg and "'left-third'" in msg
           and "exited 1" in msg and "window vanished" in msg
           and seen == [["kdotool", "getwindowgeometry", WID],
                        ["kscreen-doctor", "-o"],
-                       ["kdotool", "windowsize", WID, "640", "1080"]])
+                       ["kdotool", "windowmove", WID, "0", "0"]])
+    r, seen = geom_runner(size_rc=1, write_err=b"ERROR: window vanished\n")
+    msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "left-third"),
+                     None, runner=r, finder=FakeFinder(ALL), focus=focus)
+    check("nonzero windowsize raises after the move with the same wording",
+          msg is not None and "exited 1" in msg and "window vanished" in msg
+          and _writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
+                                ["kdotool", "windowsize", WID, "640", "1080"]])
+
+    # The read-back is the point of the chain, not a nicety: KWin drops a
+    # windowmove that lands in the same burst as a windowsize with exit 0
+    # (3 of 12 pairs on the guest, 2026-12-11). A dropped move is retried
+    # once and the verb still lands; the settle sleeps are zeroed here so
+    # the polling shows up as argv, not as wall time.
+    settle_s, tries = ex._GEOMETRY_SETTLE_S, ex._GEOMETRY_SETTLE_TRIES
+    ex._GEOMETRY_SETTLE_S = 0.0
+    try:
+        r, seen = geom_runner(drop_move_times=1)
+        ex.run(Cmd("geometry", "left-third"), None, runner=r,
+               finder=FakeFinder(ALL), focus=focus)
+        check("a dropped windowmove is caught by the read-back and retried "
+              "once, so the verb still succeeds",
+              _writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
+                                ["kdotool", "windowsize", WID, "640", "1080"],
+                                ["kdotool", "windowmove", WID, "0", "0"]]
+              and sum(1 for a in seen
+                      if a[1] == "getwindowgeometry") > 1)
+        r, seen = geom_runner(drop_size_times=1)
+        ex.run(Cmd("geometry", "left-third"), None, runner=r,
+               finder=FakeFinder(ALL), focus=focus)
+        check("a dropped windowsize is retried the same way",
+              _writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
+                                ["kdotool", "windowsize", WID, "640", "1080"],
+                                ["kdotool", "windowsize", WID, "640", "1080"]])
+        # center's verdict is its position alone — it commands no size, so
+        # its retry is a move and nothing else, and a center verb never
+        # resizes the user's window.
+        r, seen = geom_runner(drop_move_times=1)
+        ex.run(Cmd("geometry", "center"), None, runner=r,
+               finder=FakeFinder(ALL), focus=focus)
+        check("center retries with a move only, never a resize",
+              _writes(seen) == [["kdotool", "windowmove", WID, "560", "306"],
+                                ["kdotool", "windowmove", WID, "560", "306"]])
+        # kdotool can answer a read-back with NOTHING (guest, 2026-12-11:
+        # the verb died on an empty stdout after the placement had already
+        # landed). One blank read is polled through, never taken as a
+        # verdict — and a settle window of nothing but blanks gives up with
+        # the parse's loud message, not a silent pass.
+        r, seen = geom_runner(blank_read_times=1)
+        ex.run(Cmd("geometry", "left-third"), None, runner=r,
+               finder=FakeFinder(ALL), focus=focus)
+        check("a blank read-back is polled through and the verb still lands",
+              _writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
+                                ["kdotool", "windowsize", WID, "640", "1080"]])
+        r, seen = geom_runner(blank_read_times=1 + tries)
+        msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"),
+                         None, runner=r, finder=FakeFinder(ALL), focus=focus)
+        check("a read-back that never answers raises the loud message",
+              msg is not None and 'no "Geometry: WxH" line' in msg)
+        # Retry exhausted -> the loud failure, naming what was asked for and
+        # both geometry reads: a silent wrong placement is the failure this
+        # lane cannot have, because nothing else can see it.
+        r, seen = geom_runner(drop_move_times=1 + tries)
+        msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "right-third"),
+                         None, runner=r, finder=FakeFinder(ALL), focus=focus)
+        check("a move KWin keeps dropping raises with the wanted rect and "
+              "the geometry read before and after",
+              msg is not None and "could not hold 'right-third' at "
+              "(1280, 0, 640, 1080)" in msg
+              and "read (240, 143, 640, 1080)" in msg
+              and "was (240, 143, 800, 468)" in msg
+              and _writes(seen) == [["kdotool", "windowmove", WID, "1280", "0"],
+                                    ["kdotool", "windowsize", WID, "640", "1080"],
+                                    ["kdotool", "windowmove", WID, "1280", "0"]])
+        # The tolerance is a rounding allowance, not a pass: 2 px of KWin
+        # rounding is the placement the speaker asked for, 3 px is not.
+        r, seen = geom_runner(nudge=ex._GEOMETRY_TOLERANCE_PX)
+        ex.run(Cmd("geometry", "left-third"), None, runner=r,
+               finder=FakeFinder(ALL), focus=focus)
+        check(f"a read {ex._GEOMETRY_TOLERANCE_PX} px off the request is the "
+              "same placement — no retry, no raise",
+              _writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
+                                ["kdotool", "windowsize", WID, "640", "1080"]])
+        r, seen = geom_runner(nudge=ex._GEOMETRY_TOLERANCE_PX + 1,
+                              drop_move_times=1 + tries)
+        msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "left-third"),
+                         None, runner=r, finder=FakeFinder(ALL), focus=focus)
+        check("a read past the tolerance raises instead of passing",
+              msg is not None and "could not hold 'left-third'" in msg)
+    finally:
+        ex._GEOMETRY_SETTLE_S = settle_s
 
     check("geometry ok with kdotool + kscreen-doctor present",
           ex.available("geometry", finder=FakeFinder(ALL)) == (True, ""))

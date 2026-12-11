@@ -47,6 +47,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 
 from . import atspi, hints, identity
 from .overlay_helper import OverlayHelper
@@ -215,9 +216,29 @@ _GEOMETRY_TARGETS = ("left-third", "left-two-thirds",
 # kdotool prints "Window {id}" + Position + "Geometry: WxH"; kscreen-doctor
 # prints one block per output with "\tGeometry: x,y WxH". The two Geometry
 # lines differ by that origin pair, which is the whole regex difference.
-_WINDOW_GEOMETRY = re.compile(r"^[^\S\n]*Geometry: (\d+)x(\d+)$", re.M)
+# Under a fractional Wayland scale kdotool answers in LOGICAL units, which
+# are decimals — the host's "Geometry: 1846.4x1676" (live 2026-12-11) and
+# the wayland guest's "Geometry: 340.79999999999995x640" at scale 1.25 —
+# so a number carries an optional fractional part and is rounded (round(),
+# so one read always yields one argv) on its way to the window ops; an
+# int-truncated read would leave a centered window off center. The
+# Position pair is signed, and kdotool prints it as a float too.
+_SIZE_PART = r"\d+(?:\.\d+)?"
+_ORIGIN_PART = r"-?\d+(?:\.\d+)?"
+_WINDOW_GEOMETRY = re.compile(
+    rf"^[^\S\n]*Geometry: ({_SIZE_PART})x({_SIZE_PART})$", re.M)
+# The window's own Position line: kdotool prints it as a float too, and
+# the read-back needs it to prove a placement landed (see the verify note
+# on _run_geometry).
+_WINDOW_POSITION = re.compile(
+    rf"^[^\S\n]*Position: ({_ORIGIN_PART}),({_ORIGIN_PART})$", re.M)
 _SCREEN_GEOMETRY = re.compile(
-    r"^[^\S\n]*Geometry: (-?\d+),(-?\d+) (\d+)x(\d+)$", re.M)
+    rf"^[^\S\n]*Geometry: ({_ORIGIN_PART}),({_ORIGIN_PART})"
+    rf" ({_SIZE_PART})x({_SIZE_PART})$", re.M)
+# kscreen-doctor keeps the output rect integral at every scale measured on
+# the guest (2026-12-11: 1.1 -> 1164x728, 1.25 -> 1024x640, 1.5 -> 854x534,
+# 1.75 -> 732x458), so the decimals it accepts are readiness for a KWin
+# that starts reporting the layout rect unrounded, not a live workaround.
 # kscreen-doctor wraps its key words in SGR color codes even when stdout
 # is a pipe (guest-proven 2026-12-10, both stacks), so every structural
 # anchor of the parse would sit behind an escape — strip first.
@@ -266,13 +287,29 @@ def _tool_line(runner, argv, target: str) -> str:
     return (proc.stdout or b"").decode("utf-8", "replace")
 
 
-def _window_size(out: str) -> tuple[int, int]:
-    """Current (width, height) from kdotool getwindowgeometry output."""
+def _logical(value: str) -> int:
+    """One number off the geometry wire as an int: at a fractional scale
+    kdotool answers decimals, and rounding here fixes the rule once, so
+    every argv the lane emits carries whole numbers in kdotool's own
+    (logical) units — the same units its window ops take."""
+    return round(float(value))
+
+
+def _window_frame(out: str) -> tuple[int, int, int, int]:
+    """(x, y, width, height) from kdotool getwindowgeometry output — the
+    decimals of a fractional scale included, rounded once here so every
+    consumer and every argv works in integers. A missing Geometry or
+    Position line is a raise, never a placement built on a guess."""
     m = _WINDOW_GEOMETRY.search(out)
     if not m:
         raise RuntimeError("kdotool getwindowgeometry answered no "
                            f"\"Geometry: WxH\" line: {out[:200]!r}")
-    return int(m.group(1)), int(m.group(2))
+    p = _WINDOW_POSITION.search(out)
+    if not p:
+        raise RuntimeError("kdotool getwindowgeometry answered no "
+                           f"\"Position: x,y\" line: {out[:200]!r}")
+    return (_logical(p.group(1)), _logical(p.group(2)),
+            _logical(m.group(1)), _logical(m.group(2)))
 
 
 def _screen_rect(out: str) -> tuple[int, int, int, int]:
@@ -288,8 +325,8 @@ def _screen_rect(out: str) -> tuple[int, int, int, int]:
             continue
         m = _SCREEN_GEOMETRY.search(block)
         if m:
-            rects.append((int(m.group(1)), int(m.group(2)),
-                          int(m.group(3)), int(m.group(4))))
+            rects.append((_logical(m.group(1)), _logical(m.group(2)),
+                          _logical(m.group(3)), _logical(m.group(4))))
     if len(rects) != 1:
         raise RuntimeError("the geometry verbs place against one screen — "
                            f"kscreen-doctor -o reported {len(rects)} enabled "
@@ -318,14 +355,116 @@ def _placement_rect(target: str, screen: tuple[int, int, int, int],
     return ox, y, w_screen, band
 
 
+# Two kdotool window ops in a row are not one transaction: KWin re-positions
+# a window while it resizes it, and a windowmove issued in the same burst as
+# a windowsize is dropped sometimes (guest probe 2026-12-11: 3 of 12
+# size-then-move pairs kept the old position, 0 of 12 move-then-size pairs
+# did). So the move goes first, and the read-back below decides whether the
+# placement landed — two exit codes never proved a window moved.
+_GEOMETRY_TOLERANCE_PX = 2  # kdotool answers 340.8 for a 341 request at
+                            # scale 1.25 and KWin rounds the other way; one
+                            # fractional-scale step either side is the same
+                            # placement, a band's px is what the speaker
+                            # asked for
+_GEOMETRY_SETTLE_TRIES = 6  # a mismatch is polled, never slept through
+_GEOMETRY_SETTLE_S = 0.2    # a matching first read costs no sleep at all
+
+
+def _read_frame(runner, window_id: str, target: str) -> tuple[int, int, int, int]:
+    """(x, y, w, h) of the window right now, kdotool's own units."""
+    return _window_frame(_tool_line(runner, ["kdotool", "getwindowgeometry",
+                                             window_id], target))
+
+
+def _close(actual: tuple[int, int, int, int],
+           want: tuple[int, int, int, int],
+           axes: tuple[int, ...] = (0, 1, 2, 3)) -> bool:
+    """Every named axis (x, y, w, h = 0..3, all four by default) of
+    `actual` within _GEOMETRY_TOLERANCE_PX of `want`."""
+    return all(abs(actual[i] - want[i]) <= _GEOMETRY_TOLERANCE_PX
+               for i in axes)
+
+
+def _settled_frame(runner, window_id: str, target: str,
+                   want: tuple[int, int, int, int],
+                   axes: tuple[int, ...] = (0, 1, 2, 3)
+                   ) -> tuple[int, int, int, int]:
+    """The window rect once KWin has applied the writes. The first read
+    answers when the compositor is done, so the loop only costs time when
+    something is off — and then only for the settle window, after which a
+    still-wrong rect is reported, not hidden. kdotool can also answer one of
+    these reads with NOTHING in the same burst of window ops it drops a move
+    in (guest, 2026-12-11: an empty stdout the verb died on after the
+    placement had already landed), so an unreadable read is polled through,
+    and only a settle window of nothing but bad reads raises the parse's own
+    loud message."""
+    tries = _GEOMETRY_SETTLE_TRIES + 1
+    got: tuple[int, int, int, int] | None = None
+    last: RuntimeError | None = None
+    for attempt in range(tries):
+        try:
+            got = _read_frame(runner, window_id, target)
+        except RuntimeError as bad:
+            last = bad
+        else:
+            last = None
+            if _close(got, want, axes):
+                break
+        if attempt + 1 < tries:
+            time.sleep(_GEOMETRY_SETTLE_S)
+    if got is None:
+        raise last or RuntimeError(
+            f"kdotool getwindowgeometry never answered for {target!r}")
+    return got
+
+
+def _move(runner, window_id: str, target: str,
+          want: tuple[int, int, int, int]) -> None:
+    _tool_line(runner, ["kdotool", "windowmove", window_id,
+                        str(want[0]), str(want[1])], target)
+
+
+def _resize(runner, window_id: str, target: str,
+            want: tuple[int, int, int, int]) -> None:
+    _tool_line(runner, ["kdotool", "windowsize", window_id,
+                        str(want[2]), str(want[3])], target)
+
+
+def _verify_placement(runner, window_id: str, target: str,
+                      want: tuple[int, int, int, int],
+                      before: tuple[int, int, int, int],
+                      axes: tuple[int, ...] = (0, 1, 2, 3)) -> None:
+    """Prove the placement is on screen: re-read, retry the step KWin
+    dropped once, re-read, then fail loudly with the rect it asked for and
+    both reads it got. Naming the before/after geometry is the point — a
+    dropped move with exit code 0 is otherwise invisible. `axes` is what the
+    verb actually commands: a band verb commands position AND size, while
+    center commands only a position — its size axes are the window's own,
+    and re-asserting them would resize what "center" said to leave alone."""
+    got = _settled_frame(runner, window_id, target, want, axes)
+    if _close(got, want, axes):
+        return
+    if 0 in axes and not _close(got, want, (0, 1)):
+        _move(runner, window_id, target, want)
+    if 2 in axes and not _close(got, want, (2, 3)):
+        _resize(runner, window_id, target, want)
+    got = _settled_frame(runner, window_id, target, want, axes)
+    if not _close(got, want, axes):
+        raise RuntimeError(f"kdotool could not hold {target!r} at {want} — the "
+                           f"window read {got} after the retry (it was {before} "
+                           "before the placement)")
+
+
 def _run_geometry(target: str, runner, finder, focus) -> None:
     """`geometry` (VS-16): place the active window as a thirds/two-thirds
     band or centered. Fixed read-then-write order, all through the one
     runner seam: the id (the VS-31 rule — kdotool's internalId; a foreign
     id is a silent no-op, so the id must come from kdotool or the wired
-    focus seam), the window size, the one screen rect, then windowsize +
-    windowmove. center keeps the window's size — move only, never a
-    resize: rounding the user's own window is not what "center" said."""
+    focus seam), the window's frame, the one screen rect, then windowmove +
+    windowsize (that order — see the note above _GEOMETRY_TOLERANCE_PX) and
+    the read-back that proves it. center keeps the window's size — move
+    only, never a resize: rounding the user's own window is not what
+    "center" said."""
     if target not in _GEOMETRY_TARGETS:
         raise ValueError(
             f"geometry target {target!r} must be one of "
@@ -339,16 +478,17 @@ def _run_geometry(target: str, runner, finder, focus) -> None:
     if not window_id:
         raise RuntimeError("no active window to place — kdotool "
                            "getactivewindow answered nothing")
-    size = _window_size(_tool_line(runner, ["kdotool", "getwindowgeometry",
-                                            window_id], target))
+    before = _read_frame(runner, window_id, target)
     screen = _screen_rect(_tool_line(runner, ["kscreen-doctor", "-o"],
                                      target))
-    x, y, w, h = _placement_rect(target, screen, size)
+    want = _placement_rect(target, screen, before[2:])
+    _move(runner, window_id, target, want)
     if target != "center":
-        _tool_line(runner, ["kdotool", "windowsize", window_id,
-                            str(w), str(h)], target)
-    _tool_line(runner, ["kdotool", "windowmove", window_id,
-                        str(x), str(y)], target)
+        _resize(runner, window_id, target, want)
+    # center commands a position only; every other target commands the band
+    # itself, size included.
+    _verify_placement(runner, window_id, target, want, before,
+                      (0, 1) if target == "center" else (0, 1, 2, 3))
 
 
 def available(action: str, finder=shutil.which, *,
