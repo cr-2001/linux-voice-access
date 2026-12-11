@@ -51,11 +51,18 @@ class Guest:
     """One ssh/scp channel to the guest on a stack's forwarded port."""
 
     def __init__(self, port: int, key: Path = KEY,
-                 known_hosts: Path = KNOWN, user: str = USER) -> None:
+                 known_hosts: Path = KNOWN, user: str = USER,
+                 stack: str = "wayland") -> None:
         self.port = port
         self.key = key
         self.known_hosts = known_hosts
         self.user = user
+        self.stack = stack
+        # The hypervisor's own framebuffer dump (QMP `screendump`): the only
+        # capture path that works on kwin_wayland here, since that compositor
+        # advertises no screen-capture protocol and `spectacle -b` is banned
+        # there (docs/VM-PLAYBOOK.md). Written by qemu, so it is a HOST path.
+        self.qmp_sock = VM_DIR / f"qmp-{stack}.sock"
         # Prefix for every guest command that touches the desktop.
         self.env_pre = ENV_PRE
 
@@ -111,7 +118,7 @@ def connect(stack: str = "wayland") -> Guest:
     if stack not in PORTS:
         raise ValueError(f"unknown stack {stack!r} — known: "
                          + ", ".join(sorted(PORTS)))
-    g = Guest(PORTS[stack])
+    g = Guest(PORTS[stack], stack=stack)
     if stack == "x11":
         g.env_pre = ENV_PRE_X11
     return g

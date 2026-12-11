@@ -232,6 +232,11 @@ def t_grab_op_records_the_picture():
     wins = [win(), win(), win()]
     eng = QtEngine(Ctx(), wins, lambda: None)
     got = answer(request(op="grab", path="/tmp/panel.png"), eng)
+    check("grab answers {\"ok\":true} only after the file was written",
+          got == {"ok": True} and wins[0].image.saved == ["/tmp/panel.png"])
+    wins = [win(), win(), win()]
+    eng = QtEngine(Ctx(), wins, lambda: None)
+    got = answer(request(op="grab", path="/tmp/panel.png"), eng)
     check("every mapped screen gets its own file",
           got == {"ok": True}
           and [w.image.saved for w in wins] == [["/tmp/panel.png"],
@@ -383,6 +388,13 @@ def t_chips_defined_before_qml_load():
     check("qml tint rect binds the repaint tick", "repaintTick % 2" in qml)
 
 
+    # A surface that fails to COMPILE otherwise looks healthy: the wire keeps
+    # answering {"ok":true} over nothing (guest xcb, 2026-12-11 — a QQuickItem
+    # FINAL property override in ConfirmPanel.qml cost a whole VM run).
+    main_src = next(n for n in ast.walk(tree)
+                    if isinstance(n, ast.FunctionDef) and n.name == "main")
+    check("main compiles the qml and prints the loader's error lines",
+          any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
     # A surface that fails to COMPILE otherwise looks healthy: the wire keeps
     # answering {"ok":true} over nothing (guest xcb, 2026-12-11 — a QQuickItem
     # FINAL property override in ConfirmPanel.qml cost a whole VM run).

@@ -16,7 +16,10 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import shutil
 import subprocess
+import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -236,14 +239,64 @@ def atspi_dump(g, remote_path: str, local_path: Path | None = None) -> str:
     return text
 
 
+def _qmp_shot(g, path: Path) -> str | None:
+    """The hypervisor's framebuffer dump: `screendump` over the stack's QMP
+    socket, converted from PPM to PNG here. Returns the host path, or None if
+    this guest has no socket (a bare-metal guest) or qemu could not write it.
+
+    This is the capture path for kwin_wayland. That compositor advertises no
+    screen-capture global at all — measured 2026-12-11 on kwin 6.7.6, its
+    registry offers `zwlr_layer_shell_v1` but no `org_kde_kwin_screencopy`, so
+    `grim` can only answer "compositor doesn't support the screen capture
+    protocol" — and `spectacle -b`, the old fallback, is the tool that crashes
+    kwin_wayland (AGENTS.md #7). The dump is taken outside the guest, so it
+    needs no session tools and cannot destabilise the compositor, and it shows
+    what the framebuffer really holds: the layer-shell overlay surfaces
+    included (verified the same day with the CHIPTEST chip on both stacks).
+    """
+    sock = getattr(g, "qmp_sock", None)
+    if not sock or not Path(sock).exists():
+        return None
+    tmp = Path(tempfile.mkdtemp(prefix="voicectl-shot-")) / "dump.ppm"
+    r = subprocess.run(
+        [sys.executable, str(REPO / "vm" / "qmp.py"), str(sock), "hmp",
+         f"screendump {tmp}"], capture_output=True, text=True, timeout=120)
+    if r.returncode != 0 or not tmp.is_file() or tmp.stat().st_size < 1000:
+        shutil.rmtree(tmp.parent, ignore_errors=True)
+        return None
+    try:
+        from PIL import Image
+        path.parent.mkdir(parents=True, exist_ok=True)
+        Image.open(tmp).convert("RGB").save(path)
+    except Exception:                                   # noqa: BLE001
+        shutil.rmtree(tmp.parent, ignore_errors=True)
+        return None
+    shutil.rmtree(tmp.parent, ignore_errors=True)
+    return str(path)
+
+
 def screenshot(g, path: Path) -> str:
-    """Full-screen PNG back to host `path`: grim on Wayland, spectacle
-    fallback (both are the documented guest tools). Returns the host path."""
+    """Full-screen PNG back to host `path`.
+
+    Order: the hypervisor dump (works on both stacks, needs nothing in the
+    guest), then `grim` for a compositor that does advertise a capture
+    protocol, then — X11 stack only — `spectacle -b`, the documented guest
+    tool that has served that stack since 2026-11-30. It is never attempted on
+    Wayland: on kwin_wayland it crashes the compositor (AGENTS.md #7), which
+    would take every later leg in the run with it.
+    """
+    shot = _qmp_shot(g, Path(path))
+    if shot:
+        return shot
     remote = f"/tmp/e2e-shot-{int(time.time())}.png"
     spec = f"{g.env_pre} spectacle -b -n -o {shlex.quote(remote)}"
     r = g.sh_try(f"{g.env_pre} grim {shlex.quote(remote)};"
                  f" test -s {shlex.quote(remote)}")
     if r.startswith("ERR"):
+        if getattr(g, "stack", "wayland") != "x11":
+            raise ProbeError(
+                f"screenshot: no QMP dump and no capture protocol ({r[:120]}); "
+                "spectacle is banned on the Wayland stack")
         # On the X11 stack grim exits 1 (no WAYLAND_DISPLAY) even though it
         # is installed, so presence of a NON-EMPTY file — not the exit code
         # — is the success test: spectacle activates over D-Bus and can

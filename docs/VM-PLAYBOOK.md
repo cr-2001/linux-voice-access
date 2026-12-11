@@ -4,7 +4,8 @@ The goal (card VS-51): every host-side question — "is Dolphin on the a11y bus?
 did the gate prune X?", "repro VS-50 orphaning" — becomes a command the agent runs
 alone, against a desktop it can break and restore at will. One golden guest, two
 per-stack clones (`x11`, `wayland`), bare QEMU with full KVM acceleration driven over
-QMP, SSH over SLIRP port-forwarding, screenshots in-guest.
+QMP, SSH over SLIRP port-forwarding, screenshots from the hypervisor's
+framebuffer (see "Debug and evidence from inside the guest").
 
 Control plane: `scripts/vm.sh` (subcommands print their own usage). State lives in
 `../voicectl-vm/` (sibling of the repo, on the host-mounted `/project` bind — images,
@@ -35,6 +36,25 @@ No `--privileged`, no capabilities, no libvirt, no host service. Networking need
 nothing: QEMU's SLIRP user stack works unprivileged (`hostfwd` gives SSH at
 `127.0.0.1:2201`/`:2202`); `--network=host` on the container additionally makes those
 ports and the VNC displays (`:5901`/`:5902`) reachable from the host desktop too.
+
+### Guest component: PySide6 (VS-68, not yet baked into the golden)
+
+The overlay helper and its confirmation panel (decision-23) are PySide6/QML, so
+any scenario that shows the number grid or the confirmation panel needs
+`python3-pyside6` in the guest. It is NOT in the golden image and NOT in
+`vm/provision/apply-policy.sh` — baking it in is an owner call held for
+finalization. Scenarios install it in-guest with an idempotent guard so repeat
+reverts stay fast:
+
+```sh
+rpm -q python3-pyside6 >/dev/null || sudo dnf install -y python3-pyside6
+```
+
+`rpm -q python3-pyside6` reports the exact NEVRA; record it in the run's notes.
+Measured 2026-12-11 on the vs77-off baseline (Fedora Server in-guest):
+`python3-pyside6-6.10.3-1.fc43.x86_64`. The layer-shell QML module
+(`org.kde.layershell`) ships with the plasma desktop already on both clones, so
+nothing else is needed for the Wayland surface.
 
 ## First build (agent)
 
@@ -194,14 +214,31 @@ golden and retire the old tags instead of reverting into them.
   `/org/kde/Solid/PowerManagement/PolicyAgent` `AddInhibition(us s)` — the
   shipped inhibit holds all three. Also: `pkill -f` over ssh matches the
   launching shell's own cmdline — self-kill, exit 255; use a pidfile.
-- Screenshots (vision): `spectacle -b -n -o /tmp/s.png` (the `-o` is REQUIRED —
-  a bare path is accepted and silently ignored, proven 2026-11-29) then
-  `vm.sh ssh ... cat` or scp back; `read` decodes the PNG. grim IS in the guest
-  image but useless there: it always answers "compositor doesn't support the
-  screen capture protocol" (live 2026-11-30, both stacks — NOT a sickness, do
-  not revert over it), so the screenshot helper tries grim then falls back to
-  spectacle and verifies a NON-EMPTY file (spectacle on X11 can return 0
-  before the PNG lands — end.png was silently missing until the file check).
+- Screenshots (vision): the helper (`tests/e2e/lib/probes.py::screenshot`) dumps
+  the **hypervisor's framebuffer** first: `scripts/vm.sh qmp <stack> hmp
+  'screendump /tmp/x.ppm'`, which qemu writes on the CONTAINER (host) side, then
+  converts PPM→PNG. 1280x800 in ~0.1 s on both stacks, nothing inside the guest
+  to install or to destabilise (rewritten 2026-12-11; before that the helper's
+  only paths were in-session tools).
+  - `grim` is in the image and useless: kwin 6.7.6 advertises no capture global
+    at all (its registry offers `zwlr_layer_shell_v1` and nothing screencopy
+    shaped), so grim can only answer "compositor doesn't support the screen
+    capture protocol" (first seen 2026-11-30, re-measured 2026-12-11 — NOT a
+    sickness, do not revert over it).
+  - `spectacle -b -n -o /tmp/s.png` (`-o` REQUIRED, proven 2026-11-29) is kept as
+    the X11-stack fallback and verifies a NON-EMPTY file (it can return 0 before
+    the PNG lands — `end.png` was silently missing until that check). It is
+    NEVER attempted on Wayland: it crashes kwin_wayland (AGENTS.md #7), and the
+    helper now raises instead of running it there. KWin's own
+    `org.kde.KWin.ScreenShot2` `/org/kde/KWin/ScreenShot2` `CaptureWorkspace` is
+    the same code path and answers `Error.NoAuthorized` to a bare caller
+    (measured 2026-12-11), so there is no supported in-session grab on Wayland.
+  - The dump really does contain the overlay: with the hint helper showing
+    `{"op":"show","chips":[{"num":1,"label":"CHIPTEST","x":300,"y":300}]}` the
+    chip is painted in the frame (2026-12-11, kwin_wayland). The trap when
+    testing that: a pipe-fed helper exits the moment stdin closes, so
+    `echo '{"op":"show",...}' | overlay_qt.py` is gone long before the dump —
+    hold it open with `(cat req.txt; sleep 12) | overlay_qt.py`.
   VNC (`:5901`/`:5902`) for the owner's eyeballs.
 - Serial console: `../voicectl-vm/serial-<stack>.log` catches pre-login breakage;
   `qemu-<stack>.out` is the qemu-side error stream.
@@ -212,7 +249,8 @@ golden and retire the old tags instead of reverting into them.
 
 1. **Pilot real before scripting.** Before writing a scenario, boot the REAL daemon
    in the guest (not the injector) and drive the feature with real clicks/keys,
-   reading `spectacle` screenshots back with `read` as the first truth. It kills
+   reading screenshots back with `read` as the first truth
+   (`probes.screenshot` works on both stacks). It kills
    stack/toolkit dead-ends in one screenshot: the focus-gate probe's kdotool
    `windowactivate` cells emitted nothing on wayland (activation never landed), and
    a scripted run lost windowed budget learning the same fact the pilot sees
