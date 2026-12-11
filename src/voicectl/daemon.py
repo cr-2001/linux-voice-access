@@ -1809,11 +1809,12 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
         """Store and show a `confirm = true` map entry. The confirmation
         re-runs this exact routed command against the app that was focused
         when the phrase was spoken."""
+        target = resolve_target(cmd, app)
         confirm_gate.arm(label=cmd.say, kind="command", app=app or "",
-                 log_line=f"command {cmd.raw!r} -> {cmd.action}",
+                 log_line=f"command {cmd.raw!r} -> {cmd.action} {target}",
                  action=f"Run {cmd.raw!r}",
                  target=f"{app or '<no focused app>'} — {cmd.action} "
-                        f"{resolve_target(cmd, app)}",
+                        f"{target}",
                  fire=lambda: run_command(cmd, app, arg))
 
     def arm_click(req: atspi.ConfirmRequired, app: str | None) -> None:

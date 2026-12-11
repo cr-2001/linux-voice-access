@@ -19,7 +19,9 @@ desktop to click:
   D. the route inside `daemon.make_deliver`: the gate is consulted BEFORE the
      router, a `confirm = true` map entry and a blocklisted atspi name arm
      instead of firing, the paste gate's UNKNOWN verdict asks while a definite
-     verdict refuses, and the catalog refuses even with the flag off;
+     verdict refuses, the catalog refuses even with the flag off, and the
+     shipped map's own `close window` row (VS-15) gets the same treatment on
+     the audited bytes;
   E. the debug-capture line (a real DebugLog write, the counts-only event).
 
 Privacy is checked, not assumed: the shown strings never appear in a log line
@@ -626,6 +628,78 @@ def t_command_confirm_flag():
           run_calls == [("yes", None, None)])
 
 
+def t_shipped_close_row_lane():
+    # VS-15: the shipped map's `close window` row through the same route the
+    # synthetic one above gets — but on the audited shipped bytes, so the pin
+    # is the real row (kde / kwin/Window Close, guest-measured 2026-12-11 on
+    # both stacks) and not a stand-in. Lane on: first utterance arms, the
+    # confirmation runs the stored row, `no` leaves nothing executed; lane
+    # off (no gate): the row fires on first contact.
+    shipped = (Path(__file__).resolve().parents[1]
+               / "grammar" / "commands.toml")
+    with contextlib.redirect_stderr(io.StringIO()):
+        cmap = load_map(shipped)
+    run_calls: list = []
+
+    def fake_run(cmd, app, **kwargs):
+        run_calls.append((cmd.say, cmd.action, cmd.target, app))
+
+    executors.set_confirm_enabled(True)
+    reset_logs()
+    surface = Surface()
+    g, _s, _c = gate(surface=surface)
+    deliver = deliver_case(cmap=cmap, gate_obj=g)
+    err = io.StringIO()
+
+    def say(*phrases, dl=None):
+        with patched(**{"voicectl.executors.run": fake_run}), \
+                contextlib.redirect_stderr(err):
+            for phrase in phrases:
+                (dl or deliver)(phrase)
+
+    say("close window")
+    check("shipped close window arms the lane and runs nothing",
+          run_calls == [] and len(surface.shown) == 1
+          and surface.shown[0]["action"] == "Run 'close window'"
+          and surface.shown[0]["gesture"]
+          == 'say YES  or  "confirm close window"')
+    check("the ARMED line names the row and the exact close target",
+          any("ARMED command 'close window' -> kde kwin/Window Close"
+              in line for line in logs_of("ARMED")))
+    say("yes")
+    check("the confirmation runs the shipped kde close row",
+          run_calls == [("close window", "kde", "kwin/Window Close", None)])
+    check("the FIRED line repeats the same action identity",
+          any("FIRED command 'close window' -> kde kwin/Window Close"
+              in line for line in logs_of("FIRED")))
+    run_calls.clear()
+    surface.shown.clear()
+    say("close the window")
+    check("the shipped alias arms the same row",
+          run_calls == [] and len(surface.shown) == 1
+          and surface.shown[0]["action"] == "Run 'close window'")
+    say("no")
+    check("no leaves the window alone (nothing ran, arm gone)",
+          run_calls == [] and not g.active)
+    run_calls.clear()
+    say("close this window")
+    check("the second alias arms too",
+          run_calls == [] and g.active)
+
+    def clear_it() -> str:
+        with patched(**{"voicectl.executors.run": fake_run}), \
+                contextlib.redirect_stderr(err):
+            return g.handle("anything else entirely")
+
+    cleared = clear_it()
+    check("another utterance clears the armed close row, nothing fires",
+          cleared == confirm.CLEARED and run_calls == [] and not g.active)
+    no_gate = deliver_case(cmap=cmap, gate_obj=None)
+    say("close window", dl=no_gate)
+    check("[exec] confirm = off (no gate): the shipped row fires directly",
+          run_calls == [("close window", "kde", "kwin/Window Close", None)])
+
+
 def t_click_name_arms_and_refires():
     # The route needs the reviewed `click` verb (an `args = true` entry), which
     # is what makes "click close" an atspi command at all.
@@ -856,7 +930,8 @@ for case in (t_tiers, t_hub_tier_uses_config,
              t_panel_and_arm, t_yes_and_shown_phrase, t_no_and_other,
              t_nonce_once, t_expiry, t_rearm_nonce, t_surface_dead,
              t_revalidation, t_fire_failure_is_loud, t_events_are_counts_only,
-             t_command_confirm_flag, t_click_name_arms_and_refires,
+             t_command_confirm_flag, t_shipped_close_row_lane,
+             t_click_name_arms_and_refires,
              t_paste_ask_tier, t_locked_screen_drops_the_arm,
              t_debug_event):
     print(f"--- {case.__name__}")

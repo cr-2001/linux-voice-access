@@ -373,15 +373,15 @@ def t_shipped_map():
     with contextlib.redirect_stderr(buf):
         cm = grammar.load_map(SHIPPED_MAP)
     log = buf.getvalue()
-    check("shipped map loads clean", len(cm.commands) == 77)
-    check("shipped map carries 97 matchable phrases",
-          len(cm.phrases()) == 97)
+    check("shipped map loads clean", len(cm.commands) == 78)
+    check("shipped map carries 100 matchable phrases",
+          len(cm.phrases()) == 100)
     check("shipped actions all known",
           all(c.action in grammar.ACTIONS for c in cm.commands))
     check("shipped targets all non-empty",
           all(c.target.strip() for c in cm.commands))
     check("shipped phrases (say + also) unique",
-          len(set(cm.phrases())) == len(cm.phrases()) == 97)
+          len(set(cm.phrases())) == len(cm.phrases()) == 100)
     # The HS-77.5 one-word page aliases are gone (owner ruling 2026-11-25):
     # "up"/"down" are the arrow entries now, so a rescued word is a cursor
     # move and the page commands page only when said in full.
@@ -459,12 +459,45 @@ def t_shipped_map():
     check("the moved-off screen verbs are absent from the map",
           cm.match("window to next screen") is None
           and cm.match("window to previous screen") is None)
+    # VS-15: the first destructive verb, confirmation-gated by declaration.
+    # Resolver pins (guest-measured 2026-12-11: 'Window Close' is the only
+    # close-shaped kwin action, registered on both stacks) and the arming
+    # flag; the alias/shadow proof lives below.
+    close = cm.match("close window")
+    check("close window is the kde row on the guest-verified close action",
+          close is not None and close.action == "kde"
+          and close.target == "kwin/Window Close")
+    check("close window arms the confirmation lane (the only flagged row)",
+          close.confirm is True
+          and [c.say for c in cm.commands if c.confirm] == ["close window"])
+    check("the close aliases are sayings of the SAME entry, not entries",
+          all(cm.match(a) is close for a in
+              ("close the window", "close this window"))
+          and not {"close the window", "close this window"}
+          & {c.say for c in cm.commands})
+    check("normalization variants all reach the close row",
+          all(cm.match(v) is close for v in
+              ("Close the Window!", "CLOSE  WINDOW", "close-window")))
+    # No existing phrase or alias shadows the row: every other entry's own
+    # phrases still resolve to themselves, and no other phrase resolves to
+    # the close row (load_map already refuses a shared phrase; this pins
+    # that none of the map's 97 other phrases normalizes into these three).
+    check("no other phrase resolves to the close row",
+          all(cm.match(p) is not close
+              for p in cm.phrases()
+              if p not in (close.say, *close.aliases)))
+    check("the close phrases are not a verb prefix either",
+          cm.match_prefixed("close window") is None
+          and cm.match_prefixed("close the window") is None)
+    check("switch window and minimize keep their own rows",
+          cm.match("switch window").target == "Alt+Tab"
+          and cm.match("minimize this") is cm.match("minimize"))
     sums = (SHIPPED_MAP.parent / "SHA256SUMS").read_text(encoding="utf-8")
     check("SHA256SUMS holds the live hash",
           sums.split() == [cm.sha256, "commands.toml"])
     check("log line has path + sha256 + count",
           str(SHIPPED_MAP.name) in log and cm.sha256 in log
-          and "77 commands" in log)
+          and "78 commands" in log)
     lowered = log.lower()
     check("log line carries no phrases/targets",
           all(word not in lowered

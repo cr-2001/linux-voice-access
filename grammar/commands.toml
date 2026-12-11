@@ -18,10 +18,10 @@
 # `confirm = true` (VS-68, decision-23) puts an entry in the destructive tier:
 # the phrase arms the on-screen confirmation instead of firing, and the stored
 # command runs only on "yes" or the shown `confirm <phrase>` inside
-# [exec].confirm_timeout_s. Nothing here is flagged today — no destructive verb
-# ships in v1 (VS-15 will be the first). A typo'd value (a string, a number)
-# fails the daemon at startup; an entry that does not carry the key behaves
-# exactly as before.
+# [exec].confirm_timeout_s. Exactly one row is flagged today — `close window`
+# (VS-15), the first destructive verb; it is marked at its entry below. A
+# typo'd value (a string, a number) fails the daemon at startup; an entry that
+# does not carry the key behaves exactly as before.
 
 version = 1
 
@@ -431,6 +431,29 @@ say = "minimize"
 also = ["minimize this"]
 action = "kde"
 target = "kwin/Window Minimize"
+
+# Close the focused window (VS-15, owner ruling 2026-12-11): the map's FIRST
+# `confirm = true` row. Closing is destructive and the owner ruling is
+# never-close-unguarded, so the phrase never fires on first contact: it arms
+# the VS-68 lane (decision-23) — the panel shows `confirm close window`, and
+# only "yes" or that shown phrase inside [exec].confirm_timeout_s runs the
+# stored row; "no", any other utterance, and the timer all leave the window
+# alone. `[exec] confirm = off` is the opt-out that fires it on first
+# contact; the map itself never ships this row unguarded.
+# 'Window Close' is KWin's own close action — measured on BOTH VM guests
+# 2026-12-11 (kglobalshortcutsrc [kwin]: Window Close=Alt+F4,Alt+F4,Close
+# Window; the only close-shaped kwin action there) — and a live invokeShortcut
+# on this row's exact path (qdbus-qt6 org.kde.kglobalaccel /component/kwin
+# ... invokeShortcut "Window Close") closed a uniquely-titled konsole on each
+# stack: window gone from the KWin list, process gone. It closes the ACTIVE
+# window, the same one Alt+F4 closes.
+
+[[command]]
+say = "close window"
+also = ["close the window", "close this window"]
+action = "kde"
+target = "kwin/Window Close"
+confirm = true
 
 # Thirds and two-thirds bands (`geometry`): full height for the left/right
 # columns, full width for the top/bottom rows, the far border pinned to
