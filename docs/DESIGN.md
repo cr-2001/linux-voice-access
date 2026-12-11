@@ -969,3 +969,46 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   gestures), `overlay_panel.qml` carries it to the stacks without layer-shell.
   `no` also cancels a locked delivery; the gate is consulted before the router,
   so `yes` is a confirmation while an arm is up and an ordinary phrase otherwise.
+- 2026-12-11: VS-15 ships the first destructive verb — `close window` (+
+  `close the window`/`close this window`), the map's first `confirm = true`
+  row: 78 commands / 100 phrases, vocab 100/100. The first utterance never
+  closes anything; it arms the VS-68 lane, and the stored row runs only on
+  `yes` or the shown `confirm close window` inside `confirm_timeout_s`. The
+  target is KWin's own close action, `kde` invokeShortcut on
+  "kwin/Window Close" — read off BOTH VM guests (kglobalshortcutsrc [kwin]
+  `Window Close=Alt+F4,Alt+F4,Close Window`, the only close-shaped kwin
+  action there) and closed a uniquely-titled window on each stack by the same
+  invoke path the other `kde` rows use, before the row shipped. It closes the
+  ACTIVE window, the same one Alt+F4 closes. `arm_command` now puts the
+  resolved target in the gate's log_line, so the ARMED line and the FIRED
+  line carry the same action identity (the target was already in
+  `run_command`'s line). Proof: t_shipped_map pins the resolver
+  (phrase/aliases -> kde kwin/Window Close, confirm=True, the map's only
+  flagged row) and proves no other phrase shadows it; t_shipped_close_row_lane
+  routes the audited shipped bytes through make_deliver (arms, never fires on
+  the first utterance; the confirmation runs the stored row; gate-less fires
+  directly); scenario b16_close_window, both stacks, drives the REAL lane on
+  a dedicated `konsole --nofork` window uniquely titled VS15CLOSE (guest has
+  no xterm and konsole has no --caption — setTitle(1, ...) through
+  org.kde.konsole.Session is the proven path), with presence read two ways
+  (KWin window list AND ps of the dedicated pid): ARMED with the panel
+  painted (baseline-vs-armed framebuffer grabs) then `yes` -> FIRED and the
+  window GONE both ways, `no` and silence -> CANCELLED/EXPIRED with the
+  window still present, and confirm=off closing on first contact with no
+  confirm event. Artifacts in /project/voicectl-vm/e2e-runs/
+  b16_close_window-20261211T180708 (wayland) and -20261211T180859 (x11).
+- 2026-12-11: b15 confirm-lane scenario re-made onto a REALISTIC fixture
+  (owner ruling: no backwards workarounds; process/window presence is the
+  oracle, screenshots where presence is not enough). The mpv instance, the
+  tone WAV and the guest-side map are gone: every arm is now a named click
+  on a dedicated `konsole --nofork` window's own `Close Window` menu item
+  (element name measured on both guests via bench/probe_atspi.py --dump-nodes
+  and re-pinned every run), yes/`confirm close` closes it verified by window
+  list AND ps, and the new dead-surface / dead-element legs prove fail-closed
+  (overlay helper killed mid-arm, or fixture process killed mid-arm ->
+  EXPIRED, never a substitute). Wayland run #1 caught a real bug first: the
+  panel DISPLAYED `confirm Close` (blocklist word as the element spells it)
+  while the gate compared the casefolded transcript to the raw phrase, so the
+  shown phrase was unanswerable on every click arm — pinned by a failing unit
+  check, fixed in confirm.py by normalizing both sides. b15 PASS 42/42 both
+  stacks (e2e-runs/b15_confirm_lane-20261211T185229 wayland, -185515 x11).

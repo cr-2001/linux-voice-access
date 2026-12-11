@@ -222,7 +222,14 @@ class ConfirmGate:
                 self._expire_locked(arm)
                 return None
             key = normalize(text)
-            decision = ("fire" if key in (YES, confirm_phrase(arm.label))
+            # The shown phrase is what the panel DISPLAYS — `confirm Close`
+            # on a click arm, where the label is the blocklist word as the
+            # element spells it — while the answer arrives as transcribed
+            # text. Both sides go through normalize() or a capitalised word
+            # makes the panel show a phrase nobody can answer (b15 wayland,
+            # 2026-12-11: the label 'Close' cleared every `confirm close`).
+            shown = normalize(confirm_phrase(arm.label))
+            decision = ("fire" if key in (YES, shown)
                         else "cancel" if key == NO else CLEARED)
             # The nonce is spent here, once, whatever happens next: no second
             # utterance can reach this arm again.

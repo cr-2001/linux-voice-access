@@ -315,6 +315,17 @@ def t_yes_and_shown_phrase():
         out = g.handle(spoken)
         check(f"{word}: {spoken!r} fires the stored action once",
               out == confirm.FIRE and calls == [1] and surface.cleared == 1)
+    # A click arm labels the action with the blocklist word AS THE ELEMENT
+    # SPELLS it (konsole's `Close Window` arms the label 'Close', measured
+    # guest 2026-12-11), while the answer arrives as transcribed text: the
+    # shown phrase must be compared through normalize() too, or the panel
+    # shows a phrase nobody can answer.
+    reset_logs()
+    g, surface, _clock = gate()
+    calls = arm_click(g, label="Close")
+    out = g.handle("confirm close")
+    check("shown-phrase: a capitalised element word stays answerable",
+          out == confirm.FIRE and calls == [1] and surface.cleared == 1)
 
 
 def t_no_and_other():
