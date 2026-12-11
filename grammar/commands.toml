@@ -11,17 +11,23 @@
 # Matching is EXACT after normalization (casefold, punctuation dropped,
 # whitespace collapsed): the phrase must be the whole utterance, or the
 # utterance stays dictation. `also` aliases are phrases too — same rule,
-# same command. `in` keys are the focused app's identity, lower-cased
-# (VS-36: WM_CLASS class on X11, KWin app_id short name on Wayland);
-# resolve_target picks them per app.
+# same command. `in` keys are the focused app's identity, lower-cased:
+# KWin pushes the desktopFileName when it has one — konsole arrives as
+# `org.kde.konsole` on BOTH stacks (guest-measured 2026-12-11); plain
+# WM_CLASS classes (`Navigator`) and app_ids still arrive as-is (VS-36).
+# text.chord_for_app resolves them per app — the exact lower-cased
+# identity first, then its reverse-DNS short name, the same lookup the
+# delivered keystroke goes through, so the plain app keys below hit on
+# both stacks.
 #
 # `confirm = true` (VS-68, decision-23) puts an entry in the destructive tier:
 # the phrase arms the on-screen confirmation instead of firing, and the stored
 # command runs only on "yes" or the shown `confirm <phrase>` inside
-# [exec].confirm_timeout_s. Exactly one row is flagged today — `close window`
-# (VS-15), the first destructive verb; it is marked at its entry below. A
-# typo'd value (a string, a number) fails the daemon at startup; an entry that
-# does not carry the key behaves exactly as before.
+# [exec].confirm_timeout_s. Three rows are flagged today: `close window`
+# (VS-15, the first destructive verb) and the VS-3.21 pair `quit` and
+# `close tab`, each marked at its entry below. A typo'd value (a string, a
+# number) fails the daemon at startup; an entry that does not carry the key
+# behaves exactly as before.
 
 version = 1
 
@@ -455,6 +461,37 @@ action = "kde"
 target = "kwin/Window Close"
 confirm = true
 
+# Quit the focused app (VS-3.21, owner approval 2026-12-11 — the card
+# HS-76.22 pair of `close tab`, deliberately withheld until the voice stack
+# proved stable). Same destructive tier, same VS-68 lane, never-close-
+# unguarded: the phrase arms, and only "yes" or the shown `confirm quit`
+# inside [exec].confirm_timeout_s runs the stored row. WHY THIS MECHANISM:
+# the card suggested Ctrl+Q, but measurement on BOTH VM guests (2026-12-11,
+# konsole 26.04.3) shows konsole does not bind Ctrl+q — the chord is a
+# silent no-op (window AND process untouched) — and a quit that fails
+# silently breaks both loud-and-consumed and never-close-unguarded. The
+# close-everything path that was measured instead: KWin's 'Window Close' is
+# the ONLY close-shaped action in kglobalshortcutsrc [kwin] on either
+# stack, and on a dedicated single-window konsole BOTH candidate paths —
+# `kdotool windowclose <wid>` and a live invokeShortcut on this row's
+# exact path — closed cleanly on kwin_x11 AND kwin_wayland (window gone
+# from the KWin list, ps says the pid gone). For a single-window app a
+# window close IS the quit, and the scenario pins window AND process as
+# two oracles; multi-window apps close just the focused window, exactly
+# what the ACTIVE-window semantics of the phrase promise, and konsole
+# refuses a silent multi-tab window close outright — its own confirmation
+# dialog keeps the window up (measured both stacks: RC=0, window AND
+# process still present) — so no path here closes more than it showed.
+# kdotool windowclose is the same clean shape but is not one of the map's
+# actions; this row rides the shipped, b16-guest-proven kde path instead.
+
+[[command]]
+say = "quit"
+also = ["quit app", "exit app"]
+action = "kde"
+target = "kwin/Window Close"
+confirm = true
+
 # Thirds and two-thirds bands (`geometry`): full height for the left/right
 # columns, full width for the top/bottom rows, the far border pinned to
 # the screen edge. The vertical rows ship because the band arithmetic is
@@ -578,6 +615,42 @@ target = "Ctrl+Next"
 say = "tab left"
 action = "keys"
 target = "Ctrl+Prior"
+
+# Close the ACTIVE tab (VS-3.21, owner approval 2026-12-11 — see the `quit`
+# row for the withholding history). Destructive tier: the phrase arms the
+# VS-68 lane, and only "yes" or the shown `confirm close tab` sends the
+# chord — never-close-unguarded. WHY IT ARMS: the LAST tab is a window
+# close wearing a tab's name — measured on both guests, closing konsole's
+# last tab closes the window and takes the process with it (window gone
+# from the KWin list, ps says the pid gone) — so an unguarded "close tab"
+# is one misheard phrase away from `close window`. WHY AN APP OVERRIDE:
+# the tab-close chord differs per app and BOTH bindings were measured on
+# BOTH VM guests (2026-12-11): firefox 161.0 (/usr/bin/firefox) closes the
+# active tab on Ctrl+W (AT-SPI page-tab rows 3 -> 2) and does not bind
+# Ctrl+Shift+W (window and process untouched), while konsole 26.04.3
+# IGNORES Ctrl+W — bash's line-edit erase-word swallows it at the prompt —
+# and closes the active tab on Ctrl+Shift+W (page-tab rows 3 -> 2 -> 1,
+# window present until the last one). So: the browser-convention chord
+# globally, konsole overridden through the same [command.in] table
+# `reload` uses; confirm sits BEFORE the table so it stays a key of the
+# entry, not of the override table (TOML). The override target spells the
+# letter lowercase ('Ctrl+Shift+w'): uinput.KEYCODES is exact-name
+# (case-SENSITIVE, test_uinput sweeps every live chord), and the delivered
+# keypress IS the measured Ctrl+Shift+W — same as the existing single-
+# letter chords (Ctrl+s, Ctrl+t) all do. The scenario's tab oracle is
+# the AT-SPI page-tab rows of the fixture's window — konsole 26 carries
+# two extra constant `page tab` rows named "Command" and "Warnings" in
+# the same tab list (measured both stacks), so only the fixture-titled
+# tabs are counted.
+
+[[command]]
+say = "close tab"
+also = ["close the tab"]
+action = "keys"
+target = "Ctrl+w"
+confirm = true
+[command.in]
+konsole = "Ctrl+Shift+w"
 
 # Session. probe HS-161 — dictation aimed at the lock screen is an
 # open hazard, and this phrase does not close it. Locking by voice is

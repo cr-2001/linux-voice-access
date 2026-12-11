@@ -57,7 +57,8 @@ Map layout (grammar/commands.toml):
                                # phrase) instead of firing on the first
                                # utterance; see voicectl/confirm.py
     [command.in]               # OPTIONAL per-app overrides, key = the
-    konsole = "Shift+Next"     # WM_CLASS class, lower-cased (resolve_target)
+    konsole = "Shift+Next"     # focused identity, lower-cased, reverse-DNS
+                               # short name included (text.chord_for_app)
 
 Provenance: the load log line (stderr) is path + sha256 + command count.
 Phrases and targets are config and may appear in other logs, but the load
@@ -247,18 +248,6 @@ def load_map(path: Path) -> CommandMap:
     _reject_duplicates(path, commands)
     _log(f"command map {path} sha256 {digest} — {len(commands)} commands")
     return CommandMap(path=path, sha256=digest, commands=commands)
-
-
-def resolve_target(cmd: Command, app_class: str | None) -> str:
-    """The target for the focused app: the cmd.in_ entry for its WM_CLASS
-    class, else cmd.target. Matching is lower-case both ways (mirrors
-    text.chord_for_app); an app class unknown to the command gets the
-    default, never a guess."""
-    if app_class:
-        hit = cmd.in_.get(app_class.lower())
-        if hit:
-            return hit
-    return cmd.target
 
 
 def _parse_entry(path: Path, index: int, entry: object) -> Command:

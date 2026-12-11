@@ -20,8 +20,8 @@ desktop to click:
      router, a `confirm = true` map entry and a blocklisted atspi name arm
      instead of firing, the paste gate's UNKNOWN verdict asks while a definite
      verdict refuses, the catalog refuses even with the flag off, and the
-     shipped map's own `close window` row (VS-15) gets the same treatment on
-     the audited bytes;
+     shipped map's own destructive rows (`close window` VS-15, `quit` and
+     `close tab` VS-3.21) get the same treatment on the audited bytes;
   E. the debug-capture line (a real DebugLog write, the counts-only event).
 
 Privacy is checked, not assumed: the shown strings never appear in a log line
@@ -711,6 +711,139 @@ def t_shipped_close_row_lane():
           run_calls == [("close window", "kde", "kwin/Window Close", None)])
 
 
+def t_shipped_close_tab_row_lane():
+    # VS-3.21: the shipped map's `close tab` row through the same route as
+    # the synthetic case above, on the audited shipped bytes. The focused
+    # app seam says konsole, so the ARMED line must carry the row's
+    # RESOLVED chord (konsole's measured Ctrl+Shift+W, not the browser
+    # default Ctrl+w — the resolver pin in test_grammar proves the map
+    # side, this proves the route arms with the resolved identity), the
+    # stored run gets the entry plus the app class, and no gate means the
+    # row fires on first contact.
+    shipped = (Path(__file__).resolve().parents[1]
+               / "grammar" / "commands.toml")
+    with contextlib.redirect_stderr(io.StringIO()):
+        cmap = load_map(shipped)
+    run_calls: list = []
+
+    def fake_run(cmd, app, **kwargs):
+        run_calls.append((cmd.say, cmd.action, cmd.target, app))
+
+    executors.set_confirm_enabled(True)
+    reset_logs()
+    surface = Surface()
+    g, _s, _c = gate(surface=surface)
+    deliver = deliver_case(cmap=cmap, gate_obj=g)
+    err = io.StringIO()
+    seams = {"voicectl.executors.run": fake_run,
+             "voicectl.daemon.focused_window_class": lambda: "konsole"}
+
+    def say(*phrases, dl=None):
+        with patched(**seams), contextlib.redirect_stderr(err):
+            for phrase in phrases:
+                (dl or deliver)(phrase)
+
+    say("close tab")
+    check("shipped close tab arms the lane and runs nothing",
+          run_calls == [] and len(surface.shown) == 1
+          and surface.shown[0]["action"] == "Run 'close tab'"
+          and surface.shown[0]["gesture"]
+          == 'say YES  or  "confirm close tab"')
+    check("the ARMED line names the row and the konsole-resolved chord",
+          any("ARMED command 'close tab' -> keys Ctrl+Shift+w" in line
+              for line in logs_of("ARMED")))
+    say("yes")
+    check("the confirmation runs the shipped keys row against konsole",
+          run_calls == [("close tab", "keys", "Ctrl+w", "konsole")])
+    check("the FIRED line repeats the resolved action identity",
+          any("FIRED command 'close tab' -> keys Ctrl+Shift+w" in line
+              for line in logs_of("FIRED")))
+    run_calls.clear()
+    surface.shown.clear()
+    say("close the tab")
+    check("the shipped alias arms the same row",
+          run_calls == [] and len(surface.shown) == 1
+          and surface.shown[0]["action"] == "Run 'close tab'")
+    say("no")
+    check("no leaves the tabs alone (nothing ran, arm gone)",
+          run_calls == [] and not g.active)
+    no_gate = deliver_case(cmap=cmap, gate_obj=None)
+    say("close tab", dl=no_gate)
+    check("[exec] confirm = off (no gate): the shipped row fires directly",
+          run_calls == [("close tab", "keys", "Ctrl+w", "konsole")])
+
+
+def t_shipped_quit_row_lane():
+    # VS-3.21: the shipped `quit` row on the audited bytes. Two shadow
+    # facts ride this route check: the route arms it as a COMMAND row (the
+    # ARMED line carries the command identity, never an element name —
+    # the click lane's dangerous-word list cannot swallow a whole-
+    # utterance map phrase), and that same list still claims the new
+    # phrases' words as ELEMENT NAMES, so `click quit` keeps arming the
+    # click tier exactly as before the map rows existed.
+    shipped = (Path(__file__).resolve().parents[1]
+               / "grammar" / "commands.toml")
+    with contextlib.redirect_stderr(io.StringIO()):
+        cmap = load_map(shipped)
+    run_calls: list = []
+
+    def fake_run(cmd, app, **kwargs):
+        run_calls.append((cmd.say, cmd.action, cmd.target, app))
+
+    executors.set_confirm_enabled(True)
+    reset_logs()
+    surface = Surface()
+    g, _s, _c = gate(surface=surface)
+    deliver = deliver_case(cmap=cmap, gate_obj=g)
+    err = io.StringIO()
+
+    def say(*phrases, dl=None):
+        with patched(**{"voicectl.executors.run": fake_run}), \
+                contextlib.redirect_stderr(err):
+            for phrase in phrases:
+                (dl or deliver)(phrase)
+
+    say("quit")
+    check("shipped quit arms the lane and runs nothing",
+          run_calls == [] and len(surface.shown) == 1
+          and surface.shown[0]["action"] == "Run 'quit'"
+          and surface.shown[0]["gesture"] == 'say YES  or  "confirm quit"')
+    check("the ARMED line names the row and the exact close target",
+          any("ARMED command 'quit' -> kde kwin/Window Close" in line
+              for line in logs_of("ARMED")))
+    check("the lane armed a COMMAND, not a click — the blocklist had no say",
+          any("ARMED command " in line for line in logs_of("ARMED")))
+    say("confirm quit")
+    check("the shown phrase fires the shipped kde quit row",
+          run_calls == [("quit", "kde", "kwin/Window Close", None)])
+    check("the FIRED line repeats the same action identity",
+          any("FIRED command 'quit' -> kde kwin/Window Close" in line
+              for line in logs_of("FIRED")))
+    run_calls.clear()
+    surface.shown.clear()
+    say("quit app")
+    check("the shipped alias arms the same row",
+          run_calls == [] and len(surface.shown) == 1
+          and surface.shown[0]["action"] == "Run 'quit'")
+    say("no")
+    check("no leaves the app alone (nothing ran, arm gone)",
+          run_calls == [] and not g.active)
+    say("exit app")
+    check("the second alias arms too", run_calls == [] and g.active)
+    check("another utterance clears the armed quit row, nothing fires",
+          g.handle("anything else entirely") == confirm.CLEARED
+          and run_calls == [] and not g.active)
+    no_gate = deliver_case(cmap=cmap, gate_obj=None)
+    say("quit", dl=no_gate)
+    check("[exec] confirm = off (no gate): the shipped row fires directly",
+          run_calls == [("quit", "kde", "kwin/Window Close", None)])
+    danger = atspi.build_dangerous()
+    check("the click lane's blocklist still claims the new words as names",
+          atspi.name_tier("quit", danger) == (atspi.TIER_ARM, "quit")
+          and atspi.name_tier("close tab", danger)[0] == atspi.TIER_ARM
+          and atspi.name_tier("close tab", danger)[1] == "close")
+
+
 def t_click_name_arms_and_refires():
     # The route needs the reviewed `click` verb (an `args = true` entry), which
     # is what makes "click close" an atspi command at all.
@@ -942,6 +1075,7 @@ for case in (t_tiers, t_hub_tier_uses_config,
              t_nonce_once, t_expiry, t_rearm_nonce, t_surface_dead,
              t_revalidation, t_fire_failure_is_loud, t_events_are_counts_only,
              t_command_confirm_flag, t_shipped_close_row_lane,
+             t_shipped_close_tab_row_lane, t_shipped_quit_row_lane,
              t_click_name_arms_and_refires,
              t_paste_ask_tier, t_locked_screen_drops_the_arm,
              t_debug_event):

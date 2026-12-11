@@ -85,7 +85,7 @@ from .capture import Recorder, next_wav, tmpfs_dir
 from .commandgate import UNK, CommandGate
 from .debuglog import DebugLog
 from .denoise import DenoiseStage
-from .grammar import Command, CommandMap, load_map, normalize, resolve_target
+from .grammar import Command, CommandMap, load_map, normalize
 from .lockgate import LockGate, delivery_allowed
 from .rescue import EnergyRescuer, RescueCandidate
 from .ptt import (Ptt, ptt_dynamic_config, ptt_end_silence_s, ptt_key,
@@ -94,7 +94,8 @@ from .ptt import (Ptt, ptt_dynamic_config, ptt_end_silence_s, ptt_key,
 from .stt.engines import (ENGINES, SAMPLE_RATE, get_engine, load_profile,
                           pcm_float, pcm_int16, pin_threads, rss_mib)
 from .text import (PASTE_KEYS, PASTE_KEYS_BY_CLASS, RESTORE_MS,
-                   available as paste_available, clipboard_tool,
+                   available as paste_available, chord_for_app,
+                   clipboard_tool,
                    focused_window_class,
                    overview_active, parse_chord, paste_text,
                    probe_status as text_probe_status, search_text, type_text)
@@ -1753,7 +1754,13 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
         capture, the loud line. `atspi.ConfirmRequired` passes through — that
         is the confirmation lane's signal, not a failure. Every other raise is
         reported here and consumed (no paste fallback, as always)."""
-        target = resolve_target(cmd, app)
+        # The target shown in the loud line is resolved by text.chord_for_app
+        # — the VERY function executors.run applies to the keystroke (map
+        # `in` table, exact lower-cased identity then the reverse-DNS short
+        # name), so line and chord cannot disagree (b17 x11 repro 2026-12-11:
+        # KWin pushes 'org.kde.konsole' on both stacks; an exact-only match
+        # printed the default while the executor fired the override).
+        target = chord_for_app(app, cmd.target, cmd.in_)
         # The argument never reaches a log line or an event: it is transcript
         # content (AGENTS.md #3), while cmd.raw/target are reviewed map
         # config. What got fired is reported by the executor, in element
@@ -1809,7 +1816,7 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
         """Store and show a `confirm = true` map entry. The confirmation
         re-runs this exact routed command against the app that was focused
         when the phrase was spoken."""
-        target = resolve_target(cmd, app)
+        target = chord_for_app(app, cmd.target, cmd.in_)
         confirm_gate.arm(label=cmd.say, kind="command", app=app or "",
                  log_line=f"command {cmd.raw!r} -> {cmd.action} {target}",
                  action=f"Run {cmd.raw!r}",

@@ -1012,3 +1012,50 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   shown phrase was unanswerable on every click arm — pinned by a failing unit
   check, fixed in confirm.py by normalizing both sides. b15 PASS 42/42 both
   stacks (e2e-runs/b15_confirm_lane-20261211T185229 wayland, -185515 x11).
+- 2026-12-11: VS-3.21 ships the withheld HS-76.22 pair — `close tab` (+
+  `close the tab`, keys `Ctrl+w` with a konsole `in` override
+  `Ctrl+Shift+w`) and `quit` (+ `quit app`/`exit app`, kde kwin/Window
+  Close) — both `confirm = true`: 80 commands / 105 phrases, vocab 105/105,
+  guard matrix on the live map 14/14 + 10/10 + guards 0/2. Every binding and
+  the quit path were measured on BOTH guests first: konsole 26.04.3 closes
+  the active tab on Ctrl+Shift+W (last tab -> window AND process gone) and
+  IGNORES Ctrl+W (bash erase-word) and Ctrl+Q (silent no-op — the card's
+  Ctrl+q suggestion is rejected: a quit that fails silently is refused);
+  firefox 161.0 (`/usr/bin/firefox`) closes the tab on Ctrl+W and does not
+  bind Ctrl+Shift+W, both stacks; the quit path for the focused window —
+  `kdotool windowclose` AND invokeShortcut `Window Close` — closed a
+  dedicated single-window konsole cleanly (window + pid gone) on kwin_x11
+  AND kwin_wayland, and konsole with multiple tabs REFUSES a silent window
+  close (its own dialog keeps the window up, RC=0, present=1), so nothing
+  closes more than the panel showed. The tab oracle is the AT-SPI page-tab
+  rows of the fixture window (probe_atspi --app konsole, both stacks):
+  konsole 26 carries two constant extra `page tab` rows `Command`/
+  `Warnings` (1 tab -> 3 rows, 2 tabs -> 4), so only marker-titled tabs
+  count. The first b17 x11 run FAILED and caught a real bug: KWin pushes
+  konsole's identity as the desktopFileName `org.kde.konsole` on BOTH
+  stacks, and the daemon's exact-only `resolve_target` printed the
+  UNRESOLVED default (`keys Ctrl+w`) in the ARMED line while executors.run
+  delivered the OVERRIDE chord — line and keystroke must not diverge on a
+  destructive row. Fixed by deleting `grammar.resolve_target` and arming/
+  logging through `text.chord_for_app`, the very resolver the executor
+  applies (exact lower-cased identity, then the reverse-DNS short name —
+  the paste-chord table's existing rule); the failing check is pinned in
+  t_resolve_target and the map header documents the identity shape. Proof:
+  t_shipped_map pins the rows/aliases/flags and proves no phrase shadows any
+  of the three flagged rows (and none is a click-verb prefix);
+  t_shipped_close_tab_row_lane + t_shipped_quit_row_lane route the audited
+  bytes through make_deliver (arms, the confirmation runs the stored row
+  with the konsole chord RESOLVED in the ARMED/FIRED line, gate-less fires
+  directly, and the click blocklist still claims `quit`/`close` as element
+  NAMES while the command route stayed a command); scenario
+  b17_close_tab_quit PASS 23/23 both stacks on a dedicated `konsole
+  --nofork` with `setTitle(n, VS321TAB<n>)` + injected Ctrl+Shift+T and the
+  tab count read from the AT-SPI tree: `close tab` ARMED (panel visible in
+  the baseline-vs-armed grabs — Run 'close tab', org.kde.konsole — keys
+  Ctrl+Shift+w, both gestures, countdown) then `yes` -> tab count 2 -> 1
+  with window AND pid STILL present, `no` -> count stays 2, `quit` `yes` ->
+  window AND pid GONE both oracles, silence -> EXPIRED present, and
+  confirm=off closing a tab on first contact with no confirm event.
+  Artifacts in /project/voicectl-vm/e2e-runs/b17_close_tab_quit-
+  20261211T194056 (wayland), -20261211T193937 (x11), and the failing
+  first x11 run -20261211T193158 that reproduced the identity bug.

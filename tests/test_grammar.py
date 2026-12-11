@@ -29,9 +29,10 @@ Proven:
      a blank or absent map needs no audit file,
   6. absent file -> empty map whose match is None, no raise (the
      paste-only day the daemon has today),
-  7. resolve_target: per-WM_CLASS-class override, case-insensitive both
-     ways, unknown/missing class -> the default target,
-  8. the shipped grammar/commands.toml loads clean (77 commands, 97 phrases)
+  7. `in` override resolution (text.chord_for_app — the runtime path):
+     per-identity override, case-insensitive both ways, reverse-DNS short
+     name included, unknown/missing class -> the default target,
+  8. the shipped grammar/commands.toml loads clean (80 commands, 105 phrases)
      and its load log line is path + sha256 + count with no phrase contents
      (provenance).
 """
@@ -47,6 +48,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from voicectl import grammar
+from voicectl import text as voicectl_text
+
+
+def resolve(cmd, app_class):
+    """The map `in` override resolution AS THE RUNTIME DOES IT:
+    text.chord_for_app is what executors.run applies to the keystroke, and
+    since the b17 x11 repro (2026-12-11) also what the daemon's loud and
+    ARMED lines print — exact lower-cased identity, then the reverse-DNS
+    short name."""
+    return voicectl_text.chord_for_app(app_class, cmd.target, cmd.in_)
 
 REPO = Path(__file__).resolve().parents[1]
 SHIPPED_MAP = REPO / "grammar" / "commands.toml"
@@ -203,7 +214,7 @@ def t_aliases():
           cm.match("Next Page") is pd and cm.match("next-page") is pd)
     check("second entry's alias hits", cm.match("back").target == "Escape")
     check("alias hit resolves the per-app target",
-          grammar.resolve_target(cm.match("down"), "konsole") == "Shift+Next")
+          resolve(cm.match("down"), "konsole") == "Shift+Next")
     # The exact rule is unchanged: a sentence is never EQUAL to a phrase, so
     # an alias inside a sentence stays dictation.
     check("sentence containing an alias does NOT match",
@@ -346,24 +357,33 @@ def t_absent():
     check("absence is logged", "no command map" in note)
 
 
-# --- 6. resolve_target ------------------------------------------------------------
+# --- 6. `in` override resolution (text.chord_for_app, the runtime path) ------
 
 def t_resolve_target():
     d = Path(tempfile.mkdtemp())
     cm = load(write_map(d, MAP))
     cmd = cm.match("page down")
-    check("konsole override", grammar.resolve_target(cmd, "konsole")
-          == "Shift+Next")
+    check("konsole override", resolve(cmd, "konsole") == "Shift+Next")
     check("app class case-insensitive",
-          grammar.resolve_target(cmd, "Konsole") == "Shift+Next"
-          and grammar.resolve_target(cmd, "KONSOLE") == "Shift+Next")
+          resolve(cmd, "Konsole") == "Shift+Next"
+          and resolve(cmd, "KONSOLE") == "Shift+Next")
     check("unknown class -> default target",
-          grammar.resolve_target(cmd, "firefox") == "Next")
-    check("None class -> default target", grammar.resolve_target(cmd, None) == "Next")
-    check("empty class -> default target", grammar.resolve_target(cmd, "") == "Next")
+          resolve(cmd, "firefox") == "Next")
+    check("None class -> default target", resolve(cmd, None) == "Next")
+    check("empty class -> default target", resolve(cmd, "") == "Next")
+    # b17 x11 repro (2026-12-11, e2e-runs/b17_close_tab_quit-20261211T193158):
+    # KWin pushes konsole's identity as the desktopFileName 'org.kde.konsole'
+    # on BOTH stacks, and the daemon's old exact-only match printed the
+    # UNRESOLVED default in the ARMED line while executors.run delivered the
+    # OVERRIDE chord. The daemon now resolves with the same chord_for_app —
+    # line and keystroke resolve one way, through identity.match's short
+    # name.
+    check("reverse-DNS identity finds the konsole override too",
+          resolve(cmd, "org.kde.konsole") == "Shift+Next"
+          and resolve(cmd, "Org.KDE.Konsole") == "Shift+Next")
     kde = cm.match("show overview")
     check("no `in` table -> target always",
-          grammar.resolve_target(kde, "konsole") == "kwin/Overview")
+          resolve(kde, "konsole") == "kwin/Overview")
 
 
 # --- 7. the shipped sample map ----------------------------------------------------
@@ -373,15 +393,15 @@ def t_shipped_map():
     with contextlib.redirect_stderr(buf):
         cm = grammar.load_map(SHIPPED_MAP)
     log = buf.getvalue()
-    check("shipped map loads clean", len(cm.commands) == 78)
-    check("shipped map carries 100 matchable phrases",
-          len(cm.phrases()) == 100)
+    check("shipped map loads clean", len(cm.commands) == 80)
+    check("shipped map carries 105 matchable phrases",
+          len(cm.phrases()) == 105)
     check("shipped actions all known",
           all(c.action in grammar.ACTIONS for c in cm.commands))
     check("shipped targets all non-empty",
           all(c.target.strip() for c in cm.commands))
     check("shipped phrases (say + also) unique",
-          len(set(cm.phrases())) == len(cm.phrases()) == 100)
+          len(set(cm.phrases())) == len(cm.phrases()) == 105)
     # The HS-77.5 one-word page aliases are gone (owner ruling 2026-11-25):
     # "up"/"down" are the arrow entries now, so a rescued word is a cursor
     # move and the page commands page only when said in full.
@@ -467,9 +487,10 @@ def t_shipped_map():
     check("close window is the kde row on the guest-verified close action",
           close is not None and close.action == "kde"
           and close.target == "kwin/Window Close")
-    check("close window arms the confirmation lane (the only flagged row)",
+    check("close window arms the confirmation lane (one of three flagged rows)",
           close.confirm is True
-          and [c.say for c in cm.commands if c.confirm] == ["close window"])
+          and [c.say for c in cm.commands if c.confirm]
+          == ["close window", "quit", "close tab"])
     check("the close aliases are sayings of the SAME entry, not entries",
           all(cm.match(a) is close for a in
               ("close the window", "close this window"))
@@ -478,26 +499,64 @@ def t_shipped_map():
     check("normalization variants all reach the close row",
           all(cm.match(v) is close for v in
               ("Close the Window!", "CLOSE  WINDOW", "close-window")))
-    # No existing phrase or alias shadows the row: every other entry's own
-    # phrases still resolve to themselves, and no other phrase resolves to
-    # the close row (load_map already refuses a shared phrase; this pins
-    # that none of the map's 97 other phrases normalizes into these three).
-    check("no other phrase resolves to the close row",
-          all(cm.match(p) is not close
-              for p in cm.phrases()
-              if p not in (close.say, *close.aliases)))
-    check("the close phrases are not a verb prefix either",
-          cm.match_prefixed("close window") is None
-          and cm.match_prefixed("close the window") is None)
+    # No existing phrase or alias shadows the flagged rows: every other
+    # entry's own phrases still resolve to themselves, and no other phrase
+    # resolves to the destructive row (load_map already refuses a shared
+    # phrase; this pins that no OTHER phrase in the map — the whole 105,
+    # existing and new alike — normalizes into a flagged row's phrases, and
+    # that none of those phrases is a click-verb prefix either).
+    quit_row = cm.match("quit")
+    tab = cm.match("close tab")
+    for row, label in ((close, "close window"), (quit_row, "quit"),
+                       (tab, "close tab")):
+        check(f"no other phrase resolves to the {label} row",
+              all(cm.match(p) is not row for p in cm.phrases()
+                  if p not in (row.say, *row.aliases)))
+        check(f"the {label} phrases are not a verb prefix either",
+              cm.match_prefixed(row.say) is None
+              and all(cm.match_prefixed(a) is None for a in row.aliases))
     check("switch window and minimize keep their own rows",
           cm.match("switch window").target == "Alt+Tab"
           and cm.match("minimize this") is cm.match("minimize"))
+    # VS-3.21: the HS-76.22 pair, unblocked after field stability. Resolver
+    # pins on the guest-measured bindings (2026-12-11, BOTH stacks): firefox
+    # 161.0 closes the active tab on Ctrl+W and ignores Ctrl+Shift+W; konsole
+    # 26.04.3 closes it on Ctrl+Shift+W and IGNORES Ctrl+W (bash erase-word
+    # eats it at the prompt); 'Window Close' is the only close-shaped kwin
+    # action, and konsole binds no Ctrl+q at all — measured a silent no-op —
+    # so quit rides the same guest-proven kde path as `close window`.
+    check("close tab is the keys row on the browser chord with the konsole override",
+          tab is not None and tab.action == "keys"
+          and tab.target == "Ctrl+w"
+          and tab.in_ == {"konsole": "Ctrl+Shift+w"})
+    check("quit is the kde row on the guest-verified close action",
+          quit_row is not None and quit_row.action == "kde"
+          and quit_row.target == "kwin/Window Close")
+    check("the new rows' aliases are sayings of the SAME entry, not entries",
+          all(cm.match(a) is quit_row for a in ("quit app", "exit app"))
+          and cm.match("close the tab") is tab
+          and not {"quit app", "exit app", "close the tab"}
+          & {c.say for c in cm.commands})
+    check("normalization variants all reach the new rows",
+          all(cm.match(v) is quit_row for v in ("Quit!", "QUIT APP", "exit-app"))
+          and all(cm.match(v) is tab for v in ("Close the Tab!", "CLOSE TAB")))
+    check("the new rows arm too (destructive tier by declaration)",
+          quit_row.confirm is True and tab.confirm is True)
+    check("the tab neighbours keep their own rows",
+          cm.match("new tab").target == "Ctrl+t"
+          and cm.match("tab left").target == "Ctrl+Prior"
+          and cm.match("previous tab").target == "Ctrl+Tab")
+    check("the runtime resolver sends konsole the override and firefox the default",
+          resolve(tab, "konsole") == "Ctrl+Shift+w"
+          and resolve(tab, "org.kde.konsole") == "Ctrl+Shift+w"
+          and resolve(tab, "Firefox") == "Ctrl+w"
+          and resolve(tab, None) == "Ctrl+w")
     sums = (SHIPPED_MAP.parent / "SHA256SUMS").read_text(encoding="utf-8")
     check("SHA256SUMS holds the live hash",
           sums.split() == [cm.sha256, "commands.toml"])
     check("log line has path + sha256 + count",
           str(SHIPPED_MAP.name) in log and cm.sha256 in log
-          and "78 commands" in log)
+          and "80 commands" in log)
     lowered = log.lower()
     check("log line carries no phrases/targets",
           all(word not in lowered
