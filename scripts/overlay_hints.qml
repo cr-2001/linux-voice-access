@@ -80,4 +80,13 @@ Window {
             }
         }
     }
+
+    // VS-68: the confirmation panel (decision-23), fed by the same
+    // `confirm` context property and hidden while no arm is up. It shares this
+    // window with the chips on purpose: the layer-shell surface is the only
+    // Wayland surface here that cannot steal focus (KeyboardInteractivityNone),
+    // and a mapped normal window would move the next dictation paste.
+    ConfirmPanel {
+        repaintTick: root.repaintTick
+    }
 }

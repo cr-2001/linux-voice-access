@@ -486,17 +486,25 @@ class PolicyHub:
         self.fire = fire
         self.activated: list[str] = []
         self.flags: list[bool] = []
+        self.bypassed: list[bool] = []
         self.count_calls: list[str] = []
         self.focus_calls: list[str] = []
 
     def interactive(self, app_name, trace=None, active_title=None):
         return [self.node]
 
-    def activate(self, node, verb=None, tab_qualified=False):
+    def name_tier(self, name):
+        """The real classification, with the built-in blocklist (this hub
+        adds no `extra_destructive` words)."""
+        return atspi.name_tier(name, atspi.build_dangerous())
+
+    def activate(self, node, verb=None, tab_qualified=False, *,
+                 bypass_name_guard=False):
         if self.fire == "refuse":
             raise atspi.DestructiveActionError(node.name, "action 'Delete'")
         self.activated.append(node.name)
         self.flags.append(tab_qualified)
+        self.bypassed.append(bypass_name_guard)
         return self.fire
 
     def selection_state(self, node):
@@ -622,18 +630,31 @@ def t_tab_qualified_flag():
     # VS-46 (owner ruling 2026-12-08): the skip flag rides the PHRASE —
     # the tab role word in the spoken argument sets it, a bare name does
     # not; the hub then decides the exemption on flag + page-tab role.
-    def run(arg):
+    # VS-68 (decision-23) changes what a BARE name does with a blocklisted
+    # tab: it no longer reaches the hub at all — it arms the confirmation
+    # lane, and with the flag off the hub is asked with the NAME guard
+    # bypassed (the tier decision already happened here).
+    def run(arg, confirm_on=True):
         node = atspi.UINode("Close to the Edge", "page tab", ("switch",),
                             "t", object())
         hub = PolicyHub(node)
-        with contextlib.redirect_stderr(io.StringIO()):
-            ex.run(Cmd("atspi", "click"), "firefox", hub=hub, arg=arg,
-                   trace={})
-        return hub.flags
+        ex.set_confirm_enabled(confirm_on)
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                ex.run(Cmd("atspi", "click"), "firefox", hub=hub, arg=arg,
+                       trace={})
+        except atspi.ConfirmRequired:
+            return "armed"
+        finally:
+            ex.set_confirm_enabled(True)
+        return hub.flags, hub.bypassed
     check("VS-46: 'click tab <name>' reaches the hub flag-qualified",
-          run("tab edge") == [True])
-    check("VS-46: bare 'click <name>' reaches the hub unqualified",
-          run("edge") == [False])
+          run("tab edge") == ([True], [False]))
+    check("VS-68: bare 'click <name>' on a blocklisted tab arms, hub untouched",
+          run("edge") == "armed")
+    check("VS-68: confirm=off fires the same click with the NAME guard "
+          "bypassed and the tab flag untouched",
+          run("edge", confirm_on=False) == ([False], [True]))
 
 
 # --- 13. geometry (VS-16): thirds/center arithmetic, exact argv ----------------

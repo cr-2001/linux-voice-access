@@ -14,6 +14,14 @@
 # same command. `in` keys are the focused app's identity, lower-cased
 # (VS-36: WM_CLASS class on X11, KWin app_id short name on Wayland);
 # resolve_target picks them per app.
+#
+# `confirm = true` (VS-68, decision-23) puts an entry in the destructive tier:
+# the phrase arms the on-screen confirmation instead of firing, and the stored
+# command runs only on "yes" or the shown `confirm <phrase>` inside
+# [exec].confirm_timeout_s. Nothing here is flagged today — no destructive verb
+# ships in v1 (VS-15 will be the first). A typo'd value (a string, a number)
+# fails the daemon at startup; an entry that does not carry the key behaves
+# exactly as before.
 
 version = 1
 

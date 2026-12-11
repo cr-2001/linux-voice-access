@@ -32,6 +32,16 @@ land in the daemon's journal rather than in the protocol.
     {"id":6,"op":"selection-count","node":7}
       -> {"id":6,"ok":true,"count":1}
       -> {"id":6,"ok":true,"count":null}
+    {"id":7,"op":"node-state","node":7}
+      -> {"id":7,"ok":true,"name":"Close","role":"push button"}
+      -> {"id":7,"ok":true,"name":null,"role":null}
+
+`activate` also takes `bypass_name_guard` (VS-68): the caller has already
+classified the destructive NAME and shown it to the speaker, so only the NAME
+guard is skipped — the ACTION-name guard still answers
+`DestructiveActionError`. `node-state` is the confirmation's revalidation read:
+the LIVE name and role of the stored handle, both null when the element is gone
+or unreadable (the client then expires the confirmation instead of firing).
 
 An activation answers either with the Action it fired — `action` its name,
 `index` the index `doAction` received — or, for a named row with no Action
@@ -113,7 +123,7 @@ class Server:
             return {"ok": True}
         if op == "interactive":
             return self._interactive(req)
-        if op in ("activate", "focus", "selection-count"):
+        if op in ("activate", "focus", "selection-count", "node-state"):
             node = self.refs.get(_as_int(req.get("node")))
             if node is None:
                 return {"ok": False, "error": "unknown node id",
@@ -124,8 +134,18 @@ class Server:
                 # The stored node's parent list is read here, where the live
                 # handles are (VS-25.1); an unreadable count crosses as null.
                 return {"ok": True, "count": self.hub().selection_state(node)}
+            if op == "node-state":
+                # The confirmation's revalidation read (VS-68): the live
+                # name/role of the STORED handle, so the daemon can tell
+                # "same element" from "gone or renamed" before it fires. A
+                # dead handle answers null, never a stale guess.
+                state = self.hub().node_state(node)
+                return {"ok": True,
+                        "name": state[0] if state else None,
+                        "role": state[1] if state else None}
             return self._activate(node, req.get("verb"),
-                                  bool(req.get("tab_qualified")))
+                                  bool(req.get("tab_qualified")),
+                                  bool(req.get("bypass_name_guard")))
         return {"ok": False, "error": f"unknown op {op!r}"}
 
     def _interactive(self, req: dict) -> dict:
@@ -162,10 +182,12 @@ class Server:
             trace["helper_ms"] = int((time.monotonic() - started) * 1000)
         return {"ok": True, "nodes": rows, "frames": frames, "trace": trace or {}}
 
-    def _activate(self, node, verb, tab_qualified: bool = False) -> dict:
+    def _activate(self, node, verb, tab_qualified: bool = False,
+                  bypass_name_guard: bool = False) -> dict:
         try:
             fired = self.hub().activate(node, verb=verb,
-                                        tab_qualified=tab_qualified)
+                                        tab_qualified=tab_qualified,
+                                        bypass_name_guard=bypass_name_guard)
         except DestructiveActionError as e:
             return {"ok": False, "error": f"DestructiveActionError:{e.name}",
                     "detail": str(e)}

@@ -114,7 +114,9 @@ EVENTS: dict[str, tuple[str, ...]] = {
     # that already records transcribe.text, so nothing reaches the journal or
     # stderr that was not there before; verdict is ONE (the route ended with an
     # answer and fired nothing: a focus, or a listing) | AMBIG | NONE | FIRED |
-    # REFUSED (the destructive-name blocklist) | ERROR; nodes is the elements
+    # REFUSED (the destructive-name blocklist or the never-permit catalog) |
+    # ARMED (VS-68: a tier-2 name, shown for confirmation, nothing fired) |
+    # ERROR; nodes is the elements
     # the resolver could see, walked the nodes the walk touched, ms the walk
     # time, truncated whether the node cap or the time budget cut it; file is
     # the per-command node dump (atspi-<sid>-<g>.jsonl) whose lines are the
@@ -128,6 +130,18 @@ EVENTS: dict[str, tuple[str, ...]] = {
     "atspi": ("sid", "g", "app", "query", "verdict", "nodes", "walked",
               "ms", "truncated", "file", "detail",
               "selection_count", "key", "open_note"),
+    # confirmation lane (VS-68, decision-23): one line per outcome of the one
+    # live arm — ARMED / FIRED / FAILED / CANCELLED / CLEARED / EXPIRED /
+    # NOT_ARMED — so
+    # an action that never happened (or happened late) is explainable from
+    # events.jsonl alone. Counts and fixed words only: `outcome` is that verb,
+    # `kind` which lane armed it (click | command | paste), `label` the
+    # blocklist word it matched or "paste" (an app word, never the speaker's),
+    # `app` the focused identity, `chars` the paste length, `error` the surface
+    # or revalidation failure. The panel's shown strings are transient and
+    # never reach this file (AGENTS.md #3).
+    "confirm": ("sid", "g", "outcome", "kind", "label", "app", "chars",
+                "error"),
     # screen-lock guard (VS-13): one line per refusal, so a vanished utterance is
     # explainable from events.jsonl alone. action: "refuse" (a press that never
     # opened a session), "abort" (a live session torn down mid-session),

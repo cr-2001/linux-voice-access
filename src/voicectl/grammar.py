@@ -51,6 +51,11 @@ Map layout (grammar/commands.toml):
                                # | "center")
     args = true                # OPTIONAL: the phrase is a verb; anything
                                # after it is the argument (match_prefixed)
+    confirm = true             # OPTIONAL: this entry is a destructive action
+                               # — it arms the VS-68 confirmation lane (shown
+                               # on screen, fired by "yes" or the shown
+                               # phrase) instead of firing on the first
+                               # utterance; see voicectl/confirm.py
     [command.in]               # OPTIONAL per-app overrides, key = the
     konsole = "Shift+Next"     # WM_CLASS class, lower-cased (resolve_target)
 
@@ -70,7 +75,8 @@ from pathlib import Path
 ACTIONS = frozenset({"keys", "kde", "launch", "atspi", "move_window",
                      "geometry"})
 
-_ENTRY_KEYS = frozenset({"say", "also", "action", "target", "in", "args"})
+_ENTRY_KEYS = frozenset({"say", "also", "action", "target", "in", "args",
+                         "confirm"})
 _DOC_KEYS = frozenset({"version", "command"})
 
 
@@ -104,6 +110,10 @@ class Command:
     args: bool = False             # TOML key "args": this entry is a verb —
     #                               match_prefixed hands it the rest of the
     #                               utterance (VS-24); match() is unchanged
+    confirm: bool = False          # TOML key "confirm": this entry is a
+    #                               tier-2 destructive action (VS-68) — it
+    #                               arms the confirmation lane instead of
+    #                               firing, whatever its action
 
 
 @dataclass(frozen=True)
@@ -301,13 +311,19 @@ def _parse_entry(path: Path, index: int, entry: object) -> Command:
         aliases.append(normalize(raw_alias))
 
     # A verb entry is a routing decision, not a decoration: `args = "yes"`
-    # must not become true by accident (same rule as [ptt].live).
+    # must not become true by accident (same rule as [ptt].live). Same for
+    # `confirm` — an entry that fires a destructive action is a safety
+    # decision, so a string must not arm the confirmation lane by mistake.
     args = entry.get("args", False)
     if not isinstance(args, bool):
         raise ValueError(f"{where}: 'args' must be a boolean, got {args!r}")
+    confirm = entry.get("confirm", False)
+    if not isinstance(confirm, bool):
+        raise ValueError(f"{where}: 'confirm' must be a boolean, got "
+                         f"{confirm!r}")
     return Command(say=normalize(raw_say), raw=raw_say, action=action,
                    target=target, in_=in_lower, aliases=tuple(aliases),
-                   args=args)
+                   args=args, confirm=confirm)
 
 
 def _reject_duplicates(path: Path, commands: tuple[Command, ...]) -> None:

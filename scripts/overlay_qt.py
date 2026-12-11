@@ -8,16 +8,41 @@ inside a live hint session.
 
     {"op":"show","chips":[{"num":1,"label":"1","x":100,"y":176}]} -> {"ok":true}
     {"op":"hide"} -> {"ok":true}      {"op":"quit"} -> {"ok":true}, then exit
+    {"op":"confirm","panel":{"title":"Confirm","action":"Close window",
+                             "target":"Dolphin","gesture":"say YES or ...",
+                             "cancel":"say NO to cancel","seconds":10}}
+      -> {"ok":true}
+    {"op":"confirm","panel":null} -> {"ok":true}   (panel down, chips untouched)
+    {"op":"grab","path":"/tmp/panel.png"} -> {"ok":true}
+      (renders every mapped surface to that path; the PNG exists when the
+      answer arrives, one file per screen: `-2`, `-3` ... before `.png`)
+
+The `grab` op exists for the evidence path (VS-68): kwin_wayland offers no
+screen-capture protocol to `grim`, and the usual fallback `spectacle -b` is the
+tool that crashes kwin_wayland, so the only safe photograph of the panel is one
+the surface takes of itself.
+
+The `confirm` panel is the VS-68 confirmation surface (decision-23): the
+daemon times the armed window, this process only paints the countdown it was
+given, and the panel coexists with the chips — a hint session and an arm can be
+up at the same time.
 
 No keyboard focus, no pointer grabs, no exclusive zone: the hint session acts
-through AT-SPI, so this surface must never take input from the application
-under it. Losing it must cost a hint, never the session — that is why the
-daemon owns it as a separate process.
+through AT-SPI and the confirmation is spoken, so this surface must never take
+input from the application under it. Losing it must cost a hint or an arm,
+never the session — that is why the daemon owns it as a separate process.
 
 Run this with the SYSTEM python3 (distro PySide6): the layer-shell-qt QML
 plugin is built against the system Qt, and PyPI PySide6 would load a second Qt
 into the process. PySide6 stays out of the module top level so the protocol can
 be tested without Qt or a display (tests/test_overlay_qt.py).
+
+Per-stack surface (AGENTS.md #7): on Wayland both the chips and the panel ride
+the layer-shell window (`KeyboardInteractivityNone`, so mapping it cannot steal
+focus). On X11 layer-shell does not exist, so `main()` loads the plain
+frameless, input-transparent window instead (`overlay_panel.qml`) and only the
+panel is drawn there — the hint chips stay Wayland-only behind the daemon's
+stack gate.
 """
 from __future__ import annotations
 
@@ -27,11 +52,17 @@ from pathlib import Path
 from typing import Any, Callable
 
 #: The surface contract lives next to this file, one window instantiated per
-#: screen.
+#: screen: the layer-shell file on Wayland, the plain window where layer-shell
+#: does not exist (X11) — `main()` picks by `QGuiApplication.platformName()`.
 QML_FILE = Path(__file__).with_name("overlay_hints.qml")
+PANEL_FILE = Path(__file__).with_name("overlay_panel.qml")
 
 #: A chip is a label at a position; anything else in the request is ignored.
 CHIP_KEYS = ("num", "label", "x", "y")
+
+#: The confirmation panel's fields (VS-68): strings plus an int countdown.
+CONFIRM_KEYS = ("title", "action", "target", "gesture", "cancel")
+CONFIRM_SECONDS = "seconds"
 
 
 def _answer(**fields: Any) -> str:
@@ -64,6 +95,38 @@ def _clean_chips(raw: Any) -> tuple[list[dict], str]:
     return raw, ""
 
 
+def _clean_confirm(raw: Any) -> tuple[dict | None, str]:
+    """Validate the confirmation panel payload: (panel, "") or (None, named
+    problem). `null` means "take the panel down" and is a valid request, not a
+    problem. Names the field and never the value — the panel's strings are the
+    speaker's transient content (AGENTS.md #3) and an error line rides the pipe
+    into the daemon's stderr, where logs keep counts and fixed words only."""
+    if raw is None:
+        return None, ""
+    if not isinstance(raw, dict):
+        return None, "confirm needs a panel object or null"
+    missing = [key for key in CONFIRM_KEYS if not isinstance(raw.get(key),
+                                                             str)]
+    if missing:
+        return None, f"panel misses string field(s): {', '.join(missing)}"
+    seconds = raw.get(CONFIRM_SECONDS)
+    if not isinstance(seconds, int) or isinstance(seconds, bool) \
+            or seconds < 0:
+        return None, f"panel field {CONFIRM_SECONDS} must be an int >= 0"
+    return raw, ""
+
+
+def _clean_grab(raw: Any) -> tuple[str, str]:
+    """Validate a grab request: (path, "") or ("", named problem). The path is
+    a fixture path the caller chose, not content, so naming it in an error is
+    fine; it must be absolute and end in .png so a typo cannot overwrite
+    something by accident."""
+    if not isinstance(raw, str) or not raw.startswith("/") \
+            or not raw.endswith(".png"):
+        return "", "grab needs an absolute path ending in .png"
+    return raw, ""
+
+
 def handle_line(line: str, engine: Any) -> str:
     """One request line in, one answer line out; "" for a blank line.
 
@@ -91,6 +154,16 @@ def handle_line(line: str, engine: Any) -> str:
         return _dispatch(engine.show, chips)
     if op == "hide":
         return _dispatch(engine.hide)
+    if op == "confirm":
+        panel, problem = _clean_confirm(request.get("panel"))
+        if problem:
+            return _problem(problem)
+        return _dispatch(engine.confirm, panel)
+    if op == "grab":
+        path, problem = _clean_grab(request.get("path"))
+        if problem:
+            return _problem(problem)
+        return _dispatch(engine.grab, path)
     if op == "quit":
         return _dispatch(engine.quit)
     return _problem(f"unknown op: {op!r}")
@@ -156,6 +229,11 @@ def main() -> int:
     from PySide6.QtCore import QCoreApplication, QSocketNotifier, QUrl
     from PySide6.QtGui import QGuiApplication, QSurfaceFormat
     from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent
+    # Imported for its effect on the type system, not for a name: PySide6
+    # registers QQuickWindow's Python wrapper when this module is imported, and
+    # without it `rootObjects()` hands back plain QWindow wrappers, which have
+    # no `grabWindow` for the `grab` op below.
+    from PySide6.QtQuick import QQuickWindow                       # noqa: F401
 
     # Chip fill is translucent; without an alpha buffer the compositor hands
     # back an opaque surface (the spike's fix, kept for the same reason).
@@ -175,13 +253,31 @@ def main() -> int:
     # setContextProperty (owner host, 2026-12-08 — ok on the wire, no
     # chips on screen).
     qml_engine.rootContext().setContextProperty("chips", [])
-    url = QUrl.fromLocalFile(str(QML_FILE))
+    # Same rule for the VS-68 confirmation panel: registered empty before the
+    # load, so its bindings are live from the first frame and a later
+    # setContextProperty only has to deliver data.
+    qml_engine.rootContext().setContextProperty("confirm", {})
+    # Per-stack surface: layer-shell exists only under a Wayland compositor,
+    # so off Wayland the panel is drawn by the plain input-transparent window.
+    wayland = QGuiApplication.platformName() == "wayland"
+    qml_path = QML_FILE if wayland else PANEL_FILE
+    print(f"overlay: surface {qml_path.name} on platform "
+          f"{QGuiApplication.platformName()}", file=sys.stderr)
+    url = QUrl.fromLocalFile(str(qml_path))
+    # A surface that never loads would otherwise look like a working overlay:
+    # the wire still answers {"ok":true}. Compile the file once and print the
+    # loader's own words, so a QML typo is a line of stderr, not silence.
+    probe = QQmlComponent(qml_engine)
+    probe.loadUrl(url)
+    if probe.isError():
+        for err in probe.errors():
+            print(f"overlay: qml error: {err.toString()}", file=sys.stderr)
     qml_engine.load(url)
     windows = [window for window in qml_engine.rootObjects()
                if window is not None]
     if not windows:
-        print("overlay: QML load failed (check org.kde.layershell)",
-              file=sys.stderr)
+        print(f"overlay: QML load failed for {qml_path.name} (on Wayland "
+              f"check org.kde.layershell)", file=sys.stderr)
         return 2
 
     # One more instance of the same file per extra screen. The component

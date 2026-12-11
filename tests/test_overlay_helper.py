@@ -124,6 +124,33 @@ def t_show_hide_quit_round_trip():
     check("not alive after quit", h.alive() is False)
 
 
+def t_confirm_panel_round_trip():
+    """VS-68: the daemon's gate calls confirm(panel) / confirm_off(). The wire
+    carries the panel dict unchanged; the log keeps a fixed word only."""
+    panel = {"title": "Confirm", "action": "Click 'Empty Trash' (push button)",
+             "target": "org.kde.dolphin", "gesture": 'say YES  or  say "empty trash"',
+             "cancel": 'or any other words cancel it', "seconds": 10}
+    h, p, logs = make()
+    check("confirm answers ok", h.confirm(panel) is True)
+    check("confirm op+panel on the wire",
+          p.requests[0] == {"op": "confirm", "panel": panel})
+    check("confirm_off sends a null panel", h.confirm_off() is True)
+    check("the down request is on the wire",
+          p.requests[1] == {"op": "confirm", "panel": None})
+    joined = " | ".join(logs)
+    check("the panel's strings never reach the log",
+          "Trash" not in joined and "YES" not in joined)
+    check("the confirm log lines are fixed words",
+          any("overlay confirm shown" in m for m in logs)
+          and any("overlay confirm hidden" in m for m in logs))
+    dead = make(responder=lambda req: "{\"ok\":false,\"error\":\"no screen\"}\n")
+    h2, _p2, logs2 = dead
+    check("a refused panel is False", h2.confirm(panel) is False)
+    check("the refusal is named", any("no screen" in m for m in logs2))
+    check("a refused panel logs no shown line",
+          not any("overlay confirm shown" in m for m in logs2))
+
+
 def t_privacy_counts_only():
     h, p, logs = make()
     h.show(CHIPS)
@@ -195,7 +222,8 @@ def t_default_script_path():
           and Path(h.script).name == "overlay_qt.py")
 
 
-for _test in (t_show_hide_quit_round_trip, t_privacy_counts_only,
+for _test in (t_show_hide_quit_round_trip, t_confirm_panel_round_trip,
+              t_privacy_counts_only,
               t_ok_false_named, t_dead_between_poll_and_write,
               t_closed_pipe_mid_request, t_silent_helper_times_out,
               t_non_json_answer, t_blank_line_before_answer,

@@ -113,6 +113,24 @@ REASON_RECHECK = ("paste-time focus re-check failed — the cached object did "
                   "not answer the state read")
 
 
+#: The refusals that are a DEFINITION rather than a guess (VS-68, decision-23
+#: #6): the focused object answered and proved it is not a paste target —
+#: a password entry (the no-credential-entry invariant) or a non-editable
+#: object. Confirming cannot change what the object is, so the paste gate's
+#: `ask` tier shows a panel for an UNKNOWN verdict only, and these two keep
+#: the plain refusal.
+DEFINITE_REFUSALS = (REASON_PASSWORD, REASON_NOT_EDITABLE)
+
+
+def is_unknown_verdict(reason: str) -> bool:
+    """True when a refusal reason says the caret is UNKNOWN (no focus event
+    yet, stale cache, app off the bus, a query that raised or timed out, an
+    object that died before the paste-time re-check): the VS-68 confirmation
+    lane can ask about those. False for the definite verdicts above, and for
+    an empty reason (a paste the gate allowed)."""
+    return bool(reason) and not reason.startswith(DEFINITE_REFUSALS)
+
+
 class GateDownError(RuntimeError):
     """The listener could not start; every paste must then refuse, visibly."""
 

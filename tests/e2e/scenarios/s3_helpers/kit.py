@@ -164,10 +164,10 @@ def inject(ctx, phrases: list[str], timeout_extra_s: int = 0) -> Inject:
             except json.JSONDecodeError:
                 ctx.log(f"{tag}: skipping unparseable events line")
                 continue
-            if row.get("ev") in ("deliver", "atspi"):
+            if row.get("ev") in ("deliver", "atspi", "confirm"):
                 row["_session"] = ev_file.parent.name
                 events.append(row)
-    ctx.log(f"{tag}: {len(events)} deliver/atspi event(s) parsed")
+    ctx.log(f"{tag}: {len(events)} deliver/atspi/confirm event(s) parsed")
     return Inject(tag, list(phrases), events, out, stderr, art_dir)
 
 

@@ -113,18 +113,30 @@ phrases to one entry; `args = true` makes the phrase a verb and captures the
 rest of the utterance as its argument (`click save as` → `save as`). Exact
 whole-utterance matches keep priority over every verb prefix, so a static
 phrase is never swallowed by a verb; the loader still refuses a phrase claimed
-twice, and nothing is fuzzy at the routing layer. The `atspi` lane's safety
-net is inside the executor: one element fires or none does, and a destructive
-name (delete/close/quit/trash/…, `[atspi].extra_destructive` extends it) is
-refused before any D-Bus call — the "no destructive verbs" invariant holds
-without a typed-confirmation flow, because the dangerous names are not
-reachable at all.
+twice, and nothing is fuzzy at the routing layer. An entry may add
+`confirm = true` to require a spoken confirmation before it fires (VS-68,
+decision-23); a typed map row is reviewed, a spoken second word is not, so the
+flag is for irreversible actions and is off by default. An `args = true` verb
+is always treated as flagged, because its argument is free text.
+
+The `atspi` lane's safety net is inside the executor: one element fires or none
+does, and a dangerous name is checked before any D-Bus call. The list is split
+into two tiers (decision-23). Tier 2 (delete/close/quit/trash/…, extended by
+`[atspi].extra_destructive`) arms the confirmation lane instead of firing: the
+overlay panel names the action, the target and both gestures, `yes` or the
+phrase shown on the panel presses the stored element, `no` or any other
+utterance cancels, an unanswered arm expires, and `[exec] confirm = "off"`
+lowers tier 2 back to first-contact firing. Tier 3 (shutdown, restart, reboot,
+log out/off, format, erase, empty trash, force) stays refused on every path —
+no config key reaches it, and the confirmation lane cannot lower it.
 
 ## Safety invariants
 
 Transcripts: non-persistent, non-logged, non-networked. Mic muted outside sessions.
 Tray = honest capture state. Kill switch one hotkey away. No credential entry via voice.
-No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without typed confirmation.
+No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without a spoken
+confirmation: tier-2 names arm first (VS-68), tier-3 names never fire by voice,
+and a `confirm = true` row arms whatever its action is.
 
 ## Milestones
 

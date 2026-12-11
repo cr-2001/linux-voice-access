@@ -76,8 +76,8 @@ def main() -> int:
     os.environ["PYTHONPATH"] = os.pathsep.join(
         [str(REPO / "src")] + ([os.environ["PYTHONPATH"]]
                                if os.environ.get("PYTHONPATH") else []))
-    from voicectl import (atspi, daemon, executors, focusgate, grammar,
-                          identity, kwinscript, text, uinput)
+    from voicectl import (atspi, confirm, daemon, executors, focusgate,
+                          grammar, identity, kwinscript, text, uinput)
     from voicectl.debuglog import DebugLog
     from voicectl.stt import load_profile
 
@@ -155,12 +155,49 @@ def main() -> int:
                if gate_err else " (focused-editable verdict required)")
             + (f" (paste_gate_allow: {', '.join(sorted(allow_apps))})"
                if allow_apps else " (paste_gate_allow: [])"))
+    # VS-68 confirmation lane: the SAME ConfirmGate the daemon wires, from the
+    # same [exec] table, drawing through the same overlay helper accessor. The
+    # arm lives in this process, so a phrase file can spend its armed window on
+    # the next line (an empty line is the pause).
+    confirm_on, confirm_timeout_s = daemon.exec_confirm(config_path)
+    executors.set_confirm_enabled(confirm_on)
+    confirm_gate = None
+    dbg_ref: dict = {}
+    if confirm_on:
+        def _confirm_show(p: dict) -> bool:
+            helper = executors.get_overlay()
+            return helper.start() and helper.confirm(p)
+
+        def _confirm_hide() -> bool:
+            helper = executors.get_overlay()
+            return helper.alive() and helper.confirm_off()
+
+        # The debug seam is late-bound: the session opens later (step 6), and
+        # the lane's ARMED/FIRED/… rows belong in that session, exactly as the
+        # daemon writes them — a scenario must be able to read the lane off
+        # events.jsonl, not only off the human log.
+        def _confirm_event(outcome: str, arm, error) -> None:
+            d = dbg_ref.get("dbg")
+            if d is not None:
+                d.event("confirm", outcome=outcome, kind=arm.kind,
+                        label=arm.label, app=arm.app or None,
+                        chars=arm.chars, error=error)
+
+        confirm_gate = confirm.ConfirmGate(
+            show=_confirm_show, hide=_confirm_hide,
+            timeout_s=confirm_timeout_s,
+            alive=lambda: executors.get_overlay().alive(),
+            log=log, event=_confirm_event)
+        log(f"confirm: on — armed window {confirm_timeout_s:g}s "
+            "(overlay helper, yes / shown phrase / no)")
+    else:
+        log("confirm: OFF — tier-2 destructive actions fire on first contact")
     dbg = DebugLog(enabled=False)  # replaced below for a live run
     if args.dry_run:
         daemon.make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class,
                             dbg, lock_gate=None, backend=backend,
                             keyboard=keyboard, clipboard=clipboard,
-                            paste_gate=paste_gate)
+                            paste_gate=paste_gate, confirm_gate=confirm_gate)
         print("WIRING OK", flush=True)
         return 0
 
@@ -191,6 +228,7 @@ def main() -> int:
     root = Path(args.debug_dir) if args.debug_dir else REPO / "debug-captures"
     root.mkdir(parents=True, exist_ok=True)
     dbg = DebugLog(enabled=True, root=root)
+    dbg_ref["dbg"] = dbg
     sid = dbg.open_session("inject", live=False,
                            cfg={"engine": profile.engine, "mode": "inject",
                                 "backend": backend, "clipboard": clipboard,
@@ -198,7 +236,8 @@ def main() -> int:
     deliver = daemon.make_deliver(cmap, restore_ms, paste_keys,
                                   paste_keys_by_class, dbg, lock_gate=None,
                                   backend=backend, keyboard=keyboard,
-                                  clipboard=clipboard, paste_gate=paste_gate)
+                                  clipboard=clipboard, paste_gate=paste_gate,
+                                  confirm_gate=confirm_gate)
 
     # 8. the phrase loop
     lines = Path(args.phrases).read_text(encoding="utf-8").splitlines()
@@ -218,6 +257,11 @@ def main() -> int:
     # 9. close everything so the scp back sees complete files
     dbg.context = {}
     dbg.close_session()
+    if confirm_gate is not None:
+        # An arm outliving the injector would leave a panel painted with
+        # nobody to answer it (and no process left to fire it).
+        confirm_gate.cancel("injector exiting")
+    executors.get_overlay().quit()
     if paste_gate is not None:
         paste_gate.stop()
     svc.stop()

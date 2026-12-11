@@ -80,7 +80,7 @@ import numpy as np  # frame bytes -> DenoiseStage int16 arrays; denoise.py
                     # (imported below) is a numpy module anyway
 
 from . import executors
-from . import activation, atspi, focusgate, identity, kwinscript
+from . import activation, atspi, confirm, focusgate, identity, kwinscript
 from .capture import Recorder, next_wav, tmpfs_dir
 from .commandgate import UNK, CommandGate
 from .debuglog import DebugLog
@@ -1457,6 +1457,34 @@ def exec_paste_gate_allow(config_path: Path | None = None) -> frozenset[str]:
     return frozenset(item.strip() for item in raw)
 
 
+def exec_confirm(config_path: Path | None = None) -> tuple[bool, float]:
+    """[exec] confirm + confirm_timeout_s (VS-68, decision-23): the
+    destructive-action confirmation lane. `confirm` is "on" (default) or
+    "off"; on, a tier-2 destructive action (a blocklisted element name, a map
+    entry flagged `confirm = true`, a paste on an UNKNOWN caret) is shown on
+    screen and fired only by a spoken confirmation; off, that tier fires on
+    first contact — the deliberate content of the opt-out, and the never-permit
+    catalog stays refused either way. `confirm_timeout_s` is the armed window in
+    seconds (default 10, floor 1: a window nobody can answer inside is a typo).
+    An unknown value or a non-number raises at startup, the same fail-loud rule
+    as a [ptt].mode typo — a safety gate silently ignored is a gate not
+    working."""
+    cfg = _config_path(config_path)
+    table: dict = {}
+    if cfg.is_file():
+        with cfg.open("rb") as fh:
+            table = tomllib.load(fh).get("exec", {})
+    value = str(table.get("confirm", "on")).strip().lower()
+    if value not in ("on", "off"):
+        raise ValueError("[exec].confirm must be \"on\" or \"off\" "
+                         f"(got {value!r})")
+    raw = table.get("confirm_timeout_s", confirm.DEFAULT_TIMEOUT_S)
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise ValueError("[exec].confirm_timeout_s must be a number of seconds "
+                         f"(got {raw!r})")
+    return value == "on", max(confirm.MIN_TIMEOUT_S, float(raw))
+
+
 def delivery_backend(config_path: Path | None = None) -> str:
     """[delivery].backend (VS-14): how the `keys` executor delivers chords
     — "xdotool" (the default, X11) or "uinput" (kernel virtual keyboard,
@@ -1665,7 +1693,8 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                  backend: str = "xdotool",
                  keyboard: VirtualKeyboard | None = None,
                  clipboard: str = "xclip",
-                 paste_gate: focusgate.FocusGate | None = None) -> Callable[[str], None]:
+                 paste_gate: focusgate.FocusGate | None = None,
+                 confirm_gate: confirm.ConfirmGate | None = None) -> Callable[[str], None]:
     """Route one finished utterance (DESIGN.md pipeline 5): a mapped phrase
     fires its action, anything else is dictation — pasted as usual, or typed
     character by character while kwin's overview effect is open (its search
@@ -1699,9 +1728,132 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
     (VS-32): the startup clipboard_tool() decision arrives as `clipboard`
     and reaches paste_text; `keyboard` also drives the paste chord and the
     overview typing when present. Both defaults keep the X11 route exactly
-    as before for hand-built callers."""
+    as before for hand-built callers.
+
+    Confirmation lane (VS-68, decision-23): with a ConfirmGate wired the
+    utterance is offered to the gate BEFORE the router, so while an arm is
+    live the confirmation words are its alone — `yes` fires the STORED action
+    (after revalidating an AT-SPI element), `no` clears it, and any other
+    utterance clears the arm and is then routed normally. Outside an armed
+    window the gate answers None for everything: those words stay prose and
+    nothing in the map resolves them. A tier-2 action is stored and shown
+    instead of executed — a map entry flagged `confirm = true`, an atspi name
+    the blocklist claims (`executors` raises `atspi.ConfirmRequired` with the
+    resolved element), and a dictation paste on an UNKNOWN caret verdict.
+    `confirm_gate=None` (what every existing caller passes, and what
+    `[exec] confirm = off` produces) leaves these routes as they were."""
     if dbg is None:
         dbg = DebugLog(enabled=False)
+
+    # -- the two things a route can do (VS-68: both are also the confirmation
+    # lane's stored actions, so the direct and the confirmed path cannot
+    # drift apart) ----------------------------------------------------------
+    def run_command(cmd: Command, app: str | None, arg: str | None) -> None:
+        """Execute one routed command: the executors call, the atspi debug
+        capture, the loud line. `atspi.ConfirmRequired` passes through — that
+        is the confirmation lane's signal, not a failure. Every other raise is
+        reported here and consumed (no paste fallback, as always)."""
+        target = resolve_target(cmd, app)
+        # The argument never reaches a log line or an event: it is transcript
+        # content (AGENTS.md #3), while cmd.raw/target are reviewed map
+        # config. What got fired is reported by the executor, in element
+        # names — the app's words, not the speaker's. Debug mode is the one
+        # surface the owner asked to be able to reconstruct an atspi decision
+        # from (ruling 2026-11-28), so the atspi lane alone gets a trace dict,
+        # which becomes one event plus one node dump when the command ends.
+        trace: dict | None = {} if (dbg.enabled
+                                    and cmd.action == "atspi") else None
+        try:
+            executors.run(cmd, app, backend=backend, keyboard=keyboard,
+                          arg=arg, trace=trace)
+        except atspi.ConfirmRequired:
+            if trace is not None:
+                _atspi_capture(dbg, trace, app)
+            raise
+        except Exception as e:  # RuntimeError/ValueError from the executors
+            if trace is not None:
+                _atspi_capture(dbg, trace, app,
+                               error=f"{e.__class__.__name__}: {e}")
+            dbg.event("deliver", route="command", cmd=cmd.raw,
+                      action=cmd.action, target=target, app=app,
+                      error=f"{e.__class__.__name__}: {e}")
+            print(f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} "
+                  f"FAILED: {e.__class__.__name__}: {e}", file=sys.stderr)
+            return
+        if trace is not None:
+            _atspi_capture(dbg, trace, app)
+        dbg.event("deliver", route="command", cmd=cmd.raw, action=cmd.action,
+                  target=target, app=app)
+        print(f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} {target}"
+              + (f" (app {app})" if cmd.in_ else ""), file=sys.stderr)
+
+    def run_paste(text: str, app: str | None) -> None:
+        """The dictation paste exactly as the pre-VS-68 route ran it: clipboard
+        write, chord, restore, event, line. A raise means the paste path
+        failed, and it propagates as it always did. VS-32 threading, one
+        exception: with both defaults (xclip, no uinput keyboard) paste_text is
+        reached with exactly the pre-VS-32 kwargs — the existing overview suite
+        pins that call byte-identically, and the callee's own defaults are the
+        very same values, so nothing is lost by not restating them."""
+        vs32 = {} if (clipboard, keyboard) == ("xclip", None) else {
+            "clipboard": clipboard, "keyboard": keyboard}
+        paste_text(text, restore_ms=restore_ms, paste_keys=paste_keys,
+                   paste_keys_by_class=paste_keys_by_class, **vs32)
+        dbg.event("deliver", route="paste", app=app,
+                  overview=text_probe_status())
+        print(f"voicectl.daemon: pasted {len(text)} chars "
+              f"(clipboard restored after {restore_ms} ms)", file=sys.stderr)
+
+    # -- the arm paths (VS-68, decision-23) ----------------------------------
+    def arm_command(cmd: Command, app: str | None, arg: str | None) -> None:
+        """Store and show a `confirm = true` map entry. The confirmation
+        re-runs this exact routed command against the app that was focused
+        when the phrase was spoken."""
+        confirm_gate.arm(label=cmd.say, kind="command", app=app or "",
+                 log_line=f"command {cmd.raw!r} -> {cmd.action}",
+                 action=f"Run {cmd.raw!r}",
+                 target=f"{app or '<no focused app>'} — {cmd.action} "
+                        f"{resolve_target(cmd, app)}",
+                 fire=lambda: run_command(cmd, app, arg))
+
+    def arm_click(req: atspi.ConfirmRequired, app: str | None) -> None:
+        """Store and show a resolved element the blocklist claims. The
+        confirmation fires THAT element after re-reading its name and role
+        through the stored handle: a confirmation never fires a substitute."""
+        node = req.node
+
+        def revalidate() -> str | None:
+            hub = executors.get_hub()
+            state = hub.node_state(node) if hub is not None else None
+            if state is None:
+                return (f"the element shown ({node.name!r}) is gone or "
+                        "unreadable")
+            name, role = state
+            if (name, role) != (node.name, node.role):
+                return (f"the element shown is now {name!r} ({role}), was "
+                        f"{node.name!r} ({node.role})")
+            return None
+
+        confirm_gate.arm(label=req.word, kind="click", app=app or "",
+                 log_line=f"{node.name!r} ({node.role}) [{node.path}]",
+                 action=f"Click {node.name!r} ({node.role})",
+                 target=f"{app or '<no focused app>'} — say nothing until it "
+                        f"is confirmed",
+                 revalidate=revalidate,
+                 fire=lambda: executors.fire_confirmed(node,
+                                                       keyboard=keyboard))
+
+    def arm_paste(text: str, app: str | None, why: str) -> None:
+        """Store and show a dictation paste the paste gate could not place
+        (UNKNOWN caret). Counts only: the panel names the app and how many
+        characters, never what they are."""
+        confirm_gate.arm(label="paste", kind="paste", app=app or "",
+                 chars=len(text),
+                 log_line=f"paste {len(text)} chars into "
+                          f"{app or '<no focused app>'} (caret unknown)",
+                 action=f"Paste {len(text)} characters",
+                 target=f"{app or '<no focused app>'} — {why}",
+                 fire=lambda: run_paste(text, app))
 
     def deliver(text: str) -> None:
         cmd = cmap.match(text)
@@ -1721,6 +1873,19 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                               poll=lock_gate.is_locked(), wm_class=app)
                 print(f"voicectl.daemon: utterance NOT sent — screen locked "
                       f"({reason})", file=sys.stderr)
+                # Fail closed (VS-68): an arm the speaker cannot confirm in
+                # person — or a surface behind the locker — is no arm.
+                if confirm_gate is not None:
+                    confirm_gate.cancel("screen locked")
+                return
+        if confirm_gate is not None:
+            # VS-68 before the router: with an arm live this utterance belongs
+            # to the confirmation lane, which answers for YES, the shown
+            # phrase, NO, and (by clearing itself) anything else. A None here
+            # is the normal answer — no arm is up, so the confirmation words
+            # resolve to nothing and the utterance routes as always.
+            outcome = confirm_gate.handle(text)
+            if outcome in (confirm.FIRE, confirm.CANCEL):
                 return
         if cmd is not None and _opens_new_console(cmd):
             # Ruling 2026-11-25: a new Konsole must never open on top of the
@@ -1803,57 +1968,38 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                     focus_read = True
                 gate_ok, gate_why = paste_gate.check(app)
                 if not gate_ok:
+                    # The ask tier (VS-68 AC #5, decision-23 #6): an UNKNOWN
+                    # caret is the one refusal worth asking about, so it arms
+                    # the same confirmation panel — the paste shown by app and
+                    # character COUNT, never content. A definite verdict (not
+                    # editable, password) stays the refusal above: confirming
+                    # does not change what the focused object is.
+                    if (confirm_gate is not None
+                            and focusgate.is_unknown_verdict(gate_why)):
+                        arm_paste(text, app, gate_why)
+                        return
                     dbg.event("deliver", route="paste_refused", app=app,
                               reason=gate_why)
                     print(f"voicectl.daemon: dictation NOT pasted — paste "
                           f"gate: {gate_why}", file=sys.stderr)
                     return
-            # VS-32 threading, one exception: with both defaults (xclip, no
-            # uinput keyboard) paste_text is reached with exactly the
-            # pre-VS-32 kwargs — the existing overview suite pins that call
-            # byte-identically, and the callee's own defaults are the very
-            # same values, so nothing is lost by not restating them.
-            vs32 = {} if (clipboard, keyboard) == ("xclip", None) else {
-                "clipboard": clipboard, "keyboard": keyboard}
-            paste_text(text, restore_ms=restore_ms, paste_keys=paste_keys,
-                       paste_keys_by_class=paste_keys_by_class, **vs32)
-            dbg.event("deliver", route="paste", app=app,
-                      overview=text_probe_status())
-            print(f"voicectl.daemon: pasted {len(text)} chars "
-                  f"(clipboard restored after {restore_ms} ms)", file=sys.stderr)
+            run_paste(text, app)
             return
         if not focus_read:  # the guard above already looked, once
             app = focused_window_class()
-        target = resolve_target(cmd, app)
-        # The argument never reaches a log line or an event: it is transcript
-        # content (AGENTS.md #3), while cmd.raw/target are reviewed map
-        # config. What got fired is reported by the executor, in element
-        # names — the app's words, not the speaker's. Debug mode is the one
-        # surface the owner asked to be able to reconstruct an atspi decision
-        # from (ruling 2026-11-28), so the atspi lane alone gets a trace dict,
-        # which becomes one event plus one node dump when the command ends.
-        trace: dict | None = None
-        if dbg.enabled and cmd.action == "atspi":
-            trace = {}
-        try:
-            executors.run(cmd, app, backend=backend, keyboard=keyboard,
-                          arg=arg, trace=trace)
-        except Exception as e:  # RuntimeError/ValueError from the executors
-            if trace is not None:
-                _atspi_capture(dbg, trace, app,
-                               error=f"{e.__class__.__name__}: {e}")
-            dbg.event("deliver", route="command", cmd=cmd.raw, action=cmd.action,
-                      target=target, app=app,
-                      error=f"{e.__class__.__name__}: {e}")
-            print(f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} "
-                  f"FAILED: {e.__class__.__name__}: {e}", file=sys.stderr)
+        if cmd.confirm and confirm_gate is not None:
+            # Tier 2 by declaration (decision-23 #1): the reviewed entry says
+            # it is destructive, so the first utterance shows it and the
+            # confirmation runs it. With [exec] confirm = off there is no gate
+            # and the entry fires as any other command.
+            arm_command(cmd, app, arg)
             return
-        if trace is not None:
-            _atspi_capture(dbg, trace, app)
-        dbg.event("deliver", route="command", cmd=cmd.raw, action=cmd.action,
-                  target=target, app=app)
-        print(f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} {target}"
-              + (f" (app {app})" if cmd.in_ else ""), file=sys.stderr)
+        try:
+            run_command(cmd, app, arg)
+        except atspi.ConfirmRequired as req:
+            # Tier 2 by name: the atspi lane resolved the spoken name to ONE
+            # element the blocklist claims and handed it over un-fired.
+            arm_click(req, app)
 
     return deliver
 
@@ -2163,6 +2309,48 @@ def run(args) -> int:
                   + (f" (paste_gate_allow: {', '.join(sorted(allow_apps))})"
                      if allow_apps else ""), file=sys.stderr)
 
+    # Confirmation lane (VS-68, decision-23): one gate for the whole daemon,
+    # armed by a blocklisted element name, a map entry flagged `confirm = true`
+    # or a paste on an UNKNOWN caret. It draws through the overlay helper
+    # process (`executors.get_overlay()`, which starts and restarts it lazily)
+    # and times the armed window itself, so a helper that dies mid-window costs
+    # the arm, never an unshown action. `[exec] confirm = off` builds no gate
+    # at all: the tier-2 names then fire on first contact, which is exactly what
+    # the opt-out means, and the never-permit catalog still refuses.
+    confirm_on, confirm_timeout_s = getattr(args, "confirm", (True,
+                                                             confirm.DEFAULT_TIMEOUT_S))
+    executors.set_confirm_enabled(confirm_on)
+    confirm_gate: confirm.ConfirmGate | None = None
+    if confirm_on:
+        def _confirm_show(p: dict) -> bool:
+            helper = executors.get_overlay()
+            return helper.start() and helper.confirm(p)
+
+        def _confirm_hide() -> bool:
+            helper = executors.get_overlay()
+            return helper.alive() and helper.confirm_off()
+
+        def _confirm_event(outcome: str, arm: confirm.Arm,
+                           error: str | None) -> None:
+            dbg.event("confirm", outcome=outcome, kind=arm.kind,
+                      label=arm.label, app=arm.app or None,
+                      chars=arm.chars, error=error)
+
+        confirm_gate = confirm.ConfirmGate(
+            show=_confirm_show, hide=_confirm_hide,
+            timeout_s=confirm_timeout_s,
+            alive=lambda: executors.get_overlay().alive(),
+            event=_confirm_event,
+            log=lambda m: print(m, file=sys.stderr))
+        print(f"voicectl.daemon: confirm: on — a destructive action arms on "
+              f"screen for {confirm_timeout_s:g}s and fires only on \"yes\" or "
+              "the shown phrase (no per-app opt-outs; the never-permit catalog "
+              "stays refused)", file=sys.stderr)
+    else:
+        print("voicectl.daemon: confirm: OFF — a blocklisted element name and "
+              "a confirm=true command fire on first contact (the "
+              "never-permit catalog still refuses)", file=sys.stderr)
+
     # VS-8: a hint session is drawn against the window it walked. The KWin
     # script pushes the identity on every activation, and that push landing
     # in identity.process IS the daemon's active-window-change listener, so
@@ -2280,7 +2468,7 @@ def run(args) -> int:
     deliver = make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class,
                            dbg, lock_gate=lock, backend=backend,
                            keyboard=keyboard, clipboard=clipboard,
-                           paste_gate=paste_gate)
+                           paste_gate=paste_gate, confirm_gate=confirm_gate)
 
     try:  # warm now, not on the first utterance (DESIGN §4)
         eng = get_engine(profile.engine, profile)
@@ -2355,6 +2543,10 @@ def run(args) -> int:
         listening, then wake the main loop — nothing here touches X or ASR."""
         mute_capture()
         parts["killed"] = True  # also refuses a capture already being started
+        if confirm_gate is not None:
+            # VS-68: a kill switch outranks a live arm — nothing fires after
+            # the owner has muted the mic, and the panel comes down with it.
+            confirm_gate.cancel("kill switch")
         print("voicectl.daemon: KILLED — capture muted, listener stopped; unmute with "
               f"`wpctl set-mute {DEFAULT_AUDIO_SOURCE} 0`", file=sys.stderr)
         ptt = parts.get("ptt")
@@ -2766,6 +2958,7 @@ def main(argv: list[str] | None = None) -> int:
         args.paste_keys, args.paste_keys_by_class = exec_paste_keys(args.config)
         args.paste_gate = exec_paste_gate(args.config)
         args.paste_gate_allow = exec_paste_gate_allow(args.config)
+        args.confirm = exec_confirm(args.config)
         args.delivery_backend = delivery_backend(args.config)
         atspi.atspi_config(args.config)  # validate [atspi] — the hub reads
         # the same table at startup; a typo'd blocklist entry exits 2 here,

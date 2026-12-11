@@ -60,6 +60,11 @@ class FakeEngine:
             raise RuntimeError("compositor said no")
         self.calls.append(("hide",))
 
+    def confirm(self, panel: Any) -> None:
+        if self._raise_on == "confirm":
+            raise RuntimeError("compositor said no")
+        self.calls.append(("confirm", panel))
+
     def quit(self) -> None:
         self.calls.append(("quit",))
 
@@ -143,6 +148,128 @@ def t_bad_requests_name_their_problem():
         got = answer(line, FakeEngine())
         check(f"{name}: {got.get('error')}", got.get("ok") is False
               and needle in got.get("error", ""))
+
+
+PANEL = {"title": "Confirm", "action": "Type 40 chars into this window",
+         "target": "Google Chrome",
+         "gesture": 'say YES  or  say "paste it"',
+         "cancel": 'or any other words cancel it — "paste it" in 10 s',
+         "seconds": 10}
+
+
+def t_confirm_panel_dispatch():
+    engine = FakeEngine()
+    got = answer(request(op="confirm", panel=PANEL), engine)
+    check("confirm answers {\"ok\":true}", got == {"ok": True})
+    check("confirm hands the panel over unchanged",
+          engine.calls == [("confirm", PANEL)])
+    check("confirm answers nothing else", len(engine.shows) == 0)
+    gone = answer(request(op="confirm", panel=None), engine)
+    check("confirm with a null panel answers ok", gone == {"ok": True})
+    check("a null panel means hide", engine.calls[-1] == ("confirm", None))
+    no_field = answer(request(op="confirm"), engine)
+    check("a confirm with no panel field reads as take-it-down",
+          no_field == {"ok": True} and engine.calls[-1] == ("confirm", None))
+    for bad, name in [({"op": "confirm", "panel": "yes"},
+                       "confirm with a string panel"),
+                      ({"op": "confirm", "panel": [1, 2]},
+                       "confirm with a list panel"),
+                      ({"op": "confirm", "panel": {"title": "Confirm"}},
+                       "confirm with a panel missing keys")]:
+        got = answer(json.dumps(bad), engine)
+        check(f"{name} is refused: {got.get('error')}", got.get("ok") is False
+              and "panel" in got.get("error", ""))
+    check("a refused panel never reaches the engine",
+          all(c[0] != "confirm" or c[1] is not PANEL for c in engine.calls[:-1]))
+    crashy = FakeEngine(raise_on="confirm")
+    got = answer(request(op="confirm", panel=PANEL), crashy)
+    check("an engine failure while confirming answers ok:false",
+          got.get("ok") is False and "confirm failed" in got.get("error", ""))
+    check("the loop survives it",
+          answer(request(op="hide"), crashy) == {"ok": True})
+
+
+def t_grab_op_records_the_picture():
+    """VS-68 evidence path: the surface photographs itself. On kwin_wayland
+    there is no safe screen-capture tool (grim has no capture protocol, and
+    `spectacle -b` crashes that compositor), so the helper renders its own
+    window with `grabWindow()` — the Python side does the render and the write,
+    and the answer means the PNG is on disk."""
+    class Ctx:
+        def setContextProperty(self, name, value):
+            pass
+
+    class Image:
+        def __init__(self, null=False, fails=False):
+            self.null = null
+            self.fails = fails
+            self.saved: list[str] = []
+
+        def isNull(self):
+            return self.null
+
+        def save(self, path):
+            self.saved.append(path)
+            return not self.fails
+
+    def win(visible=True, null=False, fails=False):
+        class W:
+            def __init__(self):
+                self.image = Image(null=null, fails=fails)
+
+            def isVisible(self):
+                return visible
+
+            def grabWindow(self):
+                return self.image
+        return W()
+
+    wins = [win()]
+    eng = QtEngine(Ctx(), wins, lambda: None)
+    got = answer(request(op="grab", path="/tmp/panel.png"), eng)
+    check("grab answers {\"ok\":true} only after the file was written",
+          got == {"ok": True} and wins[0].image.saved == ["/tmp/panel.png"])
+    wins = [win(), win(), win()]
+    eng = QtEngine(Ctx(), wins, lambda: None)
+    got = answer(request(op="grab", path="/tmp/panel.png"), eng)
+    check("every mapped screen gets its own file",
+          got == {"ok": True}
+          and [w.image.saved for w in wins] == [["/tmp/panel.png"],
+                                                ["/tmp/panel-2.png"],
+                                                ["/tmp/panel-3.png"]])
+    hidden = [win(visible=False)]
+    eng2 = QtEngine(Ctx(), hidden, lambda: None)
+    got = answer(request(op="grab", path="/tmp/panel.png"), eng2)
+    check("a surface that is not mapped is reported, not faked",
+          got.get("ok") is False and "grab failed" in got.get("error", "")
+          and hidden[0].image.saved == [])
+    blank = [win(null=True)]
+    got = answer(request(op="grab", path="/tmp/panel.png"), QtEngine(Ctx(), blank, lambda: None))
+    check("a surface that renders nothing is reported, not faked",
+          got.get("ok") is False and "grab failed" in got.get("error", "")
+          and blank[0].image.saved == [])
+    unwritable = [win(fails=True)]
+    got = answer(request(op="grab", path="/tmp/panel.png"),
+                 QtEngine(Ctx(), unwritable, lambda: None))
+    check("a refused file write is reported and the attempt is visible",
+          got.get("ok") is False and "grab failed" in got.get("error", "")
+          and unwritable[0].image.saved == ["/tmp/panel.png"])
+    for bad, name in [({"op": "grab"}, "grab with no path"),
+                      ({"op": "grab", "path": "panel.png"},
+                       "grab with a relative path"),
+                      ({"op": "grab", "path": "/tmp/panel.jpg"},
+                       "grab with a non-png path"),
+                      ({"op": "grab", "path": 7}, "grab with a number")]:
+        got = answer(json.dumps(bad), FakeEngine())
+        check(f"{name} is refused: {got.get('error')}",
+              got.get("ok") is False and "grab" in got.get("error", ""))
+    qml = CONFIRM_QML.read_text()
+    check("the panel does not photograph itself (grabToImage answers nothing "
+          "on the software-GL wayland guest)",
+          "grabToImage" not in qml and "grabPath" not in qml)
+    helper = OVERLAY_PY.read_text()
+    check("the helper renders through its own window",
+          "window.grabWindow()" in helper and "image.save(target)" in helper)
 
 
 def t_blank_lines_answer_nothing():
@@ -256,6 +383,15 @@ def t_chips_defined_before_qml_load():
     check("qml tint rect binds the repaint tick", "repaintTick % 2" in qml)
 
 
+    # A surface that fails to COMPILE otherwise looks healthy: the wire keeps
+    # answering {"ok":true} over nothing (guest xcb, 2026-12-11 — a QQuickItem
+    # FINAL property override in ConfirmPanel.qml cost a whole VM run).
+    main_src = next(n for n in ast.walk(tree)
+                    if isinstance(n, ast.FunctionDef) and n.name == "main")
+    check("main compiles the qml and prints the loader's error lines",
+          any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+              and n.func.attr == "loadUrl" for n in ast.walk(main_src))
+          and "overlay: qml error:" in ast.get_source_segment(OVERLAY_PY.read_text(), main_src))
 def t_stdin_rides_the_qt_event_loop():
     """Regression (guest 2026-12-08): the loop blocked on readline() between
     requests, starving the QSG render thread — the first show answered ok

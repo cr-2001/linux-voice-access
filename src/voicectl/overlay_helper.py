@@ -12,7 +12,17 @@ Protocol, one JSON object per line, in each direction:
     {"op":"show","chips":[{"num":1,"label":"1","x":100,"y":176}, ...]}
       -> {"ok":true}
     {"op":"hide"}          -> {"ok":true}
+    {"op":"confirm","panel":{"title":"Confirm","action":"Close window",
+                             "target":"Dolphin","gesture":"say YES or ...",
+                             "cancel":"say NO to cancel","seconds":10}}
+      -> {"ok":true}
+    {"op":"confirm","panel":null}   -> {"ok":true}   (take the panel down)
     {"op":"quit"}          -> {"ok":true}   (then the helper exits)
+
+The confirm panel is the VS-68 confirmation surface: it draws beside the chips
+(a hint session and an arm can be up at the same time), the helper paints the
+countdown it is given and the DAEMON owns the deadline. Every field is a string
+except `seconds` (an int); `panel: null` clears it.
 
 Every request waits for its answer, so a show is on the compositor before the
 daemon tells the user to speak. A helper that stops answering (crash, hung
@@ -141,6 +151,23 @@ class OverlayHelper:
         ok = self._request({"op": "hide"})
         if ok:
             self._log("overlay hidden")
+        return ok
+
+    def confirm(self, panel: dict) -> bool:
+        """Draw the VS-68 confirmation panel NOW. Counts-only log: the panel
+        carries the shown strings (an element name, a gesture) and they are
+        transient by contract — the answer says whether they reached the
+        compositor, nothing here repeats them."""
+        if not self._request({"op": "confirm", "panel": panel}):
+            return False
+        self._log("overlay confirm shown")
+        return True
+
+    def confirm_off(self) -> bool:
+        """Take the confirmation panel down (chips, if any, stay up)."""
+        ok = self._request({"op": "confirm", "panel": None})
+        if ok:
+            self._log("overlay confirm hidden")
         return ok
 
     def quit(self) -> None:

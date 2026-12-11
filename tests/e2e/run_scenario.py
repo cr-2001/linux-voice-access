@@ -97,10 +97,10 @@ class Ctx:
                 except json.JSONDecodeError:
                     self.log(f"{tag}: skipping unparseable events line")
                     continue
-                if row.get("ev") in ("deliver", "atspi"):
+                if row.get("ev") in ("deliver", "atspi", "confirm"):
                     row["_session"] = ev_file.parent.name
                     events.append(row)
-        self.log(f"{tag}: {len(events)} deliver/atspi event(s) parsed")
+        self.log(f"{tag}: {len(events)} deliver/atspi/confirm event(s) parsed")
         return events
 
 

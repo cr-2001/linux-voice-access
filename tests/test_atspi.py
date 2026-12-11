@@ -1440,9 +1440,12 @@ class FakeHub:
         self.focus_ok = focus_ok
         self.described = described
         self.activated: list[tuple[str, str | None]] = []
+        self.bypassed: list[bool] = []
         self.focused: list[str] = []
         self.walked: list[str | None] = []
         self.titles: list[str | None] = []
+        # name -> (name, role) override for the VS-68 revalidation read
+        self.states: dict[str, tuple[str, str] | None] = {}
 
     def interactive(self, app_name, trace=None, active_title=None):
         self.walked.append(app_name)
@@ -1457,9 +1460,24 @@ class FakeHub:
                           "frames": [], "truncated": False, "ms": 1})  # capture
         return list(self.nodes)
 
-    def activate(self, node, verb=None, tab_qualified=False):
+    def activate(self, node, verb=None, tab_qualified=False, *,
+                 bypass_name_guard=False):
         self.activated.append((node.name, verb))
+        self.bypassed.append(bypass_name_guard)
         return self.fire_result
+
+    def name_tier(self, name):
+        """The real ladder, with this hub's blocklist when it has one (a
+        subclass may answer `dangerous`)."""
+        fn = getattr(self, "dangerous", None)
+        return atspi.name_tier(name, fn() if fn is not None
+                               else atspi.build_dangerous())
+
+    def node_state(self, node):
+        """The confirmation's revalidation read: a stored handle answers its
+        live name/role, and a synthetic node (no handle) is unreadable."""
+        return self.states.get(node.name, None if node.node is None
+                               else (node.name, node.role))
 
     def focus(self, node):
         self.focused.append(node.name)
@@ -1812,9 +1830,10 @@ def t_atspi_trace():
     raises_msg(atspi.DestructiveActionError, run_atspi, "click", "empty trash",
                RefusingHub(nodes=[ui("Empty Trash", "push button",
                                      ("Empty Trash",))]), trace=tr)
-    check("a blocklist refusal records REFUSED with the matched word",
+    check("a never-permit catalog refusal records REFUSED with the word "
+          "(VS-68: 'empty trash' is not confirmation material)",
           tr["verdict"] == "REFUSED" and "'Empty Trash'" in tr["detail"]
-          and "blocklist word" in tr["detail"])
+          and "never-permit catalog word" in tr["detail"])
     tr = {}
     raises_msg(RuntimeError, run_atspi, "click", "new tab",
                FakeHub(nodes=one, reason="atspi: no client"), trace=tr)

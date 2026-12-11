@@ -1,0 +1,871 @@
+#!/usr/bin/env python
+"""tests/test_confirm.py — VS-68: the destructive-action confirmation lane.
+
+Run:  <venv>/bin/python tests/test_confirm.py   (plain script, no framework)
+
+What is proven here is the safety contract of the lane, headless and with no
+desktop to click:
+
+  A. the tier ladder (atspi.name_tier): which element names arm, which are
+     refused outright by the never-permit catalog, and where the boundary
+     between the two sits (catalog first, word-bounded, config extras arm);
+  B. `[exec] confirm` / `confirm_timeout_s` validation (startup failures, not
+     silent defaults), and the flag's meaning: off fires tier 2 directly;
+  C. the gate itself (`confirm.ConfirmGate`): the panel it shows, the two
+     accepted spoken forms, YES/NO inert outside an armed window, the one-shot
+     nonce under a burst, timer expiry, a surface that dies, cancellation by
+     another utterance, and the stored-action revalidation that refuses to fire
+     a substitute;
+  D. the route inside `daemon.make_deliver`: the gate is consulted BEFORE the
+     router, a `confirm = true` map entry and a blocklisted atspi name arm
+     instead of firing, the paste gate's UNKNOWN verdict asks while a definite
+     verdict refuses, and the catalog refuses even with the flag off;
+  E. the debug-capture line (a real DebugLog write, the counts-only event).
+
+Privacy is checked, not assumed: the shown strings never appear in a log line
+or a debug event, and a paste arm carries a character COUNT, never content.
+"""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import voicectl.daemon as daemon
+import voicectl.executors as executors
+from voicectl import atspi, confirm, focusgate
+from voicectl.debuglog import DebugLog
+from voicectl.grammar import load_map
+
+FAILS: list[str] = []
+
+
+def check(name: str, cond: bool) -> None:
+    print(f"{'PASS' if cond else 'FAIL'}: {name}")
+    if not cond:
+        FAILS.append(name)
+
+
+def raises(exc, call, *args, **kwargs) -> bool:
+    try:
+        call(*args, **kwargs)
+    except exc:
+        return True
+    except Exception:
+        return False
+    return False
+
+
+# --- seams ------------------------------------------------------------------
+class FakeTimer:
+    """The timer seam: no thread, and the test decides when the window closes."""
+
+    created: list["FakeTimer"] = []
+
+    def __init__(self, interval, action) -> None:
+        self.interval = interval
+        self.action = action
+        self.cancelled = False
+        self.started = False
+        FakeTimer.created.append(self)
+
+    def start(self) -> None:
+        self.started = True
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+    def fire(self) -> None:
+        if not self.cancelled:
+            self.action()
+
+
+class Surface:
+    """The overlay helper seam: records the panels it was shown, answers
+    draw/clear, and can be made dead or refusing."""
+
+    def __init__(self, *, alive=True, draws=True) -> None:
+        self.shown: list[dict] = []
+        self.cleared = 0
+        self.alive_flag = alive
+        self.draws = draws
+
+    def show(self, panel) -> bool:
+        if self.draws:
+            # Drawing is what brings the surface up: the production `show`
+            # callable is `helper.start() and helper.confirm(panel)`, so a
+            # surface that was never started is still armable.
+            self.alive_flag = True
+            self.shown.append(panel)
+        return self.draws
+
+    def hide(self) -> bool:
+        self.cleared += 1
+        return True
+
+    def alive(self) -> bool:
+        return self.alive_flag
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def gate(*, timeout_s: float = 10.0, surface: Surface | None = None,
+         alive=None, events: list | None = None, clock: Clock | None = None):
+    """One gate on the seams above; (gate, surface, clock, timers)."""
+    FakeTimer.created = []
+    surface = surface or Surface()
+    clock = clock or Clock()
+    g = confirm.ConfirmGate(show=surface.show, hide=surface.hide,
+                            timeout_s=timeout_s, alive=alive or surface.alive,
+                            log=lambda m: LOGS.append(m),
+                            event=(events.append if isinstance(events, list)
+                                   else events),
+                            clock=clock, timer_factory=FakeTimer)
+    return g, surface, clock
+
+
+LOGS: list[str] = []
+
+
+def logs_of(*verbs: str) -> list[str]:
+    return [line for line in LOGS
+            if any(f"voicectl.confirm: {verb}" in line for verb in verbs)]
+
+
+def reset_logs() -> None:
+    LOGS.clear()
+
+
+def arm_click(g: confirm.ConfirmGate, *, label="close", name="Close",
+              role="push button", fire=None, revalidate=None,
+              app="org.kde.dolphin"):
+    """One armed destructive click, the way deliver arms it."""
+    calls: list[int] = []
+    g.arm(label=label, kind="click", app=app, log_line=f"{name!r} ({role})",
+          action=f"Click {name!r} ({role})", target=app,
+          fire=fire or (lambda: calls.append(1)), revalidate=revalidate)
+    return calls
+
+
+# --- A. the tier ladder ------------------------------------------------------
+def t_tiers():
+    danger = atspi.build_dangerous()
+    for name, word in (("Close", "close"), ("Delete", "delete"),
+                       ("Remove", "remove"), ("Trash", "trash"),
+                       ("Quit", "quit"), ("Kill process", "kill"),
+                       ("Clear", "clear"), ("Discard", "discard"),
+                       ("Revert", "revert"), ("Cancel", "cancel"),
+                       ("Close window", "close")):
+        tier, hit = atspi.name_tier(name, danger)
+        check(f"tier=arm for {name!r}",
+              tier == atspi.TIER_ARM and hit.lower() == word)
+    for name, word in (("Empty Trash", "empty trash"),
+                       ("Format…", "format"), ("Format Disk", "format"),
+                       ("Shutdown", "shutdown"), ("Restart", "restart"),
+                       ("Reboot", "reboot"), ("Log Out", "log out"),
+                       ("Log out of session", "log out"),
+                       ("Logoff", "logoff"), ("Erase", "erase"),
+                       ("Force Quit", "force")):
+        tier, hit = atspi.name_tier(name, danger)
+        check(f"tier=never for {name!r} (catalog wins over the blocklist)",
+              tier == atspi.TIER_NEVER and hit.lower() == word)
+    for name in ("Save", "New Tab", "OK", "", "Print", "Home"):
+        check(f"tier=safe for {name!r}",
+              atspi.name_tier(name, danger) == (atspi.TIER_SAFE, ""))
+    # the boundary is word-bounded: a name that only CONTAINS a block word is
+    # ordinary (and "closed" is not "close").
+    for name in ("Closed captions", "Enclose", "Cleared recently", "Browse",
+                 "Discarded drafts folder"):   # 'discarded' is not 'discard'
+        tier, _ = atspi.name_tier(name, danger)
+        check(f"word boundary keeps {name!r} safe", tier == atspi.TIER_SAFE)
+    # catalog first: these match BOTH lists, and the catalog decides
+    for name in ("Empty Trash", "Force Quit", "Format and restart"):
+        assert atspi.build_dangerous().search(name)
+        check(f"{name!r} is in both lists and stays never-permit",
+              atspi.name_tier(name, danger)[0] == atspi.TIER_NEVER)
+    with_no_list = atspi.name_tier("Close", None)
+    check("no blocklist at all answers safe (nothing to claim)",
+          with_no_list == (atspi.TIER_SAFE, ""))
+
+
+def t_hub_tier_uses_config():
+    with tempfile.TemporaryDirectory() as d:
+        cfg = Path(d) / "voicectl.toml"
+        cfg.write_text('[atspi]\nextra_destructive = ["nuke", "wipe disk"]\n',
+                       encoding="utf-8")
+        hub = atspi.AtspiHub(object(), config_path=cfg)
+        check("[atspi].extra_destructive words arm with the matched word",
+              tuple(x.lower() for x in hub.name_tier("Nuke everything"))
+              == (atspi.TIER_ARM, "nuke")
+              and hub.name_tier("Wipe disk 1")[0] == atspi.TIER_ARM)
+        check("config words never enter the catalog — an extra word still arms",
+              hub.name_tier("nuke")[0] == atspi.TIER_ARM)
+        check("a built-in catalog word keeps the hub refusing",
+              tuple(x.lower() for x in hub.name_tier("Format"))
+              == (atspi.TIER_NEVER, "format"))
+
+
+def t_dangerous_guard_still_applies_to_actions():
+    """The ACTION-name half of the guard is unchanged by VS-68: a node whose
+    only actions are destructive still raises, and the confirmed re-fire does
+    not bypass that half."""
+    node = atspi.UINode("Weird thing", "push button", ("Delete",), "menu",
+                        object())
+
+    class ActionOnly:
+        def name(self, n):
+            return node.name
+
+        def role(self, n):
+            return node.role
+
+        def do_action(self, n, idx):
+            raise AssertionError("must not fire")
+
+        def states(self, n):
+            return frozenset()
+
+    hub = atspi.AtspiHub(ActionOnly())
+    check("an action-name refusal survives the confirmation lane",
+          raises(atspi.DestructiveActionError, hub.activate, node,
+                 bypass_name_guard=True))
+    check("node_state answers the live name/role of a stored handle",
+          hub.node_state(node) == ("Weird thing", "push button"))
+    dead = atspi.UINode("Gone", "push button", ("Press",), "menu", None)
+    check("a synthetic node has no live state (never a guess)",
+          hub.node_state(dead) is None)
+
+
+# --- B. config --------------------------------------------------------------
+def t_config():
+    def read(text: str | None):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "voicectl.toml"
+            if text is None:
+                return daemon.exec_confirm(path)
+            path.write_text(text, encoding="utf-8")
+            return daemon.exec_confirm(path)
+
+    check("no file at all: on, 10 s", read(None) == (True, 10.0))
+    check("[exec] absent: on, 10 s", read("[ptt]\nmode = \"toggle\"\n")
+          == (True, 10.0))
+    check('confirm = "off" → off', read('[exec]\nconfirm = "off"\n')[0]
+          is False)
+    check('confirm = " ON " is case/space tolerant',
+          read('[exec]\nconfirm = " ON "\n')[0] is True)
+    for bad in ('confirm = "yes"', 'confirm = "ask"', "confirm = 1"):
+        check(f"{bad} fails at startup",
+              raises(ValueError, read, f"[exec]\n{bad}\n"))
+    check("confirm_timeout_s reads",
+          read("[exec]\nconfirm_timeout_s = 3\n") == (True, 3.0))
+    check("a 0 window is floored to 1 s (nobody can answer a 0 s window)",
+          read("[exec]\nconfirm_timeout_s = 0\n") == (True, 1.0))
+    for bad in ('confirm_timeout_s = "ten"', "confirm_timeout_s = true",
+                "confirm_timeout_s = [5]"):
+        check(f"{bad} fails at startup",
+              raises(ValueError, read, f"[exec]\n{bad}\n"))
+
+
+# --- C. the gate ------------------------------------------------------------
+def t_panel_and_arm():
+    reset_logs()
+    g, surface, _clock = gate()
+    calls = arm_click(g)
+    check("arming draws exactly one panel and fires nothing",
+          len(surface.shown) == 1 and calls == [])
+    p = surface.shown[0]
+    check("the panel names the action, the target, the countdown",
+          p["title"] == "Confirm"
+          and p["action"] == "Click 'Close' (push button)"
+          and p["target"] == "org.kde.dolphin" and p["seconds"] == 10)
+    check("the panel shows BOTH confirmation gestures",
+          p["gesture"] == 'say YES  or  "confirm close"'
+          and p["cancel"] == "say NO to cancel")
+    armed = logs_of("ARMED")
+    check("the arm line names the gesture pair and the window",
+          len(armed) == 1 and "ARMED" in armed[0] and "YES" in armed[0]
+          and "confirm close" in armed[0] and "10s" in armed[0])
+    check("an arm is active and its window is the configured one",
+          g.active and g.remaining_s() == 10.0)
+
+
+def t_yes_and_shown_phrase():
+    for word, spoken in (("yes", "yes"), ("phrase", "confirm close"),
+                         ("case", "YES"), ("punctuation", "Yes!"),
+                         ("spaces", "  confirm   CLOSE  ")):
+        reset_logs()
+        g, surface, _clock = gate()
+        calls = arm_click(g)
+        out = g.handle(spoken)
+        check(f"{word}: {spoken!r} fires the stored action once",
+              out == confirm.FIRE and calls == [1] and surface.cleared == 1)
+
+
+def t_no_and_other():
+    reset_logs()
+    g, surface, _clock = gate()
+    calls = arm_click(g)
+    out = g.handle("no")
+    check("no clears the arm, fires nothing and consumes the word",
+          out == confirm.CANCEL and calls == [] and not g.active
+          and surface.cleared == 1 and logs_of("CANCELLED"))
+    reset_logs()
+    g, surface, _clock = gate()
+    calls = arm_click(g)
+    out = g.handle("what can I click")
+    check("any other utterance clears the arm and is then routed normally",
+          out == confirm.CLEARED and calls == [] and not g.active
+          and logs_of("CANCELLED"))
+    reset_logs()
+    g, surface, _clock = gate()
+    g.handle("yes")
+    check("unarmed, YES resolves to NOTHING (the gate answers None)",
+          g.handle("yes") is None and surface.shown == [])
+    check("unarmed, NO resolves to NOTHING", g.handle("no") is None)
+    check("unarmed, the shown phrase resolves to NOTHING",
+          g.handle("confirm close") is None)
+
+
+def t_nonce_once():
+    reset_logs()
+    g, surface, _clock = gate()
+    calls = arm_click(g)
+    first = g.handle("yes")
+    second = g.handle("yes")
+    third = g.handle("confirm close")
+    check("a YES burst spends the nonce once: one fire, then nothing",
+          first == confirm.FIRE and second is None and third is None
+          and calls == [1])
+    check("the burst never re-shows the panel", len(surface.shown) == 1)
+
+
+def t_expiry():
+    reset_logs()
+    g, surface, clock = gate(timeout_s=10.0)
+    calls = arm_click(g)
+    timer = FakeTimer.created[-1]
+    check("arming starts one timer for the window", timer.started
+          and timer.interval == 10.0)
+    timer.fire()
+    check("the timer closing the window clears the arm and hides the panel",
+          not g.active and calls == [] and surface.cleared == 1)
+    check("an unanswered window logs EXPIRED with the timeout",
+          logs_of("EXPIRED") and "10s" in logs_of("EXPIRED")[0])
+    check("after expiry YES is just a word again", g.handle("yes") is None)
+    reset_logs()
+    g, surface, clock = gate(timeout_s=10.0)
+    calls = arm_click(g)
+    clock.advance(11.0)
+    out = g.handle("yes")
+    check("a late answer past the deadline never fires",
+          out is None and calls == [] and not g.active)
+    check("and it logs the expiry on the way", logs_of("EXPIRED"))
+
+
+def t_rearm_nonce():
+    reset_logs()
+    g, surface, _clock = gate()
+    first_calls = arm_click(g, name="Close")
+    old_timer = FakeTimer.created[-1]
+    second_calls = arm_click(g, label="quit", name="Quit")
+    new_timer = FakeTimer.created[-1]
+    check("re-arming replaces the arm and starts its own timer",
+          g.active and old_timer.cancelled and not new_timer.cancelled)
+    out = g.handle("yes")
+    check("the confirmation fires the NEWEST arm only",
+          out == confirm.FIRE and second_calls == [1] and first_calls == [])
+    old_timer.fire()
+    new_timer.fire()
+    check("a late timer of a replaced arm does nothing",
+          logs_of("EXPIRED") == [])
+
+
+def t_surface_dead():
+    reset_logs()
+    # The VM's own shape (guest, 2026-12-11): nobody has started the helper
+    # yet, so `alive()` says False, and the first arm must still come up —
+    # the show callable is what starts the process.
+    lazy = Surface(alive=False)
+    g, _s, _clock = gate(surface=lazy)
+    calls = arm_click(g)
+    check("a not-yet-started surface is started by the arm, not refused",
+          g.active and lazy.shown != [] and not logs_of("NOT ARMED"))
+    reset_logs()
+    g, _s, _clock = gate(surface=Surface(draws=False, alive=False))
+    calls = arm_click(g)
+    check("a surface that cannot be brought up arms NOTHING",
+          calls == [] and not g.active and logs_of("NOT ARMED"))
+    reset_logs()
+    surface = Surface()
+    g, _s, _clock = gate(surface=surface)
+    calls = arm_click(g)
+    surface.alive_flag = False          # the helper died mid-window
+    out = g.handle("yes")
+    check("a surface that died mid-window fails closed: nothing fires",
+          out == confirm.FIRE and calls == [] and logs_of("EXPIRED"))
+    reset_logs()
+    refusing = Surface(draws=False)
+    g, _s, _clock = gate(surface=refusing)
+    calls = arm_click(g)
+    check("a surface that refuses to draw arms nothing (fail closed)",
+          calls == [] and not g.active and logs_of("NOT ARMED"))
+
+
+def t_revalidation():
+    reset_logs()
+    g, _s, _clock = gate()
+    calls = arm_click(g, revalidate=lambda: None)
+    check("a revalidated element fires",
+          g.handle("yes") == confirm.FIRE and calls == [1])
+    reset_logs()
+    g, _s, _clock = gate()
+    calls = arm_click(g, revalidate=lambda: "the element shown is gone")
+    out = g.handle("yes")
+    check("a gone element expires the arm and fires NOTHING",
+          out == confirm.FIRE and calls == [] and logs_of("EXPIRED")
+          and "substitute" in logs_of("EXPIRED")[0])
+    reset_logs()
+    g, _s, _clock = gate()
+    calls = arm_click(g, revalidate=lambda: "it is now 'Delete' (menu item)")
+    out = g.handle("confirm close")
+    check("a renamed or re-roled element never fires either",
+          out == confirm.FIRE and calls == [] and logs_of("EXPIRED"))
+
+
+def t_fire_failure_is_loud():
+    reset_logs()
+
+    def boom():
+        raise RuntimeError("element defunct")
+
+    g, _s, _clock = gate()
+    g.arm(label="close", kind="click", log_line="'Close' (push button)",
+          action="Click 'Close'", target="app", fire=boom)
+    out = g.handle("yes")
+    check("a stored action that raises is reported, not swallowed",
+          out == confirm.FIRE and logs_of("FIRE")
+          and "defunct" in logs_of("FIRE")[0])
+
+
+def t_events_are_counts_only():
+    events: list[tuple] = []
+    reset_logs()
+    g, _s, _clock = gate(events=lambda *a: events.append(a))
+    text = "the private thing the speaker said"
+    g.arm(label="paste", kind="paste", app="org.kde.konsole", chars=len(text),
+          log_line=f"paste {len(text)} chars into org.kde.konsole (caret unknown)",
+          action="Paste 39 characters",
+          target="org.kde.konsole — no focus event yet",
+          fire=lambda: None)
+    g.handle("yes")
+    outcomes = [e[0] for e in events]
+    check("the lane writes one event per transition",
+          outcomes == ["ARMED", "FIRED"])
+    kinds = [(e[1].kind, e[1].label, e[1].chars) for e in events]
+    check("events carry kind/label/counts",
+          kinds == [("paste", "paste", len(text))] * 2)
+    check("no log line and no event carries the shown text or the transcript",
+          all("private" not in line for line in LOGS)
+          and all("private" not in json.dumps([str(e) for e in events])
+                  for _ in [0]))
+
+
+# --- D. the route through deliver ------------------------------------------
+class StubGate:
+    """A FocusGate seam for the paste lane: answers (ok, reason)."""
+
+    def __init__(self, ok=False, reason=focusgate.REASON_NO_EVENT) -> None:
+        self.ok = ok
+        self.reason = reason
+        self.asks: list[str | None] = []
+
+    def check(self, app=None):
+        self.asks.append(app)
+        return self.ok, self.reason
+
+
+class StubLock:
+    """A LockGate seam: always locked, one reason."""
+
+    def is_locked(self):
+        return True
+
+
+def map_with(*entries) -> Path:
+    """Write a reviewed map + its audit file and load it (the audit chain has
+    to stay real: load_map refuses bytes it cannot match)."""
+    d = Path(tempfile.mkdtemp())
+    body = "version = 1\n"
+    for entry in entries:
+        body += "\n[[command]]\n" + entry
+    path = d / "commands.toml"
+    path.write_text(body, encoding="utf-8")
+    import hashlib
+    (d / "SHA256SUMS").write_text(
+        f"{hashlib.sha256(path.read_bytes()).hexdigest()}  commands.toml\n",
+        encoding="utf-8")
+    return load_map(path)
+
+
+def deliver_case(*, cmap=None, gate_obj=None, paste_gate=None,
+                 lock_gate=None, keyboard=None):
+    """One make_deliver with the seams a desktop would provide."""
+    return daemon.make_deliver(cmap or map_with(), 750, "ctrl+v", {},
+                               keyboard=keyboard, paste_gate=paste_gate,
+                               confirm_gate=gate_obj, lock_gate=lock_gate)
+
+
+@contextlib.contextmanager
+def patched(**attrs):
+    """Set module attributes (executors.run, daemon.paste_text, ...) and put
+    the originals back."""
+    saved = {}
+    for name, value in attrs.items():
+        module, attr = name.rsplit(".", 1)
+        obj = sys.modules[module] if module in sys.modules else eval(module)
+        saved[(obj, attr)] = getattr(obj, attr)
+        setattr(obj, attr, value)
+    try:
+        yield
+    finally:
+        for (obj, attr), value in saved.items():
+            setattr(obj, attr, value)
+
+
+def t_command_confirm_flag():
+    cmap = map_with('say = "close window"\naction = "keys"\ntarget = "ctrl+w"\n'
+                    'confirm = true\n',
+                    'say = "yes"\naction = "kde"\ntarget = "kwin/Overview"\n',
+                    'say = "page down"\naction = "keys"\ntarget = "Next"\n')
+    run_calls: list = []
+    pasted: list = []
+
+    def fake_run(cmd, app, **kwargs):
+        run_calls.append((cmd.say, app, kwargs.get("arg")))
+
+    def fake_paste(text, **kwargs):
+        pasted.append(text)
+
+    executors.set_confirm_enabled(True)
+    surface = Surface()
+    g, _s, _clock = gate(surface=surface)
+    deliver = deliver_case(cmap=cmap, gate_obj=g)
+    err = io.StringIO()
+
+    def say(*phrases):
+        with patched(**{"voicectl.executors.run": fake_run,
+                        "voicectl.daemon.paste_text": fake_paste}), \
+                contextlib.redirect_stderr(err):
+            for phrase in phrases:
+                deliver(phrase)
+
+    say("close window")
+    check("a confirm=true entry never fires on the first utterance",
+          run_calls == [] and len(surface.shown) == 1
+          and surface.shown[0]["gesture"]
+          == 'say YES  or  "confirm close window"')
+    say("yes")
+    check("the confirmation runs the STORED command row, same app and arg",
+          run_calls == [("close window", None, None)])
+    run_calls.clear()
+    say("close window", "confirm close window")
+    check("the shown phrase is the longer accepted form",
+          run_calls == [("close window", None, None)])
+    run_calls.clear()
+    say("close window", "page down")
+    check("another utterance clears the arm and is then routed as usual",
+          run_calls == [("page down", None, None)] and not g.active
+          and pasted == [])
+    run_calls.clear()
+    no_gate = deliver_case(cmap=cmap, gate_obj=None)
+
+    def say_off(*phrases):
+        with patched(**{"voicectl.executors.run": fake_run,
+                        "voicectl.daemon.paste_text": fake_paste}), \
+                contextlib.redirect_stderr(err):
+            for phrase in phrases:
+                no_gate(phrase)
+
+    say_off("close window")
+    check("[exec] confirm = off (no gate): the flagged entry fires directly",
+          run_calls == [("close window", None, None)])
+    # Precedence: the gate is consulted BEFORE the router, so an armed "yes"
+    # is a confirmation even when the map also owns the word. With no arm it
+    # is an ordinary command — the vocabulary resolves to nothing else.
+    run_calls.clear()
+    g2, _s2, _c2 = gate()
+    armed_deliver = deliver_case(cmap=cmap, gate_obj=g2)
+
+    def say_armed(*phrases):
+        with patched(**{"voicectl.executors.run": fake_run,
+                        "voicectl.daemon.paste_text": fake_paste}), \
+                contextlib.redirect_stderr(err):
+            for phrase in phrases:
+                armed_deliver(phrase)
+
+    say_armed("close window", "yes")
+    check("while armed, the map's own 'yes' phrase loses to the gate",
+          run_calls == [("close window", None, None)])
+    run_calls.clear()
+    say_armed("yes")
+    check("outside an arm the same words reach the router unchanged",
+          run_calls == [("yes", None, None)])
+
+
+def t_click_name_arms_and_refires():
+    # The route needs the reviewed `click` verb (an `args = true` entry), which
+    # is what makes "click close" an atspi command at all.
+    cmap = map_with('say = "click"\naction = "atspi"\ntarget = "click"\n'
+                    'args = true\n')
+    node = atspi.UINode("Close", "push button", ("Press",), "tool bar",
+                        object())
+    hub = FakeNameHub(node, tier=(atspi.TIER_ARM, "close"))
+    executors.set_hub(hub)
+    executors.set_confirm_enabled(True)
+    fired: list = []
+    surface = Surface()
+    g, _s, _clock = gate(surface=surface)
+    deliver = deliver_case(cmap=cmap, gate_obj=g)
+    err = io.StringIO()
+    with patched(**{"voicectl.executors.fire_confirmed":
+                    lambda n, **kw: fired.append(n.name)}), \
+            contextlib.redirect_stderr(err):
+        deliver("click close")
+    check("a blocklisted name arms instead of firing",
+          fired == [] and len(surface.shown) == 1
+          and surface.shown[0]["action"] == "Click 'Close' (push button)"
+          and hub.activate_calls == [])
+    with patched(**{"voicectl.executors.fire_confirmed":
+                    lambda n, **kw: fired.append(n.name)}), \
+            contextlib.redirect_stderr(err):
+        deliver("yes")
+    check("YES fires the stored element through the hub", fired == ["Close"])
+
+    # revalidation: the hub's live read decides
+    fired.clear()
+    hub.states = {"Close": None}
+    with patched(**{"voicectl.executors.fire_confirmed":
+                    lambda n, **kw: fired.append(n.name)}), \
+            contextlib.redirect_stderr(err):
+        deliver("click close")
+        deliver("yes")
+    check("an element that vanished between arm and YES fires nothing",
+          fired == [])
+    fired.clear()
+    hub.states = {"Close": ("Delete", "menu item")}
+    with patched(**{"voicectl.executors.fire_confirmed":
+                    lambda n, **kw: fired.append(n.name)}), \
+            contextlib.redirect_stderr(err):
+        deliver("click close")
+        deliver("yes")
+    check("a renamed element fires nothing either (no substitute)", fired == [])
+
+    # the never-permit catalog refuses even with confirm = off
+    fired.clear()
+    executors.set_confirm_enabled(False)
+    never_hub = FakeNameHub(atspi.UINode("Format", "push button", ("Press",),
+                                         "menu", object()),
+                            tier=(atspi.TIER_NEVER, "format"))
+    executors.set_hub(never_hub)
+    off_deliver = deliver_case(cmap=cmap, gate_obj=None)
+    with patched(**{"voicectl.executors.fire_confirmed":
+                    lambda n, **kw: fired.append(n.name)}), \
+            contextlib.redirect_stderr(err):
+        off_deliver("click format")
+    check("the catalog refuses with confirm=off (AC #3)",
+          fired == [] and never_hub.activate_calls == []
+          and "FAILED" in err.getvalue())
+    executors.set_confirm_enabled(True)
+
+    # confirm=off: tier 2 fires on first contact, through the guard-bypassed
+    # hub path (pinned in test_executors for the flag itself)
+    executors.set_confirm_enabled(False)
+    arm_hub = FakeNameHub(node, tier=(atspi.TIER_ARM, "close"))
+    executors.set_hub(arm_hub)
+    with patched(**{"voicectl.executors.fire_confirmed":
+                    lambda n, **kw: fired.append(n.name)}), \
+            contextlib.redirect_stderr(err):
+        off_deliver("click close")
+    check("confirm=off fires a tier-2 name directly (no panel, no arm)",
+          fired == [] and arm_hub.activate_calls == ["Close"]
+          and arm_hub.bypassed == [True])
+    executors.set_confirm_enabled(True)
+
+
+class FakeNameHub:
+    """The hub surface _run_atspi uses, with the tier and the revalidation
+    reads answered for one node."""
+
+    def __init__(self, node, tier=(atspi.TIER_SAFE, "")) -> None:
+        self.node = node
+        self.tier = tier
+        self.reason = ""
+        self.aliases = {}
+        self.activate_calls: list[str] = []
+        self.bypassed: list[bool] = []
+        self.states: dict[str, tuple[str, str] | None] = {}
+
+    def interactive(self, app_name, trace=None, active_title=None, **kw):
+        return [self.node]
+
+    def name_tier(self, name):
+        return self.tier
+
+    def node_state(self, node):
+        return self.states.get(node.name, (node.name, node.role))
+
+    def activate(self, node, verb=None, tab_qualified=False, *,
+                 bypass_name_guard=False):
+        self.activate_calls.append(node.name)
+        self.bypassed.append(bypass_name_guard)
+        return "Press"
+
+
+def t_paste_ask_tier():
+    pasted: list[str] = []
+    executors.set_confirm_enabled(True)
+
+    def fake_paste(text, **kwargs):
+        pasted.append(text)
+
+    secret = "the meeting notes about the merger"
+    for reason, asks in ((focusgate.REASON_NO_EVENT, True),
+                         (focusgate.REASON_QUERY, True),
+                         (f"{focusgate.REASON_NOT_EDITABLE} (role 'text')",
+                          False),
+                         (focusgate.REASON_PASSWORD, False)):
+        pasted.clear()
+        reset_logs()
+        surface = Surface()
+        g, _s, _clock = gate(surface=surface)
+        pg = StubGate(ok=False, reason=reason)
+        deliver = deliver_case(gate_obj=g, paste_gate=pg)
+        err = io.StringIO()
+        with patched(**{"voicectl.daemon.paste_text": fake_paste}), \
+                contextlib.redirect_stderr(err):
+            deliver(secret)
+        if asks:
+            check(f"paste gate reason {reason.split(' ')[0]}… arms a "
+                  "confirmation and pastes nothing",
+                  pasted == [] and len(surface.shown) == 1
+                  and surface.shown[0]["action"]
+                  == f"Paste {len(secret)} characters"
+                  and secret not in json.dumps(surface.shown[0]))
+            with patched(**{"voicectl.daemon.paste_text": fake_paste}), \
+                    contextlib.redirect_stderr(err):
+                deliver("yes")
+            check("YES pastes once", pasted == [secret])
+            pasted.clear()
+            with patched(**{"voicectl.daemon.paste_text": fake_paste}), \
+                    contextlib.redirect_stderr(err):
+                deliver(secret)
+                deliver("no")
+            check("NO never pastes", pasted == [])
+        else:
+            check(f"the definite verdict {reason.split(' ')[0]}… keeps the "
+                  "plain refusal (no panel)",
+                  pasted == [] and surface.shown == []
+                  and "NOT pasted" in err.getvalue())
+    # the arm line is counts only
+    reset_logs()
+    surface = Surface()
+    g, _s, _clock = gate(surface=surface)
+    deliver = deliver_case(gate_obj=g,
+                           paste_gate=StubGate(ok=False,
+                                               reason=focusgate.REASON_STALE))
+    with patched(**{"voicectl.daemon.paste_text": fake_paste}), \
+            contextlib.redirect_stderr(io.StringIO()):
+        deliver(secret)
+    check("the arm log names the app and the character count, never content",
+          logs_of("ARMED") and str(len(secret)) in logs_of("ARMED")[0]
+          and secret not in "\n".join(LOGS))
+    # an allowed paste is untouched by the lane
+    pasted.clear()
+    g2, s2, _c = gate()
+    ok_gate = deliver_case(gate_obj=g2, paste_gate=StubGate(ok=True, reason=""))
+    with patched(**{"voicectl.daemon.paste_text": fake_paste}), \
+            contextlib.redirect_stderr(io.StringIO()):
+        ok_gate(secret)
+    check("a positively-editable caret pastes with no panel",
+          pasted == [secret] and s2.shown == [])
+
+
+def t_locked_screen_drops_the_arm():
+    reset_logs()
+    surface = Surface()
+    g, _s, _clock = gate(surface=surface)
+    calls = arm_click(g)
+    deliver = deliver_case(gate_obj=g, lock_gate=StubLock())
+    with patched(**{"voicectl.daemon.focused_window_class": lambda: None}), \
+            patched(**{"voicectl.daemon.delivery_allowed":
+                       lambda gate, app: (False, "screen locked")}), \
+            contextlib.redirect_stderr(io.StringIO()):
+        deliver("yes")
+    check("a locked screen never fires an arm and drops it",
+          calls == [] and not g.active and logs_of("CANCELLED"))
+
+
+# --- E. the debug-capture line ----------------------------------------------
+def t_debug_event():
+    with tempfile.TemporaryDirectory() as d:
+        dbg = DebugLog(enabled=True, root=Path(d))
+        sid = dbg.open_session("confirm", live=False, cfg={})
+        dbg_dir = dbg.dir
+        events: list[tuple] = []
+        g, _s, _clock = gate(events=lambda outcome, arm, error:
+                             dbg.event("confirm", outcome=outcome,
+                                       kind=arm.kind, label=arm.label,
+                                       app=arm.app or None, chars=arm.chars,
+                                       error=error))
+        dbg.context = {"sid": sid, "g": "c1"}
+        arm_click(g, app="org.kde.dolphin")
+        g.handle("no")
+        dbg.context = {}
+        dbg.close_session()
+        lines = [json.loads(line) for line in
+                 (dbg_dir / "events.jsonl").read_text(encoding="utf-8")
+                 .splitlines() if line.strip()]
+        conf = [e for e in lines if e.get("ev") == "confirm"]
+        check("the lane writes its outcomes to events.jsonl",
+              [e["outcome"] for e in conf] == ["ARMED", "CANCELLED"])
+        check("the event carries kind/label/app and no shown text",
+              all(e["kind"] == "click" and e["label"] == "close"
+                  and e["app"] == "org.kde.dolphin"
+                  and "Click 'Close'" not in json.dumps(e) for e in conf))
+        check("an unknown confirm field is still refused (whitelist is real)",
+              raises(Exception, dbg.event, "confirm", sid=sid, g="c1",
+                     outcome="ARMED", panel="Close"))
+
+
+for case in (t_tiers, t_hub_tier_uses_config,
+             t_dangerous_guard_still_applies_to_actions, t_config,
+             t_panel_and_arm, t_yes_and_shown_phrase, t_no_and_other,
+             t_nonce_once, t_expiry, t_rearm_nonce, t_surface_dead,
+             t_revalidation, t_fire_failure_is_loud, t_events_are_counts_only,
+             t_command_confirm_flag, t_click_name_arms_and_refires,
+             t_paste_ask_tier, t_locked_screen_drops_the_arm,
+             t_debug_event):
+    print(f"--- {case.__name__}")
+    case()
+
+print()
+if FAILS:
+    print(f"FAILED: {len(FAILS)} check(s):")
+    for f in FAILS:
+        print(f"  - {f}")
+    raise SystemExit(1)
+print("ALL CHECKS PASSED")

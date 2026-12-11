@@ -78,6 +78,23 @@ _DANGEROUS_WORDS = (r"delete|remove|empty trash|trash|quit|close|force|kill|"
                     r"format|shutdown|restart|log ?out|erase|clear|discard|"
                     r"revert|cancel|empty")
 
+# The never-permit catalog (VS-68, decision-23): the part of the blocklist that
+# is never confirmation material — the damage is unrecoverable (a volume, the
+# trash contents, an erased device) or it ends the session the speaker is
+# speaking in. A catalog word is refused outright, with `[exec] confirm = off`
+# just as with it on: the opt-out buys back the confirmable tier, not this one.
+# Every word here is also in the blocklist, and the catalog is searched FIRST,
+# so a name matching both lands in the never-permit tier.
+_NEVER_PERMIT_WORDS = (r"shutdown|restart|reboot|log ?out|log ?off|logoff|"
+                       r"format|erase|empty trash|force")
+
+# The three tiers one action lands in (VS-68, decision-23). SAFE fires as
+# before; ARM is a confirmation candidate — shown, then fired on the spoken
+# confirmation; NEVER is the catalog refusal above.
+TIER_SAFE = "safe"
+TIER_ARM = "arm"
+TIER_NEVER = "never"
+
 # Action names that are never an activation verb: SetFocus moves focus
 # without pressing anything, so `click` must not settle for it.
 _FOCUS_ACTIONS = ("setfocus", "focus")
@@ -309,6 +326,23 @@ class DestructiveActionError(Exception):
                          + (f" — {detail}" if detail else "")
                          + " (destructive name, blocklist)")
         self.name = name
+
+
+class ConfirmRequired(Exception):
+    """The resolved element is a tier-2 destructive name: neither fired nor
+    refused, it needs a confirmation first (VS-68, decision-23). The raise
+    carries the RESOLVED node — the confirmation fires that stored element
+    after revalidating it, never a fresh match for the same words.
+
+    Raised by the executor lane and caught by the daemon's confirmation gate
+    (`voicectl/confirm.py`); it is not a failure, so the loud-and-consumed
+    error route in `deliver` must not report it as one."""
+
+    def __init__(self, node: "UINode", word: str) -> None:
+        super().__init__(f"{node.name!r} ({node.role}) is a destructive name "
+                         f"({word!r}) — armed for confirmation")
+        self.node = node
+        self.word = word
 
 
 # ---------------------------------------------------------------------------
@@ -979,6 +1013,36 @@ def build_dangerous(extra: Sequence[str] = ()) -> re.Pattern[str] | None:
     if extra:
         words += "|" + "|".join(extra)
     return re.compile(rf"(?i)\b({words})\b")
+
+
+def build_never_permit() -> re.Pattern[str]:
+    """The never-permit catalog (VS-68, decision-23): fixed, config cannot
+    widen or narrow it — `[atspi].extra_destructive` words join the armable
+    tier only. Same word-bounded, case-insensitive shape as the blocklist."""
+    return re.compile(rf"(?i)\b({_NEVER_PERMIT_WORDS})\b")
+
+
+def name_tier(name: str,
+              dangerous: re.Pattern[str] | None = None) -> tuple[str, str]:
+    """The pure tier classification of one element NAME (VS-68, decision-23):
+    (TIER_NEVER | TIER_ARM | TIER_SAFE, matched word or ""). The catalog is
+    searched FIRST so an unrecoverable word is never confirmation material even
+    though the blocklist matches it too; `dangerous` is the blocklist in force
+    (`AtspiHub.dangerous()`, so `[atspi].extra_destructive` counts) and None
+    means no blocklist at all, which is what a hub without a client answers.
+
+    The word returned is the matched text — the label the confirmation surface
+    shows and the confirmation phrase is built from ("close", "empty trash"),
+    so the speaker reads back the word that decided the tier. Element names are
+    the app's words and may be logged; the spoken query never enters here."""
+    text = name or ""
+    hit = build_never_permit().search(text)
+    if hit:
+        return TIER_NEVER, hit.group(0)
+    hit = dangerous.search(text) if dangerous is not None else None
+    if hit:
+        return TIER_ARM, hit.group(0)
+    return TIER_SAFE, ""
 
 
 def readiness(config_path: Path | None = None,
@@ -1922,11 +1986,13 @@ class AtspiHub:
         return out
 
     def _remote_activate(self, node: UINode, verb: str | None,
-                         tab_qualified: bool) -> str:
+                         tab_qualified: bool,
+                         bypass_name_guard: bool = False) -> str:
         if node.node is None:
             raise RuntimeError(f"{node.name!r} is not a live tree node")
         answer = self._request("activate", node=node.node, verb=verb,
-                               tab_qualified=tab_qualified)
+                               tab_qualified=tab_qualified,
+                               bypass_name_guard=bypass_name_guard)
         if answer is None:
             raise RuntimeError(self._helper_error())
         error = answer.get("error") or ""
@@ -1950,6 +2016,17 @@ class AtspiHub:
         if not answer or not answer.get("ok"):
             return None
         return answer.get("count")
+
+    def _remote_node_state(self, node: UINode) -> tuple[str, str] | None:
+        if node.node is None:
+            return None
+        answer = self._request("node-state", node=node.node)
+        if not answer or not answer.get("ok"):
+            return None
+        name, role = answer.get("name"), answer.get("role")
+        if name is None or role is None:
+            return None
+        return str(name), str(role)
 
     # -- the active window (VS-43) -----------------------------------------
     def _title_gate_ok(self) -> bool:
@@ -2769,13 +2846,21 @@ class AtspiHub:
 
     # -- activation --------------------------------------------------------
     def activate(self, node: UINode, verb: str | None = None,
-                 tab_qualified: bool = False) -> str:
+                 tab_qualified: bool = False, *,
+                 bypass_name_guard: bool = False) -> str:
         """Fire node's own action; returns the action name fired.
 
         `tab_qualified` marks the request as spoken with the tab role word
         ('click tab <name>') — the only phrasing that skips the destructive
         NAME guard, and only for a page tab (VS-46, owner ruling
         2026-12-08); see the guard site.
+
+        `bypass_name_guard` is the confirmation lane's opt-out (VS-68,
+        decision-23): the CALLER has already classified the name and shown it
+        to the speaker, so the NAME guard is skipped here. It never skips the
+        ACTION-name guard below, and nothing in the normal utterance path sets
+        it — only the confirmed re-fire does, and `[exec] confirm = off`,
+        where the tier decision was made in `executors._run_atspi`.
 
         Refuses FIRST on the element name (skipped only for a
         tab-qualified page tab, VS-46), then on the action names: the
@@ -2796,7 +2881,8 @@ class AtspiHub:
         if node.node is None:
             raise RuntimeError(f"{node.name!r} is not a live tree node")
         if self._remote:
-            return self._remote_activate(node, verb, tab_qualified)
+            return self._remote_activate(node, verb, tab_qualified,
+                                         bypass_name_guard)
         be = self.backend()
         if be is None:
             raise RuntimeError(f"atspi: {self.reason or 'no client'}")
@@ -2806,11 +2892,13 @@ class AtspiHub:
         # 'click tab <name>' names the target kind, so the risk the guard
         # answers — a bare 'click' landing on a Close button — is absent,
         # and a tab title like 'Deploy app servers close to your users' is
-        # page prose, not a destructive label. A bare 'click <name>' that
-        # resolves to the same tab stays refused until the VS-68
-        # confirmation lane replaces refusal with confirm. The ACTION-name
-        # guard below stays in force for every request, tab-qualified too.
+        # page prose, not a destructive label. A bare 'click <name>' on such a
+        # tab now arms the VS-68 confirmation lane (tier decision in
+        # `executors._run_atspi`) instead of being refused here. The
+        # ACTION-name guard below stays in force for every request,
+        # tab-qualified and confirmed alike.
         if not (tab_qualified and node.role == PAGE_TAB_ROLE) \
+                and not bypass_name_guard \
                 and danger.search(node.name or ""):
             raise DestructiveActionError(node.name or "<unnamed>")
         names = [a for a in node.actions if a.strip()]
@@ -2837,6 +2925,32 @@ class AtspiHub:
 
     def dangerous(self) -> re.Pattern[str]:
         return self._config.dangerous()
+
+    def name_tier(self, name: str) -> tuple[str, str]:
+        """(tier, word) for one element NAME, with THIS hub's blocklist in
+        force — built-in words plus `[atspi].extra_destructive`, which join the
+        armable tier and never the catalog. See the module-level `name_tier`
+        for the ladder itself."""
+        return name_tier(name, self.dangerous())
+
+    def node_state(self, node: UINode) -> tuple[str, str] | None:
+        """The LIVE (name, role) of a stored node handle, for the
+        confirmation's revalidation (VS-68: a confirmation never fires a
+        substitute). None — never a guess — when the handle is synthetic, the
+        helper was restarted or re-walked since, or either read raised: the
+        caller treats None as "the thing we showed is gone" and expires the
+        arm loudly."""
+        if node.node is None:
+            return None
+        if self._remote:
+            return self._remote_node_state(node)
+        be = self.backend()
+        if be is None:
+            return None
+        try:
+            return str(be.name(node.node)), str(be.role(node.node))
+        except Exception:
+            return None
 
     def focus(self, node: UINode) -> bool:
         """Move the toolkit's focus to `node`: the SetFocus action when the

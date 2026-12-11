@@ -149,6 +149,24 @@ threads = 4
 # non-string entry fails at startup.
 # paste_gate_allow = ["org.kde.konsole"]
 
+# Confirmation lane (VS-68, decision-23): a destructive action whose target
+# name matched the dangerous-name list (catalog plus [atspi].extra_destructive)
+# arms instead of firing. The overlay panel names the action, the target, both
+# spoken gestures and the countdown; `yes`, `no` or the phrase shown on the
+# panel answer it, anything else cancels and is routed as usual, and an
+# unanswered arm expires with nothing executed. Tier-3 names (shutdown,
+# restart, reboot, log out/off, format, erase, empty trash, force) never fire
+# by voice at all — this switch cannot lower that, and an `args = true` verb
+# (`close <window>`) stays type-2 because its argument is free text.
+# off = tier 2 fires on first contact, as before VS-68. `no` also cancels a
+# locked delivery. Invalid values fail at startup.
+# confirm = "on"
+
+# Armed window in seconds, floor 1 (a smaller value is raised to 1 and the
+# effective number is logged at startup). Must be long enough to say the shown
+# gesture; a non-number fails at startup.
+# confirm_timeout_s = 10
+
 # Command map (HS-76.3): TOML of exact phrases -> keys/kde/launch/atspi
 # actions. An entry may add `args = true`: the phrase becomes a verb and the
 # rest of the utterance is its argument (`click save as`), still only after

@@ -721,6 +721,55 @@ def get_overlay_allowed() -> bool:
     return _OVERLAY_ALLOWED
 
 
+# VS-68 stack-independent safety gate: `[exec] confirm`. True (the default)
+# makes a tier-2 destructive action raise `atspi.ConfirmRequired` instead of
+# firing — the daemon's confirmation gate shows it and the spoken confirmation
+# re-fires the stored element. False is the owner's opt-out: tier 2 fires on
+# first contact, which is exactly why the value is read from config at startup
+# and never guessed here. The never-permit catalog and the ACTION-name guard do
+# not consult this flag.
+_CONFIRM_ON = True
+
+
+def set_confirm_enabled(on: bool) -> None:
+    """Install `[exec] confirm` for the `atspi` lane."""
+    global _CONFIRM_ON
+    _CONFIRM_ON = bool(on)
+
+
+def get_confirm_enabled() -> bool:
+    """The confirmation flag in force."""
+    return _CONFIRM_ON
+
+
+def fire_confirmed(node, *, keyboard=None, trace: dict | None = None) -> str:
+    """Fire the STORED element a confirmation was raised for (VS-68): the same
+    element the panel named, never a fresh match for the same words.
+
+    The NAME guard is bypassed because this lane has already classified the
+    name, shown it and heard the confirmation; the ACTION-name guard inside
+    `hub.activate` still applies. Everything after the activation is the named
+    click's own reporting, so a confirmed click reads like any other in the log
+    and in the trace. Raises what the hub raises (a dead element, an
+    action-name refusal) — the caller logs it, and nothing here substitutes a
+    second-best element."""
+    hub = _HUB
+    if hub is None:
+        raise RuntimeError("confirm fire but no hub wired — daemon bug "
+                           "(executors.set_hub at startup)")
+    fired = hub.activate(node, verb="click", tab_qualified=False,
+                         bypass_name_guard=True)
+    _trace(trace, verdict="FIRED",
+           detail=f"confirmed {node.name!r} ({node.role} @ {node.path})",
+           action=fired, action_index=_action_index(node, fired))
+    line = (f"{_PREFIX}clicked {node.name!r} ({node.role}) via {fired} "
+            f"[{node.path}] (confirmed)")
+    if fired == atspi.SELECTION_ACTION and node.role == "list item":
+        line += _return_to_open(hub, node, trace, keyboard)
+    print(line, file=sys.stderr)
+    return fired
+
+
 def set_overlay(helper) -> None:
     """Install the process-wide OverlayHelper (daemon configuration, test
     seam); None restores the lazy default instance."""
@@ -904,14 +953,29 @@ def _run_atspi(hub, sub: str, app_class: str | None,
         print(f"{_PREFIX}focus -> {node.name!r} ({node.role})",
               file=sys.stderr)
         return
+    # VS-68 (decision-23): the NAME guard became a tier decision. The catalog
+    # refuses outright, a tier-2 name arms the confirmation lane (raise with
+    # the RESOLVED node, so the daemon fires that element and nothing else),
+    # and `[exec] confirm = off` fires it on first contact. VS-46's tab
+    # exemption is untouched: 'click tab <name>' onto a page tab names the
+    # target kind, so it is not confirmation material at all.
+    tab_qualified = atspi.names_tab_role(arg)
+    tab_exempt = tab_qualified and node.role == atspi.PAGE_TAB_ROLE
+    tier, word = hub.name_tier(node.name) if not tab_exempt \
+        else (atspi.TIER_SAFE, "")
+    if tier == atspi.TIER_NEVER:
+        _trace(trace, verdict="REFUSED",
+               detail=f"never-permit catalog word {word!r} on {node.name!r}")
+        raise atspi.DestructiveActionError(node.name or "<unnamed>",
+                                          f"never-permit word {word!r}")
+    if tier == atspi.TIER_ARM and _CONFIRM_ON:
+        _trace(trace, verdict="ARMED",
+               detail=f"blocklist word {word!r} on {node.name!r} "
+                      f"({node.role} @ {node.path})")
+        raise atspi.ConfirmRequired(node, word)
     try:
-        # VS-46 (owner ruling 2026-12-08): the blocklist NAME check is
-        # skipped only when the spoken phrase carried the tab role word
-        # AND the match is a page tab — 'click tab <name>' names the
-        # target kind; a bare 'click <name>' keeps the refusal (until the
-        # VS-68 confirmation lane replaces it).
-        fired = hub.activate(node, verb="click",
-                             tab_qualified=atspi.names_tab_role(arg))
+        fired = hub.activate(node, verb="click", tab_qualified=tab_qualified,
+                             bypass_name_guard=(tier == atspi.TIER_ARM))
     except atspi.DestructiveActionError:
         word = _blocked_word(hub, node)
         _trace(trace, verdict="REFUSED",

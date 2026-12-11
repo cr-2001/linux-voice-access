@@ -1,0 +1,41 @@
+// VS-68 confirmation surface for the stacks where layer-shell does not exist
+// (X11). scripts/overlay_qt.py loads this file instead of overlay_hints.qml
+// when QGuiApplication.platformName() is not "wayland": org.kde.layershell is a
+// Wayland protocol extension, so the plain window below is the only shape
+// available, and the hint chips stay Wayland-only behind the daemon's stack
+// gate (AGENTS.md #7).
+//
+// Input-transparent and frameless: the confirmation is spoken, so this window
+// must never take a click or keyboard focus from the application under it.
+// X11BypassWindowManagerHint keeps it out of the window manager's focus
+// handling entirely (override-redirect, always above), which is the X11
+// equivalent of the layer-shell window's KeyboardInteractivityNone.
+//
+// Like the chip surface, `confirm` is a context property registered before this
+// file loads, and ConfirmPanel hides itself when it is empty.
+import QtQuick
+import QtQuick.Window
+
+Window {
+    id: root
+
+    // Bumped by the helper on every paint (scripts/overlay_qt.py) so a
+    // software-GL stack cannot keep a stale frame.
+    property int repaintTick: 0
+
+    color: "transparent"
+    flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+           | Qt.WindowTransparentForInput | Qt.X11BypassWindowManagerHint
+
+    width: Screen.width
+    height: Screen.height
+
+    // Hidden until shown: Qt honours Window.screen only for a window that has
+    // not been shown yet, so the helper assigns this instance to its output
+    // first and shows it afterwards.
+    visible: false
+
+    ConfirmPanel {
+        repaintTick: root.repaintTick
+    }
+}
