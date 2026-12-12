@@ -1,9 +1,11 @@
 ---
 id: VS-81
 title: Redesign the confirmation panel's visual design
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@omp'
 created_date: '2026-12-12T03:08:00Z'
+updated_date: '2026-12-12T20:40:00Z'
 labels: []
 milestone: m-2
 dependencies: []
@@ -42,3 +44,34 @@ pinned by today's units). Deliver mockups to the owner BEFORE implementing.
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Mockup for owner approval (AC #1): docs/mockups/vs81-confirm-panel.html — Breeze-dialog composition in dark+light, three arm variants (map row, blocklist click, paste ask). AWAITING OWNER APPROVAL.
+2. Implement in scripts/ConfirmPanel.qml (+ hosting surfaces) keeping the confirm payload fields and countdown semantics untouched.
+3. Re-run b15/b16/b17/b18 on both stacks; update screenshot-band assertions only.
+4. Update DESIGN.md visual spec; record the owner design ruling as a decision.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OWNER RULING 2026-12-12 on mockup v2: the panel paints NO alternative phrase (`confirm <label>` stays accepted by the lane, unseen) and NO instructions — drop 'say nothing until it is confirmed' from arm_click's target string (daemon.py:1857; target for a click arm becomes the app id alone). Detail line names only what the action is and where. Units pin gesture/cancel matching, not their display. Mockup at docs/mockups/vs81-confirm-panel.html re-rendered to match.
+
+IMPLEMENTED + VERIFIED 2026-12-12. Files: scripts/ConfirmPanel.qml (full repaint, mockup-faithful), scripts/overlay_qt.py (theme resolve+log+context property), daemon.py arm_click target -> app id, b15 PANEL_PAYLOAD re-pin, test_overlay_qt QML contract. Evidence: offscreen renders both palettes; units 29/29 (.venv 3.14; /opt/venv is 3.11 = environment noise); b15 panel-renders leg green both stacks (T200430/T200434); b16 22/22 + b17 23/23 both stacks, b18 27/27 wayland + 6/6 x11 (T201219..T201642). AC #2 met (screenshot evidence), AC #4 met. AC #3 partial by an unrelated blocker below. Also fixed today: b15 pyside_installed() install branch never ran on fresh guests; both clones now snapshot vs81-b15 with python3-pyside6-6.10.3-1.fc43 inside.
+
+CENTERING VERIFIED 2026-12-12: owner approved screen-centered dialog; b16 22/22 + b17 23/23 re-passed BOTH stacks after the change (e2e-runs/*-20261212T203042 .. T203508). Card stays In Progress pending owner host-look.
+<!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-12T20:22:00Z
+
+---
+
+BLOCKER on the remaining b15 legs, NOT this card: since 4bfc368 (VS-78, 2026-12-11 21:52) the zero-area-surface gate prunes konsole's hidden menu bar, so b15's arm control 'Close Window' (menu item) never reaches the clickable pool (trace menus_closed 0->6); last green b15 (2026-12-11 18:52) predates the gate — the fixture redesign (arm through a realized control: visible-menu-bar profile, or a different on-screen destructive element) needs its own card. Requesting owner OK to file it.
+
+---
+<!-- COMMENTS:END -->

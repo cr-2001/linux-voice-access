@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VS-81 — confirmation panel redesign mockup</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&display=swap');
+
+:root {
+  --breeze-blue: #3daee9;
+  --breeze-orange: #f67423;
+  --breeze-red: #ed1515;
+  --font: "Noto Sans", "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: var(--font);
+  background: #1b1e20;
+  color: #e3e6e8;
+  padding: 34px 38px 60px;
+}
+h1 { font-size: 21px; font-weight: 700; margin-bottom: 4px; }
+p.intro { font-size: 13.5px; color: #9b9fa3; max-width: 860px; line-height: 1.55; margin-bottom: 26px; }
+p.intro b { color: #cfd3d6; }
+
+.sheet { display: grid; grid-template-columns: repeat(3, minmax(430px, 1fr)); gap: 30px; }
+.variant { }
+.variant > h2 { font-size: 13px; font-weight: 600; color: #9b9fa3; margin-bottom: 10px; letter-spacing: .03em; }
+.variant > h2 small { font-weight: 400; color: #6d7275; display: block; margin-top: 2px; }
+.row { display: grid; gap: 18px; }
+
+/* the fake desktop the panel floats on */
+.desktop {
+  border-radius: 10px;
+  padding: 44px 24px 56px;
+  display: flex;
+  justify-content: center;
+  border: 1px solid #2b2f32;
+}
+.desktop.dark  { background: linear-gradient(135deg, #2a2e31 0%, #1f2832 100%); }
+.desktop.light { background: linear-gradient(135deg, #dfe3e6 0%, #c4d2dd 100%); }
+.theme-label { font-size: 11px; color: #6d7275; text-align: center; margin-top: 8px; }
+
+/* ---------- the dialog ---------- */
+.dialog {
+  width: 430px;
+  border-radius: 8px;
+  border: 1px solid;
+  overflow: hidden;
+  font-size: 14px;
+  position: relative;
+}
+.dialog.dark {
+  background: #31363b;
+  border-color: #4c5358;
+  color: #eff0f1;
+  box-shadow: 0 10px 32px rgba(0,0,0,.55), 0 0 1px rgba(0,0,0,.8);
+}
+.dialog.light {
+  background: #eff0f1;
+  border-color: #bac3ce;
+  color: #232629;
+  box-shadow: 0 10px 32px rgba(30,40,60,.28), 0 0 1px rgba(0,0,0,.35);
+}
+
+.head { display: flex; align-items: center; gap: 14px; padding: 18px 20px 12px; }
+.head svg.icon { width: 34px; height: 34px; flex: none; }
+.head .title { font-size: 15.5px; font-weight: 700; line-height: 1.3; }
+
+.body { padding: 0 20px 0 68px; }
+.body .target { font-size: 13px; line-height: 1.45; }
+.dialog.dark  .body .target { color: #b5b9bd; }
+.dialog.light .body .target { color: #4d5358; }
+
+.foot {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 20px 15px;
+  gap: 10px;
+}
+.timer { font-size: 12px; font-variant-numeric: tabular-nums; }
+.dialog.dark  .timer { color: #93979b; }
+.dialog.light .timer { color: #6c7176; }
+.timer.danger { color: var(--breeze-red) !important; font-weight: 600; }
+
+.buttons { display: flex; gap: 10px; margin-left: auto; }
+.btn {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 18px;
+  border-radius: 6px;
+  border: 1px solid;
+  font: 600 13.5px var(--font);
+  white-space: nowrap;
+}
+.btn svg.mic { width: 15px; height: 15px; flex: none; opacity: .85; }
+.dialog.dark .btn {
+  background: #4f565c; border-color: #687076; color: #eff0f1;
+}
+.dialog.light .btn {
+  background: #fcfcfc; border-color: #c8ccd0; color: #232629;
+}
+.dialog .btn.primary { background: var(--breeze-blue); border-color: #2fa4dd; color: #ffffff; }
+.dialog .btn.primary svg.mic { opacity: 1; }
+
+/* the thin countdown bar on the bottom edge, KMessageWidget-style */
+.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; }
+.bar > i { display: block; height: 100%; background: var(--breeze-blue); }
+.bar > i.danger { background: var(--breeze-red); }
+.bar > i.h60 { width: 60%; } .bar > i.h100 { width: 100%; } .bar > i.h20 { width: 20%; }
+
+/* ---------- spec notes ---------- */
+.spec { margin-top: 44px; max-width: 1100px; }
+.spec h2 { font-size: 15px; margin-bottom: 12px; }
+.spec table { border-collapse: collapse; font-size: 13px; width: 100%; }
+.spec th, .spec td { text-align: left; padding: 7px 14px 7px 0; border-bottom: 1px solid #2c3033; vertical-align: top; line-height: 1.5; }
+.spec th { color: #9b9fa3; font-weight: 600; }
+.spec code { font-family: ui-monospace, monospace; font-size: 12px; color: #a8d5ee; }
+</style>
+</head>
+<body>
+
+<h1>VS-81 — confirmation panel redesign</h1>
+<p class="intro">
+Target look: a standard KDE (Breeze) confirmation dialog. Same payload fields
+as today (<b>action</b>, <b>target</b>, <b>gesture</b>, <b>cancel</b>, <b>seconds</b>),
+re-composed: bold question as the heading, one detail line, the two spoken
+gestures as button-shaped affordances with a microphone glyph, and a thin
+countdown bar on the bottom edge. Display-only and voice-driven exactly as the
+VS-68 lane ships it — nothing here takes focus or a click.
+<b>Owner ruling 2026-12-12:</b> the dialog paints no alternative phrase and no
+instructions — the detail line names only what the action is and where.
+The <code>confirm &lt;label&gt;</code> gesture stays accepted by the lane, unseen.
+</p>
+
+<div class="sheet">
+
+  <!-- ============ variant A: confirm=true map row ============ -->
+  <div class="variant">
+    <h2>A · Map row — <code>close tab</code>
+        <small>just armed, 10 s left · tier: confirm=true row</small></h2>
+    <div class="row">
+      <div>
+        <div class="desktop dark">
+          <div class="dialog dark">
+            <div class="head">
+              <svg class="icon" viewBox="0 0 32 32"><path d="M16 3.5 29.5 27.5h-27z" fill="#f67423" stroke="#c25a17" stroke-width="1.2" stroke-linejoin="round"/><rect x="14.6" y="11.5" width="2.8" height="9" rx="1.4" fill="#31363b"/><circle cx="16" cy="23.6" r="1.7" fill="#31363b"/></svg>
+              <div class="title">Run &ldquo;close tab&rdquo;</div>
+            </div>
+            <div class="body">
+              <p class="target">org.kde.konsole &mdash; keys ctrl+shift+w</p>
+            </div>
+            <div class="foot">
+              <span class="timer">expires in 10&nbsp;s</span>
+              <div class="buttons">
+                <div class="btn"><svg class="mic" viewBox="0 0 16 16"><path d="M8 1a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-4.4 0v-4A2.2 2.2 0 0 1 8 1Z" fill="currentColor"/><path d="M3.8 7a4.2 4.2 0 0 0 8.4 0M8 11.2V14.6M5.6 14.6h4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Say &ldquo;No&rdquo;</div>
+                <div class="btn primary"><svg class="mic" viewBox="0 0 16 16"><path d="M8 1a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-4.4 0v-4A2.2 2.2 0 0 1 8 1Z" fill="currentColor"/><path d="M3.8 7a4.2 4.2 0 0 0 8.4 0M8 11.2V14.6M5.6 14.6h4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Say &ldquo;Yes&rdquo;</div>
+              </div>
+            </div>
+            <div class="bar"><i class="h100"></i></div>
+          </div>
+        </div>
+        <div class="theme-label">Breeze Dark</div>
+      </div>
+      <div>
+        <div class="desktop light">
+          <div class="dialog light">
+            <div class="head">
+              <svg class="icon" viewBox="0 0 32 32"><path d="M16 3.5 29.5 27.5h-27z" fill="#f67423" stroke="#c25a17" stroke-width="1.2" stroke-linejoin="round"/><rect x="14.6" y="11.5" width="2.8" height="9" rx="1.4" fill="#eff0f1"/><circle cx="16" cy="23.6" r="1.7" fill="#eff0f1"/></svg>
+              <div class="title">Run &ldquo;close tab&rdquo;</div>
+            </div>
+            <div class="body">
+              <p class="target">org.kde.konsole &mdash; keys ctrl+shift+w</p>
+            </div>
+            <div class="foot">
+              <span class="timer">expires in 10&nbsp;s</span>
+              <div class="buttons">
+                <div class="btn"><svg class="mic" viewBox="0 0 16 16"><path d="M8 1a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-4.4 0v-4A2.2 2.2 0 0 1 8 1Z" fill="currentColor"/><path d="M3.8 7a4.2 4.2 0 0 0 8.4 0M8 11.2V14.6M5.6 14.6h4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Say &ldquo;No&rdquo;</div>
+                <div class="btn primary"><svg class="mic" viewBox="0 0 16 16"><path d="M8 1a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-4.4 0v-4A2.2 2.2 0 0 1 8 1Z" fill="currentColor"/><path d="M3.8 7a4.2 4.2 0 0 0 8.4 0M8 11.2V14.6M5.6 14.6h4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Say &ldquo;Yes&rdquo;</div>
+              </div>
+            </div>
+            <div class="bar"><i class="h100"></i></div>
+          </div>
+        </div>
+        <div class="theme-label">Breeze Light</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ variant B: blocklist click arm ============ -->
+  <div class="variant">
+    <h2>B · Element click — tier-2 name
+        <small>mid-window, 6 s left · Click &lsquo;Close&rsquo; (menu item)</small></h2>
+    <div class="row">
+      <div>
+        <div class="desktop dark">
+          <div class="dialog dark">
+            <div class="head">
+              <svg class="icon" viewBox="0 0 32 32"><path d="M16 3.5 29.5 27.5h-27z" fill="#f67423" stroke="#c25a17" stroke-width="1.2" stroke-linejoin="round"/><rect x="14.6" y="11.5" width="2.8" height="9" rx="1.4" fill="#31363b"/><circle cx="16" cy="23.6" r="1.7" fill="#31363b"/></svg>
+              <div class="title">Click &ldquo;Close&rdquo; (menu item)</div>
+            </div>
+            <div class="body">
+              <p class="target">org.kde.konsole</p>
+            </div>
+            <div class="foot">
+              <span class="timer">expires in 6&nbsp;s</span>
+              <div class="buttons">
+                <div class="btn"><svg class="mic" viewBox="0 0 16 16"><path d="M8 1a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-4.4 0v-4A2.2 2.2 0 0 1 8 1Z" fill="currentColor"/><path d="M3.8 7a4.2 4.2 0 0 0 8.4 0M8 11.2V14.6M5.6 14.6h4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Say &ldquo;No&rdquo;</div>
+                <div class="btn primary"><svg class="mic" viewBox="0 0 16 16"><path d="M8 1a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-4.4 0v-4A2.2 2.2 0 0 1 8 1Z" fill="currentColor"/><path d="M3.8 7a4.2 4.2 0 0 0 8.4 0M8 11.2V14.6M5.6 14.6h4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Say &ldquo;Yes&rdquo;</div>
+              </div>
+            </div>
+            <div class="bar"><i class="h60"></i></div>
+          </div>
+        </div>
+        <div class="theme-label">Breeze Dark</div>
+      </div>
+      <div>
+        <div class="desktop light">
+          <div class="dialog light">
+            <div class="head">
+              <svg class="icon" viewBox="0 0 32 32"><path d="M16 3.5 29.5 27.5h-27z" fill="#f67423" stroke="#c25a17" stroke-width="1.2" stroke-linejoin="round"/><rect x="14.6" y="11.5" width="2.8" height="9" rx="1.4" fill="#eff0f1"/><circle cx="16" cy="23.6" r="1.7" fill="#eff0f1"/></svg>
+              <div class="title">Click &ldquo;Close&rdquo; (menu item)</div>
+            </div>
+            <div class="body">
+              <p class="target">org.kde.konsole</p>
+            </div>
+            <div class="foot">
+              <span class="timer">expires in 6&nbsp;s</span>
+              <div class="buttons">
+                <div class="btn"><svg class="mic" viewBox="0 0 16 16"><path d="M8 1a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-4.4 0v-4A2.2 2.2 0 0 1 8 1Z" fill="currentColor"/><path d="M3.8 7a4.2 4.2 0 0 0 8.4 0M8 11.2V14.6M5.6 14.6h4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Say &ldquo;No&rdquo;</div>
+                <div class="btn primary"><svg class="mic" viewBox="0 0 16 16"><path d="M8 1a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-4.4 0v-4A2.2 2.2 0 0 1 8 1Z" fill="currentColor"/><path d="M3.8 7a4.2 4.2 0 0 0 8.4 0M8 11.2V14.6M5.6 14.6h4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Say &ldquo;Yes&rdquo;</div>
+              </div>
+            </div>
+            <div class="bar"><i class="h60"></i></div>
+          </div>
+        </div>
+        <div class="theme-label">Breeze Light</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ variant C: paste ask tier ============ -->
+  <div class="variant">
+    <h2>C · Paste ask — caret UNKNOWN (VS-82)
+        <small>almost expired, 2 s left · counts only, never content</small></h2>
+    <div class="row">
+      <div>
+        <div class="desktop dark">
+          <div class="dialog dark">
+            <div class="head">
+              <svg class="icon" viewBox="0 0 32 32"><path d="M16 3.5 29.5 27.5h-27z" fill="#f67423" stroke="#c25a17" stroke-width="1.2" stroke-linejoin="round"/><rect x="14.6" y="11.5" width="2.8" height="9" rx="1.4" fill="#31363b"/><circle cx="16" cy="23.6" r="1.7" fill="#31363b"/></svg>
+              <div class="title">Paste 24 characters</div>
+            </div>
+            <div class="body">
+              <p class="target">org.kde.kate &mdash; caret unknown</p>
+            </div>
+            <div class="foot">
+              <span class="timer danger">expires in 2&nbsp;s</span>
+              <div class="buttons">
+                <div class="btn"><svg class="mic" viewBox="0 0 16 16"><path d="M8 1a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-4.4 0v-4A2.2 2.2 0 0 1 8 1Z" fill="currentColor"/><path d="M3.8 7a4.2 4.2 0 0 0 8.4 0M8 11.2V14.6M5.6 14.6h4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Say &ldquo;No&rdquo;</div>
+                <div class="btn primary"><svg class="mic" viewBox="0 0 16 16"><path d="M8 1a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-4.4 0v-4A2.2 2.2 0 0 1 8 1Z" fill="currentColor"/><path d="M3.8 7a4.2 4.2 0 0 0 8.4 0M8 11.2V14.6M5.6 14.6h4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Say &ldquo;Yes&rdquo;</div>
+              </div>
+            </div>
+            <div class="bar"><i class="h20 danger"></i></div>
+          </div>
+        </div>
+        <div class="theme-label">Breeze Dark</div>
+      </div>
+      <div>
+        <div class="desktop light">
+          <div class="dialog light">
+            <div class="head">
+              <svg class="icon" viewBox="0 0 32 32"><path d="M16 3.5 29.5 27.5h-27z" fill="#f67423" stroke="#c25a17" stroke-width="1.2" stroke-linejoin="round"/><rect x="14.6" y="11.5" width="2.8" height="9" rx="1.4" fill="#eff0f1"/><circle cx="16" cy="23.6" r="1.7" fill="#eff0f1"/></svg>
+              <div class="title">Paste 24 characters</div>
+            </div>
+            <div class="body">
+              <p class="target">org.kde.kate &mdash; caret unknown</p>
+            </div>
+            <div class="foot">
+              <span class="timer danger">expires in 2&nbsp;s</span>
+              <div class="buttons">
+                <div class="btn"><svg class="mic" viewBox="0 0 16 16"><path d="M8 1a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-4.4 0v-4A2.2 2.2 0 0 1 8 1Z" fill="currentColor"/><path d="M3.8 7a4.2 4.2 0 0 0 8.4 0M8 11.2V14.6M5.6 14.6h4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Say &ldquo;No&rdquo;</div>
+                <div class="btn primary"><svg class="mic" viewBox="0 0 16 16"><path d="M8 1a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-4.4 0v-4A2.2 2.2 0 0 1 8 1Z" fill="currentColor"/><path d="M3.8 7a4.2 4.2 0 0 0 8.4 0M8 11.2V14.6M5.6 14.6h4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Say &ldquo;Yes&rdquo;</div>
+              </div>
+            </div>
+            <div class="bar"><i class="h20 danger"></i></div>
+          </div>
+        </div>
+        <div class="theme-label">Breeze Light</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="spec">
+  <h2>Payload mapping (no semantics change — same fields, new composition)</h2>
+  <table>
+    <tr><th>Panel field today</th><th>Where it goes in the redesign</th></tr>
+    <tr><td><code>title</code> = &ldquo;Confirm&rdquo;</td><td>dropped from the painting — the dialog <i>shape</i> is the confirmation; the payload keeps the field</td></tr>
+    <tr><td><code>action</code></td><td>bold heading, next to the warning icon</td></tr>
+    <tr><td><code>target</code></td><td>one secondary detail line</td></tr>
+    <tr><td><code>gesture</code> = say YES or &ldquo;confirm &lt;label&gt;&rdquo;</td><td>the primary button caption (&ldquo;Say Yes&rdquo;) only &mdash; the alternative phrase is <b>not painted</b>; the lane still accepts <code>confirm &lt;label&gt;</code>, it just adds no words to the dialog</td></tr>
+    <tr><td><code>cancel</code> = say NO</td><td>the secondary button caption (&ldquo;Say No&rdquo;)</td></tr>
+    <tr><td><code>seconds</code> + countdown</td><td>&ldquo;expires in N s&rdquo; label + 3&nbsp;px bar on the bottom edge; bar turns Breeze red in the last 3&nbsp;s (same rule as today)</td></tr>
+  </table>
+  <p class="intro" style="margin-top:18px">
+    Colors: Breeze blue <code>#3daee9</code> (suggested affordance + bar), warning triangle
+    <code>#f67423</code>, Breeze red <code>#ed1515</code> (final 3&nbsp;s). Dark window
+    <code>#31363b</code>, light window <code>#eff0f1</code>, Noto Sans, 8&nbsp;px corners,
+    one soft shadow. Width 430&nbsp;px (today&rsquo;s panel stretches to 720).
+    The buttons are affordances, not widgets — the surface stays input-transparent.
+  </p>
+</div>
+
+</body>
+</html>

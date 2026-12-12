@@ -138,6 +138,24 @@ No destructive verbs (no `delete`/`confirm` verbs) in v1 maps without a spoken
 confirmation: tier-2 names arm first (VS-68), tier-3 names never fire by voice,
 and a `confirm = true` row arms whatever its action is.
 
+## Confirmation panel visuals (VS-68, VS-81)
+
+The armed window paints a Breeze confirmation dialog (`scripts/ConfirmPanel.qml`,
+mockup of record `docs/mockups/vs81-confirm-panel.html`): fixed 430 px,
+screen-centered, radius 8, solid background, 1 px border. Head = Breeze warning
+triangle + the bold action as the heading; one secondary detail line = the
+target only; foot = "expires in N s"
+left, two button-shaped affordances right (`Say “No”`, primary `Say “Yes”`, mic
+glyph — pure paint, no MouseArea, the surface stays input-transparent); a 3 px
+countdown bar on the bottom edge, Breeze blue shrinking to red for the last 3 s
+(same rule as the timer text). Palette follows the desktop color scheme: the helper
+resolves it once at startup (`QStyleHints.colorScheme()`, Qt >= 6.8, fallback dark)
+and logs `overlay: theme <dark|light>`; dark window #31363b, light #eff0f1, primary
+#3daee9. Owner ruling 2026-12-12: the dialog paints no alternative phrase and no
+instructions — `title`, `gesture` and `cancel` stay in the payload unpainted (the
+lane still answers `yes`, `no` and `confirm <label>`), and a click arm's target is
+the app id alone.
+
 ## Milestones
 
 - **B0** host facts via owner one-liners (session type record, `dnf` presence, mic source). **Done 2026-11-22** (`bench/results/hostfacts.md`).
@@ -1188,3 +1206,45 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   pins that refusal, the same decision is pinned on the named path,
   legs N1/N2/N-WIKI). Both stacks PASS, b18's danger-link legs stay
   green on both, units 29/29; the map is untouched.
+
+- 2026-12-12: VS-81 ships the confirmation panel's Breeze-dialog re-composition
+  (owner-approved mockup of record `docs/mockups/vs81-confirm-panel.html`).
+  `ConfirmPanel.qml` paints: warning triangle + the bold action as the heading,
+  the target as the one detail line (indented to the text column), `Say “No”`
+  and primary-blue `Say “Yes”` button-shaped mic affordances (pure paint — a
+  unit fails if a MouseArea appears), and an "expires in N s" label with a 3 px
+  bottom-edge countdown bar, Breeze blue shrinking to red in the last 3 s (same
+  threshold as before). Fixed 430 px, screen-centered (owner follow-up the same
+  day — Breeze dialogs center; the 12 %-from-top y of the VS-68 original is
+  gone, b15's PANEL_BAND re-pinned to 0.30-0.75 of height), radius 8, solid
+  fill; the repaintTick 0xf2/0xf3 damage trick survives. Palette follows the
+  desktop: `overlay_qt.py`
+  resolves `QStyleHints.colorScheme()` ONCE before any QML load (missing hint or
+  any error -> dark, the helper must never die over it), registers the context
+  property `theme`, and logs `overlay: theme <dark|light>` at startup. Owner
+  ruling the same day: the dialog paints NO alternative phrase and NO
+  instructions — `title`, `gesture`, `cancel` stay in the payload unpainted (the
+  lane still answers `yes`/`no`/`confirm <label>`), and `arm_click`'s target is
+  the app id alone ("say nothing until it is confirmed" is gone). QML gotcha
+  pinned by the offscreen smoke: `Font.pixelSize` is int — a 13.5 kills the
+  whole surface load. Re-pins: b15 PANEL_PAYLOAD target + prose, and the
+  test_overlay_qt QML contract (paints action/target/seconds; must NOT paint
+  title/gesture/cancel; guarded `theme`; 430 px). Proof: offscreen grab renders
+  in both palettes; units 29/29 under `.venv` 3.14 (the container `/opt/venv`
+  is 3.11 and cannot run this suite — its failures are environment, proven at
+  pristine HEAD); b15 `panel-renders-on-this-stack` green both stacks
+  (e2e-runs/b15_confirm_lane-20261212T200430 / T200434); b18 27/27 wayland +
+  6/6 x11 refusal-pin (e2e-runs/*-20261212T201219 .. T201642); after the
+  centering change, b16 22/22 and b17 23/23 re-passed on BOTH stacks
+  (e2e-runs/*-20261212T203042 .. T203508). Two harness truths recorded on the
+  way: (1) `pyside_installed()` never ran its install branch on a fresh guest
+  (its `package ` prefix test misses sh_try's ERR reply, and a reverted
+  vs77-off guest has no PySide6) — fixed in b15; scenarios 12-11 passed only
+  because the guests had the package live, both clones now carry
+  `python3-pyside6-6.10.3-1.fc43` baked into the new `vs81-b15` snapshot (take
+  future snapshots from it); (2) the rest of b15 is UNPASSABLE at HEAD since
+  `4bfc368` (VS-78): the zero-area-surface gate prunes konsole's hidden menu
+  bar, so the arm's `Close Window` item never reaches the pool (`menus_closed`
+  0 -> 6, last green b15 2026-12-11 18:52 predates the gate) — the fixture must
+  arm through a realized control; the owner ruled the fixture update (not a bug
+  card), landing as its own commit on this same day.

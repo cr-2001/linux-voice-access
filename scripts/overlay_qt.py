@@ -65,6 +65,25 @@ CONFIRM_KEYS = ("title", "action", "target", "gesture", "cancel")
 CONFIRM_SECONDS = "seconds"
 
 
+def _resolve_theme() -> str:
+    """'dark' or 'light' for the confirmation panel (VS-81): the desktop's
+    own colour-scheme hint, resolved once, before any QML loads. The panel
+    binds its whole Breeze palette to this one word. Qt only grew
+    QStyleHints.colorScheme() in 6.8; anything older, any unexpected value
+    and any error falls back to 'dark', the palette KDE ships with, so the
+    helper never dies over a missing hint. Must be called after the
+    QGuiApplication exists."""
+    try:
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QGuiApplication
+        if QGuiApplication.styleHints().colorScheme() \
+                == Qt.ColorScheme.Light:
+            return "light"
+    except Exception:                                # noqa: BLE001
+        pass
+    return "dark"
+
+
 def _answer(**fields: Any) -> str:
     return json.dumps(fields)
 
@@ -286,6 +305,12 @@ def main() -> int:
         return 2
 
     qml_engine = QQmlApplicationEngine()
+    # The panel's palette (VS-81): one word, read once from the style hints,
+    # registered before the load like `chips` and `confirm` below, and named
+    # on stderr so the log says which palette the run painted.
+    theme = _resolve_theme()
+    print(f"overlay: theme {theme}", file=sys.stderr)
+    qml_engine.rootContext().setContextProperty("theme", theme)
     # Register the (empty) chip list BEFORE any binding can read it: a
     # failed `model: chips` binding is never re-armed by a later
     # setContextProperty (owner host, 2026-12-08 — ok on the wire, no

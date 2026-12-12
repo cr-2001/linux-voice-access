@@ -1857,8 +1857,7 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
         confirm_gate.arm(label=req.word, kind="click", app=app or "",
                  log_line=f"{node.name!r} ({node.role}) [{node.path}]",
                  action=f"Click {node.name!r} ({node.role})",
-                 target=f"{app or '<no focused app>'} — say nothing until it "
-                        f"is confirmed",
+                 target=f"{app or '<no focused app>'}",
                  revalidate=revalidate,
                  fire=lambda: executors.fire_confirmed(node,
                                                        keyboard=keyboard))

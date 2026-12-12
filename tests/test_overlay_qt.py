@@ -398,8 +398,8 @@ def t_confirm_panel_files_contract():
                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                and n.func.attr == "setContextProperty" and n.args
                and isinstance(n.args[0], ast.Constant)]
-    check("main registers the chips and the panel before the load",
-          {"chips", "confirm"} <= set(defined))
+    check("main registers the chips, the panel and the theme before the load",
+          {"chips", "confirm", "theme"} <= set(defined))
     engine = next(n for n in ast.walk(tree)
                   if isinstance(n, ast.ClassDef) and n.name == "QtEngine")
     confirm_fn = next(n for n in ast.walk(engine)
@@ -440,9 +440,30 @@ def t_confirm_panel_files_contract():
     for banned in ("property var data", "property int left", "onDataChanged"):
         check(f"no QQuickItem FINAL property overridden ({banned})",
               banned not in confirm_qml)
-    for field in ("title", "action", "target", "gesture", "cancel", "seconds"):
+    # VS-81: the dialog paints action, target and seconds only. title,
+    # gesture and cancel stay in the payload unpainted (owner ruling
+    # 2026-12-12): the dialog shape is the confirmation and the "Say
+    # Yes"/"Say No" captions are the gestures, so a re-pin here is a
+    # change of what the speaker sees, not of the wire.
+    for field in ("action", "target", "seconds"):
         check(f"ConfirmPanel.qml reads the {field} field",
               f"panel.arm.{field}" in confirm_qml)
+    for field in ("title", "gesture", "cancel"):
+        check(f"ConfirmPanel.qml does not paint the {field} field",
+              f"panel.arm.{field}" not in confirm_qml)
+    check("ConfirmPanel.qml reads the guarded theme context property",
+          "typeof theme" in confirm_qml
+          and "property bool dark:" in confirm_qml)
+    check("main names the chosen theme on stderr",
+          "overlay: theme"
+          in ast.get_source_segment(OVERLAY_PY.read_text(), main))
+    check("the two gesture affordances carry their captions",
+          '"Say \\u201CNo\\u201D"' in confirm_qml
+          and '"Say \\u201CYes\\u201D"' in confirm_qml)
+    check("the buttons are affordances, not widgets",
+          "MouseArea" not in confirm_qml)
+    check("the dialog has the mockup's fixed width",
+          "width: 430" in confirm_qml)
     for needle, name in [("Timer {", "a per-second countdown tick"),
                          ("onArmChanged: panel.shownAt = panel.localTick",
                           "a re-arm restarts the bar"),
