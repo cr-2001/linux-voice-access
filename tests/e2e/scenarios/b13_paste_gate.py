@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """b13_paste_gate.py — VS-7: the paste gate on a real desktop (both stacks).
 
-[exec] paste_gate = "block" is written into the guest's voicectl.toml, so
+[exec] paste_gate = "on" is written into the guest's voicectl.toml (the
+value word since VS-82; the shipped default is "off"), so
 every inject run wires the production FocusGate at the deliver() seam
-(inject_main.py step 7); a run whose streams never log "paste gate: block"
+(inject_main.py step 7); a run whose streams never log "paste gate: on"
 is not a run of this card and fails on the spot.
 
 Harness fact (measured 2026-12-08): the gate lives INSIDE the inject
@@ -17,7 +18,7 @@ the gate is listening, exactly like a user moving focus mid-utterance.
 Fixture order (readiness-gated; the order IS the state):
   1. fixture.close_all() + seat unlocked (a locked surface falsifies AT-SPI)
   2. kit.enable_a11y(ctx)                        — before firefox starts
-  3. guest config: paste_gate="block" + paste_gate_allow=[] (strict cell
+  3. guest config: paste_gate="on" + paste_gate_allow=[] (strict cell
      first); the allow default (konsole, owner ruling 2026-12-08) is
      restored before the konsole-default cell
   4. clipboard+PRIMARY seeded with the sentinel (b8 pattern): a refusal must
@@ -147,8 +148,8 @@ def set_gate(ctx, allow: list[str] | None | bool = True) -> None:
             '["' + '", "'.join(allow) + '"]')
         allow_line = "paste_gate_allow = " + vals + "\n"
         label = f"paste_gate_allow = {vals}"
-    block = '[exec]\npaste_gate = "block"\n' + allow_line
-    tail = '\n[exec]\npaste_gate = "block"\n' + allow_line
+    head = '[exec]\npaste_gate = "on"\n' + allow_line
+    tail = '\n[exec]\npaste_gate = "on"\n' + allow_line
     py = (
         "import pathlib\n"
         f"p = pathlib.Path({GUEST_CONFIG!r})\n"
@@ -156,7 +157,7 @@ def set_gate(ctx, allow: list[str] | None | bool = True) -> None:
         "t = '\\n'.join(ln for ln in t.splitlines()"
         " if not ln.strip().startswith(('paste_gate', 'paste_gate_allow')))\n"
         "if '[exec]' in t:\n"
-        f"    t = t.replace('[exec]', {block!r}, 1)\n"
+        f"    t = t.replace('[exec]', {head!r}, 1)\n"
         "else:\n"
         f"    t += {tail!r}\n"
         "p.write_text(t)\n"
@@ -249,10 +250,10 @@ class Cell:
         # the injector prints its startup table (incl. the gate line) to
         # stdout; the daemon's visible refusal/paste lines go to stderr
         streams = f"{inj.stdout}\n{inj.stderr}"
-        self.row["gate_wired"] = "paste gate: block" in streams
+        self.row["gate_wired"] = "paste gate: on" in streams
         if not self.row["gate_wired"]:
             ctx.fail(f"b13/{self.name}: injector streams never logged "
-                     "'paste gate: block' — this run did not measure the gate")
+                     "'paste gate: on' — this run did not measure the gate")
             return False
         # the injector's phrase counter skips blank pause lines
         n = sum(1 for p in phrases if p.strip())
@@ -315,8 +316,9 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     shots = kit3.Shots(ctx)
     result = {
         "scenario": "b13_paste_gate", "card": "VS-7", "stack": stack,
-        "gate": "block (guest [exec].paste_gate); allow: default konsole "
-                "(owner ruling), explicit [] for the strict cell",
+        "gate": "on (guest [exec].paste_gate, VS-82 value word); allow: "
+                "default konsole (owner ruling), explicit [] for the "
+                "strict cell",
         "ladder": "evidence: EditableText interface + EDITABLE state "
                   "(ruling 2026-12-08); roles password text / terminal "
                   "refuse pre-evidence; ALLOW re-verified at paste time "

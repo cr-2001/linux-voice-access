@@ -405,8 +405,8 @@ def t_context_source_rejects_junk():
 def t_exec_paste_gate_config():
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / "v.toml"
-        p.write_text('[exec]\npaste_gate = "block"\n', encoding="utf-8")
-        check("block accepted", daemon.exec_paste_gate(p) == "block")
+        p.write_text('[exec]\npaste_gate = "on"\n', encoding="utf-8")
+        check("on accepted", daemon.exec_paste_gate(p) == "on")
         p.write_text('[exec]\n', encoding="utf-8")
         check("absent key defaults to off", daemon.exec_paste_gate(p) == "off")
         p.write_text('[exec]\npaste_gate = "ask"\n', encoding="utf-8")
@@ -416,9 +416,13 @@ def t_exec_paste_gate_config():
         except ValueError as e:
             ok, why = "paste_gate" in str(e), str(e)
         check("unknown value raises at startup naming the key", ok)
-        p.write_text('[exec]\npaste_gate = "BLOCK"\n', encoding="utf-8")
+        p.write_text('[exec]\npaste_gate = "block"\n', encoding="utf-8")
+        check("the pre-VS-82 word \"block\" stays accepted as \"on\" so an "
+              "installed host config keeps starting (VS-82)",
+              daemon.exec_paste_gate(p) == "on")
+        p.write_text('[exec]\npaste_gate = "ON"\n', encoding="utf-8")
         check("case-insensitive like the other tables",
-              daemon.exec_paste_gate(p) == "block")
+              daemon.exec_paste_gate(p) == "on")
 
 
 def t_exec_paste_gate_allow_config():
@@ -555,6 +559,39 @@ def t_deliver_allows_paste():
     check("gate consulted once", g.calls == 1)
     check("the gate is asked with the focused window class (allow-list key)",
           g.last_app == "konsole")
+
+
+def t_deliver_default_off_pastes_without_the_gate():
+    """VS-82: [exec] paste_gate absent parses to "off" and the daemon then
+    wires NO gate (paste_gate=None at this seam), so the paste route fires
+    directly — no gate.check call is even possible, no refusal line, no
+    paste_refused event, no confirm event."""
+    with tempfile.TemporaryDirectory() as cfg_td, \
+            tempfile.TemporaryDirectory() as td:
+        absent = Path(cfg_td) / "v.toml"
+        absent.write_text("[exec]\n", encoding="utf-8")
+        check("the absent-key config is what wires no gate",
+              daemon.exec_paste_gate(absent) == "off")
+        dbg = DebugLog(enabled=True, root=Path(td))
+        sid = dbg.open_session("gate", live=False, cfg={})
+        dbg.context = {"sid": sid, "g": "i1"}
+        with Seams() as s:
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                daemon.make_deliver(EMPTY, 0, "ctrl+v", {}, dbg)(DICT)
+        dbg.close_session()
+        rows = []
+        for f in Path(td).glob("session-*/events.jsonl"):
+            rows += [json.loads(ln) for ln in
+                     f.read_text(encoding="utf-8").splitlines()]
+        check("default off pastes exactly once",
+              len(s.pastes) == 1 and s.pastes[0][0] == DICT)
+        check("default off pastes without any gate line",
+              "paste gate" not in err.getvalue())
+        check("no paste_refused event on disk",
+              not [r for r in rows if r.get("route") == "paste_refused"])
+        check("no confirm event on disk",
+              not [r for r in rows if r.get("ev") == "confirm"])
 
 
 def t_deliver_commands_never_consult_the_gate():
@@ -779,6 +816,7 @@ for case in (t_ladder_positive,
              t_check_reverification,
              t_deliver_refuses_paste_and_names_reason,
              t_deliver_allows_paste,
+             t_deliver_default_off_pastes_without_the_gate,
              t_deliver_commands_never_consult_the_gate,
              t_deliver_overview_typing_untouched,
              t_refusal_leaves_the_clipboard_untouched,

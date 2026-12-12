@@ -1137,3 +1137,26 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   surface-role extension and the raw probe behind it). Konsole now
   enumerates 3 chips from 14 rows, not 82 from 177; the map is untouched
   (80 commands, sha unchanged).
+
+- 2026-12-12: VS-82 ships per the owner ruling of 2026-12-12 — the paste
+  focus gate moves behind `[exec] paste_gate = off|on` (default `off`),
+  retiring the value word `block`: the flag now parses like
+  `[exec] confirm` (on/off, case-insensitive, anything else raises at
+  startup). Off (default): the deliver route never calls `paste_gate.check`
+  — the daemon builds no FocusGate at all, dictation pastes directly, and
+  the screen-lock guard is untouched. On reproduces the VS-7 lane
+  byte-identically (definite not-editable/password verdicts refuse loudly,
+  the UNKNOWN caret arms the confirmation panel, counts only, via
+  `arm_paste`). Startup self-reports the mode next to the confirm line:
+  "paste gate: off — dictation pastes directly, the focus gate is never
+  consulted (…)" / "paste gate: on — dictation pastes only into a focused
+  editable text field (…)"; a listener that cannot listen still names
+  itself and refuses by name (fail-closed on `on` unchanged).
+  Owner-accepted risk of the default: a dictation aimed at an app whose
+  focus reads unwritable or unknown pastes wherever the keys land. Units
+  pin both modes at the deliver seam (`t_deliver_default_off_pastes_without_the_gate`,
+  `t_paste_gate_off_skips_the_lane`; the retired word `block` raises like
+  a typo); b13's guest config and its wiring-proof grep move to
+  `paste_gate = "on"`, so its legs keep asserting on-mode. No host runs
+  yet: the on-mode scenario re-run (b13, both stacks) belongs to the main
+  session after the VM guests free up.

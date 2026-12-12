@@ -22,9 +22,9 @@ behavior:
      a session every route line would be dropped as a "stale call".
   7. daemon.make_deliver(..., lock_gate=None) — no-arg guard scenarios;
      B11 tests the guard with the real daemon instead. The VS-7 paste gate
-     is NOT skipped: [exec].paste_gate=block grows the same FocusGate the
+     is NOT skipped: [exec].paste_gate=on grows the same FocusGate the
      daemon wires, so the e2e gate scenario measures production verdicts at
-     this seam (config-gated; with the default off nothing changes).
+     this seam (config-gated; with the VS-82 default off nothing changes).
 Then one phrase per line (# comments skipped, empty line = extra 2.5 s
 pause): deliver(p), print "PHRASE <i> delivered", pause 2.5 s. deliver()
 returns None — every result is observed via events.jsonl + probes.
@@ -146,17 +146,17 @@ def main() -> int:
     # 7. (before 5/6 so --dry-run shares this exact code) the deliver seam
     restore_ms = daemon.exec_restore_ms(config_path)
     paste_keys, paste_keys_by_class = daemon.exec_paste_keys(config_path)
-    # VS-7 paste gate: same config table the daemon reads. With block the
+    # VS-7 paste gate: same config table the daemon reads. With on the
     # injector grows the SAME FocusGate the daemon wires, so the e2e
     # scenario measures the production refuse/paste decision at the same
     # deliver() seam (the a11y bus is up: ensure_enabled ran above).
     paste_gate_value = daemon.exec_paste_gate(config_path)
     paste_gate = None
-    if paste_gate_value == "block":
+    if paste_gate_value == "on":
         allow_apps = daemon.exec_paste_gate_allow(config_path)
         paste_gate = focusgate.FocusGate(allow_apps=allow_apps, log=log)
         gate_err = paste_gate.start()
-        log("paste gate: block"
+        log("paste gate: on"
             + (f" — WARNING listener down ({gate_err}), pastes will refuse"
                if gate_err else " (focused-editable verdict required)")
             + (f" (paste_gate_allow: {', '.join(sorted(allow_apps))})"

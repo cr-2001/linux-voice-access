@@ -121,20 +121,26 @@ threads = 4
 # kitty = "ctrl+shift+v"
 # xterm = "shift+insert"
 
-# Paste gate (VS-7, decision-18): "off" (default) pastes dictation as
-# before; "block" pastes ONLY when the AT-SPI focus listener in the daemon
+# Paste gate (VS-7, decision-18; VS-82 owner ruling 2026-12-12): "off"
+# (default) never consults the focus gate — dictation pastes directly.
+# "on" pastes ONLY when the AT-SPI focus listener in the daemon
 # positively identifies a focused editable text field (role entry/text,
 # EDITABLE state, EditableText interface — measured at every focus change,
-# checked from the keep-last cache at paste time). Everything else REFUSES
-# visibly and names its reason: no focus event yet, cache older than the
-# last window activation, the app absent from the accessibility bus, a
-# query that raised or timed out, a non-editable focus, or a password
-# field (never filled, invariant). Commands and the overview search field
-# are untouched; a refused paste never touches the clipboard. Turning the
-# flag off is the escape hatch; an unknown value fails at startup.
+# checked from the keep-last cache at paste time). On "on", everything
+# else answers with one visible stderr line and no clipboard touch: no
+# focus event yet, cache older than the last window activation, the app
+# absent from the accessibility bus, a query that raised or timed out, a
+# non-editable focus, or a password field (never filled, invariant); an
+# UNKNOWN caret instead arms the confirmation panel (counts only) while
+# [exec] confirm = "on". Owner-accepted risk of the default: a dictation
+# aimed at an app whose focus reads unwritable or unknown pastes
+# wherever the keys land. The screen-lock guard is a separate gate and
+# this key never touches it. Commands and the overview search field are
+# untouched in both modes. "block" is accepted as a synonym of "on" (the
+# word shipped before this key's rename). An unknown value fails at startup.
 # paste_gate = "off"
 
-# Force-allow list while paste_gate = "block" (owner ruling 2026-12-08):
+# Force-allow list while paste_gate = "on" (owner ruling 2026-12-08):
 # app ids that may receive a dictation paste whenever the focused object
 # reports focused — the escape hatch for roles the built-in rule refuses
 # before the editable-evidence check ("terminal"). Ids resolve like the

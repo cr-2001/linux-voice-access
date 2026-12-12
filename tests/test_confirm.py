@@ -1022,6 +1022,31 @@ def t_paste_ask_tier():
           pasted == [secret] and s2.shown == [])
 
 
+def t_paste_gate_off_skips_the_lane():
+    """VS-82 default: with paste_gate off the daemon wires no gate at this
+    seam, so the dictation paste fires directly — no refusal, no panel, no
+    ARMED line: the paste never reaches the confirmation lane."""
+    executors.set_confirm_enabled(True)
+    pasted: list[str] = []
+
+    def fake_paste(text, **kwargs):
+        pasted.append(text)
+
+    reset_logs()
+    surface = Surface()
+    g, _s, _clock = gate(surface=surface)
+    secret = "the quarterly figures for the board"
+    deliver = deliver_case(gate_obj=g, paste_gate=None)
+    err = io.StringIO()
+    with patched(**{"voicectl.daemon.paste_text": fake_paste}), \
+            contextlib.redirect_stderr(err):
+        deliver(secret)
+    check("gate off pastes once, directly", pasted == [secret])
+    check("the confirmation lane never sees a gate-off paste",
+          surface.shown == [] and not logs_of("ARMED"))
+    check("no gate line on stderr", "paste gate" not in err.getvalue())
+
+
 def t_locked_screen_drops_the_arm():
     reset_logs()
     surface = Surface()
@@ -1077,7 +1102,8 @@ for case in (t_tiers, t_hub_tier_uses_config,
              t_command_confirm_flag, t_shipped_close_row_lane,
              t_shipped_close_tab_row_lane, t_shipped_quit_row_lane,
              t_click_name_arms_and_refires,
-             t_paste_ask_tier, t_locked_screen_drops_the_arm,
+             t_paste_ask_tier, t_paste_gate_off_skips_the_lane,
+             t_locked_screen_drops_the_arm,
              t_debug_event):
     print(f"--- {case.__name__}")
     case()

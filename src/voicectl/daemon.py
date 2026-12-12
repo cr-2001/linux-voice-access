@@ -1410,27 +1410,35 @@ def exec_paste_keys(config_path: Path | None = None) -> tuple[str, dict[str, str
 
 
 def exec_paste_gate(config_path: Path | None = None) -> str:
-    """[exec] paste_gate (VS-7, decision-18): the dictation paste policy —
-    "off" (default: the paste route unchanged) or "block" (paste ONLY on a
-    positive focused-editable verdict; unknown refuses, visibly). An unknown
-    value raises at startup, the same fail-loud rule as a [ptt].mode typo:
-    a security gate silently ignored is a security gate not working. The
-    `ask` tier lands with VS-68, not here."""
+    """[exec] paste_gate (VS-7, decision-18; values per VS-82, owner ruling
+    2026-12-12): the dictation paste policy — "off" (default: the focus gate
+    is never consulted, dictation pastes directly) or "on" (the full VS-7/
+    VS-68 lane: paste ONLY on a positive focused-editable verdict, a definite
+    negative refuses visibly, an UNKNOWN caret arms the confirmation panel).
+    Recorded risk of the default: a dictation aimed at an app whose focus
+    reads unwritable or unknown pastes wherever the keys land — accepted by
+    the owner knowingly. "block" — the word shipped before VS-82 — stays
+    accepted as a synonym of "on": an installed host config that opted into
+    the gate must keep starting after the update. An unknown value raises at
+    startup, the same fail-loud rule as a [ptt].mode typo: a security gate
+    silently ignored is a security gate not working."""
     cfg = _config_path(config_path)
     table: dict = {}
     if cfg.is_file():
         with cfg.open("rb") as fh:
             table = tomllib.load(fh).get("exec", {})
     value = str(table.get("paste_gate", "off")).strip().lower()
-    if value not in ("off", "block"):
-        raise ValueError("[exec].paste_gate must be \"off\" or \"block\" "
+    if value == "block":  # the pre-VS-82 word for "on" (VS-7, decision-18)
+        value = "on"
+    if value not in ("off", "on"):
+        raise ValueError("[exec].paste_gate must be \"on\" or \"off\" "
                          f"(got {value!r})")
     return value
 
 
 def exec_paste_gate_allow(config_path: Path | None = None) -> frozenset[str]:
     """[exec] paste_gate_allow (owner ruling 2026-12-08): list of app ids
-    that force-allow the dictation paste while paste_gate = block — the
+    that force-allow the dictation paste while paste_gate = on — the
     escape hatch for the roles the built-in ladder refuses (role
     'terminal'). A listed id pastes whenever the cached focus object
     reports STATE_FOCUSED (a password field refuses BEFORE any allow-list
@@ -1962,8 +1970,8 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                 print(f"voicectl.daemon: typed {len(text)} chars into the open "
                       "overview (kwin effect detected)", file=sys.stderr)
                 return
-            # Paste gate (VS-7, decision-18): with paste_gate wired
-            # ([exec] paste_gate = block) the dictation paste needs a
+            # Paste gate (VS-7, decision-18; VS-82 default off): with the
+            # gate wired ([exec] paste_gate = on) the dictation paste needs a
             # POSITIVE focused-editable verdict — a keep-last cache read,
             # never a D-Bus round trip here. Every other answer (no focus
             # event, stale cache, app off the a11y bus, password field,
@@ -2297,29 +2305,36 @@ def run(args) -> int:
         print(f"voicectl.daemon: identity: KWin (re)started — cache "
               f"cleared, kwinscript {status}", file=sys.stderr)
 
-    # Paste gate (VS-7, decision-18): [exec] paste_gate = block puts the
-    # dictation paste behind a focused-editable verdict. The listener
+    # Paste gate (VS-7, decision-18; mode values per VS-82): [exec]
+    # paste_gate = on puts the dictation paste behind a focused-editable
+    # verdict; off — the default since the owner ruling of 2026-12-12 —
+    # never consults it, dictation pastes directly. The listener
     # (focusgate.FocusGate — a dbus-fast loop thread on the accessibility
     # bus, the same process shape as the identity service below) starts
     # BEFORE the identity service so a verdict can be cached from the first
     # focus change on. start() failing is ONE visible line, and the gate
-    # stays wired: on `block`, a listener that cannot listen must refuse
+    # stays wired: on `on`, a listener that cannot listen must refuse
     # every paste by name — the escape hatch is the flag off, never a
     # silent fail-open.
     paste_gate: focusgate.FocusGate | None = None
-    if getattr(args, "paste_gate", "off") == "block":
+    if getattr(args, "paste_gate", "off") == "on":
         allow_apps = getattr(args, "paste_gate_allow", frozenset())
         paste_gate = focusgate.FocusGate(allow_apps=allow_apps)
         paste_gate_err = paste_gate.start()
         if paste_gate_err:
-            print(f"voicectl.daemon: paste gate: listener down "
+            print(f"voicectl.daemon: paste gate: on, listener down "
                   f"({paste_gate_err}) — dictation will NOT paste until "
                   "the gate reads a focused editable field", file=sys.stderr)
         else:
-            print("voicectl.daemon: paste gate: block — dictation pastes "
+            print("voicectl.daemon: paste gate: on — dictation pastes "
                   "only into a focused editable text field"
                   + (f" (paste_gate_allow: {', '.join(sorted(allow_apps))})"
                      if allow_apps else ""), file=sys.stderr)
+    else:
+        print("voicectl.daemon: paste gate: off — dictation pastes "
+              "directly, the focus gate is never consulted (a paste aimed "
+              "at an unwritable or unknown focus lands wherever the keys "
+              "go — owner-accepted risk, 2026-12-12)", file=sys.stderr)
 
     # Confirmation lane (VS-68, decision-23): one gate for the whole daemon,
     # armed by a blocklisted element name, a map entry flagged `confirm = true`

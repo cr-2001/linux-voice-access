@@ -27,8 +27,9 @@ is the EVIDENCE pair EditableText-interface + EDITABLE-state (ruling
 focus-change time and re-verified once at paste time (owner ruling,
 below).
 
-Policy (decision-18 #3): paste_gate = block refuses EVERY paste that is not
-a positive editable verdict. UNKNOWN refuses and names its reason: no focus
+Policy (decision-18 #3; value word per VS-82): paste_gate = on refuses EVERY
+paste that is not a positive editable verdict. UNKNOWN refuses and names its
+reason: no focus
 event, cache older than the last KWin activation push (identity.arrivals —
 the freshness anchor), app absent from the a11y bus, a query that raised or
 timed out, or a listener that never reached the bus. A gate that says nothing
