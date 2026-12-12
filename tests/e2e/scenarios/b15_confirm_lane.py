@@ -674,7 +674,7 @@ def run(ctx) -> int:
     step("panel-on-screen", PHRASE,
          "the pixels that changed inside the panel band form a box "
          ">= 20 % of the screen width and >= 40 px tall (the panel's own "
-         "geometry: 60 % of the width, starting at 12 % of the height)",
+         "geometry: 430 px, screen-centered)",
          f"baseline={Path(baseline).name} armed={Path(shot).name} {shape}",
          band_ok)
     step("panel-armed-then-cancelled", PHRASE,
