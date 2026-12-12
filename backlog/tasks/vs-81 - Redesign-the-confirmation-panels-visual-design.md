@@ -1,11 +1,11 @@
 ---
 id: VS-81
 title: Redesign the confirmation panel's visual design
-status: In Progress
+status: Done
 assignee:
   - '@omp'
 created_date: '2026-12-12T03:08:00Z'
-updated_date: '2026-12-12T22:27:00Z'
+updated_date: '2026-12-12T22:29:00Z'
 labels: []
 milestone: m-2
 dependencies: []
