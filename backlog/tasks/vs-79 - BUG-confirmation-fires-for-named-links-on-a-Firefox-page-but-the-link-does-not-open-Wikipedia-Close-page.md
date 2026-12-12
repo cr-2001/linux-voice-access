@@ -3,10 +3,10 @@ id: VS-79
 title: >-
   BUG: confirmation fires for named links on a Firefox page but the link does
   not open (Wikipedia 'Close' page)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T03:07:00Z'
-updated_date: '2026-12-12T05:33:00Z'
+updated_date: '2026-12-12T05:48:00Z'
 labels: []
 milestone: m-2
 dependencies: []
@@ -44,7 +44,7 @@ rect after panel focus, action name handling on real pages).
 - [x] #1 A failing VM reproduction exists FIRST: same page (or a byte-faithful local fixture mirroring the many-close-links structure when the guest has no network), chip, arm, yes, and the observed non-fire captured with daemon log lines.
 - [x] #2 Root cause is stated from measurement (which check refuses or which call no-ops) and recorded on the card, not guessed.
 - [x] #3 Fix is pinned by a red-first unit or scenario check; the scenario leg then PASSes both kwin stacks, and the b18 danger-link leg stays green.
-- [ ] #4 Owner drill: on the real Wikipedia page on the host, click <N> + yes opens the link exactly once.
+- [x] #4 Owner drill: on the real Wikipedia page on the host, click <N> + yes opens the link exactly once.
 <!-- AC:END -->
 
 ## Definition of Done
@@ -67,5 +67,5 @@ Red pins: unit t_web_list_rows in tests/test_atspi.py (red 2/5 checks before the
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-Root cause measured: the walk pooled Gecko list ENTRIES as their list item row (name = bullet + content; only action clickAncestor, which presses an ancestor and no-ops on a row whose clickable content is inside it) and the containment rule gave that row the chip, so the confirmation stored the container - failing loudly ('no action to fire') or lying FIRED while the page never moved. Fix (atspi.py admission): a list item inside a document is pooled only with a real action of its own (ARIA 'select' options stay); outside documents the VS-25 selection lane is untouched. Repro-first with BOTH outcome spellings captured; t_web_list_rows red->green; b18b_close_link adds fixture + REAL-Wikipedia legs: chip->ARMED '(link)'->FIRED->window title moved to the target article, PASS both stacks (e2e-runs/b18b_close_link-20261212T040758 wayland numbered / -20261212T040643 x11 named); b18 stays green. Suite 29/29. AC4 = owner desk drill on the real page after host pull - stays open until drilled.
+Owner desk drill completed on the host (2026-12-12): clicking the close-named links on https://en.wikipedia.org/wiki/Close in Firefox now works after confirmation - AC #4 ticked on the owner's own observation, on top of the scripted real-page legs both stacks. Fix: web list rows leave the click pool (atspi admission, real-action rule), confirmations land on the links inside; repro-first, t_web_list_rows + b18b legs green both stacks (e2e-runs/b18b_close_link-20261212T040758 / -20261212T040643).
 <!-- SECTION:FINAL_SUMMARY:END -->
