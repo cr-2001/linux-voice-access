@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@omp'
 created_date: '2026-12-12T03:08:00Z'
-updated_date: '2026-12-12T21:10:00Z'
+updated_date: '2026-12-12T22:27:00Z'
 labels: []
 milestone: m-2
 dependencies: []
@@ -31,18 +31,18 @@ pinned by today's units). Deliver mockups to the owner BEFORE implementing.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A visual design proposal (rendered mockup screenshots of the panel, armed state, at least one danger-tier variant) is shown to and approved by the owner BEFORE implementation starts.
-- [ ] #2 Implemented panel renders identically composed on kwin_wayland and kwin_x11 (screenshot evidence in the scenario artifacts).
+- [x] #1 A visual design proposal (rendered mockup screenshots of the panel, armed state, at least one danger-tier variant) is shown to and approved by the owner BEFORE implementation starts.
+- [x] #2 Implemented panel renders identically composed on kwin_wayland and kwin_x11 (screenshot evidence in the scenario artifacts).
 - [ ] #3 All existing lane semantics unchanged: b15/b16/b17/b18 PASS unmodified except screenshot-band assertions, units pin the same fields, counts-only privacy intact.
-- [ ] #4 Suite green; DESIGN.md visual spec section updated.
+- [x] #4 Suite green; DESIGN.md visual spec section updated.
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [x] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
 - [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
-- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
-- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+- [x] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [x] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -77,3 +77,9 @@ BLOCKER on the remaining b15 legs, NOT this card: since 4bfc368 (VS-78, 2026-12-
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Panel visuals re-composed as a screen-centered Breeze dialog (commits e886270 + f59711d): warning triangle + bold action heading, target detail line, Say-No / Say-Yes mic affordances (pure paint), countdown bar; palette follows the desktop theme. Only action/target/seconds are painted (title/gesture/cancel unpainted per owner ruling); arm_click target is the app id alone. Verified: units 29/29; offscreen renders both palettes; b16 22/22 + b17 23/23 BOTH stacks after centering (e2e-runs/*-20261212T203042..T203508); b18 27/27 wayland + 6/6 x11; b15 panel-renders leg green both stacks. AC #3 stays open for one item: full b15 PASS is blocked by the broken menu clicking (VS-84), a defect that predates this card (last green b15 predates 4bfc368); VS-84's fix turns b15 green honestly. DoD #2 not applicable (no perf claims). Design rulings recorded as decision-24. Owner saw the centered panel 2026-12-12: 'the centering looks good'.
+<!-- SECTION:FINAL_SUMMARY:END -->
