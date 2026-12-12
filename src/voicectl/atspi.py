@@ -99,6 +99,13 @@ TIER_NEVER = "never"
 # without pressing anything, so `click` must not settle for it.
 _FOCUS_ACTIONS = ("setfocus", "focus")
 
+#: Actions a toolkit reports among the node's actions yet which activate
+#: nothing of their own: Gecko's clickAncestor presses a CLICKABLE
+#: ANCESTOR of the element — it does nothing when the element's clickable
+#: content is INSIDE it (measured on the owner's page, 2026-12-12: a web
+#: list row fired "via clickAncestor" and the page never moved).
+_INERT_ACTIONS = frozenset({"clickancestor"})
+
 # Verb preference for choosing WHICH exposed action to fire, case-"insensitive.
 # Qt hands out Press/ShowMenu/Toggle/SetFocus, GTK "click", Gecko
 # press/jump/select/clickAncestor/switch (bench/results/atspi.md:38-40), so
@@ -2701,8 +2708,33 @@ class AtspiHub:
                 # at: the named menu-bar entry ("File"), which opens on a
                 # click. An unnamed parked context menu is invisible, so the
                 # speaker could not name it either, and it goes.
+                # VS-79 (owner host, Firefox + Wikipedia 'Close',
+                # 2026-12-12): inside a web document a `list item` is
+                # Gecko's spelling of the ROW, not of a clickable widget —
+                # its name is bullet plus content, the page's list exposes
+                # no Selection interface, and its only reported action,
+                # when it reports one, is clickAncestor, which presses an
+                # ANCESTOR and does nothing to the link INSIDE the row.
+                # A chip (and a stored confirmation) on the row therefore
+                # fires nothing at all — either loudly ("exposes no action
+                # to fire and cannot be selected via its list") or, worse,
+                # silently ("clicked ... via clickAncestor", the page never
+                # moves) — while the link inside it is what a click opens.
+                # The content is pooled by the same walk, so the row
+                # leaves the pool exactly as the text around it does.
+                # Outside a document the row IS the widget (file rows,
+                # toolkit lists) and the VS-25 selection lane stands; a
+                # real list item that offers a real action (ARIA options
+                # answer 'select') stays pooled inside a document too.
+                # Like the name-or-action test below, this is role
+                # eligibility, not visibility: no new prune axis.
+                web_row = (role == "list item"
+                           and all(a.lower() in _INERT_ACTIONS
+                                   for a in actions)
+                           and any(seg.startswith(DOCUMENT_ROLE)
+                                   for seg in here.split("/")))
                 if (name or actions) and not (pruned and not name) \
-                        and not culled:
+                        and not culled and not web_row:
                     nodes.append(UINode(name=name, role=role,
                                         actions=actions,
                                         path="/".join(here.split("/")[-3:]),

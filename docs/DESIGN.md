@@ -1160,3 +1160,31 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   `paste_gate = "on"`, so its legs keep asserting on-mode. No host runs
   yet: the on-mode scenario re-run (b13, both stacks) belongs to the main
   session after the VM guests free up.
+
+- 2026-12-12: VS-79 fixed — a confirmed click on a close-named web link
+  opens it (owner host, Firefox + Wikipedia 'Close'). Measured cause: on
+  a Gecko document the walk pooled the list entry's `list item` row —
+  bullet-prefixed name, no action of its own or only Gecko's
+  clickAncestor, which presses an ancestor and no-ops on this shape —
+  while the actionable `link` (action jump) inside it lost the chip to
+  build_tags' rect containment. The panel armed the row and YES fired
+  the row: loudly when the row had no action at all (outcome FAILED,
+  "exposes no action to fire and cannot be selected via its list"),
+  silently when it offered only clickAncestor (outcome FIRED, "clicked
+  ... via clickAncestor", the window title never moved). The fix is at
+  the walk's admission: inside a `document *` a `list item` is pooled
+  only if it carries a real action of its own (ARIA options answer
+  'select'); rows with no actions, or only `_INERT_ACTIONS`
+  (clickAncestor), leave the pool exactly as the paragraph text around
+  them does — role eligibility, not visibility, so no new prune axis —
+  and outside a document the VS-25 selection lane is untouched. Chips,
+  name resolution and the stored confirmation now land on the link
+  itself. Pinned red-first by the unit `t_web_list_rows`
+  (tests/test_atspi.py) and by the new scenario b18b_close_link: fixture
+  legs W/C/S/L on the numbered path, leg E recorded as the build_tags
+  clip measurement, and the real page under WIKI (wayland: chip 28 link
+  'Close (Kim Wilde album)' -> [ARMED, FIRED] -> title moved to the
+  target article; X11, where the stack gate refuses the overlay and b18
+  pins that refusal, the same decision is pinned on the named path,
+  legs N1/N2/N-WIKI). Both stacks PASS, b18's danger-link legs stay
+  green on both, units 29/29; the map is untouched.

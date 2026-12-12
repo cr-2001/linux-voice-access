@@ -2268,6 +2268,83 @@ def t_zero_area_surfaces():
           tr["prune"]["menus_closed"] >= 1)
 
 
+def t_web_list_rows():
+    # VS-79 (owner host, Firefox + Wikipedia 'Close', 2026-12-12): on a
+    # web page every list entry is a `list item` to Gecko — a container
+    # with NO action of its own, named bullet plus content — while the
+    # clickable thing sits INSIDE it as a `link`. Pooling that container
+    # put the chip and the stored confirmation on the row: `click <N>`
+    # armed '• Close (TV series)' and YES ended in "exposes no action to
+    # fire and cannot be selected via its list" (the ul's list exposes no
+    # Selection interface) — the link never opened. A web-document list
+    # row with no action of its own is not itself interactive; its
+    # actionable content already is, and the walk pools that. OUTSIDE a
+    # document (file rows, toolkits' real lists) the VS-25 selection
+    # lane stands exactly as it was.
+    def node(name, role, actions=(), kids=()):
+        return Node(name, role, actions, states=("showing", "visible"),
+                    children=list(kids))
+
+    tree = app(Node("Browser", "frame",
+                    states=("active", "showing", "visible"),
+                    children=[
+                        node("Close - Wikipedia", "document web", kids=[
+                            node("", "list", kids=[
+                                node("\u2022 Close (TV series)", "list item",
+                                     kids=[node("Close (TV series)", "link",
+                                                ("jump",))]),
+                                node("\u2022 Cancel account", "list item",
+                                     kids=[node("Cancel account", "link",
+                                                ("jump",))]),
+                                node("\u2022 Close (Kim Wilde album)",
+                                     "list item", ("clickAncestor",),
+                                     kids=[node(
+                                         "Close (Kim Wilde album)", "link",
+                                         ("jump",))]),
+                            ]),
+                            node("", "list", kids=[
+                                node("Close to You", "list item",
+                                     ("select",)),
+                            ]),
+                            node("", "paragraph", kids=[
+                                node("Close (2007 film)", "link",
+                                     ("jump",))]),
+                        ]),
+                        node("", "filler", kids=[
+                            node("photo.jpg", "list item"),
+                            node("Card row", "list item",
+                                 ("clickAncestor",)),
+                        ]),
+                    ]))
+    h, _ = hub_for(tree)
+    tr: dict = {}
+    pool = [(n.name, n.role) for n in h.interactive("konsole", trace=tr)]
+    check("the actionable content of web list rows is pooled",
+          ("\u2022 Close (TV series)", "list item") not in pool
+          and ("Close (TV series)", "link") in pool
+          and ("Close (2007 film)", "link") in pool)
+    check("so the bullet-prefixed container name can neither shadow the "
+          "link nor become the confirmation's stored element",
+          ("Cancel account", "link") in pool
+          and ("\u2022 Cancel account", "list item") not in pool
+          and not any(r == "list item" and n.startswith("\u2022")
+                      for n, r in pool))
+    check("a web row whose ONLY action is the no-op clickAncestor goes "
+          "too (measured FIRED-via-clickAncestor-but-nothing-opens), its "
+          "link stays",
+          ("\u2022 Close (Kim Wilde album)", "list item") not in pool
+          and ("Close (Kim Wilde album)", "link") in pool)
+    check("a web list row with a REAL action of its own (ARIA option: "
+          "select) keeps its slot",
+          ("Close to You", "list item") in pool)
+    check("outside a document the actionless list item keeps the VS-25 "
+          "selection lane and a clickAncestor row is untouched",
+          ("photo.jpg", "list item") in pool
+          and ("Card row", "list item") in pool)
+    check("an untraced walk takes the identical decisions",
+          [(n.name, n.role) for n in h.interactive("konsole")] == pool)
+
+
 def t_box_gate():
     """VS-66 box cull, the grid: what lies FULLY outside the walked
     window's own component rect is never pooled (edge-tangent is outside,
@@ -3169,7 +3246,8 @@ for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_blocklist, t_selection_click, t_focus, t_ensure_enabled,
              t_config, t_readiness,
              t_executor_reports, t_deliver_routing, t_atspi_trace,
-             t_visibility_gate, t_zero_area_surfaces, t_box_gate,
+             t_visibility_gate, t_zero_area_surfaces,
+             t_web_list_rows, t_box_gate,
              t_box_gate_subtree,
              t_box_gate_axes, t_tab_gate, t_offview_fixtures,
              t_states_selftest, t_backend_rect, t_backend_selection,

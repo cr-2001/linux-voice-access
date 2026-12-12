@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>VS79PAGE CLOSE</title>
+<script>
+// Page-side navigation proof: the title names this file from its own
+// location, so the KWin window title is written by the PAGE, not the
+// harness. On the target page the same script names the target.
+window.addEventListener('load', function () {
+  var f = location.pathname.substring(location.pathname.lastIndexOf('/') + 1);
+  document.title = document.title + " @ " + f;
+});
+</script>
+</head>
+<body>
+<h1>Close</h1>
+<p><b>Close</b> may refer to:</p>
+
+<!-- above the fold, paragraph links (the vs78a shape: role 'link'): the
+     primary reproduction target (word 'close'), the tier-2 control (word
+     'cancel', proven green by b18), and a safe link -->
+<p><a href="vs79-target.html">Close (2007 film)</a></p>
+<p><a href="vs79-target.html">Cancel account</a></p>
+<p><a href="vs79-target.html">Read the notes</a></p>
+
+<!-- above the fold, the LIST shape (the real page's markup for every
+     disambiguation entry): Gecko exposes the row itself as a
+     'list item' with no action and the bullet in its name, with the
+     actionable link (role 'link', action 'jump') INSIDE it -->
+<ul>
+<li><a href="vs79-target.html">Close (TV series)</a></li>
+<li><a href="vs79-target.html">Close to You</a></li>
+</ul>
+
+<!-- a tall filler: the disambiguation list below is below the fold, so
+     the walk carries many close-named rows while only the on-screen ones
+     get chips (the owner's page: ~30 close links, most off view). The
+     list shape is the real page's markup: Gecko names these rows after
+     the bullet plus the link text -->
+<div style="height: 900px">intro filler</div>
+
+<ul>
+<li><a href="vs79-target.html">Close (surname)</a></li>
+<li><a href="vs79-target.html">Close (2009 film)</a></li>
+<li><a href="vs79-target.html">Close (2014 film)</a></li>
+<li><a href="vs79-target.html">Close to the Edge</a></li>
+<li><a href="vs79-target.html">Do not close this tab</a></li>
+<li><a href="vs79-target.html">Almost closed</a></li>
+<li><a href="vs79-target.html">Close the window</a></li>
+<li><a href="vs79-target.html">Fingers close together</a></li>
+<li><a href="vs79-target.html">Close quarters</a></li>
+<li><a href="vs79-target.html">Race close-up</a></li>
+<li><a href="vs79-target.html">Houses close by</a></li>
+<li><a href="vs79-target.html">Close review of the draft</a></li>
+<li><a href="vs79-target.html">Bring it close</a></li>
+<li><a href="vs79-target.html">Draw close to the fire</a></li>
+</ul>
+
+<!-- half-clipped at the bottom viewport edge: laid out, partly visible,
+     so it still gets a chip (the in-viewport vs edge-of-view variant) -->
+<div style="margin-top: calc(100vh - 60px)">
+<p><a href="vs79-target.html">Close (2012 film)</a></p>
+</div>
+</body>
+</html>
