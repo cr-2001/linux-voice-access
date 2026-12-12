@@ -37,28 +37,50 @@ state decides, role names never do; terminal refuses pre-evidence but
 konsole ships allow-listed):
 
   REFUSE cells                            PASTE cells
-    konsole-strict   explicit [] + the      kate-editor    'text' + evidence
-                     terminal role            konsole-default  allow list,
-    dolphin-fileview no focus event                     focused object
-    ff-button        push button            dolphin-search Ctrl+F 'text'
-    transmission-    activation emits       ff-urlbar      'combo box' (the
-                     nothing                              measured correction)
-    window                                     ff-notes       Gecko 'entry'
-    focus-lost       Notes field focused,                       (focus-on lane)
-                     another window                             gtk-editable
-                     activated mid-run                            x11: search
-                     (refuses — stale or                          'text box';
-                     focus-lost reason)                           wayland: probe
-                                                                  saw buttons
+    konsole-strict   explicit [] + the      kate-editor    editor answers
+                     terminal role                           every evidence
+    dolphin-fileview no focus event                         read (VS-83);
+    ff-button        push button                             paste lands in
+    transmission-    activation emits                        the saved file
+                     nothing                                 on disk
+    window                                     konsole-default  allow list,
+    focus-lost       Notes field focused,                    focused object
+                     another window                          dolphin-search
+                     (refuses — stale or                     Ctrl+F 'text'
+                     focus-lost reason)                      ff-urlbar
+                                                             'combo box' (the
+                                                             measured
+                                                             correction)
+                                                             ff-notes
+                                                             Gecko 'entry'
+                                                             (focus-on lane)
+                                                             gtk-editable
+                                                             x11: search
+                                                             'text box';
+                                                             wayland: probe
+                                                             saw buttons
   Cells expected on BOTH stacks unless marked; the per-stack gtk-editable
   split cites probe rows (bench/results/focus-gate-2026-12-08-*.jsonl).
 
-Per cell, ALL of: the deliver event (route=paste_refused + reason, or
-route=paste), exactly one visible stderr line ("NOT pasted — paste gate:
-<reason>" vs "pasted <n> chars"), the clipboard/PRIMARY invariant, the
+Every leg tolerates BOTH decision-23 flows (VS-83, both stacks measured):
+an activation-driven verdict can lose decision-18's freshness race (the
+KWin identity push lands after the gate's read), and UNKNOWN now ARMS
+instead of refusing. PASTE legs therefore end their phrase file with YES:
+with no arm it is an ordinary 3-char dictation (every app-side reader
+assert tolerates the suffix), with an arm it answers it and the phrase
+pastes once. REFUSE legs get no YES: an armed refusal must end CANCELLED
+at injector exit, nothing fired, nothing pasted — which the leg asserts
+either way. Each leg's row records which flow ran ("flow": direct /
+refused / armed-yes / armed-cancelled).
+
+Per cell, ALL of: the deliver event for the dictation (route=paste_refused
++ reason, or route=paste; absent when the dictation armed), the visible
+stderr line for the dictation ("NOT pasted — paste gate: <reason>" vs
+"pasted 24 chars"), the clipboard/PRIMARY invariant, the
 app-side effect where a reader exists (Konsole screen text must NOT carry
 the phrase in the strict cell and MUST carry it in the default cell; the
-Notes field MUST carry it, and must NOT in focus-lost), and a
+Notes field MUST lead with it, and must NOT in focus-lost; the kate leg saves
+its document and reads the phrase back from disk), and a
 full-desktop screenshot named for the cell — the images are the
 human-readable record (vision verification: every cell's shot is read by
 the integrator).
@@ -86,6 +108,8 @@ else:
     from .s3_helpers import kit as kit3
 
 DICT = "alpha bravo gate charlie"
+YES = "yes"   # voicectl.confirm.YES — answers an armed paste; otherwise an
+              # ordinary 3-char dictation the reader asserts tolerate
 NOTES_NAME = "Notes field"
 KATE_FILE = "/home/tester/e2e-b13-kate.txt"
 GUEST_CONFIG = "/home/tester/voicectl/voicectl.toml"
@@ -122,7 +146,8 @@ EXPECT: dict[str, str | dict[str, str]] = {
     "ff-button": "refuse",            # push button: no editable evidence
     "transmission-window": "refuse",  # activation emits no event
     "focus-lost": "refuse",           # ruled cell (A): focus moved away
-    "kate-editor": "paste",           # 'text' + evidence (positive control)
+    "kate-editor": "paste",           # VS-83: editor answers every read;
+                                      # lands via direct paste or arm -> yes
     "dolphin-search": "paste",        # Ctrl+F 'text' + evidence
     "ff-urlbar": "paste",             # 'combo box' + evidence (correction)
     "ff-notes": "paste",              # Gecko 'entry' + evidence
@@ -178,10 +203,15 @@ def delayed_focus(ctx, title_rx: str, keys: tuple[str, ...] = (),
     keys/click_at are the FRESHNESS RE-ANCHOR (2026-12-08): a window
     activation emits its focused event BEFORE the activation push lands,
     so an activation-only move reads STALE at the paste. In-app focus
-    changes re-emit focus without a push; Kate answers F4+F4 (terminal
-    tool view open/close returns editor focus), Konsole answers no
-    keyboard chord at all (measured) and needs the click. See the paste
-    cells below for which re-anchor each app got."""
+    changes re-emit focus without a push; on x11 (xdotool chords) Kate
+    answers F4+F4 (terminal tool view open/close returns editor focus) —
+    on the wayland chord lane 'F4' does NOT resolve (no keysym in
+    voicectl.uinput.KEYCODES: chord_tokens lower-cases the token and only
+    'F4' is shipped), so the old wayland F4 re-anchor was a silent no-op
+    (measured 2026-12-12, VS-83 — the b13 kate leg no longer asks for
+    keys). Konsole answers no keyboard chord at all (measured) and needs
+    the click. See the paste cells below for which re-anchor each app
+    got."""
     stack = getattr(ctx, "stack", "wayland")
     env = ctx.g.env_pre
     # Activation lanes, measured live 2026-12-08: xdotool's POSIX engine
@@ -257,30 +287,68 @@ class Cell:
             return False
         # the injector's phrase counter skips blank pause lines
         n = sum(1 for p in phrases if p.strip())
-        g = inj.g_of(n)
-        ev = inj.deliver(g)
-        if ev is None:
-            ctx.fail(f"b13/{self.name}: no deliver event for tag {g!r} "
-                     f"in {len(inj.events)} parsed events")
-            self.row["route"] = ""
-            return False
-        route = str(ev.get("route"))
-        reason = str(ev.get("reason") or "")
+        # VS-83 measured world, both stacks: an activation-driven leg's
+        # verdict can race decision-18's freshness rule (the KWin identity
+        # push landing after the gate's verdict read), which makes the
+        # paste-time verdict UNKNOWN. Since decision-23 UNKNOWN does not
+        # refuse and does not paste — it ARMS. So every leg handles both:
+        # paste legs end their phrase file with YES (it answers the arm;
+        # with no arm it is an ordinary 3-char dictation — tolerated),
+        # and a refuse leg must show the arm ending CANCELLED with
+        # nothing fired. The dictation phrase's own g tag separates the
+        # DICT verdict from the YES side effects.
+        asked = bool(phrases) and phrases[-1].strip() == YES
+        g_dict = inj.g_of(n - 1 if asked else n)
+        ev = inj.deliver(g_dict)
+        route = str(ev.get("route")) if ev else ""
+        reason = str(ev.get("reason") or "") if ev else ""
         self.row["route"] = route
         self.row["reason"] = reason
-        self.row["deliver_app"] = ev.get("app")
+        self.row["deliver_app"] = ev.get("app") if ev else None
         refuse_lines = inj.stderr_lines(r"NOT pasted — paste gate")
         paste_lines = inj.stderr_lines(r"pasted \d+ chars")
         self.row["stderr_refuse"] = refuse_lines
         self.row["stderr_paste"] = paste_lines
+        dict_pastes = [ln for ln in paste_lines
+                       if f"{len(DICT)} chars" in ln]
+        armed = [e for e in inj.events if e.get("ev") == "confirm"
+                 and e.get("outcome") == "ARMED" and e.get("kind") == "paste"
+                 and e.get("g") == g_dict]
+        self.row["armed"] = bool(armed)
         if self.want == "refuse":
-            ok = (route == "paste_refused" and bool(reason)
-                  and len(refuse_lines) == 1 and reason in refuse_lines[0]
-                  and paste_lines == [])
-        else:
-            ok = (route == "paste" and len(paste_lines) == 1
-                  and f"{len(DICT)} chars" in paste_lines[0]
-                  and refuse_lines == [])
+            if armed:
+                # UNKNOWN armed instead of refusing: the utterance must
+                # still land NOWHERE — no deliver event, no paste line,
+                # and the injector's exit cancels the arm unfired.
+                self.row["flow"] = "armed-cancelled"
+                ok = (ev is None and paste_lines == []
+                      and refuse_lines == []
+                      and "CANCELLED" in streams)
+            else:
+                self.row["flow"] = "refused"
+                ok = (route == "paste_refused" and bool(reason)
+                      and len(refuse_lines) == 1
+                      and reason in refuse_lines[0]
+                      and paste_lines == [])
+        else:  # paste leg — same shape for every paste cell incl. kate
+            fired = [e for e in inj.events if e.get("ev") == "confirm"
+                     and e.get("outcome") == "FIRED"
+                     and e.get("kind") == "paste"]
+            if fired:
+                # decision-23 fires the stored paste BEFORE the router,
+                # so the answering YES carries no deliver event of its
+                # own — the arm+FIRED pair plus exactly one 24-char
+                # paste line is the whole evidence the phrase landed.
+                # A FIRED whose phrase never shows up on screen is the
+                # leg's own failure, which the app-side reader asserts
+                # below catches (a paste without a verified effect never
+                # passes).
+                self.row["flow"] = "armed-yes"
+                ok = (bool(armed) and len(fired) == 1
+                      and len(dict_pastes) == 1 and refuse_lines == [])
+            else:
+                self.row["flow"] = "direct"
+                ok = (route == "paste" and len(dict_pastes) == 1)
         # the clipboard invariant on every cell: refusals never touch it,
         # allowed pastes restore both selections to the sentinel
         ok_clip, _ = kit3.poll(
@@ -352,7 +420,8 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
                       **{k: v for k, v in c.row.items()
                          if k in ("reason", "route", "notes_field",
                                   "konsole_screen_has_dictation",
-                                  "clipboard_restored", "allow_wired")}})
+                                  "clipboard_restored", "allow_wired",
+                                  "flow", "armed", "kate_file_text")}})
         if not ok:
             ctx.fail(f"b13/{c.name}: expected {c.want!r}, got {c.observed()}")
 
@@ -459,18 +528,30 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     shot(c)
 
     # ============================ PASTE CELLS =================================
-    # 6) Kate editor: 'text' + evidence — the positive control. The window
-    # activation alone leaves the verdict anchored BEFORE the activation
-    # push (Kate's editor already holds widget focus, so Qt emits the
-    # focused event ahead of the kwinscript push -> REASON_STALE at the
-    # paste, measured 2026-12-08). The F4 tool-view round-trip re-anchors
-    # the cache on the editor with push-free events (measured focus
-    # sequence: editor -> terminal -> editor re-emit; closing the search
-    # bar with Escape emits NOTHING, also measured, so no Ctrl+F here).
+    # 6) Kate editor (leg rewritten per VS-83's measurements): activation-
+    # only focus move, dictation, then the YES phrase. Kate's editor
+    # ANSWERS every evidence read on both stacks (bench rows below the
+    # leg: role 'text', EDITABLE+FOCUSED, EditableText, GetText/caret/ext
+    # all ok, before and after input), so the only way this leg lands as
+    # UNKNOWN is decision-18's freshness rule racing the activation push
+    # ("focus cache is older than the last window activation push",
+    # captured verbatim 2026-12-12). Which branch runs is that race, not
+    # a defect: direct paste (the common answer) or arm -> YES -> paste
+    # once (decision-23). The old F4+F4 re-anchor is gone: the wayland
+    # chord lane never executed it (uinput has no 'f4' keysym — the
+    # ValueError died in the arm script's /dev/null log), and the leg no
+    # longer needs the anchor. Both branches then prove the SAME thing:
+    # exactly one 24-char paste AND the phrase inside the editor — the
+    # document is saved (Ctrl+S) and read back from disk.
     c = cells["kate-editor"]
-    delayed_focus(ctx, r"(?i)\bkate\b", keys=("F4", "F4"))
-    ok = c.run([WARMUP, *PAD, DICT], sentinel)
-    c.wait_active(r"(?i)\bkate\b")
+    delayed_focus(ctx, r"(?i)\bkate\b")
+    ok = c.run([WARMUP, *PAD, DICT, YES], sentinel)
+    if c.wait_active(r"(?i)\bkate\b"):
+        save_kate(ctx)
+        got = ctx.g.sh(f"cat {shlex.quote(KATE_FILE)} 2>/dev/null || true")
+        c.row["kate_file_text"] = got.strip()[:120]
+        if DICT not in got:
+            ok = False
     step(c, ok)
     shot(c)
 
@@ -478,7 +559,7 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     # filters the list on screen.
     c = cells["dolphin-search"]
     delayed_focus(ctx, r"(?i)Dolphin", keys=("ctrl+f",))
-    ok = c.run([WARMUP, *PAD, DICT], sentinel)
+    ok = c.run([WARMUP, *PAD, DICT, YES], sentinel)
     c.wait_active(r"(?i)Dolphin")
     step(c, ok)
     shot(c)
@@ -489,21 +570,22 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     # decision-18's role wording).
     c = cells["ff-urlbar"]
     delayed_focus(ctx, r"(?i)Mozilla Firefox", keys=("ctrl+l",))
-    ok = c.run([WARMUP, *PAD, DICT], sentinel)
+    ok = c.run([WARMUP, *PAD, DICT, YES], sentinel)
     c.wait_active(r"(?i)Mozilla Firefox")
     step(c, ok)
     shot(c)
     send_escape(ctx)
 
     # 9) Firefox Notes field: focus through the production atspi lane, then
-    # dictate — the field must end up carrying the exact phrase.
+    # dictate — the field must end up leading with the exact phrase (a YES
+    # answering an arm may follow it in the field).
     c = cells["ff-notes"]
     delayed_focus(ctx, r"(?i)Mozilla Firefox", keys=("ctrl+End",))
-    ok = c.run([f"focus on {NOTES_NAME}", *PAD, DICT], sentinel)
+    ok = c.run([f"focus on {NOTES_NAME}", *PAD, DICT, YES], sentinel)
     c.wait_active(r"(?i)Mozilla Firefox")
     field = read_notes(ctx, notes)
     c.row["notes_field"] = {"text": field.get("text"), "role": field.get("role")}
-    if field.get("text") != DICT:
+    if not str(field.get("text") or "").startswith(DICT):
         ok = False
     step(c, ok)
     shot(c)
@@ -513,7 +595,7 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     # the ruled expectation is paste — the run reports the measured truth.
     c = cells["gtk-editable"]
     delayed_focus(ctx, r"(?i)transmission", keys=("Tab", "Tab", "Tab"))
-    ok = c.run([WARMUP, *PAD, DICT], sentinel)
+    ok = c.run([WARMUP, *PAD, DICT, YES], sentinel)
     c.wait_active(r"(?i)transmission")
     step(c, ok)
     shot(c)
@@ -527,13 +609,20 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     c = cells["konsole-default"]
     set_gate(ctx)  # allow default (konsole) restored
     delayed_focus(ctx, r"(?i)konsole", click_at=(640, 400))
-    ok = c.run([WARMUP, *PAD, DICT], sentinel)
+    ok = c.run([WARMUP, *PAD, DICT, YES], sentinel)
     c.row["allow_wired"] = ("paste_gate_allow: " + KONSOLE_ID
                             in f"{c.inj.stdout}\n{c.inj.stderr}")
     if not c.row["allow_wired"]:
         ok = False
     if c.wait_active(r"(?i)konsole"):
         screen = ctx.fixture.konsole_screen_text()
+        if not (screen and DICT in screen):
+            # the AT-SPI screen text can lag the paste render; give it a
+            # bounded retry before calling the landing missing
+            kit3.poll(
+                lambda: DICT in (ctx.fixture.konsole_screen_text() or ""),
+                6.0, 1.5)
+            screen = ctx.fixture.konsole_screen_text()
         c.row["konsole_screen_has_dictation"] = bool(screen) and (DICT in screen)
         if not (screen and DICT in screen):
             ok = False
@@ -552,6 +641,25 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
 def send_escape(ctx) -> None:
     if getattr(ctx, "stack", "wayland") == "x11":
         ctx.g.sh_try(f"{ctx.g.env_pre} xdotool key Escape")
+
+
+def save_kate(ctx) -> None:
+    """Ctrl+S into the focused Kate: the kate leg reads the pasted
+    characters back from the document on disk, and a saved buffer leaves
+    no session-restore dialog for the next run. x11: xdotool (the XTEST
+    door, same as send_escape); wayland: the daemon's own uinput
+    VirtualKeyboard lane — 'ctrl+s' resolves there; 'F4' does NOT (no
+    keysym in uinput.KEYCODES — why the old F4 re-anchor silently
+    no-op'd on the wayland lane)."""
+    if getattr(ctx, "stack", "wayland") == "x11":
+        ctx.g.sh_try(f"{ctx.g.env_pre} xdotool key ctrl+s")
+    else:
+        kb = ("import sys; sys.path.insert(0, '/home/tester/voicectl/src'); "
+              "from voicectl.uinput import VirtualKeyboard; "
+              "VirtualKeyboard().send_chord('ctrl+s')")
+        ctx.g.sh_try(f"/home/tester/voicectl/.venv/bin/python -c "
+                     f"{shlex.quote(kb)}")
+    time.sleep(1.5)  # the save write lands before the cat
 
 
 def read_notes(ctx, notes: list[str]) -> dict:

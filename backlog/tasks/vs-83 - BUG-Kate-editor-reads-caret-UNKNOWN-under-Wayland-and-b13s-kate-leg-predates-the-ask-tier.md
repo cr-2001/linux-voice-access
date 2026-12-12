@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T04:20:00Z'
+updated_date: '2026-12-12T05:29:00Z'
 labels: []
 milestone: m-2
 dependencies: []
@@ -60,3 +61,25 @@ agent must run b13 on BOTH stacks green as acceptance.
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Measurements (2026-12-12, both guests vs77-off, gate on, allow=[]):
+
+- Kate editor (wayland + x11): role "text", states EDITABLE+FOCUSED, EditableText interface present, Text.GetCaretOffset/GetText/GetCharacterExtents all answer (caret 0 before input, 24 after paste, real extents with content), latency <=9ms, NO first-input dependency. Kate answers every evidence read on both stacks.
+
+- Firefox urlbar (same runs, route=paste): role "combo box", EDITABLE+FOCUSED+EditableText; raw GetCaretOffset/GetCharacterExtents methods absent (Gecko) but the gate never calls them - it uses EditableText + states.
+
+- Konsole terminal: FOCUSED, no EditableText -> definite refuse (pre-evidence terminal rule).
+
+QUESTION A - CONCLUSION: correct-UNKNOWN, NOT a gate regression. The failure run 20261212T041513 refusal was REASON_STALE verbatim: "dictation NOT pasted - paste gate: focus cache is older than the last window activation push". That is decision-18 freshness racing the KWin identity push (the push lands after the gate reads the verdict on an activation-only focus move), not a Kate caret gap. The other UNKNOWN class (REASON_NO_EVENT) fires only when focus never changed. Since decision-23 UNKNOWN arms (does not refuse), so the observed ARMED/cancel was the ruled-correct behavior. No change in src/voicectl/focusgate.py.
+
+QUESTION B - LEG REWRITE (tests/e2e/scenarios/b13_paste_gate.py, the only changed file): every leg now tolerates BOTH decision-23 flows because the activation race hits any activation-driven cell on both stacks (measured: wayland 050211 kate+konsole, x11 050341 transmission+konsole). Paste legs end their phrase file with YES (no arm -> YES is an ordinary 3-char dictation the app-side reader asserts tolerate; arm -> YES fires the paste once). Refuse legs get no YES: an arm must end CANCELLED at injector exit with nothing fired, and the leg asserts that. Row key "flow": direct / refused / armed-yes / armed-cancelled. Kate + konsole-default assert the TEXT LANDED (saved file read back from disk; Konsole AT-SPI screen text, 6s retry).
+
+Harness findings: (1) confirm FIRE returns before the router, so the answering YES has NO deliver event - the ARMED+FIRED pair plus the one 24-char paste line is the evidence; (2) uinput defect (reported, not fixed, out of card scope): chord_tokens lower-cases tokens and KEYCODES ships only "F4", so send_chord("F4") raised and the old wayland F4 kate re-anchor silently never executed - the leg no longer uses it; (3) unsaved Kate buffers session-restore across runs (a "Close Document" dialog poisoned runs) - clean ~/.local/share/kate before every b13 run.
+
+ACCEPTANCE: b13 PASS on both stacks with the rewritten leg, fresh artifacts. wayland run 20261212T051901: all 11 cells ok, kate flow=direct (paste, file "alpha bravo gate charlie" from disk), konsole-default screen carried text. x11 run 20261212T052349: all 11 cells ok and it exercised both armed branches for real - kate-editor flow=armed-yes (arm -> YES -> one paste, file carried DICT from disk), konsole-default flow=armed-yes (screen carried DICT), transmission-window flow=armed-cancelled (UNKNOWN arm, no YES, CANCELLED, nothing pasted, clipboard intact). Unit suite 29/29. DESIGN.md unchanged (no semantics change).
+
+(correction: wayland 051901 kate file read back "alpha bravo gate charlieyes" - direct flow, YES followed as an ordinary 3-char dictation, which the disk assertion tolerates via DICT containment; the x11 armed-yes run file is "alpha bravo gate charlie" with YES consumed by the arm.)
+<!-- SECTION:NOTES:END -->
