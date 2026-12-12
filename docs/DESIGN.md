@@ -1246,5 +1246,11 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   `4bfc368` (VS-78): the zero-area-surface gate prunes konsole's hidden menu
   bar, so the arm's `Close Window` item never reaches the pool (`menus_closed`
   0 -> 6, last green b15 2026-12-11 18:52 predates the gate) — the fixture must
-  arm through a realized control; the owner ruled the fixture update (not a bug
-  card), landing as its own commit on this same day.
+  arm through a realized control. The owner-ruled fixture update was then
+  MEASURED out (2026-12-12, wayland guest, QMP screenshots): konsole
+  26.04.3's `popup menu` containers report [0,0,0,0] extents even while their
+  items are SHOWN (File menu opened through its own ShowMenu action; QMenu
+  items report no state flags at all), so the surface gate prunes every menu
+  subtree shown or not — no profile key brings the legacy menu bar back — and
+  no reachable close-named control exists in konsole's tree. The arm target
+  awaits an owner product decision; b15's arm legs fail closed until then.

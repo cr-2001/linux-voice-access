@@ -19,12 +19,17 @@ shipped atspi verb row; the lane resolves the name to Konsole's own
 `Close Window` menu item, the blocklist claims it (tier ARM, label `Close`),
 and only the confirmation fires THAT element. The element names were
 measured on both guests on 2026-12-11 with `bench/probe_atspi.py
---dump-nodes` before pinning them here (CLOSE_NAME/CLOSE_ROLE/CLOSE_WORD):
-konsole draws its own menu bar on kwin_x11 and on kwin_wayland, and the
-dump shows exactly one `Close Window` (menu item, action Press) per
-fixture window on both stacks. `tests/e2e/scenarios/b16_close_window.py`
-owns the kwin/Window Close route; this scenario never needs the
-`confirm = true` map-row trigger — every leg arms through the named click.
+--dump-nodes` before pinning them here (CLOSE_NAME/CLOSE_ROLE/CLOSE_WORD).
+ARM LEGS ARE UNREACHABLE SINCE 2026-12-12: konsole 26.04.3's `popup menu`
+containers report [0,0,0,0] extents even while their items are SHOWN on
+screen (measured on kwin_wayland with the File menu opened through its own
+ShowMenu action — QMenu items report no state flags at all), so the VS-78
+surface gate prunes every menu subtree, shown or not, on both stacks. The
+arm target needs a product decision before the legs can be re-pinned —
+this scenario's arm legs fail closed until then.
+`tests/e2e/scenarios/b16_close_window.py` owns the kwin/Window Close route;
+this scenario never needs the `confirm = true` map-row trigger — every leg
+arms through the named click.
 
 Why the oracles are honest: every presence claim about the destructive
 outcome is the same fact read two independent ways — the KWin window list
@@ -43,7 +48,7 @@ banned on kwin_wayland, AGENTS.md #7). `_png_rows()` decodes the two PNGs
 with stdlib zlib and reports the bounding box of the pixels that changed
 inside the panel band; a compositor that swallowed the frame is an empty
 box. `surface_paints()` adds the leg no screen grab can be: the shipped
-surface renders this arm's five fields to a PNG through its own scene graph.
+surface renders this arm's words to a PNG through its own scene graph.
 
 The dead-surface and dead-element legs are host-side actions inside a 30 s
 armed window: the host waits until the arm's overlay helper exists — the
@@ -146,10 +151,12 @@ CONFIRM_S = 8
 # mid-run screenshot, the helper kill, the window kill).
 PANEL_CONFIRM_S = 30
 PANEL_SHOT_DELAY_S = 6.0
-# The panel's own geometry in ConfirmPanel.qml: y = 12 % of the screen
-# height, width = 60 % of it, so a real paint must move pixels in this band.
-PANEL_BAND_TOP = 0.05
-PANEL_BAND_BOTTOM = 0.45
+# The panel's own geometry in ConfirmPanel.qml: 430 px wide and centered on
+# the screen (VS-81), so a real paint must move pixels in this band. At the
+# guests' 800 px height the panel spans ~y 325-475; the band clears the
+# bottom taskbar and the top strips and holds the whole panel.
+PANEL_BAND_TOP = 0.30
+PANEL_BAND_BOTTOM = 0.75
 PANEL_MIN_WIDTH_FRACTION = 0.20
 # The panel is a five-line block plus a countdown bar: no plausible paint is
 # shorter than this, and a stray clock tick is far less.
@@ -225,8 +232,8 @@ def changed_band(before: Path, after: Path) -> tuple[str, bool]:
     full-screen grabs. Only rows inside the panel band count, so unrelated
     desktop motion (taskbar, the fixture window's own cursor) cannot fake the
     result and a compositor that swallowed the frame reads as an empty box.
-    The band is the panel's own geometry in ConfirmPanel.qml: y = 12 % of the
-    screen height, width = 60 % of it."""
+    The band is the panel's own geometry in ConfirmPanel.qml: 430 px wide,
+    screen-centered (VS-81)."""
     a, b = _png_rows(before), _png_rows(after)
     if a is None or b is None or a[0] != b[0] or a[1] != b[1]:
         same = before.read_bytes() == after.read_bytes()
@@ -256,8 +263,7 @@ def changed_band(before: Path, after: Path) -> tuple[str, bool]:
 
 PANEL_PAYLOAD = {"title": "Confirm",
                  "action": f"Click '{CLOSE_NAME}' ({CLOSE_ROLE})",
-                 "target": "org.kde.konsole — say nothing until it is "
-                           "confirmed",
+                 "target": "org.kde.konsole",
                  "gesture": f'say YES  or  "confirm {CLOSE_WORD}"',
                  "cancel": "say NO to cancel",
                  "seconds": 8}
@@ -266,8 +272,13 @@ PANEL_PAYLOAD = {"title": "Confirm",
 # -- guest fixtures -----------------------------------------------------------
 
 def pyside_installed(ctx) -> bool:
+    # A fresh revert has no package, and `rpm -q` exits 1 there — sh_try
+    # answers "ERR guest cmd failed (1)", which is NOT a miss to treat as a
+    # failure: only a NEVRA in the output means installed (a reverted guest
+    # proved the old `package ` prefix test skipped the install branch,
+    # 2026-12-12 — the scenario died on every fresh revert of vs77-off).
     out = ctx.g.sh_try("rpm -q python3-pyside6")
-    if out.startswith("package "):
+    if "python3-pyside6-" not in out:
         out = ctx.g.sh_try("sudo dnf -y install python3-pyside6 2>&1 | tail -2"
                            "; rpm -q python3-pyside6")
     ctx.log(f"guest PySide6: {out.strip().splitlines()[-1]}")
@@ -281,7 +292,7 @@ def surface_paints(ctx, shots) -> tuple[bool, str]:
     window to a PNG.
 
     The leg-A desktop screenshot proves the panel is composited; this step
-    proves the five fields are legible in it, at the size a screen grab cannot
+    proves the arm's words are legible in it, at the size a screen grab cannot
     show, and it settles the platform question the behaviour legs cannot: the
     surface file this platform picks has to load, or there is no PNG. The
     helper renders its own scene graph (`grab` op), so the picture does not
@@ -598,7 +609,7 @@ def run(ctx) -> int:
     painted, detail = surface_paints(ctx, shots)
     if not step("panel-renders-on-this-stack", "(fixture)",
                 "this stack's surface file loads and the panel component "
-                "renders this arm's five fields to a PNG (> 2 KB)",
+                "renders this arm's words to a PNG (> 2 KB)",
                 detail, painted):
         return finish(1)
     result["screenshots"] = list(shots.paths)
