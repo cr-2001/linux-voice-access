@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T23:40:00Z'
-updated_date: '2026-12-13T00:22:00Z'
+updated_date: '2026-12-13T03:25:00Z'
 labels:
   - bug
 milestone: m-5
@@ -78,4 +78,6 @@ count, which hides the race for the dialogue legs but not for users.
 
 <!-- SECTION:NOTES:BEGIN -->
 Fix directions for the owner to rule on: re-read the suspect rect once after a short delay before culling; or cull only when two consecutive reads agree; or trust showing+visible states over the box verdict for pooled children.
+
+IMPLEMENTED 2026-12-13 (owner ruling: the placeholder COUNT is the await signal — poll while it moves, stop at the first stable poll; it need not reach zero, parked dropdowns hold it steady). atspi.py: negative extents = layout placeholder, never culled, counted prune.unplaced; settle loop SETTLE_WAIT_S=0.05 x SETTLE_WALKS=6 re-walks while the count moves; untraced walks pace identically (single sleep constant); per-app counter snapshot makes a re-walk replace the tally. Kept-by-ruling pool change: 54 parked-popup placeholder rows per recorded Firefox page are now clickable by name (language items reachable); no chip without a rect (existing hints rule). AC#1 measured at hub level (guest pilot: first walk t=1.08 settle=1 returns link placed 8,254,135,22; before: pool 14, link missing); AC#2 t_unplaced_settle + t_offview_fixtures recompute (80/390/54); AC#3 capture names settle_walks vs prune.unplaced vs out_of_view. Measurements bench/results/vs86-settle-2026-12-13.md; suite 29/29; b19 PASS wayland+x11 (e2e-runs b19_disambiguate-20261213T032302, -20261213T032404). No new e2e scenario yet: the load-timed utterance leg is the natural next e2e if the owner wants one scripted.
 <!-- SECTION:NOTES:END -->

@@ -49,7 +49,7 @@ import threading
 import time
 import tomllib
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from difflib import get_close_matches
 from pathlib import Path
 
@@ -158,6 +158,18 @@ _TRACE_DOCS = 4
 # re-walk, never a loop.
 THIN_TREE_NODES = 2
 WAKE_POKE_S = 1.0
+
+# VS-86 (owner ruling 2026-12-13): while a page lays out, the number of
+# interactive elements whose rect answers the (-1,-1,-1,-1) placeholder
+# CHANGES from event to event; when the layout is done the count stops
+# changing (it may sit above zero forever — parked dropdowns answer the
+# placeholder until opened). So: re-walk every SETTLE_WAIT_S while the
+# count moves, stop at the first poll that sees no change. SETTLE_WAIT_S
+# must exceed the gap between change events (Gecko lays out on vsync,
+# ~17 ms; the wait is ~3 frames); SETTLE_WALKS caps a page whose count
+# never stabilizes. Measured settle of one link: one or two polls.
+SETTLE_WALKS = 6
+SETTLE_WAIT_S = 0.05
 
 # The states that mark "this is the window the speaker is looking at". One
 # program often appears as several application nodes (one per window), so
@@ -1587,6 +1599,7 @@ class _GateCount:
     menus_closed: int = 0
     out_of_view: int = 0        # VS-66: nodes culled as fully off the box
     rects_unjudged: int = 0     # VS-66: node rects that did not answer
+    unplaced: int = 0           # VS-86: rects answering a negative extent
     boxes_unjudged: int = 0     # VS-66: windows with no usable own box
     off_tabs: int = 0           # VS-67: hidden-tab pages pruned
     tabs_unjudged: int = 0      # VS-67: tab strips the axis could not judge
@@ -1613,6 +1626,7 @@ class _GateCount:
                 "menus_closed": self.menus_closed,
                 "out_of_view": self.out_of_view,
                 "rects_unjudged": self.rects_unjudged,
+                "unplaced": self.unplaced,
                 "boxes_unjudged": self.boxes_unjudged,
                 "off_tabs": self.off_tabs,
                 "tabs_unjudged": self.tabs_unjudged}
@@ -2246,7 +2260,8 @@ class AtspiHub:
                       its tab count — see `_tab_axis`); empty for a walk
                       that saw no multi-tab strip,
              "prune": {"docs_hidden","docs_unjudged","menus_closed",
-                       "out_of_view","rects_unjudged","boxes_unjudged",
+                       "out_of_view","rects_unjudged","unplaced",
+                       "boxes_unjudged",
                        "off_tabs","tabs_unjudged"},
              "gate": "states" | "rect" | "states+rect" | "unavailable",
              "states_api": "pyatspi" | "pyatspi.state" | "Atspi.StateType"
@@ -2341,6 +2356,7 @@ class AtspiHub:
         walked_total = 0
         truncated = False
         role_errors = 0
+        settle_walks = 0
         picked_frame = ""
         frame_rows = frames if frames is not None else []   # one per window
         doc_rows: list[dict] = []     # VS-44 page identity, traced walks only
@@ -2356,6 +2372,12 @@ class AtspiHub:
             # not a contradiction.
             title = self._active_title(be, app, active_title)
             try:
+                # VS-86: a settle re-walk REPLACES this app's tally, it
+                # never doubles it — snapshot where this app's counting
+                # begins and restore it before each poll (the returned
+                # nodes come from the last pass, so the counters must too).
+                mark = {f.name: getattr(gate, f.name)
+                        for f in fields(gate)}
                 nodes, walked, cut, frame, errs = self._collect(
                     be, app, cap, deadline, states=trace is not None,
                     frames=frame_rows, active_title=title,
@@ -2385,6 +2407,36 @@ class AtspiHub:
                     role_errors += errs2
                     nodes, cut = nodes2, cut or cut2
                     picked_frame = picked_frame or frame2
+                # VS-86 (owner ruling 2026-12-13): the count of elements
+                # answering the layout placeholder MOVES while the page
+                # lays out and STOPS moving when it is done — it does not
+                # have to reach zero (parked dropdowns answer the
+                # placeholder until opened, and hold the count steady).
+                # So re-walk on the poll clock while the count moves, and
+                # stop at the first poll that sees no change. The capture
+                # pairs settle_walks with prune.unplaced: a settling page
+                # ends at 0 under a nonzero settle_walks; a steady count
+                # above 0 is confirmed, not waited away.
+                settle = 0
+                un = gate.unplaced
+                while un and settle < SETTLE_WALKS:
+                    self._sleeper(SETTLE_WAIT_S)
+                    settle += 1
+                    for fname, fval in mark.items():
+                        setattr(gate, fname, fval)
+                    doc_rows.clear()
+                    page_rows.clear()
+                    nodes, walked, cut, frame, errs = self._collect(
+                        be, app, cap, time.monotonic() + self._budget_s,
+                        states=trace is not None, active_title=title,
+                        docs=doc_rows if trace is not None else None,
+                        pages=page_rows if trace is not None else None,
+                        gate=gate)
+                    role_errors += errs
+                    if gate.unplaced == un:
+                        break           # count held: the wait's own done
+                    un = gate.unplaced
+                settle_walks += settle
                 out += nodes
                 walked_total += walked
                 truncated = truncated or cut
@@ -2436,15 +2488,27 @@ class AtspiHub:
                 # A role read that raised skipped a node; the capture says
                 # how often instead of leaving the walk silently short.
                 trace["role_read_errors"] = role_errors
+            if settle_walks:
+                # VS-86: the pool was re-walked this many times because
+                # some element's rect still answered the layout
+                # placeholder; pair with prune.unplaced (0 under a
+                # nonzero settle_walks = the placeholder settled, > 0 =
+                # still unplaced after the settle budget).
+                trace["settle_walks"] = settle_walks
             trace["ms"] = int((time.monotonic() - t0) * 1000)
         if with_rect:
             # The same accessor the visibility gate uses (both real backends
             # answer rect or None, never raise); only asked-for walks pay the
             # read, and a synthetic node (no live handle) has no geometry.
+            # VS-86: a placeholder answer (negative extent) is no geometry
+            # either — the hint overlay keeps such an element clickable by
+            # name and draws no chip until a real rect arrives.
             read_rect = getattr(be, "rect", None)
             if read_rect is not None:
                 for n in out:
-                    n.rect = read_rect(n.node) if n.node is not None else None
+                    r = read_rect(n.node) if n.node is not None else None
+                    n.rect = (None if r is not None
+                              and (r[2] < 0 or r[3] < 0) else r)
         self._selftest(be)
         return out
 
@@ -2701,7 +2765,24 @@ class AtspiHub:
                 if box is not None and not pruned:
                     try:
                         read = be.rect(n)
-                        if read == (0, 0, 0, 0):
+                        if read is not None and (read[2] < 0 or read[3] < 0):
+                            # VS-86 (owner ruling 2026-12-13): a NEGATIVE
+                            # extent is a placeholder, not a place — Gecko
+                            # answers (-1,-1,-1,-1) for an element whose
+                            # layout has not landed yet, and every
+                            # load-completeness signal on the bus is green
+                            # the moment it does (guest probe 2026-12-13).
+                            # Judged raw, the placeholder is fully outside
+                            # any window and the element is culled: the
+                            # first phrase after a load eats links that
+                            # exist. Counted `unplaced` — the settle loop
+                            # below polls that count until it stops
+                            # moving, and the hint overlay draws no chip
+                            # without a rect.
+                            read = None
+                            if gate is not None:
+                                gate.unplaced += 1
+                        elif read == (0, 0, 0, 0):
                             read = None
                         verdict = _box_verdict(read, box)
                     except Exception:

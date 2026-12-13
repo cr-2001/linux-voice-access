@@ -1347,3 +1347,30 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   page-tabs and then pools hidden tabs' rows silently (guest-measured),
   and a shown tab in dolphin's "Loading canceled" state pools zero file
   rows.
+- 2026-12-13: VS-86 (owner ruling 2026-12-13) — the walk now awaits
+  layout through the placeholder itself. While a page lays out, Gecko
+  answers interactive elements it has not placed yet with the rectangle
+  `(-1,-1,-1,-1)`; every load-completeness signal on the bus (frame
+  busy, document busy, element showing+visible, document load
+  attributes) is already green at that instant, measured 30 ms-granular
+  on the guest — there is no load flag to await. The owner's ruling:
+  the COUNT of placeholder rows is itself the readiness signal — it
+  moves while layout lands and stops moving when it is done, and it
+  does not have to reach zero (parked dropdowns answer the placeholder
+  until opened, holding the count steady). So: the box gate treats any
+  NEGATIVE extent as a non-answer (never culled, counted `unplaced`),
+  and the walk re-walks every 50 ms while that count moves, returning
+  the first pool whose count held (cap 6 polls). Elements still
+  unplaced at the return are clickable by name and carry no chip —
+  `hints` draws nothing without a rect, which was already the rule.
+  Counters are re-counted per poll from a per-app snapshot, so a
+  re-walk replaces the tally instead of doubling it. Pool change, by
+  ruling: placeholder rows are kept — on the recorded offview fixtures
+  that is 54 parked-popup rows per Firefox page (28 named: `Back menu`,
+  the language items), so `click english` can now reach a parked menu
+  item; measured totals recompute 26/444 -> 80/390. First walk of a
+  fresh page load now returns the marker link placed (`settle=1`,
+  guest pilot); a settled page never wakes the loop (55 ms walk
+  unchanged). Units: t_unplaced_settle + fixture replay recompute;
+  suite 29/29; b19_disambiguate PASS both stacks. Measurements
+  bench/results/vs86-settle-2026-12-13.md.

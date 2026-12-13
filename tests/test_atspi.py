@@ -2154,7 +2154,7 @@ def t_visibility_gate():
     check("and is counted as pruned, never silently skipped",
           tr["prune"] == {"docs_hidden": 1, "docs_unjudged": 0,
                           "menus_closed": 2, "out_of_view": 0,
-                          "rects_unjudged": 0,
+                          "rects_unjudged": 0, "unplaced": 0,
                           # the window node carries no rect: the VS-66 box
                           # gate says so instead of silently not running
                           "boxes_unjudged": 1,
@@ -2204,7 +2204,8 @@ def t_visibility_gate():
           tn["gate"] == "unavailable"
           and tn["prune"] == {"docs_hidden": 0, "docs_unjudged": 1,
                               "menus_closed": 0, "out_of_view": 0,
-                              "rects_unjudged": 0, "boxes_unjudged": 1,
+                              "rects_unjudged": 0, "unplaced": 0,
+                              "boxes_unjudged": 1,
                               "off_tabs": 0, "tabs_unjudged": 0})
 
 
@@ -2796,13 +2797,94 @@ def t_tab_gate():
           and t2["prune"]["tabs_unjudged"] == 0 and t2["pages"] == [])
 
 
+def t_unplaced_settle():
+    """VS-86 (owner ruling 2026-12-13): the count of elements answering
+    the (-1,-1,-1,-1) layout placeholder MOVES while the page lays out
+    and STOPS moving when it is done. The walk polls that count and
+    returns the first pool whose count held — so a still-rendering link
+    comes back placed, a parked dropdown (placeholder forever, count
+    steady) is confirmed after ONE stable poll, and a page that never
+    quiets is capped."""
+
+    class SettlingBackend(FakeBackend):
+        """`go` answers the placeholder once, then a real rect;
+        `parked` answers the placeholder forever."""
+
+        def rect(self, n):
+            if n.name == "go":
+                self.seen = getattr(self, "seen", 0) + 1
+                return (-1, -1, -1, -1) if self.seen == 1 else (10, 20, 30, 20)
+            return super().rect(n)
+
+    def settle_tree(*kids):
+        return app(Node("W", "frame",
+                        states=("active", "showing", "visible"),
+                        rect=(0, 0, 200, 100), children=list(kids)))
+
+    h, _ = hub_for(settle_tree(Node("go", "link", ("Press",),
+                                    rect=(-1, -1, -1, -1))),
+                  backend_cls=SettlingBackend)
+    tr: dict = {}
+    got = h.interactive("konsole", trace=tr, with_rect=True)
+    check("the still-rendering link is kept, counted while unplaced, and "
+          "returned placed after one poll",
+          [n.name for n in got] == ["go"]
+          and got[0].rect == (10, 20, 30, 20)
+          and tr["prune"]["unplaced"] == 0
+          and tr["settle_walks"] == 1)
+
+    waits = []
+    h2, _ = hub_for(settle_tree(Node("parked", "menu item", ("click",),
+                                     rect=(-1, -1, -1, -1))),
+                    sleeper=lambda s: waits.append(s))
+    tr2: dict = {}
+    got2 = h2.interactive("konsole", trace=tr2, with_rect=True)
+    check("a steady placeholder count is confirmed by ONE stable poll, not "
+          "waited to zero: kept clickable, no chip, counted unplaced",
+          [n.name for n in got2] == ["parked"] and got2[0].rect is None
+          and tr2["prune"]["unplaced"] == 1
+          and tr2["settle_walks"] == 1 and len(waits) == 1)
+
+
+    class MovingBackend(FakeBackend):
+        """`a` holds the placeholder always, `b` answers it on every other
+        walk: the count alternates 2/1 and never stabilizes."""
+
+        def rect(self, n):
+            if n.name == "a":
+                return (-1, -1, -1, -1)
+            if n.name == "b":
+                self.b_seen = getattr(self, "b_seen", 0) + 1
+                return ((-1, -1, -1, -1) if self.b_seen % 2 else
+                        (10, 20, 30, 20))
+            return super().rect(n)
+
+    waits2 = []
+    h3, _ = hub_for(settle_tree(
+        Node("a", "push button", ("Press",), rect=(-1, -1, -1, -1)),
+        Node("b", "push button", ("Press",), rect=(-1, -1, -1, -1))),
+        sleeper=lambda s: waits2.append(s), backend_cls=MovingBackend)
+    tr3: dict = {}
+    got3 = h3.interactive("konsole", trace=tr3)
+    check("a count that never quiets is capped at SETTLE_WALKS polls, and "
+          "the pool still returns every element",
+          tr3["settle_walks"] == atspi.SETTLE_WALKS
+          and len(waits2) == atspi.SETTLE_WALKS
+          and sorted(n.name for n in got3) == ["a", "b"]
+          and tr3["prune"]["unplaced"] == 2)
+    check("no placeholder was double-counted by the re-walks",
+          tr3["prune"]["out_of_view"] == 0
+          and tr3["prune"]["rects_unjudged"] == tr3["prune"]["unplaced"])
+
+
 def t_offview_fixtures():
     """VS-66 against the recorded VM runs: for every
     tests/fixtures/offview-*.jsonl (header line {"box":...}, then the
     interactive-pool rows bench/measure_offview.py classified against that
     box), the walk must reproduce the recorded classification exactly:
     inside/partial/null rows pooled, outside rows culled and counted,
-    and the Firefox fixtures keep their measured 26 kept / 444 culled."""
+    and the Firefox fixtures keep their measured totals recomputed under
+    VS-86: the 54 (-1,-1,-1,-1) placeholder rows are kept, not culled."""
     paths = sorted(Path(__file__).resolve().parent.glob(
         "fixtures/offview-*.jsonl"))
     if not paths:
@@ -2822,6 +2904,14 @@ def t_offview_fixtures():
                        else None,
                        states=("enabled", "showing", "visible"))
                   for r in rows]
+        # VS-86 (owner ruling 2026-12-13): a NEGATIVE extent is the
+        # layout placeholder, not a place — those rows stay pooled
+        # (chipless) instead of being culled. In these fixtures every
+        # placeholder row is a parked popup menu/menu item holding the
+        # count steady, so the settle loop confirms one stable poll and
+        # stops: the recorded 26/444 becomes 80 kept / 390 culled.
+        sentinel = sum(1 for r in rows if r.get("rect")
+                       and (r["rect"][2] < 0 or r["rect"][3] < 0))
         tree = app(Node("F", "frame",
                         states=("active", "showing", "visible"),
                         rect=box,
@@ -2834,19 +2924,28 @@ def t_offview_fixtures():
         want_pool = sum(1 for r in rows
                         if r.get("class") in ("inside", "partial", "null"))
         want_out = sum(1 for r in rows if r.get("class") == "outside")
-        check(f"{path.name}: pooled == the inside/partial/null rows "
-              f"({want_pool})", len(pool) == want_pool)
-        check(f"{path.name}: out_of_view == the outside rows ({want_out})",
-              tr["prune"]["out_of_view"] == want_out)
+        check(f"{path.name}: pooled == the inside/partial/null rows plus "
+              f"the kept placeholder rows ({want_pool + sentinel})",
+              len(pool) == want_pool + sentinel)
+        check(f"{path.name}: out_of_view == the outside rows minus the "
+              f"placeholders ({want_out - sentinel})",
+              tr["prune"]["out_of_view"] == want_out - sentinel)
         check(f"{path.name}: nothing unjudged that the bench judged",
               tr["prune"]["rects_unjudged"]
-              == sum(1 for r in rows if r.get("class") == "null")
+              == sum(1 for r in rows if r.get("class") == "null") + sentinel
               and tr["prune"]["boxes_unjudged"] == 0)
+        check(f"{path.name}: the placeholder rows are counted unplaced and "
+              "confirmed by ONE stable settle poll",
+              tr["prune"]["unplaced"] == sentinel
+              and tr.get("settle_walks") == (1 if sentinel else None))
         if "firefox" in path.name.lower():
-            # The measured fixture numbers (bench/results/offview-2026-11-29):
-            # 26 of 470 pool rows inside the [0,0,1280,754] frame box.
-            check(f"{path.name}: the measured Firefox totals 26 kept / 444 "
-                  "culled", want_pool == 26 and want_out == 444)
+            # The measured Firefox totals (bench/results/offview-2026-11-29)
+            # recomputed under VS-86: of 26 kept / 444 culled, 54 culled
+            # rows answer the (-1,-1,-1,-1) placeholder and are now kept.
+            check(f"{path.name}: the measured Firefox totals 80 kept / "
+                  "390 culled / 54 unplaced",
+                  want_pool + sentinel == 80 and want_out - sentinel == 390
+                  and sentinel == 54)
 
 
 def t_states_selftest():
@@ -3257,7 +3356,7 @@ for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
              t_box_gate_axes, t_tab_gate, t_offview_fixtures,
              t_states_selftest, t_backend_rect, t_backend_selection,
              t_debug_capture, t_backend_states, t_bus_inventory,
-             t_import_purity):
+             t_unplaced_settle, t_import_purity):
     print(f"--- {test.__name__}")
     test()
 
