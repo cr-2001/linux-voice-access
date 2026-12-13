@@ -6,7 +6,7 @@ title: >-
 status: Blocked
 assignee: []
 created_date: '2026-12-12T22:22:00Z'
-updated_date: '2026-12-13T22:02:00Z'
+updated_date: '2026-12-13T22:10:00Z'
 labels:
   - bug
   - cannot-repro
@@ -64,4 +64,6 @@ Related: VS-78 (the gate, closed), VS-41 (GTK3 menu gap, different toolkit), VS-
 
 <!-- SECTION:NOTES:BEGIN -->
 OWNER 2026-12-13: no longer reproducible on the host ('actually, I can't even repro VS84 right now'). Blocked pending owner repro; priority dropped High->Low. VM reproduction of the zero-extent popup gate (Konsole 26.04.3, /tmp/qmp_filemenu2.png evidence) predates host KDE updates - re-measure in the guest before any fix work; b15 arm legs stay the standing canary (red = symptom back).
+
+GUEST STATUS RE-CHECKED 2026-12-13 (same day as the cannot-repro ruling): the symptom is HOST-only-gone - b15_confirm_lane FAILS identically on both guests: wayland e2e-runs/b15_confirm_lane-20261213T220215, x11 -T220612 (no ARMED 'Close Window' line ever; panel band zero pixels changed). So the zero-extent popup mechanism is fully alive under our test stack (Konsole 26.04.3, gate 4bfc368) and 'cannot repro' reflects a host-side change (KDE updates), not a fixed daemon. Unblocking decision belongs to the owner: the fix path (pool understands proven-on-screen popups, focused-window restriction, b15 re-green both stacks) stays fully measurable in the guests despite the host silence.
 <!-- SECTION:NOTES:END -->
