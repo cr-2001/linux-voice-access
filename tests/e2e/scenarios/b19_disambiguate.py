@@ -224,6 +224,7 @@ def run(ctx) -> int:
                  f"detail={at_answer.get('detail')!r}",
                  at_answer.get("verdict") == "FIRED"
                  and "link" in str(at_answer.get("detail"))
+                 and len(fired_events(inj)) == 1)
             step(f"{name}-chips-down", answer,
                  "the pick took the chips down with reason 'activated'",
                  f"dismissed={leg['dismissed']}",
@@ -237,7 +238,10 @@ def run(ctx) -> int:
             step(f"{name}-dismissed", answer,
                  "the unrelated utterance took the chips down with reason "
                  "'another utterance' and nothing fired",
+                 f"dismissed={leg['dismissed']} fired={len(fired_events(inj))}",
                  "another utterance" in leg["dismissed"]
+                 and fired_events(inj) == [])
+            routed = inj.deliver(g_answer) or {}
             step(f"{name}-routed-normally", answer,
                  "the utterance then took its ordinary dictation route",
                  f"deliver={ {k: routed.get(k) for k in ('route', 'cmd')} }",
