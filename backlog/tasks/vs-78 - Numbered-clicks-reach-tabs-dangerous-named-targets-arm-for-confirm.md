@@ -4,9 +4,9 @@ title: Numbered clicks reach tabs; dangerous-named targets arm for confirm
 status: Done
 assignee: []
 created_date: '2026-12-11T17:54:00Z'
-updated_date: '2026-12-11T21:54:00Z'
+updated_date: '2026-12-13T08:40:00Z'
 labels: []
-milestone: NORMAL-m2
+milestone: m-5
 dependencies: []
 priority: high
 type: task

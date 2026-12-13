@@ -4,12 +4,12 @@ title: 'debuganalyze: floor-relative peak detection for noisy rooms'
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T15:51:00Z'
+updated_date: '2026-12-13T08:31:00Z'
 labels:
   - stt
   - bug
   - from-HS-158
-milestone: m-0
+milestone: m-10
 dependencies: []
 priority: medium
 ordinal: 209000

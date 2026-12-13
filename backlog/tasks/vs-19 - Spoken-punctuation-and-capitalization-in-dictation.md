@@ -4,10 +4,10 @@ title: Spoken punctuation and capitalization in dictation
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-28T01:41:00Z'
+updated_date: '2026-12-13T08:31:00Z'
 labels:
   - from-HS-167
-milestone: m-0
+milestone: m-10
 dependencies: []
 priority: medium
 ordinal: 227000
