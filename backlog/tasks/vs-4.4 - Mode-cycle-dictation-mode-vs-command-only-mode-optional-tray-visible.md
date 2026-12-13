@@ -3,10 +3,10 @@ id: VS-4.4
 title: >-
   Three voice-switched modes: 'command mode', 'default mode', 'dictation mode'
   for the router
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-13T09:51:00Z'
+updated_date: '2026-12-13T21:54:00Z'
 labels:
   - stt
   - from-HS-77.4
@@ -63,5 +63,5 @@ Guest finding recorded: the Xwayland Video Bridge takes activation when a clipbo
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-Three voice-switched router modes shipped on branch vs-4.4-three-modes: 'command mode' (miss = log-only refusal), 'default mode' (named today's route, startup mode at every daemon start), 'dictation mode' (router off, everything literal). Switch phrases are reserved map rows (action 'mode', daemon-owned, audit-blessed), recognized from every mode, never text; the tray names the mode; a switch clears a live confirmation arm. Evidence: 21 new unit checks + 13 suites green unchanged; real-daemon wayland audio pilot with document readback; scripted b20_three_modes PASS on both stacks. Merge pending owner word.
+Three voice-switched router modes (command: unmapped utterances refused and logged once; dictation: mapped phrases typed literally; default: prior behavior). Voice names for all three always switch, never type; tray shows the mode; restart lands in default. Merged to main as squash commit abc5b03; verification per checked ACs above.
 <!-- SECTION:FINAL_SUMMARY:END -->

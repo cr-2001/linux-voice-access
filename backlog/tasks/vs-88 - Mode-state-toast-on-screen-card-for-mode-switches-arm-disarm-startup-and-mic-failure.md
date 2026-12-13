@@ -3,10 +3,10 @@ id: VS-88
 title: >-
   Mode-state toast: on-screen card for mode switches, arm/disarm, startup and
   mic failure
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T20:33:00Z'
-updated_date: '2026-12-13T21:48:00Z'
+updated_date: '2026-12-13T21:54:00Z'
 labels: []
 milestone: m-2
 dependencies: []
@@ -56,3 +56,9 @@ Commits: 98fd84c core, f1e02d0 daemon, 94a6458 units, 0c23dc3 fade+glyph fixes, 
 
 Owner-host fix (2026-12-13, pre-merge): every card showed the SLASHED mic on the real machine - the Canvas glyph's repaint REQUEST is lost by the real-GPU compositor (software-GL guests never lost it, so the pilot passed with the bug). Final design: the toast has no Canvas; glyph = bound Rectangles, slash = Rectangle with visible bound to muted; onPaint/requestPaint banned by the contract test. Four-frame real-daemon retest (slashed/plain/slashed/plain) + b21 PASS both stacks (214620/214641). Pilot record + DESIGN changelog updated.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Mode-state toast: Breeze card in the confirmation panel's language names the seven mode/mic state changes on screen (three mode switches 2.0 s, Listening + Microphone off 1.2 s with slashed mic glyph, ready 2.0 s, Microphone unavailable 3.0 s with 30 s throttle through existing failure lanes). Daemon owns every hold (src/voicectl/toast.py); QML only fades in; bound-Rectangle glyph so no repaint can go stale; no color coding, focus or clicks. b21_mode_toast PASS kwin_wayland + kwin_x11 (e2e-runs 214620/214641); every card screenshot-verified; glyph cycle confirmed on the owner's host after the bound-glyph fix. Merged to main as squash commit abc5b03.
+<!-- SECTION:FINAL_SUMMARY:END -->
