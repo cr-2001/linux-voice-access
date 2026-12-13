@@ -733,3 +733,36 @@ say = "hide numbers"
 also = ["hide names"]
 action = "atspi"
 target = "hide_numbers"
+
+# Router modes (VS-4.4, owner ruling 2026-12-13 — Windows Voice Access
+# parity). The three mode names are RESERVED commands: they switch the
+# router from every mode, and never pass through as text.
+#   command mode   — a map miss is logged only: never typed, never pasted.
+#                    The hands-free-browsing safety mode.
+#   default mode   — the shipped behavior: hit fires, miss pastes. Also the
+#                    mode at every daemon start (fail-safe).
+#   dictation mode — the router is off: everything typed literally, map
+#                    phrases included ("scroll down" becomes those words).
+# The action is daemon-owned: deliver() intercepts it before executors.run
+# (which refuses it by contract) — no subprocess, no binary, nothing a map
+# typo could turn into an execution. The vosk gate carries all these words
+# (switch, to, command, default, dictation, mode — all common), so the live
+# command lane routes the switches from every mode (make_gate_match).
+
+[[command]]
+say = "command mode"
+also = ["switch to command mode"]
+action = "mode"
+target = "command"
+
+[[command]]
+say = "default mode"
+also = ["switch to default mode"]
+action = "mode"
+target = "default"
+
+[[command]]
+say = "dictation mode"
+also = ["switch to dictation mode"]
+action = "mode"
+target = "dictation"

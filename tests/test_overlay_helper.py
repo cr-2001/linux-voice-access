@@ -151,6 +151,49 @@ def t_confirm_panel_round_trip():
           not any("overlay confirm shown" in m for m in logs2))
 
 
+def t_toast_card_round_trip():
+    """VS-88: the daemon's gate calls show_toast(card) / hide_toast(). The
+    wire carries the card dict unchanged; a null card takes the card down;
+    the log keeps fixed words only."""
+    card = {"heading": "Command mode",
+            "detail": "Voice commands only - dictation is off",
+            "muted": False}
+    h, p, logs = make()
+    check("show_toast answers ok", h.show_toast(card) is True)
+    check("toast op+card on the wire",
+          p.requests[0] == {"op": "toast", "card": card})
+    check("hide_toast sends a null card", h.hide_toast() is True)
+    check("the down request is on the wire",
+          p.requests[1] == {"op": "toast", "card": None})
+    one_line = {"heading": "Microphone off", "detail": None, "muted": True}
+    check("a null-detail card answers ok", h.show_toast(one_line) is True)
+    check("the null detail survives the wire",
+          p.requests[2]["card"]["detail"] is None)
+    joined = " | ".join(logs)
+    check("the shown line names the card heading (static strings only)",
+          any("overlay toast shown: Command mode" in m for m in logs))
+    check("the card body stays off the log (heading names the card, "
+          "the detail never echoes)",
+          not any("Voice commands only" in m for m in logs))
+    check("the toast log lines are fixed words",
+          any("overlay toast hidden" in m for m in logs))
+    dead = make(responder=lambda req: "{\"ok\":false,\"error\":\"no screen\"}\n")
+    h2, _p2, logs2 = dead
+    check("a refused card is False", h2.show_toast(card) is False)
+    check("the refusal is named", any("no screen" in m for m in logs2))
+    check("a refused card logs no shown line",
+          not any("overlay toast shown" in m for m in logs2))
+    h3, p3, logs3 = make(responder=lambda req: "")  # a hung helper
+    check("a silent helper times the toast out to False",
+          h3.show_toast(card) is False)
+    check("the timeout names itself",
+          any("stopped answering" in m for m in logs3))
+    h4, p4, _logs4 = make()
+    p4.dead = True
+    check("a dead helper answers False with no request",
+          h4.show_toast(card) is False and p4.requests == [])
+
+
 def t_privacy_counts_only():
     h, p, logs = make()
     h.show(CHIPS)
@@ -222,18 +265,24 @@ def t_default_script_path():
           and Path(h.script).name == "overlay_qt.py")
 
 
-for _test in (t_show_hide_quit_round_trip, t_confirm_panel_round_trip,
-              t_privacy_counts_only,
-              t_ok_false_named, t_dead_between_poll_and_write,
-              t_closed_pipe_mid_request, t_silent_helper_times_out,
-              t_non_json_answer, t_blank_line_before_answer,
-              t_start_failure_reported, t_default_script_path):
-    print(f"--- {_test.__name__}")
-    _test()
+def test_all():
+    """pytest entry point: runs the whole script suite (import-time execution
+    would make `pytest -x -q` report "no tests ran" and exit 5)."""
+    for _test in (t_show_hide_quit_round_trip, t_confirm_panel_round_trip,
+                  t_toast_card_round_trip, t_privacy_counts_only,
+                  t_ok_false_named, t_dead_between_poll_and_write,
+                  t_closed_pipe_mid_request, t_silent_helper_times_out,
+                  t_non_json_answer, t_blank_line_before_answer,
+                  t_start_failure_reported, t_default_script_path):
+        print(f"--- {_test.__name__}")
+        _test()
+    if FAILS:
+        print(f"\n{len(FAILS)} CHECK(S) FAILED:")
+        for name in FAILS:
+            print(f"  - {name}")
+        raise SystemExit(1)
+    print("\nALL CHECKS PASSED")
 
-if FAILS:
-    print(f"\n{len(FAILS)} CHECK(S) FAILED:")
-    for name in FAILS:
-        print(f"  - {name}")
-    raise SystemExit(1)
-print("\nALL CHECKS PASSED")
+
+if __name__ == "__main__":
+    test_all()

@@ -176,7 +176,12 @@ a stderr-only backend and there is nothing to click.
 - **Commands (HS-76.3):** every finished utterance is first matched against
   the command map (`grammar/commands.toml`, default on). The match is exact
   after normalization — the whole utterance must equal a mapped phrase, so a
-  dictated sentence can never fire a command. The one exception (VS-24): an
+  dictated sentence can never fire a command. Three phrases are reserved
+  switches (VS-4.4): `command mode` turns a map miss into a log-only refusal
+  (nothing typed, nothing pasted), `dictation mode` types everything
+  literally — map phrases included — and `default mode` restores the route
+  below; each name works from every mode, never passes through as text, and
+  every daemon start begins in `default mode`. The one exception (VS-24): an
   entry marked `args = true` is a VERB, and the rest of the utterance is its
   argument (`click save as`). Exact matches keep priority over verb prefixes,
   so `press enter` is still the `enter` chord and never a click on something

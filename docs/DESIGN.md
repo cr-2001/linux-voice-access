@@ -108,7 +108,11 @@ EasySpeak's anti-injection pattern.
 
 Executors: `keys` (xdotool / uinput), `kde` (kglobalaccel), `launch`
 (systemd-run), `atspi` (VS-24 — the focused app's accessibility tree; `target`
-is the sub-command `click`/`focus`/`list`). `also = [...]` adds first-class
+is the sub-command `click`/`focus`/`list`). The seventh action, `mode`
+(VS-4.4), is daemon-owned: `deliver()` intercepts it before `executors.run`
+— which raises on the action by contract, so a router without the intercept
+can never fall through to `launch` — and `target` is one of
+`command|default|dictation`. `also = [...]` adds first-class
 phrases to one entry; `args = true` makes the phrase a verb and captures the
 rest of the utterance as its argument (`click save as` → `save as`). Exact
 whole-utterance matches keep priority over every verb prefix, so a static
@@ -129,6 +133,21 @@ utterance cancels, an unanswered arm expires, and `[exec] confirm = "off"`
 lowers tier 2 back to first-contact firing. Tier 3 (shutdown, restart, reboot,
 log out/off, format, erase, empty trash, force) stays refused on every path —
 no config key reaches it, and the confirmation lane cannot lower it.
+
+Router modes (VS-4.4, owner ruling 2026-12-13 — Windows Voice Access
+parity): the three map phrases `command mode`, `default mode`, `dictation
+mode` (plus their `switch to <name>` aliases) are reserved commands —
+recognized from every mode and never passed through as text.
+`command mode`: a map miss is LOGGED ONLY — never typed, never pasted, no
+overview keystroke either (the hands-free-browsing safety mode).
+`default mode`: hit fires, miss pastes — the shipped route, and the mode at
+every daemon start (a restart can never come up silent). `dictation mode`:
+the router is off, every utterance becomes literal text, map phrases and
+verb arguments included. A switch takes a live confirmation arm down
+(decision-23's rule, named). The mode is daemon-local state (`RouterMode`
+holder, deliberately never bare `mode`); the live command gate routes only
+the switch phrases while dictation mode holds, so transcription keeps the
+words as heard; the tray tooltip names the current mode.
 
 ## Safety invariants
 
@@ -155,6 +174,28 @@ and logs `overlay: theme <dark|light>`; dark window #31363b, light #eff0f1, prim
 instructions — `title`, `gesture` and `cancel` stay in the payload unpainted (the
 lane still answers `yes`, `no` and `confirm <label>`), and a click arm's target is
 the app id alone.
+
+## Mode-state toast (VS-88)
+
+Every resting state the daemon can sit in names itself on screen for a moment:
+the router mode after a switch, the mic after an arm or a disarm, the daemon
+once at startup, and a microphone failure while one is live. `scripts/ModeToast.qml`
+is a Breeze dialog card in the confirmation panel's exact language (same palettes,
+430 px, radius 8, 34 px glyph column, 16 px bold heading, 13 px detail line) with
+a microphone glyph instead of a warning triangle — and no color coding: the only
+state signal is a diagonal slash across the glyph when the mic is off. The card
+reports, it does not ask: no countdown, no affordances, input-transparent like the
+panel, embedded in both stack windows (layer-shell / plain Qt). `toast.py` owns
+every hold — 2.0 s for the mode and startup cards, 1.2 s for the
+mic pair, 3.0 s for the failure card, re-shown at most once per 30 s — and hooks
+ONLY the daemon's existing failure lanes (press refused, stream error, zero
+frames, dead input); it detects nothing of its own. Payloads are seven fixed
+strings, so the log line `overlay toast shown: <heading>` records which state
+reached the compositor without ever carrying a word of speech. When the helper
+cannot draw, the card costs itself, not the route. Stock Plasma OSD
+(`org.kde.osdService.showText`) was evaluated and rejected: one line, global
+hold, fixed pill shape (owner ruling 2026-12-13); its `showText` remains a
+candidate fallback channel for the failure card only, as a follow-up.
 
 ## Milestones
 
@@ -1374,3 +1415,48 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   unchanged). Units: t_unplaced_settle + fixture replay recompute;
   suite 29/29; b19_disambiguate PASS both stacks. Measurements
   bench/results/vs86-settle-2026-12-13.md.
+- 2026-12-13: VS-4.4 ships the three voice-switched router modes (owner
+  ruling — Windows Voice Access parity; see §Command map contract).
+  `deliver()` intercepts the reserved switch phrases before every other
+  route — recognized from every mode, never text, an unknown map target
+  fails loud-and-consumed — and a switch takes a live confirmation arm
+  down. `executors.run` raises on the `mode` action by contract, so no
+  router can fall through to `launch`. The live gate routes only switch
+  phrases while dictation mode holds. New map rows went through the audit
+  bless like any phrase change. Units: 15 new checks in
+  tests/test_commands.py (through the real `make_deliver`) + 6 tray
+  checks; no existing test re-pinned — without a holder, deliver is
+  byte-identical to the pre-VS-4.4 route. Real-daemon audio pilot
+  (wayland guest, espeak chunks through the fake-mic shim, kwrite
+  readback): all three switches, the log-only refusal, literal map-phrase
+  typing and the default-mode paste — bench/results/vs44-pilot-2026-12-13.md.
+  Scripted b20_three_modes (inject seam, kate document witness): PASS
+  wayland 2026-12-13 09:45 UTC and x11 09:46 UTC; the scenario setup now
+  masks the Xwayland Video Bridge and pre-clears the clipboard (restoring
+  an X11-owned clipboard wakes the bridge and it steals activation —
+  measured 2026-12-13, the whole cause of the first failed runs).
+- 2026-12-13: VS-88 ships the mode-state toast (owner ruling — the VS-4.4
+  modes and the capture state had no at-a-glance indicator; the tray
+  tooltip is hover-only). One Breeze card in the confirmation panel's
+  language (§Mode-state toast) names, on screen, the router mode after a
+  switch, the mic after an arm or disarm, the daemon once at startup, and
+  a microphone failure through the EXISTING failure lanes only, throttled
+  30 s; the daemon owns every hold, the QML only fades in. Lessons, all
+  pinned by needles in tests/test_overlay_qt.py: a manually
+  restarted NumberAnimation left the card permanently at opacity 0 with
+  every binding claiming it was shown (a surface that compiles clean and
+  paints nothing — only a screenshot sees it), so the fade is one implicit
+  Behavior; and the mic glyph went through two lessons — a Canvas repaint
+  armed on the payload swap raced binding propagation (re-armed on the
+  state it reads, `muted`), then the owner's real-GPU host lost Canvas
+  repaint requests outright and froze every card's glyph on the slashed
+  mic while the software-GL guests never reproduced it, so the toast has
+  NO Canvas at all: the glyph is bound Rectangles, and a bound color or
+  visibility cannot go stale (onPaint/requestPaint banned by test). Stock
+  Plasma OSD rejected (see §Mode-state toast). Real-daemon pilot wayland + x11 with
+  fb screenshots of every card: bench/results/vs88-pilot-2026-12-13.md.
+  Scripted b21_mode_toast (heading-named log lines + b15 changed_band
+  pixel leg + helper `grab` PNG + qml-error absence): PASS wayland
+  2026-12-13 21:34 UTC and x11 21:34 UTC — x11's band measured the card's
+  exact footprint (428x98 centered). Test-audio lesson: a true-zero wav
+  IS the dead-input shape (peak 0/32767), so b21 runs on peak-1 wobble.

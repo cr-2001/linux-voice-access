@@ -32,7 +32,7 @@ Proven:
   7. `in` override resolution (text.chord_for_app — the runtime path):
      per-identity override, case-insensitive both ways, reverse-DNS short
      name included, unknown/missing class -> the default target,
-  8. the shipped grammar/commands.toml loads clean (80 commands, 105 phrases)
+  8. the shipped grammar/commands.toml loads clean (83 commands, 111 phrases)
      and its load log line is path + sha256 + count with no phrase contents
      (provenance).
 """
@@ -393,15 +393,15 @@ def t_shipped_map():
     with contextlib.redirect_stderr(buf):
         cm = grammar.load_map(SHIPPED_MAP)
     log = buf.getvalue()
-    check("shipped map loads clean", len(cm.commands) == 80)
-    check("shipped map carries 105 matchable phrases",
-          len(cm.phrases()) == 105)
+    check("shipped map loads clean", len(cm.commands) == 83)
+    check("shipped map carries 111 matchable phrases",
+          len(cm.phrases()) == 111)
     check("shipped actions all known",
           all(c.action in grammar.ACTIONS for c in cm.commands))
     check("shipped targets all non-empty",
           all(c.target.strip() for c in cm.commands))
     check("shipped phrases (say + also) unique",
-          len(set(cm.phrases())) == len(cm.phrases()) == 105)
+          len(set(cm.phrases())) == len(cm.phrases()) == 111)
     # The HS-77.5 one-word page aliases are gone (owner ruling 2026-11-25):
     # "up"/"down" are the arrow entries now, so a rescued word is a cursor
     # move and the page commands page only when said in full.
@@ -556,7 +556,7 @@ def t_shipped_map():
           sums.split() == [cm.sha256, "commands.toml"])
     check("log line has path + sha256 + count",
           str(SHIPPED_MAP.name) in log and cm.sha256 in log
-          and "80 commands" in log)
+          and "83 commands" in log)
     lowered = log.lower()
     check("log line carries no phrases/targets",
           all(word not in lowered

@@ -80,7 +80,8 @@ import numpy as np  # frame bytes -> DenoiseStage int16 arrays; denoise.py
                     # (imported below) is a numpy module anyway
 
 from . import executors
-from . import activation, atspi, confirm, focusgate, hints, identity, kwinscript
+from . import (activation, atspi, confirm, focusgate, hints, identity,
+               kwinscript, toast)
 from .capture import Recorder, next_wav, tmpfs_dir
 from .commandgate import UNK, CommandGate
 from .debuglog import DebugLog
@@ -323,6 +324,7 @@ class LiveSession:
                  recorder: Callable[[], object] | None = None,
                  stream_vad: Callable[[], object] | None = None,
                  log: Callable[[str], None] | None = None,
+                 mic_failure: Callable[[], None] | None = None,
                  dbg: DebugLog | None = None,
                  engine_snapshot: dict | None = None) -> None:
         self._set_state = set_state
@@ -342,6 +344,11 @@ class LiveSession:
             preroll_s=preroll_s))
         self._log = log or (lambda msg: print(f"voicectl.daemon: {msg}",
                                               file=sys.stderr))
+        # VS-88: the screen echo of a mic failure (ModeToast.mic_failure,
+        # throttled gate-side). It rides the EXISTING failure lanes only —
+        # press refused, stream error, zero frames, dead input — and never
+        # detects anything of its own.
+        self._mic_failure = mic_failure
         self._dbg = dbg if dbg is not None else DebugLog(enabled=False)
         # screen-lock guard (VS-13): the daemon's single LockGate, its poll
         # thread already running; None leaves the guard off, like the other
@@ -429,6 +436,17 @@ class LiveSession:
         so a door reading this can never drift from the session."""
         return self._reader is not None
 
+    def _report_mic_failure(self) -> None:
+        """VS-88: the screen's turn to name a microphone failure. Called
+        only from the lanes that already log one; a raising surface must
+        not cost the capture lane that is reporting it."""
+        if self._mic_failure is None:
+            return
+        try:
+            self._mic_failure()
+        except Exception:  # noqa: BLE001 - courtesy surface, see above
+            pass
+
     def press(self) -> bool:
         """ptt on_press: start the recorder stream + a fresh streaming VAD
         and arm both threads. A second press while live (auto-repeat raced
@@ -484,6 +502,7 @@ class LiveSession:
             # session with the module name in the log, not die on the pynput
             # listener thread.
             self._log(f"live capture failed: {e}")
+            self._report_mic_failure()
             self._set_state("idle")
             return False
         self._rec, self._vad, self._stage = rec, vad, stage
@@ -1077,6 +1096,7 @@ class LiveSession:
         except Exception as e:  # a dead pipe must not die silently
             if not self._stop_reader.is_set():
                 self._log(f"live capture stream error: {e}")
+                self._report_mic_failure()
         if self._dbg.enabled and self._sid:
             # recorder_eof carries the frames truth for this session:
             # frames == 0 while still open is the "captured nothing" shape.
@@ -1090,6 +1110,7 @@ class LiveSession:
             self._log("live capture: 0 audio frames — recorder exited before "
                       "the first frame; check pw-record startup "
                       "(`pw-record --rate=16000 --channels=1` on a file)")
+            self._report_mic_failure()
         if (locked is None and dead_input and frames > 0
                 and audio_pos >= DEAD_INPUT_MIN_S * SAMPLE_RATE):
             # VS-53 (owner ruling 2026-11-28, voxtype input_guard donor):
@@ -1105,6 +1126,7 @@ class LiveSession:
                       f"no audio at all"
                       + (f" (device: {device})" if device else "")
                       + "; check `wpctl status` and the tray mute state")
+            self._report_mic_failure()
             if self._dbg.enabled and self._sid:
                 self._dbg.event("dead_input", sid=self._sid, frames=frames,
                                 samples=audio_pos, peak=peak,
@@ -1711,6 +1733,27 @@ def _click_verb(cmap: CommandMap) -> Command | None:
                  and c.args), None)
 
 
+# VS-4.4 (owner ruling 2026-12-13, Windows Voice Access parity): the three
+# router modes, switchable by saying their names from any mode. Deliberately
+# spelled `router_mode`, never bare `mode` — [ptt].mode, the debug
+# session_open field, and the hint session are already taken names.
+ROUTER_MODES = ("command", "default", "dictation")
+
+
+class RouterMode:
+    """The daemon's one router-mode state: "command" (a map miss is logged
+    only), "default" (hit fires, miss pastes — today's shipped behavior and
+    the mode at every daemon start), "dictation" (router off, everything
+    typed literally). A mutable holder because deliver, the live command
+    gate and the tray all read the same truth, set only by the reserved
+    switch phrases."""
+
+    __slots__ = ("value",)
+
+    def __init__(self, value: str = "default") -> None:
+        self.value = value
+
+
 def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                  paste_keys_by_class: dict[str, str],
                  dbg: DebugLog | None = None,
@@ -1719,7 +1762,10 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                  keyboard: VirtualKeyboard | None = None,
                  clipboard: str = "xclip",
                  paste_gate: focusgate.FocusGate | None = None,
-                 confirm_gate: confirm.ConfirmGate | None = None) -> Callable[[str], None]:
+                 confirm_gate: confirm.ConfirmGate | None = None,
+                 router_mode: RouterMode | None = None,
+                 on_mode: Callable[[str], None] | None = None
+                 ) -> Callable[[str], None]:
     """Route one finished utterance (DESIGN.md pipeline 5): a mapped phrase
     fires its action, anything else is dictation — pasted as usual, or typed
     character by character while kwin's overview effect is open (its search
@@ -1734,6 +1780,15 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
     for paste failures) and never a paste fallback either — a failed
     "page down" must not silently turn into dictated prose. The raised
     exception therefore only ever means "the paste path failed".
+
+    Router modes (VS-4.4): the three mode names are reserved commands,
+    recognized from every mode and never passed through as text.
+    "command mode" turns the miss lane into a log-only refusal, "dictation
+    mode" turns every OTHER hit into a miss (typed literally, like any
+    dictation), "default mode" is the behavior described above — and the
+    mode at every daemon start. Without a router_mode holder the miss lane
+    is exactly the pre-VS-4.4 route, which is what every existing caller
+    and test gets.
 
     In debug mode every route lands in the session's events.jsonl (HS-76.8);
     sid/g come from dbg.context, set by the caller that owns the segment.
@@ -1925,6 +1980,44 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
             outcome = confirm_gate.handle(text)
             if outcome in (confirm.FIRE, confirm.CANCEL):
                 return
+        if cmd is not None and cmd.action == "mode":
+            # VS-4.4 reserved switch: recognized from every mode and never
+            # passed through as text — this check runs BEFORE the dictation
+            # demotion below, so the names keep working where the router is
+            # otherwise off. Daemon-owned state: no executor, no subprocess
+            # (executors.run refuses the action by contract).
+            name = cmd.target
+            if name not in ROUTER_MODES:
+                # A typo'd map row: loud and consumed like any failed
+                # command — never a silent fall-through to the prior mode.
+                dbg.event("deliver", route="router_mode", cmd=cmd.raw,
+                          target=name, error=f"unknown mode {name!r}")
+                print(f"voicectl.daemon: mode switch to {name!r} FAILED — "
+                      "not a router mode (command|default|dictation)",
+                      file=sys.stderr)
+                return
+            if confirm_gate is not None:
+                # An armed destructive command must not survive the speaker
+                # moving the ground under it: the mode switch takes the arm
+                # down (decision-23's "anything else clears" rule, named).
+                confirm_gate.cancel("router mode switch")
+            if router_mode is not None:
+                router_mode.value = name
+            if on_mode is not None:
+                on_mode(name)
+            dbg.event("deliver", route="router_mode", cmd=cmd.raw,
+                      action="mode", target=name)
+            print(f"voicectl.daemon: router mode -> {name}", file=sys.stderr)
+            return
+        if cmd is not None and router_mode is not None \
+                and router_mode.value == "dictation":
+            # Dictation mode: the router is off — even a reviewed map phrase
+            # is words now ("scroll down" types its letters). Demote to a
+            # miss; the verb-argument re-match below is the router too and
+            # is skipped for this mode.
+            dbg.event("deliver", route="router_off", cmd=cmd.raw,
+                      action=cmd.action, target=cmd.target)
+            cmd = None
         if cmd is not None and _opens_new_console(cmd):
             # Ruling 2026-11-25: a new Konsole must never open on top of the
             # open overview — decline the match and let the dictation route
@@ -1940,7 +2033,8 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                       "declined, dictated to the search field instead",
                       file=sys.stderr)
                 cmd = None
-        if cmd is None:
+        if cmd is None and (router_mode is None
+                            or router_mode.value != "dictation"):
             # VS-24 argument capture: an `args = true` entry is a VERB, so
             # "click save as" is a command whose argument is "save as". Only
             # reachable after the exact match above missed, which is what
@@ -1976,6 +2070,19 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                 else:
                     cmd, arg = verb, str(num)
         if cmd is None:
+            if router_mode is not None and router_mode.value == "command":
+                # Command mode (VS-4.4): a map miss is LOGGED ONLY — never
+                # typed, never pasted, and no overview keystroke either.
+                # The hands-free-browsing safety mode: a mis-heard phrase
+                # has no path to any app. The utterance is consumed, and no
+                # line or event carries the words said (AGENTS.md #3).
+                if not focus_read:
+                    app = focused_window_class()
+                dbg.event("deliver", route="dictate_refused", app=app,
+                          reason="command mode")
+                print("voicectl.daemon: utterance NOT dictated — command "
+                      "mode (miss logged only)", file=sys.stderr)
+                return
             # One overview probe per dictation (the console decline above
             # reuses its outcome); it and the focused window class land in
             # the debug event, so a field session where text vanished is
@@ -2181,7 +2288,9 @@ def make_command_gate(profile, cmap: CommandMap) -> CommandGate | None:
         return None
 
 
-def make_gate_match(cmap: CommandMap) -> Callable[[str], bool]:
+def make_gate_match(cmap: CommandMap,
+                    router_mode: RouterMode | None = None
+                    ) -> Callable[[str], bool]:
     """The worker's command-lane predicate (LiveSession.gate_match): True
     when the gate's text is a map phrase, which the worker then delivers.
 
@@ -2192,12 +2301,24 @@ def make_gate_match(cmap: CommandMap) -> Callable[[str], bool]:
     phrase-substituted near-string ("open console", which the gate returns
     for any decode it scores onto the map phrase). The probe runs only when
     the matched entry is the console launch, so no other command pays for
-    it."""
+    it.
+
+    Router modes (VS-4.4): in dictation mode only the reserved switch
+    phrases route — sending everything else to the engine keeps the words
+    as heard ("scrolled down" pastes as "scrolled down", not the gate's
+    phrase-substituted "scroll down"). Command mode needs no change here:
+    the gate only ever routes HITS, and the miss refusal lives in deliver."""
     def gate_match(text: str) -> bool:
         cmd = cmap.match(text)
-        if cmd is not None and _opens_new_console(cmd) and overview_active():
+        if cmd is None:
             return False
-        return cmd is not None
+        if cmd.action == "mode":
+            return True  # reserved switch: recognized from every mode
+        if router_mode is not None and router_mode.value == "dictation":
+            return False
+        if _opens_new_console(cmd) and overview_active():
+            return False
+        return True
     return gate_match
 
 
@@ -2420,6 +2541,26 @@ def run(args) -> int:
               "a confirm=true command fire on first contact (the "
               "never-permit catalog still refuses)", file=sys.stderr)
 
+    # Mode-state toast (VS-88): the router mode, the mic arm state, the
+    # startup card and the microphone-failure lanes name themselves on
+    # screen through the same overlay helper as the confirmation panel
+    # (`executors.get_overlay()`, lazily started by the show itself). The
+    # gate owns every hold — the QML card only fades in — and its payloads
+    # are fixed strings, so the card reports daemon state, never speech. A
+    # helper that cannot draw costs the card, never the route
+    # (fire-and-forget, one quiet miss line until a draw lands).
+    def _toast_show(card: dict) -> bool:
+        helper = executors.get_overlay()
+        return helper.start() and helper.show_toast(card)
+
+    def _toast_hide() -> bool:
+        helper = executors.get_overlay()
+        return helper.alive() and helper.hide_toast()
+
+    mode_toast = toast.ModeToast(
+        show=_toast_show, hide=_toast_hide,
+        log=lambda m: print(m, file=sys.stderr))
+
     # VS-8: a hint session is drawn against the window it walked. The KWin
     # script pushes the identity on every activation, and that push landing
     # in identity.process IS the daemon's active-window-change listener, so
@@ -2513,6 +2654,29 @@ def run(args) -> int:
     stop = threading.Event()
     parts: dict[str, object] = {}  # tray/ptt/live cross-reference after construction
 
+    # VS-4.4: the one router-mode state, mutated only by the reserved switch
+    # phrases in deliver; the live gate and the tray read it. Startup value is
+    # "default" — every daemon start begins at today's behavior (AC #5).
+    router_mode = RouterMode()
+
+    def set_router_mode(name: str) -> None:
+        """Tray indication of the router mode (VS-4.4 AC #5). Mirrors
+        set_state's degradation rule: a raising tray method is asked once;
+        without a working tray the mode lives on stderr."""
+        if parts.get("tray_mode_ok", True):
+            tray = parts.get("tray")
+            setter = getattr(tray, "set_router_mode", None)
+            if setter is not None:
+                try:
+                    setter(name)
+                    return
+                except Exception as e:
+                    parts["tray_mode_ok"] = False
+                    print(f"voicectl.daemon: tray set_router_mode({name!r}) "
+                          f"failed ({e}) — router mode on stderr only",
+                          file=sys.stderr)
+        print(f"voicectl.daemon: router mode: {name}", file=sys.stderr)
+
     def rearm_on_unlock() -> None:
         """VS-13 auto-resume wiring (owner ruling 2026-11-26): the guard's
         confirmed locked→unlocked edge hands off to the live session's rearm
@@ -2534,10 +2698,20 @@ def run(args) -> int:
     # never takes input, that is the whole rule. on_unlock is the auto-resume
     # edge, and the poller never dies on a handler that raises (see lockgate).
     lock = LockGate(on_unlock=rearm_on_unlock)
+
+    def on_mode(name: str) -> None:
+        """One router-mode switch, both surfaces: the tray indication
+        (VS-4.4) and the VS-88 toast card. The startup call below does NOT
+        come through here, so the ready card is never swallowed by the
+        mode-holder wiring — only a real switch replaces it."""
+        set_router_mode(name)
+        mode_toast.mode(name)
+
     deliver = make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class,
                            dbg, lock_gate=lock, backend=backend,
                            keyboard=keyboard, clipboard=clipboard,
-                           paste_gate=paste_gate, confirm_gate=confirm_gate)
+                           paste_gate=paste_gate, confirm_gate=confirm_gate,
+                           router_mode=router_mode, on_mode=on_mode)
 
     try:  # warm now, not on the first utterance (DESIGN §4)
         eng = get_engine(profile.engine, profile)
@@ -2647,7 +2821,7 @@ def run(args) -> int:
     if args.live and cmap.commands:
         gate = make_command_gate(profile, cmap)
         if gate is not None:
-            gate_match = make_gate_match(cmap)
+            gate_match = make_gate_match(cmap, router_mode)
     live = (LiveSession(set_state=set_state, engine=eng, paste=do_paste,
                         emit=emit_transcript, end_silence_s=args.end_silence_s,
                         vad_threshold=getattr(args, "vad_threshold", 0.5),
@@ -2671,6 +2845,11 @@ def run(args) -> int:
                         # the live frame loop and the rescue lane all read one
                         # cached screen-lock state.
                         lock_gate=lock,
+                        # VS-88: the microphone-failure lanes (press refused,
+                        # stream error, zero frames, dead input) echo onto
+                        # the toast surface too — throttled gate-side, the
+                        # log lines stay exactly where they were.
+                        mic_failure=mode_toast.mic_failure,
                         # VS-13 recovery: the mid-session abort releases the PTT
                         # auto-repeat gate — the aborted session's keyup may
                         # never reach the listener (locker grab), and an armed
@@ -2698,28 +2877,43 @@ def run(args) -> int:
             print("voicectl.daemon: capture refused — kill switch is active", file=sys.stderr)
             return False
         if live is not None:
-            return live.press()
+            # VS-88: the "Listening" card rides the transition into an open
+            # session, not every press — the ptt gate rolls auto-repeats
+            # back, and an already-live no-op re-shows nothing.
+            was_open = live.is_open
+            opened = live.press()
+            if opened and not was_open:
+                mode_toast.mic(armed=True)
+            return opened
         try:
             rec = Recorder(next_wav(tmpfs_dir()), cap_s=CAP_S,
                            on_cap=lambda _dest: release())
             rec.start()
         except (RuntimeError, ValueError) as e:
             print(f"voicectl.daemon: capture failed: {e}", file=sys.stderr)
+            mode_toast.mic_failure()
             set_state("idle")
             return False
         session["rec"] = rec
         set_state("rec")
+        mode_toast.mic(armed=True)
         return True
 
     def release() -> None:
         if live is not None:
+            was_open = live.is_open
             live.release()
+            if was_open:
+                mode_toast.mic(armed=False)
             return
         rec = session.pop("rec", None)
         if rec is None:  # a stop with no open capture (e.g. the cap already fired)
             set_state("idle")
             return
         wav = rec.stop()
+        # VS-88: the mic went closed with the recorder — the card says so
+        # now, not when the transcript finishes.
+        mode_toast.mic(armed=False)
         set_state("think")
         text = ""
         sid = ""
@@ -2785,6 +2979,13 @@ def run(args) -> int:
     sync_toggle = build_synced_toggle(toggle, lambda: parts.get("ptt"))
     tray = _start_tray(TRAY_NAME, on_kill, sync_toggle)
     parts["tray"] = tray
+    set_router_mode(router_mode.value)  # tray shows the mode from its first paint
+
+    # VS-88: the startup card, once the mode is resolved and every trigger
+    # door can reach the press/release closures the card reports. Its show
+    # call starts the overlay helper lazily (like a confirmation arm), and
+    # `muted` follows the armed state the daemon really has at startup.
+    mode_toast.ready(armed=session_open())
 
     # Bound activation (VS-33): org.voicectl.Activation.Toggle on the
     # session bus, started under BOTH sources — the `toggle` CLI and the

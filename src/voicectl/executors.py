@@ -58,9 +58,13 @@ from .text import chord_for_app
 # is broken — fail loudly at the timeout rather than wedge the daemon.
 _RUN_TIMEOUT_S = 10.0
 
-# The six executors of the command-map contract; grammar.py validates
-# against this set, run() re-checks as belt-and-braces.
-ACTIONS = ("keys", "kde", "launch", "atspi", "move_window", "geometry")
+# The seven executors of the command-map contract; grammar.py validates
+# against this set, run() re-checks as belt-and-braces. `mode` is the
+# exception: daemon-owned router state (VS-4.4), intercepted by deliver()
+# before run() — listed here so the map may carry it and the fall-through
+# below can refuse it loudly.
+ACTIONS = ("keys", "kde", "launch", "atspi", "move_window", "geometry",
+           "mode")
 
 # Named activation (VS-24) talks to the accessibility bus through the
 # daemon's one AtspiHub — a module singleton set once at startup, because
@@ -591,6 +595,14 @@ def run(cmd, app_class: str | None,
         # _run_geometry. Every step through the same runner/finder seams.
         _run_geometry(target, runner, finder, focus)
         return
+    if action == "mode":
+        # VS-4.4: router-mode switches are daemon-owned state; deliver()
+        # intercepts the action before ever calling run(). Reaching here
+        # means a router without that intercept — refuse loudly instead of
+        # falling through to `launch` and trying to execute a binary named
+        # after the mode.
+        raise RuntimeError("action 'mode' is daemon-owned (VS-4.4) and must "
+                           "be intercepted before executors.run")
     if action == "keys" and backend == "uinput":
         # The per-app override resolved above applies identically on both
         # backends. No runner/finder here at all: the daemon opened the

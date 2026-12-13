@@ -13,7 +13,8 @@ Backend ladder, probed in the constructor (never at import time):
    systemd-activated dbus-broker) — that would be unproven code, not a
    fallback. Revisit only if the owner wants to drop the two dnf deps below.
 3. Fallback: no-op backend printing "[tray] state -> <state>" to stderr on
-   every set_state; .live stays False. A fallback tray has no menu at all —
+   every set_state (and "[tray] router mode -> <mode>" on every
+   set_router_mode); .live stays False. A fallback tray has no menu at all —
    the menu items (toggle + kill) exist only on the real appindicator tray.
 
 Verification status — read before trusting a live icon:
@@ -53,12 +54,28 @@ from collections.abc import Callable
 # actually does around each set_state() call. "idle" says NOT recording, not
 # "muted": the daemon leaves the source unmuted between sessions (wpctl mute
 # is the kill-switch action only); revisit wording if the owner rules for
-# mute-outside-sessions per DESIGN.
+# mute-outside-sessions per DESIGN. The tooltip the panel shows is this
+# base text plus the router-mode suffix — only _tooltip() composes them.
 _STATES = {
     "idle": ("microphone-sensitive", "voicectl: idle — not recording", (110, 110, 110)),
     "rec": ("media-record", "voicectl: RECORDING — mic live", (204, 0, 0)),
     "think": ("process-working", "voicectl: thinking — transcribing", (64, 128, 200)),
 }
+
+# The router modes the daemon can speak (VS-4.4); set_router_mode() raises
+# on anything else — set_state's raise-never-guess rule, same reasoning.
+_MODES = ("command", "default", "dictation")
+
+
+def _tooltip(state: str, mode: str) -> str:
+    """The one tooltip compositor: base state claim + " · <mode> mode"
+    suffix. Tooltips are mic claims; the suffix adds which router mode is
+    routing speech right now, so one hover answers "what is it doing"
+    fully. Always shown, "default" included: the VS-4.4 AC asks the tray
+    to name the mode, not just flag a departure from it. Both set_state
+    and set_router_mode title through here, so a state change and a mode
+    change can never disagree about the tooltip."""
+    return f"{_STATES[state][1]} · {mode} mode"
 
 
 def _state_image(state: str):
@@ -104,6 +121,8 @@ class Tray:
         self._on_toggle = on_toggle
         self._lock = threading.Lock()
         self._state = "idle"
+        self._mode = "default"  # VS-4.4: the daemon's startup mode, so
+        # set_state() titles correctly before the first set_router_mode()
         self._icon = None  # pystray.Icon, set only on the appindicator backend
         self._thread = None
         self._stopped = False
@@ -131,7 +150,7 @@ class Tray:
             self._icon = pystray.Icon(
                 self._name,
                 icon=_state_image(self._state),
-                title=_STATES[self._state][1],
+                title=_tooltip(self._state, self._mode),
                 menu=Menu(*items),
             )
             return True, "pystray appindicator/SNI icon constructed"
@@ -146,10 +165,11 @@ class Tray:
         if not self.live:
             return
         current = self._state  # honor a set_state() that ran before start()
+        mode = self._mode  # ...and a set_router_mode() that did
 
         def _setup(icon) -> None:
             icon.icon = _state_image(current)
-            icon.title = _STATES[current][1]
+            icon.title = _tooltip(current, mode)
             icon.visible = True
 
         self._thread = threading.Thread(target=self._icon.run, args=(_setup,),
@@ -158,10 +178,11 @@ class Tray:
 
     def set_state(self, state: str) -> None:
         """The only way the icon changes. An unknown state is a daemon bug:
-        raise, never draw a guessed state."""
+        raise, never draw a guessed state. The tooltip goes through
+        _tooltip() with the current router mode, so the state claim and
+        the mode claim are always composed in one place."""
         if state not in _STATES:
             raise ValueError(f"unknown tray state {state!r} (use {'|'.join(_STATES)})")
-        _hint, tip, _color = _STATES[state]
         with self._lock:
             if self._stopped:
                 print(f"[tray] set_state({state!r}) ignored: tray stopped",
@@ -170,9 +191,29 @@ class Tray:
             self._state = state
             if self.live:
                 self._icon.icon = _state_image(state)
-                self._icon.title = tip
+                self._icon.title = _tooltip(state, self._mode)
             else:
                 print(f"[tray] state -> {state}", file=sys.stderr, flush=True)
+
+    def set_router_mode(self, name: str) -> None:
+        """The only way the mode suffix changes (VS-4.4): the daemon calls
+        this at startup and on every spoken switch. An unknown mode is a
+        daemon bug: raise, never name a guessed mode on the panel. Same
+        stopped-tray rule as set_state — after stop() a mode change is one
+        ignored visible line, never a resurrected icon."""
+        if name not in _MODES:
+            raise ValueError(f"unknown router mode {name!r} (use {'|'.join(_MODES)})")
+        with self._lock:
+            if self._stopped:
+                print(f"[tray] set_router_mode({name!r}) ignored: tray stopped",
+                      file=sys.stderr, flush=True)
+                return
+            self._mode = name
+            if self.live:
+                self._icon.title = _tooltip(self._state, name)
+            else:
+                print(f"[tray] router mode -> {name}",
+                      file=sys.stderr, flush=True)
 
     def stop(self) -> None:
         with self._lock:

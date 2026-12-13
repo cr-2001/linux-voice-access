@@ -198,12 +198,23 @@ def main() -> int:
             "(overlay helper, yes / shown phrase / no)")
     else:
         log("confirm: OFF — tier-2 destructive actions fire on first contact")
+    # VS-4.4: the router-mode holder lives at this seam too — the reserved
+    # switch phrases work here exactly like in daemon.run(), so a scenario
+    # drives the three modes through the same deliver closure the daemon
+    # uses. The mode is observed in the deliver events and stderr, not
+    # returned; startup value "default", like the daemon.
+    router_mode = daemon.RouterMode()
+
+    def set_router_mode(name: str) -> None:
+        log(f"router mode -> {name}")
+
     dbg = DebugLog(enabled=False)  # replaced below for a live run
     if args.dry_run:
         daemon.make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class,
                             dbg, lock_gate=None, backend=backend,
                             keyboard=keyboard, clipboard=clipboard,
-                            paste_gate=paste_gate, confirm_gate=confirm_gate)
+                            paste_gate=paste_gate, confirm_gate=confirm_gate,
+                            router_mode=router_mode, on_mode=set_router_mode)
         print("WIRING OK", flush=True)
         return 0
 
@@ -243,7 +254,9 @@ def main() -> int:
                                   paste_keys_by_class, dbg, lock_gate=None,
                                   backend=backend, keyboard=keyboard,
                                   clipboard=clipboard, paste_gate=paste_gate,
-                                  confirm_gate=confirm_gate)
+                                  confirm_gate=confirm_gate,
+                                  router_mode=router_mode,
+                                  on_mode=set_router_mode)
 
     # 8. the phrase loop
     lines = Path(args.phrases).read_text(encoding="utf-8").splitlines()

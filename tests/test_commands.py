@@ -266,10 +266,155 @@ def t_startup_rejects_tampered_map():
           p == d / "gone" / "m.toml" and not load_map(p).commands)
 
 
+# --- 7. router modes (VS-4.4): three names, reserved from every mode -----------
+
+def _switch(name: str) -> Command:
+    return Command(say=f"{name} mode", raw=f"{name} mode", action="mode",
+                   target=name, aliases=(f"switch to {name} mode",))
+
+
+MODE_MAP = CommandMap(path=Path("/test/modes.toml"), sha256="x",
+                      commands=(CMD, _switch("command"), _switch("default"),
+                                _switch("dictation")))
+CLICK = Command(say="click", raw="click", action="atspi", target="click",
+                args=True)
+
+
+def call_mode(cmap: CommandMap, start: str, text: str, **kw):
+    """One utterance through deliver with a router-mode holder wired;
+    returns (mode after, on_mode names seen, stderr log)."""
+    rm = daemon.RouterMode(start)
+    seen: list[str] = []
+    deliver = daemon.make_deliver(cmap, 750, "ctrl+v", {},
+                                  router_mode=rm, on_mode=seen.append, **kw)
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        deliver(text)
+    return rm.value, seen, err.getvalue()
+
+
+def t_switch_phrases_set_the_mode():
+    with Seams() as s:
+        mode, seen, log = call_mode(MODE_MAP, "default", "command mode")
+    check("saying 'command mode' sets it, names it, pastes nothing",
+          mode == "command" and seen == ["command"] and not s.pastes
+          and not s.runs and "router mode -> command" in log)
+    with Seams() as s:
+        mode, _, _ = call_mode(MODE_MAP, "default", "Switch to dictation mode!")
+    check("the 'switch to' alias normalizes to dictation",
+          mode == "dictation" and not s.pastes)
+    check("a fresh holder starts at default (startup contract)",
+          daemon.RouterMode().value == "default")
+
+
+def t_command_mode_miss_is_logged_only():
+    with Seams() as s:
+        _, _, log = call_mode(MODE_MAP, "command",
+                              "write a haiku about rivers")
+    check("command mode miss pastes nothing and runs nothing",
+          not s.pastes and not s.runs)
+    check("refusal is loud and names the mode, never the words",
+          "NOT dictated" in log and "command mode" in log
+          and "haiku" not in log)
+    with Seams() as s:
+        call_mode(MODE_MAP, "command", "page down")
+    check("command mode hits still fire", bool(s.runs) and not s.pastes)
+
+
+def t_dictation_mode_map_phrases_become_words():
+    cmap = CommandMap(path=Path("/test/modes2.toml"), sha256="x",
+                      commands=MODE_MAP.commands + (CLICK,))
+    with Seams() as s:
+        call_mode(cmap, "dictation", "page down")
+    check("dictation mode: a mapped phrase pastes literally, no executor",
+          bool(s.pastes) and s.pastes[0][0] == "page down" and not s.runs)
+    with Seams() as s:
+        call_mode(cmap, "dictation", "click save as")
+    check("dictation mode: the verb-argument route stays off too",
+          bool(s.pastes) and s.pastes[0][0] == "click save as" and not s.runs)
+    with Seams() as s:
+        mode, seen, _ = call_mode(cmap, "dictation", "command mode")
+    check("the switch phrase is recognized even with the router off",
+          mode == "command" and seen == ["command"] and not s.pastes)
+
+
+def t_modes_switch_from_every_mode():
+    for start, phrase, want in (("command", "dictation mode", "dictation"),
+                                ("dictation", "default mode", "default"),
+                                ("dictation", "command mode", "command"),
+                                ("command", "default mode", "default")):
+        with Seams() as s:
+            mode, _, _ = call_mode(MODE_MAP, start, phrase)
+        check(f"'{phrase}' switches from {start} mode, never text",
+              mode == want and not s.pastes and not s.runs)
+
+
+def t_unknown_mode_target_fails_loud():
+    bad = Command(say="turbo mode", raw="turbo mode", action="mode",
+                  target="turbo")
+    cmap = CommandMap(path=Path("/test/modes3.toml"), sha256="x",
+                      commands=(CMD, bad))
+    with Seams() as s:
+        mode, seen, log = call_mode(cmap, "default", "turbo mode")
+    check("an out-of-contract mode target fails loud and keeps the mode",
+          mode == "default" and not seen and not s.pastes and not s.runs
+          and "FAILED" in log)
+
+
+def t_mode_switch_clears_the_confirm_arm():
+    class FakeGate:
+        def __init__(self):
+            self.cancelled: list[str] = []
+
+        def handle(self, text):
+            return None
+
+        def cancel(self, why):
+            self.cancelled.append(why)
+
+    gate = FakeGate()
+    with Seams():
+        call_mode(MODE_MAP, "default", "command mode", confirm_gate=gate)
+    check("a mode switch takes a live confirmation arm down",
+          gate.cancelled == ["router mode switch"])
+
+
+def t_gate_match_dictation_mode_routes_only_switches():
+    rm = daemon.RouterMode("dictation")
+    gm = daemon.make_gate_match(MODE_MAP, rm)
+    check("dictation mode: the live gate routes the switch phrase only",
+          gm("command mode") and not gm("page down") and not gm("hello"))
+    rm.value = "command"
+    check("command mode: the live gate routes hits as always",
+          gm("page down") and gm("default mode"))
+    check("no holder keeps today's gate behavior",
+          daemon.make_gate_match(MODE_MAP)("page down"))
+
+
+def t_shipped_map_carries_the_three_switches():
+    shipped = daemon._REPO_ROOT / "grammar" / "commands.toml"
+    cmap = load_map(shipped)
+    for phrase, target in (("command mode", "command"),
+                           ("default mode", "default"),
+                           ("dictation mode", "dictation"),
+                           ("switch to command mode", "command"),
+                           ("switch to default mode", "default"),
+                           ("switch to dictation mode", "dictation")):
+        c = cmap.match(phrase)
+        check(f"shipped map: {phrase!r} is the reserved switch to {target}",
+              c is not None and c.action == "mode" and c.target == target)
+
+
 for test in (t_miss_is_dictation, t_hit_fires_action, t_failed_command_stays_consumed,
              t_empty_map_pastes_everything, t_shipped_map_end_to_end,
              t_shipped_navigation_end_to_end, t_shipped_page_reload_end_to_end,
-             t_startup_rejects_tampered_map):
+             t_startup_rejects_tampered_map,
+             t_switch_phrases_set_the_mode, t_command_mode_miss_is_logged_only,
+             t_dictation_mode_map_phrases_become_words,
+             t_modes_switch_from_every_mode, t_unknown_mode_target_fails_loud,
+             t_mode_switch_clears_the_confirm_arm,
+             t_gate_match_dictation_mode_routes_only_switches,
+             t_shipped_map_carries_the_three_switches):
     print(f"--- {test.__name__}")
     test()
 

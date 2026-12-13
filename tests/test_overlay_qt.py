@@ -29,6 +29,7 @@ OVERLAY_PY = SCRIPTS / "overlay_qt.py"
 OVERLAY_QML = SCRIPTS / "overlay_hints.qml"
 PANEL_QML = SCRIPTS / "overlay_panel.qml"
 CONFIRM_QML = SCRIPTS / "ConfirmPanel.qml"
+TOAST_QML = SCRIPTS / "ModeToast.qml"
 
 sys.path.insert(0, str(SCRIPTS))
 
@@ -66,6 +67,11 @@ class FakeEngine:
         if self._raise_on == "confirm":
             raise RuntimeError("compositor said no")
         self.calls.append(("confirm", panel))
+
+    def toast(self, card: Any) -> None:
+        if self._raise_on == "toast":
+            raise RuntimeError("compositor said no")
+        self.calls.append(("toast", card))
 
     def quit(self) -> None:
         self.calls.append(("quit",))
@@ -187,6 +193,61 @@ def t_confirm_panel_dispatch():
     got = answer(request(op="confirm", panel=PANEL), crashy)
     check("an engine failure while confirming answers ok:false",
           got.get("ok") is False and "confirm failed" in got.get("error", ""))
+    check("the loop survives it",
+          answer(request(op="hide"), crashy) == {"ok": True})
+
+
+CARD = {"heading": "Command mode",
+        "detail": "Voice commands only - dictation is off",
+        "muted": False}
+
+
+def t_toast_card_dispatch():
+    """VS-88: the toast op shares the pipe, so it must not disturb chips or
+    panel, and a bad card is answered and refused like a bad panel."""
+    engine = FakeEngine()
+    got = answer(request(op="toast", card=CARD), engine)
+    check("toast answers {\"ok\":true}", got == {"ok": True})
+    check("toast hands the card over unchanged",
+          engine.calls == [("toast", CARD)])
+    gone = answer(request(op="toast", card=None), engine)
+    check("toast with a null card answers ok", gone == {"ok": True})
+    check("a null card means hide", engine.calls[-1] == ("toast", None))
+    no_field = answer(request(op="toast"), engine)
+    check("a toast with no card field reads as take-it-down",
+          no_field == {"ok": True} and engine.calls[-1] == ("toast", None))
+    one_line = {"heading": "Microphone off", "detail": None, "muted": True}
+    check("a null detail is a valid one-line card",
+          answer(request(op="toast", card=one_line), engine) == {"ok": True})
+    bad_cases = [({"op": "toast", "card": "ready"},
+                  "toast with a string card"),
+                 ({"op": "toast", "card": [1, 2]},
+                  "toast with a list card"),
+                 ({"op": "toast",
+                   "card": {"detail": "x", "muted": False}},
+                  "toast with a card with no heading"),
+                 ({"op": "toast", "card": {"heading": "",
+                                           "muted": False}},
+                  "toast with an empty heading"),
+                 ({"op": "toast", "card": {"heading": "Listening",
+                                           "detail": 12,
+                                           "muted": False}},
+                  "toast with a non-string detail"),
+                 ({"op": "toast", "card": {"heading": "Listening",
+                                           "muted": "true"}},
+                  "toast with a non-bool muted")]
+    bad_cards = [c.get("card") for c, _ in bad_cases]
+    for bad, name in bad_cases:
+        got = answer(json.dumps(bad), engine)
+        check(f"{name} is refused: {got.get('error')}", got.get("ok") is False
+              and "card" in got.get("error", ""))
+    check("a refused card never reaches the engine",
+          all(c not in bad_cards for c in
+              (card for op, card in engine.calls if op == "toast")))
+    crashy = FakeEngine(raise_on="toast")
+    got = answer(request(op="toast", card=CARD), crashy)
+    check("an engine failure while toasting answers ok:false",
+          got.get("ok") is False and "toast failed" in got.get("error", ""))
     check("the loop survives it",
           answer(request(op="hide"), crashy) == {"ok": True})
 
@@ -339,6 +400,22 @@ def t_qt_engine_paints_through_the_context():
           ctx.writes[-1] == ("chips", []))
     check("hide bumps repaintTick again",
           all(w.props.get("repaintTick") == 2 for w in wins))
+    eng.toast({"heading": "Listening", "detail": "Press again to stop",
+               "muted": False})
+    check("toast writes the card through the toast context property",
+          ctx.writes[-1] == ("toast", {"heading": "Listening",
+                                       "detail": "Press again to stop",
+                                       "muted": False}))
+    check("toast bumps repaintTick",
+          all(w.props.get("repaintTick") == 3 for w in wins))
+    eng.toast(None)
+    check("a null toast writes the empty payload (the card hides)",
+          ctx.writes[-1] == ("toast", {}))
+    check("the null toast bumps repaintTick too",
+          all(w.props.get("repaintTick") == 4 for w in wins))
+    check("toasting never rewrites the chips or the panel",
+          [name for name, _ in ctx.writes].count("chips") == 2
+          and all(name != "confirm" for name, _ in ctx.writes))
 
 
 def t_chips_defined_before_qml_load():
@@ -473,6 +550,89 @@ def t_confirm_panel_files_contract():
         check(f"ConfirmPanel.qml has {name}", needle in confirm_qml)
 
 
+def t_toast_files_contract():
+    """VS-88: the toast is painted from three files and one context
+    property. main() registers `toast` EMPTY before the load (the chips' and
+    the panel's rule: a binding to a context property missing at load is
+    never re-armed), QtEngine.toast writes that same property and bumps the
+    repaint tick, both host windows embed ModeToast, and ModeToast.qml reads
+    the payload in the panel's dialog geometry. A missing needle here is a
+    card that shows nothing on that stack."""
+    tree = ast.parse(OVERLAY_PY.read_text())
+    main = next(n for n in ast.walk(tree)
+                if isinstance(n, ast.FunctionDef) and n.name == "main")
+    ordered = []
+    for node in ast.walk(main):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr == "setContextProperty" and node.args \
+                    and getattr(node.args[0], "value", None) == "toast":
+                ordered.append(("define", node.lineno))
+            if node.func.attr == "load" and node.lineno:
+                ordered.append(("load", node.lineno))
+    check("main registers the empty toast context property",
+          any(kind == "define" for kind, _ in ordered))
+    check("toast is registered before the qml load",
+          min(line for kind, line in ordered if kind == "define")
+          < min(line for kind, line in ordered if kind == "load"))
+    engine = next(n for n in ast.walk(tree)
+                  if isinstance(n, ast.ClassDef) and n.name == "QtEngine")
+    toast_fn = next(n for n in ast.walk(engine)
+                    if isinstance(n, ast.FunctionDef) and n.name == "toast")
+    check("QtEngine.toast writes the card through the context",
+          any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+              and n.func.attr == "setContextProperty" and n.args
+              and getattr(n.args[0], "value", None) == "toast"
+              for n in ast.walk(toast_fn)))
+    check("QtEngine.toast bumps the repaint tick",
+          any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+              and n.func.attr == "setProperty" for n in ast.walk(toast_fn)))
+    hints = OVERLAY_QML.read_text()
+    panel_qml = PANEL_QML.read_text()
+    toast_qml = TOAST_QML.read_text()
+    check("the wayland host embeds the toast", "ModeToast {" in hints)
+    check("the x11 host embeds the toast too", "ModeToast {" in panel_qml)
+    check("ModeToast.qml reads the guarded toast context property",
+          "property var card: (typeof toast !== \"undefined\" && toast"
+          in toast_qml)
+    # The FINAL-property trap that cost a whole VM run for ConfirmPanel
+    # (guest xcb, 2026-12-11): Item declares `data` and `left` FINAL.
+    for banned in ("property var data", "property int left",
+                   "onDataChanged"):
+        check(f"ModeToast.qml overrides no QQuickItem FINAL property "
+              f"({banned})", banned not in toast_qml)
+    check("the toast id does not shadow the context property",
+          "id: toast\n" not in toast_qml and "id: toastCard" in toast_qml)
+    check("the dialog has the mockup's fixed width",
+          "width: 430" in toast_qml)
+    for needle, name in [("radius: 8", "the Breeze radius"),
+                         ("anchors.leftMargin: 68",
+                          "the detail indented to the heading column"),
+                         ("width: 34", "the 34px mic glyph"),
+                         ("font.pixelSize: 16", "the 16px bold heading"),
+                         ("font.pixelSize: 13", "the 13px detail"),
+                         ("Behavior on opacity",
+                          "the implicit fade (Behavior, not a manual "
+                          "restart)"),
+                         ("duration: 250", "the 250 ms fade"),
+                         ("id: micGlyph",
+                          "the bound scene-graph mic glyph (no cached paint)"),
+                         ("toastCard.muted", "the muted diagonal-slash rule"),
+                         ("repaintTick % 2", "the software-GL damage trick"),
+                         ("visible: toastCard.shown",
+                          "an empty payload hides the card")]:
+        check(f"ModeToast.qml has {name}", needle in toast_qml)
+    # The daemon owns the hold: the QML must not grow a timer, a self-hide
+    # or any input affordance of its own. The imperative opacity write is
+    # the guest lesson: a manually restarted NumberAnimation left the card
+    # permanently at opacity 0 with every binding claiming it was shown
+    # (2026-12-13) — only the implicit Behavior may touch the fade.
+    for banned in ("Timer {", "MouseArea", "focus:",
+                   "toastCard.opacity =", "onPaint", "requestPaint"):
+        check(f"ModeToast.qml has no {banned} (daemon-owned hold, "
+              "input-transparent surface, no imperative fade)",
+              banned not in toast_qml)
+
+
 def t_stdin_rides_the_qt_event_loop():
     """Regression (guest 2026-12-08): the loop blocked on readline() between
     requests, starving the QSG render thread — the first show answered ok
@@ -545,22 +705,31 @@ def t_real_helper_round_trip():
         print(f"  helper stderr: {done.stderr.strip()[-400:]}")
 
 
-for _test in (t_show_records_exact_chips, t_hide_and_quit_dispatch,
-              t_garbage_line_is_answered_not_fatal,
-              t_bad_requests_name_their_problem, t_blank_lines_answer_nothing,
-              t_engine_failure_is_reported_not_fatal, t_no_qt_at_module_level,
-              t_qt_engine_paints_through_the_context,
-              t_chips_defined_before_qml_load,
-              t_confirm_panel_dispatch, t_grab_op_records_the_picture,
-              t_confirm_panel_files_contract,
-              t_stdin_rides_the_qt_event_loop,
-              t_qml_surface_contract, t_real_helper_round_trip):
-    print(f"--- {_test.__name__}")
-    _test()
+def test_all():
+    """pytest entry point: runs the whole script suite (import-time execution
+    would make `pytest -x -q` report "no tests ran" and exit 5)."""
+    for _test in (t_show_records_exact_chips, t_hide_and_quit_dispatch,
+                  t_garbage_line_is_answered_not_fatal,
+                  t_bad_requests_name_their_problem,
+                  t_blank_lines_answer_nothing,
+                  t_engine_failure_is_reported_not_fatal,
+                  t_no_qt_at_module_level,
+                  t_qt_engine_paints_through_the_context,
+                  t_chips_defined_before_qml_load,
+                  t_confirm_panel_dispatch, t_toast_card_dispatch,
+                  t_grab_op_records_the_picture,
+                  t_confirm_panel_files_contract, t_toast_files_contract,
+                  t_stdin_rides_the_qt_event_loop,
+                  t_qml_surface_contract, t_real_helper_round_trip):
+        print(f"--- {_test.__name__}")
+        _test()
+    if FAILS:
+        print(f"\n{len(FAILS)} CHECK(S) FAILED:")
+        for name in FAILS:
+            print(f"  - {name}")
+        raise SystemExit(1)
+    print("\nALL CHECKS PASSED")
 
-if FAILS:
-    print(f"\n{len(FAILS)} CHECK(S) FAILED:")
-    for name in FAILS:
-        print(f"  - {name}")
-    raise SystemExit(1)
-print("\nALL CHECKS PASSED")
+
+if __name__ == "__main__":
+    test_all()

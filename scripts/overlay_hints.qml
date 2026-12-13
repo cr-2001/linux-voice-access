@@ -89,4 +89,13 @@ Window {
     ConfirmPanel {
         repaintTick: root.repaintTick
     }
+
+    // VS-88: the mode-state toast (a Breeze card in the same dialog
+    // language, fed by the `toast` context property and hidden while it is
+    // empty). A mode switch, a mic arm/disarm, the startup card or a
+    // microphone failure names itself here instead of only on stderr; the
+    // daemon owns the hold, this component only fades in.
+    ModeToast {
+        repaintTick: root.repaintTick
+    }
 }

@@ -13,6 +13,9 @@ inside a live hint session.
                              "cancel":"say NO to cancel","seconds":10}}
       -> {"ok":true}
     {"op":"confirm","panel":null} -> {"ok":true}   (panel down, chips untouched)
+    {"op":"toast","card":{"heading":"Command mode","detail":"Voice commands
+              only - dictation is off","muted":false}} -> {"ok":true}
+    {"op":"toast","card":null} -> {"ok":true}   (card down, panel untouched)
     {"op":"grab","path":"/tmp/panel.png"} -> {"ok":true}
       (renders every mapped surface to that path; the PNG exists when the
       answer arrives, one file per screen: `-2`, `-3` ... before `.png`)
@@ -24,8 +27,14 @@ the surface takes of itself.
 
 The `confirm` panel is the VS-68 confirmation surface (decision-23): the
 daemon times the armed window, this process only paints the countdown it was
-given, and the panel coexists with the chips — a hint session and an arm can be
-up at the same time.
+given, and the panel coexists with the chips — a hint session and an arm can
+be up at the same time.
+
+The `toast` card is the VS-88 mode-state surface: a mode switch, a mic
+arm/disarm, the startup card or a microphone failure names itself here. The
+DAEMON owns every hold (`voicectl.toast.ModeToast`), so this process never
+hides a card by itself — it paints the card it was given, and only
+`card: null` takes it down.
 
 No keyboard focus, no pointer grabs, no exclusive zone: the hint session acts
 through AT-SPI and the confirmation is spoken, so this surface must never take
@@ -63,6 +72,7 @@ CHIP_KEYS = ("num", "label", "x", "y")
 #: The confirmation panel's fields (VS-68): strings plus an int countdown.
 CONFIRM_KEYS = ("title", "action", "target", "gesture", "cancel")
 CONFIRM_SECONDS = "seconds"
+
 
 
 def _resolve_theme() -> str:
@@ -135,6 +145,26 @@ def _clean_confirm(raw: Any) -> tuple[dict | None, str]:
     return raw, ""
 
 
+def _clean_toast(raw: Any) -> tuple[dict | None, str]:
+    """Validate the VS-88 toast card: (card, "") or (None, named problem).
+    `null` means "take the card down" and is a valid request, not a problem.
+    Like `_clean_confirm`, an error names the field and never the value —
+    the payloads are fixed strings by contract, and the discipline stays
+    one rule: the pipe's error lines ride into the daemon's stderr."""
+    if raw is None:
+        return None, ""
+    if not isinstance(raw, dict):
+        return None, "toast needs a card object or null"
+    if not isinstance(raw.get("heading"), str) or not raw.get("heading"):
+        return None, "card field heading must be a non-empty string"
+    detail = raw.get("detail")
+    if detail is not None and not isinstance(detail, str):
+        return None, "card field detail must be a string or null"
+    if not isinstance(raw.get("muted"), bool):
+        return None, "card field muted must be a bool"
+    return raw, ""
+
+
 def _clean_grab(raw: Any) -> tuple[str, str]:
     """Validate a grab request: (path, "") or ("", named problem). The path is
     a fixture path the caller chose, not content, so naming it in an error is
@@ -178,6 +208,11 @@ def handle_line(line: str, engine: Any) -> str:
         if problem:
             return _problem(problem)
         return _dispatch(engine.confirm, panel)
+    if op == "toast":
+        card, problem = _clean_toast(request.get("card"))
+        if problem:
+            return _problem(problem)
+        return _dispatch(engine.toast, card)
     if op == "grab":
         path, problem = _clean_grab(request.get("path"))
         if problem:
@@ -246,6 +281,17 @@ class QtEngine:
         old frame. The countdown is the panel's own field — the daemon owns the
         deadline and this process only paints what it was told."""
         self._context.setContextProperty("confirm", panel or {})
+        self._tick += 1
+        for window in self.windows:
+            window.setProperty("repaintTick", self._tick)
+
+    def toast(self, card: dict | None) -> None:
+        """Draw (or, with None, take down) the VS-88 mode-state card. Same
+        discipline as `confirm`: the context property is written, then every
+        window's `repaintTick` bumps so a software-GL stack cannot ghost the
+        old frame. The hold is the daemon's — this process only paints the
+        card it was given."""
+        self._context.setContextProperty("toast", card or {})
         self._tick += 1
         for window in self.windows:
             window.setProperty("repaintTick", self._tick)
@@ -320,6 +366,9 @@ def main() -> int:
     # load, so its bindings are live from the first frame and a later
     # setContextProperty only has to deliver data.
     qml_engine.rootContext().setContextProperty("confirm", {})
+    # Same rule again for the VS-88 mode-state toast: registered empty before
+    # any QML load, and only ever written through QtEngine.toast.
+    qml_engine.rootContext().setContextProperty("toast", {})
     # Per-stack surface: layer-shell exists only under a Wayland compositor,
     # so off Wayland the panel is drawn by the plain input-transparent window.
     wayland = QGuiApplication.platformName() == "wayland"

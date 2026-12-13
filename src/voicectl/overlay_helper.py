@@ -17,12 +17,21 @@ Protocol, one JSON object per line, in each direction:
                              "cancel":"say NO to cancel","seconds":10}}
       -> {"ok":true}
     {"op":"confirm","panel":null}   -> {"ok":true}   (take the panel down)
+    {"op":"toast","card":{"heading":"Command mode","detail":"Voice commands
+                             only - dictation is off","muted":false}}
+      -> {"ok":true}
+    {"op":"toast","card":null}      -> {"ok":true}   (take the card down)
     {"op":"quit"}          -> {"ok":true}   (then the helper exits)
 
 The confirm panel is the VS-68 confirmation surface: it draws beside the chips
 (a hint session and an arm can be up at the same time), the helper paints the
 countdown it is given and the DAEMON owns the deadline. Every field is a string
 except `seconds` (an int); `panel: null` clears it.
+
+The `toast` card is the VS-88 mode-state surface: `voicectl.toast.ModeToast`
+owns every hold, this pipe only delivers the static card it was given (the
+daemon-side gate documents the payloads). `heading` and `detail` are strings,
+`muted` a bool, `detail: null` is a one-line card, and `card: null` clears it.
 
 Every request waits for its answer, so a show is on the compositor before the
 daemon tells the user to speak. A helper that stops answering (crash, hung
@@ -168,6 +177,25 @@ class OverlayHelper:
         ok = self._request({"op": "confirm", "panel": None})
         if ok:
             self._log("overlay confirm hidden")
+        return ok
+
+    def show_toast(self, card: dict) -> bool:
+        """Draw the VS-88 mode-state card NOW (a new card replaces the
+        current one on the surface). The log names the card's heading —
+        fixed strings by contract (the daemon has no card text beyond the
+        table in toast.py), so the line records WHICH state reached the
+        compositor without ever carrying a word of speech."""
+        if not self._request({"op": "toast", "card": card}):
+            return False
+        self._log(f"overlay toast shown: {card.get('heading')}")
+        return True
+
+    def hide_toast(self) -> bool:
+        """Take the mode-state card down (panel and chips, if any, stay
+        up)."""
+        ok = self._request({"op": "toast", "card": None})
+        if ok:
+            self._log("overlay toast hidden")
         return ok
 
     def quit(self) -> None:

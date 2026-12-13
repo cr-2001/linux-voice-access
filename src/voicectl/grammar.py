@@ -74,7 +74,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ACTIONS = frozenset({"keys", "kde", "launch", "atspi", "move_window",
-                     "geometry"})
+                     "geometry", "mode"})
 
 _ENTRY_KEYS = frozenset({"say", "also", "action", "target", "in", "args",
                          "confirm"})

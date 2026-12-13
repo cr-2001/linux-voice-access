@@ -14,7 +14,11 @@ still works afterwards, (3) constructor honesty: a non-callable on_toggle
 is a TypeError, (4) the fallback backend walk: main --test-toggle prints
 the visible not-wired line and exits 0 with no traceback (the headless
 walk of `python -m voicectl.tray --test-toggle`, made deterministic by
-forcing the pystray import to fail). Plain script (house style):
+forcing the pystray import to fail), (5) the router-mode indicator
+(VS-4.4): the live tooltip composes the state base text with the mode
+suffix, set_router_mode re-titles, a later set_state keeps the suffix,
+an unknown mode raises ValueError, and the fallback backend prints the
+router-mode line. Plain script (house style):
 PYTHONPATH=src .venv/bin/python tests/test_tray.py, exit 0 + footer on
 pass.
 """
@@ -201,7 +205,45 @@ def t_test_toggle_cli():
         remove_pystray()
 
 
-for test in (t_menu_items, t_toggle_handler, t_kill_only, t_test_toggle_cli):
+# --- 5. the router-mode indicator (VS-4.4) ----------------------------------
+
+def t_router_mode():
+    install_fake_pystray()
+    try:
+        tray = tray_mod.Tray("voicectl-test5", lambda: None)
+        check("constructor starts in the daemon's default mode",
+              tray._mode == "default")
+        tray.set_state("idle")
+        check("idle tooltip keeps its base text AND names 'default mode'",
+              "voicectl: idle — not recording" in tray._icon.title
+              and "default mode" in tray._icon.title)
+        tray.set_router_mode("command")
+        check("set_router_mode re-titles: names 'command mode', state text kept",
+              "command mode" in tray._icon.title
+              and "voicectl: idle — not recording" in tray._icon.title)
+        tray.set_state("rec")
+        check("a later set_state keeps the mode suffix on the new state text",
+              "command mode" in tray._icon.title
+              and "voicectl: RECORDING — mic live" in tray._icon.title)
+        try:
+            tray.set_router_mode("shout")
+            check("unknown router mode -> ValueError", False)
+        except ValueError:
+            check("unknown router mode -> ValueError", True)
+    finally:
+        remove_pystray()
+    install_broken_pystray()
+    try:
+        tray = tray_mod.Tray("voicectl-test6", lambda: None)
+        out = capture(lambda: tray.set_router_mode("dictation"))
+        check("fallback backend prints the router-mode line",
+              "[tray] router mode -> dictation" in out)
+    finally:
+        remove_pystray()
+
+
+for test in (t_menu_items, t_toggle_handler, t_kill_only, t_test_toggle_cli,
+             t_router_mode):
     print(f"--- {test.__name__}")
     test()
 
