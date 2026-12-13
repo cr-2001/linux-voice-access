@@ -1254,3 +1254,96 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   subtree shown or not — no profile key brings the legacy menu bar back — and
   no reachable close-named control exists in konsole's tree. The arm target
   awaits an owner product decision; b15's arm legs fail closed until then.
+
+- 2026-12-12: VS-58 ships numbered disambiguation for multi-match names: an
+  ambiguous `click <name>` becomes an in-dialogue choice instead of the old
+  dead end. `executors._run_atspi` sends a 2..10-candidate click to
+  `_disambiguate`, which re-walks ONCE with rects (the AT-SPI child keys node
+  handles to its last walk, so the first walk's handles cannot be activated —
+  the same reason `click <number>` is decoded before any walk) and resolves
+  the same words against the FRESH nodes: one fresh match continues the
+  ordinary single-match path (the tree settled — no chips), zero takes
+  today's no-match sentence, more than ten or an overlay that will not draw
+  keeps today's `that name is ambiguous` refusal, and only a dialogue that
+  really drew sets the session (`_show_hints` lost its body to a shared
+  `_draw_hints(mode, label, ...)`, which owns rect translation, the
+  visible-box cull, the `chips`/`tagged` trace fields and the session set —
+  `show numbers`/`show names` behaviour is byte-identical). The session
+  carries a mode: `pick` for the dialogue, `numbers`/`names` as before, and
+  `executors.hint_session()` is the daemon's whole branch. Candidates go
+  through the SAME ladder as named clicks because they are fired by
+  `_activate_hint`: never-permit stays REFUSED with the chips up for a safer
+  number, blocklist-tier dismisses ("armed") and raises `ConfirmRequired` so
+  the VS-68 panel arms with that element, `confirm = off` fires on first
+  contact. In `deliver`, after the router resolved the utterance: a
+  whole-utterance number word answers the dialogue and is routed as the map's
+  own `click` row with that number as the argument (so `click two` needed no
+  new path), and any OTHER utterance calls
+  `dismiss_hint_session("another utterance")` before routing as it always
+  did. `show numbers` sessions keep decision-22 exactly — a bare number stays
+  prose there. Two scope rulings, both the owner's: the dialogue is a CLICK
+  lane (`focus on <name>` keeps the plain refusal, because the dialogue FIRES
+  what it numbers, which is not what a focus asked for), and it is
+  kwin_wayland-only — on X11 the existing overlay stack gate leaves an
+  ambiguous name with today's unchanged sentence and no second walk. Ten
+  candidates is the ceiling (Windows Voice Access's list size; past it the
+  speaker cannot read chips faster than they stack).
+  Not done, on purpose: pointer-move dismissal. KWin 6 scripting does expose
+  `workspace.cursorPosChanged`, so this is a design call, not a capability
+  gap — the `org.voicectl.Identity` bridge is a last-write cache of the
+  FOCUSED WINDOW's identity (Set/SetTitle/SetGeometry, one string per
+  activation, `tests/test_identity.py` pins the wire literals), and
+  cursor-position-changed is neither identity nor activation-rate (it fires
+  per motion event, so it needs a new throttled lane plus the VS-49
+  self-report treatment, and a fourth method on a pinned interface). The
+  dialogue already dies on focus change, on any other utterance and on any
+  new walk; a motion push is the owner's call, and the hook would be
+  `main.js` connect → new `identity` method → `dismiss_hint_session("pointer
+  move")` gated on `hint_session().mode == PICK_MODE`.
+  Evidence: 11 new check groups in `tests/test_hint_session.py` over the fake
+  tree and fake overlay, including the whole router leg (a bare `two` fires
+  exactly the chip-2 candidate once through the map's click row, arms the
+  stub VS-68 gate for a blocklist candidate, and ends on `another
+  utterance`); `tests/test_atspi.py`'s FakeHub grew the `frames`/`with_rect`
+  kwargs the re-walk asks for, and its ambiguity pins (message, `AMBIG` +
+  `2 candidates`) pass unchanged. 29/29 unit files green standalone under
+  `.venv` 3.14; `pytest tests/ -q` still aborts at collection in
+  `test_debuglog.py` (that file writes to fd 2 and pytest captures it — the
+  same INTERNALERROR at pristine HEAD). Scenario
+  `tests/e2e/scenarios/b19_disambiguate.py` plus fixtures
+  `tests/e2e/pages/vs58a.html`/`vs58-target.html` are WRITTEN, NOT RUN: this
+  container has no VM access, so no leg is measured. The fixture pairs the
+  marker on a LINK and a CHECKBOX rather than two same-text links, because
+  `atspi.resolve` de-duplicates identical name+role pairs on purpose (a3
+  documents that shape as the shipped contract), so same-role links are ONE
+  candidate and would fire without asking; the census step records which
+  roles Gecko actually pooled.
+- 2026-12-13: VS-85 fix #1 (owner ruling 2026-12-13, "I don't want
+  hallucinated numbers. I'd rather have nothing."): an app with several
+  windows, no `active`/`focused` state anywhere and a KWin caption naming
+  none of them is now REFUSED by the window chooser (`atspi.py`
+  `_collect`, reason `no-window-match`) instead of walking every window.
+  The host capture session-20261213T003127 is the evidence for why: the
+  shown "BigDownloads" Dolphin window was absent from the AT-SPI bus, the
+  fallback walked two BACKGROUND windows (178 rows), the box cull ran
+  inert without a picked frame, and 88 chips landed on two folders nobody
+  was looking at — chrome chips matched only because all three windows
+  share geometry, and `click <name>` for the visible folder answered
+  "nothing matches" because its rows were never pooled. Unchanged on
+  purpose: a single window with no state is still walked (no guess to
+  make), `active`/`focused` states and title matching outrank everything,
+  the stale-caption refresh still re-reads once, and the app-candidate
+  reason `no-states-fallback` stays. `click`/`list`/`focus`/`show numbers`
+  name the refusal in their own sentence and trace verdict NONE with
+  detail `no window match`; the VS-58 dialogue falls back to the old
+  ambiguity refusal if the windows vanish between its two walks. Units:
+  four contract checks in test_atspi updated to the new contract, new
+  t_no_window_match in test_executors (refusal sentences, trace fields,
+  and that an empty-but-walked app keeps the old sentence); suite 29/29.
+  Root cause of the bus absence is still open ON THIS CARD — the guest
+  could not reproduce it — with a read-only bus census (`vs85_busdump.py`)
+  ready for the owner to run on the host while the bug is live. Related,
+  recorded not fixed here: the VS-67 tab gate pays no probe beyond 64
+  page-tabs and then pools hidden tabs' rows silently (guest-measured),
+  and a shown tab in dolphin's "Loading canceled" state pools zero file
+  rows.

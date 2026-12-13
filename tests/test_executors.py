@@ -1167,10 +1167,88 @@ def t_wayland_only_gate():
           and kde_argv("kwin/Window Restore") == [want])
 
 
+def t_no_window_match():
+    """VS-85 (owner ruling 2026-12-13): when the walk cannot tell which
+    window of a multi-window app is the speaker's, it walks NOTHING and the
+    callers say so — an honest refusal, never a wrong pool and never the
+    generic 'nothing matches that name' sentence."""
+
+    class RefusingHub:
+        """The hub's refusal shape: empty pool, every frame row
+        `no-window-match` (what atspi.py's chooser returns when several
+        windows, no states and a caption naming none of them line up)."""
+
+        aliases: dict = {}
+        reason = ""
+
+        def interactive(self, app_name, trace=None, active_title=None,
+                        frames=None, with_rect=False):
+            rows = [{"name": "!Russian — Dolphin", "walked": False,
+                     "reason": "no-window-match", "title": "no-match"},
+                    {"name": "Home — Dolphin", "walked": False,
+                     "reason": "no-window-match", "title": "no-match"}]
+            if trace is not None:
+                trace["frames"] = rows
+            if frames is not None:
+                frames.extend(rows)
+            return []
+
+    def refuse(sub: str):
+        trace: dict = {}
+        err = io.StringIO()
+        exc = None
+        with contextlib.redirect_stderr(err):
+            try:
+                ex.run(Cmd("atspi", sub), "dolphin", hub=RefusingHub(),
+                       arg="ok", trace=trace)
+            except Exception as e:
+                exc = e
+        return exc, err.getvalue(), trace
+
+    exc, log, tr = refuse("click")
+    check("the refusal says nothing was walked and the capture names the "
+          "missing window, not an empty app",
+          exc is not None and "nothing was walked" in str(exc)
+          and tr.get("verdict") == "NONE"
+          and tr.get("detail") == "no window match")
+    check("the refusal never blames the name it was given",
+          exc is not None and "matches that name" not in str(exc))
+    exc, log, tr = refuse("show_numbers")
+    check("'show numbers' on an unidentified window draws no chips and "
+          "says why",
+          exc is not None and "no chips were drawn" in str(exc)
+          and tr.get("detail") == "no window match")
+
+    class EmptyHub(RefusingHub):
+        """The OTHER empty-pool case, unchanged: the app is on the bus and
+        was walked, it simply has nothing actionable."""
+
+        def interactive(self, app_name, trace=None, active_title=None,
+                        frames=None, with_rect=False):
+            if trace is not None:
+                trace["frames"] = [{"name": "Solo — Dolphin", "walked": True,
+                                    "reason": "active-title",
+                                    "title": "matched"}]
+            return []
+
+    trace: dict = {}
+    err = io.StringIO()
+    exc = None
+    with contextlib.redirect_stderr(err):
+        try:
+            ex.run(Cmd("atspi", "click"), "dolphin", hub=EmptyHub(),
+                   arg="ok", trace=trace)
+        except Exception as e:
+            exc = e
+    check("an empty-but-walked app keeps today's sentence",
+          exc is not None and "nothing clickable in dolphin matches"
+          in str(exc) and trace.get("detail") != "no window match")
+
+
 for test in (t_keys, t_launch, t_overrides, t_kde_fallback, t_failures,
              t_unknown_action, t_available, t_import_purity, t_backends,
              t_move_window, t_atspi_open_policy, t_tab_qualified_flag,
-             t_geometry, t_wayland_only_gate):
+             t_geometry, t_wayland_only_gate, t_no_window_match):
     print(f"--- {test.__name__}")
     test()
 

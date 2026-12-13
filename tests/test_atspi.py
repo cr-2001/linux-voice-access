@@ -256,9 +256,9 @@ class FakeBackend:
 
 
 class NoStateBackend(FakeBackend):
-    """A client that exposes no state set at all — the fallback path: the
-    hub must walk every same-named window and let resolve() report the
-    duplicates instead of picking one."""
+    """A client that exposes no state set at all. The app's only window is
+    walked (no guess needed); with several windows the walk refuses
+    (VS-85), so this backend never again merges two windows' elements."""
 
     states = None
 
@@ -356,8 +356,9 @@ def t_focused_window():
     check("inside one app node only the focused frame is walked",
           len(nodes) == 1 and "frame:Active window" in nodes[0].path)
     h, _ = hub_for(app(win("A"), win("B"), name="konsole"))   # no states
-    check("no state anywhere -> both windows walked (never a guess)",
-          len(h.interactive("konsole")) == 2)
+    check("no state anywhere and two windows: the walk walks nothing and "
+          "refuses (VS-85 owner ruling 2026-12-13)",
+          h.interactive("konsole") == [])
     h, _ = hub_for(bg, act, backend_cls=NoStateBackend)
     check("a client with no state accessor falls back the same way",
           len(h.interactive("konsole")) == 2)
@@ -411,14 +412,13 @@ def t_exclusive_frames():
     h, _ = hub_for(both)
     tr = {}
     pool = h.interactive("konsole", trace=tr)
-    check("with no state readable the fallback walks every frame",
-          sorted(n.name for n in pool) == ["Sync", "Sync"]
-          and all(r["walked"] and r["reason"] == "no-states-fallback"
+    check("with no state readable and two frames the walk walks NOTHING "
+          "and names the refusal (VS-85 owner ruling 2026-12-13: nothing, "
+          "and say why, beats numbers on windows nobody is looking at)",
+          pool == []
+          and len(tr["frames"]) == 2
+          and all(not r["walked"] and r["reason"] == "no-window-match"
                   for r in tr["frames"]))
-    hits = atspi.resolve(pool, "sync", atspi.BUILTIN_ALIASES)
-    check("a name living in two frames is an ambiguity, never a guess",
-          len(hits) == 2 and {h_.frame.split("|")[0] for h_ in hits}
-          == {"A", "B"})
 
     # The app node itself marked, no frame marked: no finer signal exists.
     marked = Node(name="konsole", role="application", states=("active",),
@@ -978,12 +978,13 @@ def t_active_title():
     h, _ = hub_for(browser())
     tr = {}
     nodes = h.interactive("firefox", trace=tr)
-    check("with no caption at all the walk is today's walk-all, and says "
-          "no-title rather than guessing",
-          sorted(n.name for n in nodes) == ["Close tab", "Open menu"]
+    check("no caption and several windows is a refusal, not a walk-all: "
+          "it says no-title and names no-window-match instead of guessing "
+          "(VS-85 owner ruling 2026-12-13)",
+          nodes == []
           and {r["title"] for r in tr["frames"]} == {"no-title"}
-          and {r["reason"] for r in tr["frames"] if r["walked"]}
-          == {"no-states-fallback"})
+          and {r["reason"] for r in tr["frames"]} == {"no-window-match"}
+          and not any(r["walked"] for r in tr["frames"]))
 
     # KWin pushes a caption when focus MOVES; a page load renames the window
     # silently, so a caption naming none of these frames is normal and gets one
@@ -1008,13 +1009,14 @@ def t_active_title():
     tr2 = {}
     nodes2 = h.interactive("firefox", trace=tr2,
                            active_title="A page that has since loaded")
-    check("the stale caption is NOT re-read again inside the refresh gate",
-          calls == [1]
-          and sorted(n.name for n in nodes2) == ["Close tab", "Open menu"])
-    check("and the capture says the caption did not match",
+    check("the stale caption is NOT re-read again inside the refresh gate, "
+          "and the second walk refuses rather than pooling both windows "
+          "(VS-85 owner ruling 2026-12-13)",
+          calls == [1] and nodes2 == [])
+    check("and the capture says why: the caption did not match, and no "
+          "window was walked",
           {r["title"] for r in tr2["frames"]} == {"no-match"}
-          and {r["reason"] for r in tr2["frames"] if r["walked"]}
-          == {"no-states-fallback"})
+          and {r["reason"] for r in tr2["frames"]} == {"no-window-match"})
 
     both = app(win("Probe Item - Mozilla Firefox", "Open menu"),
                win("Cat - Mozilla Firefox", "Close tab", states=("active",)),

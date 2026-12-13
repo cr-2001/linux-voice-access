@@ -831,6 +831,18 @@ def dismiss_hint_session(reason: str) -> bool:
     return True
 
 
+def _no_window_match(trace: dict | None) -> bool:
+    """True when the walk REFUSED rather than found nothing: every frame
+    row reports VS-85's `no-window-match` (several windows, no state, and
+    the caption named none of them) and no window was walked. An empty
+    pool then means the refusal, not an empty app — the caller owes the
+    speaker a different sentence."""
+    rows = (trace or {}).get("frames") or []
+    return bool(rows) and all(
+        r.get("reason") == "no-window-match" and not r.get("walked")
+        for r in rows)
+
+
 def _run_atspi(hub, sub: str, app_class: str | None,
                arg: str | None, trace: dict | None = None, *,
                keyboard=None) -> None:
@@ -927,6 +939,16 @@ def _run_atspi(hub, sub: str, app_class: str | None,
     # windows the speaker is looking at (VS-43).
     nodes = hub.interactive(app_class, trace=trace,
                             active_title=identity.title())
+    if not nodes and _no_window_match(trace):
+        # VS-85 (owner ruling 2026-12-13): the walk refused to pool a
+        # multi-window app it could not identify. The refusal is its own
+        # sentence — "nothing matches that name" would be a lie when the
+        # walk never looked.
+        _trace(trace, verdict="NONE", detail="no window match")
+        raise RuntimeError(
+            f"atspi: none of {app}'s windows matches the active title "
+            f"{identity.title() or '<no caption>'!r} — nothing was walked; "
+            'say it again after clicking into the window once')
 
     if sub == "list":
         lines, total = hub.describe(nodes, limit=_LIST_LIMIT)
@@ -1065,6 +1087,10 @@ def _disambiguate(hub, app_class: str | None, app: str, arg: str | None,
     fresh = hub.interactive(app_class, trace=trace,
                             active_title=identity.title(), frames=frames,
                             with_rect=True)
+    if not fresh and _no_window_match(trace):
+        # The windows left the bus between the two walks; the ambiguity
+        # refusal the caller falls back to is already the honest sentence.
+        return _DISAMBIG_REFUSE, None
     cands = atspi.resolve(fresh, arg, hub.aliases, trace=trace)
     if not cands:
         return _DISAMBIG_NONE, None
@@ -1126,6 +1152,15 @@ def _show_hints(hub, mode: str, app_class: str | None,
     nodes = hub.interactive(app_class, trace=trace,
                             active_title=identity.title(), frames=frames,
                             with_rect=True)
+    if not nodes and _no_window_match(trace):
+        # Chips on an unidentified window are exactly the VS-85 failure, so
+        # the refusal stands here too (owner ruling 2026-12-13): no chips,
+        # and the sentence names the missing title rather than blaming the
+        # app for being empty.
+        _trace(trace, verdict="NONE", detail="no window match")
+        raise RuntimeError(
+            f"atspi: none of {app}'s windows matches the active title "
+            f"{identity.title() or '<no caption>'!r} — no chips were drawn")
     session = _draw_hints(mode, f"show_{mode}", app, nodes, frames, trace)
     tagged = len(session.nodes)
     _trace(trace, verdict="ONE", detail=f"tagged {tagged} of {len(nodes)}")

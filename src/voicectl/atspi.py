@@ -2191,6 +2191,12 @@ class AtspiHub:
         marked frames are walked, so a background window of the same program
         is never clickable either.
 
+        Several frames, no state anywhere and a caption naming none of them:
+        the walk refuses (VS-85, owner ruling 2026-12-13). Pooling every
+        frame of a multi-window app is what put 88 chips on two folders
+        nobody was looking at — an empty pool with a named reason beats a
+        wrong one.
+
         Within a window the walk follows the toolkit's own child order, which
         is the order a sighted user scans: a browser's tab strip and nav bar
         come before the page. The first on-screen document the walk itself
@@ -2252,7 +2258,7 @@ class AtspiHub:
 
         with reason "only" (one name-matched app), "active-state" (this node
         is the active one), "no-states-fallback" (nothing on the bus said
-        which window is active, so every same-named node was walked) or
+        which window is active) or
         "background" (another candidate was active). `frames` repeats that at
         window level, where "background" means the frame was never read, and
         adds the axes the walk decided on: `title` ("matched" / "no-match"
@@ -2271,7 +2277,8 @@ class AtspiHub:
         accessor surfaces as a count in the capture, never as a silent skip.
         `states_api` is present only when the client can say where its state
         constants came from; "unknown" means no namespace had them, which is
-        exactly why every `frames` row then reads `no-states-fallback`.
+        exactly why a `frames` row then reads `no-states-fallback` (a lone
+        window) or `no-window-match` (several, none identifiable).
         Filling it costs the extra state reads it needs; with None nothing is
         read, built or logged and the returned list is identical. Nothing here
         logs — `voicectl/atspi.py` stays pure data so the daemon owns the
@@ -2398,8 +2405,8 @@ class AtspiHub:
             api = getattr(be, "states_api", "")
             if api:
                 # "unknown" here means the client library did not expose the
-                # state constants at all: the capture then explains why every
-                # frame row reads no-states-fallback.
+                # state constants at all: the capture then explains why the
+                # frame rows read no-states-fallback or no-window-match.
                 trace["states_api"] = api
             trace["identity"] = app_name
             trace["candidates"] = [
@@ -2492,8 +2499,11 @@ class AtspiHub:
         one row per window of this app node — {name, states, walked, picked,
         reason, title, document}: reason "active-state" or
         "active-title" (walked because the toolkit or KWin picked it),
-        "background" (not walked), "no-states-fallback" (nothing readable, all
-        walked); title "matched" / "no-match" / "no-title"; document True/False
+        "background" (not walked because another was active),
+        "no-states-fallback" (the app's only window, nothing readable),
+        "no-window-match" (VS-85: several windows, no state, and the caption
+        named none of them — nothing was walked); title "matched" /
+        "no-match" / "no-title"; document True/False
         for a walked window — whether the walk itself reached an on-screen
         document below it — and None for a background window it never walked.
         That is how the debug dump shows the window choice. `docs`, when
@@ -2781,8 +2791,19 @@ class AtspiHub:
                     chosen, reason = hits, "active-title"
                 elif _states(be, n) & ACTIVE_STATES:
                     chosen, reason = windows, "active-state"
-                else:
+                elif len(windows) == 1:
+                    # The app's only window: no signal to pick it, but also
+                    # no guess to make.
                     chosen, reason = windows, "no-states-fallback"
+                else:
+                    # VS-85 (owner ruling 2026-12-13): several windows and
+                    # neither signal names one. Walking "everything" puts
+                    # numbers on elements the speaker cannot see (host
+                    # capture session-20261213T003127: the shown window was
+                    # absent from the bus, two background windows walked,
+                    # and 88 chips landed on two folders nobody was
+                    # looking at) — "nothing, and say why" beats that.
+                    chosen, reason = [], "no-window-match"
                 picked = {id(r) for r in chosen}
                 skipped = [r for r in windows if id(r) not in picked]
                 # Its own axis: whether the title said anything, independent of
@@ -2797,7 +2818,8 @@ class AtspiHub:
                     pick = self._picked_frame(be, app, want)
                     for rows, walked_flag, why in (
                             (chosen, True, reason),
-                            (skipped, False, "background")):
+                            (skipped, False,
+                             "background" if chosen else "no-window-match")):
                         for w in rows:
                             # A walked frame starts at False and turns True
                             # when an on-screen document pops below it; a
