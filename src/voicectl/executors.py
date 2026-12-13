@@ -685,10 +685,30 @@ _ATSPI_SUBS = ("click", "focus", "list",
 #: addressable, and the cap remains only a runaway-walk guard.
 _HINT_CAP = hints.MAX_NUMBER
 
+#: VS-58: how many candidates a number dialogue will number. Ten is Windows
+#: Voice Access's ceiling for its disambiguation list, and the ruling's
+#: reason: past ten the speaker cannot read the chips faster than they
+#: stack, so the "name it more precisely" refusal is the better answer.
+_PICK_MAX = 10
+
+#: The session mode the dialogue sets. It is the daemon's whole branch: only
+#: a `pick` session accepts a bare number as an utterance (a `show numbers`
+#: session keeps a bare number as prose — decision-22's numbering is a
+#: addressing aid there, not a dialogue).
+PICK_MODE = "pick"
+
+# What a disambiguation attempt decided (see _disambiguate).
+_DISAMBIG_DIALOGUE = "dialogue"   # chips up over the candidates, _SESSION set
+_DISAMBIG_FIRE = "fire"           # the fresh walk answered one element
+_DISAMBIG_NONE = "none"           # the fresh walk answered nothing
+_DISAMBIG_REFUSE = "refuse"       # no dialogue: today's ambiguity refusal
+
 
 class _HintSession:
     """The tags on screen: the walked UINodes keyed by the number the
-    speaker says, plus the mode that labeled the chips (for the report)."""
+    speaker says, plus the mode that labeled the chips (for the report):
+    "numbers" / "names" for a `show_*` session, PICK_MODE for the VS-58
+    disambiguation dialogue."""
 
     __slots__ = ("mode", "nodes")
 
@@ -834,7 +854,11 @@ def _run_atspi(hub, sub: str, app_class: str | None,
     that is what makes a VS-24 failure loud and consumed in deliver
     (daemon.py): a command that matched never becomes dictated prose. The
     blocklist lives in atspi.py and raises DestructiveActionError, which
-    propagates through here untouched: refusing is loud too.
+    propagates through here untouched: refusing is loud too. The one
+    exception is an ambiguous `click`: VS-58 turns it into the number
+    dialogue (`_disambiguate`) whenever the overlay is available and the
+    candidate count is speakable, and only falls back to that refusal when
+    the dialogue cannot be had.
 
     `trace` is the debug capture's dict (daemon.py), filled on the way out of
     EVERY branch, including the raising ones, so events.jsonl alone explains a
@@ -936,6 +960,24 @@ def _run_atspi(hub, sub: str, app_class: str | None,
                detail=f"no clickable element in {app} matched")
         raise RuntimeError(f'atspi: nothing clickable in {app} matches that '
                            'name — say "what can I click"')
+    if len(matches) > 1 and sub == "click" and _OVERLAY_ALLOWED \
+            and len(matches) <= _PICK_MAX:
+        # VS-58: a multi-match click is a dialogue, not a dead end — chips on
+        # the candidates and a spoken number answers (`_disambiguate`).
+        # `focus` keeps the plain refusal: the dialogue fires what it numbers,
+        # which is what a click commands and not what a focus asked for. On
+        # X11 the whole lane is off (AGENTS.md #7), so an ambiguous name keeps
+        # today's sentence there, unchanged.
+        outcome, fresh = _disambiguate(hub, app_class, app, arg, trace)
+        if outcome == _DISAMBIG_DIALOGUE:
+            return
+        if outcome == _DISAMBIG_FIRE:
+            matches = [fresh]      # the tree settled: today's single-match path
+        elif outcome == _DISAMBIG_NONE:
+            _trace(trace, verdict="NONE",
+                   detail=f"no clickable element in {app} matched")
+            raise RuntimeError(f'atspi: nothing clickable in {app} matches that '
+                               'name — say "what can I click"')
     if len(matches) > 1:
         options = "; ".join(f"{m.name or '<unnamed>'} ({m.role} @ {m.path})"
                             for m in matches[:_AMBIGUITY_SHOWN])
@@ -998,6 +1040,62 @@ def _run_atspi(hub, sub: str, app_class: str | None,
     print(line, file=sys.stderr)
 
 
+def _disambiguate(hub, app_class: str | None, app: str, arg: str | None,
+                  trace: dict | None) -> tuple[str, object | None]:
+    """VS-58: turn an ambiguous `click <name>` into a number dialogue.
+
+    The dialogue is built on a SECOND walk, deliberately: the AT-SPI child
+    keys its node handles to its LAST walk, so the handles the first walk
+    answered with cannot be activated (the same reason `click <number>` is
+    decoded before any walk, in `_run_atspi`). The re-walk asks for rects,
+    resolves the same words against the FRESH nodes, and numbers exactly the
+    candidates through `_draw_hints`.
+
+    Returns (outcome, node), outcome one of the `_DISAMBIG_*` words and node
+    the single fresh match for `_DISAMBIG_FIRE`. The tree may have settled
+    between the two walks: one element is fired by the caller's ordinary
+    single-match path (no chips), zero takes today's no-match sentence, more
+    than `_PICK_MAX` candidates or an overlay that will not draw takes
+    today's ambiguity refusal. Nothing here is silent: the chips leave
+    `verdict AMBIG` with the count and the session state, and an overlay
+    that refused leaves its own sentence in `chips_error`, so a capture
+    always tells a dialogue from a refusal and a dead helper from a
+    crowded screen."""
+    frames: list[dict] = []
+    fresh = hub.interactive(app_class, trace=trace,
+                            active_title=identity.title(), frames=frames,
+                            with_rect=True)
+    cands = atspi.resolve(fresh, arg, hub.aliases, trace=trace)
+    if not cands:
+        return _DISAMBIG_NONE, None
+    if len(cands) == 1:
+        return _DISAMBIG_FIRE, cands[0]
+    if len(cands) > _PICK_MAX:
+        return _DISAMBIG_REFUSE, None
+    try:
+        session = _draw_hints(PICK_MODE, "disambiguate", app, cands, frames,
+                              trace)
+    except RuntimeError as e:
+        # Chips that will not come up are worse than the refusal, so the
+        # refusal stands and stays the refusal the capture already knows how
+        # to read (verdict AMBIG, "<n> candidates"). The reason lives in its
+        # own field, like `helper_error`: the overlay's sentence, never the
+        # speaker's words (AGENTS.md #3).
+        _trace(trace, chips_error=str(e))
+        return _DISAMBIG_REFUSE, None
+    _trace(trace, verdict="AMBIG",
+           detail=f"{len(cands)} candidates, {len(session.nodes)} tagged, "
+                  "session up")
+    print(f"{_PREFIX}disambiguate: {len(session.nodes)} of {len(cands)} "
+          f"elements in {app} match that name — say a number:",
+          file=sys.stderr)
+    for num in sorted(session.nodes):
+        node = session.nodes[num]
+        print(f"{_PREFIX}{num} {node.name or '<unnamed>'} ({node.role})",
+              file=sys.stderr)
+    return _DISAMBIG_DIALOGUE, None
+
+
 def _hint_rect_delta(frames: list[dict],
                      client: tuple[float, float, float, float] | None
                      ) -> tuple[tuple[float, float], dict]:
@@ -1019,8 +1117,28 @@ def _hint_rect_delta(frames: list[dict],
 
 def _show_hints(hub, mode: str, app_class: str | None,
                 trace: dict | None) -> None:
-    """`show numbers` / `show names`: walk the focused app asking for rects,
-    tag the rows through hints.build_tags, and draw the chips.
+    """`show numbers` / `show names`: walk the focused app asking for rects
+    and hand the whole walk to `_draw_hints`, which numbers the rows and
+    draws them. The VS-58 disambiguation dialogue calls that same helper with
+    only the candidates, so one code path owns chip placement everywhere."""
+    app = app_class or "<no focused app>"
+    frames: list[dict] = []
+    nodes = hub.interactive(app_class, trace=trace,
+                            active_title=identity.title(), frames=frames,
+                            with_rect=True)
+    session = _draw_hints(mode, f"show_{mode}", app, nodes, frames, trace)
+    tagged = len(session.nodes)
+    _trace(trace, verdict="ONE", detail=f"tagged {tagged} of {len(nodes)}")
+    print(f"{_PREFIX}show_{mode}: tagged {tagged} of {len(nodes)} in {app}",
+          file=sys.stderr)
+
+
+def _draw_hints(mode: str, label: str, app: str, nodes: list,
+                frames: list[dict], trace: dict | None) -> _HintSession:
+    """Number `nodes` through hints.build_tags, draw the chips, and make the
+    result the live session. Shared by `show_*` (VS-8) and the VS-58
+    dialogue; the session's `mode` is what the daemon branches on, the
+    `label` is which caller's report lines these are.
 
     The walked UINodes are keyed by the tag number the speaker will say, so
     `click <number>` fires the exact element its chip covered. The row id
@@ -1030,22 +1148,21 @@ def _show_hints(hub, mode: str, app_class: str | None,
     does, so those rows key on their walk position instead and the mapping
     back uses the same key.
 
+    `frames` must be the per-window rows of the SAME walk that produced
+    `nodes`: the rect translation and the visible-box cull only describe the
+    chips they are drawn for when rect, box and delta come from one walk.
+
     Nothing becomes session state before the chips are actually up: a
     helper that will not start or will not draw raises the consumed
     sentence with the session left exactly as it was — a failed overlay is
     loud like every other failed lane, and never a silent name path."""
     global _SESSION
-    app = app_class or "<no focused app>"
-    frames: list[dict] = []
-    nodes = hub.interactive(app_class, trace=trace,
-                            active_title=identity.title(), frames=frames,
-                            with_rect=True)
     delta, where = _hint_rect_delta(frames, identity.geom())
-    # One line per show, always: both origins and the shift, so a capture
+    # One line per draw, always: both origins and the shift, so a capture
     # distinguishes a native window (delta 0 by right) from a lost geometry
     # push (delta 0 by amnesia) — the VS-49 rule that silence must name
     # itself, applied to the VS-8 translation.
-    print(f"{_PREFIX}show_{mode}: rects frame-box {where['frame_box']} "
+    print(f"{_PREFIX}{label}: rects frame-box {where['frame_box']} "
           f"client {where['client'] or 'UNSET (no SetGeometry received)'} "
           f"-> delta {delta}", file=sys.stderr)
     # Why a shift exists at all: Wayland toolkits anchor their AT-SPI rects
@@ -1072,10 +1189,10 @@ def _show_hints(hub, mode: str, app_class: str | None,
         visible_box = [round(raw_box[0] + delta[0]),
                        round(raw_box[1] + delta[1]),
                        raw_box[2], raw_box[3]]
-        print(f"{_PREFIX}show_{mode}: visible-box: {picked_row['name']}",
+        print(f"{_PREFIX}{label}: visible-box: {picked_row['name']}",
               file=sys.stderr)
     else:
-        print(f"{_PREFIX}show_{mode}: visible-box: unknown "
+        print(f"{_PREFIX}{label}: visible-box: unknown "
               "(the walk did not single out a frame with a readable box)",
               file=sys.stderr)
     rows: list[dict] = []
@@ -1147,9 +1264,7 @@ def _show_hints(hub, mode: str, app_class: str | None,
         raise RuntimeError("atspi: the hint overlay refused to draw — say "
                            '"hide numbers" and try again')
     _SESSION = _HintSession(mode, {t.num: by_key[t.node_id] for t in tags})
-    _trace(trace, verdict="ONE", detail=f"tagged {len(tags)} of {len(nodes)}")
-    print(f"{_PREFIX}show_{mode}: tagged {len(tags)} of {len(nodes)} in {app}",
-          file=sys.stderr)
+    return _SESSION
 
 
 def _activate_hint(hub, num: int, node, trace: dict | None,

@@ -2,6 +2,9 @@
 """tests/test_hint_session.py — the VS-8 hint session on the daemon side:
 `show numbers` tags the walk and draws chips, `click <number>` fires the
 tagged element, and a focus change or `hide numbers` tears the session down.
+Plus the VS-58 dialogue on top of that session: a multi-match `click <name>`
+numbers the candidates, a bare number word answers through the router, and
+any other utterance ends it.
 
 Run:  <venv>/bin/python tests/test_hint_session.py   (plain script, no framework)
 
@@ -15,6 +18,8 @@ dismiss paths, and the X11 stack gate (AGENTS.md #7).
 """
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -27,8 +32,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+import voicectl.daemon as daemon  # noqa: E402
 import voicectl.executors as ex  # noqa: E402
 from voicectl import atspi, hints, atspi_host, identity  # noqa: E402
+from voicectl.grammar import load_map  # noqa: E402
 from voicectl.overlay_helper import OverlayHelper  # noqa: E402
 
 FAILS: list[str] = []
@@ -224,11 +231,12 @@ class Cmd:
 
 
 def reset() -> None:
-    """Module state to zero between tests (the session and the overlay are
-    process singletons, like the hub)."""
+    """Module state to zero between tests (the session, the overlay and the
+    hub are process singletons, like in the daemon)."""
     ex.dismiss_hint_session("test reset")
     ex.set_overlay(None)
     ex.set_overlay_allowed(True)
+    ex.set_hub(None)
 
 
 def run(sub: str, hub, arg=None, trace=None):
@@ -888,6 +896,425 @@ def t_wire_flag():
         HOST_POPEN = None
 
 
+# --- 9. VS-58: a multi-match click becomes a number dialogue ------------------
+
+def pick_env(*specs: tuple[str, str]):
+    """Hub over one window holding the given (name, role) specs, stacked
+    60 px apart with readable rects, plus a fake overlay.
+
+    Same-name candidates must differ in ROLE: `atspi.resolve` de-duplicates
+    identical name+role pairs (the same toolbar in six windows is one
+    candidate), so the ambiguity a dialogue exists for is the same words on
+    two different kinds of element — "OK" as a push button and as a toggle
+    button, exactly the shape the named path already refuses.
+    Returns hub, backend, popener, frame, nodes (walk order)."""
+    nodes = [Node(name, role, ("Press",), rect=(100, 100 + 60 * i, 80, 24))
+             for i, (name, role) in enumerate(specs)]
+    frame = Node("Only window", "frame", states=("active",), children=nodes)
+    hub, be = hub_for(app(frame))
+    helper, popener = make_overlay()
+    ex.set_overlay(helper)
+    return hub, be, popener, frame, nodes
+
+
+class RewalkHub:
+    """Wraps a hub to record every `interactive` walk the lane pays for, to
+    run a hook between two walks, and to expose the walk's own kwargs — which
+    is how a check sees that the dialogue's second walk asked for rects (the
+    handles the first walk answered with may not be activated)."""
+
+    def __init__(self, hub, before_rewalk=None):
+        self.hub = hub
+        self.walks: list[dict] = []
+        self._before_rewalk = before_rewalk
+
+    def __getattr__(self, name):
+        return getattr(self.hub, name)
+
+    def interactive(self, app_name, **kw):
+        if self.walks and self._before_rewalk is not None:
+            self._before_rewalk()
+        self.walks.append(kw)
+        return self.hub.interactive(app_name, **kw)
+
+
+def t_ambiguous_click_numbers_the_candidates():
+    """VS-58 AC#1: 2..10 candidates get chips on THE CANDIDATES ONLY and a
+    prompt for a number; nothing fires and the dialogue is a pick session."""
+    reset()
+    hub, be, popener, _, (ok_button, ok_toggle, decoy) = pick_env(
+        ("OK", "push button"), ("OK", "toggle button"),
+        ("Decoy", "push button"))
+    rew = RewalkHub(hub)
+    tr: dict = {}
+    err = io.StringIO()
+    with redirect_stderr(err):
+        run("click", rew, arg="ok", trace=tr)
+    reqs = popener.procs[0].requests
+    chips = reqs[0]["chips"]
+    check("the ambiguous click drew chips instead of refusing",
+          len(reqs) == 1 and reqs[0]["op"] == "show" and len(chips) == 2)
+    check("exactly the candidates are numbered, on their own rects",
+          [(c["num"], c["label"], c["x"], c["y"]) for c in chips]
+          == [(1, "1", 100, 100), (2, "2", 100, 160)]
+          and decoy.rect == (100, 220, 80, 24)
+          and all(c["y"] != decoy.rect[1] for c in chips))
+    check("nothing fired and the chips carry the candidate nodes",
+          be.fired == [] and ok_button.fired == [] and ok_toggle.fired == []
+          and {k: n.node for k, n in ex.hint_session().nodes.items()}
+          == {1: ok_button, 2: ok_toggle})
+    check("the session is a pick session (a bare number may answer it)",
+          ex.hint_session().mode == ex.PICK_MODE)
+    check("the dialogue re-walked once, asking for rects",
+          len(rew.walks) == 2 and rew.walks[0].get("with_rect") is None
+          and rew.walks[1].get("with_rect") is True)
+    check("the trace says AMBIG with the count and the session state",
+          tr["verdict"] == "AMBIG" and "2 candidates" in tr["detail"]
+          and "session up" in tr["detail"])
+    check("the capture names what each chip numbers",
+          [(t["num"], t["name"], t["role"]) for t in tr["tagged"]]
+          == [(1, "OK", "push button"), (2, "OK", "toggle button")])
+    check("the report line prompts for a number in the app's words",
+          "say a number" in err.getvalue() and "1 OK (push button)"
+          in err.getvalue())
+
+
+def t_ambiguous_click_refuses_past_the_cap():
+    """More candidates than a speaker can read (VS-58 owner ruling: ten)
+    keeps today's refusal: no chips, no session, no second walk."""
+    reset()
+    roles = ("push button", "toggle button", "check box", "radio button",
+             "menu item", "link", "list item", "page tab", "combo box",
+             "slider", "entry")
+    hub, be, popener, _, _ = pick_env(*(("OK", role) for role in roles))
+    rew = RewalkHub(hub)
+    tr: dict = {}
+    msg = raises_msg(RuntimeError, run, "click", rew, arg="ok", trace=tr)
+    check("11 candidates keep today's ambiguity sentence",
+          msg is not None and msg.startswith("atspi: that name is ambiguous "
+                                             "(11):"))
+    check("no chips, no session, and no walk spent on a dialogue",
+          popener.procs == [] and ex.hint_session() is None
+          and len(rew.walks) == 1 and be.fired == [])
+    check("the refusal still records AMBIG with the count",
+          tr["verdict"] == "AMBIG" and tr["detail"] == "11 candidates")
+
+
+def t_fresh_walk_settling_to_one_fires_normally():
+    """The two walks can disagree (the tree changed under the first one).
+    A fresh walk answering ONE element is fired by the ordinary single-match
+    path — the fresh handle is the only one the child can still activate —
+    and never numbered."""
+    reset()
+    hub, be, popener, frame, (ok_button, ok_toggle) = pick_env(
+        ("OK", "push button"), ("OK", "toggle button"))
+
+    def settled():
+        frame.children.remove(ok_toggle)
+
+    rew = RewalkHub(hub, before_rewalk=settled)
+    tr: dict = {}
+    with redirect_stderr(io.StringIO()):
+        run("click", rew, arg="ok", trace=tr)
+    check("the fresh single match fired, once, and the stale one did not",
+          ok_button.fired == [0] and ok_toggle.fired == []
+          and be.fired == [("OK", 0)])
+    check("no chips and no session for a name that stopped being ambiguous",
+          popener.procs == [] and ex.hint_session() is None)
+    check("the verdict is the ordinary fired one",
+          tr["verdict"] == "FIRED" and tr["action"] == "Press")
+
+
+def t_x11_ambiguous_click_keeps_the_refusal():
+    """The stack gate (AGENTS.md #7) is a per-stack implementation, not a
+    degradation: on X11 an ambiguous name behaves EXACTLY as it did before
+    VS-58 — the same sentence, no chips, no dialogue to be stuck in."""
+    reset()
+    ex.set_overlay_allowed(False)
+    try:
+        hub, be, popener, _, _ = pick_env(("OK", "push button"),
+                                          ("OK", "toggle button"))
+        rew = RewalkHub(hub)
+        tr: dict = {}
+        msg = raises_msg(RuntimeError, run, "click", rew, arg="ok", trace=tr)
+        check("X11 keeps today's ambiguity sentence unchanged",
+              msg is not None
+              and msg.startswith("atspi: that name is ambiguous (2): "
+                                 "OK (push button @ ")
+              and "OK (toggle button @ " in msg
+              and msg.endswith("— name it more precisely"))
+        check("X11 spends no second walk, no chips and no session",
+              popener.procs == [] and ex.hint_session() is None
+              and len(rew.walks) == 1 and be.fired == [])
+        check("the refusal records AMBIG with the count",
+              tr["verdict"] == "AMBIG" and tr["detail"] == "2 candidates")
+    finally:
+        ex.set_overlay_allowed(True)
+
+
+def t_dialogue_refusal_keeps_the_chips_up():
+    """The safety ladder is the named click's, on the number path too: a
+    never-permit candidate answered by number stays REFUSED with the session
+    up, so the safer number can still be said afterwards."""
+    reset()
+    hub, be, popener, _, (fmt, backup) = pick_env(
+        ("format drive", "push button"), ("backup drive", "menu item"))
+    run("click", hub, arg="drive")
+    check("the two candidates are up as 1 and 2",
+          ex.hint_session().mode == ex.PICK_MODE
+          and {k: n.node for k, n in ex.hint_session().nodes.items()}
+          == {1: fmt, 2: backup})
+    exc, tr = outcome(hub, "one")
+    check("the catalog candidate by number is refused, nothing fires",
+          isinstance(exc, atspi.DestructiveActionError)
+          and "never-permit word 'format'" in str(exc)
+          and tr["verdict"] == "REFUSED" and be.fired == [])
+    check("the chips stayed up for the safer number",
+          ex.hint_session() is not None
+          and popener.procs[0].requests[-1]["op"] == "show")
+    exc, tr = outcome(hub, "two")
+    check("the safe number then fires exactly its candidate",
+          exc is None and backup.fired == [0] and fmt.fired == []
+          and tr["verdict"] == "FIRED")
+    check("the pick took the chips down as activated",
+          ex.hint_session() is None
+          and popener.procs[0].requests[-1] == {"op": "hide"})
+
+
+def t_dialogue_without_chips_falls_back_to_the_refusal():
+    """A chip-less dialogue is worse than the refusal: when the overlay
+    refuses to draw, the speaker hears today's ambiguity sentence, the
+    session stays down, and the trace says both what was counted and why
+    there are no chips."""
+    reset()
+    hub, be, popener, _, _ = pick_env(("OK", "push button"),
+                                      ("OK", "toggle button"))
+    helper, _ = make_overlay(responder=lambda req: '{"ok":false,'
+                                                    '"error":"no screen"}\n')
+    ex.set_overlay(helper)
+    tr: dict = {}
+    msg = raises_msg(RuntimeError, run, "click", hub, arg="ok", trace=tr)
+    check("a refused draw keeps today's ambiguity sentence",
+          msg is not None and msg.startswith("atspi: that name is ambiguous "
+                                             "(2):"))
+    check("no session, nothing fired", ex.hint_session() is None
+          and be.fired == [])
+    check("the trace keeps the refusal's count and names the chips failure",
+          tr["verdict"] == "AMBIG" and tr["detail"] == "2 candidates"
+          and "overlay" in tr.get("chips_error", ""))
+
+
+def t_dialogue_blocklist_candidate_arms():
+    """A blocklist-tier candidate answered by number raises ConfirmRequired
+    with THAT element and takes the chips down first ("armed") — the VS-68
+    panel replaces them and fires the stored handle exactly once."""
+    reset()
+    hub, be, popener, _, (dangerous, safe) = pick_env(
+        ("close account", "push button"), ("closed issues", "menu item"))
+    run("click", hub, arg="close")
+    num = next(k for k, n in ex.hint_session().nodes.items()
+               if n.name == "close account")
+    exc, tr = outcome(hub, hints.number_words(num))
+    check("the armable candidate arms with its own node",
+          isinstance(exc, atspi.ConfirmRequired) and exc.word == "close"
+          and exc.node.name == "close account" and exc.node.node is dangerous
+          and tr["verdict"] == "ARMED" and be.fired == [])
+    check("the chips came down for the panel, with the reason",
+          ex.hint_session() is None
+          and popener.procs[0].requests[-1] == {"op": "hide"})
+    reset()
+    hub, be, popener, _, (dangerous, safe) = pick_env(
+        ("close account", "push button"), ("closed issues", "menu item"))
+    ex.set_confirm_enabled(False)
+    try:
+        run("click", hub, arg="close")
+        exc, tr = outcome(hub, "one")
+        check("confirm = off: the armable candidate fires on first contact",
+              exc is None and dangerous.fired == [0]
+              and tr["verdict"] == "FIRED")
+    finally:
+        ex.set_confirm_enabled(True)
+
+
+# --- the daemon route for the dialogue (bare numbers, other utterances) ------
+
+MAP = """\
+version = 1
+
+[[command]]
+say = "click"
+action = "atspi"
+target = "click"
+args = true
+
+[[command]]
+say = "show numbers"
+action = "atspi"
+target = "show_numbers"
+
+[[command]]
+say = "hide numbers"
+action = "atspi"
+target = "hide_numbers"
+"""
+
+
+def loaded_map(body: str = MAP):
+    """The map loaded for real, audit file included (load_map refuses bytes
+    it cannot match, so the reviewed-row route is what gets tested)."""
+    d = Path(tempfile.mkdtemp())
+    path = d / "commands.toml"
+    path.write_text(body, encoding="utf-8")
+    (d / "SHA256SUMS").write_text(
+        f"{hashlib.sha256(path.read_bytes()).hexdigest()}  commands.toml\n",
+        encoding="utf-8")
+    return load_map(path)
+
+
+class StubConfirm:
+    """The VS-68 gate surface deliver uses: no arm is ever live, and every
+    requested arm is recorded (the panel itself is test_confirm's lane)."""
+
+    def __init__(self) -> None:
+        self.armed: list[dict] = []
+
+    def handle(self, text):
+        return None
+
+    def arm(self, **kwargs):
+        self.armed.append(kwargs)
+
+
+@contextlib.contextmanager
+def patched(**attrs):
+    """Set module attributes (daemon.paste_text, ...) and put them back."""
+    saved = {}
+    for name, value in attrs.items():
+        module, attr = name.rsplit(".", 1)
+        obj = sys.modules[module]
+        saved[(obj, attr)] = getattr(obj, attr)
+        setattr(obj, attr, value)
+    try:
+        yield
+    finally:
+        for (obj, attr), value in saved.items():
+            setattr(obj, attr, value)
+
+
+def dialogue_env(*specs: tuple[str, str], confirm_gate=None):
+    """The whole route for one utterance: a pick-capable tree, the fake
+    overlay, and the daemon's deliver() on the REAL executors lane (the hub
+    is the module singleton, as in the daemon). Returns deliver, popener,
+    backend, nodes, and the logged lines / pasted text of `say()`."""
+    hub, be, popener, _, nodes = pick_env(*specs or [("OK", "push button"),
+                                                     ("OK", "toggle button")])
+    ex.set_hub(hub)
+    gate = StubConfirm() if confirm_gate else None
+    deliver = daemon.make_deliver(loaded_map(), 750, "ctrl+v", {},
+                                 confirm_gate=gate)
+    log: list[str] = []
+    pasted: list[str] = []
+
+    def say(*phrases: str) -> None:
+        err = io.StringIO()
+        with patched(**{"voicectl.daemon.paste_text":
+                        lambda text, **kw: pasted.append(text),
+                        "voicectl.daemon.focused_window_class":
+                        lambda: "konsole"}), redirect_stderr(err):
+            for phrase in phrases:
+                deliver(phrase)
+        log.append(err.getvalue())
+
+    return deliver, popener, be, nodes, say, log, pasted, gate
+
+
+def t_spoken_number_answers_the_dialogue():
+    """AC#2 through the router: the utterance is exactly the word "two", the
+    candidate under that chip fires once, the chips come down, and the route
+    is the map's own `click` row (so the tier ladder and the reporting are
+    the named click's)."""
+    reset()
+    deliver, popener, be, (ok_button, ok_toggle), say, log, pasted, _ = \
+        dialogue_env()
+    say("click ok")
+    check("the dialogue is up before the answer",
+          ex.hint_session() is not None
+          and len(popener.procs[0].requests[0]["chips"]) == 2)
+    say("two")
+    check("the number word fired exactly its candidate, once",
+          be.fired == [("OK", 0)] and ok_toggle.fired == [0]
+          and ok_button.fired == [])
+    check("the chips came down with the pick",
+          ex.hint_session() is None
+          and popener.procs[0].requests[-1] == {"op": "hide"})
+    check("the answer routed as the map's click command and was not pasted",
+          "command 'click' -> atspi click" in log[-1] and pasted == [])
+    check("the report line is the click's own, naming the element",
+          "clicked 2 'OK' (toggle button)" in log[-1])
+
+
+def t_dialogue_arm_reaches_the_confirm_panel():
+    """The dialogue hands a blocklist candidate to the VS-68 lane through the
+    router, not just the executor: the number arms the panel with THAT
+    element, and the stored handle is what the confirmation fires."""
+    reset()
+    deliver, popener, be, (dangerous, safe), say, log, pasted, gate = \
+        dialogue_env(("close account", "push button"),
+                     ("closed issues", "menu item"), confirm_gate=True)
+    say("click close")
+    check("both candidates are up", len(popener.procs) == 1
+          and ex.hint_session().mode == ex.PICK_MODE)
+    say("one")
+    check("the armable candidate armed the panel, nothing fired",
+          len(gate.armed) == 1 and gate.armed[0]["kind"] == "click"
+          and gate.armed[0]["label"] == "close" and be.fired == [])
+    check("the chips came down for the panel",
+          ex.hint_session() is None
+          and popener.procs[0].requests[-1] == {"op": "hide"})
+    gate.armed[0]["fire"]()
+    check("the confirmation fires the stored element exactly once",
+          dangerous.fired == [0] and safe.fired == []
+          and be.fired == [("close account", 0)])
+
+
+def t_other_utterance_dismisses_the_dialogue():
+    """AC#3: anything that is not a number ends the dialogue — the chips come
+    down with the reason, and the utterance then takes its ordinary route.
+    The line never carries what was said (AGENTS.md #3)."""
+    reset()
+    deliver, popener, be, _, say, log, pasted, _ = dialogue_env()
+    say("click ok")
+    check("dialogue up", ex.hint_session() is not None)
+    say("open the pod bay doors")
+    check("the chips came down before the utterance routed",
+          ex.hint_session() is None
+          and popener.procs[0].requests[-1] == {"op": "hide"}
+          and "hint session dismissed (another utterance)" in log[-1])
+    check("the utterance then took the dictation route as usual",
+          pasted == ["open the pod bay doors"] and be.fired == [])
+    check("nothing in the log repeats the utterance",
+          "pod bay" not in log[-1].split("dismissed")[0])
+
+
+def t_show_numbers_session_never_takes_a_bare_number():
+    """Only the dialogue accepts a bare number. A `show numbers` session
+    keeps decision-22's rule: the number is prose, the session stays up, and
+    `click <number>` remains the only numbered address there."""
+    reset()
+    deliver, popener, be, _, say, log, pasted, _ = dialogue_env()
+    say("show numbers")
+    check("a show session is up, and it is not a pick session",
+          ex.hint_session() is not None
+          and ex.hint_session().mode == "numbers")
+    say("two")
+    check("the bare number stayed prose, the session and chips stayed up",
+          pasted == ["two"] and ex.hint_session() is not None
+          and be.fired == [])
+    say("click two")
+    check("the addressed form still fires it",
+          be.fired == [("OK", 0)] and ex.hint_session() is None)
+
+
 for _test in (t_show_numbers_tags_the_walk, t_show_names_labels_are_names,
               t_with_rect_in_process, t_rect_translation_gecko_origin,
               t_visible_box_culls_foreign_windows,
@@ -899,7 +1326,18 @@ for _test in (t_show_numbers_tags_the_walk, t_show_names_labels_are_names,
               t_dead_helper_restarts_on_next_show,
               t_numbered_clicks_share_the_tier_decision,
               t_show_numbers_trace_names_the_tags,
-              t_wire_flag):
+              t_wire_flag,
+              t_ambiguous_click_numbers_the_candidates,
+              t_ambiguous_click_refuses_past_the_cap,
+              t_fresh_walk_settling_to_one_fires_normally,
+              t_x11_ambiguous_click_keeps_the_refusal,
+              t_dialogue_refusal_keeps_the_chips_up,
+              t_dialogue_without_chips_falls_back_to_the_refusal,
+              t_dialogue_blocklist_candidate_arms,
+              t_spoken_number_answers_the_dialogue,
+              t_dialogue_arm_reaches_the_confirm_panel,
+              t_other_utterance_dismisses_the_dialogue,
+              t_show_numbers_session_never_takes_a_bare_number):
     print(f"--- {_test.__name__}")
     _test()
 

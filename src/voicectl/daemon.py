@@ -80,7 +80,7 @@ import numpy as np  # frame bytes -> DenoiseStage int16 arrays; denoise.py
                     # (imported below) is a numpy module anyway
 
 from . import executors
-from . import activation, atspi, confirm, focusgate, identity, kwinscript
+from . import activation, atspi, confirm, focusgate, hints, identity, kwinscript
 from .capture import Recorder, next_wav, tmpfs_dir
 from .commandgate import UNK, CommandGate
 from .debuglog import DebugLog
@@ -1658,8 +1658,9 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
               "verdict": verdict, "detail": detail}
     # bus_apps: the whole bus as seen, only when nothing matched (VS-49) —
     # conditional like the others, so a matched walk's header stays minimal.
-    for key in ("action", "action_index", "helper_error", "title_refreshed",
-                "bus_apps", "bus_apps_total", "role_read_errors",
+    for key in ("action", "action_index", "helper_error", "chips_error",
+                "title_refreshed", "bus_apps", "bus_apps_total",
+                "role_read_errors",
                 # VS-25.1: the open lane — which count gated Return, whether
                 # the key went, and if not, why.
                 "selection_count", "key", "open_note",
@@ -1697,6 +1698,17 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
     if name:
         fields["file"] = name
     dbg.event("atspi", **fields)
+
+
+def _click_verb(cmap: CommandMap) -> Command | None:
+    """The map's `click` entry (VS-58): the route a spoken number takes when
+    it answers a disambiguation dialogue, so a number answered by voice runs
+    the reviewed row — the same action, the same target, the same tier
+    ladder — and never a hand-built command. None when the map has no click
+    verb, which is also the case that made the dialogue impossible to open."""
+    return next((c for c in cmap.commands
+                 if c.action == "atspi" and c.target == "click"
+                 and c.args), None)
 
 
 def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
@@ -1754,7 +1766,14 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
     the blocklist claims (`executors` raises `atspi.ConfirmRequired` with the
     resolved element), and a dictation paste on an UNKNOWN caret verdict.
     `confirm_gate=None` (what every existing caller passes, and what
-    `[exec] confirm = off` produces) leaves these routes as they were."""
+    `[exec] confirm = off` produces) leaves these routes as they were.
+
+    Disambiguation dialogue (VS-58): after the router has resolved the
+    utterance, a live PICK-mode hint session (executors.hint_session) takes
+    precedence over the dictation route — see the branch below `match_prefixed`
+    for what counts as an answer and what counts as "another utterance". The
+    chips themselves are the prompt, so this lane adds no spoken sentence and
+    never echoes what was said."""
     if dbg is None:
         dbg = DebugLog(enabled=False)
 
@@ -1932,6 +1951,30 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
             prefixed = cmap.match_prefixed(text)
             if prefixed is not None:
                 cmd, arg = prefixed
+        # The disambiguation dialogue (VS-58): while its chips are up the
+        # dialogue owns this utterance. A whole-transcript number word answers
+        # it and is routed as `click <number>` through the map's own click row,
+        # so the tier ladder, the confirmation lane and the reporting stay the
+        # named click's; `click two` already routed that way and is left
+        # alone. Any OTHER utterance takes the chips down first — a number
+        # must never fire an element the screen no longer shows — and then
+        # routes exactly as it did before the dialogue existed. A `show
+        # numbers` session is not a dialogue: there a bare number stays
+        # prose, as it has always been (decision-22). Nothing logged here
+        # carries the words said (AGENTS.md #3): the dismiss names the reason,
+        # the click names the element.
+        session = executors.hint_session()
+        if session is not None and session.mode == executors.PICK_MODE:
+            answered = (cmd is not None and cmd.action == "atspi"
+                        and cmd.target == "click" and arg is not None
+                        and hints.spoken_number(arg) is not None)
+            if not answered:
+                num = hints.spoken_number(normalize(text))
+                verb = _click_verb(cmap) if num is not None else None
+                if verb is None:
+                    executors.dismiss_hint_session("another utterance")
+                else:
+                    cmd, arg = verb, str(num)
         if cmd is None:
             # One overview probe per dictation (the console decline above
             # reuses its outcome); it and the focused window class land in

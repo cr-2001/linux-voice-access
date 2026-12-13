@@ -1447,7 +1447,10 @@ class FakeHub:
         # name -> (name, role) override for the VS-68 revalidation read
         self.states: dict[str, tuple[str, str] | None] = {}
 
-    def interactive(self, app_name, trace=None, active_title=None):
+    def interactive(self, app_name, trace=None, active_title=None,
+                    frames=None, with_rect=False):
+        # frames/with_rect are the VS-8 hint-lane asks (and the VS-58
+        # dialogue's re-walk); this seam answers the same nodes either way.
         self.walked.append(app_name)
         self.titles.append(active_title)
         if trace is not None:      # the real hub fills this; the seam fills
