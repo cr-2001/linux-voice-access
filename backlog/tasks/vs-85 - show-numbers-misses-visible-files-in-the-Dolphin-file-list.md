@@ -1,12 +1,13 @@
 ---
 id: VS-85
 title: show numbers misses visible files in the Dolphin file list
-status: To Do
+status: Blocked
 assignee: []
 created_date: '2026-12-12T22:22:00Z'
-updated_date: '2026-12-13T08:20:00Z'
+updated_date: '2026-12-13T22:02:00Z'
 labels:
   - bug
+  - cannot-repro
 milestone: m-5
 dependencies: []
 priority: medium
@@ -58,4 +59,6 @@ CAUSE (host session, ArtifactScout, numbers on every claim): the shown window 'B
 FIX #1 IMPLEMENTED 2026-12-13 (owner-approved 'I'd rather have nothing'): multi-window app with no active/focused state and a caption naming none of the windows is now REFUSED (reason 'no-window-match', nothing walked, dedicated sentence on click/list/focus/show numbers, trace NONE + detail 'no window match'; VS-58 dialogue falls back to the ambiguity refusal if windows vanish between walks; single-window no-state apps and state/title picking unchanged). Units: 4 contract checks updated, new t_no_window_match; suite 29/29. DESIGN.md changelog entry added. Host census probe committed to bench/probe_bus_census.py (from the guest-tested vs85_busdump.py): the owner runs it while the bug is live - PYTHONPATH=<repo>/src python3 bench/probe_bus_census.py | tee /tmp/vs85-bus-$(date +%H%M%S).txt, once filtered 'dolphin', and once right after closing/reopening the window; hunt = duplicate dolphin app nodes / name-less frames / missing focused window. Still OPEN on this card: root cause of the bus absence; >64-page tab-gate audit silence; 'Loading canceled' zero-row state.
 
 HOST DATA POINT 2026-12-13 (owner): after a Dolphin restart the VS-58 numbers feature worked correctly again on the host ('now that the numbers are working really well...'). Consistent with the open root-cause suspect — the app node/window being absent from the AT-SPI bus — since restarting re-registers it. The bus census (bench/probe_bus_census.py) is still the ask next time it goes wrong WITHOUT restarting first: the missing-window row would be the smoking gun.
+
+OWNER 2026-12-13: cannot repro anymore ('remember we're having repro issues'). Blocked pending owner repro. Standing ask unchanged: if a live failure returns, run bench/probe_bus_census.py BEFORE restarting Dolphin (missing shown-window row in the census is the smoking gun). Fix #1 (no-window-match refusal) already merged, so the wrong-chip symptom can no longer recur - a future repro is the ROOT CAUSE hunt only. Priority kept Medium.
 <!-- SECTION:NOTES:END -->

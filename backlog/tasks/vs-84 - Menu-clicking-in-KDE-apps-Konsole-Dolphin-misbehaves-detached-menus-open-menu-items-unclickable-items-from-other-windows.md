@@ -3,14 +3,16 @@ id: VS-84
 title: >-
   Menu clicking in KDE apps (Konsole, Dolphin) misbehaves: detached menus, open
   menu items unclickable, items from other windows
-status: To Do
+status: Blocked
 assignee: []
 created_date: '2026-12-12T22:22:00Z'
+updated_date: '2026-12-13T22:02:00Z'
 labels:
   - bug
+  - cannot-repro
 milestone: m-5
 dependencies: []
-priority: high
+priority: low
 type: bug
 ordinal: 308000
 ---
@@ -57,3 +59,9 @@ Related: VS-78 (the gate, closed), VS-41 (GTK3 menu gap, different toolkit), VS-
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OWNER 2026-12-13: no longer reproducible on the host ('actually, I can't even repro VS84 right now'). Blocked pending owner repro; priority dropped High->Low. VM reproduction of the zero-extent popup gate (Konsole 26.04.3, /tmp/qmp_filemenu2.png evidence) predates host KDE updates - re-measure in the guest before any fix work; b15 arm legs stay the standing canary (red = symptom back).
+<!-- SECTION:NOTES:END -->
