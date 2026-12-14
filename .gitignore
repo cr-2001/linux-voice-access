@@ -20,3 +20,4 @@ vm/images/
 vm/keys/
 vm/seed/
 vm/*.log
+bench/eval/wavs/

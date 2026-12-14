@@ -1,0 +1,28 @@
+# bench/eval/main_commands.txt — commands with DEEP coverage (VS-95)
+#
+# Full grammar coverage comes from the one read-through script; these get
+# the extra passes (repeat xN, quiet, whisper/rescue, attack). Owner-edit:
+# one `say` phrase per line, must match grammar/commands.toml exactly.
+# '#' starts a comment.
+page down
+page up
+up
+down
+left
+right
+play
+mute
+volume up
+volume down
+next desktop
+previous desktop
+switch window
+show overview
+maximize
+minimize
+lock
+new tab
+close tab
+close window
+command mode
+dictation mode
