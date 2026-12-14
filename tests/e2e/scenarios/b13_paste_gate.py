@@ -60,7 +60,7 @@ konsole ships allow-listed):
                                                              wayland: probe
                                                              saw buttons
   Cells expected on BOTH stacks unless marked; the per-stack gtk-editable
-  split cites probe rows (bench/results/focus-gate-2026-12-08-*.jsonl).
+  split cites probe rows (tests/bench/results/focus-gate-2026-12-08-*.jsonl).
 
 Every leg tolerates BOTH decision-23 flows (VS-83, both stacks measured):
 an activation-driven verdict can lose decision-18's freshness race (the

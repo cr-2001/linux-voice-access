@@ -514,7 +514,7 @@ def t_real_sherpa_semantics():
     if not real_stack():
         return
     body = wav_body(Path(__file__).resolve().parents[1]
-                    / "tests/fixtures/pagedown/gate_g5.wav")
+                    / "tests/audio/pagedown/gate_g5.wav")
     trail = bytes(int(3.0 * SR) * 2)
 
     def one_pop(end_sil: float) -> tuple[int, int, int]:
@@ -569,7 +569,7 @@ def t_real_sherpa_short_fixture_closes_fast():
     if not real_stack():
         return
     body = wav_body(Path(__file__).resolve().parents[1]
-                    / "tests/fixtures/pagedown/gate_g5.wav")
+                    / "tests/audio/pagedown/gate_g5.wav")
     stream = bytes(int(1.0 * SR) * 2) + body + bytes(int(2.5 * SR) * 2)
     dyn_pops = _real_feed(StreamVad(1.5, dynamic_end_silence=True,
                                     end_silence_short_s=0.5,
@@ -598,7 +598,7 @@ def t_real_sherpa_long_chain_merges():
     emitted ~long after the LAST end, audio a single continuous slice."""
     if not real_stack():
         return
-    root = Path(__file__).resolve().parents[1] / "tests/fixtures/pagedown"
+    root = Path(__file__).resolve().parents[1] / "tests/audio/pagedown"
     u1, g5 = wav_body(root / "guard_u01.wav"), wav_body(root / "gate_g5.wav")
     gap = bytes(int(1.0 * SR) * 2)
     stream = u1 + gap + g5 + bytes(int(2.5 * SR) * 2)
@@ -640,16 +640,16 @@ def t_real_sherpa_chunk_equivalence():
     audio the static window and the dynamic machine must emit the SAME
     chunks — equal count, each pair's [raw_start, raw_end) within 20 ms —
     only the emit moment may move (dynamic short chunks earlier). The audio
-    set: every tests/fixtures/pagedown utterance, the two owner-corpus wavs
+    set: every tests/audio/pagedown utterance, the two owner-corpus wavs
     test_live.py replays (each alone, and the u01+2.0 s gap+u02 chain)."""
     if not real_stack():
         return
     root = Path(__file__).resolve().parents[1]
     streams: list[tuple[str, bytes]] = []
-    fix = root / "tests/fixtures/pagedown"
+    fix = root / "tests/audio/pagedown"
     for wav in sorted(fix.glob("gate_g*.wav")) + sorted(fix.glob("guard_u*.wav")):
         streams.append((wav.name, wav_body(wav)))
-    corpus = root / "bench/corpus"
+    corpus = root / "tests/audio/corpus"
     u1, u2 = wav_body(corpus / "u01.wav"), wav_body(corpus / "u02.wav")
     streams.append(("u01.wav", u1))
     streams.append(("u02.wav", u2))

@@ -1,0 +1,1 @@
+Recompile the kernel module for gfx eleven hundred with the HIP runtime from ROCm.

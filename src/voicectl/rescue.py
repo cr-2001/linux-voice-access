@@ -1,6 +1,6 @@
 """rescue.py — the energy catcher for utterances the VAD never claims (HS-76.18).
 
-Proven on the host (bench/results/vad-preroll-2026-11-24.md, probe
+Proven on the host (tests/bench/results/vad-preroll-2026-11-24.md, probe
 HS-76.7 notes): the silero VAD misses isolated 100-200 ms words ("up")
 entirely — no vad_onset event at any threshold down to 0.1 — while the same
 windows decoded by the vosk restricted-grammar gate hit 11/11. The live VAD

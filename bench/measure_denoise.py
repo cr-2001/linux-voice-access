@@ -2,7 +2,7 @@
 """measure_denoise.py — HS-76.11 audio-cleanup candidate measurement.
 
 Scores the four shortlisted cleanup candidates (research record
-bench/results/audio-cleanup-research-2026-11-24.md) against the raw control on
+tests/bench/results/audio-cleanup-research-2026-11-24.md) against the raw control on
 the three debug captures. Per candidate x session:
 
   (a) full-session replay: cleaned stream -> StreamVad(threshold=0.3) in
@@ -18,7 +18,7 @@ the three debug captures. Per candidate x session:
       residuals are queued, never dropped.
 
 Plus the gate-fixture no-detrim check (AC#4 subset): each of the 12
-tests/fixtures/pagedown/*.wav through each candidate (whole-file offline) and
+tests/audio/pagedown/*.wav through each candidate (whole-file offline) and
 through vosk exactly like tests/test_gate.py.
 
 Run (from the repo root, venv python):
@@ -61,7 +61,7 @@ THRESHOLD = 0.3                 # voicectl.toml:61 vad_threshold
 END_SILENCE = 1.5               # the captures' session_open cfg value
 MIN_SPEECH = 0.25               # StreamVad default (daemon default)
 MODELS = REPO_ROOT / "bench/models"
-FIXTURES = REPO_ROOT / "tests/fixtures/pagedown"
+FIXTURES = REPO_ROOT / "tests/audio/pagedown"
 PHRASE = "page down"
 SESSIONS = ("session-20261124T035131", "session-20261124T035709",
             "session-20261123T233329")
@@ -492,7 +492,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sessions", nargs="*", default=list(SESSIONS),
                     help="session dir names under debug-captures/")
     ap.add_argument("--out", default=str(REPO_ROOT /
-                    "bench/results/audio-cleanup-2026-11-24.json"))
+                    "tests/bench/results/audio-cleanup-2026-11-24.json"))
     ap.add_argument("--skip-gate", action="store_true")
     args = ap.parse_args(argv)
 

@@ -9,7 +9,7 @@ open (this tool reads no nodes from the bus, only frame boxes):
 
     python3 bench/probe_atspi.py --app "firefox|konsole" --dump-nodes /tmp/ov.jsonl
     python3 bench/measure_offview.py --dump /tmp/ov.jsonl --app firefox --app konsole
-    python3 bench/measure_offview.py --dump /tmp/ov.jsonl --all --out bench/results/offview.jsonl
+    python3 bench/measure_offview.py --dump /tmp/ov.jsonl --all --out tests/bench/results/offview.jsonl
 
 WHAT IT ANSWERS — every dumped node line is classified against the rect of
 ITS OWN frame (the "title|states" key, schema in bench/ATSPI-PROBE.md §6):
@@ -38,11 +38,11 @@ RECT COST: every live frame-rect read is timed and summarised (count, total,
 median, max). The per-NODE price is NOT re-measured here — the nodes are
 replayed from the dump, whose walk already paid a rect read per line; the
 dump's line count is printed so a human can divide the probe's walk ms
-(bench/results/atspi.md rows) by it and compare against a rect-less run.
+(tests/bench/results/atspi.md rows) by it and compare against a rect-less run.
 
 --out FILE.jsonl writes one classification line per input line
 ({app,frame,name,role,rect,box,class}) so every ratio is auditable into
-bench/results/. Read-only: like the probe, it never fires an action.
+tests/bench/results/. Read-only: like the probe, it never fires an action.
 """
 import argparse
 import json
@@ -265,7 +265,7 @@ def measure(dump_path, want, out_path, be):
               f"total {sum(reads):.1f} ms, median "
               f"{statistics.median(reads):.2f} ms, max {max(reads):.2f} ms")
     print(f"per-node rect price: not re-measured (nodes replay from the dump) "
-          f"— divide the probe's walk ms (bench/results/atspi.md) by the "
+          f"— divide the probe's walk ms (tests/bench/results/atspi.md) by the "
           f"{len(rows)} dumped lines and compare with a rect-less probe run.")
     if fatal:
         print("ERROR: not ONE node could be judged — every frame rect came "

@@ -4,7 +4,7 @@ B2 daemon code must never touch vosk / faster-whisper / sherpa-onnx APIs; it imp
 voicectl.stt only. Every third-party engine import is lazy (inside load()), so
 `import voicectl.stt` needs nothing beyond the stdlib even without the extras.
 
-Engine set follows bench/results/DECISION.md: parakeet-unified-en is the tier-1 lane,
+Engine set follows tests/bench/results/DECISION.md: parakeet-unified-en is the tier-1 lane,
 whisper the slower equal-accuracy swap (no prompt — glossary lane retired, decision-5),
 vosk the lightweight command-grammar option.
 moonshine and tdt-v3-multilingual were benchmarked and rejected — no profiles for them.
@@ -264,7 +264,7 @@ class Whisper(Engine):
     """faster-whisper large-v3-turbo int8, CPU only (GPU is Strata's). No prompt:
     the glossary `initial_prompt` lane was retired by decision-5 — corpus-level WER
     tied parakeet at 32x the cost, and the prompt can echo back as fake dictation
-    (bench/results/page-down-tuning-2026-11-23.md; openai/whisper#1150)."""
+    (tests/bench/results/page-down-tuning-2026-11-23.md; openai/whisper#1150)."""
     name = "whisper-turbo-int8"
 
     @classmethod

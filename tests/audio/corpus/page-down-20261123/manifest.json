@@ -1,0 +1,132 @@
+{
+  "entries": [
+    {
+      "category": "TRANSCRIPT-INTRUSION",
+      "end_sample": 881056,
+      "expected": "command page down",
+      "file": "pdi_5.wav",
+      "g": 5,
+      "latency_ms": 42,
+      "seconds": 0.786,
+      "start_sample": 868480,
+      "transcript": "D"
+    },
+    {
+      "category": "TRANSCRIPT-INTRUSION",
+      "end_sample": 1267616,
+      "expected": "command page down",
+      "file": "pdi_7.wav",
+      "g": 7,
+      "latency_ms": 42,
+      "seconds": 0.722,
+      "start_sample": 1256064,
+      "transcript": ""
+    },
+    {
+      "category": "TRANSCRIPT-INTRUSION",
+      "end_sample": 1427360,
+      "expected": "command page down",
+      "file": "pdi_8.wav",
+      "g": 8,
+      "latency_ms": 44,
+      "seconds": 0.85,
+      "start_sample": 1413760,
+      "transcript": ""
+    },
+    {
+      "category": "TRANSCRIPT-INTRUSION",
+      "end_sample": 1877920,
+      "expected": "command page down",
+      "file": "pdi_11.wav",
+      "g": 11,
+      "latency_ms": 42,
+      "seconds": 0.754,
+      "start_sample": 1865856,
+      "transcript": "Page tab."
+    },
+    {
+      "category": "TRANSCRIPT-INTRUSION",
+      "end_sample": 2004896,
+      "expected": "command page down",
+      "file": "pdi_12.wav",
+      "g": 12,
+      "latency_ms": 41,
+      "seconds": 0.786,
+      "start_sample": 1992320,
+      "transcript": "Pitched"
+    },
+    {
+      "category": "TRANSCRIPT-INTRUSION",
+      "end_sample": 2320288,
+      "expected": "command page down",
+      "file": "pdi_14.wav",
+      "g": 14,
+      "latency_ms": 46,
+      "seconds": 0.818,
+      "start_sample": 2307200,
+      "transcript": "Yeah."
+    },
+    {
+      "category": "TRANSCRIPT-INTRUSION",
+      "end_sample": 2477984,
+      "expected": "command page down",
+      "file": "pdi_16.wav",
+      "g": 16,
+      "latency_ms": 47,
+      "seconds": 0.882,
+      "start_sample": 2463872,
+      "transcript": "Page d"
+    },
+    {
+      "category": "TRANSCRIPT-INTRUSION",
+      "end_sample": 3428256,
+      "expected": "command page down",
+      "file": "pdi_23.wav",
+      "g": 23,
+      "latency_ms": 43,
+      "seconds": 0.882,
+      "start_sample": 3414144,
+      "transcript": "Page d"
+    },
+    {
+      "category": "TRANSCRIPT-INTRUSION",
+      "end_sample": 3503008,
+      "expected": "command page down",
+      "file": "pdi_24.wav",
+      "g": 24,
+      "latency_ms": 39,
+      "seconds": 0.69,
+      "start_sample": 3491968,
+      "transcript": ""
+    },
+    {
+      "category": "TRANSCRIPT-INTRUSION",
+      "end_sample": 3909536,
+      "expected": "command page down",
+      "file": "pdi_26.wav",
+      "g": 26,
+      "latency_ms": 41,
+      "seconds": 0.786,
+      "start_sample": 3896960,
+      "transcript": "Page"
+    },
+    {
+      "category": "TRANSCRIPT-INTRUSION",
+      "end_sample": 3986336,
+      "expected": "command page down",
+      "file": "pdi_27.wav",
+      "g": 27,
+      "latency_ms": 44,
+      "seconds": 0.85,
+      "start_sample": 3972736,
+      "transcript": "Page tab."
+    }
+  ],
+  "pad_s": 0.35,
+  "passes": [
+    -45.0,
+    -55.0
+  ],
+  "phrase": "page down",
+  "session": "debug-captures/session-20261123T233329"
+}

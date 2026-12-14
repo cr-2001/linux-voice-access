@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """gate_tune.py — knob sweep for the vosk command gate on the noisy ground truth.
 
-The owner ruled (bench/results/page-down-noisy-truth-2026-11-24.json) that ALL
+The owner ruled (tests/bench/results/page-down-noisy-truth-2026-11-24.json) that ALL
 14 segments of debug-captures/session-20261124T035131 are real "page down"
 utterances. Today's gate (continuous ±0.35 s slice, exact normalized match,
 engine default grammar) fires 7/14 raw / 6/14 cleaned there, while staying
@@ -20,7 +20,7 @@ knob space for a config that reaches 14/14 noisy while keeping the quiet set:
                   tolerated; empty decode never matches) /
                   difflib.SequenceMatcher(None, normalized, "page down") >= 0.7
 
-Guards (bench/corpus/u01.wav, u02.wav, whole clip = the clamped ±P slice for
+Guards (tests/audio/corpus/u01.wav, u02.wav, whole clip = the clamped ±P slice for
 any P) are decoded per grammar and evaluated under EACH rule explicitly: a
 config only passes when the guards fire under the rule that config accepts.
 
@@ -29,7 +29,7 @@ resolved by the engine itself); the restricted grammar reuses the SAME loaded
 vosk Model object. The default-grammar decode path is asserted byte-for-byte
 equivalent to CommandGate's engine.transcribe((sr, samples)) on sample windows.
 
-Output: bench/results/gate-tune-2026-11-24.md (full matrix + recommendation +
+Output: tests/bench/results/gate-tune-2026-11-24.md (full matrix + recommendation +
 failing-window forensics). Reads only; writes only that one report.
 
 Run:  cd /project/voicectl && .venv/bin/python bench/gate_tune.py
@@ -53,15 +53,15 @@ SR = 16000
 TARGET_NORM = normalize("page down")
 TARGET_WORDS = TARGET_NORM.split()
 CAPTURES = REPO_ROOT / "debug-captures"
-CLEANUP_JSON = REPO_ROOT / "bench" / "results" / "audio-cleanup-2026-11-24.json"
-NOISY_TRUTH = REPO_ROOT / "bench" / "results" / "page-down-noisy-truth-2026-11-24.json"
-QUIET_MANIFEST = REPO_ROOT / "bench" / "corpus" / "page-down-20261123" / "manifest.json"
-QUIET_FIXTURES = REPO_ROOT / "tests" / "fixtures" / "pagedown"
-NOISY_FIXTURES = {"raw": REPO_ROOT / "tests" / "fixtures" / "pagedown-noisy-raw",
-                  "dspfloor": REPO_ROOT / "tests" / "fixtures" / "pagedown-noisy-dspfloor"}
-GUARD_WAVS = [REPO_ROOT / "bench" / "corpus" / "u01.wav",
-              REPO_ROOT / "bench" / "corpus" / "u02.wav"]
-OUT_MD = REPO_ROOT / "bench" / "results" / "gate-tune-2026-11-24.md"
+CLEANUP_JSON = REPO_ROOT / "tests" / "bench" / "results" / "audio-cleanup-2026-11-24.json"
+NOISY_TRUTH = REPO_ROOT / "tests" / "bench" / "results" / "page-down-noisy-truth-2026-11-24.json"
+QUIET_MANIFEST = REPO_ROOT / "tests" / "audio" / "corpus" / "page-down-20261123" / "manifest.json"
+QUIET_FIXTURES = REPO_ROOT / "tests" / "audio" / "pagedown"
+NOISY_FIXTURES = {"raw": REPO_ROOT / "tests" / "audio" / "pagedown-noisy-raw",
+                  "dspfloor": REPO_ROOT / "tests" / "audio" / "pagedown-noisy-dspfloor"}
+GUARD_WAVS = [REPO_ROOT / "tests" / "audio" / "corpus" / "u01.wav",
+              REPO_ROOT / "tests" / "audio" / "corpus" / "u02.wav"]
+OUT_MD = REPO_ROOT / "tests" / "bench" / "results" / "gate-tune-2026-11-24.md"
 
 NOISY_SESSION = "session-20261124T035131"
 QUIET_SESSION = "session-20261123T233329"
@@ -245,7 +245,7 @@ def main() -> int:
     a("# Gate tuning — noisy 'page down' ground truth (2026-11-24)")
     a("")
     a("Knob sweep for the vosk command gate. Target: 14/14 on the owner-confirmed")
-    a(f"noisy session {NOISY_SESSION} (bench/results/page-down-noisy-truth-2026-11-24.json),")
+    a(f"noisy session {NOISY_SESSION} (tests/bench/results/page-down-noisy-truth-2026-11-24.json),")
     a(f"while keeping the quiet fixtures ({QUIET_SESSION} gates) at 10/10 hits and 0/2 guard fires.")
     a("")
     a("## Method")

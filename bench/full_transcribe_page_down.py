@@ -843,7 +843,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[match] counted {len(occs)} phrase occurrence(s); held out {len(merged)} "
           f"repeat(s) and {len(over_long)} over-long phrase(s)", file=sys.stderr, flush=True)
 
-    results = REPO_ROOT / "bench" / "results"
+    results = REPO_ROOT / "tests" / "bench" / "results"
     results.mkdir(parents=True, exist_ok=True)
     stem = f"page-down-full-transcribe-{DATE}"
     counts = write_outputs(args.capture_dir, capture_desc, live_threads, counted_pass,

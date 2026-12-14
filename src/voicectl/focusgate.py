@@ -163,7 +163,7 @@ def verdict_from(role: str, states: list[int],
     name the same widget class four ways — 'text' (Qt), 'entry' (Gecko),
     'text box' (GTK), 'combo box' (Firefox URL bar) — so a role-name
     allowlist refused fields that every editable signal proved editable
-    (bench/results/focus-gate-2026-12-08.md). The role refusals that stay
+    (tests/bench/results/focus-gate-2026-12-08.md). The role refusals that stay
     BEFORE the evidence check: 'password text' (no-credential-entry
     invariant) and 'terminal' (pending the owner's ruling; force-allowable
     per app through [exec] paste_gate_allow). Everything else refuses; the

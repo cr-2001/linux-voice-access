@@ -108,7 +108,7 @@ _INERT_ACTIONS = frozenset({"clickancestor"})
 
 # Verb preference for choosing WHICH exposed action to fire, case-"insensitive.
 # Qt hands out Press/ShowMenu/Toggle/SetFocus, GTK "click", Gecko
-# press/jump/select/clickAncestor/switch (bench/results/atspi.md:38-40), so
+# press/jump/select/clickAncestor/switch (tests/bench/results/atspi.md:38-40), so
 # the order is toolkit-tolerant: press before click, jump/select (a real
 # activation in Gecko) ahead of toggle, showmenu late because it opens a
 # menu instead of following the target, open last.
@@ -116,7 +116,7 @@ ACTION_PREFERENCE = ("press", "click", "jump", "select", "toggle", "check",
                      "showmenu", "open")
 
 # One utterance's tree walk. The probe walked 3000 nodes in 0.8 s
-# (bench/results/atspi.md), so 1500 nodes inside 1.5 s stays well under the
+# (tests/bench/results/atspi.md), so 1500 nodes inside 1.5 s stays well under the
 # per-utterance budget of the worker thread while covering a konsole (645)
 # or a dolphin (up to 3000, truncated) window.
 WALK_CAP = 1500
@@ -128,7 +128,7 @@ WALK_BUDGET_S = 1.5
 # (debug-captures/session-20261127T170359): a Firefox walk used its whole
 # 1500-node budget in 255-300 ms, came back truncated, and every one of its
 # 577 elements was web content — no chrome at all. The probe's matrix
-# (bench/results/atspi-2026-11-27-part2.txt) walked 3000 nodes in 517 ms, so
+# (tests/bench/results/atspi-2026-11-27-part2.txt) walked 3000 nodes in 517 ms, so
 # 6000 nodes costs about 1.0-1.2 s: enough for the whole chrome branch plus the
 # article's top, inside a 3.0 s ceiling that still leaves room for a slow bus.
 _CAP_DOCUMENT = 6000
@@ -154,7 +154,7 @@ DOCUMENT_ROLE = "document"
 _TRACE_DOCS = 4
 
 # Chromium's tree is built on demand: any GetAttributes call wakes it and it
-# needs ~0.5 s to fill in (bench/results/atspi.md:30-33). Poke + wait + one
+# needs ~0.5 s to fill in (tests/bench/results/atspi.md:30-33). Poke + wait + one
 # re-walk, never a loop.
 THIN_TREE_NODES = 2
 WAKE_POKE_S = 1.0
@@ -181,7 +181,7 @@ ACTIVE_STATES = frozenset({"active", "focused"})
 # The states that say "this node is on the screen right now" — the visibility
 # gate's only sufficient pair. A hidden browser tab's document and a closed
 # menu both report neither (the two-window Firefox dump in
-# bench/results/firefox-full.jsonl holds 14 leaked documents and 417
+# tests/bench/results/firefox-full.jsonl holds 14 leaked documents and 417
 # closed-menu rows among 4293 interactive ones).
 SHOWN_STATES = frozenset({"showing", "visible"})
 #: the menu container itself: `menu bar` and `menu item` are NOT gated — the
@@ -281,7 +281,7 @@ def enable_accessibility(runner=subprocess.run) -> None:
 
 
 # Built-in name aliases: what people call a widget vs the names toolkits
-# actually expose (bench/results/atspi-2026-11-27.json vocab). A config
+# actually expose (tests/bench/results/atspi-2026-11-27.json vocab). A config
 # [atspi].aliases table merges over these.
 BUILTIN_ALIASES: Mapping[str, tuple[str, ...]] = {
     "address bar": ("url bar", "search and address bar", "location entry",
@@ -1444,7 +1444,7 @@ def _box_verdict(rect: tuple | None, box: tuple) -> str:
 def _window_box(be, window) -> tuple | None:
     """The walked window's own component rect — the box the VS-66 gate
     judges against, read ONCE per window per walk call (the frame-box read
-    measures 0.32 ms median, bench/results/offview-2026-11-29.md; per-node
+    measures 0.32 ms median, tests/bench/results/offview-2026-11-29.md; per-node
     reads would price the whole walk out). None — axis OFF for this window,
     walk it unchanged — when the accessor is absent, the read raises, it
     answers None, or the answer has zero area: there is no visible window to
@@ -2388,7 +2388,7 @@ class AtspiHub:
                 picked_frame = picked_frame or frame
                 if walked <= THIN_TREE_NODES:
                     # Chromium/Electron: the tree exists but is empty until
-                    # poked (bench/results/atspi.md:30-33). Once, never twice.
+                    # poked (tests/bench/results/atspi.md:30-33). Once, never twice.
                     # The re-walk gets a FRESH budget: the wait is already
                     # ~1 s, and a poke whose re-walk is starved by the
                     # deadline it did not spend would be a poke for nothing.
@@ -2664,7 +2664,7 @@ class AtspiHub:
                 docs.append(_document_info(be, n, role))
             # VS-47 visibility gate: what the speaker cannot see is never
             # interactable, and a browser tree is mostly what they cannot see
-            # (bench/results/firefox-full.jsonl: 14 hidden-tab documents and
+            # (tests/bench/results/firefox-full.jsonl: 14 hidden-tab documents and
             # 417 closed-menu rows of 4293). Two junk masses, two rules: a
             # document that is not on screen is not descended into at all, and
             # a menu that is not showing keeps its own node (to open it) but
@@ -2736,7 +2736,7 @@ class AtspiHub:
                 # VS-66 box gate, CLICKABLES ONLY: a node whose rect lies
                 # FULLY outside the walked window's own box (edge-tangent
                 # counts as outside) is what the speaker cannot see
-                # (bench/results/offview-2026-11-29: 94.5% of a Firefox
+                # (tests/bench/results/offview-2026-11-29: 94.5% of a Firefox
                 # article pool sits below the fold) — it leaves the pool,
                 # counted on its own axis. A SEPARATE axis from VS-47:
                 # what that gate already pruned is not re-judged here (a

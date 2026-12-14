@@ -1,0 +1,1351 @@
+{
+  "capture": "debug-captures/session-20261123T233329",
+  "counts": {
+    "covered_windows": 1,
+    "grid_missed_utterances": 4,
+    "missed_windows": 3,
+    "segments": 29,
+    "segments_empty_transcript": 3,
+    "segments_is_command": 18,
+    "windows": 4
+  },
+  "coverage_loss_replay_recommended": {
+    "g0": [
+      {
+        "kind": "end_silence",
+        "raw_start_s": 1.374
+      },
+      {
+        "kind": "flush",
+        "raw_start_s": 1.374
+      }
+    ],
+    "g1": [
+      {
+        "kind": "flush",
+        "raw_start_s": 12.192
+      }
+    ],
+    "g10": [
+      {
+        "kind": "flush",
+        "raw_start_s": 111.52
+      }
+    ],
+    "g11": [
+      {
+        "kind": "flush",
+        "raw_start_s": 116.608
+      }
+    ],
+    "g12": [
+      {
+        "kind": "flush",
+        "raw_start_s": 124.48
+      }
+    ],
+    "g13": [
+      {
+        "kind": "flush",
+        "raw_start_s": 128.832
+      }
+    ],
+    "g14": [
+      {
+        "kind": "flush",
+        "raw_start_s": 144.16
+      }
+    ],
+    "g15": [
+      {
+        "kind": "flush",
+        "raw_start_s": 149.184
+      }
+    ],
+    "g16": [
+      {
+        "kind": "end_silence",
+        "raw_start_s": 154.016
+      },
+      {
+        "kind": "flush",
+        "raw_start_s": 154.016
+      }
+    ],
+    "g17": [
+      {
+        "kind": "end_silence",
+        "raw_start_s": 168.576
+      }
+    ],
+    "g18": [
+      {
+        "kind": "flush",
+        "raw_start_s": 173.568
+      }
+    ],
+    "g19": [
+      {
+        "kind": "flush",
+        "raw_start_s": 177.408
+      }
+    ],
+    "g2": [
+      {
+        "kind": "flush",
+        "raw_start_s": 25.024
+      }
+    ],
+    "g20": [
+      {
+        "kind": "flush",
+        "raw_start_s": 188.64
+      }
+    ],
+    "g21": [
+      {
+        "kind": "flush",
+        "raw_start_s": 192.032
+      }
+    ],
+    "g22": [
+      {
+        "kind": "flush",
+        "raw_start_s": 199.52
+      }
+    ],
+    "g23": [
+      {
+        "kind": "end_silence",
+        "raw_start_s": 213.44
+      },
+      {
+        "kind": "flush",
+        "raw_start_s": 213.44
+      }
+    ],
+    "g24": [
+      {
+        "kind": "flush",
+        "raw_start_s": 218.112
+      }
+    ],
+    "g25": [
+      {
+        "kind": "flush",
+        "raw_start_s": 223.072
+      }
+    ],
+    "g26": [
+      {
+        "kind": "flush",
+        "raw_start_s": 243.552
+      }
+    ],
+    "g27": [
+      {
+        "kind": "flush",
+        "raw_start_s": 248.416
+      }
+    ],
+    "g28": [
+      {
+        "kind": "flush",
+        "raw_start_s": 252.544
+      }
+    ],
+    "g3": [
+      {
+        "kind": "flush",
+        "raw_start_s": 36.0
+      }
+    ],
+    "g4": [
+      {
+        "kind": "flush",
+        "raw_start_s": 45.856
+      }
+    ],
+    "g5": [
+      {
+        "kind": "flush",
+        "raw_start_s": 54.24
+      }
+    ],
+    "g6": [
+      {
+        "kind": "flush",
+        "raw_start_s": 66.752
+      }
+    ],
+    "g7": [
+      {
+        "kind": "flush",
+        "raw_start_s": 78.336
+      }
+    ],
+    "g8": [
+      {
+        "kind": "flush",
+        "raw_start_s": 88.32
+      }
+    ],
+    "g9": [
+      {
+        "kind": "end_silence",
+        "raw_start_s": 94.4
+      },
+      {
+        "kind": "flush",
+        "raw_start_s": 94.4
+      }
+    ]
+  },
+  "default_combo": "t0.5/m0.25/e1.5",
+  "detector": {
+    "cover_back_s": 0.25,
+    "cover_fwd_s": 0.5,
+    "margin_db": 6.0,
+    "merge_gap_s": 0.15,
+    "sustain_s": 0.12
+  },
+  "envelope": {
+    "floor_median_dbfs": -30.4,
+    "p5_dbfs": -35.74,
+    "p95_dbfs": -26.6,
+    "window_s": 0.02,
+    "windows": 13002
+  },
+  "false_triggers_full_session": {
+    "t0.3/m0.1/e1": {
+      "noise_pops": 0,
+      "unaligned_total": 4,
+      "utterance_pops": 4
+    },
+    "t0.3/m0.1/e1.5": {
+      "noise_pops": 0,
+      "unaligned_total": 4,
+      "utterance_pops": 4
+    },
+    "t0.3/m0.25/e1": {
+      "noise_pops": 0,
+      "unaligned_total": 4,
+      "utterance_pops": 4
+    },
+    "t0.3/m0.25/e1.5": {
+      "noise_pops": 0,
+      "unaligned_total": 4,
+      "utterance_pops": 4
+    },
+    "t0.5/m0.1/e1": {
+      "noise_pops": 0,
+      "unaligned_total": 3,
+      "utterance_pops": 3
+    },
+    "t0.5/m0.1/e1.5": {
+      "noise_pops": 0,
+      "unaligned_total": 3,
+      "utterance_pops": 3
+    },
+    "t0.5/m0.25/e1": {
+      "noise_pops": 0,
+      "unaligned_total": 0,
+      "utterance_pops": 0
+    },
+    "t0.5/m0.25/e1.5": {
+      "noise_pops": 0,
+      "unaligned_total": 0,
+      "utterance_pops": 0
+    }
+  },
+  "false_triggers_on_primary_windows": {
+    "t0.3/m0.1/e1": 1,
+    "t0.3/m0.1/e1.5": 1,
+    "t0.3/m0.25/e1": 1,
+    "t0.3/m0.25/e1.5": 1,
+    "t0.5/m0.1/e1": 1,
+    "t0.5/m0.1/e1.5": 1,
+    "t0.5/m0.25/e1": 1,
+    "t0.5/m0.25/e1.5": 1
+  },
+  "full_session": {
+    "t0.3/m0.1/e1": {
+      "end_silence": 1.0,
+      "min_speech": 0.1,
+      "pops_total": 33,
+      "segments_covered": 29,
+      "segments_missed_by_detector": [],
+      "threshold": 0.3,
+      "unaligned_noise_pops": 0,
+      "unaligned_pops": [
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "yeah",
+          "raw_end": 507264,
+          "raw_end_s": 31.704,
+          "raw_start": 499008,
+          "raw_start_s": 31.188,
+          "transcript": "Yeah."
+        },
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "",
+          "raw_end": 994176,
+          "raw_end_s": 62.136,
+          "raw_start": 984896,
+          "raw_start_s": 61.556,
+          "transcript": ""
+        },
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "",
+          "raw_end": 1349504,
+          "raw_end_s": 84.344,
+          "raw_start": 1340736,
+          "raw_start_s": 83.796,
+          "transcript": ""
+        },
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "",
+          "raw_end": 2632064,
+          "raw_end_s": 164.504,
+          "raw_start": 2622784,
+          "raw_start_s": 163.924,
+          "transcript": ""
+        }
+      ],
+      "unaligned_utterance_pops": 4
+    },
+    "t0.3/m0.1/e1.5": {
+      "end_silence": 1.5,
+      "min_speech": 0.1,
+      "pops_total": 33,
+      "segments_covered": 29,
+      "segments_missed_by_detector": [],
+      "threshold": 0.3,
+      "unaligned_noise_pops": 0,
+      "unaligned_pops": [
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "",
+          "raw_end": 506944,
+          "raw_end_s": 31.684,
+          "raw_start": 499008,
+          "raw_start_s": 31.188,
+          "transcript": ""
+        },
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "age down",
+          "raw_end": 993856,
+          "raw_end_s": 62.116,
+          "raw_start": 984896,
+          "raw_start_s": 61.556,
+          "transcript": "Age down."
+        },
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "",
+          "raw_end": 1349184,
+          "raw_end_s": 84.324,
+          "raw_start": 1340736,
+          "raw_start_s": 83.796,
+          "transcript": ""
+        },
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "",
+          "raw_end": 2631744,
+          "raw_end_s": 164.484,
+          "raw_start": 2622784,
+          "raw_start_s": 163.924,
+          "transcript": ""
+        }
+      ],
+      "unaligned_utterance_pops": 4
+    },
+    "t0.3/m0.25/e1": {
+      "end_silence": 1.0,
+      "min_speech": 0.25,
+      "pops_total": 33,
+      "segments_covered": 29,
+      "segments_missed_by_detector": [],
+      "threshold": 0.3,
+      "unaligned_noise_pops": 0,
+      "unaligned_pops": [
+        {
+          "g": null,
+          "is_page_down": true,
+          "kind": "end_silence",
+          "normalized": "page down",
+          "raw_end": 507264,
+          "raw_end_s": 31.704,
+          "raw_start": 498656,
+          "raw_start_s": 31.166,
+          "transcript": "Page down."
+        },
+        {
+          "g": null,
+          "is_page_down": true,
+          "kind": "end_silence",
+          "normalized": "page down",
+          "raw_end": 994176,
+          "raw_end_s": 62.136,
+          "raw_start": 984544,
+          "raw_start_s": 61.534,
+          "transcript": "Page down."
+        },
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "d",
+          "raw_end": 1349504,
+          "raw_end_s": 84.344,
+          "raw_start": 1340384,
+          "raw_start_s": 83.774,
+          "transcript": "D"
+        },
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "yeah",
+          "raw_end": 2632064,
+          "raw_end_s": 164.504,
+          "raw_start": 2622432,
+          "raw_start_s": 163.902,
+          "transcript": "Yeah."
+        }
+      ],
+      "unaligned_utterance_pops": 4
+    },
+    "t0.3/m0.25/e1.5": {
+      "end_silence": 1.5,
+      "min_speech": 0.25,
+      "pops_total": 33,
+      "segments_covered": 29,
+      "segments_missed_by_detector": [],
+      "threshold": 0.3,
+      "unaligned_noise_pops": 0,
+      "unaligned_pops": [
+        {
+          "g": null,
+          "is_page_down": true,
+          "kind": "end_silence",
+          "normalized": "page down",
+          "raw_end": 506944,
+          "raw_end_s": 31.684,
+          "raw_start": 498656,
+          "raw_start_s": 31.166,
+          "transcript": "Page down."
+        },
+        {
+          "g": null,
+          "is_page_down": true,
+          "kind": "end_silence",
+          "normalized": "page down",
+          "raw_end": 993856,
+          "raw_end_s": 62.116,
+          "raw_start": 984544,
+          "raw_start_s": 61.534,
+          "transcript": "Page down"
+        },
+        {
+          "g": null,
+          "is_page_down": true,
+          "kind": "end_silence",
+          "normalized": "page down",
+          "raw_end": 1349184,
+          "raw_end_s": 84.324,
+          "raw_start": 1340384,
+          "raw_start_s": 83.774,
+          "transcript": "Page down."
+        },
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "",
+          "raw_end": 2631744,
+          "raw_end_s": 164.484,
+          "raw_start": 2622432,
+          "raw_start_s": 163.902,
+          "transcript": ""
+        }
+      ],
+      "unaligned_utterance_pops": 4
+    },
+    "t0.5/m0.1/e1": {
+      "end_silence": 1.0,
+      "min_speech": 0.1,
+      "pops_total": 32,
+      "segments_covered": 29,
+      "segments_missed_by_detector": [],
+      "threshold": 0.5,
+      "unaligned_noise_pops": 0,
+      "unaligned_pops": [
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "yeah",
+          "raw_end": 506752,
+          "raw_end_s": 31.672,
+          "raw_start": 502080,
+          "raw_start_s": 31.38,
+          "transcript": "Yeah."
+        },
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "down",
+          "raw_end": 993664,
+          "raw_end_s": 62.104,
+          "raw_start": 988480,
+          "raw_start_s": 61.78,
+          "transcript": "down."
+        },
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "down",
+          "raw_end": 1346944,
+          "raw_end_s": 84.184,
+          "raw_start": 1341248,
+          "raw_start_s": 83.828,
+          "transcript": "down."
+        }
+      ],
+      "unaligned_utterance_pops": 3
+    },
+    "t0.5/m0.1/e1.5": {
+      "end_silence": 1.5,
+      "min_speech": 0.1,
+      "pops_total": 32,
+      "segments_covered": 29,
+      "segments_missed_by_detector": [],
+      "threshold": 0.5,
+      "unaligned_noise_pops": 0,
+      "unaligned_pops": [
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "yeah",
+          "raw_end": 506432,
+          "raw_end_s": 31.652,
+          "raw_start": 502080,
+          "raw_start_s": 31.38,
+          "transcript": "Yeah."
+        },
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "down",
+          "raw_end": 993344,
+          "raw_end_s": 62.084,
+          "raw_start": 988480,
+          "raw_start_s": 61.78,
+          "transcript": "down."
+        },
+        {
+          "g": null,
+          "is_page_down": false,
+          "kind": "end_silence",
+          "normalized": "",
+          "raw_end": 1346624,
+          "raw_end_s": 84.164,
+          "raw_start": 1341248,
+          "raw_start_s": 83.828,
+          "transcript": ""
+        }
+      ],
+      "unaligned_utterance_pops": 3
+    },
+    "t0.5/m0.25/e1": {
+      "end_silence": 1.0,
+      "min_speech": 0.25,
+      "pops_total": 29,
+      "segments_covered": 29,
+      "segments_missed_by_detector": [],
+      "threshold": 0.5,
+      "unaligned_noise_pops": 0,
+      "unaligned_pops": [],
+      "unaligned_utterance_pops": 0
+    },
+    "t0.5/m0.25/e1.5": {
+      "end_silence": 1.5,
+      "min_speech": 0.25,
+      "pops_total": 29,
+      "segments_covered": 29,
+      "segments_missed_by_detector": [],
+      "threshold": 0.5,
+      "unaligned_noise_pops": 0,
+      "unaligned_pops": [],
+      "unaligned_utterance_pops": 0
+    }
+  },
+  "grid_missed_utterances": [
+    {
+      "context_transcript": "Page down.",
+      "dur_s": 0.538,
+      "end_s": 31.704,
+      "end_sample": 507264,
+      "normalized": "page down",
+      "pops": {
+        "t0.3/m0.1/e1": {
+          "is_page_down": false,
+          "transcript": "Yeah."
+        },
+        "t0.3/m0.1/e1.5": {
+          "is_page_down": false,
+          "transcript": ""
+        },
+        "t0.3/m0.25/e1": {
+          "is_page_down": true,
+          "transcript": "Page down."
+        },
+        "t0.3/m0.25/e1.5": {
+          "is_page_down": true,
+          "transcript": "Page down."
+        },
+        "t0.5/m0.1/e1": {
+          "is_page_down": false,
+          "transcript": "Yeah."
+        },
+        "t0.5/m0.1/e1.5": {
+          "is_page_down": false,
+          "transcript": "Yeah."
+        }
+      },
+      "repro_default": [],
+      "repro_window_replay": [
+        {
+          "is_page_down": true,
+          "kind": "flush",
+          "normalized": "page down",
+          "raw_end_s": 33.154,
+          "raw_start_s": 31.008,
+          "transcript": "Page down."
+        }
+      ],
+      "slice": "bench/corpus/page-down-missed/pmd_498656.wav",
+      "slice_sha256": "38812ddf5add52588b76fab6a192816ec9f142ecb968a418a5fe9216dc21a9c3",
+      "start_s": 31.166,
+      "start_sample": 498656,
+      "transcript": "Page down."
+    },
+    {
+      "context_transcript": "Page down.",
+      "dur_s": 0.602,
+      "end_s": 62.136,
+      "end_sample": 994176,
+      "normalized": "page down",
+      "pops": {
+        "t0.3/m0.1/e1": {
+          "is_page_down": false,
+          "transcript": ""
+        },
+        "t0.3/m0.1/e1.5": {
+          "is_page_down": false,
+          "transcript": "Age down."
+        },
+        "t0.3/m0.25/e1": {
+          "is_page_down": true,
+          "transcript": "Page down."
+        },
+        "t0.3/m0.25/e1.5": {
+          "is_page_down": true,
+          "transcript": "Page down"
+        },
+        "t0.5/m0.1/e1": {
+          "is_page_down": false,
+          "transcript": "down."
+        },
+        "t0.5/m0.1/e1.5": {
+          "is_page_down": false,
+          "transcript": "down."
+        }
+      },
+      "repro_default": [],
+      "repro_window_replay": [
+        {
+          "is_page_down": true,
+          "kind": "flush",
+          "normalized": "page down",
+          "raw_end_s": 63.586,
+          "raw_start_s": 61.344,
+          "transcript": "Page down."
+        }
+      ],
+      "slice": "bench/corpus/page-down-missed/pmd_984544.wav",
+      "slice_sha256": "d09577481540a3727c411ae01603622e62aa8e66005a5df4633763cec7dd1532",
+      "start_s": 61.534,
+      "start_sample": 984544,
+      "transcript": "Page down"
+    },
+    {
+      "context_transcript": "Page down",
+      "dur_s": 0.57,
+      "end_s": 84.344,
+      "end_sample": 1349504,
+      "normalized": "page down",
+      "pops": {
+        "t0.3/m0.1/e1": {
+          "is_page_down": false,
+          "transcript": ""
+        },
+        "t0.3/m0.1/e1.5": {
+          "is_page_down": false,
+          "transcript": ""
+        },
+        "t0.3/m0.25/e1": {
+          "is_page_down": false,
+          "transcript": "D"
+        },
+        "t0.3/m0.25/e1.5": {
+          "is_page_down": true,
+          "transcript": "Page down."
+        },
+        "t0.5/m0.1/e1": {
+          "is_page_down": false,
+          "transcript": "down."
+        },
+        "t0.5/m0.1/e1.5": {
+          "is_page_down": false,
+          "transcript": ""
+        }
+      },
+      "repro_default": [],
+      "repro_window_replay": [
+        {
+          "is_page_down": true,
+          "kind": "flush",
+          "normalized": "page down",
+          "raw_end_s": 85.794,
+          "raw_start_s": 83.584,
+          "transcript": "Page down."
+        }
+      ],
+      "slice": "bench/corpus/page-down-missed/pmd_1340384.wav",
+      "slice_sha256": "ff1d33aa6240cd3c4cdd6ddaae1c7ed4a253ddfd748c03807404f9aab8db8b42",
+      "start_s": 83.774,
+      "start_sample": 1340384,
+      "transcript": "Page down."
+    },
+    {
+      "context_transcript": "Page down",
+      "dur_s": 0.602,
+      "end_s": 164.504,
+      "end_sample": 2632064,
+      "normalized": "page down",
+      "pops": {
+        "t0.3/m0.1/e1": {
+          "is_page_down": false,
+          "transcript": ""
+        },
+        "t0.3/m0.1/e1.5": {
+          "is_page_down": false,
+          "transcript": ""
+        },
+        "t0.3/m0.25/e1": {
+          "is_page_down": false,
+          "transcript": "Yeah."
+        },
+        "t0.3/m0.25/e1.5": {
+          "is_page_down": false,
+          "transcript": ""
+        }
+      },
+      "repro_default": [],
+      "repro_window_replay": [
+        {
+          "is_page_down": true,
+          "kind": "flush",
+          "normalized": "page down",
+          "raw_end_s": 165.954,
+          "raw_start_s": 163.712,
+          "transcript": "Page down"
+        }
+      ],
+      "slice": "bench/corpus/page-down-missed/pmd_2622432.wav",
+      "slice_sha256": "13225e5c44fba08bd93b530f402bb022a0c12f2f5ccf3aaf53fc53c762e9eba1",
+      "start_s": 163.902,
+      "start_sample": 2622432,
+      "transcript": "Page down"
+    }
+  ],
+  "margin_sweep": [
+    {
+      "covered_windows": 21,
+      "margin_db": 2.0,
+      "missed_windows": 173,
+      "onsets_in_windows": 29,
+      "windows": 194
+    },
+    {
+      "covered_windows": 27,
+      "margin_db": 2.5,
+      "missed_windows": 154,
+      "onsets_in_windows": 29,
+      "windows": 181
+    },
+    {
+      "covered_windows": 30,
+      "margin_db": 3.0,
+      "missed_windows": 114,
+      "onsets_in_windows": 28,
+      "windows": 144
+    },
+    {
+      "covered_windows": 24,
+      "margin_db": 3.5,
+      "missed_windows": 86,
+      "onsets_in_windows": 24,
+      "windows": 110
+    },
+    {
+      "covered_windows": 18,
+      "margin_db": 4.0,
+      "missed_windows": 43,
+      "onsets_in_windows": 18,
+      "windows": 61
+    },
+    {
+      "covered_windows": 12,
+      "margin_db": 4.5,
+      "missed_windows": 22,
+      "onsets_in_windows": 12,
+      "windows": 34
+    },
+    {
+      "covered_windows": 5,
+      "margin_db": 5.0,
+      "missed_windows": 10,
+      "onsets_in_windows": 5,
+      "windows": 15
+    },
+    {
+      "covered_windows": 1,
+      "margin_db": 6.0,
+      "missed_windows": 3,
+      "onsets_in_windows": 1,
+      "windows": 4
+    }
+  ],
+  "phrase": "page down",
+  "recommended_combo": "t0.3/m0.25/e1.5",
+  "replay": {
+    "frame_s": 0.16,
+    "live_defaults": {
+      "end_silence_s": 1.5,
+      "min_speech_duration": 0.25,
+      "threshold": 0.5
+    },
+    "pad_s": 1.5
+  },
+  "segments": [
+    {
+      "emitted": true,
+      "g": "g0",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 37280,
+      "onset_s": 1.374,
+      "onset_sample": 21984,
+      "route": "command",
+      "text": "Page down",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g1",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 210336,
+      "onset_s": 12.222,
+      "onset_sample": 195552,
+      "route": "command",
+      "text": "Page down.",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g2",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 415136,
+      "onset_s": 25.214,
+      "onset_sample": 403424,
+      "route": "command",
+      "text": "Page down",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g3",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 589728,
+      "onset_s": 36.158,
+      "onset_sample": 578528,
+      "route": "command",
+      "text": "Page down.",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g4",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 747936,
+      "onset_s": 45.95,
+      "onset_sample": 735200,
+      "route": "command",
+      "text": "Page down",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g5",
+      "is_command": false,
+      "normalized": "d",
+      "offset_sample": 881056,
+      "onset_s": 54.43,
+      "onset_sample": 870880,
+      "route": "paste",
+      "text": "D",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g6",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 1081760,
+      "onset_s": 66.942,
+      "onset_sample": 1071072,
+      "route": "command",
+      "text": "page down.",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g7",
+      "is_command": false,
+      "normalized": "",
+      "offset_sample": 1267616,
+      "onset_s": 78.654,
+      "onset_sample": 1258464,
+      "route": null,
+      "text": "",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g8",
+      "is_command": false,
+      "normalized": "",
+      "offset_sample": 1427360,
+      "onset_s": 88.51,
+      "onset_sample": 1416160,
+      "route": null,
+      "text": "",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g9",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 1525664,
+      "onset_s": 94.59,
+      "onset_sample": 1513440,
+      "route": "command",
+      "text": "Page down.",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g10",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 1798048,
+      "onset_s": 111.71,
+      "onset_sample": 1787360,
+      "route": "command",
+      "text": "Page down.",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g11",
+      "is_command": false,
+      "normalized": "page tab",
+      "offset_sample": 1877920,
+      "onset_s": 116.766,
+      "onset_sample": 1868256,
+      "route": "paste",
+      "text": "Page tab.",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g12",
+      "is_command": false,
+      "normalized": "pitched",
+      "offset_sample": 2004896,
+      "onset_s": 124.67,
+      "onset_sample": 1994720,
+      "route": "paste",
+      "text": "Pitched",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g13",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 2075040,
+      "onset_s": 128.99,
+      "onset_sample": 2063840,
+      "route": "command",
+      "text": "Page down.",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g14",
+      "is_command": false,
+      "normalized": "yeah",
+      "offset_sample": 2320288,
+      "onset_s": 144.35,
+      "onset_sample": 2309600,
+      "route": "paste",
+      "text": "Yeah.",
+      "why": "end_silence",
+      "window_idx": 3
+    },
+    {
+      "emitted": true,
+      "g": "g15",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 2401184,
+      "onset_s": 149.246,
+      "onset_sample": 2387936,
+      "route": "command",
+      "text": "Page down.",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g16",
+      "is_command": false,
+      "normalized": "page d",
+      "offset_sample": 2477984,
+      "onset_s": 154.142,
+      "onset_sample": 2466272,
+      "route": "paste",
+      "text": "Page d",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g17",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 2711968,
+      "onset_s": 168.766,
+      "onset_sample": 2700256,
+      "route": "command",
+      "text": "Page down",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g18",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 2790304,
+      "onset_s": 173.566,
+      "onset_sample": 2777056,
+      "route": "command",
+      "text": "Page down.",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g19",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 2851744,
+      "onset_s": 177.406,
+      "onset_sample": 2838496,
+      "route": "command",
+      "text": "Page down.",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g20",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 3031968,
+      "onset_s": 188.798,
+      "onset_sample": 3020768,
+      "route": "command",
+      "text": "Page down.",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g21",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 3085216,
+      "onset_s": 192.126,
+      "onset_sample": 3074016,
+      "route": "command",
+      "text": "Page down.",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g22",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 3206048,
+      "onset_s": 199.71,
+      "onset_sample": 3195360,
+      "route": "command",
+      "text": "Page down.",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g23",
+      "is_command": false,
+      "normalized": "page d",
+      "offset_sample": 3428256,
+      "onset_s": 213.534,
+      "onset_sample": 3416544,
+      "route": "paste",
+      "text": "Page d",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g24",
+      "is_command": false,
+      "normalized": "",
+      "offset_sample": 3503008,
+      "onset_s": 218.398,
+      "onset_sample": 3494368,
+      "route": null,
+      "text": "",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g25",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 3582880,
+      "onset_s": 223.23,
+      "onset_sample": 3571680,
+      "route": "command",
+      "text": "Page down.",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g26",
+      "is_command": false,
+      "normalized": "page",
+      "offset_sample": 3909536,
+      "onset_s": 243.71,
+      "onset_sample": 3899360,
+      "route": "paste",
+      "text": "Page",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g27",
+      "is_command": false,
+      "normalized": "page tab",
+      "offset_sample": 3986336,
+      "onset_s": 248.446,
+      "onset_sample": 3975136,
+      "route": "paste",
+      "text": "Page tab.",
+      "why": "end_silence",
+      "window_idx": null
+    },
+    {
+      "emitted": true,
+      "g": "g28",
+      "is_command": true,
+      "normalized": "page down",
+      "offset_sample": 4054944,
+      "onset_s": 252.734,
+      "onset_sample": 4043744,
+      "route": "command",
+      "text": "page down.",
+      "why": "end_silence",
+      "window_idx": null
+    }
+  ],
+  "whisper_cross_check": {
+    "note": "whisper cross-check not present at run time; re-run after it lands to fold it in",
+    "path": "bench/results/page-down-full-transcribe-2026-11-24.jsonl",
+    "status": "pending"
+  },
+  "windows": [
+    {
+      "class": "MISSED",
+      "dur_s": 0.14,
+      "end_s": 102.72,
+      "end_sample": 1643520,
+      "grid": {
+        "t0.3/m0.1/e1": [],
+        "t0.3/m0.1/e1.5": [],
+        "t0.3/m0.25/e1": [],
+        "t0.3/m0.25/e1.5": [],
+        "t0.5/m0.1/e1": [],
+        "t0.5/m0.1/e1.5": [],
+        "t0.5/m0.25/e1": [],
+        "t0.5/m0.25/e1.5": []
+      },
+      "is_command": false,
+      "normalized": "uh",
+      "onset_g": [],
+      "peak_dbfs": -23.53,
+      "repro_default": [],
+      "slice": "bench/corpus/page-down-missed/pmd_1641280.wav",
+      "slice_sha256": "675a34aa3ae0bc5d0d01716bdeb41714363cdb192e63fd7aaf53d06d5e1eb37b",
+      "start_s": 102.58,
+      "start_sample": 1641280,
+      "transcript": "Uh"
+    },
+    {
+      "class": "MISSED",
+      "dur_s": 0.3,
+      "end_s": 106.76,
+      "end_sample": 1708160,
+      "grid": {
+        "t0.3/m0.1/e1": [],
+        "t0.3/m0.1/e1.5": [],
+        "t0.3/m0.25/e1": [],
+        "t0.3/m0.25/e1.5": [],
+        "t0.5/m0.1/e1": [],
+        "t0.5/m0.1/e1.5": [],
+        "t0.5/m0.25/e1": [],
+        "t0.5/m0.25/e1.5": []
+      },
+      "is_command": false,
+      "normalized": "okay",
+      "onset_g": [],
+      "peak_dbfs": -18.72,
+      "repro_default": [],
+      "slice": "bench/corpus/page-down-missed/pmd_1703360.wav",
+      "slice_sha256": "8857e2ba8b5bdfffb4a717174f313780119ff9b3650c5b643694423319976967",
+      "start_s": 106.46,
+      "start_sample": 1703360,
+      "transcript": "Okay."
+    },
+    {
+      "class": "MISSED",
+      "dur_s": 0.14,
+      "end_s": 108.7,
+      "end_sample": 1739200,
+      "grid": {
+        "t0.3/m0.1/e1": [],
+        "t0.3/m0.1/e1.5": [],
+        "t0.3/m0.25/e1": [],
+        "t0.3/m0.25/e1.5": [],
+        "t0.5/m0.1/e1": [],
+        "t0.5/m0.1/e1.5": [],
+        "t0.5/m0.25/e1": [],
+        "t0.5/m0.25/e1.5": []
+      },
+      "is_command": false,
+      "normalized": "uh",
+      "onset_g": [],
+      "peak_dbfs": -23.52,
+      "repro_default": [],
+      "slice": "bench/corpus/page-down-missed/pmd_1736960.wav",
+      "slice_sha256": "69321f63690ab868027de8fe0c10bad3cd886359b55f1776a7f1c683b1ef5400",
+      "start_s": 108.56,
+      "start_sample": 1736960,
+      "transcript": "Uh"
+    },
+    {
+      "class": "COVERED",
+      "dur_s": 0.12,
+      "end_s": 144.32,
+      "end_sample": 2309120,
+      "grid": {},
+      "is_command": false,
+      "normalized": null,
+      "onset_g": [
+        "g14"
+      ],
+      "peak_dbfs": -23.24,
+      "repro_default": [],
+      "slice": null,
+      "slice_sha256": null,
+      "start_s": 144.2,
+      "start_sample": 2307200,
+      "transcript": null
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 """commandgate.py — the vosk command gate: a routing decode in front of the
-dictation paste (the winning config of bench/results/gate-tune-2026-11-24.md
+dictation paste (the winning config of tests/bench/results/gate-tune-2026-11-24.md
 §Recommendation: restricted grammar + difflib >= 0.7 — noisy 14/14, quiet
 10/10, dictation guards 0/2).
 

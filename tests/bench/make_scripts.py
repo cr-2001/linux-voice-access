@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""scripts/eval/make_scripts.py - generate the VS-95 recording system (DESIGN lane
-bench/eval/README.md).
+"""tests/bench/make_scripts.py - generate the VS-95 recording system.
 
-Reads grammar/commands.toml, bench/eval/main_commands.txt and the authored
-texts/, and emits deterministic, printable recording sheets plus the matching
-manifest.draft.jsonl rows. Same inputs always produce the same bytes, so the
-generated manifest is diffable like the command map.
+Schema and workflow live in tests/audio/README.md. Reads grammar/commands.toml,
+main_commands.txt and the authored texts/, and emits deterministic printable
+recording scripts plus the matching manifest rows. Same inputs, same bytes, so
+the generated manifest is diffable like the command map.
 
-Run:  <venv>/bin/python scripts/eval/make_scripts.py   (stdlib only)
+Run:  <venv>/bin/python tests/bench/make_scripts.py   (stdlib only)
 
-Owner workflow: print bench/eval/scripts/*.md, record one wav per numbered
-line into bench/eval/wavs/<id>.wav, then align.py fills ground truth.
+Owner workflow: print tests/audio/recordings/sheets/*.md, record one wav per
+numbered line into tests/audio/recordings/wavs/<id>.wav, then align.py fills
+ground truth.
 """
 from __future__ import annotations
 
@@ -19,12 +19,16 @@ import json
 import random
 import re
 import tomllib
+import wave
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-EVAL = REPO / "bench" / "eval"
+AUDIO = REPO / "tests" / "audio"
+EVAL = AUDIO / "recordings"
+CORPUS = AUDIO / "corpus"
+SHEETS_DIR = EVAL / "sheets"
 GRAMMAR = REPO / "grammar" / "commands.toml"
-WAVS = "bench/eval/wavs"
+WAVS = "tests/audio/recordings/wavs"
 
 TAKES_READTHROUGH = 3
 TAKES_QUICK = 2          # dictation, must-not-fire, pause-sweep, split
@@ -42,7 +46,7 @@ def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
 
 
-def norm(text: str) -> str:
+def norm(text: str) -> list[str]:
     return re.sub(r"[^a-z0-9 ]+", "", text.lower()).split()
 
 
@@ -62,6 +66,104 @@ def load_texts(name: str) -> list[tuple[str, list[str], str]]:
     if cur is not None:
         blocks.append((cid, cextra, cur))
     return [(i, e, " ".join(ls)) for i, e, ls in blocks]
+
+
+def register_legacy() -> list[dict]:
+    """Index the pre-existing real-speech clips under tests/audio/ as manifest
+    rows, so the runner reproduces every measurement those sets established
+    (gate 10/10, noisy ground truth, rescue recovery, B1 corpus WER).
+
+    Wavs present on disk get their sha256; the page-down extraction set carries
+    onset/offset ground truth from its original extraction manifest.
+    """
+    out: list[dict] = []
+
+    def row(wav: Path, wav_id: str, mode: str, expected: dict,
+            condition: dict, ground_truth: dict | None = None) -> None:
+        if not wav.is_file():
+            return
+        out.append({"id": wav_id, "mode": mode,
+                    "wav": wav.relative_to(REPO).as_posix(),
+                    "sha256": hashlib.sha256(wav.read_bytes()).hexdigest(),
+                    "condition": condition, "script_ref": "legacy",
+                    "expected": expected, "ground_truth": ground_truth})
+
+    def clip_len_s(wav: Path) -> float:
+        with wave.open(str(wav)) as w:
+            return round(w.getnframes() / w.getframerate(), 3)
+
+    # B1 corpus utterances: transcript rows, text beside the wav
+    for w in sorted(CORPUS.glob("u*.wav")):
+        txt = w.with_suffix(".txt")
+        if txt.is_file():
+            row(w, f"leg_corpus_{w.stem}", "transcript",
+                {"text": txt.read_text().strip()},
+                {"level": "conversational", "source": "b1-corpus"})
+
+    # page-down extraction set: expected command + sample-level ground truth
+    pdir = CORPUS / "page-down-20261123"
+    mpath = pdir / "manifest.json"
+    if mpath.is_file():
+        rate = 16000
+        for ent in json.loads(mpath.read_text())["entries"]:
+            w = pdir / ent["file"]
+            say = ent["expected"].split("command ")[-1] if "command " in ent["expected"] else None
+            if say is None:
+                row(w, f"leg_pdi_{w.stem}", "must-not-fire",
+                    {"must_not_fire": ["page down"]},
+                    {"level": "conversational", "source": "extracted:pdi"})
+            else:
+                row(w, f"leg_pdi_{w.stem}", "repeat-count",
+                    {"say": say, "count": 1},
+                    {"level": "conversational", "source": "extracted:pdi"},
+                    {"onset_s": ent["start_sample"] / rate,
+                     "offset_s": ent["end_sample"] / rate})
+
+    # missed-utterance windows: the quiet words live VAD missed - the
+    # regression material for rescue/preroll tuning
+    mdir = CORPUS / "page-down-missed"
+    for w in sorted(mdir.glob("pmd_*.wav")):
+        row(w, f"leg_pmd_{w.stem}", "repeat-count",
+            {"say": "page down", "count": 1},
+            {"level": "quiet", "source": "extracted:pmd"})
+
+    # vosk gate fixtures: positives fire the command, guards stay dictation
+    gdir = AUDIO / "pagedown"
+    for fname, meta in json.loads((gdir / "expected.json").read_text()).items():
+        w = gdir / fname
+        if meta.get("expect") == "not-command":
+            row(w, f"leg_guard_{w.stem}", "must-not-fire",
+                {"must_not_fire": ["page down"]},
+                {"level": "conversational", "source": "gate-guard"})
+        else:
+            row(w, f"leg_gate_{w.stem}", "repeat-count",
+                {"say": meta["expect"], "count": 1},
+                {"level": "conversational", "source": "gate-positive"})
+
+    # noisy gate fixtures: raw room noise vs cleaned (dspfloor) twin
+    for dset, noise in (("pagedown-noisy-raw", "raw"),
+                        ("pagedown-noisy-dspfloor", "dspfloor")):
+        ndir = AUDIO / dset
+        ep = ndir / "expected.json"
+        if ep.is_file():
+            for fname, meta in json.loads(ep.read_text()).items():
+                row(ndir / fname, f"leg_noise_{noise}_{Path(fname).stem}",
+                    "repeat-count", {"say": meta["expect"], "count": 1},
+                    {"level": "conversational", "noise": noise,
+                     "source": f"extracted:{noise}"})
+
+    # short words: rescue-lane recovery clips + the silence control
+    sdir = AUDIO / "short-words"
+    for fname, expect in json.loads((sdir / "expected.json").read_text()).items():
+        w = sdir / fname
+        if expect is None:
+            row(w, f"leg_sil_{w.stem}", "ambient",
+                {"duration_s": clip_len_s(w)}, {"source": "silence-control"})
+        else:
+            row(w, f"leg_short_{w.stem}", "repeat-count",
+                {"say": expect, "count": 1},
+                {"level": "quiet", "source": "short-words"})
+    return out
 
 
 def main() -> int:
@@ -91,8 +193,8 @@ def main() -> int:
               "",
               "Record ONE wav per numbered line: 16 kHz mono s16le, start ~1 s",
               "before speaking, end ~1 s after. Save as the printed id under",
-              "bench/eval/wavs/. Do not edit generated sheets - change the",
-              "inputs and re-run scripts/eval/make_scripts.py.", ""]
+              "tests/audio/recordings/wavs/. Do not edit generated sheets - change the",
+              "inputs and re-run tests/bench/make_scripts.py.", ""]
 
     # --- 01 read-through: every command once per take, order shuffled per take
     for tk in range(1, TAKES_READTHROUGH + 1):
@@ -106,7 +208,7 @@ def main() -> int:
                           "record the whole take again (take name unchanged).", ""]
         for n, say in enumerate(order, 1):
             wid = f"rd_t{tk}_{n:02d}_{slug(say)}"
-            add("repeat-count", wid, {"say": say, "count": 1}, f"scripts/{name}.md")
+            add("repeat-count", wid, {"say": say, "count": 1}, f"sheets/{name}.md")
             lines.append(f"{n:2d}. {say}  ->  {wid}.wav")
         sheets.append((name, lines))
 
@@ -138,7 +240,7 @@ def main() -> int:
             for tk in range(1, takes + 1):
                 n += 1
                 wid = f"{slug(say)}_{tag}_t{tk}"
-                add(mode, wid, expected, f"scripts/{name}.md", level, dist, gain)
+                add(mode, wid, expected, f"sheets/{name}.md", level, dist, gain)
                 lines += [f"{n:2d}. [{tag}] {instr}", f"    -> {wid}.wav", ""]
         sheets.append((name, lines))
 
@@ -152,7 +254,7 @@ def main() -> int:
         for tk in range(1, TAKES_QUICK + 1):
             n += 1
             wid = f"dict_{pid}_t{tk}"
-            add("transcript", wid, {"text": text}, f"scripts/{name}.md")
+            add("transcript", wid, {"text": text}, f"sheets/{name}.md")
             lines += [f"{n:2d}. {wid}:", "", f"    {text}", ""]
     sheets.append((name, lines))
 
@@ -174,7 +276,7 @@ def main() -> int:
                        for i in range(len(words) - len(norm(p)) + 1)))
             wid = f"mnf_t{tk}_{sn:02d}_{slug(sent)[:32]}"
             add("must-not-fire", wid,
-                {"text": sent, "must_not_fire": forbidden}, f"scripts/{name}.md")
+                {"text": sent, "must_not_fire": forbidden}, f"sheets/{name}.md")
             lines.append(f"{n:2d}. {sent}  ->  {wid}.wav")
     sheets.append((name, lines))
 
@@ -193,7 +295,7 @@ def main() -> int:
             add("pause-sweep", wid,
                 {"text": text.replace("||", " ").replace("  ", " "),
                  "min_pause_ms": pause_ms, "cut_expected": cut},
-                f"scripts/{name}.md")
+                f"sheets/{name}.md")
             lines += [f"{n:2d}. pause {pause_ms} ms{'  (this one SHOULD end the utterance)' if cut else ''}",
                       f"    {text}", f"    -> {wid}.wav", ""]
     sheets.append((name, lines))
@@ -211,7 +313,7 @@ def main() -> int:
                 n += 1
                 wid = f"split_{slug(first)}_{slug(second)}_{gap}_t{tk}"
                 add("segment-split", wid,
-                    {"events": [first, second], "gap_ms": gap}, f"scripts/{name}.md")
+                    {"events": [first, second], "gap_ms": gap}, f"sheets/{name}.md")
                 lines += [f"{n:2d}. pair `{first}` ... `{second}` gap ~{gap} ms, x5 pairs",
                           f"    -> {wid}.wav", ""]
     sheets.append((name, lines))
@@ -224,15 +326,18 @@ def main() -> int:
     for aid, secs, instr in AMBIENT:
         n += 1
         wid = f"amb_{aid}"
-        add("ambient", wid, {"duration_s": secs}, f"scripts/{name}.md")
+        add("ambient", wid, {"duration_s": secs}, f"sheets/{name}.md")
         lines += [f"{n:2d}. {instr} - record {secs} s", f"    -> {wid}.wav", ""]
     sheets.append((name, lines))
 
-    (EVAL / "scripts").mkdir(parents=True, exist_ok=True)
-    for old in (EVAL / "scripts").glob("*.md"):
+    legacy = register_legacy()
+
+    (SHEETS_DIR).mkdir(parents=True, exist_ok=True)
+    for old in (SHEETS_DIR).glob("*.md"):
         old.unlink()
     for name, lines in sheets:
-        (EVAL / "scripts" / f"{name}.md").write_text("\n".join(lines) + "\n")
+        (SHEETS_DIR / f"{name}.md").write_text("\n".join(lines) + "\n")
+    rows += legacy
     rows.sort(key=lambda r: r["id"])
     (EVAL / "manifest.draft.jsonl").write_text(
         "\n".join(json.dumps(r, sort_keys=True) for r in rows) + "\n")
@@ -240,7 +345,8 @@ def main() -> int:
     per_mode: dict[str, int] = {}
     for r in rows:
         per_mode[r["mode"]] = per_mode.get(r["mode"], 0) + 1
-    print(f"sheets: {len(sheets)}  rows: {len(rows)}  modes: {per_mode}")
+    print(f"sheets: {len(sheets)}  rows: {len(rows)}  (legacy: {len(legacy)})  "
+          f"modes: {per_mode}")
     return 0
 
 

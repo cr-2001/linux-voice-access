@@ -31,7 +31,7 @@ written into result.json AND fails the named step — never a silent pass.
 
 result.json carries the per-phrase evidence table (machine rows + the same
 table as fixed-width text) plus the before/after dump paths: that is the
-bench artifact material for VS-24 (bench/results/atspi-vm-<date>.md is
+bench artifact material for VS-24 (tests/bench/results/atspi-vm-<date>.md is
 assembled by the main session from this file's output).
 
 Exit 0 = every phrase did what the expected table said.

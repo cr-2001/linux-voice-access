@@ -20,8 +20,8 @@ _DEF_OFFLOAD = ("/run/media/<user>/offload/agent-models/voicectl" if Path("/run/
                 else "/offload/voicectl")
 ROOT = Path(os.environ.get("VOICECTL_OFFLOAD", _DEF_OFFLOAD))
 BENCH = Path(__file__).resolve().parent
-CORPUS = BENCH / "corpus" / "commands"
-RESULTS = BENCH / "results"
+CORPUS = BENCH.parent / "tests" / "audio" / "corpus" / "commands"
+RESULTS = BENCH.parent / "tests" / "bench" / "results"
 os.environ.setdefault("OMP_NUM_THREADS", "4")
 
 import tomllib

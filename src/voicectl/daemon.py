@@ -251,7 +251,7 @@ class LiveSession:
                             # paste order completes before the tray flips idle,
                             # and the pynput listener thread never wedges forever
     GATE_CTX_S = 0.50       # gate context: continuous samples added around a
-                            # segment's engine span (bench/results/
+                            # segment's engine span (tests/bench/results/
                             # gate-tune-2026-11-24.md: 0.5 s passes 14/14
                             # noisy + 10/10 quiet fixtures; real adjacent
                             # audio, never zero padding)
@@ -2266,7 +2266,7 @@ def make_command_gate(profile, cmap: CommandMap) -> CommandGate | None:
     The phrases arm the restricted grammar: the decoder's vocabulary is the
     map's phrases (`say` plus every `also` alias) + '[unk]', and CommandGate
     then matches its decode against the same list with difflib >= 0.7
-    (bench/results/gate-tune-2026-11-24.md: noisy 14/14, quiet 10/10,
+    (tests/bench/results/gate-tune-2026-11-24.md: noisy 14/14, quiet 10/10,
     guards 0/2, 25.3 ms mean decode). Vosk decides ROUTING only — its text
     reaches a paste solely as a phrase the daemon-side cmap.match predicate
     re-confirms, so which phrases are legal stays the map's business.
@@ -2811,7 +2811,7 @@ def run(args) -> int:
         def do_paste(text: str) -> None:
             raise RuntimeError(why)
     # vosk command gate (README §Commands; make_command_gate, evidence
-    # bench/results/gate-tune-2026-11-24.md): armed only when the map has
+    # tests/bench/results/gate-tune-2026-11-24.md): armed only when the map has
     # commands. Vosk decides ROUTING only, and cmap.match stays the
     # confirmation predicate on the matched phrase (defense in depth) —
     # except the console command while the overview is open (make_gate_match,

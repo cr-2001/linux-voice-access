@@ -193,7 +193,7 @@ def run(ctx) -> int:
                  "RouterMode holder the daemon builds). The real-daemon "
                  "audio pilot ran first (2026-12-13): espeak phrases "
                  "through the fake-mic shim switched all three modes with "
-                 "the same document evidence — bench/results/ records it.")
+                 "the same document evidence — tests/bench/results/ records it.")
 
     # -- cleanup gate ----------------------------------------------------------
     ctx.fixture.close_all()

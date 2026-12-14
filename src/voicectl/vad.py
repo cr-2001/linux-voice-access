@@ -204,7 +204,7 @@ class StreamVad:
 
     Preroll ring (HS-76.7): single-word recovery is the confirmation
     floor's job (min_speech_duration); the ring is headroom. Measured
-    (bench/results/vad-preroll-2026-11-24.md): sherpa's back-filled
+    (tests/bench/results/vad-preroll-2026-11-24.md): sherpa's back-filled
     raw_start already lands at or BEFORE the true RMS onset for the
     median word (median −42 ms, p95 96 ms, worst case 278 ms), so the
     ring's role is to cover that worst case with margin and survive a

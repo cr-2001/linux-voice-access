@@ -26,7 +26,7 @@ a guessed expectation would be a number nobody measured. It prints what the
 shipped resolver does today, nothing tuned.
 
 The query set is what someone says AT these four apps: the menu-bar names and
-action verbs recorded in bench/results/atspi-2026-11-27.json (konsole, kate,
+action verbs recorded in tests/bench/results/atspi-2026-11-27.json (konsole, kate,
 dolphin menu bars; the Firefox row's vocab) plus a handful of app-independent
 phrases. Extend it from the field log whenever a name gets missed — that is
 what this bench is for. Read-only: it never fires an action, and a missing
@@ -49,7 +49,7 @@ REPO = Path(__file__).resolve().parents[1]
 SHARED = ["file menu", "settings", "help", "new tab", "reload", "address bar"]
 
 #: App-specific names, from the menu bars and vocab this box actually
-#: exposed (bench/results/atspi-2026-11-27.json, 2026-11-27).
+#: exposed (tests/bench/results/atspi-2026-11-27.json, 2026-11-27).
 QUERIES = {
     "konsole": ["edit current profile", "split view", "bookmark current session",
                 "environment profiles", "searchable text", "clear contents"],
@@ -118,7 +118,7 @@ def main() -> int:
     ap.add_argument("dump", nargs="?",
                     help="JSONL from bench/probe_atspi.py --dump-nodes")
     ap.add_argument("--out", type=Path,
-                    help="result file (default bench/results/"
+                    help="result file (default tests/bench/results/"
                          "atspi-resolve-<date>.txt)")
     ap.add_argument("--config", type=Path, default=None,
                     help="voicectl.toml whose [atspi].aliases to use "
@@ -176,7 +176,7 @@ def main() -> int:
                      f"ONE {tally['ONE']} / AMBIG {tally['AMBIG']} / NONE "
                      f"{tally['NONE']} | one answer = a clickable name |")
 
-    out = args.out or (REPO / "bench" / "results"
+    out = args.out or (REPO / "tests" / "bench" / "results"
                        / f"atspi-resolve-{time.strftime('%F')}.txt")
     text = "\n".join(lines) + "\n"
     print(text)

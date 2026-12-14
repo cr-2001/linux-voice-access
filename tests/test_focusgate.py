@@ -208,7 +208,7 @@ def t_ladder_evidence_not_role_names():
     # The corrected ladder (ruling 2026-12-08): the toolkits name the same
     # editable widget class four ways; the decision is the evidence pair
     # EditableText + EDITABLE, never the role name. Rows from
-    # bench/results/focus-gate-2026-12-08-x11.jsonl.
+    # tests/bench/results/focus-gate-2026-12-08-x11.jsonl.
     ok, _ = fg.verdict_from("combo box", EDITABLE_FOCUSED, [ETXT])
     check("Firefox URL bar ('combo box' + evidence) is allowed", ok)
     ok, _ = fg.verdict_from("text box", EDITABLE_FOCUSED, [ETXT])

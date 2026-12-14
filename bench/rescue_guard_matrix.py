@@ -6,7 +6,7 @@ because the vocabulary moved it).
 
 bench/gate_tune.py measured the shipped gate config (restricted grammar +
 difflib >= 0.7, continuous 0.5 s context) against a one-phrase target:
-noisy 14/14, quiet 10/10, guards 0/2 (bench/results/gate-tune-2026-11-24.md
+noisy 14/14, quiet 10/10, guards 0/2 (tests/bench/results/gate-tune-2026-11-24.md
 §Recommendation). That script is the tuning evidence for exactly one target
 phrase; this script re-runs the SAME fixtures through the SAME decode under
 PRODUCTION matching — CommandGate armed with every say phrase of the live
@@ -17,10 +17,10 @@ tie-break), and do the two dictation guards now fire on anything.
 
 Fixtures (identical to gate_tune's recommendation cell and to
 tests/test_gate.py's regression sets):
-  noisy  tests/fixtures/pagedown-noisy-raw/n00..n13.wav (owner-ruled 14 real
+  noisy  tests/audio/pagedown-noisy-raw/n00..n13.wav (owner-ruled 14 real
          "page down" utterances, session-20261124T035131, ±0.5 s pad)
-  quiet  tests/fixtures/pagedown/gate_g*.wav (10 hits, session-20261123T233329)
-  guards tests/fixtures/pagedown/guard_u01.wav + guard_u02.wav (dictation
+  quiet  tests/audio/pagedown/gate_g*.wav (10 hits, session-20261123T233329)
+  guards tests/audio/pagedown/guard_u01.wav + guard_u02.wav (dictation
          slices that must never fire)
 
 Prints per-fixture decode, best matched phrase and the difflib ratios of
@@ -46,7 +46,7 @@ from voicectl.stt.engines import (get_engine, load_profile,  # noqa: E402
                                   pcm_float, pin_threads)
 
 SR = 16000
-FX = REPO_ROOT / "tests" / "fixtures"
+FX = REPO_ROOT / "tests" / "audio"
 
 
 def read_floats(path: Path) -> list[float]:

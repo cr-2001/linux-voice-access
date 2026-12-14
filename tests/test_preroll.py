@@ -45,11 +45,11 @@ SR = SAMPLE_RATE
 PAD = int(PAD_S * SAMPLE_RATE)
 FRAME = int(0.16 * SAMPLE_RATE)          # recorder-shaped 160 ms frames
 WINDOW = 512                             # the silero frame size (vad.py)
-FIXDIR = Path(__file__).resolve().parent / "fixtures" / "pagedown"
+FIXDIR = Path(__file__).resolve().parent / "audio" / "pagedown"
 CONTROL = (Path(__file__).resolve().parents[1]
            / "debug-captures" / "session-20261124T051724")
 # shipped live values under test in the real sections (Main's bench:
-# bench/results/vad-preroll-2026-11-24.md — floor 0.10 is strictly best):
+# tests/bench/results/vad-preroll-2026-11-24.md — floor 0.10 is strictly best):
 THRESHOLD = 0.3
 FLOOR = 0.10
 PREROLL_S = 1.0
@@ -372,7 +372,7 @@ def _rms_env(x: np.ndarray, win: int = 160) -> np.ndarray:
 def _trim_bare_word(s16: bytes) -> tuple[bytes, int] | None:
     """Derive a bare word in-memory with a LOCAL simplification of the
     bench's RMS-valley trim (the measured rule and its split table:
-    bench/results/vad-preroll-2026-11-24.md; the bench script itself is
+    tests/bench/results/vad-preroll-2026-11-24.md; the bench script itself is
     deliberately not read or imported). Same ideas, fewer fallbacks:
     1. localize the speech span with the VAD itself (threshold 0.3,
        floor 0.10, end_silence 0.5 — the bench's span rule), so gate
@@ -449,7 +449,7 @@ def t_real_bare_words_open_at_floor():
     sv = StreamVad(1.5, threshold=THRESHOLD, min_speech_duration=FLOOR,
                    preroll_s=PREROLL_S)
     wavs = sorted(FIXDIR.glob("gate_*.wav")) + sorted(FIXDIR.glob("guard_u*.wav"))
-    # Honest expectations (bench/results/vad-preroll-2026-11-24.md):
+    # Honest expectations (tests/bench/results/vad-preroll-2026-11-24.md):
     # must = words the local rule verifiably trims AND the bench
     # detected at every floor down to 0.10 (g5/g16/g23 tails = "down")
     # plus the two guard dictations' tail words. Everything else the

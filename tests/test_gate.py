@@ -24,7 +24,7 @@ path, AC6/AC7). Plus every miss exit — near-miss, '[unk]', empty decode, engin
 raise — ending on the dictation engine with the SAME samples (AC8).
 
 Part 3 — real vosk (skips cleanly where the module or model is absent, the
-test_live real-stack pattern): every fixture in tests/fixtures/pagedown* is
+test_live real-stack pattern): every fixture in tests/audio/pagedown* is
 decoded through CommandGate exactly as the worker feeds it, under the map the
 gate ships with: six phrases, restricted grammar, difflib >= 0.7. expected.json
 demands 10/10 quiet gate slices and 14/14 of each noisy set fire 'page down' and
@@ -55,9 +55,9 @@ from voicectl.stt.engines import SAMPLE_RATE, pcm_float, restricted_grammar
 from voicectl.vad import SegmentBounds
 
 FAILS: list[str] = []
-FIXTURES = Path(__file__).resolve().parent / "fixtures" / "pagedown"
+FIXTURES = Path(__file__).resolve().parent / "audio" / "pagedown"
 # The same audio re-cut from the owner's noisy session, both cleanup streams
-# (bench/results/gate-tune-2026-11-24.md: raw and dspfloor windows at 0.5 s).
+# (tests/bench/results/gate-tune-2026-11-24.md: raw and dspfloor windows at 0.5 s).
 NOISY_SETS = {"dspfloor": FIXTURES.parent / "pagedown-noisy-dspfloor",
               "raw": FIXTURES.parent / "pagedown-noisy-raw"}
 PHRASE = "page down"
@@ -832,7 +832,7 @@ def t_real_vosk_gate_fixtures(eng):
         return
     if not FIXTURES.is_dir():
         print(f"SKIP vosk gate regression: {FIXTURES} missing — run "
-              "bench/make_gate_fixtures.py")
+              "tests/audio/make_fixtures.py")
         return
     expected = json.loads((FIXTURES / "expected.json").read_text())
     wavs = sorted(FIXTURES.glob("*.wav"))
@@ -870,7 +870,7 @@ def t_real_vosk_six_phrase_map_noisy(eng):
     for label, d in NOISY_SETS.items():
         if not d.is_dir():
             print(f"SKIP noisy fixtures ({label}): {d} missing — run "
-                  "bench/make_gate_fixtures.py")
+                  "tests/audio/make_fixtures.py")
             continue
         expected = json.loads((d / "expected.json").read_text())
         wavs = sorted(d.glob("*.wav"))

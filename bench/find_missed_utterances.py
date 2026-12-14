@@ -85,7 +85,7 @@ CTX_PAD_S = 1.2         # raw-audio context around an unaligned pop for the
                         # no-VAD utterance proof
 UTTER_TOL_S = 0.5       # pop/utterance overlap tolerance
 UTTER_MERGE_GAP_S = 0.6  # unaligned phrase pops this close are one utterance
-WHISPER_JSONL = REPO_ROOT / "bench/results/page-down-full-transcribe-2026-11-24.jsonl"
+WHISPER_JSONL = REPO_ROOT / "tests/bench/results/page-down-full-transcribe-2026-11-24.jsonl"
 
 
 # --- session + windowing --------------------------------------------------------
@@ -424,8 +424,8 @@ def main(argv: list[str] | None = None) -> int:
         description="Floor-relative missed-speech audit + StreamVad recovery "
                     "grid for one page-down debug capture.")
     ap.add_argument("capture_dir", help="session-YYYYMMDDTHHMMSS directory")
-    ap.add_argument("--corpus", default=str(REPO_ROOT / "bench/corpus/page-down-missed"))
-    ap.add_argument("--report", default=str(REPO_ROOT / "bench/results/page-down-missed-2026-11-24.md"))
+    ap.add_argument("--corpus", default=str(REPO_ROOT / "tests/audio/corpus/page-down-missed"))
+    ap.add_argument("--report", default=str(REPO_ROOT / "tests/bench/results/page-down-missed-2026-11-24.md"))
     ap.add_argument("--margin-db", type=float, default=MARGIN_DB)
     args = ap.parse_args(argv)
 

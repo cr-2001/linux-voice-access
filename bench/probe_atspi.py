@@ -31,7 +31,7 @@ the enable: relaunch it. The walk does double as the Chromium tree wake
 (GetRelationSet/GetAttributes). Browsers also need the gate true at LAUNCH.
 
 Outputs: human matrix on stdout, a paste-ready markdown table, with
---json an artifact for bench/results/ (evidence — commit it), and with
+--json an artifact for tests/bench/results/ (evidence — commit it), and with
 --dump-nodes PATH the interactive nodes as JSONL — the input of
 bench/bench_atspi_resolve.py, which replays VS-24's name resolver offline.
 Findings writeup + the enablement experiments (IsEnabled A/B, lazy Qt bridge,

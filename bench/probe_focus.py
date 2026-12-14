@@ -32,7 +32,7 @@ VirtualKeyboard first (works both stacks, the daemon's own injection lane),
 then xdotool/kdotool as fallbacks; the tool that answered is recorded.
 
 Rows land as JSONL on stdout (and with --jsonl in a file): handshake, one
-row per cell, and a summary. bench/results/focus-gate-2026-12-08.md(+jsonl)
+row per cell, and a summary. tests/bench/results/focus-gate-2026-12-08.md(+jsonl)
 is this script's artifact on the VM bench.
 
 SAFETY: READ-ONLY on the bus (three property reads + one RegisterEvent);

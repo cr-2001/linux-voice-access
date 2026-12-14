@@ -316,9 +316,9 @@ def real_stack():
         return None
     from voicectl.stt.engines import resolve_offload
     model = resolve_offload() / "models/silero_vad.onnx"
-    wav = Path(__file__).resolve().parents[1] / "bench" / "corpus" / "u01.wav"
+    wav = Path(__file__).resolve().parents[1] / "tests" / "audio" / "corpus" / "u01.wav"
     if not model.is_file() or not wav.is_file():
-        print("SKIP real-stack checks: silero model or bench/corpus missing")
+        print("SKIP real-stack checks: silero model or tests/audio/corpus missing")
         return None
     import wave
     with wave.open(str(wav), "rb") as h:

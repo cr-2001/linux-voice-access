@@ -1,0 +1,1 @@
+Enable zram and tune swappiness, then compare against zswap with the same workload.

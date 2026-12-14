@@ -7,9 +7,9 @@ bench/measure_denoise.py. The DSP math is identical to that reference
 gate α=2.0 β=0.02 d=0.9 with 3-subwin 3 s minima and WOLA 512/128, §4.3
 ratio-preserving AGC κ=0.6 Gmax=+12 dB attack/release 0.05/0.01, 2-frame
 crossfade). Provenance of the numbers:
-  bench/results/audio-cleanup-2026-11-24.md      (§3/§8: +4...+14.5 dB
+  tests/bench/results/audio-cleanup-2026-11-24.md      (§3/§8: +4...+14.5 dB
       noise-floor suppression, speech p95 untouched, gate fixtures pass)
-  bench/results/gate-tune-2026-11-24.md          (gate 10/10 quiet +
+  tests/bench/results/gate-tune-2026-11-24.md          (gate 10/10 quiet +
       14/14 noisy labeled fixtures after the denoise stage)
 
 Two deliberate deviations from the bench candidate, both owner-approved:

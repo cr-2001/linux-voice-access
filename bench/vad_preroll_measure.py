@@ -8,7 +8,7 @@ One run answers three questions with the REAL detector (sherpa silero v5 via
 StreamVad, threshold 0.3, end_silence_s 1.5 — the live config):
 
 1. words: bare "page" and "down" are carved IN MEMORY out of every
-   'page down' fixture (tests/fixtures/pagedown/gate_*.wav +
+   'page down' fixture (tests/audio/pagedown/gate_*.wav +
    pagedown-noisy-raw/n*.wav; the GUARD-DICTATION files are not two-word
    commands and are excluded). Trim rule:
      - speech span: the fixture is fed (plus 1.5 s silence) through
@@ -60,7 +60,7 @@ Output: trim table, per-word per-floor table, the floor x
 recommendation: highest floor with all words detected and zero opens over
 the live baseline, ring >= onset-lag p95 at that floor + MARGIN_S.
 
-Verbatim output lives in bench/results/vad-preroll-2026-11-24.md.
+Verbatim output lives in tests/bench/results/vad-preroll-2026-11-24.md.
 Deterministic: fixed fixtures, fixed frame shape, no randomness.
 
 Run:  cd /project/voicectl && VOICECTL_OFFLOAD=/offload/voicectl \
@@ -102,12 +102,12 @@ MAX_WORD_S = 0.85                   # a bare word longer than this = bad valley
 MARGIN_S = 0.10                     # ring margin on top of onset-lag p95
 
 FIXTURES = (
-    ("pagedown", sorted((ROOT / "tests/fixtures/pagedown").glob("gate_*.wav"))),
-    ("noisy-raw", sorted((ROOT / "tests/fixtures/pagedown-noisy-raw").glob("n*.wav"))),
+    ("pagedown", sorted((ROOT / "tests/audio/pagedown").glob("gate_*.wav"))),
+    ("noisy-raw", sorted((ROOT / "tests/audio/pagedown-noisy-raw").glob("n*.wav"))),
 )
 CAPTURE = ROOT / "debug-captures/session-20261124T051724"
 GUARDS_SKIPPED = sorted(p.name for p in
-                        (ROOT / "tests/fixtures/pagedown").glob("guard_*.wav"))
+                        (ROOT / "tests/audio/pagedown").glob("guard_*.wav"))
 
 ENV = int(ENV_S * SR)
 

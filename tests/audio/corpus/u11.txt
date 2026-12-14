@@ -1,0 +1,1 @@
+Start Redis and Postgres on separate ports and run the migration against the replica.

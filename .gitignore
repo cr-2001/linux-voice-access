@@ -20,4 +20,6 @@ vm/images/
 vm/keys/
 vm/seed/
 vm/*.log
-bench/eval/wavs/
+# VS-95 new recording takes: audio outside git by size, indexed by sha256 in
+# tests/audio/recordings/manifest.jsonl (authored clips ARE tracked - see tests/audio/README.md)
+tests/audio/recordings/wavs/

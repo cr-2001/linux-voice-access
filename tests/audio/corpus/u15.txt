@@ -1,0 +1,1 @@
+Patch the CMakeLists to link against hipBLASLt and set the CMAKE_CUDA_ARCHITECTURES flag.

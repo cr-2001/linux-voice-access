@@ -2116,7 +2116,7 @@ def t_visibility_gate():
     # VS-47, owner ruling: what the speaker cannot see is never interactable.
     # The two junk masses a browser tree is built of are hidden-tab documents
     # and closed menus — 14 and 417 rows of 4293 in the two-window dump
-    # (bench/results/firefox-full.jsonl) — and every one used to be walked for
+    # (tests/bench/results/firefox-full.jsonl) — and every one used to be walked for
     # names the speaker will never look at.
     def doc(title, uri, shown, *kids):
         return Node(title, "document web",
@@ -2939,7 +2939,7 @@ def t_offview_fixtures():
               tr["prune"]["unplaced"] == sentinel
               and tr.get("settle_walks") == (1 if sentinel else None))
         if "firefox" in path.name.lower():
-            # The measured Firefox totals (bench/results/offview-2026-11-29)
+            # The measured Firefox totals (tests/bench/results/offview-2026-11-29)
             # recomputed under VS-86: of 26 kept / 444 culled, 54 culled
             # rows answer the (-1,-1,-1,-1) placeholder and are now kept.
             check(f"{path.name}: the measured Firefox totals 80 kept / "

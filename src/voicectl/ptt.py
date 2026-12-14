@@ -252,7 +252,7 @@ def ptt_preroll_s(config_path: Path | None = None) -> float:
     confirmation floor is what makes bare words open at all
     ([ptt].min_speech_duration); the preroll guarantees the word head
     survives the slice whatever the detector's back-fill does — measured
-    (bench/results/vad-preroll-2026-11-24.md) sherpa's raw_start sits at
+    (tests/bench/results/vad-preroll-2026-11-24.md) sherpa's raw_start sits at
     or before the true RMS onset for the median word but lagged up to
     278 ms on a noise-led onset, and its own back-fill is only PAD_S.
     Clamped into PREROLL_RANGE: below ~0.5 s the back-fill stops
@@ -270,7 +270,7 @@ def ptt_min_speech_duration(config_path: Path | None = None) -> float:
     """[ptt] min_speech_duration (HS-76.7): the shortest speech burst the
     VAD confirms at all. StreamVad's constructor keeps sherpa's 0.25, but
     the shipped default here is 0.10: measured on 32 bare words cut from
-    the command fixtures (bench/results/vad-preroll-2026-11-24.md), the
+    the command fixtures (tests/bench/results/vad-preroll-2026-11-24.md), the
     0.25 floor drops every word whose above-threshold energy is shorter
     than a quarter second — "down" among them — while 0.10 confirms
     29/32 (all but three sub-threshold-energy raw-capture words no floor

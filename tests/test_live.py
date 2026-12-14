@@ -667,7 +667,7 @@ def t_stream_vad_padding_matches_trim():
 
 def real_stack() -> tuple[bytes, bytes] | None:
     """(u01, u02) s16le bodies when this venv has sherpa_onnx + the silero
-    model + bench/corpus — else None, with the SKIP reason printed (the host
+    model + tests/audio/corpus — else None, with the SKIP reason printed (the host
     .venv is sherpa-less until bench/setup_env.sh is re-run)."""
     try:
         import sherpa_onnx  # noqa: F401
@@ -677,10 +677,10 @@ def real_stack() -> tuple[bytes, bytes] | None:
         return None
     from voicectl.stt.engines import resolve_offload
     model = resolve_offload() / "models/silero_vad.onnx"
-    corpus = Path(__file__).resolve().parents[1] / "bench" / "corpus"
+    corpus = Path(__file__).resolve().parents[1] / "tests" / "audio" / "corpus"
     wavs = [corpus / "u01.wav", corpus / "u02.wav"]
     if not model.is_file() or not all(w.is_file() for w in wavs):
-        print("SKIP real-stack checks: silero model or bench/corpus missing")
+        print("SKIP real-stack checks: silero model or tests/audio/corpus missing")
         return None
     import wave
     out = []
@@ -736,7 +736,7 @@ def t_real_sherpa_live_segments():
     check("real sherpa: end-of-speech pop fires ~end_silence after the last word",
           all(lo_s <= p[0] - e <= hi_s for p, e in zip(pops, (u1_end, u2_end))))
     base = Vad()
-    corpus = Path(__file__).resolve().parents[1] / "bench" / "corpus"
+    corpus = Path(__file__).resolve().parents[1] / "tests" / "audio" / "corpus"
     offs = (0, (len(u1) + len(gap)) // 2)   # each wav's stream-absolute sample 0
     for (fed_at, seg), wav_name, wav_bytes, off in zip(pops, ("u01.wav", "u02.wav"),
                                                        (u1, u2), offs):

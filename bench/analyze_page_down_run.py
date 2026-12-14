@@ -26,7 +26,7 @@ and carry their pass(min_db) in the manifest. Overlapping missed windows
 (overlap > 50% of the shorter, intersection/min-length) merge across all
 sources so a segment and the peak inside it export one fixture.
 
-Fixtures -> bench/corpus/page-down-<tag>/ (tag from the session dir name):
+Fixtures -> tests/audio/corpus/page-down-<tag>/ (tag from the session dir name):
   pdi_<g>.wav             exact seg-gN.wav copy, per TRANSCRIPT-INTRUSION
   psm_<start>_<end>.wav   continuous-audio slice +/-0.35 s pad (clamped),
                           per MISSED SPEECH / MISSED COMMAND window
@@ -256,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--phrase", default="page down",
                     help="command phrase to audit (default %(default)s)")
     ap.add_argument("--out", default=None,
-                    help="corpus dir (default bench/corpus/page-down-<tag>)")
+                    help="corpus dir (default tests/audio/corpus/page-down-<tag>)")
     args = ap.parse_args(argv)
 
     session_dir = Path(args.session_dir)
@@ -364,7 +364,7 @@ def main(argv: list[str] | None = None) -> int:
     # --- export fixtures
     tag = session_dir.name.removeprefix("session-").split("T")[0]
     out_dir = Path(args.out) if args.out else (
-        REPO_ROOT / "bench" / "corpus" / f"page-down-{tag}")
+        REPO_ROOT / "tests" / "audio" / "corpus" / f"page-down-{tag}")
     out_dir.mkdir(parents=True, exist_ok=True)
     entries: list[dict] = []
     pad = round(PAD_S * SR)

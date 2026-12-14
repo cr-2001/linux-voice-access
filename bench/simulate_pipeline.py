@@ -2,8 +2,8 @@
 """simulate_pipeline.py — end-to-end SIMULATION of the proposed page-down pipeline
 over the full continuous capture, scored per real utterance (no daemon, no src edits).
 
-Proposed pipeline (bench/results/page-down-tuning-2026-11-23.md recommendation +
-bench/results/page-down-missed-2026-11-24.md VAD combo t0.3/m0.25/e1.5):
+Proposed pipeline (tests/bench/results/page-down-tuning-2026-11-23.md recommendation +
+tests/bench/results/page-down-missed-2026-11-24.md VAD combo t0.3/m0.25/e1.5):
   1. StreamVad(end_silence_s=1.5, threshold=0.3, min_speech_duration=0.25) over the
      whole chunk in 160 ms frames (reuses bench/find_missed_utterances.replay).
   2. Gate per popped segment: vosk on the continuous slice
@@ -30,11 +30,11 @@ few borderline clips (tuning report: ~4 %), so every pop is decoded --repeats ti
 FLIP CELLS with the verbatim variants. Headline numbers use repeat 0; a window whose
 fire flag flipped is additionally flagged conservative (it might not have fired).
 
-Guards (must pass or exit 2): vosk gate on the two bench/corpus dictation wavs sliced
+Guards (must pass or exit 2): vosk gate on the two tests/audio/corpus dictation wavs sliced
 like a segment (clamped AND zero-padded) must not fire; parakeet on those exact wavs
 must be byte-equal to the tuning report's baseline strings.
 
-Outputs (deterministic, no timestamps): bench/results/page-down-simulation-2026-11-24.md
+Outputs (deterministic, no timestamps): tests/bench/results/page-down-simulation-2026-11-24.md
 and .json. Usage:
     .venv/bin/python bench/simulate_pipeline.py [--repeats 2] [--capture DIR]
 """
@@ -61,12 +61,12 @@ from voicectl.stt.engines import (                      # noqa: E402
 SR = da.SAMPLE_RATE
 PHRASE_NORM = normalize(fm.PHRASE)                      # "page down"
 CAPTURE_DEFAULT = REPO_ROOT / "debug-captures" / "session-20261123T233329"
-MISS_MANIFEST = REPO_ROOT / "bench/corpus/page-down-missed/manifest_missed.json"
+MISS_MANIFEST = REPO_ROOT / "tests/audio/corpus/page-down-missed/manifest_missed.json"
 WHISPER_JSONL = fm.WHISPER_JSONL
-WHISPER_MD = REPO_ROOT / "bench/results/page-down-full-transcribe-2026-11-24.md"
-RESULT_MD = REPO_ROOT / "bench/results/page-down-simulation-2026-11-24.md"
-RESULT_JSON = REPO_ROOT / "bench/results/page-down-simulation-2026-11-24.json"
-CORPUS = REPO_ROOT / "bench/corpus"
+WHISPER_MD = REPO_ROOT / "tests/bench/results/page-down-full-transcribe-2026-11-24.md"
+RESULT_MD = REPO_ROOT / "tests/bench/results/page-down-simulation-2026-11-24.md"
+RESULT_JSON = REPO_ROOT / "tests/bench/results/page-down-simulation-2026-11-24.json"
+CORPUS = REPO_ROOT / "tests/audio/corpus"
 
 GATE_PAD_SAMP = 5600          # vosk gate context slice, ±0.35 s (tuning variant c)
 ENGINE_PAD_SAMP = 2400        # StreamVad PAD_S = 0.15 s: engine span = raw bounds ±2400
@@ -77,7 +77,7 @@ ART_OUT_SAMP = 2 * SR         # artifact windows join EXPECTED only >= 2 s outsi
 GRID_COMBO_KEY = "t0.3/m0.25/e1.5"
 PROPOSED = (0.3, 0.25, 1.5)   # threshold, min_speech, end_silence (fm.replay order)
 
-# Parakeet rule-a baseline, byte-for-byte from bench/results/page-down-tuning-2026-11-23.md.
+# Parakeet rule-a baseline, byte-for-byte from tests/bench/results/page-down-tuning-2026-11-23.md.
 GUARD_BASELINE = {
     "u01.wav": ("Quick note for later. The kitchen shelf needs a label "
                 "and the invoice is due Friday."),

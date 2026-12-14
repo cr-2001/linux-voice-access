@@ -1,0 +1,1 @@
+Benchmark faster-whisper with the initial prompt set to our project glossary terms.

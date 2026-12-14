@@ -56,8 +56,8 @@ from voicectl.vad import SegmentBounds
 
 FAILS: list[str] = []
 SR = SAMPLE_RATE
-FIXDIR = Path(__file__).resolve().parent / "fixtures" / "short-words"
-NOISY_FIX = Path(__file__).resolve().parent / "fixtures" \
+FIXDIR = Path(__file__).resolve().parent / "audio" / "short-words"
+NOISY_FIX = Path(__file__).resolve().parent / "audio" \
     / "pagedown-noisy-raw" / "n00.wav"
 REPO = Path(__file__).resolve().parents[1]
 

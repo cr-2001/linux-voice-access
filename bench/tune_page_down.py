@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """tune_page_down.py — engine x input-window sweep on the page-down failure corpus.
 
-Stage 1 (bench/results/debug-run-analysis-2026-11-23.md) proved the VAD and the router
+Stage 1 (tests/bench/results/debug-run-analysis-2026-11-23.md) proved the VAD and the router
 did their jobs in session-20261123T233329: 18/29 segments hit `page down`, and the 11
 failures are ASR output on ~0.7-0.9 s windows (3 empty, 8 truncations/mishearings).
 This sweep asks what makes those 11 windows transcribe to the phrase, and what that
@@ -58,7 +58,7 @@ Exit codes: 0 all cells evaluated and every guard clean; 1 a cell or layer error
 2 a parakeet guard regressed against the live baseline.
 
 Usage (repo root):
-  .venv/bin/python bench/tune_page_down.py [--json bench/results/page-down-tuning-20261123.json]
+  .venv/bin/python bench/tune_page_down.py [--json tests/bench/results/page-down-tuning-20261123.json]
 """
 from __future__ import annotations
 
@@ -82,10 +82,10 @@ from voicectl import grammar                  # noqa: E402
 from voicectl.stt import engines as E         # noqa: E402
 
 BENCH = REPO_ROOT / "bench"
-CORPUS = BENCH / "corpus"
+CORPUS = REPO_ROOT / "tests" / "audio" / "corpus"
 FIXTURES = CORPUS / "page-down-20261123"
 MANIFEST = FIXTURES / "manifest.json"
-RESULTS = BENCH / "results"
+RESULTS = REPO_ROOT / "tests" / "bench" / "results"
 GLOSSARY = BENCH / "glossary.txt"
 DEFAULT_JSON = RESULTS / "page-down-tuning-20261123.json"
 SR = E.SAMPLE_RATE
@@ -162,7 +162,7 @@ def window_is_chunk_window(entry: dict, fixture: array, chunk: array) -> bool:
 
 def words(text: str) -> list[str]:
     """bench_asr.py's word units (NFKD, lowercase, [a-z0-9']+), so guard WER here is
-    comparable with bench/results/asr.json."""
+    comparable with tests/bench/results/asr.json."""
     return re.findall(r"[a-z0-9']+", unicodedata.normalize("NFKD", text).lower())
 
 
@@ -208,7 +208,7 @@ def call_times(layer: dict) -> list[float]:
 
 
 def historical_parakeet(utt: str) -> str | None:
-    """bench/results/asr.json's parakeet hypothesis for this utterance — the B1
+    """tests/bench/results/asr.json's parakeet hypothesis for this utterance — the B1
     dictation row, used only to say whether model+venv still print the same text."""
     path = RESULTS / "asr.json"
     if not path.is_file():

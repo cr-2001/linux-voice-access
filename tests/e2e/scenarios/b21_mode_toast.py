@@ -29,7 +29,7 @@ oracle can honestly see:
                     QML TypeError — the VS-88 fade bug (a card shown at
                     opacity 0) compiled clean, so absence is the only
                     screen these legs cannot see; the pilot screenshots
-                    (bench/results/vs88-pilot-2026-12-13.md) are its
+                    (tests/bench/results/vs88-pilot-2026-12-13.md) are its
                     witness and stay the visual record.
 
 Toggle replies (armed/disarmed) are asserted as the daemon really answers

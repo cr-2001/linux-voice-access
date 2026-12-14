@@ -6,7 +6,7 @@ Host one-liner (desktop session, plain system python3, no repo imports):
 
     python3 bench/states_probe.py
 
-Writes the same text to bench/results/states-probe.txt and to stdout.
+Writes the same text to tests/bench/results/states-probe.txt and to stdout.
 Always exits 0; every bus/app/node read is guarded so a dead app or a
 missing attribute prints as a counted error instead of killing the run
 (this replaces the old probe's bare next(), which raised StopIteration
