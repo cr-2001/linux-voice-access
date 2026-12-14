@@ -44,7 +44,7 @@ are listed at the bottom.
 | `bench_asr.py`, `bench_grammar_ab.py`, `simulate_pipeline.py` | `run.py` + `compare.py` (production pipeline, entry-level table, no simulated seams) |
 | `gate_tune.py`, `tune_page_down.py`, `rescue_guard_matrix.py`, `vad_preroll_measure.py`, `measure_offview.py`, `latency_breakdown.py` | findings frozen as fixtures + unit tests (`tests/test_gate.py`, `tests/test_rescue.py`, `tests/test_preroll.py`) and the pinned `results/` reports they cite |
 | `analyze_page_down_run.py`, `find_missed_utterances.py`, `full_transcribe_page_down.py`, `verify_capture.py` | one-off debug-capture analyses whose outputs are committed as `results/` + the `page-down-missed` clips; closed-world rule (VS-98 AC#7) ends organic-path defaults |
-| `measure_denoise.py`, `denoise_page_down.py` | denoise stage deprecated, decision-29 |
+| `measure_denoise.py`, `denoise_page_down.py` | A/B absorbed by run.py + compare.py (decision-30 keeps the stage ON; latency + rescue counts are board columns now) |
 | `bench_number_words.py` | number-word coverage is in the command map + `check_map_vocab.py` |
 | `chunk_equivalence.py` | chunk-shape invariants pinned by `tests/test_rescue.py` frame tests |
 | `probe_atspi.py`, `states_probe.py`, `probe_bus_census.py`, `probe_focus.py`, `probe_menu_focus_walk.py`, `bench_atspi_resolve.py` | findings recorded in `ATSPI-STATES.md`/`ATSPI-PROBE.md` and pinned by `tests/test_atspi.py`; the dump parser lives on as `atspi_dump.py` |

@@ -1,13 +1,12 @@
-"""denoise.py — DEPRECATED capture cleanup stage (decision-29, 2026-12-14).
+"""denoise.py — the optional cleanup stage (HS-76.11), ON by default
+(decision-30, 2026-12-14): the corpus A/B showed the flag changes no
+verdict and no latency, while the stage ON kept two command-mode words
+per take off the rescue (failure) lane; see the [denoise] section
+comment in voicectl.toml for the evidence and its limits.
 
-Disabled by default: corpus measurement showed the stage changes no
-verdict (quiet corpus and the 14 room-noise gate clips tie with it on
-and off), so paying a per-frame DSP pass is waste; see the [denoise]
-section comment in voicectl.toml for the evidence. The code stays
-behind the flag until a removal card retires it.
-
-The optional cleanup stage (HS-76.11): noise-floor gate +
-ratio-preserving AGC, streaming 160 ms int16 frames in, same length out.
+Noise reduction + level (AGC) between capture and detection: noise-floor
+gate + ratio-preserving AGC, streaming 160 ms int16 frames in, same
+length out.
 
 Production port of the measured "dspfloor" candidate; the DSP math is
 identical to that measurement's reference

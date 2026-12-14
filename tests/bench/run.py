@@ -179,7 +179,8 @@ def run_take(wav: Path, cmap, gate, eng, dbg) -> dict:
 def parse_events(text: str) -> dict:
     """One take's worth of daemon events, reduced to gradeable rows."""
     rows = {"segments": [], "skips": [], "commands": [], "pastes": [],
-            "transcribes": [], "refusals": 0, "onsets": []}
+            "transcribes": [], "refusals": 0, "onsets": [],
+            "seg_bounds": [], "rescue_bursts": 0, "rescue_fires": 0}
     for line in text.splitlines():
         try:
             e = json.loads(line)
@@ -188,6 +189,8 @@ def parse_events(text: str) -> dict:
         ev = e.get("ev")
         if ev == "segment_emit":
             rows["segments"].append(e.get("g"))
+            rows["seg_bounds"].append((e.get("start_sample", 0) / SAMPLE_RATE,
+                                       e.get("end_sample", 0) / SAMPLE_RATE))
         elif ev == "segment_skip":
             rows["skips"].append(e.get("reason"))
         elif ev == "deliver" and e.get("route") in ("command", "router_mode"):
@@ -200,6 +203,10 @@ def parse_events(text: str) -> dict:
             rows["transcribes"].append(e.get("text") or e.get("words") or "")
         elif ev == "vad_onset":
             rows["onsets"].append(e.get("sample", 0) / SAMPLE_RATE)
+        elif ev == "rescue_burst":
+            rows["rescue_bursts"] += 1
+        elif ev == "rescue_decode" and e.get("fired"):
+            rows["rescue_fires"] += 1
     return rows
 
 
@@ -219,11 +226,28 @@ def grade(name: str, rows: dict) -> dict:
     timing = None
     if exp_cmds and rows["onsets"]:
         starts = [e["start_s"] for e in doc["expected"] if e.get("start_s")]
+        ends = [e["end_s"] for e in doc["expected"] if e.get("end_s")]
         n = min(len(starts), len(rows["onsets"]))
         if n:
             deltas = [round(o - s, 2) for o, s in zip(rows["onsets"], starts)]
             timing = {"deltas_s": deltas,
-                      "max_abs": max(abs(d) for d in deltas)}
+                      "max_abs": max(abs(d) for d in deltas),
+                      "mean": round(sum(deltas) / len(deltas), 3),
+                      "rescue_bursts": rows["rescue_bursts"],
+                      "rescue_fires": rows["rescue_fires"],
+                      "vad_opens": len(rows["onsets"])}
+        # Close-side latency: where the pipeline CLOSED the speech vs the
+        # recorded end. Pairs positionally with aligned ground-truth ends;
+        # entries never detected carry no ground truth, so this covers the
+        # detected subset only.
+        m = min(len(ends), len(rows["seg_bounds"]))
+        if m:
+            closes = [round(b[1] - s, 2)
+                      for b, s in zip(rows["seg_bounds"], ends)]
+            timing = timing or {"max_abs": 0.0}
+            timing.update({"close_deltas_s": closes,
+                           "close_mean": round(sum(closes) / len(closes), 3),
+                           "close_max": max(abs(c) for c in closes)})
     # Per-entry verdicts (VS-98 compare mode; owner no-trade ruling
     # 2026-12-14): the unit of comparison is the entry, never the count.
     # Expected commands align positionally with the fired sequence, so a

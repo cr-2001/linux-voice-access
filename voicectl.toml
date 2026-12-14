@@ -98,13 +98,15 @@ paste_gate = "off"
 backend = "uinput"
 
 [denoise]
-# Audio cleanup (HS-76.11). DISABLED + DEPRECATED 2026-12-14 by OWNER RULING
-# (decision-29): measured on the 17-take corpus the flag is a no-op both ways
-# (0 regressions, 0 improvements, identical dictation WER), and on the 14
-# room-noise page-down clips raw and cleaned audio both fire 14/14 - the
-# six-phrase restricted grammar, not this stage, recovered the historically
-# empty decodes (HS-76.17 closed at the ASR input). The stage now buys
-# measurable nothing and costs a per-frame DSP pass, so it stays off; the
-# code stays behind this flag until a removal card retires it.
-enabled = false
+# Audio cleanup (HS-76.11). ENABLED again 2026-12-14 by OWNER RULING
+# (decision-30, reversing decision-29 the same day): the entry-level A/B
+# is neutral BOTH ways (17 takes, 176 entries, identical latency
+# profiles), but with the stage ON two of eight command-mode words ride
+# the VAD lane where with it OFF they fall to the rescue lane - and the
+# rescue lane is the failure path, so fewer rescue rides is worth the
+# DSP cost. The evidence is one take deep: if the VS-99 noisy-room take
+# or a bigger sample contradicts this, re-open the question.
+# Hazard HS-76.17 stays closed at the ASR input (the restricted grammar
+# recovers the historically-empty decodes, not this stage).
+enabled = true
 agc_target_dbfs = -14.0  # speech loudness target; -24..-6

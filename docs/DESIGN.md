@@ -1490,3 +1490,15 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   that data. Tooling: per-entry verdicts + `--out` in
   `tests/bench/run.py`, new `tests/bench/compare.py` (no-trade rule:
   any baseline-pass → candidate-fail is exit 1). Notes: VS-3.17.
+- 2026-12-14: decision-30 — `[denoise]` stage RE-ENABLED, decision-29's
+  deprecation withdrawn (owner ruling, same day). The follow-up latency
+  measurement (per-take onset/close lateness, VAD opens, rescue counts
+  now recorded by `tests/bench/run.py` and diffed by `compare.py`)
+  showed the flag is neutral on detection timing, but ON the stage keeps
+  two of eight `command mode` words on the VAD lane where OFF they fall
+  to the RESCUE lane - and rescue exists only to recover detection
+  failures, so trading the DSP pass for fewer rescue rides is the owner's
+  call. Honest limits, recorded with the ruling: one take shows the
+  lane shift; the VS-99 noisy-room take and more takes re-test it. The
+  ASR-input hazard question (HS-76.17) stays closed: the restricted
+  grammar, not the stage, recovers the noisy clips (14/14 raw == ON).

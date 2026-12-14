@@ -44,7 +44,7 @@
       "pastes": 5,
       "defects": [],
       "transcribed": [
-        "I accidentally hit page down twice while reaching for the mouse",
+        "I accidentally hit page down twice while reaching for the mouse.",
         "She said good morning and left before I could answer the phone.",
         "Give me a moment to volume down the noise for before the call.",
         "A slow dawn turned the river pink that morning",
@@ -59,16 +59,17 @@
       "entries": [
         {
           "entry": "dictation x3",
-          "got": "6 transcribes",
+          "got": "7 transcribes",
           "pass": true
         }
       ],
-      "segments": 6,
+      "segments": 7,
       "speech_mode_skips": 6,
       "refusals": 0,
       "pastes": 6,
       "defects": [],
       "transcribed": [
+        "",
         "The morning fog sat low over the field behind the garage, and the three herons walked the ditch edge like they owned it.",
         "I watched from the kitchen window, with the coffee going cold in my hand, thinking about nothing in particular, when the dog stood up all at once and barked twice, sharp and sudden, and the birds lifted off in a slow gray line over the trees,",
         "Rebuilt the file server last night, moved the backups onto their own BTRFS subfile name so the snapshots are separate from the working tree, pin the sync job to the four cores with the task set so the GPU box keeps its headroom and swap the schedule to four in the morning.",
@@ -136,9 +137,18 @@
       ],
       "timing": {
         "deltas_s": [
-          0.97
+          1.0
         ],
-        "max_abs": 0.97
+        "max_abs": 1.0,
+        "mean": 1.0,
+        "rescue_bursts": 0,
+        "rescue_fires": 0,
+        "vad_opens": 1,
+        "close_deltas_s": [
+          0.0
+        ],
+        "close_mean": 0.0,
+        "close_max": 0.0
       }
     },
     {
@@ -195,16 +205,32 @@
       "transcribed": [],
       "timing": {
         "deltas_s": [
-          0.97,
-          0.97,
-          0.97,
-          1.0,
-          0.97,
           1.0,
           1.0,
-          0.97
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
         ],
-        "max_abs": 1.0
+        "max_abs": 1.0,
+        "mean": 1.0,
+        "rescue_bursts": 7,
+        "rescue_fires": 0,
+        "vad_opens": 8,
+        "close_deltas_s": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "close_mean": 0.0,
+        "close_max": 0.0
       }
     },
     {
@@ -264,14 +290,29 @@
       "timing": {
         "deltas_s": [
           1.0,
-          0.97,
-          0.97,
-          -1.85,
-          -2.46,
-          -1.05,
-          -1.69
+          1.0,
+          1.0,
+          -1.82,
+          -2.42,
+          -1.02,
+          -1.66
         ],
-        "max_abs": 2.46
+        "max_abs": 2.42,
+        "mean": -0.56,
+        "rescue_bursts": 6,
+        "rescue_fires": 0,
+        "vad_opens": 8,
+        "close_deltas_s": [
+          0.0,
+          0.0,
+          0.0,
+          -2.78,
+          -3.46,
+          -2.02,
+          -2.62
+        ],
+        "close_mean": -1.554,
+        "close_max": 3.46
       }
     },
     {
@@ -339,17 +380,35 @@
       "timing": {
         "deltas_s": [
           1.0,
-          0.97,
-          0.97,
-          0.97,
-          0.97,
           1.0,
-          0.97,
-          0.97,
-          0.97,
-          0.97
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
         ],
-        "max_abs": 1.0
+        "max_abs": 1.0,
+        "mean": 1.0,
+        "rescue_bursts": 9,
+        "rescue_fires": 0,
+        "vad_opens": 10,
+        "close_deltas_s": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "close_mean": 0.0,
+        "close_max": 0.0
       }
     },
     {
@@ -406,13 +465,26 @@
       "transcribed": [],
       "timing": {
         "deltas_s": [
-          0.97,
-          -0.65,
-          -2.16,
-          -2.55,
+          1.0,
+          -0.62,
+          -2.13,
+          -2.52,
           -6.46
         ],
-        "max_abs": 6.46
+        "max_abs": 6.46,
+        "mean": -2.146,
+        "rescue_bursts": 5,
+        "rescue_fires": 0,
+        "vad_opens": 8,
+        "close_deltas_s": [
+          0.0,
+          -1.44,
+          -3.04,
+          -3.46,
+          -7.36
+        ],
+        "close_mean": -3.06,
+        "close_max": 7.36
       }
     },
     {
@@ -469,15 +541,30 @@
       "transcribed": [],
       "timing": {
         "deltas_s": [
-          0.97,
-          0.82,
-          0.97,
           1.0,
-          0.97,
+          0.85,
+          1.0,
+          1.0,
+          1.0,
           1.0,
           -2.23
         ],
-        "max_abs": 2.23
+        "max_abs": 2.23,
+        "mean": 0.517,
+        "rescue_bursts": 8,
+        "rescue_fires": 0,
+        "vad_opens": 8,
+        "close_deltas_s": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -3.23
+        ],
+        "close_mean": -0.461,
+        "close_max": 3.23
       }
     },
     {
@@ -535,15 +622,31 @@
       "timing": {
         "deltas_s": [
           1.0,
-          0.79,
+          0.82,
           1.0,
-          1.03,
+          1.0,
           1.0,
           1.0,
           1.0,
           1.0
         ],
-        "max_abs": 1.03
+        "max_abs": 1.0,
+        "mean": 0.978,
+        "rescue_bursts": 6,
+        "rescue_fires": 0,
+        "vad_opens": 8,
+        "close_deltas_s": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "close_mean": 0.0,
+        "close_max": 0.0
       }
     },
     {
@@ -600,16 +703,32 @@
       "transcribed": [],
       "timing": {
         "deltas_s": [
-          0.97,
-          0.97,
-          0.97,
-          0.97,
-          0.97,
-          1.1,
-          1.06,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
           1.0
         ],
-        "max_abs": 1.1
+        "max_abs": 1.0,
+        "mean": 1.0,
+        "rescue_bursts": 8,
+        "rescue_fires": 0,
+        "vad_opens": 8,
+        "close_deltas_s": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "close_mean": 0.0,
+        "close_max": 0.0
       }
     },
     {
@@ -668,13 +787,28 @@
         "deltas_s": [
           1.0,
           1.0,
-          0.97,
-          0.97,
-          0.97,
-          -1.24,
+          1.0,
+          1.0,
+          1.0,
+          -1.21,
           -2.36
         ],
-        "max_abs": 2.36
+        "max_abs": 2.36,
+        "mean": 0.204,
+        "rescue_bursts": 7,
+        "rescue_fires": 0,
+        "vad_opens": 8,
+        "close_deltas_s": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -2.27,
+          -3.36
+        ],
+        "close_mean": -0.804,
+        "close_max": 3.36
       }
     },
     {
@@ -731,15 +865,30 @@
       "transcribed": [],
       "timing": {
         "deltas_s": [
-          0.97,
-          0.91,
           1.0,
-          0.97,
-          0.97,
+          0.95,
+          1.0,
+          1.0,
+          1.0,
           1.0,
           1.0
         ],
-        "max_abs": 1.0
+        "max_abs": 1.0,
+        "mean": 0.993,
+        "rescue_bursts": 7,
+        "rescue_fires": 0,
+        "vad_opens": 8,
+        "close_deltas_s": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "close_mean": 0.0,
+        "close_max": 0.0
       }
     },
     {
@@ -798,10 +947,20 @@
       "transcribed": [],
       "timing": {
         "deltas_s": [
-          0.97,
+          1.0,
           1.0
         ],
-        "max_abs": 1.0
+        "max_abs": 1.0,
+        "mean": 1.0,
+        "rescue_bursts": 7,
+        "rescue_fires": 4,
+        "vad_opens": 2,
+        "close_deltas_s": [
+          0.0,
+          0.0
+        ],
+        "close_mean": 0.0,
+        "close_max": 0.0
       }
     },
     {
@@ -1198,52 +1357,102 @@
         "snap right third"
       ],
       "transcribed": [
-        "Third"
+        "Reload",
+        "Restore",
+        "Bird."
       ],
       "timing": {
         "deltas_s": [
-          0.97,
+          1.0,
           0.53,
           0.66,
-          0.72,
-          0.59,
-          0.91,
-          0.85,
+          0.75,
+          0.63,
+          0.95,
           0.88,
+          0.91,
           0.72,
-          0.53,
+          0.56,
           -2.25,
           -5.37,
-          -5.98,
+          -5.94,
           -6.26,
           -6.9,
-          -6.9,
-          -12.02,
-          -11.74,
-          -12.63,
+          -6.87,
+          -12.15,
+          -11.77,
+          -12.6,
           -12.66,
-          -13.62,
+          -13.59,
           -13.69,
           -14.62,
           -16.31,
           -16.5,
-          -17.11,
+          -17.08,
           -23.77,
-          -59.42,
+          -59.38,
           -113.53,
           -113.62,
           -115.42,
-          -120.22,
+          -120.18,
           -120.41,
           -119.42,
           -121.27,
           -121.66,
-          -122.23,
+          -122.2,
           -121.94,
           -121.4,
-          -120.06
+          -120.02
         ],
-        "max_abs": 122.23
+        "max_abs": 122.2,
+        "mean": -42.03,
+        "rescue_bursts": 71,
+        "rescue_fires": 0,
+        "vad_opens": 77,
+        "close_deltas_s": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -3.36,
+          -6.4,
+          -7.1,
+          -7.81,
+          -7.97,
+          -8.0,
+          -13.12,
+          -13.31,
+          -13.89,
+          -13.82,
+          -14.72,
+          -14.72,
+          -15.62,
+          -17.18,
+          -17.6,
+          -23.26,
+          -25.22,
+          -60.03,
+          -114.27,
+          -114.37,
+          -115.23,
+          -119.97,
+          -120.64,
+          -120.32,
+          -122.3,
+          -122.62,
+          -123.17,
+          -122.75,
+          -122.34,
+          -120.93
+        ],
+        "close_mean": -43.051,
+        "close_max": 123.17
       }
     },
     {
@@ -1292,7 +1501,7 @@
           "pass": true
         }
       ],
-      "segments": 6,
+      "segments": 8,
       "speech_mode_skips": 0,
       "refusals": 0,
       "pastes": 0,
@@ -1300,14 +1509,28 @@
       "transcribed": [],
       "timing": {
         "deltas_s": [
-          0.97,
+          1.0,
           0.98,
-          0.97,
-          0.97,
-          0.97,
-          6.63
+          1.0,
+          1.0,
+          1.0,
+          1.0
         ],
-        "max_abs": 6.63
+        "max_abs": 1.0,
+        "mean": 0.997,
+        "rescue_bursts": 8,
+        "rescue_fires": 0,
+        "vad_opens": 8,
+        "close_deltas_s": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "close_mean": 0.0,
+        "close_max": 0.0
       }
     }
   ]

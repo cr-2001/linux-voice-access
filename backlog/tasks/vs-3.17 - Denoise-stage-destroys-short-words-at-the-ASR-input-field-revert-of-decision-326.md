@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-14T20:14:00Z'
+updated_date: '2026-12-14T20:51:00Z'
 labels:
   - stt
   - audio
@@ -57,4 +57,6 @@ Config-only experiment 2026-12-14 (owner: flag is behind config, no code change)
 Second experiment on PRE-EXISTING noisy audio (owner pointer 2026-12-14): tests/audio/pagedown-noisy-raw/ - 14 real room-noise page-down clips with answer keys (4/14 had EMPTY raw vosk decodes in the full-grammar era). tests/test_gate.py::t_real_vosk_six_phrase_map_noisy scores raw (denoise OFF) vs production-DenoiseStage-cleaned (ON) at the gate decode: 14/14 fire 'page down' BOTH ways, zero cross-talk, zero misses (run 2026-12-14, ALL CHECKS PASSED). So the HS-76.17 starvation ('Down.' -> '') that motivated this card is dead on the current stack: the six-phrase restricted grammar, not the denoise stage, is what recovers those clips. Combined evidence: quiet corpus sweep (0 regressions 0 improvements ON vs OFF) + noisy clips (identical 14/14) -> ASR-input side of the card CLOSED, keep the flag as configured; no code change. Still open at the DETECTION layer (VAD/rescue under noise), which these gate-slice clips cannot test: that remains VS-99's 180-s take.
 
 OWNER RULING 2026-12-14 (decision-29): flag OFF, feature DEPRECATED - the stage costs a per-frame DSP pass and buys measurable nothing (quiet corpus 0/0 both ways, noisy clips 14/14 raw == 14/14 cleaned). Landed: voicectl.toml [denoise].enabled = false with evidence comment; src/voicectl/denoise.py docstring DEPRECATED banner (code stays behind the flag until a removal card); docs/DESIGN.md changelog decision-29. Verified: whole unit suite green; corpus board 15/17 GREEN with 0 entry-level regressions vs the denoise-ON baseline (compare.py). HS-76.17 closed at the ASR input (restricted grammar is the recovery mechanism); detection-under-noise question lives on VS-99.
+
+OWNER FOLLOW-UP 2026-12-14 (decision-30, supersedes the decision-29 landing on this card): after latency instrumentation (onset/close lateness, VAD opens, rescue burst/fire counts added to run.py boards + compare.py diff lines), the flag is timing-neutral both ways, but ON keeps 2/8 command-mode words off the rescue (failure) lane - owner ruled the DSP pass worth it: [denoise].enabled=true again, deprecation banners withdrawn. Limits recorded on the card: lane-shift evidence is one take deep; VS-99 noisy take re-tests. Flag questions on this card are now closed for good unless new data lands.
 <!-- SECTION:NOTES:END -->

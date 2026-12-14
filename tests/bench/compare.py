@@ -71,6 +71,17 @@ def main() -> int:
                 regressions.append(f"{take}: onset max error grew "
                                    f"{bt['max_abs']} s -> {ct['max_abs']} s"
                                    f" (bound +{a.timing_bound} s)")
+        if bt and ct and any(bt.get(k) != ct.get(k) for k in
+                             ("mean", "close_mean", "rescue_bursts",
+                              "rescue_fires", "vad_opens")):
+            f = lambda t, k: t.get(k, "—")
+            print(f"[compare] {take} latency: onset mean {f(bt, 'mean')} -> "
+                  f"{f(ct, 'mean')} s | close mean {f(bt, 'close_mean')} -> "
+                  f"{f(ct, 'close_mean')} s | vad opens {f(bt, 'vad_opens')} "
+                  f"-> {f(ct, 'vad_opens')} | rescue bursts "
+                  f"{f(bt, 'rescue_bursts')} -> {f(ct, 'rescue_bursts')} | "
+                  f"rescue fires {f(bt, 'rescue_fires')} -> "
+                  f"{f(ct, 'rescue_fires')}")
 
     n_b = sum(len(t.get("entries", [])) for t in base.values())
     n_c = sum(len(t.get("entries", [])) for t in cand.values())
