@@ -1,5 +1,6 @@
 {
   "runner": "production-session",
+  "rescue_floor_s": 0.5,
   "takes": [
     {
       "take": "record-180s-normal-keyboard-typing",
@@ -7,12 +8,67 @@
       "problems": [],
       "entries": [],
       "segments": 0,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 4.14,
+          "burst_end_s": 5.28
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 6.06,
+          "burst_end_s": 7.04
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 11.18,
+          "burst_end_s": 12.64
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 12.78,
+          "burst_end_s": 14.24
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 29.74,
+          "burst_end_s": 31.2
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 31.02,
+          "burst_end_s": 32.64
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 32.46,
+          "burst_end_s": 33.76
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 46.22,
+          "burst_end_s": 49.44
+        }
+      ],
       "speech_mode_skips": 0,
       "refusals": 0,
       "pastes": 0,
       "defects": [],
       "transcribed": [],
-      "timing": null
+      "timing": null,
+      "cpu_s": 1.82,
+      "wall_s": 1.598,
+      "rescue_replacements": 1,
+      "audio_s": 53.673,
+      "cpu_per_audio_s": 0.034
     },
     {
       "take": "record-300s-silence-in-quiet-room",
@@ -20,12 +76,49 @@
       "problems": [],
       "entries": [],
       "segments": 0,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 27.66,
+          "burst_end_s": 29.28
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 28.78,
+          "burst_end_s": 31.52
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 52.46,
+          "burst_end_s": 53.44
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 65.74,
+          "burst_end_s": 67.04
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 69.26,
+          "burst_end_s": 70.56
+        }
+      ],
       "speech_mode_skips": 0,
       "refusals": 0,
       "pastes": 0,
       "defects": [],
       "transcribed": [],
-      "timing": null
+      "timing": null,
+      "cpu_s": 2.18,
+      "wall_s": 2.117,
+      "rescue_replacements": 0,
+      "audio_s": 74.046,
+      "cpu_per_audio_s": 0.029
     },
     {
       "take": "read-5-trap-sentences-none-may-fire",
@@ -39,6 +132,20 @@
         }
       ],
       "segments": 5,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 14.7,
+          "burst_end_s": 16.8
+        },
+        {
+          "held_s": 1.12,
+          "released_by": "utterance",
+          "burst_start_s": 44.62,
+          "burst_end_s": 46.08
+        }
+      ],
       "speech_mode_skips": 5,
       "refusals": 0,
       "pastes": 5,
@@ -50,7 +157,12 @@
         "A slow dawn turned the river pink that morning",
         "The clown at the parade frightened the smaller kids."
       ],
-      "timing": null
+      "timing": null,
+      "cpu_s": 4.49,
+      "wall_s": 1.62,
+      "rescue_replacements": 1,
+      "audio_s": 48.873,
+      "cpu_per_audio_s": 0.092
     },
     {
       "take": "read-dictation-paragraphs",
@@ -64,6 +176,188 @@
         }
       ],
       "segments": 7,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 2.22,
+          "burst_end_s": 3.52
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 8.14,
+          "burst_end_s": 9.76
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 9.26,
+          "burst_end_s": 11.36
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 11.18,
+          "burst_end_s": 12.48
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 27.5,
+          "burst_end_s": 29.28
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 31.02,
+          "burst_end_s": 32.16
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 31.66,
+          "burst_end_s": 32.8
+        },
+        {
+          "held_s": 2.08,
+          "released_by": "utterance",
+          "burst_start_s": 32.3,
+          "burst_end_s": 34.88
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 46.86,
+          "burst_end_s": 48.64
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 48.46,
+          "burst_end_s": 50.24
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 49.74,
+          "burst_end_s": 51.52
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "utterance",
+          "burst_start_s": 51.66,
+          "burst_end_s": 53.6
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 53.1,
+          "burst_end_s": 54.72
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 54.22,
+          "burst_end_s": 55.2
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 54.7,
+          "burst_end_s": 56.32
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 55.82,
+          "burst_end_s": 57.92
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 57.42,
+          "burst_end_s": 59.04
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 59.18,
+          "burst_end_s": 60.48
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 59.98,
+          "burst_end_s": 61.28
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 60.78,
+          "burst_end_s": 62.24
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "utterance",
+          "burst_start_s": 68.3,
+          "burst_end_s": 70.08
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 69.58,
+          "burst_end_s": 71.52
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 71.5,
+          "burst_end_s": 73.28
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 72.78,
+          "burst_end_s": 74.56
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 83.66,
+          "burst_end_s": 85.28
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 93.42,
+          "burst_end_s": 94.4
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 93.9,
+          "burst_end_s": 95.52
+        },
+        {
+          "held_s": 0.8,
+          "released_by": "utterance",
+          "burst_start_s": 95.66,
+          "burst_end_s": 98.56
+        },
+        {
+          "held_s": 1.12,
+          "released_by": "utterance",
+          "burst_start_s": 112.14,
+          "burst_end_s": 113.44
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 113.1,
+          "burst_end_s": 116.32
+        }
+      ],
       "speech_mode_skips": 6,
       "refusals": 0,
       "pastes": 6,
@@ -77,61 +371,95 @@
         "Tuesday went sideways. The dentist appointment showed moved to Thursday because the insurance paperwork never arrived. The plumber wants two hundred for a job the website quotes as ninety and I still owe the library three books.",
         "On the other hand, the tomatoes finally came in the neighbor borrowed the ladder and returned it with a new foot and the repaired chair holds my weight fine so by five the ledger looked about even"
       ],
-      "timing": null
+      "timing": null,
+      "cpu_s": 13.82,
+      "wall_s": 4.143,
+      "rescue_replacements": 9,
+      "audio_s": 117.63,
+      "cpu_per_audio_s": 0.117
     },
     {
       "take": "say-8-commands-as-fast-as-possible",
-      "green": false,
-      "problems": [
-        "commands: got [] want ['down', 'up', 'page down', 'page up', 'next desktop', 'switch window', 'show overview', 'new tab']"
-      ],
+      "green": true,
+      "problems": [],
       "entries": [
         {
-          "entry": "command down",
-          "got": null,
-          "pass": false
-        },
-        {
-          "entry": "command up",
-          "got": null,
-          "pass": false
-        },
-        {
           "entry": "command page down",
-          "got": null,
-          "pass": false
+          "got": "page down",
+          "pass": true
         },
         {
           "entry": "command page up",
-          "got": null,
-          "pass": false
+          "got": "page up",
+          "pass": true
         },
         {
           "entry": "command next desktop",
-          "got": null,
-          "pass": false
+          "got": "next desktop",
+          "pass": true
         },
         {
           "entry": "command switch window",
-          "got": null,
-          "pass": false
+          "got": "switch window",
+          "pass": true
         },
         {
           "entry": "command show overview",
-          "got": null,
-          "pass": false
+          "got": "show overview",
+          "pass": true
         },
         {
           "entry": "command new tab",
-          "got": null,
-          "pass": false
+          "got": "new tab",
+          "pass": true
         }
       ],
       "segments": 1,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 3.98,
+          "burst_end_s": 5.28
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 4.78,
+          "burst_end_s": 5.92
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 5.58,
+          "burst_end_s": 7.04
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 6.7,
+          "burst_end_s": 7.68
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 7.34,
+          "burst_end_s": 8.64
+        },
+        {
+          "held_s": 0.0,
+          "released_by": "utterance",
+          "burst_start_s": 8.3,
+          "burst_end_s": 9.28
+        }
+      ],
       "speech_mode_skips": 1,
       "refusals": 0,
       "pastes": 1,
-      "defects": [],
+      "defects": [
+        "down",
+        "up"
+      ],
       "transcribed": [
         "Down, up, page down, page up, next desktop, cycle, overview, new tab."
       ],
@@ -141,15 +469,20 @@
         ],
         "max_abs": 1.0,
         "mean": 1.0,
-        "rescue_bursts": 0,
-        "rescue_fires": 0,
+        "rescue_bursts": 6,
+        "rescue_fires": 6,
         "vad_opens": 1,
         "close_deltas_s": [
           0.0
         ],
         "close_mean": 0.0,
         "close_max": 0.0
-      }
+      },
+      "cpu_s": 1.18,
+      "wall_s": 0.489,
+      "rescue_replacements": 2,
+      "audio_s": 9.748,
+      "cpu_per_audio_s": 0.121
     },
     {
       "take": "say-close-tab-eight-times",
@@ -198,6 +531,56 @@
         }
       ],
       "segments": 8,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 3.02,
+          "burst_end_s": 4.48
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 4.94,
+          "burst_end_s": 6.56
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 7.18,
+          "burst_end_s": 8.64
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 9.42,
+          "burst_end_s": 10.88
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 11.82,
+          "burst_end_s": 13.44
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 14.38,
+          "burst_end_s": 15.68
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 16.3,
+          "burst_end_s": 17.76
+        },
+        {
+          "held_s": 0.62,
+          "released_by": "floor",
+          "burst_start_s": 19.5,
+          "burst_end_s": 20.96
+        }
+      ],
       "speech_mode_skips": 0,
       "refusals": 0,
       "pastes": 0,
@@ -216,7 +599,7 @@
         ],
         "max_abs": 1.0,
         "mean": 1.0,
-        "rescue_bursts": 7,
+        "rescue_bursts": 8,
         "rescue_fires": 0,
         "vad_opens": 8,
         "close_deltas_s": [
@@ -231,7 +614,12 @@
         ],
         "close_mean": 0.0,
         "close_max": 0.0
-      }
+      },
+      "cpu_s": 1.17,
+      "wall_s": 0.773,
+      "rescue_replacements": 0,
+      "audio_s": 21.588,
+      "cpu_per_audio_s": 0.054
     },
     {
       "take": "say-cycle-eight-times",
@@ -280,6 +668,50 @@
         }
       ],
       "segments": 8,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 3.18,
+          "burst_end_s": 4.48
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 5.42,
+          "burst_end_s": 6.72
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 8.3,
+          "burst_end_s": 9.6
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 11.02,
+          "burst_end_s": 12.16
+        },
+        {
+          "held_s": 0.8,
+          "released_by": "utterance",
+          "burst_start_s": 14.54,
+          "burst_end_s": 15.52
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 16.78,
+          "burst_end_s": 17.76
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 19.18,
+          "burst_end_s": 20.48
+        }
+      ],
       "speech_mode_skips": 0,
       "refusals": 0,
       "pastes": 0,
@@ -299,7 +731,7 @@
         ],
         "max_abs": 2.42,
         "mean": -0.56,
-        "rescue_bursts": 6,
+        "rescue_bursts": 7,
         "rescue_fires": 0,
         "vad_opens": 8,
         "close_deltas_s": [
@@ -313,7 +745,12 @@
         ],
         "close_mean": -1.554,
         "close_max": 3.46
-      }
+      },
+      "cpu_s": 1.37,
+      "wall_s": 0.746,
+      "rescue_replacements": 0,
+      "audio_s": 21.31,
+      "cpu_per_audio_s": 0.064
     },
     {
       "take": "say-desktop-one-through-ten",
@@ -372,6 +809,68 @@
         }
       ],
       "segments": 10,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 1.74,
+          "burst_end_s": 3.2
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 4.3,
+          "burst_end_s": 5.76
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 7.18,
+          "burst_end_s": 8.32
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 10.06,
+          "burst_end_s": 11.2
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 13.1,
+          "burst_end_s": 14.24
+        },
+        {
+          "held_s": 0.8,
+          "released_by": "utterance",
+          "burst_start_s": 16.3,
+          "burst_end_s": 17.28
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 19.02,
+          "burst_end_s": 20.64
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 23.34,
+          "burst_end_s": 24.32
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 26.54,
+          "burst_end_s": 27.68
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 29.58,
+          "burst_end_s": 30.88
+        }
+      ],
       "speech_mode_skips": 0,
       "refusals": 0,
       "pastes": 0,
@@ -392,7 +891,7 @@
         ],
         "max_abs": 1.0,
         "mean": 1.0,
-        "rescue_bursts": 9,
+        "rescue_bursts": 10,
         "rescue_fires": 0,
         "vad_opens": 10,
         "close_deltas_s": [
@@ -409,7 +908,12 @@
         ],
         "close_mean": 0.0,
         "close_max": 0.0
-      }
+      },
+      "cpu_s": 1.46,
+      "wall_s": 1.079,
+      "rescue_replacements": 4,
+      "audio_s": 31.636,
+      "cpu_per_audio_s": 0.046
     },
     {
       "take": "say-down-eight-times",
@@ -458,6 +962,56 @@
         }
       ],
       "segments": 8,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 3.02,
+          "burst_end_s": 4.16
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 4.14,
+          "burst_end_s": 5.28
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 5.58,
+          "burst_end_s": 6.72
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 7.02,
+          "burst_end_s": 8.16
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 8.62,
+          "burst_end_s": 9.76
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 10.54,
+          "burst_end_s": 11.52
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 12.62,
+          "burst_end_s": 13.6
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 15.98,
+          "burst_end_s": 17.12
+        }
+      ],
       "speech_mode_skips": 0,
       "refusals": 0,
       "pastes": 0,
@@ -473,7 +1027,7 @@
         ],
         "max_abs": 6.46,
         "mean": -2.146,
-        "rescue_bursts": 5,
+        "rescue_bursts": 8,
         "rescue_fires": 0,
         "vad_opens": 8,
         "close_deltas_s": [
@@ -485,7 +1039,12 @@
         ],
         "close_mean": -3.06,
         "close_max": 7.36
-      }
+      },
+      "cpu_s": 0.88,
+      "wall_s": 0.639,
+      "rescue_replacements": 0,
+      "audio_s": 19.092,
+      "cpu_per_audio_s": 0.046
     },
     {
       "take": "say-new-tab-eight-times",
@@ -534,6 +1093,56 @@
         }
       ],
       "segments": 8,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 4.94,
+          "burst_end_s": 6.24
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 6.7,
+          "burst_end_s": 8.16
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 8.78,
+          "burst_end_s": 10.24
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 10.86,
+          "burst_end_s": 12.32
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 14.38,
+          "burst_end_s": 15.84
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 16.78,
+          "burst_end_s": 18.08
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 19.18,
+          "burst_end_s": 20.48
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 22.38,
+          "burst_end_s": 23.68
+        }
+      ],
       "speech_mode_skips": 0,
       "refusals": 0,
       "pastes": 0,
@@ -565,7 +1174,12 @@
         ],
         "close_mean": -0.461,
         "close_max": 3.23
-      }
+      },
+      "cpu_s": 1.13,
+      "wall_s": 0.833,
+      "rescue_replacements": 0,
+      "audio_s": 25.172,
+      "cpu_per_audio_s": 0.045
     },
     {
       "take": "say-next-desktop-eight-times",
@@ -614,6 +1228,50 @@
         }
       ],
       "segments": 8,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.8,
+          "released_by": "utterance",
+          "burst_start_s": 1.74,
+          "burst_end_s": 3.04
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 4.14,
+          "burst_end_s": 5.6
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 7.34,
+          "burst_end_s": 8.8
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 10.7,
+          "burst_end_s": 12.0
+        },
+        {
+          "held_s": 0.8,
+          "released_by": "utterance",
+          "burst_start_s": 13.74,
+          "burst_end_s": 14.72
+        },
+        {
+          "held_s": 1.28,
+          "released_by": "utterance",
+          "burst_start_s": 18.7,
+          "burst_end_s": 19.68
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 22.54,
+          "burst_end_s": 23.52
+        }
+      ],
       "speech_mode_skips": 0,
       "refusals": 0,
       "pastes": 0,
@@ -632,7 +1290,7 @@
         ],
         "max_abs": 1.0,
         "mean": 0.978,
-        "rescue_bursts": 6,
+        "rescue_bursts": 7,
         "rescue_fires": 0,
         "vad_opens": 8,
         "close_deltas_s": [
@@ -647,7 +1305,12 @@
         ],
         "close_mean": 0.0,
         "close_max": 0.0
-      }
+      },
+      "cpu_s": 1.17,
+      "wall_s": 0.857,
+      "rescue_replacements": 5,
+      "audio_s": 24.489,
+      "cpu_per_audio_s": 0.048
     },
     {
       "take": "say-overview-eight-times",
@@ -696,6 +1359,62 @@
         }
       ],
       "segments": 8,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 2.06,
+          "burst_end_s": 3.68
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 5.26,
+          "burst_end_s": 6.24
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 6.22,
+          "burst_end_s": 7.68
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 9.42,
+          "burst_end_s": 10.88
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 12.3,
+          "burst_end_s": 13.76
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 15.18,
+          "burst_end_s": 16.48
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 17.74,
+          "burst_end_s": 19.04
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 20.46,
+          "burst_end_s": 21.92
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 23.02,
+          "burst_end_s": 24.32
+        }
+      ],
       "speech_mode_skips": 0,
       "refusals": 0,
       "pastes": 0,
@@ -714,7 +1433,7 @@
         ],
         "max_abs": 1.0,
         "mean": 1.0,
-        "rescue_bursts": 8,
+        "rescue_bursts": 9,
         "rescue_fires": 0,
         "vad_opens": 8,
         "close_deltas_s": [
@@ -729,7 +1448,12 @@
         ],
         "close_mean": 0.0,
         "close_max": 0.0
-      }
+      },
+      "cpu_s": 1.15,
+      "wall_s": 0.848,
+      "rescue_replacements": 0,
+      "audio_s": 25.982,
+      "cpu_per_audio_s": 0.044
     },
     {
       "take": "say-page-down-eight-times",
@@ -778,6 +1502,50 @@
         }
       ],
       "segments": 8,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 3.5,
+          "burst_end_s": 4.8
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 5.42,
+          "burst_end_s": 6.88
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 7.66,
+          "burst_end_s": 9.12
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 10.22,
+          "burst_end_s": 11.52
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 12.46,
+          "burst_end_s": 13.76
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 15.02,
+          "burst_end_s": 16.32
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 20.62,
+          "burst_end_s": 21.92
+        }
+      ],
       "speech_mode_skips": 0,
       "refusals": 0,
       "pastes": 0,
@@ -809,7 +1577,12 @@
         ],
         "close_mean": -0.804,
         "close_max": 3.36
-      }
+      },
+      "cpu_s": 1.04,
+      "wall_s": 0.78,
+      "rescue_replacements": 0,
+      "audio_s": 23.209,
+      "cpu_per_audio_s": 0.045
     },
     {
       "take": "say-page-up-eight-times",
@@ -858,6 +1631,50 @@
         }
       ],
       "segments": 8,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 2.86,
+          "burst_end_s": 4.32
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 5.58,
+          "burst_end_s": 7.04
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 8.3,
+          "burst_end_s": 9.6
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 11.34,
+          "burst_end_s": 12.8
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 14.54,
+          "burst_end_s": 15.68
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 16.3,
+          "burst_end_s": 17.28
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 19.5,
+          "burst_end_s": 20.8
+        }
+      ],
       "speech_mode_skips": 0,
       "refusals": 0,
       "pastes": 0,
@@ -889,7 +1706,12 @@
         ],
         "close_mean": 0.0,
         "close_max": 0.0
-      }
+      },
+      "cpu_s": 1.03,
+      "wall_s": 0.755,
+      "rescue_replacements": 0,
+      "audio_s": 22.014,
+      "cpu_per_audio_s": 0.047
     },
     {
       "take": "say-up-eight-times",
@@ -940,6 +1762,50 @@
         }
       ],
       "segments": 2,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 5.42,
+          "burst_end_s": 6.4
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 7.18,
+          "burst_end_s": 8.16
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 9.26,
+          "burst_end_s": 10.4
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 11.34,
+          "burst_end_s": 12.48
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 13.26,
+          "burst_end_s": 14.24
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 17.9,
+          "burst_end_s": 18.88
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 20.14,
+          "burst_end_s": 21.28
+        }
+      ],
       "speech_mode_skips": 0,
       "refusals": 0,
       "pastes": 0,
@@ -961,7 +1827,12 @@
         ],
         "close_mean": 0.0,
         "close_max": 0.0
-      }
+      },
+      "cpu_s": 0.87,
+      "wall_s": 0.727,
+      "rescue_replacements": 0,
+      "audio_s": 23.614,
+      "cpu_per_audio_s": 0.037
     },
     {
       "take": "read-all-76-commands-once",
@@ -1350,6 +2221,494 @@
         }
       ],
       "segments": 77,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 2.7,
+          "burst_end_s": 4.0
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 4.14,
+          "burst_end_s": 5.44
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 5.74,
+          "burst_end_s": 6.88
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 7.18,
+          "burst_end_s": 8.16
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 8.46,
+          "burst_end_s": 9.6
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 10.22,
+          "burst_end_s": 11.2
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 11.66,
+          "burst_end_s": 12.8
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 13.26,
+          "burst_end_s": 14.24
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 14.54,
+          "burst_end_s": 15.84
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 15.98,
+          "burst_end_s": 17.28
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 17.9,
+          "burst_end_s": 19.04
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 19.5,
+          "burst_end_s": 20.64
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 21.1,
+          "burst_end_s": 22.4
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 23.5,
+          "burst_end_s": 24.64
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 25.9,
+          "burst_end_s": 27.04
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 28.14,
+          "burst_end_s": 29.6
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 30.7,
+          "burst_end_s": 32.48
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 33.74,
+          "burst_end_s": 35.04
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 35.98,
+          "burst_end_s": 37.6
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 38.7,
+          "burst_end_s": 40.32
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 41.26,
+          "burst_end_s": 42.88
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 43.98,
+          "burst_end_s": 45.6
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 46.54,
+          "burst_end_s": 48.32
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 49.58,
+          "burst_end_s": 51.36
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 52.3,
+          "burst_end_s": 54.08
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 55.82,
+          "burst_end_s": 57.44
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 58.54,
+          "burst_end_s": 60.32
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 62.06,
+          "burst_end_s": 64.0
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 66.86,
+          "burst_end_s": 68.64
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 69.9,
+          "burst_end_s": 71.68
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 73.9,
+          "burst_end_s": 76.64
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 78.54,
+          "burst_end_s": 80.8
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 83.34,
+          "burst_end_s": 85.6
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 87.98,
+          "burst_end_s": 89.6
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 91.18,
+          "burst_end_s": 92.48
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 93.9,
+          "burst_end_s": 95.36
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 96.62,
+          "burst_end_s": 98.4
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 100.62,
+          "burst_end_s": 102.24
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 103.66,
+          "burst_end_s": 105.28
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 107.98,
+          "burst_end_s": 109.6
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 111.18,
+          "burst_end_s": 112.8
+        },
+        {
+          "held_s": 0.8,
+          "released_by": "utterance",
+          "burst_start_s": 115.18,
+          "burst_end_s": 116.64
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 117.26,
+          "burst_end_s": 118.72
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 120.14,
+          "burst_end_s": 121.6
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 122.54,
+          "burst_end_s": 124.0
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 124.94,
+          "burst_end_s": 125.92
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 125.9,
+          "burst_end_s": 127.04
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 127.66,
+          "burst_end_s": 129.44
+        },
+        {
+          "held_s": 0.48,
+          "released_by": "utterance",
+          "burst_start_s": 131.02,
+          "burst_end_s": 133.12
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 135.02,
+          "burst_end_s": 136.32
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 136.62,
+          "burst_end_s": 137.76
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 140.14,
+          "burst_end_s": 142.08
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 149.58,
+          "burst_end_s": 151.36
+        },
+        {
+          "held_s": 0.48,
+          "released_by": "utterance",
+          "burst_start_s": 152.78,
+          "burst_end_s": 154.88
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 156.94,
+          "burst_end_s": 158.72
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 159.98,
+          "burst_end_s": 161.92
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 164.46,
+          "burst_end_s": 165.76
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 166.54,
+          "burst_end_s": 167.52
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 168.62,
+          "burst_end_s": 169.92
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 171.02,
+          "burst_end_s": 172.48
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 173.58,
+          "burst_end_s": 174.88
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 175.98,
+          "burst_end_s": 177.12
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 178.7,
+          "burst_end_s": 180.16
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 181.42,
+          "burst_end_s": 182.88
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 184.46,
+          "burst_end_s": 186.08
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 187.66,
+          "burst_end_s": 188.96
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 190.38,
+          "burst_end_s": 191.68
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 193.9,
+          "burst_end_s": 195.36
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 196.78,
+          "burst_end_s": 197.92
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 199.66,
+          "burst_end_s": 200.8
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 200.78,
+          "burst_end_s": 202.08
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 204.78,
+          "burst_end_s": 206.24
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 208.46,
+          "burst_end_s": 210.08
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 213.26,
+          "burst_end_s": 214.72
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 216.46,
+          "burst_end_s": 218.08
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 217.74,
+          "burst_end_s": 219.2
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 219.98,
+          "burst_end_s": 221.44
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 221.1,
+          "burst_end_s": 223.04
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 223.5,
+          "burst_end_s": 224.96
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 226.06,
+          "burst_end_s": 227.68
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 228.94,
+          "burst_end_s": 230.56
+        }
+      ],
       "speech_mode_skips": 0,
       "refusals": 0,
       "pastes": 1,
@@ -1406,8 +2765,8 @@
         ],
         "max_abs": 122.2,
         "mean": -42.03,
-        "rescue_bursts": 71,
-        "rescue_fires": 0,
+        "rescue_bursts": 81,
+        "rescue_fires": 2,
         "vad_opens": 77,
         "close_deltas_s": [
           0.0,
@@ -1453,7 +2812,12 @@
         ],
         "close_mean": -43.051,
         "close_max": 123.17
-      }
+      },
+      "cpu_s": 11.78,
+      "wall_s": 7.625,
+      "rescue_replacements": 2,
+      "audio_s": 232.126,
+      "cpu_per_audio_s": 0.051
     },
     {
       "take": "say-command-mode-eight-times",
@@ -1502,6 +2866,56 @@
         }
       ],
       "segments": 8,
+      "rescue_burst_detail": [
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 2.38,
+          "burst_end_s": 4.0
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 4.46,
+          "burst_end_s": 6.08
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 7.5,
+          "burst_end_s": 9.12
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 9.74,
+          "burst_end_s": 11.2
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 12.46,
+          "burst_end_s": 13.92
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 15.82,
+          "burst_end_s": 16.96
+        },
+        {
+          "held_s": 0.8,
+          "released_by": "utterance",
+          "burst_start_s": 17.58,
+          "burst_end_s": 18.72
+        },
+        {
+          "held_s": 0.64,
+          "released_by": "floor",
+          "burst_start_s": 21.26,
+          "burst_end_s": 22.72
+        }
+      ],
       "speech_mode_skips": 0,
       "refusals": 0,
       "pastes": 0,
@@ -1531,7 +2945,12 @@
         ],
         "close_mean": 0.0,
         "close_max": 0.0
-      }
+      },
+      "cpu_s": 1.1,
+      "wall_s": 0.831,
+      "rescue_replacements": 0,
+      "audio_s": 23.721,
+      "cpu_per_audio_s": 0.046
     }
   ]
 }

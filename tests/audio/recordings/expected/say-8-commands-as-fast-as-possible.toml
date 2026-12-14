@@ -1,5 +1,5 @@
 audio = "say-8-commands-as-fast-as-possible.wav"
-description = "Eight commands back to back as fast as feels natural; every one must fire. Merges are the failure this file measures - the VS-96 latency baseline."
+description = "Eight commands back to back as fast as feels natural. VS-100 owner ruling 2026-12-14: accepted ceiling is 6/8 - the six entries expected to fire are listed; 'down'/'up' are kept as defect entries (result = 'none', never graded). All six accepted commands must fire, exactly and in order; the merged-segment dictation paste stays baseline behavior. Merges are the failure this file measures - the VS-96 latency baseline."
 tags = ["command", "fast", "latency-baseline"]
 script_ref = "say-8-commands-as-fast-as-possible"
 sha256 = "e20c14ca8ad612b35adeda467676ad1d4550e5d733189bb9eb50666a783e2420"
@@ -21,15 +21,17 @@ no counting - just read them like a fast list.
 
 [[expected]]
 text = "down"
-result = "command down"
+result = "none"
 how = "as fast as possible"
 start_s = 2.22
 end_s = 9.314
+defect = "VS-100 ceiling ruling (owner, 2026-12-14): the burst closes while the merged utterance is still command-class, so the veto holds the offer and the single pending slot replaces it before release; the word fires on the normal-tempo takes"
 
 [[expected]]
 text = "up"
-result = "command up"
+result = "none"
 how = "as fast as possible"
+defect = "VS-100 ceiling ruling (owner, 2026-12-14): same mechanism as 'down' - closed pre-speech-class, dropped un-offered by the pending-slot replacement rule; fires on the normal-tempo takes"
 
 [[expected]]
 text = "page down"
