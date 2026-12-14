@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
 """Fill start_s/end_s (and sha256) in a paired expectation file from the
-recording's actual audio, using vosk word timestamps.
+recording's actual audio.
 
     align.py tests/audio/recordings/expected/say-down-eight-times.toml
 
-The expectations decide WHICH words must appear and in what order; this
-script only measures WHEN each happened. An entry gets times only when all
-its words matched in sequence; unmatched entries keep null times and are
-reported, along with any heard word no entry claimed (that is what a false
-activation or a merge looks like from the audio side). Timings here are
-descriptions of the recording, never requirements on the speaker.
+The expectations decide WHAT must be said and in what order; this script
+only measures WHEN each utterance happened. Timings here are descriptions
+of the recording, never requirements on the speaker.
 
-One-off word timestamps come from vosk's open-vocabulary decode (the
-aligner must see what was said, including words that are not commands);
-grading through the command grammar stays the runner's job.
+One path for every file, no positional shortcut: the daemon's OWN
+live pipeline - DenoiseStage cleanup stream into StreamVad built
+through the daemon's config accessors - produces the segments, and
+production's OWN dictation decode (transcribe() on the same vosk
+adapter the daemon dictates with) attributes every expected entry to
+the segment span its text matches. A mishear here is a finding the
+suite must show - the dictation path failing on quiet speech is
+exactly what the corpus exists to catch - never something to route
+around by trusting segment counts.
+Grading (does each segment fire the expected command? is the dictation
+text right?) stays the runner's job.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import os
 import sys
 import wave
@@ -33,63 +37,99 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sidecar import read_sidecar, write_sidecar  # noqa: E402
 from voicectl.grammar import normalize          # noqa: E402
-from voicectl.stt.engines import resolve_offload  # noqa: E402
-
-CHUNK = 16000  # 1 s of s16le @ 16 kHz
+from voicectl.stt.engines import SAMPLE_RATE    # noqa: E402
 
 
-def heard_words(wav: Path) -> list[tuple[str, float, float]]:
-    """(word, start_s, end_s) for every word vosk hears in the file.
-    Word timestamps arrive on each streaming result (and the final tail),
-    so every result json is harvested, not just the last one."""
-    from vosk import KaldiRecognizer, Model, SetLogLevel
-    SetLogLevel(-1)
-    mdir = resolve_offload() / "models/vosk-model-small-en-us-0.15"
-    rec = KaldiRecognizer(Model(str(mdir)), 16000)
-    rec.SetWords(True)
-    found: list[tuple[str, float, float]] = []
-
-    def harvest(js: str) -> None:
-        for w in json.loads(js).get("result", []):
-            found.append((normalize(w["word"]), w["start"], w["end"]))
-
+def production_segments(wav: Path) -> list[tuple[float, float, bytes]]:
+    """(start_s, end_s, int16 bytes) per emission of the daemon's live
+    pipeline: cleanup stage -> StreamVad built through the SAME config
+    accessors the daemon main uses (voicectl.ptt), so threshold,
+    min-speech floor, preroll and the dynamic end-silence policy all
+    carry the owner's live tuning. Bounds are SegmentBounds lo/hi - the
+    padded slices actually handed to the gate and dictation decoders, in
+    seconds of the cleaned stream."""
+    import numpy as np
+    from voicectl.denoise import FRAME, DenoiseStage
+    from voicectl.ptt import (ptt_dynamic_config, ptt_end_silence_s,
+                              ptt_min_speech_duration, ptt_preroll_s,
+                              ptt_vad_threshold)
+    from voicectl.vad import StreamVad
     with wave.open(str(wav), "rb") as fh:
         assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) \
-            == (16000, 1, 2), f"{wav.name} must be 16 kHz mono s16le"
-        while data := fh.readframes(CHUNK):
-            rv = rec.AcceptWaveform(data)
-            if isinstance(rv, str):
-                harvest(rv)
-        harvest(rec.FinalResult())
-    return found
+            == (SAMPLE_RATE, 1, 2), f"{wav.name} must be 16 kHz mono s16le"
+        pcm = fh.readframes(fh.getnframes())
+    dyn, short, long_s, after = ptt_dynamic_config()
+    vad = StreamVad(ptt_end_silence_s(),
+                    threshold=ptt_vad_threshold(),
+                    min_speech_duration=ptt_min_speech_duration(),
+                    dynamic_end_silence=dyn,
+                    end_silence_short_s=short,
+                    end_silence_long_s=long_s,
+                    long_after_s=after,
+                    preroll_s=ptt_preroll_s())
+    st = DenoiseStage()
+    clean = bytearray()
+    bounds: list = []
+    for i in range(0, len(pcm), FRAME * 2):
+        cleaned = st.feed(np.frombuffer(pcm[i:i + FRAME * 2], dtype=np.int16))
+        chunk = np.asarray(cleaned, dtype=np.int16).astype("<i2").tobytes()
+        clean.extend(chunk)
+        vad.feed(chunk)
+        bounds.extend(vad.bounds_out)  # parallels THIS feed's emissions
+    vad.flush()
+    bounds.extend(vad.bounds_out)
+    return [(b.lo / SAMPLE_RATE, b.hi / SAMPLE_RATE,
+             bytes(clean[b.lo * 2:b.hi * 2]))
+            for b in bounds]
 
 
-def align_entries(expected: list[dict], words: list[tuple[str, float, float]]):
-    """Greedily walk the heard word sequence once per expectation file.
-    Returns (matched entry indices in order, leftover words)."""
-    pos = 0
-    matched: list[tuple[int, float, float]] = []
-    consumed: set[int] = set()
-    for i, ent in enumerate(expected):
-        want = normalize(ent["text"]).split()
-        start = None
-        j = pos
-        for w_i, word in enumerate(want):
-            while j < len(words) and words[j][0] != word:
-                j += 1
-            if j >= len(words):
-                pos = j
-                break
-            consumed.add(j)
-            if w_i == 0:
-                start = words[j][1]
-            j += 1
-        else:
-            if start is not None:
-                matched.append((i, start, words[j - 1][2]))
-            pos = j
-    leftover = [w for k, w in enumerate(words) if k not in consumed]
-    return matched, leftover
+def dictation_spans(entries: list[dict], texts: list[str]) -> list[tuple[int, int] | None]:
+    """Match each text expectation to the span of segments whose production
+    dictation decode covers it, in two passes: each entry's START is the
+    first segment (from the previous entry's start on) sharing an opening
+    CONTENT word; the span then runs at most to the segment before the
+    next entry's start, and ends at the LAST segment in that window
+    sharing a closing content word. Content words only - "the" as an
+    anchor matches every segment. The window is what makes paragraph
+    spans work where repeated single commands stay tight: a tail word
+    that also occurs mid-paragraph ("low over the field" ... "over the
+    trees") cannot cut the span short, because the span may grow to the
+    next entry's start."""
+    STOP = {"the", "a", "an", "and", "or", "of", "to", "in", "on", "at",
+            "for", "with", "my", "it", "is", "was", "so", "by"}
+
+    def words(text: str) -> list[str]:
+        return normalize(text).split()
+
+    def anchors(want: list[str], part: slice) -> set[str]:
+        picked = {w for w in want[part] if w not in STOP}
+        return picked or set(want[part][:2])
+
+    starts: list[int | None] = []
+    cur = 0
+    for ent in entries:
+        want = words(ent["text"] or "")
+        head = anchors(want, slice(0, 4))
+        start = next((wi for wi in range(cur, len(texts))
+                      if want and head & set(words(texts[wi]))), None)
+        starts.append(start)
+        if start is not None:
+            cur = start + 1
+
+    spans: list[tuple[int, int] | None] = []
+    for i, (ent, start) in enumerate(zip(entries, starts)):
+        if start is None:
+            spans.append(None)
+            continue
+        nxt = next((s for s in starts[i + 1:] if s is not None), None)
+        window_end = (nxt - 1) if nxt is not None else len(texts) - 1
+        tail = anchors(words(ent["text"] or ""), slice(-4, None))
+        end = start
+        for wi in range(start, window_end + 1):
+            if tail & set(words(texts[wi])):
+                end = wi
+        spans.append((start, end))
+    return spans
 
 
 def find_wav(sidecar: Path, audio_name: str) -> Path:
@@ -103,33 +143,37 @@ def find_wav(sidecar: Path, audio_name: str) -> Path:
 def main() -> int:
     ap = argparse.ArgumentParser(
         description="Fill start_s/end_s and sha256 in a paired expectation file.")
-    ap.add_argument("sidecar", type=Path, help="paired expectation .json to fill")
+    ap.add_argument("sidecar", type=Path, help="paired expectation .toml to fill")
     args = ap.parse_args()
 
     doc = read_sidecar(args.sidecar)
     wav = find_wav(args.sidecar, doc["audio"])
     doc["sha256"] = hashlib.sha256(wav.read_bytes()).hexdigest()
-
-    words = heard_words(wav)
-    matched, leftover = align_entries(doc["expected"], words)
-    for ent in doc["expected"]:
+    expected = doc["expected"]
+    for ent in expected:
         ent["start_s"] = ent["end_s"] = None
-    for i, start, end in matched:
-        doc["expected"][i]["start_s"] = round(start, 3)
-        doc["expected"][i]["end_s"] = round(end, 3)
-    write_sidecar(args.sidecar, doc)
 
-    print(f"{wav.name}: {len(words)} words heard, "
-          f"{len(matched)}/{len(doc['expected'])} entries timed")
-    for i, start, end in matched:
-        print(f"  entry {i + 1}: {start:6.2f}s - {end:6.2f}s  {doc['expected'][i]['text']}")
-    untimed = [i + 1 for i in range(len(doc["expected"]))
-               if doc["expected"][i]["start_s"] is None]
+    segs = production_segments(wav)
+    from voicectl.stt.engines import get_engine, pcm_float
+    eng = get_engine("vosk")
+    texts = [eng.transcribe((SAMPLE_RATE, pcm_float(buf))) for _, _, buf in segs]
+    spans = dictation_spans(expected, texts)
+    for ent, span in zip(expected, spans):
+        if span:
+            ent["start_s"] = round(segs[span[0]][0], 3)
+            ent["end_s"] = round(segs[span[1]][1], 3)
+    untimed = [i + 1 for i, ent in enumerate(expected)
+               if ent["start_s"] is None]
+    print(f"{wav.name}: {len(segs)} segments, {len(expected)} entries")
+    for k, t in enumerate(texts, 1):
+        print(f"  segment {k}: {t}")
+    for i, (ent, span) in enumerate(zip(expected, spans), 1):
+        where = f"segments {span[0] + 1}-{span[1] + 1}" if span else "NOT ATTRIBUTED"
+        print(f"  entry {i}: {where:>16}  {ent['text']!r}")
     if untimed:
-        print(f"  UNMATCHED entries (word not heard in order): {untimed}")
-    if leftover:
-        print("  extra words heard: " + ", ".join(f"{w}@{s:.2f}" for w, s, _ in leftover))
-    return 0 if not untimed and not leftover else 1
+        print(f"  UNTIMED entries: {untimed}")
+    write_sidecar(args.sidecar, doc)
+    return 0 if not untimed else 1
 
 
 if __name__ == "__main__":

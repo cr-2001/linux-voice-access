@@ -1,0 +1,69 @@
+audio = "say-overview-eight-times.wav"
+description = "Say 'overview' 8 times: 5 at normal volume, 2 at half volume, 1 an arm's length from the mic. Fires the 'show overview' command."
+tags = ["command", "main"]
+script_ref = "say-overview-eight-times"
+sha256 = "02d2ad74dd57edb566f9412c335258646927a840b5b167c393fe2aaf43ef3a90"
+script = '''
+# Repeats: `overview`
+RECORD ONE CONTINUOUS WAV (say-overview-eight-times.wav), working
+through the blocks in order.
+ 1. Repeat 5 times, ~1.5-2 s between (rough guide)
+ 2. Quiet level (half volume), say it 2 times
+ 3. Arm's length off-mic, say it once
+'''
+
+[[expected]]
+text = "overview"
+result = "command show overview"
+how = "normal volume"
+start_s = 1.708
+end_s = 3.65
+
+[[expected]]
+text = "overview"
+result = "command show overview"
+how = "normal volume"
+start_s = 5.804
+end_s = 7.682
+
+[[expected]]
+text = "overview"
+result = "command show overview"
+how = "normal volume"
+start_s = 9.068
+end_s = 10.882
+
+[[expected]]
+text = "overview"
+result = "command show overview"
+how = "normal volume"
+start_s = 11.98
+end_s = 13.826
+
+[[expected]]
+text = "overview"
+result = "command show overview"
+how = "normal volume"
+start_s = 14.732
+end_s = 16.546
+
+[[expected]]
+text = "overview"
+result = "command show overview"
+how = "half volume"
+start_s = 17.324
+end_s = 19.138
+
+[[expected]]
+text = "overview"
+result = "command show overview"
+how = "half volume"
+start_s = 19.98
+end_s = 21.89
+
+[[expected]]
+text = "overview"
+result = "command show overview"
+how = "arm's length off-mic"
+start_s = 22.572
+end_s = 24.45

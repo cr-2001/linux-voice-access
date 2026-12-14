@@ -188,6 +188,7 @@ target = "Space"
 
 [[command]]
 say = "show overview"
+also = ["overview"]  # owner speak-form (2026-12-14), like `cycle` above
 action = "kde"
 target = "kwin/Overview"
 

@@ -6,13 +6,13 @@ tests/audio/recordings/wavs/ under the name printed at the bottom.
 Do not edit generated sheets - change the inputs and re-run
 tests/bench/make_scripts.py.
 
-# Repeats: `dictation mode`
+# Repeats: `cycle`
 
-RECORD ONE CONTINUOUS WAV (say-dictation-mode-eight-times.wav), working
+RECORD ONE CONTINUOUS WAV (say-cycle-eight-times.wav), working
 through the blocks in order.
 
  1. Repeat 5 times, ~1.5-2 s between (rough guide)
  2. Quiet level (half volume), say it 2 times
  3. Arm's length off-mic, say it once
 
-    -> save as say-dictation-mode-eight-times.wav
+    -> save as say-cycle-eight-times.wav

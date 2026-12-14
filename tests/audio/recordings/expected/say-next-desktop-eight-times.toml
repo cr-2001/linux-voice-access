@@ -2,6 +2,7 @@ audio = "say-next-desktop-eight-times.wav"
 description = "Say 'next desktop' 8 times: 5 at normal volume, 2 at half volume, 1 an arm's length from the mic."
 tags = ["command", "main"]
 script_ref = "say-next-desktop-eight-times"
+sha256 = "56e7a3abbc8a8c53469ed844eb14fda6d2817fd2239fde8b64a28964c668a8b3"
 script = '''
 # Repeats: `next desktop`
 RECORD ONE CONTINUOUS WAV (say-next-desktop-eight-times.wav), working
@@ -15,38 +16,54 @@ through the blocks in order.
 text = "next desktop"
 result = "command next desktop"
 how = "normal volume"
+start_s = 0.908
+end_s = 3.33
 
 [[expected]]
 text = "next desktop"
 result = "command next desktop"
 how = "normal volume"
+start_s = 3.33
+end_s = 5.57
 
 [[expected]]
 text = "next desktop"
 result = "command next desktop"
 how = "normal volume"
+start_s = 6.348
+end_s = 8.77
 
 [[expected]]
 text = "next desktop"
 result = "command next desktop"
 how = "normal volume"
+start_s = 9.452
+end_s = 12.066
 
 [[expected]]
 text = "next desktop"
 result = "command next desktop"
 how = "normal volume"
+start_s = 12.46
+end_s = 15.138
 
 [[expected]]
 text = "next desktop"
 result = "command next desktop"
 how = "half volume"
+start_s = 15.756
+end_s = 17.954
 
 [[expected]]
 text = "next desktop"
 result = "command next desktop"
 how = "half volume"
+start_s = 18.156
+end_s = 20.546
 
 [[expected]]
 text = "next desktop"
 result = "command next desktop"
 how = "arm's length off-mic"
+start_s = 21.26
+end_s = 23.746

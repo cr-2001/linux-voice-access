@@ -141,8 +141,16 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
 
     sheets: list[tuple[str, list[str]]] = []
 
-    def cmd_entries(say: str, times: int, how: str | None = None) -> list[dict]:
-        return [entry(say, f"command {say}", how=how) for _ in range(times)]
+    # Owner speak-form overrides (ruling 2026-12-14): phrases the owner
+    # says differently from the canonical `say`. Both forms fire the same
+    # command (grammar `also` aliases); the sheet prints what the owner
+    # says, the expectation keeps the canonical command.
+    OWNER_SPEAKS = {"switch window": "cycle", "show overview": "overview"}
+
+    def cmd_entries(say: str, times: int, how: str | None = None,
+                    spoken: str | None = None) -> list[dict]:
+        return [entry(spoken or say, f"command {say}", how=how)
+                for _ in range(times)]
 
     # Read-through: every command once, in grammar order. One recording.
     for tk in range(1, TAKES_READTHROUGH + 1):
@@ -155,8 +163,9 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
                           "seconds apart. Say exactly the printed phrase.", ""]
         exp = []
         for k, say in enumerate(order, 1):
-            exp += cmd_entries(say, 1)
-            lines.append(f"{k:2d}. {say}")
+            spoken = OWNER_SPEAKS.get(say, say)
+            exp += cmd_entries(say, 1, None, spoken)
+            lines.append(f"{k:2d}. {spoken}")
         lines += ["", f"    -> save as {name}.wav"]
         write_sidecar(EXPECTED / f"{name}.toml",
                       RECORDINGS / "wavs" / f"{name}.wav",
@@ -168,8 +177,9 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
     # Deep sheets: one per main command; one recording works through the
     # delivery levels in order.
     for say in mains:
-        name = f"say-{dash(say)}-eight-times"
-        lines = HEADER + [f"# Repeats: `{say}`", "",
+        spoken = OWNER_SPEAKS.get(say, say)
+        name = f"say-{dash(spoken)}-eight-times"
+        lines = HEADER + [f"# Repeats: `{spoken}`", "",
                           f"RECORD ONE CONTINUOUS WAV ({name}.wav), working",
                           "through the blocks in order.", ""]
         exp = []
@@ -185,17 +195,44 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
         for instr, rounds, times, how in blocks:
             for _ in range(rounds):
                 k += 1
-                exp += cmd_entries(say, times, how)
+                exp += cmd_entries(say, times, how, spoken)
                 lines.append(f"{k:2d}. {instr}")
         lines.append("")
         lines.append(f"    -> save as {name}.wav")
         write_sidecar(EXPECTED / f"{name}.toml",
                       RECORDINGS / "wavs" / f"{name}.wav",
                       ["command", "main"], name, exp,
+                      f"Say '{spoken}' 8 times: 5 at normal volume, 2 at half "
+                      "volume, 1 an arm's length from the mic. Fires the "
+                      f"'{say}' command." if spoken != say else
                       f"Say '{say}' 8 times: 5 at normal volume, 2 at half "
                       "volume, 1 an arm's length from the mic.",
                       script_of(lines))
         sheets.append((name, lines))
+
+    # Desktop numbers: one recording, the ten word-number desktop switches
+    # in order (owner ruling 2026-12-14, replaces the previous-desktop
+    # sheet). The sheet prints number WORDS because that is what the
+    # recognizer decodes - grammar/commands.toml says so explicitly.
+    name = "say-desktop-one-through-ten"
+    desktop_says = [p for p in phrases if p.startswith("desktop ")]
+    if len(desktop_says) != 10:
+        raise SystemExit(f"expected desktop one..ten in grammar, got {desktop_says}")
+    lines = HEADER + ["# Desktop numbers", "",
+                      f"RECORD ONE CONTINUOUS WAV ({name}.wav).",
+                      "Say each line in order, ~1.5-2 s between (rough",
+                      "guide). Number words, not digits.", ""]
+    exp = []
+    for k, say in enumerate(desktop_says, 1):
+        exp += cmd_entries(say, 1, how="normal volume")
+        lines.append(f"{k:2d}. {say}")
+    lines += ["", f"    -> save as {name}.wav"]
+    write_sidecar(EXPECTED / f"{name}.toml", RECORDINGS / "wavs" / f"{name}.wav",
+                  ["command", "main", "desktop-numbers"], name, exp,
+                  "Say 'desktop one' through 'desktop ten' in order, once "
+                  "each; every one must fire its desktop switch.",
+                  script_of(lines))
+    sheets.append((name, lines))
 
     # Dictation: all paragraphs in one recording; each paragraph must come
     # out as its own text segment and never fire anything.
@@ -317,8 +354,9 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
                       "no counting - just read them like a fast list.", ""]
     exp = []
     for k, say in enumerate(fast8, 1):
-        exp += cmd_entries(say, 1, how="as fast as possible")
-        lines.append(f"{k:2d}. {say}")
+        spoken = OWNER_SPEAKS.get(say, say)
+        exp += cmd_entries(say, 1, "as fast as possible", spoken)
+        lines.append(f"{k:2d}. {spoken}")
     lines += ["", f"    -> save as {name}.wav"]
     write_sidecar(EXPECTED / f"{name}.toml", RECORDINGS / "wavs" / f"{name}.wav",
                   ["command", "fast", "latency-baseline"], name, exp,

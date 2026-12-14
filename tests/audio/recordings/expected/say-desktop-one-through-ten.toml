@@ -1,0 +1,91 @@
+audio = "say-desktop-one-through-ten.wav"
+description = "Say 'desktop one' through 'desktop ten' in order, once each; every one must fire its desktop switch."
+tags = ["command", "main", "desktop-numbers"]
+script_ref = "say-desktop-one-through-ten"
+sha256 = "d4811c5eb2c967189e2e192f753d06ff006afc14ffbc4707aa70b37c881fb9d8"
+script = '''
+# Desktop numbers
+RECORD ONE CONTINUOUS WAV (say-desktop-one-through-ten.wav).
+Say each line in order, ~1.5-2 s between (rough
+guide). Number words, not digits.
+ 1. desktop one
+ 2. desktop two
+ 3. desktop three
+ 4. desktop four
+ 5. desktop five
+ 6. desktop six
+ 7. desktop seven
+ 8. desktop eight
+ 9. desktop nine
+10. desktop ten
+'''
+
+[[expected]]
+text = "desktop one"
+result = "command desktop one"
+how = "normal volume"
+start_s = 1.196
+end_s = 3.266
+
+[[expected]]
+text = "desktop two"
+result = "command desktop two"
+how = "normal volume"
+start_s = 3.596
+end_s = 5.73
+
+[[expected]]
+text = "desktop three"
+result = "command desktop three"
+how = "normal volume"
+start_s = 6.188
+end_s = 8.418
+
+[[expected]]
+text = "desktop four"
+result = "command desktop four"
+how = "normal volume"
+start_s = 9.036
+end_s = 11.266
+
+[[expected]]
+text = "desktop five"
+result = "command desktop five"
+how = "normal volume"
+start_s = 12.044
+end_s = 14.338
+
+[[expected]]
+text = "desktop six"
+result = "command desktop six"
+how = "normal volume"
+start_s = 14.924
+end_s = 17.602
+
+[[expected]]
+text = "desktop seven"
+result = "command desktop seven"
+how = "normal volume"
+start_s = 18.604
+end_s = 20.834
+
+[[expected]]
+text = "desktop eight"
+result = "command desktop eight"
+how = "normal volume"
+start_s = 22.156
+end_s = 24.322
+
+[[expected]]
+text = "desktop nine"
+result = "command desktop nine"
+how = "normal volume"
+start_s = 25.484
+end_s = 27.682
+
+[[expected]]
+text = "desktop ten"
+result = "command desktop ten"
+how = "normal volume"
+start_s = 28.748
+end_s = 30.978

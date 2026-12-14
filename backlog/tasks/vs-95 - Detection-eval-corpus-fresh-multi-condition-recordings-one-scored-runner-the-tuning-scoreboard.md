@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-14T01:08:00Z'
-updated_date: '2026-12-14T03:40:00Z'
+updated_date: '2026-12-14T06:56:00Z'
 labels: []
 milestone: m-10
 dependencies:
@@ -83,4 +83,24 @@ FIRST TAKE IN (main-down): align.py built (vosk word timestamps -> start_s/end_s
 NAMING + SELF-DESCRIPTION (owner 2026-12-14): all sheet/sidecar/wav names descriptive (say-down-eight-times, read-all-85-commands-once, say-8-commands-as-fast-as-possible, record-180s-tv-or-fan-noise...); paired files embed description + verbatim script lines + per-entry how tag. Owner take migrated to say-down-eight-times.wav, re-aligned 8/8. Unit suite green.
 
 SIDECAR FORMAT = TOML (owner ruling 2026-12-14): paired files are <name>.toml (takes) / <name>.expected.toml (legacy 67), written by shared tests/bench/sidecar.py (fixed field order, multiline literal script block, unset optional keys omitted; read_sidecar for align/run). align round-trip byte-stable; regeneration of all 97 files byte-identical; unit suite green. READMEs updated.
+
+MAIN LIST CUT (owner ruling 2026-12-14): deep sheets only for down, up, page down, page up, next/previous desktop, switch window, show overview, new/close tab, close window, command mode (12). Dropped: left, right, play, mute, volume up/down, maximize, minimize, lock, dictation mode - covered once by read-through only. 21 recordings total now; fast-commands list follows the new head of main_commands.txt (down...show overview).
+
+MAIN LIST v3 (owner 2026-12-14): drop close window; previous desktop -> special sheet say-desktop-one-through-ten (grammar word-numbers 'desktop one'..'desktop ten', one recording, 10 entries). 20 recordings total.
+
+OWNER SPEAK-FORMS (2026-12-14): sheets print owner words via OWNER_SPEAKS - switch window->cycle (alias existed), show overview->overview (added also=['overview'] to commands.toml, SHA256SUMS re-sealed per audit gate); expectation keeps canonical command. fast sheet prints/spoken same forms.
+
+MAIN TAKES IN (all 11): production-path check (energy windows + restricted gate + in-test cleanup) fired 8/8 (10/10 desktop) on EVERY take; aliases cycle/overview fire their commands. align.py gained speech_windows() fallback: open-vocab mishear (tab->ten, mode->man, 'desktop one'->'does to a point') no longer blocks timestamps; aligned_by=words|energy-windows per file; all 11 fully timed.
+
+RULING (owner 2026-12-14, after valid critique): processing/testing of recorded audio DEFAULTS to the production closed-grammar path - no open-vocab-first grading. align.py reworked: speech_windows default locator (aligned_by=windows), word trace demoted to fallback for must-not-fire text audio (dictation/traps); all 11 takes re-timed via windows. Report discipline: gate path is the verdict, dictionary trace is garnish.
+
+NAMING (owner 2026-12-14): sidecar field aligned_by renamed timestamp_determined_by; values voice-detection / voice-detection+dictation-decode (self-describing ruler, no 'windows' shorthand). align.py final shape: energy windows always locate boundaries; production vosk transcribe() (the daemon's own engine API, (rate, pcm) tuple) attributes dictation paragraphs to window spans - open-vocab word trace deleted entirely. Smoke-proved branch on forced-mismatch sidecar (decoded 'down'/'damn' per window, greedy spans timed 6/7 before exit-1).
+
+PRODUCTION-PATH ALIGN (owner 2026-12-14): align.py now drives the daemon's OWN StreamVad over the cleaned file, built through voicectl.ptt config accessors (live vad_threshold 0.3, min_speech 0.10, dynamic end-silence, preroll) - energy-threshold segmentation DELETED. timestamp_determined_by values: production-voice-detection (segments 1:1) / production-voice-detection+dictation-decode (rescue). Gate verdict at live config: 10/11 takes fire 1:1 in order incl desktop 10/10. FINDING RED: say-up opens only 2/8 segments - six utterances gate-decodable from audio but Silero<0.3; genuine detection gap, corpus's first RED line. Runner must flag 2/8; do NOT tune threshold to make the take pass.
+
+RULING (owner 2026-12-14, final): single production path for EVERY file - production-voice-detection segments + production dictation-decode attribution ALWAYS; positional 1:1 shortcut deleted. Mishears surface as NOT ATTRIBUTED/UNTIMED (align exit 1); optimizing the artifact for green is banned - corpus optimizes for correctness. FIRST FULL SINGLE-PATH RESULTS: dictation text quality on quiet speech = 75/84 detected segments attributed; RED: command-mode 6/8 (man/mad, commander, commandments), down 5/8 (damn x3), cycle 7/8 (psycho), new-tab 7/8 (newton), page-down 7/8 (pitcher), page-up 7/8 (pager), up 2/8 (VAD gap). GREEN: close-tab, desktop 10/10 (head-word matching absorbs tab->ten), next-desktop, overview. Contrast: CLOSED GRAMMAR fired 84/84 detected segments - routing robust where dictation is fragile; that contrast is VS-95's headline dataset for VS-96 tuning.
+
+FIELD REMOVED (owner 2026-12-14): timestamp_determined_by deleted (sidecar writer + align + all 11 files, stripped on rewrite) - with one production path the value was constant, constant metadata is noise. Re-align deterministic: same RED/GREEN, rc 4x0 / 7x1, 15 unattributed entries.
+
+TAKE 12: read-dictation-paragraphs (117.6 s) - faithful to script (all three paragraphs present, none skipped); attributed 3/3, spans 2-3 / 4-5 / 6-7. Findings: VAD split paragraphs mid-read at breaths (para1 at '...owned it.', para2 after '...in the morning'); one empty leading segment (breath opened VAD, decoded nothing). Production dictation garbles technical prose worst ('die stood up'=the dog stood up, 'bt or fs'=btrfs, 'gp bikes heat head headroom in swat'=gpu box keeps headroom and swapped, 'the to me as'=the tomatoes) - exact text grade is the runner's. ALIGNER FIX (not green-tuning): dictation_spans rewritten two-pass - head anchor starts, span window ends at next entry's start, tail anchor picks last matching segment in window; content-word anchors only ('the'/'over' as anchors cut paragraph 1 short at its internal split). Regression: all 11 say takes byte-identical outcomes (attributed 8/6/7/10/5/7/8/8/7/7/2).
 <!-- SECTION:NOTES:END -->

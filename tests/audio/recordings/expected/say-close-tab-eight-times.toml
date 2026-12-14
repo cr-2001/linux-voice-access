@@ -2,6 +2,7 @@ audio = "say-close-tab-eight-times.wav"
 description = "Say 'close tab' 8 times: 5 at normal volume, 2 at half volume, 1 an arm's length from the mic."
 tags = ["command", "main"]
 script_ref = "say-close-tab-eight-times"
+sha256 = "f67a9cf6fe787745543243fd8e89c47b1baaa3614de40c3c98c3229b8c561900"
 script = '''
 # Repeats: `close tab`
 RECORD ONE CONTINUOUS WAV (say-close-tab-eight-times.wav), working
@@ -15,38 +16,54 @@ through the blocks in order.
 text = "close tab"
 result = "command close tab"
 how = "normal volume"
+start_s = 2.604
+end_s = 4.514
 
 [[expected]]
 text = "close tab"
 result = "command close tab"
 how = "normal volume"
+start_s = 4.588
+end_s = 6.498
 
 [[expected]]
 text = "close tab"
 result = "command close tab"
 how = "normal volume"
+start_s = 6.764
+end_s = 8.674
 
 [[expected]]
 text = "close tab"
 result = "command close tab"
 how = "normal volume"
+start_s = 8.908
+end_s = 10.946
 
 [[expected]]
 text = "close tab"
 result = "command close tab"
 how = "normal volume"
+start_s = 11.468
+end_s = 13.442
 
 [[expected]]
 text = "close tab"
 result = "command close tab"
 how = "half volume"
+start_s = 13.932
+end_s = 15.778
 
 [[expected]]
 text = "close tab"
 result = "command close tab"
 how = "half volume"
+start_s = 15.82
+end_s = 17.762
 
 [[expected]]
 text = "close tab"
 result = "command close tab"
 how = "arm's length off-mic"
+start_s = 19.084
+end_s = 21.026

@@ -2,6 +2,7 @@ audio = "say-page-down-eight-times.wav"
 description = "Say 'page down' 8 times: 5 at normal volume, 2 at half volume, 1 an arm's length from the mic."
 tags = ["command", "main"]
 script_ref = "say-page-down-eight-times"
+sha256 = "0c9616dfa30fa9448404d0ee0c0f3ab6fc8cbf73abd2d5a4371d68cc2d62432f"
 script = '''
 # Repeats: `page down`
 RECORD ONE CONTINUOUS WAV (say-page-down-eight-times.wav), working
@@ -15,36 +16,50 @@ through the blocks in order.
 text = "page down"
 result = "command page down"
 how = "normal volume"
+start_s = 2.988
+end_s = 4.898
 
 [[expected]]
 text = "page down"
 result = "command page down"
 how = "normal volume"
+start_s = 5.004
+end_s = 6.914
 
 [[expected]]
 text = "page down"
 result = "command page down"
 how = "normal volume"
+start_s = 7.212
+end_s = 9.09
 
 [[expected]]
 text = "page down"
 result = "command page down"
 how = "normal volume"
+start_s = 9.708
+end_s = 11.618
 
 [[expected]]
 text = "page down"
 result = "command page down"
 how = "normal volume"
+start_s = 11.948
+end_s = 13.858
 
 [[expected]]
 text = "page down"
 result = "command page down"
 how = "half volume"
+start_s = 16.812
+end_s = 18.69
 
 [[expected]]
 text = "page down"
 result = "command page down"
 how = "half volume"
+start_s = 20.172
+end_s = 22.05
 
 [[expected]]
 text = "page down"

@@ -27,9 +27,9 @@ seconds apart. Say exactly the printed phrase.
 13. reload
 14. play
 15. space
-16. show overview
+16. overview
 17. open console
-18. switch window
+18. cycle
 19. desktop one
 20. desktop two
 21. desktop three

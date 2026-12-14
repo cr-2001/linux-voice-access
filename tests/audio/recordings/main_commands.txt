@@ -6,25 +6,17 @@
 # '#' starts a comment.
 # RECORDING ORDER: work top-down. `down` and `up` first - single short
 # words are what detection has historically missed (VS-3.17 field evidence).
+# Owner cut 2026-12-14: left, right, play, mute, volume up/down, maximize,
+# minimize, lock, dictation mode get read-through coverage only, no deep
+# sheets here. Also replaced previous desktop with say-desktop-one-through-ten
+# (special sheet in the generator) and dropped close window.
 down
 up
 page down
 page up
-left
-right
-play
-mute
-volume up
-volume down
 next desktop
-previous desktop
 switch window
 show overview
-maximize
-minimize
-lock
 new tab
 close tab
-close window
 command mode
-dictation mode

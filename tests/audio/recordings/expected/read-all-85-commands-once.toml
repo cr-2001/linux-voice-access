@@ -22,9 +22,9 @@ seconds apart. Say exactly the printed phrase.
 13. reload
 14. play
 15. space
-16. show overview
+16. overview
 17. open console
-18. switch window
+18. cycle
 19. desktop one
 20. desktop two
 21. desktop three
@@ -155,7 +155,7 @@ text = "space"
 result = "command space"
 
 [[expected]]
-text = "show overview"
+text = "overview"
 result = "command show overview"
 
 [[expected]]
@@ -163,7 +163,7 @@ text = "open console"
 result = "command open console"
 
 [[expected]]
-text = "switch window"
+text = "cycle"
 result = "command switch window"
 
 [[expected]]

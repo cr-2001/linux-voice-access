@@ -2,6 +2,7 @@ audio = "say-up-eight-times.wav"
 description = "Say 'up' 8 times: 5 at normal volume, 2 at half volume, 1 an arm's length from the mic."
 tags = ["command", "main"]
 script_ref = "say-up-eight-times"
+sha256 = "a991c4b792cf79f11ea076f781dcc3ae2235f51e3cb157f4c92e4ffc7838114e"
 script = '''
 # Repeats: `up`
 RECORD ONE CONTINUOUS WAV (say-up-eight-times.wav), working
@@ -15,11 +16,15 @@ through the blocks in order.
 text = "up"
 result = "command up"
 how = "normal volume"
+start_s = 4.94
+end_s = 6.498
 
 [[expected]]
 text = "up"
 result = "command up"
 how = "normal volume"
+start_s = 6.668
+end_s = 8.098
 
 [[expected]]
 text = "up"

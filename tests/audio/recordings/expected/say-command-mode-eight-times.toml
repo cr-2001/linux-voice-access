@@ -2,6 +2,7 @@ audio = "say-command-mode-eight-times.wav"
 description = "Say 'command mode' 8 times: 5 at normal volume, 2 at half volume, 1 an arm's length from the mic."
 tags = ["command", "main"]
 script_ref = "say-command-mode-eight-times"
+sha256 = "1a63b32ac03867acd18f5c3fcb54d067f0db06eee46883b97f4b1e4ea45eaf9a"
 script = '''
 # Repeats: `command mode`
 RECORD ONE CONTINUOUS WAV (say-command-mode-eight-times.wav), working
@@ -15,31 +16,43 @@ through the blocks in order.
 text = "command mode"
 result = "command command mode"
 how = "normal volume"
+start_s = 1.964
+end_s = 3.97
 
 [[expected]]
 text = "command mode"
 result = "command command mode"
 how = "normal volume"
+start_s = 3.97
+end_s = 6.146
 
 [[expected]]
 text = "command mode"
 result = "command command mode"
 how = "normal volume"
+start_s = 7.02
+end_s = 9.186
 
 [[expected]]
 text = "command mode"
 result = "command command mode"
 how = "normal volume"
+start_s = 9.26
+end_s = 11.362
 
 [[expected]]
 text = "command mode"
 result = "command command mode"
 how = "normal volume"
+start_s = 12.076
+end_s = 14.114
 
 [[expected]]
 text = "command mode"
 result = "command command mode"
 how = "half volume"
+start_s = 15.244
+end_s = 17.09
 
 [[expected]]
 text = "command mode"

@@ -1,10 +1,11 @@
-audio = "say-switch-window-eight-times.wav"
-description = "Say 'switch window' 8 times: 5 at normal volume, 2 at half volume, 1 an arm's length from the mic."
+audio = "say-cycle-eight-times.wav"
+description = "Say 'cycle' 8 times: 5 at normal volume, 2 at half volume, 1 an arm's length from the mic. Fires the 'switch window' command."
 tags = ["command", "main"]
-script_ref = "say-switch-window-eight-times"
+script_ref = "say-cycle-eight-times"
+sha256 = "abe11df77c85151fefd02bff5279ae5ef24024e2895bab421050a226f5096a61"
 script = '''
-# Repeats: `switch window`
-RECORD ONE CONTINUOUS WAV (say-switch-window-eight-times.wav), working
+# Repeats: `cycle`
+RECORD ONE CONTINUOUS WAV (say-cycle-eight-times.wav), working
 through the blocks in order.
  1. Repeat 5 times, ~1.5-2 s between (rough guide)
  2. Quiet level (half volume), say it 2 times
@@ -12,41 +13,55 @@ through the blocks in order.
 '''
 
 [[expected]]
-text = "switch window"
+text = "cycle"
 result = "command switch window"
 how = "normal volume"
+start_s = 0.396
+end_s = 2.21
 
 [[expected]]
-text = "switch window"
+text = "cycle"
 result = "command switch window"
 how = "normal volume"
+start_s = 2.7
+end_s = 4.482
 
 [[expected]]
-text = "switch window"
+text = "cycle"
 result = "command switch window"
 how = "normal volume"
+start_s = 5.036
+end_s = 6.786
 
 [[expected]]
-text = "switch window"
+text = "cycle"
 result = "command switch window"
 how = "normal volume"
+start_s = 10.636
+end_s = 12.354
 
 [[expected]]
-text = "switch window"
+text = "cycle"
 result = "command switch window"
 how = "normal volume"
+start_s = 14.06
+end_s = 15.81
 
 [[expected]]
-text = "switch window"
+text = "cycle"
 result = "command switch window"
 how = "half volume"
+start_s = 16.076
+end_s = 17.826
 
 [[expected]]
-text = "switch window"
+text = "cycle"
 result = "command switch window"
 how = "half volume"
+start_s = 18.732
+end_s = 20.45
 
 [[expected]]
-text = "switch window"
+text = "cycle"
 result = "command switch window"
 how = "arm's length off-mic"

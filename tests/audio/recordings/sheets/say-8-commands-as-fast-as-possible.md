@@ -17,9 +17,9 @@ no counting - just read them like a fast list.
  2. up
  3. page down
  4. page up
- 5. left
- 6. right
- 7. play
- 8. mute
+ 5. next desktop
+ 6. cycle
+ 7. overview
+ 8. new tab
 
     -> save as say-8-commands-as-fast-as-possible.wav

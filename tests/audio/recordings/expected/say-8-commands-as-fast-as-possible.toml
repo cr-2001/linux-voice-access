@@ -12,10 +12,10 @@ no counting - just read them like a fast list.
  2. up
  3. page down
  4. page up
- 5. left
- 6. right
- 7. play
- 8. mute
+ 5. next desktop
+ 6. cycle
+ 7. overview
+ 8. new tab
 '''
 
 [[expected]]
@@ -39,21 +39,21 @@ result = "command page up"
 how = "as fast as possible"
 
 [[expected]]
-text = "left"
-result = "command left"
+text = "next desktop"
+result = "command next desktop"
 how = "as fast as possible"
 
 [[expected]]
-text = "right"
-result = "command right"
+text = "cycle"
+result = "command switch window"
 how = "as fast as possible"
 
 [[expected]]
-text = "play"
-result = "command play"
+text = "overview"
+result = "command show overview"
 how = "as fast as possible"
 
 [[expected]]
-text = "mute"
-result = "command mute"
+text = "new tab"
+result = "command new tab"
 how = "as fast as possible"

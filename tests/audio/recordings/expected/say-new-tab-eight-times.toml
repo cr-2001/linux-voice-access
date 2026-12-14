@@ -2,6 +2,7 @@ audio = "say-new-tab-eight-times.wav"
 description = "Say 'new tab' 8 times: 5 at normal volume, 2 at half volume, 1 an arm's length from the mic."
 tags = ["command", "main"]
 script_ref = "say-new-tab-eight-times"
+sha256 = "ca0f0690120af9d85748d6ed3e3dd1d2e2ed99055b6e2b5f3e593a6d0d566677"
 script = '''
 # Repeats: `new tab`
 RECORD ONE CONTINUOUS WAV (say-new-tab-eight-times.wav), working
@@ -15,36 +16,50 @@ through the blocks in order.
 text = "new tab"
 result = "command new tab"
 how = "normal volume"
+start_s = 4.428
+end_s = 6.466
 
 [[expected]]
 text = "new tab"
 result = "command new tab"
 how = "normal volume"
+start_s = 6.466
+end_s = 8.162
 
 [[expected]]
 text = "new tab"
 result = "command new tab"
 how = "normal volume"
+start_s = 8.3
+end_s = 10.21
 
 [[expected]]
 text = "new tab"
 result = "command new tab"
 how = "normal volume"
+start_s = 10.476
+end_s = 12.418
 
 [[expected]]
 text = "new tab"
 result = "command new tab"
 how = "normal volume"
+start_s = 13.996
+end_s = 15.842
 
 [[expected]]
 text = "new tab"
 result = "command new tab"
 how = "half volume"
+start_s = 16.332
+end_s = 18.146
 
 [[expected]]
 text = "new tab"
 result = "command new tab"
 how = "half volume"
+start_s = 21.932
+end_s = 23.778
 
 [[expected]]
 text = "new tab"
