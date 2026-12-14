@@ -3,10 +3,10 @@ id: VS-86
 title: >-
   Saying 'click' within a few seconds after opening a web page acts as if the
   link were not there
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T23:40:00Z'
-updated_date: '2026-12-13T03:25:00Z'
+updated_date: '2026-12-13T22:59:00Z'
 labels:
   - bug
 milestone: m-5
@@ -61,17 +61,17 @@ count, which hides the race for the dialogue legs but not for users.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Open a fresh page and say 'click <visible link>' within 2 seconds: the link is clicked, and 'show numbers' numbers it
-- [ ] #2 A regression check exists: a unit test on a fake app that answers one wrong rectangle then the right one, or an e2e leg whose first walk after a fresh page load pools every visible element
-- [ ] #3 The debug capture says whether a cull was re-checked (transient) or confirmed off-window
+- [x] #1 Open a fresh page and say 'click <visible link>' within 2 seconds: the link is clicked, and 'show numbers' numbers it
+- [x] #2 A regression check exists: a unit test on a fake app that answers one wrong rectangle then the right one, or an e2e leg whose first walk after a fresh page load pools every visible element
+- [x] #3 The debug capture says whether a cull was re-checked (transient) or confirmed off-window
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
-- [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
-- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
-- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+- [x] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [x] #2 perf/accuracy claims backed by a bench artifact in bench/results/
+- [x] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [x] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
 
 ## Implementation Notes
@@ -81,3 +81,9 @@ Fix directions for the owner to rule on: re-read the suspect rect once after a s
 
 IMPLEMENTED 2026-12-13 (owner ruling: the placeholder COUNT is the await signal — poll while it moves, stop at the first stable poll; it need not reach zero, parked dropdowns hold it steady). atspi.py: negative extents = layout placeholder, never culled, counted prune.unplaced; settle loop SETTLE_WAIT_S=0.05 x SETTLE_WALKS=6 re-walks while the count moves; untraced walks pace identically (single sleep constant); per-app counter snapshot makes a re-walk replace the tally. Kept-by-ruling pool change: 54 parked-popup placeholder rows per recorded Firefox page are now clickable by name (language items reachable); no chip without a rect (existing hints rule). AC#1 measured at hub level (guest pilot: first walk t=1.08 settle=1 returns link placed 8,254,135,22; before: pool 14, link missing); AC#2 t_unplaced_settle + t_offview_fixtures recompute (80/390/54); AC#3 capture names settle_walks vs prune.unplaced vs out_of_view. Measurements bench/results/vs86-settle-2026-12-13.md; suite 29/29; b19 PASS wayland+x11 (e2e-runs b19_disambiguate-20261213T032302, -20261213T032404). No new e2e scenario yet: the load-timed utterance leg is the natural next e2e if the owner wants one scripted.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Settle-await shipped (owner ruling, recorded as decision-27). atspi.py: negative extents = layout placeholder — pooled row never culled, kept clickable, counted prune.unplaced; the walk re-walks every 50 ms while the placeholder count moves (cap 6 walks), returning the first pool whose count held. Proof: guest pilot first walk after a fresh load t=1.08 returns the marker link placed (settle=1; before: pool 14, link missing) — AC#1 evidence is the hub-level pilot, the spoken load-timed e2e leg stays an optional follow-up named in the notes; AC#2 pinned by t_unplaced_settle (wrong-rect-then-right fake app, steady count, cap) and the recomputed fixture replay (80 kept / 390 culled / 54 unplaced); AC#3 the trace names settle_walks vs prune.unplaced vs prune.out_of_view. Full headless suite 30/30 green on the repo venv (Python 3.14.10); measurements in bench/results/vs86-settle-2026-12-13.md; b19 PASS wayland+x11. Cost: settled pages pay nothing (walk unchanged 55-57 ms); one settling generation costs one re-walk + 50 ms. Side effect by ruling: 54 parked-dropdown placeholder rows per recorded Firefox page are now clickable by name.
+<!-- SECTION:FINAL_SUMMARY:END -->
