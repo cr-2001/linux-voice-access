@@ -3,10 +3,10 @@ id: VS-3.19
 title: >-
   Audit (and likely remove) the rescue offer-delay floor once held_s/released_by
   logs exist
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-14T01:08:00Z'
+updated_date: '2026-12-14T22:27:00Z'
 labels:
   - stt
   - commands
@@ -34,10 +34,10 @@ Migrated from probe HS-76.19 2026-11-25 (plan HS-176). Original created 2026-11-
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
-- [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
-- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
-- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+- [x] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [x] #2 perf/accuracy claims backed by a bench artifact in bench/results/
+- [x] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [x] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
 
 ## Implementation Notes
@@ -46,4 +46,12 @@ Migrated from probe HS-76.19 2026-11-25 (plan HS-176). Original created 2026-11-
 Scope cross-ref 2026-11-26 (decision-7): push-to-talk hold is retired at migration end (retirement card under m-0, sequenced after VS-33). The held_s/released_by event fields this card audits will either retire or be redefined for toggle sessions; the retirement card must update this card before closing - if this audit has not started by then, re-scope it to toggle-session timing only.
 
 UPDATE 2026-11-26 (VS-34 shipped the check): held_s/released_by are the RESCUE offer-delay fields ("utterance"/"floor" verdicts), NOT push-to-talk fields — VS-34 verified this and left them exactly as they were. This audits inputs are unaffected by the hold retirement; the earlier cross-ref concern is resolved.
+
+Audit (boards /tmp/vs319-floor{100,040,050,000}.json, report tests/bench/results/vs319-floor-audit-2026-12-14.md): at floor 1.0, 163/168 offers held the full timer while the in_utterance veto had already released - floor races nothing; veto alone holds the danger cases (trap 1.76s, dictation 2.08s). Entry table identical at 1.0/0.5/0.4/0.0: zero hijacks/double-fires, ambient silent, dictation pastes byte-identical. Replacements 69->53 at 0.5 (swallowed near-misses recover). Owner ruled (2026-12-14): live drill waived, suite = proof; value 0.5 s AND the value promoted to config. Landed: [commands].rescue_offer_delay_s (clamp 0-2, default 0.5) via commands_rescue_config 3-tuple; RESCUE_OFFER_DELAY_S class constant deleted; test helper pins 1.0 for frame arithmetic, accessor tests pin default 0.5 + clamps; README documented; run_tests --bench ALL GREEN with the VS-100 release in the same tree. Board decision-30, DESIGN decision-31.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The rescue offer floor is measured dead weight: 97% of offers at 1.0 s waited out a timer the veto had already made moot, costing ~0.5 s per rescued word. It is now [commands].rescue_offer_delay_s, default 0.5 s, clamped 0-2 - owner-ruled with the corpus boards as the proof (drill waived by owner). Zero regressions on all 16 other takes; ambient still silent. Decision-30.
+<!-- SECTION:FINAL_SUMMARY:END -->
