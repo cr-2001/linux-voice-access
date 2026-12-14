@@ -224,7 +224,25 @@ def grade(name: str, rows: dict) -> dict:
             deltas = [round(o - s, 2) for o, s in zip(rows["onsets"], starts)]
             timing = {"deltas_s": deltas,
                       "max_abs": max(abs(d) for d in deltas)}
+    # Per-entry verdicts (VS-98 compare mode; owner no-trade ruling
+    # 2026-12-14): the unit of comparison is the entry, never the count.
+    # Expected commands align positionally with the fired sequence, so a
+    # false fire shifts the tail and fails it — rejection by construction.
+    fired = rows["commands"]
+    entries: list[dict] = []
+    for i, want in enumerate(exp_cmds):
+        got = fired[i] if i < len(fired) else None
+        entries.append({"entry": f"command {want}", "got": got,
+                        "pass": got == want})
+    for extra in fired[len(exp_cmds):]:
+        entries.append({"entry": "unexpected command", "got": extra,
+                        "pass": False})
+    if exp_texts:
+        entries.append({"entry": f"dictation x{len(exp_texts)}",
+                        "got": f"{len(rows['transcribes'])} transcribes",
+                        "pass": bool(rows["transcribes"])})
     return {"take": name, "green": not problems, "problems": problems,
+            "entries": entries,
             "segments": len(rows["segments"]),
             "speech_mode_skips": rows["skips"].count("speech_mode"),
             "refusals": rows["refusals"], "pastes": len(rows["pastes"]),
@@ -236,6 +254,8 @@ def grade(name: str, rows: dict) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", action="append", default=[])
+    ap.add_argument("--out", type=Path, default=None,
+                    help="scoreboard path (default: stamped name in the corpus)")
     a = ap.parse_args()
 
     wavs = {p.stem: p for p in sorted((RECORDINGS / "wavs").glob("*.wav"))}
@@ -273,8 +293,9 @@ def main() -> int:
                 print(f"       (recorded defect annotations: {r['defects']})")
 
     stamp = time.strftime("%Y%m%dT%H%M%S")
-    out_path = RECORDINGS / f"scoreboard-{stamp}.json"
+    out_path = a.out or RECORDINGS / f"scoreboard-{stamp}.json"
     results.sort(key=lambda r: names.index(r["take"]))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps({"runner": "production-session",
                                     "takes": results}, indent=2))
     green = sum(1 for r in results if r["green"])

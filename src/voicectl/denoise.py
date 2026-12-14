@@ -1,4 +1,12 @@
-"""denoise.py — the optional cleanup stage (HS-76.11): noise-floor gate +
+"""denoise.py — DEPRECATED capture cleanup stage (decision-29, 2026-12-14).
+
+Disabled by default: corpus measurement showed the stage changes no
+verdict (quiet corpus and the 14 room-noise gate clips tie with it on
+and off), so paying a per-frame DSP pass is waste; see the [denoise]
+section comment in voicectl.toml for the evidence. The code stays
+behind the flag until a removal card retires it.
+
+The optional cleanup stage (HS-76.11): noise-floor gate +
 ratio-preserving AGC, streaming 160 ms int16 frames in, same length out.
 
 Production port of the measured "dspfloor" candidate — class DspFloor in

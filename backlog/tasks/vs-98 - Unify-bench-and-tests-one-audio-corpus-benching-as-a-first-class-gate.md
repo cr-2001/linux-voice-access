@@ -1,10 +1,10 @@
 ---
 id: VS-98
 title: 'Unify bench/ and tests/: one audio corpus, benching as a first-class gate'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-14T01:53:00Z'
-updated_date: '2026-12-14T02:59:00Z'
+updated_date: '2026-12-14T20:05:00Z'
 labels: []
 milestone: m-10
 dependencies:
@@ -49,4 +49,8 @@ STEPS EXECUTED 2026-12-14 (branch work/vs95-test-org): layout live - tests/audio
 Follow-up (owner design ruling 2026-12-14): corpus index = paired per-clip .json expectation files (see tests/audio/recordings/README.md), not a central manifest - AC2's 'manifest.jsonl' wording reads as the paired files.
 
 RAW-ONLY RULE (owner 2026-12-14): stored audio is always raw mic audio; noise reduction + level run as part of every test, processed copies never stored. pagedown-noisy-dspfloor/ deleted (it was stored processed audio); test_gate now derives the cleaned variant in-test by feeding the raw clips through DenoiseStage (cleaned_samples) - raw 14/14 AND cleaned 14/14 fire 'page down', zero cross-talk, verified. Recording takes are raw pw-record output by construction. Rule table in tests/audio/README.md.
+
+Compare-mode semantics (owner ruling 2026-12-14): compare-mode is the measuring harness every tuning card (VS-3.17, VS-3.19, VS-3.22, VS-100) runs through - candidate vs baseline over the same 17 corpus takes. The verdict unit is the per-entry pass/fail table, NOT aggregate counts: any expected entry flipping pass->fail rejects the candidate even if total GREENs do not drop (no trading one command/dictation for another). Zero tolerance on swaps; declared bounds apply only to timing-like metrics, never to pass/fail identity.
+
+Compare mode shipped 2026-12-14 (AC #7 in full): run.py grade() emits per-entry pass/fail verdicts (positional command alignment, unexpected-fires as failing entries, dictation-delivery aggregate) and --out PATH; tests/bench/compare.py BASELINE CANDIDATE [--timing-bound s] rejects (exit 1) on ANY baseline-pass->candidate-fail entry, improvements never offset (owner no-trade ruling), timing bound separate. Proven on 5 candidate boards x 176 entries. Remaining ACs are the asset migration (#1 move bench/corpus + fixtures into tests/audio with history, #2 index covering legacy clips - note manifest.jsonl predates the sheet/sidecar design, reconcile or amend, #4/#5 retire top-level bench/ into tests/bench with successors proven, #6 run_tests.sh over the whole surface); open question handed to owner before any file moves.
 <!-- SECTION:NOTES:END -->

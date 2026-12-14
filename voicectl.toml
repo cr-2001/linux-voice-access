@@ -98,11 +98,13 @@ paste_gate = "off"
 backend = "uinput"
 
 [denoise]
-# Audio cleanup (HS-76.11). RE-ENABLED 2026-11-24 late by OWNER RULING (decision-328
-# follow-up): the A/B showed no felt difference (the stage's damage was to words that
-# aren't commands yet) and the noisy-room gains are wanted. Hazard HS-76.17 stays
-# OPEN: the stage destroys short words at the ASR input (raw 'Down.' vs cleaned ''
-# 3/3) and must get a short-word-safe gate; the rescue lane (HS-76.18) recovers
-# command words through it via the vosk gate (missed 'up' windows decode 11/11).
-enabled = true
+# Audio cleanup (HS-76.11). DISABLED + DEPRECATED 2026-12-14 by OWNER RULING
+# (decision-29): measured on the 17-take corpus the flag is a no-op both ways
+# (0 regressions, 0 improvements, identical dictation WER), and on the 14
+# room-noise page-down clips raw and cleaned audio both fire 14/14 - the
+# six-phrase restricted grammar, not this stage, recovered the historically
+# empty decodes (HS-76.17 closed at the ASR input). The stage now buys
+# measurable nothing and costs a per-frame DSP pass, so it stays off; the
+# code stays behind this flag until a removal card retires it.
+enabled = false
 agc_target_dbfs = -14.0  # speech loudness target; -24..-6

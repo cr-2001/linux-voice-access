@@ -1474,3 +1474,19 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   Evidence: scenario b22_screen_move PASS wayland 2-head (move trail +
   per-console screendumps) / wayland 1-head / x11 1-head;
   bench/results/vs76-two-screen-2026-12-14.md.
+- 2026-12-14: decision-29 — `[denoise]` stage DISABLED and DEPRECATED
+  (owner ruling: it costs processing and buys measurable nothing).
+  Evidence, config-only A/B via the VS-98 compare mode: the 17-take
+  quiet corpus (176 entry verdicts) shows 0 regressions, 0
+  improvements and an identical 7.1% dictation WER with the flag on
+  versus off; the 14 room-noise page-down clips
+  (`tests/audio/pagedown-noisy-raw/`) fire `page down` 14/14 RAW and
+  14/14 CLEANED at the gate decode — the six-phrase restricted grammar,
+  not the DSP stage, recovers the four clips that historically decoded
+  empty, which closes the HS-76.17 ASR-input hazard that kept the stage
+  re-enabled (decision-328 follow-up). Flag off; the code stays behind
+  `[denoise].enabled` until a removal card retires it. Unmeasured
+  residue: VAD/rescue detection under noise — VS-99's 180-s take is
+  that data. Tooling: per-entry verdicts + `--out` in
+  `tests/bench/run.py`, new `tests/bench/compare.py` (no-trade rule:
+  any baseline-pass → candidate-fail is exit 1). Notes: VS-3.17.
