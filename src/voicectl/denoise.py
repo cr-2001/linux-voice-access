@@ -41,7 +41,7 @@ import math
 
 import numpy as np
 
-SR = 16000                      # the daemon's capture rate (debuganalyze)
+SR = 16000                      # the daemon's capture rate (missed_speech_audit)
 FRAME = 2560                    # 160 ms of s16le @ 16 kHz (the daemon frame)
 
 # True-peak limiter: ceiling in dBFS, then its linear value and the knee.

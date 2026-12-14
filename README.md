@@ -420,11 +420,13 @@ a stderr-only backend and there is nothing to click.
   its document scan) and the pages they show (`docs`: role, url and name of the
   first four document nodes, from a traced walk only). That
   is the corpus for "it never heard my first word":
-  `.venv/bin/python -m voicectl.debuganalyze debug-captures/session-<ts>`
-  ranks sustained loud windows that carry **no** VAD event as CANDIDATE
-  missed-speech clues with exact slice coordinates — a quiet room makes
-  most top-ranked candidates speech, but peaks include thumps and blips,
-  so a candidate becomes a fact only when you hear it. Off = the default:
+  `.venv/bin/python -m voicectl.missed_speech_audit debug-captures/session-<ts>`
+  replays the session WAV through the production energy rescuer
+  (percentile-noise floor + SNR margin) and ranks the bursts that carry
+  **no** VAD event as CANDIDATE missed-speech clues with exact slice
+  coordinates — a quiet room makes most top-ranked candidates speech, but
+  candidates include thumps and blips, so a candidate becomes a fact only
+  when you hear it. Off = the default:
   no directory, no behavior change. On, the files contain everything said
   while a session was open — the only place transcripts are ever written,
   and only by this opt-in. Nothing is auto-deleted: keepers get copied to
@@ -438,7 +440,8 @@ live pipeline (synthetic PCM + fakes); `tests/test_paste.py` the paste chord;
 `tests/test_grammar.py` the map loader/audit/matcher; `tests/test_executors.py`
 the argv builders; `tests/test_commands.py` the router wiring in the daemon;
 `tests/test_debuglog.py` the capture writer (chunk WAVs, events);
-`tests/test_debuganalyze.py` the peak-vs-event analyzer;
+`tests/test_missed_speech_audit.py` the missed-speech audit (production
+detector replay, event join, crash tolerance);
 `tests/test_debugwire.py` the daemon seams (off = byte-identical, missed
 audio reaches the analyzer, segment == sample-offset slice);
 `tests/test_activation.py` the Toggle service + client, the source config

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """test_debugwire.py — HS-76.8 integration: daemon wiring of the debug
-capture. The unit suites (test_debuglog.py writer, test_debuganalyze.py
+capture. The unit suites (test_debuglog.py writer, test_missed_speech_audit.py
 reader) own the file format; THIS suite owns the seams:
 
   1. debug off = byte-identical daemon: no directory, no events, pastes as
@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from voicectl import daemon
 from voicectl.daemon import DebugLog, LiveSession, debug_config, make_deliver
-from voicectl.debuganalyze import analyze
+from voicectl.missed_speech_audit import analyze
 from voicectl.grammar import load_map
 from voicectl.stt.engines import SAMPLE_RATE, pcm_float, pcm_int16
 
@@ -287,7 +287,11 @@ def t_missed_audio_candidate():
     continuous tee + analyzer still surface the loud window as CANDIDATE."""
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
-        frames = [burst(0.4, 300), silence(0.35), burst(0.4, 700), silence(0.35)]
+        # frame-grid lengths (160 ms) and 2.08 s of leading silence: the
+        # production detector warms its noise-floor window for 2 s and
+        # quantizes burst edges to its 160 ms frames
+        frames = [silence(2.08), burst(0.32, 300), silence(0.32),
+                  burst(0.32, 700), silence(0.32)]
         sess, p = make_session(tmp, frames, ["one"], dbg_enabled=True)
         sess.press()  # StubEngine texts=["one", ...] -> second segment pastes
         wait_until(lambda: bool(p["pastes"]))
@@ -296,13 +300,15 @@ def t_missed_audio_candidate():
         _, rep = analyze(d)
         check("missed: analyzer saw the whole session",
               rep.totals.frames == sum(len(f) for f in frames) // 2)
-        check("missed: loud bursts become exactly two sustained peaks",
-              rep.totals.peaks == 2)
-        check("missed: with no VAD events AT ALL both peaks are candidates",
+        check("missed: loud bursts become exactly two detector bursts",
+              rep.totals.bursts == 2)
+        check("missed: with no VAD events AT ALL both bursts are candidates",
               rep.totals.candidates == 2 and rep.totals.covered == 0)
         row = sorted(rep.rows, key=lambda r: r.start_sample)[1]
-        want = (len(frames[0]) + len(frames[1])) // 2  # second burst's start
-        check("missed: candidate lands on the second burst (sample window)",
+        want = (len(frames[0]) + len(frames[1]) + len(frames[2])) // 2
+        check(f"missed: candidate lands on the second burst "
+              f"(frame grid): got {row.start_sample} want {want} "
+              f"starts={[r.start_sample for r in sorted(rep.rows, key=lambda r: r.start_sample)]}",
               abs(row.start_sample - want) < int(0.06 * SAMPLE_RATE))
 
 
@@ -394,10 +400,15 @@ def t_real_vad_positions():
         _, rep = analyze(d)
         check("real: analyzer covers the spoken utterance",
               rep.totals.covered >= 1)
+        # speech bounds (not the preroll-padded emit window): audio the
+        # VAD bracketed must never surface as a candidate; the detector's
+        # own intra-segment re-opening is interval coverage (classify)
         cand = [r for r in rep.rows if r.classification == "CANDIDATE"
-                and r.start_sample < em["end_sample"]
-                and r.end_sample > em["start_sample"]]
-        check("real: no candidate overlaps the detected speech", not cand)
+                and r.start_sample < off["sample"]
+                and r.end_sample > on["sample"]]
+        check(f"real: no candidate overlaps the detected speech "
+              f"(cand={[(r.start_sample, r.end_sample) for r in cand]} "
+              f"on={on['sample']} off={off['sample']})", not cand)
 
 
 # ------------------------------------------------- 5. deliver event routing
