@@ -32,7 +32,7 @@ Proven:
   7. `in` override resolution (text.chord_for_app — the runtime path):
      per-identity override, case-insensitive both ways, reverse-DNS short
      name included, unknown/missing class -> the default target,
-  8. the shipped grammar/commands.toml loads clean (83 commands, 111 phrases)
+  8. the shipped grammar/commands.toml loads clean (85 commands, 113 phrases)
      and its load log line is path + sha256 + count with no phrase contents
      (provenance).
 """
@@ -393,7 +393,7 @@ def t_shipped_map():
     with contextlib.redirect_stderr(buf):
         cm = grammar.load_map(SHIPPED_MAP)
     log = buf.getvalue()
-    check("shipped map loads clean", len(cm.commands) == 83)
+    check("shipped map loads clean", len(cm.commands) == 85)
     check("shipped map carries 113 matchable phrases",
           len(cm.phrases()) == 113)
     check("shipped actions all known",
