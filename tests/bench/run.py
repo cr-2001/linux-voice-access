@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""Grade every recorded corpus take through the real voice pipeline
+(VS-95/VS-98).
+
+No second implementation of detection or routing lives here. Each take
+drives the daemon's own live-session machinery — LiveSession: reader
+thread, denoise stage, StreamVad segmentation, command-gate context
+slice, speech-mode guard, energy rescue, delivered ledger, worker,
+deliver router — with only the device edges replaced, the same seams the
+unit suite uses: the microphone becomes a queue streaming the take's
+wav (test_live.py's FakeRec protocol) and the paste/execute calls become
+recording stubs (test_commands.py's Seams pattern).
+
+The grade reads the daemon's OWN debug events — segment_emit,
+segment_skip, transcribe, deliver, vad_onset — the same lines a live
+run writes, so a take is GREEN when the daemon's own sequence of
+actions equals the sidecar's expectations.
+
+    .venv/bin/python tests/bench/run.py [--only NAME]...
+
+Order is fixed: ambient first (no speech), then text takes in default
+router mode, then command takes, and the router-mode phrases LAST — a
+"command mode" take switches the live session and the next take's fresh
+session resets the mode at startup, like a restarted daemon.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+import time
+import wave
+from pathlib import Path
+
+os.environ.setdefault("OMP_NUM_THREADS", "4")  # AGENTS.md host rule: off the LLM server
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from sidecar import read_sidecar               # noqa: E402
+from voicectl import daemon, executors         # noqa: E402
+from voicectl.debuglog import DebugLog         # noqa: E402
+from voicectl.denoise import FRAME             # noqa: E402
+from voicectl.grammar import load_map          # noqa: E402
+from voicectl.ptt import (ptt_dynamic_config,  # noqa: E402
+                          ptt_end_silence_s, ptt_min_speech_duration,
+                          ptt_preroll_s, ptt_vad_threshold)
+from voicectl.stt.engines import (SAMPLE_RATE,  # noqa: E402
+                                  get_engine, load_profile)
+
+RECORDINGS = REPO / "tests/audio/recordings"
+MODE_PHRASES = ("command mode", "dictation mode", "default mode")
+
+
+def take_order(names: list[str]) -> list[str]:
+    """ambient < text < commands < router-mode phrases."""
+    def rank(n: str) -> tuple[int, str]:
+        doc = read_sidecar(RECORDINGS / "expected" / f"{n}.toml")
+        results = [str(e.get("result", "")) for e in doc["expected"]]
+        if n.startswith("record-"):
+            return (0, n)
+        if any(r.startswith("command") and r.split(" ", 1)[-1] in MODE_PHRASES
+               for r in results):
+            return (3, n)
+        if any(r.startswith("command") for r in results):
+            return (2, n)
+        return (1, n)
+    return sorted(names, key=rank)
+
+
+class WavMic:
+    """The mic seam: identical protocol to test_live.py's FakeRec —
+    frame() pops the next daemon-sized frame; while the session is open
+    an exhausted queue yields b"" (a silent live mic), after stop()
+    None (a closed pipe)."""
+
+    def __init__(self, pcm: bytes) -> None:
+        self._q = [pcm[i:i + FRAME * 2] for i in range(0, len(pcm), FRAME * 2)]
+        self.stopped = False
+
+    def start(self) -> None:
+        pass
+
+    def frame(self) -> bytes | None:
+        if self._q:
+            return self._q.pop(0)
+        if self.stopped:
+            return None
+        time.sleep(0.0005)  # a real mic never delivers an empty spin
+        return b""
+
+    def stop(self) -> None:
+        self.stopped = True
+
+    def idle(self) -> bool:
+        return not self._q
+
+
+class Seams:
+    """Recording stubs for deliver's effect edges (test_commands.py's
+    pattern): the paste lands in a list, the focused window is fixed,
+    the executor lands in a list, the overview is closed. Restores on
+    exit. Detection and routing stay production."""
+
+    def __init__(self) -> None:
+        self.pastes: list[tuple] = []
+        self.runs: list[tuple] = []
+        self._saved: dict = {}
+
+    def __enter__(self):
+        for mod, name in ((daemon, "paste_text"), (daemon, "focused_window_class"),
+                          (daemon, "overview_active"), (daemon, "text_probe_status"),
+                          (executors, "run")):
+            self._saved[(mod, name)] = getattr(mod, name)
+        daemon.paste_text = lambda text, **kw: self.pastes.append((text, kw))
+        daemon.focused_window_class = lambda: "corpus-take"
+        daemon.overview_active = lambda: False
+        daemon.text_probe_status = lambda: "test"
+
+        def run(cmd, app_class, **kw):
+            self.runs.append((cmd.raw, app_class))
+        executors.run = run
+        return self
+
+    def __exit__(self, *exc):
+        for (mod, name), fn in self._saved.items():
+            setattr(mod, name, fn)
+        return False
+
+
+def run_take(wav: Path, cmap, gate, eng, dbg) -> dict:
+    """One take through one real LiveSession: press, stream the file as
+    the mic, release (which flushes the tail and waits for the worker to
+    drain). Returns the take's raw daemon events."""
+    before = {p.name for p in dbg.root.glob("session-*")}
+    mode = daemon.RouterMode()  # fresh session: mode at daemon startup
+    deliver = daemon.make_deliver(cmap, 750, "ctrl+v",
+                                  {"konsole": "ctrl+shift+v"}, dbg,
+                                  router_mode=mode)
+    with wave.open(str(wav), "rb") as fh:
+        assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) \
+            == (SAMPLE_RATE, 1, 2), f"{wav.name} must be 16 kHz mono s16le"
+        pcm = fh.readframes(fh.getnframes())
+    mic = WavMic(pcm)
+    dyn, short, long_s, after = ptt_dynamic_config()
+    denoise_on, agc = daemon.denoise_config()
+    rescue_on, snr = daemon.commands_rescue_config()
+    logs: list[str] = []
+    sess = daemon.LiveSession(
+        set_state=lambda s: None, engine=eng, paste=deliver,
+        emit=lambda t: logs.append(f"EMIT {t!r}"),
+        end_silence_s=ptt_end_silence_s(), vad_threshold=ptt_vad_threshold(),
+        dynamic_end_silence=dyn, end_silence_short_s=short,
+        end_silence_long_s=long_s, long_after_s=after,
+        preroll_s=ptt_preroll_s(), min_speech_duration=ptt_min_speech_duration(),
+        denoise=denoise_on, agc_target_dbfs=agc,
+        gate=gate, gate_match=daemon.make_gate_match(cmap, mode),
+        energy_rescue=rescue_on, rescue_min_snr_db=snr,
+        recorder=lambda: mic, log=logs.append, dbg=dbg)
+    with Seams() as seams:
+        if not sess.press():
+            raise SystemExit(f"press refused for {wav.name}")
+        while not mic.idle():
+            time.sleep(0.002)  # yield the GIL to the reader thread
+        sess.release()  # synchronous drain: the tail lands before return
+    new = sorted({p.name for p in dbg.root.glob("session-*")} - before)
+    events = "".join((dbg.root / s / "events.jsonl").read_text()
+                     for s in new)
+    if logs:
+        for line in logs:
+            print(f"       [session] {line}")
+    return {"events": events, "pastes": len(seams.pastes),
+            "runs": [r for r, _ in seams.runs]}
+
+
+def parse_events(text: str) -> dict:
+    """One take's worth of daemon events, reduced to gradeable rows."""
+    rows = {"segments": [], "skips": [], "commands": [], "pastes": [],
+            "transcribes": [], "refusals": 0, "onsets": []}
+    for line in text.splitlines():
+        try:
+            e = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        ev = e.get("ev")
+        if ev == "segment_emit":
+            rows["segments"].append(e.get("g"))
+        elif ev == "segment_skip":
+            rows["skips"].append(e.get("reason"))
+        elif ev == "deliver" and e.get("route") in ("command", "router_mode"):
+            rows["commands"].append(e.get("cmd"))
+        elif ev == "deliver" and e.get("route") == "paste":
+            rows["pastes"].append(e.get("app"))
+        elif ev == "deliver" and e.get("route") == "dictate_refused":
+            rows["refusals"] += 1
+        elif ev == "transcribe":
+            rows["transcribes"].append(e.get("text") or e.get("words") or "")
+        elif ev == "vad_onset":
+            rows["onsets"].append(e.get("sample", 0) / SAMPLE_RATE)
+    return rows
+
+
+def grade(name: str, rows: dict) -> dict:
+    doc = read_sidecar(RECORDINGS / "expected" / f"{name}.toml")
+    expected = [str(e.get("result", "")) for e in doc["expected"]]
+    exp_cmds = [r.split(" ", 1)[1] for r in expected if r.startswith("command ")]
+    exp_texts = [r for r in expected if r == "text"]
+    problems: list[str] = []
+    if rows["commands"] != exp_cmds:
+        problems.append(f"commands: got {rows['commands']} want {exp_cmds}")
+    if exp_texts and not rows["transcribes"]:
+        problems.append(f"{len(exp_texts)} text entries expected, daemon "
+                        "produced no transcribe text")
+    if not exp_cmds and rows["commands"]:
+        problems.append(f"nothing may fire, daemon delivered {rows['commands']}")
+    timing = None
+    if exp_cmds and rows["onsets"]:
+        starts = [e["start_s"] for e in doc["expected"] if e.get("start_s")]
+        n = min(len(starts), len(rows["onsets"]))
+        if n:
+            deltas = [round(o - s, 2) for o, s in zip(rows["onsets"], starts)]
+            timing = {"deltas_s": deltas,
+                      "max_abs": max(abs(d) for d in deltas)}
+    return {"take": name, "green": not problems, "problems": problems,
+            "segments": len(rows["segments"]),
+            "speech_mode_skips": rows["skips"].count("speech_mode"),
+            "refusals": rows["refusals"], "pastes": len(rows["pastes"]),
+            "defects": [e["text"] for e in doc["expected"]
+                        if e.get("defect")],
+            "transcribed": rows["transcribes"], "timing": timing}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--only", action="append", default=[])
+    a = ap.parse_args()
+
+    wavs = {p.stem: p for p in sorted((RECORDINGS / "wavs").glob("*.wav"))}
+    names = [n for n in (a.only or wavs) if n in wavs]
+    if not names:
+        raise SystemExit("no takes with wavs")
+    names = take_order(names)
+    print(f"[run] {len(names)} takes: {names}")
+
+    cmap = load_map(daemon.exec_command_map_path(None))
+    profile = load_profile()
+    gate = daemon.make_command_gate(profile, cmap)
+    eng = get_engine(profile.engine, profile)
+    print(f"[run] engines warm: dictation={eng.name} "
+          f"gate={'vosk' if gate else 'none'}", file=sys.stderr)
+
+    with tempfile.TemporaryDirectory(prefix="vc-corpus-") as tmp:
+        dbg = DebugLog(root=Path(tmp), enabled=True)
+        results = []
+        for name in names:
+            t0 = time.monotonic()
+            out = run_take(wavs[name], cmap, gate, eng, dbg)
+            rows = parse_events(out["events"])
+            r = grade(name, rows)
+            results.append(r)
+            mark = "GREEN" if r["green"] else "RED  "
+            print(f"[run] {mark} {name}: {r['segments']} segments, "
+                  f"{len(rows['transcribes'])} transcribes, "
+                  f"{len(rows['pastes'])} pastes, "
+                  f"{len(rows['commands'])} commands "
+                  f"({rows['commands']}), {time.monotonic() - t0:.0f} s")
+            for p in r["problems"]:
+                print(f"       {p}")
+            if r["defects"]:
+                print(f"       (recorded defect annotations: {r['defects']})")
+
+    stamp = time.strftime("%Y%m%dT%H%M%S")
+    out_path = RECORDINGS / f"scoreboard-{stamp}.json"
+    results.sort(key=lambda r: names.index(r["take"]))
+    out_path.write_text(json.dumps({"runner": "production-session",
+                                    "takes": results}, indent=2))
+    green = sum(1 for r in results if r["green"])
+    print(f"[run] {green}/{len(results)} GREEN -> {out_path}")
+    return 0 if green == len(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

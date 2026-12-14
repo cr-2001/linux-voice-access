@@ -28,7 +28,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from sidecar import write_sidecar as write_toml  # noqa: E402
+from sidecar import read_sidecar, write_sidecar as write_toml  # noqa: E402
 AUDIO = REPO / "tests" / "audio"
 RECORDINGS = AUDIO / "recordings"
 SHEETS = RECORDINGS / "sheets"
@@ -38,10 +38,7 @@ GRAMMAR = REPO / "grammar" / "commands.toml"
 
 TAKES_READTHROUGH = 1
 REPEATS_LOUD = 5
-GAPS_MS = (200, 400, 800)
 MAX_TRAPS = 5
-PAIRS = [("up", "down"), ("left", "right"),
-         ("page up", "page down"), ("volume up", "volume down")]
 AMBIENT = [("record-300s-silence-in-quiet-room", 300,
             "sit normally silent; leave the room if you must"),
            ("record-180s-normal-keyboard-typing", 180,
@@ -81,7 +78,12 @@ def write_sidecar(path: Path, wav: Path, tags: list[str], script_ref: str,
     """One recording = one paired TOML file, self-describing: `description`
     states in one sentence what the take is, `script` carries the printed
     prompt it was recorded from, so the pair (wav + toml) is readable without
-    any other file. Idempotent: same inputs, same bytes."""
+    any other file. Idempotent: same inputs, same bytes. A sidecar that
+    already carries measured times describes a recorded take — regeneration
+    rewrites stubs, never align.py's data or the owner's defect notes."""
+    if path.is_file() and any(e.get("start_s") is not None
+                              for e in read_sidecar(path)["expected"]):
+        return
     write_toml(path, {"audio": wav.name,
                       "description": description,
                       "script": script,
@@ -152,11 +154,19 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
         return [entry(spoken or say, f"command {say}", how=how)
                 for _ in range(times)]
 
-    # Read-through: every command once, in grammar order. One recording.
+    # Read-through: the fixed list in texts/readthrough.txt, each phrase
+    # once. Coverage sample, not exhaustive — grammar growth does not grow
+    # this take; the list changes only on a re-record.
+    readthrough = [ln.strip() for ln in
+                   (RECORDINGS / "texts" / "readthrough.txt").read_text()
+                   .splitlines() if ln.strip() and not ln.startswith("#")]
+    missing = [p for p in readthrough if p not in phrases]
+    if missing:
+        raise SystemExit(f"readthrough.txt not in grammar: {missing}")
     for tk in range(1, TAKES_READTHROUGH + 1):
-        name = f"read-all-{len(phrases)}-commands-once"
-        order = phrases[:]
-        lines = HEADER + [f"# Read-through: all {len(order)} commands",
+        order = readthrough
+        name = f"read-all-{len(order)}-commands-once"
+        lines = HEADER + [f"# Read-through: {len(order)} commands",
                           "",
                           "RECORD ONE CONTINUOUS WAV for this sheet",
                           f"({name}.wav). One utterance per line, about two",
@@ -170,8 +180,8 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
         write_sidecar(EXPECTED / f"{name}.toml",
                       RECORDINGS / "wavs" / f"{name}.wav",
                       ["command", "conversational"], name, exp,
-                      f"Read all {len(order)} commands once each, ~2 s "
-                      "apart, exactly as printed.", script_of(lines))
+                      f"Read the {len(order)} listed commands once each, "
+                      "~2 s apart, exactly as printed.", script_of(lines))
         sheets.append((name, lines))
 
     # Deep sheets: one per main command; one recording works through the
@@ -276,67 +286,6 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
                   ["dictation", "trap"], name, exp,
                   f"Read {len(sentences)} sentences that contain command "
                   "words; every one must stay text, none may fire.",
-                  script_of(lines))
-    sheets.append((name, lines))
-
-    # Pause marks: one recording. The predicted split points below are
-    # PROVISIONAL: align.py measures the actual pause at every marker
-    # after the take and re-derives them from the measured gaps before
-    # grading, so the expectations never depend on the spoken pause
-    # matching the stated one.
-    name = "read-phrases-across-timed-pauses"
-    lines = HEADER + ["# Pause marks", "",
-                      f"RECORD ONE CONTINUOUS WAV ({name}.wav). At every '||'",
-                      "marker stop speaking for the block's stated time -",
-                      "approximate: the real pauses are measured from the",
-                      "recording afterwards.", ""]
-    exp = []
-    k = 0
-    for pid, extra, text in load_text_blocks("pause_sweep.txt"):
-        pause_ms = int(extra[0])
-        parts = [p.strip() for p in text.split("||")]
-        cut = pause_ms >= 1500
-        k += 1
-        how = f"~{pause_ms} ms pause at '||'"
-        if cut:
-            exp += [entry(" ".join(parts[:1]), "text", how=how),
-                    entry(" ".join(parts[1:]), "text", how=how)]
-        else:
-            exp.append(entry(" ".join(parts), "text", how=how))
-        lines += [f"{k:2d}. pause {pause_ms} ms"
-                  f"{'  (predicted to end the utterance)' if cut else ''}",
-                  f"    {text}", ""]
-    lines += [f"    -> save as {name}.wav"]
-    write_sidecar(EXPECTED / f"{name}.toml", RECORDINGS / "wavs" / f"{name}.wav",
-                  ["pause-behavior", "provisional-timing"], name, exp,
-                  "Read phrases split by '||', holding each block's pause; a "
-                  "long pause must split the utterance in two, a short one "
-                  "must not. Split expectations are provisional until "
-                  "align.py measures the real pauses.", script_of(lines))
-    sheets.append((name, lines))
-
-    # Back-to-back pairs: one recording; each pair spoken once per gap
-    # length. Two entries per pair, so a merged segment fails the count.
-    name = "say-command-pairs-across-tiny-gaps"
-    lines = HEADER + ["# Back-to-back pairs", "",
-                      f"RECORD ONE CONTINUOUS WAV ({name}.wav).",
-                      "Speak each pair once at the stated gap (approximate -",
-                      "the real gaps are measured afterwards); ~3 s",
-                      "between pairs.", ""]
-    exp = []
-    k = 0
-    for gap in GAPS_MS:
-        for first, second in PAIRS:
-            k += 1
-            how = f"~{gap} ms gap"
-            exp += (cmd_entries(first, 1, how) + cmd_entries(second, 1, how))
-            lines.append(f"{k:2d}. gap ~{gap} ms: `{first}` ... `{second}`")
-    lines += ["", f"    -> save as {name}.wav"]
-    write_sidecar(EXPECTED / f"{name}.toml",
-                  RECORDINGS / "wavs" / f"{name}.wav",
-                  ["gap-200-400-800ms", "command"], name, exp,
-                  "Speak 4 command pairs once each at ~200, ~400 and ~800 ms "
-                  "gaps; both commands of every pair must fire separately.",
                   script_of(lines))
     sheets.append((name, lines))
 
@@ -452,8 +401,12 @@ def main() -> int:
     SHEETS.mkdir(parents=True, exist_ok=True)
     for old in SHEETS.glob("*.md"):
         old.unlink()
-    for old in (*EXPECTED.glob("*.json"), *EXPECTED.glob("*.toml")):
+    for old in EXPECTED.glob("*.json"):
         old.unlink()
+    for old in EXPECTED.glob("*.toml"):
+        if not any(e.get("start_s") is not None
+                   for e in read_sidecar(old)["expected"]):
+            old.unlink()  # stub or ambient: regeneration rewrites it
     for old in (*AUDIO.glob("*.expected.json"), *AUDIO.glob("*/*.expected.json"),
                 *AUDIO.glob("*/*/*.expected.json")):  # pre-TOML legacy sidecars
         old.unlink()

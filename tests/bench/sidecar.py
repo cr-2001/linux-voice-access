@@ -5,9 +5,14 @@ grammar/commands.toml, stdlib-readable via tomllib).
 
 Schema (fixed field order, written deterministically):
   audio, description, tags, script_ref, sha256?, script?, then one
-  [[expected]] table per utterance: text?, result, how?, start_s?, end_s?.
-Unset optional fields are omitted, so a fresh stub reads cleanly and
-align.py fills in what recording measured.
+  [[expected]] table per utterance: text?, result, how?, defect?,
+  start_s?, end_s?. Unset optional fields are omitted, so a fresh stub
+  reads cleanly and align.py fills in what recording measured. `defect`
+  is the owner's annotation of a recording blemish (a misread, a
+  stumble): the result then records what the AUDIO contains, and the
+  defect says why that differs from the sheet. Read -> write round
+  trips preserve it; make_scripts.py does not regenerate a sidecar that
+  carries measured times.
 """
 from __future__ import annotations
 
@@ -49,6 +54,8 @@ def write_sidecar(path: Path, doc: dict) -> None:
         lines.append(f"result = {_str(ent['result'])}")
         if ent.get("how"):
             lines.append(f"how = {_str(ent['how'])}")
+        if ent.get("defect"):
+            lines.append(f"defect = {_str(ent['defect'])}")
         for key in ("start_s", "end_s"):
             if ent.get(key) is not None:
                 lines.append(f"{key} = {ent[key]!r}")
@@ -62,7 +69,8 @@ def read_sidecar(path: Path) -> dict:
     doc = tomllib.loads(path.read_text())
     doc.setdefault("script", [])
     doc.setdefault("sha256", None)
+    doc.setdefault("expected", [])  # ambient takes expect NOTHING at all
     for ent in doc["expected"]:
-        for key in ("text", "how", "start_s", "end_s"):
+        for key in ("text", "how", "defect", "start_s", "end_s"):
             ent.setdefault(key, None)
     return doc

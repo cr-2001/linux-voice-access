@@ -2,6 +2,7 @@ audio = "record-180s-normal-keyboard-typing.wav"
 description = "Record 180 s of type at your desk as you normally work; no speech at all, zero activations expected."
 tags = ["no-speech"]
 script_ref = "record-180s-normal-keyboard-typing"
+sha256 = "c9ec161b5a590f06924762d681cc4f1cfe28ab7d39e97636c5706cc10696510e"
 script = '''
 # record-180s-normal-keyboard-typing
 Record 180 s: type at your desk as you normally work.

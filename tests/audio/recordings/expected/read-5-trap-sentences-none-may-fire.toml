@@ -2,6 +2,7 @@ audio = "read-5-trap-sentences-none-may-fire.wav"
 description = "Read 5 sentences that contain command words; every one must stay text, none may fire."
 tags = ["dictation", "trap"]
 script_ref = "read-5-trap-sentences-none-may-fire"
+sha256 = "18dc5f5f9b9608eb0c8134aa0f4fb9a5f3e0d62c54bac3d0706199ae1e91641d"
 script = '''
 # Trap sentences
 RECORD ONE CONTINUOUS WAV (read-5-trap-sentences-none-may-fire.wav).
@@ -17,14 +18,20 @@ may trigger an action.
 [[expected]]
 text = "i accidentally hit page down twice while reaching for the mouse"
 result = "text"
+start_s = 3.596
+end_s = 8.674
 
 [[expected]]
 text = "she said good morning and left before i could answer the phone"
 result = "text"
+start_s = 12.172
+end_s = 16.77
 
 [[expected]]
 text = "give me a moment to volume down the noise before the call"
 result = "text"
+start_s = 23.18
+end_s = 28.194
 
 [[expected]]
 text = "a slow dawn turned the river pink that morning"
@@ -33,3 +40,5 @@ result = "text"
 [[expected]]
 text = "the clown at the parade frightened the smaller kids"
 result = "text"
+start_s = 44.14
+end_s = 48.872

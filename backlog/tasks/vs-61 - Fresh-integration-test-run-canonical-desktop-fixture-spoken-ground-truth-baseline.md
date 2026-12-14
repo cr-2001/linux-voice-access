@@ -3,10 +3,10 @@ id: VS-61
 title: >-
   Fresh integration test run: canonical desktop fixture + spoken ground-truth
   baseline
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-29T07:34:00Z'
-updated_date: '2026-12-14T02:07:00Z'
+updated_date: '2026-12-14T19:44:00Z'
 labels: []
 milestone: m-10
 dependencies: []
@@ -48,3 +48,9 @@ DEFERRED by owner ruling 2026-11-29: the spoken-baseline re-record is a differen
 
 OWNER RULING 2026-12-14 (supersedes 'audio wavs live outside git'): the scripted baseline is AUTHORED material - commit its audio under tests/audio/recordings/baseline-<date>/ together with events.jsonl. Only organic debug-captures stay out of git; no test may read debug-captures directly (see VS-98 closed-world rule).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Closed by owner ruling 2026-12-14: the spoken-ground-truth audio baseline does NOT move into the VM. The audio corpus shipped offline instead (VS-95: tests/bench/run.py replays recorded takes through the production LiveSession in-process; VM excluded because detection tests need no desktop, and full-daemon VM replay would click/paste real state). The VM harness (scripts/e2e_replay.py, VS-51) keeps its lane: desktop-action integration WITHOUT audio ground truth — different thing under test, per owner: separate audio-only tests from audio-free VM tests. e2e_fixture.sh / prompt-sheet / baseline-events scope dies with this card; OS-state probes remain where they live today.
+<!-- SECTION:FINAL_SUMMARY:END -->

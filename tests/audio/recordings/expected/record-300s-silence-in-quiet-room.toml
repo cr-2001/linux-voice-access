@@ -2,6 +2,7 @@ audio = "record-300s-silence-in-quiet-room.wav"
 description = "Record 300 s of sit normally silent; leave the room if you must; no speech at all, zero activations expected."
 tags = ["no-speech"]
 script_ref = "record-300s-silence-in-quiet-room"
+sha256 = "d282b9c75c5a1188cc4c27c4391099a7bb3b73d6a3e1193b551b9abfdc86bcae"
 script = '''
 # record-300s-silence-in-quiet-room
 Record 300 s: sit normally silent; leave the room if you must.

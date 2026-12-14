@@ -2,6 +2,7 @@ audio = "say-8-commands-as-fast-as-possible.wav"
 description = "Eight commands back to back as fast as feels natural; every one must fire. Merges are the failure this file measures - the VS-96 latency baseline."
 tags = ["command", "fast", "latency-baseline"]
 script_ref = "say-8-commands-as-fast-as-possible"
+sha256 = "e20c14ca8ad612b35adeda467676ad1d4550e5d733189bb9eb50666a783e2420"
 script = '''
 # Fast commands
 RECORD ONE CONTINUOUS WAV (say-8-commands-as-fast-as-possible.wav).
@@ -22,6 +23,8 @@ no counting - just read them like a fast list.
 text = "down"
 result = "command down"
 how = "as fast as possible"
+start_s = 2.22
+end_s = 9.314
 
 [[expected]]
 text = "up"

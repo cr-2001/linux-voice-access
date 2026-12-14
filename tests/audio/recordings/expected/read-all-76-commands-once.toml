@@ -1,11 +1,12 @@
-audio = "read-all-85-commands-once.wav"
-description = "Read all 85 commands once each, ~2 s apart, exactly as printed."
+audio = "read-all-76-commands-once.wav"
+description = "Read the 76 listed commands once each, ~2 s apart, exactly as printed."
 tags = ["command", "conversational"]
-script_ref = "read-all-85-commands-once"
+script_ref = "read-all-76-commands-once"
+sha256 = "6083f44103c14e2a5473fbb0424d5b5ff7f05c4605df57d6928c70b062d913d4"
 script = '''
-# Read-through: all 85 commands
+# Read-through: 76 commands
 RECORD ONE CONTINUOUS WAV for this sheet
-(read-all-85-commands-once.wav). One utterance per line, about two
+(read-all-76-commands-once.wav). One utterance per line, about two
 seconds apart. Say exactly the printed phrase.
  1. page down
  2. page up
@@ -38,101 +39,112 @@ seconds apart. Say exactly the printed phrase.
 29. next desktop
 30. previous desktop
 31. move window to desktop one
-32. move window to desktop two
-33. move window to desktop three
-34. move window to desktop four
-35. move window to desktop five
-36. move window to desktop six
-37. move window to desktop seven
-38. move window to desktop eight
-39. move window to desktop nine
-40. move window to desktop ten
-41. window to next screen
-42. window to previous screen
-43. snap left
-44. snap right
-45. snap top
-46. snap bottom
-47. snap top left
-48. snap top right
-49. snap bottom left
-50. snap bottom right
-51. maximize
-52. restore
-53. minimize
-54. close window
-55. quit
-56. snap left third
-57. snap left two thirds
-58. snap right third
-59. snap right two thirds
-60. snap top third
-61. snap top two thirds
-62. snap bottom third
-63. snap bottom two thirds
-64. center
-65. mute
-66. volume up
-67. volume down
-68. save
-69. find
-70. new tab
-71. next tab
-72. previous tab
-73. tab right
-74. tab left
-75. close tab
-76. lock
-77. click
-78. focus on
-79. what can I click
-80. show numbers
-81. show names
-82. hide numbers
-83. command mode
-84. default mode
-85. dictation mode
+32. window to next screen
+33. window to previous screen
+34. snap left
+35. snap right
+36. snap top
+37. snap bottom
+38. snap top left
+39. snap top right
+40. snap bottom left
+41. snap bottom right
+42. maximize
+43. restore
+44. minimize
+45. close window
+46. quit
+47. snap left third
+48. snap left two thirds
+49. snap right third
+50. snap right two thirds
+51. snap top third
+52. snap top two thirds
+53. snap bottom third
+54. snap bottom two thirds
+55. center
+56. mute
+57. volume up
+58. volume down
+59. save
+60. find
+61. new tab
+62. next tab
+63. previous tab
+64. tab right
+65. tab left
+66. close tab
+67. lock
+68. click
+69. focus on
+70. what can I click
+71. show numbers
+72. show names
+73. hide numbers
+74. command mode
+75. default mode
+76. dictation mode
 '''
 
 [[expected]]
 text = "page down"
 result = "command page down"
+start_s = 2.22
+end_s = 4.098
 
 [[expected]]
 text = "page up"
 result = "command page up"
+start_s = 4.098
+end_s = 5.538
 
 [[expected]]
 text = "enter"
 result = "command enter"
+start_s = 5.538
+end_s = 6.946
 
 [[expected]]
 text = "left"
 result = "command left"
+start_s = 6.946
+end_s = 8.418
 
 [[expected]]
 text = "right"
 result = "command right"
+start_s = 8.418
+end_s = 9.794
 
 [[expected]]
 text = "up"
 result = "command up"
+start_s = 9.794
+end_s = 11.33
 
 [[expected]]
 text = "down"
 result = "command down"
+start_s = 11.33
+end_s = 12.834
 
 [[expected]]
 text = "back"
 result = "command back"
+start_s = 12.834
+end_s = 14.402
 
 [[expected]]
 text = "forward"
 result = "command forward"
+start_s = 14.402
+end_s = 15.906
 
 [[expected]]
 text = "escape"
 result = "command escape"
+start_s = 15.906
+end_s = 17.314
 
 [[expected]]
 text = "home"
@@ -145,6 +157,8 @@ result = "command end"
 [[expected]]
 text = "reload"
 result = "command reload"
+start_s = 20.706
+end_s = 22.466
 
 [[expected]]
 text = "play"
@@ -153,118 +167,122 @@ result = "command play"
 [[expected]]
 text = "space"
 result = "command space"
+start_s = 25.388
+end_s = 27.106
 
 [[expected]]
 text = "overview"
 result = "command show overview"
+start_s = 27.628
+end_s = 29.57
 
 [[expected]]
 text = "open console"
 result = "command open console"
+start_s = 30.284
+end_s = 32.514
 
 [[expected]]
 text = "cycle"
 result = "command switch window"
+start_s = 33.292
+end_s = 35.074
 
 [[expected]]
 text = "desktop one"
 result = "command desktop one"
+start_s = 35.5
+end_s = 37.57
 
 [[expected]]
 text = "desktop two"
 result = "command desktop two"
+start_s = 43.436
+end_s = 45.634
 
 [[expected]]
 text = "desktop three"
 result = "command desktop three"
+start_s = 46.06
+end_s = 48.386
 
 [[expected]]
 text = "desktop four"
 result = "command desktop four"
+start_s = 49.1
+end_s = 51.458
 
 [[expected]]
 text = "desktop five"
 result = "command desktop five"
+start_s = 51.916
+end_s = 54.146
 
 [[expected]]
 text = "desktop six"
 result = "command desktop six"
+start_s = 55.404
+end_s = 57.57
 
 [[expected]]
 text = "desktop seven"
 result = "command desktop seven"
+start_s = 58.124
+end_s = 60.354
 
 [[expected]]
 text = "desktop eight"
 result = "command desktop eight"
+start_s = 61.676
+end_s = 64.002
 
 [[expected]]
 text = "desktop nine"
 result = "command desktop nine"
+start_s = 66.412
+end_s = 68.642
 
 [[expected]]
 text = "desktop ten"
 result = "command desktop ten"
+start_s = 69.42
+end_s = 71.746
 
 [[expected]]
 text = "next desktop"
 result = "command next desktop"
+start_s = 73.484
+end_s = 80.834
 
 [[expected]]
 text = "previous desktop"
 result = "command previous desktop"
+start_s = 82.892
+end_s = 85.57
 
 [[expected]]
 text = "move window to desktop one"
 result = "command move window to desktop one"
-
-[[expected]]
-text = "move window to desktop two"
-result = "command move window to desktop two"
-
-[[expected]]
-text = "move window to desktop three"
-result = "command move window to desktop three"
-
-[[expected]]
-text = "move window to desktop four"
-result = "command move window to desktop four"
-
-[[expected]]
-text = "move window to desktop five"
-result = "command move window to desktop five"
-
-[[expected]]
-text = "move window to desktop six"
-result = "command move window to desktop six"
-
-[[expected]]
-text = "move window to desktop seven"
-result = "command move window to desktop seven"
-
-[[expected]]
-text = "move window to desktop eight"
-result = "command move window to desktop eight"
-
-[[expected]]
-text = "move window to desktop nine"
-result = "command move window to desktop nine"
-
-[[expected]]
-text = "move window to desktop ten"
-result = "command move window to desktop ten"
+start_s = 122.06
+end_s = 124.034
 
 [[expected]]
 text = "window to next screen"
 result = "command window to next screen"
+start_s = 180.94
+end_s = 182.914
 
 [[expected]]
 text = "window to previous screen"
 result = "command window to previous screen"
+start_s = 184.044
+end_s = 186.114
 
 [[expected]]
 text = "snap left"
 result = "command snap left"
+start_s = 189.9
+end_s = 191.81
 
 [[expected]]
 text = "snap right"
@@ -324,7 +342,8 @@ result = "command snap left two thirds"
 
 [[expected]]
 text = "snap right third"
-result = "command snap right third"
+result = "command snap right"
+defect = "owner misread: paused mid-phrase, so the audio carries 'snap right' plus an orphaned 'third' fragment; the result records what the audio actually delivers"
 
 [[expected]]
 text = "snap right two thirds"
@@ -401,35 +420,53 @@ result = "command lock"
 [[expected]]
 text = "click"
 result = "command click"
+start_s = 199.276
+end_s = 200.802
 
 [[expected]]
 text = "focus on"
 result = "command focus on"
+start_s = 204.3
+end_s = 206.21
 
 [[expected]]
 text = "what can I click"
 result = "command what can I click"
+start_s = 208.108
+end_s = 210.146
 
 [[expected]]
 text = "show numbers"
 result = "command show numbers"
+start_s = 212.94
+end_s = 214.914
 
 [[expected]]
 text = "show names"
 result = "command show names"
+start_s = 216.108
+end_s = 218.018
 
 [[expected]]
 text = "hide numbers"
 result = "command hide numbers"
+start_s = 219.564
+end_s = 221.57
 
 [[expected]]
 text = "command mode"
 result = "command command mode"
+start_s = 223.052
+end_s = 225.058
 
 [[expected]]
 text = "default mode"
 result = "command default mode"
+start_s = 225.644
+end_s = 227.714
 
 [[expected]]
 text = "dictation mode"
 result = "command dictation mode"
+start_s = 228.556
+end_s = 230.722

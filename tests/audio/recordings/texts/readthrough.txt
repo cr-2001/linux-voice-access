@@ -1,0 +1,79 @@
+# Read-through take: fixed coverage sample, one command per line.
+# Not exhaustive — new grammar entries do not extend this take;
+# the list changes only when the owner re-records.
+page down
+page up
+enter
+left
+right
+up
+down
+back
+forward
+escape
+home
+end
+reload
+play
+space
+show overview
+open console
+switch window
+desktop one
+desktop two
+desktop three
+desktop four
+desktop five
+desktop six
+desktop seven
+desktop eight
+desktop nine
+desktop ten
+next desktop
+previous desktop
+move window to desktop one
+window to next screen
+window to previous screen
+snap left
+snap right
+snap top
+snap bottom
+snap top left
+snap top right
+snap bottom left
+snap bottom right
+maximize
+restore
+minimize
+close window
+quit
+snap left third
+snap left two thirds
+snap right third
+snap right two thirds
+snap top third
+snap top two thirds
+snap bottom third
+snap bottom two thirds
+center
+mute
+volume up
+volume down
+save
+find
+new tab
+next tab
+previous tab
+tab right
+tab left
+close tab
+lock
+click
+focus on
+what can I click
+show numbers
+show names
+hide numbers
+command mode
+default mode
+dictation mode

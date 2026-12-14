@@ -40,14 +40,14 @@ from voicectl.grammar import normalize          # noqa: E402
 from voicectl.stt.engines import SAMPLE_RATE    # noqa: E402
 
 
-def production_segments(wav: Path) -> list[tuple[float, float, bytes]]:
-    """(start_s, end_s, int16 bytes) per emission of the daemon's live
+def production_stream(wav: Path) -> tuple[bytearray, list]:
+    """(clean stream, SegmentBounds in it) from the daemon's live
     pipeline: cleanup stage -> StreamVad built through the SAME config
     accessors the daemon main uses (voicectl.ptt), so threshold,
     min-speech floor, preroll and the dynamic end-silence policy all
     carry the owner's live tuning. Bounds are SegmentBounds lo/hi - the
-    padded slices actually handed to the gate and dictation decoders, in
-    seconds of the cleaned stream."""
+    padded slice positions actually handed to the gate and dictation
+    decoders, in samples of the cleaned stream."""
     import numpy as np
     from voicectl.denoise import FRAME, DenoiseStage
     from voicectl.ptt import (ptt_dynamic_config, ptt_end_silence_s,
@@ -78,6 +78,13 @@ def production_segments(wav: Path) -> list[tuple[float, float, bytes]]:
         bounds.extend(vad.bounds_out)  # parallels THIS feed's emissions
     vad.flush()
     bounds.extend(vad.bounds_out)
+    return clean, bounds
+
+
+def production_segments(wav: Path) -> list[tuple[float, float, bytes]]:
+    """(start_s, end_s, int16 bytes) per emission of the daemon's live
+    pipeline (production_stream), in seconds of the cleaned stream."""
+    clean, bounds = production_stream(wav)
     return [(b.lo / SAMPLE_RATE, b.hi / SAMPLE_RATE,
              bytes(clean[b.lo * 2:b.hi * 2]))
             for b in bounds]

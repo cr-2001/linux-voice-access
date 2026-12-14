@@ -80,7 +80,7 @@ import numpy as np  # frame bytes -> DenoiseStage int16 arrays; denoise.py
                     # (imported below) is a numpy module anyway
 
 from . import executors
-from . import (activation, atspi, confirm, focusgate, hints, identity,
+from . import (activation, atspi, confirm, decide, focusgate, identity,
                kwinscript, toast)
 from .capture import Recorder, next_wav, tmpfs_dir
 from .commandgate import UNK, CommandGate
@@ -93,7 +93,7 @@ from .ptt import (Ptt, ptt_dynamic_config, ptt_end_silence_s, ptt_key,
                   ptt_live, ptt_min_speech_duration, ptt_mode, ptt_preroll_s,
                   ptt_vad_threshold)
 from .stt.engines import (ENGINES, SAMPLE_RATE, get_engine, load_profile,
-                          pcm_float, pcm_int16, pin_threads, rss_mib)
+                          pcm_int16, pin_threads, rss_mib)
 from .text import (PASTE_KEYS, PASTE_KEYS_BY_CLASS, RESTORE_MS,
                    available as paste_available, chord_for_app,
                    clipboard_tool,
@@ -1186,11 +1186,30 @@ class LiveSession:
                     continue
                 dur = ((bounds[1] - bounds[0]) / SAMPLE_RATE
                        if bounds is not None else None)
-                if (dur is not None and dur <= CommandGate.WORD_SPEECH_MAX_S
-                        and self._overlaps_delivered(bounds)):
-                    # one utterance, one command: a rescue already consumed
-                    # this exact audio (the same word the VAD closed on), so
-                    # neither the gate re-match nor a text paste may follow.
+                decision = decide.segment_route(
+                    self._gate if self._gate_on() else None,
+                    self._gate_match, gctx, dur, self._long_after_s,
+                    overlap_delivered=(
+                        dur is not None
+                        and dur <= CommandGate.WORD_SPEECH_MAX_S
+                        and self._overlaps_delivered(bounds)))
+                if decision.route == "command":
+                    if self._killed:
+                        # kill switch: nothing pastes after the kill
+                        break
+                    if self._dbg.enabled and self._sid:
+                        # so deliver()'s route event carries this segment
+                        self._dbg.context = {"sid": self._sid, "g": g}
+                    try:
+                        self._paste(decision.phrase)  # exact command phrase
+                    except (RuntimeError, OSError) as e:
+                        self._paste_fails += 1
+                        self._log(f"live paste failed: {e}")
+                        self._dbg.context = {}
+                        self._emit(decision.phrase)
+                    # routed: this segment never reaches the engine
+                    continue
+                if decision.reason == "delivered":
                     self._log(f"live segment {g} skipped "
                               f"(audio already delivered as command)")
                     if self._dbg.enabled and self._sid:
@@ -1199,48 +1218,17 @@ class LiveSession:
                                         start_sample=bounds[0],
                                         end_sample=bounds[1])
                     continue
-                if gctx is not None and self._gate_on():
-                    if dur is not None and dur >= self._long_after_s:
-                        # speech mode (owner ruling 2026-11-24): the
-                        # end-silence machine already classified this much
-                        # speech as transcription-class — the command lane
-                        # does not accept it. A
-                        # mid-sentence phrase whose restricted decode
-                        # contains a map phrase must never route the whole
-                        # segment (the live double-fire bug); the sentence
-                        # is transcribed instead.
-                        self._log(f"live segment {g} gate skipped "
-                                  f"(speech mode, {dur:.2f} s of speech)")
-                        if self._dbg.enabled and self._sid:
-                            self._dbg.event("segment_skip", sid=self._sid,
-                                            g=g, reason="speech_mode",
-                                            start_sample=bounds[0],
-                                            end_sample=bounds[1])
-                    else:
-                        try:
-                            gtxt = self._gate.text(pcm_float(gctx), dur)
-                        except (RuntimeError, ValueError) as e:
-                            self._gate_off = True
-                            self._log(f"command gate disabled "
-                                      f"({e.__class__.__name__}: {e})")
-                        else:
-                            if self._gate_match(gtxt):
-                                if self._killed:
-                                    # kill switch: nothing pastes after the kill
-                                    break
-                                if self._dbg.enabled and self._sid:
-                                    # so deliver()'s route event carries this segment
-                                    self._dbg.context = {"sid": self._sid,
-                                                         "g": g}
-                                try:
-                                    self._paste(gtxt)  # exact command phrase
-                                except (RuntimeError, OSError) as e:
-                                    self._paste_fails += 1
-                                    self._log(f"live paste failed: {e}")
-                                    self._dbg.context = {}
-                                    self._emit(gtxt)
-                                # routed: this segment never reaches the engine
-                                continue
+                if decision.reason == "speech_mode":
+                    self._log(f"live segment {g} gate skipped "
+                              f"(speech mode, {dur:.2f} s of speech)")
+                    if self._dbg.enabled and self._sid:
+                        self._dbg.event("segment_skip", sid=self._sid,
+                                        g=g, reason="speech_mode",
+                                        start_sample=bounds[0],
+                                        end_sample=bounds[1])
+                elif decision.reason == "gate_disabled":
+                    self._gate_off = True
+                    self._log(f"command gate disabled ({decision.error})")
                 text = ""
                 failed = False
                 t0 = time.monotonic()
@@ -1606,23 +1594,6 @@ def commands_rescue_config(config_path: Path | None = None) -> tuple[bool, float
                                RESCUE_MIN_SNR_RANGE[1]))
 
 
-# The one command suppressed while the overview is open (owner ruling
-# 2026-11-25): field bug — "console" said to narrow the overview search was
-# fuzzy-matched by the command gate (difflib 0.737 >= FUZZY_RATIO 0.7) onto
-# the map phrase "open console"; the router launched a new Konsole and the
-# overview died. Keyed on action+target, not on the phrase: map entries have
-# no ids, a phrase rename must not silently rearm the launch, and every
-# alias of the entry inherits the decline through the Command it matches.
-_CONSOLE_LAUNCH = ("launch", "konsole")
-
-
-def _opens_new_console(cmd: Command) -> bool:
-    """True for the map entry that launches a Konsole window. Every other
-    command — the overview toggle above all, and navigation — fires normally
-    while the overview is open (ruling 2026-11-25)."""
-    return (cmd.action, cmd.target) == _CONSOLE_LAUNCH
-
-
 def _atspi_capture(dbg, trace: dict, app: str | None,
                    error: str | None = None) -> None:
     """Land one named-activation command in the debug capture (VS-24, owner
@@ -1720,17 +1691,6 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
     if name:
         fields["file"] = name
     dbg.event("atspi", **fields)
-
-
-def _click_verb(cmap: CommandMap) -> Command | None:
-    """The map's `click` entry (VS-58): the route a spoken number takes when
-    it answers a disambiguation dialogue, so a number answered by voice runs
-    the reviewed row — the same action, the same target, the same tier
-    ladder — and never a hand-built command. None when the map has no click
-    verb, which is also the case that made the dialogue impossible to open."""
-    return next((c for c in cmap.commands
-                 if c.action == "atspi" and c.target == "click"
-                 and c.args), None)
 
 
 # VS-4.4 (owner ruling 2026-12-13, Windows Voice Access parity): the three
@@ -1949,29 +1909,16 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                  fire=lambda: run_paste(text, app))
 
     def deliver(text: str) -> None:
-        cmd = cmap.match(text)
-        arg: str | None = None    # the argument of an `args = true` command
-        ov: bool | None = None
         app: str | None = None
         focus_read = False  # one query per utterance, guard and route alike
+        locked_reason: str | None = None
         if lock_gate is not None:
             app = focused_window_class()
             focus_read = True
             allowed, reason = delivery_allowed(lock_gate, app)
             if not allowed:
-                if dbg.enabled:
-                    dbg.event("locked", action="blocked", reason=reason,
-                              route="command" if cmd is not None
-                              else "dictation",
-                              poll=lock_gate.is_locked(), wm_class=app)
-                print(f"voicectl.daemon: utterance NOT sent — screen locked "
-                      f"({reason})", file=sys.stderr)
-                # Fail closed (VS-68): an arm the speaker cannot confirm in
-                # person — or a surface behind the locker — is no arm.
-                if confirm_gate is not None:
-                    confirm_gate.cancel("screen locked")
-                return
-        if confirm_gate is not None:
+                locked_reason = reason
+        if confirm_gate is not None and locked_reason is None:
             # VS-68 before the router: with an arm live this utterance belongs
             # to the confirmation lane, which answers for YES, the shown
             # phrase, NO, and (by clearing itself) anything else. A None here
@@ -1980,13 +1927,39 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
             outcome = confirm_gate.handle(text)
             if outcome in (confirm.FIRE, confirm.CANCEL):
                 return
-        if cmd is not None and cmd.action == "mode":
+        # The routing rules — router modes, the dictation demotion, the
+        # console decline, argument capture, the disambiguation dialogue,
+        # the command-mode refusal — are decide.utterance_route, the same
+        # function the corpus runner imports to grade recorded audio.
+        # Everything below is effect: report, state, paste, execute.
+        decision = decide.utterance_route(
+            text, cmap,
+            router_mode.value if router_mode is not None else None,
+            locked=locked_reason is not None,
+            overview_open=overview_active,
+            hint_dialogue_open=lambda: (
+                (s := executors.hint_session()) is not None
+                and s.mode == executors.PICK_MODE))
+        if decision.kind == "blocked":
+            if dbg.enabled:
+                dbg.event("locked", action="blocked", reason=locked_reason,
+                          route="command" if cmap.match(text) is not None
+                          else "dictation",
+                          poll=lock_gate.is_locked(), wm_class=app)
+            print(f"voicectl.daemon: utterance NOT sent — screen locked "
+                  f"({locked_reason})", file=sys.stderr)
+            # Fail closed (VS-68): an arm the speaker cannot confirm in
+            # person — or a surface behind the locker — is no arm.
+            if confirm_gate is not None:
+                confirm_gate.cancel("screen locked")
+            return
+        if decision.kind == "mode":
             # VS-4.4 reserved switch: recognized from every mode and never
-            # passed through as text — this check runs BEFORE the dictation
-            # demotion below, so the names keep working where the router is
-            # otherwise off. Daemon-owned state: no executor, no subprocess
-            # (executors.run refuses the action by contract).
-            name = cmd.target
+            # passed through as text (decide routes it before any demotion,
+            # so the names keep working where the router is otherwise off).
+            # Daemon-owned state: no executor, no subprocess (executors.run
+            # refuses the action by contract).
+            cmd, name = decision.command, decision.mode
             if name not in ROUTER_MODES:
                 # A typo'd map row: loud and consumed like any failed
                 # command — never a silent fall-through to the prior mode.
@@ -2009,80 +1982,47 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                       action="mode", target=name)
             print(f"voicectl.daemon: router mode -> {name}", file=sys.stderr)
             return
-        if cmd is not None and router_mode is not None \
-                and router_mode.value == "dictation":
+        if decision.demoted is not None:
             # Dictation mode: the router is off — even a reviewed map phrase
-            # is words now ("scroll down" types its letters). Demote to a
-            # miss; the verb-argument re-match below is the router too and
-            # is skipped for this mode.
-            dbg.event("deliver", route="router_off", cmd=cmd.raw,
-                      action=cmd.action, target=cmd.target)
-            cmd = None
-        if cmd is not None and _opens_new_console(cmd):
+            # is words now ("scroll down" types its letters).
+            dbg.event("deliver", route="router_off",
+                      cmd=decision.demoted.raw,
+                      action=decision.demoted.action,
+                      target=decision.demoted.target)
+        if decision.declined is not None:
             # Ruling 2026-11-25: a new Konsole must never open on top of the
             # open overview — decline the match and let the dictation route
-            # below type the utterance into the overview's search field. The
-            # probe runs for this one command only; every other command
-            # (overview toggle, navigation, ...) never pays for it.
-            ov = overview_active()
-            if ov:
-                dbg.event("deliver", route="command_declined", cmd=cmd.raw,
-                          action=cmd.action, target=cmd.target,
-                          overview=text_probe_status())
-                print(f"voicectl.daemon: overview open — command {cmd.raw!r} "
-                      "declined, dictated to the search field instead",
-                      file=sys.stderr)
-                cmd = None
-        if cmd is None and (router_mode is None
-                            or router_mode.value != "dictation"):
-            # VS-24 argument capture: an `args = true` entry is a VERB, so
-            # "click save as" is a command whose argument is "save as". Only
-            # reachable after the exact match above missed, which is what
-            # keeps a static phrase on top ("press enter" stays the `enter`
-            # chord, never a click on something called "enter"). From here it
-            # is an ordinary command hit: the same loud-and-consumed failure
-            # route, never a paste of the utterance.
-            prefixed = cmap.match_prefixed(text)
-            if prefixed is not None:
-                cmd, arg = prefixed
-        # The disambiguation dialogue (VS-58): while its chips are up the
-        # dialogue owns this utterance. A whole-transcript number word answers
-        # it and is routed as `click <number>` through the map's own click row,
-        # so the tier ladder, the confirmation lane and the reporting stay the
-        # named click's; `click two` already routed that way and is left
-        # alone. Any OTHER utterance takes the chips down first — a number
-        # must never fire an element the screen no longer shows — and then
-        # routes exactly as it did before the dialogue existed. A `show
-        # numbers` session is not a dialogue: there a bare number stays
-        # prose, as it has always been (decision-22). Nothing logged here
-        # carries the words said (AGENTS.md #3): the dismiss names the reason,
-        # the click names the element.
-        session = executors.hint_session()
-        if session is not None and session.mode == executors.PICK_MODE:
-            answered = (cmd is not None and cmd.action == "atspi"
-                        and cmd.target == "click" and arg is not None
-                        and hints.spoken_number(arg) is not None)
-            if not answered:
-                num = hints.spoken_number(normalize(text))
-                verb = _click_verb(cmap) if num is not None else None
-                if verb is None:
-                    executors.dismiss_hint_session("another utterance")
-                else:
-                    cmd, arg = verb, str(num)
+            # below type the utterance into the overview's search field.
+            dbg.event("deliver", route="command_declined",
+                      cmd=decision.declined.raw,
+                      action=decision.declined.action,
+                      target=decision.declined.target,
+                      overview=text_probe_status())
+            print(f"voicectl.daemon: overview open — command "
+                  f"{decision.declined.raw!r} declined, dictated to the "
+                  "search field instead", file=sys.stderr)
+        if decision.hint_dismiss:
+            # A number must never fire an element the screen no longer
+            # shows: the dialogue's chips come down before anything else
+            # routes (names the reason, never the words said).
+            executors.dismiss_hint_session("another utterance")
+        if decision.kind == "refuse":
+            # Command mode (VS-4.4): a map miss is LOGGED ONLY — never
+            # typed, never pasted, and no overview keystroke either. The
+            # hands-free-browsing safety mode: a mis-heard phrase has no
+            # path to any app. The utterance is consumed, and no line or
+            # event carries the words said (AGENTS.md #3).
+            if not focus_read:
+                app = focused_window_class()
+            dbg.event("deliver", route="dictate_refused", app=app,
+                      reason=decision.reason)
+            print("voicectl.daemon: utterance NOT dictated — command "
+                  "mode (miss logged only)", file=sys.stderr)
+            return
+        cmd = decision.command
+        arg = decision.arg    # the argument of an `args = true` command
+        ov = decision.overview_open
         if cmd is None:
-            if router_mode is not None and router_mode.value == "command":
-                # Command mode (VS-4.4): a map miss is LOGGED ONLY — never
-                # typed, never pasted, and no overview keystroke either.
-                # The hands-free-browsing safety mode: a mis-heard phrase
-                # has no path to any app. The utterance is consumed, and no
-                # line or event carries the words said (AGENTS.md #3).
-                if not focus_read:
-                    app = focused_window_class()
-                dbg.event("deliver", route="dictate_refused", app=app,
-                          reason="command mode")
-                print("voicectl.daemon: utterance NOT dictated — command "
-                      "mode (miss logged only)", file=sys.stderr)
-                return
             # One overview probe per dictation (the console decline above
             # reuses its outcome); it and the focused window class land in
             # the debug event, so a field session where text vanished is
@@ -2316,7 +2256,7 @@ def make_gate_match(cmap: CommandMap,
             return True  # reserved switch: recognized from every mode
         if router_mode is not None and router_mode.value == "dictation":
             return False
-        if _opens_new_console(cmd) and overview_active():
+        if decide.opens_new_console(cmd) and overview_active():
             return False
         return True
     return gate_match
