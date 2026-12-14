@@ -4,11 +4,10 @@ title: Fuzzy command selection via a small local CPU decision model
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-11-26T15:51:00Z'
+updated_date: '2026-12-14T01:16:00Z'
 labels:
   - stt
   - from-HS-155
-milestone: m-1
 dependencies: []
 priority: low
 ordinal: 204000

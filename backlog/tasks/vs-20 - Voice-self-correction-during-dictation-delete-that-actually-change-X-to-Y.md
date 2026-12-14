@@ -4,11 +4,12 @@ title: Voice self-correction during dictation (delete that, actually, change X t
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-13T08:31:00Z'
+updated_date: '2026-12-14T01:15:00Z'
 labels:
   - from-HS-168
-milestone: m-10
-dependencies: []
+milestone: m-13
+dependencies:
+  - VS-19
 priority: medium
 ordinal: 228000
 ---

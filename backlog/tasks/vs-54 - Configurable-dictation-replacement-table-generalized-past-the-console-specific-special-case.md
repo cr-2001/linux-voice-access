@@ -6,10 +6,10 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-28T01:54:00Z'
-updated_date: '2026-12-13T08:31:00Z'
+updated_date: '2026-12-14T01:15:00Z'
 labels:
   - from-decision-11
-milestone: m-10
+milestone: m-13
 dependencies: []
 priority: medium
 ordinal: 264000
@@ -38,3 +38,9 @@ A configured replacement lands in the pasted text in a browser field AND a termi
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+IMPLEMENTATION LINK (owner ruling 2026-12-14): keep separate from VS-54 (user-visible features differ) - implement on one seam. Both live in the post-transcription, pre-paste text stage of the dictation lane; VS-54 builds that general deterministic pass first (config table: case-insensitive, longest-phrase-first, applied after the exact-phrase command map). VS-19 then ships as built-in rows of the same stage (punctuation words -> glyphs, capitalization rules), NOT a second pipeline stage. Whoever takes either card first builds/extends the stage so the second is data, not new machinery.
+<!-- SECTION:NOTES:END -->

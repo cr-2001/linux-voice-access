@@ -4,10 +4,10 @@ title: Spoken punctuation and capitalization in dictation
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-13T08:31:00Z'
+updated_date: '2026-12-14T01:15:00Z'
 labels:
   - from-HS-167
-milestone: m-10
+milestone: m-13
 dependencies: []
 priority: medium
 ordinal: 227000
@@ -34,6 +34,8 @@ Migrated from probe HS-167 2026-11-25 (plan HS-176). Original created 2026-11-25
 
 <!-- SECTION:NOTES:BEGIN -->
 macOS research: adopt Apple's verbatim phrase table incl. stateful spans (caps on/off, no space on/off, numeral, roman numeral, tab key) - see macos doc §vocabulary.
+
+IMPLEMENTATION LINK (owner ruling 2026-12-14): keep separate from VS-54 (user-visible features differ) - implement on one seam. Both live in the post-transcription, pre-paste text stage of the dictation lane; VS-54 builds that general deterministic pass first (config table: case-insensitive, longest-phrase-first, applied after the exact-phrase command map). VS-19 then ships as built-in rows of the same stage (punctuation words -> glyphs, capitalization rules), NOT a second pipeline stage. Whoever takes either card first builds/extends the stage so the second is data, not new machinery.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
