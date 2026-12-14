@@ -16,7 +16,7 @@ segment_skip, transcribe, deliver, vad_onset — the same lines a live
 run writes, so a take is GREEN when the daemon's own sequence of
 actions equals the sidecar's expectations.
 
-    .venv/bin/python tests/bench/run.py [--only NAME]...
+    .venv/bin/python tests/bench/run.py [--only NAME]... [--frame-ms 160]
 
 Order is fixed: ambient first (no speech), then text takes in default
 router mode, then command takes, and the router-mode phrases LAST — a
@@ -77,8 +77,9 @@ class WavMic:
     an exhausted queue yields b"" (a silent live mic), after stop()
     None (a closed pipe)."""
 
-    def __init__(self, pcm: bytes) -> None:
-        self._q = [pcm[i:i + FRAME * 2] for i in range(0, len(pcm), FRAME * 2)]
+    def __init__(self, pcm: bytes, frame_samples: int = FRAME) -> None:
+        self._q = [pcm[i:i + frame_samples * 2]
+                   for i in range(0, len(pcm), frame_samples * 2)]
         self.stopped = False
 
     def start(self) -> None:
@@ -131,7 +132,8 @@ class Seams:
         return False
 
 
-def run_take(wav: Path, cmap, gate, eng, dbg) -> dict:
+def run_take(wav: Path, cmap, gate, eng, dbg,
+             frame_samples: int = FRAME) -> dict:
     """One take through one real LiveSession: press, stream the file as
     the mic, release (which flushes the tail and waits for the worker to
     drain). Returns the take's raw daemon events."""
@@ -144,7 +146,7 @@ def run_take(wav: Path, cmap, gate, eng, dbg) -> dict:
         assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) \
             == (SAMPLE_RATE, 1, 2), f"{wav.name} must be 16 kHz mono s16le"
         pcm = fh.readframes(fh.getnframes())
-    mic = WavMic(pcm)
+    mic = WavMic(pcm, frame_samples)
     dyn, short, long_s, after = ptt_dynamic_config()
     denoise_on, agc = daemon.denoise_config()
     rescue_on, snr = daemon.commands_rescue_config()
@@ -275,12 +277,23 @@ def grade(name: str, rows: dict) -> dict:
             "transcribed": rows["transcribes"], "timing": timing}
 
 
+def wav_duration_s(wav: Path) -> float:
+    with wave.open(str(wav), "rb") as fh:
+        return fh.getnframes() / fh.getframerate()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", action="append", default=[])
     ap.add_argument("--out", type=Path, default=None,
                     help="scoreboard path (default: stamped name in the corpus)")
+    ap.add_argument("--frame-ms", type=int, default=160,
+                    help="frame length fed to the session in ms (VS-3.22"
+                         " experiment; default 160 = capture.FRAME_S)")
     a = ap.parse_args()
+    if a.frame_ms < 1:
+        raise SystemExit("--frame-ms must be a positive number of ms")
+    frame_samples = a.frame_ms * SAMPLE_RATE // 1000  # int ms @ 16 kHz
 
     wavs = {p.stem: p for p in sorted((RECORDINGS / "wavs").glob("*.wav"))}
     names = [n for n in (a.only or wavs) if n in wavs]
@@ -301,9 +314,23 @@ def main() -> int:
         results = []
         for name in names:
             t0 = time.monotonic()
-            out = run_take(wavs[name], cmap, gate, eng, dbg)
+            cpu0 = os.times()
+            wall0 = time.perf_counter()
+            out = run_take(wavs[name], cmap, gate, eng, dbg, frame_samples)
+            cpu1 = os.times()
+            # VS-3.22 CPU accounting: process user+sys seconds (os.times
+            # covers every thread, reader and worker included) for one
+            # take's replay, against the take's own audio length.
+            cpu_s = round(cpu1.user + cpu1.system
+                          - cpu0.user - cpu0.system, 3)
+            wall_s = round(time.perf_counter() - wall0, 3)
             rows = parse_events(out["events"])
             r = grade(name, rows)
+            audio_s = wav_duration_s(wavs[name])
+            r["cpu_s"] = cpu_s
+            r["wall_s"] = wall_s
+            r["audio_s"] = round(audio_s, 3)
+            r["cpu_per_audio_s"] = round(cpu_s / audio_s, 3) if audio_s else None
             results.append(r)
             mark = "GREEN" if r["green"] else "RED  "
             print(f"[run] {mark} {name}: {r['segments']} segments, "
