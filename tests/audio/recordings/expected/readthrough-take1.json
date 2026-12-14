@@ -1,0 +1,521 @@
+{
+ "audio": "readthrough-take1.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command page down",
+   "start_s": null,
+   "text": "page down"
+  },
+  {
+   "end_s": null,
+   "result": "command page up",
+   "start_s": null,
+   "text": "page up"
+  },
+  {
+   "end_s": null,
+   "result": "command enter",
+   "start_s": null,
+   "text": "enter"
+  },
+  {
+   "end_s": null,
+   "result": "command left",
+   "start_s": null,
+   "text": "left"
+  },
+  {
+   "end_s": null,
+   "result": "command right",
+   "start_s": null,
+   "text": "right"
+  },
+  {
+   "end_s": null,
+   "result": "command up",
+   "start_s": null,
+   "text": "up"
+  },
+  {
+   "end_s": null,
+   "result": "command down",
+   "start_s": null,
+   "text": "down"
+  },
+  {
+   "end_s": null,
+   "result": "command back",
+   "start_s": null,
+   "text": "back"
+  },
+  {
+   "end_s": null,
+   "result": "command forward",
+   "start_s": null,
+   "text": "forward"
+  },
+  {
+   "end_s": null,
+   "result": "command escape",
+   "start_s": null,
+   "text": "escape"
+  },
+  {
+   "end_s": null,
+   "result": "command home",
+   "start_s": null,
+   "text": "home"
+  },
+  {
+   "end_s": null,
+   "result": "command end",
+   "start_s": null,
+   "text": "end"
+  },
+  {
+   "end_s": null,
+   "result": "command reload",
+   "start_s": null,
+   "text": "reload"
+  },
+  {
+   "end_s": null,
+   "result": "command play",
+   "start_s": null,
+   "text": "play"
+  },
+  {
+   "end_s": null,
+   "result": "command space",
+   "start_s": null,
+   "text": "space"
+  },
+  {
+   "end_s": null,
+   "result": "command show overview",
+   "start_s": null,
+   "text": "show overview"
+  },
+  {
+   "end_s": null,
+   "result": "command open console",
+   "start_s": null,
+   "text": "open console"
+  },
+  {
+   "end_s": null,
+   "result": "command switch window",
+   "start_s": null,
+   "text": "switch window"
+  },
+  {
+   "end_s": null,
+   "result": "command desktop one",
+   "start_s": null,
+   "text": "desktop one"
+  },
+  {
+   "end_s": null,
+   "result": "command desktop two",
+   "start_s": null,
+   "text": "desktop two"
+  },
+  {
+   "end_s": null,
+   "result": "command desktop three",
+   "start_s": null,
+   "text": "desktop three"
+  },
+  {
+   "end_s": null,
+   "result": "command desktop four",
+   "start_s": null,
+   "text": "desktop four"
+  },
+  {
+   "end_s": null,
+   "result": "command desktop five",
+   "start_s": null,
+   "text": "desktop five"
+  },
+  {
+   "end_s": null,
+   "result": "command desktop six",
+   "start_s": null,
+   "text": "desktop six"
+  },
+  {
+   "end_s": null,
+   "result": "command desktop seven",
+   "start_s": null,
+   "text": "desktop seven"
+  },
+  {
+   "end_s": null,
+   "result": "command desktop eight",
+   "start_s": null,
+   "text": "desktop eight"
+  },
+  {
+   "end_s": null,
+   "result": "command desktop nine",
+   "start_s": null,
+   "text": "desktop nine"
+  },
+  {
+   "end_s": null,
+   "result": "command desktop ten",
+   "start_s": null,
+   "text": "desktop ten"
+  },
+  {
+   "end_s": null,
+   "result": "command next desktop",
+   "start_s": null,
+   "text": "next desktop"
+  },
+  {
+   "end_s": null,
+   "result": "command previous desktop",
+   "start_s": null,
+   "text": "previous desktop"
+  },
+  {
+   "end_s": null,
+   "result": "command move window to desktop one",
+   "start_s": null,
+   "text": "move window to desktop one"
+  },
+  {
+   "end_s": null,
+   "result": "command move window to desktop two",
+   "start_s": null,
+   "text": "move window to desktop two"
+  },
+  {
+   "end_s": null,
+   "result": "command move window to desktop three",
+   "start_s": null,
+   "text": "move window to desktop three"
+  },
+  {
+   "end_s": null,
+   "result": "command move window to desktop four",
+   "start_s": null,
+   "text": "move window to desktop four"
+  },
+  {
+   "end_s": null,
+   "result": "command move window to desktop five",
+   "start_s": null,
+   "text": "move window to desktop five"
+  },
+  {
+   "end_s": null,
+   "result": "command move window to desktop six",
+   "start_s": null,
+   "text": "move window to desktop six"
+  },
+  {
+   "end_s": null,
+   "result": "command move window to desktop seven",
+   "start_s": null,
+   "text": "move window to desktop seven"
+  },
+  {
+   "end_s": null,
+   "result": "command move window to desktop eight",
+   "start_s": null,
+   "text": "move window to desktop eight"
+  },
+  {
+   "end_s": null,
+   "result": "command move window to desktop nine",
+   "start_s": null,
+   "text": "move window to desktop nine"
+  },
+  {
+   "end_s": null,
+   "result": "command move window to desktop ten",
+   "start_s": null,
+   "text": "move window to desktop ten"
+  },
+  {
+   "end_s": null,
+   "result": "command window to next screen",
+   "start_s": null,
+   "text": "window to next screen"
+  },
+  {
+   "end_s": null,
+   "result": "command window to previous screen",
+   "start_s": null,
+   "text": "window to previous screen"
+  },
+  {
+   "end_s": null,
+   "result": "command snap left",
+   "start_s": null,
+   "text": "snap left"
+  },
+  {
+   "end_s": null,
+   "result": "command snap right",
+   "start_s": null,
+   "text": "snap right"
+  },
+  {
+   "end_s": null,
+   "result": "command snap top",
+   "start_s": null,
+   "text": "snap top"
+  },
+  {
+   "end_s": null,
+   "result": "command snap bottom",
+   "start_s": null,
+   "text": "snap bottom"
+  },
+  {
+   "end_s": null,
+   "result": "command snap top left",
+   "start_s": null,
+   "text": "snap top left"
+  },
+  {
+   "end_s": null,
+   "result": "command snap top right",
+   "start_s": null,
+   "text": "snap top right"
+  },
+  {
+   "end_s": null,
+   "result": "command snap bottom left",
+   "start_s": null,
+   "text": "snap bottom left"
+  },
+  {
+   "end_s": null,
+   "result": "command snap bottom right",
+   "start_s": null,
+   "text": "snap bottom right"
+  },
+  {
+   "end_s": null,
+   "result": "command maximize",
+   "start_s": null,
+   "text": "maximize"
+  },
+  {
+   "end_s": null,
+   "result": "command restore",
+   "start_s": null,
+   "text": "restore"
+  },
+  {
+   "end_s": null,
+   "result": "command minimize",
+   "start_s": null,
+   "text": "minimize"
+  },
+  {
+   "end_s": null,
+   "result": "command close window",
+   "start_s": null,
+   "text": "close window"
+  },
+  {
+   "end_s": null,
+   "result": "command quit",
+   "start_s": null,
+   "text": "quit"
+  },
+  {
+   "end_s": null,
+   "result": "command snap left third",
+   "start_s": null,
+   "text": "snap left third"
+  },
+  {
+   "end_s": null,
+   "result": "command snap left two thirds",
+   "start_s": null,
+   "text": "snap left two thirds"
+  },
+  {
+   "end_s": null,
+   "result": "command snap right third",
+   "start_s": null,
+   "text": "snap right third"
+  },
+  {
+   "end_s": null,
+   "result": "command snap right two thirds",
+   "start_s": null,
+   "text": "snap right two thirds"
+  },
+  {
+   "end_s": null,
+   "result": "command snap top third",
+   "start_s": null,
+   "text": "snap top third"
+  },
+  {
+   "end_s": null,
+   "result": "command snap top two thirds",
+   "start_s": null,
+   "text": "snap top two thirds"
+  },
+  {
+   "end_s": null,
+   "result": "command snap bottom third",
+   "start_s": null,
+   "text": "snap bottom third"
+  },
+  {
+   "end_s": null,
+   "result": "command snap bottom two thirds",
+   "start_s": null,
+   "text": "snap bottom two thirds"
+  },
+  {
+   "end_s": null,
+   "result": "command center",
+   "start_s": null,
+   "text": "center"
+  },
+  {
+   "end_s": null,
+   "result": "command mute",
+   "start_s": null,
+   "text": "mute"
+  },
+  {
+   "end_s": null,
+   "result": "command volume up",
+   "start_s": null,
+   "text": "volume up"
+  },
+  {
+   "end_s": null,
+   "result": "command volume down",
+   "start_s": null,
+   "text": "volume down"
+  },
+  {
+   "end_s": null,
+   "result": "command save",
+   "start_s": null,
+   "text": "save"
+  },
+  {
+   "end_s": null,
+   "result": "command find",
+   "start_s": null,
+   "text": "find"
+  },
+  {
+   "end_s": null,
+   "result": "command new tab",
+   "start_s": null,
+   "text": "new tab"
+  },
+  {
+   "end_s": null,
+   "result": "command next tab",
+   "start_s": null,
+   "text": "next tab"
+  },
+  {
+   "end_s": null,
+   "result": "command previous tab",
+   "start_s": null,
+   "text": "previous tab"
+  },
+  {
+   "end_s": null,
+   "result": "command tab right",
+   "start_s": null,
+   "text": "tab right"
+  },
+  {
+   "end_s": null,
+   "result": "command tab left",
+   "start_s": null,
+   "text": "tab left"
+  },
+  {
+   "end_s": null,
+   "result": "command close tab",
+   "start_s": null,
+   "text": "close tab"
+  },
+  {
+   "end_s": null,
+   "result": "command lock",
+   "start_s": null,
+   "text": "lock"
+  },
+  {
+   "end_s": null,
+   "result": "command click",
+   "start_s": null,
+   "text": "click"
+  },
+  {
+   "end_s": null,
+   "result": "command focus on",
+   "start_s": null,
+   "text": "focus on"
+  },
+  {
+   "end_s": null,
+   "result": "command what can I click",
+   "start_s": null,
+   "text": "what can I click"
+  },
+  {
+   "end_s": null,
+   "result": "command show numbers",
+   "start_s": null,
+   "text": "show numbers"
+  },
+  {
+   "end_s": null,
+   "result": "command show names",
+   "start_s": null,
+   "text": "show names"
+  },
+  {
+   "end_s": null,
+   "result": "command hide numbers",
+   "start_s": null,
+   "text": "hide numbers"
+  },
+  {
+   "end_s": null,
+   "result": "command command mode",
+   "start_s": null,
+   "text": "command mode"
+  },
+  {
+   "end_s": null,
+   "result": "command default mode",
+   "start_s": null,
+   "text": "default mode"
+  },
+  {
+   "end_s": null,
+   "result": "command dictation mode",
+   "start_s": null,
+   "text": "dictation mode"
+  }
+ ],
+ "script_ref": "readthrough-take1",
+ "sha256": null,
+ "tags": [
+  "command",
+  "conversational"
+ ]
+}

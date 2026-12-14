@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-29T07:34:00Z'
-updated_date: '2026-12-14T01:08:00Z'
+updated_date: '2026-12-14T02:07:00Z'
 labels: []
 milestone: m-10
 dependencies: []
@@ -45,4 +45,6 @@ Standing capability (the point): once landed, any feature PR touching routing/ex
 
 <!-- SECTION:NOTES:BEGIN -->
 DEFERRED by owner ruling 2026-11-29: the spoken-baseline re-record is a different, lower-priority story; the high-value VM capability is FUNCTIONAL testing (versioned desktop state + command injection, no audio) tracked as VS-62 with scenario subtasks VS-62.1-11. Keep the recording story for later regression gating; VS-62's fake-mic smoke reuses existing captures meanwhile.
+
+OWNER RULING 2026-12-14 (supersedes 'audio wavs live outside git'): the scripted baseline is AUTHORED material - commit its audio under tests/audio/recordings/baseline-<date>/ together with events.jsonl. Only organic debug-captures stay out of git; no test may read debug-captures directly (see VS-98 closed-world rule).
 <!-- SECTION:NOTES:END -->

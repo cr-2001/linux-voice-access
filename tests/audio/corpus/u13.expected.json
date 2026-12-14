@@ -1,0 +1,17 @@
+{
+ "audio": "u13.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "text",
+   "start_s": null,
+   "text": "The llama-server process seeps OOMing, check cgroups and systemd journal for kills."
+  }
+ ],
+ "script_ref": "legacy",
+ "sha256": "7430f2e9f9212a260e97d48196f5c020f289093000d14aeda60cb601ad37abd1",
+ "tags": [
+  "dictation",
+  "b1-corpus"
+ ]
+}

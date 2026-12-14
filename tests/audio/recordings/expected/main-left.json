@@ -1,0 +1,59 @@
+{
+ "audio": "main-left.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command left",
+   "start_s": null,
+   "text": "left"
+  },
+  {
+   "end_s": null,
+   "result": "command left",
+   "start_s": null,
+   "text": "left"
+  },
+  {
+   "end_s": null,
+   "result": "command left",
+   "start_s": null,
+   "text": "left"
+  },
+  {
+   "end_s": null,
+   "result": "command left",
+   "start_s": null,
+   "text": "left"
+  },
+  {
+   "end_s": null,
+   "result": "command left",
+   "start_s": null,
+   "text": "left"
+  },
+  {
+   "end_s": null,
+   "result": "command left",
+   "start_s": null,
+   "text": "left"
+  },
+  {
+   "end_s": null,
+   "result": "command left",
+   "start_s": null,
+   "text": "left"
+  },
+  {
+   "end_s": null,
+   "result": "command left",
+   "start_s": null,
+   "text": "left"
+  }
+ ],
+ "script_ref": "main-left",
+ "sha256": null,
+ "tags": [
+  "command",
+  "main"
+ ]
+}

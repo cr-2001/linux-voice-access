@@ -1,0 +1,17 @@
+{
+ "audio": "u08.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "text",
+   "start_s": null,
+   "text": "Explain to a beginner why compost needs nitrogen, carbon, air, and water in balance."
+  }
+ ],
+ "script_ref": "legacy",
+ "sha256": "debe440aa29597e1c3f379ab4ecdb8c087af65867e81fdf932f77e110a297425",
+ "tags": [
+  "dictation",
+  "b1-corpus"
+ ]
+}

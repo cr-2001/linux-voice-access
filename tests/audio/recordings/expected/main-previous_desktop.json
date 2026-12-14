@@ -1,0 +1,59 @@
+{
+ "audio": "main-previous_desktop.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command previous desktop",
+   "start_s": null,
+   "text": "previous desktop"
+  },
+  {
+   "end_s": null,
+   "result": "command previous desktop",
+   "start_s": null,
+   "text": "previous desktop"
+  },
+  {
+   "end_s": null,
+   "result": "command previous desktop",
+   "start_s": null,
+   "text": "previous desktop"
+  },
+  {
+   "end_s": null,
+   "result": "command previous desktop",
+   "start_s": null,
+   "text": "previous desktop"
+  },
+  {
+   "end_s": null,
+   "result": "command previous desktop",
+   "start_s": null,
+   "text": "previous desktop"
+  },
+  {
+   "end_s": null,
+   "result": "command previous desktop",
+   "start_s": null,
+   "text": "previous desktop"
+  },
+  {
+   "end_s": null,
+   "result": "command previous desktop",
+   "start_s": null,
+   "text": "previous desktop"
+  },
+  {
+   "end_s": null,
+   "result": "command previous desktop",
+   "start_s": null,
+   "text": "previous desktop"
+  }
+ ],
+ "script_ref": "main-previous_desktop",
+ "sha256": null,
+ "tags": [
+  "command",
+  "main"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "audio": "u03.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "text",
+   "start_s": null,
+   "text": "The weather forecast says rain overnight, so the bikes need to move into the shed."
+  }
+ ],
+ "script_ref": "legacy",
+ "sha256": "c934e7d72f20f243e5e961339e2ab4eb02e3637708069d287b583c099d365f36",
+ "tags": [
+  "dictation",
+  "b1-corpus"
+ ]
+}

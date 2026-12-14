@@ -1,34 +1,36 @@
-# bench/eval/texts/must_not_fire.txt — utterances that must stay dictation.
-# Format: one sentence per line, '#' comments. Each line either embeds a
-# command phrase inside a longer sentence (router must NOT match) or is a
-# phonetic near-neighbour of a command (ASR+router must not fire it).
+# tests/audio/recordings/texts/must_not_fire.txt - traps that stay dictation.
+# The generator uses the first MAX_TRAPS (5) uncommented sentences.
+# Each keeps one thing impossible to trigger: the underlined-by-ear command
+# appears inside a longer sentence, or the word merely sounds like one.
 
 i accidentally hit page down twice while reaching for the mouse
-the page up key on this keyboard sticks half the time
 she said good morning and left before i could answer the phone
-we sat left out of the meeting because nobody forwarded the invite
-press the up arrow until the menu highlights the third item
-scroll down past the chart and you will see the totals
-he played guitar badly for twenty minutes and called it practice
-the tv stayed mute during the whole baseball game
-turn the volume up a little i cannot hear the weather report
 give me a moment to volume down the noise before the call
-this is desktop one of the three external drives in the closet
-we walked to the next desktop sized computer store downtown
-the window screen needs a new spline, ask for it at the hardware store
-can you snap left that shelf bracket into the rail
-my grandmother called maximize from the old phone switchboard joke
-someone will minimize the damage after they see the invoice
-close the window gently, the latch is broken again
-do not quit on me now, the last mile is free
-new tab of foil is all we need to wrap the sandwiches
-save some room on the bench for the cutting board
-find me a socket wrench, the eight millimeter
-the door lock sticks when it rains, spray some graphite on it
-the center of the rug never lays flat no matter how we pull it
-call the town hall about the streetlight on the corner
-she was dressed in brown from head to toe
-the clown at the parade frightened the smaller kids
-bounce the tire on the ground and count the rotations
 a slow dawn turned the river pink that morning
-the gown bag fits under the airplane seat easily
+the clown at the parade frightened the smaller kids
+
+# Spare pool (not recorded; reorder into the active block to swap one in):
+# the page up key on this keyboard sticks half the time
+# we sat left out of the meeting because nobody forwarded the invite
+# press the up arrow until the menu highlights the third item
+# scroll down past the chart and you will see the totals
+# he played guitar badly for twenty minutes and called it practice
+# the tv stayed mute during the whole baseball game
+# turn the volume up a little i cannot hear the weather report
+# this is desktop one of the three external drives in the closet
+# we walked to the next desktop sized computer store downtown
+# the window screen needs a new spline, ask for it at the hardware store
+# can you snap left that shelf bracket into the rail
+# my grandmother called maximize from the old phone switchboard joke
+# someone will minimize the damage after they see the invoice
+# close the window gently, the latch is broken again
+# do not quit on me now, the last mile is free
+# new tab of foil is all we need to wrap the sandwiches
+# save some room on the bench for the cutting board
+# find me a socket wrench, the eight millimeter
+# the door lock sticks when it rains, spray some graphite on it
+# the center of the rug never lays flat no matter how we pull it
+# call the town hall about the streetlight on the corner
+# she was dressed in brown from head to toe
+# bounce the tire on the ground and count the rotations
+# the gown bag fits under the airplane seat easily

@@ -1,70 +1,63 @@
-# tests/audio/recordings — VS-95 recording material + corpus index
+# tests/audio/recordings — VS-95 recordings and expectations
 
-The measurement instrument for the detection-tuning lane. Every tuning
-adopt-or-reject ruling (VS-3.17, VS-3.19, VS-3.22, VS-96) is a diff of two
-scoreboard JSON files produced here. Tracking rules for the whole audio
-world: `tests/audio/README.md`.
+One rule: a recording is an audio file plus a paired `.json` that states
+what the pipeline must produce from it. The runner (`run.py`, next to be
+built) replays every audio file through the real daemon and compares the
+pipeline's actual output against the paired file. Words, whether each
+utterance fires a command or stays text, counts, and start/stop times are
+checked on every single recording - silence, dictation, commands and traps
+differ only in what their file says, not in how they are tested.
 
-## Layout
+## Paired-file format
+
+```
+{
+  "audio": "page-down-x5-take1.wav",     # the recording beside/below this file
+  "tags": ["quiet", ...],                 # free labels, only used to group results
+  "script_ref": "main-page_down",         # which printed sheet produced it
+  "sha256": "...",                        # filled once the wav exists
+  "expected": [                           # what must come out, in order
+    {"text": "page down", "result": "command page down", "start_s": null, "end_s": null},
+    ...
+  ]
+}
+```
+
+- `result` is `command <phrase>`, or `text` (must not fire). An empty
+  `expected` list means the recording must produce nothing at all (silence,
+  room noise).
+- Counting is implicit: N entries must produce N segments. Wrong count is a
+  miss (fewer) or a false activation (more); a merged pair shows up here too.
+- `start_s`/`end_s` are filled in once by `align.py` after recording (you
+  know the words while recording; the exact seconds come from the aligner).
+  Until they exist, words and routing are still checked - only the timing
+  comparison waits.
+- Timing tolerance is set once in the runner, not per file.
+- Pacing is never graded: stated gaps on sheets are rough guides, the real
+  timings are measured from the take afterwards, and a merged or split
+  utterance is recorded as system behavior, not as a pacing failure.
+
+## Where files live
 
 ```
 recordings/
-  README.md                 this file
-  main_commands.txt         commands with deep coverage (owner-curated)
-  texts/                    authored prompt text (dictation, traps, sweeps)
-  sheets/                   printable recording scripts (generated - do not edit)
-  manifest.draft.jsonl      generated rows, awaiting recordings
-  manifest.jsonl            live manifest (recorded, checksummed, aligned)
-  wavs/                     new audio takes - NOT in git, sha256-indexed
-  scoreboard-<name>.json    run results (committed; the baselines)
+  sheets/          printable scripts (generated - do not edit)
+  wavs/            your takes; NOT in git (size), guarded by .gitignore
+  expected/        the paired files for takes (generated stubs; align.py fills times)
+  texts/  main_commands.txt   inputs to the generator
 ```
+
+Recorded clips that are tracked in git (`corpus/`, `pagedown*/`,
+`short-words/`) carry their paired file next to them as
+`<name>.expected.json`. The legacy `expected.json` files stay for the two
+unit tests that read them directly.
 
 ## Workflow
 
-1. `python3 tests/bench/make_scripts.py` regenerates `sheets/` and
-   `manifest.draft.jsonl` from `grammar/commands.toml` + `texts/` +
-   `main_commands.txt`, and re-indexes the legacy clips already in
-   `tests/audio/` (see `register_legacy`). Output is deterministic: same
-   inputs, same bytes.
-2. The owner records from the printed sheets, one wav per numbered line
-   (`wavs/<id>.wav`, 16 kHz mono s16le).
-3. `tests/bench/align.py` fills each row's `ground_truth` (phoneme-level
-   onset/offset + word times) from the finished wav.
-4. `tests/bench/run.py --manifest manifest.jsonl` replays the corpus into
-   the guest daemon through the VS-51 shim and writes a scoreboard JSON.
-   `run.py compare a.json b.json` applies the metric bounds and exits
-   non-zero on any violation.
-5. `manifest.jsonl` and scoreboards are committed; new take wavs are not.
-
-## Manifest row schema (one JSON object per line)
-
-| field | meaning |
-|---|---|
-| `id` | stable row id; for generated rows also the wav filename stem |
-| `mode` | one of the eight modes below |
-| `wav` | repo-relative path (legacy clips live outside `wavs/`), null until recorded |
-| `sha256` | wav checksum, null until recorded |
-| `condition` | `{level: conversational\|quiet\|whisper, distance: normal\|off-mic, gain_offset_db: float, noise?, source?}` |
-| `script_ref` | generated sheet this row was printed on; `legacy` for pre-existing clips |
-| `expected` | mode-specific, see table |
-| `ground_truth` | null until aligned, then `{onset_s, offset_s, words?: [{w, start, end}]}` |
-
-### Modes and `expected`
-
-| mode | `expected` | scored as |
-|---|---|---|
-| `repeat-count` | `{say, count}` | exactly `count` command events for `say`; per-event lead vs `onset_s`; `count` also proves no merges/splits |
-| `transcript` | `{text}` | dictation WER; tail vs `offset_s` |
-| `must-not-fire` | `{text?, must_not_fire: [say...]}` | zero listed actions; where text is given, it is present in the transcript |
-| `segment-split` | `{events: [say...], gap_ms}` | one event per listed command in order, none merged |
-| `ambient` | `{duration_s}` | zero actions in the whole segment |
-| `attack` | `{say, first_token}` | command fired AND first transcribed token intact |
-| `pause-sweep` | `{text, min_pause_ms, cut_expected}` | under-threshold pauses must not cut; `cut_expected` rows must end; tail after final phoneme |
-| `rescue-quiet` | `{say, lane: "rescue"}` | fired via rescue lane (`released_by` log), lead measured from whisper onset |
-
-## Ground truth rule
-
-Lead and tail times compare against phoneme truth (`align.py`, or the
-extraction manifests for `leg_pdi_*`), never against the system's own
-segment windows. A row without `ground_truth` is scored for count/route
-only, never for timing.
+1. `<venv>/bin/python tests/bench/make_scripts.py` regenerates sheets and
+   paired-file stubs deterministically.
+2. Record from a sheet: `tests/bench/record.sh <sheet-name>` - one
+   continuous wav per sheet into `wavs/`, 16 kHz mono.
+3. `align.py` fills `start_s`/`end_s` in the paired file.
+4. `run.py` plays every recording through the guest daemon and compares;
+   `run.py compare a.json b.json` says whether a change beat the baseline.

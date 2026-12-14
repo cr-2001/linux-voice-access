@@ -1,0 +1,59 @@
+{
+ "audio": "main-new_tab.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command new tab",
+   "start_s": null,
+   "text": "new tab"
+  },
+  {
+   "end_s": null,
+   "result": "command new tab",
+   "start_s": null,
+   "text": "new tab"
+  },
+  {
+   "end_s": null,
+   "result": "command new tab",
+   "start_s": null,
+   "text": "new tab"
+  },
+  {
+   "end_s": null,
+   "result": "command new tab",
+   "start_s": null,
+   "text": "new tab"
+  },
+  {
+   "end_s": null,
+   "result": "command new tab",
+   "start_s": null,
+   "text": "new tab"
+  },
+  {
+   "end_s": null,
+   "result": "command new tab",
+   "start_s": null,
+   "text": "new tab"
+  },
+  {
+   "end_s": null,
+   "result": "command new tab",
+   "start_s": null,
+   "text": "new tab"
+  },
+  {
+   "end_s": null,
+   "result": "command new tab",
+   "start_s": null,
+   "text": "new tab"
+  }
+ ],
+ "script_ref": "main-new_tab",
+ "sha256": null,
+ "tags": [
+  "command",
+  "main"
+ ]
+}

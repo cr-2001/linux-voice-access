@@ -1,0 +1,16 @@
+{
+ "audio": "gate_g5.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command page down",
+   "start_s": null,
+   "text": "page down"
+  }
+ ],
+ "script_ref": "legacy",
+ "sha256": "50aa94d2954a7dfd2a24221a5ee31626f1e31f4bf7db88ff9161c1fbcbce0823",
+ "tags": [
+  "command"
+ ]
+}

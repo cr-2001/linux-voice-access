@@ -1,0 +1,60 @@
+{
+ "audio": "fast-commands.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command down",
+   "start_s": null,
+   "text": "down"
+  },
+  {
+   "end_s": null,
+   "result": "command up",
+   "start_s": null,
+   "text": "up"
+  },
+  {
+   "end_s": null,
+   "result": "command page down",
+   "start_s": null,
+   "text": "page down"
+  },
+  {
+   "end_s": null,
+   "result": "command page up",
+   "start_s": null,
+   "text": "page up"
+  },
+  {
+   "end_s": null,
+   "result": "command left",
+   "start_s": null,
+   "text": "left"
+  },
+  {
+   "end_s": null,
+   "result": "command right",
+   "start_s": null,
+   "text": "right"
+  },
+  {
+   "end_s": null,
+   "result": "command play",
+   "start_s": null,
+   "text": "play"
+  },
+  {
+   "end_s": null,
+   "result": "command mute",
+   "start_s": null,
+   "text": "mute"
+  }
+ ],
+ "script_ref": "fast-commands",
+ "sha256": null,
+ "tags": [
+  "command",
+  "fast",
+  "latency-baseline"
+ ]
+}

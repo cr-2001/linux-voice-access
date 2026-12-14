@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-14T01:08:00Z'
-updated_date: '2026-12-14T01:46:00Z'
+updated_date: '2026-12-14T03:22:00Z'
 labels: []
 milestone: m-10
 dependencies:
@@ -65,4 +65,18 @@ EXISTING AUDIO-TEST INVENTORY (verified 2026-12-14 at card start): audio->action
 STEP 1-2 DONE (2026-12-14): bench/eval/ layout + schema (README.md); scripts/eval/make_scripts.py deterministic generator (grammar bytes as seed) -> 30 printable sheets + manifest.draft.jsonl, 596 rows across all 8 modes (read-through 85 cmds x3 takes shuffled, deep sheets for 22 main commands = rep/quiet/whisper/attack/offmic, dictation x2, must-not-fire 29 sentences x2 with embedded-command extraction verified, pause-sweep 200/400/800/1500 with cut_expected flag >=1500, segment-split 4 pairs x 3 gaps x2, ambient quiet/typing/tv). Authored texts/ + owner-curated main_commands.txt (22 seeded). Double-run byte-identical; rows parse as JSON; .gitignore += bench/eval/wavs/. NEXT: align.py (vosk word timestamps), run.py + compare on e2e_replay chassis, synthetic-manifest proof before any recording.
 
 BENCH LAYER INVENTORY (completion of audio inventory 2026-12-14): committed-fixture consumers - test_gate (pagedown 12+28), test_rescue (short-words 5), rescue_guard_matrix, tune_page_down, vad_preroll_measure, probe_gate.py. debug-captures one-off scorers - find_missed_utterances, full_transcribe_page_down, analyze_page_down_run, denoise_page_down, measure_denoise, latency_breakdown, chunk_equivalence, gate_tune, simulate_pipeline. bench/corpus - bench_asr (WER/RTF/RAM engine compare). Synthetic generators - bench_number_words, bench_grammar_ab, verify_capture, b11/b12/b14/b20/b21. Verdict: ~12 hand-wired historical scorers, none scores detection windows, none reproducible on fresh build; VS-95 runner absorbs floor-relative detection, per-utterance reconciliation vs events, WER scoring onto a committed manifest.
+
+DESIGN SIMPLIFIED (owner ruling 2026-12-14): the 8-mode taxonomy is dropped. One format for every recording: audio + paired .json listing the expected utterances IN ORDER (words; result = 'command <phrase>' or 'text'; start_s/end_s filled later by align.py). Counting, merges, false activations, routing, WER and timing are all the same comparison of pipeline output against that list on EVERY clip. Silence clips = empty list. Tolerance set once in runner. No central manifest: sidecar next to tracked clips (<name>.expected.json), recordings/expected/<id>.json for new takes; runner globs both. Generator rewritten (tests/bench/make_scripts.py): 596 take stubs + 81 legacy sidecars from existing expectations, deterministic; manifest.draft.jsonl deleted.
+
+OWNER CAPS 2026-12-14: one sheet = one recording (30 recordings total: readthrough once in grammar order - shuffle dropped, no repeats needed; per-command file max 10 utterances = loud x5 quiet x2 whisper x1 after-keypress x1 off-mic x1; traps 5 sentences active, spare pool commented; back-to-back single file pairs x1 per gap; 3 room clips). 342 expected entries total; worst command across corpus 14 (10 main + 1 readthrough + 3 pairs), never >10 in one file. Deterministic; gate+rescue unit tests green.
+
+RAW-ONLY RULE: runner replays raw wavs through the full daemon pipeline (capture->cleanup->VAD->ASR->gate); paired files judge end-to-end output. No processed intermediates anywhere.
+
+PACING RULE (owner 2026-12-14): sheet gap guidance is a rough guide only; nothing in grading may depend on the spoken pacing matching it. pause-marks expected splits marked provisional-timing - align.py re-derives them from MEASURED gaps before grading. merge/split outcomes record as system behavior (end-of-silence physics, 1.5s), never pacing failure. Sheets reworded (rough guide / approximate / predicted).
+
+END-SILENCE FACT (verified 2026-12-14): owner config has dynamic_end_silence=true (voicectl.toml:73). Speech <2.0s closes 0.5s after end-of-speech (command fast path, merge floor ~0.5s); >=2.0s held to 1.5s window with hold-and-merge. pause-marks provisional splits must be re-derived by align.py from measured gaps against this live short/long rule (NOT the static 1500ms).
+
+FAST-COMMANDS sheet (owner 2026-12-14): one recording, mains[:8] spoken as fast as natural, zero spacing guidance. 8 entries, every command must fire; merges expected RED at first - this is the latency/segmentation baseline feeding VS-96 (action latency vs end-of-speech measured from aligned times later). 31 recordings total now.
+
+FIRST TAKE IN (main-down): align.py built (vosk word timestamps -> start_s/end_s + sha256 into paired file; greedy sequence match; unmatched entries + extra words reported). 8/8 words heard, all timed, zero extras. Gate check (live 85-phrase grammar, restricted decode, raw AND in-test cleaned): 8/8 fire 'down' incl quiet + off-mic. Spacing 0.66-3.0 s, all above the 0.5 s command merge floor.
 <!-- SECTION:NOTES:END -->

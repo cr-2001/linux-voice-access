@@ -1,0 +1,18 @@
+{
+ "audio": "pmd_1340384.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command page down",
+   "start_s": null,
+   "text": "page down"
+  }
+ ],
+ "script_ref": "legacy",
+ "sha256": "ff1d33aa6240cd3c4cdd6ddaae1c7ed4a253ddfd748c03807404f9aab8db8b42",
+ "tags": [
+  "command",
+  "quiet",
+  "extracted"
+ ]
+}

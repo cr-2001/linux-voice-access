@@ -11,8 +11,9 @@ with its expectations beside it.
 | kind | in git? | examples |
 |---|---|---|
 | Authored/extraction clips with expectations | **tracked** | `corpus/`, `pagedown*/`, `short-words/`, `recordings/baseline-*/` |
+| **Processed/cleaned audio** | **NEVER** | cleanup (denoise + level) is part of what tests measure - always derived at test time from the raw clip, never stored |
 | Organic sessions | **never** | `debug-captures/` (privacy: everything heard, not just commands; plus GB scale) |
-| New recording takes (VS-95) | outside git for size; checksummed in `recordings/manifest.jsonl` | `recordings/wavs/` |
+| New recording takes (VS-95) | outside git for size; checksummed in paired files | `recordings/wavs/` |
 | Derived artifacts (manifests, expected.json, scoreboards) | tracked | anywhere under `tests/` |
 
 ## Layout

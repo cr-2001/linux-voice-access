@@ -1,0 +1,59 @@
+{
+ "audio": "main-dictation_mode.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command dictation mode",
+   "start_s": null,
+   "text": "dictation mode"
+  },
+  {
+   "end_s": null,
+   "result": "command dictation mode",
+   "start_s": null,
+   "text": "dictation mode"
+  },
+  {
+   "end_s": null,
+   "result": "command dictation mode",
+   "start_s": null,
+   "text": "dictation mode"
+  },
+  {
+   "end_s": null,
+   "result": "command dictation mode",
+   "start_s": null,
+   "text": "dictation mode"
+  },
+  {
+   "end_s": null,
+   "result": "command dictation mode",
+   "start_s": null,
+   "text": "dictation mode"
+  },
+  {
+   "end_s": null,
+   "result": "command dictation mode",
+   "start_s": null,
+   "text": "dictation mode"
+  },
+  {
+   "end_s": null,
+   "result": "command dictation mode",
+   "start_s": null,
+   "text": "dictation mode"
+  },
+  {
+   "end_s": null,
+   "result": "command dictation mode",
+   "start_s": null,
+   "text": "dictation mode"
+  }
+ ],
+ "script_ref": "main-dictation_mode",
+ "sha256": null,
+ "tags": [
+  "command",
+  "main"
+ ]
+}

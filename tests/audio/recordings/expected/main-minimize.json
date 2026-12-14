@@ -1,0 +1,59 @@
+{
+ "audio": "main-minimize.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command minimize",
+   "start_s": null,
+   "text": "minimize"
+  },
+  {
+   "end_s": null,
+   "result": "command minimize",
+   "start_s": null,
+   "text": "minimize"
+  },
+  {
+   "end_s": null,
+   "result": "command minimize",
+   "start_s": null,
+   "text": "minimize"
+  },
+  {
+   "end_s": null,
+   "result": "command minimize",
+   "start_s": null,
+   "text": "minimize"
+  },
+  {
+   "end_s": null,
+   "result": "command minimize",
+   "start_s": null,
+   "text": "minimize"
+  },
+  {
+   "end_s": null,
+   "result": "command minimize",
+   "start_s": null,
+   "text": "minimize"
+  },
+  {
+   "end_s": null,
+   "result": "command minimize",
+   "start_s": null,
+   "text": "minimize"
+  },
+  {
+   "end_s": null,
+   "result": "command minimize",
+   "start_s": null,
+   "text": "minimize"
+  }
+ ],
+ "script_ref": "main-minimize",
+ "sha256": null,
+ "tags": [
+  "command",
+  "main"
+ ]
+}

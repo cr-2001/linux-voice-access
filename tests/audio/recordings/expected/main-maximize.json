@@ -1,0 +1,59 @@
+{
+ "audio": "main-maximize.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command maximize",
+   "start_s": null,
+   "text": "maximize"
+  },
+  {
+   "end_s": null,
+   "result": "command maximize",
+   "start_s": null,
+   "text": "maximize"
+  },
+  {
+   "end_s": null,
+   "result": "command maximize",
+   "start_s": null,
+   "text": "maximize"
+  },
+  {
+   "end_s": null,
+   "result": "command maximize",
+   "start_s": null,
+   "text": "maximize"
+  },
+  {
+   "end_s": null,
+   "result": "command maximize",
+   "start_s": null,
+   "text": "maximize"
+  },
+  {
+   "end_s": null,
+   "result": "command maximize",
+   "start_s": null,
+   "text": "maximize"
+  },
+  {
+   "end_s": null,
+   "result": "command maximize",
+   "start_s": null,
+   "text": "maximize"
+  },
+  {
+   "end_s": null,
+   "result": "command maximize",
+   "start_s": null,
+   "text": "maximize"
+  }
+ ],
+ "script_ref": "main-maximize",
+ "sha256": null,
+ "tags": [
+  "command",
+  "main"
+ ]
+}

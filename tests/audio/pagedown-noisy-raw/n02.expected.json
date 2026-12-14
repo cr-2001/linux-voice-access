@@ -1,0 +1,17 @@
+{
+ "audio": "n02.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command page down",
+   "start_s": null,
+   "text": "page down"
+  }
+ ],
+ "script_ref": "legacy",
+ "sha256": "6575a133299d4197b474da617c9b7c19e05555ab8aa60b6b573e0cabb49c7c23",
+ "tags": [
+  "command",
+  "room-noise"
+ ]
+}

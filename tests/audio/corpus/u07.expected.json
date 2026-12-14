@@ -1,0 +1,17 @@
+{
+ "audio": "u07.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "text",
+   "start_s": null,
+   "text": "The story about the lighthouse keeper who collected storm glasses from every port."
+  }
+ ],
+ "script_ref": "legacy",
+ "sha256": "d55b7702598bb9d1b32622addc8fcd6cf2d83ee21f4120861e4a45561a680912",
+ "tags": [
+  "dictation",
+  "b1-corpus"
+ ]
+}

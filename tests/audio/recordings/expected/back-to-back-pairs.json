@@ -1,0 +1,155 @@
+{
+ "audio": "back-to-back-pairs.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command up",
+   "start_s": null,
+   "text": "up"
+  },
+  {
+   "end_s": null,
+   "result": "command down",
+   "start_s": null,
+   "text": "down"
+  },
+  {
+   "end_s": null,
+   "result": "command left",
+   "start_s": null,
+   "text": "left"
+  },
+  {
+   "end_s": null,
+   "result": "command right",
+   "start_s": null,
+   "text": "right"
+  },
+  {
+   "end_s": null,
+   "result": "command page up",
+   "start_s": null,
+   "text": "page up"
+  },
+  {
+   "end_s": null,
+   "result": "command page down",
+   "start_s": null,
+   "text": "page down"
+  },
+  {
+   "end_s": null,
+   "result": "command volume up",
+   "start_s": null,
+   "text": "volume up"
+  },
+  {
+   "end_s": null,
+   "result": "command volume down",
+   "start_s": null,
+   "text": "volume down"
+  },
+  {
+   "end_s": null,
+   "result": "command up",
+   "start_s": null,
+   "text": "up"
+  },
+  {
+   "end_s": null,
+   "result": "command down",
+   "start_s": null,
+   "text": "down"
+  },
+  {
+   "end_s": null,
+   "result": "command left",
+   "start_s": null,
+   "text": "left"
+  },
+  {
+   "end_s": null,
+   "result": "command right",
+   "start_s": null,
+   "text": "right"
+  },
+  {
+   "end_s": null,
+   "result": "command page up",
+   "start_s": null,
+   "text": "page up"
+  },
+  {
+   "end_s": null,
+   "result": "command page down",
+   "start_s": null,
+   "text": "page down"
+  },
+  {
+   "end_s": null,
+   "result": "command volume up",
+   "start_s": null,
+   "text": "volume up"
+  },
+  {
+   "end_s": null,
+   "result": "command volume down",
+   "start_s": null,
+   "text": "volume down"
+  },
+  {
+   "end_s": null,
+   "result": "command up",
+   "start_s": null,
+   "text": "up"
+  },
+  {
+   "end_s": null,
+   "result": "command down",
+   "start_s": null,
+   "text": "down"
+  },
+  {
+   "end_s": null,
+   "result": "command left",
+   "start_s": null,
+   "text": "left"
+  },
+  {
+   "end_s": null,
+   "result": "command right",
+   "start_s": null,
+   "text": "right"
+  },
+  {
+   "end_s": null,
+   "result": "command page up",
+   "start_s": null,
+   "text": "page up"
+  },
+  {
+   "end_s": null,
+   "result": "command page down",
+   "start_s": null,
+   "text": "page down"
+  },
+  {
+   "end_s": null,
+   "result": "command volume up",
+   "start_s": null,
+   "text": "volume up"
+  },
+  {
+   "end_s": null,
+   "result": "command volume down",
+   "start_s": null,
+   "text": "volume down"
+  }
+ ],
+ "script_ref": "back-to-back-pairs",
+ "sha256": null,
+ "tags": [
+  "gap-200-400-800ms",
+  "command"
+ ]
+}

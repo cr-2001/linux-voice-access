@@ -1,0 +1,17 @@
+{
+ "audio": "u18.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "text",
+   "start_s": null,
+   "text": "The PipeWire wpctl command sets the default source for the conference microphone."
+  }
+ ],
+ "script_ref": "legacy",
+ "sha256": "32ac8b02d7aeca3d36d1311dd43a1834b542a146e4bd7fe35cb1cd0dd3279f0a",
+ "tags": [
+  "dictation",
+  "b1-corpus"
+ ]
+}

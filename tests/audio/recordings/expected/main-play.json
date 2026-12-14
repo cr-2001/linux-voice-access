@@ -1,0 +1,59 @@
+{
+ "audio": "main-play.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command play",
+   "start_s": null,
+   "text": "play"
+  },
+  {
+   "end_s": null,
+   "result": "command play",
+   "start_s": null,
+   "text": "play"
+  },
+  {
+   "end_s": null,
+   "result": "command play",
+   "start_s": null,
+   "text": "play"
+  },
+  {
+   "end_s": null,
+   "result": "command play",
+   "start_s": null,
+   "text": "play"
+  },
+  {
+   "end_s": null,
+   "result": "command play",
+   "start_s": null,
+   "text": "play"
+  },
+  {
+   "end_s": null,
+   "result": "command play",
+   "start_s": null,
+   "text": "play"
+  },
+  {
+   "end_s": null,
+   "result": "command play",
+   "start_s": null,
+   "text": "play"
+  },
+  {
+   "end_s": null,
+   "result": "command play",
+   "start_s": null,
+   "text": "play"
+  }
+ ],
+ "script_ref": "main-play",
+ "sha256": null,
+ "tags": [
+  "command",
+  "main"
+ ]
+}

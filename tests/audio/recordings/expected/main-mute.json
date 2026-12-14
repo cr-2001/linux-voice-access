@@ -1,0 +1,59 @@
+{
+ "audio": "main-mute.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command mute",
+   "start_s": null,
+   "text": "mute"
+  },
+  {
+   "end_s": null,
+   "result": "command mute",
+   "start_s": null,
+   "text": "mute"
+  },
+  {
+   "end_s": null,
+   "result": "command mute",
+   "start_s": null,
+   "text": "mute"
+  },
+  {
+   "end_s": null,
+   "result": "command mute",
+   "start_s": null,
+   "text": "mute"
+  },
+  {
+   "end_s": null,
+   "result": "command mute",
+   "start_s": null,
+   "text": "mute"
+  },
+  {
+   "end_s": null,
+   "result": "command mute",
+   "start_s": null,
+   "text": "mute"
+  },
+  {
+   "end_s": null,
+   "result": "command mute",
+   "start_s": null,
+   "text": "mute"
+  },
+  {
+   "end_s": null,
+   "result": "command mute",
+   "start_s": null,
+   "text": "mute"
+  }
+ ],
+ "script_ref": "main-mute",
+ "sha256": null,
+ "tags": [
+  "command",
+  "main"
+ ]
+}

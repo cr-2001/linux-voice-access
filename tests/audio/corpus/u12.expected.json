@@ -1,0 +1,17 @@
+{
+ "audio": "u12.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "text",
+   "start_s": null,
+   "text": "Recompile the kernel module for gfx eleven hundred with the HIP runtime from ROCm."
+  }
+ ],
+ "script_ref": "legacy",
+ "sha256": "f1ac9bdf58bab7a3f7e1cf32208cfa17389fd9b7ca7084b85ca4ac429c7f4dbd",
+ "tags": [
+  "dictation",
+  "b1-corpus"
+ ]
+}

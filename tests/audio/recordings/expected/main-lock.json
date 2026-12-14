@@ -1,0 +1,59 @@
+{
+ "audio": "main-lock.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command lock",
+   "start_s": null,
+   "text": "lock"
+  },
+  {
+   "end_s": null,
+   "result": "command lock",
+   "start_s": null,
+   "text": "lock"
+  },
+  {
+   "end_s": null,
+   "result": "command lock",
+   "start_s": null,
+   "text": "lock"
+  },
+  {
+   "end_s": null,
+   "result": "command lock",
+   "start_s": null,
+   "text": "lock"
+  },
+  {
+   "end_s": null,
+   "result": "command lock",
+   "start_s": null,
+   "text": "lock"
+  },
+  {
+   "end_s": null,
+   "result": "command lock",
+   "start_s": null,
+   "text": "lock"
+  },
+  {
+   "end_s": null,
+   "result": "command lock",
+   "start_s": null,
+   "text": "lock"
+  },
+  {
+   "end_s": null,
+   "result": "command lock",
+   "start_s": null,
+   "text": "lock"
+  }
+ ],
+ "script_ref": "main-lock",
+ "sha256": null,
+ "tags": [
+  "command",
+  "main"
+ ]
+}

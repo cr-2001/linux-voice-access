@@ -1,0 +1,59 @@
+{
+ "audio": "main-down.wav",
+ "expected": [
+  {
+   "end_s": 3.96,
+   "result": "command down",
+   "start_s": 3.54,
+   "text": "down"
+  },
+  {
+   "end_s": 5.07,
+   "result": "command down",
+   "start_s": 4.62,
+   "text": "down"
+  },
+  {
+   "end_s": 6.48,
+   "result": "command down",
+   "start_s": 6.03,
+   "text": "down"
+  },
+  {
+   "end_s": 7.98,
+   "result": "command down",
+   "start_s": 7.5,
+   "text": "down"
+  },
+  {
+   "end_s": 9.54,
+   "result": "command down",
+   "start_s": 9.03,
+   "text": "down"
+  },
+  {
+   "end_s": 11.4,
+   "result": "command down",
+   "start_s": 11.04,
+   "text": "down"
+  },
+  {
+   "end_s": 13.5,
+   "result": "command down",
+   "start_s": 13.11,
+   "text": "down"
+  },
+  {
+   "end_s": 16.95,
+   "result": "command down",
+   "start_s": 16.5,
+   "text": "down"
+  }
+ ],
+ "script_ref": "main-down",
+ "sha256": "eec0dd76f90ca4bee51d01d224c65a303d988e540524444ef245ccea827db7aa",
+ "tags": [
+  "command",
+  "main"
+ ]
+}

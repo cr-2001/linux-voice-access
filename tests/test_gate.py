@@ -27,8 +27,10 @@ Part 3 — real vosk (skips cleanly where the module or model is absent, the
 test_live real-stack pattern): every fixture in tests/audio/pagedown* is
 decoded through CommandGate exactly as the worker feeds it, under the map the
 gate ships with: six phrases, restricted grammar, difflib >= 0.7. expected.json
-demands 10/10 quiet gate slices and 14/14 of each noisy set fire 'page down' and
-NO other phrase (cross-talk zero), and both dictation guards to stay off.
+demands 10/10 quiet gate slices and 14/14 of the noisy set, raw AND after
+the cleanup stage runs inside the test (processed audio is never stored),
+fire 'page down' and NO other phrase (cross-talk zero), and both dictation
+guards to stay off.
 
 Synthetic audio is the test_live convention: sine bursts for "speech",
 zeros for silence, 16 kHz s16le, recorder-shaped 5120-byte frames.
@@ -56,10 +58,12 @@ from voicectl.vad import SegmentBounds
 
 FAILS: list[str] = []
 FIXTURES = Path(__file__).resolve().parent / "audio" / "pagedown"
-# The same audio re-cut from the owner's noisy session, both cleanup streams
-# (tests/bench/results/gate-tune-2026-11-24.md: raw and dspfloor windows at 0.5 s).
-NOISY_SETS = {"dspfloor": FIXTURES.parent / "pagedown-noisy-dspfloor",
-              "raw": FIXTURES.parent / "pagedown-noisy-raw"}
+# The owner-confirmed noisy session, kept as the RAW mic clips only. The
+# cleaned variant is derived inside the test by running the production
+# cleanup stage over the raw audio (tests/audio/README.md raw-only rule:
+# processing is part of what is measured, processed copies are never
+# stored - this replaces the former pagedown-noisy-dspfloor set).
+NOISY_DIR = FIXTURES.parent / "pagedown-noisy-raw"
 PHRASE = "page down"
 # The map the winning config was measured with: the sweep's restricted grammar
 # is json.dumps(list(phrases) + ["[unk]"]), so this tuple IS the grammar input.
@@ -813,6 +817,26 @@ def wav_samples(path: Path) -> list[float]:
         return pcm_float(fh.readframes(fh.getnframes()))
 
 
+def cleaned_samples(path: Path) -> list[float]:
+    """The raw clip through the production cleanup stage (noise reduction +
+    level), then gate-shaped floats: what the stored dspfloor fixture set
+    froze, now derived on every run so the cleanup stage itself is tested."""
+    import numpy as np
+    import wave
+    from voicectl.denoise import FRAME, DenoiseStage
+    with wave.open(str(path), "rb") as fh:
+        assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) \
+            == (SAMPLE_RATE, 1, 2), f"{path.name} must be 16 kHz mono s16le"
+        raw = np.frombuffer(fh.readframes(fh.getnframes()), dtype=np.int16)
+    stage = DenoiseStage()
+    n = -(-len(raw) // FRAME)
+    pad = np.zeros(n * FRAME - len(raw), dtype=np.int16)
+    pcm = np.concatenate([raw, pad])
+    out = np.concatenate([stage.feed(pcm[i * FRAME:(i + 1) * FRAME])
+                          for i in range(n)])
+    return pcm_float(out[:len(raw)].astype("<i2").tobytes())
+
+
 def gate_fires(gate: CommandGate, samples: list[float]) -> str | None:
     """The routing decision the worker acts on: CommandGate.text() returns THE
     MAP PHRASE when the decode means one and the raw decode otherwise, so
@@ -867,7 +891,8 @@ def t_real_vosk_six_phrase_map_noisy(eng):
     if eng is None:
         return
     gate = CommandGate(eng, MAP6)
-    for label, d in NOISY_SETS.items():
+    for label, prep in (("raw", wav_samples), ("cleaned", cleaned_samples)):
+        d = NOISY_DIR
         if not d.is_dir():
             print(f"SKIP noisy fixtures ({label}): {d} missing — run "
                   "tests/audio/make_fixtures.py")
@@ -877,7 +902,7 @@ def t_real_vosk_six_phrase_map_noisy(eng):
         check(f"{label} fixtures complete: {len(expected)} wavs, expected.json agrees",
               len(wavs) == len(expected) == 14
               and sorted(w.name for w in wavs) == sorted(expected))
-        fired = {name: gate_fires(gate, wav_samples(d / name))
+        fired = {name: gate_fires(gate, prep(d / name))
                  for name in sorted(expected)}
         hits = [n for n, f in fired.items() if f == PHRASE]
         cross = [f"{n}->{f}" for n, f in fired.items() if f not in (None, PHRASE)]

@@ -4,6 +4,7 @@ title: 'Unify bench/ and tests/: one audio corpus, benching as a first-class gat
 status: To Do
 assignee: []
 created_date: '2026-12-14T01:53:00Z'
+updated_date: '2026-12-14T02:59:00Z'
 labels: []
 milestone: m-10
 dependencies:
@@ -16,16 +17,18 @@ ordinal: 321000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-As the owner, I want the split between bench/ and tests/ resolved, so measurement is part of the test system instead of a pile of one-off scripts beside it. History: bench/ was born as the model bake-off kit (B1 engine selection era); today it mixes three different things: (a) legitimate engine bake-off tools (bench_asr, bench_grammar_ab, bench_number_words, fetch_models, model_sums), (b) durable measurement machinery duplicated near tests (floor-relative detector in find_missed_utterances vs VS-11 debuganalyze work, WER scoring in bench_asr, fixture builder make_gate_fixtures writing into tests/fixtures), and (c) ~12 historical one-off scorers for decisions already recorded (analyze_page_down_run, denoise_page_down, full_transcribe_page_down, measure_denoise, tune_page_down, gate_tune, simulate_pipeline, chunk_equivalence, vad_preroll_measure, rescue_guard_matrix, probe_gate). Also untracked: bench/corpus (18 authored utterances with transcripts, 4.5 MB) should be tracked; debug-captures (1.1 GB organic sessions) must stay out of git (privacy + size) with derived, de-identified artifacts committed instead. Existing GOOD recordings to register rather than re-record: pagedown 12+28 clips with expected.json, short-words 5 with expected.json, bench/corpus 18 with transcript text - they join the VS-95 manifest by path (unit tests keep their self-contained fixture dirs; the manifest indexes without moving).
+As the owner, I want one test tree that owns both pass/fail checks and measurement, and one shared audio corpus, so benching stops being a separate world from testing. Ruling 2026-12-14 (owner): audio is cross-applicable - any clip usable for a test is usable for a bench and vice versa - so ALL audio lives in one common location; and measurement sweeps (gate_tune, vad_preroll_measure, tune_page_down, measure_denoise, chunk_equivalence, simulate_pipeline, rescue_guard_matrix, full_transcribe_page_down, analyze_page_down_run) are NOT dead one-offs - they are exactly what the optimization lane (VS-3.17/3.19/3.22/96) runs - they need generalizing (corpus-driven, knob-parameterized, one scorer), not retiring. bench/corpus is tracked in git; debug-captures NEVER is (privacy + size; derived de-identified artifacts only). Target layout: tests/audio/ = all audio (corpus/, pagedown*/, short-words/, recordings/ with manifest+texts+sheets) + README rule; tests/bench/ = all measurement code (generator, align, run+compare, generalized sweeps, engine bake-offs, results/) ; tests/fixtures/ keeps non-audio only; top-level bench/ and scripts/eval/ cease to exist. Unit tests keep standalone-run convention; only their audio paths change.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 One corpus index: bench/eval/manifest.jsonl carries rows referencing every tracked real-speech clip (pagedown, pagedown-noisy, short-words, bench/corpus) by path; unit tests still pass standalone with fixtures where they are
-- [ ] #2 bench/corpus wavs + transcripts committed to git; debug-captures and bench/eval/wavs stay ignored; .gitignore documents the rule: authored clips tracked, organic sessions never
-- [ ] #3 Every one-off scorer in bench/ is dispositioned in writing on this card: absorbed (which runner feature replaces it), bake-off (stays), or retired (deleted after its finding is cited in bench/results/ or docs); no script is deleted before its replacement demonstrably covers it (the VS-95 runner)
-- [ ] #4 The surviving bench/ top level reads as: bake-off kit + results/ + eval corpus + README explaining what belongs where; tests/ stays pass/fail only
-- [ ] #5 A single command (scripts/run_tests.sh) runs the full pass/fail surface: 30 standalone unit files, the e2e scenario set, and the eval runner in manifest mode - the fd2/pytest-tree quirk contained, not hidden
+- [ ] #1 tests/audio/ is the only location holding audio assets: bench/corpus committed and moved there, tests/fixtures audio moved there (git history preserved), new VS-95 recordings land in tests/audio/recordings/; tests/fixtures/ retains only non-audio fixtures
+- [ ] #2 One corpus index (tests/audio/recordings/manifest.jsonl) covers every tracked clip (pagedown 12 + noisy 28, short-words 5, corpus 18) by path with mode rows; align.py can score them without any new recording
+- [ ] #3 .gitignore + tests/audio/README.md state the rule: authored clips tracked, organic sessions (debug-captures, recordings wavs) never committed, derived de-identified artifacts only
+- [ ] #4 Every measurement script lands in tests/bench/ either generalized (corpus-driven, knob-parameterized, runner-scored, successor proven against the old script on the same input) or disposed with a recorded reason; nothing deleted before its successor passes
+- [ ] #5 Top-level bench/ and scripts/eval/ are gone; docs (DESIGN, bench README content re-homed to tests/bench/README.md) describe the new layout and what belongs where
+- [ ] #6 scripts/run_tests.sh runs the whole pass/fail surface (30 standalone unit files, e2e scenarios, eval runner manifest mode) and the 30-file unit suite still passes with only audio-path changes
+- [ ] #7 Closed-world rule enforced: no file under tests/ or scripts/ reads debug-captures/ (grep returns empty except the extraction tool's runtime path argument and README prose); every test/bench audio input resolves under tests/audio/, organic segments copied in as tracked clips with manifest rows (make_fixtures-style one-time extraction, capture path passed as argument)
 <!-- AC:END -->
 
 ## Definition of Done
@@ -35,3 +38,15 @@ As the owner, I want the split between bench/ and tests/ resolved, so measuremen
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OWNER RULING 2026-12-14: zero debug-captures dependencies in bench/test code - any needed audio is COPIED into the audio data folder and tracked. debug-captures/ stays quarantined: raw material for one-time extraction only. e2e_replay baseline follows the same rule via VS-61's authored recording (committed audio).
+
+STEPS EXECUTED 2026-12-14 (branch work/vs95-test-org): layout live - tests/audio/{corpus(tracked NEW: 18 u-clips + pdi x10 + pmd x6 + manifests),pagedown,pagedown-noisy-*,short-words,recordings,make_fixtures.py,README.md}, tests/bench/{make_scripts.py,results/}; top-level bench/ now code-only (sweeps+bakeoffs, still to generalize per AC4); all 78 string refs + segment-built refs updated (subagent sweep); register_legacy indexes 81 legacy clips into manifest (all sha256'd, 11 with onset/offset GT from extraction manifest; 60 repeat-count, 18 transcript, 2 must-not-fire guards, 1 silence ambient); corpus commands/ empty dir removed; .gitignore rule comment. 9 affected unit files pass standalone (gate/rescue/dynamic_end_silence/debugwire/live/preroll/atspi/focusgate/debuganalyze). Docs prose paths (DESIGN.md) deliberately deferred to the docs lane.
+
+Follow-up (owner design ruling 2026-12-14): corpus index = paired per-clip .json expectation files (see tests/audio/recordings/README.md), not a central manifest - AC2's 'manifest.jsonl' wording reads as the paired files.
+
+RAW-ONLY RULE (owner 2026-12-14): stored audio is always raw mic audio; noise reduction + level run as part of every test, processed copies never stored. pagedown-noisy-dspfloor/ deleted (it was stored processed audio); test_gate now derives the cleaned variant in-test by feeding the raw clips through DenoiseStage (cleaned_samples) - raw 14/14 AND cleaned 14/14 fire 'page down', zero cross-talk, verified. Recording takes are raw pw-record output by construction. Rule table in tests/audio/README.md.
+<!-- SECTION:NOTES:END -->

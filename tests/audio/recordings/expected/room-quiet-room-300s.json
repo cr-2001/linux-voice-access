@@ -1,0 +1,9 @@
+{
+ "audio": "room-quiet-room-300s.wav",
+ "expected": [],
+ "script_ref": "room-quiet-room-300s",
+ "sha256": null,
+ "tags": [
+  "no-speech"
+ ]
+}

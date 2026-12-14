@@ -1,0 +1,18 @@
+{
+ "audio": "guard_u02.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "text",
+   "start_s": null,
+   "text": null
+  }
+ ],
+ "script_ref": "legacy",
+ "sha256": "6c5b6c9589dcf96fcb7849b24b715bf40c29c771babaf8f14d23ce41ab259fb1",
+ "tags": [
+  "dictation",
+  "trap",
+  "must-not-fire: page down"
+ ]
+}

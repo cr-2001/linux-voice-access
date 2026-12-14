@@ -1,0 +1,17 @@
+{
+ "audio": "up-03.wav",
+ "expected": [
+  {
+   "end_s": null,
+   "result": "command up",
+   "start_s": null,
+   "text": "up"
+  }
+ ],
+ "script_ref": "legacy",
+ "sha256": "e5016c40c4448f122384589156bf4c47e21ad74a44aae92f8bb300b6aacc10bb",
+ "tags": [
+  "command",
+  "short-word"
+ ]
+}

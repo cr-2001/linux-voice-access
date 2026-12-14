@@ -1,0 +1,17 @@
+{
+ "audio": "pdi_14.wav",
+ "expected": [
+  {
+   "end_s": 145.018,
+   "result": "command page down",
+   "start_s": 144.2,
+   "text": "page down"
+  }
+ ],
+ "script_ref": "legacy",
+ "sha256": "fa21700d03eb37d689ed804f8eba312feac7fa605bfb504bdbf999cb0dac3e2d",
+ "tags": [
+  "command",
+  "extracted"
+ ]
+}

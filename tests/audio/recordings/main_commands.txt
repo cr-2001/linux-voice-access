@@ -1,13 +1,15 @@
-# bench/eval/main_commands.txt — commands with DEEP coverage (VS-95)
+# tests/audio/recordings/main_commands.txt — commands with DEEP coverage (VS-95)
 #
 # Full grammar coverage comes from the one read-through script; these get
-# the extra passes (repeat xN, quiet, whisper/rescue, attack). Owner-edit:
+# the extra passes (repeat x5, quiet, off-mic). Owner-edit:
 # one `say` phrase per line, must match grammar/commands.toml exactly.
 # '#' starts a comment.
+# RECORDING ORDER: work top-down. `down` and `up` first - single short
+# words are what detection has historically missed (VS-3.17 field evidence).
+down
+up
 page down
 page up
-up
-down
 left
 right
 play
