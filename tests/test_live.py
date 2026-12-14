@@ -30,7 +30,7 @@ Proven:
   9. the non-live path is untouched: file-mode guards, the pre-HS-76.5
      Recorder/press gates behave exactly as before,
   10. real-sherpa integration (skips cleanly where sherpa/model/corpus are
-      absent — the host venv until bench/setup_env.sh is re-run): the real
+      absent — the host venv until scripts/setup_env.sh is re-run): the real
       StreamVad pops owner-corpus utterances DURING feed ~end_silence after
       the last word, covers at least as much leading speech as batch
       Vad.trim(), flush() returns the mid-utterance tail, and a shared
@@ -668,12 +668,12 @@ def t_stream_vad_padding_matches_trim():
 def real_stack() -> tuple[bytes, bytes] | None:
     """(u01, u02) s16le bodies when this venv has sherpa_onnx + the silero
     model + tests/audio/corpus — else None, with the SKIP reason printed (the host
-    .venv is sherpa-less until bench/setup_env.sh is re-run)."""
+    .venv is sherpa-less until scripts/setup_env.sh is re-run)."""
     try:
         import sherpa_onnx  # noqa: F401
     except ImportError:
         print("SKIP real-stack checks: sherpa_onnx not importable here "
-              "(re-run bench/setup_env.sh)")
+              "(re-run scripts/setup_env.sh)")
         return None
     from voicectl.stt.engines import resolve_offload
     model = resolve_offload() / "models/silero_vad.onnx"
@@ -822,7 +822,7 @@ def t_startup_diagnostics():
         # full stack here: render the host's broken-venv state by simulating
         # the sherpa import loss, then restore the class
         parakeet.missing_reason = classmethod(
-            lambda cls: "python module 'sherpa_onnx' missing — re-run bench/setup_env.sh")
+            lambda cls: "python module 'sherpa_onnx' missing — re-run scripts/setup_env.sh")
         try:
             err = io.StringIO()
             with contextlib.redirect_stderr(err):

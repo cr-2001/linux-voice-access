@@ -10,7 +10,7 @@
 # fetcher verifies the bytes before it renames them. Add or refresh a line after
 # a trusted fetch:
 #
-#   VOICECTL_BLESS_SUMS=1 ./bench/fetch_models.sh
+#   VOICECTL_BLESS_SUMS=1 ./scripts/fetch_models.sh
 #
 # Every staged download is pinned. The two alphacephei/gigaspeech assets that
 # upstream publishes no digest for (vosk small-en-us, the kws tarball) came from

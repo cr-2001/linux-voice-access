@@ -9,8 +9,8 @@ behind the flag until a removal card retires it.
 The optional cleanup stage (HS-76.11): noise-floor gate +
 ratio-preserving AGC, streaming 160 ms int16 frames in, same length out.
 
-Production port of the measured "dspfloor" candidate — class DspFloor in
-bench/measure_denoise.py. The DSP math is identical to that reference
+Production port of the measured "dspfloor" candidate; the DSP math is
+identical to that measurement's reference
 (§4.1 closed-form Butterworth high-pass, §4.2 minimum-statistics spectral
 gate α=2.0 β=0.02 d=0.9 with 3-subwin 3 s minima and WOLA 512/128, §4.3
 ratio-preserving AGC κ=0.6 Gmax=+12 dB attack/release 0.05/0.01, 2-frame

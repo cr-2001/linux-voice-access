@@ -118,8 +118,9 @@ class Node:
 
 
 class FakeBackend:
-    """The duck-typed backend pair's method set over a dict tree (see
-    bench/probe_atspi.py:63/:160 — a hub cannot tell the two apart)."""
+    """The duck-typed backend pair's method set over a dict tree (the host
+    ATSPI probe history, tests/bench/ATSPI-STATES.md — a hub cannot tell
+    the two apart)."""
 
     id = "fake"
 
@@ -2000,12 +2001,12 @@ def t_debug_capture():
 
 
 def bench_load(path: Path) -> bool:
-    """The capture file parses as a node dump for bench/bench_atspi_resolve.py
+    """The capture file parses as a node dump for tests/bench/atspi_dump.py
     (the point of keeping the probe's schema). The app key comes from the
     walked tree, which in this fixture is a synthetic one — so the check is
     that the header was skipped and the element came back."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
-    from bench_atspi_resolve import load_dump     # noqa: E402 - seam test
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests" / "bench"))
+    from atspi_dump import load_dump     # noqa: E402 - seam test
     apps = load_dump(path)
     return (sum(len(v) for v in apps.values()) == 1
             and any(n.name == "New Tab" for v in apps.values() for n in v))
@@ -2014,7 +2015,7 @@ def bench_load(path: Path) -> bool:
 # --- 7. import purity ---------------------------------------------------------
 
 def t_backend_states():
-    # Host truth, corrected 2026-11-27 (bench/ATSPI-STATES.md): a gi-based
+    # Host truth, corrected 2026-11-27 (tests/bench/ATSPI-STATES.md): a gi-based
     # pyatspi Accessible has NO getStates() and NO queryState() — the only
     # state accessor is `get_state_set` (aliased `getState`), while the
     # STATE_* CONSTANTS do live at top level. The old test pinned the phantom
@@ -2436,7 +2437,7 @@ def t_box_gate():
           and tn["prune"]["boxes_unjudged"] == 1)
 
     # The (0,0,0,0) sentinel is "some toolkits' way of answering no rect"
-    # (bench/probe_atspi.py), never a position: RAW, it sits fully ABOVE an
+    # (tests/bench/ATSPI-STATES.md), never a position: RAW, it sits fully ABOVE an
     # X11 client-area box that starts below the origin (title bar, as in
     # tests/fixtures/offview-x11-firefox.jsonl's [0,28,...]) and would be
     # culled there while landing "inside" a Wayland [0,0,...] box — the
@@ -2880,7 +2881,8 @@ def t_unplaced_settle():
 def t_offview_fixtures():
     """VS-66 against the recorded VM runs: for every
     tests/fixtures/offview-*.jsonl (header line {"box":...}, then the
-    interactive-pool rows bench/measure_offview.py classified against that
+    interactive-pool rows the offview measurement (history,
+    tests/bench/results/offview-*) classified against that
     box), the walk must reproduce the recorded classification exactly:
     inside/partial/null rows pooled, outside rows culled and counted,
     and the Firefox fixtures keep their measured totals recomputed under
@@ -2952,7 +2954,7 @@ def t_states_selftest():
     """VS-47 deliverable 3: a client-library accessor drift returns empty for
     EVERY node, which is indistinguishable from a toolkit that publishes
     nothing — and it degrades every state rule to walk-all in total silence
-    (557/557 empty reads for a month, bench/ATSPI-STATES.md). So a walk that
+    (557/557 empty reads for a month, tests/bench/ATSPI-STATES.md). So a walk that
     read states for a floor of nodes and got nothing says so, once."""
     def wide(n: int):
         return app(Node("W", "frame", children=[
@@ -3017,8 +3019,8 @@ def t_backend_rect():
         def getExtents(self, coord):
             seen.append(coord)
             # pyatspi hands the extents back as four values — that is the
-            # shape bench/probe_atspi.py measured at 86-98% rect-ok on the
-            # host (bench/ATSPI-STATES.md), and the shape the fake must speak.
+            # shape measured at 86-98% rect-ok on the host
+            # (tests/bench/ATSPI-STATES.md), and the shape the fake must speak.
             return (7, 8, 900, 600)
 
     class WithComp:

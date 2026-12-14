@@ -9,7 +9,6 @@ bench/corpus/
 # ignore models/'s contents rather than the directory itself.
 models/*
 !models/SHA256SUMS
-bench/models/  # HS-76.11 denoiser weights downloaded by bench/measure_denoise.py
 *.onnx
 *.gguf
 *.tar.gz

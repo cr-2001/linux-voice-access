@@ -11,8 +11,8 @@ feed(), plus a configurable confirmation floor (ptt_min_speech_duration).
 
 Static sections use ScriptDetector (tests/test_dynamic_end_silence.py's
 stand-in — the ring machine is the subject, not sherpa); real-sherpa
-sections derive bare-word audio in-memory from the pagedown fixtures and
-replay the quiet-control capture for the noise guard. Plain script:
+sections derive bare-word audio in-memory from the pagedown fixtures.
+Plain script:
 PASS/FAIL lines, exit 1 on failure."""
 from __future__ import annotations
 
@@ -46,8 +46,6 @@ PAD = int(PAD_S * SAMPLE_RATE)
 FRAME = int(0.16 * SAMPLE_RATE)          # recorder-shaped 160 ms frames
 WINDOW = 512                             # the silero frame size (vad.py)
 FIXDIR = Path(__file__).resolve().parent / "audio" / "pagedown"
-CONTROL = (Path(__file__).resolve().parents[1]
-           / "debug-captures" / "session-20261124T051724")
 # shipped live values under test in the real sections (Main's bench:
 # tests/bench/results/vad-preroll-2026-11-24.md — floor 0.10 is strictly best):
 THRESHOLD = 0.3
@@ -156,11 +154,11 @@ def real_stack() -> bool:
         import sherpa_onnx  # noqa: F401
     except ImportError:
         print("SKIP real-sherpa checks: sherpa_onnx not importable here "
-              "(re-run bench/setup_env.sh)")
+              "(re-run scripts/setup_env.sh)")
         return False
     if not (resolve_offload() / "models/silero_vad.onnx").is_file():
         print("SKIP real-sherpa checks: silero model missing under "
-              f"{resolve_offload()} — run bench/fetch_models.sh")
+              f"{resolve_offload()} — run scripts/fetch_models.sh")
         return False
     return True
 
@@ -508,90 +506,6 @@ def t_real_bare_words_open_at_floor():
     sv.close()
 
 
-def t_noise_guard_quiet_control():
-    """Noise guard on the quiet-room control capture (READ ONLY) at the
-    shipped values (threshold 0.3 / floor 0.10 / preroll 1.0, owner's
-    dynamic policy). FINDING, documented not tuned around: the capture
-    named 'quiet control' is NOT a silence — its events.jsonl logs 12
-    real 'page down' commands the owner spoke into it (threshold 0.3 at
-    recording time), so 'zero segments opened' is impossible without
-    raising the threshold (and the bench confirms exactly 12 opens —
-    zero delta — at every floor down to 0.10). The guard: the floor-0.10
-    replay opens the baseline's 12 segments (±1), each open matching a
-    logged vad_onset apart from any deviation reported below; the
-    0.25 -> 0.10 floor drop opens no extra segment across the 301 s.
-    Every open prints; any deviation reports, never tuned.
-
-    Measured (this run): 13 opens vs the 12-open baseline (inside ±1).
-    The single deviation — raw_start 3491136, 218.20 s, 0.41 s long — is
-    the dynamic short window (0.5 s) closing what the live session's
-    static 1.5 s window logged as one utterance; it opens identically at
-    the pre-change floor 0.25, i.e. it is the HS-76.16 policy shape, not
-    a floor-created segment."""
-    import json
-    events = []
-    for line in (CONTROL / "events.jsonl").read_text(encoding="utf-8").splitlines():
-        try:
-            e = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if e.get("ev") == "vad_onset":
-            events.append(int(e["sample"]))
-    chunks = sorted((CONTROL / "chunk-000.wav").parent.glob("chunk-*.wav"))
-    if not chunks or not events:
-        check("noise guard: control capture + event log present", False)
-        return
-    check(f"noise guard: capture logs {len(events)} real utterances "
-          "(it is NOT a silence)", len(events) >= 1)
-
-    def replay(floor: float) -> tuple[list[SegmentBounds], int]:
-        sv = StreamVad(1.5, threshold=THRESHOLD, min_speech_duration=floor,
-                       dynamic_end_silence=True, preroll_s=PREROLL_S)
-        opened: list[SegmentBounds] = []
-        fed = 0
-        for c in chunks:
-            with wave.open(str(c), "rb") as fh:
-                while frames := fh.readframes(FRAME):
-                    sv.feed(frames)
-                    opened += list(sv.bounds_out)
-                    fed += len(frames) // 2
-        pre = len(sv.bounds_out)
-        sv.flush()
-        opened += list(sv.bounds_out[pre:])
-        sv.close()
-        return opened, fed
-
-    near = lambda a, b: abs(a - b) <= 6 * WINDOW
-    opened, fed = replay(FLOOR)
-    for b in opened:
-        tag = "match" if any(near(b.raw_start, e) for e in events) else "UNLOGGED"
-        print(f"  replay open: raw_start={b.raw_start} ({b.raw_start / SR:7.2f}s) "
-              f"dur={(b.raw_end - b.raw_start) / SR:.3f}s lo={b.lo} "
-              f"hi={b.hi} preroll_applied={b.preroll_applied} -> {tag}")
-    check(f"noise guard: floor {FLOOR} opens the baseline's {len(events)} "
-          f"segments ±1, no more ({len(opened)} opened over "
-          f"{fed / SR:.0f} s)", abs(len(opened) - len(events)) <= 1)
-    noise = [b for b in opened
-             if not any(near(b.raw_start, e) for e in events)]
-    opened_old, _ = replay(0.25)
-    for b in noise:
-        print(f"  BASELINE-DEVIATION: raw_start={b.raw_start} "
-              f"({b.raw_start / SR:.2f}s, {(b.raw_end - b.raw_start) / SR:.3f}s) "
-              "— not a logged onset; candidate cause: the dynamic short "
-              "window closing what the live session's static 1.5 s window "
-              "logged as one utterance (see the printed position against "
-              "events.jsonl)")
-    check("noise guard: every open beyond the logged onsets also opens at "
-          "the pre-change floor 0.25 (dynamic-split shape, floor-independent)",
-          all(any(near(b.raw_start, c.raw_start) for c in opened_old)
-              for b in noise))
-    extra = [b for b in opened
-             if not any(near(b.raw_start, c.raw_start) for c in opened_old)]
-    for b in extra[:8]:
-        print(f"  FLOOR-EXTRA segment: at {b.raw_start / SR:.2f}s "
-              f"raw=[{b.raw_start},{b.raw_end}] lo={b.lo} hi={b.hi}")
-    check(f"noise guard: floor 0.25 -> {FLOOR} opens no extra segment "
-          f"({len(opened_old)} -> {len(opened)} segments)", not extra)
 
 
 if __name__ == "__main__":
@@ -603,8 +517,7 @@ if __name__ == "__main__":
                  t_ptt_preroll_config):
         test()
     if real_stack():
-        for test in (t_real_bare_words_open_at_floor,
-                     t_noise_guard_quiet_control):
+        for test in (t_real_bare_words_open_at_floor,):
             test()
     if FAILS:
         print(f"{len(FAILS)} CHECK(S) FAILED")

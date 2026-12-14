@@ -1,0 +1,85 @@
+{"path": "tests/audio/corpus/page-down-20261123/pdi_11.wav", "expected": "tests/audio/corpus/page-down-20261123/pdi_11.expected.toml", "lane": "timing", "expect": null}
+{"path": "tests/audio/corpus/page-down-20261123/pdi_12.wav", "expected": "tests/audio/corpus/page-down-20261123/pdi_12.expected.toml", "lane": "timing", "expect": null}
+{"path": "tests/audio/corpus/page-down-20261123/pdi_14.wav", "expected": "tests/audio/corpus/page-down-20261123/pdi_14.expected.toml", "lane": "timing", "expect": null}
+{"path": "tests/audio/corpus/page-down-20261123/pdi_16.wav", "expected": "tests/audio/corpus/page-down-20261123/pdi_16.expected.toml", "lane": "timing", "expect": null}
+{"path": "tests/audio/corpus/page-down-20261123/pdi_23.wav", "expected": "tests/audio/corpus/page-down-20261123/pdi_23.expected.toml", "lane": "timing", "expect": null}
+{"path": "tests/audio/corpus/page-down-20261123/pdi_24.wav", "expected": "tests/audio/corpus/page-down-20261123/pdi_24.expected.toml", "lane": "timing", "expect": null}
+{"path": "tests/audio/corpus/page-down-20261123/pdi_26.wav", "expected": "tests/audio/corpus/page-down-20261123/pdi_26.expected.toml", "lane": "timing", "expect": null}
+{"path": "tests/audio/corpus/page-down-20261123/pdi_27.wav", "expected": "tests/audio/corpus/page-down-20261123/pdi_27.expected.toml", "lane": "timing", "expect": null}
+{"path": "tests/audio/corpus/page-down-20261123/pdi_5.wav", "expected": "tests/audio/corpus/page-down-20261123/pdi_5.expected.toml", "lane": "timing", "expect": null}
+{"path": "tests/audio/corpus/page-down-20261123/pdi_7.wav", "expected": "tests/audio/corpus/page-down-20261123/pdi_7.expected.toml", "lane": "timing", "expect": null}
+{"path": "tests/audio/corpus/page-down-20261123/pdi_8.wav", "expected": "tests/audio/corpus/page-down-20261123/pdi_8.expected.toml", "lane": "timing", "expect": null}
+{"path": "tests/audio/corpus/page-down-missed/pmd_1340384.wav", "expected": "tests/audio/corpus/page-down-missed/pmd_1340384.expected.toml", "lane": "rescue", "expect": "command page down", "known_gap": "rescue candidate opens but decodes empty on the current build (missed-window family, see manifest_missed.json and VS-100)"}
+{"path": "tests/audio/corpus/page-down-missed/pmd_1641280.wav", "expected": "tests/audio/corpus/page-down-missed/pmd_1641280.expected.toml", "lane": "rescue", "expect": "command page down", "known_gap": "rescue candidate opens but decodes empty on the current build (missed-window family, see manifest_missed.json and VS-100)"}
+{"path": "tests/audio/corpus/page-down-missed/pmd_1703360.wav", "expected": "tests/audio/corpus/page-down-missed/pmd_1703360.expected.toml", "lane": "rescue", "expect": "command page down", "known_gap": "rescue candidate opens but decodes empty on the current build (missed-window family, see manifest_missed.json and VS-100)"}
+{"path": "tests/audio/corpus/page-down-missed/pmd_1736960.wav", "expected": "tests/audio/corpus/page-down-missed/pmd_1736960.expected.toml", "lane": "rescue", "expect": "command page down", "known_gap": "rescue candidate opens but decodes empty on the current build (missed-window family, see manifest_missed.json and VS-100)"}
+{"path": "tests/audio/corpus/page-down-missed/pmd_2622432.wav", "expected": "tests/audio/corpus/page-down-missed/pmd_2622432.expected.toml", "lane": "rescue", "expect": "command page down", "known_gap": "rescue candidate opens but decodes empty on the current build (missed-window family, see manifest_missed.json and VS-100)"}
+{"path": "tests/audio/corpus/page-down-missed/pmd_498656.wav", "expected": "tests/audio/corpus/page-down-missed/pmd_498656.expected.toml", "lane": "rescue", "expect": "command page down", "known_gap": "rescue candidate opens but decodes empty on the current build (missed-window family, see manifest_missed.json and VS-100)"}
+{"path": "tests/audio/corpus/page-down-missed/pmd_984544.wav", "expected": "tests/audio/corpus/page-down-missed/pmd_984544.expected.toml", "lane": "rescue", "expect": "command page down", "known_gap": "rescue candidate opens but decodes empty on the current build (missed-window family, see manifest_missed.json and VS-100)"}
+{"path": "tests/audio/corpus/u01.wav", "expected": "tests/audio/corpus/u01.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u02.wav", "expected": "tests/audio/corpus/u02.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u03.wav", "expected": "tests/audio/corpus/u03.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u04.wav", "expected": "tests/audio/corpus/u04.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u05.wav", "expected": "tests/audio/corpus/u05.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u06.wav", "expected": "tests/audio/corpus/u06.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u07.wav", "expected": "tests/audio/corpus/u07.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u08.wav", "expected": "tests/audio/corpus/u08.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u09.wav", "expected": "tests/audio/corpus/u09.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u10.wav", "expected": "tests/audio/corpus/u10.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u11.wav", "expected": "tests/audio/corpus/u11.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u12.wav", "expected": "tests/audio/corpus/u12.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u13.wav", "expected": "tests/audio/corpus/u13.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u14.wav", "expected": "tests/audio/corpus/u14.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u15.wav", "expected": "tests/audio/corpus/u15.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u16.wav", "expected": "tests/audio/corpus/u16.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u17.wav", "expected": "tests/audio/corpus/u17.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/corpus/u18.wav", "expected": "tests/audio/corpus/u18.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/pagedown/gate_g11.wav", "expected": "tests/audio/pagedown/gate_g11.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown/gate_g12.wav", "expected": "tests/audio/pagedown/gate_g12.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown/gate_g14.wav", "expected": "tests/audio/pagedown/gate_g14.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown/gate_g16.wav", "expected": "tests/audio/pagedown/gate_g16.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown/gate_g23.wav", "expected": "tests/audio/pagedown/gate_g23.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown/gate_g24.wav", "expected": "tests/audio/pagedown/gate_g24.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown/gate_g27.wav", "expected": "tests/audio/pagedown/gate_g27.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown/gate_g5.wav", "expected": "tests/audio/pagedown/gate_g5.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown/gate_g7.wav", "expected": "tests/audio/pagedown/gate_g7.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown/gate_g8.wav", "expected": "tests/audio/pagedown/gate_g8.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown/guard_u01.wav", "expected": "tests/audio/pagedown/guard_u01.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/pagedown/guard_u02.wav", "expected": "tests/audio/pagedown/guard_u02.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/pagedown-noisy-raw/n00.wav", "expected": "tests/audio/pagedown-noisy-raw/n00.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown-noisy-raw/n01.wav", "expected": "tests/audio/pagedown-noisy-raw/n01.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown-noisy-raw/n02.wav", "expected": "tests/audio/pagedown-noisy-raw/n02.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown-noisy-raw/n03.wav", "expected": "tests/audio/pagedown-noisy-raw/n03.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown-noisy-raw/n04.wav", "expected": "tests/audio/pagedown-noisy-raw/n04.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown-noisy-raw/n05.wav", "expected": "tests/audio/pagedown-noisy-raw/n05.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown-noisy-raw/n06.wav", "expected": "tests/audio/pagedown-noisy-raw/n06.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown-noisy-raw/n07.wav", "expected": "tests/audio/pagedown-noisy-raw/n07.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown-noisy-raw/n08.wav", "expected": "tests/audio/pagedown-noisy-raw/n08.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown-noisy-raw/n09.wav", "expected": "tests/audio/pagedown-noisy-raw/n09.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown-noisy-raw/n10.wav", "expected": "tests/audio/pagedown-noisy-raw/n10.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown-noisy-raw/n11.wav", "expected": "tests/audio/pagedown-noisy-raw/n11.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown-noisy-raw/n12.wav", "expected": "tests/audio/pagedown-noisy-raw/n12.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/pagedown-noisy-raw/n13.wav", "expected": "tests/audio/pagedown-noisy-raw/n13.expected.toml", "lane": "gate", "expect": "command page down"}
+{"path": "tests/audio/short-words/silence-01.wav", "expected": "tests/audio/short-words/silence-01.expected.toml", "lane": "none", "expect": null}
+{"path": "tests/audio/short-words/up-01.wav", "expected": "tests/audio/short-words/up-01.expected.toml", "lane": "rescue", "expect": "command up"}
+{"path": "tests/audio/short-words/up-02.wav", "expected": "tests/audio/short-words/up-02.expected.toml", "lane": "rescue", "expect": "command up"}
+{"path": "tests/audio/short-words/up-03.wav", "expected": "tests/audio/short-words/up-03.expected.toml", "lane": "rescue", "expect": "command up"}
+{"path": "tests/audio/short-words/up-04.wav", "expected": "tests/audio/short-words/up-04.expected.toml", "lane": "rescue", "expect": "command up"}
+{"path": "tests/audio/recordings/wavs/read-5-trap-sentences-none-may-fire.wav", "expected": "tests/audio/recordings/expected/read-5-trap-sentences-none-may-fire.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/read-all-76-commands-once.wav", "expected": "tests/audio/recordings/expected/read-all-76-commands-once.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/read-dictation-paragraphs.wav", "expected": "tests/audio/recordings/expected/read-dictation-paragraphs.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/record-180s-normal-keyboard-typing.wav", "expected": "tests/audio/recordings/expected/record-180s-normal-keyboard-typing.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/record-180s-tv-or-fan-noise.wav", "expected": "tests/audio/recordings/expected/record-180s-tv-or-fan-noise.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/record-300s-silence-in-quiet-room.wav", "expected": "tests/audio/recordings/expected/record-300s-silence-in-quiet-room.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/say-8-commands-as-fast-as-possible.wav", "expected": "tests/audio/recordings/expected/say-8-commands-as-fast-as-possible.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/say-close-tab-eight-times.wav", "expected": "tests/audio/recordings/expected/say-close-tab-eight-times.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/say-command-mode-eight-times.wav", "expected": "tests/audio/recordings/expected/say-command-mode-eight-times.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/say-cycle-eight-times.wav", "expected": "tests/audio/recordings/expected/say-cycle-eight-times.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/say-desktop-one-through-ten.wav", "expected": "tests/audio/recordings/expected/say-desktop-one-through-ten.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/say-down-eight-times.wav", "expected": "tests/audio/recordings/expected/say-down-eight-times.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/say-new-tab-eight-times.wav", "expected": "tests/audio/recordings/expected/say-new-tab-eight-times.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/say-next-desktop-eight-times.wav", "expected": "tests/audio/recordings/expected/say-next-desktop-eight-times.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/say-overview-eight-times.wav", "expected": "tests/audio/recordings/expected/say-overview-eight-times.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/say-page-down-eight-times.wav", "expected": "tests/audio/recordings/expected/say-page-down-eight-times.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/say-page-up-eight-times.wav", "expected": "tests/audio/recordings/expected/say-page-up-eight-times.toml", "lane": "take", "expect": null}
+{"path": "tests/audio/recordings/wavs/say-up-eight-times.wav", "expected": "tests/audio/recordings/expected/say-up-eight-times.toml", "lane": "take", "expect": null}

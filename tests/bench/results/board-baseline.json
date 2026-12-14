@@ -1,0 +1,1314 @@
+{
+  "runner": "production-session",
+  "takes": [
+    {
+      "take": "record-180s-normal-keyboard-typing",
+      "green": true,
+      "problems": [],
+      "entries": [],
+      "segments": 0,
+      "speech_mode_skips": 0,
+      "refusals": 0,
+      "pastes": 0,
+      "defects": [],
+      "transcribed": [],
+      "timing": null
+    },
+    {
+      "take": "record-300s-silence-in-quiet-room",
+      "green": true,
+      "problems": [],
+      "entries": [],
+      "segments": 0,
+      "speech_mode_skips": 0,
+      "refusals": 0,
+      "pastes": 0,
+      "defects": [],
+      "transcribed": [],
+      "timing": null
+    },
+    {
+      "take": "read-5-trap-sentences-none-may-fire",
+      "green": true,
+      "problems": [],
+      "entries": [
+        {
+          "entry": "dictation x5",
+          "got": "5 transcribes",
+          "pass": true
+        }
+      ],
+      "segments": 5,
+      "speech_mode_skips": 5,
+      "refusals": 0,
+      "pastes": 5,
+      "defects": [],
+      "transcribed": [
+        "I accidentally hit page down twice while reaching for the mouse",
+        "She said good morning and left before I could answer the phone.",
+        "Give me a moment to volume down the noise for before the call.",
+        "A slow dawn turned the river pink that morning",
+        "The clown at the parade frightened the smaller kids."
+      ],
+      "timing": null
+    },
+    {
+      "take": "read-dictation-paragraphs",
+      "green": true,
+      "problems": [],
+      "entries": [
+        {
+          "entry": "dictation x3",
+          "got": "6 transcribes",
+          "pass": true
+        }
+      ],
+      "segments": 6,
+      "speech_mode_skips": 6,
+      "refusals": 0,
+      "pastes": 6,
+      "defects": [],
+      "transcribed": [
+        "The morning fog sat low over the field behind the garage, and the three herons walked the ditch edge like they owned it.",
+        "I watched from the kitchen window, with the coffee going cold in my hand, thinking about nothing in particular, when the dog stood up all at once and barked twice, sharp and sudden, and the birds lifted off in a slow gray line over the trees,",
+        "Rebuilt the file server last night, moved the backups onto their own BTRFS subfile name so the snapshots are separate from the working tree, pin the sync job to the four cores with the task set so the GPU box keeps its headroom and swap the schedule to four in the morning.",
+        "First resort test this morning came back clean, the archive mounted, the check sums matched, and the drill finished before the kettle boiled.",
+        "Tuesday went sideways. The dentist appointment showed moved to Thursday because the insurance paperwork never arrived. The plumber wants two hundred for a job the website quotes as ninety and I still owe the library three books.",
+        "On the other hand, the tomatoes finally came in the neighbor borrowed the ladder and returned it with a new foot and the repaired chair holds my weight fine so by five the ledger looked about even"
+      ],
+      "timing": null
+    },
+    {
+      "take": "say-8-commands-as-fast-as-possible",
+      "green": false,
+      "problems": [
+        "commands: got [] want ['down', 'up', 'page down', 'page up', 'next desktop', 'switch window', 'show overview', 'new tab']"
+      ],
+      "entries": [
+        {
+          "entry": "command down",
+          "got": null,
+          "pass": false
+        },
+        {
+          "entry": "command up",
+          "got": null,
+          "pass": false
+        },
+        {
+          "entry": "command page down",
+          "got": null,
+          "pass": false
+        },
+        {
+          "entry": "command page up",
+          "got": null,
+          "pass": false
+        },
+        {
+          "entry": "command next desktop",
+          "got": null,
+          "pass": false
+        },
+        {
+          "entry": "command switch window",
+          "got": null,
+          "pass": false
+        },
+        {
+          "entry": "command show overview",
+          "got": null,
+          "pass": false
+        },
+        {
+          "entry": "command new tab",
+          "got": null,
+          "pass": false
+        }
+      ],
+      "segments": 1,
+      "speech_mode_skips": 1,
+      "refusals": 0,
+      "pastes": 1,
+      "defects": [],
+      "transcribed": [
+        "Down, up, page down, page up, next desktop, cycle, overview, new tab."
+      ],
+      "timing": {
+        "deltas_s": [
+          0.97
+        ],
+        "max_abs": 0.97
+      }
+    },
+    {
+      "take": "say-close-tab-eight-times",
+      "green": true,
+      "problems": [],
+      "entries": [
+        {
+          "entry": "command close tab",
+          "got": "close tab",
+          "pass": true
+        },
+        {
+          "entry": "command close tab",
+          "got": "close tab",
+          "pass": true
+        },
+        {
+          "entry": "command close tab",
+          "got": "close tab",
+          "pass": true
+        },
+        {
+          "entry": "command close tab",
+          "got": "close tab",
+          "pass": true
+        },
+        {
+          "entry": "command close tab",
+          "got": "close tab",
+          "pass": true
+        },
+        {
+          "entry": "command close tab",
+          "got": "close tab",
+          "pass": true
+        },
+        {
+          "entry": "command close tab",
+          "got": "close tab",
+          "pass": true
+        },
+        {
+          "entry": "command close tab",
+          "got": "close tab",
+          "pass": true
+        }
+      ],
+      "segments": 8,
+      "speech_mode_skips": 0,
+      "refusals": 0,
+      "pastes": 0,
+      "defects": [],
+      "transcribed": [],
+      "timing": {
+        "deltas_s": [
+          0.97,
+          0.97,
+          0.97,
+          1.0,
+          0.97,
+          1.0,
+          1.0,
+          0.97
+        ],
+        "max_abs": 1.0
+      }
+    },
+    {
+      "take": "say-cycle-eight-times",
+      "green": true,
+      "problems": [],
+      "entries": [
+        {
+          "entry": "command switch window",
+          "got": "switch window",
+          "pass": true
+        },
+        {
+          "entry": "command switch window",
+          "got": "switch window",
+          "pass": true
+        },
+        {
+          "entry": "command switch window",
+          "got": "switch window",
+          "pass": true
+        },
+        {
+          "entry": "command switch window",
+          "got": "switch window",
+          "pass": true
+        },
+        {
+          "entry": "command switch window",
+          "got": "switch window",
+          "pass": true
+        },
+        {
+          "entry": "command switch window",
+          "got": "switch window",
+          "pass": true
+        },
+        {
+          "entry": "command switch window",
+          "got": "switch window",
+          "pass": true
+        },
+        {
+          "entry": "command switch window",
+          "got": "switch window",
+          "pass": true
+        }
+      ],
+      "segments": 8,
+      "speech_mode_skips": 0,
+      "refusals": 0,
+      "pastes": 0,
+      "defects": [],
+      "transcribed": [
+        "Cycle."
+      ],
+      "timing": {
+        "deltas_s": [
+          1.0,
+          0.97,
+          0.97,
+          -1.85,
+          -2.46,
+          -1.05,
+          -1.69
+        ],
+        "max_abs": 2.46
+      }
+    },
+    {
+      "take": "say-desktop-one-through-ten",
+      "green": true,
+      "problems": [],
+      "entries": [
+        {
+          "entry": "command desktop one",
+          "got": "desktop one",
+          "pass": true
+        },
+        {
+          "entry": "command desktop two",
+          "got": "desktop two",
+          "pass": true
+        },
+        {
+          "entry": "command desktop three",
+          "got": "desktop three",
+          "pass": true
+        },
+        {
+          "entry": "command desktop four",
+          "got": "desktop four",
+          "pass": true
+        },
+        {
+          "entry": "command desktop five",
+          "got": "desktop five",
+          "pass": true
+        },
+        {
+          "entry": "command desktop six",
+          "got": "desktop six",
+          "pass": true
+        },
+        {
+          "entry": "command desktop seven",
+          "got": "desktop seven",
+          "pass": true
+        },
+        {
+          "entry": "command desktop eight",
+          "got": "desktop eight",
+          "pass": true
+        },
+        {
+          "entry": "command desktop nine",
+          "got": "desktop nine",
+          "pass": true
+        },
+        {
+          "entry": "command desktop ten",
+          "got": "desktop ten",
+          "pass": true
+        }
+      ],
+      "segments": 10,
+      "speech_mode_skips": 0,
+      "refusals": 0,
+      "pastes": 0,
+      "defects": [],
+      "transcribed": [],
+      "timing": {
+        "deltas_s": [
+          1.0,
+          0.97,
+          0.97,
+          0.97,
+          0.97,
+          1.0,
+          0.97,
+          0.97,
+          0.97,
+          0.97
+        ],
+        "max_abs": 1.0
+      }
+    },
+    {
+      "take": "say-down-eight-times",
+      "green": true,
+      "problems": [],
+      "entries": [
+        {
+          "entry": "command down",
+          "got": "down",
+          "pass": true
+        },
+        {
+          "entry": "command down",
+          "got": "down",
+          "pass": true
+        },
+        {
+          "entry": "command down",
+          "got": "down",
+          "pass": true
+        },
+        {
+          "entry": "command down",
+          "got": "down",
+          "pass": true
+        },
+        {
+          "entry": "command down",
+          "got": "down",
+          "pass": true
+        },
+        {
+          "entry": "command down",
+          "got": "down",
+          "pass": true
+        },
+        {
+          "entry": "command down",
+          "got": "down",
+          "pass": true
+        },
+        {
+          "entry": "command down",
+          "got": "down",
+          "pass": true
+        }
+      ],
+      "segments": 8,
+      "speech_mode_skips": 0,
+      "refusals": 0,
+      "pastes": 0,
+      "defects": [],
+      "transcribed": [],
+      "timing": {
+        "deltas_s": [
+          0.97,
+          -0.65,
+          -2.16,
+          -2.55,
+          -6.46
+        ],
+        "max_abs": 6.46
+      }
+    },
+    {
+      "take": "say-new-tab-eight-times",
+      "green": true,
+      "problems": [],
+      "entries": [
+        {
+          "entry": "command new tab",
+          "got": "new tab",
+          "pass": true
+        },
+        {
+          "entry": "command new tab",
+          "got": "new tab",
+          "pass": true
+        },
+        {
+          "entry": "command new tab",
+          "got": "new tab",
+          "pass": true
+        },
+        {
+          "entry": "command new tab",
+          "got": "new tab",
+          "pass": true
+        },
+        {
+          "entry": "command new tab",
+          "got": "new tab",
+          "pass": true
+        },
+        {
+          "entry": "command new tab",
+          "got": "new tab",
+          "pass": true
+        },
+        {
+          "entry": "command new tab",
+          "got": "new tab",
+          "pass": true
+        },
+        {
+          "entry": "command new tab",
+          "got": "new tab",
+          "pass": true
+        }
+      ],
+      "segments": 8,
+      "speech_mode_skips": 0,
+      "refusals": 0,
+      "pastes": 0,
+      "defects": [],
+      "transcribed": [],
+      "timing": {
+        "deltas_s": [
+          0.97,
+          0.82,
+          0.97,
+          1.0,
+          0.97,
+          1.0,
+          -2.23
+        ],
+        "max_abs": 2.23
+      }
+    },
+    {
+      "take": "say-next-desktop-eight-times",
+      "green": true,
+      "problems": [],
+      "entries": [
+        {
+          "entry": "command next desktop",
+          "got": "next desktop",
+          "pass": true
+        },
+        {
+          "entry": "command next desktop",
+          "got": "next desktop",
+          "pass": true
+        },
+        {
+          "entry": "command next desktop",
+          "got": "next desktop",
+          "pass": true
+        },
+        {
+          "entry": "command next desktop",
+          "got": "next desktop",
+          "pass": true
+        },
+        {
+          "entry": "command next desktop",
+          "got": "next desktop",
+          "pass": true
+        },
+        {
+          "entry": "command next desktop",
+          "got": "next desktop",
+          "pass": true
+        },
+        {
+          "entry": "command next desktop",
+          "got": "next desktop",
+          "pass": true
+        },
+        {
+          "entry": "command next desktop",
+          "got": "next desktop",
+          "pass": true
+        }
+      ],
+      "segments": 8,
+      "speech_mode_skips": 0,
+      "refusals": 0,
+      "pastes": 0,
+      "defects": [],
+      "transcribed": [],
+      "timing": {
+        "deltas_s": [
+          1.0,
+          0.79,
+          1.0,
+          1.03,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "max_abs": 1.03
+      }
+    },
+    {
+      "take": "say-overview-eight-times",
+      "green": true,
+      "problems": [],
+      "entries": [
+        {
+          "entry": "command show overview",
+          "got": "show overview",
+          "pass": true
+        },
+        {
+          "entry": "command show overview",
+          "got": "show overview",
+          "pass": true
+        },
+        {
+          "entry": "command show overview",
+          "got": "show overview",
+          "pass": true
+        },
+        {
+          "entry": "command show overview",
+          "got": "show overview",
+          "pass": true
+        },
+        {
+          "entry": "command show overview",
+          "got": "show overview",
+          "pass": true
+        },
+        {
+          "entry": "command show overview",
+          "got": "show overview",
+          "pass": true
+        },
+        {
+          "entry": "command show overview",
+          "got": "show overview",
+          "pass": true
+        },
+        {
+          "entry": "command show overview",
+          "got": "show overview",
+          "pass": true
+        }
+      ],
+      "segments": 8,
+      "speech_mode_skips": 0,
+      "refusals": 0,
+      "pastes": 0,
+      "defects": [],
+      "transcribed": [],
+      "timing": {
+        "deltas_s": [
+          0.97,
+          0.97,
+          0.97,
+          0.97,
+          0.97,
+          1.1,
+          1.06,
+          1.0
+        ],
+        "max_abs": 1.1
+      }
+    },
+    {
+      "take": "say-page-down-eight-times",
+      "green": true,
+      "problems": [],
+      "entries": [
+        {
+          "entry": "command page down",
+          "got": "page down",
+          "pass": true
+        },
+        {
+          "entry": "command page down",
+          "got": "page down",
+          "pass": true
+        },
+        {
+          "entry": "command page down",
+          "got": "page down",
+          "pass": true
+        },
+        {
+          "entry": "command page down",
+          "got": "page down",
+          "pass": true
+        },
+        {
+          "entry": "command page down",
+          "got": "page down",
+          "pass": true
+        },
+        {
+          "entry": "command page down",
+          "got": "page down",
+          "pass": true
+        },
+        {
+          "entry": "command page down",
+          "got": "page down",
+          "pass": true
+        },
+        {
+          "entry": "command page down",
+          "got": "page down",
+          "pass": true
+        }
+      ],
+      "segments": 8,
+      "speech_mode_skips": 0,
+      "refusals": 0,
+      "pastes": 0,
+      "defects": [],
+      "transcribed": [],
+      "timing": {
+        "deltas_s": [
+          1.0,
+          1.0,
+          0.97,
+          0.97,
+          0.97,
+          -1.24,
+          -2.36
+        ],
+        "max_abs": 2.36
+      }
+    },
+    {
+      "take": "say-page-up-eight-times",
+      "green": true,
+      "problems": [],
+      "entries": [
+        {
+          "entry": "command page up",
+          "got": "page up",
+          "pass": true
+        },
+        {
+          "entry": "command page up",
+          "got": "page up",
+          "pass": true
+        },
+        {
+          "entry": "command page up",
+          "got": "page up",
+          "pass": true
+        },
+        {
+          "entry": "command page up",
+          "got": "page up",
+          "pass": true
+        },
+        {
+          "entry": "command page up",
+          "got": "page up",
+          "pass": true
+        },
+        {
+          "entry": "command page up",
+          "got": "page up",
+          "pass": true
+        },
+        {
+          "entry": "command page up",
+          "got": "page up",
+          "pass": true
+        },
+        {
+          "entry": "command page up",
+          "got": "page up",
+          "pass": true
+        }
+      ],
+      "segments": 8,
+      "speech_mode_skips": 0,
+      "refusals": 0,
+      "pastes": 0,
+      "defects": [],
+      "transcribed": [],
+      "timing": {
+        "deltas_s": [
+          0.97,
+          0.91,
+          1.0,
+          0.97,
+          0.97,
+          1.0,
+          1.0
+        ],
+        "max_abs": 1.0
+      }
+    },
+    {
+      "take": "say-up-eight-times",
+      "green": false,
+      "problems": [
+        "commands: got ['up', 'up', 'up', 'up', 'up', 'up'] want ['up', 'up', 'up', 'up', 'up', 'up', 'up', 'up']"
+      ],
+      "entries": [
+        {
+          "entry": "command up",
+          "got": "up",
+          "pass": true
+        },
+        {
+          "entry": "command up",
+          "got": "up",
+          "pass": true
+        },
+        {
+          "entry": "command up",
+          "got": "up",
+          "pass": true
+        },
+        {
+          "entry": "command up",
+          "got": "up",
+          "pass": true
+        },
+        {
+          "entry": "command up",
+          "got": "up",
+          "pass": true
+        },
+        {
+          "entry": "command up",
+          "got": "up",
+          "pass": true
+        },
+        {
+          "entry": "command up",
+          "got": null,
+          "pass": false
+        },
+        {
+          "entry": "command up",
+          "got": null,
+          "pass": false
+        }
+      ],
+      "segments": 2,
+      "speech_mode_skips": 0,
+      "refusals": 0,
+      "pastes": 0,
+      "defects": [],
+      "transcribed": [],
+      "timing": {
+        "deltas_s": [
+          0.97,
+          1.0
+        ],
+        "max_abs": 1.0
+      }
+    },
+    {
+      "take": "read-all-76-commands-once",
+      "green": true,
+      "problems": [],
+      "entries": [
+        {
+          "entry": "command page down",
+          "got": "page down",
+          "pass": true
+        },
+        {
+          "entry": "command page up",
+          "got": "page up",
+          "pass": true
+        },
+        {
+          "entry": "command enter",
+          "got": "enter",
+          "pass": true
+        },
+        {
+          "entry": "command left",
+          "got": "left",
+          "pass": true
+        },
+        {
+          "entry": "command right",
+          "got": "right",
+          "pass": true
+        },
+        {
+          "entry": "command up",
+          "got": "up",
+          "pass": true
+        },
+        {
+          "entry": "command down",
+          "got": "down",
+          "pass": true
+        },
+        {
+          "entry": "command back",
+          "got": "back",
+          "pass": true
+        },
+        {
+          "entry": "command forward",
+          "got": "forward",
+          "pass": true
+        },
+        {
+          "entry": "command escape",
+          "got": "escape",
+          "pass": true
+        },
+        {
+          "entry": "command home",
+          "got": "home",
+          "pass": true
+        },
+        {
+          "entry": "command end",
+          "got": "end",
+          "pass": true
+        },
+        {
+          "entry": "command reload",
+          "got": "reload",
+          "pass": true
+        },
+        {
+          "entry": "command play",
+          "got": "play",
+          "pass": true
+        },
+        {
+          "entry": "command space",
+          "got": "space",
+          "pass": true
+        },
+        {
+          "entry": "command show overview",
+          "got": "show overview",
+          "pass": true
+        },
+        {
+          "entry": "command open console",
+          "got": "open console",
+          "pass": true
+        },
+        {
+          "entry": "command switch window",
+          "got": "switch window",
+          "pass": true
+        },
+        {
+          "entry": "command desktop one",
+          "got": "desktop one",
+          "pass": true
+        },
+        {
+          "entry": "command desktop two",
+          "got": "desktop two",
+          "pass": true
+        },
+        {
+          "entry": "command desktop three",
+          "got": "desktop three",
+          "pass": true
+        },
+        {
+          "entry": "command desktop four",
+          "got": "desktop four",
+          "pass": true
+        },
+        {
+          "entry": "command desktop five",
+          "got": "desktop five",
+          "pass": true
+        },
+        {
+          "entry": "command desktop six",
+          "got": "desktop six",
+          "pass": true
+        },
+        {
+          "entry": "command desktop seven",
+          "got": "desktop seven",
+          "pass": true
+        },
+        {
+          "entry": "command desktop eight",
+          "got": "desktop eight",
+          "pass": true
+        },
+        {
+          "entry": "command desktop nine",
+          "got": "desktop nine",
+          "pass": true
+        },
+        {
+          "entry": "command desktop ten",
+          "got": "desktop ten",
+          "pass": true
+        },
+        {
+          "entry": "command next desktop",
+          "got": "next desktop",
+          "pass": true
+        },
+        {
+          "entry": "command previous desktop",
+          "got": "previous desktop",
+          "pass": true
+        },
+        {
+          "entry": "command move window to desktop one",
+          "got": "move window to desktop one",
+          "pass": true
+        },
+        {
+          "entry": "command window to next screen",
+          "got": "window to next screen",
+          "pass": true
+        },
+        {
+          "entry": "command window to previous screen",
+          "got": "window to previous screen",
+          "pass": true
+        },
+        {
+          "entry": "command snap left",
+          "got": "snap left",
+          "pass": true
+        },
+        {
+          "entry": "command snap right",
+          "got": "snap right",
+          "pass": true
+        },
+        {
+          "entry": "command snap top",
+          "got": "snap top",
+          "pass": true
+        },
+        {
+          "entry": "command snap bottom",
+          "got": "snap bottom",
+          "pass": true
+        },
+        {
+          "entry": "command snap top left",
+          "got": "snap top left",
+          "pass": true
+        },
+        {
+          "entry": "command snap top right",
+          "got": "snap top right",
+          "pass": true
+        },
+        {
+          "entry": "command snap bottom left",
+          "got": "snap bottom left",
+          "pass": true
+        },
+        {
+          "entry": "command snap bottom right",
+          "got": "snap bottom right",
+          "pass": true
+        },
+        {
+          "entry": "command maximize",
+          "got": "maximize",
+          "pass": true
+        },
+        {
+          "entry": "command restore",
+          "got": "restore",
+          "pass": true
+        },
+        {
+          "entry": "command minimize",
+          "got": "minimize",
+          "pass": true
+        },
+        {
+          "entry": "command close window",
+          "got": "close window",
+          "pass": true
+        },
+        {
+          "entry": "command quit",
+          "got": "quit",
+          "pass": true
+        },
+        {
+          "entry": "command snap left third",
+          "got": "snap left third",
+          "pass": true
+        },
+        {
+          "entry": "command snap left two thirds",
+          "got": "snap left two thirds",
+          "pass": true
+        },
+        {
+          "entry": "command snap right",
+          "got": "snap right",
+          "pass": true
+        },
+        {
+          "entry": "command snap right two thirds",
+          "got": "snap right two thirds",
+          "pass": true
+        },
+        {
+          "entry": "command snap top third",
+          "got": "snap top third",
+          "pass": true
+        },
+        {
+          "entry": "command snap top two thirds",
+          "got": "snap top two thirds",
+          "pass": true
+        },
+        {
+          "entry": "command snap bottom third",
+          "got": "snap bottom third",
+          "pass": true
+        },
+        {
+          "entry": "command snap bottom two thirds",
+          "got": "snap bottom two thirds",
+          "pass": true
+        },
+        {
+          "entry": "command center",
+          "got": "center",
+          "pass": true
+        },
+        {
+          "entry": "command mute",
+          "got": "mute",
+          "pass": true
+        },
+        {
+          "entry": "command volume up",
+          "got": "volume up",
+          "pass": true
+        },
+        {
+          "entry": "command volume down",
+          "got": "volume down",
+          "pass": true
+        },
+        {
+          "entry": "command save",
+          "got": "save",
+          "pass": true
+        },
+        {
+          "entry": "command find",
+          "got": "find",
+          "pass": true
+        },
+        {
+          "entry": "command new tab",
+          "got": "new tab",
+          "pass": true
+        },
+        {
+          "entry": "command next tab",
+          "got": "next tab",
+          "pass": true
+        },
+        {
+          "entry": "command previous tab",
+          "got": "previous tab",
+          "pass": true
+        },
+        {
+          "entry": "command tab right",
+          "got": "tab right",
+          "pass": true
+        },
+        {
+          "entry": "command tab left",
+          "got": "tab left",
+          "pass": true
+        },
+        {
+          "entry": "command close tab",
+          "got": "close tab",
+          "pass": true
+        },
+        {
+          "entry": "command lock",
+          "got": "lock",
+          "pass": true
+        },
+        {
+          "entry": "command click",
+          "got": "click",
+          "pass": true
+        },
+        {
+          "entry": "command focus on",
+          "got": "focus on",
+          "pass": true
+        },
+        {
+          "entry": "command what can I click",
+          "got": "what can I click",
+          "pass": true
+        },
+        {
+          "entry": "command show numbers",
+          "got": "show numbers",
+          "pass": true
+        },
+        {
+          "entry": "command show names",
+          "got": "show names",
+          "pass": true
+        },
+        {
+          "entry": "command hide numbers",
+          "got": "hide numbers",
+          "pass": true
+        },
+        {
+          "entry": "command command mode",
+          "got": "command mode",
+          "pass": true
+        },
+        {
+          "entry": "command default mode",
+          "got": "default mode",
+          "pass": true
+        },
+        {
+          "entry": "command dictation mode",
+          "got": "dictation mode",
+          "pass": true
+        }
+      ],
+      "segments": 77,
+      "speech_mode_skips": 0,
+      "refusals": 0,
+      "pastes": 1,
+      "defects": [
+        "snap right third"
+      ],
+      "transcribed": [
+        "Third"
+      ],
+      "timing": {
+        "deltas_s": [
+          0.97,
+          0.53,
+          0.66,
+          0.72,
+          0.59,
+          0.91,
+          0.85,
+          0.88,
+          0.72,
+          0.53,
+          -2.25,
+          -5.37,
+          -5.98,
+          -6.26,
+          -6.9,
+          -6.9,
+          -12.02,
+          -11.74,
+          -12.63,
+          -12.66,
+          -13.62,
+          -13.69,
+          -14.62,
+          -16.31,
+          -16.5,
+          -17.11,
+          -23.77,
+          -59.42,
+          -113.53,
+          -113.62,
+          -115.42,
+          -120.22,
+          -120.41,
+          -119.42,
+          -121.27,
+          -121.66,
+          -122.23,
+          -121.94,
+          -121.4,
+          -120.06
+        ],
+        "max_abs": 122.23
+      }
+    },
+    {
+      "take": "say-command-mode-eight-times",
+      "green": true,
+      "problems": [],
+      "entries": [
+        {
+          "entry": "command command mode",
+          "got": "command mode",
+          "pass": true
+        },
+        {
+          "entry": "command command mode",
+          "got": "command mode",
+          "pass": true
+        },
+        {
+          "entry": "command command mode",
+          "got": "command mode",
+          "pass": true
+        },
+        {
+          "entry": "command command mode",
+          "got": "command mode",
+          "pass": true
+        },
+        {
+          "entry": "command command mode",
+          "got": "command mode",
+          "pass": true
+        },
+        {
+          "entry": "command command mode",
+          "got": "command mode",
+          "pass": true
+        },
+        {
+          "entry": "command command mode",
+          "got": "command mode",
+          "pass": true
+        },
+        {
+          "entry": "command command mode",
+          "got": "command mode",
+          "pass": true
+        }
+      ],
+      "segments": 6,
+      "speech_mode_skips": 0,
+      "refusals": 0,
+      "pastes": 0,
+      "defects": [],
+      "transcribed": [],
+      "timing": {
+        "deltas_s": [
+          0.97,
+          0.98,
+          0.97,
+          0.97,
+          0.97,
+          6.63
+        ],
+        "max_abs": 6.63
+      }
+    }
+  ]
+}

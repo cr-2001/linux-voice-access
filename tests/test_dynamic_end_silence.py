@@ -153,11 +153,11 @@ def real_stack() -> bool:
         import sherpa_onnx  # noqa: F401
     except ImportError:
         print("SKIP real-sherpa checks: sherpa_onnx not importable here "
-              "(re-run bench/setup_env.sh)")
+              "(re-run scripts/setup_env.sh)")
         return False
     if not (resolve_offload() / "models/silero_vad.onnx").is_file():
         print("SKIP real-sherpa checks: silero model missing under "
-              f"{resolve_offload()} — run bench/fetch_models.sh")
+              f"{resolve_offload()} — run scripts/fetch_models.sh")
         return False
     return True
 

@@ -397,6 +397,55 @@ def gen_legacy_sidecars() -> int:
     return n
 
 
+def gen_manifest() -> int:
+    """tests/audio/recordings/manifest.jsonl — the single index over every
+    tracked clip: one JSON line per clip (repo-relative wav path, paired
+    sidecar, lane, expectation). The lane says WHO scores it: gate = one
+    production command-gate decode must fire the expected phrase
+    (align.py --manifest); none = the gate must stay off on this clip
+    (dictation text, traps, silence); timing = onset ground-truth clip,
+    complete sidecar times required (align.py --manifest verifies);
+    take = an owner recording session scored by run.py, its wav untracked
+    by the size rule (recordings/README.md)."""
+    rows = []
+    for side in sorted(AUDIO.glob("**/*.expected.toml")):
+        doc = read_sidecar(side)
+        entries = doc["expected"]
+        wav = side.parent / doc["audio"]
+        row_gap = None
+        cmds = [e for e in entries
+                if str(e.get("result", "")).startswith("command")]
+        rel_wav = wav.relative_to(AUDIO).as_posix()
+        if any(e.get("start_s") is not None for e in entries):
+            lane, expect = "timing", None
+        elif "page-down-missed/" in rel_wav or "short-word" in doc["tags"]:
+            # missed-utterance windows and short-word clips are scored on
+            # the rescue seam (EnergyRescuer -> gate), not the raw gate
+            lane, expect = "rescue", (cmds[0]["result"] if cmds else None)
+            if "page-down-missed/" in rel_wav:
+                row_gap = ("rescue candidate opens but decodes empty on "
+                           "the current build (missed-window family, see "
+                           "manifest_missed.json and VS-100)")
+        elif cmds:
+            lane, expect = "gate", cmds[0]["result"]
+        else:
+            lane, expect = "none", None
+        rows.append({"path": wav.relative_to(REPO).as_posix(),
+                     "expected": side.relative_to(REPO).as_posix(),
+                     "lane": lane, "expect": expect,
+                     **({"known_gap": row_gap} if row_gap else {})})
+    for side in sorted(EXPECTED.glob("*.toml")):
+        doc = read_sidecar(side)
+        wav = RECORDINGS / "wavs" / doc["audio"]
+        rows.append({"path": wav.relative_to(REPO).as_posix(),
+                     "expected": side.relative_to(REPO).as_posix(),
+                     "lane": "take", "expect": None})
+    out = RECORDINGS / "manifest.jsonl"
+    out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n"
+                           for r in rows))
+    return len(rows)
+
+
 def main() -> int:
     SHEETS.mkdir(parents=True, exist_ok=True)
     for old in SHEETS.glob("*.md"):
@@ -410,15 +459,16 @@ def main() -> int:
     for old in (*AUDIO.glob("*.expected.json"), *AUDIO.glob("*/*.expected.json"),
                 *AUDIO.glob("*/*/*.expected.json")):  # pre-TOML legacy sidecars
         old.unlink()
-    for old in (RECORDINGS / "manifest.draft.jsonl", RECORDINGS / "manifest.jsonl"):
-        if old.is_file():
-            old.unlink()
+    draft = RECORDINGS / "manifest.draft.jsonl"  # pre-sidecar-era relic
+    if draft.is_file():
+        draft.unlink()
     sheets, gen_n = gen_generated()
     for name, lines in sheets:
         (SHEETS / f"{name}.md").write_text("\n".join(lines) + "\n")
     legacy_n = gen_legacy_sidecars()
+    manifest_n = gen_manifest()
     print(f"recordings to make: {gen_n} (one per sheet)  "
-          f"clips already present: {legacy_n}")
+          f"clips already present: {legacy_n}  manifest rows: {manifest_n}")
     return 0
 
 

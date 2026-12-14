@@ -67,11 +67,15 @@ def production_stream(wav: Path) -> tuple[bytearray, list]:
                     end_silence_long_s=long_s,
                     long_after_s=after,
                     preroll_s=ptt_preroll_s())
-    st = DenoiseStage()
+    st = None
+    from voicectl.daemon import denoise_config
+    if denoise_config(None)[0]:  # mirror the daemon: stage only if [denoise].enabled
+        st = DenoiseStage()
     clean = bytearray()
     bounds: list = []
     for i in range(0, len(pcm), FRAME * 2):
-        cleaned = st.feed(np.frombuffer(pcm[i:i + FRAME * 2], dtype=np.int16))
+        frame = np.frombuffer(pcm[i:i + FRAME * 2], dtype=np.int16)
+        cleaned = st.feed(frame) if st is not None else frame
         chunk = np.asarray(cleaned, dtype=np.int16).astype("<i2").tobytes()
         clean.extend(chunk)
         vad.feed(chunk)
@@ -147,11 +151,118 @@ def find_wav(sidecar: Path, audio_name: str) -> Path:
     raise SystemExit(f"no wav found for {audio_name} (checked wavs/ beside {sidecar})")
 
 
+def rescue_fired(gate, wav: Path):
+    """The RESCUE lane seam, identical to tests/test_rescue.py: the clip
+    framed in silence frames through EnergyRescuer, each candidate decoded
+    and matched by the same production gate - the path quiet short words
+    survive on (HS-76.18)."""
+    import wave
+    from voicectl.rescue import FRAME_SAMPLES, EnergyRescuer
+    with wave.open(str(wav), "rb") as fh:
+        data = fh.readframes(fh.getnframes())
+    n = FRAME_SAMPLES * 2
+    r = EnergyRescuer()
+    fired = None
+    frames = ([bytes(n)] * 16
+              + [data[i:i + n] for i in range(0, len(data), n)]
+              + [bytes(n)] * 4)
+    for f in frames:
+        c = r.feed(f)
+        if c is not None:
+            m = gate.match(gate.text(c.samples))  # candidates carry floats
+            if m and fired is None:
+                fired = m
+    return fired
+
+
+def score_manifest(manifest: Path) -> int:
+    """VS-98: score every clip the manifest names, from tracked audio only.
+    gate rows must fire their phrase on ONE production command-gate decode
+    (the live map, live match rule), none rows must stay off, timing rows
+    must carry complete onset/offset fields, take rows report the
+    untracked recording's presence and sha drift. Exit 1 on any failure;
+    gate/none rows SKIP (not fail) when no gate can be built here."""
+    import json
+    from voicectl import daemon
+    from voicectl.grammar import load_map
+    from voicectl.stt.engines import load_profile, pcm_float
+    rows = [json.loads(l) for l in manifest.read_text().splitlines() if l]
+    gate = (daemon.make_command_gate(
+                load_profile(),
+                load_map(daemon.exec_command_map_path(None)))
+            if any(r["lane"] in ("gate", "none", "rescue") for r in rows)
+            else None)
+    if gate is None and any(r["lane"] in ("gate", "none", "rescue")
+                            for r in rows):
+        print("[manifest] SKIP gate/none/rescue rows: no command gate here "
+              "(missing map or vosk model)")
+    fails = skipped = 0
+    for r in rows:
+        side = read_sidecar(REPO / r["expected"])
+        wav = REPO / r["path"]
+        if r["lane"] in ("gate", "none", "rescue"):
+            if gate is None:
+                skipped += 1
+                continue
+            want = None if r["lane"] == "none" \
+                else str(r["expect"]).removeprefix("command ")
+            if r["lane"] == "rescue":
+                fired = rescue_fired(gate, wav)
+            else:
+                clean, _ = production_stream(wav)
+                text = gate.text(pcm_float(bytes(clean)))
+                fired = text if text in gate.phrases else None
+            ok = fired == want
+            gap = r.get("known_gap")
+            if gap and not ok:
+                ok = True
+                label = (f"{r['path']}: KNOWN GAP - {gap} "
+                         f"(stays off)")
+            elif gap and ok:
+                label = (f"{r['path']}: fired {fired!r} - known gap now "
+                         "PASSES, drop the marker")
+            elif fired:
+                label = f"{r['path']}: fired {fired!r}"
+            else:
+                label = f"{r['path']}: stays off"
+        elif r["lane"] == "timing":
+            missing = [i + 1 for i, e in enumerate(side["expected"])
+                       if e.get("start_s") is None or e.get("end_s") is None]
+            ok = not missing
+            label = (f"{r['path']}: timings complete" if ok else
+                     f"{r['path']}: entries without timings {missing}")
+        else:  # take: wav lives outside git (size rule); report presence
+            want_sha = side.get("sha256")
+            if not wav.is_file():
+                ok = True
+                label = f"{r['path']}: wav absent (untracked take)"
+            elif want_sha and (got := hashlib.sha256(wav.read_bytes())
+                               .hexdigest()) != want_sha:
+                ok, label = False, f"{r['path']}: sha drift {got[:12]} != {str(want_sha)[:12]}"
+            else:
+                ok, label = True, f"{r['path']}: wav present, sha ok"
+        print(f"{'PASS' if ok else 'FAIL'}: {label}")
+        if not ok:
+            fails += 1
+    print(f"[manifest] {len(rows)} rows, {len(rows) - fails - skipped} pass, "
+          f"{fails} fail, {skipped} skip")
+    return 1 if fails else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="Fill start_s/end_s and sha256 in a paired expectation file.")
-    ap.add_argument("sidecar", type=Path, help="paired expectation .toml to fill")
+        description="Fill start_s/end_s and sha256 in a paired expectation "
+                    "file, or score the whole tracked-clip manifest.")
+    ap.add_argument("sidecar", type=Path, nargs="?",
+                    help="paired expectation .toml to fill")
+    ap.add_argument("--manifest", type=Path,
+                    help="score every row of tests/audio/recordings/"
+                         "manifest.jsonl instead of filling one file")
     args = ap.parse_args()
+    if args.manifest is not None:
+        return score_manifest(args.manifest)
+    if args.sidecar is None:
+        ap.error("give a sidecar to fill or --manifest to score")
 
     doc = read_sidecar(args.sidecar)
     wav = find_wav(args.sidecar, doc["audio"])

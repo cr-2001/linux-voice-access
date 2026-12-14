@@ -6,9 +6,9 @@ Run:  <venv>/bin/python tests/test_model_sums.py   (plain script, no framework,
 matching tests/test_grammar.py; deterministic — fake files, fake sums, no
 network, no model is ever downloaded)
 
-bench/fetch_models.sh downloads to a `.part` file and publishes with a rename,
+scripts/fetch_models.sh downloads to a `.part` file and publishes with a rename,
 so the only thing between a truncated or substituted artifact and the daemon is
-bench/model_sums.py. Everything below runs against that real module: the library
+scripts/model_sums.py. Everything below runs against that real module: the library
 functions the fetcher's checks are built from, and the exit codes the fetcher
 branches on.
 
@@ -23,7 +23,7 @@ Proven:
      `.part` staging name resolves to the pin line of the published name,
   3. streaming: a file larger than the 1 MiB chunk digests exactly as hashlib
      over the whole bytes, so a chunk boundary never drops or repeats data,
-  4. the CLI exit codes bench/fetch_models.sh branches on: 0 verified, 1
+  4. the CLI exit codes scripts/fetch_models.sh branches on: 0 verified, 1
      mismatch (fatal), 3 unpinned (named gap), 2 broken check (unreadable or
      malformed pin file, unreadable target) — one line per outcome,
   5. the shipped models/SHA256SUMS parses clean, pins only staged download
@@ -37,14 +37,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import model_sums  # noqa: E402 - bench module, not a package
 
 REPO = Path(__file__).resolve().parents[1]
-CHECKER = REPO / "bench" / "model_sums.py"
+CHECKER = REPO / "scripts" / "model_sums.py"
 SHIPPED_SUMS = REPO / "models" / "SHA256SUMS"
-STAGED = {  # the download basenames bench/fetch_models.sh publishes
+STAGED = {  # the download basenames scripts/fetch_models.sh publishes
     "silero_vad.onnx",
     "vosk-model-small-en-us-0.15.zip",
     "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2",
@@ -88,7 +88,7 @@ def digest_of(payload: bytes) -> str:
 
 
 def run_checker(sums: Path, *targets: Path) -> tuple[int, str]:
-    """The real CLI, as bench/fetch_models.sh calls it; combined output."""
+    """The real CLI, as scripts/fetch_models.sh calls it; combined output."""
     proc = subprocess.run([sys.executable, str(CHECKER), str(sums),
                            *(str(t) for t in targets)],
                           capture_output=True, text=True)
@@ -253,7 +253,7 @@ def t_shipped_sums():
           not any(word in name for name in pins
                   for word in ("whisper", "turbo", "moonshine")))
     check("the pin file names the blessing command",
-          "VOICECTL_BLESS_SUMS=1 ./bench/fetch_models.sh" in text)
+          "VOICECTL_BLESS_SUMS=1 ./scripts/fetch_models.sh" in text)
     check("silero_vad.onnx is pinned", "silero_vad.onnx" in pins)
 
 

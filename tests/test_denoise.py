@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """tests/test_denoise.py — the production cleanup stage (denoise.py):
 streaming invariants plus the measured promises, on seeded synthetic audio
-only — no fixtures, no models, no bench/ or debug-captures/ dependency.
+only — no fixtures, no models, no debug-captures/ dependency.
 
 Run:  <venv>/bin/python tests/test_denoise.py   (plain script, no framework,
 the test_gate/test_live convention)
