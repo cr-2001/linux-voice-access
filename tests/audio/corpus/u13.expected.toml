@@ -1,0 +1,10 @@
+audio = "u13.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "7430f2e9f9212a260e97d48196f5c020f289093000d14aeda60cb601ad37abd1"
+script = []
+
+[[expected]]
+text = "The llama-server process seeps OOMing, check cgroups and systemd journal for kills."
+result = "text"

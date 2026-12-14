@@ -1,9 +1,0 @@
-{
- "audio": "silence-01.wav",
- "expected": [],
- "script_ref": "legacy",
- "sha256": "06617ae913bb367799e846152e59fdbf39357afc95ecfdd35ddf23c67777e59e",
- "tags": [
-  "no-speech"
- ]
-}

@@ -1,0 +1,10 @@
+audio = "pmd_984544.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["command", "quiet", "extracted"]
+script_ref = "legacy"
+sha256 = "d09577481540a3727c411ae01603622e62aa8e66005a5df4633763cec7dd1532"
+script = []
+
+[[expected]]
+text = "page down"
+result = "command page down"

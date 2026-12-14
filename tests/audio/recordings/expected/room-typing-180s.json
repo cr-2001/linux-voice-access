@@ -1,9 +1,0 @@
-{
- "audio": "room-typing-180s.wav",
- "expected": [],
- "script_ref": "room-typing-180s",
- "sha256": null,
- "tags": [
-  "no-speech"
- ]
-}

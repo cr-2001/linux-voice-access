@@ -1,0 +1,10 @@
+audio = "u01.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "9ad576279f7467fc1cb0ce5f5f4228e4b9d096d88b6fcfc8787bf9519ac76227"
+script = []
+
+[[expected]]
+text = "Quick note for later: the kitchen shelf needs a label and the invoice is due Friday."
+result = "text"

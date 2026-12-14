@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # tests/bench/record.sh — record one sheet as one continuous take.
 #
-#   tests/bench/record.sh main-down        # or any sheet name without .md
-#   tests/bench/record.sh main-down --redo # overwrite an existing take
+#   tests/bench/record.sh say-down-eight-times   # or any sheet name without .md
+#   tests/bench/record.sh say-down-eight-times --redo   # overwrite an existing take
 #
 # Prints the sheet you read from, starts the microphone on Enter, stops on
 # the next Enter. Saves 16 kHz mono to tests/audio/recordings/wavs/<name>.wav

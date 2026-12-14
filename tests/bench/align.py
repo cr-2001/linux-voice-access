@@ -2,7 +2,7 @@
 """Fill start_s/end_s (and sha256) in a paired expectation file from the
 recording's actual audio, using vosk word timestamps.
 
-    align.py tests/audio/recordings/expected/main-down.json
+    align.py tests/audio/recordings/expected/say-down-eight-times.toml
 
 The expectations decide WHICH words must appear and in what order; this
 script only measures WHEN each happened. An entry gets times only when all
@@ -29,7 +29,9 @@ os.environ.setdefault("OMP_NUM_THREADS", "4")  # AGENTS.md host rule: stay off t
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from sidecar import read_sidecar, write_sidecar  # noqa: E402
 from voicectl.grammar import normalize          # noqa: E402
 from voicectl.stt.engines import resolve_offload  # noqa: E402
 
@@ -104,7 +106,7 @@ def main() -> int:
     ap.add_argument("sidecar", type=Path, help="paired expectation .json to fill")
     args = ap.parse_args()
 
-    doc = json.loads(args.sidecar.read_text())
+    doc = read_sidecar(args.sidecar)
     wav = find_wav(args.sidecar, doc["audio"])
     doc["sha256"] = hashlib.sha256(wav.read_bytes()).hexdigest()
 
@@ -115,7 +117,7 @@ def main() -> int:
     for i, start, end in matched:
         doc["expected"][i]["start_s"] = round(start, 3)
         doc["expected"][i]["end_s"] = round(end, 3)
-    args.sidecar.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
+    write_sidecar(args.sidecar, doc)
 
     print(f"{wav.name}: {len(words)} words heard, "
           f"{len(matched)}/{len(doc['expected'])} entries timed")

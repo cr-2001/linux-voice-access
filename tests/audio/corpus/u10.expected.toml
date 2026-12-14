@@ -1,0 +1,10 @@
+audio = "u10.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "98dae7f3fb21f33ccc3e5b5a995fdc5a6dcd431c2ff0be36a1647a64832d5ebc"
+script = []
+
+[[expected]]
+text = "Recipe tweet: roast the cauliflower at 220 with olive oil, finish with tahini and lemon."
+result = "text"

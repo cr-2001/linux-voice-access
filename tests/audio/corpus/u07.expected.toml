@@ -1,0 +1,10 @@
+audio = "u07.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "d55b7702598bb9d1b32622addc8fcd6cf2d83ee21f4120861e4a45561a680912"
+script = []
+
+[[expected]]
+text = "The story about the lighthouse keeper who collected storm glasses from every port."
+result = "text"

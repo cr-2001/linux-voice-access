@@ -12,7 +12,7 @@ words and routing only until align.py fills the times in.
 
 Outputs, all deterministic from the inputs (grammar bytes seed the shuffle):
   recordings/sheets/*.md       printable recording scripts for the owner
-  recordings/expected/<id>.json  sidecars for the owner's future takes
+  recordings/expected/<id>.toml  sidecars for the owner's future takes
   sidecars beside every tracked legacy clip in tests/audio/
 
 Run:  <venv>/bin/python tests/bench/make_scripts.py   (stdlib only)
@@ -22,10 +22,13 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sys
 import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from sidecar import write_sidecar as write_toml  # noqa: E402
 AUDIO = REPO / "tests" / "audio"
 RECORDINGS = AUDIO / "recordings"
 SHEETS = RECORDINGS / "sheets"
@@ -39,36 +42,61 @@ GAPS_MS = (200, 400, 800)
 MAX_TRAPS = 5
 PAIRS = [("up", "down"), ("left", "right"),
          ("page up", "page down"), ("volume up", "volume down")]
-AMBIENT = [("quiet-room-300s", 300, "sit normally silent; leave the room if you must"),
-           ("typing-180s", 180, "type at your desk as you normally work"),
-           ("tv-fan-180s", 180, "tv or fan noise at comfortable room volume")]
+AMBIENT = [("record-300s-silence-in-quiet-room", 300,
+            "sit normally silent; leave the room if you must"),
+           ("record-180s-normal-keyboard-typing", 180,
+            "type at your desk as you normally work"),
+           ("record-180s-tv-or-fan-noise", 180,
+            "tv or fan noise at comfortable room volume")]
 
 
 def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
 
 
+def dash(text: str) -> str:
+    """File-name form of a phrase: lower, hyphen-separated (owner naming
+    rule 2026-12-14: file names must read as descriptions)."""
+    return slug(text).replace("_", "-")
+
+
 def norm(text: str) -> list[str]:
     return re.sub(r"[^a-z0-9 ]+", "", text.lower()).split()
 
 
-def entry(text: str | None, result: str,
-          start: float | None = None, end: float | None = None) -> dict:
-    """One expected utterance. result: 'command <phrase>', 'text', or 'none'."""
-    return {"text": text, "result": result, "start_s": start, "end_s": end}
+def entry(text: str | None, result: str, start: float | None = None,
+          end: float | None = None, how: str | None = None) -> dict:
+    """One expected utterance. result: 'command <phrase>', 'text', or 'none'.
+    how = what the sheet asked for on this utterance (level, gap size); it
+    lets a developer read one sidecar without opening the sheet."""
+    doc = {"text": text, "result": result, "start_s": start, "end_s": end}
+    if how:
+        doc["how"] = how
+    return doc
 
 
-def write_sidecar(path: Path, wav: Path, tags: list[str],
-                  script_ref: str, expected: list[dict]) -> None:
-    """One recording = one sidecar. Idempotent: same inputs, same bytes."""
-    doc = {"audio": wav.name,
-           "tags": tags,
-           "script_ref": script_ref,
-           "sha256": (hashlib.sha256(wav.read_bytes()).hexdigest()
-                      if wav.is_file() else None),
-           "expected": expected}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
+def write_sidecar(path: Path, wav: Path, tags: list[str], script_ref: str,
+                  expected: list[dict], description: str,
+                  script: list[str]) -> None:
+    """One recording = one paired TOML file, self-describing: `description`
+    states in one sentence what the take is, `script` carries the printed
+    prompt it was recorded from, so the pair (wav + toml) is readable without
+    any other file. Idempotent: same inputs, same bytes."""
+    write_toml(path, {"audio": wav.name,
+                      "description": description,
+                      "script": script,
+                      "tags": tags,
+                      "script_ref": script_ref,
+                      "sha256": (hashlib.sha256(wav.read_bytes()).hexdigest()
+                                 if wav.is_file() else None),
+                      "expected": expected})
+
+
+def script_of(lines: list[str]) -> list[str]:
+    """The sheet's printed prompt (everything after the shared header),
+    embedded verbatim into the sidecar."""
+    return [ln for ln in lines[len(HEADER):]
+            if ln.strip() and not ln.lstrip().startswith("->")]
 
 
 def load_text_blocks(name: str) -> list[tuple[str, list[str], str]]:
@@ -113,12 +141,12 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
 
     sheets: list[tuple[str, list[str]]] = []
 
-    def cmd_entries(say: str, times: int) -> list[dict]:
-        return [entry(say, f"command {say}") for _ in range(times)]
+    def cmd_entries(say: str, times: int, how: str | None = None) -> list[dict]:
+        return [entry(say, f"command {say}", how=how) for _ in range(times)]
 
     # Read-through: every command once, in grammar order. One recording.
     for tk in range(1, TAKES_READTHROUGH + 1):
-        name = f"readthrough-take{tk}"
+        name = f"read-all-{len(phrases)}-commands-once"
         order = phrases[:]
         lines = HEADER + [f"# Read-through: all {len(order)} commands",
                           "",
@@ -129,16 +157,18 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
         for k, say in enumerate(order, 1):
             exp += cmd_entries(say, 1)
             lines.append(f"{k:2d}. {say}")
-        write_sidecar(EXPECTED / f"{name}.json",
-                      RECORDINGS / "wavs" / f"{name}.wav",
-                      ["command", "conversational"], name, exp)
         lines += ["", f"    -> save as {name}.wav"]
+        write_sidecar(EXPECTED / f"{name}.toml",
+                      RECORDINGS / "wavs" / f"{name}.wav",
+                      ["command", "conversational"], name, exp,
+                      f"Read all {len(order)} commands once each, ~2 s "
+                      "apart, exactly as printed.", script_of(lines))
         sheets.append((name, lines))
 
     # Deep sheets: one per main command; one recording works through the
     # delivery levels in order.
     for say in mains:
-        name = f"main-{slug(say)}"
+        name = f"say-{dash(say)}-eight-times"
         lines = HEADER + [f"# Repeats: `{say}`", "",
                           f"RECORD ONE CONTINUOUS WAV ({name}.wav), working",
                           "through the blocks in order.", ""]
@@ -147,24 +177,29 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
         # 8 utterances total per command (owner caps 2026-12-14): loud x5,
         # quiet x2, off-mic x1. Whisper and keypress blocks dropped by owner.
         blocks = [(f"Repeat {REPEATS_LOUD} times, ~1.5-2 s between (rough guide)",
-                   1, REPEATS_LOUD),
-                  ("Quiet level (half volume), say it 2 times", 1, 2),
-                  ("Arm's length off-mic, say it once", 1, 1)]
-        for instr, rounds, times in blocks:
+                   1, REPEATS_LOUD, "normal volume"),
+                  ("Quiet level (half volume), say it 2 times", 1, 2,
+                   "half volume"),
+                  ("Arm's length off-mic, say it once", 1, 1,
+                   "arm's length off-mic")]
+        for instr, rounds, times, how in blocks:
             for _ in range(rounds):
                 k += 1
-                exp += cmd_entries(say, times)
+                exp += cmd_entries(say, times, how)
                 lines.append(f"{k:2d}. {instr}")
-        write_sidecar(EXPECTED / f"{name}.json",
-                      RECORDINGS / "wavs" / f"{name}.wav",
-                      ["command", "main"], name, exp)
         lines.append("")
         lines.append(f"    -> save as {name}.wav")
+        write_sidecar(EXPECTED / f"{name}.toml",
+                      RECORDINGS / "wavs" / f"{name}.wav",
+                      ["command", "main"], name, exp,
+                      f"Say '{say}' 8 times: 5 at normal volume, 2 at half "
+                      "volume, 1 an arm's length from the mic.",
+                      script_of(lines))
         sheets.append((name, lines))
 
     # Dictation: all paragraphs in one recording; each paragraph must come
     # out as its own text segment and never fire anything.
-    name = "dictation-paragraphs"
+    name = "read-dictation-paragraphs"
     lines = HEADER + ["# Dictation paragraphs", "",
                       f"RECORD ONE CONTINUOUS WAV ({name}.wav). Read each",
                       "paragraph straight through; leave ~3 s between them;",
@@ -175,30 +210,36 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
         k += 1
         exp.append(entry(text, "text"))
         lines += [f"{k:2d}. {pid}:", "", f"    {text}", ""]
-    write_sidecar(EXPECTED / f"{name}.json", RECORDINGS / "wavs" / f"{name}.wav",
-                  ["dictation"], name, exp)
     lines += [f"    -> save as {name}.wav"]
+    write_sidecar(EXPECTED / f"{name}.toml", RECORDINGS / "wavs" / f"{name}.wav",
+                  ["dictation"], name, exp,
+                  f"Read {k} dictation paragraphs straight through; every "
+                  "paragraph must come out as text and never fire a command.",
+                  script_of(lines))
     sheets.append((name, lines))
 
     # Traps: a handful of sentences containing command words - text in, text
     # out, never a command. One recording, one entry per sentence.
-    name = "traps-must-not-fire"
+    sentences = [ln.strip() for ln in
+                 (RECORDINGS / "texts" / "must_not_fire.txt").read_text().splitlines()
+                 if ln.strip() and not ln.lstrip().startswith("#")][:MAX_TRAPS]
+    name = f"read-{len(sentences)}-trap-sentences-none-may-fire"
     lines = HEADER + ["# Trap sentences", "",
                       f"RECORD ONE CONTINUOUS WAV ({name}.wav).",
                       "Read naturally, ~2 s between sentences. None of these",
                       "may trigger an action.", ""]
     exp = []
     k = 0
-    sentences = [ln.strip() for ln in
-                 (RECORDINGS / "texts" / "must_not_fire.txt").read_text().splitlines()
-                 if ln.strip() and not ln.lstrip().startswith("#")][:MAX_TRAPS]
     for sent in sentences:
         k += 1
         exp.append(entry(sent, "text"))
         lines.append(f"{k:2d}. {sent}")
-    write_sidecar(EXPECTED / f"{name}.json", RECORDINGS / "wavs" / f"{name}.wav",
-                  ["dictation", "trap"], name, exp)
     lines += ["", f"    -> save as {name}.wav"]
+    write_sidecar(EXPECTED / f"{name}.toml", RECORDINGS / "wavs" / f"{name}.wav",
+                  ["dictation", "trap"], name, exp,
+                  f"Read {len(sentences)} sentences that contain command "
+                  "words; every one must stay text, none may fire.",
+                  script_of(lines))
     sheets.append((name, lines))
 
     # Pause marks: one recording. The predicted split points below are
@@ -206,7 +247,7 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
     # after the take and re-derives them from the measured gaps before
     # grading, so the expectations never depend on the spoken pause
     # matching the stated one.
-    name = "pause-marks"
+    name = "read-phrases-across-timed-pauses"
     lines = HEADER + ["# Pause marks", "",
                       f"RECORD ONE CONTINUOUS WAV ({name}.wav). At every '||'",
                       "marker stop speaking for the block's stated time -",
@@ -219,22 +260,27 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
         parts = [p.strip() for p in text.split("||")]
         cut = pause_ms >= 1500
         k += 1
+        how = f"~{pause_ms} ms pause at '||'"
         if cut:
-            exp += [entry(" ".join(parts[:1]), "text"),
-                    entry(" ".join(parts[1:]), "text")]
+            exp += [entry(" ".join(parts[:1]), "text", how=how),
+                    entry(" ".join(parts[1:]), "text", how=how)]
         else:
-            exp.append(entry(" ".join(parts), "text"))
+            exp.append(entry(" ".join(parts), "text", how=how))
         lines += [f"{k:2d}. pause {pause_ms} ms"
                   f"{'  (predicted to end the utterance)' if cut else ''}",
                   f"    {text}", ""]
-    write_sidecar(EXPECTED / f"{name}.json", RECORDINGS / "wavs" / f"{name}.wav",
-                  ["pause-behavior", "provisional-timing"], name, exp)
     lines += [f"    -> save as {name}.wav"]
+    write_sidecar(EXPECTED / f"{name}.toml", RECORDINGS / "wavs" / f"{name}.wav",
+                  ["pause-behavior", "provisional-timing"], name, exp,
+                  "Read phrases split by '||', holding each block's pause; a "
+                  "long pause must split the utterance in two, a short one "
+                  "must not. Split expectations are provisional until "
+                  "align.py measures the real pauses.", script_of(lines))
     sheets.append((name, lines))
 
     # Back-to-back pairs: one recording; each pair spoken once per gap
     # length. Two entries per pair, so a merged segment fails the count.
-    name = "back-to-back-pairs"
+    name = "say-command-pairs-across-tiny-gaps"
     lines = HEADER + ["# Back-to-back pairs", "",
                       f"RECORD ONE CONTINUOUS WAV ({name}.wav).",
                       "Speak each pair once at the stated gap (approximate -",
@@ -245,12 +291,16 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
     for gap in GAPS_MS:
         for first, second in PAIRS:
             k += 1
-            exp += cmd_entries(first, 1) + cmd_entries(second, 1)
+            how = f"~{gap} ms gap"
+            exp += (cmd_entries(first, 1, how) + cmd_entries(second, 1, how))
             lines.append(f"{k:2d}. gap ~{gap} ms: `{first}` ... `{second}`")
-    write_sidecar(EXPECTED / f"{name}.json",
-                  RECORDINGS / "wavs" / f"{name}.wav",
-                  ["gap-200-400-800ms", "command"], name, exp)
     lines += ["", f"    -> save as {name}.wav"]
+    write_sidecar(EXPECTED / f"{name}.toml",
+                  RECORDINGS / "wavs" / f"{name}.wav",
+                  ["gap-200-400-800ms", "command"], name, exp,
+                  "Speak 4 command pairs once each at ~200, ~400 and ~800 ms "
+                  "gaps; both commands of every pair must fire separately.",
+                  script_of(lines))
     sheets.append((name, lines))
 
     # Fast commands: the latency/segmentation benchmark (owner request
@@ -258,8 +308,8 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
     # natural - no spacing guidance at all. Expectations demand every
     # command fires; merges are the failure this file exists to measure
     # (VS-96 latency work). Red at first is the accepted starting state.
-    name = "fast-commands"
     fast8 = mains[:8]
+    name = f"say-{len(fast8)}-commands-as-fast-as-possible"
     lines = HEADER + ["# Fast commands", "",
                       f"RECORD ONE CONTINUOUS WAV ({name}.wav).",
                       "Say each command right after the previous one, in",
@@ -267,21 +317,25 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
                       "no counting - just read them like a fast list.", ""]
     exp = []
     for k, say in enumerate(fast8, 1):
-        exp += cmd_entries(say, 1)
+        exp += cmd_entries(say, 1, how="as fast as possible")
         lines.append(f"{k:2d}. {say}")
-    write_sidecar(EXPECTED / f"{name}.json", RECORDINGS / "wavs" / f"{name}.wav",
-                  ["command", "fast", "latency-baseline"], name, exp)
     lines += ["", f"    -> save as {name}.wav"]
+    write_sidecar(EXPECTED / f"{name}.toml", RECORDINGS / "wavs" / f"{name}.wav",
+                  ["command", "fast", "latency-baseline"], name, exp,
+                  "Eight commands back to back as fast as feels natural; "
+                  "every one must fire. Merges are the failure this file "
+                  "measures - the VS-96 latency baseline.", script_of(lines))
     sheets.append((name, lines))
 
     # Silence and room noise: three separate recordings, expected empty.
-    for aid, secs, instr in AMBIENT:
-        name = f"room-{aid}"
-        write_sidecar(EXPECTED / f"{name}.json",
-                      RECORDINGS / "wavs" / f"{name}.wav", ["no-speech"], name, [])
+    for name, secs, instr in AMBIENT:
         lines = HEADER + [f"# {name}", "", f"Record {secs} s: {instr}.",
                           "No speech at all; zero activations expected.", "",
                           f"    -> save as {name}.wav"]
+        write_sidecar(EXPECTED / f"{name}.toml",
+                      RECORDINGS / "wavs" / f"{name}.wav", ["no-speech"], name,
+                      [], f"Record {secs} s of {instr}; no speech at all, "
+                      "zero activations expected.", script_of(lines))
         sheets.append((name, lines))
 
     return sheets, len(sheets)
@@ -295,8 +349,11 @@ def gen_legacy_sidecars() -> int:
 
     def side(wav: Path, tags: list[str], expected: list[dict]) -> None:
         nonlocal n
-        write_sidecar(wav.with_suffix(".expected.json"), wav, tags,
-                      "legacy", expected)
+        write_sidecar(wav.parent / f"{wav.stem}.expected.toml", wav, tags,
+                      "legacy", expected,
+                      "Legacy tracked clip recorded before the sheet system; "
+                      "expectations come from the answer key recorded beside "
+                      "it (no spoken prompt sheet exists).", [])
         n += 1
 
     for w in sorted(CORPUS.glob("u*.wav")):
@@ -357,7 +414,10 @@ def main() -> int:
     SHEETS.mkdir(parents=True, exist_ok=True)
     for old in SHEETS.glob("*.md"):
         old.unlink()
-    for old in EXPECTED.glob("*.json"):
+    for old in (*EXPECTED.glob("*.json"), *EXPECTED.glob("*.toml")):
+        old.unlink()
+    for old in (*AUDIO.glob("*.expected.json"), *AUDIO.glob("*/*.expected.json"),
+                *AUDIO.glob("*/*/*.expected.json")):  # pre-TOML legacy sidecars
         old.unlink()
     for old in (RECORDINGS / "manifest.draft.jsonl", RECORDINGS / "manifest.jsonl"):
         if old.is_file():

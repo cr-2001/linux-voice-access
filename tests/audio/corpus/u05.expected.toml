@@ -1,0 +1,10 @@
+audio = "u05.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "88bbdd786f88f04dd5f8d8c30ccff3d708b54d81d84136a19f8f8ab733495376"
+script = []
+
+[[expected]]
+text = "Summarize yesterday's meeting: sprint review moved to Thursday, demo owner is Dana."
+result = "text"

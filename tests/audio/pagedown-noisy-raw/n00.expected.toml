@@ -1,0 +1,10 @@
+audio = "n00.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["command", "room-noise"]
+script_ref = "legacy"
+sha256 = "7ffb78ceb14d0f0dee6ac249b43064d3d6988158a7a051f8792fa89173af5b6a"
+script = []
+
+[[expected]]
+text = "page down"
+result = "command page down"

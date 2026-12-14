@@ -1,0 +1,10 @@
+audio = "gate_g5.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["command"]
+script_ref = "legacy"
+sha256 = "50aa94d2954a7dfd2a24221a5ee31626f1e31f4bf7db88ff9161c1fbcbce0823"
+script = []
+
+[[expected]]
+text = "page down"
+result = "command page down"

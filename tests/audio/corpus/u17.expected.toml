@@ -1,0 +1,10 @@
+audio = "u17.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "5394d2e2adbbb4c21fec084ab74c5f148cfd4e6020b8335bc0ca5e783005cfc9"
+script = []
+
+[[expected]]
+text = "Benchmark faster-whisper with the initial prompt set to our project glossary terms."
+result = "text"

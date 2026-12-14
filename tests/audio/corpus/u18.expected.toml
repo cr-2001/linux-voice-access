@@ -1,0 +1,10 @@
+audio = "u18.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "32ac8b02d7aeca3d36d1311dd43a1834b542a146e4bd7fe35cb1cd0dd3279f0a"
+script = []
+
+[[expected]]
+text = "The PipeWire wpctl command sets the default source for the conference microphone."
+result = "text"

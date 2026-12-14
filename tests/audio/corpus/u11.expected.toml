@@ -1,0 +1,10 @@
+audio = "u11.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "8ae19160ba0874f560a4e769e7d7fa4acbd9f748c467a81352a59829e1a3dd31"
+script = []
+
+[[expected]]
+text = "Start Redis and Postgres on separate ports and run the migration against the replica."
+result = "text"

@@ -1,0 +1,435 @@
+audio = "read-all-85-commands-once.wav"
+description = "Read all 85 commands once each, ~2 s apart, exactly as printed."
+tags = ["command", "conversational"]
+script_ref = "read-all-85-commands-once"
+script = '''
+# Read-through: all 85 commands
+RECORD ONE CONTINUOUS WAV for this sheet
+(read-all-85-commands-once.wav). One utterance per line, about two
+seconds apart. Say exactly the printed phrase.
+ 1. page down
+ 2. page up
+ 3. enter
+ 4. left
+ 5. right
+ 6. up
+ 7. down
+ 8. back
+ 9. forward
+10. escape
+11. home
+12. end
+13. reload
+14. play
+15. space
+16. show overview
+17. open console
+18. switch window
+19. desktop one
+20. desktop two
+21. desktop three
+22. desktop four
+23. desktop five
+24. desktop six
+25. desktop seven
+26. desktop eight
+27. desktop nine
+28. desktop ten
+29. next desktop
+30. previous desktop
+31. move window to desktop one
+32. move window to desktop two
+33. move window to desktop three
+34. move window to desktop four
+35. move window to desktop five
+36. move window to desktop six
+37. move window to desktop seven
+38. move window to desktop eight
+39. move window to desktop nine
+40. move window to desktop ten
+41. window to next screen
+42. window to previous screen
+43. snap left
+44. snap right
+45. snap top
+46. snap bottom
+47. snap top left
+48. snap top right
+49. snap bottom left
+50. snap bottom right
+51. maximize
+52. restore
+53. minimize
+54. close window
+55. quit
+56. snap left third
+57. snap left two thirds
+58. snap right third
+59. snap right two thirds
+60. snap top third
+61. snap top two thirds
+62. snap bottom third
+63. snap bottom two thirds
+64. center
+65. mute
+66. volume up
+67. volume down
+68. save
+69. find
+70. new tab
+71. next tab
+72. previous tab
+73. tab right
+74. tab left
+75. close tab
+76. lock
+77. click
+78. focus on
+79. what can I click
+80. show numbers
+81. show names
+82. hide numbers
+83. command mode
+84. default mode
+85. dictation mode
+'''
+
+[[expected]]
+text = "page down"
+result = "command page down"
+
+[[expected]]
+text = "page up"
+result = "command page up"
+
+[[expected]]
+text = "enter"
+result = "command enter"
+
+[[expected]]
+text = "left"
+result = "command left"
+
+[[expected]]
+text = "right"
+result = "command right"
+
+[[expected]]
+text = "up"
+result = "command up"
+
+[[expected]]
+text = "down"
+result = "command down"
+
+[[expected]]
+text = "back"
+result = "command back"
+
+[[expected]]
+text = "forward"
+result = "command forward"
+
+[[expected]]
+text = "escape"
+result = "command escape"
+
+[[expected]]
+text = "home"
+result = "command home"
+
+[[expected]]
+text = "end"
+result = "command end"
+
+[[expected]]
+text = "reload"
+result = "command reload"
+
+[[expected]]
+text = "play"
+result = "command play"
+
+[[expected]]
+text = "space"
+result = "command space"
+
+[[expected]]
+text = "show overview"
+result = "command show overview"
+
+[[expected]]
+text = "open console"
+result = "command open console"
+
+[[expected]]
+text = "switch window"
+result = "command switch window"
+
+[[expected]]
+text = "desktop one"
+result = "command desktop one"
+
+[[expected]]
+text = "desktop two"
+result = "command desktop two"
+
+[[expected]]
+text = "desktop three"
+result = "command desktop three"
+
+[[expected]]
+text = "desktop four"
+result = "command desktop four"
+
+[[expected]]
+text = "desktop five"
+result = "command desktop five"
+
+[[expected]]
+text = "desktop six"
+result = "command desktop six"
+
+[[expected]]
+text = "desktop seven"
+result = "command desktop seven"
+
+[[expected]]
+text = "desktop eight"
+result = "command desktop eight"
+
+[[expected]]
+text = "desktop nine"
+result = "command desktop nine"
+
+[[expected]]
+text = "desktop ten"
+result = "command desktop ten"
+
+[[expected]]
+text = "next desktop"
+result = "command next desktop"
+
+[[expected]]
+text = "previous desktop"
+result = "command previous desktop"
+
+[[expected]]
+text = "move window to desktop one"
+result = "command move window to desktop one"
+
+[[expected]]
+text = "move window to desktop two"
+result = "command move window to desktop two"
+
+[[expected]]
+text = "move window to desktop three"
+result = "command move window to desktop three"
+
+[[expected]]
+text = "move window to desktop four"
+result = "command move window to desktop four"
+
+[[expected]]
+text = "move window to desktop five"
+result = "command move window to desktop five"
+
+[[expected]]
+text = "move window to desktop six"
+result = "command move window to desktop six"
+
+[[expected]]
+text = "move window to desktop seven"
+result = "command move window to desktop seven"
+
+[[expected]]
+text = "move window to desktop eight"
+result = "command move window to desktop eight"
+
+[[expected]]
+text = "move window to desktop nine"
+result = "command move window to desktop nine"
+
+[[expected]]
+text = "move window to desktop ten"
+result = "command move window to desktop ten"
+
+[[expected]]
+text = "window to next screen"
+result = "command window to next screen"
+
+[[expected]]
+text = "window to previous screen"
+result = "command window to previous screen"
+
+[[expected]]
+text = "snap left"
+result = "command snap left"
+
+[[expected]]
+text = "snap right"
+result = "command snap right"
+
+[[expected]]
+text = "snap top"
+result = "command snap top"
+
+[[expected]]
+text = "snap bottom"
+result = "command snap bottom"
+
+[[expected]]
+text = "snap top left"
+result = "command snap top left"
+
+[[expected]]
+text = "snap top right"
+result = "command snap top right"
+
+[[expected]]
+text = "snap bottom left"
+result = "command snap bottom left"
+
+[[expected]]
+text = "snap bottom right"
+result = "command snap bottom right"
+
+[[expected]]
+text = "maximize"
+result = "command maximize"
+
+[[expected]]
+text = "restore"
+result = "command restore"
+
+[[expected]]
+text = "minimize"
+result = "command minimize"
+
+[[expected]]
+text = "close window"
+result = "command close window"
+
+[[expected]]
+text = "quit"
+result = "command quit"
+
+[[expected]]
+text = "snap left third"
+result = "command snap left third"
+
+[[expected]]
+text = "snap left two thirds"
+result = "command snap left two thirds"
+
+[[expected]]
+text = "snap right third"
+result = "command snap right third"
+
+[[expected]]
+text = "snap right two thirds"
+result = "command snap right two thirds"
+
+[[expected]]
+text = "snap top third"
+result = "command snap top third"
+
+[[expected]]
+text = "snap top two thirds"
+result = "command snap top two thirds"
+
+[[expected]]
+text = "snap bottom third"
+result = "command snap bottom third"
+
+[[expected]]
+text = "snap bottom two thirds"
+result = "command snap bottom two thirds"
+
+[[expected]]
+text = "center"
+result = "command center"
+
+[[expected]]
+text = "mute"
+result = "command mute"
+
+[[expected]]
+text = "volume up"
+result = "command volume up"
+
+[[expected]]
+text = "volume down"
+result = "command volume down"
+
+[[expected]]
+text = "save"
+result = "command save"
+
+[[expected]]
+text = "find"
+result = "command find"
+
+[[expected]]
+text = "new tab"
+result = "command new tab"
+
+[[expected]]
+text = "next tab"
+result = "command next tab"
+
+[[expected]]
+text = "previous tab"
+result = "command previous tab"
+
+[[expected]]
+text = "tab right"
+result = "command tab right"
+
+[[expected]]
+text = "tab left"
+result = "command tab left"
+
+[[expected]]
+text = "close tab"
+result = "command close tab"
+
+[[expected]]
+text = "lock"
+result = "command lock"
+
+[[expected]]
+text = "click"
+result = "command click"
+
+[[expected]]
+text = "focus on"
+result = "command focus on"
+
+[[expected]]
+text = "what can I click"
+result = "command what can I click"
+
+[[expected]]
+text = "show numbers"
+result = "command show numbers"
+
+[[expected]]
+text = "show names"
+result = "command show names"
+
+[[expected]]
+text = "hide numbers"
+result = "command hide numbers"
+
+[[expected]]
+text = "command mode"
+result = "command command mode"
+
+[[expected]]
+text = "default mode"
+result = "command default mode"
+
+[[expected]]
+text = "dictation mode"
+result = "command dictation mode"

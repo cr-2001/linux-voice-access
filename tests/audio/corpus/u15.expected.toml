@@ -1,0 +1,10 @@
+audio = "u15.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "47fbac14cdb8872d0d7d008ed7d969744c1c5d35b08dd4fadd94c357a4a9c629"
+script = []
+
+[[expected]]
+text = "Patch the CMakeLists to link against hipBLASLt and set the CMAKE_CUDA_ARCHITECTURES flag."
+result = "text"

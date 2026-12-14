@@ -14,39 +14,33 @@ with its expectations beside it.
 | **Processed/cleaned audio** | **NEVER** | cleanup (denoise + level) is part of what tests measure - always derived at test time from the raw clip, never stored |
 | Organic sessions | **never** | `debug-captures/` (privacy: everything heard, not just commands; plus GB scale) |
 | New recording takes (VS-95) | outside git for size; checksummed in paired files | `recordings/wavs/` |
-| Derived artifacts (manifests, expected.json, scoreboards) | tracked | anywhere under `tests/` |
+| Derived artifacts (paired `.toml` files, expected.json answer keys, scoreboards) | tracked | anywhere under `tests/` |
 
 ## Layout
 
 ```
 corpus/                     B1 utterance corpus + page-down extraction sets
                             (pdi_* carry onset/offset ground truth)
-pagedown/ pagedown-noisy-raw/ pagedown-noisy-dspfloor/
-                            vosk command-gate fixtures (expected.json per set)
+pagedown/ pagedown-noisy-raw/
+                            vosk command-gate fixtures (expected.json answer
+                            keys for the unit tests; raw clips only)
 short-words/                rescue-lane recovery clips + silence control
-recordings/                 VS-95 material
+recordings/                 VS-95 material (see recordings/README.md)
   sheets/                   generated printable recording scripts
   wavs/                     owner takes - NOT tracked
-  manifest.jsonl            the one corpus index: every clip, legacy included,
-                            mode/expected/condition/ground_truth per row
+  expected/                 paired .toml files for the owner's takes
   texts/  main_commands.txt generator inputs
 make_fixtures.py            capture -> committed clip (the only bridge;
                             capture path is a runtime argument)
 ```
 
-## Generating the corpus index
+## Generating the paired files
 
     <venv>/bin/python tests/bench/make_scripts.py
 
-Rewrites `recordings/sheets/` and `recordings/manifest.draft.jsonl`
-deterministically (grammar bytes seed it). Legacy clips are re-indexed from
-the directories above with sha256 on every wav found. `manifest.jsonl`
-(records only, never regenerate) is the live index the runner consumes:
-copy the draft, fill `ground_truth` via align.py as recordings complete.
-
-## Row schema
-
-`wav` is repo-relative (legacy sets live outside `recordings/wavs/`).
-`ground_truth.onset_s/.offset_s` are phoneme times; rows without them are
-scored for count/route only, never for timing. See `recordings/README.md`
-for the per-mode `expected` shapes.
+Rewrites `recordings/sheets/` and `recordings/expected/*.toml`
+deterministically (grammar bytes seed it) and regenerates the
+`<name>.expected.toml` paired files beside every tracked legacy clip.
+Timing fields (`start_s`/`end_s`, `sha256`) are filled by
+`tests/bench/align.py` once a recording exists; rows without times are
+scored for count/route only, never for timing.

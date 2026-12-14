@@ -1,0 +1,6 @@
+audio = "silence-01.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["no-speech"]
+script_ref = "legacy"
+sha256 = "06617ae913bb367799e846152e59fdbf39357afc95ecfdd35ddf23c67777e59e"
+script = []

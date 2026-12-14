@@ -1,0 +1,10 @@
+audio = "u08.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "debe440aa29597e1c3f379ab4ecdb8c087af65867e81fdf932f77e110a297425"
+script = []
+
+[[expected]]
+text = "Explain to a beginner why compost needs nitrogen, carbon, air, and water in balance."
+result = "text"

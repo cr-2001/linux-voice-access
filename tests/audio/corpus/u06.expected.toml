@@ -1,0 +1,10 @@
+audio = "u06.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "1496940be9b4257456b5d691dfcd653e3fa8799157d33b67ca0181cd64f3b3ce"
+script = []
+
+[[expected]]
+text = "Add a checklist: milk, oats, dish soap, and batteries for the wireless mouse."
+result = "text"

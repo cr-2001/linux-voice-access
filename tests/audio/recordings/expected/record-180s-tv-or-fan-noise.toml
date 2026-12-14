@@ -1,0 +1,9 @@
+audio = "record-180s-tv-or-fan-noise.wav"
+description = "Record 180 s of tv or fan noise at comfortable room volume; no speech at all, zero activations expected."
+tags = ["no-speech"]
+script_ref = "record-180s-tv-or-fan-noise"
+script = '''
+# record-180s-tv-or-fan-noise
+Record 180 s: tv or fan noise at comfortable room volume.
+No speech at all; zero activations expected.
+'''

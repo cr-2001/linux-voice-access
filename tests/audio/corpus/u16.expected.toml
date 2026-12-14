@@ -1,0 +1,10 @@
+audio = "u16.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "014066f95c4cdfd82595a9bff6926f593882941dd1ef8e2853a155a5b62514c2"
+script = []
+
+[[expected]]
+text = "Run the sherpa onyx recognizer with int8 quantization on four pinned CPU threads."
+result = "text"

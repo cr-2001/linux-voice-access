@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-14T01:08:00Z'
-updated_date: '2026-12-14T03:22:00Z'
+updated_date: '2026-12-14T03:40:00Z'
 labels: []
 milestone: m-10
 dependencies:
@@ -79,4 +79,8 @@ END-SILENCE FACT (verified 2026-12-14): owner config has dynamic_end_silence=tru
 FAST-COMMANDS sheet (owner 2026-12-14): one recording, mains[:8] spoken as fast as natural, zero spacing guidance. 8 entries, every command must fire; merges expected RED at first - this is the latency/segmentation baseline feeding VS-96 (action latency vs end-of-speech measured from aligned times later). 31 recordings total now.
 
 FIRST TAKE IN (main-down): align.py built (vosk word timestamps -> start_s/end_s + sha256 into paired file; greedy sequence match; unmatched entries + extra words reported). 8/8 words heard, all timed, zero extras. Gate check (live 85-phrase grammar, restricted decode, raw AND in-test cleaned): 8/8 fire 'down' incl quiet + off-mic. Spacing 0.66-3.0 s, all above the 0.5 s command merge floor.
+
+NAMING + SELF-DESCRIPTION (owner 2026-12-14): all sheet/sidecar/wav names descriptive (say-down-eight-times, read-all-85-commands-once, say-8-commands-as-fast-as-possible, record-180s-tv-or-fan-noise...); paired files embed description + verbatim script lines + per-entry how tag. Owner take migrated to say-down-eight-times.wav, re-aligned 8/8. Unit suite green.
+
+SIDECAR FORMAT = TOML (owner ruling 2026-12-14): paired files are <name>.toml (takes) / <name>.expected.toml (legacy 67), written by shared tests/bench/sidecar.py (fixed field order, multiline literal script block, unset optional keys omitted; read_sidecar for align/run). align round-trip byte-stable; regeneration of all 97 files byte-identical; unit suite green. READMEs updated.
 <!-- SECTION:NOTES:END -->

@@ -1,0 +1,52 @@
+audio = "say-right-eight-times.wav"
+description = "Say 'right' 8 times: 5 at normal volume, 2 at half volume, 1 an arm's length from the mic."
+tags = ["command", "main"]
+script_ref = "say-right-eight-times"
+script = '''
+# Repeats: `right`
+RECORD ONE CONTINUOUS WAV (say-right-eight-times.wav), working
+through the blocks in order.
+ 1. Repeat 5 times, ~1.5-2 s between (rough guide)
+ 2. Quiet level (half volume), say it 2 times
+ 3. Arm's length off-mic, say it once
+'''
+
+[[expected]]
+text = "right"
+result = "command right"
+how = "normal volume"
+
+[[expected]]
+text = "right"
+result = "command right"
+how = "normal volume"
+
+[[expected]]
+text = "right"
+result = "command right"
+how = "normal volume"
+
+[[expected]]
+text = "right"
+result = "command right"
+how = "normal volume"
+
+[[expected]]
+text = "right"
+result = "command right"
+how = "normal volume"
+
+[[expected]]
+text = "right"
+result = "command right"
+how = "half volume"
+
+[[expected]]
+text = "right"
+result = "command right"
+how = "half volume"
+
+[[expected]]
+text = "right"
+result = "command right"
+how = "arm's length off-mic"

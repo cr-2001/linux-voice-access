@@ -1,0 +1,10 @@
+audio = "u03.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "c934e7d72f20f243e5e961339e2ab4eb02e3637708069d287b583c099d365f36"
+script = []
+
+[[expected]]
+text = "The weather forecast says rain overnight, so the bikes need to move into the shed."
+result = "text"

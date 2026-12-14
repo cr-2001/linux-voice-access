@@ -1,9 +1,0 @@
-{
- "audio": "room-tv-fan-180s.wav",
- "expected": [],
- "script_ref": "room-tv-fan-180s",
- "sha256": null,
- "tags": [
-  "no-speech"
- ]
-}

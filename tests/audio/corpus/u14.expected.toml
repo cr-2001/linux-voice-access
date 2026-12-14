@@ -1,0 +1,10 @@
+audio = "u14.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "36a589fb902fa9dfc2706b4bf6e88516c37e98741253b3e4410f1781a38c53ab"
+script = []
+
+[[expected]]
+text = "Enable zram and tune swappiness, then compare against zswap with the same workload."
+result = "text"

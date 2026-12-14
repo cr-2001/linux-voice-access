@@ -1,0 +1,69 @@
+audio = "say-down-eight-times.wav"
+description = "Say 'down' 8 times: 5 at normal volume, 2 at half volume, 1 an arm's length from the mic."
+tags = ["command", "main"]
+script_ref = "say-down-eight-times"
+sha256 = "eec0dd76f90ca4bee51d01d224c65a303d988e540524444ef245ccea827db7aa"
+script = '''
+# Repeats: `down`
+RECORD ONE CONTINUOUS WAV (say-down-eight-times.wav), working
+through the blocks in order.
+ 1. Repeat 5 times, ~1.5-2 s between (rough guide)
+ 2. Quiet level (half volume), say it 2 times
+ 3. Arm's length off-mic, say it once
+'''
+
+[[expected]]
+text = "down"
+result = "command down"
+how = "normal volume"
+start_s = 3.54
+end_s = 3.96
+
+[[expected]]
+text = "down"
+result = "command down"
+how = "normal volume"
+start_s = 4.62
+end_s = 5.07
+
+[[expected]]
+text = "down"
+result = "command down"
+how = "normal volume"
+start_s = 6.03
+end_s = 6.48
+
+[[expected]]
+text = "down"
+result = "command down"
+how = "normal volume"
+start_s = 7.5
+end_s = 7.98
+
+[[expected]]
+text = "down"
+result = "command down"
+how = "normal volume"
+start_s = 9.03
+end_s = 9.54
+
+[[expected]]
+text = "down"
+result = "command down"
+how = "half volume"
+start_s = 11.04
+end_s = 11.4
+
+[[expected]]
+text = "down"
+result = "command down"
+how = "half volume"
+start_s = 13.11
+end_s = 13.5
+
+[[expected]]
+text = "down"
+result = "command down"
+how = "arm's length off-mic"
+start_s = 16.5
+end_s = 16.95

@@ -1,0 +1,52 @@
+audio = "say-lock-eight-times.wav"
+description = "Say 'lock' 8 times: 5 at normal volume, 2 at half volume, 1 an arm's length from the mic."
+tags = ["command", "main"]
+script_ref = "say-lock-eight-times"
+script = '''
+# Repeats: `lock`
+RECORD ONE CONTINUOUS WAV (say-lock-eight-times.wav), working
+through the blocks in order.
+ 1. Repeat 5 times, ~1.5-2 s between (rough guide)
+ 2. Quiet level (half volume), say it 2 times
+ 3. Arm's length off-mic, say it once
+'''
+
+[[expected]]
+text = "lock"
+result = "command lock"
+how = "normal volume"
+
+[[expected]]
+text = "lock"
+result = "command lock"
+how = "normal volume"
+
+[[expected]]
+text = "lock"
+result = "command lock"
+how = "normal volume"
+
+[[expected]]
+text = "lock"
+result = "command lock"
+how = "normal volume"
+
+[[expected]]
+text = "lock"
+result = "command lock"
+how = "normal volume"
+
+[[expected]]
+text = "lock"
+result = "command lock"
+how = "half volume"
+
+[[expected]]
+text = "lock"
+result = "command lock"
+how = "half volume"
+
+[[expected]]
+text = "lock"
+result = "command lock"
+how = "arm's length off-mic"

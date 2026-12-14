@@ -1,0 +1,10 @@
+audio = "u04.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "880f77216981add9aebc7dc52d35aa39046e41754e792ce701a2b91b9b7cc62d"
+script = []
+
+[[expected]]
+text = "Draft a paragraph about why we chose btrfs subvolumes for the backup strategy."
+result = "text"

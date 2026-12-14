@@ -1,0 +1,10 @@
+audio = "u09.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["dictation", "b1-corpus"]
+script_ref = "legacy"
+sha256 = "2b5f746c22f87d9d09b64166ce182d789e6f691b5c6fea481e5bbe839d15a257"
+script = []
+
+[[expected]]
+text = "Note for the garage: the pressure washer hose has a crack near the quick connector."
+result = "text"

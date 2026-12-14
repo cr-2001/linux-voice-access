@@ -1,0 +1,52 @@
+audio = "say-previous-desktop-eight-times.wav"
+description = "Say 'previous desktop' 8 times: 5 at normal volume, 2 at half volume, 1 an arm's length from the mic."
+tags = ["command", "main"]
+script_ref = "say-previous-desktop-eight-times"
+script = '''
+# Repeats: `previous desktop`
+RECORD ONE CONTINUOUS WAV (say-previous-desktop-eight-times.wav), working
+through the blocks in order.
+ 1. Repeat 5 times, ~1.5-2 s between (rough guide)
+ 2. Quiet level (half volume), say it 2 times
+ 3. Arm's length off-mic, say it once
+'''
+
+[[expected]]
+text = "previous desktop"
+result = "command previous desktop"
+how = "normal volume"
+
+[[expected]]
+text = "previous desktop"
+result = "command previous desktop"
+how = "normal volume"
+
+[[expected]]
+text = "previous desktop"
+result = "command previous desktop"
+how = "normal volume"
+
+[[expected]]
+text = "previous desktop"
+result = "command previous desktop"
+how = "normal volume"
+
+[[expected]]
+text = "previous desktop"
+result = "command previous desktop"
+how = "normal volume"
+
+[[expected]]
+text = "previous desktop"
+result = "command previous desktop"
+how = "half volume"
+
+[[expected]]
+text = "previous desktop"
+result = "command previous desktop"
+how = "half volume"
+
+[[expected]]
+text = "previous desktop"
+result = "command previous desktop"
+how = "arm's length off-mic"

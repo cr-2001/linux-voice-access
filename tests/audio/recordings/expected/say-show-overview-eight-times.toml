@@ -1,0 +1,52 @@
+audio = "say-show-overview-eight-times.wav"
+description = "Say 'show overview' 8 times: 5 at normal volume, 2 at half volume, 1 an arm's length from the mic."
+tags = ["command", "main"]
+script_ref = "say-show-overview-eight-times"
+script = '''
+# Repeats: `show overview`
+RECORD ONE CONTINUOUS WAV (say-show-overview-eight-times.wav), working
+through the blocks in order.
+ 1. Repeat 5 times, ~1.5-2 s between (rough guide)
+ 2. Quiet level (half volume), say it 2 times
+ 3. Arm's length off-mic, say it once
+'''
+
+[[expected]]
+text = "show overview"
+result = "command show overview"
+how = "normal volume"
+
+[[expected]]
+text = "show overview"
+result = "command show overview"
+how = "normal volume"
+
+[[expected]]
+text = "show overview"
+result = "command show overview"
+how = "normal volume"
+
+[[expected]]
+text = "show overview"
+result = "command show overview"
+how = "normal volume"
+
+[[expected]]
+text = "show overview"
+result = "command show overview"
+how = "normal volume"
+
+[[expected]]
+text = "show overview"
+result = "command show overview"
+how = "half volume"
+
+[[expected]]
+text = "show overview"
+result = "command show overview"
+how = "half volume"
+
+[[expected]]
+text = "show overview"
+result = "command show overview"
+how = "arm's length off-mic"

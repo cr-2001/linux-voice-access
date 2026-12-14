@@ -1,0 +1,9 @@
+audio = "record-300s-silence-in-quiet-room.wav"
+description = "Record 300 s of sit normally silent; leave the room if you must; no speech at all, zero activations expected."
+tags = ["no-speech"]
+script_ref = "record-300s-silence-in-quiet-room"
+script = '''
+# record-300s-silence-in-quiet-room
+Record 300 s: sit normally silent; leave the room if you must.
+No speech at all; zero activations expected.
+'''

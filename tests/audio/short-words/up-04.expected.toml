@@ -1,0 +1,10 @@
+audio = "up-04.wav"
+description = "Legacy tracked clip recorded before the sheet system; expectations come from the answer key recorded beside it (no spoken prompt sheet exists)."
+tags = ["command", "short-word"]
+script_ref = "legacy"
+sha256 = "fd55ba3c3a8f615a609737f4fd50553eea39ab9cbbcbe05bd2304490dbf59969"
+script = []
+
+[[expected]]
+text = "up"
+result = "command up"

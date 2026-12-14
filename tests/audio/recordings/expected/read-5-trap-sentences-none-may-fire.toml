@@ -1,0 +1,35 @@
+audio = "read-5-trap-sentences-none-may-fire.wav"
+description = "Read 5 sentences that contain command words; every one must stay text, none may fire."
+tags = ["dictation", "trap"]
+script_ref = "read-5-trap-sentences-none-may-fire"
+script = '''
+# Trap sentences
+RECORD ONE CONTINUOUS WAV (read-5-trap-sentences-none-may-fire.wav).
+Read naturally, ~2 s between sentences. None of these
+may trigger an action.
+ 1. i accidentally hit page down twice while reaching for the mouse
+ 2. she said good morning and left before i could answer the phone
+ 3. give me a moment to volume down the noise before the call
+ 4. a slow dawn turned the river pink that morning
+ 5. the clown at the parade frightened the smaller kids
+'''
+
+[[expected]]
+text = "i accidentally hit page down twice while reaching for the mouse"
+result = "text"
+
+[[expected]]
+text = "she said good morning and left before i could answer the phone"
+result = "text"
+
+[[expected]]
+text = "give me a moment to volume down the noise before the call"
+result = "text"
+
+[[expected]]
+text = "a slow dawn turned the river pink that morning"
+result = "text"
+
+[[expected]]
+text = "the clown at the parade frightened the smaller kids"
+result = "text"
