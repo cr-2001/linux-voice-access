@@ -201,12 +201,60 @@ def t_kde_fallback():
     # invokeShortcut with exit 0 (unknown names included), so the lane
     # has no window state to check — the loud no-window failure lives in
     # the geometry lane (t_geometry) where the executor itself resolves
-    # the active window.
+    # the active window. The VS-76 screen moves are the one exception:
+    # they act on the active window and would be silent drops, so the
+    # executor gates them (t_kde_screen_moves).
     for name in ("Window Quick Tile Left", "Window Quick Tile Top Right",
                  "Window Maximize", "Window Minimize"):
         check(f"shortcut row fires invokeShortcut kwin/{name!r} verbatim",
               kde_argv(ALL, f"kwin/{name}")
               == ["qdbus-qt6", *kga, name])
+
+
+# --- 4b. kde screen moves gate on an active window (VS-76) --------------------
+
+def t_kde_screen_moves():
+    kga = ["org.kde.kglobalaccel", "/component/kwin",
+           "org.kde.kglobalaccel.Component.invokeShortcut"]
+    # The two pinned rows (AC#2): component kwin, the internal names the
+    # guests' [kwin] section carries (verified 2026-12-13, both stacks).
+    for shortcut in ("Window to Next Screen", "Window to Previous Screen"):
+        r = FakeRunner()
+        ex.run(Cmd("kde", f"kwin/{shortcut}"), None, runner=r,
+               finder=FakeFinder(ALL), focus=lambda: "77")
+        check(f"screen move fires invokeShortcut {shortcut!r} verbatim",
+              r.calls == [(["qdbus-qt6", *kga, shortcut],
+                           {"timeout": ex._RUN_TIMEOUT_S,
+                            "capture_output": True})])
+    # Nothing active: refuse loudly, before any D-Bus call (a fired
+    # shortcut with no window exits 0 and moves nothing — silence).
+    for shortcut in ("Window to Next Screen", "Window to Previous Screen"):
+        r = FakeRunner()
+        msg = raises_msg(RuntimeError, ex.run, Cmd("kde", f"kwin/{shortcut}"),
+                         None, runner=r, finder=FakeFinder(ALL),
+                         focus=lambda: None)
+        check(f"no active window -> loud {shortcut!r} refusal naming "
+              "getactivewindow, nothing execed",
+              msg is not None and "no active window" in msg
+              and "getactivewindow" in msg and r.calls == [])
+    # No wired seam: the live kdotool read is the gate (the VS-31 pattern
+    # move_window/geometry use); an empty answer refuses after that one read.
+    r = FakeRunner()
+    msg = raises_msg(RuntimeError, ex.run,
+                     Cmd("kde", "kwin/Window to Next Screen"), None,
+                     runner=r, finder=FakeFinder(ALL))
+    check("no focus seam -> the live getactivewindow read gates the call",
+          msg is not None and "no active window" in msg
+          and r.calls == [(["kdotool", "getactivewindow"],
+                           {"timeout": ex._RUN_TIMEOUT_S,
+                            "capture_output": True})])
+    # The gate is per-target: every other kde action fires with an active
+    # window or without one, exactly as before.
+    r = FakeRunner()
+    ex.run(Cmd("kde", "kwin/Overview"), None, runner=r,
+           finder=FakeFinder(ALL), focus=lambda: None)
+    check("plain kde actions ignore the active-window gate",
+          r.calls[0][0][-1] == "Overview")
 
 
 def _raises(exc: type, cmd, present) -> bool:
@@ -1245,7 +1293,8 @@ def t_no_window_match():
           in str(exc) and trace.get("detail") != "no window match")
 
 
-for test in (t_keys, t_launch, t_overrides, t_kde_fallback, t_failures,
+for test in (t_keys, t_launch, t_overrides, t_kde_fallback,
+             t_kde_screen_moves, t_failures,
              t_unknown_action, t_available, t_import_purity, t_backends,
              t_move_window, t_atspi_open_policy, t_tab_qualified_flag,
              t_geometry, t_wayland_only_gate, t_no_window_match):

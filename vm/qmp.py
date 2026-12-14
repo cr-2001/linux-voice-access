@@ -4,6 +4,9 @@
 Usage: qmp.py <socket> <subcommand> [args]
   status | powerdown | reset
   save <name> | load <name>        snapshot-save / snapshot-load (waits for the job)
+  shot <file.ppm> [device] [head]  framebuffer dump (QMP screendump; HMP's
+                                   parser takes only the bare filename, the
+                                   per-head form needs the QMP args)
   hmp '<monitor command>'          human-monitor passthrough (info snapshots, delvm...)
 
 Snapshot commands go through the HMP passthrough: the QMP snapshot-save/snapshot-load
@@ -84,6 +87,18 @@ def main() -> None:
         out = q.hmp(f"loadvm {rest[0]}")
         q.wait_jobs()
         print(out.strip() or f"loaded: {rest[0]}")
+    elif sub == "shot":
+        # screendump over QMP, where the per-head form actually parses (HMP
+        # takes only a bare filename). device/head are optional: with
+        # neither this dumps the primary console, exactly like the HMP form.
+        args = {"filename": rest[0]}
+        if len(rest) >= 2:
+            args["device"] = rest[1]
+        if len(rest) >= 3:
+            args["head"] = int(rest[2])
+        q.cmd("screendump", **args)
+        print(f"dumped: {rest[0]}"
+              + (f" device={rest[1]}" if len(rest) >= 2 else ""))
     elif sub == "hmp":
         print(q.hmp(rest[0]).strip())
     else:

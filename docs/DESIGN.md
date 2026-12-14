@@ -1460,3 +1460,17 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   2026-12-13 21:34 UTC and x11 21:34 UTC — x11's band measured the card's
   exact footprint (428x98 centered). Test-audio lesson: a true-zero wav
   IS the dead-input shape (peak 0/32767), so b21 runs on peak-1 wobble.
+- 2026-12-14: decision-28 — the two-screen proof for VS-76 is the
+  `VM_HEADS=2` guest boot (one virtio GPU device per head; the only qemu
+  10.2 topology where every head connects and owns a render node). The
+  move itself is the shipped KWin actions through the `kde` executor with
+  the `_KDE_NEEDS_ACTIVE` loud-refusal gate; the silent no-op that ate a
+  day of debugging was KWin 6.7 auto-MIRRORING identical-EDID outputs
+  (Number of Screens: 2, both at 0,0) — b22's preflight un-mirrors via
+  kscreen-doctor (which needs the session environment) and verifies via
+  KWin's `supportInformation`. x11 exception recorded: rootless Xorg
+  cannot merge two sink-only providers, so the pixel-move witness is
+  wayland-only in the VM; route + registration proven on both stacks.
+  Evidence: scenario b22_screen_move PASS wayland 2-head (move trail +
+  per-console screendumps) / wayland 1-head / x11 1-head;
+  bench/results/vs76-two-screen-2026-12-14.md.

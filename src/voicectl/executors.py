@@ -275,6 +275,16 @@ def get_wayland_only_allowed() -> bool:
     return _WAYLAND_ONLY_ALLOWED
 
 
+# kde targets where KWin acts on the ACTIVE window and silently drops the
+# action when there is none — kglobalacceld accepts invokeShortcut and exits
+# 0 either way, so the drop is a silent no-op. The executor asks
+# `kdotool getactivewindow` first (the VS-31 seam: wired focus() when the
+# caller passes one, else the live read) and refuses loudly like
+# move_window/geometry (VS-76).
+_KDE_NEEDS_ACTIVE = frozenset({"kwin/Window to Next Screen",
+                               "kwin/Window to Previous Screen"})
+
+
 def _tool_line(runner, argv, target: str) -> str:
     """One read of the geometry chain: run argv, require exit 0, return
     stdout. The message is the tail's house wording (tool, target, code,
@@ -636,6 +646,14 @@ def run(cmd, app_class: str | None,
                 "2026-12-10: kwin_x11 does not register it, and KWin drops "
                 "unknown shortcut names silently) — on X11, 'maximize' "
                 "toggles a maximized window back")
+        if target in _KDE_NEEDS_ACTIVE:
+            # Without this the phrase on an empty desktop is a silent no-op
+            # with exit 0 (VS-76): refuse before the D-Bus call.
+            window_id = focus() if focus is not None else active_window_id(runner)
+            if not window_id:
+                raise RuntimeError("no active window to move between "
+                                   "screens — kdotool getactivewindow "
+                                   "answered nothing")
         argv = [tool, _KGA_SERVICE, f"/component/{component}",
                 _KGA_IFACE_METHOD, shortcut]
     elif action == "move_window":

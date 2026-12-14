@@ -28,6 +28,12 @@ GOLDEN="$VM_DIR/golden.qcow2"
 # Co-tenancy caps: the host GPU belongs to the LLM server; keep the guest CPU-pinned modest.
 SMP="${VM_SMP:-4}"
 MEM="${VM_MEM:-6144}"
+# VS-76: display head count. Default 1 keeps every existing boot
+# byte-identical (`-vga virtio`); VM_HEADS=2 boots the two-output
+# screen-move guest through an explicit virtio-vga device. A 2-head device
+# cannot loadvm a snapshot saved from a 1-head boot (virtio-gpu state
+# mismatch), so heads>1 boots fresh and refuses a requested snapshot.
+HEADS="${VM_HEADS:-1}"
 # Read-only 9p share of the model offload root (guest: virtio-9p mount_tag
 # voicectl-offload). Empty or missing dir = no share (clones boot anyway).
 # Paths are resolved by the qemu process, so use the view the script runs in:
@@ -186,6 +192,25 @@ cmd_up() {
   if [ -n "${VM_SNAPSHOT:-}" ]; then
     loadvm=(-loadvm "$VM_SNAPSHOT")
   fi
+  local vga=(-vga virtio -display none)
+  if [ "$HEADS" != 1 ]; then
+    case "$HEADS" in 2|3|4) ;; *) die "VM_HEADS must be 1..4 (got $HEADS)";; esac
+    [ ${#loadvm[@]} -eq 0 ] || die "VM_HEADS=$HEADS cannot boot from snapshot " \
+      "$VM_SNAPSHOT (saved with 1 head): cold-boot it (unset VM_SNAPSHOT)"
+    # Two connected outputs on qemu 10.2 (guest-proven 2026-12-13):
+    # virtio-gpu secondary heads CANNOT come up connected — each device
+    # enables only head 0 of ITS OWN bitmask (dpy_set_ui_info, which
+    # -display none/VNC never send), so max_outputs=2 leaves
+    # card0-Virtual-2 disconnected and a bochs secondary-vga card dies in
+    # KWin for lack of a render node. The working pair is a second virtio
+    # GPU: `-device virtio-gpu-pci` brings its own connected head 0 and
+    # its own renderD, so KWin sees two real screens — one device per
+    # head. Per-head screendump addresses the device ids: main, sec2…
+    vga=(-vga none -device virtio-vga,id=main)
+    for _h in $(seq 2 "$HEADS"); do
+      vga+=(-device "virtio-gpu-pci,id=sec$_h")
+    done
+  fi
   local hostfwd
   hostfwd="127.0.0.1:$(stack_port "$stack")-:22"
   local fsdev=()
@@ -198,7 +223,7 @@ cmd_up() {
     -drive file="$disk",if=none,id=d0,format=qcow2,aio=threads \
     -device virtio-blk-pci,drive=d0,bootindex=1 \
     -netdev "user,id=n0,hostfwd=tcp:${hostfwd}" -device virtio-net-pci,netdev=n0 \
-    -vga virtio -display none -vnc "127.0.0.1:$(stack_vnc "$stack")" \
+    "${vga[@]}" -vnc "127.0.0.1:$(stack_vnc "$stack")" \
     -qmp "unix:$(sock_of "$stack"),server=on,wait=off" \
     -serial "file:$(serial_of "$stack")" \
     -audiodev none,id=a0 -rtc base=utc \

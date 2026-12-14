@@ -394,14 +394,14 @@ def t_shipped_map():
         cm = grammar.load_map(SHIPPED_MAP)
     log = buf.getvalue()
     check("shipped map loads clean", len(cm.commands) == 83)
-    check("shipped map carries 111 matchable phrases",
-          len(cm.phrases()) == 111)
+    check("shipped map carries 113 matchable phrases",
+          len(cm.phrases()) == 113)
     check("shipped actions all known",
           all(c.action in grammar.ACTIONS for c in cm.commands))
     check("shipped targets all non-empty",
           all(c.target.strip() for c in cm.commands))
     check("shipped phrases (say + also) unique",
-          len(set(cm.phrases())) == len(cm.phrases()) == 111)
+          len(set(cm.phrases())) == len(cm.phrases()) == 113)
     # The HS-77.5 one-word page aliases are gone (owner ruling 2026-11-25):
     # "up"/"down" are the arrow entries now, so a rescued word is a cursor
     # move and the page commands page only when said in full.
@@ -476,9 +476,14 @@ def t_shipped_map():
     check("minimize this is an alias of minimize, not an entry",
           cm.match("minimize this") is cm.match("minimize")
           and "minimize this" not in {c.say for c in cm.commands})
-    check("the moved-off screen verbs are absent from the map",
-          cm.match("window to next screen") is None
-          and cm.match("window to previous screen") is None)
+    # VS-76 (2026-12-13): the carved-out screen verbs are back as their own
+    # rows — the guest-verified kwin internal names, both stacks
+    # (kglobalshortcutsrc [kwin], same-day probe).
+    check("the screen moves are kde rows on the guest-verified actions",
+          cm.match("window to next screen").target == "kwin/Window to Next Screen"
+          and cm.match("window to previous screen").action == "kde"
+          and cm.match("window to previous screen").target
+          == "kwin/Window to Previous Screen")
     # VS-15: the first destructive verb, confirmation-gated by declaration.
     # Resolver pins (guest-measured 2026-12-11: 'Window Close' is the only
     # close-shaped kwin action, registered on both stacks) and the arming
@@ -556,7 +561,7 @@ def t_shipped_map():
           sums.split() == [cm.sha256, "commands.toml"])
     check("log line has path + sha256 + count",
           str(SHIPPED_MAP.name) in log and cm.sha256 in log
-          and "83 commands" in log)
+          and "85 commands" in log)
     lowered = log.lower()
     check("log line carries no phrases/targets",
           all(word not in lowered

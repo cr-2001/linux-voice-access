@@ -239,10 +239,17 @@ def atspi_dump(g, remote_path: str, local_path: Path | None = None) -> str:
     return text
 
 
-def _qmp_shot(g, path: Path) -> str | None:
+def _qmp_shot(g, path: Path, head: int | None = None) -> str | None:
     """The hypervisor's framebuffer dump: `screendump` over the stack's QMP
     socket, converted from PPM to PNG here. Returns the host path, or None if
     this guest has no socket (a bare-metal guest) or qemu could not write it.
+
+    `head` selects a CONSOLE of a multi-device boot (VM_HEADS>1 in
+    scripts/vm.sh): screen k is scanned out by device `main` (k=0) or
+    `sec<k+1>` (k>0), each a single-head virtio-gpu, so the QMP head index is
+    always 0 next to that device. `head=None` keeps today's bare primary
+    dump (HMP form) on every boot mode, including the legacy single `-vga
+    virtio` device that carries no id.
 
     This is the capture path for kwin_wayland. That compositor advertises no
     screen-capture global at all — measured 2026-12-11 on kwin 6.7.6, its
@@ -258,9 +265,14 @@ def _qmp_shot(g, path: Path) -> str | None:
     if not sock or not Path(sock).exists():
         return None
     tmp = Path(tempfile.mkdtemp(prefix="voicectl-shot-")) / "dump.ppm"
-    r = subprocess.run(
-        [sys.executable, str(REPO / "vm" / "qmp.py"), str(sock), "hmp",
-         f"screendump {tmp}"], capture_output=True, text=True, timeout=120)
+    if head is None:
+        argv = [sys.executable, str(REPO / "vm" / "qmp.py"), str(sock), "hmp",
+                f"screendump {tmp}"]
+    else:
+        device = "main" if head == 0 else f"sec{head + 1}"
+        argv = [sys.executable, str(REPO / "vm" / "qmp.py"), str(sock),
+                "shot", str(tmp), device]
+    r = subprocess.run(argv, capture_output=True, text=True, timeout=120)
     if r.returncode != 0 or not tmp.is_file() or tmp.stat().st_size < 1000:
         shutil.rmtree(tmp.parent, ignore_errors=True)
         return None
@@ -275,8 +287,14 @@ def _qmp_shot(g, path: Path) -> str | None:
     return str(path)
 
 
-def screenshot(g, path: Path) -> str:
+def screenshot(g, path: Path, head: int | None = None) -> str:
     """Full-screen PNG back to host `path`.
+
+    `head` (a CONSOLE index, see `_qmp_shot`) restricts the grab to that
+    console's framebuffer — a per-screen witness on a VM_HEADS>1 boot. With
+    a head given there is no fallback: grim and spectacle see only what the
+    compositor composites on its primary screen, so a missing QMP dump is an
+    error, not a silent primary capture.
 
     Order: the hypervisor dump (works on both stacks, needs nothing in the
     guest), then `grim` for a compositor that does advertise a capture
@@ -285,9 +303,12 @@ def screenshot(g, path: Path) -> str:
     Wayland: on kwin_wayland it crashes the compositor (AGENTS.md #7), which
     would take every later leg in the run with it.
     """
-    shot = _qmp_shot(g, Path(path))
+    shot = _qmp_shot(g, Path(path), head=head)
     if shot:
         return shot
+    if head is not None:
+        raise ProbeError(f"screenshot(head={head}): the QMP dump failed — "
+                         "per-console grabs have no in-guest fallback")
     remote = f"/tmp/e2e-shot-{int(time.time())}.png"
     spec = f"{g.env_pre} spectacle -b -n -o {shlex.quote(remote)}"
     r = g.sh_try(f"{g.env_pre} grim {shlex.quote(remote)};"

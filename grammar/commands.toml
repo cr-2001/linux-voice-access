@@ -339,6 +339,25 @@ say = "move window to desktop ten"
 action = "move_window"
 target = "10"
 
+# Window screen moves (VS-76): KWin's native screen-to-screen actions on the
+# `kde` lane. Internal names read off BOTH VM guests 2026-12-13
+# (kglobalshortcutsrc [kwin], where they also carry the desktop default
+# Meta+Shift+Right/Left): "Window to Next Screen", "Window to Previous
+# Screen". KWin silently drops both when no window is active and
+# kglobalacceld accepts the call anyway — the silent-no-op class — so
+# executors._KDE_NEEDS_ACTIVE pre-checks `kdotool getactivewindow` and the
+# refusal reads as loud as the move_window/geometry one.
+
+[[command]]
+say = "window to next screen"
+action = "kde"
+target = "kwin/Window to Next Screen"
+
+[[command]]
+say = "window to previous screen"
+action = "kde"
+target = "kwin/Window to Previous Screen"
+
 # Window geometry (VS-16, owner ruling 2026-12-10): tiling hands-free.
 # Mechanism priority: where KWin registers a native global action, `kde`
 # fires it through invokeShortcut — every internal name below was read off
