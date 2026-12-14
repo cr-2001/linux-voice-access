@@ -361,7 +361,8 @@ a stderr-only backend and there is nothing to click.
   rescue fires) is skipped outright — one utterance, one command, no text
   paste after the scroll. A fired candidate's `rescue_burst` event in
   `events.jsonl` carries `held_s` and `released_by`, so the offer hold
-  (≥ 1.0 s of audio, never while the VAD still owns the audio) is
+  (≥ `rescue_offer_delay_s` of audio, never while the VAD still owns the
+  audio) is
   auditable from the logs. Then it goes
   through the command gate and **nothing else**: a match fires the command
   exactly like a normal gate hit; a miss, `[unk]`, empty decode or gate
@@ -369,9 +370,14 @@ a stderr-only backend and there is nothing to click.
   pastes text, never persists audio, and logs count-only events (the
   matched map phrase or null, never user audio). Keys (read at startup,
   restart to apply): `energy_rescue = true` (bool, trial default ON; false
-  = byte-identical pre-rescue behavior, no catcher built) and
+  = byte-identical pre-rescue behavior, no catcher built),
   `rescue_min_snr_db = 8.0` (clamped 4–16; the missed words measured
-  12–18 dB over the floor). Regression fixtures:
+  12–18 dB over the floor), and `rescue_offer_delay_s = 0.5` (clamped
+  0–2 s; the minimum hold on captured audio before a closed burst is
+  offered. The VS-3.19 corpus audit halved the fixed 1.0 s once the
+  `held_s`/`released_by` logs showed the in-utterance veto, not the
+  timer, is what releases offers; 0 runs on the veto alone — clean on
+  the corpus). Regression fixtures:
   `tests/fixtures/short-words/` (4 VAD-missed "up" windows + a noise-floor
   guard, from `debug-captures/session-20261124T203048`), proof
   `tests/test_rescue.py`; the live 51-phrase map's guard matrix (noisy 14/14,

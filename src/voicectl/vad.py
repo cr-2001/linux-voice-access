@@ -337,6 +337,34 @@ class StreamVad:
         return (self._det is not None and self._det.is_speech_detected()
                 or self._pending is not None)
 
+    def open_speech_s(self) -> float:
+        """Seconds the LIVE DETECTOR has been inside the utterance it is
+        still holding: detector clock minus the in-progress segment's
+        (back-filled) onset, 0.0 when no detector utterance is open,
+        -1.0 when speech is detected but no onset is surfaced yet
+        (unmeasurable — callers must treat a span they cannot measure
+        as "stay guarded"; a sentinel that PASSES a >= threshold test,
+        like inf, is the wrong polarity for that).
+
+        The measure counts the detector's trailing-silence wait (speech
+        detected through min_silence until the pop), so it is an UPPER
+        bound on the open utterance's eventual segment span, and the
+        popped-but-HELD dynamic candidate is excluded: its emission can
+        reach the suppression ring any time, which is exactly what the
+        HS-76.19 offer floor waits for. The rescue offer gate (VS-100)
+        reads this to tell a command-class utterance (still able to pop a
+        segment the gate lane may route) from a transcription-class one
+        (>= long_after_s of speech — decide.segment_route will skip the
+        gate for its emission, so the command lane may take bursts inside
+        it without a double-fire)."""
+        if self._det is None or not self._det.is_speech_detected():
+            return 0.0
+        cs = self._det.current_segment
+        onset = -1 if cs is None else int(cs.start)
+        if onset < 0:
+            return -1.0
+        return max(0.0, (self._clock() - onset) / SAMPLE_RATE)
+
     def flush(self) -> list[float]:
         """Session end (release): complete an in-progress segment as if
         silence had closed it and return the remaining tail (may be empty) —

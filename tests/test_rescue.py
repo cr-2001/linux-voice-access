@@ -15,9 +15,10 @@ Sections:
   b. LiveSession wiring over fakes (fake recorder/VAD/gate): candidate ->
      gate-only decode -> one paste of 'up'; non-match -> zero pastes AND
      zero transcribes; VAD overlap -> suppressed; disabled or gate-less ->
-     no rescuer constructed; the offer delay (RESCUE_OFFER_DELAY_S) makes
-     the VAD win the race to the queue, a pending hold is replaced by a
-     newer close, and a true miss still fires after the hold.
+     no rescuer constructed; the offer delay ([commands].rescue_offer_delay_s,
+     held at 1.0 s by the test helper wherever frame arithmetic depends on
+     it) makes the VAD win the race to the queue, a pending hold is replaced
+     by a newer close, and a true miss still fires after the hold.
   c. Real vosk: the 4 missed-'up' fixtures (debug-captures/session-
      20261124T203048, VAD-uncclaimed windows at 4.08/8.91/15.33/29.07 s)
      through the rescuer -> CommandGate with the LIVE 8-phrase map ->
@@ -47,6 +48,8 @@ import numpy as np
 
 from voicectl.commandgate import CommandGate
 from voicectl.daemon import (DEFAULT_RESCUE_MIN_SNR_DB, RESCUE_MIN_SNR_RANGE,
+                             DEFAULT_RESCUE_OFFER_DELAY_S,
+                             RESCUE_OFFER_DELAY_RANGE,
                              LiveSession, commands_rescue_config)
 from voicectl.debuglog import EVENTS
 from voicectl.grammar import load_map, normalize
@@ -390,7 +393,12 @@ class DbgSpy:
 def run_rescue_session(frames, *, gate_texts=(), vad_emissions=None,
                        energy_rescue=True, gate=None, engine=None,
                        long_after_s=2.0, utterance_frames=(),
-                       dbg=None):
+                       rescue_offer_delay_s=1.0, dbg=None):
+    # The helper pins the offer hold at 1.0 s — every frame-arithmetic
+    # fixture below was written against that hold. The production default
+    # is [commands].rescue_offer_delay_s (0.5 s, VS-3.19 audit); the
+    # accessor + board cover that wiring, individual tests opt out via the
+    # kwarg when the hold value IS the contract (e.g. the 0.0 control).
     rec = FakeRec(frames)
     vad = ScriptVad(vad_emissions or {}, utterance_frames)
     eng = engine or SpyEngine()
@@ -401,6 +409,7 @@ def run_rescue_session(frames, *, gate_texts=(), vad_emissions=None,
                        end_silence_s=1.5,
                        gate=g, gate_match=lambda t: normalize(t) in PHRASES,
                        energy_rescue=energy_rescue,
+                       rescue_offer_delay_s=rescue_offer_delay_s,
                        recorder=lambda: rec, stream_vad=lambda: vad,
                        log=logs.append, long_after_s=long_after_s,
                        dbg=dbg)
@@ -486,9 +495,10 @@ def t_rescue_offer_delay_lets_vad_win():
     """The session-20261124T223653 regression: the rescuer closes ~250 ms
     before the detector even starts its end-silence window, so the old
     immediate offer beat the sentence's segment to the worker on EVERY
-    word utterance. Now the reader HOLDS the closed candidate
-    RESCUE_OFFER_DELAY_S (offer lands at frame 24: close 17 + 7 frames of
-    real audio) — the frame-22 emission, bounds covering the burst, is
+    word utterance. Now the reader HOLDS the closed candidate for the
+    configured offer delay (helper-pinned 1.0 s here — offer lands at frame
+    24: close 17 + 7 frames of real audio) — the frame-22 emission, bounds
+    covering the burst, is
     ringed first and the existing overlap ring drops the candidate at
     offer time: the gate never runs, nothing pastes."""
     b = SegmentBounds(raw_start=35000, raw_end=41500, lo=0, hi=41500)
@@ -501,15 +511,11 @@ def t_rescue_offer_delay_lets_vad_win():
           p["pastes"] == [])
     # sanity, the delay is the whole story: with the hold switched off the
     # frame-17 offer beats the frame-22 emission (ring empty) and the
-    # command fires — exactly the live bug. Restore the constant always.
-    saved = LiveSession.RESCUE_OFFER_DELAY_S
-    try:
-        LiveSession.RESCUE_OFFER_DELAY_S = 0.0
-        p2 = run_rescue_session(rescue_frames(), gate_texts=["up"],
-                                vad_emissions={22: b})
-        drive_and_release(p2)
-    finally:
-        LiveSession.RESCUE_OFFER_DELAY_S = saved
+    # command fires — exactly the live bug. The control passes the 0.0 s
+    # hold straight to the constructor; nothing global is touched.
+    p2 = run_rescue_session(rescue_frames(), gate_texts=["up"],
+                            vad_emissions={22: b}, rescue_offer_delay_s=0.0)
+    drive_and_release(p2)
     check("zero-delay control: the old race fires the command",
           p2["gate"].audio_n and p2["pastes"] == ["up"])
 
@@ -517,7 +523,7 @@ def t_rescue_offer_delay_lets_vad_win():
 def t_rescue_true_miss_offered_after_the_delay():
     """The rescue's reason to exist survives the hold: a burst the VAD
     never claims is offered when the hold expires. 8 real trailing
-    frames (>= RESCUE_OFFER_DELAY_S, frame-quantized) carry the hold
+    frames (>= the helper-pinned 1.0 s hold, frame-quantized) carry the hold
     past the end of the stream, so the offer lands BEFORE release() —
     gate once, one paste 'up', never transcribed."""
     # burst 14-15 closes at frame 17; frames 18..25 = 8 real frames of
@@ -634,22 +640,37 @@ def t_rescue_config_validation():
             p.write_text(text, encoding="utf-8")
             return p
 
-        check("absent table: default (True, 8.0)",
-              commands_rescue_config(cfg("x = 1\n")) == (True, 8.0))
+        check("absent table: defaults (True, 8.0, 0.5)",
+              commands_rescue_config(cfg("x = 1\n"))
+              == (True, 8.0, DEFAULT_RESCUE_OFFER_DELAY_S))
         check("explicit off honoured",
               commands_rescue_config(cfg('[commands]\nenergy_rescue = false\n'))
-              == (False, 8.0))
-        on, snr = commands_rescue_config(
+              == (False, 8.0, DEFAULT_RESCUE_OFFER_DELAY_S))
+        on, snr, _ = commands_rescue_config(
             cfg('[commands]\nrescue_min_snr_db = 20\n'))
         check("rescue_min_snr_db clamped to range top",
               on and snr == RESCUE_MIN_SNR_RANGE[1])
-        _, snr = commands_rescue_config(
+        _, snr, _ = commands_rescue_config(
             cfg('[commands]\nrescue_min_snr_db = 1\n'))
         check("rescue_min_snr_db clamped to range bottom",
               snr == RESCUE_MIN_SNR_RANGE[0])
-        _, snr = commands_rescue_config(
+        _, snr, _ = commands_rescue_config(
             cfg('[commands]\nrescue_min_snr_db = 6\n'))
         check("in-range value passes through", snr == 6.0)
+        _, _, delay = commands_rescue_config(
+            cfg('[commands]\nrescue_offer_delay_s = 0.4\n'))
+        check("rescue_offer_delay_s in-range value passes through",
+              delay == 0.4)
+        _, _, delay = commands_rescue_config(
+            cfg('[commands]\nrescue_offer_delay_s = 5\n'))
+        check("rescue_offer_delay_s clamped to range top",
+              delay == RESCUE_OFFER_DELAY_RANGE[1])
+        _, _, delay = commands_rescue_config(
+            cfg('[commands]\nrescue_offer_delay_s = -1\n'))
+        check("rescue_offer_delay_s clamped to range bottom",
+              delay == RESCUE_OFFER_DELAY_RANGE[0])
+        check("rescue_offer_delay_s default is the audited 0.5 s",
+              DEFAULT_RESCUE_OFFER_DELAY_S == 0.5)
         for bad, why in (('[commands]\nenergy_rescue = "yes"\n',
                           "string energy_rescue"),
                          ('[commands]\nenergy_rescue = 1\n',
@@ -657,7 +678,11 @@ def t_rescue_config_validation():
                          ('[commands]\nrescue_min_snr_db = true\n',
                           "bool rescue_min_snr_db"),
                          ('[commands]\nrescue_min_snr_db = "8"\n',
-                          "string rescue_min_snr_db")):
+                          "string rescue_min_snr_db"),
+                         ('[commands]\nrescue_offer_delay_s = true\n',
+                          "bool rescue_offer_delay_s"),
+                         ('[commands]\nrescue_offer_delay_s = "0.5"\n',
+                          "string rescue_offer_delay_s")):
             try:
                 commands_rescue_config(cfg(bad))
                 ok = False

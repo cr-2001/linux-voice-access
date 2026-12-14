@@ -1502,3 +1502,25 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   lane shift; the VS-99 noisy-room take and more takes re-test it. The
   ASR-input hazard question (HS-76.17) stays closed: the restricted
   grammar, not the stage, recovers the noisy clips (14/14 raw == ON).
+- 2026-12-14: decision-31 (board decision-30) — rescue offer delay is now
+  `[commands].rescue_offer_delay_s`, default **0.5 s**, clamped 0–2
+  (VS-3.19 audit). The `held_s`/`released_by` forensics showed 163/168
+  corpus offers sat out the old fixed 1.0 s while the `in_utterance` veto
+  had already released the audio — the veto is the guard, the floor was
+  latency. Boards at 1.0/0.5/0.4/0.0 are entry-identical (zero hijacks,
+  ambient silent); the lower hold also un-swallows ~16 floor-replaced
+  near-miss commands. Constant deleted; `LiveSession` takes the config
+  value; harness seam `--rescue-floor-s` kept. Full tables:
+  `tests/bench/results/vs319-floor-audit-2026-12-14.md`.
+- 2026-12-14: decision-32 (board decision-31) — rescue lane SPEECH-CLASS
+  RELEASE (VS-100): while the open detector utterance holds >=
+  `long_after_s` of speech (`StreamVad.open_speech_s()`), its emission is
+  gate-skipped forever, so a word-class burst inside it is offered
+  immediately (`released_by=utterance`) — veto and floor protect nothing
+  there. Back-to-back fast commands: 0/8 -> 6/8 fired, board
+  verdict-identical, ambient silent, merged paste unchanged; containment +
+  `dup_phrase` guards keep the fired windows one-utterance-one-command.
+  Guards fail CLOSED: the first cut's `inf` fallback passed its own >=
+  test and died in `t_rescue_offer_waits_for_utterance_release` — the
+  sentinel is -1.0. Report:
+  `tests/bench/results/vs100-fast-speech-release-2026-12-14.md`.

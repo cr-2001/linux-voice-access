@@ -136,6 +136,25 @@ AGC_TARGET_RANGE = (-24.0, -6.0)
 # 16 stops catching the words). Trial default: ON.
 DEFAULT_RESCUE_MIN_SNR_DB = 8.0
 RESCUE_MIN_SNR_RANGE = (4.0, 16.0)
+# [commands].rescue_offer_delay_s (HS-76.19, re-ruled by the VS-3.19 audit
+# 2026-12-14): the MINIMUM hold before a closed rescue candidate is offered.
+# The rescuer closes 250 ms before the detector even starts its end-silence
+# window, so an immediate offer always wins a race the VAD must win — the
+# emitted-bounds ring can only suppress a candidate the segment reached
+# BEFORE. The hold waits in REAL captured audio, then the ring does the
+# suppression. VS-100 exception: while the open detector utterance already
+# holds >= long_after_s of speech its emission is transcription-class —
+# gate-skipped by decide.segment_route — so for a word-class burst inside
+# it neither the floor nor the veto protects anything, and the offer goes
+# out at once (see _read). Audit fact at the old 1.0 s default: 163/168
+# corpus offers sat out the whole timer while the in_utterance veto had
+# already released — the veto (plus the VS-100 release) is what prevents
+# double-fires, the fixed floor only added latency. Default 0.5 s (the 0.5,
+# 0.4 and 0.0 boards are entry-identical); clamped 0..2 s: 0 is the veto-
+# only regime (clean on the corpus), and above 2 s the hold starts eating
+# the 0.3-0.8 s command-cadence bursts rescue exists to catch.
+DEFAULT_RESCUE_OFFER_DELAY_S = 0.5
+RESCUE_OFFER_DELAY_RANGE = (0.0, 2.0)
 # debug-event sentinel (VS-13): a route that never consulted the focused window
 # omits wm_class from the "locked" event instead of reporting it as unread.
 _WM_NOT_READ = object()
@@ -189,7 +208,14 @@ class LiveSession:
     command gate on the candidate's raw audio ONLY — a match routes exactly
     like a normal gate hit, a miss/empty/'[unk]'/gate-error drops the
     candidate with a count-only debug event and NEVER falls through to the
-    transcription engine. Rescue never pastes text and never persists
+    transcription engine. VS-100 speech-class release: while the open
+    detector utterance has held at least long_after_s of speech, that
+    utterance can only ever emit a gate-skipped (transcription-class)
+    segment, so a word-class burst inside it is offered immediately
+    instead of waiting behind the veto and the offer floor — an emission
+    fully contained in a delivered rescue window is then skipped even
+    past the word cap, and a same-phrase repeat of delivered audio is
+    dropped worker-side. Rescue never pastes text and never persists
     audio; energy_rescue=False (or no gate wired) builds no rescuer and
     keeps the frame path byte-identical.
 
@@ -280,26 +306,6 @@ class LiveSession:
                                    # with ±0.5 s ctx already covers it)
     RESCUE_SUPPRESS_POST_S = 0.30
     RESCUE_EMITTED_RING = 16       # session-local recent-emission bounds
-    RESCUE_OFFER_DELAY_S = 1.0     # HS-76.19 MINIMUM hold before offering a
-                                   # closed rescue candidate — never before
-                                   # the segmentation pipeline releases the
-                                   # audio either (StreamVad.in_utterance,
-                                   # the replay of this session proved a
-                                   # fixed delay alone loses to a dynamic
-                                   # long-window hold). Forensics: the
-                                   # rescue beat the VAD's covering segment
-                                   # to the worker by ~250 ms on EVERY one
-                                   # of the 12 word utterances — the
-                                   # rescuer closes after 250 ms sub-floor,
-                                   # the detector only after 500 ms, and
-                                   # word segments emit burst-end +
-                                   # ~0.5-0.7 s — so mid-sentence bursts
-                                   # reached the gate before the segment
-                                   # that should suppress them could exist.
-                                   # Held in real captured audio
-                                   # (frame-quantized by actual frame
-                                   # length), then offered: the emitted-
-                                   # bounds ring does the suppression.
 
     def __init__(self, *, set_state: Callable[[str], None],
                  engine, paste: Callable[[str], None],
@@ -318,6 +324,7 @@ class LiveSession:
                  gate_match: Callable[[str], bool] | None = None,
                  energy_rescue: bool = False,
                  rescue_min_snr_db: float = DEFAULT_RESCUE_MIN_SNR_DB,
+                 rescue_offer_delay_s: float = DEFAULT_RESCUE_OFFER_DELAY_S,
                  lock_gate: LockGate | None = None,
                  ptt_disarm: Callable[[], None] | None = None,
                  ptt_engage: Callable[[], None] | None = None,
@@ -407,6 +414,7 @@ class LiveSession:
         # the audio when a session ends.
         self._energy_rescue = bool(energy_rescue)
         self._rescue_min_snr_db = float(rescue_min_snr_db)
+        self._rescue_offer_delay_s = float(rescue_offer_delay_s)
         self._rescuer: EnergyRescuer | None = None
         self._rescue_emitted: deque[tuple[int, int]] = deque(
             maxlen=self.RESCUE_EMITTED_RING)
@@ -419,6 +427,12 @@ class LiveSession:
         # worker drops a word-length segment whose audio was already
         # delivered as a command (gate and transcribe both skipped).
         self._rescue_delivered: deque[tuple[int, int]] = deque(
+            maxlen=self.RESCUE_EMITTED_RING)
+        # the fired-phrase ledger (VS-100): (window, phrase) of every fired
+        # rescue; _rescue_route drops a later same-phrase candidate whose
+        # window overlaps one of these (two bursts of one spoken command
+        # must not fire it twice)
+        self._rescue_fired: deque[tuple[int, int, str]] = deque(
             maxlen=self.RESCUE_EMITTED_RING)
         # debug-mode (HS-76.8) session state: sid from open_session, the two
         # segment counters (reader emits, worker consumes — same order, so
@@ -520,6 +534,7 @@ class LiveSession:
         self._rescuer = None   # _read builds the session's rescuer (if wired)
         self._rescue_emitted.clear()
         self._rescue_delivered.clear()
+        self._rescue_fired.clear()
         self._worker = threading.Thread(target=self._work, name="voicectl-live-worker",
                                         daemon=True)
         self._worker.start()
@@ -870,7 +885,8 @@ class LiveSession:
         frame eligible to release it, so the round-up to a whole frame is
         the expected quantization — and released_by is "utterance" when an
         in-utterance veto happened during the hold, "floor" when only the
-        RESCUE_OFFER_DELAY_S minimum expired. rescue_burst fires at the
+        RESCUE_OFFER_DELAY_S (config: [commands].rescue_offer_delay_s)
+        minimum expired. rescue_burst fires at the
         offer itself — before the guards below — because "the reader
         handed this burst over, held this long, released by this
         condition" is the auditable fact; when a guard then drops the
@@ -917,13 +933,41 @@ class LiveSession:
                 return True
         return False
 
+    def _contained_delivered(self, bounds: tuple[int, int]) -> bool:
+        """True when one delivered rescue window fully contains the
+        segment's audio (VS-100): a burst released inside a speech-class
+        utterance delivered exactly the command this emission spans, and
+        spans past the word cap would re-route it a second time — the
+        one-utterance-one-command ruling applies to the whole emitted
+        span whenever that span is nothing but the delivered window plus
+        its padding (a real sentence is larger than any word window)."""
+        for start, stop in self._rescue_delivered:
+            if bounds[0] >= start and bounds[1] <= stop:
+                return True
+        return False
+
+    def _open_speech_s(self, vad) -> float:
+        """StreamVad.open_speech_s through the same duck-type guard as
+        in_utterance: a double without the measure returns GUARDED
+        (-1.0 — a span that cannot be measured never claims speech
+        class; inf would PASS a >= comparison), which keeps the
+        speech-class release off and the offer rules at their shipped
+        behaviour. A raising measure is treated the same way."""
+        fn = getattr(vad, "open_speech_s", None)
+        if not callable(fn):
+            return -1.0
+        try:
+            return max(-1.0, float(fn()))
+        except Exception:  # noqa: BLE001 - guard lane, deaf not blind here
+            return -1.0
+
     def _read(self) -> None:
         """Reader thread: recorder frame -> StreamVad -> queue. stop() closes
         the pipe, the next frame() returns None, the loop ends. Per-session
         locals: release() clears the attributes concurrently, and the vad must
         never be used after release()'s flush — that flush only runs once this
         thread is out (it joins us first). One rescue candidate at a time is
-        held back for RESCUE_OFFER_DELAY_S of captured audio before it is
+        held back for rescue_offer_delay_s of captured audio before it is
         offered (see the pending slot below); a hold still open at loop end —
         release/teardown/EOF — is discarded with the session: it was never
         offered. A frame whose cached lock flag is set ends the loop for good
@@ -945,12 +989,13 @@ class LiveSession:
                        speech_mode_s=self._long_after_s)
                    if gate_wired and self._energy_rescue else None)
         self._rescuer = rescuer
-        # rescue offer delay (HS-76.19, RESCUE_OFFER_DELAY_S): the rescuer
-        # closes 250 ms before the detector even starts its end-silence
-        # window, so an immediate offer always wins a race the VAD must
-        # win — the emitted-bounds ring can only suppress a candidate the
-        # segment reached BEFORE. Hold the closed candidate here until
-        # RESCUE_OFFER_DELAY_S of REAL captured audio has gone by
+        # rescue offer delay (HS-76.19, [commands].rescue_offer_delay_s):
+        # the rescuer closes 250 ms before the detector even starts its
+        # end-silence window, so an immediate offer always wins a race
+        # the VAD must win — the emitted-bounds ring can only suppress a
+        # candidate the segment reached BEFORE. Hold the closed candidate
+        # here until
+        # rescue_offer_delay_s of REAL captured audio has gone by
         # (pending_samples counts samples of the frames actually fed, so
         # the hold is frame-length independent and wall-clock exact on a
         # live recorder), then offer it: any covering emission is already
@@ -971,7 +1016,7 @@ class LiveSession:
         dead_input = True      # VS-53: stays True while every captured
         peak = 0               # frame so far sits at (near) digital
                                # silence; the first loud frame clears it
-        offer_after = int(self.RESCUE_OFFER_DELAY_S * SAMPLE_RATE)
+        offer_after = int(self._rescue_offer_delay_s * SAMPLE_RATE)
         # screen-lock guard (VS-13): `lock_gate.is_locked()` is the whole
         # per-frame cost — an attribute read under a lock, never a subprocess
         # or an X query. `locked` carries the decision token out of the loop,
@@ -1076,7 +1121,35 @@ class LiveSession:
                                      if callable(getattr(vad, "in_utterance",
                                                          None))
                                      else False)
-                    if (pending is not None
+                    # VS-100 speech-class release: once the OPEN detector
+                    # utterance has held at least long_after_s of speech,
+                    # its eventual emission can never reach the command
+                    # gate (decide.segment_route skips segments whose
+                    # speech is that long — speech_mode), so no covering
+                    # emission can double-route this burst's audio and
+                    # neither the veto nor the offer floor protects
+                    # anything: offer now, back to back, so every command
+                    # of a run-on burst train fires. Word-class bursts
+                    # only (WORD_SPEECH_MAX_S — the gate's own cap): a
+                    # longer burst is a dictation fragment whose decode
+                    # spans the run, and the same-audio double the
+                    # detector's speech measure could hide (its trailing-
+                    # silence wait over-reads the span) is caught worker-
+                    # side by the delivered-containment skip. Test doubles
+                    # without open_speech_s: the accessor returns -1.0 —
+                    # release off, shipped rules byte-identical.
+                    speech_class = (pending is not None and vad_utterance
+                                    and (pending.burst_end_sample
+                                         - pending.burst_start_sample)
+                                    <= int(CommandGate.WORD_SPEECH_MAX_S
+                                           * SAMPLE_RATE)
+                                    and self._open_speech_s(vad)
+                                    >= self._long_after_s)
+                    if speech_class:
+                        self._offer_rescue(pending, pending_speech,
+                                           pending_samples, True)
+                        pending = None
+                    elif (pending is not None
                             and pending_samples >= offer_after):
                         if vad_utterance:
                             # the floor is met and the pipeline still owns
@@ -1191,8 +1264,9 @@ class LiveSession:
                     self._gate_match, gctx, dur, self._long_after_s,
                     overlap_delivered=(
                         dur is not None
-                        and dur <= CommandGate.WORD_SPEECH_MAX_S
-                        and self._overlaps_delivered(bounds)))
+                        and ((dur <= CommandGate.WORD_SPEECH_MAX_S
+                              and self._overlaps_delivered(bounds))
+                             or self._contained_delivered(bounds))))
                 if decision.route == "command":
                     if self._killed:
                         # kill switch: nothing pastes after the kill
@@ -1314,6 +1388,19 @@ class LiveSession:
         if self._killed:
             self._rescue_event(g, reason="killed")
             return True  # kill switch: nothing pastes after the kill
+        # one-utterance-one-command between bursts (VS-100): the speech-
+        # class release offers bursts back to back, so a multi-word
+        # command spoken as two energy bursts can arrive twice — the
+        # second window overlapping audio whose SAME phrase already
+        # delivered is that command's repeat, not a new command.
+        for fired_start, fired_stop, fired_phrase in self._rescue_fired:
+            if (fired_phrase == gtxt
+                    and cand.start_sample < fired_stop
+                    and cand.stop_sample > fired_start):
+                self._log("live rescue: dropped (same phrase already "
+                          "delivered from overlapping audio)")
+                self._rescue_event(g, reason="dup_phrase")
+                return False
         if self._lock_gate is not None:
             # screen-lock guard (VS-13): a rescued command injects keystrokes
             # like any other route, so it passes the same decision. It runs
@@ -1332,6 +1419,7 @@ class LiveSession:
         # command lane. The VAD's segment for the same word arrives next
         # and gets skipped in _work instead of pasting a second time.
         self._rescue_delivered.append((cand.start_sample, cand.stop_sample))
+        self._rescue_fired.append((cand.start_sample, cand.stop_sample, gtxt))
         if self._dbg.enabled and self._sid:
             # so deliver()'s route event carries this segment
             self._dbg.context = {"sid": self._sid, "g": g}
@@ -1570,13 +1658,18 @@ def denoise_config(config_path: Path | None = None) -> tuple[bool, float]:
                       AGC_TARGET_RANGE[1])))
 
 
-def commands_rescue_config(config_path: Path | None = None) -> tuple[bool, float]:
+def commands_rescue_config(
+        config_path: Path | None = None) -> tuple[bool, float, float]:
     """[commands] energy_rescue + rescue_min_snr_db (HS-76.18): the trial
     energy catcher (rescue.py) that runs the command gate on raw-stream
     bursts the VAD never claimed. Default ON (trial ruling) — set
     energy_rescue = false for the byte-identical pre-rescue behavior.
     rescue_min_snr_db is the burst threshold above the rolling p20 noise
-    floor, clamped into RESCUE_MIN_SNR_RANGE (4..16 dB). Validation follows
+    floor, clamped into RESCUE_MIN_SNR_RANGE (4..16 dB).
+    rescue_offer_delay_s is the minimum hold before offering a closed
+    candidate, clamped into RESCUE_OFFER_DELAY_RANGE (0..2 s, default 0.5 —
+    the VS-3.19 audit halved the fixed 1.0 s once held_s/released_by showed
+    the veto, not the floor, is what releases offers). Validation follows
     the [ptt] style: a wrong type raises at startup, and a boolean is not a
     number."""
     cfg = _config_path(config_path)
@@ -1590,8 +1683,14 @@ def commands_rescue_config(config_path: Path | None = None) -> tuple[bool, float
     snr = table.get("rescue_min_snr_db", DEFAULT_RESCUE_MIN_SNR_DB)
     if isinstance(snr, bool) or not isinstance(snr, (int, float)):
         raise ValueError("[commands].rescue_min_snr_db must be a number (dB)")
-    return bool(on), float(min(max(float(snr), RESCUE_MIN_SNR_RANGE[0]),
-                               RESCUE_MIN_SNR_RANGE[1]))
+    delay = table.get("rescue_offer_delay_s", DEFAULT_RESCUE_OFFER_DELAY_S)
+    if isinstance(delay, bool) or not isinstance(delay, (int, float)):
+        raise ValueError("[commands].rescue_offer_delay_s must be a number (s)")
+    return (bool(on),
+            float(min(max(float(snr), RESCUE_MIN_SNR_RANGE[0]),
+                      RESCUE_MIN_SNR_RANGE[1])),
+            float(min(max(float(delay), RESCUE_OFFER_DELAY_RANGE[0]),
+                      RESCUE_OFFER_DELAY_RANGE[1])))
 
 
 def _atspi_capture(dbg, trace: dict, app: str | None,
@@ -2781,6 +2880,9 @@ def run(args) -> int:
                         energy_rescue=getattr(args, "energy_rescue", True),
                         rescue_min_snr_db=getattr(args, "rescue_min_snr_db",
                                                   DEFAULT_RESCUE_MIN_SNR_DB),
+                        rescue_offer_delay_s=getattr(
+                            args, "rescue_offer_delay_s",
+                            DEFAULT_RESCUE_OFFER_DELAY_S),
                         # VS-13 recovery: the same gate object deliver() has, so press,
                         # the live frame loop and the rescue lane all read one
                         # cached screen-lock state.
@@ -3163,7 +3265,7 @@ def main(argv: list[str] | None = None) -> int:
         (args.dynamic_end_silence, args.end_silence_short_s,
          args.end_silence_long_s, args.long_after_s) = ptt_dynamic_config(args.config)
         args.denoise_enabled, args.denoise_agc_dbfs = denoise_config(args.config)
-        args.energy_rescue, args.rescue_min_snr_db = \
+        args.energy_rescue, args.rescue_min_snr_db, args.rescue_offer_delay_s = \
             commands_rescue_config(args.config)
         args.paste_keys, args.paste_keys_by_class = exec_paste_keys(args.config)
         args.paste_gate = exec_paste_gate(args.config)

@@ -17,6 +17,7 @@ run writes, so a take is GREEN when the daemon's own sequence of
 actions equals the sidecar's expectations.
 
     .venv/bin/python tests/bench/run.py [--only NAME]... [--frame-ms 160]
+                                         [--rescue-floor-s S]
 
 Order is fixed: ambient first (no speech), then text takes in default
 router mode, then command takes, and the router-mode phrases LAST — a
@@ -133,7 +134,8 @@ class Seams:
 
 
 def run_take(wav: Path, cmap, gate, eng, dbg,
-             frame_samples: int = FRAME) -> dict:
+             frame_samples: int = FRAME,
+             rescue_floor_s: float | None = None) -> dict:
     """One take through one real LiveSession: press, stream the file as
     the mic, release (which flushes the tail and waits for the worker to
     drain). Returns the take's raw daemon events."""
@@ -149,7 +151,8 @@ def run_take(wav: Path, cmap, gate, eng, dbg,
     mic = WavMic(pcm, frame_samples)
     dyn, short, long_s, after = ptt_dynamic_config()
     denoise_on, agc = daemon.denoise_config()
-    rescue_on, snr = daemon.commands_rescue_config()
+    rescue_on, snr, cfg_delay = daemon.commands_rescue_config()
+    offer_delay = cfg_delay if rescue_floor_s is None else rescue_floor_s
     logs: list[str] = []
     sess = daemon.LiveSession(
         set_state=lambda s: None, engine=eng, paste=deliver,
@@ -161,6 +164,7 @@ def run_take(wav: Path, cmap, gate, eng, dbg,
         denoise=denoise_on, agc_target_dbfs=agc,
         gate=gate, gate_match=daemon.make_gate_match(cmap, mode),
         energy_rescue=rescue_on, rescue_min_snr_db=snr,
+        rescue_offer_delay_s=offer_delay,
         recorder=lambda: mic, log=logs.append, dbg=dbg)
     with Seams() as seams:
         if not sess.press():
@@ -175,14 +179,19 @@ def run_take(wav: Path, cmap, gate, eng, dbg,
         for line in logs:
             print(f"       [session] {line}")
     return {"events": events, "pastes": len(seams.pastes),
-            "runs": [r for r, _ in seams.runs]}
+            "runs": [r for r, _ in seams.runs],
+            # the daemon only logs a replacement to the session log, never
+            # to the event stream, so the audit counts it here
+            "rescue_replacements": sum(
+                1 for line in logs if "pending candidate replaced" in line)}
 
 
 def parse_events(text: str) -> dict:
     """One take's worth of daemon events, reduced to gradeable rows."""
     rows = {"segments": [], "skips": [], "commands": [], "pastes": [],
             "transcribes": [], "refusals": 0, "onsets": [],
-            "seg_bounds": [], "rescue_bursts": 0, "rescue_fires": 0}
+            "seg_bounds": [], "rescue_bursts": 0, "rescue_fires": 0,
+            "rescue_burst_detail": []}
     for line in text.splitlines():
         try:
             e = json.loads(line)
@@ -207,6 +216,11 @@ def parse_events(text: str) -> dict:
             rows["onsets"].append(e.get("sample", 0) / SAMPLE_RATE)
         elif ev == "rescue_burst":
             rows["rescue_bursts"] += 1
+            rows["rescue_burst_detail"].append(
+                {"held_s": e.get("held_s"),
+                 "released_by": e.get("released_by"),
+                 "burst_start_s": round(e.get("start_sample", 0) / SAMPLE_RATE, 3),
+                 "burst_end_s": round(e.get("stop_sample", 0) / SAMPLE_RATE, 3)})
         elif ev == "rescue_decode" and e.get("fired"):
             rows["rescue_fires"] += 1
     return rows
@@ -270,6 +284,7 @@ def grade(name: str, rows: dict) -> dict:
     return {"take": name, "green": not problems, "problems": problems,
             "entries": entries,
             "segments": len(rows["segments"]),
+            "rescue_burst_detail": rows["rescue_burst_detail"],
             "speech_mode_skips": rows["skips"].count("speech_mode"),
             "refusals": rows["refusals"], "pastes": len(rows["pastes"]),
             "defects": [e["text"] for e in doc["expected"]
@@ -290,10 +305,22 @@ def main() -> int:
     ap.add_argument("--frame-ms", type=int, default=160,
                     help="frame length fed to the session in ms (VS-3.22"
                          " experiment; default 160 = capture.FRAME_S)")
+    ap.add_argument("--rescue-floor-s", type=float, default=None,
+                    help="override [commands].rescue_offer_delay_s for the"
+                         " replay (VS-3.19 audit seam; default = config, i.e."
+                         " the production default 0.5 s)")
     a = ap.parse_args()
     if a.frame_ms < 1:
         raise SystemExit("--frame-ms must be a positive number of ms")
+    if a.rescue_floor_s is not None and a.rescue_floor_s < 0:
+        raise SystemExit("--rescue-floor-s must be >= 0")
     frame_samples = a.frame_ms * SAMPLE_RATE // 1000  # int ms @ 16 kHz
+    # VS-3.19 audit seam: the floor is a LiveSession constructor arg now;
+    # None follows config (run_take reads it per take), a flag value
+    # overrides. The board records the EFFECTIVE value so it stays self-
+    # describing without the flag.
+    rescue_floor = (a.rescue_floor_s if a.rescue_floor_s is not None
+                    else daemon.commands_rescue_config()[2])
 
     wavs = {p.stem: p for p in sorted((RECORDINGS / "wavs").glob("*.wav"))}
     names = [n for n in (a.only or wavs) if n in wavs]
@@ -316,7 +343,8 @@ def main() -> int:
             t0 = time.monotonic()
             cpu0 = os.times()
             wall0 = time.perf_counter()
-            out = run_take(wavs[name], cmap, gate, eng, dbg, frame_samples)
+            out = run_take(wavs[name], cmap, gate, eng, dbg, frame_samples,
+                           a.rescue_floor_s)
             cpu1 = os.times()
             # VS-3.22 CPU accounting: process user+sys seconds (os.times
             # covers every thread, reader and worker included) for one
@@ -329,6 +357,7 @@ def main() -> int:
             audio_s = wav_duration_s(wavs[name])
             r["cpu_s"] = cpu_s
             r["wall_s"] = wall_s
+            r["rescue_replacements"] = out["rescue_replacements"]
             r["audio_s"] = round(audio_s, 3)
             r["cpu_per_audio_s"] = round(cpu_s / audio_s, 3) if audio_s else None
             results.append(r)
@@ -348,6 +377,7 @@ def main() -> int:
     results.sort(key=lambda r: names.index(r["take"]))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps({"runner": "production-session",
+                                    "rescue_floor_s": rescue_floor,
                                     "takes": results}, indent=2))
     green = sum(1 for r in results if r["green"])
     print(f"[run] {green}/{len(results)} GREEN -> {out_path}")
