@@ -230,9 +230,17 @@ def t_paste_text_wiring():
 
 def t_exec_paste_keys():
     d = Path(tempfile.mkdtemp())
-    none = d / "absent.toml"
-    check("absent config -> built-ins",
-          exec_paste_keys(none) == (text.PASTE_KEYS, dict(text.PASTE_KEYS_BY_CLASS)))
+    empty = d / "empty.toml"
+    empty.write_text("", encoding="utf-8")
+    check("empty config -> built-ins",
+          exec_paste_keys(empty) == (text.PASTE_KEYS, dict(text.PASTE_KEYS_BY_CLASS)))
+    # VS-103 single search-order semantics: an explicit-but-missing file
+    # raises instead of silently falling back (test_config_single_source.py).
+    try:
+        exec_paste_keys(d / "absent.toml")
+        check("missing explicit config raises FileNotFoundError", False)
+    except FileNotFoundError:
+        check("missing explicit config raises FileNotFoundError", True)
 
     good = d / "good.toml"
     good.write_text('[exec]\npaste_keys = "super+v"\n'

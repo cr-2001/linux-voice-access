@@ -40,22 +40,19 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
 import queue
 import re
 import subprocess
 import sys
 import threading
 import time
-import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from difflib import get_close_matches
 from pathlib import Path
 
+from .config import load_table
 from .grammar import normalize
-
-_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Roles that can be acted on. Same set the probe matrix measured
 # (tests/bench/results/atspi.md), so "interactive" means the same thing in
@@ -944,7 +941,7 @@ def backend_available(finder=importlib.util.find_spec) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# config: [atspi] (each module reads its own table, like ptt._ptt_table)
+# config: [atspi] (the file search order lives in config.load_table)
 
 @dataclass(slots=True)
 class AtspiConfig:
@@ -959,23 +956,6 @@ class AtspiConfig:
         return build_dangerous(self.extra_destructive)
 
 
-def _config_path(config_path: Path | None) -> Path:
-    """Config file for the [atspi] table, same search order as the other
-    tables (explicit --config, $VOICECTL_CONFIG, repo voicectl.toml)."""
-    if config_path is not None:
-        return config_path
-    env = os.environ.get("VOICECTL_CONFIG")
-    return Path(env) if env else _REPO_ROOT / "voicectl.toml"
-
-
-def _atspi_table(config_path: Path | None = None) -> dict:
-    cfg = _config_path(config_path)
-    if not cfg.is_file():
-        return {}
-    with cfg.open("rb") as fh:
-        return tomllib.load(fh).get("atspi", {})
-
-
 def atspi_config(config_path: Path | None = None) -> AtspiConfig:
     """[atspi] validated: `enabled` a boolean (default true),
     `extra_destructive` a list of non-empty words (appended to the blocklist;
@@ -983,7 +963,7 @@ def atspi_config(config_path: Path | None = None) -> AtspiConfig:
     alias = ["canonical", ...] merged over BUILTIN_ALIASES. Strict types, the
     same rule as every other table: a boolean is not a guess and a typo'd
     blocklist must not quietly stop blocking."""
-    table = _atspi_table(config_path)
+    table = load_table("atspi", config_path)
     enabled = table.get("enabled", CONFIG_DEFAULTS["enabled"])
     if not isinstance(enabled, bool):
         raise ValueError(f"[atspi].enabled {enabled!r} is not a boolean")

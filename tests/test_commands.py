@@ -154,7 +154,9 @@ def t_empty_map_pastes_everything():
 # --- 5. the shipped map through the real matcher ----------------------------------
 
 def t_shipped_map_end_to_end():
-    shipped = daemon._REPO_ROOT / "grammar" / "commands.toml"
+    # the repo root is config.py's single definition now (VS-103),
+    # re-exported by daemon for the map-path accessor's callers
+    shipped = daemon.REPO_ROOT / "grammar" / "commands.toml"
     cmap = load_map(shipped)
     check("shipped map loads audited with commands", len(cmap.commands) >= 4
           and len(cmap.sha256) == 64)
@@ -171,7 +173,7 @@ def t_shipped_map_end_to_end():
 # --- 5b. shipped navigation map end-to-end (HS-76.12..HS-76.15) ---------------
 
 def t_shipped_navigation_end_to_end():
-    shipped = daemon._REPO_ROOT / "grammar" / "commands.toml"
+    shipped = daemon.REPO_ROOT / "grammar" / "commands.toml"
     cmap = load_map(shipped)
     for phrase, target in (("back", "Alt+Left"), ("go back", "Alt+Left"),
                            ("forward", "Alt+Right"),
@@ -215,7 +217,7 @@ def t_shipped_page_reload_end_to_end():
     konsole and dolphin resolve the entry to F5 through [command.in]: Ctrl+r
     is readline reverse-search in a terminal and a bound action in the file
     manager, so the base target would wrong-fire there."""
-    shipped = daemon._REPO_ROOT / "grammar" / "commands.toml"
+    shipped = daemon.REPO_ROOT / "grammar" / "commands.toml"
     cmap = load_map(shipped)
     for phrase in ("reload", "refresh"):
         cmd = cmap.match(phrase)
@@ -392,7 +394,7 @@ def t_gate_match_dictation_mode_routes_only_switches():
 
 
 def t_shipped_map_carries_the_three_switches():
-    shipped = daemon._REPO_ROOT / "grammar" / "commands.toml"
+    shipped = daemon.REPO_ROOT / "grammar" / "commands.toml"
     cmap = load_map(shipped)
     for phrase, target in (("command mode", "command"),
                            ("default mode", "default"),

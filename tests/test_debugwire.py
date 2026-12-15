@@ -532,8 +532,16 @@ def t_debug_config():
         none.write_text("[ptt]\nkey = \"pause\"\n")
         check("cfg: absent [debug] table = off, default 300",
               debug_config(none) == (False, 300))
-        check("cfg: missing file = off", debug_config(tmp / "nope.toml")
-              == (False, 300))
+        empty = tmp / "empty.toml"
+        empty.write_text("", encoding="utf-8")
+        check("cfg: empty config = off", debug_config(empty) == (False, 300))
+        # VS-103 single search-order semantics: an explicit-but-missing
+        # file raises instead of silently falling back (test_config_single_source.py).
+        try:
+            debug_config(tmp / "nope.toml")
+            check("cfg: missing explicit file raises FileNotFoundError", False)
+        except FileNotFoundError:
+            check("cfg: missing explicit file raises FileNotFoundError", True)
         import subprocess
         r = subprocess.run([sys.executable, "-m", "voicectl.daemon", "--help"],
                            capture_output=True, text=True,

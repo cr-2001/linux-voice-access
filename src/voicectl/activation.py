@@ -42,11 +42,11 @@ imports pynput or voicectl.ptt at all — a test pins both facts.
 from __future__ import annotations
 
 import asyncio
-import os
 import sys
 import threading
-import tomllib
 from pathlib import Path
+
+from .config import load_table
 
 # --- the wire contract (tests and the README steps read these literals) ----
 BUS_NAME = "org.voicectl.Activation"
@@ -77,9 +77,17 @@ ERROR_PREFIX = "error: "
 # returns no Ptt at all.
 DEFAULT_SOURCE = "listener"
 SOURCES = ("listener", "shortcut")
-# Repo root: src/voicectl/activation.py -> parents[2]; same [stt] TOML
-# carries [ptt] (ptt._REPO_ROOT).
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _ptt_table(config_path: Path | None = None) -> dict:
+    """The [ptt] table, via config.load_table — the one search order and
+    the one missing-file rule (an explicit-but-missing file raises
+    FileNotFoundError). config.py is stdlib-only, so reading the table
+    here keeps the module importable with no listener machinery attached
+    (and pynput-free by construction, which tests/test_activation.py
+    greps for)."""
+    return load_table("ptt", config_path)
+
 
 try:  # lazy-but-module-level: importing voicectl.activation never needs a bus
     from dbus_fast import (BusType, Message, MessageType, ReleaseNameReply,
@@ -90,21 +98,6 @@ try:  # lazy-but-module-level: importing voicectl.activation never needs a bus
     _DBUS_IMPORT_ERROR: str | None = None
 except ImportError as e:  # pragma: no cover - dev box without the dep
     _DBUS_IMPORT_ERROR = str(e)
-
-
-def _ptt_table(config_path: Path | None = None) -> dict:
-    """The [ptt] table, same search order and file rules as ptt._ptt_table
-    (explicit --config, $VOICECTL_CONFIG, repo voicectl.toml, built-in; an
-    explicit-but-missing file already failed in load_profile before this is
-    consulted). Re-read here instead of imported from ptt.py so this module
-    stays importable with no listener machinery attached (and pynput-free by
-    construction, which tests/test_activation.py greps for)."""
-    cfg = config_path or (Path(os.environ["VOICECTL_CONFIG"])
-                          if os.environ.get("VOICECTL_CONFIG") else _REPO_ROOT / "voicectl.toml")
-    if not cfg.is_file():
-        return {}
-    with cfg.open("rb") as fh:
-        return tomllib.load(fh).get("ptt", {})
 
 
 def ptt_source(config_path: Path | None = None) -> str:

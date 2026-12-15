@@ -257,12 +257,14 @@ def t_config():
     def read(text: str | None):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "voicectl.toml"
-            if text is None:
-                return daemon.exec_confirm(path)
-            path.write_text(text, encoding="utf-8")
+            # VS-103 single search-order semantics: an explicit-but-missing
+            # file raises (test_config_single_source.py); the built-in
+            # defaults are proven on an empty config.
+            path.write_text(text if text is not None else "",
+                            encoding="utf-8")
             return daemon.exec_confirm(path)
 
-    check("no file at all: on, 10 s", read(None) == (True, 10.0))
+    check("empty config: on, 10 s", read(None) == (True, 10.0))
     check("[exec] absent: on, 10 s", read("[ptt]\nmode = \"toggle\"\n")
           == (True, 10.0))
     check('confirm = "off" → off', read('[exec]\nconfirm = "off"\n')[0]

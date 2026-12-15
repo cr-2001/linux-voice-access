@@ -76,13 +76,16 @@ def main() -> int:
     os.environ["PYTHONPATH"] = os.pathsep.join(
         [str(REPO / "src")] + ([os.environ["PYTHONPATH"]]
                                if os.environ.get("PYTHONPATH") else []))
-    from voicectl import (atspi, confirm, daemon, executors, focusgate,
-                          grammar, identity, kwinscript, text, uinput)
+    from voicectl import (atspi, config, confirm, daemon, executors,
+                          focusgate, grammar, identity, kwinscript, text,
+                          uinput)
     from voicectl.debuglog import DebugLog
     from voicectl.stt import load_profile
 
-    config_path = Path(os.environ.get("VOICECTL_CONFIG")
-                       or REPO / "voicectl.toml")
+    # the one search order from config.py ($VOICECTL_CONFIG honored), not a
+    # mirrored copy; resolved here once and passed down like daemon.run()
+    # passes args.config to every accessor
+    config_path = config.config_path()
     profile = load_profile(config_path)
     log(f"config {config_path} engine={profile.engine}")
 

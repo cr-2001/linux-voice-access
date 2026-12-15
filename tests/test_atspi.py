@@ -1667,7 +1667,7 @@ def t_deliver_routing():
     _, s = say("what can I click")
     check("the list command routes with no argument",
           s.runs == [("what can I click", "konsole", None)])
-    shipped = load_map(daemon._REPO_ROOT / "grammar" / "commands.toml")
+    shipped = load_map(daemon.REPO_ROOT / "grammar" / "commands.toml")
     _, s = say("click the url bar", cmap=shipped)
     check("the shipped map routes 'click <name>' through the same seam",
           s.runs == [("click", "konsole", "the url bar")])

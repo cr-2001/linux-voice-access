@@ -864,7 +864,10 @@ def t_live_config():
         f = Path(tempfile.mkstemp(suffix=".toml")[1])
         f.write_text(text)
         return f
-    none = Path(tempfile.mkdtemp()) / "absent.toml"
+    # VS-103: an explicit-but-missing file now raises (pinned in
+    # test_config_single_source.py); the defaults are proven on a file
+    # without the table.
+    none = cfg("")
     check("[ptt] live defaults to True", ptt_live(none) is True)
     check("end_silence_s defaults to 1.5", ptt_end_silence_s(none) == 1.5)
     check("live = false honored", ptt_live(cfg("[ptt]\nlive = false\n")) is False)
@@ -936,7 +939,8 @@ def t_denoise_config():
         f = Path(tempfile.mkstemp(suffix=".toml")[1])
         f.write_text(text)
         return f
-    none = Path(tempfile.mkdtemp()) / "absent.toml"
+    none = cfg("")  # VS-103: missing table -> defaults; missing explicit
+                    # file raises (see test_config_single_source.py)
     check("denoise defaults to off, target -14.0",
           denoise_config(none) == (False, -14.0))
     check("denoise enabled = true honored",

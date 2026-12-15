@@ -30,38 +30,25 @@ Owner demo:
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 import time
 import wave
 from pathlib import Path
 
 from .capture import Recorder, next_wav, tmpfs_dir
+# The shipped [ptt] defaults and clamp bounds live in config.py (VS-103);
+# this module keeps the readers' validation and clamping.
+from .config import (DEFAULT_DYNAMIC_END_SILENCE, DEFAULT_END_SILENCE_LONG_S,
+                     DEFAULT_END_SILENCE_S, DEFAULT_END_SILENCE_SHORT_S,
+                     DEFAULT_KEY, DEFAULT_LIVE, DEFAULT_LONG_AFTER_S,
+                     DEFAULT_MIN_SPEECH_DURATION, DEFAULT_MODE,
+                     DEFAULT_PREROLL_S, DEFAULT_VAD_THRESHOLD,
+                     END_SILENCE_LONG_RANGE, END_SILENCE_RANGE,
+                     END_SILENCE_SHORT_RANGE, LONG_AFTER_RANGE,
+                     MIN_SPEECH_DURATION_RANGE, PREROLL_RANGE,
+                     VAD_THRESHOLD_RANGE, load_table)
 from .stt.engines import ENGINES, SAMPLE_RATE, Profile, get_engine, load_profile, pin_threads, wav_seconds
 from .vad import PAD_S, Vad
-
-DEFAULT_KEY = "pause"
-# Voice detection (toggle) is the ONLY trigger mode (decision-7, 2026-11-26:
-# push-to-talk retired). ptt_mode() rejects any other [ptt].mode value.
-DEFAULT_MODE = "toggle"
-DEFAULT_LIVE = True         # HS-76.5: segment-wise live dictation is the default
-DEFAULT_END_SILENCE_S = 1.5  # a segment ends after this much trailing silence
-END_SILENCE_RANGE = (0.8, 3.0)  # clamp bounds, see ptt_end_silence_s
-DEFAULT_VAD_THRESHOLD = 0.5     # StreamVad's own speech-probability default
-VAD_THRESHOLD_RANGE = (0.1, 0.9)  # clamp bounds, see ptt_vad_threshold
-DEFAULT_DYNAMIC_END_SILENCE = False  # HS-76.16: off = the static end_silence_s path
-DEFAULT_END_SILENCE_SHORT_S = 0.5    # short utterances close this after end-of-speech
-END_SILENCE_SHORT_RANGE = (0.3, 1.5)  # clamp bounds, see ptt_dynamic_config
-DEFAULT_END_SILENCE_LONG_S = 1.5     # long utterances keep this window (== DEFAULT_END_SILENCE_S)
-END_SILENCE_LONG_RANGE = (1.0, 3.0)   # clamp bounds, see ptt_dynamic_config
-DEFAULT_LONG_AFTER_S = 2.0            # speech this long counts as an utterance, not a command
-LONG_AFTER_RANGE = (0.5, 5.0)         # clamp bounds, see ptt_dynamic_config
-DEFAULT_PREROLL_S = 1.0               # HS-76.7: raw audio kept before each segment onset
-PREROLL_RANGE = (0.5, 2.0)            # clamp bounds, see ptt_preroll_s
-DEFAULT_MIN_SPEECH_DURATION = 0.10    # speech confirmation floor (sherpa's own default is 0.25)
-MIN_SPEECH_DURATION_RANGE = (0.05, 0.5)  # clamp bounds, see ptt_min_speech_duration
-# Repo root: src/voicectl/ptt.py -> parents[2]; same [stt] TOML can carry [ptt].
-_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Ptt:
@@ -170,17 +157,11 @@ class Ptt:
 
 
 def _ptt_table(config_path: Path | None = None) -> dict:
-    """The [ptt] table of the profile TOML, same search order as load_profile
+    """The [ptt] table of the profile TOML. Search order and file rules
     (explicit --config, $VOICECTL_CONFIG, repo voicectl.toml, built-in; an
-    explicit-but-missing file already failed in load_profile before this is
-    consulted)."""
-    import tomllib
-    cfg = config_path or (Path(os.environ["VOICECTL_CONFIG"])
-                          if os.environ.get("VOICECTL_CONFIG") else _REPO_ROOT / "voicectl.toml")
-    if not cfg.is_file():
-        return {}
-    with cfg.open("rb") as fh:
-        return tomllib.load(fh).get("ptt", {})
+    explicit-but-missing file is a FileNotFoundError) live in
+    config.load_table."""
+    return load_table("ptt", config_path)
 
 
 def ptt_key(config_path: Path | None = None) -> str:

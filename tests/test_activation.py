@@ -64,9 +64,15 @@ def write_toml(body: str) -> Path:
 
 def t_config():
     check("constant default", activation.DEFAULT_SOURCE == "listener")
+    # VS-103 single search-order semantics (config.load_table): an explicit
+    # (or $VOICECTL_CONFIG-pointed) file that does not exist is an error;
+    # only the repo voicectl.toml fallback is optional.
     missing = Path(tempfile.mkdtemp()) / "absent.toml"
-    check("missing config file -> default listener",
-          activation.ptt_source(missing) == "listener")
+    try:
+        activation.ptt_source(missing)
+        check("explicit missing config file raises FileNotFoundError", False)
+    except FileNotFoundError:
+        check("explicit missing config file raises FileNotFoundError", True)
     check("no [ptt] table -> default listener",
           activation.ptt_source(write_toml("[stt]\nengine = 'x'\n"))
           == "listener")
@@ -90,7 +96,7 @@ def t_config():
         check("non-string source raises too", False)
     except ValueError:
         check("non-string source raises too", True)
-    # search order (same as ptt._ptt_table): $VOICECTL_CONFIG when no arg
+    # search order (config.load_table): $VOICECTL_CONFIG when no arg
     cfg = write_toml('[ptt]\nsource = "shortcut"\n')
     old = os.environ.get("VOICECTL_CONFIG")
     os.environ["VOICECTL_CONFIG"] = str(cfg)

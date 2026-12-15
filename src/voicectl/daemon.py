@@ -69,7 +69,6 @@ import subprocess
 import sys
 import threading
 import time
-import tomllib
 import wave
 from collections import deque
 from datetime import datetime
@@ -84,6 +83,13 @@ from . import (activation, atspi, confirm, decide, focusgate, identity,
                kwinscript, toast)
 from .capture import Recorder, next_wav, tmpfs_dir
 from .commandgate import UNK, CommandGate
+# One search order, one table reader, and the shipped [ptt] defaults
+# (VS-103); the [denoise]/[commands] clamp constants live below.
+from .config import (REPO_ROOT, DEFAULT_DYNAMIC_END_SILENCE,
+                     DEFAULT_END_SILENCE_LONG_S, DEFAULT_END_SILENCE_S,
+                     DEFAULT_END_SILENCE_SHORT_S, DEFAULT_LONG_AFTER_S,
+                     DEFAULT_MIN_SPEECH_DURATION, DEFAULT_PREROLL_S,
+                     DEFAULT_VAD_THRESHOLD, load_table)
 from .debuglog import DebugLog
 from .denoise import DenoiseStage
 from .grammar import Command, CommandMap, load_map, normalize
@@ -120,8 +126,6 @@ DEFAULT_AUDIO_SOURCE = "@DEFAULT_AUDIO_SOURCE@"
 # captured at least this much audio: a shorter arm proves nothing.
 DEAD_INPUT_PEAK_S16 = 4
 DEAD_INPUT_MIN_S = 1.0
-# Repo root: src/voicectl/daemon.py -> parents[2].
-_REPO_ROOT = Path(__file__).resolve().parents[2]
 # [denoise] table (HS-76.11): the AGC target of the cleanup stage, in dBFS.
 # Default -14 (denoise.py's own default — the bench AGC target was -20 and
 # the owner-approved production value is -14). Clamped -24..-6: quieter than
@@ -311,14 +315,14 @@ class LiveSession:
     def __init__(self, *, set_state: Callable[[str], None],
                  engine, paste: Callable[[str], None],
                  emit: Callable[[str], None],
-                 end_silence_s: float = 1.5,
-                 vad_threshold: float = 0.5,
-                 dynamic_end_silence: bool = False,
-                 end_silence_short_s: float = 0.5,
-                 end_silence_long_s: float = 1.5,
-                 long_after_s: float = 2.0,
-                 preroll_s: float = 1.0,
-                 min_speech_duration: float = 0.25,
+                 end_silence_s: float = DEFAULT_END_SILENCE_S,
+                 vad_threshold: float = DEFAULT_VAD_THRESHOLD,
+                 dynamic_end_silence: bool = DEFAULT_DYNAMIC_END_SILENCE,
+                 end_silence_short_s: float = DEFAULT_END_SILENCE_SHORT_S,
+                 end_silence_long_s: float = DEFAULT_END_SILENCE_LONG_S,
+                 long_after_s: float = DEFAULT_LONG_AFTER_S,
+                 preroll_s: float = DEFAULT_PREROLL_S,
+                 min_speech_duration: float = DEFAULT_MIN_SPEECH_DURATION,
                  denoise: bool = False,
                  agc_target_dbfs: float = DEFAULT_AGC_TARGET_DBFS,
                  gate: CommandGate | None = None,
@@ -1462,23 +1466,11 @@ def emit_transcript(text: str) -> None:
               file=sys.stderr)
 
 
-def _config_path(config_path: Path | None) -> Path:
-    """Config file for the non-[stt] tables, same search order as load_profile."""
-    if config_path is not None:
-        return config_path
-    env = os.environ.get("VOICECTL_CONFIG")
-    return Path(env) if env else _REPO_ROOT / "voicectl.toml"
-
-
 def exec_restore_ms(config_path: Path | None = None) -> int:
     """[exec] restore_ms: how long paste_text waits after Ctrl+V before putting
     the previous clipboard back (the paste target fetches the selection during
     that window). RESTORE_MS (the executor's own default) when the key is absent."""
-    cfg = _config_path(config_path)
-    if not cfg.is_file():
-        return RESTORE_MS
-    with cfg.open("rb") as fh:
-        table = tomllib.load(fh).get("exec", {})
+    table = load_table("exec", config_path)
     return int(table.get("restore_ms", RESTORE_MS))
 
 
@@ -1488,11 +1480,7 @@ def exec_paste_keys(config_path: Path | None = None) -> tuple[str, dict[str, str
     executor's built-ins (PASTE_KEYS / PASTE_KEYS_BY_CLASS). Every value is
     parse-validated here — a chord typo fails at startup like a [ptt] one,
     not silently mid-dictation. Returns (chord, overrides)."""
-    cfg = _config_path(config_path)
-    table: dict = {}
-    if cfg.is_file():
-        with cfg.open("rb") as fh:
-            table = tomllib.load(fh).get("exec", {})
+    table = load_table("exec", config_path)
     chord = str(table.get("paste_keys", PASTE_KEYS))
     user = table.get("paste_keys_by_class", {})
     if not isinstance(user, dict):
@@ -1526,11 +1514,7 @@ def exec_paste_gate(config_path: Path | None = None) -> str:
     the gate must keep starting after the update. An unknown value raises at
     startup, the same fail-loud rule as a [ptt].mode typo: a security gate
     silently ignored is a security gate not working."""
-    cfg = _config_path(config_path)
-    table: dict = {}
-    if cfg.is_file():
-        with cfg.open("rb") as fh:
-            table = tomllib.load(fh).get("exec", {})
+    table = load_table("exec", config_path)
     value = str(table.get("paste_gate", "off")).strip().lower()
     if value == "block":  # the pre-VS-82 word for "on" (VS-7, decision-18)
         value = "on"
@@ -1553,11 +1537,7 @@ def exec_paste_gate_allow(config_path: Path | None = None) -> frozenset[str]:
     until a better terminal mechanism is designed. A non-list or a
     non-string entry raises at startup, the same fail-loud rule as a
     [ptt].mode typo."""
-    cfg = _config_path(config_path)
-    table: dict = {}
-    if cfg.is_file():
-        with cfg.open("rb") as fh:
-            table = tomllib.load(fh).get("exec", {})
+    table = load_table("exec", config_path)
     raw = table.get("paste_gate_allow",
                     sorted(focusgate.DEFAULT_ALLOW_APPS))
     if not isinstance(raw, (list, tuple)):
@@ -1582,11 +1562,7 @@ def exec_confirm(config_path: Path | None = None) -> tuple[bool, float]:
     An unknown value or a non-number raises at startup, the same fail-loud rule
     as a [ptt].mode typo — a safety gate silently ignored is a gate not
     working."""
-    cfg = _config_path(config_path)
-    table: dict = {}
-    if cfg.is_file():
-        with cfg.open("rb") as fh:
-            table = tomllib.load(fh).get("exec", {})
+    table = load_table("exec", config_path)
     value = str(table.get("confirm", "on")).strip().lower()
     if value not in ("on", "off"):
         raise ValueError("[exec].confirm must be \"on\" or \"off\" "
@@ -1604,11 +1580,7 @@ def delivery_backend(config_path: Path | None = None) -> str:
     works under Wayland, see uinput.py). An unknown value raises at startup,
     the same fail-loud rule as a [ptt].mode typo: which backend injects the
     keys must never be silently ignored."""
-    cfg = _config_path(config_path)
-    table: dict = {}
-    if cfg.is_file():
-        with cfg.open("rb") as fh:
-            table = tomllib.load(fh).get("delivery", {})
+    table = load_table("delivery", config_path)
     return executors.delivery_backend(str(table.get("backend", "xdotool")))
 
 
@@ -1616,14 +1588,11 @@ def exec_command_map_path(config_path: Path | None = None) -> Path:
     """[exec].command_map: the command-map TOML (HS-76.3). Relative values
     resolve against the repo root; the default is grammar/commands.toml —
     and an absent file is the empty map: commands off, paste-only daemon."""
-    cfg = _config_path(config_path)
-    if cfg.is_file():
-        with cfg.open("rb") as fh:
-            value = tomllib.load(fh).get("exec", {}).get("command_map")
-        if value is not None:
-            p = Path(str(value)).expanduser()
-            return p if p.is_absolute() else _REPO_ROOT / p
-    return _REPO_ROOT / "grammar" / "commands.toml"
+    value = load_table("exec", config_path).get("command_map")
+    if value is not None:
+        p = Path(str(value)).expanduser()
+        return p if p.is_absolute() else REPO_ROOT / p
+    return REPO_ROOT / "grammar" / "commands.toml"
 
 
 def debug_config(config_path: Path | None = None) -> tuple[bool, int]:
@@ -1631,11 +1600,7 @@ def debug_config(config_path: Path | None = None) -> tuple[bool, int]:
     the TOML or --debug turns it on. chunk_s is the continuous-audio WAV
     rotation step in seconds — small enough that a crash loses at most one
     open chunk, big enough that a session is a handful of files."""
-    cfg = _config_path(config_path)
-    table: dict = {}
-    if cfg.is_file():
-        with cfg.open("rb") as fh:
-            table = tomllib.load(fh).get("debug", {})
+    table = load_table("debug", config_path)
     chunk_s = table.get("chunk_s", 300)
     if not isinstance(chunk_s, int) or chunk_s < 1:
         raise ValueError("[debug].chunk_s must be a positive integer (seconds)")
@@ -1651,11 +1616,7 @@ def denoise_config(config_path: Path | None = None) -> tuple[bool, float]:
     bound-the-footgun rule as [ptt].vad_threshold: below -24 the stage
     boosts a silent mic into noise, above -6 speech lands in the limiter.
     A non-numeric value raises rather than guessing."""
-    cfg = _config_path(config_path)
-    table: dict = {}
-    if cfg.is_file():
-        with cfg.open("rb") as fh:
-            table = tomllib.load(fh).get("denoise", {})
+    table = load_table("denoise", config_path)
     target = table.get("agc_target_dbfs", DEFAULT_AGC_TARGET_DBFS)
     if isinstance(target, bool) or not isinstance(target, (int, float)):
         raise ValueError("[denoise].agc_target_dbfs must be a number (dBFS)")
@@ -1678,11 +1639,7 @@ def commands_rescue_config(
     the veto, not the floor, is what releases offers). Validation follows
     the [ptt] style: a wrong type raises at startup, and a boolean is not a
     number."""
-    cfg = _config_path(config_path)
-    table: dict = {}
-    if cfg.is_file():
-        with cfg.open("rb") as fh:
-            table = tomllib.load(fh).get("commands", {})
+    table = load_table("commands", config_path)
     on = table.get("energy_rescue", True)
     if not isinstance(on, bool):
         raise ValueError("[commands].energy_rescue must be a boolean")
@@ -2683,15 +2640,20 @@ def run(args) -> int:
                "end_silence_s": args.end_silence_s, "threads": profile.threads,
                # HS-76.16: a debug session is unreadable without knowing which
                # end-silence policy produced it; getattr keeps hand-built
-               # Namespaces on the StreamVad defaults, like the reads below.
-               "dynamic_end_silence": getattr(args, "dynamic_end_silence", False),
-               "end_silence_short_s": getattr(args, "end_silence_short_s", 0.5),
-               "end_silence_long_s": getattr(args, "end_silence_long_s", 1.5),
-               "long_after_s": getattr(args, "long_after_s", 2.0),
+               # Namespaces on the shipped defaults, like the reads below.
+               "dynamic_end_silence": getattr(
+                   args, "dynamic_end_silence", DEFAULT_DYNAMIC_END_SILENCE),
+               "end_silence_short_s": getattr(
+                   args, "end_silence_short_s", DEFAULT_END_SILENCE_SHORT_S),
+               "end_silence_long_s": getattr(
+                   args, "end_silence_long_s", DEFAULT_END_SILENCE_LONG_S),
+               "long_after_s": getattr(args, "long_after_s",
+                                       DEFAULT_LONG_AFTER_S),
                # HS-76.7: preroll + confirmation floor shape every segment
                # slice; same getattr pattern as the block above.
-               "preroll_s": getattr(args, "preroll_s", 1.0),
-               "min_speech_duration": getattr(args, "min_speech_duration", 0.25),
+               "preroll_s": getattr(args, "preroll_s", DEFAULT_PREROLL_S),
+               "min_speech_duration": getattr(
+                   args, "min_speech_duration", DEFAULT_MIN_SPEECH_DURATION),
                # HS-76.18: which rescue policy produced this capture
                "energy_rescue": getattr(args, "energy_rescue", True),
                "rescue_min_snr_db": getattr(args, "rescue_min_snr_db",
@@ -2774,18 +2736,29 @@ def run(args) -> int:
     try:
         if args.live:
             # HS-76.5; the threshold getattr keeps hand-built Namespaces
-            # (probes, tools) on the StreamVad default, like the reads above.
+            # (probes, tools) on the shipped defaults, like the reads above.
             # HS-76.16: same getattr pattern for the dynamic end-silence
             # block — off by default, so a hand-built Namespace reproduces
             # the static behavior without knowing the feature exists.
             stream_vad = StreamVad(args.end_silence_s,
-                                   threshold=getattr(args, "vad_threshold", 0.5),
-                                   min_speech_duration=getattr(args, "min_speech_duration", 0.25),
-                                   dynamic_end_silence=getattr(args, "dynamic_end_silence", False),
-                                   end_silence_short_s=getattr(args, "end_silence_short_s", 0.5),
-                                   end_silence_long_s=getattr(args, "end_silence_long_s", 1.5),
-                                   long_after_s=getattr(args, "long_after_s", 2.0),
-                                   preroll_s=getattr(args, "preroll_s", 1.0))
+                                   threshold=getattr(args, "vad_threshold",
+                                                     DEFAULT_VAD_THRESHOLD),
+                                   min_speech_duration=getattr(
+                                       args, "min_speech_duration",
+                                       DEFAULT_MIN_SPEECH_DURATION),
+                                   dynamic_end_silence=getattr(
+                                       args, "dynamic_end_silence",
+                                       DEFAULT_DYNAMIC_END_SILENCE),
+                                   end_silence_short_s=getattr(
+                                       args, "end_silence_short_s",
+                                       DEFAULT_END_SILENCE_SHORT_S),
+                                   end_silence_long_s=getattr(
+                                       args, "end_silence_long_s",
+                                       DEFAULT_END_SILENCE_LONG_S),
+                                   long_after_s=getattr(args, "long_after_s",
+                                                        DEFAULT_LONG_AFTER_S),
+                                   preroll_s=getattr(args, "preroll_s",
+                                                     DEFAULT_PREROLL_S))
             vad = None
         else:
             stream_vad = None
@@ -2869,13 +2842,24 @@ def run(args) -> int:
             gate_match = make_gate_match(cmap, router_mode)
     live = (LiveSession(set_state=set_state, engine=eng, paste=do_paste,
                         emit=emit_transcript, end_silence_s=args.end_silence_s,
-                        vad_threshold=getattr(args, "vad_threshold", 0.5),
-                        dynamic_end_silence=getattr(args, "dynamic_end_silence", False),
-                        end_silence_short_s=getattr(args, "end_silence_short_s", 0.5),
-                        end_silence_long_s=getattr(args, "end_silence_long_s", 1.5),
-                        long_after_s=getattr(args, "long_after_s", 2.0),
-                        preroll_s=getattr(args, "preroll_s", 1.0),
-                        min_speech_duration=getattr(args, "min_speech_duration", 0.25),
+                        vad_threshold=getattr(args, "vad_threshold",
+                                              DEFAULT_VAD_THRESHOLD),
+                        dynamic_end_silence=getattr(
+                            args, "dynamic_end_silence",
+                            DEFAULT_DYNAMIC_END_SILENCE),
+                        end_silence_short_s=getattr(
+                            args, "end_silence_short_s",
+                            DEFAULT_END_SILENCE_SHORT_S),
+                        end_silence_long_s=getattr(
+                            args, "end_silence_long_s",
+                            DEFAULT_END_SILENCE_LONG_S),
+                        long_after_s=getattr(args, "long_after_s",
+                                             DEFAULT_LONG_AFTER_S),
+                        preroll_s=getattr(args, "preroll_s",
+                                          DEFAULT_PREROLL_S),
+                        min_speech_duration=getattr(
+                            args, "min_speech_duration",
+                            DEFAULT_MIN_SPEECH_DURATION),
                         denoise=getattr(args, "denoise_enabled", False),
                         agc_target_dbfs=getattr(args, "denoise_agc_dbfs",
                                                 DEFAULT_AGC_TARGET_DBFS),
@@ -3284,12 +3268,15 @@ def main(argv: list[str] | None = None) -> int:
         args.command_map = load_map(exec_command_map_path(args.config))
         dbg_on, args.debug_chunk_s = debug_config(args.config)
         args.debug = args.debug or dbg_on
-    except ValueError as e:  # a [ptt]/[exec] typo, or a map failing schema/audit
+    except (ValueError, FileNotFoundError) as e:
+        # a [ptt]/[exec] typo, a map failing schema/audit, or the config
+        # file itself: an explicit/$VOICECTL_CONFIG path that does not
+        # exist fails in the first reader now (config.load_table rule)
         print(f"voicectl.daemon: {e}", file=sys.stderr)
         return 2
     try:
         return run(args)
-    except FileNotFoundError as e:  # an explicit $VOICECTL_CONFIG that does not exist
+    except FileNotFoundError as e:  # run()'s own load_profile + late reads
         print(f"voicectl.daemon: {e}", file=sys.stderr)
         return 2
 

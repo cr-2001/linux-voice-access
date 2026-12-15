@@ -33,6 +33,8 @@ from typing import Union
 
 import numpy as np  # base requirement, not an engine extra: pcm_* conversions below
 
+from ..config import load_table
+
 SAMPLE_RATE = 16000
 
 
@@ -45,9 +47,6 @@ def wav_seconds(path: Path) -> float:
 # A transcribe() source is either a wav file or raw PCM already at the mic rate:
 # (sample_rate:int, samples:list[float] normalized to [-1, 1)).
 Source = Union[str, Path, tuple[int, list[float]]]
-
-# Repo root: src/voicectl/stt/engines.py -> parents[3].
-_REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def resolve_offload() -> Path:
@@ -92,25 +91,18 @@ class Profile:
 
 
 def load_profile(path: Path | None = None) -> Profile:
-    """Read the [stt] table from TOML (stdlib tomllib). Search order: explicit path,
-    $VOICECTL_CONFIG, repo-root voicectl.toml, built-in defaults. An explicit or
-    env-pointed config that does not exist is an error; the repo default is optional."""
-    import tomllib
-    env_path = os.environ.get("VOICECTL_CONFIG")
-    if path is None and env_path:
-        path = Path(env_path)
-    required = path is not None
-    cfg = path if path is not None else _REPO_ROOT / "voicectl.toml"
-    if not cfg.is_file():
-        if required:
-            raise FileNotFoundError(f"voicectl config not found: {cfg}")
-        return Profile()
-    with cfg.open("rb") as fh:
-        table = tomllib.load(fh).get("stt", {})
+    """Read the [stt] table of voicectl.toml. The search order and the
+    missing-file rules live in config.load_table: explicit path,
+    $VOICECTL_CONFIG, repo-root voicectl.toml, built-in defaults. An
+    explicit or env-pointed config that does not exist is an error; the
+    repo default is optional. The Profile field defaults are the built-in
+    profile."""
+    table = load_table("stt", path)
+    base = Profile()
     return Profile(
-        engine=str(table.get("engine", "parakeet")),
-        threads=int(table.get("threads", 4)),
-        cpus=[int(c) for c in table["cpus"]] if table.get("cpus") else None,
+        engine=str(table.get("engine", base.engine)),
+        threads=int(table.get("threads", base.threads)),
+        cpus=[int(c) for c in table["cpus"]] if table.get("cpus") else base.cpus,
     )
 
 
