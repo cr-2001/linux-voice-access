@@ -3,9 +3,11 @@ id: VS-97
 title: >-
   Architecture review: is the VAD/rescue/preroll/gate stack reducible to a
   simpler detector?
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@omp'
 created_date: '2026-12-14T01:31:00Z'
+updated_date: '2026-12-15T04:02:00Z'
 labels: []
 milestone: m-10
 dependencies:
@@ -38,3 +40,15 @@ As the owner, I want a hard look at whether the detection stack is over-complica
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Read-only deep analysis by subagents: (A) detection-stack inventory - layer by layer (VAD, rescue, preroll, dynamic end-silence, denoise, activation gate): field failure guarded + originating card/decision, every runtime knob with value and bound behavior, tests pinning each behavior, and a reducibility verdict with overlap analysis; draft lands as docs/research/vs97-architecture-review.md. (B) repo-wide organization audit: module boundaries/cohesion, duplication (reuse opportunities), dead code, overcomplication, test/config sprawl - each finding with file:line evidence and severity. 2. Owner-facing synthesis on the card + docs/research doc finalized. 3. AC2's measured projections for the surviving candidate designs (scoreboard compare-gate runs, Silero-class eval per AC3) are a follow-on slice gated on owner picking which candidates advance; board decisions via backlog decision create.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Analysis phase complete 2026-12-15 (two subagents, owner-directed; every load-bearing file:line citation re-verified against code by the parent, one line-number slip corrected in-place). Deliverables committed: docs/research/vs97-architecture-review.md (layer-by-layer inventory with guarded failure + provenance, knob/bound table, interaction map F-1..F-8, 6 ordering couplings, reducibility verdict, 4 candidate framings with the measurement that settles each) and docs/research/vs97-repo-organization.md (module map, daemon/atspi decomposition check, duplication R1-R7, dead-code scan, overcomplication C1-C5, tests/scripts/docs T1-T6; 4 HIGH / 10 MED / 17 LOW, every finding with fix + file:line). STACK VERDICT: layers are complementary, not redundant - silero (vad.py) misses 100-200ms words at every threshold, the energy rescuer catches exactly those (rescue.py:3-6); the only real reduction on offer is deleting rescue + offer gate + 3 ledgers (~530 lines) IFF a swapped-in detector demonstrates word recall on this mic's fixtures (VS-95 compare gate = acceptance bar); defensible today: keep-and-tidy (single transcription-class predicate x3 copies, one ring helper x3 copies, one test pinning long_after_s' four uses). Denoise flagged retire-candidate pending VS-99's noisy take (A/B neutral, 0.21 core = ~85% of detection-path CPU). ORG HIGHLIGHTS: HIGH = daemon.run() 703-line bootstrap w/ parts{} late-binding (D1), AtspiHub IPC+walk-engine one class w/ 474-line _collect (D3), config-read copy-pasted x5 with REAL drift (R1: min_speech_duration ships 0.10 ptt.py:61 vs 0.25 hard-coded daemon.py:320/2688/2777/2872 - config-less callers segment on a different floor), README contradicts shipped platform/engines/scope (T1). Repo otherwise impressively clean: zero TODOs, no orphan knobs, decision-7/9 residue absent. Remaining for AC2: candidate adoption/reject decisions + measured projections are owner-gated (which candidates advance to measurement); AC5 DESIGN.md knob naming lands after any decision.
+<!-- SECTION:NOTES:END -->
