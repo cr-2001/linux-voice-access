@@ -1,0 +1,73 @@
+
+===== tracemalloc @start (elapsed 2 s, python heap total 0.1 MiB) — top-10 by size =====
+/usr/lib64/python3.14/pathlib/__init__.py:771: size=129 KiB, count=15, average=8835 B
+/usr/lib64/python3.14/pathlib/__init__.py:267: size=96 B, count=1, average=96 B
+
+===== tracemalloc @pass1-end (elapsed 146 s, python heap total 9.3 MiB) — top-10 by size =====
+/project/voicectl/tests/bench/perf_probe.py:163: size=2914 KiB, count=43992, average=68 B
+/project/voicectl/src/voicectl/stt/engines.py:46: size=2668 KiB, count=113827, average=24 B
+/project/voicectl/tests/bench/perf_probe.py:167: size=1463 KiB, count=17670, average=85 B
+/project/voicectl/src/voicectl/vad.py:396: size=990 KiB, count=2, average=495 KiB
+/project/voicectl/tests/bench/perf_probe.py:151: size=274 KiB, count=8756, average=32 B
+/usr/lib64/python3.14/pathlib/__init__.py:771: size=259 KiB, count=41, average=6478 B
+/usr/lib64/python3.14/wave.py:181: size=229 KiB, count=2, average=114 KiB
+/project/voicectl/tests/bench/perf_probe.py:287: size=128 KiB, count=1, average=128 KiB
+/project/voicectl/tests/bench/perf_probe.py:148: size=69.1 KiB, count=2949, average=24 B
+/project/voicectl/src/voicectl/debuglog.py:207: size=14.2 KiB, count=302, average=48 B
+--- pass1-end vs previous snapshot (top-10 diff) ---
+/project/voicectl/tests/bench/perf_probe.py:163: size=2914 KiB (+2914 KiB), count=43992 (+43992), average=68 B
+/project/voicectl/src/voicectl/stt/engines.py:46: size=2668 KiB (+2668 KiB), count=113827 (+113827), average=24 B
+/project/voicectl/tests/bench/perf_probe.py:167: size=1463 KiB (+1463 KiB), count=17670 (+17670), average=85 B
+/project/voicectl/src/voicectl/vad.py:396: size=990 KiB (+990 KiB), count=2 (+2), average=495 KiB
+/project/voicectl/tests/bench/perf_probe.py:151: size=274 KiB (+274 KiB), count=8756 (+8756), average=32 B
+/usr/lib64/python3.14/wave.py:181: size=229 KiB (+229 KiB), count=2 (+2), average=114 KiB
+/usr/lib64/python3.14/pathlib/__init__.py:771: size=259 KiB (+130 KiB), count=41 (+26), average=6478 B
+/project/voicectl/tests/bench/perf_probe.py:287: size=128 KiB (+128 KiB), count=1 (+1), average=128 KiB
+/project/voicectl/tests/bench/perf_probe.py:148: size=69.1 KiB (+69.1 KiB), count=2949 (+2949), average=24 B
+/project/voicectl/src/voicectl/debuglog.py:207: size=14.2 KiB (+14.2 KiB), count=302 (+302), average=48 B
+
+===== tracemalloc @pass3-end (elapsed 431 s, python heap total 9.4 MiB) — top-10 by size =====
+/project/voicectl/tests/bench/perf_probe.py:163: size=2864 KiB, count=43214, average=68 B
+/project/voicectl/src/voicectl/stt/engines.py:46: size=2668 KiB, count=113829, average=24 B
+/project/voicectl/tests/bench/perf_probe.py:167: size=1457 KiB, count=17589, average=85 B
+/project/voicectl/src/voicectl/vad.py:396: size=990 KiB, count=2, average=495 KiB
+/project/voicectl/tests/bench/perf_probe.py:151: size=270 KiB, count=8595, average=32 B
+/usr/lib64/python3.14/pathlib/__init__.py:771: size=260 KiB, count=58, average=4596 B
+/usr/lib64/python3.14/wave.py:181: size=229 KiB, count=2, average=114 KiB
+/project/voicectl/tests/bench/perf_probe.py:287: size=128 KiB, count=1, average=128 KiB
+/project/voicectl/tests/bench/perf_probe.py:148: size=68.8 KiB, count=2934, average=24 B
+/project/voicectl/src/voicectl/debuglog.py:207: size=23.0 KiB, count=490, average=48 B
+--- pass3-end vs previous snapshot (top-10 diff) ---
+/project/voicectl/tests/bench/perf_probe.py:163: size=2864 KiB (-50.0 KiB), count=43214 (-778), average=68 B
+/usr/lib64/python3.14/tracemalloc.py:115: size=15.5 KiB (+15.5 KiB), count=180 (+180), average=88 B
+/usr/lib64/python3.14/tracemalloc.py:193: size=15.0 KiB (+15.0 KiB), count=275 (+275), average=56 B
+/usr/lib64/python3.14/tracemalloc.py:497: size=12.5 KiB (+12.5 KiB), count=200 (+200), average=64 B
+/usr/lib64/python3.14/tracemalloc.py:67: size=12.3 KiB (+12.3 KiB), count=175 (+175), average=72 B
+/project/voicectl/tests/bench/perf_probe.py:264: size=15.5 KiB (+9175 B), count=262 (+149), average=61 B
+/project/voicectl/src/voicectl/debuglog.py:207: size=23.0 KiB (+9012 B), count=490 (+188), average=48 B
+/project/voicectl/tests/bench/perf_probe.py:167: size=1457 KiB (-6248 B), count=17589 (-81), average=85 B
+/project/voicectl/tests/bench/perf_probe.py:151: size=270 KiB (-4896 B), count=8595 (-161), average=32 B
+/project/voicectl/src/voicectl/stt/engines.py:361: size=6687 B (+4458 B), count=54 (+36), average=124 B
+
+===== tracemalloc @end (elapsed 431 s, python heap total 5.4 MiB) — top-10 by size =====
+/project/voicectl/tests/bench/perf_probe.py:163: size=2848 KiB, count=42962, average=68 B
+/project/voicectl/tests/bench/perf_probe.py:167: size=1439 KiB, count=17359, average=85 B
+/project/voicectl/tests/bench/perf_probe.py:151: size=268 KiB, count=8546, average=32 B
+/usr/lib64/python3.14/pathlib/__init__.py:771: size=260 KiB, count=57, average=4676 B
+/project/voicectl/tests/bench/perf_probe.py:287: size=128 KiB, count=1, average=128 KiB
+/project/voicectl/tests/bench/perf_probe.py:148: size=68.6 KiB, count=2929, average=24 B
+/usr/lib64/python3.14/tracemalloc.py:193: size=40.4 KiB, count=738, average=56 B
+/usr/lib64/python3.14/tracemalloc.py:497: size=27.7 KiB, count=443, average=64 B
+/usr/lib64/python3.14/tracemalloc.py:67: size=26.6 KiB, count=379, average=72 B
+/usr/lib64/python3.14/tracemalloc.py:115: size=25.3 KiB, count=298, average=87 B
+--- end vs previous snapshot (top-10 diff) ---
+/project/voicectl/src/voicectl/stt/engines.py:46: size=952 B (-2667 KiB), count=39 (-113790), average=24 B
+/project/voicectl/src/voicectl/vad.py:396: size=0 B (-990 KiB), count=0 (-2)
+/usr/lib64/python3.14/wave.py:181: size=0 B (-229 KiB), count=0 (-2)
+/usr/lib64/python3.14/tracemalloc.py:193: size=40.4 KiB (+25.3 KiB), count=738 (+463), average=56 B
+/project/voicectl/tests/bench/perf_probe.py:167: size=1439 KiB (-17.4 KiB), count=17359 (-230), average=85 B
+/project/voicectl/tests/bench/perf_probe.py:163: size=2848 KiB (-16.5 KiB), count=42962 (-252), average=68 B
+/usr/lib64/python3.14/tracemalloc.py:497: size=27.7 KiB (+15.2 KiB), count=443 (+243), average=64 B
+/usr/lib64/python3.14/tracemalloc.py:67: size=26.6 KiB (+14.3 KiB), count=379 (+204), average=72 B
+/usr/lib64/python3.14/tracemalloc.py:115: size=25.3 KiB (+10104 B), count=298 (+118), average=87 B
+/usr/lib64/python3.14/threading.py:307: size=0 B (-5320 B), count=0 (-14)

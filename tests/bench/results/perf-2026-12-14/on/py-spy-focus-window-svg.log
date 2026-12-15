@@ -1,0 +1,3 @@
+py-spy> Sampling process 100 times a second for 60 seconds. Press Control-C to exit.
+
+py-spy> Wrote flamegraph data to 'tests/bench/results/perf-2026-12-14/on/flame-focus-window.svg'. Samples: 27932 Errors: 370

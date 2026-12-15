@@ -1,0 +1,51 @@
+{
+  "variant": "on",
+  "python": "3.14.10 (main, Oct 26 2026, 00:00:00) [GCC 16.2.1 20260819 (Red Hat 16.2.1-2)]",
+  "env": {
+    "OMP_NUM_THREADS": "4",
+    "VOICECTL_CONFIG": "/project/voicectl/voicectl.toml",
+    "affinity_cores": [
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ]
+  },
+  "denoise": {
+    "enabled": true,
+    "agc_target_dbfs": -14.0
+  },
+  "rescue": {
+    "enabled": true,
+    "min_snr_db": 8.0,
+    "offer_delay_s": 0.5
+  },
+  "engine": "parakeet-unified-en-0.6b",
+  "pacing": {
+    "frame_ms": 160,
+    "paced": true,
+    "passes": 3,
+    "pass_ends_s": [
+      132.8,
+      264.8,
+      397.0
+    ],
+    "wall_s": 397.4,
+    "takes": 54,
+    "audio_files": 18,
+    "per_take_wall_s_mean": 7.346
+  },
+  "totals": {
+    "asr_calls": 54,
+    "frame_misses": 0,
+    "first_misses": []
+  },
+  "focus_window_first_transcribe_elapsed_s": 180.1736487969756,
+  "process_cpu_s_self_only": 157.5,
+  "wall_total_s": 399.3,
+  "rss_end_kb": 1424860
+}

@@ -1,0 +1,59 @@
+{
+  "variant": "off",
+  "python": "3.14.10 (main, Oct 26 2026, 00:00:00) [GCC 16.2.1 20260819 (Red Hat 16.2.1-2)]",
+  "env": {
+    "OMP_NUM_THREADS": "4",
+    "VOICECTL_CONFIG": "/tmp/vc-perf-denoise-off-904636.toml",
+    "affinity_cores": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  },
+  "denoise": {
+    "enabled": false,
+    "agc_target_dbfs": -14.0
+  },
+  "rescue": {
+    "enabled": true,
+    "min_snr_db": 8.0,
+    "offer_delay_s": 0.5
+  },
+  "engine": "parakeet-unified-en-0.6b",
+  "pacing": {
+    "frame_ms": 160,
+    "paced": true,
+    "passes": 3,
+    "pass_ends_s": [
+      144.5,
+      282.9,
+      429.0
+    ],
+    "wall_s": 429.3,
+    "takes": 54,
+    "audio_files": 18,
+    "per_take_wall_s_mean": 7.939
+  },
+  "totals": {
+    "asr_calls": 54,
+    "frame_misses": 1,
+    "first_misses": [
+      {
+        "take": 50,
+        "frame": 63,
+        "proc_s": 0.1742,
+        "budget_s": 0.16,
+        "at_wall": "00:39:14.222"
+      }
+    ]
+  },
+  "focus_window_first_transcribe_elapsed_s": 198.79948432400124,
+  "process_cpu_s_self_only": 72.82,
+  "wall_total_s": 431.3,
+  "rss_end_kb": 1436632
+}

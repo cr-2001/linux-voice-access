@@ -1,0 +1,6 @@
+py-spy> Sampling process 100 times a second for 3600 seconds. Press Control-C to exit.
+
+
+py-spy> Stopped sampling because Control-C pressed
+py-spy> Wrote speedscope file to 'tests/bench/results/perf-2026-12-14/off/flame-whole-run.speed'. Samples: 160237 Errors: 10228
+py-spy> Visit https://www.speedscope.app/ to view
