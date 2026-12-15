@@ -2,13 +2,15 @@
 
 Every document, commit message, board summary, code comment and name in this
 repo follows the rules below. Each rule is decidable: a reviewer marks a
-passage PASS or FAIL without judgment calls. VS-92 audits the existing tree
-against this list; new text must comply at authoring time.
+passage PASS or FAIL without judgment calls. New text complies at authoring
+time; existing text is audited against the same list.
 
-Sources for the technical rules: docs/research/vs89-python-comment-naming-standards-2026-12-15.md
-(PEP 8, PEP 257, Google Python Style Guide, CPython devguide, unittest/pytest
-docs, Django style). The naming rules go beyond those sources by owner ruling
-2026-12-15: names favor full words over brevity.
+The technical rules come from Python's standard style sources (PEP 8, PEP
+257, the Google Python Style Guide, the CPython devguide, the unittest and
+pytest docs, Django's style); the research notes with URLs are in
+docs/research/. Naming rules are stricter than the sources: names favor full
+words over brevity. Edit history belongs in git and in the DESIGN.md
+changelog, never in the text these rules govern.
 
 ## 1. Voice and tone
 
@@ -62,7 +64,7 @@ streamline, unlock, harness (as a verb), facilitate, utilize, "paradigm",
 - command map — `grammar/commands.toml`. A map row — one phrase/action entry.
 - voice detection — the only trigger model: one press arms, VAD segments,
   second press disarms (`[ptt].mode = "toggle"`). Push-to-talk (`hold`) is
-  retired (decision-7); mention it only as retired.
+  retired; mention it only as retired.
 - segment — one VAD-delimited utterance fed to the engine.
 - utterance vs command — speech at least `long_after_s` is transcription
   class; see the `[ptt].long_after_s` row in DESIGN.md's knob inventory.
@@ -82,14 +84,14 @@ streamline, unlock, harness (as a verb), facilitate, utilize, "paradigm",
 - K2. A comment inside the body is allowed only when it is needed to
   understand the code: it carries a reason, an outside-world constraint, or
   a hazard the code cannot show. FAIL on any comment that can be deleted
-  without losing information. (Owner ruling 2026-12-15.)
+  without losing information.
 - K3. No comment restates or narrates the code. `# increment the counter`
   above `n += 1` FAILS.
 - K4. A comment that contradicts its code is a defect, not a style error.
   When code changes, fixing its comments is part of the same diff.
 - K5. No comments about removed code, old revisions, task cards or edit
-  history. No "(VS-103)" breadcrumbs. Historical rationale belongs in
-  DESIGN.md's changelog, linked by decision number.
+  history. No card-id breadcrumbs in code. Historical rationale belongs in
+  the DESIGN.md changelog or in git.
 - K6. Format: complete sentences, first word capitalized (identifiers keep
   their case), sentence ends with a period. Block comments sit at code
   indent, lines start `# ` (hash plus one space), paragraphs split by a
@@ -98,8 +100,7 @@ streamline, unlock, harness (as a verb), facilitate, utilize, "paradigm",
   essays.
 - K8. Comment and docstring text wraps at 72 columns.
 - K9. Docstring first line says what the object does in one sentence.
-  Mood ("Returns" vs "Return") does not matter and must not be churned
-  (owner ruling 2026-12-15).
+  Mood ("Returns" vs "Return") does not matter and must not be churned.
 - K10. Script modules (`python -m voicectl.ptt`, tests, tooling) document
   usage: what it does, how to run it, what it needs.
 
@@ -107,9 +108,9 @@ streamline, unlock, harness (as a verb), facilitate, utilize, "paradigm",
 
 - N1. Names are full words that describe what the thing is or does.
   Multi-word names are expected: `raw_window`, `speech_probability`.
-  Brevity is never a justification for a vague or clipped name.
-  (Owner ruling 2026-12-15; this code is written and read by machines,
-  character count costs nothing, clarity is everything.)
+  Brevity is never a justification for a vague or clipped name. This code
+  is written and read by machines: character count costs nothing, clarity
+  is everything.
 - N2. One- and two-character names FAIL. Exceptions: standard mathematical
   symbols inside a pure formula, and loop indices in a loop body under 5
   lines. Anything carrying state across more than one statement gets a word.
@@ -140,7 +141,7 @@ Error/troubleshooting entry: symptom (exact log line or tray state) — cause
 
 ## 9. Worked examples (existing passages, wrong vs right)
 
-Commit/board summary, WRONG (VS-106 final summary, first sentences as filed):
+Commit/board summary, WRONG (as filed):
 
 > Batch mode retired; one release path remains. daemon.py net -101 lines:
 > --no-live flag, every args.live conditional, the press-handler batch
@@ -151,14 +152,13 @@ Commit/board summary, WRONG (VS-106 final summary, first sentences as filed):
 Violates W6 (aphoristic opener "one release path remains"), C3/W3 style in a
 fragment chain. RIGHT:
 
-> VS-106 removed the batch capture path from daemon.py (101 fewer lines).
-> The daemon now has one release path: press arms the mic, VAD segments,
-> each segment is transcribed and pasted. Removed: the --no-live flag, the
+> Removed the batch capture path from daemon.py (101 fewer lines). The
+> daemon now has one release path: press arms the mic, VAD segments, each
+> segment is transcribed and pasted. Removed: the --no-live flag, the
 > args.live branches, the batch release() body, and CAP_S. `[ptt].live =
-> false` raises ValueError at startup, like the retired `hold` mode
-> (decision-7).
+> false` raises ValueError at startup, like the retired `hold` mode.
 
-DESIGN changelog entry, WRONG (2026-12-15 VS-103 entry, abridged):
+DESIGN changelog entry, WRONG (as filed):
 
 > VS-103 config single source — src/voicectl/config.py now owns the profile
 > search order ... the five reader copies and the daemon's 0.25 fallback
@@ -179,4 +179,4 @@ private coinage) and reads as narration. RIGHT:
 
 Judge one passage against one rule at a time; cite the rule id (W5, K2, N2).
 A rewrite changes wording and names only where the rule demands it; facts,
-numbers, paths and dates must survive (VS-92 AC3). Renames follow N6.
+numbers, paths and dates must survive. Renames follow N6.
