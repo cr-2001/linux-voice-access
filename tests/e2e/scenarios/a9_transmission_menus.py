@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""a9_transmission_menus.py — VS-41 BUG-REPRO: "cannot click menu items in
-transmission" (card VS-41, VS-62 harness; the memo line the VS-41 notes
-promised: closed-menu click, open, re-walk, re-click).
+"""Bug-repro: "cannot click menu items in
+transmission" — closed-menu click, open, re-walk, re-click.
 
-The bug, as the a5 matrix measured it (2026-11-30, F43 wayland guest,
+The bug, as the a5 matrix measured it (F43 wayland guest,
 transmission-gtk 4.1.4): all 5 menu-bar items (File/Edit/Torrent/View/Help,
 role "menu item", states showing+visible) expose the Action INTERFACE with
 ZERO verbs, so `click file` cannot even open the menu — and (guest run
 17:29) no focus path either, so nothing the voice lane says opens it;
 the items UNDER a closed menu are in the tree without showing/visible,
-so the VS-47 gate prunes them from the daemon pool, so `click <item>`
+so the gate prunes them from the daemon pool, so `click <item>`
 matches nothing. The lazy-realization signature to prove here: after
 the menu IS opened, the same items carry actions and fire.
 
@@ -18,7 +17,7 @@ Passes (one app, serial, menus as the only variable):
      sidecar rows + prune counters), a raw bench walk dump PINNED to the
      transmission app node via the probe's --app flag (an unscoped run
      walks probe_atspi's default regex and read plasmashell instead —
-     live 2026-11-30), and the s4_helpers/menu_matrix.py walk (per
+     and the s4_helpers/menu_matrix.py walk (per
      menu-bar item: name, role, states, has_action, action_count,
      action_names — reused from a5, it already emits exactly this).
   2. CLOSED menu, named clicks: derive a menu-bar label (File/Edit/...
@@ -27,7 +26,7 @@ Passes (one app, serial, menus as the only variable):
      (no hardcoded item names; fallback phrase "open torrent" recorded
      when the dump names none), then deliver `click <label>` and
      `click <item>` — both are expected to NOT fire.
-  3. OPEN-menu control: guest run 2026-11-30 17:29 measured the gap the
+  3. OPEN-menu control: guest 17:29 measured the gap the
      memo states — NO voice route opens a GTK3 menu (the bar item exposes
      neither a fire action nor a focus path), so if pass 2's clicks left
      the menu closed the harness opens it with a SYNTHETIC KEYBOARD
@@ -55,7 +54,7 @@ synthetic keyboard input on the harness side.
 PASS = the bug REPRODUCED: closed-menu named item resolves NONE, the menu
 is observed OPEN in pass 3, and the same item fires (FIRED) then —
 plus the captures on disk (raw dumps, matrix, sidecars, PNGs; kept on
-failure too). This is a BUG-REPRO leg: PASS means VS-41 is still live.
+failure too). This is a BUG-REPRO leg: PASS means is still live.
 WHEN THE FIX LANDS, FLIP THE PASS GATE TO A REGRESSION LEG — the same
 passes must then end with BOTH named clicks FIRED (and repro=false is the
 expected, green outcome; keep the artifact shape so the flip is a
@@ -99,7 +98,7 @@ LABEL_PRIORITY = ("file", "edit", "view", "torrent", "help")
 MENU_ITEM_ROLES = ("menu item", "check menu item", "radio menu item")
 
 #: a node is ON SCREEN when its states carry either (src/voicectl/atspi.py
-#: SHOWN_STATES — the same pair the VS-47 gate judges).
+#: SHOWN_STATES — the same pair the visibility gate judges).
 SHOWN_STATES = frozenset({"showing", "visible"})
 
 SETTLE_S = 2.0  # max blind sleep (menu open -> re-walk), contract timing
@@ -227,7 +226,7 @@ def _sample_names(ctx, bar_rows: list[dict], groups: dict[str, list[dict]],
 
 def _matrix_rows(ctx) -> list[dict]:
     """The a5 helper for one app: menu-bar items with has_action /
-    action_count / action_names — the three-state VS-41 record. Same
+    action_count / action_names — the three-state record. Same
     invocation shape as a5_gtk3_menus._matrix_rows."""
     remote = f"{GUEST_TMP}-matrix.jsonl"
     out = ctx.g.sh_try(
@@ -354,7 +353,7 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         p1["pool_menubar_actioned"] = sum(1 for r in pool_bar
                                           if kit.row_actions(r))
         p1["pool_menubar_names"] = [r.get("name") for r in pool_bar]
-        # VS-41 needs File & friends VISIBLE in the pool (they are listed
+        # The repro needs File & friends VISIBLE in the pool (they are listed
         # — the bug is the empty action list, not absence). If a future
         # gate pruned them, this repro must stop and say so.
         check("pool-sees-menubar", len(pool_bar) > 0,
@@ -366,7 +365,7 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
 
     # (b) the raw bench walk, PINNED to the transmission app node: an
     # unscoped run walks probe_atspi's DEFAULT app regex
-    # (dolphin|konsole|...|plasmashell) — the 2026-11-30 17:11 run dumped
+    # (dolphin|konsole|...|plasmashell) — one such run dumped
     # 42 plasmashell rows and zero transmission rows that way. --app is
     # the probe's own scoping flag; a dump without a transmission row is
     # named and produces no rows — another app's tree is never a fallback.
@@ -416,7 +415,7 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
 
     # -- runtime name derivation --------------------------------------------
     # Label: the production sidecar pool FIRST (that is what the resolver
-    # actually matches — the 2026-11-30 run proved it carries File/Edit/
+    # actually matches — it carries File/Edit/
     # Torrent/View/Help with actions:[] and the "frame:Transmission/
     # menu bar/menu item" path shape _is_bar_item reads), the raw dump as
     # fallback. Item: only the dump can name it (the pool prunes closed
@@ -486,7 +485,7 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
                                    label_ev and (label_ev.get("detail")))
     p2["click_item"] = _click_row(item_ev and item_ev.get("verdict"),
                                   item_ev and (item_ev.get("detail")))
-    # VS-41's own words: 'click file' cannot even open the menu — either
+    # 'click file' cannot even open the menu — either
     # it resolves to the action-less bar item (ERROR "exposes no action
     # to fire") or it matches nothing (NONE). Anything else means the
     # closed menu is not what this run measured.
@@ -512,14 +511,14 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
     }, after_rows)
 
     # -- pass 3: the OPEN-menu control -----------------------------------------
-    # Guest run 2026-11-30 17:29 measured the gap for the memo: NO voice
-    # route opens a GTK3 menu here — the bar item exposes neither a fire
-    # action ("exposes no action to fire") nor a focus path ("exposes no
-    # way to focus it"), so `click <label>` and `focus on <label>`+`enter`
-    # both move nothing. The control therefore opens the menu with a
+    # No voice route opens a GTK3 menu here — the bar item exposes neither
+    # a fire action ("exposes no action to fire") nor a focus path
+    # ("exposes no way to focus it"), so `click <label>` and
+    # `focus on <label>`+`enter` both move nothing. The control therefore
+    # opens the menu with a
     # synthetic KEYBOARD (not atspi, not voice), dump-gated ladder, first
     # attempt that realizes items wins:
-    #   xdotool alt+<mnemonic>   (owner recipe)
+    # xdotool alt+<mnemonic> (owner recipe)
     #   xdotool F10 Down (+Right*idx to the sampled menu)
     #   uinput  the same two chords — the uinput.py header is blunt that
     #       XTEST-based injectors are dead under Wayland, while the 17:29
@@ -636,7 +635,7 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
                     "route": xev and xev.get("route")}
 
     # -- the repro verdict ------------------------------------------------------
-    # VS-41's lazy-realization signature, exactly two clauses: the closed
+    # The lazy-realization signature has exactly two clauses: the closed
     # menu answers NONE for the named item, and the same item, under an
     # OPEN menu, carries actions and FIRES.
     closed_none = p2["click_item"]["verdict"] == "NONE"

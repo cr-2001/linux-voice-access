@@ -1,19 +1,10 @@
 #!/usr/bin/env python
-"""tests/test_preroll.py — HS-76.7 preroll ring + confirmation floor proof.
+"""The preroll ring: emitted slices start preroll_s before the onset.
 
-The detector surfaces an onset ~0.35 s after it happens and its own
-back-fill is PAD_S, so a bare word ("down") often never crosses
-min_speech_duration and "page down" loses its first word. The fix under
-test: every emitted slice starts at raw_start - preroll_s (never before
-the previous emitted hi / the session start / the retained audio), with
-the last (preroll_s + PAD_S) seconds kept in a ring fed at the top of
-feed(), plus a configurable confirmation floor (ptt_min_speech_duration).
-
-Static sections use ScriptDetector (tests/test_dynamic_end_silence.py's
-stand-in — the ring machine is the subject, not sherpa); real-sherpa
-sections derive bare-word audio in-memory from the pagedown fixtures.
-Plain script:
-PASS/FAIL lines, exit 1 on failure."""
+The detector reports an onset about 0.35 s late, so a bare word can miss
+min_speech_duration. The ring keeps (preroll_s + PAD_S) of audio; a slice
+never starts before the previous emitted hi or the session start.
+"""
 from __future__ import annotations
 
 import math
@@ -105,9 +96,9 @@ class ScriptDetector:
 
 def script_vad(preroll_s: float, dynamic: bool = False,
                cap: float = 15.0) -> tuple[StreamVad, ScriptDetector]:
-    """StreamVad WITHOUT sherpa (the object.__new__ shape is
-    test_dynamic_end_silence.py's established pattern), with the HS-76.7
-    ring fields exactly as __init__ builds them."""
+    """StreamVad WITHOUT sherpa (the object.__new__ pattern of
+    tests/test_dynamic_end_silence.py), with the ring fields exactly as
+    __init__ builds them."""
     sv = object.__new__(StreamVad)
     sv.end_silence_s = 1.5
     sv.dynamic_end_silence = dynamic
@@ -167,10 +158,10 @@ def pattern_stream(n_samples: int) -> bytes:
 
 # ------------------------------------------------ scripted ring sections
 
-def t_first_segment_starts_preroll_before_onset():
-    """Card HS-76.7 acceptance: the FIRST segment's slice starts
-    preroll_s of audio before the detected onset — PAD_S is no longer
-    the back-fill bound, and the returned bytes are exactly that window."""
+def test_first_segment_starts_preroll_before_onset():
+    """The first segment's slice starts preroll_s of audio before the
+    detected onset — PAD_S alone is not the back-fill bound — and the
+    returned bytes are exactly that window."""
     sv, det = script_vad(PREROLL_S)
     onset, dur = 4 * SR, int(0.30 * SR)
     det.plan(onset, dur, int(5.4 * SR))       # pops ~0.5 s after speech end
@@ -191,7 +182,7 @@ def t_first_segment_starts_preroll_before_onset():
               b.preroll_applied == PREROLL_N - PAD)
 
 
-def t_ring_wraps():
+def test_ring_wraps():
     """The ring holds exactly ceil((preroll_s + PAD_S)) s of the fed
     stream and its absolute start tracks the fed clock (wrap), bounded
     whatever the session length; reset()/close() clear it."""
@@ -216,7 +207,7 @@ def t_ring_wraps():
           and sv._fed == 0)
 
 
-def t_duplication_guard():
+def test_duplication_guard():
     """Two onsets 0.6 s apart, preroll 1.0 s: the second slice must start
     at the first emitted hi, never earlier — the ring never re-serves
     audio the engine already got. (A held dynamic hi counts only once
@@ -241,9 +232,9 @@ def t_duplication_guard():
               b1.preroll_applied == PREROLL_N - PAD and b2.preroll_applied == 0)
 
 
-def t_zero_preroll_byte_identical():
-    """preroll_s = 0.0: emitted bytes and bounds == the pre-HS-76.7
-    slicing, recomputed here independently with PAD_S math
+def test_zero_preroll_byte_identical():
+    """preroll_s = 0.0: emitted bytes and bounds match plain PAD_S
+    slicing, recomputed here independently
     (max(prev_hi, raw_start - PAD_S, 0) .. raw_end + PAD_S), and the
     ring is never even built."""
     s1, d1 = 2 * SR, int(0.30 * SR)
@@ -288,11 +279,11 @@ def t_zero_preroll_byte_identical():
           and fired_on[1][1].lo == fired_off[1][1].lo)
 
 
-def t_dynamic_hold_and_merge_preroll():
-    """Dynamic mode coexists with the ring: a held candidate + merged
+def test_dynamic_hold_and_merge_preroll():
+    """Dynamic mode coexists with the ring: a held candidate plus a merged
     continuation emits ONE slice starting preroll_s before the merged
-    onset — the hold consumed no _raw while pending (its hi counted only
-    at emission) and the merged audio is continuous through the breath."""
+    onset; the hold consumed no _raw while pending, and the merged audio
+    is continuous through the breath."""
     sv, det = script_vad(PREROLL_S, dynamic=True)
     s1, d1 = 4 * SR, int(2.4 * SR)             # >= long_after_s: HELD
     s2, d2 = int(6.6 * SR), int(0.30 * SR)     # merges (< true_end + long)
@@ -314,7 +305,7 @@ def t_dynamic_hold_and_merge_preroll():
               b.preroll_applied == PREROLL_N - PAD)
 
 
-def t_ptt_preroll_config():
+def test_ptt_preroll_config():
     """ptt_preroll_s / ptt_min_speech_duration: documented defaults,
     clamps, type raises (bools rejected) — the [ptt].end_silence_s
     validation style."""
@@ -362,27 +353,27 @@ def _rms_env(x: np.ndarray, win: int = 160) -> np.ndarray:
 
 
 def _trim_bare_word(s16: bytes) -> tuple[bytes, int] | None:
-    """Derive a bare word in-memory with a LOCAL simplification of the
-    bench's RMS-valley trim (the measured rule and its split table:
-    tests/bench/results/vad-preroll-2026-11-24.md; the bench script itself is
-    deliberately not read or imported). Same ideas, fewer fallbacks:
+    """Derive a bare word in-memory with a local RMS-valley trim (the
+    measured rule and its split table:
+    tests/bench/results/vad-preroll-2026-11-24.md). Same ideas, fewer
+    fallbacks:
     1. localize the speech span with the VAD itself (threshold 0.3,
-       floor 0.10, end_silence 0.5 — the bench's span rule), so gate
-       noise outside the utterance never joins the split scan;
+       floor 0.10, end_silence 0.5), so gate noise outside the utterance
+       never joins the split scan;
     2. 10 ms RMS envelope + 3-point running maximum (the gate-processed
-       envelope is fragmentary; ±10 ms stitches word fragments without
+       envelope is fragmentary; +/-10 ms stitches word fragments without
        bridging a real word gap);
-    3. thr = p20 + 0.45*(p90 - p20) over the WHOLE envelope (p20 = the
+    3. thr = p20 + 0.45*(p90 - p20) over the whole envelope (p20 = the
        gate noise floor), mask restricted to the span, runs >= 40 ms;
-    4. the cut is the deepest point of the FIRST word-transition gap —
-       20..400 ms wide, followed by a >= 40 ms run — the word after the
-       cut is the bare word; 50 ms of the gap's tail goes with it;
+    4. the cut is the deepest point of the first word-transition gap
+       (20..400 ms wide, followed by a >= 40 ms run); the word after the
+       cut is the bare word, and 50 ms of the gap's tail goes with it;
     5. 1.6 s of silence prepended so the preroll has room to show.
     Returns (s16 bytes, absolute sample index of the word's envelope
-    onset in the returned stream); None = the clip offers no
-    recoverable split (the bench's skip classes: gate-smeared gap, run
-    too short to hold two words; the bench's fallback-dip machinery that
-    still splits gate_g14 is not rebuilt here — that file reports SKIP)."""
+    onset in the returned stream); None when the clip offers no
+    recoverable split (gate-smeared gap, run too short to hold two
+    words). gate_g14 needs the bench's fallback-dip machinery and
+    reports SKIP here."""
     sv = StreamVad(0.5, threshold=THRESHOLD, min_speech_duration=FLOOR,
                    preroll_s=0.0)
     padded = s16 + b"\x00\x00" * int(0.8 * SR)
@@ -430,7 +421,7 @@ def _trim_bare_word(s16: bytes) -> tuple[bytes, int] | None:
     return stream, pre + int(w_above[0]) * 160
 
 
-def t_real_bare_words_open_at_floor():
+def test_real_bare_words_open_at_floor():
     """The owner complaint, end to end: bare words derived in-memory from
     the quiet pagedown fixtures must each produce a segment at the
     shipped values (floor 0.10, threshold 0.3, preroll 1.0) — and the
@@ -503,14 +494,14 @@ def t_real_bare_words_open_at_floor():
 
 
 if __name__ == "__main__":
-    for test in (t_first_segment_starts_preroll_before_onset,
-                 t_ring_wraps,
-                 t_duplication_guard,
-                 t_zero_preroll_byte_identical,
-                 t_dynamic_hold_and_merge_preroll,
-                 t_ptt_preroll_config):
+    for test in (test_first_segment_starts_preroll_before_onset,
+                 test_ring_wraps,
+                 test_duplication_guard,
+                 test_zero_preroll_byte_identical,
+                 test_dynamic_hold_and_merge_preroll,
+                 test_ptt_preroll_config):
         test()
     if real_stack():
-        for test in (t_real_bare_words_open_at_floor,):
+        for test in (test_real_bare_words_open_at_floor,):
             test()
     summary()

@@ -1,12 +1,7 @@
 #!/usr/bin/env python
-"""tests/test_toast.py — VS-88: the mode-state toast gate.
+"""Mode-state toast gate: payloads, hold timers, failure throttle, dead helper.
 
-The gate is the daemon-side half of the toast: it maps the seven events to
-their fixed payloads, owns every hold timer, throttles the failure card,
-and treats a dead overlay helper as a cost-the-card event. The surface seam
-is a fake overlay client (the recorder shape test_confirm.py's Surface
-uses); the timer and the clock are the same seams the confirm lane proves,
-so nothing sleeps here.
+Run: python tests/test_toast.py (fake surface/timer/clock; nothing sleeps).
 """
 from __future__ import annotations
 
@@ -20,7 +15,6 @@ import voicectl.toast as toast  # noqa: E402
 from _support import check, summary  # noqa: E402
 
 
-# --- seams (the test_confirm.py idiom: fake surface, fake timer, fake clock) --
 class FakeTimer:
     """The timer seam: no thread, and the test decides when the hold ends."""
 
@@ -92,9 +86,8 @@ def make_gate(*, surface: Surface | None = None, clock: Clock | None = None):
 
 
 # --- the seven payloads -------------------------------------------------------
-def t_mode_payloads():
-    """Every mode switch draws its exact card through the fake overlay
-    client and arms its 2.0 s hold (the contract's payload table)."""
+def test_mode_payloads():
+    """Every mode switch draws its exact card and arms its 2.0 s hold."""
     g, s, _clock = make_gate()
     cases = [
         ("command", {"heading": "Command mode",
@@ -117,7 +110,7 @@ def t_mode_payloads():
           g.mode("telepathy") is False and len(s.shown) == 3)
 
 
-def t_mic_payloads():
+def test_mic_payloads():
     """Arming and disarming the mic show Listening / Microphone off with
     1.2 s holds; only the disarmed card is muted, and it is a one-liner."""
     g, s, _clock = make_gate()
@@ -135,15 +128,11 @@ def t_mic_payloads():
           FakeTimer.created[-1].interval == 1.2)
 
 
-def t_ready_payload():
-    """The startup card: fixed heading, the capitalized current mode as the
-    detail, muted follows the armed state, 2.0 s hold. It is the LAST card
-    the wiring produces — nothing re-notifies on startup, so nothing
-    replaces it."""
+def test_ready_payload():
+    """Startup card: fixed heading, capitalized mode as detail, muted follows
+    armed state, 2.0 s hold; it is the only card startup draws."""
     g, s, _clock = make_gate()
     check("ready answers drawn", g.ready(armed=False) is True)
-    # Contract polarity: muted FOLLOWS the armed state — an armed startup
-    # answers muted:false, the ordinary unarmed startup paints the slash.
     check("ready shows the default-mode card",
           s.shown[-1] == {"heading": "voicectl ready",
                           "detail": "Default mode", "muted": True})
@@ -160,7 +149,7 @@ def t_ready_payload():
           s.shown[-1]["muted"] is True)
 
 
-def t_failure_payload_and_throttle():
+def test_failure_payload_and_throttle():
     """The mic-failure card is the third payload; it re-arms its own 3.0 s
     hold and then refuses to re-show for FAILURE_THROTTLE_S (30 s)."""
     g, s, clock = make_gate()
@@ -185,7 +174,7 @@ def t_failure_payload_and_throttle():
 
 
 # --- replacement and the hold -------------------------------------------------
-def t_expiry_hides():
+def test_expiry_hides():
     """The hold is the daemon's: when the timer fires, the gate clears the
     card exactly once, and a late fire for nothing is quiet."""
     g, s, _clock = make_gate()
@@ -199,10 +188,9 @@ def t_expiry_hides():
           s.cleared == 1)
 
 
-def t_replacement_restarts_the_hold():
-    """A new event replaces the shown card (no clear in between — the same
-    surface repaints) and restarts the hold; the replaced event's timer then
-    answers for nothing."""
+def test_replacement_restarts_the_hold():
+    """A new event replaces the shown card (no clear in between) and
+    restarts the hold; the replaced event's timer then does nothing."""
     g, s, _clock = make_gate()
     g.mode("command")
     first = FakeTimer.created[-1]
@@ -214,7 +202,7 @@ def t_replacement_restarts_the_hold():
     second = FakeTimer.created[-1]
     check("the new hold is the new event's", second.interval == 1.2
           and second.started)
-    first.fire()  # a late fire for the replaced event
+    first.fire()
     check("the replaced timer does not hide the new card",
           s.cleared == 0 and g.current is not None)
     second.fire()
@@ -222,10 +210,9 @@ def t_replacement_restarts_the_hold():
 
 
 # --- the dead-helper rule ------------------------------------------------------
-def t_dead_helper_is_fire_and_forget():
+def test_dead_helper_is_fire_and_forget():
     """A surface that cannot draw costs the card, not the route: False in,
-    no timer, one fixed-word log line for the whole miss streak, and the
-    streak restarts only when a draw lands again."""
+    no timer, one fixed-word log line for the whole miss streak."""
     s = Surface(draws=False)
     g, _s, _clock = make_gate(surface=s)
     check("a refused card is False", g.mode("command") is False)
@@ -242,8 +229,6 @@ def t_dead_helper_is_fire_and_forget():
     g.mode("command")
     check("a fresh miss streak gets its one line again",
           len([line for line in LOGS if "voicectl.toast:" in line]) == 2)
-    # A surface that raises on the draw is the same story: False, one line,
-    # no exception out of the route.
     r = Surface()
     r.raises = True
     g2, _r, _c = make_gate(surface=r)
@@ -254,11 +239,10 @@ def t_dead_helper_is_fire_and_forget():
 
 
 # --- the real timer, no fake ---------------------------------------------------
-def t_production_timer_shape():
-    """With a real threading.Timer (no fake), a short hold ends by itself —
-    the daemon wiring gets the same behaviour the fakes pin. A 0.2 s hold
-    stands in for the table's seconds; this is the only place the suite
-    waits, and it waits on the real completion, capped at 2 s."""
+def test_production_timer_shape():
+    """With a real threading.Timer the hold ends by itself; a 0.2 s hold
+    stands in for the table's seconds. This is the only place the suite
+    waits, capped at 2 s."""
     import threading
     import time as wall
     s = Surface()
@@ -276,11 +260,11 @@ def t_production_timer_shape():
 def test_all():
     """pytest entry point: runs the whole script suite (import-time execution
     would make `pytest -x -q` report "no tests ran" and exit 5)."""
-    for _test in (t_mode_payloads, t_mic_payloads, t_ready_payload,
-                  t_failure_payload_and_throttle, t_expiry_hides,
-                  t_replacement_restarts_the_hold,
-                  t_dead_helper_is_fire_and_forget,
-                  t_production_timer_shape):
+    for _test in (test_mode_payloads, test_mic_payloads, test_ready_payload,
+                  test_failure_payload_and_throttle, test_expiry_hides,
+                  test_replacement_restarts_the_hold,
+                  test_dead_helper_is_fire_and_forget,
+                  test_production_timer_shape):
         print(f"--- {_test.__name__}")
         _test()
     summary()

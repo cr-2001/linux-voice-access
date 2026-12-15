@@ -1,9 +1,7 @@
-"""lib/guest.py — SSH/SCP wrapper for the test guest + repo sync.
+"""SSH/SCP wrapper for the test guest + repo sync.
 
-Copied (never imported) from scripts/e2e_replay.py per the VS-62 contract:
-same VM_DIR/keys/ports/env, same tar-pipe repo sync, same ensure_runtime.
-The harness keeps its own copy so the audio-replay script stays untouched and
-this library can evolve (put/get, connect(stack)) without touching it.
+Kept as its own copy (never shared) with scripts/e2e_replay.py: same
+VM_DIR/keys/ports/env, same tar-pipe repo sync, same ensure_runtime.
 
 Ground rule: this module ONLY talks to an already-booted guest over SSH. It
 never calls scripts/vm.sh, boots, reverts, or powers anything — the main
@@ -30,8 +28,6 @@ ENV_PRE = ("XDG_RUNTIME_DIR=/run/user/1000 "
 # The x11 clone speaks X11 (startplasma-x11): a WAYLAND_DISPLAY that cannot
 # be opened makes clients die ("no Qt platform plugin", Firefox "no DISPLAY")
 # instead of falling back, so the stack decides which door they get.
-# Proven live 2026-11-30: the a7 x11 run's Firefox never formed a window
-# until this env, not the scenario, was wrong.
 ENV_PRE_X11 = ("XDG_RUNTIME_DIR=/run/user/1000 "
                "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "
                "DISPLAY=:0 XAUTHORITY=/home/tester/.Xauthority "
@@ -113,8 +109,7 @@ class Guest:
 
 def connect(stack: str = "wayland") -> Guest:
     """Guest handle for a stack's port; raises if the stack name is unknown.
-    Does NOT boot anything — the guest must already be UP (scripts/vm.sh is
-    the main session's tool, never this harness)."""
+    Does NOT boot anything — the guest must already be UP."""
     if stack not in PORTS:
         raise ValueError(f"unknown stack {stack!r} — known: "
                          + ", ".join(sorted(PORTS)))
@@ -125,13 +120,13 @@ def connect(stack: str = "wayland") -> Guest:
 
 
 def _disable_wallet(g: Guest) -> None:
-    """VS-70: a walletless seat must never reach the kwalletd "create
-    wallet" prompt — while that modal holds keyboard focus every
-    windowactivate is a silent no-op (b13 wayland 2026-12-08). The
-    official off-switch is kwalletrc [Wallet] Enabled=false (what the
-    settings page writes); the per-user Hidden=true overrides stop
-    D-Bus activation of kwalletd5/6 outright, and the kill clears an
-    already-spawned daemon after snapshot restores. Idempotent."""
+    """A walletless seat must never reach the kwalletd "create wallet"
+    prompt — while that modal holds keyboard focus every windowactivate is
+    a silent no-op. The official off-switch is kwalletrc [Wallet]
+    Enabled=false (what the settings page writes); the per-user
+    Hidden=true overrides stop D-Bus activation of kwalletd5/6 outright,
+    and the kill clears an already-spawned daemon after snapshot
+    restores. Idempotent."""
     g.sh("""
 mkdir -p ~/.config ~/.local/share/dbus-1/services
 grep -q '^Enabled=false' ~/.config/kwalletrc 2>/dev/null || printf '[Wallet]\\nEnabled=false\\n' >> ~/.config/kwalletrc
@@ -144,18 +139,16 @@ pkill -x kwalletd6; pkill -x kwalletd5; true
 
 def ensure_runtime(g: Guest) -> None:
     """Runtime-only state a reboot wipes: the 9p models mount, the uinput
-    module+ACL (copied verbatim in shape from e2e_replay.ensure_runtime —
-    module/udev rule persist, the loaded module + logind ACL do not), and
-    the VS-70 wallet kill-switch."""
+    module+ACL (the module/udev rule persist; the loaded module and logind
+    ACL do not), and the wallet kill-switch."""
     _disable_wallet(g)
     g.sh("sudo mkdir -p /mnt/offload; mountpoint -q /mnt/offload || "
          "sudo mount -t 9p -o trans=virtio,ro voicectl-offload /mnt/offload; "
          "ls /mnt/offload/models/silero_vad.onnx > /dev/null")
     for _ in range(4):
         # After a -loadvm snapshot restore the bare --sysname-match trigger
-        # proved inert live 2026-11-29 (5 polls, never ACL-OK); forcing the
-        # rule evaluation on the device path (udevadm test) applies the
-        # uaccess ACL immediately — b10 triage. Keep the trigger first so a
+        # proved inert: forcing the rule evaluation on the device path (udevadm
+        # test) applies the uaccess ACL immediately. Keep the trigger first so a
         # plain reboot still takes the cheap path.
         r = g.sh_try("lsmod | grep -q '^uinput' || sudo modprobe uinput; "
                      "sudo udevadm trigger --action=change "
@@ -172,8 +165,8 @@ def ensure_runtime(g: Guest) -> None:
 
 def sync_repo(g: Guest) -> None:
     """Idempotent guest prep: tar-pipe the repo into ~/voicectl, build the
-    venv with the pins, make sure grim exists. Safe to run every scenario
-    (same shape as e2e_replay.setup(), minus the audio shim/wavs)."""
+    venv with the pins, make sure grim exists. Safe to run every
+    scenario."""
     log("guest sync: repo tar-pipe, venv pins, grim")
     tar = subprocess.Popen(
         ["tar", "czf", "-", "--exclude", ".venv", "--exclude", ".venv*",
@@ -189,8 +182,8 @@ def sync_repo(g: Guest) -> None:
     if tar.wait() != 0 or ssh.wait() != 0:
         raise RuntimeError("repo sync to guest failed")
     # The emulated NIC drops big downloads (numpy 16 MB "incomplete-download"
-    # twice on fresh clones, 2026-11-29/30): retry the resume, and give the
-    # whole step room — the default 120s ssh timeout cuts a healthy install.
+    # twice on fresh clones): retry the resume, and give the whole step room —
+    # the default 120s ssh timeout cuts a healthy install.
     g.sh("python3 -m venv --system-site-packages ~/voicectl/.venv 2>/dev/null;"
          " ~/voicectl/.venv/bin/pip -q install"
          " --resume-retries 5 --timeout 60"
@@ -199,18 +192,16 @@ def sync_repo(g: Guest) -> None:
     # The idle screensaver/locker falsifies AT-SPI: on kwin_wayland the
     # locked surface occludes every window and Gecko strips SHOWING from
     # documents — the visibility gate then (correctly) prunes the whole
-    # page and a scenario measures chrome only (measured 2026-11-30: an
-    # entire a7 run lost this way, GetActive=true). The IDLE/LOCK/SUSPEND
-    # TRIGGERS THEMSELVES ARE OFF IN THE IMAGE (VS-77): the golden bakes
-    # vm/provision/apply-policy.sh, whose locker/DPMS/suspend keys were all
-    # measured on this guest (docs/VM-PLAYBOOK.md "Idle & power policy"), so
-    # a fresh boot — and any snapshot taken after the bake — never arms a
-    # greeter. The lifetime D-Bus inhibits below stay as belt-and-braces for
-    # measurement runs on un-baked images: the screensaver honours its own
-    # Inhibit, powerdevil's DPMS timer ignores it (blank engaged at ~5 min
-    # WITH that inhibit held), and powerdevil6 only listens to its own
-    # PolicyAgent AddInhibition — a run died with the first two held and
-    # re-blanked within the first minute.
+    # page and a scenario measures chrome only. The IDLE/LOCK/SUSPEND
+    # TRIGGERS THEMSELVES ARE OFF IN THE IMAGE: the golden bakes
+    # vm/provision/apply-policy.sh, whose locker/DPMS/suspend keys were
+    # all measured on this guest (docs/VM-PLAYBOOK.md "Idle & power
+    # policy"), so a fresh boot — and any snapshot taken after the bake —
+    # never arms a greeter. The lifetime D-Bus inhibits below stay as
+    # belt-and-braces for runs on un-baked images: the screensaver honours
+    # its own Inhibit, powerdevil's DPMS timer ignores it (blank engaged
+    # at ~5 min WITH that inhibit held), and powerdevil6 only listens to
+    # its own PolicyAgent AddInhibition.
     INHIBIT_SRC = (
         "import time, gi\n"
         "from gi.repository import Gio, GLib\n"
@@ -240,18 +231,19 @@ def sync_repo(g: Guest) -> None:
          + "PYEOF\n"
          # NOT pkill -f: the remote shell's own cmdline contains the
          # script path (the launch line below), so any -f pattern that
-         # matches the daemon also matches — and kills — the session
-         # (exit 255, proven live 2026-11-30). Pidfile instead.
+         # matches the daemon also matches — and kills — the session.
+         # Pidfile instead.
          "[ -f /tmp/e2e-inhibit.pid ] && kill \"$(cat /tmp/e2e-inhibit.pid)\" 2>/dev/null; true\n"
          "setsid python3 /tmp/e2e-inhibit.py"
          " >/tmp/e2e-inhibit.log 2>&1 </dev/null &\n"
          "echo $! > /tmp/e2e-inhibit.pid\ntrue")
-    # VS-77: re-assert the whole idle/quiet policy BY KEY — the same
+    # Re-assert the whole idle/quiet policy BY KEY — the same
     # vm/provision/apply-policy.sh the golden bakes at build time and
-    # `vm.sh up` runs at first clone boot (single source of truth, idempotent).
-    # On the baked golden this confirms the off-state (cheap insurance after a
-    # snapshot restore that rolled config back); on a pre-VS-77 clone it
-    # applies the policy outright. The repo copy is the one just tar-piped.
+    # `vm.sh up` runs at first clone boot (single source of truth,
+    # idempotent). On the baked golden this confirms the off-state
+    # (insurance after a snapshot restore rolled config back); on an
+    # unbaked image it applies the policy outright. The repo copy is the
+    # one just tar-piped.
     g.sh("bash ~/voicectl/vm/provision/apply-policy.sh")
     # Inhibits prevent engagement but never release an engaged saver:
     # clear a blank from the previous run (the locker daemon is off in the

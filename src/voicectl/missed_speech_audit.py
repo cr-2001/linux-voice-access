@@ -334,7 +334,7 @@ def classify(bursts, events) -> list[BurstRow]:
     a crashed session is exactly where missed words live. Else CANDIDATE.
     A covered burst whose onset landed
     more than 300 ms after the burst started is flagged late_onset — the
-    'missed first word' shape of HS-76.7. nearest_onset_ms is the signed
+    'missed first word' shape. nearest_onset_ms is the signed
     offset of the vad_onset closest to the burst start (None if no onsets).
     """
     onsets: list[int] = []

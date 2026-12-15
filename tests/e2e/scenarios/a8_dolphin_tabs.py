@@ -1,24 +1,23 @@
 #!/usr/bin/env python3
-"""a8_dolphin_tabs.py — VS-67 REGRESSION LEG: Dolphin must never pool a
-hidden tab's content as clickable (card VS-67). Two tabs in ONE window,
+"""Regression leg: Dolphin must never pool a hidden tab's content as
+clickable. Two tabs in ONE window,
 the LAST tab active: `what can I click` pools and lists ONLY the active
 tab's items, the hidden-tab click is refused, and a tab click switches
-tabs such that the next click lands there. The bug itself measured
-(repro run a8_dolphin_tabs-20261130T170201): 9 of 62 pool rows named
-file-a-* while tab B was active, hidden cells lying states
-[active,focused,showing,visible] at in-window rects. The shipped fix
-(atspi.py `_tab_axis`): the tab list's Selection interface decides which
-stacked page is walked, off_tabs/tabs_unjudged count the verdicts, the
-trace carries `pages` rows {name,states,walked,reason}; actionless list
-rows fire through the parent-list Selection.selectChild lane (VS-25,
-reported as action "Selection"). PASS here = everything post-fix green;
+tabs such that the next click lands there. The bug measured:
+9 of 62 pool rows named file-a-* while tab B was active, hidden cells
+lying states [active,focused,showing,visible] at in-window rects. The
+fix in atspi.py `_tab_axis`: the tab list's Selection interface decides
+which stacked page is walked, off_tabs/tabs_unjudged count the verdicts,
+the trace carries `pages` rows {name,states,walked,reason}; actionless
+list
+rows fire through the parent-list Selection.selectChild lanereported as action "Selection"). PASS here = everything post-fix green;
 the old repro reading (file-a rows pooled) is now the failure.
 
 Why the states/box gates could never catch it (kept for the record): a
-Qt tab page is a plain container, so the VS-47 subtree gate (document*/
+Qt tab page is a plain container, so the subtree gate (document*/
 menu roles only) never cuts it; QStackedLayout keeps hidden pages laid
-out, so the VS-66 box gate passes their cells too; both tabs live in
-the one walked frame, so VS-43's window choice cannot help. Only the
+out, so the box gate passes their cells too; both tabs live in
+the one walked frame, so window choice cannot help. Only the
 tab structure is truth. The scale (FILES_PER_TAB=500 per tab, the
 owner's "hundreds to thousands") still outruns the walk budget
 (truncated=true at walked 1103-1225, the 1.5 s deadline) — recorded,
@@ -55,7 +54,7 @@ gate):
      ScreenSaver GetActive must be false (the falsified-tree warning —
      a locked session would fake a thin walk).
   6. s4_helpers/kit.node_rects read-only rect pass over Dolphin — the
-      lying-cell evidence surface (VS-67 AC #2), now expected to show
+      lying-cell evidence surface (AC #2), now expected to show
       hidden rows NOT in the pool (ac2_hidden_cells_lie tally).
   7. Evidence pass A (tab B active): `what can I click` — gates:
      no-hidden-tab-pooling (ZERO file-a-* rows in the sidecar pool —
@@ -77,7 +76,7 @@ gate):
         resolver rung 5 can answer an ambiguity report instead of the
         no-match refusal. Either way nothing fires; the sidecar's
         resolution.rung + candidates say which.
-     `click file-b-500.txt`  -> fold honesty (decision-15 must not
+     `click file-b-500.txt` -> fold honesty (must not
         regress): the past-fold name stays refused — same
         NONE-or-AMBIG shape, strict reading recorded.
      `click file-b-001.txt`  -> must FIRE (FIRED, deliver carries no
@@ -103,18 +102,18 @@ missing) ctx.fail()s with its own named step; the captures stay on disk
 either way. result.json "repro" keeps the OLD bug-signature reading
 (file-a rows pooled) — post-fix it must read False.
 
-VS-25.1 OPEN LEGS (added 2026-11-30; this scenario passes ONLY with the
-VS-25.1 code — pre-code the open-fields gates fail with a named step):
+OPEN LEGS (this scenario passes ONLY with the
+code — pre-code the open-fields gates fail with a named step):
 the click lane now clears the parent selection before selecting a row,
 and presses Return ONLY when the selection is certain — exactly one
 item, the row focusable, a keyboard wired. Two new legs measure it,
-between the VS-67 legs, and every new event row must carry
+between the legs, and every new event row must carry
 selection_count (int|null), key ("Return"|null), open_note (null|reason
 string) — missing keys read as the old event shape and fail clearly:
   * 8b single-selection file-open leg (tab B still active), TWO injects:
     `click file-b-002.txt` (X1) then `click file-b-003.txt` (X2), never
     one inject. WHY: the Return opens the file with the desktop's REAL
-    handler — measured live 2026-11-30: Kate — and containment is not
+    handler — Kate — and containment is not
     available (a same-session xdg-mime default of org.kde.dolphin
     .desktop is ignored, the KService cache keeps serving Kate; crash
     run 20261130T203135 + a manual inject both proved it). The opened
@@ -165,9 +164,9 @@ else:
     from .s1_helpers import atspi_evidence_helpers as kit
     from .s4_helpers import kit as rectkit
 
-#: Owner scale note on VS-67 ("real tabs hold hundreds to thousands of
-# files"): 500 empty files per tab keeps the corpus at that scale AND
-# pushes the 1500-node WALK_CAP interaction into the measured evidence.
+#: Real tabs hold hundreds to thousands of files: 500 empty files per tab
+# keeps the corpus at that scale AND pushes the 1500-node WALK_CAP
+# interaction into the measured evidence.
 FILES_PER_TAB = 500
 DIR_A = "/home/tester/e2e-tabA-dir"   # the HIDDEN first tab
 DIR_B = "/home/tester/e2e-tabB-dir"   # the ACTIVE second tab
@@ -182,13 +181,14 @@ FILE_B_2 = f"{B_PREFIX}002.txt"       # single-selection leg, first click
 FILE_B_3 = f"{B_PREFIX}003.txt"       # single-selection leg, opening click
 SUB_BASE = "e2e-sub-open"             # folder inside BOTH tab dirs; its
                                       # Return must navigate (open-folder leg)
-#: keys the VS-25.1 code adds to the list-row atspi events (daemon.py
-# forwards them where action/verdict are copied). Missing keys = the old
-# event shape: THIS SCENARIO PASSES ONLY WITH THE VS-25.1 CODE — the
-# field-presence gates fail clearly (named open-fields-* steps) pre-code.
+#: keys the daemon adds to the list-row atspi events (daemon.py
+# forwards them where action/verdict are copied). Missing keys = the
+# pre-field event shape: THIS SCENARIO PASSES ONLY WITH THAT DAEMON
+# CODE — the field-presence gates fail clearly (named open-fields-*
+# steps) without it.
 OPEN_FIELDS = ("selection_count", "key", "open_note")
-#: The app a fired Return-open launches maps its window LATE — live run
-# 204312 measured Kate landing 1-3 s after the click, which is why
+#: The app a fired Return-open launches maps its window LATE — Kate lands
+# 1-3 s after the click, which is why
 # opener cleanup is a polled title match (_clean_opener), never a
 # pre/post window snapshot diff. Today the opener is Kate; extend the
 # title words + process names together when the guest's default handler
@@ -201,8 +201,8 @@ OPEN_POLL_S = 0.7                     # pause between window listings
 GUEST_TMP = "/home/tester/e2e-a8"     # absolute: probes shlex-quotes the
                                       # remote path, "~/" would not expand
 DOLPHIN_WM = r"(?i)dolphin"
-#: Sanity only (measured run 2026-11-30): the VS-66 box gate legitimately
-# culls the off-fold cells of BOTH tabs (out_of_view ~956, decision-15),
+#: Sanity only: the box gate legitimately
+# culls the off-fold cells of BOTH tabs (out_of_view ~956),
 # so the pool honestly reads tens (~15-40 in-fold cells per tab, pool=62
 # measured). This floor only screams "the walk answered nothing at all".
 POOL_SANE = 10
@@ -211,24 +211,20 @@ TREE_ATTEMPTS = 5
 TREE_WAIT_S = 15
 
 # ---------------------------------------------------------------------------
-# THE LEG IS FLIPPED (2026-11-30, VS-67 fixed in-tree — card AC #4).
-# This module used to PASS on the bug reproducing; it is now the
-# regression leg. Old reading -> new reading, for the record:
-#   * a8/repro (file-a rows pooled > 0 = PASS)  ->  a8/no-hidden-tab-
-#     pooling (file-a rows pooled MUST be 0; the old reading fails).
+# This module is the hidden-tab pooling regression leg: a run that pools
+# hidden-tab rows has reproduced the bug and must FAIL. What it gates:
+#   * a8/no-hidden-tab-pooling: file-a rows pooled MUST be 0;
 #     metrics.repro keeps the bug-signature boolean and must read False.
-#   * click verdicts "recorded, never gated" (pre-fix both read ERROR:
-#     list rows had no fire lane)  ->  click-b (active tab) and the
-#     tab-switch + switch-then-click chain are HARD FIRED gates (the
-#     Selection.selectChild lane, VS-25); click-a is a HARD never-fires
-#     gate; the fold name (file-b-500.txt) is a HARD never-fires gate.
+#   * click-b (active tab) and the tab-switch + switch-then-click chain
+#     are HARD FIRED gates (the Selection.selectChild lane); click-a is a
+#     HARD never-fires gate; the fold name (file-b-500.txt) is a HARD
+#     never-fires gate.
 #     Refusals accept NONE or AMBIG (difflib rung 5 vs the ~40 sibling
 #     names at ratio >= 0.8 can legitimately answer AMBIG); the strict
 #     reading + sidecar resolution.rung are recorded so the capture
 #     says WHICH refusal it was. The fired LANE string ("Selection"?)
-#     is recorded from the sidecar header, not gated, until the first
-#     fixed build's capture shape is seen.
-#   * NEW: prune off_tabs == 1 AND tabs_unjudged == 0 for the listing
+#     is recorded from the sidecar header, not gated.
+#   * prune off_tabs == 1 AND tabs_unjudged == 0 for the listing
 #     walk, and the sidecar's `pages` rows carry exactly one
 #     selected-tab (walked) + >=1 off-tab (not walked) naming the tabs.
 # Unchanged legs (must stay green in every world): fixture-dirs,
@@ -240,7 +236,7 @@ TREE_WAIT_S = 15
 def _make_fixture_dirs(ctx) -> bool:
     """ONE guest bash command (brace expansion, 1000 empty files in one
     touch) rebuilds both fixture dirs — each ALSO gains the e2e-sub-open
-    folder (the VS-25.1 open-folder leg navigates into it; it lives in
+    folder (the open-folder leg navigates into it; it lives in
     BOTH dirs so the name resolves whichever tab is active) — and prints
     the two file counts. Idempotent: rm -rf of exactly these two paths
     first, so re-runs on an unrestored guest measure the same tree. The
@@ -292,10 +288,10 @@ def _in_box(rect: object, box: object) -> bool:
 
 def _lie_tally(pool_rows: list[dict], prefix: str, info: dict,
                box: object) -> dict:
-    """VS-67 AC #2's 'hidden cells lie' tally for one name class of the
+    """AC #2's 'hidden cells lie' tally for one name class of the
     POOL (the rows the daemon actually offers as clickable): row count,
     how many report states superset {showing, visible} — the states the
-    VS-47 gate would trust — and how many carry a rect that touches the
+    gate would trust — and how many carry a rect that touches the
     walked window's box, the join to the node_rects pass by element
     name. A pool row with an unjoined name counts rect_unknown, never
     as a cull: absence of evidence is not evidence of gating."""
@@ -342,7 +338,7 @@ def _close_windows(ctx, wids: list[str]) -> list[str]:
 
 
 def _open_fields_ok(check, label: str, ae: dict) -> bool:
-    """Every VS-25.1 event must carry selection_count, key and open_note.
+    """Every event must carry selection_count, key and open_note.
     A row missing ANY of them is the OLD event shape (pre-code daemon):
     the named gate says exactly that, because this scenario is written
     to pass only post-code — silently skipping the new gates would let a
@@ -554,7 +550,7 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
 
         # Session restore is a confounder: RememberOpenedTabs defaults
         # true, and a restored pre-run tab would move both the window
-        # gate and the tree. dolphinrc (never kwinrc — VS-36 v3), before
+        # gate and the tree. dolphinrc (never kwinrc), before
         # the launch, like ensure_runtime writes the locker knobs.
         ctx.g.sh_try("kwriteconfig6 --file dolphinrc --group General "
                      "--key RememberOpenedTabs false")
@@ -647,9 +643,9 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         metrics["raw_dump_file_b_rows"] = _count_prefix(raw_rows, B_PREFIX)
         result["raw_dump"] = str(art / "dump-a8-tabs.jsonl")
 
-        # -- 6. read-only rect pass (VS-67 AC #2 measurement surface) -----
-        # Why did VS-66's box gate not cull the hidden cells? The answer
-        # is in their rect answers: null ((0,0,0,0), kept by design) or
+        # -- 6. read-only rect pass (measurement surface) ---------------------
+        # The rect answers show why the box gate does not cull the hidden
+        # cells: null ((0,0,0,0), kept by design) or
         # inside the window box (QStackedLayout keeps hidden pages
         # laid out). Recorded, never gated — a6 owns the rect kit.
         rect_rows, rout = rectkit.node_rects(ctx.g, DOLPHIN_WM, "tabs", "a8")
@@ -726,8 +722,8 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
               f"frames rows {kit.truncate(frames1)!r} — exactly one walked "
               "frame (one window, its active tab)")
         # The atspi event row is {ts, ev, sid, g, app, query, verdict,
-        # nodes, walked, ms, truncated, detail, file} (live-confirmed
-        # 2026-11-30): pool size = nodes, budget exhaustion = truncated.
+        # nodes, walked, ms, truncated, detail, file}: pool size = nodes,
+        # budget exhaustion = truncated.
         metrics["pool_size"] = int(ae1.get("nodes") or 0)
         metrics["pool_sidecar_rows"] = len(pool_rows1)
         metrics["walked"] = int(ae1.get("walked") or 0)
@@ -748,10 +744,10 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
                          "hidden_tab_rows_in_pool is a LOWER bound, a "
                          "positive count still proves the bug")
 
-        # -- VS-67 AC #2: the "hidden cells lie" tally ----------------------
+        # -- the "hidden cells lie" tally -------------------------------------
         # Per name class over the POOL rows: how many still report the
-        # showing+visible pair VS-47 would trust, and how many carry a
-        # rect touching the walked window's box (measured run: hidden
+        # showing+visible pair the visibility gate trusts, and how many
+        # carry a rect touching the walked window's box (measured run: hidden
         # file-a cells report both — states AND rect cannot separate
         # them; that is precisely why the fix needs the tab structure).
         # Rects join to the node_rects pass by element name; the box is
@@ -815,7 +811,7 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
               "what the off_tabs counter is asserting about")
 
         # -- 8. evidence pass B: named clicks (tab B active) --------------
-        # click-b must FIRE (Selection.selectChild lane, VS-25); click-a
+        # click-b must FIRE (Selection.selectChild lane); click-a
         # (hidden tab) and the past-fold name must be REFUSED and must
         # never fire. NONE-or-AMBIG per the module comment: the pool's
         # ~40 sibling names sit at difflib ratio >= 0.8, so rung 5 may
@@ -935,19 +931,19 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
 
         _shot("selected.png")
 
-        # -- 8b. VS-25.1 SINGLE-SELECTION OPEN leg (tab B still active) --
-        # The owner's gate: a fresh click always lands on exactly ONE
+        # -- 8b. SINGLE-SELECTION OPEN leg (tab B still active) --
+        # The gate: a fresh click always lands on exactly ONE
         # selection (clear-then-select), and the Return lane opens only
         # when that is CERTAIN. TWO injects: X1 clicks file-b-002 (its
         # count==1 reading is the clear-before-select proof against pass
         # B's selection of file-b-001), X2 clicks file-b-003 (its
-        # count==1 is the owner gate ACROSS the clicks — 002 cleared).
+        # count==1 is the gate ACROSS the clicks — 002 cleared).
         # TWO because the Return opens the file with the desktop's real
         # handler — Kate live-measured, xdg defaults do not take for a
         # fresh same-session set — and the editor steals the focused
         # identity: a click from X1's inject after the Return would walk
         # Kate's tree. So each click is one inject, each followed by
-        # owner-style cleanup: close every window that appeared since
+        # the opener cleanup: close every window that appeared since
         # the recorded pre-click list (fallback kill), re-focus Dolphin.
         # openfiles.png lands after X2's cleanup: ONLY file-b-003.txt
         # selected, no editor over the list.
@@ -1115,7 +1111,7 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
               "focused Dolphin")
         _shot("switched.png")
 
-        # -- 9b. VS-25.1 OPEN-FOLDER leg, LAST (tab A is now active) -----
+        # -- 9b. OPEN-FOLDER leg, LAST (tab A is now active) --------------
         # LAST on purpose: the navigation renames the window title, so
         # it runs after every title assertion that expects the tab
         # names. The fixture folder lives in BOTH dirs; with tab A the

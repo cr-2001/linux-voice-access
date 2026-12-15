@@ -1,16 +1,15 @@
-"""lib/fixture.py — desktop-state builder with readiness gates (VS-62).
+"""Desktop-state builder with readiness gates.
 
 Every Fixture method is idempotent against a fresh login (autologin tester)
 and ENDS with a readiness gate: poll with timeout, never a blind sleep
 longer than 2 s. A method returning means the desktop is in the promised
 state; a failure raises ProbeError (shared with lib/probes.py) naming the
-gate that timed out, so a scenario failure says which state never formed.
+gate that timed out.
 
-KWin is never reconfigured (banned — decision record VS-36 v3: it destroys
-the Alt+Tab chain) and nothing is installed on disk. Desktop knobs use:
-kwriteconfig6 (+ KWin's KConfigWatcher hot-reload), qdbus introspection
-discovered AT RUNTIME (never a guessed signature), and one-shot /Scripting
-JS as the last resort — the kwinscript.py _one_shot pattern.
+KWin is never reconfigured (it destroys the Alt+Tab chain) and nothing is
+installed on disk. Desktop knobs use: kwriteconfig6 (+ KWin's KConfigWatcher
+hot-reload), qdbus introspection discovered at RUNTIME (never a guessed
+signature), and one-shot /Scripting JS as the last resort.
 """
 from __future__ import annotations
 
@@ -38,10 +37,9 @@ def _wait(pred, timeout_s: float, what: str, interval_s: float = 1.0) -> None:
 
 
 def _wid_arg(tool: str, wid) -> str:
-    """Per-tool window-id argument shape, live on kwin_wayland 2026-11-29:
-    kdotool ids are `{uuid}` strings and the braces are SYNTAX — a bare
-    uuid parses as a (nonexistent) command; xdotool takes numeric ids
-    verbatim."""
+    """Per-tool window-id argument shape: kdotool ids are `{uuid}` strings
+    and the braces are SYNTAX — a bare uuid parses as a (nonexistent)
+    command; xdotool takes numeric ids verbatim."""
     s = str(wid)
     if tool == "kdotool" and not s.startswith("{"):
         return "{" + s + "}"
@@ -74,9 +72,9 @@ class Fixture:
     # -- spawning -----------------------------------------------------------
 
     def launch(self, app: str, *argv: str, env: str | None = None) -> None:
-        """Detached spawn that cannot hang ssh: setsid + all three fds off the
-        sshd pipes (e2e_replay lesson: an inherited pipe keeps ssh open until
-        the app dies). env defaults to the desktop environment."""
+        """Detached spawn that cannot hang ssh: setsid + all three fds off
+        the sshd pipes — an inherited pipe keeps ssh open until the app
+        dies. env defaults to the desktop environment."""
         pre = self.g.env_pre if env is None else env
         cmd = shlex.join([app, *argv])
         self.g.sh(f"{pre} setsid {cmd} < /dev/null > /dev/null 2>&1 & "
@@ -92,15 +90,15 @@ class Fixture:
             argv.append("--new-window")
         argv.append(url)
         # Deterministic profile. Session-restore and the first-run Privacy
-        # Notice each open a tab that can win the VISIBLE slot, and the walk
-        # then (correctly) culls the article as a hidden document — seen on
-        # the wayland clone 2026-11-30: docs_hidden=3, frames-row
-        # document:false, a 6-row chrome-only pool, all while the raw probe
-        # dump showed the complete page. Wipe + seed only when NO Firefox
-        # runs, so a second firefox_page (a2's extra window) never deletes
-        # a live profile. startup.page=0 kills restore; the datareporting
-        # prefs are the documented pre-acceptance of the policy notification
-        # (same effect a human gets from clicking through it once).
+        # Notice each open a tab that can win the VISIBLE slot, and the
+        # walk then (correctly) culls the article as a hidden document —
+        # docs_hidden=3, frames-row document:false, a chrome-only pool,
+        # while the raw probe dump shows the complete page. Wipe + seed
+        # only when NO Firefox runs, so a second firefox_page (a2's extra
+        # window) never deletes a live profile. startup.page=0 kills
+        # restore; the datareporting prefs are the documented
+        # pre-acceptance of the policy notification (same effect a human
+        # gets from clicking through it once).
         alive = not self.g.sh_try("pgrep firefox").startswith("ERR")
         if not alive:
             p = shlex.quote(profile)
@@ -135,7 +133,7 @@ class Fixture:
                 # resolves the "active window" X11-style and finds
                 # nothing) — create tabs on the live instance via D-Bus:
                 # org.kde.konsole.Window.newSession on /Windows/1 returns
-                # the new session id and grows /Sessions (live 2026-11-29).
+                # the new session id and grows /Sessions.
                 self.g.sh(f"{self.g.env_pre} {self.qdbus()} "
                           f"{shlex.quote(svc)} /Windows/1 "
                           "org.kde.konsole.Window.newSession")
@@ -149,7 +147,6 @@ class Fixture:
                                                    "org.kde.konsole.Session"):
                 # dot member syntax + env_pre: the spaces form is dead
                 # and a bare qdbus call has no session-bus address
-                # (both live facts, 2026-11-29)
                 out = self.g.sh_try(
                     f"{self.g.env_pre} {self.qdbus()} {shlex.quote(svc)} "
                     f"{obj} org.kde.konsole.Session.setTabTitle "
@@ -172,15 +169,13 @@ class Fixture:
     def mpv_idle(self, media: str = "", pause: bool = False) -> None:
         """mpv with a window, registered on MPRIS (gate: the bus name,
         30 s). Missing binary fails LOUD — the golden image ships mpv +
-        mpv-mpris, so a scenario's own `dnf install` line is defense in
-        depth, never the source of the binary.
-        `media` = a path mpv loads (looped): PlaybackStatus
-        can then actually transition — with bare --idle and no stream
-        there is nothing to play, so 'play' keys leave it Stopped forever
-        (live 2026-11-29); `pause` starts it paused so the first key
-        press reads a Playing transition. NOTE Fedora 43's mpv 0.40 core
-        has no MPRIS at all, which is why the image ships the `mpv-mpris`
-        plugin next to it; without the plugin this gate can never open."""
+        the mpv-mpris plugin (mpv 0.40's core has no MPRIS), so the gate
+        can only open when the plugin is present; a scenario's own
+        `dnf install` line is defense in depth, never the binary's source.
+        `media` = a path mpv loads (looped) so PlaybackStatus can
+        transition: with bare --idle and no stream, 'play' keys leave it
+        Stopped forever. `pause` starts it paused so the first key press
+        reads a Playing transition."""
         if self.g.sh_try("command -v mpv").startswith("ERR"):
             raise ProbeError("mpv is not installed on the guest")
         argv = ["--force-window"]
@@ -196,9 +191,8 @@ class Fixture:
               30, "mpv registered org.mpris.MediaPlayer2.mpv")
 
     def transmission(self) -> None:
-        """Transmission-Qt GUI — the Fedora binary is `transmission-gtk`
-        (verified on the guest 2026-11-29); missing fails loud like
-        mpv_idle."""
+        """Transmission-Qt GUI — the Fedora binary is `transmission-gtk`;
+        missing fails loud like mpv_idle."""
         if self.g.sh_try("command -v transmission-gtk").startswith("ERR"):
             raise ProbeError("transmission-gtk is not installed on the "
                              "guest")
@@ -217,7 +211,7 @@ class Fixture:
         argv = [f"--user-data-dir={profile}", "--no-first-run",
                 "--no-default-browser-check"]
         # --ozone-platform-hint=auto: Fedora's chromium defaults to XWayland
-        # without it, and the VS-66 rect work needs the real Wayland surface
+        # without it, and rect work needs the real Wayland surface
         # (native class, decorations, a11y tree). Neither ctx nor Guest
         # carries the stack name (connect(stack) keeps only the port), so it
         # is read back through guest.PORTS — the same table connect
@@ -281,9 +275,9 @@ class Fixture:
 
     def focus_window(self, title_regex: str) -> str:
         """Activate the first window matching title_regex (kdotool
-        windowactivate — NO --sync flag on this kdotool build and ids must
-        be braced `{uuid}`, live 2026-11-29; xdotool fallback keeps
-        --sync for the X11 stack). Returns the window id used."""
+        windowactivate — NO --sync flag on this kdotool build, and ids
+        must be braced `{uuid}`; xdotool fallback keeps --sync for the
+        X11 stack). Returns the window id used."""
         wid = self._search_id(title_regex)
         for tool in ("kdotool", "xdotool"):
             verb = (f"windowactivate {_wid_arg(tool, wid)}"
@@ -328,22 +322,18 @@ class Fixture:
 
     def close_all(self) -> None:
         """pkill the fixture apps; gate: the KWin window list
-        (probes.windows) shows none of their title patterns within 15 s (a
-        dying window still listed would poison the next scenario's window
-        probes).
+        (probes.windows) shows none of their title patterns within 15 s
+        (a dying window still listed would poison the next scenario's
+        window probes).
 
-        Every app is killed by PROCESS NAME (no -f): the command line of
-        the ssh shell running this chain contains the whole kill list, so
-        `pkill -f konsole` matches (and kills) this very shell — a
-        self-kill proven live on konsole 2026-11-30 (the chain died at
-        exit 255 mid-list, leaving every window open). A comm match is
-        exact-process, yet still reaches every child that inherits the
-        binary's comm (truncated to 15 chars: transmission-gtk →
-        transmission-, which `pkill transmission` still matches). Konsole
-        with live shell tabs ignores SIGTERM (confirm-close dialog), so a
-        KILL pass runs 2 s after TERM, before the window gate starts.
-        The title patterns are word-boundary anchored: 'kate' is a
-        substring of ordinary window titles."""
+        Kill by PROCESS NAME, never -f: the ssh shell's command line
+        contains the whole kill list, so `pkill -f konsole` self-kills
+        this very chain. A comm match reaches children only via the
+        inherited comm, truncated to 15 chars (transmission-gtk →
+        transmission-). Konsole with live shell tabs ignores SIGTERM, so
+        a KILL pass runs 2 s after TERM, before the window gate starts.
+        Title patterns are word-boundary anchored: 'kate' is a substring
+        of ordinary window titles."""
         self.g.sh_try("pkill firefox; pkill konsole; pkill dolphin; "
                       "pkill -x mpv; pkill transmission; "
                       "pkill chromium; pkill kate; pkill clementine; true")
@@ -365,13 +355,13 @@ class Fixture:
 
     def set_desktops(self, n: int) -> None:
         """Virtual-desktop count = n, idempotently, over the live D-Bus
-        surface. KWin 6.5 (guest, verified 2026-11-29):
-        org.kde.KWin /VirtualDesktopManager — `count` is READ-ONLY, there is
-        no setNumberOfDesktops, kwinrc [desktops] Number= does NOT hot-apply
-        via KConfigWatcher, and no JS setter is reachable. The working
-        mutation is per-desktop: createDesktop(position, name) /
-        removeDesktop(id) — so grow/shrink by delta, then gate on count.
-        NEVER /KWin reconfigure (VS-36 v3 ruling)."""
+        surface. On KWin 6.5 (org.kde.KWin /VirtualDesktopManager)
+        `count` is READ-ONLY, there is no setNumberOfDesktops, kwinrc
+        [desktops] Number= does NOT hot-apply via KConfigWatcher, and no
+        JS setter is reachable. The working mutation is per-desktop:
+        createDesktop(position, name) / removeDesktop(id) — so
+        grow/shrink by delta, then gate on count. NEVER /KWin
+        reconfigure."""
         deadline = time.monotonic() + 60.0
         while time.monotonic() < deadline:
             count = self._desktop_count()
@@ -386,7 +376,7 @@ class Fixture:
                 # remove the LAST desktop: ids come from the `desktops`
                 # property rows "id number name"; highest number last.
                 # --literal: the property type is a(uss); plain qdbus
-                # refuses to render it at all (live 2026-11-29).
+                # refuses to render it at all.
                 out = self.g.sh(
                     f"{self.g.env_pre} {self.qdbus()} --literal org.kde.KWin "
                     "/VirtualDesktopManager "
@@ -403,8 +393,8 @@ class Fixture:
                           "org.kde.KWin.VirtualDesktopManager.removeDesktop "
                           f"{victim}")
             # each call moves the count by exactly one — wait for the
-            # DELTA, never for the final n (a fixed 3-step cap and a
-            # wait-for-n both bit b10 round 6, 2026-11-29)
+            # DELTA, never for the final n (a fixed step cap and a
+            # wait-for-n both deadlock)
             _wait(lambda prev=count: self._desktop_count() != prev, 10,
                   f"desktop count to move from {count}", interval_s=0.5)
         raise ProbeError(f"desktop count stuck at {self._desktop_count()}, "
@@ -448,10 +438,9 @@ class Fixture:
 
     def _dbus_members(self, service: str, path: str, iface: str) -> list[str]:
         """Method/signal/property names of one interface, from qdbus' own
-        object dump (`qdbus <svc> <path>` — the third qdbus argument is a
-        METHOD call, never an interface filter: passing the iface there is
-        an error, and that silently zeroed every lookup — b10 breaker
-        2026-11-29). Dump lines, verified live on KWin 6.5:
+        object dump (`qdbus <svc> <path>`). The third qdbus argument is a
+        METHOD call, never an interface filter — passing the iface there
+        is an error. Dump lines on KWin 6.5:
           method uint org.kde.KWin.X.count()
           signal void org.kde.KWin.X.changed(uint c)
           property read uint org.kde.KWin.X.count
@@ -476,9 +465,9 @@ class Fixture:
 
     def _desktop_count(self) -> int:
         """Current number of virtual desktops: the `count` property of
-        org.kde.KWin /VirtualDesktopManager (KWin 6.5's surface, verified
-        live 2026-11-29; the older /VirtualDesktops object does not exist
-        on this build). Checked against introspection, never guessed."""
+        org.kde.KWin /VirtualDesktopManager (KWin 6.5's surface; the
+        older /VirtualDesktops object does not exist on this build).
+        Checked against introspection, never guessed."""
         svc, path, iface = ("org.kde.KWin", "/VirtualDesktopManager",
                             "org.kde.KWin.VirtualDesktopManager")
         if not any(re.search(r"count|numberOfDesktops", m, re.I)
@@ -517,7 +506,7 @@ class Fixture:
     def konsole_screen_text(self) -> str | None:
         """Visible text of the FIRST Konsole tab via D-Bus
         (org.kde.konsole.Session.getAllDisplayedText — Konsole 6; the old
-        screenText method is gone, live 2026-11-29) — what makes a Konsole
+        screenText method is gone) — what makes a Konsole
         row in a paste matrix checkable: the right chord inserts text, the
         wrong chord is an invisible no-op. None when no surface answers
         (callers note, never crash)."""
@@ -542,8 +531,8 @@ class Fixture:
             out = self.g.sh_try(f"{self.g.env_pre} {tool} search "
                                 f"{shlex.quote(title_regex)}")
             # kdotool answers {uuid} ids, xdotool digits — accept both
-            # (digit-only parsing silently dead-ended every Wayland
-            # _search_id on the wmctrl fallback, latent until b8 2026-11-29)
+            # (digit-only parsing silently dead-ends every Wayland
+            # _search_id on the wmctrl fallback)
             ids = [ln.strip() for ln in out.splitlines()
                    if ln.strip().isdigit() or ln.strip().startswith("{")]
             if ids:

@@ -1,11 +1,10 @@
-"""rescue.py — the energy catcher for utterances the VAD never claims (HS-76.18).
+"""rescue.py — the energy catcher for utterances the VAD never claims.
 
-Proven on the host (tests/bench/results/vad-preroll-2026-11-24.md, probe
-HS-76.7 notes): the silero VAD misses isolated 100-200 ms words ("up")
+Measured on the host: the silero VAD misses isolated 100-200 ms words ("up")
 entirely — no vad_onset event at any threshold down to 0.1 — while the same
 windows decoded by the vosk restricted-grammar gate hit 11/11. The live VAD
 sees the CLEANED stream; the denoise stage attenuates exactly these short
-words (HS-76.17). So the rescue taps the RAW pre-denoise frames and runs
+words. So the rescue taps the RAW pre-denoise frames and runs
 only the command-gate decode on what it catches: a map-phrase match fires
 the command, anything else is dropped silently. Rescue NEVER transcribes,
 never pastes text, never persists audio.
@@ -29,7 +28,7 @@ Detector shape (floor-relative envelope, made streaming):
   sides + the 3 s a burst can occupy at most) — the same rolling-copy
   pattern and privacy bound as LiveSession's gate ring.
 
-Speech-mode latch (owner ruling 2026-11-24): the same per-frame loud/quiet
+Speech-mode latch: the same per-frame loud/quiet
 decision also tracks merged loud runs. A run spanning speech_mode_s seconds
 means the user is dictating, and .in_speech_mode stays True until
 SPEECH_MODE_END_S of continuous quiet; the daemon uses it to drop rescue
@@ -68,7 +67,7 @@ CONTEXT_S = 0.5                  # raw context kept on both sides of a burst
 WINDOW_S = 30.0                  # rolling floor window
 FLOOR_PERCENTILE = 0.20          # p20 = the room's own noise floor
 
-# Speech-mode latch (owner ruling 2026-11-24, "speech mode kills command
+# Speech-mode latch ("speech mode kills command
 # detection"): loud frames (the burst threshold, floor + min_snr_db) merged
 # across gaps shorter than SPEECH_GAP_S form a speech run; a run spanning
 # >= speech_mode_s is transcription-length speech, so the command lane
@@ -139,7 +138,7 @@ class EnergyRescuer:
         # speech-mode latch: 0.0/None disables it (in_speech_mode is then
         # always False); the daemon wires the toggle session's long_after_s
         # so the latch boundary matches the end-silence machine's own
-        # transcription-class cutoff (owner ruling 2026-11-24).
+        # transcription-class cutoff.
         self._speech_mode_samples = float(speech_mode_s or 0.0) * self._sr
         self._sm_gap_frames = max(1, math.ceil(SPEECH_GAP_S * self._sr
                                                / self._frame))

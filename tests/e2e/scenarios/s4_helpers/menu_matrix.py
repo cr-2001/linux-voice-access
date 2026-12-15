@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""menu_matrix.py — VS-62.5 IN-GUEST GTK3 menu-bar Action probe (VS-41).
+"""menu_matrix.py — IN-GUEST GTK3 menu-bar Action probe
 
 Run with SYSTEM python3 inside the guest (what owns pyatspi), same rule as
 bench/probe_atspi.py's header; the a5 scenario invokes it as
@@ -20,13 +20,13 @@ every node of role "menu bar", emit one JSONL line per DIRECT item:
      "states": [...], "has_action": bool, "action_count": int,
      "action_names": [...], "path": "<last 3 breadcrumb segments>"}
 
-has_action is the VS-41 question stated precisely: True only when the node
+has_action is the question stated precisely: True only when the node
 exposes the Action INTERFACE at all — probe_atspi's backends return None
 from actions() when queryAction raises NotImplementedError and [] when the
 interface exists but lists nothing. action_count/action_names then carry
 what the interface does expose, so the matrix separates "no Action
 interface", "Action interface, zero verbs" and "Action with verbs" — the
-three states the VS-41 solution-space memo needs per app.
+three states the solution-space memo needs per app.
 
 Menus are NEVER opened: no doAction, no key events, no clicks. Only the
 direct children of menu bars are recorded (submenu contents need a menu
@@ -97,7 +97,7 @@ def wait_for_apps(be, pat, settle):
 
 def action_info(be, node):
     """(has_action_iface, count, names) — None from be.actions() means the
-    Action interface itself is missing (the VS-41 GTK3 case)."""
+    Action interface itself is missing (the GTK3 case)."""
     try:
         acts = be.actions(node)
     except Exception:
@@ -121,7 +121,7 @@ def walk_app(be, app, label, out):
     (reverse push keeps child index order); read-only throughout."""
     t0 = time.monotonic()
     bus_name = safe_name(be, app)  # probe_atspi has NO safe_name — the
-    # bench copy exposes none (AttributeError crash, live 2026-11-29);
+    # bench copy exposes none (AttributeError crash);
     # this helper defines its own right above
     written = walked = 0
     stack = [(app, "", "")]  # (node, breadcrumb, frame)

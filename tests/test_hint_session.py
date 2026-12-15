@@ -1,8 +1,8 @@
 #!/usr/bin/env python
-"""tests/test_hint_session.py — the VS-8 hint session on the daemon side:
+"""tests/test_hint_session.py — the hint session on the daemon side:
 `show numbers` tags the walk and draws chips, `click <number>` fires the
 tagged element, and a focus change or `hide numbers` tears the session down.
-Plus the VS-58 dialogue on top of that session: a multi-match `click <name>`
+Plus the dialogue on top of that session: a multi-match `click <name>`
 numbers the candidates, a bare number word answers through the router, and
 any other utterance ends it.
 
@@ -106,7 +106,7 @@ class FakeBackend:
         return True
 
     def select_via_parent(self, n):
-        """The VS-25 Selection lane (actionless rows): answer 1 — a child
+        """The Selection lane (actionless rows): answer 1 — a child
         is selected — and record it like do_action records a press."""
         self.selected.append(n.name)
         return 1
@@ -259,7 +259,7 @@ def tagged_env():
 
 # --- 1. show_numbers draws chips for the walk ---------------------------------
 
-def t_show_numbers_tags_the_walk():
+def test_show_numbers_tags_the_walk():
     reset()
     hub, be, popener, _ = tagged_env()
     tr: dict = {}
@@ -280,7 +280,7 @@ def t_show_numbers_tags_the_walk():
           tr["verdict"] == "ONE" and tr["detail"] == "tagged 3 of 4")
 
 
-def t_show_names_labels_are_names():
+def test_show_names_labels_are_names():
     reset()
     hub, be, popener, _ = tagged_env()
     run("show_names", hub)
@@ -294,7 +294,7 @@ def t_show_names_labels_are_names():
           and ex.hint_session() is None)
 
 
-def t_with_rect_in_process():
+def test_with_rect_in_process():
     """Step 1 (in-process leg): the walk fills rects through the backend's
     rect() accessor exactly when asked, never otherwise."""
     hub, _ = hub_for(app(Node("W", "frame", states=("active",),
@@ -310,7 +310,7 @@ def t_with_rect_in_process():
           noref[0].interactive("konsole", with_rect=True)[0].rect is None)
 
 
-def t_rect_translation_gecko_origin():
+def test_rect_translation_gecko_origin():
     """Wayland Gecko reports element rects against a STALE constant window
     origin (owner run-log + probe capture 2026-12-09: chips stacked in the
     screen's top-left). show_* translate the walked rects by the KWin
@@ -365,9 +365,9 @@ def t_rect_translation_gecko_origin():
     run("hide_numbers", hub)
     # Fractional client origin, exactly what a 125%-scaled KWin sends
     # (QRectF on the device-pixel grid): the delta and the chips keep
-    # their sub-pixels, which the QML delegate accepts (owner host,
-    # 2026-12-09 — int() parsing dropped these pushes and every class
-    # of window lost its position).
+    # their sub-pixels, which the QML delegate accepts; int parsing once
+    # dropped these pushes and every class
+    # of window lost its position.
     identity.geom_process("350.75,250.25,620,420")
     tr = {}
     run("show_numbers", hub, trace=tr)
@@ -376,7 +376,7 @@ def t_rect_translation_gecko_origin():
           [(c["x"], c["y"]) for c in chips] == [(406, 345), (406, 385)]
           and tr["rect_translation"]["delta"] == [305.75, 205.25])
     # The regression that blanked the overlay on the owner's host
-    # (2026-12-09): the SHIFTED payload is now fed through the real
+    #: the SHIFTED payload is now fed through the real
     # overlay validator — the one that refused the whole frame with
     # "chip 0 has a non-integer x". It must answer ok and paint.
     spec = importlib.util.spec_from_file_location(
@@ -419,8 +419,8 @@ def t_rect_translation_gecko_origin():
     identity.clear()
 
 
-def t_visible_box_culls_foreign_windows():
-    """VS-69: elements of another window of the same app must not steal the
+def test_visible_box_culls_foreign_windows():
+    """: elements of another window of the same app must not steal the
     tag numbers from the window the walk picked. The picked frame is the one
     the walk will really walk (states, then the KWin caption); its box
     clamps build_tags. Without a readable box nothing may be dropped."""
@@ -429,8 +429,7 @@ def t_visible_box_culls_foreign_windows():
     identity.title_process("Main")
     far = button("far", (950, 150, 80, 24))
     here = button("here", (50, 60, 80, 24))
-    # two windows share the caption: the title axis walks BOTH (VS-43
-    # ambiguity), and the picked frame — the first the caption names — is
+    # two windows share the caption: the title axis walks BOTH    # ambiguity), and the picked frame — the first the caption names — is
     # what the box must tell apart
     main = Node("Main", "frame", rect=(0, 0, 400, 300), children=[here])
     other = Node("Main", "frame", rect=(900, 100, 400, 300),
@@ -547,7 +546,7 @@ HOST_POPEN = None  # bound by the wire check below
 
 # --- 2. click <number> fires the tagged node, not the name --------------------
 
-def t_click_number_fires_the_tag():
+def test_click_number_fires_the_tag():
     reset()
     hub, be, popener, nodes = tagged_env()
     run("show_numbers", hub)
@@ -568,7 +567,7 @@ def t_click_number_fires_the_tag():
 
 # --- 3./4. everything else keeps today's name path ----------------------------
 
-def t_click_number_without_session():
+def test_click_number_without_session():
     reset()
     hub, be, popener, nodes = tagged_env()
     err = io.StringIO()
@@ -585,7 +584,7 @@ def t_click_number_without_session():
           msg is not None and "matches that name" in msg and be2.fired == [])
 
 
-def t_click_garbage_takes_the_name_path():
+def test_click_garbage_takes_the_name_path():
     reset()
     hub, be, _, nodes = tagged_env()
     run("show_numbers", hub)
@@ -603,7 +602,7 @@ def t_click_garbage_takes_the_name_path():
 
 # --- 5. focus change dismisses -----------------------------------------------
 
-def t_focus_change_dismisses():
+def test_focus_change_dismisses():
     reset()
     hub, be, popener, _ = tagged_env()
     run("show_numbers", hub)
@@ -623,7 +622,7 @@ def t_focus_change_dismisses():
 
 # --- 5b. any other walk invalidates the live tags ------------------------------
 
-def t_new_walk_invalidates_tags():
+def test_new_walk_invalidates_tags():
     reset()
     hub, be, popener, nodes = tagged_env()
     run("show_numbers", hub)
@@ -640,7 +639,7 @@ def t_new_walk_invalidates_tags():
 
 # --- 6. the X11 stack gate -----------------------------------------------------
 
-def t_x11_gate():
+def test_x11_gate():
     reset()
     ex.set_overlay_allowed(False)
     try:
@@ -665,7 +664,7 @@ def t_x11_gate():
 
 # --- 7. a failing overlay is loud and leaves no session ------------------------
 
-def t_show_failure_is_loud():
+def test_show_failure_is_loud():
     reset()
     hub, be, _, _ = tagged_env()
     helper, popener = make_overlay(
@@ -692,7 +691,7 @@ def _boom(argv, **kwargs):
     raise OSError("no python for the overlay")
 
 
-def t_dead_helper_restarts_on_next_show():
+def test_dead_helper_restarts_on_next_show():
     reset()
     hub, be, popener, _ = tagged_env()
     run("show_numbers", hub)
@@ -707,10 +706,10 @@ def t_dead_helper_restarts_on_next_show():
           popener.procs[1].requests[-1] == {"op": "hide"})
 
 
-# --- 8. VS-78: the numbered path shares the named path's tier decision --------
+# --- 8.: the numbered path shares the named path's tier decision --------
 
 # (name, role, tier, word) — one target per role per tier; the actionless
-# page tabs ride the VS-25 Selection lane (a tab click IS a select).
+# page tabs ride the Selection lane (a tab click IS a select).
 TIER_MATRIX = [
     ("open report", "push button", atspi.TIER_SAFE, ""),
     ("close account", "push button", atspi.TIER_ARM, "close"),
@@ -777,9 +776,9 @@ def expect_verdict(tag, hub, be, exc, tr, name, tier, word):
               and not be.fired and not be.selected)
 
 
-def t_numbered_clicks_share_the_tier_decision():
-    """VS-78 AC#2/#3/#4: role x click path x tier. Every path that
-    resolves to a dangerous-NAMED element arms the VS-68 lane with the
+def test_numbered_clicks_share_the_tier_decision():
+    """AC#2/#3/#4: role x click path x tier. Every path that
+    resolves to a dangerous-NAMED element arms the lane with the
     real element and word; the never-permit catalog stays refused with no
     arm and no fire; safe targets (tabs included, via Selection) fire
     directly. The decision is the hub's single name_tier ladder — no
@@ -815,7 +814,7 @@ def t_numbered_clicks_share_the_tier_decision():
     names = {n.name for n in ex.hint_session().nodes.values()}
     check("buttons, menu items, page tabs and links all get chips",
           names >= {n for n, _r, _t, _w in TIER_MATRIX})
-    # confirm = off: an armable number fires on first contact (decision-23),
+    # confirm = off: an armable number fires on first contact
     # the catalog still refuses
     reset()
     hub, be, _ = tier_env()
@@ -838,8 +837,8 @@ def t_numbered_clicks_share_the_tier_decision():
         ex.set_confirm_enabled(True)
 
 
-def t_show_numbers_trace_names_the_tags():
-    """VS-78: the capture names what each chip numbers (role + name — the
+def test_show_numbers_trace_names_the_tags():
+    """: the capture names what each chip numbers (role + name — the
     app's words, the policy the node dump already follows), so a VM
     scenario resolves 'which number is my tab' from events.jsonl."""
     reset()
@@ -858,7 +857,7 @@ def t_show_numbers_trace_names_the_tags():
 
 # --- the with_rect wire flag (separate popener bookkeeping) --------------------
 
-def t_wire_flag():
+def test_wire_flag():
     global HOST_POPEN
     sys.path.insert(0, str(ROOT / "tests" / "fakepkg"))
     import pyatspi  # noqa: F401 — fakepy stands in for the client library
@@ -890,7 +889,7 @@ def t_wire_flag():
         HOST_POPEN = None
 
 
-# --- 9. VS-58: a multi-match click becomes a number dialogue ------------------
+# --- 9.: a multi-match click becomes a number dialogue ------------------
 
 def pick_env(*specs: tuple[str, str]):
     """Hub over one window holding the given (name, role) specs, stacked
@@ -932,8 +931,8 @@ class RewalkHub:
         return self.hub.interactive(app_name, **kw)
 
 
-def t_ambiguous_click_numbers_the_candidates():
-    """VS-58 AC#1: 2..10 candidates get chips on THE CANDIDATES ONLY and a
+def test_ambiguous_click_numbers_the_candidates():
+    """AC#1: 2..10 candidates get chips on THE CANDIDATES ONLY and a
     prompt for a number; nothing fires and the dialogue is a pick session."""
     reset()
     hub, be, popener, _, (ok_button, ok_toggle, decoy) = pick_env(
@@ -973,8 +972,8 @@ def t_ambiguous_click_numbers_the_candidates():
           in err.getvalue())
 
 
-def t_ambiguous_click_refuses_past_the_cap():
-    """More candidates than a speaker can read (VS-58 owner ruling: ten)
+def test_ambiguous_click_refuses_past_the_cap():
+    """More candidates than a speaker can read (ten)
     keeps today's refusal: no chips, no session, no second walk."""
     reset()
     roles = ("push button", "toggle button", "check box", "radio button",
@@ -994,7 +993,7 @@ def t_ambiguous_click_refuses_past_the_cap():
           tr["verdict"] == "AMBIG" and tr["detail"] == "11 candidates")
 
 
-def t_fresh_walk_settling_to_one_fires_normally():
+def test_fresh_walk_settling_to_one_fires_normally():
     """The two walks can disagree (the tree changed under the first one).
     A fresh walk answering ONE element is fired by the ordinary single-match
     path — the fresh handle is the only one the child can still activate —
@@ -1019,10 +1018,10 @@ def t_fresh_walk_settling_to_one_fires_normally():
           tr["verdict"] == "FIRED" and tr["action"] == "Press")
 
 
-def t_x11_ambiguous_click_keeps_the_refusal():
+def test_x11_ambiguous_click_keeps_the_refusal():
     """The stack gate (AGENTS.md #7) is a per-stack implementation, not a
     degradation: on X11 an ambiguous name behaves EXACTLY as it did before
-    VS-58 — the same sentence, no chips, no dialogue to be stuck in."""
+    — the same sentence, no chips, no dialogue to be stuck in."""
     reset()
     ex.set_overlay_allowed(False)
     try:
@@ -1046,7 +1045,7 @@ def t_x11_ambiguous_click_keeps_the_refusal():
         ex.set_overlay_allowed(True)
 
 
-def t_dialogue_refusal_keeps_the_chips_up():
+def test_dialogue_refusal_keeps_the_chips_up():
     """The safety ladder is the named click's, on the number path too: a
     never-permit candidate answered by number stays REFUSED with the session
     up, so the safer number can still be said afterwards."""
@@ -1075,7 +1074,7 @@ def t_dialogue_refusal_keeps_the_chips_up():
           and popener.procs[0].requests[-1] == {"op": "hide"})
 
 
-def t_dialogue_without_chips_falls_back_to_the_refusal():
+def test_dialogue_without_chips_falls_back_to_the_refusal():
     """A chip-less dialogue is worse than the refusal: when the overlay
     refuses to draw, the speaker hears today's ambiguity sentence, the
     session stays down, and the trace says both what was counted and why
@@ -1098,9 +1097,9 @@ def t_dialogue_without_chips_falls_back_to_the_refusal():
           and "overlay" in tr.get("chips_error", ""))
 
 
-def t_dialogue_blocklist_candidate_arms():
+def test_dialogue_blocklist_candidate_arms():
     """A blocklist-tier candidate answered by number raises ConfirmRequired
-    with THAT element and takes the chips down first ("armed") — the VS-68
+    with THAT element and takes the chips down first ("armed") — the
     panel replaces them and fires the stored handle exactly once."""
     reset()
     hub, be, popener, _, (dangerous, safe) = pick_env(
@@ -1166,7 +1165,7 @@ def loaded_map(body: str = MAP):
 
 
 class StubConfirm:
-    """The VS-68 gate surface deliver uses: no arm is ever live, and every
+    """The gate surface deliver uses: no arm is ever live, and every
     requested arm is recorded (the panel itself is test_confirm's lane)."""
 
     def __init__(self) -> None:
@@ -1222,7 +1221,7 @@ def dialogue_env(*specs: tuple[str, str], confirm_gate=None):
     return deliver, popener, be, nodes, say, log, pasted, gate
 
 
-def t_spoken_number_answers_the_dialogue():
+def test_spoken_number_answers_the_dialogue():
     """AC#2 through the router: the utterance is exactly the word "two", the
     candidate under that chip fires once, the chips come down, and the route
     is the map's own `click` row (so the tier ladder and the reporting are
@@ -1247,8 +1246,8 @@ def t_spoken_number_answers_the_dialogue():
           "clicked 2 'OK' (toggle button)" in log[-1])
 
 
-def t_dialogue_arm_reaches_the_confirm_panel():
-    """The dialogue hands a blocklist candidate to the VS-68 lane through the
+def test_dialogue_arm_reaches_the_confirm_panel():
+    """The dialogue hands a blocklist candidate to the lane through the
     router, not just the executor: the number arms the panel with THAT
     element, and the stored handle is what the confirmation fires."""
     reset()
@@ -1271,7 +1270,7 @@ def t_dialogue_arm_reaches_the_confirm_panel():
           and be.fired == [("close account", 0)])
 
 
-def t_other_utterance_dismisses_the_dialogue():
+def test_other_utterance_dismisses_the_dialogue():
     """AC#3: anything that is not a number ends the dialogue — the chips come
     down with the reason, and the utterance then takes its ordinary route.
     The line never carries what was said (AGENTS.md #3)."""
@@ -1290,9 +1289,9 @@ def t_other_utterance_dismisses_the_dialogue():
           "pod bay" not in log[-1].split("dismissed")[0])
 
 
-def t_show_numbers_session_never_takes_a_bare_number():
+def test_show_numbers_session_never_takes_a_bare_number():
     """Only the dialogue accepts a bare number. A `show numbers` session
-    keeps decision-22's rule: the number is prose, the session stays up, and
+    keeps 's rule: the number is prose, the session stays up, and
     `click <number>` remains the only numbered address there."""
     reset()
     deliver, popener, be, _, say, log, pasted, _ = dialogue_env()
@@ -1309,29 +1308,29 @@ def t_show_numbers_session_never_takes_a_bare_number():
           be.fired == [("OK", 0)] and ex.hint_session() is None)
 
 
-for _test in (t_show_numbers_tags_the_walk, t_show_names_labels_are_names,
-              t_with_rect_in_process, t_rect_translation_gecko_origin,
-              t_visible_box_culls_foreign_windows,
-              t_click_number_fires_the_tag,
-              t_click_number_without_session,
-              t_click_garbage_takes_the_name_path,
-              t_focus_change_dismisses, t_new_walk_invalidates_tags,
-              t_x11_gate, t_show_failure_is_loud,
-              t_dead_helper_restarts_on_next_show,
-              t_numbered_clicks_share_the_tier_decision,
-              t_show_numbers_trace_names_the_tags,
-              t_wire_flag,
-              t_ambiguous_click_numbers_the_candidates,
-              t_ambiguous_click_refuses_past_the_cap,
-              t_fresh_walk_settling_to_one_fires_normally,
-              t_x11_ambiguous_click_keeps_the_refusal,
-              t_dialogue_refusal_keeps_the_chips_up,
-              t_dialogue_without_chips_falls_back_to_the_refusal,
-              t_dialogue_blocklist_candidate_arms,
-              t_spoken_number_answers_the_dialogue,
-              t_dialogue_arm_reaches_the_confirm_panel,
-              t_other_utterance_dismisses_the_dialogue,
-              t_show_numbers_session_never_takes_a_bare_number):
+for _test in (test_show_numbers_tags_the_walk, test_show_names_labels_are_names,
+              test_with_rect_in_process, test_rect_translation_gecko_origin,
+              test_visible_box_culls_foreign_windows,
+              test_click_number_fires_the_tag,
+              test_click_number_without_session,
+              test_click_garbage_takes_the_name_path,
+              test_focus_change_dismisses, test_new_walk_invalidates_tags,
+              test_x11_gate, test_show_failure_is_loud,
+              test_dead_helper_restarts_on_next_show,
+              test_numbered_clicks_share_the_tier_decision,
+              test_show_numbers_trace_names_the_tags,
+              test_wire_flag,
+              test_ambiguous_click_numbers_the_candidates,
+              test_ambiguous_click_refuses_past_the_cap,
+              test_fresh_walk_settling_to_one_fires_normally,
+              test_x11_ambiguous_click_keeps_the_refusal,
+              test_dialogue_refusal_keeps_the_chips_up,
+              test_dialogue_without_chips_falls_back_to_the_refusal,
+              test_dialogue_blocklist_candidate_arms,
+              test_spoken_number_answers_the_dialogue,
+              test_dialogue_arm_reaches_the_confirm_panel,
+              test_other_utterance_dismisses_the_dialogue,
+              test_show_numbers_session_never_takes_a_bare_number):
     print(f"--- {_test.__name__}")
     _test()
 

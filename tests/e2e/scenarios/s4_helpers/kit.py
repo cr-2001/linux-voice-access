@@ -5,7 +5,7 @@ lib; it is scenario-local glue only.
 What lives here and why the lib does not cover it:
   * run_probe() / list_apps(): run bench/probe_atspi.py in the guest with a
     CUSTOM --app regex, or take the raw a11y bus inventory (--list-apps,
-    the bus_apps-style "'name'  children=N" lines the VS-62.4 card names).
+    the bus_apps-style "'name' children=N" lines the card names).
     probes.atspi_dump hardcodes the default --app regex and only the
     --dump-nodes flag, so a non-default app (LibreWolf) never appears in
     what it returns.
@@ -203,7 +203,7 @@ def wait_pgrep(g, pattern: str, want_gone: bool = True, timeout: int = 20,
 def wait_no_window(g, title_regex: str, timeout: int = 15,
                    interval: float = 2.0) -> bool:
     """True once no window title matches title_regex (probes.windows —
-    kdotool/KWin, both stacks; wmctrl is X11-only, breaker fix 2026-11-29)."""
+    kdotool/KWin, both stacks; wmctrl is X11-only, breaker fix)."""
     from lib import probes
     deadline = time.monotonic() + timeout
     while True:

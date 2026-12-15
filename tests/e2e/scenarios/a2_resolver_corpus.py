@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""a2_resolver_corpus.py — VS-62.2: resolver corpus + VS-45 document-hunt
-regression under the VS-66 off-view cull (card A2).
+"""Resolver corpus + document-hunt regression under the off-view cull.
 
 Canonical state (fixture order, stated explicitly — each call is a gate):
   1. fixture.close_all()
@@ -11,7 +10,7 @@ Canonical state (fixture order, stated explicitly — each call is a gate):
      ctrl+t/type fallback if `firefox --new-tab` cannot reach a --no-remote
      instance
   5. focus window 1 — the daemon walks the FOCUSED app with the KWin caption
-     as active_title (Gecko frames expose no focus state, VS-43)
+     as active_title (Gecko frames expose no focus state,
 
 What this proves, in order:
 
@@ -19,8 +18,8 @@ What this proves, in order:
      Lane" link row on window 1's frame. If any row's frame names another
      window, the name is cross-window-ambiguous — reported as a finding;
      the fired click then expects AMBIG instead of FIRED. (The dump is the
-     raw tree: the VS-66 cull gates the daemon's pool, never the probe.)
-  B. The cull refuses the below-the-fold click (VS-66): ONE injected
+     raw tree: the cull gates the daemon's pool, never the probe.)
+  B. The cull refuses the below-the-fold click: ONE injected
      `click Deep Reference Lane` on the un-scrolled page — the link sits
      four containers deep, far below the 1280x754 frame box — must read
      verdict NONE with the deliver line carrying the executor's loud
@@ -28,13 +27,13 @@ What this proves, in order:
      itself still reached the document: frames[] rows answer document True
      on the walked window, truncated is False at the 6000-node document
      allowance (src/voicectl/atspi.py _CAP_DOCUMENT), and the sidecar's
-     prune.out_of_view counts the cull — the VS-45 document-allowance
+     prune.out_of_view counts the cull — the document-allowance
      proof SURVIVES the cull because the document node itself is
      state-visible and gets descended into; only its below-the-fold rows
      leave the pool. Pool stays small (<= POOL_CEILING), and nothing
      navigates.
   C. Scroll makes it clickable: ONE injected `end` (the map's End chord,
-     grammar/commands.toml HS-76.15 — deliver action=keys target=End),
+     grammar/commands.toml — deliver action=keys target=End),
      the scroll settling gated by repeated node dumps (the deep link's
      rect stops lifting; bench/probe_atspi.py persists per-node rects),
      then the SAME click phrase must read verdict FIRED and window 1's id
@@ -43,7 +42,7 @@ What this proves, in order:
      artifact dir for offline replay:
         .venv/bin/python bench/bench_atspi_resolve.py <artifact>/dump-corpus-after.jsonl
 
-Exit 0 = VS-45 held AND VS-66 holds: unique name, hunt engaged, no
+Exit 0 = held AND holds: unique name, hunt engaged, no
 truncation, below-the-fold click refused (NONE + loud error + cull
 counted), and the same click fired with visible navigation once scrolled
 into view.
@@ -71,9 +70,9 @@ GUEST_TMP = "/home/tester/e2e-a2"  # absolute: probes.atspi_dump shlex-quotes
                                     # the remote path, so "~/" would not expand
 
 #: the one page-guaranteed name this scenario speaks; the deep link is the
-#: only name the VS-45 hunt has to dig for (div.column>div.rail>div.well>
-#: div.nested>a in tests/e2e/pages/long-article.html) and, since VS-66, the
-#: one below-the-fold name the cull keeps out of the pool until scrolled in
+#: only name the hunt has to dig for (div.column>div.rail>div.well>
+#: div.nested>a in tests/e2e/pages/long-article.html) and the one
+#: below-the-fold name the cull keeps out of the pool until scrolled in
 DEEP_LINK_NAME = "Deep Reference Lane"
 CLICK_PHRASE = f"click {DEEP_LINK_NAME}"
 
@@ -83,11 +82,10 @@ CLICK_PHRASE = f"click {DEEP_LINK_NAME}"
 WALK_CAP = 1500
 CAP_DOCUMENT = 6000
 
-#: VS-66 expectations on this exact fixture (repo page). Since the
-#: 2026-11-30 fix the box verdict judges CLICKABLES only (containers
-#: report lying extents when scrolled — measured, both stacks), so the
-#: count dropped from the all-nodes ~32-33 to the below-the-fold
-#: clickables alone (measured 3). POOL_CEILING stays the generous ceiling
+#: expectations on this exact fixture (repo page). The box verdict judges
+#: CLICKABLES only (containers report lying extents when scrolled —
+#: measured, both stacks), so the count is the below-the-fold clickables
+#: alone (measured 3). POOL_CEILING stays the generous ceiling
 #: over the kept pool (chrome + tab strip + visible page);
 #: OUT_OF_VIEW_FLOOR catches a cull that vanished, not the last decimal.
 POOL_CEILING = 60
@@ -206,8 +204,8 @@ def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
                  "pool that answers, never the dump")
     result["deep_link_frames"] = deep_frames
 
-    # scroll baseline: the on-screen frame's own row rects (probe persists
-    # them since 2026-11-29); None on a probe build without rects, which the
+    # scroll baseline: the on-screen frame's own row rects (the probe
+    # persists them); None on a probe build without rects, which the
     # settle gate degrades on instead of dying on. min = the topmost row:
     # hidden tabs of this same page may keep stale rects, the scrolling
     # active tab is the row that rises highest
@@ -220,7 +218,7 @@ def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
     if not have_name:
         return finish(1)
 
-    # -- B. the below-the-fold click is culled (VS-66) -----------------------------
+    # -- B. the below-the-fold click is culled -------------------------------------
     events1 = ctx.inject([CLICK_PHRASE])
     refused = {"inject_tag": "inject-1"}
     de1 = kit.event_for(events1, "i1", "deliver")
@@ -238,7 +236,6 @@ def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
               "capture lost the decision entirely")
         return finish(1)
 
-    # The VS-66 reversal: this exact click used to expect FIRED + navigation.
     # With the cull ON the below-the-fold link is not in the pool, so the
     # resolver can only answer NONE — a FIRED here means the cull leaked.
     check("verdict-culled", ae1.get("verdict") == "NONE",
@@ -288,7 +285,7 @@ def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
                             "resolution": header1.get("resolution"),
                             "walked": header1.get("walked")}
         result["trace_refused"] = refused["trace"]
-        # VS-66 counted, not silent: the cull has to say how much it culled.
+        # The cull has to say how much it culled.
         oov1 = prune1.get("out_of_view")
         check("out-of-view-counted",
               isinstance(oov1, int) and oov1 >= OUT_OF_VIEW_FLOOR,
@@ -541,7 +538,7 @@ def scrolled_into_view(ctx, name: str, frame_title: str, guest_path: str,
     caller's job.
 
     bench/probe_atspi.py --dump-nodes persists a per-node absolute rect
-    (VS-66), so the dump IS the scroll probe: a page still animating answers
+    , so the dump IS the scroll probe: a page still animating answers
     with a different rect.y set between consecutive dumps. Hidden tabs of
     the same page can keep stale rects, so the gate tracks the WHOLE sorted
     y-set for stability and the TOPMOST y for the lift — the scrolling
@@ -643,7 +640,7 @@ def open_firefox_tabs(ctx, url: str, profile: str, frame_title: str,
                 launches = 3  # log the switch exactly once
                 ctx.log("tab gate: --new-tab did not reach the target — "
                         "switching to injected new-tab / URL / enter")
-            # kdotool has no key/type verbs (live 2026-11-29) and xdotool
+            # kdotool has no key/type verbs and xdotool
             # can't reach Wayland-native Firefox — the injector's uinput
             # path is the key route: "new tab" and "enter" are mapped
             # commands, the bare URL dictation-types verbatim.

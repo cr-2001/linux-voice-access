@@ -1,29 +1,8 @@
 #!/usr/bin/env python
-"""tests/test_activation.py — VS-33 bound activation + VS-38 single toggle
-brain, headless proof.
+"""Bound activation and the single toggle brain: adapter, handler, wire.
 
-Sections: (1) [ptt].source config reader (default / listener / shortcut /
-invalid fails like ptt_mode), (2) the make_toggle adapter — the daemon's
-press/release pair plus the session_open predicate (VS-38: the decision
-reads live session state, no per-door flag) mapped to
-armed/disarmed/refused with each callback fired exactly once (gate parity
-is by construction: daemon.py builds ONE make_toggle(press, release,
-session_open) and feeds the same sync_toggle wrapper to the activation
-Service and the tray — section 2 pins those texts),
-(3) the Service handler: a callback that raises yields an error: reply,
-never a crash — including a raising session_open predicate (VS-38),
-(3b) daemon.build_synced_toggle: after armed -> Ptt engage_session, after
-disarmed/refused -> disarm, no listener (shortcut) -> no sync,
-(4) shortcut source => the Ptt listener is never
-constructed (daemon.build_trigger seam — the AC#2 double-toggle hazard),
-(5) the activation module imports no pynput and imports clean headless,
-(6) the transport under dbus-run-session: a real Service + real client
-calls (raw wire message, then production activation.client_toggle),
-replies asserted, state flipping, refusal, error lines and the predicate
-raise surviving a live session, plus the `toggle` CLI subcommand's
-no-daemon walk (exit 2, visible line, no traceback). Plain script (house
-style): PYTHONPATH=src .venv/bin/python tests/test_activation.py, exit 0
-+ footer on pass.
+Run: python tests/test_activation.py (fake daemon/ptt; transport under
+dbus-run-session).
 """
 from __future__ import annotations
 
@@ -56,11 +35,10 @@ def write_toml(body: str) -> Path:
     return Path(name)
 
 
-def t_config():
+def test_config():
     check("constant default", activation.DEFAULT_SOURCE == "listener")
-    # VS-103 single search-order semantics (config.load_table): an explicit
-    # (or $VOICECTL_CONFIG-pointed) file that does not exist is an error;
-    # only the repo voicectl.toml fallback is optional.
+    # An explicit (or $VOICECTL_CONFIG-pointed) file that does not exist
+    # is an error; only the repo voicectl.toml fallback is optional.
     missing = Path(tempfile.mkdtemp()) / "absent.toml"
     try:
         activation.ptt_source(missing)
@@ -76,7 +54,6 @@ def t_config():
     check("[ptt].source shortcut reads shortcut",
           activation.ptt_source(write_toml('[ptt]\nsource = "shortcut"\n'))
           == "shortcut")
-    # invalid: an error naming the key and both legal values, like ptt_mode
     try:
         activation.ptt_source(write_toml('[ptt]\nsource = "hold"\n'))
         check("invalid source raises", False)
@@ -90,7 +67,6 @@ def t_config():
         check("non-string source raises too", False)
     except ValueError:
         check("non-string source raises too", True)
-    # search order (config.load_table): $VOICECTL_CONFIG when no arg
     cfg = write_toml('[ptt]\nsource = "shortcut"\n')
     old = os.environ.get("VOICECTL_CONFIG")
     os.environ["VOICECTL_CONFIG"] = str(cfg)
@@ -108,12 +84,11 @@ def t_config():
 
 class FakeDaemon:
     """press/release pair with call counters and one-shot flags, plus the
-    reality bit the closures actually flip: press True = session open
-    (reality says open), False = the lockgate refused (VS-13), release
-    stops the session — reality clears even when release raises, like a
-    teardown that got far enough. session_open mirrors daemon.run()'s
-    split: the LiveSession reader gate in live mode, the session dict's
-    rec slot in non-live."""
+    reality bit the closures flip: press True = session open, False = the
+    lockgate refused; release stops the session, and reality clears even
+    when release raises, like a teardown that got far enough. session_open
+    mirrors daemon.run(): the LiveSession reader gate in live mode, the
+    session dict's rec slot otherwise."""
 
     def __init__(self) -> None:
         self.press_calls = 0
@@ -141,7 +116,7 @@ class FakeDaemon:
         return self.open
 
 
-def t_adapter():
+def test_adapter():
     d = FakeDaemon()
     toggle = activation.make_toggle(d.press, d.release, d.session_open)
     check("closed + press True -> armed", toggle() == "armed")
@@ -150,16 +125,14 @@ def t_adapter():
           toggle() == "disarmed")
     check("release fired exactly once, press not again",
           d.press_calls == 1 and d.release_calls == 1)
-    # ONE brain from reality (VS-38): the bit lives in the fake daemon, so
-    # a session the OTHER door (the physical key) opened is stopped by this
-    # door too — the old internal flag answered "armed" and no-op'd a
-    # release into a session it never opened.
-    d.open = True  # pretend the Ptt key opened the session
+    # The decision reads reality (the fake daemon's bit), not a door-local
+    # flag: a session the physical key opened is stopped by this door too.
+    d.open = True  # the Ptt key opened the session
     check("session opened by the physical door: this toggle reads reality "
           "-> release + disarmed (no second brain)",
           toggle() == "disarmed" and d.release_calls == 2)
-    # press() returning False means the gate REFUSED (VS-13) — not "a
-    # session closed" — so the reply is the refusal line, never 'disarmed'.
+    # press() returning False means the gate refused, not that a session
+    # closed, so the reply is the refusal line, never 'disarmed'.
     d.refuse_next = True
     check("refused press -> refused line (press() False = refusal, not "
           "'disarmed' — VS-13 semantics)",
@@ -167,8 +140,8 @@ def t_adapter():
     check("a refusal opened nothing: next toggle presses again, no release",
           (d.press_calls, d.release_calls) == (2, 2) and toggle() == "armed"
           and (d.press_calls, d.release_calls) == (3, 2))
-    # release raising must strand nothing: there is no flag, reality is the
-    # state, and the fake's release cleared it before raising — so the next
+    # release raising strands nothing: there is no flag, reality is the
+    # state, and the fake's release cleared it before raising, so the next
     # toggle opens a fresh session instead of hammering a dead stop.
     d.boom_next = True
     try:
@@ -179,12 +152,10 @@ def t_adapter():
     check("no flag to strand: next toggle re-reads reality -> presses "
           "again, no stranding in stop",
           (d.press_calls, d.release_calls) == (3, 3) and toggle() == "armed")
-    # Gate parity by construction (AC#1): the daemon injects THIS adapter
-    # fed by the daemon's own press/release closures and its own
-    # session_open split — the very ones the pynput listener drives — and
-    # the tray menu and the D-Bus handler run the SAME wrapper around it.
-    # Pinned as text: a refactor wiring something else (or a second
-    # make_toggle call site) now fails here.
+    # Gate parity by construction: the daemon injects ONE adapter built
+    # from its own press/release closures and its own session_open split,
+    # and the tray menu and the D-Bus handler run the same wrapper around
+    # it. Pinned as text: wiring a different call site fails here.
     dtxt = DAEMON_PY.read_text(encoding="utf-8")
     check("daemon.py builds the ONE toggle brain from the listener's own "
           "closures + the reality predicate, at exactly one call site",
@@ -201,7 +172,7 @@ def t_adapter():
 
 # --- 3. Service handler: raises become an error: reply, never a crash ------
 
-def t_handler_errors():
+def test_handler_errors():
     if activation._DBUS_IMPORT_ERROR is not None:  # pragma: no cover
         check("dbus-fast importable", False)
         return
@@ -219,10 +190,9 @@ def t_handler_errors():
         raise RuntimeError("session_open exploded")
 
     # The @method wrapper dbus_fast puts on the class discards return
-    # values on direct calls (identity.py's void Set is why that never
-    # surfaced there), so the raw handler _Method.fn keeps is what unit
-    # tests call; the wire path uses the same fn (t_transport asserts the
-    # real replies end to end).
+    # values on direct calls, so unit tests call the raw handler
+    # _Method.fn; the wire path (test_transport) asserts the real replies
+    # end to end.
     meta = type(activation._make_interface(boom)).Toggle.__dict__[
         "__DBUS_METHOD"]
     iface = activation._make_interface(boom)
@@ -235,8 +205,8 @@ def t_handler_errors():
     check("no handler wired -> error: reply, not AttributeError",
           type(iface0).Toggle.__dict__["__DBUS_METHOD"].fn(iface0)
           .startswith("error: "))
-    # A make_toggle over reality: press_ok opens (predicate flips open),
-    # so the second Toggle goes to release — which raises.
+    # press_ok opens (the predicate flips open), so the second Toggle
+    # reaches release, which raises.
     open_state = {"open": False}
 
     def press_ok() -> bool:
@@ -257,10 +227,9 @@ def t_handler_errors():
     check("raising toggle() -> error: reply",
           type(iface3).Toggle.__dict__["__DBUS_METHOD"].fn(iface3)
           == "error: RuntimeError: toggle exploded")
-    # VS-38: the reality predicate itself raising (a daemon bug inside
-    # LiveSession/session-dict access) surfaces over the wire as the
-    # error: line like any other raise — Toggle() never dies, and no
-    # press/release fires for it.
+    # A raising session_open predicate (a daemon bug inside the state
+    # access) surfaces as the error: reply like any other raise; Toggle
+    # never dies and no press/release fires for it.
     iface4 = activation._make_interface(
         activation.make_toggle(press_ok, boom_release, boom_open))
     check("raising session_open -> error: reply (the predicate is part of "
@@ -284,7 +253,7 @@ class FakePtt:
         self.calls.append("disarm")
 
 
-def t_synced_toggle():
+def test_synced_toggle():
     ptt = FakePtt()
     results = iter([activation.ARMED, activation.DISARMED, activation.REFUSED])
     st = daemon.build_synced_toggle(lambda: next(results), lambda: ptt)
@@ -295,13 +264,13 @@ def t_synced_toggle():
     check("refused toggle -> disarm too (the gate must not sit armed)",
           st() == "refused: screen locked"
           and ptt.calls == ["engage", "disarm", "disarm"])
-    # [ptt].source "shortcut": no listener at all — the seam no-ops like
-    # the VS-13 lambdas, and the reply still passes through.
+    # With source "shortcut" there is no listener at all; the seam no-ops
+    # and the reply still passes through.
     st2 = daemon.build_synced_toggle(lambda: "armed", lambda: None)
     check("no Ptt (shortcut source) -> no sync call, reply untouched",
           st2() == "armed")
-    # A raising toggle propagates to the door's own catcher with NO gate
-    # call: with no definite result there is nothing to sync the gate to.
+    # A raising toggle propagates to the door's own catcher with no gate
+    # call: with no definite result there is nothing to sync.
     ptt2 = FakePtt()
 
     def boom_toggle() -> str:
@@ -319,7 +288,7 @@ def t_synced_toggle():
 
 # --- 4. shortcut source => no listener built at all (AC#2) ------------------
 
-def t_trigger_seam():
+def test_trigger_seam():
     d = FakeDaemon()
 
     def noop() -> bool:
@@ -344,7 +313,7 @@ IMPORT_RE = re.compile(r"^\s*(from|import)\s+\S*(pynput|voicectl\.ptt|\.ptt)\b",
                        re.MULTILINE)
 
 
-def t_purity():
+def test_purity():
     src = (SRC / "voicectl" / "activation.py").read_text(encoding="utf-8")
     check("activation.py imports nothing from pynput or voicectl.ptt",
           IMPORT_RE.search(src) is None)
@@ -437,7 +406,7 @@ def main():
         boom[0] = True                            # release() raising
         r7 = activation.client_toggle()
         r8 = activation.client_toggle()           # still alive after the error
-        boom_open[0] = True                       # the reality predicate raising (VS-38)
+        boom_open[0] = True                       # the reality predicate raising
         r9 = activation.client_toggle()
         r10 = activation.client_toggle()          # predicate alive: open -> stop
     finally:
@@ -468,7 +437,7 @@ sys.exit(main())
 '''
 
 
-def t_transport():
+def test_transport():
     dbus_run_session = shutil.which("dbus-run-session")
     if not dbus_run_session:
         check("dbus-run-session available (/usr/bin/dbus-run-session)", False)
@@ -496,8 +465,8 @@ def t_transport():
           "bus, service still answers the next Toggle (VS-38)",
           "error: RuntimeError: session_open exploded" in out
           and "(0, 'disarmed')]" in out)
-    # the CLI walk the card's acceptance names: `toggle` with NO daemon on
-    # the bus -> visible error line, exit 2, no traceback
+    # `toggle` with no daemon on the bus: visible error line, exit 2, no
+    # traceback.
     env2 = dict(env, PYTHONPATH=str(SRC))
     proc = subprocess.run(
         [dbus_run_session, "--", sys.executable, "-m", "voicectl.daemon",
@@ -512,8 +481,8 @@ def t_transport():
           and "Traceback" not in out)
 
 
-for test in (t_config, t_adapter, t_handler_errors, t_synced_toggle,
-             t_trigger_seam, t_purity, t_transport):
+for test in (test_config, test_adapter, test_handler_errors, test_synced_toggle,
+             test_trigger_seam, test_purity, test_transport):
     print(f"--- {test.__name__}")
     test()
 

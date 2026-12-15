@@ -1,5 +1,5 @@
 """s1_helpers/atspi_evidence_helpers.py — shared host-side kit for the
-VS-62.1 (a1_vs24_evidence) and VS-62.2 (a2_resolver_corpus) scenarios.
+(a1_vs24_evidence) and (a2_resolver_corpus) scenarios.
 
 Everything here is pure host Python (stdlib only): it parses the
 `probe_atspi.py --dump-nodes` JSONL rows, mirrors the resolver's own
@@ -214,7 +214,7 @@ def sidecar(art, inject_tag: str, event: dict):
     `header` is the sidecar's first line: {kind, identity, candidates,
     picked_frame, frames, docs, prune, gate, states_api, walked, nodes,
     truncated, ms, resolution, verdict, detail, ...} — the trace keys
-    (frames / docs / truncated) the VS-45 assertions read."""
+    (frames / docs / truncated) the assertions read."""
     fname = event.get("file")
     session = event.get("_session")
     if not fname or not session:
@@ -251,7 +251,7 @@ def docs_of(header: dict) -> list[dict]:
 
 def table_text(headers: list[str], rows: list[list]) -> str:
     """Fixed-width text table for result.json — the human-readable evidence
-    table the VS-24 acceptance artifact is made of."""
+    table the acceptance artifact is made of."""
     cells = [[str(c) for c in headers]]
     cells += [[("" if c is None else str(c)) for c in row] for row in rows]
     widths = [max(len(r[i]) for r in cells) for i in range(len(headers))]

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Grade every recorded corpus take through the real voice pipeline
-(VS-95/VS-98).
+"""Grade every recorded corpus take through the real voice pipeline.
 
 No second implementation of detection or routing lives here. Each take
 drives the daemon's own live-session machinery — LiveSession: reader
@@ -264,8 +263,8 @@ def grade(name: str, rows: dict) -> dict:
             timing.update({"close_deltas_s": closes,
                            "close_mean": round(sum(closes) / len(closes), 3),
                            "close_max": max(abs(c) for c in closes)})
-    # Per-entry verdicts (VS-98 compare mode; owner no-trade ruling
-    # 2026-12-14): the unit of comparison is the entry, never the count.
+    # Per-entry verdicts (compare mode): the unit of comparison is the
+    # entry, never the count.
     # Expected commands align positionally with the fired sequence, so a
     # false fire shifts the tail and fails it — rejection by construction.
     fired = rows["commands"]
@@ -315,7 +314,7 @@ def main() -> int:
     if a.rescue_floor_s is not None and a.rescue_floor_s < 0:
         raise SystemExit("--rescue-floor-s must be >= 0")
     frame_samples = a.frame_ms * SAMPLE_RATE // 1000  # int ms @ 16 kHz
-    # VS-3.19 audit seam: the floor is a LiveSession constructor arg now;
+    # Audit seam: the floor is a LiveSession constructor arg;
     # None follows config (run_take reads it per take), a flag value
     # overrides. The board records the EFFECTIVE value so it stays self-
     # describing without the flag.
@@ -346,7 +345,7 @@ def main() -> int:
             out = run_take(wavs[name], cmap, gate, eng, dbg, frame_samples,
                            a.rescue_floor_s)
             cpu1 = os.times()
-            # VS-3.22 CPU accounting: process user+sys seconds (os.times
+            # CPU accounting: process user+sys seconds (os.times
             # covers every thread, reader and worker included) for one
             # take's replay, against the take's own audio length.
             cpu_s = round(cpu1.user + cpu1.system

@@ -1,22 +1,9 @@
 #!/usr/bin/env python
-"""tests/test_dynamic_end_silence.py — HS-76.16 dynamic end-silence proof.
+"""Dynamic end-silence: the hold-and-merge machine, config, real sherpa.
 
-Run:  <venv>/bin/python tests/test_dynamic_end_silence.py
-      (plain script, no framework, matching the bench style)
-
-The state-machine section needs no sherpa: a scripted detector drives the
-hold-and-merge machine in StreamVad with exact sample-clock arithmetic, and
-the [ptt] section parses generated TOML files. The real-sherpa section runs
-the production detector over the owner corpus: it re-proves the seg.samples
-semantics the state machine is anchored on (seg.start + len(seg.samples) is
-the TRUE end of speech, not the close point), the fast close of a short
-'page down' fixture, the hold+merge of a long utterance continued after a
-~1 s breath, and the owner's chunk-equivalence ruling: static (1.5 s) and
-dynamic emit the SAME chunks on the same audio — same count, same
-[raw_start, raw_end) within 20 ms — only the emit moment may move.
-
-Skips the real-stack checks with a loud SKIP line only when sherpa or the
-silero model is absent; a missing fixture is a FAIL (repo-owned files).
+Static and dynamic must emit the same chunks within 20 ms. Run:
+python tests/test_dynamic_end_silence.py (real-sherpa checks skip
+without sherpa or the silero model).
 """
 from __future__ import annotations
 
@@ -114,8 +101,8 @@ def dyn(short=0.5, long_s=1.5, after=2.0, cap=15.0,
     sv._det = det
     sv._built_end = short if dynamic else 1.5
     sv._raw, sv._consumed, sv._part = bytearray(), 0, b""
-    sv.preroll_s = 0.0  # HS-76.7: preroll OFF — these checks pin the
-    sv._preroll_n = 0   # pre-change PAD_S slicing
+    sv.preroll_s = 0.0  # preroll OFF: these checks pin plain
+    sv._preroll_n = 0   # PAD_S slicing
     sv._ring_cap = 0
     sv._ring, sv._ring_start, sv._fed = bytearray(), 0, 0
     sv.bounds_out = []
@@ -160,8 +147,8 @@ def _seg_audio(sv: StreamVad, stream: bytes, lo: int, hi: int) -> list[float]:
     return pcm_float(stream[2 * lo:2 * hi])
 
 
-def t_short_emits_at_short_delay():
-    """Policy 2: speech < long_after_s emits ~end_silence_short_s after
+def test_short_emits_at_short_delay():
+    """Speech < long_after_s emits ~end_silence_short_s after
     end-of-speech — one segment, honest bounds, audio sliced as in static."""
     sv, det = dyn()
     start, nsamp = SR, int(0.8 * SR)                       # 1.0 s .. 1.8 s speech
@@ -187,8 +174,8 @@ def t_short_emits_at_short_delay():
           and sv2._consumed == true_end + PAD)
 
 
-def t_long_holds_then_emits_at_long_delay():
-    """Policy 3+5: speech >= long_after_s is HELD — popped with nothing
+def test_long_holds_then_emits_at_long_delay():
+    """Speech >= long_after_s is HELD — popped with nothing
     emitted, raw audio NOT consumed — then emitted ~end_silence_long_s
     after end-of-speech by the sample clock alone."""
     sv, det = dyn()
@@ -218,8 +205,8 @@ def t_long_holds_then_emits_at_long_delay():
           and sv._pending is None)
 
 
-def t_merge_keeps_audio_continuous():
-    """Policy 4+8: while held, a pop whose onset starts before
+def test_merge_keeps_audio_continuous():
+    """While held, a pop whose onset starts before
     held_true_end + end_silence_long_s merges; the merged span is ONE
     continuous slice of the raw stream (the gap audio is real audio, not
     stitched) and the deadline re-arms at the merged end."""
@@ -248,7 +235,7 @@ def t_merge_keeps_audio_continuous():
           <= int(1.5 * SR) + DETECT_LAG + 2 * FRAME)
 
 
-def t_deadline_defers_while_speech_in_progress():
+def test_deadline_defers_while_speech_in_progress():
     """The merge rule must survive its own deadline: when the clock passes
     flush_at an in-progress utterance (onset inside the merge window) has
     not popped yet — emitting now would split the sentence. The release
@@ -289,7 +276,7 @@ def t_deadline_defers_while_speech_in_progress():
               False)
 
 
-def t_out_of_window_speech_does_not_delay_release():
+def test_out_of_window_speech_does_not_delay_release():
     """Latency floor of the gate: an in-progress segment whose onset is
     outside the merge window (and the 2*WINDOW gate band) must NOT hold
     the deadline — the pending emission lands one pop-cycle after its own
@@ -313,8 +300,8 @@ def t_out_of_window_speech_does_not_delay_release():
           and fired[0][0] <= a_end + int(0.5 * SR) + DETECT_LAG + 2 * FRAME)
 
 
-def t_unmergeable_pop_closes_the_hold_first():
-    """Policy rule: a pop that cannot merge (onset >= held_true_end + long)
+def test_unmergeable_pop_closes_the_hold_first():
+    """A pop that cannot merge (onset >= held_true_end + long)
     must emit the held segment BEFORE anything else in the same feed, then
     be classified on its own — no audio reorder, no lost hold. Reached via
     the gate's 2*WINDOW deferral band: the in-progress onset sits just past
@@ -343,8 +330,8 @@ def t_unmergeable_pop_closes_the_hold_first():
           and same_feed[0][1][1].raw_start == b_start)
 
 
-def t_cap_flushes_merged_span():
-    """Policy 7: the merged span reaching max_speech_duration flushes
+def test_cap_flushes_merged_span():
+    """The merged span reaching max_speech_duration flushes
     immediately — before the re-armed deadline, still one continuous
     segment ending at the merged true_end."""
     sv, det = dyn(cap=1.0)
@@ -363,8 +350,8 @@ def t_cap_flushes_merged_span():
           and sv._pending is None)
 
 
-def t_flush_releases_hold_merged_with_tail():
-    """Policy 6: flush() emits the held segment FIRST, merged with the
+def test_flush_releases_hold_merged_with_tail():
+    """flush() emits the held segment FIRST, merged with the
     sherpa flush tail (release mid-sentence = one emission), and a tail
     that surfaces at flush is never held — the session is over."""
     sv, det = dyn()
@@ -397,7 +384,7 @@ def t_flush_releases_hold_merged_with_tail():
           and sv2._pending is None)
 
 
-def t_close_drops_the_hold():
+def test_close_drops_the_hold():
     sv, det = dyn()
     det.plan(SR, int(3.0 * SR), pop_at=SR + int(3.5 * SR))
     feeds(sv, int(5.0 * SR))
@@ -408,7 +395,7 @@ def t_close_drops_the_hold():
           and det.resets >= 1)
 
 
-def t_reset_clears_dynamic_state():
+def test_reset_clears_dynamic_state():
     sv, det = dyn()
     det.plan(SR, int(3.0 * SR), pop_at=SR + int(3.5 * SR))
     feeds(sv, int(5.0 * SR))
@@ -422,7 +409,7 @@ def t_reset_clears_dynamic_state():
           det.resets == 1 and sv._built_end == sv.end_silence_short_s)
 
 
-def t_static_path_unchanged():
+def test_static_path_unchanged():
     """Config OFF: the detector is built at end_silence_s and every pop
     emits on its arrival frame — the hold machine never engages."""
     sv, det = dyn(dynamic=False)
@@ -441,7 +428,7 @@ def t_static_path_unchanged():
           sv._built_end == sv.end_silence_s == 1.5)
 
 
-def t_dynamic_config():
+def test_dynamic_config():
     """ptt_dynamic_config: documented defaults, clamps and raises; the
     daemon startup must refuse a short>=long table with exit code 2."""
     from voicectl import daemon as daemon_mod
@@ -499,7 +486,7 @@ def t_dynamic_config():
 
 # ---------------------------------------------------- real-sherpa sections
 
-def t_real_sherpa_semantics():
+def test_real_sherpa_semantics():
     """The anchor of the hold machine, measured not assumed: seg.start +
     len(seg.samples) is the TRUE end of speech — stable across
     end_silence_s — while the pop ARRIVES at close = true_end +
@@ -555,8 +542,8 @@ def _real_feed(sv: StreamVad, data: bytes) -> list[tuple[int, tuple[int, int]]]:
     return out
 
 
-def t_real_sherpa_short_fixture_closes_fast():
-    """The owner-visible win: the known short 'page down' fixture
+def test_real_sherpa_short_fixture_closes_fast():
+    """The known short 'page down' fixture
     (gate_g5.wav, ~0.8 s of speech) under dynamic (short 0.5 / long 1.5 /
     after 2.0) pops DURING feed ~short after end-of-speech — at least 0.5 s
     earlier than the static 1.5 s window, same audio span."""
@@ -584,7 +571,7 @@ def t_real_sherpa_short_fixture_closes_fast():
           abs(d_s - s_s) <= int(0.04 * SR) and abs(d_e - s_e) <= int(0.04 * SR))
 
 
-def t_real_sherpa_long_chain_merges():
+def test_real_sherpa_long_chain_merges():
     """A ~5 s dictation utterance continued by a short phrase after a ~1 s
     breath (guard_u01.wav + 1.0 s silence + gate_g5.wav) must stay ONE
     emission under dynamic: held at +short, merged (the breath is inside
@@ -619,23 +606,22 @@ def t_real_sherpa_long_chain_merges():
     check("real merge: emitted ~long+lag after the last end (1.2..2.4 s)",
           int(1.2 * SR) <= clock - b.raw_end <= int(2.4 * SR))
     lo, hi = b.lo, b.hi
-    # head = raw_start - lo: PAD_S with preroll_s=0 (the pre-HS-76.7
-    # equality this check pinned), the full preroll back-fill when on —
-    # the point (HS-76.7) is that the slice stays ONE continuous raw
-    # span across the breath however far the head reaches.
+    # head = raw_start - lo: PAD_S with preroll_s=0, the full preroll
+    # back-fill when on. The slice must stay ONE continuous raw span
+    # across the breath however far the head reaches.
     check("real merge: audio is the continuous raw slice across the breath",
           len(segs) == 1 and segs[0] == pcm_float(stream[2 * lo:2 * hi])
           and hi - lo == (b.raw_end - b.raw_start) + PAD + (b.raw_start - lo))
     sv.close()
 
 
-def t_real_sherpa_chunk_equivalence():
-    """Owner ruling 2026-11-24 (chunk-equivalence): on identical fixture
-    audio the static window and the dynamic machine must emit the SAME
-    chunks — equal count, each pair's [raw_start, raw_end) within 20 ms —
-    only the emit moment may move (dynamic short chunks earlier). The audio
-    set: every tests/audio/pagedown utterance, the two owner-corpus wavs
-    test_live.py replays (each alone, and the u01+2.0 s gap+u02 chain)."""
+def test_real_sherpa_chunk_equivalence():
+    """Chunk equivalence: on identical fixture audio the static window
+    and the dynamic machine emit the SAME chunks — equal count, each
+    pair's [raw_start, raw_end) within 20 ms — only the emit moment may
+    move (dynamic short chunks earlier). The audio set: every
+    tests/audio/pagedown utterance, the two corpus wavs test_live.py
+    replays (each alone, and the u01+2.0 s gap+u02 chain)."""
     if not real_stack():
         return
     root = Path(__file__).resolve().parents[1]
@@ -674,22 +660,22 @@ def t_real_sherpa_chunk_equivalence():
 
 
 if __name__ == "__main__":
-    for test in (t_short_emits_at_short_delay,
-                 t_long_holds_then_emits_at_long_delay,
-                 t_merge_keeps_audio_continuous,
-                 t_deadline_defers_while_speech_in_progress,
-                 t_out_of_window_speech_does_not_delay_release,
-                 t_unmergeable_pop_closes_the_hold_first,
-                 t_cap_flushes_merged_span,
-                 t_flush_releases_hold_merged_with_tail,
-                 t_close_drops_the_hold,
-                 t_reset_clears_dynamic_state,
-                 t_static_path_unchanged,
-                 t_dynamic_config,
-                 t_real_sherpa_semantics,
-                 t_real_sherpa_short_fixture_closes_fast,
-                 t_real_sherpa_long_chain_merges,
-                 t_real_sherpa_chunk_equivalence):
+    for test in (test_short_emits_at_short_delay,
+                 test_long_holds_then_emits_at_long_delay,
+                 test_merge_keeps_audio_continuous,
+                 test_deadline_defers_while_speech_in_progress,
+                 test_out_of_window_speech_does_not_delay_release,
+                 test_unmergeable_pop_closes_the_hold_first,
+                 test_cap_flushes_merged_span,
+                 test_flush_releases_hold_merged_with_tail,
+                 test_close_drops_the_hold,
+                 test_reset_clears_dynamic_state,
+                 test_static_path_unchanged,
+                 test_dynamic_config,
+                 test_real_sherpa_semantics,
+                 test_real_sherpa_short_fixture_closes_fast,
+                 test_real_sherpa_long_chain_merges,
+                 test_real_sherpa_chunk_equivalence):
         print(f"--- {test.__name__}")
         test()
 

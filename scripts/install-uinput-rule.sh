@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # scripts/install-uinput-rule.sh — grant the active console session permission
-# to create virtual input devices (VS-14, Wayland key delivery).
+# to create virtual input devices (Wayland key delivery).
 #
-# What it does (owner OK 2026-11-26: uaccess route, NOT the input group):
+# What it does (uaccess route, NOT the input group):
 #   1. /etc/udev/rules.d/99-voicectl-uinput.rules  -> KERNEL=="uinput", TAG+="uaccess"
 #      logind then ACLs /dev/uinput to whoever owns the active local seat.
 #      No user/group changes; SSH sessions and other users get nothing.

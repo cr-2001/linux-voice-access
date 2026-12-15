@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""b9_overview.py — VS-62.8 (card B9): dictating a window name into the open
+"""Dictating a window name into the open
 KWin Overview filters it, "enter" activates the match, and the Konsole launch
 stays suppressed while the overview is up.
 
@@ -7,7 +7,7 @@ Fixture order (each call is a readiness gate):
   1. fixture.close_all()
   2. fixture.firefox_page(long-article.html)   — the window the search will
      match by name ("E2E Article Alpha" IS the page <title>)
-  3. fixture.konsole_tabs(1, "VS-62.8")
+  3. fixture.konsole_tabs(1, "")
   4. fixture.focus_window(konsole)             — decisive: the overview
      pre-selects the window that was active, so if Enter afterwards activates
      FIREFOX instead, the typed string must have driven the selection

@@ -1,5 +1,5 @@
 #!/bin/bash
-# VS-77: bake screen-blank / auto-lock / suspend OFF + quiet-session policy into the
+# Bake screen-blank / auto-lock / suspend OFF + quiet-session policy into the
 # test VM guest. Runs INSIDE the guest as tester (sudo -n for the system part).
 # Single source of truth: vm.sh provision pipes this over ssh at first clone boot
 # (and `vm.sh provision <stack>` re-applies on demand), the golden build runs it from
@@ -7,7 +7,7 @@
 # the synced copy every scenario. Every step converges — safe at every boot.
 #
 # All keys below were MEASURED on the Fedora 43 / Plasma 6.7.6 golden guest
-# (2026-12-11, both stacks) — file/group/key/value table in the VS-77 card notes and
+# (both stacks) — file/group/key/value table in the card notes and
 # docs/VM-PLAYBOOK.md. Battery profile groups do not exist (the VM has no battery;
 # only [AC] sections appear in powermanagementprofilesrc).
 set -u
@@ -33,7 +33,7 @@ kwc powermanagementprofilesrc AC SuspendSession idleTimeout 0
 # THE screen-locker off switch. Plasma 6 hosts the kscreenlocker daemon inside
 # ksmserver (X11) / kwin_wayland (Wayland), so [Daemon] Autostart=false changes
 # nothing there — the daemon still ran and auto-locked at the 5-minute default
-# (measured 2026-12-11: engaged at ~5:55 idle with Autostart=false). The real
+# (engaged at ~5:55 idle with Autostart=false). The real
 # lever is kscreenlockersettings.kcfg: ksldapp.cpp registers an idle timeout only
 # when `autolock() && timeout() > 0` — Autolock=false never arms it. LockGrace=5
 # was the greeter's --graceTime 5000. LockOnResume=false drops the resume-lock
@@ -86,7 +86,7 @@ true
 # --- 3. system: sleep targets, update stack, crash handlers, ssh keepalive ----------
 $SUDO systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null 2>&1
 # PackageKit (D-Bus-activated update backend; apper + dnf-automatic are NOT installed —
-# verified 2026-12-11: `rpm -q apper` / `rpm -q dnf-automatic` both absent, and no
+# verified: `rpm -q apper` / `rpm -q dnf-automatic` both absent, and no
 # flatpak user/system refresh timers exist; only the units below were found).
 $SUDO systemctl mask --now packagekit.service packagekit-offline-update.service >/dev/null 2>&1
 # repo-metadata refresh timer + flatpak's Fedora-repos seeding service

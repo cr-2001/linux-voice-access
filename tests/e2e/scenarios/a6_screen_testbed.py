@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""a6_screen_testbed.py — VS-62.6: deterministic-screen testbed self-test
-(card A6). The kit the numbers-overlay work (VS-8.2/VS-57/VS-59) tests
-against BEFORE the overlay exists:
+"""Deterministic-screen testbed self-test. The kit the numbers-overlay
+work tests against BEFORE the overlay exists:
 
   * deterministic fixture: the same three windows, the same slots and
     sizes (fixture.move_window — kdotool windowmove/windowsize, braced
@@ -55,13 +54,13 @@ APPS = [
 ]
 MIN_ROWS = 10             # a layout walk must see a real UI, not one
 # frame; transmission-gtk's 560x360 window honestly carries ~15
-# interactive rows (live 2026-11-29), konsole/dolphin clear this easily
+# interactive rows, konsole/dolphin clear this easily
 INTERACTIVE_MIN_PCT = 85  # of matched interactive rows reproduced in tol
 
 
 def _display_size(ctx) -> tuple[int, int]:
     """Screen pixels = the IHDR of a throwaway capture through the PROVEN
-    helper path. Two ad-hoc guest probes died (live 2026-11-29): kdotool
+    helper path. Two ad-hoc guest probes died: kdotool
     has no getdisplaygeometry on Wayland; a raw `grim` ssh probe fails
     with "compositor doesn't support the screen capture protocol"
     because it misses the session env probes.screenshot carries."""
@@ -154,7 +153,7 @@ def run(ctx) -> int:
         result["screenshots"] = {
             "layout-1.png": sha1, "layout-2.png": sha2}
         # Identical PNGs across the two identical builds are DETERMINISM,
-        # not staleness (live 2026-11-29: byte-equal shots, 30 s apart).
+        # not staleness.
         # The liveness proof is different: capture the EMPTY desktop
         # (both builds are torn down now) — a live capture must differ.
         result["png_bytes_identical_across_builds"] = sha1 == sha2

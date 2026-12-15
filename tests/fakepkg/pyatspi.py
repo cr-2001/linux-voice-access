@@ -53,11 +53,10 @@ class _Action:
 
 
 class _Selection:
-    """The querySelection() interface of one node, real member names
-    (VS-67): the tab-structure gate reads nSelectedChildren and
+    """The querySelection() interface of one node, real member names:
+    the tab-structure gate reads nSelectedChildren and
     getSelectedChild(i), and the answer is the selected CHILD node —
-    never an index or a state (measured 2026-11-30 on the wayland guest's
-    Dolphin strip)."""
+    never an index or a state."""
 
     def __init__(self, node):
         self._node = node
@@ -153,9 +152,9 @@ FRAME = Accessible("Fake — Mozilla Firefox", "frame",
 APP = Accessible("firefox", "application", children=[FRAME])
 DESKTOP = Accessible("", "desktop", children=[APP])
 
-# The file view (VS-25 increment 1): a named row with NO Action interface,
+# The file view: a named row with NO Action interface,
 # inside a list that exposes Selection with nothing selected yet — the shape
-# measured 2026-11-30 on the wayland guest's 500-row Dolphin list. It hangs
+# of the wayland guest's 500-row Dolphin list. It hangs
 # on its own desktop, off DESKTOP, so a test that swaps Registry.getDesktop
 # for the duration of one check never moves the firefox tree every other
 # check pins.

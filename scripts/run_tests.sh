@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run_tests.sh — the whole pass/fail surface in one command (VS-98 AC#6).
+# run_tests.sh — the whole pass/fail surface in one command.
 # WHAT: 1) every tests/test_*.py standalone unit file (no pytest, prints
 #       PASS/FAIL lines, exit code is the verdict); 2) the tracked-clip
 #       manifest scoring (tests/bench/align.py --manifest), the eval runner

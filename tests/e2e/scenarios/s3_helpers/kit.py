@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""s3_helpers/kit.py — host-side kit for the S3 scenarios (VS-62.7/.8/.11).
+"""s3_helpers/kit.py — host-side kit for the S3 scenarios (/.8/.11).
 
 Everything here is a thin, explicit wrapper over the frozen lib APIs
 (`ctx.g`, `ctx.fixture`, `ctx.probes`) plus three things the lib does not
@@ -119,7 +119,7 @@ def inject(ctx, phrases: list[str], timeout_extra_s: int = 0) -> Inject:
     tag = f"inject-{ctx._inject_seq}"
     # run-id namespacing: tag names recycle across runs, and a bare
     # inject-<n> debug dir would re-pull older runs' sessions into this
-    # run's parse (b8 failure 2026-12-08). Guest sessions all stay.
+    # run's parse. Guest sessions all stay.
     remote = f"{GUEST_HOME}/e2e-inject/{ctx.art.name}/{tag}"
     art_dir = ctx.art / tag
     phrases_file = ctx.art / f"{tag}-phrases.txt"
@@ -314,13 +314,13 @@ def seed_selections(ctx, text: str) -> None:
     something to restore: paste_text never CREATES a PRIMARY that did not
     exist, so seeding only the clipboard would leave half the invariant
     untested. KitError if either write fails."""
-    # Two guest-shell facts, live 2026-11-29: (1) `VAR=.. printf | wl-copy`
+    # Two guest-shell facts: (1) `VAR=.. printf | wl-copy`
     # puts the env on printf ONLY — wl-copy then runs without
     # WAYLAND_DISPLAY and hangs until the ssh timeout; the whole pipeline
     # must live inside sh -c behind the env prefix. (2) wl-copy forks a
     # owner-daemon that INHERITS the ssh channel — without redirecting it,
     # ssh never sees EOF and the call "hangs" even though the copy
-    # succeeded; stdio to /dev/null. X11 stack (b13, 2026-12-08): the
+    # succeeded; stdio to /dev/null. On the X11 stack the
     # wl-tools have no display there — xclip owns selections instead, the
     # same choice src/voicectl/text.py makes at daemon start; xclip forks
     # the same way, so the /dev/null rule carries over.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""b16_close_window.py — VS-15: voice 'close window' closes the ACTIVE window,
-behind the VS-68 confirmation lane. Both stacks.
+"""Voice 'close window' closes the ACTIVE window, behind the
+confirmation lane. Both stacks.
 
-What is being proved (owner ruling: never close unguarded): the shipped map's
+What is being proved (never close unguarded): the shipped map's
 first `confirm = true` row — `close window` (also: "close the window", "close
 this window") — arms the lane instead of firing, and KWin's own close action
 `kwin/Window Close` runs only on the spoken confirmation. The close target and

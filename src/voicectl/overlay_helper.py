@@ -1,7 +1,7 @@
-"""overlay_helper.py — daemon-side client for the hint overlay helper (VS-8).
+"""overlay_helper.py — daemon-side client for the hint overlay helper.
 
 The overlay window lives in a SEPARATE process (`scripts/overlay_qt.py`,
-PySide6 + layer-shell — the VS-8.2 spike shape): the daemon must never import
+PySide6 + layer-shell): the daemon must never import
 PySide6, and losing a compositor-side surface must cost a hint, not the
 session. This client owns that process: it starts it, speaks JSON lines to it,
 and reports whether it is still there. Restarting a dead helper is the
@@ -23,12 +23,12 @@ Protocol, one JSON object per line, in each direction:
     {"op":"toast","card":null}      -> {"ok":true}   (take the card down)
     {"op":"quit"}          -> {"ok":true}   (then the helper exits)
 
-The confirm panel is the VS-68 confirmation surface: it draws beside the chips
+The confirm panel is the confirmation surface: it draws beside the chips
 (a hint session and an arm can be up at the same time), the helper paints the
 countdown it is given and the DAEMON owns the deadline. Every field is a string
 except `seconds` (an int); `panel: null` clears it.
 
-The `toast` card is the VS-88 mode-state surface: `voicectl.toast.ModeToast`
+The `toast` card is the mode-state surface: `voicectl.toast.ModeToast`
 owns every hold, this pipe only delivers the static card it was given (the
 daemon-side gate documents the payloads). `heading` and `detail` are strings,
 `muted` a bool, `detail: null` is a one-line card, and `card: null` clears it.
@@ -163,7 +163,7 @@ class OverlayHelper:
         return ok
 
     def confirm(self, panel: dict) -> bool:
-        """Draw the VS-68 confirmation panel NOW. Counts-only log: the panel
+        """Draw the confirmation panel NOW. Counts-only log: the panel
         carries the shown strings (an element name, a gesture) and they are
         transient by contract — the answer says whether they reached the
         compositor, nothing here repeats them."""
@@ -180,7 +180,7 @@ class OverlayHelper:
         return ok
 
     def show_toast(self, card: dict) -> bool:
-        """Draw the VS-88 mode-state card NOW (a new card replaces the
+        """Draw the mode-state card NOW (a new card replaces the
         current one on the surface). The log names the card's heading —
         fixed strings by contract (the daemon has no card text beyond the
         table in toast.py), so the line records WHICH state reached the

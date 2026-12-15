@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""lib/guest_mouse.py — one uinput absolute-pointer CLICK inside the guest
+"""One uinput absolute-pointer CLICK inside the guest
 (e2e harness only: production owns a keyboard, never a pointer).
 
-Why this exists (VS-7 b13 triage 2026-12-08): a focus verdict stays fresh
-only when its focused event is emitted AFTER the window's activation push,
-so paste cells must re-anchor focus with a push-free move. Konsole answers
-no keyboard chord with a focus event (measured: F10, Ctrl+Alt+Home/Right,
-split chords), and a plain mouse click inside the terminal re-emits
-terminal focus on X11. Wayland has no XTEST path and kdotool has no mouse,
-so the harness synthesizes the click as a real evdev device: create an
-ABS_X/ABS_Y pointer, move, press BTN_LEFT, release, destroy.
+A focus verdict stays fresh only when its focused event is emitted AFTER
+the window's activation push, so paste cells must re-anchor focus with a
+push-free move. Konsole answers no keyboard chord with a focus event, and
+a plain mouse click inside the terminal re-emits terminal focus on X11.
+Wayland has no XTEST path and kdotool has no mouse, so the harness
+synthesizes the click as a real evdev device: create an ABS_X/ABS_Y
+pointer, move, press BTN_LEFT, release, destroy.
 
 Usage (inside the guest, with uinput write access — ensure_runtime's ACL):
     ~/voicectl/.venv/bin/python tests/e2e/lib/guest_mouse.py click 640 400 \
@@ -38,12 +37,11 @@ from voicectl.uinput import (_BUS_VIRTUAL, _SETTLE_S, _WRITE_GAP_S,  # noqa: E40
 _EV_SYN, _EV_KEY, _EV_ABS = 0x00, 0x01, 0x03
 _ABS_X, _ABS_Y = 0x00, 0x01
 _BTN_LEFT = 0x110
-# linux/uinput.h (container kernel headers, 2026-12-08, cited values):
+# linux/uinput.h (container kernel headers, cited values):
 # UI_SET_ABSBIT = _IOW('U', 103, int); UI_ABS_SETUP = _IOW('U', 4,
 # struct uinput_abs_setup=28B) — the struct is code + 2 implicit pad +
 # input_absinfo{value, minimum, maximum, fuzz, flat, resolution} (6 int32,
-# NOT the 7-field non-UAPI spelling). Getting these from memory produced
-# SWBIT+LEDBIT numbers instead (EINVAL on the guest; the headers settle it).
+# NOT the 7-field non-UAPI spelling).
 UI_SET_ABSBIT = 0x40045567
 UI_ABS_SETUP = 0x401c5504
 

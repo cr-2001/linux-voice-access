@@ -1,18 +1,8 @@
 #!/usr/bin/env python
-"""tests/test_identity.py — VS-36 identity, headless proof.
+"""Window identity: caches, short_name matching, kwinscript, the dbus wire.
 
-Sections: (1) identity cache units (process/get/keep-last), (2) short_name,
-(3) match exact-then-short, (4) the paste route resolving a wayland-style
-identity, (5) the JS asset vs the Python contract (drift = the real bug),
-(6) kwinscript ensure_loaded/uninstall against a fake runner —
-including the v3 gate that NO subprocess anywhere names reconfigure or
-/Compositor — (6b) refresh_push's generated script + the Probe cache,
-(7) the transport end to end under dbus-run-session: a real dbus-fast peer
-serves Set(s) and Probe(s), the client issues EXACTLY the calls main.js's
-callDBus literals and refresh_script_source describe, keep-last holds over
-the wire, and the Probe(uuid\tid) receipt lands in probe_result(). Plain
-script (house style): .venv/bin/python tests/test_identity.py, exit 0 +
-footer on pass.
+Run: python tests/test_identity.py (fake runners; transport under
+dbus-run-session).
 """
 from __future__ import annotations
 
@@ -41,7 +31,7 @@ from _support import check, summary  # noqa: E402
 
 # --- 1. cache: process + get, keep-last -------------------------------------
 
-def t_cache():
+def test_cache():
     identity.clear()
     check("empty cache -> get None", identity.get() is None)
     identity.process("Konsole")
@@ -58,7 +48,7 @@ def t_cache():
     check("non-string pushes ignored", identity.get() == "org.kde.konsole")
     identity.clear()
     check("clear() empties", identity.get() is None)
-    # The caption cache (VS-43) follows the same rules, on its own counter.
+    # The caption cache follows the same rules, on its own counter.
     arrivals = identity.title_arrivals()
     identity.title_process("Probe Item - Wikipedia — Mozilla Firefox")
     check("title(): the pushed caption, lower-cased",
@@ -73,17 +63,16 @@ def t_cache():
     identity.clear()
     check("clear() drops the caption too (a restarted KWin pushed nothing)",
           identity.title() is None)
-    # The client-geometry cache (VS-8) follows the same rules, and a
-    # malformed push must be dropped rather than guessed: a wrong geometry
-    # moves every hint chip off the element it labels.
+    # The client-geometry cache follows the same rules, and a malformed
+    # push must be dropped rather than guessed: a wrong geometry moves
+    # every hint chip off the element it labels.
     check("empty geometry cache -> geom() None", identity.geom() is None)
     identity.geom_process("100,200,640,480")
     check("geom(): the pushed (x, y, w, h)", identity.geom() ==
           (100, 200, 640, 480))
-    # The regression this whole cache exists for (owner host 2026-12-09):
-    # KWin scripting sends QRectF values snapped to the device-pixel grid,
-    # so a 125%-scaled output legitimately sends fractional fields — an
-    # int() parser dropped EVERY push there and chips lost their position.
+    # KWin scripting sends QRect values snapped to the device-pixel grid,
+    # so a 125%-scaled output legitimately sends fractional fields; the
+    # cache accepts them.
     identity.geom_process("508.75,10,2002.5,1627.5")
     check("geom(): fractional-scale fields parse (KWin QRectF)",
           identity.geom() == (508.75, 10.0, 2002.5, 1627.5))
@@ -101,7 +90,7 @@ def t_cache():
 
 # --- 2. short_name -----------------------------------------------------------
 
-def t_short_name():
+def test_short_name():
     check("org.kde.konsole -> konsole",
           identity.short_name("org.kde.konsole") == "konsole")
     check("org.mozilla.firefox -> firefox",
@@ -119,7 +108,7 @@ def t_short_name():
 
 # --- 3. match: exact, then short, then None ----------------------------------
 
-def t_match():
+def test_match():
     table = {"konsole": "ctrl+shift+v", "firefox": "ctrl+v"}
     check("exact lower hit with matched key",
           identity.match(table, "konsole") == ("ctrl+shift+v", "konsole"))
@@ -139,10 +128,9 @@ def t_match():
 
 # --- 4. the paste route resolves a wayland-style identity --------------------
 
-def t_paste_resolution():
-    # The acceptance identity: cache monkeypatched to the wayland app_id, the
-    # Konsole-specific paste chord must resolve through the short name —
-    # focused_window_class() feeds chord_for_app exactly like paste_text does.
+def test_paste_resolution():
+    # Fake identity: the cache holds the wayland app_id; the Konsole
+    # paste chord must resolve through the short name.
     identity.process("org.kde.konsole")
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
@@ -156,7 +144,6 @@ def t_paste_resolution():
     custom = {"konsole": "shift+insert", "kitty": "ctrl+shift+v"}
     check("custom table: wayland id finds the short key",
           text.chord_for_app(app, "ctrl+v", custom) == "shift+insert")
-    # and the honest degraded route: no identity at all -> None + ONE note
     identity.clear()
     text._focused_warned = False
     err = io.StringIO()
@@ -189,8 +176,8 @@ def js_calls() -> list[tuple[str, str, str, str]]:
 
 def js_literals() -> tuple[str, str, str, str]:
     """The identity push's literals — the call whose member is METHOD. The
-    title push (VS-43) rides the same service with a different member and is
-    pinned separately below, so the peer round-trip keeps testing exactly one
+    title push rides the same service with a different member and is
+    pinned separately below, so the peer round-trip tests exactly one
     call."""
     for svc, path, iface, member in js_calls():
         if member == identity.METHOD:
@@ -198,7 +185,7 @@ def js_literals() -> tuple[str, str, str, str]:
     raise AssertionError(f"main.js never calls {identity.METHOD}")
 
 
-def t_asset_contract():
+def test_asset_contract():
     svc, path, iface, member = js_literals()
     check("main.js service literal == identity.BUS_NAME", svc == identity.BUS_NAME)
     check("main.js path literal == identity.OBJECT_PATH",
@@ -216,7 +203,7 @@ def t_asset_contract():
           "workspace.windowActivated.connect(pushIdentity)" in js)
     check("the repo main.js kwinscript loadScripts exists",
           (kwinscript.ASSETS_DIR / "main.js").is_file())
-    # VS-43: the caption push, on the same service under its own member.
+    # The caption push, on the same service under its own member.
     calls = js_calls()
     check("main.js pushes exactly three things: identity, caption, geometry",
           sorted(m for *_x, m in calls) == sorted(
@@ -228,7 +215,7 @@ def t_asset_contract():
           "w.caption || w.title" in js)
     check("the caption rides the activation push, not its own signal",
           "pushTitle(w);" in js)
-    # VS-8: the client-geometry push, same service, its own member.
+    # The client-geometry push, same service, its own member.
     check("the geometry push reads clientGeometry, not the frame geometry",
           "w.clientGeometry" in js and "w.geometry" not in js)
     check("the geometry goes over as x,y,w,h",
@@ -243,11 +230,10 @@ def t_asset_contract():
 
 # --- 6. kwinscript ensure_loaded / uninstall (fake runner) -------------------
 #
-# The v3 conversation (owner ruling 2026-11-27: nothing on disk): ListNames
-# (KWin presence), unloadScript (reply false is normal), loadScript of the
-# REPO main.js -> int id, Script<id> run. No staging, no kwinrc, no
-# kreadconfig6/kwriteconfig6, no reconfigure, no /Compositor — one bad
-# call anywhere fails the whole section.
+# The v3 conversation, nothing on disk: ListNames (KWin presence),
+# unloadScript (a false reply is normal), loadScript of the repo main.js
+# returning an int id, then Script<id> run. No staging, no kwinrc, no
+# kreadconfig6/kwriteconfig6, no reconfigure, no /Compositor.
 
 def fake_finder(name: str):
     return name if name in ("qdbus-qt6",) else None
@@ -278,8 +264,8 @@ class FakeRunner:
         return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
 
     def index(self, needle: str) -> int | None:
-        # substring match; use the dotted member names — plain "loadScript"
-        # is also a substring of "unloadScript"
+        # Substring match: use the dotted member names; plain "loadScript"
+        # is also a substring of "unloadScript".
         return next((i for i, a in enumerate(self.calls)
                      if needle in " ".join(a)), None)
 
@@ -287,18 +273,15 @@ class FakeRunner:
         return [a for a in self.calls if needle in " ".join(a)]
 
 
-RUNNERS: list[FakeRunner] = []  # every fake ever built, for the sweep
+RUNNERS: list[FakeRunner] = []  # every built fake, for the forbidden sweep
 
 
 def check_no_forbidden_calls() -> None:
-    """The whole point of v3: no subprocess in ANY conversation may name
-    reconfigure or /Compositor (the poke is host-proven to flash the
-    screen and rewrite the Alt+Tab focus chain — upstream bug, chain
-    pinned in docs/research/kwin-finegrained-load.md §7: slotReconfigure
-    -> applyWindowRules -> setOnActivities calling updateActivities
-    unguarded -> focusChain MakeFirst per window, window.cpp:3214/3251),
-    nor kwriteconfig/kreadconfig (owner ruling 2026-11-27: nothing
-    persists on disk, the kde-cli-tools dependency is retired)."""
+    """The point of v3: no subprocess in ANY conversation may name
+    reconfigure or /Compositor — the poke flashes the screen and rewrites
+    the Alt+Tab focus chain (upstream bug; the chain is documented in
+    docs/research/kwin-finegrained-load.md) — nor kwriteconfig/
+    kreadconfig: nothing may persist on disk."""
     forbidden = ("reconfigure", "/Compositor", "kwriteconfig", "kreadconfig")
     bad = [a for r in RUNNERS for a in r.calls
            if any(f in " ".join(a) for f in forbidden)]
@@ -309,12 +292,11 @@ def check_no_forbidden_calls() -> None:
         print(f"      offending: {' '.join(a)}")
 
 
-def t_kwinscript():
-    repo_js = str(ASSETS / "main.js")  # == kwinscript.ASSETS_DIR / "main.js"
+def test_kwinscript():
+    repo_js = str(ASSETS / "main.js")
     check("kwinscript loads the repo asset dir this test reads",
           str(kwinscript.ASSETS_DIR) == str(ASSETS))
 
-    # the full fresh-load conversation, in order
     r = FakeRunner()
     st = kwinscript.ensure_loaded(finder=fake_finder, runner=r)
     check("fresh load -> loaded", st == "loaded")
@@ -374,7 +356,7 @@ def t_kwinscript():
 
 # --- 6b. refresh_push's one-shot script: contract literals + payload shape ---
 
-def t_refresh():
+def test_refresh():
     src = kwinscript.refresh_script_source(True)
     for lit in (identity.BUS_NAME, identity.OBJECT_PATH, identity.INTERFACE,
                 identity.METHOD, identity.TITLE_METHOD):
@@ -423,9 +405,9 @@ class PushingRunner(FakeRunner):
         return out
 
 
-def t_refresh_title():
-    """refresh_title: the hub's one way to re-read a caption KWin never pushed
-    (VS-43 — a page load renames the window, KWin pushes on activation only)."""
+def test_refresh_title():
+    """refresh_title: the hub's one way to re-read a caption KWin never
+    pushed; KWin pushes on activation only."""
     identity.clear()
     runner = PushingRunner()
     got = kwinscript.refresh_title(finder=fake_finder, runner=runner)
@@ -500,7 +482,7 @@ async def call_probe():
 
 
 async def call_set_title():
-    """Issue EXACTLY the caption call main.js makes (VS-43): member TITLE_METHOD
+    """Issue exactly the caption call main.js makes: member TITLE_METHOD
     on the same service, one string argument (signature s)."""
     from dbus_fast import BusType, Message, MessageType
     from dbus_fast.aio import MessageBus
@@ -579,7 +561,7 @@ sys.exit(main())
 '''
 
 
-def t_transport():
+def test_transport():
     dbus_run_session = shutil.which("dbus-run-session")
     if not dbus_run_session:
         check("dbus-run-session available (/usr/bin/dbus-run-session)", False)
@@ -607,9 +589,9 @@ def t_transport():
     peer.unlink(missing_ok=True)
 
 
-for test in (t_cache, t_short_name, t_match, t_paste_resolution,
-             t_asset_contract, t_refresh_title, t_kwinscript, t_refresh,
-             t_transport):
+for test in (test_cache, test_short_name, test_match, test_paste_resolution,
+             test_asset_contract, test_refresh_title, test_kwinscript, test_refresh,
+             test_transport):
     print(f"--- {test.__name__}")
     test()
 

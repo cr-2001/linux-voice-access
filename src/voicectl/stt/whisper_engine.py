@@ -2,7 +2,7 @@
 
 Importing this module imports the faster_whisper stack (ctranslate2 natives,
 hundreds of MB) — the registry imports it only when the whisper engine is
-selected, never for availability probing (VS-9: EngineSpec.missing_reason
+selected, never for availability probing (EngineSpec.missing_reason
 probes the chain in a throwaway interpreter instead)."""
 from __future__ import annotations
 
@@ -20,9 +20,9 @@ from faster_whisper import WhisperModel  # noqa: E402  after HF_HOME: the cache
 
 class Whisper(Engine):
     """faster-whisper large-v3-turbo int8, CPU only (GPU is Strata's). No prompt:
-    the glossary `initial_prompt` lane was retired by decision-5 — corpus-level WER
-    tied parakeet at 32x the cost, and the prompt can echo back as fake dictation
-    (tests/bench/results/page-down-tuning-2026-11-23.md; openai/whisper#1150)."""
+    the glossary `initial_prompt` lane is off — corpus-level WER tied
+    parakeet at 32x the cost, and the prompt can echo back as fake dictation
+    (openai/whisper#1150)."""
     name = "whisper-turbo-int8"
 
     def load(self) -> None:

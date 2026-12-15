@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# VS-51 control plane for the local KDE test VM.
+# Control plane for the local KDE test VM.
 # One golden qcow2 (golden), per-stack linked clones (guest-x11 / guest-wayland),
 # bare qemu-system driven over a QMP socket, SSH in over SLIRP hostfwd.
 #
@@ -20,7 +20,7 @@ KEYS="$VM_DIR/keys"
 ID="$KEYS/id_vm_ed25519"
 
 BASE_URL="${VM_BASE_URL:-https://dl.fedoraproject.org/pub/fedora/linux/releases/43/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-43-1.6.x86_64.qcow2}"
-# from Fedora-Cloud-43-1.6-x86_64-CHECKSUM (checked in 2026-11-28); VM_BASE_SHA256 overrides
+# from Fedora-Cloud-43-1.6-x86_64-CHECKSUM (checked in); VM_BASE_SHA256 overrides
 BASE_SHA="${VM_BASE_SHA256:-846574c8a97cd2d8dc1f231062d73107cc85cbbbda56335e264a46e3a6c8ab2f}"
 BASE="$VM_DIR/Fedora-Cloud-Base-Generic-43-1.6.x86_64.qcow2"
 GOLDEN="$VM_DIR/golden.qcow2"
@@ -28,7 +28,7 @@ GOLDEN="$VM_DIR/golden.qcow2"
 # Co-tenancy caps: the host GPU belongs to the LLM server; keep the guest CPU-pinned modest.
 SMP="${VM_SMP:-4}"
 MEM="${VM_MEM:-6144}"
-# VS-76: display head count. Default 1 keeps every existing boot
+# Display head count. Default 1 keeps every existing boot
 # byte-identical (`-vga virtio`); VM_HEADS=2 boots the two-output
 # screen-move guest through an explicit virtio-vga device. A 2-head device
 # cannot loadvm a snapshot saved from a 1-head boot (virtio-gpu state
@@ -49,7 +49,7 @@ fi
 die() { echo "vm: $*" >&2; exit 1; }
 
 # ssh WITHOUT exec (cmd_ssh exec's, which would end the script at the first
-# call site when used inside another command — found 2026-11-29 in cmd_stack)
+# call site when used inside another command — found in cmd_stack)
 _ssh() {
   local stack="$1"; shift
   ssh -p "$(stack_port "$stack")" -i "$ID" -o StrictHostKeyChecking=accept-new \
@@ -121,7 +121,7 @@ cmd_seed() {
   mkdir -p "$VM_DIR/seed"
   sed "s|__SSH_PUBKEY__|$(cat "$(make_key).pub")|" "$REPO/vm/cloud-init/user-data.tmpl" > "$VM_DIR/seed/user-data"
   cp "$REPO/vm/cloud-init/meta-data" "$VM_DIR/seed/meta-data"
-  # VS-77: the NoCloud volume also carries the in-guest policy script; cloud-init
+  # The NoCloud volume also carries the in-guest policy script; cloud-init
   # mirrors the seed into /var/lib/cloud/seed/, and the build runcmd installs it
   # into /usr/local/lib/voicectl/ and runs it, so golden AND every clone ship it.
   cp "$REPO/vm/provision/apply-policy.sh" "$VM_DIR/seed/"
@@ -197,7 +197,7 @@ cmd_up() {
     case "$HEADS" in 2|3|4) ;; *) die "VM_HEADS must be 1..4 (got $HEADS)";; esac
     [ ${#loadvm[@]} -eq 0 ] || die "VM_HEADS=$HEADS cannot boot from snapshot " \
       "$VM_SNAPSHOT (saved with 1 head): cold-boot it (unset VM_SNAPSHOT)"
-    # Two connected outputs on qemu 10.2 (guest-proven 2026-12-13):
+    # Two connected outputs on qemu 10.2:
     # virtio-gpu secondary heads CANNOT come up connected — each device
     # enables only head 0 of ITS OWN bitmask (dpy_set_ui_info, which
     # -display none/VNC never send), so max_outputs=2 leaves
@@ -238,10 +238,11 @@ cmd_up() {
         -o UserKnownHostsFile="$VM_DIR/known_hosts" \
         -o ConnectTimeout=3 -o BatchMode=yes tester@127.0.0.1 true 2>/dev/null &&
       { echo " up"
-        # First boot of a freshly created clone: (re-)apply the VS-77 policy before
-        # anyone touches the desktop. A VS-77 golden already ships it baked — the
+        # First boot of a freshly created clone: (re-)apply the idle/quiet
+        # policy before
+        # anyone touches the desktop. A baked golden already ships it — the
         # script is idempotent, so the extra pass is a no-op there; a clone made
-        # from a pre-VS-77 golden gets the full policy this way.
+        # from an unbaked golden gets the full policy this way.
         if [ "$fresh" = 1 ]; then
           echo "provisioning $stack (VS-77 idle/quiet policy) ..."
           provision "$stack"
@@ -257,7 +258,7 @@ cmd_ssh() {
     -o UserKnownHostsFile="$VM_DIR/known_hosts" "tester@127.0.0.1" "${@:2}"
 }
 
-# VS-77: pipe the policy script into a running guest. Idempotent — safe on every
+# Pipe the policy script into a running guest. Idempotent — safe on every
 # boot; `vm.sh up` calls it once per freshly created clone, `vm.sh provision`
 # applies it on demand (e.g. after reverting to a snapshot older than the policy).
 provision() {
@@ -276,7 +277,7 @@ cmd_down() {
   # Shutdown order: ssh systemctl poweroff first, ACPI button only as
   # fallback. F43 logind RECEIVES the QMP power button ("Power key pressed
   # short." in the journal) but does not act on it in this headless image
-  # — measured 2026-11-29: down burned the full 90 s budget with the guest
+  # — down burned the full 90 s budget with the guest
   # still query-status "running". systemctl poweroff over the proven ssh
   # channel lands in seconds.
   local stack="${1:-x11}"; valid_stack "$stack"
@@ -356,7 +357,7 @@ cmd_stack() {
   # Wayland = plasma.desktop — the old "plasma.desktop means X11" guess
   # autologs into kwin_wayland. X11 ALSO needs sddm's display server flipped
   # off its wayland default (rootless user-X has no Xwrap path on F43;
-  # without this, X11 autologin never spawns X — proven 2026-11-29).
+  # without this, X11 autologin never spawns X).
   local session=plasmax11.desktop server=x11
   if [ "$target" = wayland ]; then
     session=plasma.desktop

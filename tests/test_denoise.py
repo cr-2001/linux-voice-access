@@ -1,27 +1,7 @@
 #!/usr/bin/env python
-"""tests/test_denoise.py — the production cleanup stage (denoise.py):
-streaming invariants plus the measured promises, on seeded synthetic audio
-only — no fixtures, no models, no debug-captures/ dependency.
+"""DenoiseStage: streaming invariants and measured promises on synthetic audio.
 
-Run:  <venv>/bin/python tests/test_denoise.py   (plain script, no framework,
-the test_gate/test_live convention)
-
-Checks: frame shape (2560 int16 in, 2560 int16 out, per feed and across a
-200-frame stream); the noise floor drops >= 2.5 dB in speechless audio while
-the speech-band SNR is ratio-preserving (within 0.5 dB — the bench promise
-is floor suppression WITHOUT speech loss); AGC pushes -35 dBFS quiet speech
-toward the -14 dBFS target (+6..+14 dB) and leaves -8 dBFS loud speech
-unducked (gain <= +2 dB); the true-peak limiter keeps a 0.95 burst below
--1 dBFS (0.891 linear) even with the AGC gain pumped up first; streaming
-equals a whole-file feed after a 50-frame warmup skip (<= 2 LSB); reset()
-restores a bit-exact fresh-session state; p95 per-frame cost < 25 ms (the
-bench measured 4-6 ms/frame — this bound is CI slack).
-
-Synthetic signals are the test_live convention carried to float: white
-noise, and "pseudo-speech" = 5 sine partials of a 110 Hz fundamental under
-a per-frame random envelope with silent gaps (real speech pauses), all
-scaled to a target RMS in dBFS, then quantized to s16le exactly like the
-recorder delivers them.
+Run: python tests/test_denoise.py (seeded synthetic audio; no fixtures).
 """
 from __future__ import annotations
 
@@ -59,11 +39,10 @@ def white_noise(n_frames: int, rng, level_dbfs: float) -> np.ndarray:
 def pseudo_speech(n_frames: int, rng, rms_dbfs: float,
                   f0: float = 110.0, p_gap: float = 0.25) -> np.ndarray:
     """Sum of 5 partials (1/k amplitude, seeded phases) under a per-frame
-    random envelope (0.6..1.0, connected-speech dynamics) with ~p_gap
-    silent gaps. The gap minima must reach the floor: with a wide envelope
-    range the subwin minima would track the speech's own lows and α=2.0
-    over-subtraction would crush the quiet frames (the known min-stat
-    limit). Bandlimited to <= 550 Hz."""
+    random envelope (0.6..1.0) with ~p_gap silent gaps. The gap minima
+    must reach the floor: with a wide envelope range the min-stat window
+    would track the speech's own lows and over-subtraction would crush
+    the quiet frames. Bandlimited to <= 550 Hz."""
     n = n_frames * FRAME
     t = np.arange(n) / SR
     shape = np.zeros(n)
@@ -104,10 +83,9 @@ def band_db(x_f: np.ndarray, lo: float, hi: float) -> float:
 
 # ------------------------------------------------------------------- checks
 
-def t_frame_shape():
+def test_frame_shape():
     """Every feed returns int16 of the input's length, and a 200-frame
-    stream (noise room, then speech over noise) returns exactly 200*2560
-    samples in total — the recorder/VAD frame contract."""
+    stream returns exactly 200*2560 samples total (recorder/VAD contract)."""
     rng = np.random.default_rng(SEED)
     sig = to_i16(np.concatenate((
         white_noise(60, rng, -38.0),
@@ -125,11 +103,10 @@ def t_frame_shape():
           == 200 * FRAME)
 
 
-def t_noise_floor_and_snr():
-    """The measured promise, synthetic form: in speechless noise the floor
-    drops >= 2.5 dB (bench: +4...+14.5 dB), and over speech + noise the
-    SNR (550 Hz-partial band vs 3-7 kHz noise band) never worsens by more
-    than 0.5 dB — suppression must be ratio-preserving."""
+def test_noise_floor_and_snr():
+    """In speechless noise the floor drops >= 2.5 dB, and over speech +
+    noise the SNR (550 Hz-partial band vs 3-7 kHz noise band) worsens by
+    at most 0.5 dB: suppression must be ratio-preserving."""
     rng = np.random.default_rng(SEED + 1)
     noise_only = white_noise(80, rng, -38.0)
     i16 = to_i16(noise_only)
@@ -154,10 +131,10 @@ def t_noise_floor_and_snr():
           snr_cln >= snr_raw - 0.5)
 
 
-def t_agc_quiet_speech():
+def test_agc_quiet_speech():
     """-35 dBFS speech over a -42 dBFS floor: the AGC ramps toward the
-    -14 dBFS target — settled gain in +6..+14 dB (Gmax clamps at +12),
-    and the actual output rise over the raw signal is +5..+15 dB."""
+    -14 dBFS target; settled gain lands in +6..+14 dB (Gmax clamps at
+    +12) and the output rise over the raw signal is +5..+15 dB."""
     rng = np.random.default_rng(SEED + 2)
     sig = to_i16(pseudo_speech(150, rng, -35.0) + white_noise(150, rng, -42.0))
     stage = DenoiseStage()                     # default target -14 dBFS
@@ -171,15 +148,13 @@ def t_agc_quiet_speech():
           5.0 <= rise <= 15.0)
 
 
-def t_agc_loud_no_duck():
-    """-8 dBFS speech is already above the -14 target: the AGC clamps at
-    0 dB — settled gain <= +2 dB, no ducking (output RMS within 2.5 dB
-    below input). Continuous speech (p_gap=0), 18 frames: inside the 3 s
-    min-stat fill phase the gate holds open, so this isolates the AGC.
-    (The clamp can only be shown without silent gaps: the gate crushes
-    silent frames ~18 dB, the AGC (correctly per its bench contract — the
-    +4...+10 dB p95 lift it measured on real sessions) then targets them
-    and raises the gain during pauses, on loud speech as on quiet.)"""
+def test_agc_loud_no_duck():
+    """-8 dBFS speech is already above the -14 target, so the AGC clamps
+    at 0 dB: settled gain <= +2 dB, output RMS within 2.5 dB of input.
+    Continuous speech (p_gap=0) is required: the gate crushes silent
+    frames and the AGC raises the gain during pauses, which would hide
+    the clamp. 18 frames stay inside the 3 s min-stat fill, so the gate
+    holds open."""
     rng = np.random.default_rng(SEED + 3)
     sig = to_i16(pseudo_speech(18, rng, -8.0, p_gap=0.0)
                  + white_noise(18, rng, -42.0))
@@ -192,10 +167,10 @@ def t_agc_loud_no_duck():
     check(f"loud speech not ducked (delta {rise:+.1f} dB)", rise >= -2.5)
 
 
-def t_limiter_ceiling():
-    """The bench demo flaw: 0 dBFS grazing. Pump the gain up on quiet
-    speech, then feed a 0.95-amplitude burst: no output sample — every
-    frame, even mid-limiter-attack — may reach -1 dBFS (0.891 linear)."""
+def test_limiter_ceiling():
+    """With the gain pumped up on quiet speech, a 0.95-amplitude burst
+    must stay below -1 dBFS (0.891 linear) in every output frame, even
+    mid-limiter-attack."""
     rng = np.random.default_rng(SEED + 4)
     quiet = pseudo_speech(40, rng, -30.0) + white_noise(40, rng, -42.0)
     t = np.arange(20 * FRAME) / SR
@@ -210,10 +185,9 @@ def t_limiter_ceiling():
           peak < 0.891)
 
 
-def t_streaming_equals_whole_file():
-    """Chunking must not change a single LSB after warmup: feeding the
-    stream frame by frame equals one feed() of the whole array (AGC and
-    limiter work on fixed FRAME steps by construction)."""
+def test_streaming_equals_whole_file():
+    """Feeding the stream frame by frame equals one feed() of the whole
+    array to within 2 LSB after warmup."""
     rng = np.random.default_rng(SEED + 5)
     sig = to_i16(np.concatenate((
         white_noise(40, rng, -38.0),
@@ -227,7 +201,7 @@ def t_streaming_equals_whole_file():
           len(whole) == len(streamed) and diff <= 2)
 
 
-def t_reset_clears_floor():
+def test_reset_clears_floor():
     """reset() must erase the floor memory: after a warm 40-frame session,
     resetting and replaying gives output bit-identical to a fresh stage."""
     rng = np.random.default_rng(SEED + 6)
@@ -242,9 +216,9 @@ def t_reset_clears_floor():
           np.array_equal(after_reset, fresh))
 
 
-def t_speed():
-    """p95 per-frame cost over 2000 frames < 25 ms — generous CI slack on
-    the measured 3.9-5.6 ms/frame (bench report §3)."""
+def test_speed():
+    """p95 per-frame cost over 2000 frames < 25 ms; host measures run
+    4-6 ms/frame, so the bound is CI slack."""
     rng = np.random.default_rng(SEED + 7)
     sig = to_i16(np.concatenate((
         white_noise(1000, rng, -38.0),
@@ -263,14 +237,14 @@ def t_speed():
 
 # -------------------------------------------------------------------- runner
 
-for test in (t_frame_shape,
-             t_noise_floor_and_snr,
-             t_agc_quiet_speech,
-             t_agc_loud_no_duck,
-             t_limiter_ceiling,
-             t_streaming_equals_whole_file,
-             t_reset_clears_floor,
-             t_speed):
+for test in (test_frame_shape,
+             test_noise_floor_and_snr,
+             test_agc_quiet_speech,
+             test_agc_loud_no_duck,
+             test_limiter_ceiling,
+             test_streaming_equals_whole_file,
+             test_reset_clears_floor,
+             test_speed):
     print(f"--- {test.__name__}")
     test()
 

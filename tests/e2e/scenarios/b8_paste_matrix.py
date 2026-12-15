@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""b8_paste_matrix.py — VS-62.7 (card B8): the per-app paste chord on a real
+"""The per-app paste chord on a real
 desktop, plus the clipboard-restore invariant under wl-clipboard.
 
 Fixture order (each call is a readiness gate; stated because the order IS the
@@ -10,7 +10,7 @@ state):
      launch (bench/ATSPI-PROBE.md), and the field read below needs that tree
   3. fixture.firefox_page(long-article.html)  — the page with the "Notes
      field" input
-  4. fixture.konsole_tabs(1, "VS-62.7")       — the terminal whose paste
+  4. fixture.konsole_tabs(1, "") — the terminal whose paste
      chord is the built-in override (Ctrl+Shift+V)
   5. focus the Firefox window and gate on it  — the named-activation and the
      paste both act on the FOCUSED app, and ctx.inject blocks, so focus
@@ -86,7 +86,7 @@ def short_ident(app: str) -> str:
     the app_id, 'org.mozilla.firefox'/'org.kde.konsole', documented
     as-is in src/voicectl/identity.py — while the chord-table lookup uses
     the short name (identity.py table fallback). Assertions and chord
-    bookkeeping therefore work on the short name (live 2026-11-29)."""
+    bookkeeping therefore work on the short name"""
     return app.strip().lower().rsplit(".", 1)[-1]
 
 
@@ -133,9 +133,8 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
         kit.enable_a11y(ctx)
         # "#notes" scrolls the entry into the viewport at load: below-fold
         # page nodes carry SHOWING=false and the daemon's visibility gate
-        # prunes them, so an unscrolled page made "focus on Notes field"
-        # match nothing (b8 failure 2026-12-08, both stacks; the old passes
-        # rode the persisted profile's restored scroll position). b13's
+        # prunes them, so on both stacks an unscrolled page makes
+        # "focus on Notes field" match nothing. b13's
         # cells solve the same gate by scrolling (ctrl+End) before focus.
         ctx.fixture.firefox_page(kit.LONG_URL + "#notes")
         ctx.fixture.konsole_tabs(1, "VS-62.7")

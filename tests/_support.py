@@ -1,17 +1,7 @@
-"""tests/_support.py — the harness every unit suite shares (VS-105).
+"""Shared unit-suite harness: check(), summary(), wait_until(), and doubles.
 
-WHAT: the PASS/FAIL `check()` line, the end-of-run `summary()`, the
-`wait_until()` polling helper, and the two recorder/VAD doubles that a third
-of the suites used to copy (VS-97 finding T2).
-
-Run: suites import it plainly (`from _support import check, summary`):
-`python tests/test_x.py` puts tests/ first on sys.path, so no package is
-needed — tests/ stays without an __init__.py and the no-framework rule of
-scripts/run_tests.sh holds.
-
-Import purity: nothing here pulls the engine registry (numpy) at import time,
-so a suite that only needs check() pays nothing extra. `pcm_float` is imported
-inside FakeVad, the one place that turns PCM bytes into segment floats.
+Import with `from _support import check, summary`; nothing here pulls the
+numpy-backed engine registry at import time.
 """
 from __future__ import annotations
 
@@ -58,12 +48,10 @@ def loud(frame: bytes) -> bool:
 
 
 class FakeRec:
-    """Stands in for Recorder.stream(): frame() pops queued frames; while the
-    session is open an empty queue yields b"" (what a silent live mic gives),
-    after stop() it yields None (what a closed pipe gives). `starts`/`stops`
-    count the seam calls, `idle()` says the queue ran dry, and `on_frame`,
-    when given, runs on every frame() so a suite can advance the gate in the
-    middle of a session (tests/test_lockgate.py)."""
+    """Stand-in for Recorder.stream(): frame() pops a queued frame, returns
+    b"" while the session is open and the queue is empty, and None after
+    stop(). starts/stops count the seam calls; on_frame, when set, runs on
+    every frame() so a suite can advance state mid-session."""
 
     def __init__(self, frames=(), on_frame=None) -> None:
         self._q = list(frames)
@@ -91,15 +79,13 @@ class FakeRec:
 
 
 class FakeVad:
-    """Stands in for StreamVad WITHOUT bounds_out — segments still pop, but
-    the daemon cannot slice a context, which is what keeps the gate seam
-    unused in the suites that assert the gate stays out (tests/test_gate.py).
+    """Stand-in for StreamVad WITHOUT bounds_out: segments pop, but the
+    daemon cannot slice a context, which keeps the gate seam unused.
 
     A segment opens on a loud frame and closes once trailing silence reaches
-    end_n samples: sherpa's min_silence rule in five lines. flush() closes an
-    open segment at once. reset/feed/flush/close are counted, and every
-    non-empty frame fed is kept byte-exact in frames_in (which shape did the
-    reader hand over to the VAD?)."""
+    end_n samples (sherpa's min_silence rule); flush() closes an open
+    segment at once. reset/feed/flush/close are counted and every non-empty
+    fed frame is kept byte-exact in frames_in."""
 
     def __init__(self, end_n: int) -> None:
         from voicectl.stt.engines import pcm_float  # numpy; lazy on purpose

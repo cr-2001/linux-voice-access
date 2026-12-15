@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""b21_mode_toast.py — VS-88: the mode-state toast names itself on screen.
+"""The mode-state toast names itself on screen.
 
 The production daemon (no test seams) behind the fake-mic shim, on BOTH
 stacks. The product is the screen itself, so the legs split by what each
@@ -26,7 +26,7 @@ oracle can honestly see:
                     (`grab` op, b15's leg): words legible, size proves a
                     painted scene, no capture tool in the loop.
   7. quiet          the WHOLE daemon log carries no `qml error` and no
-                    QML TypeError — the VS-88 fade bug (a card shown at
+                    QML TypeError — the fade bug (a card shown at
                     opacity 0) compiled clean, so absence is the only
                     screen these legs cannot see; the pilot screenshots
                     (tests/bench/results/vs88-pilot-2026-12-13.md) are its
@@ -152,9 +152,9 @@ def run(ctx) -> int:  # noqa: C901 — linear drill script, by design
                  f"rm -f {LOG} {B21_HOME}/offset {B21_HOME}/offset.done "
                  f"{B21_HOME}/shim.err")
         # The shim script rides the pushed repo (scripts/e2e/); only the
-        # wrapper is planted. The VS-4.4 pilot proved the shape: direct cp
-        # died after the wav header, a #!/bin/sh exec wrapper with a
-        # stderr redirect streams the whole run.
+        # wrapper is planted. A plain cp dies after the wav header; the
+        # #!/bin/sh exec wrapper with a stderr redirect streams the whole
+        # run.
         ctx.g.sh(f"printf '#!/bin/sh\\nexec /usr/bin/python3 "
                  f"/home/tester/voicectl/scripts/e2e/fake_pw_record.py "
                  f'\\"$@\\" 2>>{B21_HOME}/shim.err\\n\' '
@@ -251,9 +251,9 @@ def run(ctx) -> int:  # noqa: C901 — linear drill script, by design
         # 5. failure-card: kill the mic under a live session
         # ------------------------------------------------------------------
         # The lane: a recorder that dies before the first frame — the
-        # shape a dead device takes at startup (the VS-88 pilot killed a
-        # live shim, but the shim exits 0 on SIGTERM like the real
-        # pw-record, and a CLEAN mid-session EOF is not a lane: it is
+        # shape a dead device takes at startup (the shim exits 0 on SIGTERM
+        # like the real pw-record, so a kill is not a lane; a CLEAN
+        # mid-session EOF is not a lane either: it is
         # silence, owned by the dead-input audit at session end). With an
         # empty chunk the shim raises SystemExit before its first byte,
         # the reader names it (`0 audio frames`) and the card follows —

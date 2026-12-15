@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""b18b_close_link.py — VS-79: a confirmed numbered click on a link whose
-name contains 'close' must NAVIGATE, both on a byte-faithful fixture that
-mirrors the Wikipedia 'Close' page (long article, ~30 close-named links,
+"""A confirmed numbered click on a link whose name contains 'close' must
+NAVIGATE, both on a byte-faithful fixture that mirrors the Wikipedia
+'Close' page (long article, ~30 close-named links,
 several below the fold, one above) and on the real page when the guest has
 network.
 
@@ -231,7 +231,7 @@ def run(ctx) -> int:
 
     def named_section() -> int:
         """X11: the hint overlay is refused by the stack gate (b18 pins
-        that refusal), so the VS-79 decision is pinned on the named path
+        that refusal), so the decision is pinned on the named path
         — same walk, same pool, same confirmation lane."""
         warm_named("n-warm")
         named_leg("N1", "click close (2007 film)", CLOSE_A,

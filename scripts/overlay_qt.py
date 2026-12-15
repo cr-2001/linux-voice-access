@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""VS-8 hint overlay helper: numbered chips on a Wayland layer-shell surface.
+"""Hint overlay helper: numbered chips on a Wayland layer-shell surface.
 
-Production version of the VS-8.2 spike (decision-21): the same full-output,
+Production version of the spike: the same full-output,
 transparent, input-invisible overlay window, but fed by JSON lines on stdin
 instead of a demo file, so `voicectl.overlay_helper` can raise and clear chips
 inside a live hint session.
@@ -20,17 +20,17 @@ inside a live hint session.
       (renders every mapped surface to that path; the PNG exists when the
       answer arrives, one file per screen: `-2`, `-3` ... before `.png`)
 
-The `grab` op exists for the evidence path (VS-68): kwin_wayland offers no
+The `grab` op exists for the evidence path: kwin_wayland offers no
 screen-capture protocol to `grim`, and the usual fallback `spectacle -b` is the
 tool that crashes kwin_wayland, so the only safe photograph of the panel is one
 the surface takes of itself.
 
-The `confirm` panel is the VS-68 confirmation surface (decision-23): the
+The `confirm` panel is the confirmation surface: the
 daemon times the armed window, this process only paints the countdown it was
 given, and the panel coexists with the chips — a hint session and an arm can
 be up at the same time.
 
-The `toast` card is the VS-88 mode-state surface: a mode switch, a mic
+The `toast` card is the mode-state surface: a mode switch, a mic
 arm/disarm, the startup card or a microphone failure names itself here. The
 DAEMON owns every hold (`voicectl.toast.ModeToast`), so this process never
 hides a card by itself — it paints the card it was given, and only
@@ -69,14 +69,14 @@ PANEL_FILE = Path(__file__).with_name("overlay_panel.qml")
 #: A chip is a label at a position; anything else in the request is ignored.
 CHIP_KEYS = ("num", "label", "x", "y")
 
-#: The confirmation panel's fields (VS-68): strings plus an int countdown.
+#: The confirmation panel's fields: strings plus an int countdown.
 CONFIRM_KEYS = ("title", "action", "target", "gesture", "cancel")
 CONFIRM_SECONDS = "seconds"
 
 
 
 def _resolve_theme() -> str:
-    """'dark' or 'light' for the confirmation panel (VS-81): the desktop's
+    """'dark' or 'light' for the confirmation panel: the desktop's
     own colour-scheme hint, resolved once, before any QML loads. The panel
     binds its whole Breeze palette to this one word. Qt only grew
     QStyleHints.colorScheme() in 6.8; anything older, any unexpected value
@@ -146,7 +146,7 @@ def _clean_confirm(raw: Any) -> tuple[dict | None, str]:
 
 
 def _clean_toast(raw: Any) -> tuple[dict | None, str]:
-    """Validate the VS-88 toast card: (card, "") or (None, named problem).
+    """Validate the toast card: (card, "") or (None, named problem).
     `null` means "take the card down" and is a valid request, not a problem.
     Like `_clean_confirm`, an error names the field and never the value —
     the payloads are fixed strings by contract, and the discipline stays
@@ -247,7 +247,7 @@ class QtEngine:
     Writes go through setContextProperty, and `main()` registers the empty
     list BEFORE loading the QML: a `model: chips` binding that raises
     "chips is not defined" at instantiation is never re-armed later, which
-    is how the 2026-12-08 owner run answered ok while painting nothing.
+    is how a run can answer ok while painting nothing.
     (A declared root property written via setProperty() after load is also
     dead — the guest probe proved the property updates and the delegates
     never paint.) Each write also bumps the QML `repaintTick` so the whole
@@ -275,7 +275,7 @@ class QtEngine:
         self._paint([])
 
     def confirm(self, panel: dict | None) -> None:
-        """Draw (or, with None, take down) the VS-68 confirmation panel. Same
+        """Draw (or, with None, take down) the confirmation panel. Same
         discipline as the chips: the context property is written, then every
         window's `repaintTick` bumps so a software-GL stack cannot ghost the
         old frame. The countdown is the panel's own field — the daemon owns the
@@ -286,7 +286,7 @@ class QtEngine:
             window.setProperty("repaintTick", self._tick)
 
     def toast(self, card: dict | None) -> None:
-        """Draw (or, with None, take down) the VS-88 mode-state card. Same
+        """Draw (or, with None, take down) the mode-state card. Same
         discipline as `confirm`: the context property is written, then every
         window's `repaintTick` bumps so a software-GL stack cannot ghost the
         old frame. The hold is the daemon's — this process only paints the
@@ -351,7 +351,7 @@ def main() -> int:
         return 2
 
     qml_engine = QQmlApplicationEngine()
-    # The panel's palette (VS-81): one word, read once from the style hints,
+    # The panel's palette: one word, read once from the style hints,
     # registered before the load like `chips` and `confirm` below, and named
     # on stderr so the log says which palette the run painted.
     theme = _resolve_theme()
@@ -359,14 +359,14 @@ def main() -> int:
     qml_engine.rootContext().setContextProperty("theme", theme)
     # Register the (empty) chip list BEFORE any binding can read it: a
     # failed `model: chips` binding is never re-armed by a later
-    # setContextProperty (owner host, 2026-12-08 — ok on the wire, no
+    # setContextProperty (ok on the wire, no
     # chips on screen).
     qml_engine.rootContext().setContextProperty("chips", [])
-    # Same rule for the VS-68 confirmation panel: registered empty before the
+    # Same rule for the confirmation panel: registered empty before the
     # load, so its bindings are live from the first frame and a later
     # setContextProperty only has to deliver data.
     qml_engine.rootContext().setContextProperty("confirm", {})
-    # Same rule again for the VS-88 mode-state toast: registered empty before
+    # Same rule again for the mode-state toast: registered empty before
     # any QML load, and only ever written through QtEngine.toast.
     qml_engine.rootContext().setContextProperty("toast", {})
     # Per-stack surface: layer-shell exists only under a Wayland compositor,
@@ -423,8 +423,8 @@ def main() -> int:
     # prints 2.0) — the logical geometry on the same line is the ruler the
     # chips use. A host whose AT-SPI rects arrive in device pixels while
     # these windows speak logical scales the whole layout by 1/dpr —
-    # invisible at dpr 1 (VM), obvious on a 4K panel (owner host, VS-8,
-    # 2026-12-09). One line per output says which space this overlay
+    # invisible at dpr 1 (VM, obvious on a 4K panel (owner host,
+    #). One line per output says which space this overlay
     # actually paints in.
     for screen in screens:
         g = screen.geometry()
@@ -436,7 +436,7 @@ def main() -> int:
 
     # stdin rides Qt's own event loop: a blocking readline() between requests
     # starves the QSG render thread, and the first `show` then answers ok
-    # while its chips never reach the compositor (guest, 2026-12-08 — only a
+    # while its chips never reach the compositor (only a
     # second show painted). With the notifier + exec(), scene updates flush
     # like in any ordinary Qt app.
     def handle_input() -> None:

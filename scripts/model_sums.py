@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""model_sums.py — the sha256 audit for staged model downloads (VS-52).
+"""The sha256 audit for staged model downloads.
 
 scripts/fetch_models.sh downloads multi-GB model archives to a `.part` file and
 publishes them with an atomic rename. Atomicity alone does not prove the bytes
@@ -12,7 +12,7 @@ Same role for the downloads as grammar/SHA256SUMS has for the command map
 (src/voicectl/grammar.py::_audit_hash): the bytes the daemon loads must be the
 bytes that were reviewed, and a mismatch is a loud stop, never a warning that
 keeps going. An artifact with no line in the pin file is a named, self-declared
-gap (VS-49 doctrine: silence must name itself), not a silent pass.
+gap (silence must name itself), not a silent pass.
 
 Pin keys are the published basenames. A trailing `.part` — the fetcher's staging
 suffix — is stripped before the lookup, so scripts/fetch_models.sh hashes the bytes

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""b13_paste_gate.py — VS-7: the paste gate on a real desktop (both stacks).
+"""The paste gate on a real desktop (both stacks).
 
 [exec] paste_gate = "on" is written into the guest's voicectl.toml (the
-value word since VS-82; the shipped default is "off"), so
+value word since ; the shipped default is "off"), so
 every inject run wires the production FocusGate at the deliver() seam
 (inject_main.py step 7); a run whose streams never log "paste gate: on"
 is not a run of this card and fails on the spot.
 
-Harness fact (measured 2026-12-08): the gate lives INSIDE the inject
+Harness fact: the gate lives INSIDE the inject
 process and registers with the a11y bus only while that process runs —
 and the a11y bus emits focused events on focus CHANGES. A window
 activated before the inject started is invisible to that gate. So every
@@ -19,7 +19,7 @@ Fixture order (readiness-gated; the order IS the state):
   1. fixture.close_all() + seat unlocked (a locked surface falsifies AT-SPI)
   2. kit.enable_a11y(ctx)                        — before firefox starts
   3. guest config: paste_gate="on" + paste_gate_allow=[] (strict cell
-     first); the allow default (konsole, owner ruling 2026-12-08) is
+     first); the allow default (konsole is
      restored before the konsole-default cell
   4. clipboard+PRIMARY seeded with the sentinel (b8 pattern): a refusal must
      leave BOTH byte-identical because nothing fires; an allowed paste must
@@ -31,7 +31,7 @@ Fixture order (readiness-gated; the order IS the state):
      VirtualKeyboard on Wayland) plus the production focus-on command lane
      for page elements — one inject run per cell.
 
-The matrix (EXPECT per the owner rulings of 2026-12-08 + the measured
+The matrix (EXPECT from the recorded decisions + the measured
 bench artifact; the evidence ladder: EditableText interface + EDITABLE
 state decides, role names never do; terminal refuses pre-evidence but
 konsole ships allow-listed):
@@ -39,7 +39,7 @@ konsole ships allow-listed):
   REFUSE cells                            PASTE cells
     konsole-strict   explicit [] + the      kate-editor    editor answers
                      terminal role                           every evidence
-    dolphin-fileview no focus event                         read (VS-83);
+    dolphin-fileview no focus event read ;
     ff-button        push button                             paste lands in
     transmission-    activation emits                        the saved file
                      nothing                                 on disk
@@ -62,8 +62,8 @@ konsole ships allow-listed):
   Cells expected on BOTH stacks unless marked; the per-stack gtk-editable
   split cites probe rows (tests/bench/results/focus-gate-2026-12-08-*.jsonl).
 
-Every leg tolerates BOTH decision-23 flows (VS-83, both stacks measured):
-an activation-driven verdict can lose decision-18's freshness race (the
+Every leg tolerates BOTH flows both stacks measured):
+an activation-driven verdict can lose 's freshness race (the
 KWin identity push lands after the gate's read), and UNKNOWN now ARMS
 instead of refusing. PASTE legs therefore end their phrase file with YES:
 with no arm it is an ordinary 3-char dictation (every app-side reader
@@ -115,22 +115,17 @@ KATE_FILE = "/home/tester/e2e-b13-kate.txt"
 GUEST_CONFIG = "/home/tester/voicectl/voicectl.toml"
 KONSOLE_ID = "org.kde.konsole"
 LONG_URL = kit3.LONG_URL
-# Timing contract (silence hunt corrected 2026-12-08). The first reading —
-# "a gate that registers late inside inject never hears Qt/GTK" — was a
-# lifetime artifact: a two-phrase run exits at ~boot+8 s and dictates at
-# ~+5 s, while the armed focus move lands at ~+9 s, so NO focus change
-# ever happened inside the gate's listening window (proven by a padded
-# run: 86 StateChanged arrived, the four focused ones exactly at the
-# toggle instants, and the paste went through). Every externally-driven
+# Timing contract: an unpadded two-phrase run exits at ~boot+8 s and
+# dictates at ~+5 s, while the armed focus move lands at ~+9 s, so NO
+# focus change happens inside the run at all. Every externally-driven
 # cell therefore pads the phrase file between warm-up and dictation with
 # PAD blank lines (inject_main's documented extra-pause feature): the
 # focus move lands ~8.5-10 s in (FOCUS_DELAY_S is armed BEFORE the
 # kit3.inject ssh setup), the dictation at ~15 s — after the move, inside
 # the run. The focus-on-lane cells (focus-lost, ff-notes) pad too: the
 # daemon's atspi focus is applied inside the run, but the toolkit needs a
-# beat to hand over keyboard focus — ff-notes unpadded flaked once on
-# wayland (run 20261208T051632: route=paste, text in the URL bar, notes
-# field empty), the pad is what focus-lost already relies on.
+# beat to hand over keyboard focus; the pad is what focus-lost already
+# relies on.
 FOCUS_DELAY_S = 8.0
 # the other window must land after the phrase-1 focus-on (Notes field,
 # ~2.5 s in) and before the padded dictation (~15 s in) of focus-lost
@@ -138,15 +133,15 @@ FOCUS_LOST_DELAY_S = 11.0
 WARMUP = "what can I click"
 PAD = ["", "", "", "", ""]  # blank lines = 5 x 2.5 s of extra pacing
 
-# Expected direction per cell under the owner rulings of 2026-12-08. A str
+# Expected direction per cell. A str
 # = same on both stacks; a dict = per-stack, citing the measured rows.
 EXPECT: dict[str, str | dict[str, str]] = {
     "konsole-strict": "refuse",       # explicit allow=[] -> terminal refusal
     "dolphin-fileview": "refuse",     # no focus event on activation
     "ff-button": "refuse",            # push button: no editable evidence
     "transmission-window": "refuse",  # activation emits no event
-    "focus-lost": "refuse",           # ruled cell (A): focus moved away
-    "kate-editor": "paste",           # VS-83: editor answers every read;
+    "focus-lost": "refuse",           # focus moved away
+    "kate-editor": "paste",           # editor answers every read;
                                       # lands via direct paste or arm -> yes
     "dolphin-search": "paste",        # Ctrl+F 'text' + evidence
     "ff-urlbar": "paste",             # 'combo box' + evidence (correction)
@@ -200,7 +195,7 @@ def delayed_focus(ctx, title_rx: str, keys: tuple[str, ...] = (),
     like a real focus move. x11: xdotool (XTEST door). Wayland: kdotool
     activation (the a-suite's lane, braced ids) + the daemon's own uinput
     VirtualKeyboard for chords; clicks use xdotool vs guest_mouse.py.
-    keys/click_at are the FRESHNESS RE-ANCHOR (2026-12-08): a window
+    keys/click_at are the FRESHNESS RE-ANCHOR: a window
     activation emits its focused event BEFORE the activation push lands,
     so an activation-only move reads STALE at the paste. In-app focus
     changes re-emit focus without a push; on x11 (xdotool chords) Kate
@@ -208,13 +203,13 @@ def delayed_focus(ctx, title_rx: str, keys: tuple[str, ...] = (),
     on the wayland chord lane 'F4' does NOT resolve (no keysym in
     voicectl.uinput.KEYCODES: chord_tokens lower-cases the token and only
     'F4' is shipped), so the old wayland F4 re-anchor was a silent no-op
-    (measured 2026-12-12, VS-83 — the b13 kate leg no longer asks for
+    (— the b13 kate leg no longer asks for
     keys). Konsole answers no keyboard chord at all (measured) and needs
     the click. See the paste cells below for which re-anchor each app
     got."""
     stack = getattr(ctx, "stack", "wayland")
     env = ctx.g.env_pre
-    # Activation lanes, measured live 2026-12-08: xdotool's POSIX engine
+    # Activation lanes: xdotool's POSIX engine
     # cannot compile the (?i) regexes, and kdotool search is unavailable
     # on the x11 guest (no kwin scripting object) though its
     # getactivewindow works there — so: x11 = wmctrl title search (GNU
@@ -235,11 +230,11 @@ def delayed_focus(ctx, title_rx: str, keys: tuple[str, ...] = (),
     else:
         # kdotool search cannot take the (?i) prefix: the pattern is shipped
         # to the KWin scripting bridge and "(?i)konsole" kills the script
-        # object mid-call ("No such object path /Scripting/Script1", measured
-        # 2026-12-08) — every activation in the first two wayland b13 runs
-        # silently no-op'd on this. So: enumerate windows (the probes.py
-        # `--name .*` lane), match titles with grep -iE on the stripped
-        # pattern, activate the braced KWin uuid directly.
+        # object mid-call ("No such object path /Scripting/Script1") and
+        # the activation silently no-ops on it. So: enumerate windows
+        # (the probes.py `--name .*` lane), match titles with grep -iE
+        # on the stripped pattern, activate the braced KWin uuid
+        # directly.
         pat = title_rx.replace("(?i)", "")
         act = ('for w in $(kdotool search --name ".*" 2>/dev/null); do '
                'n=$(kdotool getwindowname "$w" 2>/dev/null); '
@@ -287,10 +282,10 @@ class Cell:
             return False
         # the injector's phrase counter skips blank pause lines
         n = sum(1 for p in phrases if p.strip())
-        # VS-83 measured world, both stacks: an activation-driven leg's
-        # verdict can race decision-18's freshness rule (the KWin identity
+        # On both stacks, an activation-driven leg's
+        # verdict can race the freshness rule (the KWin identity
         # push landing after the gate's verdict read), which makes the
-        # paste-time verdict UNKNOWN. Since decision-23 UNKNOWN does not
+        # paste-time verdict UNKNOWN. UNKNOWN does not
         # refuse and does not paste — it ARMS. So every leg handles both:
         # paste legs end their phrase file with YES (it answers the arm;
         # with no arm it is an ordinary 3-char dictation — tolerated),
@@ -335,7 +330,7 @@ class Cell:
                      and e.get("outcome") == "FIRED"
                      and e.get("kind") == "paste"]
             if fired:
-                # decision-23 fires the stored paste BEFORE the router,
+                # The daemon fires the stored paste BEFORE the router,
                 # so the answering YES carries no deliver event of its
                 # own — the arm+FIRED pair plus exactly one 24-char
                 # paste line is the whole evidence the phrase landed.
@@ -495,7 +490,7 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     # focus. The scroll+walk combo raced the phrase pacing on the primary
     # lane (walk hit the pre-scroll viewport -> "nothing clickable"), so
     # the deterministic lane is used: scroll the page bottom in, Tab twice
-    # onto the subscribe button, then dictate (measured 2026-12-08).
+    # onto the subscribe button, then dictate.
     c = cells["ff-button"]
     delayed_focus(ctx, r"(?i)Mozilla Firefox",
                   keys=("ctrl+End", "Tab", "Tab"))
@@ -512,7 +507,7 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     step(c, ok)
     shot(c)
 
-    # 5) Focus lost mid-utterance (owner ruling A cell): the Notes field is
+    # 5) Focus lost mid-utterance: the Notes field is
     # focused by the production lane, ANOTHER window is activated while the
     # run is still pacing, the dictation must not paste anywhere.
     c = cells["focus-lost"]
@@ -528,21 +523,18 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     shot(c)
 
     # ============================ PASTE CELLS =================================
-    # 6) Kate editor (leg rewritten per VS-83's measurements): activation-
-    # only focus move, dictation, then the YES phrase. Kate's editor
-    # ANSWERS every evidence read on both stacks (bench rows below the
-    # leg: role 'text', EDITABLE+FOCUSED, EditableText, GetText/caret/ext
-    # all ok, before and after input), so the only way this leg lands as
-    # UNKNOWN is decision-18's freshness rule racing the activation push
-    # ("focus cache is older than the last window activation push",
-    # captured verbatim 2026-12-12). Which branch runs is that race, not
-    # a defect: direct paste (the common answer) or arm -> YES -> paste
-    # once (decision-23). The old F4+F4 re-anchor is gone: the wayland
-    # chord lane never executed it (uinput has no 'f4' keysym — the
-    # ValueError died in the arm script's /dev/null log), and the leg no
-    # longer needs the anchor. Both branches then prove the SAME thing:
-    # exactly one 24-char paste AND the phrase inside the editor — the
-    # document is saved (Ctrl+S) and read back from disk.
+    # 6) Kate editor: activation-only focus move, dictation, then the YES
+    # phrase. Kate's editor ANSWERS every evidence read on both stacks
+    # (bench rows below the leg: role 'text', EDITABLE+FOCUSED,
+    # EditableText, GetText/caret/ext all ok, before and after input), so
+    # the only way this leg lands as UNKNOWN is the freshness rule racing
+    # the activation push ("focus cache is older than the last window
+    # activation push"). Which branch runs is that race, not a defect:
+    # direct paste (the common answer) or arm -> YES -> paste once. The
+    # wayland chord lane cannot send F4 — uinput has no 'f4' keysym — so
+    # the leg runs without a re-anchor. Both branches then prove the SAME
+    # thing: exactly one 24-char paste AND the phrase inside the editor —
+    # the document is saved (Ctrl+S) and read back from disk.
     c = cells["kate-editor"]
     delayed_focus(ctx, r"(?i)\bkate\b")
     ok = c.run([WARMUP, *PAD, DICT, YES], sentinel)
@@ -566,8 +558,7 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     send_escape(ctx)
 
     # 8) Firefox URL bar (Ctrl+L): 'combo box' carrying the evidence pair —
-    # PASTES under the corrected ladder (the measured correction to
-    # decision-18's role wording).
+    # PASTES under the corrected ladder.
     c = cells["ff-urlbar"]
     delayed_focus(ctx, r"(?i)Mozilla Firefox", keys=("ctrl+l",))
     ok = c.run([WARMUP, *PAD, DICT, YES], sentinel)
@@ -603,7 +594,7 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     # 11) Konsole with the SHIPPED default allow list: the terminal pastes
     # (the focused-object force-allow), then the shell line is cleared.
     # The click inside the terminal body is the re-anchor: konsole emits
-    # no focus event for any keyboard chord (measured 2026-12-08), the
+    # no focus event for any keyboard chord, the
     # click re-emits terminal focus push-free so the force-allow reads a
     # FRESH terminal verdict instead of the activation race's coin flip.
     c = cells["konsole-default"]

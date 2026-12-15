@@ -37,7 +37,7 @@ mkdir -p "$ROOT/models" "$ROOT/cache/hf"
 export HF_HOME="$ROOT/cache/hf" XDG_CACHE_HOME="$ROOT/cache"
 log "root: $ROOT"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # the repo, not offload
-SUMS="$REPO/models/SHA256SUMS"   # the download audit file, VS-52
+SUMS="$REPO/models/SHA256SUMS"   # the download audit file
 SYSPY="$(command -v python3.14 || command -v python3)"   # model_sums.py is stdlib-only
 
 bless() { # bless FILE — record FILE's sha256 in $SUMS under its published name
@@ -83,7 +83,7 @@ unpacked() { # unpack ARCHIVE URL MARKER — tar.bz2|zip idempotent by marker di
 }
 
 M=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
-# KWS asset lives under its own tag since 2026-12-10 (VS-73): upstream moved
+# KWS asset lives under its own tag: upstream moved
 # sherpa-onnx-kws-zipformer-gigaspeech-3.3M-* out of asr-models, which now 404s.
 K=https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models
 log "silero vad v5 -> models/silero_vad.onnx (idempotent)"

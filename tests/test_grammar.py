@@ -1,40 +1,7 @@
 #!/usr/bin/env python
-"""tests/test_grammar.py — command-router core (DESIGN.md pipeline 5),
-headless proof.
+"""Command-router core: normalize, exact match, schema, audit, `in` overrides.
 
-Run:  <venv>/bin/python tests/test_grammar.py   (plain script, no framework,
-matching tests/test_paste.py / tests/test_live.py — a container venv with
-no X and no DISPLAY is enough; grammar.py imports no binaries, no X)
-
-Everything runs against the real production loader. Synthetic maps live
-in tmp dirs; the shipped grammar/commands.toml is validated as-is.
-
-Proven:
-  1. normalize: casefold, punctuation stripped, NBSP/NFKC folded,
-     whitespace collapsed, empty input -> "",
-  2. CommandMap.match: exact-phrase hit through normalization; a longer
-     sentence CONTAINING the phrase does not match — the dictation
-     collision proof — nor does any prefix/suffix or empty utterance,
-  3. `also` aliases (HS-77.5): an alias is a phrase — same exact match,
-     same action, same normalization; a sentence containing an alias still
-     stays dictation; CommandMap.phrases() lists say + aliases in map order
-     for every consumer that arms a matcher,
-  4. strict schema: bad/missing version, unknown top-level key, unknown
-     action, missing target, blank say, bad `in` table, case-colliding
-     `in` keys, a bad `also` list and a duplicate phrase anywhere in the
-     say/alias space all raise ValueError naming the offending entry,
-  5. sha256 audit: a matching SHA256SUMS loads; tampered bytes raise
-     "changed without re-audit" even when the tamper also broke the TOML;
-     commands without an audit file raise with the how-to-create line;
-     a blank or absent map needs no audit file,
-  6. absent file -> empty map whose match is None, no raise (the
-     paste-only day the daemon has today),
-  7. `in` override resolution (text.chord_for_app — the runtime path):
-     per-identity override, case-insensitive both ways, reverse-DNS short
-     name included, unknown/missing class -> the default target,
-  8. the shipped grammar/commands.toml loads clean (85 commands, 114 phrases)
-     and its load log line is path + sha256 + count with no phrase contents
-     (provenance).
+Run: python tests/test_grammar.py (real loader; no X, no binaries needed).
 """
 from __future__ import annotations
 
@@ -52,11 +19,10 @@ from voicectl import text as voicectl_text
 
 
 def resolve(cmd, app_class):
-    """The map `in` override resolution AS THE RUNTIME DOES IT:
-    text.chord_for_app is what executors.run applies to the keystroke, and
-    since the b17 x11 repro (2026-12-11) also what the daemon's loud and
-    ARMED lines print — exact lower-cased identity, then the reverse-DNS
-    short name."""
+    """The map `in` override resolution as the runtime does it:
+    text.chord_for_app is what executors.run applies to the keystroke and
+    what the daemon's loud and ARMED lines print: exact lower-cased
+    identity, then the reverse-DNS short name."""
     return voicectl_text.chord_for_app(app_class, cmd.target, cmd.in_)
 
 REPO = Path(__file__).resolve().parents[1]
@@ -107,7 +73,7 @@ def write_map(tmp: Path, text: str, audit: bool = True) -> Path:
 
 # --- 1. normalize ------------------------------------------------------------
 
-def t_normalize():
+def test_normalize():
     check("case folds", grammar.normalize("Page DOWN") == "page down")
     check("punctuation stripped", grammar.normalize("Page down!") == "page down")
     check("punctuation splits words",
@@ -142,7 +108,7 @@ target = "kwin/Overview"
 """
 
 
-def t_match():
+def test_match():
     d = Path(tempfile.mkdtemp())
     cm = load(write_map(d, MAP))
     check("map loaded", len(cm.commands) == 2)
@@ -155,7 +121,6 @@ def t_match():
           and cm.match("Show Overview").action == "kde")
     check("`in` keys lower-cased at load",
           hit is not None and hit.in_ == {"konsole": "Shift+Next"})
-    # The collision proof: a sentence containing the phrase is dictation.
     check("longer sentence does NOT match",
           cm.match("please page down now") is None)
     check("trailing words do NOT match", cm.match("page down the file") is None)
@@ -165,7 +130,7 @@ def t_match():
     check("punctuation-only utterance -> None", cm.match("!!!") is None)
 
 
-# --- 2b. aliases: `also` phrases (HS-77.5) -----------------------------------
+# --- 2b. aliases: `also` phrases -----------------------------------
 
 ALIAS_MAP = """\
 version = 1
@@ -186,7 +151,7 @@ target = "Escape"
 """
 
 
-def t_aliases():
+def test_aliases():
     """An alias is a phrase, not a hint: exact whole-utterance matching, the
     entry's own action, and the same collision rules as `say`."""
     d = Path(tempfile.mkdtemp())
@@ -209,8 +174,8 @@ def t_aliases():
     check("second entry's alias hits", cm.match("back").target == "Escape")
     check("alias hit resolves the per-app target",
           resolve(cm.match("down"), "konsole") == "Shift+Next")
-    # The exact rule is unchanged: a sentence is never EQUAL to a phrase, so
-    # an alias inside a sentence stays dictation.
+    # A sentence is never equal to a phrase, so an alias inside a sentence
+    # stays dictation.
     check("sentence containing an alias does NOT match",
           cm.match("please write it down now") is None)
     check("alias as a prefix of dictation does NOT match",
@@ -228,7 +193,7 @@ def t_aliases():
 
 # --- 3. strict schema ---------------------------------------------------------
 
-def t_schema():
+def test_schema():
     d = Path(tempfile.mkdtemp())
 
     def bad(name: str, body: str, *needles: str) -> None:
@@ -271,7 +236,7 @@ def t_schema():
         'version = 1\n[[command]]\nsay = "Page Down!"\naction = "keys"\ntarget = "Next"\n'
         '[[command]]\nsay = "page down"\naction = "keys"\ntarget = "Prior"\n',
         "duplicate", "page down", "#1", "#2")
-    # `also` (HS-77.5) is a list of phrases in the SAME match space as say.
+    # `also` is a list of phrases in the same match space as say.
     bad("also not an array rejected",
         'version = 1\n[[command]]\nsay = "x"\nalso = "y"\naction = "keys"\ntarget = "t"\n',
         "also", "array")
@@ -307,7 +272,7 @@ AUDITED = ('version = 1\n[[command]]\nsay = "page down"\naction = "keys"\n'
            'target = "Next"\n')
 
 
-def t_audit():
+def test_audit():
     d = Path(tempfile.mkdtemp())
     path = write_map(d, AUDITED)
     check("audited map loads clean", len(load(path).commands) == 1)
@@ -342,7 +307,7 @@ def t_audit():
 
 # --- 5. absent map --------------------------------------------------------------
 
-def t_absent():
+def test_absent():
     missing = Path(tempfile.mkdtemp()) / "commands.toml"
     cm = load(missing)
     check("absent map -> empty map, no raise", cm.commands == ())
@@ -353,7 +318,7 @@ def t_absent():
 
 # --- 6. `in` override resolution (text.chord_for_app, the runtime path) ------
 
-def t_resolve_target():
+def test_resolve_target():
     d = Path(tempfile.mkdtemp())
     cm = load(write_map(d, MAP))
     cmd = cm.match("page down")
@@ -365,13 +330,10 @@ def t_resolve_target():
           resolve(cmd, "firefox") == "Next")
     check("None class -> default target", resolve(cmd, None) == "Next")
     check("empty class -> default target", resolve(cmd, "") == "Next")
-    # b17 x11 repro (2026-12-11, e2e-runs/b17_close_tab_quit-20261211T193158):
-    # KWin pushes konsole's identity as the desktopFileName 'org.kde.konsole'
-    # on BOTH stacks, and the daemon's old exact-only match printed the
-    # UNRESOLVED default in the ARMED line while executors.run delivered the
-    # OVERRIDE chord. The daemon now resolves with the same chord_for_app —
-    # line and keystroke resolve one way, through identity.match's short
-    # name.
+    # KWin reports konsole's identity as the desktopFileName
+    # 'org.kde.konsole' on both stacks. The ARMED line and the delivered
+    # keystroke resolve one way, through chord_for_app and
+    # identity.match's short name.
     check("reverse-DNS identity finds the konsole override too",
           resolve(cmd, "org.kde.konsole") == "Shift+Next"
           and resolve(cmd, "Org.KDE.Konsole") == "Shift+Next")
@@ -382,7 +344,7 @@ def t_resolve_target():
 
 # --- 7. the shipped sample map ----------------------------------------------------
 
-def t_shipped_map():
+def test_shipped_map():
     buf = io.StringIO()
     with contextlib.redirect_stderr(buf):
         cm = grammar.load_map(SHIPPED_MAP)
@@ -396,18 +358,17 @@ def t_shipped_map():
           all(c.target.strip() for c in cm.commands))
     check("shipped phrases (say + also) unique",
           len(set(cm.phrases())) == len(cm.phrases()) == 114)
-    # The HS-77.5 one-word page aliases are gone (owner ruling 2026-11-25):
-    # "up"/"down" are the arrow entries now, so a rescued word is a cursor
-    # move and the page commands page only when said in full.
+    # "up"/"down" are the arrow entries: a rescued one-word utterance is a
+    # cursor move, and the page commands page only when said in full.
     check("up/down are standalone arrow entries, not page aliases",
           {c.say: c.target for c in cm.commands}.get("up") == "Up"
           and {c.say: c.target for c in cm.commands}.get("down") == "Down")
     check("the page commands carry no one-word aliases",
           not any(c.aliases for c in cm.commands
                   if c.say in ("page up", "page down")))
-    # HS-76.12..15 + the arrows/Enter block: the bare word IS the command;
-    # 'go back'/'go forward' are aliases of the history entries and
-    # 'hit enter'/'press enter' of 'enter', never standalone entries.
+    # The bare word is the command: 'go back'/'go forward' are aliases of
+    # the history entries and 'hit enter'/'press enter' of 'enter', never
+    # standalone entries.
     check("navigation says present",
           {"back", "forward", "escape", "home", "end", "enter", "left",
            "right", "up", "down"} <= {c.say for c in cm.commands})
@@ -420,9 +381,9 @@ def t_shipped_map():
           cm.match("go back") is cm.match("back")
           and cm.match("go forward") is cm.match("forward")
           and cm.match("press enter") is cm.match("enter"))
-    # VS-71: the focused-window toggle is one keys entry; Space reaches the
-    # app's own binding (KWin consumes no shortcut for it), the aliases are
-    # sayings of the SAME entry, and the media key stays untouched.
+    # The focused-window toggle is one keys entry; Space reaches the app's
+    # own binding (KWin consumes no shortcut for it), the aliases are
+    # sayings of the same entry, and the media key stays untouched.
     space = cm.match("space")
     check("space is a keys entry on the Space keysym",
           space is not None and space.action == "keys"
@@ -433,10 +394,10 @@ def t_shipped_map():
     check("the media toggle is still the consumer keysym",
           cm.match("pause").action == "keys"
           and cm.match("play").target == "XF86AudioPlay")
-    # VS-16: the geometry verbs. Native rows name the internal action the
-    # guests' [kwin] section carries (verified 2026-12-10, both stacks);
-    # the arithmetic rows carry the closed placement-target grammar; the
-    # snap-up/snap-down and move-window-to-screen sayings are ALIASES.
+    # Geometry verbs: native rows name the internal action the guests'
+    # [kwin] section carries (both stacks); the
+    # arithmetic rows carry the closed placement-target grammar; the
+    # snap-up/snap-down and move-window-to-screen sayings are aliases.
     check("the snap halves and corners name the quick-tile actions",
           all(cm.match(p).action == "kde"
               and cm.match(p).target == f"kwin/Window Quick Tile {act}"
@@ -470,18 +431,17 @@ def t_shipped_map():
     check("minimize this is an alias of minimize, not an entry",
           cm.match("minimize this") is cm.match("minimize")
           and "minimize this" not in {c.say for c in cm.commands})
-    # VS-76 (2026-12-13): the carved-out screen verbs are back as their own
-    # rows — the guest-verified kwin internal names, both stacks
-    # (kglobalshortcutsrc [kwin], same-day probe).
+    # The carved-out screen verbs are their own rows: guest-verified kwin
+    # internal names, both stacks (kglobalshortcutsrc [kwin], probed
+    #).
     check("the screen moves are kde rows on the guest-verified actions",
           cm.match("window to next screen").target == "kwin/Window to Next Screen"
           and cm.match("window to previous screen").action == "kde"
           and cm.match("window to previous screen").target
           == "kwin/Window to Previous Screen")
-    # VS-15: the first destructive verb, confirmation-gated by declaration.
-    # Resolver pins (guest-measured 2026-12-11: 'Window Close' is the only
-    # close-shaped kwin action, registered on both stacks) and the arming
-    # flag; the alias/shadow proof lives below.
+    # The first destructive verb, confirmation-gated by declaration.
+    # 'Window Close' is the only close-shaped kwin action, registered on
+    # both stacks (guest-).
     close = cm.match("close window")
     check("close window is the kde row on the guest-verified close action",
           close is not None and close.action == "kde"
@@ -498,12 +458,9 @@ def t_shipped_map():
     check("normalization variants all reach the close row",
           all(cm.match(v) is close for v in
               ("Close the Window!", "CLOSE  WINDOW", "close-window")))
-    # No existing phrase or alias shadows the flagged rows: every other
-    # entry's own phrases still resolve to themselves, and no other phrase
-    # resolves to the destructive row (load_map already refuses a shared
-    # phrase; this pins that no OTHER phrase in the map — the whole 105,
-    # existing and new alike — normalizes into a flagged row's phrases, and
-    # that none of those phrases is a click-verb prefix either).
+    # No other phrase in the map normalizes into a flagged row's phrases,
+    # and none of those phrases is a click-verb prefix. load_map refuses a
+    # shared phrase; this pins the wider shadowing.
     quit_row = cm.match("quit")
     tab = cm.match("close tab")
     for row, label in ((close, "close window"), (quit_row, "quit"),
@@ -517,13 +474,12 @@ def t_shipped_map():
     check("switch window and minimize keep their own rows",
           cm.match("switch window").target == "Alt+Tab"
           and cm.match("minimize this") is cm.match("minimize"))
-    # VS-3.21: the HS-76.22 pair, unblocked after field stability. Resolver
-    # pins on the guest-measured bindings (2026-12-11, BOTH stacks): firefox
-    # 161.0 closes the active tab on Ctrl+W and ignores Ctrl+Shift+W; konsole
-    # 26.04.3 closes it on Ctrl+Shift+W and IGNORES Ctrl+W (bash erase-word
-    # eats it at the prompt); 'Window Close' is the only close-shaped kwin
-    # action, and konsole binds no Ctrl+q at all — measured a silent no-op —
-    # so quit rides the same guest-proven kde path as `close window`.
+    # Per-app tab-close chords, guest-measured on both stacks
+    #: firefox 161.0 closes the active tab on Ctrl+W and
+    # ignores Ctrl+Shift+W; konsole 26.04.3 closes it on Ctrl+Shift+W and
+    # ignores Ctrl+W (bash erase-word eats it at the prompt). konsole
+    # binds no Ctrl+q (measured silent no-op), so quit rides the same kde
+    # path as `close window`.
     check("close tab is the keys row on the browser chord with the konsole override",
           tab is not None and tab.action == "keys"
           and tab.target == "Ctrl+w"
@@ -565,8 +521,8 @@ def t_shipped_map():
                            "right", "reload", "refresh")))
 
 
-for test in (t_normalize, t_match, t_aliases, t_schema, t_audit, t_absent,
-             t_resolve_target, t_shipped_map):
+for test in (test_normalize, test_match, test_aliases, test_schema, test_audit, test_absent,
+             test_resolve_target, test_shipped_map):
     print(f"--- {test.__name__}")
     test()
 

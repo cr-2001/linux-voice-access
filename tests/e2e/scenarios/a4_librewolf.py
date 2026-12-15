@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""a4_librewolf.py — VS-62.4: LibreWolf AT-SPI bus membership (card A4).
+"""LibreWolf AT-SPI bus membership.
 
-This scenario is the REPRO HARNESS for VS-39 (Chromium-family app not on
-the a11y bus): it installs LibreWolf (flatpak, --user), launches it twice —
+This scenario is the REPRO HARNESS for a Chromium-family app staying off
+the a11y bus: it installs LibreWolf (flatpak, --user), launches it twice —
 plain and with every accessibility env var forced on INSIDE the sandbox —
 and records, per attempt, whether the app's node is PRESENT or ABSENT in
 the a11y bus inventory while its window is provably alive. PASS = the
 pipeline completed (deps + launch + dump + inventory); the membership
-outcome is a FINDING in result.json for VS-39. Setting E2E_REQUIRE_BUS=1
+outcome is a FINDING in result.json for Setting E2E_REQUIRE_BUS=1
 (or passing --require-bus, which run_scenario does not forward — use the
 env var) flips membership in the forced attempt to a hard assert: that is
 the post-config-fix regression gate from the card.
@@ -45,7 +45,7 @@ and every install command + outcome lands in <art>/deps.log. Integration:
 take a guest snapshot right after this scenario's first PASS (suggested
 name e2e-a4-deps) so reverts keep the flatpak layer.
 
-result.json: deps outcomes, both attempt records, the VS-39 membership
+result.json: deps outcomes, both attempt records, the membership
 finding, cleanup evidence. Exit 0 = pipeline completed (membership is a
 FINDING unless E2E_REQUIRE_BUS).
 """
@@ -65,7 +65,7 @@ else:
 
 APP_ID = "io.gitlab.librewolf-community"  # the ONLY id on Flathub —
 # org.librewolf.LibreWolf returns Not Found from the Flathub API and
-# "Nothing matches" from flatpak (live 2026-11-29); the binary/window is
+# "Nothing matches" from flatpak; the binary/window is
 # still librewolf either way
 FLATHUB_URL = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 GUEST_TMP = "/home/tester/e2e-a4"  # absolute: the probe shell needs it
@@ -74,7 +74,7 @@ PROC_PATTERN = "libre[wW]olf"      # bracket trick: never match our own pgrep
 LIBRE_RE = re.compile(r"(?i)libre ?wolf")
 
 #: the accessibility env override attempted in the second launch (the
-#: "config fix" candidates for the VS-39 Chromium-family gate)
+#: "config fix" candidates for the Chromium-family gate)
 A11Y_ENV = {
     "GTK_MODULES": "gail:atk-bridge",
     "NO_AT_BRIDGE": "0",
@@ -180,7 +180,7 @@ def _cleanup(ctx, result: dict, tag: str) -> None:
 
 def _membership(ctx, result: dict, base: dict | None,
                 forced: dict | None) -> str:
-    """Turn the two attempt records into the VS-39 finding (and, when
+    """Turn the two attempt records into the finding (and, when
     E2E_REQUIRE_BUS is set, the hard assert on the forced attempt)."""
     pres_b = bool(base and base.get("bus_presence"))
     pres_f = bool(forced and forced.get("bus_presence"))

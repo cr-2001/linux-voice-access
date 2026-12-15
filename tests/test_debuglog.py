@@ -1,45 +1,8 @@
 #!/usr/bin/env python
-"""tests/test_debuglog.py — the debug capture writer, headless proof.
+"""The debug capture writer: files, rotation, event contract, run log.
 
-Run:  <venv>/bin/python tests/test_debuglog.py   (plain script, no framework,
-matching the test_live / bench style)
-
-The container has no microphone, no pw-record, no X and no network. Every
-input is synthetic s16le 16 kHz PCM (sine bursts built with array + math),
-every capture dir is a tempfile.mkdtemp(), and every assertion is made on the
-bytes that landed on disk.
-
-Proven:
-  1. enabled=False is a total no-op: a full lifecycle of calls leaves no
-     directory behind anywhere (the daemon's default behavior is unchanged),
-  2. enabled=True touches the filesystem only at open_session,
-  3. resolve_root(): <repo>/debug-captures by default, $VOICECTL_DEBUG_DIR
-     override (and ~ expansion), and a DebugLog(root=None) that follows it,
-  4. chunk rotation at the injected boundary: chunk-000 holds exactly the
-     boundary samples, chunk-001 the remainder, both parse with wave, the
-     concatenated payload is byte-identical to what was fed, no empty trailing
-     chunk is ever written, a frame is never split across chunks, and a chunk
-     is patched at rotation (readable before close_session),
-  5. an abandoned chunk (no close_session) keeps placeholder size fields with
-     the raw PCM payload present — the reader's "find 'data', read to EOF"
-     fallback is therefore a real requirement, including a truncated final
-     sample,
-  6. segment_file(): seg-g3.wav, engine input byte-for-byte, correct header,
-  7. events.jsonl: one flushed line per event, ts parses, names/fields inside
-     the contract, sample positions equal to what was fed, cfg snapshot is a
-     copy, unused deliver fields omitted,
-  8. contract enforcement: an unknown event name or field raises ValueError,
-  9. close_session(): state reset, idempotent, calls after close ignored,
-     reopen works, and same-second sessions get the -2/-3 dir suffix,
- 10. write_text(): the VS-24 node dump lands beside events.jsonl and returns
-     its name; with no session open, or disabled, it drops to None exactly
-     like event() — no stray file, no raise — and the "atspi" event's
-     contract is enforced like every other,
- 11. start_run_log(): with debug on, EVERYTHING written to fd 2 — Python
-     prints, raw fd writes, and child-process stderr — is tee'd into
-     run-<stamp>.log in the capture root while the original sink keeps
-     receiving it (VS-8: the overlay helper's ReferenceError was visible
-     only in a terminal nobody could re-open).
+Run: python tests/test_debuglog.py (synthetic PCM, tmp dirs; every
+assertion checks bytes that landed on disk).
 """
 from __future__ import annotations
 
@@ -148,7 +111,7 @@ def new_log(root: Path, chunk_samples: int | None = None) -> DebugLog:
 
 # --- 1. disabled is a total no-op ------------------------------------------
 
-def t_disabled_noop():
+def test_disabled_noop():
     parent = Path(tempfile.mkdtemp())
     root = parent / "captures"
     dlog = DebugLog(root=root, enabled=False)
@@ -173,7 +136,7 @@ def t_disabled_noop():
 
 # --- 2. the directory appears only at open_session -------------------------
 
-def t_dir_only_on_open():
+def test_dir_only_on_open():
     root = Path(tempfile.mkdtemp()) / "captures"
     dlog = new_log(root)
     dlog.frame(sine_bytes(80))
@@ -200,7 +163,7 @@ def t_dir_only_on_open():
 
 # --- 3. resolve_root -------------------------------------------------------
 
-def t_resolve_root():
+def test_resolve_root():
     tmp = Path(tempfile.mkdtemp())
     saved = os.environ.pop("VOICECTL_DEBUG_DIR", None)
     try:
@@ -210,8 +173,8 @@ def t_resolve_root():
               and (r.parent / "src" / "voicectl" / "debuglog.py").is_file())
         check("default root is the sibling of src/, not one level higher",
               (r.parent / "src").is_dir())
-        # resolve_root must create nothing whether or not a real capture
-        # already lives in the default root (the owner's host keeps one)
+        # resolve_root creates nothing even when a real capture already
+        # lives in the default root.
         existed = r.exists()
         resolve_root()
         check("resolve_root creates nothing", r.exists() == existed)
@@ -240,7 +203,7 @@ def t_resolve_root():
 
 # --- 4. chunk rotation -----------------------------------------------------
 
-def t_rotation():
+def test_rotation():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root, chunk_samples=240)
     dlog.open_session("ptt", True, {})
@@ -317,7 +280,7 @@ def t_rotation():
 
 # --- 5. crash simulation: an abandoned chunk --------------------------------
 
-def t_abandoned_chunk():
+def test_abandoned_chunk():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root, chunk_samples=10_000)
     dlog.open_session("ptt", True, {})
@@ -351,7 +314,7 @@ def t_abandoned_chunk():
 
 # --- 6. segment_file -------------------------------------------------------
 
-def t_segment_file():
+def test_segment_file():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root)
     dlog.open_session("ptt", True, {})
@@ -379,7 +342,7 @@ def t_segment_file():
 
 # --- 7. events.jsonl -------------------------------------------------------
 
-def t_events():
+def test_events():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root, chunk_samples=240)
     cfg = {"end_silence_s": 1.5, "engine": "parakeet", "path": Path("/offload")}
@@ -465,7 +428,7 @@ def t_events():
 
 # --- 8. contract enforcement -----------------------------------------------
 
-def t_contract_typos():
+def test_contract_typos():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root)
     dlog.open_session("ptt", True, {})
@@ -485,7 +448,7 @@ def t_contract_typos():
 
 # --- 9. close, reset, reopen, same-second dirs ------------------------------
 
-def t_close_and_reopen():
+def test_close_and_reopen():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root, chunk_samples=1000)
     dlog.open_session("ptt", True, {})
@@ -537,9 +500,9 @@ def t_close_and_reopen():
           wav_info(root / stamps[-1] / "chunk-000.wav")[4] == 32)
 
 
-# --- 9. the atspi event and the extra capture file (VS-24) ---------------------
+# --- 9. the atspi event and the extra capture file ---------------------
 
-def t_atspi_event_and_write_text():
+def test_atspi_event_and_write_text():
     """Named activation records one event line plus one node-dump file per
     command. The file writer behaves exactly like `event()`: sessionless or
     disabled means dropped, never raised, never a stray file."""
@@ -583,7 +546,7 @@ def t_atspi_event_and_write_text():
           orphan_free)
 
 
-def t_run_log():
+def test_run_log():
     """The run log tees fd 2 — this process's prints, raw fd writes, and a
     child process's stderr — into the capture root while the original sink
     keeps receiving every byte. The test parks fd 2 in a scratch file first
@@ -634,9 +597,9 @@ def t_run_log():
     d2.stop_run_log()
 
 
-for t in (t_disabled_noop, t_dir_only_on_open, t_resolve_root, t_rotation,
-          t_abandoned_chunk, t_segment_file, t_events, t_contract_typos,
-          t_atspi_event_and_write_text, t_close_and_reopen, t_run_log):
+for t in (test_disabled_noop, test_dir_only_on_open, test_resolve_root, test_rotation,
+          test_abandoned_chunk, test_segment_file, test_events, test_contract_typos,
+          test_atspi_event_and_write_text, test_close_and_reopen, test_run_log):
     print(f"--- {t.__name__}")
     t()
 

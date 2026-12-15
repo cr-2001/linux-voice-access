@@ -1,11 +1,7 @@
 #!/usr/bin/env python
-"""tests/test_uinput.py — the uinput virtual keyboard (VS-14), headless proof.
+"""The uinput virtual keyboard, headless: the byte stream is proven over a pipe.
 
-Nothing here needs /dev/uinput: the byte stream is proven by handing
-VirtualKeyboard.for_fd() a real pipe fd and decoding every struct
-input_event, and the open-failure paths are proven by patching the open /
-ioctl seams. The vocabulary check runs against the LIVE grammar map, so a
-new chord in commands.toml fails here until its keysym lands in KEYCODES.
+Run: python tests/test_uinput.py (nothing touches /dev/uinput).
 """
 from __future__ import annotations
 
@@ -65,7 +61,7 @@ def pipe_roundtrip(target: str) -> list[tuple[int, int, int]]:
 
 # --- 1. vocabulary against the live map ---------------------------------------
 
-def t_coverage():
+def test_coverage():
     toml = Path(__file__).resolve().parents[1] / "grammar" / "commands.toml"
     with toml.open("rb") as fh:
         cmap = tomllib.load(fh)
@@ -87,7 +83,7 @@ def t_coverage():
 
 # --- 2. exact codes (linux/input-event-codes.h) --------------------------------
 
-def t_codes():
+def test_codes():
     kc = ui.KEYCODES
     for name, code in (("Next", 109), ("Prior", 104), ("Page_Down", 109),
                        ("Page_Up", 104), ("Return", 28), ("Escape", 1),
@@ -115,7 +111,7 @@ def t_codes():
 
 # --- 3. unknown / empty keysyms --------------------------------------------------
 
-def t_key_syms_errors():
+def test_key_syms_errors():
     msg = raises_msg(ValueError, ui.key_syms, "Hyper+Left")
     check("unknown keysym -> ValueError naming the token and KEYCODES",
           msg is not None and "Hyper" in msg and "KEYCODES" in msg)
@@ -130,11 +126,10 @@ def t_key_syms_errors():
 
 # --- 3b. the exact ioctl sequence a real create would send -------------------
 
-def t_ioctl_sequence():
-    """Record the syscalls VirtualKeyboard.__init__ issues and pin them to
-    the header-derived numbers: wrong or legacy ioctl numbers (0xAE01!) look
-    IDENTICAL to a refused setup from the outside — EINVAL — and cost a host
-    debugging round. Fake open hands /dev/null; fake ioctl records only."""
+def test_ioctl_sequence():
+    """Record the syscalls VirtualKeyboard.__init__ issues and pin the ioctl
+    numbers: a wrong number looks identical to a refused setup (EINVAL).
+    Fake open hands /dev/null; fake ioctl records only."""
     fd = os.open(os.devnull, os.O_WRONLY)
     calls: list[tuple[int, object]] = []
     real_open, real_ioctl = os.open, ui.fcntl.ioctl
@@ -172,7 +167,7 @@ def t_ioctl_sequence():
 
 # --- 4. the exact event stream over a pipe fd ------------------------------------
 
-def t_pipe_events():
+def test_pipe_events():
     check("Alt+Left: mods down, key down, SYN, key up, mod up, SYN",
           pipe_roundtrip("Alt+Left")
           == [(1, 56, 1), (1, 105, 1), (0, 0, 0),
@@ -188,7 +183,7 @@ def t_pipe_events():
 
 # --- 5. close paths -----------------------------------------------------------------
 
-def t_close_paths():
+def test_close_paths():
     rfd, wfd = os.pipe()
     with ui.VirtualKeyboard.for_fd(wfd) as kb:  # context manager closes
         kb.send("Space")
@@ -214,7 +209,7 @@ def t_close_paths():
 
 # --- 6. open / setup failures name the installer --------------------------------------
 
-def t_open_errors():
+def test_open_errors():
     real_open = os.open
     real_fcntl = ui.fcntl
     try:
@@ -246,7 +241,7 @@ def t_open_errors():
         ui.fcntl = real_fcntl
 
 
-# --- 7. paste-chord syntax -> send_chord (VS-32) --------------------------------
+# --- 7. paste-chord syntax -> send_chord --------------------------------
 
 def pipe_send_chord(spec: str) -> list[tuple[int, int, int]]:
     """send_chord() through a pipe-backed keyboard: the paste-chord spec,
@@ -266,7 +261,7 @@ def pipe_send_chord(spec: str) -> list[tuple[int, int, int]]:
         os.close(rfd)
 
 
-def t_send_chord():
+def test_send_chord():
     check("chord_tokens maps the named key tokens to KEYCODES spellings",
           ui.chord_tokens("shift+insert") == "shift+Insert"
           and ui.chord_tokens("page_up") == "Page_Up"
@@ -303,7 +298,7 @@ def t_send_chord():
         os.close(rfd)
 
 
-# --- 8. type_text: the char table, the stream, the counts (VS-32) ---------------
+# --- 8. type_text: the char table, the stream, the counts ---------------
 
 def pipe_type(chars: str) -> tuple[tuple[int, int], list[tuple[int, int, int]]]:
     """type_text() through a pipe-backed keyboard: the (typed, skipped)
@@ -323,7 +318,7 @@ def pipe_type(chars: str) -> tuple[tuple[int, int], list[tuple[int, int, int]]]:
         os.close(rfd)
 
 
-def t_type_text():
+def test_type_text():
     ret, ev = pipe_type("A b1\n")
     check("return contract: (typed, skipped) for five covered chars",
           ret == (5, 0))
@@ -362,9 +357,9 @@ def t_type_text():
     os.close(rfd)
 
 
-for test in (t_coverage, t_codes, t_key_syms_errors, t_ioctl_sequence,
-             t_pipe_events, t_close_paths, t_open_errors,
-             t_send_chord, t_type_text):
+for test in (test_coverage, test_codes, test_key_syms_errors, test_ioctl_sequence,
+             test_pipe_events, test_close_paths, test_open_errors,
+             test_send_chord, test_type_text):
     print(f"--- {test.__name__}")
     test()
 

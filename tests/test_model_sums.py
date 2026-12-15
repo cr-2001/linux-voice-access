@@ -1,33 +1,7 @@
 #!/usr/bin/env python
-"""tests/test_model_sums.py — the model-download sha256 audit (VS-52),
-headless proof.
+"""The model-download sha256 audit scripts/model_sums.py, headless.
 
-Run:  <venv>/bin/python tests/test_model_sums.py   (plain script, no framework,
-matching tests/test_grammar.py; deterministic — fake files, fake sums, no
-network, no model is ever downloaded)
-
-scripts/fetch_models.sh downloads to a `.part` file and publishes with a rename,
-so the only thing between a truncated or substituted artifact and the daemon is
-scripts/model_sums.py. Everything below runs against that real module: the library
-functions the fetcher's checks are built from, and the exit codes the fetcher
-branches on.
-
-Proven:
-  1. parse_pin: sha256sum lines parse to {basename: digest}, comments and blank
-     lines are skipped and binary-mode `*` names accepted, while a malformed
-     line raises ValueError naming the line number (a truncated edit pins
-     nothing silently),
-  2. verify: a matching file returns its digest; tampered bytes raise
-     "checksum mismatch" naming the file and both digest prefixes; a file with
-     no pin line raises with an "unpinned" line naming itself; the fetcher's
-     `.part` staging name resolves to the pin line of the published name,
-  3. streaming: a file larger than the 1 MiB chunk digests exactly as hashlib
-     over the whole bytes, so a chunk boundary never drops or repeats data,
-  4. the CLI exit codes scripts/fetch_models.sh branches on: 0 verified, 1
-     mismatch (fatal), 3 unpinned (named gap), 2 broken check (unreadable or
-     malformed pin file, unreadable target) — one line per outcome,
-  5. the shipped models/SHA256SUMS parses clean, pins only staged download
-     basenames with 64-hex digests, and stays out of the loader-managed models.
+Run: python tests/test_model_sums.py (fake files, no network, no downloads).
 """
 from __future__ import annotations
 
@@ -95,7 +69,7 @@ A = "a" * 64
 B = "deadbeef" * 8
 
 
-def t_parse():
+def test_parse():
     check("sha256sum line parses",
           model_sums.parse_pin(f"{A}  silero_vad.onnx\n")
           == {"silero_vad.onnx": A})
@@ -119,7 +93,7 @@ def t_parse():
 
 # --- 2. verify ------------------------------------------------------------------
 
-def t_verify():
+def test_verify():
     d = tmp_dir()
     payload = b"onnx bytes, reviewed\n"
     model = write_model(d, "silero_vad.onnx", payload)
@@ -157,7 +131,7 @@ def t_verify():
 
 # --- 3. streaming over chunk boundaries ----------------------------------------
 
-def t_streaming():
+def test_streaming():
     d = tmp_dir()
     payload = bytes(range(256)) * (model_sums.CHUNK // 256 * 3 + 7) + b"tail"
     check("fixture is larger than one chunk", len(payload) > model_sums.CHUNK)
@@ -172,7 +146,7 @@ def t_streaming():
 
 # --- 4. CLI exit codes ----------------------------------------------------------
 
-def t_cli():
+def test_cli():
     d = tmp_dir()
     sums = d / "SHA256SUMS"
     good = write_model(d, "silero_vad.onnx", b"reviewed\n")
@@ -235,7 +209,7 @@ def t_cli():
 
 # --- 5. the shipped pin file ----------------------------------------------------
 
-def t_shipped_sums():
+def test_shipped_sums():
     text = SHIPPED_SUMS.read_text(encoding="utf-8")
     pins = model_sums.parse_pin(text)
     check("shipped SHA256SUMS parses clean", len(pins) >= 1)
@@ -251,7 +225,7 @@ def t_shipped_sums():
     check("silero_vad.onnx is pinned", "silero_vad.onnx" in pins)
 
 
-for test in (t_parse, t_verify, t_streaming, t_cli, t_shipped_sums):
+for test in (test_parse, test_verify, test_streaming, test_cli, test_shipped_sums):
     print(f"--- {test.__name__}")
     test()
 

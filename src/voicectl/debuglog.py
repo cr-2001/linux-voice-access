@@ -1,40 +1,37 @@
 """debuglog.py — opt-in debug capture writer: mic audio + engine input + events.
 
-Privacy: the default is off, and off is a total no-op (AGENTS.md §Non-negotiables
-3 — transcripts and captured audio are never persisted). With ``enabled=True``
-(the daemon's ``--debug`` flag) the owner has asked for the opposite for that
-run: the bytes the pipeline actually saw are written under one session
-directory so a later analysis pass can line up what the detector fired on with
-what the engine heard. Transcript bytes appear only in ``events.jsonl`` — that
-file is the single place anything the speaker said is ever written, and it is
-written only here. The one other file a session writes (VS-24's
-``atspi-<sid>-<g>.jsonl`` node dump) holds the application's own element names
-and paths, never transcript text.
+Privacy: the default is off, and off is a total no-op — transcripts and
+captured audio are never persisted in a normal run. With ``enabled=True`` (the
+daemon's ``--debug`` flag) the owner has asked for the opposite for that run:
+the bytes the pipeline actually saw are written under one session directory so
+a later analysis pass can line up what the detector fired on with what the
+engine heard. Transcript bytes appear only in ``events.jsonl`` — that file is
+the single place anything the speaker said is ever written, and it is written
+only here. The one other file a session writes (``atspi-<sid>-<g>.jsonl``, the
+node dump) holds the application's own element names and paths, never
+transcript text.
 
 This module only WRITES; nothing is read back — the analyzer that reads these
 files is separate code. The layout below is the contract between the two, and
 it is fixed:
 
     <root>/run-YYYYMMDDTHHMMSS.log        the run's whole stderr — daemon lines AND
-                                          helper children's (VS-8: the overlay's
-                                          QML errors were terminal-only and died
-                                          with the terminal)
+                                          helper children's
     <root>/session-YYYYMMDDTHHMMSS/       (root: $VOICECTL_DEBUG_DIR or debug-captures/)
       chunk-000.wav, chunk-001.wav ...    continuous capture, 16 kHz mono s16le
       seg-g3.wav                          exact samples handed to transcribe()
       events.jsonl                        one JSON object per line, flushed each line
-      atspi-s3-g7.jsonl                   one named-activation command's tree (VS-24):
+      atspi-s3-g7.jsonl                   one named-activation command's tree:
                                           probe --dump-nodes lines, element names only
     <root>/orphan-events.jsonl            same line shape, the press-time events
 
 ``orphan-events.jsonl`` exists because the daemon's press decision happens
 before any session directory does: a press the screen-lock guard refuses has no
-``events.jsonl`` to be written to, and silently dropping it made a wedged daemon
-indistinguishable from an unused one (VS-13, owner field report 2026-11-26). Only
-the press-time events named in ``SESSIONLESS`` are recorded there — any other
-event with no session open is a stale call from a session that has ended, and
-stays dropped as before. The analyzer walks session directories only, so orphans
-are for ``grep``/``jq``.
+``events.jsonl`` to be written to, and silently dropping it made a wedged
+daemon indistinguishable from an unused one. Only the press-time events named
+in ``SESSIONLESS`` are recorded there — any other event with no session open is
+a stale call from a session that has ended, and stays dropped as before. The
+analyzer walks session directories only, so orphans are for ``grep``/``jq``.
 
 Global sample positions are the truth (never seconds, never bytes): chunk N
 covers global samples ``[N*CHUNK_SAMPLES, (N+1)*CHUNK_SAMPLES)``, and every
@@ -76,12 +73,12 @@ DEFAULT_CHUNK_S = 300
 CHUNK_SAMPLES = DEFAULT_CHUNK_S * SAMPLE_RATE
 # Sessionless events land here, in the capture root (see the module contract).
 ORPHAN_EVENTS = "orphan-events.jsonl"
-# ... and only these events may be recorded that way (VS-13): the daemon's press
-# decision, and the screen-lock guard's account of it, happen before any session
-# directory exists. Any other event with no session open is a stale call from a
-# finished session, and dropping it is the documented behavior the HS-76.8
-# capture tests pin — a leftover sid-carrying line must not start appearing
-# beside the sessions it describes.
+# ... and only these events may be recorded that way: the daemon's press
+# decision, and the screen-lock guard's account of it, happen before any
+# session directory exists. Any other event with no session open is a stale
+# call from a finished session, and dropping it is the documented behavior
+# the capture tests pin — a leftover sid-carrying line must not start
+# appearing beside the sessions it describes.
 SESSIONLESS = frozenset({"press", "locked"})
 
 # The events.jsonl contract: event name -> exactly the extra fields it may
@@ -94,88 +91,79 @@ EVENTS: dict[str, tuple[str, ...]] = {
     "segment_emit": ("sid", "g", "start_sample", "end_sample", "pad_applied",
                      "file"),
     "recorder_eof": ("sid", "frames", "zero_frames"),
-    # dead_input (VS-53): the recorder delivered frames but every sample sat
-    # at digital silence — a muted or mis-routed default source, diagnosable
+    # dead_input: the recorder delivered frames but every sample sat at
+    # digital silence — a muted or mis-routed default source, diagnosable
     # after the fact. Counts, duration, peak and the source name only — no
-    # audio, no text, no behavior change.
+    # audio, no text.
     "dead_input": ("sid", "frames", "samples", "peak", "duration_s",
                    "device"),
     "transcribe": ("sid", "g", "ms", "chars", "text"),
     # overview: the probe outcome on dictation routes (focused class + the
     # kwin activeEffects list or the probe failure) — no audio, no transcript
-    # reason: the paste-gate refusal line's named reason (VS-7), present only
+    # reason: the paste-gate refusal line's named reason, present only
     # on route=paste_refused — which object verdict stopped the paste
     "deliver": ("sid", "g", "route", "cmd", "action", "target", "app", "error",
                 "overview", "reason"),
-    # named activation (VS-24, owner ruling 2026-11-28: the window choice and
-    # the name resolution must be checkable from events.jsonl alone, not from
-    # a bench run). app is the focused identity as deliver read it; query is
-    # the normalized argument phrase the resolver received — the debug surface
-    # that already records transcribe.text, so nothing reaches the journal or
-    # stderr that was not there before; verdict is ONE (the route ended with an
-    # answer and fired nothing: a focus, or a listing) | AMBIG | NONE | FIRED |
-    # REFUSED (the destructive-name blocklist or the never-permit catalog) |
-    # ARMED (VS-68: a tier-2 name, shown for confirmation, nothing fired) |
-    # ERROR; nodes is the elements
-    # the resolver could see, walked the nodes the walk touched, ms the walk
-    # time, truncated whether the node cap or the time budget cut it; file is
-    # the per-command node dump (atspi-<sid>-<g>.jsonl) whose lines are the
-    # --dump-nodes line schema (tests/bench/ATSPI-PROBE.md), so the tree
-    # this decision was made from replays in tests/bench/atspi_dump.py;
-    # detail is the outcome in the app's own element names.
-    # VS-25.1 adds the open lane, conditional like the rest (a click that
-    # never entered it writes none): selection_count is the post-selection
-    # readback (null = unreadable), key the pressed key ("Return") or null,
-    # open_note the skip reason or null.
+    # named activation: the window choice and the name resolution must be
+    # checkable from events.jsonl alone. app is the focused identity as
+    # deliver read it; query is the normalized argument phrase the resolver
+    # received (this file already records transcribe.text); verdict is ONE
+    # (the route ended with an answer and fired nothing: a focus, or a
+    # listing) | AMBIG | NONE | FIRED | REFUSED (destructive-name blocklist
+    # or never-permit catalog) | ARMED (a tier-2 name, shown for
+    # confirmation, nothing fired) | ERROR; nodes is the elements the
+    # resolver could see, walked the nodes the walk touched, ms the walk
+    # time, truncated whether the node cap or the time budget cut it; file
+    # is the per-command node dump (atspi-<sid>-<g>.jsonl) whose lines are
+    # the --dump-nodes line schema; detail is the outcome in the app's own
+    # element names. The open lane adds, only when it ran: selection_count
+    # (post-selection readback, null = unreadable), key ("Return" or null),
+    # open_note (skip reason or null).
     "atspi": ("sid", "g", "app", "query", "verdict", "nodes", "walked",
               "ms", "truncated", "file", "detail",
               "selection_count", "key", "open_note"),
-    # confirmation lane (VS-68, decision-23): one line per outcome of the one
-    # live arm — ARMED / FIRED / FAILED / CANCELLED / CLEARED / EXPIRED /
-    # NOT_ARMED — so
-    # an action that never happened (or happened late) is explainable from
-    # events.jsonl alone. Counts and fixed words only: `outcome` is that verb,
-    # `kind` which lane armed it (click | command | paste), `label` the
-    # blocklist word it matched or "paste" (an app word, never the speaker's),
-    # `app` the focused identity, `chars` the paste length, `error` the surface
-    # or revalidation failure. The panel's shown strings are transient and
-    # never reach this file (AGENTS.md #3).
+    # confirmation lane: one line per outcome of the one live arm — ARMED /
+    # FIRED / FAILED / CANCELLED / CLEARED / EXPIRED / NOT_ARMED — so an
+    # action that never happened (or happened late) is explainable from
+    # events.jsonl alone. Counts and fixed words only: `outcome` is that
+    # verb, `kind` which lane armed it (click | command | paste), `label`
+    # the blocklist word it matched or "paste" (an app word, never the
+    # speaker's), `app` the focused identity, `chars` the paste length,
+    # `error` the surface or revalidation failure. The panel's shown
+    # strings are transient and never reach this file.
     "confirm": ("sid", "g", "outcome", "kind", "label", "app", "chars",
                 "error"),
-    # screen-lock guard (VS-13): one line per refusal, so a vanished utterance is
-    # explainable from events.jsonl alone. action: "refuse" (a press that never
-    # opened a session), "abort" (a live session torn down mid-session),
-    # "blocked" (a delivery route stopped before any injection), or "rearm"
-    # (VS-13 auto-resume: the daemon re-opened a refused/aborted voice-
-    # detection session on a confirmed unlock — the success line; a refused
-    # rearm writes none, its press/refuse lines already cover it); reason is
-    # the decision token (lockgate.REASONS) for a refusal, omitted for
-    # "rearm";
-    # route is the caller (press/live/rescue/command/dictation) — "unlock" for
-    # the rearm line; poll is the cached loginctl answer
-    # (true/false, null = unknown); wm_class only where that route consulted the
-    # focused window (the reader's per-frame check reads the cached flag only).
-    # No audio, no transcript.
+    # screen-lock guard: one line per refusal, so a vanished utterance is
+    # explainable from events.jsonl alone. action: "refuse" (a press that
+    # never opened a session), "abort" (a live session torn down
+    # mid-session), "blocked" (a delivery route stopped before any
+    # injection), or "rearm" (the daemon re-opened a refused/aborted
+    # voice-detection session on a confirmed unlock — the success line; a
+    # refused rearm writes none); reason is the decision token
+    # (lockgate.REASONS) for a refusal, omitted for "rearm"; route is the
+    # caller (press/live/rescue/command/dictation) — "unlock" for the rearm
+    # line; poll is the cached loginctl answer (true/false, null = unknown);
+    # wm_class only where that route consulted the focused window. No audio,
+    # no transcript.
     "locked": ("sid", "g", "action", "reason", "route", "poll", "wm_class"),
-    # press-arrival telemetry (VS-13): one line per PTT press that reached the
-    # daemon with the screen-lock guard wired, allowed OR refused — the only
+    # press-arrival telemetry: one line per PTT press that reached the daemon
+    # with the screen-lock guard wired, allowed OR refused — the only
     # proof of whether a press got there at all. There is no session yet at
     # press time, so this is the event that lands in orphan-events.jsonl.
     "press": ("poll", "wm_class", "allowed", "reason"),
     "worker_died": ("sid", "error"),
-    # energy rescue (HS-76.18): positions and the matched MAP PHRASE only —
-    # command text or null, never audio, never user-decoded text
+    # energy rescue: positions and the matched MAP PHRASE only — command
+    # text or null, never audio, never user-decoded text
     "rescue_burst": ("sid", "start_sample", "stop_sample", "held_s",
                      "released_by"),
     # reason: "vad_overlap" (an emitted segment claimed the burst) or
-    # "speech_mode" (toggle-mode dictation, owner ruling 2026-11-24)
+    # "speech_mode" (toggle-mode dictation)
     "rescue_suppress": ("sid", "burst_start", "burst_end", "reason"),
     "rescue_decode": ("sid", "g", "fired", "reason", "phrase"),
-    # one-utterance-one-command guard (HS-76.18 double-fire): a word-length
-    # segment skipped because a rescue already delivered that audio
-    # (reason "delivered"); speech-mode gate skip (owner ruling 2026-11-24):
-    # a transcription-length toggle segment whose GATE branch was skipped
-    # and which was transcribed instead (reason "speech_mode")
+    # one-utterance-one-command guard: a word-length segment skipped because
+    # a rescue already delivered that audio (reason "delivered"); or a
+    # transcription-length toggle segment whose GATE branch was skipped and
+    # which was transcribed instead (reason "speech_mode")
     "segment_skip": ("sid", "g", "reason", "start_sample", "end_sample"),
     "session_close": ("sid", "frames", "segments"),
 }
@@ -258,11 +246,11 @@ class DebugLog:
     than raising: losing one debug line must never take the capture path (or
     the paste worker) down with it. ``event()`` outside an open session is NOT
     ignored for the press-time events in ``SESSIONLESS``: they go to
-    ``<root>/orphan-events.jsonl``, because a press that never started anything
-    is exactly the event the owner needs to see, and dropping it was VS-13's
-    observability hole. Any other event with no session open is a stale call and
-    is dropped. An orphan write that fails (read-only root) is reported once on
-    stderr and never raises: the caller is the key listener thread.
+    ``<root>/orphan-events.jsonl``, because a press that never started
+    anything is exactly the event the owner needs to see. Any other event with
+    no session open is a stale call and is dropped. An orphan write that fails
+    (read-only root) is reported once on stderr and never raises: the caller
+    is the key listener thread.
     """
 
     def __init__(self, root: Path | None = None, enabled: bool = False,
@@ -361,15 +349,15 @@ class DebugLog:
         """Record everything the run prints to stderr into ``run-<stamp>.log``
         in the capture root — terminal output included, not replaced.
 
-        The session files prove what the pipeline heard and decided, but an
-        overlay that painted nothing stayed invisible in them: the helper's
-        ReferenceError went to the terminal and died with the terminal
-        (VS-8 owner run, 2026-12-08). fd 2 is dup2'd onto a pipe whose reader
-        thread copies every chunk to the original fd AND the file, so output
-        lands in the log no matter who writes it: Python prints, native Qt
-        or EGL warnings, and child processes spawned after this call. Call
-        once at startup, before any child is spawned. Returns the path, or
-        None when disabled or already running or the root is unwritable."""
+        The session files prove what the pipeline heard and decided, but a
+        helper that painted nothing stayed invisible in them: its errors went
+        to the terminal and died with the terminal. fd 2 is dup2'd onto a pipe
+        whose reader thread copies every chunk to the original fd AND the
+        file, so output lands in the log no matter who writes it: Python
+        prints, native Qt or EGL warnings, and child processes spawned after
+        this call. Call once at startup, before any child is spawned. Returns
+        the path, or None when disabled or already running or the root is
+        unwritable."""
         if not self.enabled or self._run_log is not None:
             return None
         stamp = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}"
@@ -486,8 +474,8 @@ class DebugLog:
         to put it: disabled, or no session open, which is the same sessionless
         drop ``event()`` does.
 
-        The per-command AT-SPI node dump (VS-24) is its user, so the decision
-        (one event line) and the tree it was made from (the dump) sit in one
+        The per-command AT-SPI node dump uses this, so the decision (one
+        event line) and the tree it was made from (the dump) sit in one
         directory. Never raises: a debug file that cannot be written must not
         cost the owner their command, so an OSError is reported once per run
         on stderr and every later write is skipped quietly."""
@@ -545,14 +533,13 @@ class DebugLog:
         """Persist one line with no session open: <root>/orphan-events.jsonl,
         append + flush per line exactly like events.jsonl.
 
-        The events with no session are the ones that matter most — the
-        screen-lock guard's press-time refusal (VS-13) is decided before
-        ``open_session``, and dropping it made "the guard said no" and "the
-        press never reached the daemon" the same invisible thing (owner's
-        capture debug-captures/session-20261126T011223 stops dead at the
-        abort). Never raises: the caller is the PTT listener thread, and one
-        unwritable debug file must not cost the owner their key — a failed
-        write is reported once on stderr and then stops being attempted."""
+        The events with no session are the ones that matter most: the
+        screen-lock guard's press-time refusal is decided before
+        ``open_session``, and dropping it would make "the guard said no" and
+        "the press never reached the daemon" the same invisible thing. Never
+        raises: the caller is the PTT listener thread, and one unwritable
+        debug file must not cost the owner their key — a failed write is
+        reported once on stderr and then stops being attempted."""
         if self._orphans is False:
             return  # a previous write failed; the warning has been given
         try:

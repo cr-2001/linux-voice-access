@@ -155,7 +155,7 @@ def rescue_fired(gate, wav: Path):
     """The RESCUE lane seam, identical to tests/test_rescue.py: the clip
     framed in silence frames through EnergyRescuer, each candidate decoded
     and matched by the same production gate - the path quiet short words
-    survive on (HS-76.18)."""
+    survive on."""
     import wave
     from voicectl.rescue import FRAME_SAMPLES, EnergyRescuer
     with wave.open(str(wav), "rb") as fh:
@@ -176,7 +176,7 @@ def rescue_fired(gate, wav: Path):
 
 
 def score_manifest(manifest: Path) -> int:
-    """VS-98: score every clip the manifest names, from tracked audio only.
+    """Score every clip the manifest names, from tracked audio only.
     gate rows must fire their phrase on ONE production command-gate decode
     (the live map, live match rule), none rows must stay off, timing rows
     must carry complete onset/offset fields, take rows report the

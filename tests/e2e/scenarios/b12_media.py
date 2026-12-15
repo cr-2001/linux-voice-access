@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""b12_media.py — VS-62.11 (card B12): "play"/"pause" flips mpv through the
-consumer key, and the VS-30 inventory of what a consumer key does when two
-players are registered.
+""""play"/"pause" flips mpv through the consumer key, plus an
+inventory of what a consumer key does when two players are registered.
 
 Fixture order (each call is a readiness gate):
   1. fixture.close_all()
@@ -34,7 +33,7 @@ PlaybackStatus between the two presses. The watcher runs beside the injector
 and records every transition; the ordered sequence in one file IS the
 "Playing then Paused" evidence.
 
-  2. play (with a second player up)     -> VS-30 inventory, NEVER a failure:
+  2. play (with a second player up) -> inventory, NEVER a failure:
      a second mpv (--idle --player-name=e2eb --title='E2E Player Beta')
      registers org.mpris.MediaPlayer2.e2eb — a distinct bus name AND a title
      that does not contain "mpv", so the window probes still tell the two
@@ -42,7 +41,7 @@ and records every transition; the ordered sequence in one file IS the
      the helper inventory records name/Identity/PID/full command line for both
      (the command line is the only thing that tells two mpv instances apart),
      and the watcher for THIS press names which player changed state and which
-     stayed put. That is the observation VS-30 needs; no fix, no assertion.
+     stayed put. That is the observation needs; no fix, no assertion.
 
 Cleanup is a gate, not a hope: the extra player is killed and its bus name is
 required to disappear (the default player is left alone; close_all of the next
@@ -157,7 +156,7 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
 
     def inventory(tag: str) -> dict:
         """The in-guest MPRIS inventory (bus name, Identity, PID, command
-        line) — evidence for VS-30, never an assertion."""
+        line) — evidence for never an assertion."""
         try:
             raw = kit.run_guest_py(ctx, "mpris_inventory.py", (), timeout=90)
         except kit.KitError as e:
@@ -241,21 +240,20 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     # -- fixture -------------------------------------------------------------
     try:
         ctx.fixture.close_all()
-        # The guest image ships no mpv (live 2026-11-29: the mpv_idle gate
-        # just timed out on a missing binary). a4/a5 self-install their
+        # The guest image ships no mpv: the mpv_idle gate times out on a
+        # missing binary. a4/a5 self-install their
         # deps via ensure_dep; b12's one package takes the same
-        # check-then-dnf route inline. (Image layering is VS-65's job.)
+        # check-then-dnf route inline.
         if ctx.g.sh_try("rpm -q mpv-mpris").startswith("ERR"):
             ctx.log("b12/deps: mpv MPRIS plugin missing — installing")
             # Fedora 43 split MPRIS out of mpv 0.40: the core binary has
             # no MPRIS at all (no --mpris option, no MediaPlayer2
-            # strings — live 2026-11-29); the plugin lives in mpv-mpris.
+            # strings); the plugin lives in mpv-mpris.
             ctx.g.sh("sudo dnf -y install mpv mpv-mpris", timeout=900)
         # 120 s sine WAV (stdlib wave): with NO stream mpv sits Stopped
         # forever and the flip steps can never fire — a loaded, paused
-        # track makes press1->Playing press2->Paused observable (live
-        # sequence proof 2026-11-29). Regenerated every run (guest /tmp
-        # is per-boot anyway).
+        # track makes press1->Playing press2->Paused observable.
+        # Regenerated every run (guest /tmp is per-boot anyway).
         ctx.g.sh(
             "python3 -c \"import wave,struct,math; "
             "w=wave.open('/tmp/e2e-tone.wav','wb'); w.setnchannels(1); "
@@ -333,7 +331,7 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
          "live PlaybackStatus poll settles on Paused within 10 s",
          f"PlaybackStatus={final!r} after {waited:.1f} s", ok)
 
-    # -- VS-30 inventory: a second player, then ONE press --------------------
+    # -- inventory: a second player, then ONE press --------------------------
     extra = {"launched": False}
     result["vs30_inventory"]["extra_player"] = extra
     try:

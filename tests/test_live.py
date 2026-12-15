@@ -1,50 +1,8 @@
 #!/usr/bin/env python
-"""tests/test_live.py — HS-76.5 live segment-wise dictation, synthetic proof.
+"""The live dictation chain: state machine, recorder stream, VAD pad math.
 
-Run:  <venv>/bin/python tests/test_live.py   (plain script, no framework,
-matching the bench style — works on a sherpa-less venv too)
-
-The container has no microphone, no pw-record and no X. What is exercised is
-the real production code — the LiveSession state machine
-(reader thread -> StreamVad -> queue -> worker -> paste), Recorder.frame()'s
-stream transport (wav-header drain, growing-temp-file tail, odd-byte carry,
-EOF), and StreamVad._pop()'s pad/index arithmetic — driven by synthetic s16le
-16 kHz PCM (sine bursts for "speech", zeros for silence) and fakes only where
-hardware would be.
-
-Proven:
-  1. a segment pastes WITHOUT a release, right after its end-silence,
-  2. pastes land in speech order, each with the joining trailing space,
-  3. release flushes a mid-utterance tail before returning,
-  4. an empty engine result pastes nothing; a paste failure falls back to the
-     emit sink with count-only logs and never logs transcript bytes,
-  5. teardown kills the stream, discards queued audio, and nothing pastes,
-  6. Recorder frame transport: spawn target is a real temp vc-live-*.wav
-     unlinked by stop(), wav header absorbed, raw stream passed, growing-file
-     tail re-reads as the wav grows, odd byte carried, EOF -> None, file mode
-     refuses frame(),
-  7. StreamVad padding math matches Vad.trim's rule on the raw stream,
-  8. [ptt] live / end_silence_s / vad_threshold parse with the documented
-     defaults and clamp, and a StreamVad built from a threshold carries it
-     into its detector config,
-  9. the Recorder file-mode guards and the Ptt single-press key gates are
-     proven alongside the live stack,
-  10. real-sherpa integration (skips cleanly where sherpa/model/corpus are
-      absent — the host venv until scripts/setup_env.sh is re-run): the real
-      StreamVad pops owner-corpus utterances DURING feed ~end_silence after
-      the last word, covers at least as much leading speech as batch
-      Vad.trim(), flush() returns the mid-utterance tail, and a shared
-      instance keeps popping after reset() reuse,
-  11. daemon startup diagnostics name the interpreter/venv root and every
-      engine's availability with the concrete fix; a recorder that dies
-      before the first frame surfaces one count-only log line.
-  12. the [denoise] seam (HS-76.11): config parses with the documented
-      defaults and clamp; flag OFF the VAD sees the recorder frames
-      byte-identically and no DenoiseStage is constructed; flag ON the VAD
-      receives exactly stage.feed(raw), the gate ring holds the cleaned
-      frames while the debug tee keeps the RAW bytes, and a fresh stage is
-      constructed per session; the gate context is 0.50 s and the armed
-      gate gets the command map's phrases.
+Run: python tests/test_live.py (synthetic PCM; real-sherpa sections
+print SKIP without sherpa or the model).
 """
 from __future__ import annotations
 
@@ -135,7 +93,7 @@ def make_session(frames, texts, end_n: int = 4800, paste=None, gate=None,
 
 # ------------------------------------------------- LiveSession end-to-end
 
-def t_live_pastes_without_release_in_order():
+def test_live_pastes_without_release_in_order():
     sess, p = make_session(
         [burst(0.4, 300), silence(0.35), burst(0.4, 500), silence(0.35)],
         ["one", "two"])
@@ -152,7 +110,7 @@ def t_live_pastes_without_release_in_order():
     check("vad closed on release", p["vad"].closes == 1)
 
 
-def t_release_flushes_mid_utterance_tail():
+def test_release_flushes_mid_utterance_tail():
     sess, p = make_session([burst(0.4, 300)], ["tail"])
     sess.press()
     ok = wait_until(p["rec"].idle)
@@ -166,7 +124,7 @@ def t_release_flushes_mid_utterance_tail():
     check("recorder stopped on release", p["rec"].stopped and p["rec"].stops == 1)
 
 
-def t_order_across_three_utterances():
+def test_order_across_three_utterances():
     frames = [burst(0.3, 300), silence(0.35)] * 3 + [burst(0.3, 700)]
     sess, p = make_session(frames, ["a", "b", "c", "tail"])
     sess.press()
@@ -178,7 +136,7 @@ def t_order_across_three_utterances():
           "".join(p["pastes"]) == "a b c tail ")
 
 
-def t_empty_segment_and_paste_failure():
+def test_empty_segment_and_paste_failure():
     sess, p = make_session([burst(0.4, 300), silence(0.35)], [""])
     sess.press()
     wait_until(p["rec"].idle)
@@ -202,7 +160,7 @@ def t_empty_segment_and_paste_failure():
     check("no transcript bytes in any log line", "secret words" not in lines)
 
 
-def t_kill_teardown_discards_everything():
+def test_kill_teardown_discards_everything():
     gate, entered = threading.Event(), threading.Event()
     sess, p = make_session([burst(0.4, 300), silence(0.35)], ["ghost"],
                            gate=gate, entered=entered)
@@ -217,7 +175,7 @@ def t_kill_teardown_discards_everything():
           gone and p["rec"].stopped and not p["pastes"] and not p["emitted"])
 
 
-def t_press_failure_then_recovery():
+def test_press_failure_then_recovery():
     boom = {"fail": True}
 
     def recorder():
@@ -241,9 +199,9 @@ def t_press_failure_then_recovery():
     sess.release()
     check("...and ends idle", states[-1] == "idle")
 
-    # the host's failure shape: the venv lost sherpa. A ModuleNotFoundError
-    # from the VAD factory must refuse that session (module named in the log),
-    # not die on the pynput listener thread.
+    # A ModuleNotFoundError from the VAD factory (the venv lost sherpa)
+    # must refuse that session, naming the module in the log, not die on
+    # the pynput listener thread.
     def bad_vad():
         raise ModuleNotFoundError("No module named 'sherpa_onnx'")
     states2, logs2 = [], []
@@ -258,10 +216,9 @@ def t_press_failure_then_recovery():
     sess2.release()  # no session open: must not raise, stays idle
     check("release after a VAD-fault press stays idle", states2[-1] == "idle")
 
-    # A recorder whose pipe hits EOF before the first frame (pw-record dying
-    # at startup) must not die silently: the session would look live while
-    # capturing nothing — the owner-facing shape of "speech beginning never
-    # detected". One honest log line, counts only.
+    # A recorder whose pipe hits EOF before the first frame (pw-record
+    # dying at startup) must not die silently: the session would look
+    # live while capturing nothing. One honest log line, counts only.
     dead = FakeRec()
     dead.stopped = True  # frame() -> None immediately: closed pipe
     states3, logs3 = [], []
@@ -302,14 +259,13 @@ def fake_stream_recorder(payload: bytes, frame_n: int) -> Recorder:
     return rec
 
 
-def t_stream_spawn_target():
-    """Stream mode must spawn pw-record onto a REAL temp .wav — the plain
-    file write that file mode has proven on the host since B1. The pipe
-    designs died there (2026-11-23: libsndfile refuses its wav format over a
-    pipe: "this file format does not support pipe write"; and "-" means a
-    different format per pipewire version). The fake Popen records whether the
-    target existed as a regular file at spawn time, and stop() must unlink it
-    — no session wav may outlive the session (release/teardown route there)."""
+def test_stream_spawn_target():
+    """Stream mode spawns pw-record onto a REAL temp .wav: libsndfile
+    refuses its wav format over a pipe ("this file format does not support
+    pipe write"), and "-" means a different format per pipewire version.
+    The fake Popen records whether the target existed as a regular file at
+    spawn time, and stop() must unlink it — no session wav may outlive the
+    session."""
     from pathlib import Path
     import voicectl.capture as cap
     real_popen = cap.subprocess.Popen
@@ -362,7 +318,7 @@ def t_stream_spawn_target():
     check("stop() unlinks the session wav", not target.exists())
 
 
-def t_recorder_frame_transport():
+def test_recorder_frame_transport():
     raw = bytes((i * 7) % 256 for i in range(3000))
     rec = fake_stream_recorder(wavish(raw), 1024)
     got = b"".join(iter(lambda: rec.frame(), None))
@@ -419,7 +375,7 @@ def _grow_writer(fd, payload: bytes, live: dict) -> None:
     live["alive"] = False
 
 
-def t_stream_tail_grows():
+def test_stream_tail_grows():
     """The tail design's core promise, beyond the static-bytes fake: frame()
     must block and re-read a wav that GROWS while the writer is still alive
     (a read-once implementation would silently return a truncated stream),
@@ -505,16 +461,16 @@ class FakeDetector:
         self.queue.pop(0)
 
 
-def t_stream_vad_padding_matches_trim():
+def test_stream_vad_padding_matches_trim():
     sv = object.__new__(StreamVad)  # no sherpa here: the _pop math is the subject
     sv.end_silence_s = 0.8
-    sv.dynamic_end_silence = False  # the hold machine (HS-76.16) stays off here
+    sv.dynamic_end_silence = False  # the hold machine stays off here
     sv._cfg = (0.5, 0.25, 15.0)
     sv._det = FakeDetector()
     sv._built_end = 0.8
     sv._raw, sv._consumed, sv._part = bytearray(), 0, b""
-    sv.preroll_s = 0.0  # HS-76.7: preroll OFF here — the pre-change
-    sv._preroll_n = 0   # slicing must stay byte-identical
+    sv.preroll_s = 0.0  # preroll OFF here — plain PAD_S slicing must
+    sv._preroll_n = 0   # stay byte-identical
     sv._ring_cap = 0
     sv._ring, sv._ring_start, sv._fed = bytearray(), 0, 0
     raw = bytes((i * 11) % 256 for i in range(60000))  # 30 s of deterministic "pcm"
@@ -569,8 +525,7 @@ def t_stream_vad_padding_matches_trim():
 
 def real_stack() -> tuple[bytes, bytes] | None:
     """(u01, u02) s16le bodies when this venv has sherpa_onnx + the silero
-    model + tests/audio/corpus — else None, with the SKIP reason printed (the host
-    .venv is sherpa-less until scripts/setup_env.sh is re-run)."""
+    model + tests/audio/corpus — else None, with the SKIP reason printed."""
     try:
         import sherpa_onnx  # noqa: F401
     except ImportError:
@@ -592,9 +547,9 @@ def real_stack() -> tuple[bytes, bytes] | None:
     return tuple(out)
 
 
-def t_real_sherpa_live_segments():
+def test_real_sherpa_live_segments():
     """The production contract on the real stack: StreamVad(end_silence_s=1.5)
-    fed recorder-shaped 160 ms s16le byte frames of owner speech must
+    fed recorder-shaped 160 ms s16le byte frames of corpus speech must
     (a) pop each utterance DURING feed — no flush, no keypress; speech onset
     detection triggers transcription — (b) cover at least as much leading
     speech as batch Vad.trim() of the same wav (first word not clipped),
@@ -631,7 +586,7 @@ def t_real_sherpa_live_segments():
         return
     # anchors: sherpa's segment ends within PAD_S of each file's last voiced
     # frame, so the pop fires ~end_silence after the file end (both wavs speak
-    # to within 20 ms of their end — verified on this corpus 2026-11-23)
+    # to within 20 ms of their end — verified on this
     u1_end = len(u1) // 2
     u2_end = (len(u1) + len(gap) + len(u2)) // 2
     lo_s, hi_s = (end_sil - 0.6) * sr, (end_sil + 0.6) * sr
@@ -671,12 +626,12 @@ def t_real_sherpa_live_segments():
           len(run(sv, u2 + trail)[0]) == 1)
 
 
-def t_real_sherpa_live_session_pipeline():
-    """The whole daemon live chain in one process: Recorder-shaped byte frames
-    -> reader thread -> REAL StreamVad -> queue -> worker -> paste. A corpus
-    utterance followed by >1.5 s of silence must land as a paste while the
-    session is still OPEN (no release), and the engine must receive one real
-    padded segment — the exact wiring no fake ever executed."""
+def test_real_sherpa_live_session_pipeline():
+    """The whole daemon live chain in one process: Recorder-shaped byte
+    frames -> reader thread -> REAL StreamVad -> queue -> worker -> paste.
+    A corpus utterance followed by >1.5 s of silence must land as a paste
+    while the session is still OPEN (no release), and the engine must
+    receive one real padded segment."""
     stack = real_stack()
     if stack is None:
         return
@@ -704,12 +659,12 @@ def t_real_sherpa_live_session_pipeline():
           pastes == ["alpha "])
 
 
-def t_startup_diagnostics():
-    """The host lesson (2026-11-22): same start command, rebuilt venv
-    underneath, engine stack gone — and nothing in the output said which
-    python was in play. Startup must name the interpreter + venv root and
-    every engine's availability with its fix, before any warm path can fail.
-    Metadata only; no audio, no transcripts."""
+def test_startup_diagnostics():
+    """Startup names the interpreter + venv root and every engine's
+    availability with its fix, before any warm path can fail: a rebuilt
+    venv changes the stack under the same start command, and the output
+    has to say which python is in play. Metadata only; no audio, no
+    transcripts."""
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
         startup_diagnostics()
@@ -761,12 +716,12 @@ def _vad_import_error_is_runtime_error() -> bool:
 
 # ---------------------------------------------------------- [ptt] live config
 
-def t_live_config():
+def test_live_config():
     def cfg(text: str) -> Path:
         f = Path(tempfile.mkstemp(suffix=".toml")[1])
         f.write_text(text)
         return f
-    # VS-103: an explicit-but-missing file now raises (pinned in
+    # An explicit-but-missing config file raises (pinned in
     # test_config_single_source.py); the defaults are proven on a file
     # without the table.
     none = cfg("")
@@ -827,7 +782,7 @@ def t_live_config():
           built == [0.3])
 
 
-# --------------------------------- [denoise] + armed gate seams (HS-76.11)
+# --------------------------------- [denoise] + armed gate seams
 
 def spy_denoise_stage(builds: list[float]):
     """A DenoiseStage subclass that records every construction target. The
@@ -841,12 +796,12 @@ def spy_denoise_stage(builds: list[float]):
     return SpyStage
 
 
-def t_denoise_config():
+def test_denoise_config():
     def cfg(text: str) -> Path:
         f = Path(tempfile.mkstemp(suffix=".toml")[1])
         f.write_text(text)
         return f
-    none = cfg("")  # VS-103: missing table -> defaults; missing explicit
+    none = cfg("")  # missing table -> defaults; missing explicit
                     # file raises (see test_config_single_source.py)
     check("denoise defaults to off, target -14.0",
           denoise_config(none) == (False, -14.0))
@@ -865,7 +820,7 @@ def t_denoise_config():
         check("agc_target_dbfs non-numeric raises", True)
 
 
-def t_denoise_off_frame_path_identical():
+def test_denoise_off_frame_path_identical():
     builds: list[float] = []
     orig = daemon_mod.DenoiseStage
     daemon_mod.DenoiseStage = spy_denoise_stage(builds)
@@ -884,7 +839,7 @@ def t_denoise_off_frame_path_identical():
           ok and p["pastes"] == ["one ", "two "])
 
 
-def t_denoise_on_cleaned_path():
+def test_denoise_on_cleaned_path():
     # quiet 'speech' (below the fake VAD's loud rule) + silence: the AGC's
     # +12 dB attack gain makes the cleaned frames measurably NOT the raw
     # ones, so every equality below has teeth.
@@ -947,7 +902,7 @@ def t_denoise_on_cleaned_path():
     check("the debug tee recorded RAW, not cleaned", teed == b"".join(frames))
 
 
-def t_gate_ctx_and_armed_phrases():
+def test_gate_ctx_and_armed_phrases():
     check("gate context is 0.50 s", LiveSession.GATE_CTX_S == 0.50)
     seen_engine: list[str] = []
     fake_engine = object()
@@ -989,10 +944,10 @@ def t_gate_ctx_and_armed_phrases():
 
 # ------------------------------------- recorder file mode + pynput gate
 
-def t_dead_input_logging():
-    # VS-53: the recorder streams frames but the source delivers only
-    # digital silence — one diagnostic line names it; every other shape
-    # stays silent about it. The wpctl probe is patched for determinism.
+def test_dead_input_logging():
+    # The recorder streams frames but the source delivers only digital
+    # silence: one diagnostic line names it; every other shape stays
+    # silent about it. The wpctl probe is patched for determinism.
     orig = daemon_mod.default_source_name
     daemon_mod.default_source_name = lambda: "USB Microphone Analog Stereo"
     try:
@@ -1037,7 +992,7 @@ def t_dead_input_logging():
         daemon_mod.default_source_name = orig
 
 
-def t_ptt_gates_unchanged():
+def test_ptt_gates_unchanged():
     events: list[str] = []
     t = Ptt(key="pause", on_press=lambda: events.append("press"),
             on_release=lambda: events.append("release"))
@@ -1049,26 +1004,26 @@ def t_ptt_gates_unchanged():
     check("the single-mode gate behaves as before", events == ["press", "release"])
 
 
-for test in (t_live_pastes_without_release_in_order,
-             t_release_flushes_mid_utterance_tail,
-             t_order_across_three_utterances,
-             t_empty_segment_and_paste_failure,
-             t_kill_teardown_discards_everything,
-             t_press_failure_then_recovery,
-             t_stream_spawn_target,
-             t_recorder_frame_transport,
-             t_stream_tail_grows,
-             t_stream_vad_padding_matches_trim,
-             t_real_sherpa_live_segments,
-             t_real_sherpa_live_session_pipeline,
-             t_startup_diagnostics,
-             t_live_config,
-             t_denoise_config,
-             t_denoise_off_frame_path_identical,
-             t_denoise_on_cleaned_path,
-             t_gate_ctx_and_armed_phrases,
-             t_dead_input_logging,
-             t_ptt_gates_unchanged):
+for test in (test_live_pastes_without_release_in_order,
+             test_release_flushes_mid_utterance_tail,
+             test_order_across_three_utterances,
+             test_empty_segment_and_paste_failure,
+             test_kill_teardown_discards_everything,
+             test_press_failure_then_recovery,
+             test_stream_spawn_target,
+             test_recorder_frame_transport,
+             test_stream_tail_grows,
+             test_stream_vad_padding_matches_trim,
+             test_real_sherpa_live_segments,
+             test_real_sherpa_live_session_pipeline,
+             test_startup_diagnostics,
+             test_live_config,
+             test_denoise_config,
+             test_denoise_off_frame_path_identical,
+             test_denoise_on_cleaned_path,
+             test_gate_ctx_and_armed_phrases,
+             test_dead_input_logging,
+             test_ptt_gates_unchanged):
     print(f"--- {test.__name__}")
     test()
 

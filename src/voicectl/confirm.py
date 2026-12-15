@@ -1,4 +1,4 @@
-"""confirm.py — VS-68: the destructive-action confirmation lane (decision-23).
+"""confirm.py — the destructive-action confirmation lane.
 
 One utterance of a tier-2 action does NOT fire it: the resolved action is
 STORED, shown on screen with both confirmation gestures and a countdown, and
@@ -9,7 +9,7 @@ dictation paste); the never-permit catalog is refused before this module ever
 sees it, and stays refused with `[exec] confirm = off`.
 
 The gesture is VOICE, through the same deterministic exact-phrase channel as
-every other command, in two accepted forms (owner ruling 2026-12-11): the
+every other command, in two accepted forms: the
 whole-utterance short pair `yes` / `no`, and the verb-bearing phrase the panel
 SHOWS — `confirm <label>`, e.g. `confirm close`. Both go through
 `grammar.normalize` and compare whole-utterance, so there is no fuzzy match and
@@ -31,7 +31,7 @@ The model is one-shot nonce + stored action + revalidation:
   arm dies, the panel comes down, and the log says so. Any other utterance
   clears the arm and is then routed normally; so does a dead surface process.
 
-Privacy (AGENTS.md #3): the panel's strings are transient — they ride the pipe
+Privacy: the panel's strings are transient — they ride the pipe
 to the overlay helper and are drawn, and are never written to a log file or a
 debug event. What gets logged is the fixed verbs (ARMED / FIRED / CANCELLED /
 EXPIRED), the label the blocklist matched (an app word), the element name and
@@ -48,7 +48,7 @@ from typing import Any
 
 from .grammar import normalize
 
-# --- the confirmation vocabulary (decision-23 #2) ---------------------------
+# --- the confirmation vocabulary --------------------------------------------
 #: the short pair: whole utterance, nothing else in it
 YES = "yes"
 NO = "no"
@@ -63,7 +63,7 @@ FIRE = "fire"
 CANCEL = "cancel"
 CLEARED = "cleared"
 
-#: `[exec] confirm_timeout_s` default and floor (decision-23 #3). The floor
+#: `[exec] confirm_timeout_s` default and floor. The floor
 #: keeps a mistyped 0 from creating a window nobody can answer inside.
 DEFAULT_TIMEOUT_S = 10.0
 MIN_TIMEOUT_S = 1.0
@@ -176,10 +176,10 @@ class ConfirmGate:
             # show callable is what starts the helper process (daemon and
             # injector both wire `helper.start() and helper.confirm(...)`), so
             # a not-yet-started surface is the NORMAL state at arm time, not a
-            # reason to refuse (guest, 2026-12-11: the pre-veto meant the first
-            # arm of every session failed closed with "surface is not running"
-            # and no confirmation was ever reachable). `_alive` still guards a
-            # live arm, where a helper that died mid-window is real news.
+            # reason to refuse — vetoing here would fail closed the first arm
+            # of every session and leave no confirmation reachable. `_alive`
+            # still guards a live arm, where a helper that died mid-window is
+            # real news.
             if not self._show(arm.panel):
                 problem = "the confirmation surface could not be shown"
             if problem is not None:
@@ -226,8 +226,8 @@ class ConfirmGate:
             # on a click arm, where the label is the blocklist word as the
             # element spells it — while the answer arrives as transcribed
             # text. Both sides go through normalize() or a capitalised word
-            # makes the panel show a phrase nobody can answer (b15 wayland,
-            # 2026-12-11: the label 'Close' cleared every `confirm close`).
+            # makes the panel show a phrase nobody can answer (an unnormalized
+            # label 'Close' would clear every `confirm close`).
             shown = normalize(confirm_phrase(arm.label))
             decision = ("fire" if key in (YES, shown)
                         else "cancel" if key == NO else CLEARED)

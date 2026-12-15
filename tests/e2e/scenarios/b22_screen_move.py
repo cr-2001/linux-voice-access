@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""b22_screen_move.py — VS-76: voice 'window to next/previous screen' moves
-the ACTIVE window across KWin screens.
+"""Voice 'window to next/previous screen' moves the ACTIVE window across
+KWin screens.
 
 The scenario runs on whatever the guest is booted as and picks its leg from
 the PCI device count the VM was given (scripts/vm.sh VM_HEADS):
 
 * heads >= 2 (VM_HEADS=2 cold boot: virtio-vga `main` + virtio-gpu-pci
   `sec2`, each with one connected head and its own renderD — guest-proven
-  2026-12-13): a preflight puts the outputs side-by-side with
+  ): a preflight puts the outputs side-by-side with
   kscreen-doctor and reads the geometry back from KWin's
   supportInformation (identical EDIDs make KWin's automatic placement
   stack both screens at 0,0 — every move would be a silent no-op there),
@@ -143,14 +143,14 @@ def extend_layout(ctx) -> tuple[bool, str]:
     """Put the two outputs side-by-side and prove the compositor applied it.
     With identical EDIDs the automatic placement stacks both screens at 0,0
     — numScreens is still 2 and every screen move is a silent no-op
-    (measured 2026-12-14 on the 2-head wayland guest: both screens
+    (on the 2-head wayland guest: both screens
     0,0,1280x800, invokeShortcut answered, nothing moved).
 
     Wayland: kscreen-doctor, which needs the session environment — without
     WAYLAND_DISPLAY it aborts on the xcb platform plugin (SIGABRT — the true
     cause of the earlier "rc=134, unusable" note; with env_pre it works).
     Layout truth is read from KWin's own supportInformation, not the tool.
-    X11 (measured on the first x11 2-head boot, 2026-12-14): modesetting
+    X11 (measured on the first x11 2-head boot): modesetting
     loads both cards but leaves provider 1 unassociated, so X shows one
     monitor — `xrandr --setprovideroutputsource 1 0` links it, `--auto`
     brings the output up, `--right-of` places it. Geometry truth is the
@@ -228,7 +228,7 @@ def run(ctx) -> int:
     # truth (scripts/vm.sh VM_HEADS boots one virtio-gpu device per head), so
     # a KWin that failed to enable a present output shows up as a real move
     # failure, not a skipped leg. 0x1af4:0x1050 is virtio-gpu; the cloud
-    # image ships no lspci (measured 2026-12-14 — first b22 run).
+    # image ships no lspci.
     head_out = ctx.g.sh_try(
         'c=0; for d in /sys/bus/pci/drivers/virtio-pci/0000:*; do '
         '[ "$(cat $d/device)" = "0x1050" ] && c=$((c+1)); done; echo $c')
@@ -275,8 +275,7 @@ def run(ctx) -> int:
     # -- fixture ----------------------------------------------------------------
     ctx.fixture.close_all()
     # The Xwayland Video Bridge placeholder takes activation when it wakes,
-    # and an invokeShortcut then lands on it instead of the fixture (b20's
-    # breaker, 2026-12-13 — here it silently ate every screen move). This
+    # and an invokeShortcut then lands on it instead of the fixture. This
     # scenario never touches an X11 clipboard, so one early kill keeps the
     # bridge down for the whole run. Bracketed pattern: a bare one would
     # match this ssh shell's own command line (self-kill, docs/VM-PLAYBOOK.md).

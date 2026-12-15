@@ -1,17 +1,7 @@
 #!/usr/bin/env python
-"""tests/test_overlay_helper.py — the daemon client of the hint overlay
-helper process (VS-8).
+"""OverlayHelper: the JSON-lines client of the overlay helper process.
 
-Run:  <venv>/bin/python tests/test_overlay_helper.py   (plain script, no
-framework)
-
-`voicectl.overlay_helper.OverlayHelper` starts `scripts/overlay_qt.py` and
-speaks JSON lines to it. No PySide6 and no display here: a fake process
-records what was written and answers with canned lines, exactly like the fake
-Popen in tests/test_atspi_host.py. These checks cover the pipe contract the
-Qt side must honor (show/hide/quit, {"ok":true}), the death paths (died
-between polls, closed pipe, silent helper, non-JSON answer), and the privacy
-rule: logs carry chip COUNTS, never labels.
+Run: python tests/test_overlay_helper.py (fake process; no PySide6 needed).
 """
 from __future__ import annotations
 
@@ -104,7 +94,7 @@ def make(**kw) -> tuple[OverlayHelper, FakeProc, list[str]]:
 CHIPS = [{"num": 1, "label": "Save", "x": 10, "y": 20}]
 
 
-def t_show_hide_quit_round_trip():
+def test_show_hide_quit_round_trip():
     h, p, logs = make()
     check("show answers ok", h.show(CHIPS) is True)
     check("show op+chips on the wire",
@@ -118,9 +108,8 @@ def t_show_hide_quit_round_trip():
     check("not alive after quit", h.alive() is False)
 
 
-def t_confirm_panel_round_trip():
-    """VS-68: the daemon's gate calls confirm(panel) / confirm_off(). The wire
-    carries the panel dict unchanged; the log keeps a fixed word only."""
+def test_confirm_panel_round_trip():
+    """The wire carries the panel dict unchanged; the log keeps fixed words."""
     panel = {"title": "Confirm", "action": "Click 'Empty Trash' (push button)",
              "target": "org.kde.dolphin", "gesture": 'say YES  or  say "empty trash"',
              "cancel": 'or any other words cancel it', "seconds": 10}
@@ -145,10 +134,8 @@ def t_confirm_panel_round_trip():
           not any("overlay confirm shown" in m for m in logs2))
 
 
-def t_toast_card_round_trip():
-    """VS-88: the daemon's gate calls show_toast(card) / hide_toast(). The
-    wire carries the card dict unchanged; a null card takes the card down;
-    the log keeps fixed words only."""
+def test_toast_card_round_trip():
+    """The wire carries the card dict unchanged; a null card takes it down."""
     card = {"heading": "Command mode",
             "detail": "Voice commands only - dictation is off",
             "muted": False}
@@ -188,7 +175,7 @@ def t_toast_card_round_trip():
           h4.show_toast(card) is False and p4.requests == [])
 
 
-def t_privacy_counts_only():
+def test_privacy_counts_only():
     h, p, logs = make()
     h.show(CHIPS)
     text = " | ".join(logs)
@@ -196,20 +183,20 @@ def t_privacy_counts_only():
     check("count logged", "1 chips" in text)
 
 
-def t_ok_false_named():
+def test_ok_false_named():
     h, p, logs = make(responder=lambda req: "{\"ok\":false,\"error\":\"no screen\"}\n")
     check("refusal is False", h.show(CHIPS) is False)
     check("refusal names itself", any("no screen" in m for m in logs))
 
 
-def t_dead_between_poll_and_write():
+def test_dead_between_poll_and_write():
     h, p, logs = make()
     p.dead = True
     check("dead helper: show False", h.show(CHIPS) is False)
     check("dead helper logged nothing fake", p.requests == [])
 
 
-def t_closed_pipe_mid_request():
+def test_closed_pipe_mid_request():
     h, p, logs = make()
 
     class Closed(_Stdin):
@@ -221,25 +208,25 @@ def t_closed_pipe_mid_request():
     check("closed pipe logged", any("pipe closed" in m for m in logs))
 
 
-def t_silent_helper_times_out():
+def test_silent_helper_times_out():
     h, p, logs = make(responder=lambda req: "")  # answers nothing
     check("silence times out to False", h.show(CHIPS) is False)
     check("silence names itself", any("stopped answering" in m for m in logs))
 
 
-def t_non_json_answer():
+def test_non_json_answer():
     h, p, logs = make(responder=lambda req: "hello\n")
     check("non-JSON is False", h.show(CHIPS) is False)
     check("non-JSON names itself", any("non-JSON" in m for m in logs))
 
 
-def t_blank_line_before_answer():
+def test_blank_line_before_answer():
     h, p, logs = make()
     p.responses = ["\n", "{\"ok\":true}\n"]
     check("blank line skipped, answer kept", h.show(CHIPS) is True)
 
 
-def t_start_failure_reported():
+def test_start_failure_reported():
     logs: list[str] = []
 
     def boom(argv, **k):
@@ -252,7 +239,7 @@ def t_start_failure_reported():
     check("show on never-started is False", h.show(CHIPS) is False)
 
 
-def t_default_script_path():
+def test_default_script_path():
     h = OverlayHelper()
     check("default helper is scripts/overlay_qt.py",
           h.script.endswith("scripts/overlay_qt.py")
@@ -262,12 +249,12 @@ def t_default_script_path():
 def test_all():
     """pytest entry point: runs the whole script suite (import-time execution
     would make `pytest -x -q` report "no tests ran" and exit 5)."""
-    for _test in (t_show_hide_quit_round_trip, t_confirm_panel_round_trip,
-                  t_toast_card_round_trip, t_privacy_counts_only,
-                  t_ok_false_named, t_dead_between_poll_and_write,
-                  t_closed_pipe_mid_request, t_silent_helper_times_out,
-                  t_non_json_answer, t_blank_line_before_answer,
-                  t_start_failure_reported, t_default_script_path):
+    for _test in (test_show_hide_quit_round_trip, test_confirm_panel_round_trip,
+                  test_toast_card_round_trip, test_privacy_counts_only,
+                  test_ok_false_named, test_dead_between_poll_and_write,
+                  test_closed_pipe_mid_request, test_silent_helper_times_out,
+                  test_non_json_answer, test_blank_line_before_answer,
+                  test_start_failure_reported, test_default_script_path):
         print(f"--- {_test.__name__}")
         _test()
     summary()

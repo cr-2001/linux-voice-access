@@ -1,39 +1,37 @@
-"""activation.py — VS-33: bound activation, the Wayland-proof trigger door.
+"""activation.py — bound activation, the Wayland-proof trigger door.
 
 org.voicectl.Activation, served IN the daemon (the identity.py module's
 _bus-serve thread pattern and never-crash discipline, minus the KWin
 watching), exports one method: Toggle() -> s on OBJECT_PATH/INTERFACE
 below. The handler is the daemon's injected callable — the adapter
 make_toggle() builds from the daemon's own press/release closures plus
-the session-open predicate (VS-38: the decision reads live session state,
-not a per-door flag) — so
+the session-open predicate (the decision reads live session state, not a
+per-door flag) — so
 every armed answer has passed the SAME gates as a physical Pause press:
 lockgate refusal fail-closed, tray state, press/locked debug events are
 press()/release() internals, not features this module could bypass or
-duplicate (gate parity by construction, AC#1; the D-Bus handler thread
-is just another foreign press() caller, like the lockgate poll thread
-that rearms through press() since VS-13).
+duplicate (gate parity by construction; the D-Bus handler
+thread is just another foreign press() caller, like the lockgate poll
+thread that rearms through press()).
 
 Toggle replies one human-readable line — ARMED, DISARMED or
 REFUSED — so `qdbus` and the KDE shortcut runner show the state as-is;
 the CLI client (client_toggle, behind `python -m voicectl.daemon
 toggle`) prints the same line.
 
-Why a D-Bus method and not an evdev read or a second key listener
-(decision-6 item 2; docs/research, rec 5: D-Bus-service actions are the
-cheapest Wayland insurance): on Wayland only the compositor delivers
-keys, so the sanctioned pattern is the desktop's own global shortcut
-(kglobalaccel) invoking a command — Handy does exactly this. The stored
+Why a D-Bus method: on Wayland only the compositor delivers keys, so the
+sanctioned pattern is the desktop's own global shortcut (kglobalaccel)
+invoking a command. The stored
 command line runs through kglobalacceld's Desktop-Exec argv parser, not
 a shell, which is why the documented qdbus line (QDBUS_COMMAND below)
 carries no shell features and needs no python startup or environment.
 An evdev read would machine-wide-keylog every other key to catch one.
 
-[ptt].source picks the trigger: "listener" (default) keeps the pynput
-key listener as today; "shortcut" means the daemon never even constructs
+[ptt].source picks the trigger: "listener" (default) keeps the pynput key
+listener; "shortcut" means the daemon never even constructs
 the Ptt object — the shortcut IS the trigger, so one press is exactly
-one toggle (the AC#2 double-toggle hazard). The service starts under
-BOTH sources: the `toggle` CLI and future Wayland use talk to it either
+one toggle. The service starts under BOTH
+sources: the `toggle` CLI and future Wayland use talk to it either
 way, and under "listener" it stays a second door on the same state
 machine a key press never reaches. Headless import purity like
 identity.py: the dbus-fast imports are wrapped, and this module never
@@ -63,16 +61,16 @@ METHOD = "Toggle"  # Toggle(), no args -> one string (see the state lines)
 QDBUS_COMMAND = (f"qdbus {BUS_NAME} {OBJECT_PATH} {INTERFACE}.{METHOD}")
 
 # The three reply lines (contract): the two states plus the one refusal a
-# press() can report (press() returning False means its lockgate refused —
-# VS-13 semantics; a raise inside the handler is the caller's bug and lands
+# press() can report (press() returning False means its lockgate refused;
+# a raise inside the handler is the caller's bug and lands
 # as the ERROR_PREFIX line instead).
 ARMED = "armed"
 DISARMED = "disarmed"
 REFUSED = "refused: screen locked"
 ERROR_PREFIX = "error: "
 
-# [ptt].source — the activation-source switch (VS-33 AC#2). "listener": the
-# pynput Ptt owns the key (today's behaviour). "shortcut": the desktop owns
+# [ptt].source — the activation-source switch. "listener": the
+# pynput Ptt owns the key (the default). "shortcut": the desktop owns
 # the key and this service is the only trigger; daemon.build_trigger then
 # returns no Ptt at all.
 DEFAULT_SOURCE = "listener"
@@ -105,7 +103,7 @@ def ptt_source(config_path: Path | None = None) -> str:
     of [ptt].source; anything outside SOURCES is an error rather than a
     silent fallback — the same rule as ptt_mode: which key path arms the
     mic is a safety behaviour the owner must write down correctly.
-    "shortcut" is the VS-33 bound-activation mode (README: bound shortcut
+    "shortcut" is the bound-activation mode (README: bound shortcut
     activation)."""
     source = str(_ptt_table(config_path).get("source", DEFAULT_SOURCE))
     if source not in SOURCES:
@@ -119,29 +117,27 @@ def ptt_source(config_path: Path | None = None) -> str:
 
 def make_toggle(on_press, on_release, session_open):
     """Adapt the daemon's press()/release() pair plus the session_open
-    predicate into the ONE callable every door injects (VS-38: the D-Bus
+    predicate into the ONE callable every door injects: the D-Bus
     door and the tray menu click share the wrapper the daemon builds, so no
-    door owns a toggle bit). The decision reads reality: session_open() ->
+    door owns a toggle bit. The decision reads reality: session_open() ->
     bool is the daemon's own "a capture session is open right now" fact
     (live: LiveSession.is_open, the same reader gate press() uses;
     non-live: the session dict's rec slot), so a session the physical key
     opened is stopped by the next menu click and a door can never claim a
-    state it did not create — the old per-toggle flag here was a second
-    brain that drifted (arm by key, menu-toggle then no-ops "armed").
+    state it did not create — a per-toggle flag here would be a second
+    brain that drifts.
     The physical door keeps its own Ptt._active bit (that is its
     auto-repeat gate — ptt._handlers); the daemon syncs it after every
     non-physical toggle (engage_session when it armed, disarm when
-    disarmed/refused — the daemon's sync_toggle), the same way the VS-13
-    lock-guard seams already sync it.
+    disarmed/refused — the daemon's sync_toggle).
     on_press() -> bool: True means a session is open afterwards ("armed"),
     False means the daemon's gates REFUSED the press ("refused: screen
-    locked" — VS-13: press() returns False on refusal, never for
-    "disarmed"; a stop goes through on_release and answers "disarmed").
+    locked"); a stop goes through on_release and answers "disarmed".
     A raising on_release propagates (the daemon's release catches its own
     failures, so a raise here is a bug) and the Service turns it into an
-    error: line; with no flag to strand, the next Toggle simply re-reads
-    reality — every self-end path (capture cap, lock abort, release)
-    clears the predicate's source, so the reply converges on the truth."""
+    error: line; the next Toggle simply re-reads reality — every self-end
+    path (capture cap, lock abort, release) clears the predicate's source,
+    so the reply converges on the truth."""
     def toggle() -> str:
         if session_open():
             on_release()
@@ -300,7 +296,7 @@ async def _toggle_once() -> tuple[int, str]:
 
 
 def client_toggle(timeout_s: float = 60.0) -> tuple[int, str]:
-    """The `toggle` subcommand's transport (VS-33): (exit code, line).
+    """The `toggle` subcommand's transport: (exit code, line).
     Exit 0 = the daemon answered (armed/disarmed/refused are all real
     answers); exit 2 = nothing there to answer (no bus, no name, handler
     timeout) with a visible one-liner — never a traceback. A live-mode

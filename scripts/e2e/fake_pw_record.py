@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fake pw-record for the audio-replay e2e (VS-51 harness).
+"""Fake pw-record for the audio-replay e2e.
 
 Drop-in stand-in for pipewire's pw-record: Recorder.stream() spawns
 `pw-record --rate=16000 --channels=1 <dest.wav>` and tails the growing file

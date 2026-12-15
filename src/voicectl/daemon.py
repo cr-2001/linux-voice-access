@@ -1,60 +1,17 @@
-"""daemon.py — the B2 daemon (HS-76.3, DESIGN.md §Process model): one resident
-process that puts speech into the focused app.
+"""daemon.py — the resident voicectl daemon: one process that puts speech
+into the focused app.
 
-    python -m voicectl.daemon                  # profile defaults (voice
-                                               # detection: press once to arm,
-                                               # press again to disarm)
-    kill -TERM <pid>                           # or Ctrl-C: graceful shutdown
+    python -m voicectl.daemon     # press once to arm, press again to stop
+    kill -TERM <pid>              # or Ctrl-C: graceful shutdown
 
-One process, threads only: a trigger owns the key — the pynput passive
-listener (X11), or no listener at all when [ptt].source = "shortcut"
-(VS-33, Wayland-ready) hands the key to a KDE global shortcut that calls
-activation.py's org.voicectl.Activation.Toggle() on the session bus,
-whose handler is these same press/release closures — so arm/disarm is
-one code path whatever rings the bell. That service starts under both
-sources (README: bound shortcut activation). The STT
-engine is warm from startup (DESIGN §4: ~1 s cold load, so no per-utterance
-subprocess tax), the tray shows the live capture state, and the kill switch is
-the tray button — `wpctl` mutes the mic, one click away (safety invariants).
-
-Per session (HS-76.5): one press opens an unbounded capture stream (pw-record
--> pipe, never a file) and the streaming VAD closes each utterance after
-end_silence_s of trailing silence; one worker thread transcribes and pastes
-every segment the moment it completes — a whole multi-sentence dictation in a
-single toggle session, with a keypress only at the start and the end. Every
-segment goes through deliver, the HS-76.3 command router: an exact phrase in
-the audited grammar/commands.toml fires its keys/kde/launch action; anything
-else goes to text.paste_text — clipboard save/restore + the per-app paste
-chord. The stream's temp wav is unlinked when the session ends: captured
-audio and transcripts never persist — when pasting works, the text is not
-printed anywhere (a systemd journal would keep it). If the paste path is unavailable
-the daemon
-says so once at startup and prints transcripts to stdout instead: degraded,
-visible, not a crash. Same for a missing tray backend or listener (dev
-containers, ssh): one clear stderr line each, no traceback.
-
-Screen lock (VS-13) never sees an injection. lockgate.LockGate polls logind's
-LockedHint once a second on its own thread, and every press, every live audio
-frame and every delivery route reads only that cached answer (plus the focused
-window's WM_CLASS): locked or unknown refuses the press, aborts a live session
-like the kill switch does, and stops an utterance before any keystroke,
-paste chord or clipboard write.
-
-Auto-resume (VS-13 round three, owner ruling 2026-11-26): the armed
-voice-detection session is the owner's resting state, so when this
-guard ends it — or refuses its (re)start at press time — the DAEMON re-opens
-it: the gate's poll thread reports the confirmed locked→unlocked transition to
-LiveSession.rearm_after_unlock, which presses again through the normal path
-and re-arms the key gate (Ptt.engage_session) so the next press is the normal
-stop. A stop the owner made, or the kill switch, never rearms.
-
-Shutdown (SIGINT or SIGTERM) stops the recorder, the listener (if the
-source built one), the tray, the lock poller and the two session-bus
-names (identity, activation).
-Measured in-container: that cleanup runs to the end, and once the engine is
-warm the process is still reported as killed by the signal (exit 130 / 143),
-because the engine's native libraries re-arm the default disposition. Nothing
-is left running, and systemd reads a SIGTERM stop as clean.
+One press opens a capture stream (pw-record -> pipe, never a file), the
+streaming VAD closes each segment after end_silence_s of trailing silence,
+and one worker thread transcribes and pastes every segment. Exact phrases in
+grammar/commands.toml fire their action instead of pasting. Captured audio
+and transcripts never persist; when the paste path is unavailable the daemon
+says so once at startup and prints transcripts to stdout (degraded, not a
+crash). SIGINT/SIGTERM stop the recorder, listener, tray, lock poller and the
+two session-bus names (identity, activation).
 """
 from __future__ import annotations
 
@@ -72,16 +29,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-import numpy as np  # frame bytes -> DenoiseStage int16 arrays; denoise.py
-                    # (imported below) is a numpy module anyway
+import numpy as np  # DenoiseStage takes int16 arrays; denoise.py imports
+                    # numpy anyway
 
 from . import executors
 from . import (activation, atspi, confirm, decide, focusgate, identity,
                kwinscript, toast)
 from .capture import Recorder
 from .commandgate import UNK, CommandGate
-# One search order, one table reader, and the shipped [ptt] defaults
-# (VS-103); the [denoise]/[commands] clamp constants live below.
 from .config import (REPO_ROOT, DEFAULT_DYNAMIC_END_SILENCE,
                      DEFAULT_END_SILENCE_LONG_S, DEFAULT_END_SILENCE_S,
                      DEFAULT_END_SILENCE_SHORT_S, DEFAULT_LONG_AFTER_S,
@@ -108,201 +63,101 @@ from .uinput import VirtualKeyboard
 from .vad import PAD_S, SegmentBounds, StreamVad
 
 TRAY_NAME = "voicectl"
-# PipeWire/WirePlumber alias, not a fixed node id: the mute must follow the mic
-# even after a device swap (host-profile.md §Audio).
+# PipeWire alias, not a node id: the mute follows the mic across device swaps.
 DEFAULT_AUDIO_SOURCE = "@DEFAULT_AUDIO_SOURCE@"
-# dead-input guard (VS-53, owner ruling 2026-11-28): a session whose every
-# frame sits at or below this |sample| peak gets ONE log line — muted and
-# mis-routed sources stream digital silence (0-1 LSB), while the quietest
-# live mic's noise floor measures in the dozens. Judge only sessions that
-# captured at least this much audio: a shorter arm proves nothing.
+# Dead-input guard: a session of at least DEAD_INPUT_MIN_S seconds whose
+# every frame peaks at or below DEAD_INPUT_PEAK_S16 logs one line. Muted and
+# mis-routed sources stream 0-1 LSB; the quietest live mic's noise floor
+# measures in the dozens.
 DEAD_INPUT_PEAK_S16 = 4
 DEAD_INPUT_MIN_S = 1.0
-# [denoise] table (HS-76.11): the AGC target of the cleanup stage, in dBFS.
-# Default -14 (denoise.py's own default — the bench AGC target was -20 and
-# the owner-approved production value is -14). Clamped -24..-6: quieter than
-# -24 is a silent-mic boost, louder than -6 pushes speech into the limiter.
+# AGC target of the denoise stage, in dBFS. Clamped -24..-6: quieter than
+# -24 boosts a silent mic, louder than -6 pushes speech into the limiter.
 DEFAULT_AGC_TARGET_DBFS = -14.0
 AGC_TARGET_RANGE = (-24.0, -6.0)
-# [commands] energy rescue (HS-76.18): the floor-relative burst catcher in
-# rescue.py, fed with the RAW pre-denoise frames (the denoise stage
-# attenuates short words — HS-76.17 — so the catcher must not see its
-# output). rescue_min_snr_db is the burst threshold above the p20 noise
-# floor, in dB: the missed 'up' words measured 12-18 dB over the floor, and
-# the clamp 4..16 bounds both failure shapes (4 catches room transients,
-# 16 stops catching the words). Trial default: ON.
+# Rescue burst threshold, dB above the p20 noise floor. The missed short
+# words measured 12-18 dB over the floor; the 4..16 clamp bounds room
+# transients (4) and uncaught words (16).
 DEFAULT_RESCUE_MIN_SNR_DB = 8.0
 RESCUE_MIN_SNR_RANGE = (4.0, 16.0)
-# [commands].rescue_offer_delay_s (HS-76.19, re-ruled by the VS-3.19 audit
-# 2026-12-14): the MINIMUM hold before a closed rescue candidate is offered.
-# The rescuer closes 250 ms before the detector even starts its end-silence
-# window, so an immediate offer always wins a race the VAD must win — the
-# emitted-bounds ring can only suppress a candidate the segment reached
-# BEFORE. The hold waits in REAL captured audio, then the ring does the
-# suppression. VS-100 exception: while the open detector utterance already
-# holds >= long_after_s of speech its emission is transcription-class —
-# gate-skipped by decide.segment_route — so for a word-class burst inside
-# it neither the floor nor the veto protects anything, and the offer goes
-# out at once (see _read). Audit fact at the old 1.0 s default: 163/168
-# corpus offers sat out the whole timer while the in_utterance veto had
-# already released — the veto (plus the VS-100 release) is what prevents
-# double-fires, the fixed floor only added latency. Default 0.5 s (the 0.5,
-# 0.4 and 0.0 boards are entry-identical); clamped 0..2 s: 0 is the veto-
-# only regime (clean on the corpus), and above 2 s the hold starts eating
-# the 0.3-0.8 s command-cadence bursts rescue exists to catch.
+# Minimum hold before a closed rescue candidate is offered, in seconds of
+# captured audio. The rescuer closes candidates 250 ms before the VAD starts
+# its end-silence window, so an immediate offer always wins the suppression
+# race. A word-class burst inside an utterance already past long_after_s is
+# offered at once: that utterance can only emit transcription-class
+# segments, which never compete (see _read). Clamped 0..2 s; above 2 s the
+# hold eats the 0.3-0.8 s command bursts rescue exists to catch.
 DEFAULT_RESCUE_OFFER_DELAY_S = 0.5
 RESCUE_OFFER_DELAY_RANGE = (0.0, 2.0)
-# debug-event sentinel (VS-13): a route that never consulted the focused window
+# Debug-event sentinel: a route that never consulted the focused window
 # omits wm_class from the "locked" event instead of reporting it as unread.
 _WM_NOT_READ = object()
 
 
 class LiveSession:
-    """Segment-wise live dictation (HS-76.5): press opens an unbounded session
-    and each VAD segment is transcribed and pasted the moment the speaker
-    falls silent — no keypress per utterance, so one armed session can carry
-    a whole paragraph. The stop press only flushes
-    a mid-utterance tail and waits for paste order.
+    """Segment-wise live dictation: one press opens an unbounded session,
+    each VAD segment is transcribed and pasted as the speaker falls silent,
+    and the stop press flushes a mid-utterance tail and waits for paste
+    order.
 
     Threading: one reader thread (recorder frames -> StreamVad -> queue) and
-    one worker thread (queue -> [command gate] -> transcribe -> paste). The
-    single worker is the order guarantee: pastes land in speech order, and
-    each transcript stays in the clipboard for restore_ms before the next one
-    replaces it — paste_text owns that window and returns after restoring.
-    The trailing space on every paste joins utterances in the target app; it
-    is written only when the paste itself is attempted, never fabricated on a
-    failure path.
+    one worker thread (queue -> command gate -> transcribe -> paste). The
+    single worker is the order guarantee: pastes land in speech order. The
+    press()/release() callbacks come serially from the pynput listener
+    thread and never overlap.
 
-    Audio cleanup (HS-76.11, [denoise]): with denoise=True the reader builds
-    a fresh DenoiseStage (agc_target_dbfs) per session — its constructor is
-    the per-session reset — and everything after the debug tee sees the
-    cleaned frames: the VAD, the gate's rolling copy, and therefore the gate
-    slice. The tee itself always tees the RAW mic frames (it is evidence of
-    what the mic delivered). denoise=False (the default) never touches the
-    class at all: frame path byte-identical to the pre-HS-76.11 one.
+    Audio cleanup: with denoise=True the reader builds a fresh DenoiseStage
+    per session and everything after the debug tee sees the cleaned frames;
+    the tee always tees the RAW mic frames.
 
-    Command gate (commandgate.py): with gate + gate_match both wired, the
-    reader also keeps a rolling copy of the session frame audio (~2 s; the
-    cleaned frames when denoise is on) and enqueues every segment with its
-    ±0.50 s continuous context slice; the
-    worker asks the gate for text first, and a match against the injected
-    predicate pastes (the router fires the command) and skips the primary
-    engine for that segment. A miss — or a gate that raises, which disables
-    it for the session with one log line — means the primary engine runs
-    exactly as before. The gate's transcript reaches paste only when the
-    predicate matched it, i.e. only ever an exact command phrase. Both
-    kwargs None (the default, what every existing test passes): zero
-    behavior change, no raw buffer is kept and segments queue bare.
+    Command gate: with gate + gate_match wired, the reader keeps a rolling
+    copy of the session audio and enqueues segments with a context slice;
+    the worker asks the gate first, and only a matched exact command phrase
+    is pasted without the primary engine. A miss or a gate error runs the
+    primary engine as before.
 
-    Energy rescue (HS-76.18, [commands] energy_rescue, trial default ON):
-    the live VAD misses isolated 100-200 ms words entirely (probe
-    HS-76.7), and the denoise stage attenuates them further (HS-76.17), so
-    an EnergyRescuer is fed the RAW pre-denoise frames (the same tap as the
-    debug tee) and completes floor-relative bursts the VAD never claimed.
-    Each candidate is first suppressed if a VAD emission's window overlaps
-    its burst (a session-local ring of recent segment bounds; double-fire
-    guard), else queued as a third payload shape; the worker then runs the
-    command gate on the candidate's raw audio ONLY — a match routes exactly
-    like a normal gate hit, a miss/empty/'[unk]'/gate-error drops the
-    candidate with a count-only debug event and NEVER falls through to the
-    transcription engine. VS-100 speech-class release: while the open
-    detector utterance has held at least long_after_s of speech, that
-    utterance can only ever emit a gate-skipped (transcription-class)
-    segment, so a word-class burst inside it is offered immediately
-    instead of waiting behind the veto and the offer floor — an emission
-    fully contained in a delivered rescue window is then skipped even
-    past the word cap, and a same-phrase repeat of delivered audio is
-    dropped worker-side. Rescue never pastes text and never persists
-    audio; energy_rescue=False (or no gate wired) builds no rescuer and
-    keeps the frame path byte-identical.
+    Energy rescue: with energy_rescue=True an EnergyRescuer fed the RAW
+    pre-denoise frames completes floor-relative bursts the VAD never
+    claimed. Candidates are suppressed when a VAD emission's window overlaps
+    them or when a delivered rescue window already consumed the audio or the
+    phrase. A candidate is routed through the command gate only; it never
+    reaches the transcription engine and never pastes text.
 
-    Screen-lock guard (VS-13, lockgate.py, daemon-side only — no config key):
-    with a LockGate wired, press() consults the cached poll answer plus one
-    focused-window query BEFORE building the recorder and refuses a locked or
-    unknown desktop; _read() re-reads the cached flag per frame (a lock
-    comparison, never a subprocess) and tears the session down like the kill
-    switch when it turns locked — audio discarded, nothing transcribed or
-    pasted, and the PTT auto-repeat gate disarmed (the daemon's ptt_disarm
-    seam: an abort ends the session with the key held, and its keyup
-    may never arrive, so only an explicit disarm keeps the next press alive);
-    _rescue_route refuses a matched command before it injects anything.
-    The paste/keys routes of a normal utterance are guarded in make_deliver,
-    which is what this class's paste seam is wired to in production. Refusals
-    land in the debug capture as the "locked" event, and every press that
-    reaches this method lands there as the "press" event — allowed or refused —
-    with no session open to hold either one, which is why debuglog writes such
-    lines to orphan-events.jsonl. press() returns whether a session is open
-    afterwards, so the key gate can roll itself back on a refusal (round two: a
-    refused press in voice-detection mode otherwise turns the next press into a
-    stop for a session that was never started). lock_gate=None (the
-    default, what every existing test passes): no guard, zero behavior change.
+    Screen lock: with a LockGate wired, press() consults the cached poll
+    answer before building the recorder and refuses a locked or unknown
+    desktop; _read() re-reads the cached flag per frame and tears the
+    session down when it turns locked. If the guard (and only the guard)
+    ended the session, the next confirmed unlock re-opens it through
+    rearm_after_unlock().
 
-    Auto-resume (VS-13 round three, owner ruling 2026-11-26 — "when I
-    successfully unlock the computer, the voice dictation should be working
-    again"): the armed session IS the owner's resting state,
-    so the guard ending it is the DAEMON's job to repair. _locked_abort and a
-    guard-refused press arm the rearm intent (_rearm); the owner's stop and
-    the kill switch/teardown disarm it (the abort re-arms after its teardown
-    step). The daemon wires the gate's on_unlock to rearm_after_unlock(): on
-    a confirmed locked→unlocked transition press() runs again through the
-    normal path — guard still consulted, tray state still honest — and
-    success engages the voice-detection gate through the ptt_engage seam
-    (mirror of ptt_disarm) so the owner's next press is the normal stop; a
-    refusal keeps the intent for the next confirmed transition. ptt_engage=None
-    (like the other seams): the session rearms, the key gate is untouched.
+    Privacy: segment audio lives only in the queue and the gate's bounded
+    rolling copy, both discarded on release/teardown; transcripts go to the
+    paste seam and are never printed or logged.
 
-    Privacy invariants: segment audio is float PCM held only in a queue the
-    worker empties as segments arrive (one closes every end_silence_s at the
-    latest, and force-ends at 15 s), released as it is consumed; the gate's
-    rolling audio copy is capped at ~2 s, guarded by a lock, and discarded
-    with the queue on release/teardown; transcripts go to paste_text (or the
-    degraded tty sink) and are never printed or logged — failures log counts
-    and exception text, never bytes.
-
-    press()/release() pair the existing ptt callbacks (pynput delivers them
-    serially on its listener thread, so they never overlap). teardown() is
-    the kill-switch/exit path: mic off now, threads
-    out, queued audio and pending transcripts discarded.
-
-    Constructor seams (recorder/stream_vad factories, paste, emit, log) let
-    tests drive the whole state machine without pw-record, sherpa or X — the
-    daemon passes the real pipeline, matching the tray.py injected-fake
-    testing pattern.
+    The recorder/stream_vad/paste/emit/log kwargs are test seams; the daemon
+    passes the real pipeline.
     """
 
-    DRAIN_TIMEOUT_S = 20.0  # release() waits this long for the queue to empty:
-                            # paste order completes before the tray flips idle,
-                            # and the pynput listener thread never wedges forever
-    GATE_CTX_S = 0.50       # gate context: continuous samples added around a
-                            # segment's engine span (tests/bench/results/
-                            # gate-tune-2026-11-24.md: 0.5 s passes 14/14
-                            # noisy + 10/10 quiet fixtures; real adjacent
-                            # audio, never zero padding)
-    GATE_RAW_CAP_S = 8.0    # rolling audio-copy cap (~256 KB at 16 kHz):
-                            # the gate reads at most ctx around a just-popped
-                            # segment, so older audio is dropped every frame.
-                            # Geometry: the left edge clamps to the ring start
-                            # (never zero padding), so the full ±ctx window
-                            # survives while segment + end_silence + ctx <=
-                            # cap. With cap 8.0 and the shipped 1.5 s end
-                            # silence that covers every segment up to 6.0 s —
-                            # past that it is dictation prose, where a tail
-                            # slice is fine because the gate cannot fire
-                            # multi-phrase audio anyway (match() rejects it).
-                            # (2026-11-24: the shipped 2.0 s cap truncated the
-                            # left context of EVERY command segment — the
-                            # tuning fixtures carry ±0.5 s, so the gate was
-                            # decoding live tails while tested on full
-                            # windows; tests/test_gate.py geometry pins.)
-    RESCUE_SUPPRESS_PRE_S = 0.15   # HS-76.18 double-fire guard: a rescue
-                                   # candidate is dropped when any emitted
-                                   # segment's [raw_start−0.15 s,
-                                   # raw_end+0.30 s] window overlaps its
-                                   # burst — the detector heard it, so the
-                                   # VAD path owns that audio (gate slice
-                                   # with ±0.5 s ctx already covers it)
+    DRAIN_TIMEOUT_S = 20.0  # release() waits this long for the queue to
+                            # empty, so pastes finish before the tray flips
+                            # idle and the listener thread never wedges
+    GATE_CTX_S = 0.50       # continuous audio added around a segment's
+                            # engine span, in seconds; real audio, never
+                            # zero padding
+    GATE_RAW_CAP_S = 8.0    # rolling audio-copy cap (~256 KB at 16 kHz).
+                            # The slice's left edge clamps to the ring
+                            # start, so the full ±ctx window survives while
+                            # segment + end_silence + ctx <= cap: at 8.0 s
+                            # with the shipped 1.5 s end silence that covers
+                            # segments up to 6.0 s. Longer audio is
+                            # dictation prose, where the gate cannot fire
+                            # anyway (match() rejects multi-phrase input).
+    RESCUE_SUPPRESS_PRE_S = 0.15   # double-fire guard: a rescue candidate
+                                   # is dropped when an emitted segment's
+                                   # [start-0.15 s, end+0.30 s] window
+                                   # overlaps its burst
     RESCUE_SUPPRESS_POST_S = 0.30
-    RESCUE_EMITTED_RING = 16       # session-local recent-emission bounds
+    RESCUE_EMITTED_RING = 16       # recent VAD emission bounds per session
 
     def __init__(self, *, set_state: Callable[[str], None],
                  engine, paste: Callable[[str], None],
@@ -348,36 +203,26 @@ class LiveSession:
             preroll_s=preroll_s))
         self._log = log or (lambda msg: print(f"voicectl.daemon: {msg}",
                                               file=sys.stderr))
-        # VS-88: the screen echo of a mic failure (ModeToast.mic_failure,
-        # throttled gate-side). It rides the EXISTING failure lanes only —
-        # press refused, stream error, zero frames, dead input — and never
-        # detects anything of its own.
+        # Screen echo of a mic failure, throttled gate-side. It rides the
+        # existing failure lanes only and detects nothing of its own.
         self._mic_failure = mic_failure
         self._dbg = dbg if dbg is not None else DebugLog(enabled=False)
-        # screen-lock guard (VS-13): the daemon's single LockGate, its poll
-        # thread already running; None leaves the guard off, like the other
-        # test seams.
+        # The daemon's single LockGate, its poll thread already running;
+        # None leaves the guard off.
         self._lock_gate = lock_gate
-        # VS-13 recovery seam: aborting a session while the PTT
-        # key is still logically held means that key's keyup may never reach
-        # the listener (the locker's grab swallows it) — the daemon wires the
-        # Ptt gate's disarm here so the next press after unlocking is not
-        # dropped as auto-repeat. None (like the other test seams): no PTT
-        # wired.
+        # An abort while the PTT key is logically held can lose its keyup
+        # (the locker's grab swallows it), so the daemon disarms the PTT
+        # gate here to keep the next press alive.
         self._ptt_disarm = ptt_disarm
-        # auto-resume (VS-13 round three, owner ruling 2026-11-26): the
-        # mirror seam — after the daemon re-opens the session on the unlock
-        # transition, the voice-detection gate must be told a session is
-        # open, or the owner's next press starts a second one. None: no PTT
-        # wired, the session still rearms, the key gate stays what it is.
+        # Mirror seam: after auto-resume re-opens a session, the
+        # voice-detection gate must know a session is open, or the next
+        # press starts a second one.
         self._ptt_engage = ptt_engage
-        # rearm intent: True while the guard — and only
-        # the guard — ended or refused the owner's armed session, so the next
-        # confirmed unlock re-opens it. See rearm_after_unlock().
+        # Rearm intent: True while the screen-lock guard — and only the
+        # guard — ended or refused the session, so the next confirmed
+        # unlock re-opens it. See rearm_after_unlock().
         self._rearm = False
-        # speech-mode gate skip (owner ruling 2026-11-24): the same live
-        # long_after_s the dynamic end-silence machine holds — a segment
-        # whose speech is at least this long is
+        # A segment whose speech is at least this long (seconds) is
         # transcription-class and never touches the command gate.
         self._long_after_s = float(long_after_s)
         self._cfg_snapshot = dict(engine_snapshot or {})
@@ -403,10 +248,8 @@ class LiveSession:
         self._raw_lock = threading.Lock()
         self._raw_buf = bytearray()
         self._raw_base = 0
-        # energy rescue (HS-76.18) session state: the rescuer is built by
-        # _read() when both the flag and the gate are wired (it decodes
-        # through the gate, so no gate means no rescue); _rescue_emitted is
-        # the ring of recent VAD emission bounds (raw_start, raw_end) the
+        # Rescue session state: the rescuer is built by _read() when both
+        # the flag and the gate are wired; _rescue_emitted is the ring the
         # double-fire suppression reads. Reader-thread-owned; cleared with
         # the audio when a session ends.
         self._energy_rescue = bool(energy_rescue)
@@ -415,42 +258,31 @@ class LiveSession:
         self._rescuer: EnergyRescuer | None = None
         self._rescue_emitted: deque[tuple[int, int]] = deque(
             maxlen=self.RESCUE_EMITTED_RING)
-        # the delivered-audio ledger (HS-76.18 double-fire bug, owner field
-        # log 2026-11-24): sample ranges of audio a rescue command already
-        # consumed. The overlap guard above only suppresses rescues for
-        # segments the VAD ALREADY emitted — but a rescue fires ~0.5 s
-        # before the same utterance's segment closes, so the segment always
-        # won the second paste. The ledger is the other direction: the
-        # worker drops a word-length segment whose audio was already
-        # delivered as a command (gate and transcribe both skipped).
+        # The delivered-audio ledger: sample ranges of audio a rescue command
+        # already consumed. A rescue fires ~0.5 s before the same utterance's
+        # segment closes, so the worker drops a word-length segment whose
+        # audio was already delivered as a command.
         self._rescue_delivered: deque[tuple[int, int]] = deque(
             maxlen=self.RESCUE_EMITTED_RING)
-        # the fired-phrase ledger (VS-100): (window, phrase) of every fired
-        # rescue; _rescue_route drops a later same-phrase candidate whose
-        # window overlaps one of these (two bursts of one spoken command
-        # must not fire it twice)
+        # The fired-phrase ledger: (window, phrase) of every fired rescue, so
+        # two bursts of one spoken command do not fire it twice.
         self._rescue_fired: deque[tuple[int, int, str]] = deque(
             maxlen=self.RESCUE_EMITTED_RING)
-        # debug-mode (HS-76.8) session state: sid from open_session, the two
-        # segment counters (reader emits, worker consumes — same order, so
-        # the same g numbers), set to "" when the capture is closed.
+        # Debug session state: sid from open_session and the two segment
+        # counters (reader emits, worker consumes, same order).
         self._sid = ""
         self._seg_n = 0
         self._done_n = 0
 
     @property
     def is_open(self) -> bool:
-        """VS-38: whether a live session is open RIGHT NOW — the single
-        toggle brain's reality. `self._reader is not None` is exactly the
-        gate press() uses for its already-open no-op, and every self-end
-        path clears it (release()'s join, the lock abort's clear_reader),
-        so a door reading this can never drift from the session."""
+        """Whether a live session is open right now."""
         return self._reader is not None
 
     def _report_mic_failure(self) -> None:
-        """VS-88: the screen's turn to name a microphone failure. Called
-        only from the lanes that already log one; a raising surface must
-        not cost the capture lane that is reporting it."""
+        """Echo a microphone failure to the screen. Call only from lanes
+        that already logged one; a raising surface must not cost the
+        capture lane reporting it."""
         if self._mic_failure is None:
             return
         try:
@@ -459,42 +291,32 @@ class LiveSession:
             pass
 
     def press(self) -> bool:
-        """ptt on_press: start the recorder stream + a fresh streaming VAD
-        and arm both threads. A second press while live (auto-repeat raced
-        past the ptt gate) is a no-op — the session is already open.
+        """Start the recorder stream and a fresh streaming VAD, and arm
+        both threads. A second press while live (auto-repeat raced past the
+        ptt gate) is a no-op.
 
-        Returns whether a session is open when this returns (True also for the
-        already-live no-op): the Ptt gate rolls back on False (VS-13), so
-        returning False is what keeps a refused press from arming the gate
-        against a session that does not exist.
-
-        Auto-resume bookkeeping (VS-13 round three): a refused press
-        ARMS the rearm intent — the owner meant this session to be open, the
-        guard said no; the daemon re-presses on the unlock edge. Any success
-        (including the already-live no-op) DISARMS it: the armed state the
-        intent asks for exists."""
+        Returns whether a session is open when this returns (True also for
+        the already-live no-op): the Ptt gate rolls back on False, so a
+        refused press never arms the gate against a session that does not
+        exist. A guard-refused press arms the rearm intent; any success
+        disarms it."""
         if self._reader is not None:
-            self._rearm = False  # a session IS open: the intent is satisfied
+            self._rearm = False  # the intent is satisfied
             return True
         if self._lock_gate is not None:
-            # screen-lock guard (VS-13), the cheapest check before any hardware
-            # or model work: the cached poll answer + ONE focused-window query.
-            # A refusal here captured nothing, so there is nothing to discard.
+            # The cached poll answer plus one focused-window query — the
+            # cheapest check before any hardware or model work.
             app = focused_window_class()
             allowed, reason = delivery_allowed(self._lock_gate, app)
-            # Press-arrival telemetry (VS-13 round two): one line per press
-            # that got this far, allowed or refused. A refusal has no session
-            # to write it, so it lands in orphan-events.jsonl — which is the
-            # only reason a wedged daemon will ever explain itself.
+            # A refused press has no session dir, so its line lands in
+            # orphan-events.jsonl.
             self._dbg.event("press", poll=self._lock_gate.is_locked(),
                             wm_class=app, allowed=allowed, reason=reason)
             if not allowed:
                 self._log(f"live capture refused — screen locked ({reason})")
                 self._locked_event("refuse", reason, "press", wm_class=app)
-                # The owner's (re)start at press time, refused: the armed
-                # state they asked for must come back by itself (the daemon
-                # re-presses on the unlock edge), NOT by another press they
-                # should not have to remember.
+                # The daemon re-presses on the unlock edge; the owner should
+                # not have to remember to.
                 self._rearm = True
                 self._set_state("idle")
                 return False
@@ -503,15 +325,13 @@ class LiveSession:
             rec.start()
             vad = self._make_vad()  # daemon shares one warm StreamVad instance
             vad.reset()            # ... so per-session state starts here
-            # audio cleanup (HS-76.11): a fresh DenoiseStage per session —
-            # its constructor is the per-session reset (floor memory and
-            # AGC/limiter state included). denoise off: nothing built.
+            # A fresh DenoiseStage per session: its constructor is the
+            # per-session reset.
             stage = (DenoiseStage(self._agc_target_dbfs)
                      if self._denoise else None)
         except (RuntimeError, ValueError, ImportError) as e:
-            # ImportError too: a venv that lost sherpa/numpy must refuse this
-            # session with the module name in the log, not die on the pynput
-            # listener thread.
+            # ImportError too: a venv that lost sherpa/numpy must refuse
+            # this session in the log, not die on the listener thread.
             self._log(f"live capture failed: {e}")
             self._report_mic_failure()
             self._set_state("idle")
@@ -543,17 +363,14 @@ class LiveSession:
         return True
 
     def release(self) -> None:
-        """ptt on_release (the second press): stop the
-        stream, flush the tail of a mid-sentence utterance into the queue,
-        then let the worker finish so every paste has landed before the tray
-        flips to idle — the order guarantee, bounded by DRAIN_TIMEOUT_S."""
-        if self._released:  # a stop with no open session (press failed earlier)
+        """The second press: stop the stream, flush the tail of a
+        mid-sentence utterance into the queue, then let the worker finish so
+        every paste lands before the tray flips to idle. Bounded by
+        DRAIN_TIMEOUT_S."""
+        if self._released:  # a stop with no open session
             return
         self._released = True
-        # The owner's stop is final: clear any rearm intent — auto-resume
-        # serves the session the GUARD ended or refused, never one the owner
-        # closed by hand (and the abort's mark_released keeps this line off a
-        # late keyup echo of an already-aborted session).
+        # Auto-resume never rearms a session the owner closed by hand.
         self._rearm = False
         rec, vad, worker, reader = self._rec, self._vad, self._worker, self._reader
         self._rec, self._vad, self._stage = None, None, None
@@ -567,17 +384,16 @@ class LiveSession:
             self._reader = None
         tail: list[float] = []
         if vad is not None and (reader is None or not reader.is_alive()):
-            # safe now: this thread is the vad's only user left
             try:
                 tail = vad.flush()
-            except Exception as e:  # a VAD fault must not block the teardown
+            except Exception as e:  # a VAD fault must not block teardown
                 self._log(f"live flush failed: {e}")
         elif vad is not None:
             self._log("live reader stuck: mid-sentence tail skipped")
         if tail:
             fb = getattr(vad, "bounds_out", ())
             gctx = None
-            if fb:  # flush may pop several; the tail merges them (trim rule)
+            if fb:  # flush may pop several; the tail merges them
                 merged = SegmentBounds(fb[0].raw_start, fb[-1].raw_end,
                                        fb[0].lo, fb[-1].hi)
                 self._emit_segment(f"g{self._seg_n}", tail, merged, why="flush")
@@ -588,19 +404,18 @@ class LiveSession:
                          else None))
         self._q.put(None)  # worker final sentinel
         self._discard_raw()  # reader is out; every slice is already enqueued
-        self._rescuer = None  # ... and so is every rescue candidate: drop the
-        self._rescue_emitted.clear()  # raw ring with the session
+        self._rescuer = None  # ... and so is every rescue candidate
+        self._rescue_emitted.clear()
         # _rescue_delivered survives teardown on purpose: payloads still in
         # the queue drain after this line, and the ledger must still cover
         # the word they share with a just-fired rescue. press() clears it
-        # before the next session's worker starts (it holds sample indices
-        # only — no audio).
+        # before the next session; it holds sample indices only, no audio.
         drained = True
         if worker is not None:
             drained = self._drain.wait(self.DRAIN_TIMEOUT_S)
             worker.join(2.0)
         else:
-            self._drain.set()  # press never armed a session — nothing to drain
+            self._drain.set()  # press never armed a session
         self._discard_queue()  # anything the reader completed after the sentinel
         if not drained:
             # Order is still FIFO — a later release or teardown finishes it.
@@ -616,17 +431,15 @@ class LiveSession:
 
     def teardown(self) -> None:
         """Kill switch / Ctrl+C mid-session: stop the mic now, join the
-        threads, discard every queued segment and any pending transcript —
-        audio and text must not linger, and nothing pastes after the kill.
-        Also the VS-13 lock abort's teardown, which runs on the reader thread
-        (see the self-join guard below)."""
+        threads, discard every queued segment and pending transcript;
+        nothing pastes after the kill. The lock abort runs this same
+        teardown from the reader thread (see the self-join guard below)."""
         rec, vad, reader = self._rec, self._vad, self._reader
         self._rec, self._vad, self._stage = None, None, None
         self._killed = True  # the worker drops even a finished transcript now
-        # The kill switch / exit path outranks the rearm intent: a muted or
-        # stopping daemon must not hold a session open to re-open. The lock
-        # abort calls this SAME teardown as one of its steps, which is why
-        # _locked_abort re-arms the intent AFTER its step loop, not before.
+        # The kill/exit path outranks the rearm intent; the lock abort calls
+        # this same teardown as one of its steps, which is why _locked_abort
+        # re-arms the intent after its step loop, not before.
         self._rearm = False
         if rec is not None and not getattr(rec, "stopped", True):
             try:
@@ -635,12 +448,12 @@ class LiveSession:
                 self._log(f"live recorder stop failed: {e}")
         self._stop_reader.set()
         if reader is not None and reader is not threading.current_thread():
-            # VS-13: the mid-session lock abort calls teardown() FROM the reader
-            # thread; joining the current thread would raise, and that thread
-            # has already left its frame loop, so there is nothing to wait for.
+            # The lock abort calls teardown() from the reader thread;
+            # joining the current thread would raise, and that thread has
+            # already left its frame loop.
             reader.join(2.0)
         self._discard_queue()
-        self._discard_raw()  # the gate's rolling copy goes too — audio must not linger
+        self._discard_raw()  # the gate's rolling copy goes too
         self._rescuer = None  # ... and the rescue ring (raw audio) with it
         self._rescue_emitted.clear()
         self._q.put(None)  # wake a worker parked in queue.get for its sentinel
@@ -650,12 +463,11 @@ class LiveSession:
             self._worker = None
         if vad is not None and (reader is None or not reader.is_alive()):
             vad.close()  # only once the reader is out (same detector, not shared)
-        self._close_dbg_session()  # a killed session's files still get closed
-                                    # properly — the tee is evidence too
+        self._close_dbg_session()  # a killed session's files still close properly
 
     def _close_dbg_session(self) -> None:
-        """End the debug capture (HS-76.8) if one is open: session_close
-        event, open chunk patched. The disabled default does nothing."""
+        """End the debug capture if one is open. The disabled default does
+        nothing."""
         if self._dbg.enabled and self._sid:
             self._dbg.context = {}
             self._dbg.close_session()
@@ -663,10 +475,10 @@ class LiveSession:
 
     def _locked_event(self, action: str, reason: str, route: str,
                       wm_class: object = _WM_NOT_READ) -> None:
-        """Debug-mode (VS-13) record of one screen-lock refusal: the decision
-        token, which route refused, what logind last answered (`poll`, null =
-        unknown) and, only where that route actually looked, the focused window
-        class. No audio, no transcript; a disabled capture is a no-op."""
+        """Record one screen-lock refusal in the debug capture: the reason,
+        the route that refused, what logind last answered, and the focused
+        window class only where that route actually looked. No audio, no
+        transcript; a disabled capture is a no-op."""
         if not self._dbg.enabled:
             return
         fields: dict = {
@@ -678,45 +490,38 @@ class LiveSession:
         self._dbg.event("locked", **fields)
 
     def _lock_guard_stop(self) -> None:
-        """Reader-thread half of the VS-13 mid-session abort: the kill-switch
-        flags go on the frame the lock was seen, so the worker drops every
-        paste and every finished transcript from here on, and the queued audio
-        is dropped with them. The rest of the teardown runs once this thread is
-        out of its frame loop (_locked_abort)."""
+        """Reader-thread half of the mid-session lock abort: set the
+        kill-switch flags the frame the lock was seen, so the worker drops
+        every paste and finished transcript from here on. The rest of the
+        teardown runs once this thread leaves its frame loop
+        (_locked_abort)."""
         self._killed = True
         self._stop_reader.set()
         self._discard_queue()
 
     def _locked_abort(self, reason: str) -> None:
-        """VS-13, reader thread, the second half of a mid-session lock: end the
-        session the way the kill switch does — recorder stopped, threads joined,
-        queued audio and any pending transcript discarded — then put the capture
-        state back to idle so the tray stops claiming a live mic.
+        """Reader thread, second half of a mid-session lock: end the session
+        the way the kill switch does, then put the capture state back to
+        idle.
 
-        teardown() skips joining this very thread (it is the caller), and
-        `_reader` is cleared here because the daemon's press() gate treats a
-        non-None reader as "session open": without it the owner could never
-        dictate again after unlocking. Nothing transcribes and nothing pastes —
-        _killed was set the frame the lock was seen.
+        teardown() skips joining this very thread, and `_reader` is cleared
+        here because press() treats a non-None reader as "session open":
+        without it the owner could never dictate again after unlocking.
 
-        Every step runs even if an earlier one raises (round two, same owner
-        field report): one raise mid-abort used to leave the reader handle set
-        AND the key gate armed, which is a permanent wedge with no log line —
-        strictly worse than the bug the abort exists to fix. A step that fails
-        is logged with its name; the session is still ended as far as it can be."""
+        Every step runs even if an earlier one raises: one raise mid-abort
+        used to leave the reader handle set and the key gate armed, a
+        permanent wedge with no log line."""
         self._log("live session aborted — the screen locked mid-session "
                   f"({reason}); captured audio discarded, nothing transcribed")
         self._locked_event("abort", reason, "live")
 
         def stop_recorder() -> None:
-            """The mic goes first: this is the step most likely to raise (a
-            pw-record that stopped reading its pipe)."""
+            """The mic goes first: this step is the most likely to raise."""
             rec = self._rec
             if rec is not None and not getattr(rec, "stopped", True):
                 rec.stop()
 
         def clear_reader() -> None:
-            # press()'s "session open" gate
             self._reader = None
 
         def mark_released() -> None:
@@ -724,10 +529,9 @@ class LiveSession:
             self._released = True
 
         def disarm_ptt() -> None:
-            # the keyup that normally disarms the PTT auto-repeat gate may
-            # never arrive (the locker's grab swallows it): an armed gate
-            # drops every later press as auto-repeat, so without this the
-            # owner could never dictate again after unlocking.
+            # The keyup that normally disarms the PTT auto-repeat gate may
+            # never arrive (the locker's grab swallows it); an armed gate
+            # drops every later press as auto-repeat.
             if self._ptt_disarm is not None:
                 self._ptt_disarm()
 
@@ -746,53 +550,36 @@ class LiveSession:
                 self._log(f"lock abort: {label} failed "
                           f"({e.__class__.__name__}: {e}) — continuing with "
                           "the rest of the teardown")
-        # auto-resume (owner ruling 2026-11-26): the guard ended the
-        # owner's resting state, so the daemon owns getting it back —
-        # arm the intent AFTER the step loop, because the teardown step
-        # itself (the kill switch's path too) clears it. Even after a
-        # raising step the session is closed, so re-arming is right.
+        # Arm the rearm intent after the step loop, because the teardown
+        # step itself clears it.
         self._rearm = True
 
     def rearm_after_unlock(self) -> None:
-        """VS-13 auto-resume handler (owner ruling 2026-11-26), the
-        lockgate.LockGate on_unlock callback: runs on the gate's poll thread
-        at a CONFIRMED locked→unlocked transition.
+        """The lockgate.LockGate on_unlock callback: runs on the gate's poll
+        thread at a confirmed locked→unlocked transition.
 
-        Retry semantics, exactly: the poll edge fires once per transition.
-        With the intent armed, press() runs again through the normal path —
-        guard consulted (a re-lock blip or a positive-locker window still
-        refuses), recorder/VAD/threads rebuilt, tray state flipped to rec.
-        On success the intent disarms (inside press), the Ptt engage seam
-        re-arms the voice-detection gate so the owner's NEXT press is the
-        normal stop, and the rearm gets its debug line. On a refusal the
-        intent STAYS armed (press's refusal path re-sets it) and nothing
-        re-fires until the next confirmed transition — a clear-and-retry-once
-        would drop the owner's resting state on one unlucky poll.
-
-        With nothing armed this is silent: a session the owner stopped or
-        the kill switch ended must never come back."""
+        With the intent armed, press() runs again through the normal path
+        (guard still consulted). On success press() disarms the intent and
+        the Ptt engage seam re-arms the voice-detection gate so the next
+        press is the normal stop. On a refusal the intent stays armed and
+        nothing re-fires until the next confirmed transition. With nothing
+        armed this is silent."""
         if not self._rearm:
             return
         if self.press():
             self._log("live capture re-armed — the screen unlocked; voice "
                       "detection is working again (press "
                       "once more to stop)")
-            # The gate must match the session the DAEMON opened: left
-            # disarmed, the owner's next press would start a SECOND session.
+            # Left disarmed, the owner's next press would start a second
+            # session.
             if self._ptt_engage is not None:
                 self._ptt_engage()
             self._rearm_event()
 
     def _rearm_event(self) -> None:
-        """The auto-resume's debug line (VS-13 round three): the "locked"
-        event reused with action="rearm", route="unlock" — the success story
-        matching the abort/refuse lines; poll is the guard's fresh unlocked
-        answer, and wm_class is the press event's job. A refused rearm
-        writes no such line (its press/refuse lines already tell it), and a
-        rearm whose press finds the session already open (the already-live
-        no-op) lands this line wherever DebugLog routes it — with no session
-        dir open that is orphan-events.jsonl, like every other sessionless
-        "locked" line."""
+        """Log the auto-resume success as a "locked" event with
+        action="rearm", route="unlock". With no session dir open it lands in
+        orphan-events.jsonl like every other sessionless "locked" line."""
         if not self._dbg.enabled:
             return
         self._dbg.event("locked", action="rearm", route="unlock",
@@ -800,8 +587,8 @@ class LiveSession:
                               if self._lock_gate is not None else None))
 
     def _discard_queue(self) -> None:
-        """Drop queued segment audio (safety invariant: nothing audio-shaped
-        outlives a session)."""
+        """Drop queued segment audio: nothing audio-shaped outlives a
+        session."""
         while True:
             try:
                 self._q.get_nowait()
@@ -809,19 +596,18 @@ class LiveSession:
                 return
 
     def _discard_raw(self) -> None:
-        """Drop the gate's rolling raw copy (same safety invariant; runs on
-        the release/teardown/press threads, never racing the reader's append
-        — both sides hold _raw_lock)."""
+        """Drop the gate's rolling raw copy (same safety invariant; both
+        sides hold _raw_lock)."""
         with self._raw_lock:
             self._raw_buf = bytearray()
             self._raw_base = 0
 
     def _append_raw(self, frame: bytes) -> None:
-        """Reader side of the rolling audio copy: append one session frame —
-        the cleaned one when [denoise] is on, the recorder frame otherwise —
-        keep the last GATE_RAW_CAP_S seconds, advance the global position of
-        _raw_buf[0]. Frames are 5120-byte s16le (Recorder.frame), the cap is
-        an even sample count, so every offset stays byte-aligned."""
+        """Reader side of the rolling audio copy: append one session frame
+        (cleaned when [denoise] is on, the recorder frame otherwise), keep
+        the last GATE_RAW_CAP_S seconds, advance the global position of
+        _raw_buf[0]. Frames are 5120-byte s16le and the cap is an even
+        sample count, so every offset stays byte-aligned."""
         cap_samples = int(self.GATE_RAW_CAP_S * SAMPLE_RATE)
         with self._raw_lock:
             ring = RawRing(self._raw_buf, cap_samples, self._raw_base)
@@ -829,14 +615,14 @@ class LiveSession:
             self._raw_base = ring.start
 
     def _gate_slice(self, b: SegmentBounds | None) -> bytes | None:
-        """The continuous context slice for one segment: raw samples
-        [b.lo - GATE_CTX_S, b.hi + GATE_CTX_S) in session-absolute positions,
-        clamped to the rolling buffer. None whenever a truthful slice cannot
-        exist: no bounds (test-double VAD), the left edge before session
-        sample 0 (audio that predates the press cannot be sliced, and zero
-        padding is measured worse than nothing — tuning variant b vs c), or
-        an empty span. The result is a copy: the reader keeps rolling the
-        buffer while the worker's gate call is in flight."""
+        """The continuous context slice for one segment: samples
+        [b.lo - GATE_CTX_S, b.hi + GATE_CTX_S) in session-absolute
+        positions, clamped to the rolling buffer. Returns None whenever a
+        truthful slice cannot exist: no bounds (test-double VAD), a left
+        edge before session sample 0 (audio predating the press cannot be
+        sliced, and zero padding is worse than nothing), or an empty span.
+        The result is a copy: the reader keeps rolling the buffer while the
+        worker's gate call is in flight."""
         if b is None:
             return None
         ctx = int(self.GATE_CTX_S * SAMPLE_RATE)
@@ -852,41 +638,30 @@ class LiveSession:
             return ring.slice(start, stop)
 
     def _gate_on(self) -> bool:
-        """The gate runs only when both seams are wired and its engine has
-        not raised this session (the disable is permanent per session)."""
+        """True when both gate seams are wired and the gate engine has not
+        raised this session (the disable is permanent per session)."""
         return (self._gate is not None and self._gate_match is not None
                 and not self._gate_off)
 
     def _offer_rescue(self, cand, speech_mode: bool, held_samples: int,
                       vetoed: bool) -> None:
-        """Speech-mode gate + double-fire guard + enqueue for one completed
-        rescue burst (HS-76.18, reader thread): first drop the candidate
-        when speech_mode says the rescuer was in speech mode at the burst's
-        CLOSE (owner ruling 2026-11-24: the burst rode a transcription-length
-        loud run, and the command lane does not accept
-        commands while the user dictates). The flag is the close-time latch
-        state frozen by _read: the offer-delay hold (close + 1.0 s of audio)
-        always outlives the quiet that ends the latch (last loud frame +
-        1.0 s), so reading .in_speech_mode at offer time would resurrect
-        every mid-sentence candidate; the burst's own context was decided
-        when it closed.
-        Then drop it if any emitted segment's [raw_start−0.15 s,
-        raw_end+0.30 s] window overlaps its burst — the detector claimed
-        that audio and its gate slice already carries ±0.5 s of context, so
-        the VAD path owns it — else queue the candidate's raw samples with
-        the rescue flag set. The debug events carry sample positions and a
-        reason token only, never audio. rescue_burst additionally records
-        the hold: held_s is the AUDIO seconds the candidate sat in the
-        reader's pending slot before this offer — measured at the first
-        frame eligible to release it, so the round-up to a whole frame is
-        the expected quantization — and released_by is "utterance" when an
-        in-utterance veto happened during the hold, "floor" when only the
-        RESCUE_OFFER_DELAY_S (config: [commands].rescue_offer_delay_s)
-        minimum expired. rescue_burst fires at the
-        offer itself — before the guards below — because "the reader
-        handed this burst over, held this long, released by this
-        condition" is the auditable fact; when a guard then drops the
-        candidate the rescue_suppress event is the outcome."""
+        """Reader thread: run the speech-mode gate and the double-fire
+        guard for one completed rescue burst, then enqueue it with the
+        rescue flag set.
+
+        speech_mode is the rescuer's latch state frozen at the burst's
+        close, not read at offer time: the offer-delay hold always
+        outlives the quiet that unlatches, so reading the live property
+        would resurrect every mid-sentence candidate.
+
+        A candidate is dropped when an emitted segment's
+        [start-0.15 s, end+0.30 s] window overlaps its burst: the VAD path
+        owns that audio. The debug events carry sample positions and reason
+        tokens only, never audio. rescue_burst fires at the offer itself,
+        before the guards: held_s is the audio seconds the candidate sat in
+        the pending slot, released_by says which condition (utterance veto
+        or offer floor) released it; if a guard then drops the candidate,
+        rescue_suppress records the outcome."""
         if self._dbg.enabled and self._sid:
             self._dbg.event("rescue_burst", sid=self._sid,
                             start_sample=cand.start_sample,
@@ -919,11 +694,8 @@ class LiveSession:
 
     def _overlaps_delivered(self, bounds: tuple[int, int]) -> bool:
         """True when [bounds[0], bounds[1]) overlaps audio a rescue command
-        already delivered (the ledger). Worker-thread read; the rescue
-        append is ordered before the shared segment is dequeued (FIFO: the
-        burst's candidate is queued ~0.5 s before the utterance's segment),
-        and a race only ever costs the second paste this check exists to
-        prevent, never audio or correctness."""
+        already delivered (the ledger). Worker-thread read: the ledger
+        append is FIFO-ordered before the shared segment is dequeued."""
         for start, stop in self._rescue_delivered:
             if bounds[0] < stop and bounds[1] > start:
                 return True
@@ -931,24 +703,20 @@ class LiveSession:
 
     def _contained_delivered(self, bounds: tuple[int, int]) -> bool:
         """True when one delivered rescue window fully contains the
-        segment's audio (VS-100): a burst released inside a speech-class
-        utterance delivered exactly the command this emission spans, and
-        spans past the word cap would re-route it a second time — the
-        one-utterance-one-command ruling applies to the whole emitted
-        span whenever that span is nothing but the delivered window plus
-        its padding (a real sentence is larger than any word window)."""
+        segment's audio. A burst released inside a speech-class utterance
+        delivered exactly the command this emission spans; re-routing the
+        emission would fire the same command twice. A real sentence is
+        larger than any word window, so containment means "nothing but the
+        delivered window plus its padding"."""
         for start, stop in self._rescue_delivered:
             if bounds[0] >= start and bounds[1] <= stop:
                 return True
         return False
 
     def _open_speech_s(self, vad) -> float:
-        """StreamVad.open_speech_s through the same duck-type guard as
-        in_utterance: a double without the measure returns GUARDED
-        (-1.0 — a span that cannot be measured never claims speech
-        class; inf would PASS a >= comparison), which keeps the
-        speech-class release off and the offer rules at their shipped
-        behaviour. A raising measure is treated the same way."""
+        """StreamVad.open_speech_s through a duck-type guard: a double
+        without the measure, or a raising measure, returns -1.0 — a span
+        that cannot be measured never claims speech class."""
         fn = getattr(vad, "open_speech_s", None)
         if not callable(fn):
             return -1.0
@@ -958,85 +726,60 @@ class LiveSession:
             return -1.0
 
     def _speech_class(self, vad, cand) -> bool:
-        """The reader's speech-class release test for one held candidate
-        (VS-102 single home; _read calls it only when a candidate exists
-        and a detector utterance is open). Word-class bursts only
-        (WORD_SPEECH_MAX_S - the gate's own cap): a longer burst is a
-        dictation fragment whose decode spans the run, and the same-audio
-        double the detector's speech measure could hide (its
-        trailing-silence wait over-reads the span) is caught worker-side
-        by the delivered-containment skip. Test doubles without
-        open_speech_s: the accessor returns -1.0 - release off, shipped
-        rules byte-identical. The threshold half compares through the
-        shared transcription-class predicate: that call must stay the
-        only comparison of open speech against long_after_s."""
+        """Reader-side speech-class release test for one held candidate.
+        Word-class bursts only (WORD_SPEECH_MAX_S, the gate's own cap): a
+        longer burst is a dictation fragment. Doubles without
+        open_speech_s get -1.0, which keeps the release off. The threshold
+        comparison must stay the only place open speech meets
+        long_after_s."""
         return ((cand.burst_end_sample - cand.burst_start_sample)
                 <= int(CommandGate.WORD_SPEECH_MAX_S * SAMPLE_RATE)
                 and decide.is_transcription_class(self._open_speech_s(vad),
                                                   self._long_after_s))
 
     def _read(self) -> None:
-        """Reader thread: recorder frame -> StreamVad -> queue. stop() closes
-        the pipe, the next frame() returns None, the loop ends. Per-session
-        locals: release() clears the attributes concurrently, and the vad must
-        never be used after release()'s flush — that flush only runs once this
-        thread is out (it joins us first). One rescue candidate at a time is
-        held back for rescue_offer_delay_s of captured audio before it is
-        offered (see the pending slot below); a hold still open at loop end —
-        release/teardown/EOF — is discarded with the session: it was never
-        offered. A frame whose cached lock flag is set ends the loop for good
-        and tears the session down (VS-13)."""
+        """Reader thread: recorder frame -> StreamVad -> queue. stop()
+        closes the pipe, the next frame() returns None, the loop ends.
+
+        Per-session locals are read here because release() clears the
+        attributes concurrently, and the vad must never be used after
+        release()'s flush — that flush only runs once this thread is out.
+        One rescue candidate at a time is held back for
+        rescue_offer_delay_s of captured audio before it is offered; a hold
+        still open at loop end is discarded with the session. A frame whose
+        cached lock flag is set ends the loop and tears the session
+        down."""
         rec, vad = self._rec, self._vad
-        stage = self._stage  # None unless [denoise] is on — then the frame
-                             # path below is byte-identical to the old one
+        stage = self._stage  # None unless [denoise] is on
         frames = 0
-        # with the gate unwired the raw copy is never kept at all: the
-        # no-gate session touches no extra audio, exactly as before
+        # With the gate unwired the raw copy is never kept at all.
         gate_wired = self._gate is not None and self._gate_match is not None
-        # rescue is a gate consumer (it decodes through the gate only), so
-        # it arms together with it — no gate, no rescuer, no behavior change
-        # (owner ruling 2026-11-24): a segment whose speech reaches
-        # long_after_s is transcription-class and never touches the command
-        # gate.
+        # Rescue is a gate consumer (it decodes through the gate only): no
+        # gate, no rescuer.
         rescuer = (EnergyRescuer(
                        min_snr_db=self._rescue_min_snr_db,
                        speech_mode_s=self._long_after_s)
                    if gate_wired and self._energy_rescue else None)
         self._rescuer = rescuer
-        # rescue offer delay (HS-76.19, [commands].rescue_offer_delay_s):
-        # the rescuer closes 250 ms before the detector even starts its
-        # end-silence window, so an immediate offer always wins a race
-        # the VAD must win — the emitted-bounds ring can only suppress a
-        # candidate the segment reached BEFORE. Hold the closed candidate
-        # here until
-        # rescue_offer_delay_s of REAL captured audio has gone by
-        # (pending_samples counts samples of the frames actually fed, so
-        # the hold is frame-length independent and wall-clock exact on a
-        # live recorder), then offer it: any covering emission is already
-        # in the ring and _offer_rescue drops it — no new decision logic.
-        # A new close while one is held replaces it (the later burst is the
-        # live one), and a hold still open when the loop ends dies with the
-        # session, never offered.
+        # Offer-delay hold: keep one closed candidate until
+        # rescue_offer_delay_s of real captured audio has gone by (so any
+        # covering emission is already in the ring and _offer_rescue drops
+        # it). A new close while one is held replaces it: the later burst
+        # is the live one.
         pending: RescueCandidate | None = None
         pending_samples = 0
         pending_speech = False
         pending_close_pos = 0  # audio position (samples) at the close frame
         pending_veto = False   # an offer check was vetoed in-utterance
-        audio_pos = 0          # the reader's audio position: samples fed,
-                               # end of the frame being processed — the
-                               # clock the hold is measured on (identical
-                               # audio to pending_samples, just not reset
-                               # at close)
-        dead_input = True      # VS-53: stays True while every captured
-        peak = 0               # frame so far sits at (near) digital
-                               # silence; the first loud frame clears it
+        audio_pos = 0          # samples fed — the clock the hold is
+                               # measured on (identical audio to
+                               # pending_samples, not reset at close)
+        dead_input = True      # stays True while every frame so far sits
+        peak = 0               # at (near) digital silence
         offer_after = int(self._rescue_offer_delay_s * SAMPLE_RATE)
-        # screen-lock guard (VS-13): `lock_gate.is_locked()` is the whole
-        # per-frame cost — an attribute read under a lock, never a subprocess
-        # or an X query. `locked` carries the decision token out of the loop,
-        # where the session is torn down once this thread stops reading. Only a
-        # confirmed lock aborts: an unknown poll still blocks every delivery,
-        # and the next confirmed reading decides.
+        # Per-frame lock cost is is_locked(): an attribute read under a
+        # lock, never a subprocess or an X query. Only a confirmed lock
+        # aborts here; an unknown poll still blocks every delivery.
         lock_gate = self._lock_gate
         locked: str | None = None
         try:
@@ -1051,26 +794,23 @@ class LiveSession:
                 frames += 1
                 audio_pos += len(frame) // 2
                 self._dbg.frame(frame)  # no-op unless debug mode is on;
-                                        # always the RAW mic frame — the tee
-                                        # is evidence of what the mic gave
-                # dead-input guard (VS-53): RAW tap again, before any
-                # cleaning could lower the evidence. Once one frame proves
-                # the source alive, the check costs one bool test for the
-                # rest of the session.
+                                        # always the RAW mic frame
+                # Dead-input guard: RAW tap, before any cleaning could
+                # lower the evidence. Once one frame proves the source
+                # alive, the check costs one bool test.
                 if dead_input:
                     peak = max(peak, int(np.abs(np.frombuffer(
                         frame, np.int16).astype(np.int32)).max(initial=0)))
                     if peak > DEAD_INPUT_PEAK_S16:
                         dead_input = False
-                # energy rescue (HS-76.18): same RAW tap as the tee — the
-                # denoise stage attenuates short words (HS-76.17), so the
-                # catcher must never see its output. VAD/ASR stay cleaned.
+                # Energy rescue takes the same RAW tap as the tee: the
+                # denoise stage attenuates short words, so the catcher must
+                # never see its output. VAD/ASR stay cleaned.
                 cand = rescuer.feed(frame) if rescuer is not None else None
                 if stage is not None:
-                    # audio cleanup (HS-76.11): from here on the session
-                    # works on cleaned frames — VAD and the gate's rolling
-                    # copy. Same length, sample-aligned, so all the bounds
-                    # and slice math is untouched.
+                    # From here on the session works on cleaned frames —
+                    # same length, sample-aligned, so all the bounds and
+                    # slice math is untouched.
                     frame = stage.feed(np.frombuffer(frame,
                                                      np.int16)).tobytes()
                 if gate_wired:
@@ -1083,15 +823,12 @@ class LiveSession:
                     b = bounds[i] if i < len(bounds) else None
                     self._emit_segment(g, seg, b)
                     if rescuer is not None and b is not None:
-                        # raw_* and the rescuer's positions share one clock:
-                        # stage.feed preserves frame length, so cleaned and
-                        # raw sample indices coincide (HS-76.18 suppression)
+                        # raw_* and the rescuer's positions share one
+                        # clock: stage.feed preserves frame length
                         self._rescue_emitted.append((b.raw_start, b.raw_end))
-                    # payload: (segment floats, continuous ±0.50 s context
-                    # slice for the gate — None when there is no gate or no
-                    # truthful slice, rescue candidate — always None here,
-                    # the third shape is enqueued by _offer_rescue, raw
-                    # detector bounds for the delivered-ledger check)
+                    # payload: (segment floats, context slice for the gate
+                    # or None, rescue candidate or None, raw detector bounds
+                    # or None)
                     self._q.put((seg, self._gate_slice(b) if gate_wired
                                  else None, None,
                                  (b.raw_start, b.raw_end) if b is not None
@@ -1099,52 +836,38 @@ class LiveSession:
                 if rescuer is not None:
                     if cand is not None:
                         if pending is not None:
-                            # a second burst closed inside the hold window:
-                            # the earlier one is stale live audio, drop it
-                            # (count only) and hold the new candidate
+                            # The earlier burst is stale live audio: drop
+                            # it (count only), hold the new candidate.
                             self._log("live rescue: pending candidate "
                                       "replaced")
                         pending, pending_samples = cand, 0
-                        # freeze the latch the rescuer was in when the
-                        # burst closed: the hold expires ~0.5 s after the
-                        # quiet that ends the latch (SPEECH_MODE_END_S is
-                        # measured from the last loud frame), so the live
-                        # property would have unlatched by offer time —
-                        # the burst rode a sentence when it closed, and
-                        # that ruling travels with it through the hold
+                        # Freeze the latch the rescuer was in at close: the
+                        # hold outlives the quiet that unlatches it, so the
+                        # close-time ruling must travel with the candidate.
                         pending_speech = bool(rescuer.in_speech_mode)
-                        # the hold starts at this frame's audio end; the
-                        # rescue_burst contract (debuglog.EVENTS) pins the
-                        # event fields, so the close position itself stays
-                        # loop-local — held_s spans [here, the offer]
+                        # The rescue_burst contract (debuglog.EVENTS) pins
+                        # the event fields, so the close position itself
+                        # stays loop-local — held_s spans [here, the offer].
                         pending_close_pos = audio_pos
                         pending_veto = False
                     elif pending is not None:
-                        # count only REAL audio here: a zero-length frame
-                        # must not advance the hold
+                        # Count only real audio: a zero-length frame must
+                        # not advance the hold.
                         pending_samples += len(frame) // 2
-                    # the segmentation pipeline still owning the live audio
-                    # vetoes the offer for good: a dynamic long-window
-                    # sentence does not emit until speech_end + ~1.5-2.5 s,
-                    # past any fixed delay (session-20261124T223653 replay
-                    # — 'open console' offered at burst_close+1.0 s beat
-                    # the HELD segment's emission again). Test doubles
-                    # without in_utterance: never in utterance, the plain
-                    # floor governs.
+                    # While the segmentation pipeline owns the live audio
+                    # the offer is vetoed: a dynamic long-window sentence
+                    # does not emit until speech_end + ~1.5-2.5 s, past any
+                    # fixed delay. Doubles without in_utterance are never
+                    # in utterance.
                     vad_utterance = (vad.in_utterance()
                                      if callable(getattr(vad, "in_utterance",
                                                          None))
                                      else False)
-                    # VS-100 speech-class release: once the OPEN detector
-                    # utterance has held at least long_after_s of speech,
-                    # its eventual emission can never reach the command
-                    # gate (decide.segment_route skips segments whose
-                    # speech is that long — speech_mode), so no covering
-                    # emission can double-route this burst's audio and
-                    # neither the veto nor the offer floor protects
-                    # anything: offer now, back to back, so every command
-                    # of a run-on burst train fires. The word-class bound
-                    # and the double-slice guard are _speech_class.
+                    # Speech-class release: once the open utterance holds
+                    # at least long_after_s of speech, its emission can
+                    # never reach the command gate, so no covering emission
+                    # can double-route this burst. Offer now, back to back,
+                    # so every command of a run-on burst train fires.
                     speech_class = (pending is not None and vad_utterance
                                     and self._speech_class(vad, pending))
                     if speech_class:
@@ -1154,17 +877,14 @@ class LiveSession:
                     elif (pending is not None
                             and pending_samples >= offer_after):
                         if vad_utterance:
-                            # the floor is met and the pipeline still owns
-                            # the audio — record the veto so the offer
-                            # says which condition actually released it
+                            # Record the veto so the offer says which
+                            # condition actually released it.
                             pending_veto = True
                         else:
-                            # offer AFTER this frame's emissions were
-                            # ringed, the old immediate-offer rule widened
-                            # to the hold: an emission that closed on the
-                            # last held frame (or any frame inside the
-                            # hold) must suppress the candidate at offer
-                            # time via the overlap ring
+                            # Offer after this frame's emissions were
+                            # ringed: an emission that closed on any frame
+                            # inside the hold must suppress the candidate
+                            # at offer time via the overlap ring.
                             self._offer_rescue(pending, pending_speech,
                                                pending_samples, pending_veto)
                             pending = None
@@ -1173,27 +893,22 @@ class LiveSession:
                 self._log(f"live capture stream error: {e}")
                 self._report_mic_failure()
         if self._dbg.enabled and self._sid:
-            # recorder_eof carries the frames truth for this session:
             # frames == 0 while still open is the "captured nothing" shape.
             self._dbg.event("recorder_eof", sid=self._sid, frames=frames,
                             zero_frames=frames == 0)
         if frames == 0 and not self._stop_reader.is_set():
-            # The pipe reached EOF before a single frame while the session is
-            # still open: pw-record died at startup and the session looks
-            # live but captures nothing — the owner-facing shape of "speech
-            # beginning never detected". Counts only, no audio, no text.
+            # pw-record died at startup: the session looks live but captures
+            # nothing. Counts only, no audio, no text.
             self._log("live capture: 0 audio frames — recorder exited before "
                       "the first frame; check pw-record startup "
                       "(`pw-record --rate=16000 --channels=1` on a file)")
             self._report_mic_failure()
         if (locked is None and dead_input and frames > 0
                 and audio_pos >= DEAD_INPUT_MIN_S * SAMPLE_RATE):
-            # VS-53 (owner ruling 2026-11-28, voxtype input_guard donor):
-            # the recorder delivered frames but the source delivered
-            # nothing — every sample at digital silence. A muted or
-            # mis-routed default source is otherwise indistinguishable
-            # from "the owner said nothing". One line, counts and device
-            # only, no behavior change.
+            # Frames arrived but every sample sat at digital silence: a
+            # muted or mis-routed default source is otherwise
+            # indistinguishable from "the owner said nothing". One line,
+            # counts and device only.
             device = default_source_name()
             secs = round(audio_pos / SAMPLE_RATE, 1)
             self._log(f"live capture: DEAD INPUT — {frames} frames over "
@@ -1207,19 +922,17 @@ class LiveSession:
                                 samples=audio_pos, peak=peak,
                                 duration_s=secs, device=device)
         if locked is not None:
-            # VS-13: the loop ended because the desktop locked, not because the
-            # owner released the key — finish the kill-switch-shaped teardown
-            # now that this thread is out of the frame loop.
+            # The loop ended because the desktop locked: finish the
+            # kill-switch-shaped teardown now that this thread is out of the
+            # frame loop.
             self._locked_abort(locked)
 
     def _emit_segment(self, g: str, samples: list[float],
                       b: SegmentBounds | None, why: str = "end_silence") -> None:
-        """Debug-mode (HS-76.8) record of one completed segment: the VAD
-        transition pair plus the exact engine-input audio as seg-<g>.wav —
-        the "it heard it, why wrong" ground truth next to the continuous
-        "why didn't it hear" tee. No bounds means a test-double VAD: there
-        is nothing position-shaped to report, so the events are skipped
-        (the frame tee already keeps the audio truth)."""
+        """Record one completed segment in the debug capture: the VAD
+        transition pair plus the exact engine-input audio as seg-<g>.wav.
+        No bounds means a test-double VAD: nothing position-shaped to
+        report, so the events are skipped."""
         if not (self._dbg.enabled and self._sid) or b is None:
             return
         self._dbg.event("vad_onset", sid=self._sid, g=g, sample=b.raw_start)
@@ -1231,31 +944,25 @@ class LiveSession:
                         file=self._dbg.segment_file(g, pcm_int16(samples)))
 
     def _work(self) -> None:
-        """Worker thread (the only one): queue -> [command gate] -> transcribe
+        """Worker thread (the only one): queue -> command gate -> transcribe
         -> paste. None is the session's final sentinel; paste failures log
-        count-only lines — a raising paste (degraded mode) falls back to the
-        emit sink.
+        count-only lines and fall back to the emit sink.
 
-        Gate semantics: an engine raise (RuntimeError/ValueError) disables
-        the gate for the rest of the session with ONE log line and the
-        segment continues on the primary engine — a broken gate may slow a
-        session down, never cost it a transcript. A gate text that the
-        predicate matched is pasted as-is (the router re-matches it and
-        fires the action); anything else the gate ever said is dropped
-        right here and can never reach a paste."""
+        An engine raise in the gate disables the gate for the rest of the
+        session with one log line and the segment continues on the primary
+        engine. Only gate text the predicate matched is pasted; everything
+        else the gate said can never reach a paste."""
         try:
             while True:
                 payload = self._q.get()
                 if payload is None:
                     break
-                samples, gctx, cand, bounds = payload  # segment floats + gate
+                samples, gctx, cand, bounds = payload
                 g = f"g{self._done_n}"  # consumed in emit order: the same g
                 self._done_n += 1       # the reader assigned for these samples
                 if cand is not None:
-                    # energy rescue (HS-76.18): a raw-stream burst the VAD
-                    # never claimed — gate decode ONLY, and every exit of
-                    # _rescue_route is terminal for the candidate: it never
-                    # reaches the transcription engine below.
+                    # A rescue burst gets the gate decode only: every exit
+                    # of _rescue_route is terminal for the candidate.
                     if self._rescue_route(g, cand):
                         break  # kill switch stopped a routed rescue paste
                     continue
@@ -1271,8 +978,7 @@ class LiveSession:
                              or self._contained_delivered(bounds))))
                 if decision.route == "command":
                     if self._killed:
-                        # kill switch: nothing pastes after the kill
-                        break
+                        break  # nothing pastes after the kill
                     if self._dbg.enabled and self._sid:
                         # so deliver()'s route event carries this segment
                         self._dbg.context = {"sid": self._sid, "g": g}
@@ -1283,8 +989,7 @@ class LiveSession:
                         self._log(f"live paste failed: {e}")
                         self._dbg.context = {}
                         self._emit(decision.phrase)
-                    # routed: this segment never reaches the engine
-                    continue
+                    continue  # routed: never reaches the engine
                 if decision.reason == "delivered":
                     self._log(f"live segment {g} skipped "
                               f"(audio already delivered as command)")
@@ -1319,9 +1024,9 @@ class LiveSession:
                                     ms=ms, chars=len(text), text=text)
                 if not text:
                     if not failed:
-                        # "heard nothing" made visible (owner 2026-11-23: the
-                        # worst failure shape is an utterance vanishing
-                        # silently). Counts and ms only — no audio, no text.
+                        # Make "heard nothing" visible: an utterance
+                        # vanishing silently is the worst failure shape.
+                        # Counts and ms only — no audio, no text.
                         self._log(f"live segment: engine heard nothing "
                                   f"({len(samples)} samples, {ms} ms)")
                     continue  # the engine heard nothing in this segment
@@ -1337,33 +1042,27 @@ class LiveSession:
                     self._emit(text)
         except BaseException as e:
             if self._dbg.enabled and self._sid:
-                # The "goes silent mid-session" shape: an uncaught raise
-                # kills this loop while the session stays open — the log
-                # must show exactly that moment.
+                # An uncaught raise kills this loop while the session stays
+                # open — the log must show exactly that moment.
                 self._dbg.event("worker_died", sid=self._sid, error=repr(e))
             raise
         finally:
             self._drain.set()
 
     def _rescue_route(self, g: str, cand) -> bool:
-        """Worker side of one rescue candidate (HS-76.18): decode the raw
-        burst through the command gate and nothing else. Returns True when
-        the kill switch stopped a routed paste (the caller breaks the loop,
-        exactly like a normal gate hit does).
+        """Worker side of one rescue candidate: decode the raw burst through
+        the command gate and nothing else. Returns True when the kill switch
+        stopped a routed paste (the caller breaks the loop).
 
-        Every miss exit — gate unavailable, gate raise, empty/'[unk]'/
-        no-match decode — logs a count-only line and a fired=false debug
-        event and swallows the candidate. Unlike a normal segment, a
-        rescue miss NEVER falls through to the transcription engine (this
-        is audio nobody claimed: the gate decode is all it ever gets), and
-        a gate raise disables the gate for the session like the normal
-        path does — one log line, no per-candidate spam. A match routes
-        EXACTLY like a normal gate hit: the matched MAP PHRASE is pasted
-        (the router fires the command), the kill switch is honored, a
-        failing paste falls back to the emit sink. A locked screen refuses the
-        command like every other route (VS-13), and the delivered ledger stays
-        untouched: nothing consumed that audio. The debug event carries
-        that phrase on a hit — command text, never user audio content."""
+        Every miss exit (gate unavailable, gate raise, empty/'[unk]'/
+        no-match decode) logs a count-only line and swallows the candidate.
+        Unlike a normal segment, a rescue miss never falls through to the
+        transcription engine: this is audio nobody claimed. A match routes
+        exactly like a normal gate hit: the matched map phrase is pasted,
+        the kill switch is honored, and a failing paste falls back to the
+        emit sink. A locked screen refuses the command like every other
+        route. The debug event carries the phrase on a hit — command text,
+        never user audio content."""
         if not self._gate_on():
             self._log(f"live rescue: dropped ({len(cand.samples)} samples) "
                       "— command gate unavailable")
@@ -1390,11 +1089,11 @@ class LiveSession:
         if self._killed:
             self._rescue_event(g, reason="killed")
             return True  # kill switch: nothing pastes after the kill
-        # one-utterance-one-command between bursts (VS-100): the speech-
-        # class release offers bursts back to back, so a multi-word
-        # command spoken as two energy bursts can arrive twice — the
-        # second window overlapping audio whose SAME phrase already
-        # delivered is that command's repeat, not a new command.
+        # One utterance, one command: the speech-class release offers
+        # bursts back to back, so a multi-word command spoken as two
+        # energy bursts can arrive twice. A second window overlapping
+        # audio whose same phrase already delivered is a repeat, not a new
+        # command.
         for fired_start, fired_stop, fired_phrase in self._rescue_fired:
             if (fired_phrase == gtxt
                     and cand.start_sample < fired_stop
@@ -1404,10 +1103,9 @@ class LiveSession:
                 self._rescue_event(g, reason="dup_phrase")
                 return False
         if self._lock_gate is not None:
-            # screen-lock guard (VS-13): a rescued command injects keystrokes
-            # like any other route, so it passes the same decision. It runs
-            # here — once the match has confirmed a command — so a missed
-            # candidate never pays for the focused-window query.
+            # A rescued command injects keystrokes like any other route, so
+            # it passes the same decision. It runs after the match so a
+            # missed candidate never pays for the focused-window query.
             app = focused_window_class()
             allowed, reason = delivery_allowed(self._lock_gate, app)
             if not allowed:
@@ -1416,10 +1114,10 @@ class LiveSession:
                 self._locked_event("blocked", reason, "rescue", wm_class=app)
                 return False
         self._rescue_event(g, fired=True, phrase=gtxt)
-        # delivered ledger (see _rescue_delivered): the window this command
-        # consumed — burst plus its ±0.5 s context — is now owned by the
-        # command lane. The VAD's segment for the same word arrives next
-        # and gets skipped in _work instead of pasting a second time.
+        # The window this command consumed (burst plus its ±0.5 s context)
+        # is now owned by the command lane: the VAD's segment for the same
+        # word arrives next and gets skipped in _work instead of pasting a
+        # second time.
         self._rescue_delivered.append((cand.start_sample, cand.stop_sample))
         self._rescue_fired.append((cand.start_sample, cand.stop_sample, gtxt))
         if self._dbg.enabled and self._sid:
@@ -1437,19 +1135,20 @@ class LiveSession:
     def _rescue_event(self, g: str, *, fired: bool = False,
                       reason: str | None = None,
                       phrase: str | None = None) -> None:
-        """Debug-mode (HS-76.8) record of one rescue decode decision: fired
-        plus the matched MAP PHRASE (command text, not user audio), or
-        not-fired plus a reason token. Never audio, never transcript bytes;
-        a disabled capture is a no-op."""
+        """Record one rescue decode decision in the debug capture: fired
+        plus the matched map phrase, or not-fired plus a reason token.
+        Never audio, never transcript bytes; a disabled capture is a
+        no-op."""
         if self._dbg.enabled and self._sid:
             self._dbg.event("rescue_decode", sid=self._sid, g=g,
                             fired=fired, reason=reason, phrase=phrase)
 
 
 def emit_transcript(text: str) -> None:
-    """Degraded-mode sink (no clipboard path). DESIGN.md invariant: transcripts
-    are non-logged — but a systemd user unit sends stdout to the journal. So the
-    text goes to a real TTY only; under the unit we log a pointer, never bytes."""
+    """Degraded-mode sink (no clipboard path). Transcripts are never
+    logged, but a systemd user unit sends stdout to the journal: the text
+    goes to a real TTY only; under the unit a pointer is logged, never
+    bytes."""
     if sys.stdout.isatty():
         print(text)
     else:
@@ -1459,19 +1158,19 @@ def emit_transcript(text: str) -> None:
 
 
 def exec_restore_ms(config_path: Path | None = None) -> int:
-    """[exec] restore_ms: how long paste_text waits after Ctrl+V before putting
-    the previous clipboard back (the paste target fetches the selection during
-    that window). RESTORE_MS (the executor's own default) when the key is absent."""
+    """[exec].restore_ms: milliseconds paste_text waits after the paste
+    chord before restoring the previous clipboard (the paste target fetches
+    the selection during that window). RESTORE_MS when the key is absent."""
     table = load_table("exec", config_path)
     return int(table.get("restore_ms", RESTORE_MS))
 
 
 def exec_paste_keys(config_path: Path | None = None) -> tuple[str, dict[str, str]]:
-    """[exec] paste_keys + [exec].paste_keys_by_class: the global paste chord
+    """[exec].paste_keys + [exec].paste_keys_by_class: the global paste chord
     and per-app overrides keyed by WM_CLASS class, merged over the text
     executor's built-ins (PASTE_KEYS / PASTE_KEYS_BY_CLASS). Every value is
-    parse-validated here — a chord typo fails at startup like a [ptt] one,
-    not silently mid-dictation. Returns (chord, overrides)."""
+    parse-validated here, so a chord typo fails at startup. Returns
+    (chord, overrides)."""
     table = load_table("exec", config_path)
     chord = str(table.get("paste_keys", PASTE_KEYS))
     user = table.get("paste_keys_by_class", {})
@@ -1494,21 +1193,15 @@ def exec_paste_keys(config_path: Path | None = None) -> tuple[str, dict[str, str
 
 
 def exec_paste_gate(config_path: Path | None = None) -> str:
-    """[exec] paste_gate (VS-7, decision-18; values per VS-82, owner ruling
-    2026-12-12): the dictation paste policy — "off" (default: the focus gate
-    is never consulted, dictation pastes directly) or "on" (the full VS-7/
-    VS-68 lane: paste ONLY on a positive focused-editable verdict, a definite
-    negative refuses visibly, an UNKNOWN caret arms the confirmation panel).
-    Recorded risk of the default: a dictation aimed at an app whose focus
-    reads unwritable or unknown pastes wherever the keys land — accepted by
-    the owner knowingly. "block" — the word shipped before VS-82 — stays
-    accepted as a synonym of "on": an installed host config that opted into
-    the gate must keep starting after the update. An unknown value raises at
-    startup, the same fail-loud rule as a [ptt].mode typo: a security gate
-    silently ignored is a security gate not working."""
+    """[exec].paste_gate: the dictation paste policy — "off" (default: the
+    focus gate is never consulted, dictation pastes directly) or "on" (paste
+    only on a positive focused-editable verdict, a definite negative refuses
+    visibly, an unknown caret arms the confirmation panel). "block" is
+    accepted as a synonym of "on" so installed configs keep starting. An
+    unknown value raises ValueError at startup."""
     table = load_table("exec", config_path)
     value = str(table.get("paste_gate", "off")).strip().lower()
-    if value == "block":  # the pre-VS-82 word for "on" (VS-7, decision-18)
+    if value == "block":  # older configs shipped "block" for "on"
         value = "on"
     if value not in ("off", "on"):
         raise ValueError("[exec].paste_gate must be \"on\" or \"off\" "
@@ -1517,18 +1210,13 @@ def exec_paste_gate(config_path: Path | None = None) -> str:
 
 
 def exec_paste_gate_allow(config_path: Path | None = None) -> frozenset[str]:
-    """[exec] paste_gate_allow (owner ruling 2026-12-08): list of app ids
-    that force-allow the dictation paste while paste_gate = on — the
-    escape hatch for the roles the built-in ladder refuses (role
-    'terminal'). A listed id pastes whenever the cached focus object
-    reports STATE_FOCUSED (a password field refuses BEFORE any allow-list
-    effect). Ids resolve through identity.match — exact lower-cased id,
-    then reverse-DNS short name — the same resolution the paste-chord
-    tables use, so "org.kde.konsole" hits on both stacks. DEFAULT (key
-    absent) = ["org.kde.konsole"]: konsole ships allowed, the stopgap
-    until a better terminal mechanism is designed. A non-list or a
-    non-string entry raises at startup, the same fail-loud rule as a
-    [ptt].mode typo."""
+    """[exec].paste_gate_allow: app ids that force-allow the dictation paste
+    while paste_gate = on (the escape hatch for roles the built-in ladder
+    refuses, e.g. 'terminal'). A listed id pastes whenever the cached focus
+    object reports STATE_FOCUSED; a password field refuses before any
+    allow-list effect. Ids resolve through identity.match, the same way the
+    paste-chord tables resolve. Default (key absent): ["org.kde.konsole"].
+    A non-list or a non-string entry raises ValueError at startup."""
     table = load_table("exec", config_path)
     raw = table.get("paste_gate_allow",
                     sorted(focusgate.DEFAULT_ALLOW_APPS))
@@ -1543,17 +1231,14 @@ def exec_paste_gate_allow(config_path: Path | None = None) -> frozenset[str]:
 
 
 def exec_confirm(config_path: Path | None = None) -> tuple[bool, float]:
-    """[exec] confirm + confirm_timeout_s (VS-68, decision-23): the
-    destructive-action confirmation lane. `confirm` is "on" (default) or
-    "off"; on, a tier-2 destructive action (a blocklisted element name, a map
-    entry flagged `confirm = true`, a paste on an UNKNOWN caret) is shown on
-    screen and fired only by a spoken confirmation; off, that tier fires on
-    first contact — the deliberate content of the opt-out, and the never-permit
-    catalog stays refused either way. `confirm_timeout_s` is the armed window in
-    seconds (default 10, floor 1: a window nobody can answer inside is a typo).
-    An unknown value or a non-number raises at startup, the same fail-loud rule
-    as a [ptt].mode typo — a safety gate silently ignored is a gate not
-    working."""
+    """[exec].confirm + confirm_timeout_s: the destructive-action
+    confirmation lane. confirm is "on" (default) or "off"; on, a tier-2
+    destructive action (a blocklisted element name, a map entry flagged
+    `confirm = true`, a paste on an unknown caret) is shown on screen and
+    fired only by a spoken confirmation; off, that tier fires on first
+    contact, while the never-permit catalog stays refused either way.
+    confirm_timeout_s is the armed window in seconds (default 10, floor 1).
+    An unknown value or a non-number raises ValueError at startup."""
     table = load_table("exec", config_path)
     value = str(table.get("confirm", "on")).strip().lower()
     if value not in ("on", "off"):
@@ -1567,19 +1252,18 @@ def exec_confirm(config_path: Path | None = None) -> tuple[bool, float]:
 
 
 def delivery_backend(config_path: Path | None = None) -> str:
-    """[delivery].backend (VS-14): how the `keys` executor delivers chords
-    — "xdotool" (the default, X11) or "uinput" (kernel virtual keyboard,
-    works under Wayland, see uinput.py). An unknown value raises at startup,
-    the same fail-loud rule as a [ptt].mode typo: which backend injects the
-    keys must never be silently ignored."""
+    """[delivery].backend: how the `keys` executor delivers chords —
+    "xdotool" (default, X11) or "uinput" (kernel virtual keyboard, works
+    under Wayland, see uinput.py). An unknown value raises ValueError at
+    startup."""
     table = load_table("delivery", config_path)
     return executors.delivery_backend(str(table.get("backend", "xdotool")))
 
 
 def exec_command_map_path(config_path: Path | None = None) -> Path:
-    """[exec].command_map: the command-map TOML (HS-76.3). Relative values
-    resolve against the repo root; the default is grammar/commands.toml —
-    and an absent file is the empty map: commands off, paste-only daemon."""
+    """[exec].command_map: the command-map TOML. Relative values resolve
+    against the repo root; the default is grammar/commands.toml, and an
+    absent file is the empty map (paste-only daemon)."""
     value = load_table("exec", config_path).get("command_map")
     if value is not None:
         p = Path(str(value)).expanduser()
@@ -1588,10 +1272,9 @@ def exec_command_map_path(config_path: Path | None = None) -> Path:
 
 
 def debug_config(config_path: Path | None = None) -> tuple[bool, int]:
-    """[debug] enabled + chunk_s (HS-76.8): the debug capture is off unless
-    the TOML or --debug turns it on. chunk_s is the continuous-audio WAV
-    rotation step in seconds — small enough that a crash loses at most one
-    open chunk, big enough that a session is a handful of files."""
+    """[debug].enabled + chunk_s: the debug capture is off unless the TOML
+    or --debug turns it on. chunk_s is the continuous-audio WAV rotation
+    step in seconds. A non-positive or non-integer chunk_s raises."""
     table = load_table("debug", config_path)
     chunk_s = table.get("chunk_s", 300)
     if not isinstance(chunk_s, int) or chunk_s < 1:
@@ -1600,14 +1283,10 @@ def debug_config(config_path: Path | None = None) -> tuple[bool, int]:
 
 
 def denoise_config(config_path: Path | None = None) -> tuple[bool, float]:
-    """[denoise] enabled + agc_target_dbfs (HS-76.11): the optional cleanup
-    stage (noise-floor gate + ratio-preserving AGC, denoise.py) is off unless
-    the TOML turns it on — flag default OFF means today's byte-identical
-    frame path. agc_target_dbfs is the AGC loudness target in dBFS
-    (default -14.0). Clamped into AGC_TARGET_RANGE (-24..-6) — same
-    bound-the-footgun rule as [ptt].vad_threshold: below -24 the stage
-    boosts a silent mic into noise, above -6 speech lands in the limiter.
-    A non-numeric value raises rather than guessing."""
+    """[denoise].enabled + agc_target_dbfs: the optional cleanup stage
+    (denoise.py) is off unless the TOML turns it on. agc_target_dbfs is the
+    AGC loudness target in dBFS (default -14.0), clamped into
+    AGC_TARGET_RANGE (-24..-6). A non-numeric value raises."""
     table = load_table("denoise", config_path)
     target = table.get("agc_target_dbfs", DEFAULT_AGC_TARGET_DBFS)
     if isinstance(target, bool) or not isinstance(target, (int, float)):
@@ -1619,18 +1298,13 @@ def denoise_config(config_path: Path | None = None) -> tuple[bool, float]:
 
 def commands_rescue_config(
         config_path: Path | None = None) -> tuple[bool, float, float]:
-    """[commands] energy_rescue + rescue_min_snr_db (HS-76.18): the trial
-    energy catcher (rescue.py) that runs the command gate on raw-stream
-    bursts the VAD never claimed. Default ON (trial ruling) — set
-    energy_rescue = false for the byte-identical pre-rescue behavior.
-    rescue_min_snr_db is the burst threshold above the rolling p20 noise
-    floor, clamped into RESCUE_MIN_SNR_RANGE (4..16 dB).
-    rescue_offer_delay_s is the minimum hold before offering a closed
-    candidate, clamped into RESCUE_OFFER_DELAY_RANGE (0..2 s, default 0.5 —
-    the VS-3.19 audit halved the fixed 1.0 s once held_s/released_by showed
-    the veto, not the floor, is what releases offers). Validation follows
-    the [ptt] style: a wrong type raises at startup, and a boolean is not a
-    number."""
+    """[commands].energy_rescue + rescue_min_snr_db + rescue_offer_delay_s:
+    the energy rescue lane (rescue.py), default ON. rescue_min_snr_db is the
+    burst threshold above the rolling p20 noise floor, clamped into
+    RESCUE_MIN_SNR_RANGE (4..16 dB). rescue_offer_delay_s is the minimum
+    hold before offering a closed candidate, clamped into
+    RESCUE_OFFER_DELAY_RANGE (0..2 s, default 0.5). A wrong type raises at
+    startup; a boolean is not a number."""
     table = load_table("commands", config_path)
     on = table.get("energy_rescue", True)
     if not isinstance(on, bool):
@@ -1650,25 +1324,20 @@ def commands_rescue_config(
 
 def _atspi_capture(dbg, trace: dict, app: str | None,
                    error: str | None = None) -> None:
-    """Land one named-activation command in the debug capture (VS-24, owner
-    ruling 2026-11-28: the whole decision must be reconstructable from the
-    capture, not from a bench run). Called only when debug mode is on, with
-    the dict `executors._run_atspi` filled.
+    """Land one named-activation command in the debug capture, called only
+    when debug mode is on with the dict `executors._run_atspi` filled.
 
-    Two artifacts, one directory. `atspi-<sid>-<g>.jsonl`: a header line with
-    what the walk saw (the bus applications that matched the focused identity,
-    their states, which one won and why, the window that was picked) and what
-    the resolver did (query, normalization, alias, rung, matches), then one
-    line per interactive element in the `bench/probe_atspi.py --dump-nodes`
-    schema — so the very tree this decision was made from replays through
-    `bench/bench_atspi_resolve.py`. The header self-dates (`ts`, ISO-8601 with
-    offset) because the fade experiment times tree staleness across utterances,
-    and carries `docs`: which page each walked window shows, per
-    `AtspiHub.interactive`'s trace. And one `atspi` event line: the counts,
-    the verdict, and the file name. A dump write that fails leaves `file` out
-    of the event; the line itself still lands (`DebugLog.write_text` never
-    raises). Element names are the app's words; the argument is transcript
-    content and stays on the debug surface, never in the journal."""
+    Two artifacts, one directory. `atspi-<sid>-<g>.jsonl`: a header line
+    with what the walk saw (matching bus applications, states, the picked
+    window) and what the resolver did (query, normalization, alias, rung,
+    matches), then one line per interactive element in the
+    `bench/probe_atspi.py --dump-nodes` schema, so the very tree this
+    decision was made from replays through `bench/bench_atspi_resolve.py`.
+    And one `atspi` event line with the counts, the verdict and the file
+    name. A dump write that fails leaves `file` out of the event; the line
+    itself still lands (`DebugLog.write_text` never raises). Element names
+    are the app's words; the argument is transcript content and stays on
+    the debug surface, never in the journal."""
     nodes = trace.get("nodes") or []
     resolution = {k: trace[k] for k in ("query", "normalized", "alias", "rung",
                                         "role_filter", "matches")
@@ -1678,9 +1347,8 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
     sid = dbg.context.get("sid") or dbg.sid or "s0"
     g = dbg.context.get("g", "-")
     header = {"kind": "atspi-dump",
-              # ISO-8601 local with offset: the sidecar has to be datable on
-              # its own — the fade experiment measures a tree going stale
-              # between two utterances, and both files are in the session.
+              # ISO-8601 local with offset: the sidecar must be datable on
+              # its own across utterances.
               "ts": datetime.now().astimezone().isoformat(timespec="seconds"),
               "identity": trace.get("identity"),
               "app": app, "candidates": trace.get("candidates", []),
@@ -1688,40 +1356,32 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
               "frames": trace.get("frames", []),
               "pages": trace.get("pages", []),
               "docs": trace.get("docs", []),
-              # VS-47: the visibility gate must show it is working OR failing —
-              # prune counts what it dropped and gate names the signal that
-              # judged this walk ("unavailable" with non-zero counts is a bug
-              # report, not a clean run).
+              # prune counts what the visibility gate dropped; gate names
+              # the signal that judged the walk ("unavailable" with
+              # non-zero counts is a bug report, not a clean run).
               "prune": trace.get("prune", {}), "gate": trace.get("gate", ""),
-              # Which namespace answered the state-constant lookup, or
-              # "unknown": without it a capture full of `no-states-fallback`
-              # cannot say whether the resolver found nothing or was never
-              # asked (VS-45).
+              # Which namespace answered the state-constant lookup: without
+              # it a capture full of `no-states-fallback` cannot say whether
+              # the resolver found nothing or was never asked.
               "states_api": trace.get("states_api", ""),
               "helper_restarts": trace.get("helper_restarts", 0),
               "walked": trace.get("walked", 0), "nodes": len(nodes),
               "truncated": trace.get("truncated", False),
               "ms": trace.get("ms", 0), "resolution": resolution,
               "verdict": verdict, "detail": detail}
-    # bus_apps: the whole bus as seen, only when nothing matched (VS-49) —
-    # conditional like the others, so a matched walk's header stays minimal.
+    # Each key is conditional so a plain walk's header stays minimal.
     for key in ("action", "action_index", "helper_error", "chips_error",
                 "title_refreshed", "bus_apps", "bus_apps_total",
                 "role_read_errors",
-                # VS-25.1: the open lane — which count gated Return, whether
-                # the key went, and if not, why.
+                # the selection-open lane: which count gated Return, whether
+                # the key went, and if not, why
                 "selection_count", "key", "open_note",
-                # VS-8: the rect space must be datable from the capture —
-                # which nodes carried rects, and what shift (if any) moved
-                # them into screen space. Absent on a host capture meant
-                # the fix's own evidence was thrown away (2026-12-09).
+                # which nodes carried rects, and what shift moved them into
+                # screen space
                 "rects", "rect_translation",
-                # The placed chip payload (num,label,x,y per chip): the
-                # capture must be able to say where the chips went.
+                # the placed chip payload (num,label,x,y per chip)
                 "chips",
-                # VS-78: what each chip numbers (num/role/name per chip,
-                # chip order) — the capture-side answer to "which number
-                # is my tab".
+                # what each chip numbers (num/role/name per chip)
                 "tagged"):
         if key in trace:
             header[key] = trace[key]
@@ -1734,11 +1394,9 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
               "verdict": verdict, "nodes": len(nodes),
               "walked": trace.get("walked", 0), "ms": trace.get("ms", 0),
               "truncated": trace.get("truncated", False), "detail": detail}
-    # VS-25.1: the atspi event line alone must answer whether a selection
-    # click opened its row: selection_count is what the readback said,
-    # key names the pressed key ("Return") or null, open_note the skip
-    # reason or null. Conditional, like the header copy: a click that
-    # never entered the open lane adds no keys.
+    # The event line alone must answer whether a selection click opened its
+    # row: selection_count is the readback, key the pressed key or null,
+    # open_note the skip reason or null.
     for key in ("selection_count", "key", "open_note"):
         if key in trace:
             fields[key] = trace[key]
@@ -1747,20 +1405,18 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
     dbg.event("atspi", **fields)
 
 
-# VS-4.4 (owner ruling 2026-12-13, Windows Voice Access parity): the three
-# router modes, switchable by saying their names from any mode. Deliberately
-# spelled `router_mode`, never bare `mode` — [ptt].mode, the debug
-# session_open field, and the hint session are already taken names.
+# The three router modes, switchable by saying their names from any mode.
+# The attribute is `router_mode`, never bare `mode`: [ptt].mode, the debug
+# session_open field, and the hint session already use that name.
 ROUTER_MODES = ("command", "default", "dictation")
 
 
 class RouterMode:
     """The daemon's one router-mode state: "command" (a map miss is logged
-    only), "default" (hit fires, miss pastes — today's shipped behavior and
-    the mode at every daemon start), "dictation" (router off, everything
-    typed literally). A mutable holder because deliver, the live command
-    gate and the tray all read the same truth, set only by the reserved
-    switch phrases."""
+    only), "default" (hit fires, miss pastes — the mode at every daemon
+    start), "dictation" (router off, everything typed literally). A mutable
+    holder because deliver, the live command gate and the tray all read the
+    same truth, set only by the reserved switch phrases."""
 
     __slots__ = ("value",)
 
@@ -1780,94 +1436,73 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                  router_mode: RouterMode | None = None,
                  on_mode: Callable[[str], None] | None = None
                  ) -> Callable[[str], None]:
-    """Route one finished utterance (DESIGN.md pipeline 5): a mapped phrase
-    fires its action, anything else is dictation — pasted as usual, or typed
-    character by character while kwin's overview effect is open (its search
-    field takes keystrokes, not the paste chord). The pre-router behavior,
-    reached whenever the map misses (which is normal: an empty map matches
-    nothing). One exception (ruling 2026-11-25): while the overview is open
-    the Konsole launch never fires — the utterance takes the dictation route
-    and types itself into the overview's search field.
+    """Route one finished utterance: a mapped phrase fires its action,
+    anything else is dictation — pasted as usual, or typed character by
+    character while kwin's overview effect is open (its search field takes
+    keystrokes, not the paste chord). While the overview is open the Konsole
+    launch never fires: the utterance types itself into the overview's
+    search field instead.
 
     A command that matched but failed to execute logs loudly and consumes
-    the utterance: no emit-sink fallback (the raised-then-emitted path is
-    for paste failures) and never a paste fallback either — a failed
-    "page down" must not silently turn into dictated prose. The raised
+    the utterance: no emit-sink fallback and never a paste fallback — a
+    failed "page down" must not turn into dictated prose. The raised
     exception therefore only ever means "the paste path failed".
 
-    Router modes (VS-4.4): the three mode names are reserved commands,
-    recognized from every mode and never passed through as text.
-    "command mode" turns the miss lane into a log-only refusal, "dictation
-    mode" turns every OTHER hit into a miss (typed literally, like any
-    dictation), "default mode" is the behavior described above — and the
-    mode at every daemon start. Without a router_mode holder the miss lane
-    is exactly the pre-VS-4.4 route, which is what every existing caller
-    and test gets.
+    Router modes: the three mode names are reserved commands, recognized
+    from every mode and never passed through as text. "command mode" makes
+    misses log-only, "dictation mode" types every other hit literally,
+    "default mode" is the behavior above. Without a router_mode holder the
+    miss lane is the plain paste route.
 
-    In debug mode every route lands in the session's events.jsonl (HS-76.8);
-    sid/g come from dbg.context, set by the caller that owns the segment.
+    In debug mode every route lands in the session's events.jsonl; sid/g
+    come from dbg.context, set by the caller that owns the segment.
 
-    Screen-lock guard (VS-13): with a LockGate wired, the utterance is checked
-    against the cached screen-lock state and the focused window BEFORE anything
-    touches X — no key injection, no paste chord, no clipboard write — and the
-    reading is reused below as the app class, so a guarded utterance costs one
-    focus query, not two. Refusing is silent-but-logged and consumes the
-    utterance: like a failed command there is no emit-sink fallback, because a
-    transcript must not reach the journal either. lock_gate=None (the default,
-    what every existing test passes) leaves the route unguarded.
+    Screen lock: with a LockGate wired, the utterance is checked against
+    the cached screen-lock state and the focused window before anything
+    touches X, and the reading is reused below as the app class. A refusal
+    is silent-but-logged and consumes the utterance — a transcript must not
+    reach the journal either.
 
-    Key delivery (VS-14): backend/keyboard are passed straight to
-    executors.run for the `keys` action; the defaults keep the xdotool
-    path, so hand-built callers need no change. Clipboard and injection
-    (VS-32): the startup clipboard_tool() decision arrives as `clipboard`
-    and reaches paste_text; `keyboard` also drives the paste chord and the
-    overview typing when present. Both defaults keep the X11 route exactly
-    as before for hand-built callers.
+    backend/keyboard reach executors.run for the `keys` action and drive
+    the paste chord and overview typing; `clipboard` carries the startup
+    clipboard_tool() decision to paste_text. The defaults keep the X11
+    route for hand-built callers.
 
-    Confirmation lane (VS-68, decision-23): with a ConfirmGate wired the
-    utterance is offered to the gate BEFORE the router, so while an arm is
-    live the confirmation words are its alone — `yes` fires the STORED action
-    (after revalidating an AT-SPI element), `no` clears it, and any other
-    utterance clears the arm and is then routed normally. Outside an armed
-    window the gate answers None for everything: those words stay prose and
-    nothing in the map resolves them. A tier-2 action is stored and shown
-    instead of executed — a map entry flagged `confirm = true`, an atspi name
-    the blocklist claims (`executors` raises `atspi.ConfirmRequired` with the
-    resolved element), and a dictation paste on an UNKNOWN caret verdict.
-    `confirm_gate=None` (what every existing caller passes, and what
-    `[exec] confirm = off` produces) leaves these routes as they were.
+    Confirmation lane: with a ConfirmGate wired the utterance is offered to
+    the gate before the router, so while an arm is live the confirmation
+    words are its alone — `yes` fires the stored action (after revalidating
+    an AT-SPI element), `no` clears it, any other utterance clears the arm
+    and is then routed normally. Outside an armed window the gate answers
+    None for everything. A tier-2 action is stored and shown instead of
+    executed: a map entry flagged `confirm = true`, an atspi name the
+    blocklist claims (`executors` raises `atspi.ConfirmRequired`), and a
+    dictation paste on an unknown caret verdict.
 
-    Disambiguation dialogue (VS-58): after the router has resolved the
-    utterance, a live PICK-mode hint session (executors.hint_session) takes
-    precedence over the dictation route — see the branch below `match_prefixed`
-    for what counts as an answer and what counts as "another utterance". The
-    chips themselves are the prompt, so this lane adds no spoken sentence and
-    never echoes what was said."""
+    Disambiguation dialogue: after the router resolves, a live PICK-mode
+    hint session (executors.hint_session) takes precedence over the
+    dictation route — see the branch below `match_prefixed`. The chips are
+    the prompt: this lane adds no spoken sentence and never echoes what was
+    said."""
     if dbg is None:
         dbg = DebugLog(enabled=False)
 
-    # -- the two things a route can do (VS-68: both are also the confirmation
-    # lane's stored actions, so the direct and the confirmed path cannot
-    # drift apart) ----------------------------------------------------------
+    # The two things a route can do: both are also the confirmation lane's
+    # stored actions, so the direct and the confirmed path cannot drift.
     def run_command(cmd: Command, app: str | None, arg: str | None) -> None:
         """Execute one routed command: the executors call, the atspi debug
-        capture, the loud line. `atspi.ConfirmRequired` passes through — that
-        is the confirmation lane's signal, not a failure. Every other raise is
-        reported here and consumed (no paste fallback, as always)."""
-        # The target shown in the loud line is resolved by text.chord_for_app
-        # — the VERY function executors.run applies to the keystroke (map
-        # `in` table, exact lower-cased identity then the reverse-DNS short
-        # name), so line and chord cannot disagree (b17 x11 repro 2026-12-11:
-        # KWin pushes 'org.kde.konsole' on both stacks; an exact-only match
-        # printed the default while the executor fired the override).
+        capture, the loud line. `atspi.ConfirmRequired` passes through — it
+        is the confirmation lane's signal, not a failure. Every other raise
+        is reported here and consumed (no paste fallback)."""
+        # The target in the loud line comes from text.chord_for_app — the
+        # same function executors.run applies — so line and chord cannot
+        # disagree about which override fired.
         target = chord_for_app(app, cmd.target, cmd.in_)
-        # The argument never reaches a log line or an event: it is transcript
-        # content (AGENTS.md #3), while cmd.raw/target are reviewed map
-        # config. What got fired is reported by the executor, in element
-        # names — the app's words, not the speaker's. Debug mode is the one
-        # surface the owner asked to be able to reconstruct an atspi decision
-        # from (ruling 2026-11-28), so the atspi lane alone gets a trace dict,
-        # which becomes one event plus one node dump when the command ends.
+        # The argument never reaches a log line or an event: it is
+        # transcript content, while cmd.raw/target are reviewed map config.
+        # What fired is reported by the executor in element names — the
+        # app's words, not the speaker's. Only the atspi lane gets a trace
+        # dict, which becomes one event plus one node dump when the command
+        # ends.
         trace: dict | None = {} if (dbg.enabled
                                     and cmd.action == "atspi") else None
         try:
@@ -1895,13 +1530,10 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
               + (f" (app {app})" if cmd.in_ else ""), file=sys.stderr)
 
     def run_paste(text: str, app: str | None) -> None:
-        """The dictation paste exactly as the pre-VS-68 route ran it: clipboard
-        write, chord, restore, event, line. A raise means the paste path
-        failed, and it propagates as it always did. VS-32 threading, one
-        exception: with both defaults (xclip, no uinput keyboard) paste_text is
-        reached with exactly the pre-VS-32 kwargs — the existing overview suite
-        pins that call byte-identically, and the callee's own defaults are the
-        very same values, so nothing is lost by not restating them."""
+        """The dictation paste: clipboard write, chord, restore, event,
+        line. A raise means the paste path failed and propagates. With the
+        defaults (xclip, no uinput keyboard) paste_text is reached with its
+        own defaults."""
         vs32 = {} if (clipboard, keyboard) == ("xclip", None) else {
             "clipboard": clipboard, "keyboard": keyboard}
         paste_text(text, restore_ms=restore_ms, paste_keys=paste_keys,
@@ -1911,7 +1543,6 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
         print(f"voicectl.daemon: pasted {len(text)} chars "
               f"(clipboard restored after {restore_ms} ms)", file=sys.stderr)
 
-    # -- the arm paths (VS-68, decision-23) ----------------------------------
     def arm_command(cmd: Command, app: str | None, arg: str | None) -> None:
         """Store and show a `confirm = true` map entry. The confirmation
         re-runs this exact routed command against the app that was focused
@@ -1973,11 +1604,9 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
             if not allowed:
                 locked_reason = reason
         if confirm_gate is not None and locked_reason is None:
-            # VS-68 before the router: with an arm live this utterance belongs
-            # to the confirmation lane, which answers for YES, the shown
-            # phrase, NO, and (by clearing itself) anything else. A None here
-            # is the normal answer — no arm is up, so the confirmation words
-            # resolve to nothing and the utterance routes as always.
+            # With an arm live this utterance belongs to the confirmation
+            # lane, which answers for yes, the shown phrase, no, and (by
+            # clearing itself) anything else. None means no arm is up.
             outcome = confirm_gate.handle(text)
             if outcome in (confirm.FIRE, confirm.CANCEL):
                 return
@@ -2002,17 +1631,15 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                           poll=lock_gate.is_locked(), wm_class=app)
             print(f"voicectl.daemon: utterance NOT sent — screen locked "
                   f"({locked_reason})", file=sys.stderr)
-            # Fail closed (VS-68): an arm the speaker cannot confirm in
-            # person — or a surface behind the locker — is no arm.
+            # Fail closed: an arm the speaker cannot confirm in person — or
+            # a surface behind the locker — is no arm.
             if confirm_gate is not None:
                 confirm_gate.cancel("screen locked")
             return
         if decision.kind == "mode":
-            # VS-4.4 reserved switch: recognized from every mode and never
-            # passed through as text (decide routes it before any demotion,
-            # so the names keep working where the router is otherwise off).
-            # Daemon-owned state: no executor, no subprocess (executors.run
-            # refuses the action by contract).
+            # Reserved switch: recognized from every mode, never passed
+            # through as text, and daemon-owned state — no executor, no
+            # subprocess (executors.run refuses the action by contract).
             cmd, name = decision.command, decision.mode
             if name not in ROUTER_MODES:
                 # A typo'd map row: loud and consumed like any failed
@@ -2024,9 +1651,7 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                       file=sys.stderr)
                 return
             if confirm_gate is not None:
-                # An armed destructive command must not survive the speaker
-                # moving the ground under it: the mode switch takes the arm
-                # down (decision-23's "anything else clears" rule, named).
+                # The mode switch clears an armed destructive command.
                 confirm_gate.cancel("router mode switch")
             if router_mode is not None:
                 router_mode.value = name
@@ -2044,9 +1669,9 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                       action=decision.demoted.action,
                       target=decision.demoted.target)
         if decision.declined is not None:
-            # Ruling 2026-11-25: a new Konsole must never open on top of the
-            # open overview — decline the match and let the dictation route
-            # below type the utterance into the overview's search field.
+            # A new Konsole must never open on top of the open overview:
+            # decline the match and let the dictation route type the
+            # utterance into the overview's search field.
             dbg.event("deliver", route="command_declined",
                       cmd=decision.declined.raw,
                       action=decision.declined.action,
@@ -2061,11 +1686,9 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
             # routes (names the reason, never the words said).
             executors.dismiss_hint_session("another utterance")
         if decision.kind == "refuse":
-            # Command mode (VS-4.4): a map miss is LOGGED ONLY — never
-            # typed, never pasted, and no overview keystroke either. The
-            # hands-free-browsing safety mode: a mis-heard phrase has no
-            # path to any app. The utterance is consumed, and no line or
-            # event carries the words said (AGENTS.md #3).
+            # Command mode: a map miss is logged only — never typed, never
+            # pasted, no overview keystroke either. A mis-heard phrase has
+            # no path to any app. No line or event carries the words said.
             if not focus_read:
                 app = focused_window_class()
             dbg.event("deliver", route="dictate_refused", app=app,
@@ -2086,10 +1709,10 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
             if not focus_read:  # the guard above already looked, once
                 app = focused_window_class()
             if ov:
-                # kwin's overview is open: the paste chord never reaches its
-                # search field, keystrokes do — type instead of paste. The
-                # search box gets the NAME: trailing " ." or "," from the
-                # transcript would filter every window title out.
+                # The paste chord never reaches the overview's search
+                # field, keystrokes do — type instead of paste. The search
+                # box gets the NAME: trailing " ." or "," would filter every
+                # window title out.
                 search = search_text(text)
                 if not search:
                     dbg.event("deliver", route="type", app=app,
@@ -2113,30 +1736,25 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                 print(f"voicectl.daemon: typed {len(text)} chars into the open "
                       "overview (kwin effect detected)", file=sys.stderr)
                 return
-            # Paste gate (VS-7, decision-18; VS-82 default off): with the
-            # gate wired ([exec] paste_gate = on) the dictation paste needs a
-            # POSITIVE focused-editable verdict — a keep-last cache read,
-            # never a D-Bus round trip here. Every other answer (no focus
-            # event, stale cache, app off the a11y bus, password field,
-            # non-editable role, listener down) refuses: one visible stderr
-            # line naming the reason, the utterance consumed, and NOTHING
-            # touched — no clipboard write, no paste chord (the
-            # save/restore invariant stays intact because nothing fires).
-            # The command routes above and the overview typing below never
-            # consult the gate: keys/kde/launch executors are not the paste
-            # path (ruling 2026-12-08).
+            # Paste gate ([exec] paste_gate = on): the dictation paste
+            # needs a positive focused-editable verdict — a keep-last cache
+            # read, never a D-Bus round trip here. Every other answer (no
+            # focus event, stale cache, app off the a11y bus, password
+            # field, non-editable role, listener down) refuses visibly and
+            # touches nothing: no clipboard write, no paste chord. The
+            # keys/kde/launch executors are not the paste path and never
+            # consult the gate.
             if paste_gate is not None:
                 if not focus_read:
                     app = focused_window_class()
                     focus_read = True
                 gate_ok, gate_why = paste_gate.check(app)
                 if not gate_ok:
-                    # The ask tier (VS-68 AC #5, decision-23 #6): an UNKNOWN
-                    # caret is the one refusal worth asking about, so it arms
-                    # the same confirmation panel — the paste shown by app and
-                    # character COUNT, never content. A definite verdict (not
-                    # editable, password) stays the refusal above: confirming
-                    # does not change what the focused object is.
+                    # An UNKNOWN caret arms the same confirmation panel —
+                    # the paste shown by app and character count, never
+                    # content. A definite verdict (not editable, password)
+                    # stays a plain refusal: confirming does not change
+                    # what the focused object is.
                     if (confirm_gate is not None
                             and focusgate.is_unknown_verdict(gate_why)):
                         arm_paste(text, app, gate_why)
@@ -2151,38 +1769,34 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
         if not focus_read:  # the guard above already looked, once
             app = focused_window_class()
         if cmd.confirm and confirm_gate is not None:
-            # Tier 2 by declaration (decision-23 #1): the reviewed entry says
-            # it is destructive, so the first utterance shows it and the
-            # confirmation runs it. With [exec] confirm = off there is no gate
-            # and the entry fires as any other command.
+            # Tier 2 by declaration: the reviewed entry says it is
+            # destructive, so the first utterance shows it and the
+            # confirmation runs it. With [exec] confirm = off there is no
+            # gate and the entry fires as any other command.
             arm_command(cmd, app, arg)
             return
         try:
             run_command(cmd, app, arg)
         except atspi.ConfirmRequired as req:
-            # Tier 2 by name: the atspi lane resolved the spoken name to ONE
-            # element the blocklist claims and handed it over un-fired.
+            # Tier 2 by name: the atspi lane resolved the spoken name to
+            # one element the blocklist claims and handed it over un-fired.
             arm_click(req, app)
 
     return deliver
 
 
 def _flat(msg: object) -> str:
-    """One log line per warning: pynput's X diagnostic spans several lines, and a
-    multi-line entry buries every line after its own first."""
+    """Flatten a warning to one log line: pynput's X diagnostic spans
+    several lines, and a multi-line entry buries every line after its own
+    first."""
     return " ".join(str(msg).split())
 
 
 def mute_capture(alias: str = DEFAULT_AUDIO_SOURCE) -> None:
-    """Kill switch, part one: mute the mic (safety invariant — the mic is muted
-    outside active sessions, and the switch is one hotkey away).
-
-    The target is PipeWire's default *source* because that is the node
-    pw-record captures: host-profile.md §Audio says the default source is the
-    owner's `USB Microphone Analog Stereo` STT mic. The onboard ALC897 source
-    is already muted, and the ALC897 output carries Firefox/mpv — muting that
-    would silence the desktop while leaving the mic live. The alias resolves
-    through WirePlumber, so the mute keeps working if the default changes."""
+    """Kill switch, part one: mute the mic. The mic stays muted outside
+    active sessions. The target is PipeWire's default *source* — the node
+    pw-record captures — and the alias resolves through WirePlumber, so the
+    mute keeps working when the default changes."""
     try:
         subprocess.run(["wpctl", "set-mute", alias, "1"], check=False)
     except OSError as e:  # wpctl absent (a container without pipewire)
@@ -2191,9 +1805,8 @@ def mute_capture(alias: str = DEFAULT_AUDIO_SOURCE) -> None:
 
 def default_source_name() -> str:
     """Human name of the current default capture source for the dead-input
-    log (VS-53) — "" on any failure: a container without pipewire must not
-    turn one diagnostic into two. Only ever called on the dead path, so the
-    two wpctl round trips cost a normal session nothing."""
+    log; "" on any failure. Only called on the dead path, so the two wpctl
+    round trips cost a normal session nothing."""
     try:
         got = subprocess.run(["wpctl", "get-default", "audio.source"],
                              capture_output=True, text=True, timeout=1.0)
@@ -2210,17 +1823,15 @@ def default_source_name() -> str:
                 if name:
                     return name
         return node  # a numbered id still beats naming nothing
-    except (OSError, subprocess.TimeoutExpired):  # wpctl absent (a container
-        return ""                               # without pipewire) or hung
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
 
 
 def _start_tray(name: str, on_kill, on_toggle=None):
-    """The tray (Tray(name, on_kill, on_toggle) with start()/set_state()/
-    stop()). Imported and started here, lazily and guarded: a tray library
-    or a session bus can be missing (dev container, ssh) and an indicator
-    that cannot draw must not take the dictation pipeline down with it.
-    on_toggle (VS-38) is the daemon's shared sync_toggle — the menu's
-    "Toggle voice input" item runs it on the tray loop thread."""
+    """Start the tray (Tray(name, on_kill, on_toggle) with start() /
+    set_state() / stop()). Lazy and guarded: a missing tray library or
+    session bus must not take the dictation pipeline down. on_toggle is the
+    daemon's shared sync_toggle, run on the tray loop thread."""
     try:
         from .tray import Tray
         tray = Tray(name, on_kill, on_toggle)
@@ -2236,11 +1847,9 @@ def _start_tray(name: str, on_kill, on_toggle=None):
 
 
 def startup_diagnostics() -> None:
-    """Which interpreter is running and what the engines can actually load here —
-    one line per engine, ready or unavailable with the fix named. Owner host
-    2026-11-22: a venv rebuild silently dropped the whole engine stack under the
-    same start command and nothing in the output said which python was in play.
-    Metadata only (names, paths, import presence): no audio, no transcripts."""
+    """Print which interpreter is running and what the engines can load
+    here — one line per engine, ready or unavailable with the fix named.
+    Metadata only: no audio, no transcripts."""
     print(f"voicectl.daemon: interpreter {sys.executable} (prefix {sys.prefix})",
           file=sys.stderr)
     for name in sorted(ENGINES):
@@ -2253,22 +1862,18 @@ def startup_diagnostics() -> None:
 
 
 def make_command_gate(profile, cmap: CommandMap) -> CommandGate | None:
-    """Warm the vosk command gate (README §Commands) armed with the map's
-    phrases, or return None after one visible line — never fatal: dictation
-    must survive a broken command lane.
+    """Warm the vosk command gate armed with the map's phrases, or return
+    None after one visible line — never fatal: dictation must survive a
+    broken command lane.
 
-    The phrases arm the restricted grammar: the decoder's vocabulary is the
-    map's phrases (`say` plus every `also` alias) + '[unk]', and CommandGate
-    then matches its decode against the same list with difflib >= 0.7
-    (tests/bench/results/gate-tune-2026-11-24.md: noisy 14/14, quiet 10/10,
-    guards 0/2, 25.3 ms mean decode). Vosk decides ROUTING only — its text
-    reaches a paste solely as a phrase the daemon-side cmap.match predicate
-    re-confirms, so which phrases are legal stays the map's business.
+    The decoder's vocabulary is the map's phrases (`say` plus every `also`
+    alias) + '[unk]', and CommandGate matches its decode against the same
+    list. Vosk decides routing only: its text reaches a paste solely as a
+    phrase the daemon-side cmap.match predicate re-confirms.
 
-    Arm only when the map has commands — with an empty map the predicate
-    can never fire and the +~220 MiB model would buy silence. Warm at
-    startup like the primary engine (~0.2 s cold); a missing model or
-    native failure degrades to router-only."""
+    The gate is armed only when the map has commands — with an empty map
+    the predicate can never fire and the +~220 MiB model would buy
+    silence."""
     try:
         phrases = cmap.phrases()
         gate = CommandGate(get_engine("vosk", profile), phrases)
@@ -2288,20 +1893,17 @@ def make_gate_match(cmap: CommandMap,
     """The worker's command-lane predicate (LiveSession.gate_match): True
     when the gate's text is a map phrase, which the worker then delivers.
 
-    The console command is declined while the overview is open (ruling
-    2026-11-25) HERE, not only in deliver: a declined gate hit sends the
-    segment on to the transcription engine, so the overview's search field
-    receives the utterance as heard ("console") instead of the gate's
-    phrase-substituted near-string ("open console", which the gate returns
-    for any decode it scores onto the map phrase). The probe runs only when
-    the matched entry is the console launch, so no other command pays for
-    it.
+    The console command is declined while the overview is open HERE, not
+    only in deliver: a declined gate hit sends the segment on to the
+    transcription engine, so the overview's search field receives the
+    utterance as heard instead of the gate's phrase-substituted
+    near-string. The probe runs only when the matched entry is the console
+    launch.
 
-    Router modes (VS-4.4): in dictation mode only the reserved switch
-    phrases route — sending everything else to the engine keeps the words
-    as heard ("scrolled down" pastes as "scrolled down", not the gate's
-    phrase-substituted "scroll down"). Command mode needs no change here:
-    the gate only ever routes HITS, and the miss refusal lives in deliver."""
+    In dictation mode only the reserved switch phrases route: sending
+    everything else to the engine keeps the words as heard. Command mode
+    needs no change here — the gate only ever routes hits, and the miss
+    refusal lives in deliver."""
     def gate_match(text: str) -> bool:
         cmd = cmap.match(text)
         if cmd is None:
@@ -2317,37 +1919,28 @@ def make_gate_match(cmap: CommandMap,
 
 
 def build_trigger(args, press, release) -> Ptt | None:
-    """VS-33 AC#2 (the double-toggle hazard): build the physical key
-    listener, or none at all when [ptt].source = "shortcut" says the
-    desktop owns the key and org.voicectl.Activation.Toggle is the only
-    trigger. Not constructing the Ptt at all — rather than constructing it
-    and skipping start() — is the point: while the object exists, any later
-    refactor can start it again and one press flips twice. The default
-    getattr keeps hand-built Namespaces on today's behaviour, like every
-    other args read here. A pure constructor (pynput stays lazy inside
-    Ptt.start), so tests/test_activation.py pins both branches headless."""
+    """Build the physical key listener, or none at all when
+    [ptt].source = "shortcut" says the desktop owns the key and
+    org.voicectl.Activation.Toggle is the only trigger. Not constructing
+    the Ptt at all — rather than constructing it and skipping start() — is
+    the point: while the object exists, a later refactor can start it
+    again and one press flips twice. A pure constructor (pynput stays lazy
+    inside Ptt.start)."""
     if getattr(args, "ptt_source", activation.DEFAULT_SOURCE) == "shortcut":
         return None
     return Ptt(key=args.key, on_press=press, on_release=release)
 
 
 def build_synced_toggle(toggle, get_ptt):
-    """VS-38: wrap the ONE toggle brain so every non-physical toggle (D-Bus
-    Toggle, tray menu click) leaves the physical door honest: after an ARM
+    """Wrap the one toggle brain so every non-physical toggle (D-Bus
+    Toggle, tray menu click) leaves the physical gate honest: after an ARM
     the Ptt gate gets engage_session() — the owner's next key press is the
-    normal stop, not a second start — after DISARM/REFUSE it gets disarm()
-    — a later press is never swallowed as auto-repeat. The VS-13
-    lock-guard seams run the same two calls for the same reason. No
-    try/except around the calls: engage_session/disarm are pure flag
-    assignments (ptt.Ptt), raise-free by construction; a raising toggle()
-    instead propagates to each door's own catcher (Service -> error: line,
-    tray handler -> visible line), and skipping the gate sync there is
-    right — with no definite result there is nothing to sync it TO.
-    get_ptt() -> Ptt | None is the parts["ptt"] read: None under
-    [ptt].source "shortcut" (no listener to sync), like the VS-13 seams.
-    run() wires the returned callable into BOTH doors, so the physical
-    gate's state after any mouse-driven toggle is a tested behaviour, not
-    a hope (tests/test_activation.py drives this seam headless)."""
+    normal stop — after DISARM/REFUSE it gets disarm() — a later press is
+    never swallowed as auto-repeat. No try/except around the calls:
+    engage_session/disarm are flag assignments, raise-free by construction;
+    a raising toggle() propagates to each door's own catcher, and with no
+    definite result there is nothing to sync. get_ptt() -> Ptt | None is
+    the parts["ptt"] read: None under [ptt].source "shortcut"."""
     def sync_toggle() -> str:
         result = toggle()
         ptt = get_ptt()
@@ -2368,13 +1961,11 @@ def run(args) -> int:
         profile.engine = args.engine
     pin_threads(profile)  # before any engine/VAD native lib import (OMP ordering)
     startup_diagnostics()  # before any warm/press path can fail
-    # Debug capture (HS-76.8): off unless [debug].enabled or --debug. The
-    # object always exists; disabled means every call site is a no-op and
-    # no directory is ever created. Built here, before any child process or
-    # native warning can print: with --debug the whole run's stderr — daemon
-    # lines AND helper children's — is also recorded to a run log (VS-8:
-    # the overlay's ReferenceError was terminal-only and invisible to the
-    # capture that was meant to explain it).
+    # Debug capture: off unless [debug].enabled or --debug. The object
+    # always exists; disabled means every call site is a no-op and no
+    # directory is created. Built here, before any child process or native
+    # warning can print: with --debug the whole run's stderr — daemon lines
+    # and helper children's — is also recorded to a run log.
     dbg = DebugLog(enabled=getattr(args, "debug", False),
                    chunk_s=getattr(args, "debug_chunk_s", 300))
     if dbg.enabled:
@@ -2385,19 +1976,18 @@ def run(args) -> int:
               f"audio + an event log under {dbg.root} until deleted by hand "
               f"(README: debug mode){note}", file=sys.stderr)
     restore_ms = args.restore_ms if args.restore_ms is not None else exec_restore_ms(args.config)
-    # main() validates these at startup; getattr keeps hand-built Namespaces
-    # (probes, tools) working with the executor's own defaults.
+    # main() validates these at startup; getattr keeps hand-built
+    # Namespaces (probes, tools) working with the executor's own defaults.
     paste_keys = getattr(args, "paste_keys", PASTE_KEYS)
     paste_keys_by_class = getattr(args, "paste_keys_by_class", PASTE_KEYS_BY_CLASS)
     cmap = getattr(args, "command_map", None)  # main() loads + audits at startup
     if cmap is None:
         cmap = load_map(exec_command_map_path(args.config))
-    # Key delivery backend (VS-14): uinput opens the virtual keyboard once at
-    # startup, so a broken device — module not loaded, udev rule never run —
-    # fails startup with the installer-naming message instead of failing the
-    # first "page down" mid-dictation. The default xdotool path touches no
-    # device here, so X11-only daemons stay untouched. The instance lives for
-    # the process lifetime (one fd, written only by the deliver closure).
+    # Key delivery backend: uinput opens the virtual keyboard once at
+    # startup, so a broken device fails startup with the installer-naming
+    # message instead of failing the first "page down" mid-dictation. The
+    # xdotool default touches no device here. The instance lives for the
+    # process lifetime (one fd, written only by the deliver closure).
     backend = getattr(args, "delivery_backend", "xdotool")
     keyboard = None
     if backend == "uinput":
@@ -2406,20 +1996,16 @@ def run(args) -> int:
         except RuntimeError as e:
             print(f"voicectl.daemon: {e}", file=sys.stderr)
             return 1
-        # Success is logged too: this line is the acceptance proof that the
-        # keys lane runs on the virtual keyboard (and that a uinput-aware
-        # daemon build is what really started).
+        # This line is the acceptance proof that the keys lane runs on the
+        # virtual keyboard.
         print(f"voicectl.daemon: keys backend uinput: virtual keyboard "
               f"'{keyboard.name}' created on /dev/uinput", file=sys.stderr)
-    # Clipboard backend (VS-32): dictation writes the transcript to the
-    # clipboard before the paste chord, and the tool is session-specific —
-    # xclip on X11, wl-copy >= 2.2 on Wayland. One decision at startup, one
-    # log line, and the same choice threads into paste_text and into the
-    # availability warning below: the two views of the clipboard must not
-    # diverge. The version probe runs only on Wayland. "disabled" is not
-    # startup-fatal: keys and the overview typing route never touch the
-    # clipboard, and a dictation paste raises visibly, naming the package,
-    # on every attempt.
+    # Clipboard backend: the tool is session-specific — xclip on X11,
+    # wl-copy >= 2.2 on Wayland. One decision at startup, one log line, and
+    # the same choice threads into paste_text and the availability warning
+    # below. The version probe runs only on Wayland. "disabled" is not
+    # startup-fatal: keys and overview typing never touch the clipboard,
+    # and a dictation paste raises visibly on every attempt.
     session_type = os.environ.get("XDG_SESSION_TYPE")
     wl_version = None
     if (session_type or "").strip().lower() == "wayland":
@@ -2436,25 +2022,20 @@ def run(args) -> int:
     else:
         print(f"voicectl.daemon: clipboard: {clipboard} ({session_type})",
               file=sys.stderr)
-    # App identity (VS-36 v3): every per-app key table (paste chords,
-    # per-app command targets) resolves against the focused window's
-    # identity, and that identity ARRIVES ON ITS OWN: the voicectl-identity
-    # KWin script pushes it over the session bus at load time and on every
-    # activation — one mechanism on kwin_x11 and kwin_wayland. The service
-    # is started BEFORE the script is loaded: a push with no name owner is
-    # silently dropped, so the just-loaded script's load-time push needs
-    # this receiver to exist first. Nothing installs on disk — the script
-    # loads fresh from the repo every start and KWin is never reconfigured
-    # (kwinscript module docstring; owner rulings 2026-11-26/27). Nothing
-    # here is startup-fatal: identity problems land as one visible line,
-    # and the routes fall back to default chords.
+    # App identity: every per-app key table resolves against the focused
+    # window's identity, which the voicectl-identity KWin script pushes
+    # over the session bus at load time and on every activation — one
+    # mechanism on kwin_x11 and kwin_wayland. The service starts BEFORE
+    # the script is loaded: a push with no name owner is silently dropped,
+    # so the script's load-time push needs this receiver first. Nothing
+    # installs on disk. Identity problems land as one visible line, and
+    # the routes fall back to default chords.
     def on_kwin_restart() -> None:
-        """KWin (re)started (NameOwnerChanged): the pushed identity is
-        stale — clear it. Fresh KWin holds no script of ours (nothing
-        persists on disk), so ensure_loaded re-loads it — and the run's
-        load-time push re-primes the cache. The paste gate's focus cache
-        clears with the identity (decision-18): after a KWin restart,
-        whatever focused before it is a guess until a fresh event lands."""
+        """KWin (re)started: the pushed identity is stale — clear it. A
+        fresh KWin holds no script of ours, so ensure_loaded re-loads it
+        and the load-time push re-primes the cache. The paste gate's focus
+        cache clears with the identity: after a KWin restart, whatever
+        focused before it is a guess until a fresh event lands."""
         identity.clear()
         if paste_gate is not None:
             paste_gate.clear()
@@ -2462,17 +2043,14 @@ def run(args) -> int:
         print(f"voicectl.daemon: identity: KWin (re)started — cache "
               f"cleared, kwinscript {status}", file=sys.stderr)
 
-    # Paste gate (VS-7, decision-18; mode values per VS-82): [exec]
-    # paste_gate = on puts the dictation paste behind a focused-editable
-    # verdict; off — the default since the owner ruling of 2026-12-12 —
-    # never consults it, dictation pastes directly. The listener
-    # (focusgate.FocusGate — a dbus-fast loop thread on the accessibility
-    # bus, the same process shape as the identity service below) starts
-    # BEFORE the identity service so a verdict can be cached from the first
-    # focus change on. start() failing is ONE visible line, and the gate
-    # stays wired: on `on`, a listener that cannot listen must refuse
-    # every paste by name — the escape hatch is the flag off, never a
-    # silent fail-open.
+    # Paste gate: [exec] paste_gate = on puts the dictation paste behind a
+    # focused-editable verdict; off (the default) never consults it. The
+    # listener (focusgate.FocusGate, a dbus-fast loop thread on the
+    # accessibility bus) starts BEFORE the identity service so a verdict
+    # can be cached from the first focus change on. A failed start() is one
+    # visible line and the gate stays wired: on `on`, a listener that
+    # cannot listen must refuse every paste by name — the escape hatch is
+    # the flag off, never a silent fail-open.
     paste_gate: focusgate.FocusGate | None = None
     if getattr(args, "paste_gate", "off") == "on":
         allow_apps = getattr(args, "paste_gate_allow", frozenset())
@@ -2493,14 +2071,14 @@ def run(args) -> int:
               "at an unwritable or unknown focus lands wherever the keys "
               "go — owner-accepted risk, 2026-12-12)", file=sys.stderr)
 
-    # Confirmation lane (VS-68, decision-23): one gate for the whole daemon,
-    # armed by a blocklisted element name, a map entry flagged `confirm = true`
-    # or a paste on an UNKNOWN caret. It draws through the overlay helper
-    # process (`executors.get_overlay()`, which starts and restarts it lazily)
-    # and times the armed window itself, so a helper that dies mid-window costs
-    # the arm, never an unshown action. `[exec] confirm = off` builds no gate
-    # at all: the tier-2 names then fire on first contact, which is exactly what
-    # the opt-out means, and the never-permit catalog still refuses.
+    # Confirmation lane: one gate for the whole daemon, armed by a
+    # blocklisted element name, a map entry flagged `confirm = true`, or a
+    # paste on an unknown caret. It draws through the overlay helper
+    # process (`executors.get_overlay()`, started and restarted lazily) and
+    # times the armed window itself, so a helper that dies mid-window costs
+    # the arm, never an unshown action. `[exec] confirm = off` builds no
+    # gate: the tier-2 names fire on first contact, and the never-permit
+    # catalog still refuses.
     confirm_on, confirm_timeout_s = getattr(args, "confirm", (True,
                                                              confirm.DEFAULT_TIMEOUT_S))
     executors.set_confirm_enabled(confirm_on)
@@ -2535,14 +2113,12 @@ def run(args) -> int:
               "a confirm=true command fire on first contact (the "
               "never-permit catalog still refuses)", file=sys.stderr)
 
-    # Mode-state toast (VS-88): the router mode, the mic arm state, the
-    # startup card and the microphone-failure lanes name themselves on
-    # screen through the same overlay helper as the confirmation panel
-    # (`executors.get_overlay()`, lazily started by the show itself). The
-    # gate owns every hold — the QML card only fades in — and its payloads
-    # are fixed strings, so the card reports daemon state, never speech. A
-    # helper that cannot draw costs the card, never the route
-    # (fire-and-forget, one quiet miss line until a draw lands).
+    # Mode-state toast: the router mode, the mic arm state, the startup card
+    # and the microphone-failure lanes name themselves on screen through
+    # the same overlay helper as the confirmation panel. The gate owns
+    # every hold — the QML card only fades in — and its payloads are fixed
+    # strings, so the card reports daemon state, never speech. A helper
+    # that cannot draw costs the card, never the route.
     def _toast_show(card: dict) -> bool:
         helper = executors.get_overlay()
         return helper.start() and helper.show_toast(card)
@@ -2555,14 +2131,12 @@ def run(args) -> int:
         show=_toast_show, hide=_toast_hide,
         log=lambda m: print(m, file=sys.stderr))
 
-    # VS-8: a hint session is drawn against the window it walked. The KWin
-    # script pushes the identity on every activation, and that push landing
-    # in identity.process IS the daemon's active-window-change listener, so
-    # the hint dismiss rides on it: chips left over from a window that lost
-    # focus would otherwise sit clickable-looking over the new one. The
-    # exported dbus handlers resolve `process` through the module when a
-    # push arrives, so wrapping the name here intercepts every push without
-    # identity.py growing a callback.
+    # A hint session is drawn against the window it walked. The identity
+    # push landing in identity.process IS the daemon's active-window-change
+    # listener, so the hint dismiss rides on it: chips left over from a
+    # window that lost focus would otherwise sit clickable-looking over the
+    # new one. The exported dbus handlers resolve `process` through the
+    # module, so wrapping the name here intercepts every push.
     _identity_push = identity.process
 
     def _identity_push_dismisses_hints(raw: object) -> None:
@@ -2586,32 +2160,28 @@ def run(args) -> int:
         # a daemon restart needs no separate refresh step.
         print(f"voicectl.daemon: identity: kwinscript {ident_status}",
               file=sys.stderr)
-    # Named activation (VS-24): one stateless AtspiHub for the process,
-    # installed as the singleton the `atspi` executor reads. Startup does two
-    # things and nothing else: write org.a11y.Status IsEnabled=true once (on
-    # this box's at-spi2 2.58.9 NOTHING else turns the accessibility trees on
-    # — bench/ATSPI-PROBE.md ruling 1, and browsers must launch after it) and
-    # report readiness once, so an unusable lane is one visible line instead
-    # of a failure per utterance. Both go through the AT-SPI child process
-    # (voicectl/atspi_host.py), which is what owns pyatspi: libatspi aborts
-    # this box, so it lives somewhere the daemon can lose and restart.
-    # Constructing the hub imports no AT-SPI library and never raises; a
-    # missing client or a dead a11y bus costs the named-activation commands,
-    # never the daemon.
+    # Named activation: one stateless AtspiHub for the process, installed
+    # as the singleton the `atspi` executor reads. Startup does two things:
+    # write org.a11y.Status IsEnabled=true once (nothing else on this box
+    # turns the accessibility trees on, and browsers must launch after it)
+    # and report readiness once, so an unusable lane is one visible line
+    # instead of a failure per utterance. Both go through the AT-SPI child
+    # process (voicectl/atspi_host.py), which owns pyatspi: libatspi
+    # aborts, so it lives somewhere the daemon can lose and restart.
+    # Constructing the hub imports no AT-SPI library and never raises.
     atspi_hub = atspi.AtspiHub(config_path=args.config,
                                title_refresher=kwinscript.refresh_title)
     executors.set_hub(atspi_hub)
-    # VS-8 stack gate (AGENTS.md #7): the hint overlay maps a Wayland
-    # layer-shell surface, so on X11 `show numbers`/`show names` raise the
-    # not-available sentence and `hide_numbers` stays a silent no-op. The
-    # same startup XDG_SESSION_TYPE read as the clipboard_tool decision above.
+    # Stack gate: the hint overlay maps a Wayland layer-shell surface, so
+    # on X11 `show numbers`/`show names` raise the not-available sentence
+    # and `hide_numbers` stays a silent no-op. Same XDG_SESSION_TYPE read
+    # as the clipboard decision above.
     executors.set_overlay_allowed(
         (session_type or "").strip().lower() == "wayland")
-    # VS-16 stack gate (same rule, same read): KWin's "Window Restore"
-    # action is kwin_wayland-only — the [kwin] section carries it on the
-    # wayland guest and not at all on the x11 guest, where the live
-    # invokeShortcut is a silent exit-0 no-op. On X11 the `restore` phrase
-    # must name the refusal, never fire a shortcut KWin does not know.
+    # Stack gate: KWin's "Window Restore" action is kwin_wayland-only, and
+    # on X11 the live invokeShortcut is a silent exit-0 no-op. On X11 the
+    # `restore` phrase must name the refusal, never fire a shortcut KWin
+    # does not know.
     executors.set_wayland_only_allowed(
         (session_type or "").strip().lower() == "wayland")
     try:
@@ -2626,13 +2196,11 @@ def run(args) -> int:
           if atspi_ok
           else f"voicectl.daemon: atspi: unavailable — {atspi_why}",
           file=sys.stderr)
-    # (dbg was built — and its run log started — at the top of run(), so
-    # every startup line below is in the run log too.)
     dbg_cfg = {"engine": profile.engine, "mode": "toggle",
                "end_silence_s": args.end_silence_s, "threads": profile.threads,
-               # HS-76.16: a debug session is unreadable without knowing which
+               # A debug session is unreadable without knowing which
                # end-silence policy produced it; getattr keeps hand-built
-               # Namespaces on the shipped defaults, like the reads below.
+               # Namespaces on the shipped defaults.
                "dynamic_end_silence": getattr(
                    args, "dynamic_end_silence", DEFAULT_DYNAMIC_END_SILENCE),
                "end_silence_short_s": getattr(
@@ -2641,27 +2209,26 @@ def run(args) -> int:
                    args, "end_silence_long_s", DEFAULT_END_SILENCE_LONG_S),
                "long_after_s": getattr(args, "long_after_s",
                                        DEFAULT_LONG_AFTER_S),
-               # HS-76.7: preroll + confirmation floor shape every segment
-               # slice; same getattr pattern as the block above.
+               # preroll + confirmation floor shape every segment slice
                "preroll_s": getattr(args, "preroll_s", DEFAULT_PREROLL_S),
                "min_speech_duration": getattr(
                    args, "min_speech_duration", DEFAULT_MIN_SPEECH_DURATION),
-               # HS-76.18: which rescue policy produced this capture
+               # which rescue policy produced this capture
                "energy_rescue": getattr(args, "energy_rescue", True),
                "rescue_min_snr_db": getattr(args, "rescue_min_snr_db",
                                             DEFAULT_RESCUE_MIN_SNR_DB)}
     stop = threading.Event()
     parts: dict[str, object] = {}  # tray/ptt/live cross-reference after construction
 
-    # VS-4.4: the one router-mode state, mutated only by the reserved switch
-    # phrases in deliver; the live gate and the tray read it. Startup value is
-    # "default" — every daemon start begins at today's behavior (AC #5).
+    # The one router-mode state, mutated only by the reserved switch
+    # phrases in deliver; the live gate and the tray read it. Every daemon
+    # start begins at "default".
     router_mode = RouterMode()
 
     def set_router_mode(name: str) -> None:
-        """Tray indication of the router mode (VS-4.4 AC #5). Mirrors
-        set_state's degradation rule: a raising tray method is asked once;
-        without a working tray the mode lives on stderr."""
+        """Tray indication of the router mode. Mirrors set_state's
+        degradation rule: a raising tray method is asked once; without a
+        working tray the mode lives on stderr."""
         if parts.get("tray_mode_ok", True):
             tray = parts.get("tray")
             setter = getattr(tray, "set_router_mode", None)
@@ -2677,31 +2244,28 @@ def run(args) -> int:
         print(f"voicectl.daemon: router mode: {name}", file=sys.stderr)
 
     def rearm_on_unlock() -> None:
-        """VS-13 auto-resume wiring (owner ruling 2026-11-26): the guard's
-        confirmed locked→unlocked edge hands off to the live session's rearm
-        intent. Late-bound through parts like the ptt seams, so the poller can
-        never see a half-built daemon; a stop already in flight — Ctrl-C/SIGTERM or the
-        tray kill switch — must not open a session the exit path will not
-        tear down, so the stop event outranks the intent."""
+        """The lock guard's confirmed locked→unlocked edge hands off to the
+        live session's rearm intent. Late-bound through parts, so the
+        poller never sees a half-built daemon. The stop event outranks the
+        intent: a stop already in flight must not open a session the exit
+        path will not tear down."""
         if stop.is_set():
             return
         sess = parts.get("live")
         if sess is not None:
             sess.rearm_after_unlock()
 
-    # screen-lock guard (VS-13): logind's LockedHint, polled on its own thread
-    # (started below, once the pipeline is known to come up). Every press, live
-    # frame and delivery route reads only the cached answer, so no subprocess
-    # ever runs on the audio or injection path. No config key: a locked screen
-    # never takes input, that is the whole rule. on_unlock is the auto-resume
-    # edge, and the poller never dies on a handler that raises (see lockgate).
+    # Screen-lock guard: logind's LockedHint, polled on its own thread
+    # (started below, once the pipeline is known to come up). Every press,
+    # live frame and delivery route reads only the cached answer, so no
+    # subprocess ever runs on the audio or injection path. No config key: a
+    # locked screen never takes input. on_unlock is the auto-resume edge.
     lock = LockGate(on_unlock=rearm_on_unlock)
 
     def on_mode(name: str) -> None:
-        """One router-mode switch, both surfaces: the tray indication
-        (VS-4.4) and the VS-88 toast card. The startup call below does NOT
-        come through here, so the ready card is never swallowed by the
-        mode-holder wiring — only a real switch replaces it."""
+        """One router-mode switch, both surfaces: the tray indication and
+        the toast card. The startup call below does NOT come through here,
+        so the ready card is never swallowed by the mode-holder wiring."""
         set_router_mode(name)
         mode_toast.mode(name)
 
@@ -2711,7 +2275,7 @@ def run(args) -> int:
                            paste_gate=paste_gate, confirm_gate=confirm_gate,
                            router_mode=router_mode, on_mode=on_mode)
 
-    try:  # warm now, not on the first utterance (DESIGN §4)
+    try:  # warm now, not on the first utterance
         eng = get_engine(profile.engine, profile)
     except Exception as e:
         print(f"voicectl.daemon: cannot start engine {profile.engine!r}: {e}", file=sys.stderr)
@@ -2721,14 +2285,11 @@ def run(args) -> int:
     print(f"voicectl.daemon: engine {eng.name} warm, rss={rss_mib():.0f} MiB, "
           f"{profile.threads} threads", file=sys.stderr)
 
-    # vad.py loads the silero model in the constructor (lazy sherpa import),
-    # so the streaming segmenter must be built here, before any press.
+    # vad.py loads the silero model in the constructor (lazy sherpa
+    # import), so the streaming segmenter must be built here, before any
+    # press. The getattrs keep hand-built Namespaces (probes, tools) on the
+    # shipped defaults.
     try:
-        # HS-76.5; the threshold getattr keeps hand-built Namespaces
-        # (probes, tools) on the shipped defaults, like the reads above.
-        # HS-76.16: same getattr pattern for the dynamic end-silence
-        # block — off by default, so a hand-built Namespace reproduces
-        # the static behavior without knowing the feature exists.
         stream_vad = StreamVad(args.end_silence_s,
                                threshold=getattr(args, "vad_threshold",
                                                  DEFAULT_VAD_THRESHOLD),
@@ -2760,16 +2321,15 @@ def run(args) -> int:
         print(f"voicectl.daemon: cannot paste ({why}) — transcripts will print to stdout "
               "instead of landing in the focused app", file=sys.stderr)
 
-    lock.start()  # the guard's poller: with the pieces that can deliver, so no
-                  # early return above (engine/VAD unavailable) leaves a thread
+    lock.start()  # start the poller only once the pieces that can deliver
+                  # exist, so no early return above leaves a thread behind
     for sig in (signal.SIGINT, signal.SIGTERM):  # main thread, before the threads start
         signal.signal(sig, lambda *_: stop.set())
 
     def set_state(state: str) -> None:
-        """Honest capture state (safety invariant): tray when it works, stderr
-        otherwise. A tray that throws once stops being asked again — but only
-        for state updates: its kill button stays wired, and shutdown still
-        stops it."""
+        """Honest capture state (safety invariant): tray when it works,
+        stderr otherwise. A tray that throws once stops being asked again —
+        only for state updates: its kill button stays wired."""
         if parts.get("tray_state_ok", True):
             tray = parts.get("tray")
             if tray is not None:
@@ -2783,13 +2343,14 @@ def run(args) -> int:
         print(f"state: {state}", file=sys.stderr)
 
     def on_kill() -> None:
-        """The tray kill switch. Runs on the tray thread: mute first, then stop
-        listening, then wake the main loop — nothing here touches X or ASR."""
+        """The tray kill switch. Runs on the tray thread: mute first, then
+        stop listening, then wake the main loop — nothing here touches X or
+        ASR."""
         mute_capture()
         parts["killed"] = True  # also refuses a capture already being started
         if confirm_gate is not None:
-            # VS-68: a kill switch outranks a live arm — nothing fires after
-            # the owner has muted the mic, and the panel comes down with it.
+            # The kill switch outranks a live arm: nothing fires after the
+            # owner muted the mic, and the panel comes down with it.
             confirm_gate.cancel("kill switch")
         print("voicectl.daemon: KILLED — capture muted, listener stopped; unmute with "
               f"`wpctl set-mute {DEFAULT_AUDIO_SOURCE} 0`", file=sys.stderr)
@@ -2798,25 +2359,19 @@ def run(args) -> int:
             ptt.stop()
         stop.set()
 
-    # VS-38: the tray starts further down, where the press()/release()
-    # closures exist — its toggle menu item is fed the same wrapper the
-    # D-Bus door gets. set_state() reads parts["tray"] at call time, so
-    # nothing before that point needs it.
+    # The tray starts here, where the press()/release() closures exist:
+    # its toggle menu item is fed the same wrapper the D-Bus door gets.
     #
-    # Live dictation state machine (HS-76.5): one object for the process,
-    # driven by the ptt callbacks below. The StreamVad built at startup is
-    # shared (warm detector, reset() per press); a raising paste in degraded
-    # mode routes the worker to the emit sink.
+    # Live dictation state machine: one object for the process, driven by
+    # the ptt callbacks below. The StreamVad built at startup is shared
+    # (warm detector, reset() per press); a raising paste in degraded mode
+    # routes the worker to the emit sink.
     do_paste = deliver if can_paste else None
     if do_paste is None:
         def do_paste(text: str) -> None:
             raise RuntimeError(why)
-    # vosk command gate (README §Commands; make_command_gate, evidence
-    # tests/bench/results/gate-tune-2026-11-24.md): armed only when the map has
-    # commands. Vosk decides ROUTING only, and cmap.match stays the
-    # confirmation predicate on the matched phrase (defense in depth) —
-    # except the console command while the overview is open (make_gate_match,
-    # ruling 2026-11-25).
+    # The vosk command gate is armed only when the map has commands;
+    # cmap.match stays the confirmation predicate on the matched phrase.
     gate = None
     gate_match = None
     if cmap.commands:
@@ -2847,53 +2402,46 @@ def run(args) -> int:
                        agc_target_dbfs=getattr(args, "denoise_agc_dbfs",
                                                DEFAULT_AGC_TARGET_DBFS),
                        gate=gate, gate_match=gate_match,
-                       # HS-76.18 trial: rescue arms with the gate (it
-                       # decodes through it); getattr defaults keep
-                       # hand-built Namespaces on the shipped trial config
+                       # Rescue arms with the gate (it decodes through it);
+                       # getattr defaults keep hand-built Namespaces on the
+                       # shipped config.
                        energy_rescue=getattr(args, "energy_rescue", True),
                        rescue_min_snr_db=getattr(args, "rescue_min_snr_db",
                                                  DEFAULT_RESCUE_MIN_SNR_DB),
                        rescue_offer_delay_s=getattr(
                            args, "rescue_offer_delay_s",
                            DEFAULT_RESCUE_OFFER_DELAY_S),
-                       # VS-13 recovery: the same gate object deliver() has, so press,
-                       # the live frame loop and the rescue lane all read one
+                       # The same gate object deliver() has: press, the
+                       # live frame loop and the rescue lane all read one
                        # cached screen-lock state.
                        lock_gate=lock,
-                       # VS-88: the microphone-failure lanes (press refused,
-                       # stream error, zero frames, dead input) echo onto
-                       # the toast surface too — throttled gate-side, the
-                       # log lines stay exactly where they were.
+                       # The microphone-failure lanes echo onto the toast
+                       # surface too; the log lines stay where they were.
                        mic_failure=mode_toast.mic_failure,
-                       # VS-13 recovery: the mid-session abort releases the PTT
-                       # auto-repeat gate — the aborted session's keyup may
-                       # never reach the listener (locker grab), and an armed
-                       # gate would silently drop every press after the
-                       # unlock (owner field report 2026-11-26). VS-33:
-                       # parts["ptt"] is None under [ptt].source "shortcut"
-                       # (no listener to disarm) — the seams no-op there.
+                       # The mid-session abort releases the PTT
+                       # auto-repeat gate (the aborted session's keyup may
+                       # never reach the listener). parts["ptt"] is None
+                       # under [ptt].source "shortcut" — the seams no-op.
                        ptt_disarm=lambda: (p := parts.get("ptt")) and p.disarm(),
-                       # VS-13 auto-resume: the mirror seam — once the unlock
-                       # edge re-opens the toggle session, the voice-detection
-                       # gate is told a session is open, so the owner's next
-                       # press is the normal stop, not a second start.
+                       # Auto-resume mirror seam: after the unlock edge
+                       # re-opens the session, the gate must know it is
+                       # open so the next press is the normal stop.
                        ptt_engage=lambda: (p := parts.get("ptt")) and p.engage_session(),
                        stream_vad=lambda: stream_vad,
                        dbg=dbg, engine_snapshot=dbg_cfg)
-    parts["live"] = live  # the auto-resume late-binding: the lock poller is
-                          # already running (lock.start()), so a rearm edge
-                          # before this line reads None and stays silent
+    parts["live"] = live  # auto-resume late-binding: a rearm edge before
+                          # this line reads None and stays silent
 
     def press() -> bool:
-        """Returns whether a session is open afterwards (VS-13): the Ptt gate
+        """Returns whether a session is open afterwards: the Ptt gate
         rolls itself back on False, so a refused press must report the
         refusal."""
         if parts.get("killed"):  # kill switch raced this press (or raced startup)
             print("voicectl.daemon: capture refused — kill switch is active", file=sys.stderr)
             return False
-        # VS-88: the "Listening" card rides the transition into an open
-        # session, not every press — the ptt gate rolls auto-repeats
-        # back, and an already-live no-op re-shows nothing.
+        # The "Listening" card rides the transition into an open session,
+        # not every press: auto-repeats roll back and a no-op re-shows
+        # nothing.
         was_open = live.is_open
         opened = live.press()
         if opened and not was_open:
@@ -2906,14 +2454,12 @@ def run(args) -> int:
         if was_open:
             mode_toast.mic(armed=False)
 
-    # VS-38: the ONE toggle brain, fed to BOTH mouse doors. The decision
-    # reads reality (session_open), never a per-door bit, and the wrapper
-    # syncs the physical Ptt gate after every non-physical toggle, so a
-    # menu click after a key press — or the reverse — arms/disarms honestly
-    # in both directions. All of this is built HERE because it closes over
-    # those closures — which is also where the tray now starts: its menu
-    # toggle item and the D-Bus handler below receive the very same
-    # sync_toggle object.
+    # The one toggle brain, fed to both mouse doors. The decision reads
+    # reality (session_open), never a per-door bit, and the wrapper syncs
+    # the physical Ptt gate after every non-physical toggle, so a menu
+    # click after a key press — or the reverse — arms/disarms honestly in
+    # both directions. It closes over the press/release closures, which is
+    # also where the tray starts.
     def session_open() -> bool:
         return live.is_open
 
@@ -2923,26 +2469,21 @@ def run(args) -> int:
     parts["tray"] = tray
     set_router_mode(router_mode.value)  # tray shows the mode from its first paint
 
-    # VS-88: the startup card, once the mode is resolved and every trigger
-    # door can reach the press/release closures the card reports. Its show
-    # call starts the overlay helper lazily (like a confirmation arm), and
-    # `muted` follows the armed state the daemon really has at startup.
+    # The startup card, once the mode is resolved and every trigger door
+    # can reach the press/release closures the card reports. Its show call
+    # starts the overlay helper lazily, and `muted` follows the armed state
+    # the daemon really has at startup.
     mode_toast.ready(armed=session_open())
 
-    # Bound activation (VS-33): org.voicectl.Activation.Toggle on the
-    # session bus, started under BOTH sources — the `toggle` CLI and the
-    # KDE global shortcut are how a Wayland session arms the daemon at all,
-    # and unlike the identity receiver there is no load-order constraint
-    # here (nothing pushes unprompted), but it must come after the press/
-    # release closures exist because they ARE the handler: the same
-    # closures the pynput listener drives, so lockgate refusal fail-closed,
-    # tray state and press/locked debug events apply by construction
-    # (AC#1). A Toggle lands on the service loop thread — press() already
-    # tolerates foreign-thread callers (the lockgate poll thread rearms
-    # through it). Nothing here is startup-fatal: one visible line, and the
-    # other trigger still works. Since VS-38 it serves sync_toggle — the
-    # same object the tray menu click runs, so both mouse doors share one
-    # brain and one gate sync, and the tray can start at the same point.
+    # Bound activation: org.voicectl.Activation.Toggle on the session bus,
+    # started under both sources. It must come after the press/release
+    # closures exist because they ARE the handler — the same closures the
+    # pynput listener drives — so the lock-guard refusal, tray state and
+    # press debug events apply by construction. A Toggle lands on the
+    # service loop thread; press() tolerates foreign-thread callers.
+    # Nothing here is startup-fatal: one visible line, and the other
+    # trigger still works. It serves sync_toggle, the same object the tray
+    # menu click runs.
     act_svc = activation.Service(on_toggle=sync_toggle)
     act_err = act_svc.start()
     if act_err:
@@ -2953,9 +2494,9 @@ def run(args) -> int:
               f"`{activation.QDBUS_COMMAND}` (Fedora binary qdbus-qt6) or "
               "`python -m voicectl.daemon toggle` arms or disarms",
               file=sys.stderr)
-    # The trigger itself (VS-33 AC#2): [ptt].source "shortcut" builds no
-    # listener at all, so one desktop key press is exactly one Toggle and
-    # can never flip twice; "listener" keeps everything as today.
+    # The trigger: [ptt].source "shortcut" builds no listener at all, so
+    # one desktop key press is exactly one Toggle and can never flip
+    # twice; "listener" keeps the pynput path.
     ptt = build_trigger(args, press, release)
     parts["ptt"] = ptt
     if ptt is not None:
@@ -2984,18 +2525,18 @@ def run(args) -> int:
     finally:  # graceful in every exit path: no orphaned recorder, listener or icon
         live.teardown()  # open session at exit/kill: mic off, threads joined,
                          # queued audio and pastes discarded
-        if ptt is not None:  # VS-33: "shortcut" source has no listener
+        if ptt is not None:  # "shortcut" source has no listener
             ptt.stop()
         if tray is not None:
             tray.stop()
-        lock.stop()  # VS-13: the lock poller is a resident piece like the rest
-        if ident_svc is not None:  # VS-36: the bus name goes back cleanly,
-            ident_svc.stop()       # so the next daemon instance can own it
-        if paste_gate is not None:  # VS-7: the a11y-bus listener thread
+        lock.stop()  # the lock poller is a resident piece like the rest
+        if ident_svc is not None:  # the bus name goes back cleanly, so the
+            ident_svc.stop()       # next daemon instance can own it
+        if paste_gate is not None:  # the a11y-bus listener thread
             paste_gate.stop()
-        if act_svc is not None:    # VS-33: same for the activation name
+        if act_svc is not None:  # same for the activation name
             act_svc.stop()
-        if keyboard is not None:  # VS-14: the uinput device goes with the daemon
+        if keyboard is not None:  # the uinput device goes with the daemon
             keyboard.close()
         eng = None  # last reference; the process exits next and frees the model
         print("voicectl.daemon: stopped", file=sys.stderr)
@@ -3004,11 +2545,11 @@ def run(args) -> int:
 
 
 def kwinscript_cli(command: str) -> int:
-    """Human-facing output for the install-kwin-script / uninstall-kwin-script
-    subcommands (VS-36 v3). install = the same manual ensure_loaded the
-    daemon runs at startup; uninstall = unloadScript only, because
-    voicectl installs nothing on disk (owner ruling 2026-11-27).
-    Exit 0 on loaded/unloaded, 1 when disabled."""
+    """Human-facing output for the install-kwin-script /
+    uninstall-kwin-script subcommands. install = the same manual
+    ensure_loaded the daemon runs at startup; uninstall = unloadScript
+    only, because voicectl installs nothing on disk. Exit 0 on
+    loaded/unloaded, 1 when disabled."""
     if command == "install-kwin-script":
         status = kwinscript.ensure_loaded()
         print(f"voicectl.daemon: kwinscript {status} — loaded from "
@@ -3021,15 +2562,12 @@ def kwinscript_cli(command: str) -> int:
 
 
 def identity_probe_cli() -> int:
-    """identity-probe (VS-36 v3): prove the KWin push path end to end from
-    a terminal — which app KWin currently reports, and that a loaded
-    script's push reaches org.voicectl.Identity. The probe MUST own the
-    name (a push with no owner lands nowhere, and with the daemon's owner
-    in place it would die invisibly in the daemon's cache), so a name
-    conflict with a running daemon exits 2 with the reason. refresh_push
-    does the injection and waits; the payload is the Probe receipt
-    ("uuid\\tid"), so an empty id part is a real answer: no active
-    window."""
+    """identity-probe: prove the KWin push path end to end from a
+    terminal — which app KWin currently reports, and that a loaded
+    script's push reaches org.voicectl.Identity. The probe must own the
+    name (a push with no owner lands nowhere), so a name conflict with a
+    running daemon exits 2 with the reason. An empty id part in the
+    payload is a real answer: no active window."""
     got = threading.Event()
 
     def on_probe(payload) -> None:  # loop thread; Event.set is thread-safe
@@ -3065,13 +2603,11 @@ def identity_probe_cli() -> int:
 
 
 def toggle_cli() -> int:
-    """toggle (VS-33): one org.voicectl.Activation.Toggle() round trip
-    against the running daemon, printed — the KDE global shortcut's CLI
-    twin for scripts, tests and hands. Exit discipline as in
-    identity-probe: 0 when the daemon answered (armed, disarmed and a
-    screen-lock refusal are all real answers), 2 with one visible line
-    when there is nothing to answer to (no bus, no name, timeout). No
-    config, no engine: this path never loads a model."""
+    """toggle: one org.voicectl.Activation.Toggle() round trip against the
+    running daemon, printed — the KDE global shortcut's CLI twin. Exit 0
+    when the daemon answered (armed, disarmed and a screen-lock refusal
+    are all real answers), 2 with one visible line when nothing answers.
+    This path never loads a model."""
     code, line = activation.client_toggle()
     if code == 0:
         print(f"toggle: {line}")
@@ -3102,11 +2638,11 @@ def main(argv: list[str] | None = None) -> int:
                          "debug-captures/ until deleted by hand "
                          "(default: [debug].enabled, root overridable via "
                          "VOICECTL_DEBUG_DIR)")
-    # Identity-script maintenance (VS-36 v3): the daemon loads the
-    # voicectl-identity KWin script fresh from the repo at every startup
-    # and installs nothing on disk, so install-kwin-script is a manual
-    # re-load, uninstall-kwin-script an unload, and identity-probe the
-    # end-to-end check of the push path.
+    # Identity-script maintenance: the daemon loads the voicectl-identity
+    # KWin script fresh from the repo at every startup and installs nothing
+    # on disk, so install-kwin-script is a manual re-load,
+    # uninstall-kwin-script an unload, and identity-probe the end-to-end
+    # check of the push path.
     sub = ap.add_subparsers(dest="command")
     sub.add_parser("install-kwin-script",
                    help="load the voicectl-identity KWin script from the "
@@ -3120,10 +2656,9 @@ def main(argv: list[str] | None = None) -> int:
                         "current window through the loaded script and print "
                         "what KWin reports (needs the bus name: stop the "
                         "daemon first)")
-    # Bound activation (VS-33): the client half of org.voicectl.Activation.
-    # The KDE global shortcut stores the raw qdbus line (README: bound
-    # shortcut activation); this subcommand is the same call with a human
-    # line, for scripts and the test suite.
+    # Bound activation: the client half of org.voicectl.Activation. The
+    # KDE global shortcut stores the raw qdbus line; this subcommand is the
+    # same call with a human line, for scripts and the test suite.
     sub.add_parser("toggle",
                    help="ask the running daemon to arm/disarm: one "
                         "org.voicectl.Activation.Toggle() call, prints "
@@ -3142,9 +2677,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args.key = args.key or ptt_key(args.config)
         ptt_mode(args.config)  # validate [ptt].mode even though only one exists
-        # VS-33: which trigger arms the mic — pynput listener (default) or
-        # the bound D-Bus shortcut (no listener built at all). An invalid
-        # value fails here with the same exit-2 path as the mode typo.
+        # Which trigger arms the mic: pynput listener (default) or the
+        # bound D-Bus shortcut (no listener built at all). An invalid value
+        # fails here with the same exit-2 path as the mode typo.
         args.ptt_source = activation.ptt_source(args.config)
         ptt_live(args.config)  # validate [ptt].live even though only True is accepted
         args.end_silence_s = ptt_end_silence_s(args.config)

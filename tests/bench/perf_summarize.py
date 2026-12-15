@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""VS-96: merge the per-variant perf_probe outputs into the top-level
+"""Merge the per-variant perf_probe outputs into the top-level
 artifacts (stage_cpu.csv/.md, rss.csv, frame_misses.log) and print the
 sanity checks (per-pass RSS trend, CPU/wall ratios, miss counts).
 

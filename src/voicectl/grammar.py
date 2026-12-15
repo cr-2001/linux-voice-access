@@ -1,5 +1,5 @@
-"""grammar.py — the command router (DESIGN.md pipeline 5): exact-phrase
-match over a versioned, sha256-audited TOML command map.
+"""grammar.py — the command router: exact-phrase match over a versioned,
+sha256-audited TOML command map.
 
 The map is the attack surface of voice control: whatever phrase→action
 pair is listed here is executable by voice. It is reviewed like an outbox
@@ -15,8 +15,8 @@ same exact whole-utterance match, same command when hit. `say` and
 `also` are one match space, so load_map rejects a phrase listed twice
 wherever it sits — the router must never have two answers for one word.
 
-One entry shape may add `args = true` (VS-24): the phrase is then a VERB,
-and the rest of the utterance is its argument — `click save as` routes the
+One entry shape may add `args = true`: the phrase is then a VERB, and the
+rest of the utterance is its argument — `click save as` routes the
 `click` entry with arg "save as". Nothing about exact matching changes:
 `match()` still only answers when the whole utterance IS a phrase, and
 `match_prefixed()` is consulted by the caller ONLY after that miss, so a
@@ -52,7 +52,7 @@ Map layout (grammar/commands.toml):
     args = true                # OPTIONAL: the phrase is a verb; anything
                                # after it is the argument (match_prefixed)
     confirm = true             # OPTIONAL: this entry is a destructive action
-                               # — it arms the VS-68 confirmation lane (shown
+                               # — it arms the confirmation lane (shown
                                # on screen, fired by "yes" or the shown
                                # phrase) instead of firing on the first
                                # utterance; see voicectl/confirm.py
@@ -110,9 +110,9 @@ class Command:
     #                               phrases, matched exactly like say
     args: bool = False             # TOML key "args": this entry is a verb —
     #                               match_prefixed hands it the rest of the
-    #                               utterance (VS-24); match() is unchanged
+    #                               utterance; match() is unchanged
     confirm: bool = False          # TOML key "confirm": this entry is a
-    #                               tier-2 destructive action (VS-68) — it
+    #                               tier-2 destructive action — it
     #                               arms the confirmation lane instead of
     #                               firing, whatever its action
 
@@ -200,7 +200,7 @@ def load_map(path: Path) -> CommandMap:
     with commands and no audit file at all.
 
     An absent or blank map is not an error: it is the empty map, and the
-    router matches nothing — today's paste-only daemon behavior.
+    router matches nothing — paste-only daemon behavior.
     """
     try:
         raw = path.read_bytes()

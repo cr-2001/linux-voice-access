@@ -1,11 +1,13 @@
 # voicectl — voice control plane for KDE Plasma
 
-Local, offline, FOSS voice control for the desktop: exact-phrase commands (`page down`,
-`click ok`), dictation, named activation — CPU-only, no root, no setuid, no LLM in the
-execution path, transcripts never persisted. Fedora 44, KDE Plasma 6 on Wayland
-(kwin_wayland) is the primary platform (decision-13); X11 (kwin_x11) is the secondary
-regression stack under the same both-stacks rule, uinput + `wl-copy` the primary
-delivery pair, `xdotool`/`xclip` the fallback (decision-6).
+Local, offline, FOSS voice control for the desktop. voicectl answers exact-phrase
+commands (`page down`, `click ok`), dictates text, and activates named controls.
+The daemon runs CPU-only, needs no root and no setuid, keeps no LLM in the
+execution path, and never persists transcripts. Fedora 44 with KDE Plasma 6 on
+Wayland (kwin_wayland) is the primary platform (decision-13); X11 (kwin_x11) is
+the secondary regression stack under the same both-stacks rule. uinput +
+`wl-copy` are the primary delivery pair, `xdotool`/`xclip` the fallback
+(decision-6).
 
 **Status: live segment-wise dictation (HS-76.5), the command lane (exact-phrase map,
 Vosk routing gate, energy rescue), named activation (VS-24) and the confirmation lane
@@ -13,7 +15,7 @@ Vosk routing gate, energy rescue), named activation (VS-24) and the confirmation
 
 ## Design (normative)
 
-- Architecture, decisions, and evidence: `docs/DESIGN.md` (normative spec) —
+- Architecture, decisions, and evidence: `docs/DESIGN.md` (normative spec). The
   full research record lives in
   [`docs/voice-control-plan.md`](docs/voice-control-plan.md); the tested
   platform profile in [`docs/target-host.md`](docs/target-host.md).
@@ -60,21 +62,20 @@ cd ~/src/voicectl
 ```
 
 The trigger is **voice detection** (the only mode since decision-7 retired
-push-to-talk on 2026-11-26): press the key (`[ptt].key`,
-default Pause) once to arm
-the mic and just talk — each utterance the VAD detects is transcribed and
-pasted into the focused app the moment you stop speaking (live segment-wise
-dictation, HS-76.5), no keypress per sentence, so one session can carry a
-whole paragraph. A second press flushes a mid-sentence tail and returns to
-idle. The tray shows the live capture state;
-its right-click menu carries "Toggle voice input" — the same toggle the
-key and the D-Bus door run (VS-38) — above the kill switch that mutes the
-mic. Dictation assumes headphones (owner ruling 2026-12-10, VS-55 closed):
-loud speaker output during a session is transcribed as if it were speech,
-and neither echo cancellation nor media auto-pause is planned — AEC would
-degrade the measured transcript accuracy and auto-pause was rejected as UX.
-The menu exists only on a real tray: with no session bus the tray is
-a stderr-only backend and there is nothing to click.
+push-to-talk on 2026-11-26). Press the key (`[ptt].key`, default Pause) once to
+arm the mic, then talk. The VAD cuts each utterance, the engine transcribes it,
+and the daemon pastes it into the focused app the moment you stop speaking
+(live segment-wise dictation, HS-76.5). No keypress per sentence: one session
+carries a whole paragraph. A second press flushes a mid-sentence tail and
+returns to idle. The tray shows the live capture state, and its right-click
+menu carries "Toggle voice input" above the kill switch that mutes the mic;
+that item runs the same toggle as the key and the D-Bus door (VS-38).
+Dictation assumes headphones (owner ruling 2026-12-10, VS-55 closed): the
+engine transcribes loud speaker output during a session as if it were speech.
+The project plans no echo cancellation and no media auto-pause: AEC would
+degrade the measured transcript accuracy, and the UX review rejected
+auto-pause. The menu exists only on a real tray: with no session bus the tray
+is a stderr-only backend and there is nothing to click.
 
 - `[ptt] end_silence_s = 1.5` (clamped 0.8–3.0): the trailing silence that
   closes an utterance. Lower pastes faster but splits sentences on thinking
@@ -120,7 +121,7 @@ a stderr-only backend and there is nothing to click.
   confirmation lag (0.354 s) held so a breath inside the long window can
   never split dictation. One shape does change: speech under `long_after_s`
   followed by a < long-window breath and more speech closes at the first
-  breath — that is the fast close doing its job.
+  breath.
 - `[exec] paste_keys = "ctrl+v"` + `[exec].paste_keys_by_class`: the paste
   chord per app, chosen by the focused window's app identity (VS-36): the
   daemon loads a tiny KWin script from its repo at every start and the
@@ -131,8 +132,8 @@ a stderr-only backend and there is nothing to click.
   so Konsole ships mapped to Ctrl+Shift+V; unknown apps keep the default.
   A chord typo fails at startup. `install-kwin-script` /
   `uninstall-kwin-script` manage the script by hand; the daemon loads it
-  from its repo at every start — nothing is installed and KWin is never
-  reconfigured, and `uninstall-kwin-script` just unloads it from the
+  from its repo at every start, installs nothing on disk, and never
+  reconfigures KWin, so `uninstall-kwin-script` only unloads it from the
   running KWin.
 - **Activation source (`[ptt] source`, VS-33):** beside the key listener the
   daemon always serves `org.voicectl.Activation.Toggle()` on the session
@@ -141,39 +142,39 @@ a stderr-only backend and there is nothing to click.
   shortcut (the Wayland-ready path; section "Bound shortcut activation
   (Wayland-ready)"). The `toggle` subcommand is its human client.
 - **Overview dictation is typed, not pasted (2026-11-25):** while kwin's
-  Overview effect is open, the paste chord never lands — its search field
+  Overview effect is open, the paste chord never lands. Its search field
   lives in kwin's overlay window, where the Ctrl+V shortcut does not fire but
   keystrokes do (the field is keyboard-focused on open). The daemon asks kwin
-  (`qdbus org.kde.KWin /Effects org.kde.kwin.Effects.activeEffects` — the
+  (`qdbus org.kde.KWin /Effects org.kde.kwin.Effects.activeEffects`, the
   effects KCM's own call; the list contains `overview` exactly while the
   effect is shown) and dictates with `xdotool type --clearmodifiers --delay
-  12` — one XTEST injection carrying the whole transcript, so a spoken window
+  12`. One XTEST injection carries the whole transcript, so a spoken window
   or app name filters the overview live; `enter` activates the match. The
   search box gets the NAME, not the sentence: trailing `" ."`/`","`/`"…"`
   from the transcript (a dictated stop transcribes as a period) would filter
-  every window title out, so trailing whitespace and punctuation are stripped
-  before typing; the paste route keeps dictation byte-identical. pynput
-  is deliberately NOT used for typing: its Xorg backend sends characters via
-  XSendEvent (send_event flag set) and kwin ignores synthetic-flagged events. If the
-  probe fails — no qdbus, no session bus — dictation falls back to the paste
-  route and says so once; every dictation debug event carries the probe
-  outcome and the focused window class. `tests/test_overview_type.py` covers
-  the probe, the typer and the routing.
+  every window title out, so the daemon strips trailing whitespace and
+  punctuation before typing; the paste route keeps dictation byte-identical.
+  The daemon does not type through pynput: its Xorg backend sends characters
+  via XSendEvent (send_event flag set) and kwin ignores synthetic-flagged
+  events. If the probe fails (no qdbus, no session bus) dictation falls back
+  to the paste route and says so once; every dictation debug event carries
+  the probe outcome and the focused window class. `tests/test_overview_type.py`
+  covers the probe, the typer and the routing.
 - **`open console` never fires while the overview is open (2026-11-25):**
   the owner in overview says "console" to narrow the search to the consoles
   already open; the command gate fuzzy-matches the word onto the map phrase
   `open console` (difflib 0.74 ≥ its 0.7 floor), and opening a new Konsole
   there killed the overview. So while the probe reports the overview active,
   the router declines that one command (keyed on action+target `launch` +
-  `konsole`, not on the phrase — a rename must not rearm it) and the
+  `konsole`, not on the phrase, because a rename must not rearm it) and the
   worker's command gate declines its phrase match too, sending the utterance
   to transcription so the spoken word itself lands in the search field.
   Every other command — the overview toggle, arrows, `enter` — fires normally
-  in overview mode; only this launch is suppressed.
-- **Commands (HS-76.3):** every finished utterance is first matched against
-  the command map (`grammar/commands.toml`, default on). The match is exact
-  after normalization — the whole utterance must equal a mapped phrase, so a
-  dictated sentence can never fire a command. Three phrases are reserved
+  in overview mode; the router suppresses only this launch.
+- **Commands (HS-76.3):** the router first matches every finished utterance
+  against the command map (`grammar/commands.toml`, default on). The match is
+  exact after normalization — the whole utterance must equal a mapped phrase,
+  so a dictated sentence can never fire a command. Three phrases are reserved
   switches (VS-4.4): `command mode` turns a map miss into a log-only refusal
   (nothing typed, nothing pasted), `dictation mode` types everything
   literally — map phrases included — and `default mode` restores the route
@@ -187,46 +188,45 @@ a stderr-only backend and there is nothing to click.
   `[delivery].backend` — the Wayland-ready door, see `voicectl.example.toml`),
   `kde` (kglobalaccel), `launch`
   (`systemd-run --user`), `atspi` (the focused app's accessibility tree —
-  see the named-activation bullet), with per-app target overrides by WM_CLASS. An
-  entry can add `also = ["refresh"]`: extra phrases (HS-77.5), each
+  see the named-activation bullet), with per-app target overrides by WM_CLASS.
+  An entry can add `also = ["refresh"]`: extra phrases (HS-77.5), each
   normalized and matched exactly like `say`, and the loader refuses any
   phrase a map entry already claims — `say` and `also` are one match space,
-  so no utterance ever has two actions. The map is the attack surface: the daemon
-  refuses to start unless its bytes match `grammar/SHA256SUMS`, so every
-  edit — aliases included — is reviewed like an outbox script and then
-  blessed (`cd grammar && sha256sum commands.toml > SHA256SUMS`). Sample
-  map (85 commands, 114 phrases): page up/down (Konsole-aware) and the
-  single-word arrows `left`/`right`/`up`/`down` plus `enter` with the aliases
-  `hit enter`/`press enter` — `up`/`down` used to be the one-word aliases of
-  the page commands and are the arrow keys themselves now (owner ruling
+  so no utterance ever has two actions. The map is the attack surface: the
+  daemon refuses to start unless its bytes match `grammar/SHA256SUMS`, so
+  review every edit, aliases included, like an outbox script, then bless it
+  (`cd grammar && sha256sum commands.toml > SHA256SUMS`). Sample
+  map (85 commands, 114 phrases): page up/down (Konsole-aware); the
+  single-word arrows `left`/`right`/`up`/`down`, plus `enter` with the aliases
+  `hit enter`/`press enter`. `up`/`down` were the page commands' one-word
+  aliases until the owner ruled them the arrow keys themselves (owner ruling
   2026-11-25), so a rescued word moves the cursor and only a full
-  `page up`/`page down` pages — browser/file-manager history
-  `back`/`forward` with the aliases `go back`/`go forward`
-  (Alt+Left/Alt+Right), the navigation keys `escape`/`home`/`end`
-  (HS-76.12–15), `reload` with the alias `refresh` (Ctrl+r, Konsole and
-  Dolphin resolve to F5), media — one `play` entry with `pause` as its alias
-  plus `mute`/`volume up`/`volume down`, because the consumer key and the
-  MPRIS/KDE action are a single toggle (probe decision-332), and the
-  focused-window play/pause `space` with the aliases `space bar`/`pause
-  this`/`play this` — a plain Space to the focused window, whose own binding
-  runs, because the media key answers Plasma's sticky last-played player
-  whatever is focused (decision-20) — window
-  switching `switch window` with the alias `cycle` (Alt+Tab), the Plasma
-  desktops `desktop one` … `desktop ten` (number WORDS: vosk transcribes
-  digits as words) with `next desktop`/`previous desktop` and their aliases
-  `desktop next`/`desktop previous`/`desktop back`, the app chords
-  `save`/`find`/`new tab`, tab switching `previous tab` with the alias
-  `cycle tab` (Ctrl+Tab) / `next tab` (Ctrl+Shift+Tab) — owner-convention
-  pair, the inverse of the browser default, ruled after field drills — and
-  `tab right`/`tab left` (Ctrl+Next/Ctrl+Prior), `show overview`, `lock`,
+  `page up`/`page down` pages. Browser/file-manager history `back`/`forward`
+  with the aliases `go back`/`go forward` (Alt+Left/Alt+Right); the navigation
+  keys `escape`/`home`/`end` (HS-76.12–15); `reload` with the alias `refresh`
+  (Ctrl+r, Konsole and Dolphin resolve to F5). Media: one `play` entry with
+  `pause` as its alias plus `mute`/`volume up`/`volume down`, because the
+  consumer key and the MPRIS/KDE action are a single toggle (probe
+  decision-332). The focused-window play/pause entry is `space` with the
+  aliases `space bar`/`pause this`/`play this`: it sends a plain Space to the
+  focused window and lets that app's own binding run, because the media key
+  answers Plasma's sticky last-played player whatever is focused
+  (decision-20). Window switching `switch window` with the alias `cycle`
+  (Alt+Tab); the Plasma desktops `desktop one` … `desktop ten` (number WORDS:
+  vosk transcribes digits as words) with `next desktop`/`previous desktop`
+  and their aliases `desktop next`/`desktop previous`/`desktop back`; the app
+  chords `save`/`find`/`new tab`. Tab switching: `previous tab` with the alias
+  `cycle tab` (Ctrl+Tab) and `next tab` (Ctrl+Shift+Tab), an owner-convention
+  pair that inverts the browser default, ruled after field drills; plus
+  `tab right`/`tab left` (Ctrl+Next/Ctrl+Prior). Then `show overview`, `lock`,
   `open console`, and the three verb entries `click <name>`,
   `focus on <name>` and `what can I click` (aliases `what can you click`,
   `list clickable`). No map file = commands off.
 - **Named activation (VS-24):** `click ok`, `focus on url bar` and
   `what can I click` work on the FOCUSED APP'S accessibility tree
-  (`src/voicectl/atspi.py`) instead of on keys: the name is resolved against
-  the app's interactive elements and that element's own action is fired, so
-  one phrase works in Qt, GTK and browser trees alike and the door is the
+  (`src/voicectl/atspi.py`) instead of on keys: the resolver matches the name
+  against the app's interactive elements and fires that element's own action,
+  so one phrase works in Qt, GTK and browser trees alike and the door is the
   same under kwin_x11 and kwin_wayland (the tree is session-bus D-Bus).
   Resolution is a deterministic ladder — exact name, exact normalized
   (so `save as` finds `Save As…`), name-prefix, all-words-in-name, then
@@ -235,75 +235,73 @@ a stderr-only backend and there is nothing to click.
   (`address bar` → `url bar` …). The walk visits children in the toolkit's own
   order, so a browser's tab strip and toolbars are in the pool before the web
   page behind them, and a window holding a document gets 6000 nodes / 3 s
-  instead — that is what makes `click <tab>`, `click home` and the hamburger
-  menu work in Firefox at all. Whether a window hosts a web page is not
-  guessed up front by a separate hunt — the walk itself decides: the first
-  on-screen `document` node it reaches raises that walk's allowance from
-  1,500 to 6,000 nodes, and a document nobody can see (a background tab)
-  is pruned without buying room for it. A role read that raises is counted
-  in the capture (`role_read_errors`), never skipped in silence. The window
-  is picked, not guessed: a program
-  reaches the bus as several application nodes and, inside each one, several
-  frames, and only those whose state set says `active`/`focused` are walked —
-  a background window's widgets are never pooled, listed or clicked. Where no
-  state is readable — which is exactly what Firefox frames do here — the window
-  KWin says is active decides: only the frames whose names match that caption
-  are walked, and a caption that matches none of them (the window renamed
-  itself since the last focus change) is re-read from KWin once before the walk
-  falls back to every window, so a name living in two of them is reported as an
-  ambiguity instead of being guessed. The capture carries both answers per
-  window (`title`: matched / no-match / no-title) — and when the client library
-  does not expose its state constants at all, it says `states_api: unknown`
-  rather than pretending no window is active. Being on the focused window is
-  still not being on the screen: a `document` whose state set lacks
-  SHOWING+VISIBLE — a browser tab the speaker is not looking at — is never
-  descended into, and a menu that is not showing keeps only its own node (the
-  named menu-bar entry a click can open), never its unrealized items. Where a
-  toolkit publishes no states, the component extents decide (zero area is not
-  on screen), and with neither signal the walk keeps everything it always kept;
-  the capture says what was dropped (`prune`) and which signal judged the walk
-  (`gate`).
+  instead; that allowance is what makes `click <tab>`, `click home` and the
+  hamburger menu work in Firefox at all. The walk itself decides whether a
+  window hosts a web page; it runs no separate hunt first. The first on-screen
+  `document` node the walk reaches raises that walk's allowance from 1,500 to
+  6,000 nodes, and the walk prunes a document nobody can see (a background tab)
+  without buying room for it. The capture counts a role read that raises in
+  `role_read_errors`; the walk never skips one in silence. State, not a guess,
+  picks the window: a program reaches the bus as several application nodes and,
+  inside each one, several frames, and the walk visits only frames whose state
+  set says `active`/`focused`. It never pools, lists or clicks a background
+  window's widgets. Where no state is readable — which is exactly what Firefox
+  frames do here — the window KWin says is active decides: the walk visits only
+  the frames whose names match that caption. When a caption matches none of
+  them (the window renamed itself since the last focus change) the daemon
+  re-reads the caption from KWin once before the walk falls back to every
+  window, so the walk reports a name living in two of them as an ambiguity
+  instead of guessing. The capture carries both answers per window (`title`:
+  matched / no-match / no-title), and when the client library does not expose
+  its state constants at all it says `states_api: unknown` instead of claiming
+  that no window is active. The focused window is not the same as the screen:
+  the walk never descends into a `document` whose state set lacks
+  SHOWING+VISIBLE (a browser tab the speaker is not looking at), and a menu
+  that is not showing keeps only its own node (the named menu-bar entry a click
+  can open), never its unrealized items. Where a toolkit publishes no states,
+  the component extents decide (zero area is not on screen), and with neither
+  signal the walk keeps everything it always kept; the capture says what was
+  dropped (`prune`) and which signal judged the walk (`gate`).
   Exactly one element fires; several print the candidates and fire nothing;
-  none reports and says to ask `what can I click`. Nothing fires without a name,
-  `SetFocus` is never
-  chosen as a click, and the destructive-name blocklist (delete / remove /
-  empty trash / close / quit / force / kill / format / shutdown / restart /
-  log out / clear / revert / cancel …, extendable with
-  `[atspi].extra_destructive`) refuses both the element and the action
-  before any D-Bus call. One skip (VS-46, owner ruling 2026-12-08): the
-  spoken phrase **`click tab <name>`** names the target kind, so for a
-  **page tab** it consults no name blocklist at all — a tab titled "...close
-  to your users" switches. A **bare** `click <name>` resolving to the same
-  tab stays refused until the VS-68 confirmation lane replaces refusal with
-  confirm; the action-name guard applies to every request. The accessibility client
-  library never runs in the
-  daemon itself: the walk and the activation happen in a child process
+  none reports and says to ask `what can I click`. Nothing fires without a
+  name, the resolver never picks `SetFocus` as a click, and the
+  destructive-name blocklist (delete / remove / empty trash / close / quit /
+  force / kill / format / shutdown / restart / log out / clear / revert /
+  cancel …, extendable with `[atspi].extra_destructive`) refuses both the
+  element and the action before any D-Bus call. One skip (VS-46, owner ruling
+  2026-12-08): the spoken phrase **`click tab <name>`** names the target kind,
+  so for a **page tab** the resolver consults no name blocklist at all — a tab
+  titled "...close to your users" switches. A **bare** `click <name>` that
+  resolves to the same tab stays refused until the VS-68 confirmation lane
+  replaces refusal with confirm; the action-name guard applies to every
+  request. The daemon never loads the accessibility client library itself: a
+  child process runs the walk and the activation
   (`src/voicectl/atspi_host.py`, one JSON object per line over a pipe), because
   libatspi 2.58.9 aborts on this box — measured as a double-free core dump in
-  `_atspi_dbus_handle_event` during a walk — and a child the daemon restarts
-  turns that crash into one failed utterance instead of a dead session. Startup
-  writes `org.a11y.Status IsEnabled=true`
-  once (required on this box's at-spi2 2.58.9 — `tests/bench/ATSPI-PROBE.md`), logs
-  the accessibility-bus address it resolved, and
-  a Chromium-family tree is poked once with `getAttributes` and re-walked.
-  An app that was already running when the accessibility bus last restarted
-  stays invisible forever (VS-50): when a capture's header shows no candidates
-  and its `bus_apps` list lacks the app, the fix is relaunching the app.
+  `_atspi_dbus_handle_event` during a walk. A child the daemon restarts turns
+  that crash into one failed utterance instead of a dead session. Startup
+  writes `org.a11y.Status IsEnabled=true` once (required on this box's at-spi2
+  2.58.9 — `tests/bench/ATSPI-PROBE.md`), logs the accessibility-bus address it
+  resolved, and pokes a Chromium-family tree once with `getAttributes` before
+  re-walking it. An app that was already running when the accessibility bus
+  last restarted stays invisible forever (VS-50): when a capture's header
+  shows no candidates and its `bus_apps` list lacks the app, relaunch the app.
   Accepted tradeoff: dictation that STARTS with `click` is a command
   ("click the link in the mail" tries to click "the link") — a wrong guess
-  fires nothing and is reported like any failed command, never pasted.
-  The spoken name is never logged (it is transcript content); the reports
-  quote the app's element names. A recorded node dump replays through
-  `.venv/bin/python tests/bench/atspi_dump.py <dump>`; the resolver is pinned by
-  `tests/test_atspi.py`, findings in `tests/bench/ATSPI-STATES.md`.
+  fires nothing and the daemon reports it like any failed command, never
+  pastes it. The daemon never logs the spoken name (it is transcript content);
+  the reports quote the app's element names. A recorded node dump replays
+  through
+  `.venv/bin/python tests/bench/atspi_dump.py <dump>`; `tests/test_atspi.py`
+  pins the resolver, findings in `tests/bench/ATSPI-STATES.md`.
 - **Vosk command gate:** live sessions with a non-empty command map arm a
   second, routing-only decoder. Its grammar is the full command map (every
-  `say` and `also` phrase + `[unk]`), it decodes each segment's ±0.5 s
+  `say` and `also` phrase + `[unk]`). It decodes each segment's ±0.5 s
   *continuous* cleaned context slice, and its transcript decides routing
   only: a decode
   matching a map phrase exactly (after normalization) or fuzzily
   (`difflib` ratio ≥ 0.7) fires that command instead of reaching parakeet,
-  and any decode that matched nothing is dropped without ever being pasted.
+  and the gate drops any decode that matched nothing and never pastes it.
   Single-word phrases (`down`, `up`, `back`, `forward`, `escape`, `home`,
   `end`, `enter`, `left`, `right`, `reload`, `refresh`, `play`, `pause`,
   `space`, `cycle`, `mute`, `save`, `find`, `lock`, `click`) are strict — the decode must be
@@ -314,8 +312,8 @@ a stderr-only backend and there is nothing to click.
   word decode also never fuzzy-fires through its own multi-word alias
   (`[unk] back [unk]` is a sentence, not `go back` at 0.727) — a phrase
   that IS a map word gets only its strict rule.
-  A verb entry (`args = true`) gains nothing from the gate and needs nothing
-  from it: `click ok` is not a map phrase, so the gate drops it and the full
+  A verb entry (`args = true`) gains nothing from the gate: `click ok` is not
+  a map phrase, so the gate drops it and the full
   transcription delivers the utterance to the router, which captures the
   argument there. Only a bare "click" takes the fast lane (and answers with
   "say it with a name").
@@ -346,21 +344,22 @@ a stderr-only backend and there is nothing to click.
   debug tee's tap point; VAD/ASR stay on the cleaned stream) and finds
   floor-relative bursts: per-frame RMS dBFS, floor = p20 of a rolling 30 s
   window, no decision during a 2 s warmup, a burst opens at floor +
-  `rescue_min_snr_db` and closes after ~250 ms below; bursts over 2.5 s are
-  treated as dictation and dropped. A completed burst is rescued only if no
-  VAD-emitted segment's window overlaps it, and the guard runs both ways: a
-  command the rescue fires also records the audio it consumed, so the VAD's
-  later segment for that same word (it always closes ~0.5 s after the
-  rescue fires) is skipped outright — one utterance, one command, no text
-  paste after the scroll. A fired candidate's `rescue_burst` event in
-  `events.jsonl` carries `held_s` and `released_by`, so the offer hold
-  (≥ `rescue_offer_delay_s` of audio, never while the VAD still owns the
-  audio) is
-  auditable from the logs. Then it goes
-  through the command gate and **nothing else**: a match fires the command
-  exactly like a normal gate hit; a miss, `[unk]`, empty decode or gate
-  error drops the candidate silently — rescue never transcribes, never
-  pastes text, never persists audio, and logs count-only events (the
+  `rescue_min_snr_db` and closes after ~250 ms below; the rescue treats bursts
+  over 2.5 s as dictation and drops them. The rescue offers a completed burst
+  only
+  when no VAD-emitted segment's window overlaps it, and the guard runs both
+  ways: a
+  command the rescue fires also records the audio it consumed, so the daemon
+  skips the VAD's later segment for that same word outright (it always closes
+  ~0.5 s after the rescue fires). One utterance therefore yields one command
+  and no text paste after the scroll. A fired candidate's `rescue_burst` event
+  in `events.jsonl` carries `held_s` and `released_by`, so the logs make the
+  offer hold (≥ `rescue_offer_delay_s` of audio, never while the VAD still
+  owns the audio) auditable. The candidate then goes through the command gate
+  and **nothing else**: a match fires the command exactly like a normal gate
+  hit, and a miss, `[unk]`, empty decode or gate error drops the candidate
+  silently. Rescue never transcribes, never pastes text and never persists
+  audio, and it logs count-only events (the
   matched map phrase or null, never user audio). Keys (read at startup,
   restart to apply): `energy_rescue = true` (bool, trial default ON; false
   = byte-identical pre-rescue behavior, no catcher built),
@@ -381,8 +380,8 @@ a stderr-only backend and there is nothing to click.
   between the mic frames and the live pipeline: the VAD and the command
   gate see the cleaned audio, so quiet speech opens segments and short
   commands decode better. Default **off**; `[denoise] enabled = true` +
-  optional `agc_target_dbfs` (clamped −24..−6, default −14.0), and a
-  restart is needed — the table is read at startup. The debug tee keeps
+  optional `agc_target_dbfs` (clamped −24..−6, default −14.0); the daemon
+  needs a restart because it reads the table at startup. The debug tee keeps
   recording RAW either way. Measured on the owner's quiet control session:
   ~4 dB noise-floor cut, speech level +8 dB, speech peaks untouched,
   3.9–5.6 ms CPU per 160 ms frame (`tests/bench/results/
@@ -415,16 +414,16 @@ a stderr-only backend and there is nothing to click.
   replays the session WAV through the production energy rescuer
   (percentile-noise floor + SNR margin) and ranks the bursts that carry
   **no** VAD event as CANDIDATE missed-speech clues with exact slice
-  coordinates — a quiet room makes most top-ranked candidates speech, but
-  candidates include thumps and blips, so a candidate becomes a fact only
-  when you hear it. Off = the default:
+  coordinates. A quiet room makes most top-ranked candidates speech, but
+  candidates also include thumps and blips, so listen to a candidate before
+  treating it as missed speech. Off = the default:
   no directory, no behavior change. On, the files contain everything said
   while a session was open — the only place transcripts are ever written,
-  and only by this opt-in. Nothing is auto-deleted: keepers get copied to
-  safety as fixtures, cleanup is `rm` by hand.
-- Degraded boxes (no clipboard tool/DISPLAY) print transcripts to a TTY instead of
-  pasting; transcripts are never logged or persisted (the opt-in debug
-  capture above is the only exception).
+  and only by this opt-in. The daemon deletes nothing automatically: copy
+  keepers to safety as fixtures, and clean up with `rm` by hand.
+- Degraded boxes (no clipboard tool/DISPLAY) print transcripts to a TTY
+  instead of pasting; the daemon never logs or persists transcripts (the
+  opt-in debug capture above is the only exception).
 
 Tests run through `scripts/run_tests.sh` (every `tests/test_*.py` plus the
 tracked-clip manifest scoring; `--bench` and `--e2e` add the corpus board and the
@@ -447,17 +446,17 @@ is the daemon's own pynput passive key listener — it reads the X11
 keyboard and is blind to Wayland input. `shortcut` retires it (the
 listener is not even built, so one press is exactly one toggle) and lets
 the desktop own the key: a KDE global shortcut calls the daemon over the
-session bus. No device permissions, no shell, nothing setuid — this is
-the sanctioned Wayland path, and it works on X11 too.
+session bus. The path needs no device permissions and no shell, sets nothing
+setuid, is the sanctioned Wayland path, and works on X11 too.
 
 The daemon always serves `org.voicectl.Activation` at `/Activation`,
-whatever the source says. One method: `Toggle()` — it replies one
-human-readable line, `armed`, `disarmed` or `refused: screen locked`.
+whatever the source says. One method, `Toggle()`, replies one
+human-readable line: `armed`, `disarmed` or `refused: screen locked`.
 It drives the same press/release pair a physical key press drives, so
 the screen-lock gate refuses fail-closed and the tray and debug events
 update exactly as with the listener. The tray icon's "Toggle voice input"
-menu item runs the very same wrapper object (VS-38 — one brain for all
-doors, physical gate synced). Two clients, same call:
+menu item runs the very same wrapper object (VS-38: every door runs the
+same object, so the physical gate stays in sync). Two clients, same call:
 
 ```bash
 qdbus-qt6 org.voicectl.Activation /Activation org.voicectl.Activation.Toggle
@@ -474,7 +473,7 @@ global shortcut is now a `.desktop` file that kglobalacceld loads from
 `~/.local/share/kglobalaccel/`, and the runner executes the `Exec` line
 through the desktop-entry argument parser — NOT a shell. Pipes,
 redirections and `&&` in a shortcut never work, so the command below is
-deliberately plain argv.
+plain argv.
 
 1. Start the daemon, then check the call from a terminal: the qdbus line
    (or the `toggle` subcommand) above should print `armed`, then
@@ -486,9 +485,9 @@ deliberately plain argv.
    ```
 
    It writes only the kglobalacceld component
-   `~/.local/share/kglobalaccel/voicectl-toggle.desktop` — our command,
-   our file. The `Exec` line is plain argv because the runner is an
-   argv parser, not a shell. The key itself belongs to
+   `~/.local/share/kglobalaccel/voicectl-toggle.desktop`, holding
+   voicectl's own command. The `Exec` line is plain argv because the runner is
+   an argv parser, not a shell. The key itself belongs to
    `~/.config/kglobalshortcutsrc`, which is the Shortcuts KCM's property:
    bind it there in step 3 rather than scripting it (`kwriteconfig6`
    mangles the nested `[services][…]` group name — host-observed).
@@ -500,15 +499,15 @@ deliberately plain argv.
    daemon — on X11 that retires the pynput listener, so a Pause press can
    only reach the one Toggle.
 
-One Pause press arms, the next disarms; arming at a locked screen is
-refused. `docs/voicectl.kshortcutsrc` is a best-effort hand-written
+One Pause press arms, the next disarms; the daemon refuses arming at a
+locked screen. `docs/voicectl.kshortcutsrc` is a best-effort hand-written
 import for the same binding; read its header — the GUI path above is the
 documented default.
 
 Hold-to-talk needs the B5 pedal on any stack: no Plasma 6 global-shortcut
-API reports key release, so the shortcut path — Wayland or X11 — is
-toggle-only by design (hold is the physical-key state lane, X11 pynput or
-the pedal).
+API reports key release, so the shortcut path is toggle-only on Wayland and
+on X11 alike (hold reads physical key state, through X11 pynput or the
+pedal).
 
 ## Ground rules (see AGENTS.md)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""b20_three_modes.py — VS-4.4: the three voice-switched router modes.
+"""The three voice-switched router modes.
 
 The reserved switch phrases ('command mode', 'default mode',
 'dictation mode') change what the ROUTER does with everything after them,
@@ -91,8 +91,8 @@ def run(ctx) -> int:
     ctx.fixture.close_all()
     # The Xwayland Video Bridge must not run for this witness: restoring a
     # clipboard whose last owner was X11-side wakes the bridge, and its
-    # placeholder window takes activation (measured 2026-12-13 first b20
-    # run: the first dictation pasted, later ones went to the bridge).
+    # placeholder window takes activation, so later dictations land on the
+    # bridge instead of the fixture.
     # Same class of bedrock as b13's abrt mask; kate then never lost a chord.
     ctx.g.sh_try("systemctl --user mask --now "
                  "'app-org.kde.xwaylandvideobridge@*' 2>/dev/null; "

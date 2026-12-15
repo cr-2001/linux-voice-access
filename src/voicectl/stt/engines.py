@@ -1,6 +1,6 @@
-"""engines.py — the STT boundary (HS-76.4): engine-agnostic transcribe() + registry.
+"""engines.py — the STT boundary: engine-agnostic transcribe() + registry.
 
-B2 daemon code must never touch vosk / faster-whisper / sherpa-onnx APIs; it imports
+Daemon code must never touch vosk / faster-whisper / sherpa-onnx APIs; it imports
 voicectl.stt only. Each engine adapter lives in its own handler module (vosk_engine.py,
 whisper_engine.py, parakeet_engine.py) which imports its engine library
 unconditionally at module top — the adapter and its library always agree, no lazy
@@ -9,13 +9,13 @@ import inside a method to keep in sync. This module imports no engine library:
 and numpy (a base requirement per scripts/requirements.txt; the daemon imports it
 at module level anyway). The single conditional import of the whole boundary is
 EngineSpec.build(): the registry pulls in exactly the handler module of the engine
-selected (owner ruling 2026-12-15).
+selected.
 
-Engine set follows tests/bench/results/DECISION.md: parakeet-unified-en is the tier-1 lane,
-whisper the slower equal-accuracy swap (no prompt — glossary lane retired, decision-5),
-vosk the lightweight command-grammar option.
-moonshine and tdt-v3-multilingual were benchmarked and rejected — no profiles for them.
-KWS is out of scope here (HS-76.2).
+Engine set from the corpus benchmarks: parakeet-unified-en is the tier-1 lane,
+whisper the slower equal-accuracy swap (no prompt — the glossary lane is
+retired), vosk the lightweight command-grammar option.
+moonshine and tdt-v3-multilingual were benchmarked and rejected — no profiles
+for them. KWS is out of scope here.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ import importlib
 import importlib.util  # find_spec never imports its target (probes stay stdlib-only)
 import json
 import os
-import subprocess  # VS-9 import probe (throwaway interpreter, see _whisper_chain)
+import subprocess  # import probe (throwaway interpreter, see _whisper_chain)
 import sys
 import wave
 from collections.abc import Callable, Iterable
@@ -60,11 +60,10 @@ def resolve_offload() -> Path:
 def pcm_float(raw: bytes) -> list[float]:
     """int16 PCM bytes -> normalized float list (what every engine API wants).
 
-    Vectorized (VS-96): the per-sample loop was the reader-thread term in the
-    only 160 ms frame-deadline miss of the paced perf run, and its ~28
-    bytes/sample of throwaway floats multiplied allocator pressure under
-    live load. int16/32768 is exact in binary, so values are identical to
-    the loop's, bit for bit."""
+    Vectorized: the per-sample loop was the reader-thread term in a 160 ms
+    frame-deadline miss, and its ~28 bytes/sample of throwaway floats
+    multiplied allocator pressure under live load. int16/32768 is exact in
+    binary, so values are identical to the loop's, bit for bit."""
     return (np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0).tolist()
 
 
@@ -72,7 +71,7 @@ def pcm_int16(samples: list[float]) -> bytes:
     """float list -> int16 PCM bytes (the one API needing ints: vosk AcceptWaveform).
 
     np.rint rounds half-to-even like Python's round(), and the clip
-    reproduces the old loop's clamp value for value (VS-96 vectorization)."""
+    reproduces the loop's clamp value bit for bit."""
     scaled = np.asarray(samples, dtype=np.float64) * 32768.0
     return np.clip(np.rint(scaled), -32768, 32767).astype(np.int16).tobytes()
 
@@ -111,7 +110,7 @@ def pin_threads(profile: Profile) -> None:
     read when the engine native libs import, so it must be set first (and this module
     imports no engine libs at module level for exactly that reason). setdefault keeps
     an operator's pre-set env authoritative; affinity is applied only when cpus is set.
-    Pinning exists because Strata owns other cores (AGENTS.md, host safety)."""
+    Pinning exists because Strata owns other cores."""
     os.environ.setdefault("OMP_NUM_THREADS", str(profile.threads))
     if profile.cpus:
         os.sched_setaffinity(0, set(profile.cpus))
@@ -206,10 +205,10 @@ def _whisper_model(root: Path) -> str | None:
 
 
 def _whisper_chain() -> str | None:
-    # VS-9: find_spec sees the top-level package only — it missed the
-    # 2026-11-22 venv drift (h11/six/typing_extensions/urllib3 dropped
-    # under faster_whisper's chain): startup said "ready", the first
-    # transcription died at import. Probe the real import instead — in a
+    # find_spec sees the top-level package only — it misses dropped
+    # transitive deps (h11/six/typing_extensions/urllib3 under
+    # faster_whisper's chain): startup says "ready", the first
+    # transcription dies at import. Probe the real import instead — in a
     # throwaway interpreter, because startup_diagnostics() checks EVERY
     # engine on every daemon start and importing the whisper stack here
     # (ctranslate2 natives, hundreds of MB) would tax boots that select
@@ -248,7 +247,7 @@ class EngineSpec:
     cls: str                                 # adapter class in the handler module
     pip_package: str                         # find_spec target for the wheel
     model: Callable[[Path], str | None]      # model-presence probe -> reason
-    chain: Callable[[], str | None] | None = None  # import-chain probe (VS-9)
+    chain: Callable[[], str | None] | None = None  # import-chain probe
     # Same attribute name commandgate reads off the instance: build() copies
     # the row value onto the adapter, so the registry claim and the routing
     # check are one word, and probes never import the handler to answer it.
@@ -257,8 +256,7 @@ class EngineSpec:
     def missing_reason(self) -> str | None:
         """Short reason this engine cannot load in this process — module import
         and model presence only, never a model load — or None if it is ready.
-        Daemon startup diagnostics (owner host 2026-11-22: a rebuilt venv
-        silently lost the engine stack; each reason names its fix)."""
+        Each reason names its fix (daemon startup diagnostics log it)."""
         reason = self.model(resolve_offload())
         if reason:
             return reason
@@ -270,10 +268,10 @@ class EngineSpec:
         return None
 
     def build(self, profile: Profile) -> Engine:
-        """Import the handler module now — the conditional the old lazy-in-
-        load() pattern hid (owner ruling 2026-12-15: adapters import their
-        engine library unconditionally; only here decides whether to import
-        at all) — and construct the adapter; get_engine() loads it. The
+        """Import the handler module now — the boundary's only conditional
+        import: adapters import their engine library unconditionally, only
+        here decides whether to import at all — and construct the adapter;
+        get_engine() loads it. The
         registry row owns the grammar-decode capability flag, so the routing
         claim in commandgate and the registry can never disagree."""
         handler = importlib.import_module(self.module, __package__)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""tests/test_lockgate.py — VS-13 screen-lock guard, synthetic proof.
+"""tests/test_lockgate.py — screen-lock guard, synthetic proof.
 
 Run:  <venv>/bin/python tests/test_lockgate.py   (plain script, no framework,
 matching the bench style)
@@ -40,7 +40,7 @@ Proven:
      guarded utterance costs exactly one focused-window query;
   9. every refusal lands as a "locked" event that satisfies the real
      debuglog.EVENTS contract, and lock_gate=None changes nothing at all;
- 10. press-arrival telemetry (round two, owner field report 2026-11-26): press()
+ 10. press-arrival telemetry: press
      writes a "press" event (poll, wm_class, allowed, reason) whenever the guard
      is wired, and with no session open DebugLog.event() still persists the
      line, to <capture root>/orphan-events.jsonl — a press-time refusal happens
@@ -56,7 +56,7 @@ Proven:
      unlock, press opens a NEW session, press closes it — no silent stop;
  13. one raising abort step no longer re-wedges the daemon: every remaining
      step of _locked_abort still runs, and the press after it works;
- 14. auto-resume (owner ruling 2026-11-26): a confirmed locked→unlocked
+ 14. auto-resume: a confirmed locked→unlocked
      transition makes the DAEMON re-open the voice-detection session — after a
      mid-hold abort (through the real Ptt callbacks: the re-armed session is
      stopped by the owner's next press, no second session, nothing desynced)
@@ -311,8 +311,7 @@ def live_session(lock_gate, *, frames=(), on_frame=None, gate_obj=None,
 
 
 def daemon_rearm(sess, stop: threading.Event | None = None):
-    """The daemon's lock.on_unlock wiring (VS-13 auto-resume, owner ruling
-    2026-11-26): the poll edge hands off to the session's rearm intent, and
+    """The daemon's lock.on_unlock wiring (auto-resume    ): the poll edge hands off to the session's rearm intent, and
     a stop in flight — daemon shutdown or the tray kill switch, which sets
     the same event — refuses. Returns whether the session was consulted, so
     a test can prove the refused daemon's handler stays silent. run()
@@ -340,7 +339,7 @@ def with_fake_run(outcome, probe_timeout: float | None = None):
     return value, fake
 
 
-def t_poll_locked_hint_parse():
+def test_poll_locked_hint_parse():
     value, fake = with_fake_run(FakeCompleted(stdout="yes\n"))
     check("loginctl argv is exactly the LockedHint query",
           fake.argv == ["loginctl", "show-session", "auto", "-p", "LockedHint",
@@ -371,7 +370,7 @@ def t_poll_locked_hint_parse():
 
 # --- 2. cached value: keep-last, expiry, restore ----------------------------
 
-def t_keep_last_and_expiry():
+def test_keep_last_and_expiry():
     answers = iter([True])
     g = gate(lambda: next(answers, None))
     check("unknown before the first confirmation",
@@ -415,7 +414,7 @@ def t_keep_last_and_expiry():
 
 # --- 3. the poller thread ---------------------------------------------------
 
-def t_poller_thread_lifecycle():
+def test_poller_thread_lifecycle():
     calls: list[int] = []
     g = gate(lambda: calls.append(1) or False, poll_interval_s=0.01)
     g.start()
@@ -451,7 +450,7 @@ def t_poller_thread_lifecycle():
 
 # --- 4. the decision table --------------------------------------------------
 
-def t_delivery_allowed_table():
+def test_delivery_allowed_table():
     locked, unlocked, unknown = (gate(lambda: True), gate(lambda: False),
                                  gate(lambda: None))
     for g in (locked, unlocked, unknown):
@@ -466,7 +465,7 @@ def t_delivery_allowed_table():
         (unknown, None, False, "locked-unknown"),
         (unknown, LOCKER_WM_CLASS, False, "locked-window"),
         (unknown, "konsole", True, ""),  # positive unlock
-        # VS-36: the pushed identity may arrive in Wayland/id form; every
+        # the pushed identity may arrive in Wayland/id form; every
         # locker form must still be recognized as the locker (short-name
         # compare) — an unrecognized locker is the identity miss that must
         # never read as "concrete other window".
@@ -484,7 +483,7 @@ def t_delivery_allowed_table():
               if not allowed))
 
 
-def t_disagree_logs_both_readings():
+def test_disagree_logs_both_readings():
     logs: list[str] = []
     g = gate(lambda: True, logs=logs)
     g.poll_once()
@@ -510,7 +509,7 @@ def t_disagree_logs_both_readings():
 
 # --- 5. press refuses -------------------------------------------------------
 
-def t_press_refused_when_locked():
+def test_press_refused_when_locked():
     """Every refusal shape the guard can produce at press time."""
     for poll, app, reason in ((True, LOCKER_WM_CLASS, "locked-poll"),
                               (True, None, "locked-poll"),
@@ -539,7 +538,7 @@ def t_press_refused_when_locked():
               s.focus_calls == 1)
 
 
-def t_press_allowed_when_unlocked():
+def test_press_allowed_when_unlocked():
     g = gate(lambda: False)
     g.poll_once()
     with Seams(app="konsole"):
@@ -554,7 +553,7 @@ def t_press_allowed_when_unlocked():
 
 # --- 6. the mid-hold abort --------------------------------------------------
 
-def t_midhold_lock_aborts_the_session():
+def test_midhold_lock_aborts_the_session():
     g = gate(lambda: False)
     g.poll_once()
     state = {"n": 0}
@@ -596,7 +595,7 @@ def t_midhold_lock_aborts_the_session():
         h["sess"].release()
 
 
-def t_midhold_unknown_does_not_abort():
+def test_midhold_unknown_does_not_abort():
     """An unknown poll still blocks every delivery, but it is not a confirmed
     lock: the session keeps capturing until the poller actually answers yes."""
     g = gate(lambda: False)
@@ -619,8 +618,8 @@ def t_midhold_unknown_does_not_abort():
     check("an unknown poll aborts nothing", h["dbg"].locked() == [])
 
 
-def t_next_press_after_the_abort_reaches_the_daemon():
-    """VS-13 regression (owner field report, live KDE host 2026-11-26): after
+def test_next_press_after_the_abort_reaches_the_daemon():
+    """regression (owner field report, live KDE): after
     a mid-session abort and an unlock, the NEXT press must be a fully working
     session. Presses and releases go through the REAL Ptt handler callbacks —
     the front door every field press enters — and this is the wedge the
@@ -731,7 +730,7 @@ def run_rescue(g: LockGate, app, *, phrase="page down",
     return h, s, fired
 
 
-def t_rescue_refuses_when_locked():
+def test_rescue_refuses_when_locked():
     h, s, fired = run_rescue(gate(lambda: True), LOCKER_WM_CLASS)
     check("a locked rescue does not paste", h["pastes"] == [])
     check("a locked rescue leaves the delivered ledger empty",
@@ -750,7 +749,7 @@ def t_rescue_refuses_when_locked():
                   if e == "rescue_decode"))
 
 
-def t_rescue_pastes_when_unlocked():
+def test_rescue_pastes_when_unlocked():
     h, s, fired = run_rescue(gate(lambda: False), "konsole")
     check("the unlocked rescue still fires exactly once",
           h["pastes"] == ["page down"] and h["sess"]._rescue_delivered
@@ -764,7 +763,7 @@ def t_rescue_pastes_when_unlocked():
 
 # --- 8. the delivery router -------------------------------------------------
 
-def t_deliver_refuses_every_route():
+def test_deliver_refuses_every_route():
     g = gate(lambda: True)
     g.poll_once()
     with Seams(app=LOCKER_WM_CLASS) as s:
@@ -785,7 +784,7 @@ def t_deliver_refuses_every_route():
           not [e for e, _ in dbg.events if e == "deliver"])
 
 
-def t_deliver_refuses_typing_into_the_overview():
+def test_deliver_refuses_typing_into_the_overview():
     g = gate(lambda: True)
     g.poll_once()
     with Seams(app=LOCKER_WM_CLASS, overview=True) as s:
@@ -796,7 +795,7 @@ def t_deliver_refuses_typing_into_the_overview():
           len(dbg.locked()) == 1 and dbg.locked()[0]["route"] == "dictation")
 
 
-def t_deliver_disagree_and_unknown():
+def test_deliver_disagree_and_unknown():
     g = gate(lambda: True)
     g.poll_once()
     with Seams(app="konsole") as s:
@@ -821,7 +820,7 @@ def t_deliver_disagree_and_unknown():
           len(s.pastes) == 1 and dbg.locked() == [])
 
 
-def t_deliver_allowed_costs_one_focus_query():
+def test_deliver_allowed_costs_one_focus_query():
     g = gate(lambda: False)
     g.poll_once()
     with Seams(app="konsole") as s:
@@ -840,8 +839,8 @@ def t_deliver_allowed_costs_one_focus_query():
     check("an allowed utterance emits no locked event", dbg.locked() == [])
 
 
-def t_unwired_gate_changes_nothing():
-    """lock_gate=None (every pre-VS-13 call site and test): the guard is simply
+def test_unwired_gate_changes_nothing():
+    """lock_gate=None (every pre-fix call site and test): the guard is simply
     absent — one focus query, no locked event, no window check."""
     with Seams(app="konsole") as s:
         dbg = GateSpy()
@@ -861,7 +860,7 @@ def t_unwired_gate_changes_nothing():
 
 # --- 9. press arrival, with no session open --------------------------------
 
-def t_press_event_records_the_guard_decision():
+def test_press_event_records_the_guard_decision():
     """press() writes one "press" line per press that reached the daemon,
     allowed or refused: the answer to "did the owner's press get there at all,
     and what did the guard decide", which a refusal used to leave nowhere."""
@@ -910,7 +909,7 @@ def orphan_lines(root: Path) -> list[dict]:
             path.read_text(encoding="utf-8").splitlines()]
 
 
-def t_orphan_events_persist_without_a_session():
+def test_orphan_events_persist_without_a_session():
     """The writer half of the observability fix: debug mode on, no session
     open, and event() must still persist — <capture root>/orphan-events.jsonl,
     same line shape as events.jsonl."""
@@ -963,7 +962,7 @@ def t_orphan_events_persist_without_a_session():
               not (Path(td) / "off").exists())
 
 
-def t_refused_press_without_a_session_is_on_disk():
+def test_refused_press_without_a_session_is_on_disk():
     """The field shape end to end: debug mode on, a locked desktop, one press.
     No session is ever opened, so the refusal must still reach disk. In the
     owner's run (debug-captures/session-20261126T011223) every press after the
@@ -997,7 +996,7 @@ def t_refused_press_without_a_session_is_on_disk():
 # --- 10. the key gate after a refusal, and a raising abort -----------------
 
 class Verdicts:
-    """The daemon's press-callback contract (VS-13 round two): True = a session
+    """The daemon's press-callback contract (round two): True = a session
     is open, False = this press was refused, None = an older caller that says
     nothing (which must keep meaning success)."""
 
@@ -1010,7 +1009,7 @@ class Verdicts:
         return self.verdicts.pop(0) if self.verdicts else True
 
 
-def t_refused_press_rolls_the_key_gate_back():
+def test_refused_press_rolls_the_key_gate_back():
     """A refused press must leave the gate believing nothing is open. In
     voice-detection mode (the field host's mode) an `_active` left true turns
     the next press into a stop for a session that never existed — every second
@@ -1041,7 +1040,7 @@ def t_refused_press_rolls_the_key_gate_back():
     check("voice-detection: the press after an open session stops it",
           stops == [1] and pt._active is False)
 
-    # an older caller that says nothing (the pre-VS-13 contract)
+    # an older caller that says nothing (the pre-fix contract)
     cb3 = Verdicts(None, None)
     stops3: list[int] = []
     pt3 = Ptt(key="pause", on_press=cb3, on_release=lambda: stops3.append(1))
@@ -1059,7 +1058,7 @@ def t_refused_press_rolls_the_key_gate_back():
     check("and a press after that stop opens a session again", cb3.calls == 2)
 
 
-def t_voice_detection_field_cycle_through_real_key_callbacks():
+def test_voice_detection_field_cycle_through_real_key_callbacks():
     """The owner's front door ([ptt] mode = toggle — the mode every field
     capture reports) across the whole field sequence, driven through the REAL
     handler callbacks: press opens, the screen locks mid-session (abort), the
@@ -1122,8 +1121,8 @@ def t_voice_detection_field_cycle_through_real_key_callbacks():
           stopped)
 
 
-def t_abort_survives_a_raising_teardown():
-    """VS-13 round two: one raising abort step re-wedged the daemon. teardown()
+def test_abort_survives_a_raising_teardown():
+    """round two: one raising abort step re-wedged the daemon. teardown
     is the step most likely to raise (thread joins, the VAD close, the capture
     patch), and both the reader-handle clear and the key-gate disarm ran AFTER
     it — so the raise left a non-None reader (press() a permanent no-op) and an
@@ -1177,9 +1176,9 @@ def t_abort_survives_a_raising_teardown():
     check("the press after a raising abort opens a session again", recovered)
 
 
-# --- 11. auto-resume after the unlock (owner ruling 2026-11-26) -------------
+# --- 11. auto-resume after the unlock -------------
 
-def t_auto_resume_field_cycle():
+def test_auto_resume_field_cycle():
     """The owner's resting state, restored by the DAEMON: press opens, the
     screen locks and aborts the session, and the NEXT confirmed-unlocked poll
     re-opens it WITHOUT another press — a new recorder, live state, and the
@@ -1249,7 +1248,7 @@ def t_auto_resume_field_cycle():
           "transition, not while nothing was armed", unlock_calls == [True])
 
 
-def t_auto_resume_refused_press_rearms():
+def test_auto_resume_refused_press_rearms():
     """The press-time half of the ruling: a (re)start the guard refused is
     just as armed as a session the abort ended — after the unlock the daemon
     opens the session by itself, the gate's engage seam matches `_active` to
@@ -1292,7 +1291,7 @@ def t_auto_resume_refused_press_rearms():
           closed and pt._active is False and h["sess"]._rearm is False)
 
 
-def t_user_stop_never_rearms():
+def test_user_stop_never_rearms():
     """The owner's stop is final: a session the owner closed by hand must not
     come back on the next lock cycle — the rearm intent is only ever set by
     the guard (abort / refusal), and a normal stop clears it."""
@@ -1317,7 +1316,7 @@ def t_user_stop_never_rearms():
               and h["states"][-1:] == ["idle"])
 
 
-def t_kill_switch_teardown_never_rearms():
+def test_kill_switch_teardown_never_rearms():
     """The kill switch outranks the intent: even when the guard had already
     armed a rearm, the kill-switch teardown clears it and a later unlock
     stays refused — the owner muted the mic, the daemon must not reopen it."""
@@ -1341,7 +1340,7 @@ def t_kill_switch_teardown_never_rearms():
               h["sess"]._rearm is False and len(h["recs"]) == 1)
 
 
-def t_unlock_edge_only_on_a_confirmed_lock_cycle():
+def test_unlock_edge_only_on_a_confirmed_lock_cycle():
     """The transition is CONFIRMED True -> CONFIRMED False, and only that:
     the first-ever reading of False fires nothing, a confirmed lock fires
     nothing, the flip to unknown fires nothing, an unknown whose last
@@ -1382,7 +1381,7 @@ def t_unlock_edge_only_on_a_confirmed_lock_cycle():
           g2.is_locked() is False and unfired == [])
 
 
-def t_refused_rearm_keeps_intent_and_retries():
+def test_refused_rearm_keeps_intent_and_retries():
     """on_unlock fires exactly on the edge; if press() is still refused (the
     unlock was a blip, or logind raced the locker), clear-and-retry-once would
     drop the owner's armed state forever. Keep the intent, fire nothing until
@@ -1427,7 +1426,7 @@ def t_refused_rearm_keeps_intent_and_retries():
                if e["action"] == "rearm"] == ["rearm"])
 
 
-def t_on_unlock_cannot_kill_the_poller():
+def test_on_unlock_cannot_kill_the_poller():
     """Same never-dies rule as the poll itself: a rearm handler that raises —
     even on every transition, even from the poller thread — stays inside the
     poll, is logged with its exception, and the guard keeps answering and
@@ -1470,7 +1469,7 @@ def t_on_unlock_cannot_kill_the_poller():
           joined and sum(1 for l in tlog if "RuntimeError" in l) >= 2)
 
 
-def t_rearm_event_without_a_session_is_orphaned():
+def test_rearm_event_without_a_session_is_orphaned():
     """Spec §3: orphan handling applies to the rearm's locked event like to
     the other locked events. The sessionless success shape is press()'s
     already-live no-op — the poll edge fires while a session is open with no
@@ -1508,37 +1507,37 @@ def t_rearm_event_without_a_session_is_orphaned():
 
 # --- runner ----------------------------------------------------------------
 
-for case in (t_poll_locked_hint_parse,
-             t_keep_last_and_expiry,
-             t_poller_thread_lifecycle,
-             t_delivery_allowed_table,
-             t_disagree_logs_both_readings,
-             t_press_refused_when_locked,
-             t_press_allowed_when_unlocked,
-             t_midhold_lock_aborts_the_session,
-             t_midhold_unknown_does_not_abort,
-             t_next_press_after_the_abort_reaches_the_daemon,
-             t_rescue_refuses_when_locked,
-             t_rescue_pastes_when_unlocked,
-             t_deliver_refuses_every_route,
-             t_deliver_refuses_typing_into_the_overview,
-             t_deliver_disagree_and_unknown,
-             t_deliver_allowed_costs_one_focus_query,
-             t_unwired_gate_changes_nothing,
-             t_press_event_records_the_guard_decision,
-             t_orphan_events_persist_without_a_session,
-             t_refused_press_without_a_session_is_on_disk,
-             t_refused_press_rolls_the_key_gate_back,
-             t_voice_detection_field_cycle_through_real_key_callbacks,
-             t_abort_survives_a_raising_teardown,
-             t_auto_resume_field_cycle,
-             t_auto_resume_refused_press_rearms,
-             t_user_stop_never_rearms,
-             t_kill_switch_teardown_never_rearms,
-             t_unlock_edge_only_on_a_confirmed_lock_cycle,
-             t_refused_rearm_keeps_intent_and_retries,
-             t_on_unlock_cannot_kill_the_poller,
-             t_rearm_event_without_a_session_is_orphaned):
+for case in (test_poll_locked_hint_parse,
+             test_keep_last_and_expiry,
+             test_poller_thread_lifecycle,
+             test_delivery_allowed_table,
+             test_disagree_logs_both_readings,
+             test_press_refused_when_locked,
+             test_press_allowed_when_unlocked,
+             test_midhold_lock_aborts_the_session,
+             test_midhold_unknown_does_not_abort,
+             test_next_press_after_the_abort_reaches_the_daemon,
+             test_rescue_refuses_when_locked,
+             test_rescue_pastes_when_unlocked,
+             test_deliver_refuses_every_route,
+             test_deliver_refuses_typing_into_the_overview,
+             test_deliver_disagree_and_unknown,
+             test_deliver_allowed_costs_one_focus_query,
+             test_unwired_gate_changes_nothing,
+             test_press_event_records_the_guard_decision,
+             test_orphan_events_persist_without_a_session,
+             test_refused_press_without_a_session_is_on_disk,
+             test_refused_press_rolls_the_key_gate_back,
+             test_voice_detection_field_cycle_through_real_key_callbacks,
+             test_abort_survives_a_raising_teardown,
+             test_auto_resume_field_cycle,
+             test_auto_resume_refused_press_rearms,
+             test_user_stop_never_rearms,
+             test_kill_switch_teardown_never_rearms,
+             test_unlock_edge_only_on_a_confirmed_lock_cycle,
+             test_refused_rearm_keeps_intent_and_retries,
+             test_on_unlock_cannot_kill_the_poller,
+             test_rearm_event_without_a_session_is_orphaned):
     print(f"--- {case.__name__}")
     case()
 

@@ -1,29 +1,26 @@
-"""identity.py — VS-36: the focused app's identity, pushed by KWin.
+"""identity.py — the focused app's identity, pushed by KWin.
 
-One implementation, both stacks (owner ruling 2026-11-26): a KWin JavaScript
-script (src/voicectl/kwin_script/, loaded from the repo into the running
-KWin by kwinscript.py — nothing installed on disk) calls
-`callDBus` on every `workspace.windowActivated` — plus once at load time,
-for the current window — and this module's service receives it. A pull
-from KWin was never possible — org.kde.KWin exposes no active-window
-method or signal (docs/research/kwin-identity-api.md §Q1-Q2,
-docs/research/kwin-push-mechanisms.md §1.4).
+One implementation, both stacks: a KWin JavaScript script
+(src/voicectl/kwin_script/, loaded from the repo into the running KWin by
+kwinscript.py — nothing installed on disk) calls `callDBus` on every
+`workspace.windowActivated` — plus once at load time, for the current
+window — and this module's service receives it. A pull is not possible:
+org.kde.KWin exposes no active-window method or signal.
 
 The wire contract is one method, Set(s), on BUS_NAME/OBJECT_PATH/INTERFACE
 below; the JS asset hard-codes the same four literals and
-tests/test_identity.py fails on drift. A second served method, Probe(s)
-(VS-36 v3), answers the daemon's one-shot refresh injection with a
-"uuid\\tid" round-trip receipt (probe_result()/clear_probe(), and the
-Service's optional on_probe callback) — the identity-probe CLI's proof.
-A push carries KWin's raw identity string (desktopFileName, else
-resourceClass — KWin's own precedence,
-window.cpp:1753-1755): X11 WM_CLASS class values (`konsole`) and Wayland
-app_ids (`org.kde.konsole`) both arrive here as-is.
+tests/test_identity.py fails on drift. A second served method, Probe(s),
+answers the daemon's one-shot refresh injection with a "uuid\\tid"
+round-trip receipt (probe_result()/clear_probe(), and the Service's optional
+on_probe callback) — the identity-probe CLI's proof. A push carries KWin's
+raw identity string (desktopFileName, else resourceClass — KWin's own
+precedence): X11 WM_CLASS class values (`konsole`) and Wayland app_ids
+(`org.kde.konsole`) both arrive here as-is.
 
-Cache policy (owner ruling 2026-11-26, keep-last): the last non-empty push
-wins; an empty string or the script's silence when focus leaves the
-workspace never clears the cache. Callers already treat get() -> None as
-"identity unavailable" (default paste chord, lock-guard unknown).
+Cache policy (keep-last): the last non-empty push wins; an empty string or
+the script's silence when focus leaves the workspace never clears the cache.
+Callers already treat get() -> None as "identity unavailable" (default paste
+chord, lock-guard unknown).
 
 Headless import purity: the dbus-fast imports are wrapped, so importing this
 module (text.py does, for match()/get()) never needs a bus; only
@@ -42,14 +39,13 @@ INTERFACE = "org.voicectl.Identity"
 METHOD = "Set"  # Set(s identity), no return; the script sends no callback
 TITLE_METHOD = "SetTitle"  # SetTitle(s title), no return; the window caption
 GEOM_METHOD = "SetGeometry"  # SetGeometry(s "x,y,w,h"), client-area global
-# geometry (VS-8): on Wayland no client knows its window's screen position
-# — Qt/GTK report AT-SPI rects anchored at (0,0) and Gecko at its CSD margin
+# geometry: on Wayland no client knows its window's screen position —
+# Qt/GTK report AT-SPI rects anchored at (0,0) and Gecko at its CSD margin
 # ((44,44), move-immune) — so the daemon shifts walked rects by the
 # difference between this and the frame's own AT-SPI box. KWin's geometry
 # is qreal on the output's device-pixel grid: fractional scaling (125%)
 # makes fields like "508.75" NORMAL (kwin core/pixelgrid.h snapToPixels),
-# so the parser reads floats — int() dropped every push on the owner's
-# host and the chips lost their only position source (2026-12-09).
+# so the parser reads floats — int() would drop every push there.
 
 KWIN_SERVICE = "org.kde.KWin"  # watched for NameOwnerChanged (restart)
 
@@ -71,8 +67,8 @@ _title_cache: str | None = None  # last non-empty raw title push
 _geom_cache: tuple[float, float, float, float] | None = None
 _title_arrivals = 0  # title pushes since the daemon started
 _arrivals = 0  # Set() identity pushes since the daemon started — the
-               # paste gate's freshness anchor (VS-7: a focus cache older
-               # than the last activation push is UNKNOWN, decision-18)
+               # paste gate's freshness anchor: a focus cache older than
+               # the last activation push is UNKNOWN
 
 
 def process(raw: object) -> None:
@@ -87,8 +83,8 @@ def process(raw: object) -> None:
 
 def get() -> str | None:
     """The cached identity, lower-cased (KWin forwards WM_CLASS verbatim —
-    classic Firefox ships `Firefox`/`Navigator`, window.h's "always lowercase"
-    comment is stale), or None until the first push lands."""
+    classic Firefox ships `Firefox`/`Navigator`), or None until the first
+    push lands."""
     with _LOCK:
         raw = _cache
     return raw.lower() if raw else None
@@ -133,8 +129,7 @@ def title() -> str | None:
 def _note(msg: str) -> None:
     """One status line on stderr — the daemon's debug run log records it
     (the fd2 tee), so a push that arrives, and one that gets dropped, both
-    leave a trace (VS-8 lesson 2026-12-09: a silently-dropped SetGeometry
-    turned the host's hint overlay into a silent no-op fix)."""
+    leave a trace."""
     print(f"voicectl.identity: {msg}", file=sys.stderr)
 
 
@@ -143,12 +138,11 @@ def geom_process(raw: object) -> None:
     the wire contract is one string per method, same as Set and SetTitle).
     The fields are floats, not ints: KWin scripting hands out QRectF values
     snapped to the output's device-pixel grid, so a fractional-scale output
-    legitimately sends "508.75,10,2002.5,1627.5" (owner host 125%,
-    2026-12-09). Keep-last like the others, and a malformed push is dropped
-    rather than guessed — a wrong geometry would move hint chips off their
-    elements. Every drop, and every acceptance, is logged: the three
-    coordinate-space producers (KWin, AT-SPI, the overlay) must be
-    comparable from the capture alone."""
+    legitimately sends "508.75,10,2002.5,1627.5". Keep-last like the others,
+    and a malformed push is dropped rather than guessed — a wrong geometry
+    would move hint chips off their elements. Every drop, and every
+    acceptance, is logged: the three coordinate-space producers (KWin,
+    AT-SPI, the overlay) must be comparable from the capture alone."""
     global _geom_cache
     if not isinstance(raw, str):
         _note(f"SetGeometry dropped: payload is {type(raw).__name__}, "
@@ -188,9 +182,9 @@ def title_arrivals() -> int:
 
 def arrivals() -> int:
     """How many identity Set() pushes have arrived since the daemon started.
-    The paste gate (VS-7, focusgate) anchors its cache freshness here: a
-    focus cache stamped before the newest activation push predates the
-    current window and answers UNKNOWN, never a guess."""
+    The paste gate (focusgate) anchors its cache freshness here: a focus
+    cache stamped before the newest activation push predates the current
+    window and answers UNKNOWN, never a guess."""
     with _LOCK:
         return _arrivals
 
@@ -198,9 +192,9 @@ def arrivals() -> int:
 def probe_result() -> str | None:
     """The last Probe payload, exactly as received ("uuid\\tid" from
     kwinscript.refresh_push's one-shot script), or None since the last
-    clear_probe(). VS-36 v3: the round-trip receipt — receiving it proves
-    the injected script ran and the bus path works, even when the id part
-    is empty (no active window)."""
+    clear_probe(). The round-trip receipt: receiving it proves the injected
+    script ran and the bus path works, even when the id part is empty (no
+    active window)."""
     with _LOCK:
         return _probe_cache
 
@@ -219,8 +213,7 @@ def short_name(identity_id: str) -> str:
     'org.gnome.Terminal' style ids and the flatpak trio behave the same.
     '_gtk:...:...' (_GTK_APPLICATION_ID form) keeps its final colon part
     first, and a trailing '.desktop' (the X11 _KDE_NET_WM_DESKTOP_FILE
-    property carries the suffix — docs/research/kwin-identity-api.md §Q3/Q6)
-    is removed before the dot split."""
+    property carries the suffix) is removed before the dot split."""
     s = identity_id.strip().lower()
     if ":" in s:
         s = s.split(":")[-1]
@@ -232,10 +225,10 @@ def short_name(identity_id: str) -> str:
 def match(table: dict[str, str],
           app: str | None = None) -> tuple[str, str] | None:
     """Resolve an identity (default: the cached push) against a lower-cased
-    per-app table. Tries the exact lower-cased id first — so today's X11
-    behavior is untouched (`konsole` hits `konsole` directly) — then the
-    reverse-DNS short name, so the Wayland app_id `org.kde.konsole` finds the
-    same entry. Returns (value, matched_table_key), or None for no identity
+    per-app table. Tries the exact lower-cased id first (`konsole` hits
+    `konsole` directly) — then the reverse-DNS short name, so the Wayland
+    app_id `org.kde.konsole` finds the same entry. Returns
+    (value, matched_table_key), or None for no identity
     or no entry; a table miss is the caller's default-chord path."""
     ident = get() if app is None else (app or "").strip().lower()
     if not ident:
@@ -338,11 +331,10 @@ class Service:
         self._ready.set()
         await self._stop_requested.wait()
         # On a headless dev box another component's teardown can close the
-        # bus socket under us (observed: pynput/Xlib failure-path fd
-        # double-close on a DISPLAY-less box, before this daemon ever
-        # touches the bus again). Shutdown then degrades with ONE visible
-        # line instead of an asyncio future-dump pile: the broker reclaims
-        # the name at process exit either way.
+        # bus socket under us before this daemon touches the bus again.
+        # Shutdown then degrades with ONE visible line instead of an asyncio
+        # future-dump pile: the broker reclaims the name at process exit
+        # either way.
         try:
             released = await bus.release_name(BUS_NAME)
         except OSError as e:
@@ -362,8 +354,8 @@ class Service:
     def _on_message(self, msg: Message) -> None:
         """Runs on the loop thread: only NameOwnerChanged for org.kde.KWin
         matters — a KWin (re)start invalidates the pushed identity, and the
-        fresh KWin has no script of ours at all (nothing persists on disk,
-        owner ruling 2026-11-27), so the callback re-loads it."""
+        fresh KWin has no script of ours at all (nothing persists on disk),
+        so the callback re-loads it."""
         if (msg.member == "NameOwnerChanged"
                 and msg.message_type == MessageType.SIGNAL
                 and msg.body and msg.body[0] == KWIN_SERVICE
@@ -385,14 +377,14 @@ class Service:
 
 def _make_interface(on_probe=None) -> "ServiceInterface":
     """The exported object: Set(s) writes straight to the identity cache;
-    SetTitle(s) (VS-43) writes the active window's caption to the parallel
-    title cache; Probe(s) (VS-36 v3) records the round-trip receipt and, when
-    the Service was built with an on_probe callback, fires it (Event.set() is
-    thread-safe, so a plain call from this loop thread needs no
-    call_soon_threadsafe dance). Defined on call so the module imports
-    cleanly without dbus-fast. The __annotations__ rewrite is needed
-    because PEP 563 (future annotations) would hand dbus-fast the quoted
-    source text of a literal signature."""
+    SetTitle(s) writes the active window's caption to the parallel title
+    cache; SetGeometry(s) the client-area box; Probe(s) records the
+    round-trip receipt and, when the Service was built with an on_probe
+    callback, fires it (Event.set() is thread-safe, so a plain call from
+    this loop thread needs no call_soon_threadsafe dance). Defined on call
+    so the module imports cleanly without dbus-fast. The __annotations__
+    rewrite is needed because PEP 563 (future annotations) would hand
+    dbus-fast the quoted source text of a literal signature."""
 
     class KwinIdentity(ServiceInterface):
         def __init__(self) -> None:

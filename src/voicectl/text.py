@@ -1,19 +1,18 @@
-"""text.py — the `text` executor (HS-76.3, DESIGN.md pipeline 6): put a
-transcript into the focused app.
+"""text.py — the `text` executor: put a transcript into the focused app.
 
-Mechanism (X11, zero privilege — AGENTS.md #4): save both selections with
-`xclip -o`, hand the new text to CLIPBOARD with `xclip -i -r` (the retaining
-fork outlives this call, so the app can still fetch the text when it services
-the paste), synthesize one paste chord through pynput's XTEST backend, wait
-restore_ms, then put the saved selections back. Save/restore is a safety
-invariant: dictation must not silently eat what the user copied earlier.
+Mechanism (X11, zero privilege): save both selections with `xclip -o`, hand
+the new text to CLIPBOARD with `xclip -i -r` (the retaining fork outlives
+this call, so the app can still fetch the text when it services the paste),
+synthesize one paste chord through pynput's XTEST backend, wait restore_ms,
+then put the saved selections back. Save/restore is a safety invariant:
+dictation must not silently eat what the user copied earlier.
 
-The chord is per-app (HS-76.6): terminals ignore Ctrl+V (Konsole pastes with
+The chord is per-app: terminals ignore Ctrl+V (Konsole pastes with
 Ctrl+Shift+V; in a shell Ctrl+V is readline quoted-insert), so the focused
 window's app identity picks an override from paste_keys_by_class — else the
-global paste_keys. Since VS-36 that identity is PUSHED by a KWin script
-(voicectl.identity), the one implementation on both stacks: it is the lower-
-cased WM_CLASS class on X11 and the app_id (resolved to its short name) on
+global paste_keys. That identity is PUSHED by a KWin script
+(voicectl.identity), the one implementation on both stacks: the lower-cased
+WM_CLASS class on X11 and the app_id (resolved to its short name) on
 Wayland, so `konsole` matches in both worlds. Defaults ship built-in;
 `[exec]` in voicectl.toml configures both.
 
@@ -28,14 +27,14 @@ Headless honesty: `import voicectl.text` works without DISPLAY (pynput is
 imported lazily inside the key-synthesis step), available() says exactly what
 is missing, and paste_text() raises instead of pretending to paste.
 
-Both stacks (VS-32): the clipboard WRITE is session-specific — xclip owns
-selections on X11, wl-copy/wl-paste on Wayland — and the choice is made once
-at daemon startup by clipboard_tool(), applied through paste_text's
-clipboard argument (set_clipboard selects the backend the _read/_write
-helpers dispatch on). The paste chord and the overview typing route go
-through the VS-14 uinput VirtualKeyboard whenever the daemon has one, so
-they need neither X nor pynput; without a keyboard the untouched X11 paths
-(pynput chord, xdotool type) still run.
+The clipboard WRITE is session-specific — xclip owns selections on X11,
+wl-copy/wl-paste on Wayland — and the choice is made once at daemon startup
+by clipboard_tool(), applied through paste_text's clipboard argument
+(set_clipboard selects the backend the _read/_write helpers dispatch on).
+The paste chord and the overview typing route go through the uinput
+VirtualKeyboard whenever the daemon has one, so they need neither X nor
+pynput; without a keyboard the X11 paths (pynput chord, xdotool type) still
+run.
 """
 from __future__ import annotations
 
@@ -52,11 +51,11 @@ from . import identity
 RESTORE_MS = 750  # chord -> selection restore; the app must fetch first
 _CLIPBOARD_TIMEOUT_S = 3.0  # a wedged selection owner must not wedge us
 
-# Paste chord (HS-76.6). Global default + built-in per-app overrides keyed by
-# the focused app's identity (VS-36, voicectl.identity): KWin's lower-cased
-# id — the WM_CLASS class on X11, the app_id short name on Wayland. Konsole
-# is seeded from the B2-acceptance diagnosis: Ctrl+V is unmapped there, so a
-# dictation paste silently vanished; unknown apps keep the Ctrl+V default.
+# Paste chord: global default + built-in per-app overrides keyed by the
+# focused app's identity (voicectl.identity): KWin's lower-cased id — the
+# WM_CLASS class on X11, the app_id short name on Wayland. Konsole is seeded
+# because Ctrl+V is unmapped there, so a dictation paste silently vanished;
+# unknown apps keep the Ctrl+V default.
 PASTE_KEYS = "ctrl+v"
 PASTE_KEYS_BY_CLASS: dict[str, str] = {"konsole": "ctrl+shift+v"}
 
@@ -109,9 +108,9 @@ def chord_for_app(app_class: str | None,
                   paste_keys: str = PASTE_KEYS,
                   paste_keys_by_class: dict[str, str] = PASTE_KEYS_BY_CLASS) -> str:
     """The chord for the focused app: per-identity override if the focused
-    app's identity (VS-36: KWin's pushed id — WM_CLASS class on X11, app_id
-    on Wayland) is in the table, else the global default. identity.match
-    tries the exact lower-cased id then the reverse-DNS short name, so the
+    app's identity (KWin's pushed id — WM_CLASS class on X11, app_id on
+    Wayland) is in the table, else the global default. identity.match tries
+    the exact lower-cased id then the reverse-DNS short name, so the
     built-in `konsole` seed keeps matching on both stacks; an unknown app
     gets the default, never a guess."""
     hit = identity.match(paste_keys_by_class, app_class)
@@ -124,18 +123,17 @@ _focused_warned = False  # one stderr note per process, not one per utterance
 
 
 def focused_window_class() -> str | None:
-    """The identity (VS-36, the name kept for its call sites) of the window
-    that would receive the synthetic chord, or None when nothing is known.
+    """The identity of the window that would receive the synthetic chord, or
+    None when nothing is known.
 
-    Not a query anymore: the voicectl-identity KWin script pushes the focused
+    Not a query: the voicectl-identity KWin script pushes the focused
     window's id to the daemon on every activation (one mechanism, X11 and
-    Wayland — python-xlib was the X11-only half this replaced), and this
-    returns the cached push, lower-cased. Keep-last (owner ruling
-    2026-11-26): focus leaving the workspace keeps the previous identity.
-    None means no push has arrived at all — a box without KWin, the daemon
-    running before KWin, or the script not loaded — and that is exactly when
-    the once-logged note below belongs on stderr: the paste route then uses
-    the global default chord for every app."""
+    Wayland), and this returns the cached push, lower-cased. Keep-last: focus
+    leaving the workspace keeps the previous identity. None means no push has
+    arrived at all — a box without KWin, the daemon running before KWin, or
+    the script not loaded — and that is exactly when the once-logged note
+    below belongs on stderr: the paste route then uses the global default
+    chord for every app."""
     global _focused_warned
     ident = identity.get()
     if ident is None and not _focused_warned:
@@ -148,17 +146,14 @@ def focused_window_class() -> str | None:
     return ident
 
 
-# Clipboard backend (VS-32): X11 owns selections through xclip, Wayland
-# through wl-clipboard. The daemon decides once at startup: clipboard_tool()
-# turns (XDG_SESSION_TYPE, `wl-copy --version`) into the choice, paste_text's
+# Clipboard backend: X11 owns selections through xclip, Wayland through
+# wl-clipboard. The daemon decides once at startup: clipboard_tool() turns
+# (XDG_SESSION_TYPE, `wl-copy --version`) into the choice, paste_text's
 # clipboard argument applies it, and _read/_write_selection dispatch on the
-# chosen tool. The floor is the oldest release whose documented argv covers
-# everything we invoke: -p/--primary and -t/--type for both tools are in the
-# 2.2.0 manpage, wl-paste -n predates 2.0 (VS-60: the earlier 2.3.0 floor was
-# never justified against our argv and disabled the paste route on Fedora 44,
-# which ships 2.2.1^git — 2.3.0 adds only ext-data-control-v1 and --sensitive,
-# neither used here). An install older than the floor disables the paste route
-# visibly instead of pasting unreliably.
+# chosen tool. The version floor is the oldest release whose documented argv
+# covers everything we invoke: -p/--primary and -t/--type for both tools are
+# in the 2.2.0 manpage, wl-paste -n predates 2.0. An install older than the
+# floor disables the paste route visibly instead of pasting unreliably.
 _WL_MIN_VERSION = (2, 2, 0)
 _WL_VERSION_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
 _CLIPBOARD_DISABLED = ("wl-copy >= 2.2.0 not found (dnf install wl-clipboard) "
@@ -210,8 +205,7 @@ def available(clipboard: str = "xclip") -> tuple[bool, str]:
 
     xclip: the xclip binary and an X display. DISPLAY is read from our own
     environment — the daemon runs inside the owner's Plasma/X11 session, so
-    it inherits the same value a terminal shows (host-profile.md:
-    XDG_SESSION_TYPE=x11).
+    it inherits the same value a terminal shows.
 
     wl-copy: the wl-copy binary is the whole check — wl-clipboard talks to
     the compositor's clipboard manager, so no X display is required or
@@ -300,7 +294,7 @@ def _wl(name: str) -> str:
 
 
 def _wl_argv(tool: str, selection: str) -> list[str]:
-    """wl-paste/wl-copy argv: `-n` / `-t text/plain` as pinned by VS-32, plus
+    """wl-paste/wl-copy argv: `-n` / `-t text/plain` as pinned, plus
     `-p` for PRIMARY — wl-clipboard exposes the compositor's primary selection
     through the same tools, so paste_text's primary save/restore invariant
     survives on Wayland too. CLIPBOARD keeps the pinned argv exactly.
@@ -415,19 +409,18 @@ def paste_text(text: str, restore_ms: int = RESTORE_MS,
     Raises RuntimeError naming what is missing (xclip, DISPLAY, pynput) rather
     than failing silently — a dictation that did not land must be visible.
 
-    Both stacks (VS-32): `clipboard` is the startup clipboard_tool() decision
-    — "xclip", "wl-copy" or "disabled" — applied through set_clipboard before
-    any selection is touched; "disabled" raises with the gate message instead
-    of pasting, visibly, on every attempt. `keyboard` (the VS-14 uinput
+    `clipboard` is the startup clipboard_tool() decision — "xclip",
+    "wl-copy" or "disabled" — applied through set_clipboard before any
+    selection is touched; "disabled" raises with the gate message instead of
+    pasting, visibly, on every attempt. `keyboard` (the uinput
     VirtualKeyboard) sends the chord itself when present, so pynput is never
-    imported or synthesized there; with keyboard=None the X11 pynput path runs
-    exactly as before."""
+    imported or synthesized there; with keyboard=None the X11 pynput path
+    runs."""
     if clipboard == "disabled":
         raise RuntimeError(f"cannot paste: {_CLIPBOARD_DISABLED}")
     set_clipboard(clipboard)
-    # The xclip decision reaches available() exactly as before (unchanged
-    # behavior and test seam); any other tool must be judged by its own
-    # checks, never by xclip's.
+    # xclip's readiness is judged by available(); any other tool must be
+    # judged by its own checks, never by xclip's.
     ok, why = available() if clipboard == "xclip" else available(clipboard)
     if not ok:
         raise RuntimeError(f"cannot paste: {why}")
@@ -449,27 +442,24 @@ def paste_text(text: str, restore_ms: int = RESTORE_MS,
         _write_selection("primary", saved_primary)
 
 
-# Overview typing route (2026-11-25). While kwin's Overview effect is open the
-# paste chord never lands: the search field lives in kwin's own overlay window
-# (src/plugins/overview/qml/Main.qml), where the Qt shortcut that turns Ctrl+V
-# into a paste does not fire — but keystrokes do, the field is keyboard-focused
-# the moment the overview opens (`focus: enabled`). So dictation while the
-# overview is up is TYPED, not pasted, via `xdotool type` — XTEST, the same
-# injection every working keys command uses (pynput cannot do it: XSendEvent
-# for characters, and kwin drops synthetic-flagged events; see type_text).
-# TYPE_DELAY_S keeps kwin's per-character filtering in step with the queue.
+# Overview typing route. While kwin's Overview effect is open the paste chord
+# never lands: the search field lives in kwin's own overlay window, where the
+# Qt shortcut that turns Ctrl+V into a paste does not fire — but keystrokes
+# do, the field is keyboard-focused the moment the overview opens. So
+# dictation while the overview is up is TYPED, not pasted, via `xdotool
+# type` — XTEST, the same injection every working keys command uses (pynput
+# cannot do it: see type_text). TYPE_DELAY_S keeps kwin's per-character
+# filtering in step with the queue.
 TYPE_DELAY_S = 0.012
 
-# The probe: kwin registers org.kde.kwin.Effects at /Effects (the path its own
-# effects KCM uses, src/kcms/common/effectsmodel.cpp), and the READ-ONLY
-# activeEffects property lists the loaded effects whose isActive() is true —
-# exactly "effects whose show() ran", unlike loadedEffects/listOfEffects which
-# never change while the session runs (source: src/effect/effecthandler.cpp
-# activeEffects()). The overview plugin reports as "overview" (one plugin
-# serves both Overview and Grid View, so one token covers both). Same binary
-# chain as the kde executor. NOTE: org.kde.KWin /KWin has NO effect-state API —
-# the first version of this probe called a method that does not exist
-# (runningEffects), degraded to False, and the field test pasted into the void.
+# The probe: kwin registers org.kde.kwin.Effects at /Effects, and the
+# READ-ONLY activeEffects property lists the loaded effects whose isActive()
+# is true — exactly "effects whose show() ran", unlike loadedEffects/
+# listOfEffects which never change while the session runs. The overview
+# plugin reports as "overview" (one plugin serves both Overview and Grid
+# View, so one token covers both). Same binary chain as the kde executor.
+# org.kde.KWin /KWin has NO effect-state API — activeEffects is the only
+# working read.
 _OVERVIEW_TOOLS = ("qdbus-qt6", "qdbus6", "qdbus")
 _OVERVIEW_CALL = ("org.kde.KWin", "/Effects", "org.kde.kwin.Effects.activeEffects")
 
@@ -544,25 +534,21 @@ def type_text(text: str, delay_s: float = TYPE_DELAY_S,
               *, keyboard=None) -> None:
     """Type `text` into the focused window.
 
-    With the VS-14 uinput `keyboard` (the Wayland-surviving path, VS-32):
+    With a uinput `keyboard` wired (the Wayland-surviving path):
     keyboard.type_text() sends the table-covered characters and returns
     (typed, skipped); characters outside the table — the unicode an ASR
     transcript can carry — are skipped, never approximated, so a non-zero
     skip count gets exactly one honest summary line per call. The xdotool
-    probe and argv below are not reached, which is the point: under Wayland
-    there is no X to type through.
+    probe and argv below are not reached: under Wayland there is no X to
+    type through.
 
-    Otherwise: `xdotool type` — XTEST device
-    events, the same injection the working `keys` commands use, which is what
-    kwin's overview accepts.
+    Otherwise: `xdotool type` — XTEST device events, the same injection the
+    working `keys` commands use, which is what kwin's overview accepts.
 
-    pynput is NOT usable here (field-proven, then source-explained): its
-    Xorg backend sends characters through XSendEvent with the send_event flag
-    set (keyboard/_xorg.py `_handle`: XTEST only for keys with a virtual key
-    code, XSendEvent otherwise — done to work around keyboard layouts), and
-    kwin ignores synthetic-flagged events, so every dictated character was
-    silently discarded inside the overview while the very same utterance's
-    "enter" (xdotool key, XTEST) activated the window.
+    pynput is NOT usable here: its Xorg backend sends characters through
+    XSendEvent with the send_event flag set (XTEST only for keys with a
+    virtual key code), and kwin ignores synthetic-flagged events — every
+    dictated character would be silently discarded inside the overview.
 
     --clearmodifiers protects the chord state the way the keys executor
     trusts; --delay keeps the overview's per-character search filtering in

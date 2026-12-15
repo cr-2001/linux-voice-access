@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""a3_visibility_gate.py — VS-62.3: the VS-47 visibility gate, two windows
-plus hidden tabs (card VS-62.3).
+"""The visibility gate, two windows plus hidden tabs.
 
 Fixture order (stated explicitly; each step is a readiness gate):
   1. fixture.close_all()
@@ -28,14 +27,14 @@ code-derived expectation; the divergence is a finding in result.json.
   frame rule (atspi.py _collect): windows are chosen by the toolkit's
   active/focused state; with no state readable (Gecko frames expose none)
   by the KWin-active-title match; every non-chosen frame gets
-  {walked: false, reason: "background"} rows. Visibility gate (VS-47): a
+  {walked: false, reason: "background"} rows. Visibility gate: a
   document that is not showing+visible is never descended into — a hidden
   tab's document, or any pruned document, raises prune.docs_hidden.
 
   step | phrase                      | expected event                    | expected OS effect
   -----+-----------------------------+-----------------------------------+---------------------
   0      | end                         | deliver command/keys target End;  | active tab scrolled to
-         |                             | dump rects settle (a2 helper)     | the page bottom (VS-66:
+         | | dump rects settle (a2 helper) | the page bottom (:
          |                             |                                   | the box cull refuses the
          |                             |                                   | off-view click below)
   1    | click Deep Reference Lane   | deliver command/atspi target click| w1's ACTIVE tab navigates
@@ -248,12 +247,12 @@ def run(ctx) -> int:  # noqa: C901 — linear evidence script, by design
                         "rows — every tab's document should be in the raw "
                         "probe dump (the probe has no visibility gate)")
 
-    # -- step 0 (VS-66): scroll the deep link into view ------------------------
-    # Since the box cull (decision-15) `click Deep Reference Lane` at the top
+    # -- step 0: scroll the deep link into view ------------------------------------
+    # With the box cull, `click Deep Reference Lane` at the top
     # of the page is a REFUSED off-view command — a7 owns that refusal proof
-    # and a2 step C owns the refuse→scroll→fire arc. a3 measures the VS-47
+    # and a2 step C owns the refuse→scroll→fire arc. a3 measures the
     # hidden-tab gate, so its step-1 click must start with the link ON
-    # SCREEN: one injected `end` chord (map HS-76.15), settle-gated with a2's
+    # SCREEN: one injected `end` chord, settle-gated with a2's
     # dump helper (the dump rect moves; three stable polls AND a real lift).
     # Window 1 is already the active window (activate_wid gate above), which
     # is also what steps 2-4 rely on for the chord to reach it.

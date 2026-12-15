@@ -1,51 +1,7 @@
 #!/usr/bin/env python
-"""tests/test_paste.py — HS-76.6 paste chord, headless proof.
+"""The paste chord path: parse, per-app chords, event order, clipboards.
 
-Run:  <venv>/bin/python tests/test_paste.py   (plain script, no framework,
-matching tests/test_live.py style — works on a container venv with no X,
-no xclip, and no pynput import)
-
-The container has no X server and no xclip. What is exercised is the real
-production code — parse_chord, chord_for_app, _send_chord's event sequence,
-focused_window_class's honesty, paste_text's class->chord wiring, and the
-daemon's [exec] config loader — with fakes where XTEST or xclip would be.
-The real XTEST delivery and selection semantics are the owner's Konsole
-AND Kate acceptance test on the host.
-
-Proven:
-  1. parse_chord: canonical tuples, alias folding, case/whitespace
-     tolerance, de-duplication; empty tokens, modifier-only chords, unknown
-     modifiers and malformed key tokens raise — never silently ignored,
-  2. chord_for_app: built-in konsole -> ctrl+shift+v; unknown or missing
-     class -> the global default; matching case-insensitive both ways,
-  3. _send_chord: presses in canonical modifier order, one tap, releases
-     in reverse, releases still happen when the tap itself fails,
-  4. focused_window_class with no X: returns None with one latched stderr
-     note and never raises — a dead query degrades to the default chord,
-  5. paste_text wiring: focused konsole sends ctrl+shift+v, kate sends
-     ctrl+v; clipboard saved before the write and restored after the send;
-     a broken chord raises BEFORE any clipboard is touched,
-  6. exec_paste_keys: defaults, documented merge over the built-ins with
-     lower-cased keys, non-table and bad chords raise ValueError naming
-     the key — a startup failure, not a silent default.
-
-VS-32 additions (everything above the divider stays untouched):
-
-  7. clipboard_tool: the full session-type/version decision table, the
-     disabled gate's message wording, the unknown-session warning,
-  8. available() per backend: wl-copy needs the binary but no DISPLAY,
-     missing wl-copy names the package, 'disabled' answers for itself,
-  9. the wl backend's exact argv and exit-code semantics through the same
-     fake-Popen seam style (read exits 1 -> None; write argv exactly
-     ['wl-copy', '-t', 'text/plain'] with the payload on stdin; a failing
-     wl-copy write raises naming wl-copy; PRIMARY gets -p),
- 10. default-arg paste_text still produces byte-identical xclip argv and
-     reaches available() with no arguments, while clipboard="wl-copy"
-     switches the argv, clipboard="disabled" raises before touching the
-     clipboard, and a keyboard takes the chord via send_chord without the
-     pynput path ever running,
- 11. type_text's keyboard path: the once-per-call skip summary, and no
-     xdotool probe at all when a keyboard is present.
+Run: python tests/test_paste.py (fakes stand in for XTEST, xclip, wl-copy).
 """
 from __future__ import annotations
 
@@ -96,7 +52,7 @@ def raises(fn, *a, **kw) -> bool:
 
 # --- 1. parse_chord ---------------------------------------------------------
 
-def t_parse_chord():
+def test_parse_chord():
     check("ctrl+v canonical", text.parse_chord("ctrl+v") == (("ctrl",), "v"))
     check("case/whitespace tolerated",
           text.parse_chord(" Ctrl + Shift + V ") == (("ctrl", "shift"), "v"))
@@ -118,7 +74,7 @@ def t_parse_chord():
 
 # --- 2. chord_for_app -------------------------------------------------------
 
-def t_chord_for_app():
+def test_chord_for_app():
     check("built-in konsole override",
           text.chord_for_app("konsole") == "ctrl+shift+v")
     check("class matched case-insensitively",
@@ -135,7 +91,7 @@ def t_chord_for_app():
 
 # --- 3. _send_chord sequence ------------------------------------------------
 
-def t_send_chord():
+def test_send_chord():
     f = FakeController()
     text._send_chord(*text.parse_chord("ctrl+shift+v"), controller=f)
     check("full sequence", f.events == ["press ctrl", "press shift",
@@ -161,7 +117,7 @@ def t_send_chord():
 
 # --- 4. focused_window_class honesty without X -------------------------------
 
-def t_focused_headless():
+def test_focused_headless():
     saved = os.environ.pop("DISPLAY", None)
     text._focused_warned = False
     err = io.StringIO()
@@ -181,7 +137,7 @@ def t_focused_headless():
 
 # --- 5. paste_text wiring ----------------------------------------------------
 
-def t_paste_text_wiring():
+def test_paste_text_wiring():
     sent: list[tuple] = []
     writes: list[tuple[str, bytes]] = []
     saved = {}
@@ -222,13 +178,13 @@ def t_paste_text_wiring():
 
 # --- 6. [exec] config loader --------------------------------------------------
 
-def t_exec_paste_keys():
+def test_exec_paste_keys():
     d = Path(tempfile.mkdtemp())
     empty = d / "empty.toml"
     empty.write_text("", encoding="utf-8")
     check("empty config -> built-ins",
           exec_paste_keys(empty) == (text.PASTE_KEYS, dict(text.PASTE_KEYS_BY_CLASS)))
-    # VS-103 single search-order semantics: an explicit-but-missing file
+    # single search-order semantics: an explicit-but-missing file
     # raises instead of silently falling back (test_config_single_source.py).
     try:
         exec_paste_keys(d / "absent.toml")
@@ -261,13 +217,13 @@ def t_exec_paste_keys():
     check("non-table paste_keys_by_class -> ValueError", raises(exec_paste_keys, bad3))
 
 
-# --- fake Popen seam for the clipboard backends (VS-32) -----------------------
+# --- fake Popen seam for the clipboard backends -----------------------
 
 class FakeWlPopen:
     """subprocess.Popen seam for the clipboard backends: records
     (argv, stdin payload) per call and hands communicate() a canned
-    per-call exit code. Same seam style as the existing controller fakes —
-    one fake covers both backends, because what is on trial is the argv."""
+    per-call exit code. One fake covers both backends because what is
+    under test is the argv."""
 
     def __init__(self, returncodes=(0,), stdout=b""):
         self.returncodes = list(returncodes)
@@ -299,9 +255,9 @@ def install_popen(fake) -> None:
         TimeoutExpired=subprocess.TimeoutExpired)
 
 
-# --- 7. clipboard_tool decision table (VS-32) ---------------------------------
+# --- 7. clipboard_tool decision table ---------------------------------
 
-def t_clipboard_tool():
+def test_clipboard_tool():
     check("x11 -> xclip, clean note",
           text.clipboard_tool("x11", None) == ("xclip", ""))
     check("wayland + 2.3.0 -> wl-copy",
@@ -316,9 +272,8 @@ def t_clipboard_tool():
           text.clipboard_tool("wayland", "wl-copy 2.2.0") == ("wl-copy", ""))
     check("wayland + '2.2' (no patch digit) accepted",
           text.clipboard_tool("wayland", "2.2") == ("wl-copy", ""))
-    # VS-60: the exact shape of Fedora 44's wl-copy --version (2.2.1 base,
-    # git snapshot suffix) — the old 2.3.0 floor rejected it and disabled
-    # dictation on the owner's live Wayland session despite a working install.
+    # Fedora 44's wl-copy --version prints a 2.2.1 base with a git
+    # snapshot suffix; the version check must accept that shape.
     check("wayland + Fedora 44 snapshot string accepted",
           text.clipboard_tool(
               "wayland",
@@ -350,7 +305,7 @@ def t_clipboard_tool():
 
 # --- 8. available() per backend -------------------------------------------------
 
-def t_available_backends():
+def test_available_backends():
     saved = {"shutil": text.shutil}
     saved_display = os.environ.pop("DISPLAY", None)
     try:
@@ -383,7 +338,7 @@ def t_available_backends():
 
 # --- 9. wl backend argv + exit codes (fake Popen) --------------------------------
 
-def t_wl_clipboard():
+def test_wl_clipboard():
     saved = {name: getattr(text, name) for name in ("subprocess", "shutil")}
     try:
         text.shutil = types.SimpleNamespace(which=lambda n: n)
@@ -436,7 +391,7 @@ def t_wl_clipboard():
 
 # --- 10. paste_text dispatch: xclip argv unchanged, wl argv, gate, keyboard -----
 
-def t_backends_via_paste_text():
+def test_backends_via_paste_text():
     saved = {name: getattr(text, name) for name in
              ("subprocess", "shutil", "available", "focused_window_class",
               "_send_chord", "time")}
@@ -455,7 +410,7 @@ def t_backends_via_paste_text():
         fake = FakeWlPopen(returncodes=[1, 1, 0, 1, 1, 0, 1, 1, 0])
         install_popen(fake)
 
-        text.paste_text("hi", restore_ms=0)  # all defaults
+        text.paste_text("hi", restore_ms=0)
         check("default-arg paste_text: xclip argv byte-identical",
               fake.calls[:3] == [(("xclip", "-o", "-selection", "clipboard"), None),
                                  (("xclip", "-o", "-selection", "primary"), None),
@@ -500,7 +455,7 @@ def t_backends_via_paste_text():
 
 # --- 11. type_text keyboard path: honest skip summary, no xdotool ---------------
 
-def t_type_text_keyboard():
+def test_type_text_keyboard():
     kb = types.SimpleNamespace(type_text=lambda t: (3, 2))
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
@@ -515,17 +470,17 @@ def t_type_text_keyboard():
     check("nothing logged when nothing was skipped", quiet.getvalue() == "")
     raised = False
     try:
-        # finder says NO xdotool: the keyboard path must not care (Wayland)
+        # No xdotool on the finder: the keyboard path must not need it.
         text.type_text("x", finder=lambda n: None, keyboard=kb_all)
     except RuntimeError:
         raised = True
     check("keyboard path never probes or needs xdotool", not raised)
 
 
-for test in (t_parse_chord, t_chord_for_app, t_send_chord,
-             t_focused_headless, t_paste_text_wiring, t_exec_paste_keys,
-             t_clipboard_tool, t_available_backends, t_wl_clipboard,
-             t_backends_via_paste_text, t_type_text_keyboard):
+for test in (test_parse_chord, test_chord_for_app, test_send_chord,
+             test_focused_headless, test_paste_text_wiring, test_exec_paste_keys,
+             test_clipboard_tool, test_available_backends, test_wl_clipboard,
+             test_backends_via_paste_text, test_type_text_keyboard):
     print(f"--- {test.__name__}")
     test()
 

@@ -7,7 +7,7 @@ What lives here, and why it is not in lib/:
     atspi_dump is frozen at the bench probe's defaults (3000 nodes/app),
     and a3's 4-tab Firefox tree is far beyond that cap, so counting rows
     for "only the visible one fired" needs a raised cap (lib gap, worked
-    around in the scenario side per the VS-62 contract),
+    around in the scenario side per the contract),
   * the seat0 lock/unlock dance formalized from scripts/e2e_replay.py
     (b11's finally-path must always leave the desktop unlocked),
   * a direct window-id activator — lib/fixture.py's focus_window takes a
@@ -191,8 +191,8 @@ def activate_wid(g, wid: str, timeout_s: float = 10.0) -> bool:
     """Activate one window by id (kdotool, xdotool fallback) and GATE on
     KWin agreeing: poll `kdotool getactivewindow` until it names this id
     (Wayland prints the id as {uuid} — braces stripped before compare)."""
-    # kdotool: no --sync on this build, braces are syntax (live
-    # 2026-11-29); xdotool fallback keeps the --sync form for X11.
+    # kdotool: no --sync on this build, braces are syntax; the xdotool
+    # fallback keeps the --sync form for X11.
     s = str(wid)
     ka = s if s.startswith("{") else "{" + s + "}"
     g.sh_try(f"{g.env_pre} kdotool windowactivate {ka}")

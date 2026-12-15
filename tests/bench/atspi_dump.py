@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bench/bench_atspi_resolve.py — how well VS-24's name resolver answers the
+"""bench/bench_atspi_resolve.py — how well the name resolver answers the
 element names a real desktop actually exposes, replayed offline.
 
 RUN IT IN THE VENV (no gi, no bus, no display). The dump comes from the
@@ -49,7 +49,7 @@ REPO = Path(__file__).resolve().parents[1]
 SHARED = ["file menu", "settings", "help", "new tab", "reload", "address bar"]
 
 #: App-specific names, from the menu bars and vocab this box actually
-#: exposed (tests/bench/results/atspi-2026-11-27.json, 2026-11-27).
+#: exposed (tests/bench/results/atspi-2026-11-27.json).
 QUERIES = {
     "konsole": ["edit current profile", "split view", "bookmark current session",
                 "environment profiles", "searchable text", "clear contents"],

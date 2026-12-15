@@ -12,7 +12,7 @@ carries its origin id as a `from-HS-<id>` label.
 ## Non-negotiables
 
 1. **FOSS:** open code AND open model weights (CC-BY acceptable; proprietary/cloud STT
-   is out). Copyleft (GPL/AGPL) is welcomed by the owner, never an obstacle.
+   is out). The owner welcomes copyleft (GPL/AGPL); it is never an obstacle.
 2. **No LLM in the execution path.** Voice → deterministic router (exact-phrase TOML)
    → executor. An LLM may assist offline authoring of the map, never runtime actions.
 3. **Privacy invariants:** transcripts are never persisted, logged, or networked.
@@ -21,7 +21,7 @@ carries its origin id as a `from-HS-<id>` label.
    Any new privilege (uinput, udev, input group) needs an explicit, recorded owner OK.
 5. **Host safety:** this box runs a local LLM server on GPU; pin ASR to 4–8
    threads (`taskset`/`OMP_NUM_THREADS`) away from its cores.
-6. **Hardware truth:** the host is not reachable from dev containers; host facts come
+6. **Hardware truth:** dev containers cannot reach the host; host facts come
    from owner-run one-liners, info collector scripts, or OS/DE docs. Verify, never assume
    (session type, devices, package presence).
 7. **Wayland-first, both stacks:** Wayland is the primary target and primary
@@ -30,18 +30,18 @@ carries its origin id as a `from-HS-<id>` label.
    Wayland porting effort remains closed (decision-9, 2026-11-27). Every new
    feature works under both kwin_wayland and kwin_x11, or ships per-stack
    implementations behind a stack gate (clipboard_tool()/delivery-backend
-   pattern); X11-only needs a recorded exception; pynput-style passive key
-   listening is banned for new features. The Wayland cutover drill is the
+   pattern); X11-only needs a recorded exception; new features must not use
+   pynput-style passive key listening. The Wayland cutover drill is the
    standing acceptance test and runs on the primary stack routinely.
 
 ## Working style
 
 - **Default input mode is voice detection** (`[ptt].mode = "toggle"`: one press arms
   the mic, VAD segments each utterance, a second press disarms). Push-to-talk (`hold`)
-  is DEPRECATED — decision-7 retires it entirely at the end of the Wayland migration
+  is DEPRECATED: decision-7 retires it entirely at the end of the Wayland migration
   (toggle-only end state; Windows VA and macOS Voice Control set that parity model).
   Tests, docs and bug triage assume voice detection only; do not add new
-  push-to-talk behavior — the retirement card tracks removal of what remains.
+  push-to-talk behavior, because the retirement card tracks removal of what remains.
 - Bench-first: engine/routing decisions require on-box numbers (`bench/`), not leaderboards.
 - Boring design: stdlib-first Python 3.14, single daemon process, TOML config, no frameworks.
 - Every command-map change is reviewable like an outbox script (diff + rationale).
@@ -53,14 +53,14 @@ carries its origin id as a `from-HS-<id>` label.
   `docs/VM-PLAYBOOK.md` §Feature-test doctrine.
 - **Listener lanes self-report:** any lane whose failure mode is silence (D-Bus
   signal subscription, event pump) logs registration accepted, first event seen,
-  and a no-event timeout. The VS-49 logging rule covers absence too — silence must
-  name itself (decision-18 lesson, 2026-12-08).
+  and a no-event timeout. The VS-49 logging rule covers absence too: a lane that
+  receives no event must log that (decision-18 lesson, 2026-12-08).
 - **Step with a debugger when state beats prints:** if the question is "what state
   does this run have that the working one does not", put identical breakpoints in
   the working and the failing path and step (`breakpoint()` over a guest ssh pty,
   debugpy attach, gdb for native crashes) instead of adding another round of
   logging. "Did the message arrive at all?" is bus/socket observation
-  (`dbus-monitor`), not stepping — the loop blocks while frames do or don't land.
+  (`dbus-monitor`), not stepping: the loop blocks while frames do or don't land.
   Debugger scaffolding stays out of the committed tree.
 
 ## Scope discipline

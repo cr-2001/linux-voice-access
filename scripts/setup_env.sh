@@ -2,13 +2,13 @@
 # ============================================================
 # setup_env.sh — B1 host setup: venv + ASR deps, models NOT downloaded here.
 # WHAT: python venv at $REPO/.venv (host interpreter); pip install of the EXACT
-#       pinned versions in scripts/requirements.txt (validated 2026-11-23 venv),
+#       pinned versions in scripts/requirements.txt (validated venv),
 #       always via "$VP" -m pip with a guard that pip resolves inside the venv.
 #       Then verify every B1 model is pre-staged on offload and print an engine
 #       import report.
 # WHY:  the venv must be created ON THE HOST — it binds to the host python and the
 #       host path (/home/user/...); the multi-GB model weights were pre-staged by
-#       fetch_models.sh (2026-11-22 container run), so the only network step left
+#       fetch_models.sh, so the only network step left
 #       is pip (~150 MB of wheels).
 # NETWORK: YES — pip only.
 # CHANGES: $REPO/.venv only. Idempotent (existing venv kept, pip skips satisfied).
@@ -39,7 +39,7 @@ if [ -d "$REPO/.venv" ] && ! grep -q "include-system-site-packages = true" "$REP
 fi
 [ -d "$REPO/.venv" ] || "$PY" -m venv --system-site-packages "$REPO/.venv"
 VP="$REPO/.venv/bin/python"
-# Guard, and the lesson of 2026-11-22: NEVER a bare `pip` — every pip call below
+# Guard: NEVER a bare `pip` — every pip call below
 # is "$VP" -m pip, and we assert pip would install INSIDE this venv before the
 # first install. (The old loop ran bare `pip` after `source activate`; on the
 # host it produced ~/.local pollution and pulled UNPINNED latest versions —
@@ -57,7 +57,7 @@ log "pip target: $PIPLOC"
 # ~/.local/.../site-packages on sys.path, and pip's "Requirement already
 # satisfied" check consults sys.path — so without this pip can answer
 # "already satisfied in /home/user/.local/..." and skip installing the pin INTO
-# the venv (host incident 2026-11-23: 13 packages stranded in user-site, then
+# the venv (13 packages stranded in user-site once, then
 # --clean removed it and the venv was missing them). Hidden user-site, the
 # venv must carry every pin itself.
 export PYTHONNOUSERSITE=1

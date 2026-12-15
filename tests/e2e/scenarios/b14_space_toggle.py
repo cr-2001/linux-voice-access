@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""b14_space_toggle.py — VS-71: the `space` command play/pauses the FOCUSED
-app, not Plasma's sticky last-played player.
+"""The `space` command play/pauses the FOCUSED app, not Plasma's
+sticky last-played player.
 
-Why it is assertable (decision-20): XF86AudioPlay is consumed by KWin's
+Why it is assertable: XF86AudioPlay is consumed by KWin's
 shortcut registry and answered by kded's sticky Multiplexer — focus-blind,
 so no focus-based assertion may be built on it. Space is bound to no global
 shortcut: KWin delivers it to the focused window and the app's own binding

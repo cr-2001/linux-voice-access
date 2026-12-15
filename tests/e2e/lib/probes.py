@@ -1,4 +1,4 @@
-"""lib/probes.py — OS-state observation for the VS-62 harness.
+"""OS-state observation for the e2e harness.
 
 Every probe reads the LIVE guest over SSH (lib/guest.py) and returns
 str/dict; a guest command that fails or a value that never forms raises
@@ -50,23 +50,19 @@ def _qdbus(g) -> str:
 
 def desktop(g) -> str:
     """Current virtual desktop, 1-based. `org.kde.KWin /KWin
-    currentDesktop` — live-proven on kwin_wayland and the same call the
-    kdotool view flips track. (The former introspection walk over a
-    /VirtualDesktops object was a fiction on KWin 6.5: that object does
-    not exist; /VirtualDesktopManager is the manager surface, read by
-    fixture._desktop_count for the COUNT. Breaker pass, 2026-11-29.)"""
+    currentDesktop` — the same call the kdotool view flips track. The
+    desktop COUNT lives on /VirtualDesktopManager (fixture._desktop_count);
+    no /VirtualDesktops object exists on KWin 6.5."""
     tool = _qdbus(g)
     return _run(g, f"{tool} org.kde.KWin /KWin org.kde.KWin.currentDesktop")
 
 
 def set_desktop(g, n: int) -> str:
     """Switch to desktop n (NOT a pure observation — documented exception).
-    kdotool `set_desktop` (live-proven 2026-11-29 on kwin_wayland: view
-    flips, currentDesktop answers the new number; same verb works on the
-    X11 stack; xdotool fallback for parity with the key executors). The
-    old introspected-setCurrent route does not exist on KWin 6.5 —
-    /VirtualDesktopManager exposes `current` as a readwrite id PROPERTY,
-    not a numbered setter method (b10 breaker 2026-11-29). Gate:
+    kdotool `set_desktop` (same verb works on the X11 stack; xdotool
+    fallback for parity with the key executors). Switching via D-Bus is
+    not available: /VirtualDesktopManager exposes `current` as a
+    readwrite id PROPERTY, not a numbered setter method. Gate:
     desktop(g) == n within 8 s."""
     for tool in ("kdotool", "xdotool"):
         out = g.sh_try(f"{g.env_pre} {tool} set_desktop {n}")
@@ -96,17 +92,15 @@ def active_window(g) -> str:
 def windows(g) -> dict:
     """{window_id: {desktop, pid, title}} for every managed window.
 
-    Backend is kdotool (KWin over D-Bus), live-verified 2026-11-29 on
-    kwin_wayland: search/getwindowname/getwindowpid/get_desktop_for_window
-    all answer there (ids are KWin UUID strings), and the same verbs work
-    on kwin_x11. wmctrl is X11-only and cannot see native Wayland clients
-    (b10 first-run breaker: 'Cannot open display'). KWin's desktop numbers
-    are 1-based; wmctrl's were 0-based — desktops consumers (b10)
-    calibrate against probes.desktop() either way. Falls back to
-    `wmctrl -lp` only if kdotool yields nothing (X11 oddities)."""
+    Backend is kdotool (KWin over D-Bus): search/getwindowname/
+    getwindowpid/get_desktop_for_window all answer there (ids are KWin
+    UUID strings), and the same verbs work on kwin_x11. wmctrl is
+    X11-only and cannot see native Wayland clients ('Cannot open
+    display'). KWin's desktop numbers are 1-based; wmctrl's are 0-based —
+    consumers calibrate against probes.desktop() either way. Falls back
+    to `wmctrl -lp` only if kdotool yields nothing (X11 oddities)."""
     # Wrapped in sh -c: _run prefixes `VAR=val ...` assignments, and a bare
-    # assignment sequence cannot prefix a `for` loop in bash (syntax error —
-    # this exact breaker bit b10 run #3, 2026-11-29).
+    # assignment sequence cannot prefix a `for` loop in bash (syntax error).
     loop = ('sh -c \'for w in $(kdotool search --name ".*" 2>/dev/null); '
             'do printf "%s\\t%s\\t%s\\t%s\\n" "$w" '
             '"$(kdotool get_desktop_for_window "$w" 2>/dev/null)" '
@@ -126,8 +120,7 @@ def windows(g) -> dict:
 
     if not g.sh_try("command -v kdotool").startswith("ERR"):
         # An EMPTY kdotool list means KWin's D-Bus name is not up yet —
-        # seconds after a snapshot revert this is normal (b9 round 5
-        # raced it at +12 s and fell through to wmctrl). Poll to
+        # seconds after a snapshot revert this is normal. Poll to
         # non-empty instead of falling back on a guest that HAS kdotool.
         deadline = time.monotonic() + 20.0
         while True:
@@ -153,16 +146,16 @@ def effects(g) -> str:
     """KWin's active effect list (/Effects activeEffects, qdbus lists one
     entry per line; joined with spaces so `'overview' in effects(g)` works
     for the overview probe)."""
-    # NOTE the lowercase `kwin` in the interface name (live introspection
-    # 2026-11-29: org.kde.KWin.Effects does not exist).
+    # NOTE the lowercase `kwin` in the interface name
+    # (org.kde.KWin.Effects does not exist).
     tool = _qdbus(g)
     # Read via the standard Properties interface: during a scenario the
     # direct `iface.member` form answers "Cannot find
     # 'org.kde.kwin.Effects' in object /Effects" although the very same
-    # dump lists that interface (b9 rounds 4–6, live-proven), while
-    # Properties.Get keeps answering — that path is the contract's
-    # observation route (iface+member as separate arguments; the space
-    # form `qdbus svc path iface member` is dead syntax).
+    # dump lists that interface, while Properties.Get keeps answering —
+    # that path is the contract's observation route (iface+member as
+    # separate arguments; the space form `qdbus svc path iface member`
+    # is dead syntax).
     cmd = (f"{g.env_pre} {tool} org.kde.KWin /Effects "
            "org.freedesktop.DBus.Properties.Get "
            "org.kde.kwin.Effects activeEffects")
@@ -201,9 +194,9 @@ def locked(g) -> str:
 
 def mpris_status(g) -> str:
     """PlaybackStatus of the mpv MPRIS player ('Playing'/'Paused'/'Stopped').
-    qdbus needs its qt6 name on the guest (bare `qdbus` is absent — b9
-    breaker class), and Properties.Get answers `variant string "Playing"`
-    — the quoted value is what scenarios compare against."""
+    qdbus needs its qt6 name on the guest (bare `qdbus` is absent), and
+    Properties.Get answers `variant string "Playing"` — the quoted value
+    is what scenarios compare against."""
     out = _run(g, f"{_qdbus(g)} org.mpris.MediaPlayer2.mpv "
                   "/org/mpris/MediaPlayer2 "
                   "org.freedesktop.DBus.Properties.Get "
@@ -218,10 +211,10 @@ def atspi_dump(g, remote_path: str, local_path: Path | None = None) -> str:
     """Run bench/probe_atspi.py --dump-nodes <remote_path> in the guest and
     return the JSONL text ({app,frame,name,role,actions,states,path} lines).
     Runs with SYSTEM python3, NOT the venv: pyatspi is a system-python
-    package (probe_atspi.py header), the contract's 'venv python' predates
-    reading that. The bench file is scp'd in first so the guest copy always
-    matches the host one. With local_path the JSONL is also written there
-    (run_scenario pulls node dumps into the artifact dir)."""
+    package (probe_atspi.py header). The bench file is scp'd in first so
+    the guest copy always matches the host one. With local_path the JSONL
+    is also written there (run_scenario pulls node dumps into the artifact
+    dir)."""
     g.put(REPO / "bench" / "probe_atspi.py", "~/voicectl/bench/")
     out = g.sh_try(
         f"{g.env_pre} cd ~/voicectl && python3 bench/probe_atspi.py "
@@ -247,19 +240,18 @@ def _qmp_shot(g, path: Path, head: int | None = None) -> str | None:
     `head` selects a CONSOLE of a multi-device boot (VM_HEADS>1 in
     scripts/vm.sh): screen k is scanned out by device `main` (k=0) or
     `sec<k+1>` (k>0), each a single-head virtio-gpu, so the QMP head index is
-    always 0 next to that device. `head=None` keeps today's bare primary
-    dump (HMP form) on every boot mode, including the legacy single `-vga
-    virtio` device that carries no id.
+    always 0 next to that device. `head=None` takes the bare primary dump
+    (HMP form) on every boot mode, including the legacy single `-vga virtio`
+    device that carries no id.
 
     This is the capture path for kwin_wayland. That compositor advertises no
-    screen-capture global at all — measured 2026-12-11 on kwin 6.7.6, its
-    registry offers `zwlr_layer_shell_v1` but no `org_kde_kwin_screencopy`, so
-    `grim` can only answer "compositor doesn't support the screen capture
-    protocol" — and `spectacle -b`, the old fallback, is the tool that crashes
-    kwin_wayland (AGENTS.md #7). The dump is taken outside the guest, so it
-    needs no session tools and cannot destabilise the compositor, and it shows
-    what the framebuffer really holds: the layer-shell overlay surfaces
-    included (verified the same day with the CHIPTEST chip on both stacks).
+    screen-capture global at all — kwin 6.7.6's registry offers
+    `zwlr_layer_shell_v1` but no `org_kde_kwin_screencopy`, so `grim` can
+    only answer "compositor doesn't support the screen capture protocol" —
+    and `spectacle -b` crashes kwin_wayland (AGENTS.md #7). The dump is
+    taken outside the guest, so it needs no session tools and cannot
+    destabilise the compositor, and it shows what the framebuffer really
+    holds: the layer-shell overlay surfaces included.
     """
     sock = getattr(g, "qmp_sock", None)
     if not sock or not Path(sock).exists():
@@ -298,10 +290,10 @@ def screenshot(g, path: Path, head: int | None = None) -> str:
 
     Order: the hypervisor dump (works on both stacks, needs nothing in the
     guest), then `grim` for a compositor that does advertise a capture
-    protocol, then — X11 stack only — `spectacle -b`, the documented guest
-    tool that has served that stack since 2026-11-30. It is never attempted on
-    Wayland: on kwin_wayland it crashes the compositor (AGENTS.md #7), which
-    would take every later leg in the run with it.
+    protocol, then — X11 stack only — `spectacle -b`, the documented X11
+    guest tool. It is never attempted on Wayland: on kwin_wayland it
+    crashes the compositor (AGENTS.md #7), which would take every later leg
+    in the run with it.
     """
     shot = _qmp_shot(g, Path(path), head=head)
     if shot:
@@ -321,8 +313,7 @@ def screenshot(g, path: Path, head: int | None = None) -> str:
         # On the X11 stack grim exits 1 (no WAYLAND_DISPLAY) even though it
         # is installed, so presence of a NON-EMPTY file — not the exit code
         # — is the success test: spectacle activates over D-Bus and can
-        # return 0 a moment before the PNG lands (x11 clone, 2026-11-30:
-        # three runs with a silent empty end.png).
+        # return 0 a moment before the PNG lands.
         g.sh_try(spec)
         r2 = g.sh_try(f"test -s {shlex.quote(remote)} || "
                       f"{{ sleep 3; test -s {shlex.quote(remote)} || "

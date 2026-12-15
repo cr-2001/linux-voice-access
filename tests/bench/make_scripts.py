@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""tests/bench/make_scripts.py - generate the VS-95 recording system.
+"""tests/bench/make_scripts.py - generate the recording system.
 
-Design (owner ruling 2026-12-14): every recording is one audio file plus one
+Design: every recording is one audio file plus one
 sidecar file saying what the pipeline must produce from it - a list of
 expected utterances, each with its words, whether it must fire a command or
 stay text, and (after alignment) its start/stop seconds. The runner replays
@@ -52,8 +52,8 @@ def slug(text: str) -> str:
 
 
 def dash(text: str) -> str:
-    """File-name form of a phrase: lower, hyphen-separated (owner naming
-    rule 2026-12-14: file names must read as descriptions)."""
+    """File-name form of a phrase: lower, hyphen-separated; file names
+    must read as descriptions."""
     return slug(text).replace("_", "-")
 
 
@@ -143,7 +143,7 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
 
     sheets: list[tuple[str, list[str]]] = []
 
-    # Owner speak-form overrides (ruling 2026-12-14): phrases the owner
+    # Speak-form overrides: phrases the owner
     # says differently from the canonical `say`. Both forms fire the same
     # command (grammar `also` aliases); the sheet prints what the owner
     # says, the expectation keeps the canonical command.
@@ -194,8 +194,8 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
                           "through the blocks in order.", ""]
         exp = []
         k = 0
-        # 8 utterances total per command (owner caps 2026-12-14): loud x5,
-        # quiet x2, off-mic x1. Whisper and keypress blocks dropped by owner.
+        # 8 utterances total per command: loud x5,
+        # quiet x2, off-mic x1. Whisper and keypress blocks are dropped.
         blocks = [(f"Repeat {REPEATS_LOUD} times, ~1.5-2 s between (rough guide)",
                    1, REPEATS_LOUD, "normal volume"),
                   ("Quiet level (half volume), say it 2 times", 1, 2,
@@ -221,8 +221,7 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
         sheets.append((name, lines))
 
     # Desktop numbers: one recording, the ten word-number desktop switches
-    # in order (owner ruling 2026-12-14, replaces the previous-desktop
-    # sheet). The sheet prints number WORDS because that is what the
+    # in order. The sheet prints number WORDS because that is what the
     # recognizer decodes - grammar/commands.toml says so explicitly.
     name = "say-desktop-one-through-ten"
     desktop_says = [p for p in phrases if p.startswith("desktop ")]
@@ -289,11 +288,11 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
                   script_of(lines))
     sheets.append((name, lines))
 
-    # Fast commands: the latency/segmentation benchmark (owner request
-    # 2026-12-14). Eight commands in order, spoken as fast as feels
+    # Fast commands: the latency/segmentation benchmark. Eight commands in
+    # order, spoken as fast as feels
     # natural - no spacing guidance at all. Expectations demand every
-    # command fires; merges are the failure this file exists to measure
-    # (VS-96 latency work). Red at first is the accepted starting state.
+    # command fires; merges are the failure this file exists to
+    # measure. Red at first is the accepted starting state.
     fast8 = mains[:8]
     name = f"say-{len(fast8)}-commands-as-fast-as-possible"
     lines = HEADER + ["# Fast commands", "",

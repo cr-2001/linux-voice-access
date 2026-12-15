@@ -1,7 +1,6 @@
 """commandgate.py — the vosk command gate: a routing decode in front of the
-dictation paste (the winning config of tests/bench/results/gate-tune-2026-11-24.md
-§Recommendation: restricted grammar + difflib >= 0.7 — noisy 14/14, quiet
-10/10, dictation guards 0/2).
+dictation paste. The configuration is the sweep's winner: restricted grammar
++ difflib >= 0.7 — noisy 14/14, quiet 10/10, dictation guards 0/2.
 
 Parakeet mishears short "page down" clips and pastes them as dictation. Vosk
 decoding the segment's continuous context slice (LiveSession.GATE_CTX_S on both
@@ -66,11 +65,11 @@ class CommandGate:
     router-only, visibly and once, instead of failing the session.
     """
 
-    FUZZY_RATIO = 0.7  # gate-tune-2026-11-24.md: 14/14 noisy with guards 0/2
+    FUZZY_RATIO = 0.7  # sweep: 14/14 noisy with guards 0/2
     # Single-word phrases ("down", the alias of "page down") are grammar
     # attractors: a full sentence containing an audible /daʊn/ decodes to the
-    # word through the closed vocabulary (owner field log 2026-11-24 21:43 —
-    # ten utterances, ten hijacks). A word phrase therefore matches only when
+    # word through the closed vocabulary (ten utterances, ten hijacks in one
+    # field session). A word phrase therefore matches only when
     # (a) the WHOLE normalized decode is exactly that word — [unk] tokens
     # around it mean off-grammar speech, the sentence still audible behind
     # the attractor, and fuzzy slack on one word is slack for anything —
@@ -147,7 +146,7 @@ class CommandGate:
         # rule only. Without this, the word's own multi-word alias fuzzy-
         # matches it ('back' vs 'go back' = 0.727 >= 0.7, no word-cap in the
         # fuzzy lane) and hands the attractor back the fuzzy slack the strict
-        # rule just denied it — the exact HS-76.12 AC#3 sentence-hijack class.
+        # rule just denied it — the sentence-hijack class.
         # Nothing else moves: on the pre-alias map no single-word key ever
         # reached 0.7 against a multi-word phrase ('down' vs 'page down' is
         # 0.615), so the tuned semantics of every multi-word decode stand.

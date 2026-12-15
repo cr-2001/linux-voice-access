@@ -14,7 +14,7 @@ Prints ONE JSON object to stdout:
        "pid": "4112", "cmdline": "mpv --idle --force-window --no-audio"},
       ...], "warnings": ["..."]}
 
-WHY: VS-30 is the open question of WHICH player a consumer key reaches when
+WHY: is the open question of WHICH player a consumer key reaches when
 several are registered (last-clicked vs focused). The evidence for that
 decision is exactly this table — bus name, MPRIS Identity, owning PID and the
 full command line, because the command line is what distinguishes two mpv

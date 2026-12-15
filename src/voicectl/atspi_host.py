@@ -1,4 +1,4 @@
-"""atspi_host.py — the AT-SPI child process (VS-24 crash isolation).
+"""atspi_host.py — the AT-SPI child process (crash isolation).
 
 libatspi 2.58.9 double-frees on the owner's box: the core dump is SIGABRT in
 `_atspi_dbus_handle_event` while a walk was inside `atspi_accessible_get_role_name`.
@@ -36,7 +36,7 @@ land in the daemon's journal rather than in the protocol.
       -> {"id":7,"ok":true,"name":"Close","role":"push button"}
       -> {"id":7,"ok":true,"name":null,"role":null}
 
-`activate` also takes `bypass_name_guard` (VS-68): the caller has already
+`activate` also takes `bypass_name_guard`: the caller has already
 classified the destructive NAME and shown it to the speaker, so only the NAME
 guard is skipped — the ACTION-name guard still answers
 `DestructiveActionError`. `node-state` is the confirmation's revalidation read:
@@ -45,13 +45,13 @@ or unreadable (the client then expires the confirmation instead of firing).
 
 An activation answers either with the Action it fired — `action` its name,
 `index` the index `doAction` received — or, for a named row with no Action
-interface of a selectable role (VS-25 increment 1), with the pseudo-action
+interface of a selectable role, with the pseudo-action
 "Selection" and `index` the child index the parent list's
 `Selection.selectChild` received. Refusals and failures keep the same
 `{"ok":false,"error":...,"detail":...}` shape in both lanes.
 
 `selection-count` answers with `count`: how many children the stored node's
-direct parent reports selected (VS-25.1 readback, nSelectedChildren) — an
+direct parent reports selected (nSelectedChildren readback) — an
 int, or null when the read is impossible (no parent, no Selection interface,
 a raising read). null is never a guessed 1: it is what blocks the client's
 Return-to-open.
@@ -132,10 +132,10 @@ class Server:
                 return {"ok": True, "focused": bool(self.hub().focus(node))}
             if op == "selection-count":
                 # The stored node's parent list is read here, where the live
-                # handles are (VS-25.1); an unreadable count crosses as null.
+                # handles are; an unreadable count crosses as null.
                 return {"ok": True, "count": self.hub().selection_state(node)}
             if op == "node-state":
-                # The confirmation's revalidation read (VS-68): the live
+                # The confirmation's revalidation read: the live
                 # name/role of the STORED handle, so the daemon can tell
                 # "same element" from "gone or renamed" before it fires. A
                 # dead handle answers null, never a stale guess.
@@ -173,7 +173,7 @@ class Server:
             row["id"] = self._next
             if want_rect:
                 # one getExtents round-trip per row, only on request
-                # (VS-8.2: the hint overlay places tags from these)
+                # (the hint overlay places tags from these)
                 row["rect"] = self.backend().rect(node.node)
             rows.append(row)
         if trace is not None:
@@ -198,7 +198,7 @@ class Server:
             index = actions.index(fired)
         elif fired == SELECTION_ACTION:
             # The hub already selected; this only reads back which child
-            # index it selected, so the wire names it (VS-25 increment 1).
+            # index it selected, so the wire names it.
             index = self.backend().parent_child_index(node.node)
         else:
             index = None

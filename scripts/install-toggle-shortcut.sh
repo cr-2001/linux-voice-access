@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# scripts/install-toggle-shortcut.sh — VS-33: register the KDE global
+# scripts/install-toggle-shortcut.sh — register the KDE global
 # shortcut component for the voicectl dictation toggle
 # (org.voicectl.Activation.Toggle on the session bus), so the desktop owns
 # the key and the daemon needs no pynput listener — the Wayland-proof
-# activation path (README "Bound shortcut activation", decision-8).
+# activation path (README "Bound shortcut activation").
 #
 # Scope, on purpose: this script writes ONLY the component file — our
 # command belongs to us. The KEY goes into ~/.config/kglobalshortcutsrc,
@@ -11,7 +11,7 @@
 # System Settings -> Shortcuts, the supported writer. (A first version
 # tried to write that config from the shell — kwriteconfig6 mangled the
 # nested group name into a junk group and hand-writing the file is just
-# as fragile. Host-observed 2026-11-27; not our business.)
+# as fragile. Host-observed; not our business.)
 #
 # The component file: ~/.local/share/kglobalaccel/voicectl-toggle.desktop.
 # kglobalacceld scans this directory at its own startup and registers

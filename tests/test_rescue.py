@@ -1,8 +1,8 @@
 #!/usr/bin/env python
-"""tests/test_rescue.py — HS-76.18 energy-rescue lane proof.
+"""tests/test_rescue.py — energy-rescue lane proof.
 
 The live VAD misses isolated 100-200 ms words ("up") entirely (probe
-HS-76.7: silero never fires even at threshold 0.1), while the same windows
+silero never fires even at threshold 0.1), while the same windows
 decoded by the vosk restricted-grammar gate hit 11/11. The lane under test:
 a floor-relative EnergyRescuer on the RAW pre-denoise frames feeds only
 VAD-unclaimed, VAD-overlap-free bursts to the command gate; a map-phrase
@@ -96,7 +96,7 @@ def zero_frames(count: int) -> list[bytes]:
 
 # ------------------------------------------------------------ (a) state machine
 
-def t_rescuer_opens_and_closes():
+def test_rescuer_opens_and_closes():
     """Burst opens on the first frame >= floor + min_snr, closes after
     close_ms (2 frames at defaults) of sub-floor frames; the candidate
     carries context beyond the burst and honest positions."""
@@ -123,7 +123,7 @@ def t_rescuer_opens_and_closes():
           and r.floor_db < -40)
 
 
-def t_rescuer_warmup_blocks_decisions():
+def test_rescuer_warmup_blocks_decisions():
     """The first ~2 s only seed the floor: a loud burst inside warmup never
     opens a burst and never yields a candidate."""
     r = EnergyRescuer()
@@ -133,7 +133,7 @@ def t_rescuer_warmup_blocks_decisions():
           not any(c is not None for c in out) and not r._open)
 
 
-def t_rescuer_cap_drops_long_bursts():
+def test_rescuer_cap_drops_long_bursts():
     """A burst over the 2.5 s cap is dictation-shaped: no candidate, one
     count, and the rescuer keeps working after."""
     r = EnergyRescuer()
@@ -148,7 +148,7 @@ def t_rescuer_cap_drops_long_bursts():
           any(c is not None for c in after))
 
 
-def t_rescuer_floor_tracks_ramped_noise():
+def test_rescuer_floor_tracks_ramped_noise():
     """Floor = p20 of the rolling window: after the room gets loud, the same
     absolute word level no longer clears floor+8, a clearly-louder word
     still does; and a gap shorter than close_ms keeps one burst."""
@@ -185,7 +185,7 @@ def t_rescuer_floor_tracks_ramped_noise():
           and not r3.warm and len(r3._ring) == 0)
 
 
-def t_rescuer_rejects_odd_bytes():
+def test_rescuer_rejects_odd_bytes():
     r = EnergyRescuer()
     try:
         r.feed(b"\x00\x01\x02")
@@ -195,8 +195,8 @@ def t_rescuer_rejects_odd_bytes():
     check("odd byte count raises (s16le frames only)", ok)
 
 
-def t_speech_mode_latches_and_unlatches():
-    """Speech-mode latch (owner ruling 2026-11-24): loud frames merged
+def test_speech_mode_latches_and_unlatches():
+    """Speech-mode latch: loud frames merged
     across gaps < 0.4 s that span >= 2.0 s latch in_speech_mode; >= 1.0 s
     of continuous quiet unlatches; two short runs across a longer gap,
     a disabled latch (0.0/None) and a reset never latch."""
@@ -358,7 +358,7 @@ def run_rescue_session(frames, *, gate_texts=(), vad_emissions=None,
                        rescue_offer_delay_s=1.0, dbg=None):
     # The helper pins the offer hold at 1.0 s — every frame-arithmetic
     # fixture below was written against that hold. The production default
-    # is [commands].rescue_offer_delay_s (0.5 s, VS-3.19 audit); the
+    # is [commands].rescue_offer_delay_s (0.5 s, audit); the
     # accessor + board cover that wiring, individual tests opt out via the
     # kwarg when the hold value IS the contract (e.g. the 0.0 control).
     rec = FakeRec(frames)
@@ -386,7 +386,7 @@ def drive_and_release(p) -> None:
     p["sess"].release()
 
 
-def t_rescue_candidate_pastes_command_once():
+def test_rescue_candidate_pastes_command_once():
     """The promise: a burst the VAD never claimed reaches the gate ONCE,
     and a map-phrase decode pastes exactly once with the matched phrase —
     the primary engine never sees this audio."""
@@ -403,7 +403,7 @@ def t_rescue_candidate_pastes_command_once():
     check("no logs on the happy path", not p["logs"])
 
 
-def t_rescue_nonmatch_zero_pastes_zero_transcribe():
+def test_rescue_nonmatch_zero_pastes_zero_transcribe():
     """Every miss shape (decode outside the map) is dropped silently: no
     paste, no emit, and — the lane's defining rule — NO transcription."""
     for text in ("[unk]", "", "page up down"):
@@ -416,7 +416,7 @@ def t_rescue_nonmatch_zero_pastes_zero_transcribe():
         check(f"non-match {text!r}: count-only log line", ok_log)
 
 
-def t_rescue_gate_error_drops_and_disables():
+def test_rescue_gate_error_drops_and_disables():
     """A raising gate on a rescue candidate: log, drop, gate disabled —
     and the candidate NEVER falls through to transcription."""
     g = ScriptGate()
@@ -431,7 +431,7 @@ def t_rescue_gate_error_drops_and_disables():
         "command gate disabled" in s for s in p["logs"]))
 
 
-def t_rescue_suppressed_on_vad_overlap():
+def test_rescue_suppressed_on_vad_overlap():
     """Double-fire guard: a segment the VAD emitted with bounds covering
     the burst window means the gate NEVER runs for the candidate."""
     # burst lives on frames 14-15 = [35840, 40960); emit a VAD segment on
@@ -453,7 +453,7 @@ def t_rescue_suppressed_on_vad_overlap():
           p2["gate"].audio_n and p2["pastes"] == ["up"])
 
 
-def t_rescue_offer_delay_lets_vad_win():
+def test_rescue_offer_delay_lets_vad_win():
     """The session-20261124T223653 regression: the rescuer closes ~250 ms
     before the detector even starts its end-silence window, so the old
     immediate offer beat the sentence's segment to the worker on EVERY
@@ -482,7 +482,7 @@ def t_rescue_offer_delay_lets_vad_win():
           p2["gate"].audio_n and p2["pastes"] == ["up"])
 
 
-def t_rescue_true_miss_offered_after_the_delay():
+def test_rescue_true_miss_offered_after_the_delay():
     """The rescue's reason to exist survives the hold: a burst the VAD
     never claims is offered when the hold expires. 8 real trailing
     frames (>= the helper-pinned 1.0 s hold, frame-quantized) carry the hold
@@ -508,7 +508,7 @@ def t_rescue_true_miss_offered_after_the_delay():
           and evs[0]["released_by"] == "floor")
 
 
-def t_rescue_pending_replaced_by_newer_candidate():
+def test_rescue_pending_replaced_by_newer_candidate():
     """Two bursts 0.64 s apart (close 17, close 23): the second closes
     inside the first's 1.0 s hold, so the pending candidate is dropped
     with one count-only log line and only the NEWER candidate is ever
@@ -526,7 +526,7 @@ def t_rescue_pending_replaced_by_newer_candidate():
           p["pastes"] == ["up"])
 
 
-def t_rescue_offer_waits_for_utterance_release():
+def test_rescue_offer_waits_for_utterance_release():
     """The replay regression (session-20261124T223653 through the real
     pipeline): a dynamic long-window sentence emits only at speech_end +
     ~1.5-2.5 s, so the 1.0 s floor expires (frame 24) while the pipeline
@@ -561,7 +561,7 @@ def t_rescue_offer_waits_for_utterance_release():
           len(p2["gate"].audio_n) == 1 and p2["pastes"] == ["up"])
 
 
-def t_rescue_disabled_or_gateless_builds_nothing():
+def test_rescue_disabled_or_gateless_builds_nothing():
     """energy_rescue=False, or the flag on with no gate wired (the rescue
     decodes THROUGH the gate — without it there is nothing to decode
     into): no rescuer object is ever constructed, and nothing is caught."""
@@ -591,7 +591,7 @@ def t_rescue_disabled_or_gateless_builds_nothing():
           "into a paste", not pastes and eng.sizes == [])
 
 
-def t_rescue_config_validation():
+def test_rescue_config_validation():
     """[commands] energy_rescue/rescue_min_snr_db ptt-style: default ON
     trial, type-raise (bool is not a number), clamp 4..16."""
     with tempfile.TemporaryDirectory() as td:
@@ -655,9 +655,9 @@ def t_rescue_config_validation():
           DEFAULT_RESCUE_MIN_SNR_DB == 8.0)
 
 
-def t_rescue_delivery_skips_the_matching_segment():
+def test_rescue_delivery_skips_the_matching_segment():
     """One utterance, one command (the double-fire regression, owner field
-    log 2026-11-24): rescue fires 'up' for a burst, the VAD segment for the
+    log): rescue fires 'up' for a burst, the VAD segment for the
     SAME word-length audio (bounds inside the candidate window) must be
     skipped outright — no second paste, no transcription of the word.
     Control: an OVERLAPPING but longer segment (> WORD_SPEECH_MAX_S — a
@@ -688,7 +688,7 @@ def t_rescue_delivery_skips_the_matching_segment():
           len(p2["eng"].sizes) == 1 and p2["pastes"] == ["up"])
 
 
-def t_word_match_rules():
+def test_word_match_rules():
     """Single-word map phrases are strict (CommandGate.WORD_SPEECH_MAX_S):
     the decode must BE the word alone, from word-length speech. Multi-word
     phrases keep the tuned fuzzy semantics untouched. match() is pure —
@@ -716,8 +716,8 @@ def t_word_match_rules():
           gate.match("page dwn", 3.0) == "page down")
 
 
-def t_word_match_rules_navigation_map():
-    """HS-76.12/13/14/15 AC#3 — the dictation-collision guard for the five
+def test_word_match_rules_navigation_map():
+    """/13/14/15 AC#3 — the dictation-collision guard for the five
     navigation entries and the page-reload entry, CommandGate armed with the
     REAL shipped 17-phrase map (same pure match() shape as
     t_word_match_rules; no engine touched).
@@ -764,7 +764,7 @@ def t_word_match_rules_navigation_map():
           gate.match("reload", 0.5) == "reload")
     check("'reload the page' (2.0 s) does not fire",
           gate.match("reload the page", 2.0) is None)
-    # MEASURED, pinned as measured — owner ruling: report, do not tune.
+    # MEASURED, pinned as measured: report, do not tune.
     # [unk] is stripped from the fuzzy key, so one unknown sound before a
     # fully-heard phrase leaves the key phrase-shaped ('go back', ratio
     # 1.0) and the alias fires; the word_key guard does not apply because
@@ -783,7 +783,7 @@ def speech_mode_frames() -> list[bytes]:
     return frames(40, list(range(14, 34)) + [36, 37, 48, 49], 3000)
 
 
-def t_speech_mode_suppresses_rescue_candidate():
+def test_speech_mode_suppresses_rescue_candidate():
     """Wiring: a candidate the rescuer caught while in
     speech mode NEVER reaches the gate and pastes nothing — the live bug's
     mid-sentence "open console" — while the control burst after the quiet
@@ -807,7 +807,7 @@ def t_speech_mode_suppresses_rescue_candidate():
           sum("speech mode" in s for s in p["logs"]) == 1)
 
 
-def t_speech_mode_skips_worker_gate():
+def test_speech_mode_skips_worker_gate():
     """Worker gate skip: a VAD segment whose raw speech
     spans >= long_after_s never runs the gate — the scripted "open
     console" decode cannot route the sentence, and the engine transcribes
@@ -854,7 +854,7 @@ def rescuer_candidate_for(path: Path) -> list:
     return out
 
 
-def t_real_vosk_rescues_four_up_words(eng):
+def test_real_vosk_rescues_four_up_words(eng):
     """The measured promise end to end: every fixture window -> rescuer
     candidate -> CommandGate over the LIVE 8-phrase map (restricted
     decode_restricted on the vosk engine) -> match 'up', 4/4."""
@@ -878,7 +878,7 @@ def t_real_vosk_rescues_four_up_words(eng):
           hits == len(names) == 4)
 
 
-def t_real_vosk_noise_floor_never_matches(eng):
+def test_real_vosk_noise_floor_never_matches(eng):
     """The session's own noise floor minute: whatever the rescuer makes of
     it, the gate decode ('[unk]' or '') matches NO map phrase — a quiet
     room cannot fire 'up'."""
@@ -893,7 +893,7 @@ def t_real_vosk_noise_floor_never_matches(eng):
 
 # ------------------------------------------------------ (d) double-fire guard
 
-def t_double_fire_guard_page_down():
+def test_double_fire_guard_page_down():
     """The 'page down' case: same burst frames, VAD emission claiming them
     (fake bounds) -> rescue never decodes; control without emission ->
     rescue decodes and pastes 'page down'."""
@@ -911,7 +911,7 @@ def t_double_fire_guard_page_down():
           p2["pastes"] == ["page down"])
 
 
-def t_page_down_standalone_decode_matches_page_down(eng):
+def test_page_down_standalone_decode_matches_page_down(eng):
     """Crosstalk report, nothing tuned: the real noisy 'page down' fixture
     through the rescuer -> gate must match 'page down', NOT the new single
     word 'down'; the ratios are printed for the record."""
@@ -936,33 +936,33 @@ def t_page_down_standalone_decode_matches_page_down(eng):
 
 VOSK = vosk_engine()
 
-for case in (t_rescuer_opens_and_closes,
-             t_rescuer_warmup_blocks_decisions,
-             t_rescuer_cap_drops_long_bursts,
-             t_rescuer_floor_tracks_ramped_noise,
-             t_rescuer_rejects_odd_bytes,
-             t_speech_mode_latches_and_unlatches,
-             t_rescue_candidate_pastes_command_once,
-             t_rescue_nonmatch_zero_pastes_zero_transcribe,
-             t_rescue_gate_error_drops_and_disables,
-             t_rescue_suppressed_on_vad_overlap,
-             t_rescue_offer_delay_lets_vad_win,
-             t_rescue_true_miss_offered_after_the_delay,
-             t_rescue_pending_replaced_by_newer_candidate,
-             t_rescue_offer_waits_for_utterance_release,
-             t_speech_mode_suppresses_rescue_candidate,
-             t_speech_mode_skips_worker_gate,
-             t_rescue_disabled_or_gateless_builds_nothing,
-             t_rescue_config_validation,
-             t_double_fire_guard_page_down,
-             t_rescue_delivery_skips_the_matching_segment,
-             t_word_match_rules,
-             t_word_match_rules_navigation_map):
+for case in (test_rescuer_opens_and_closes,
+             test_rescuer_warmup_blocks_decisions,
+             test_rescuer_cap_drops_long_bursts,
+             test_rescuer_floor_tracks_ramped_noise,
+             test_rescuer_rejects_odd_bytes,
+             test_speech_mode_latches_and_unlatches,
+             test_rescue_candidate_pastes_command_once,
+             test_rescue_nonmatch_zero_pastes_zero_transcribe,
+             test_rescue_gate_error_drops_and_disables,
+             test_rescue_suppressed_on_vad_overlap,
+             test_rescue_offer_delay_lets_vad_win,
+             test_rescue_true_miss_offered_after_the_delay,
+             test_rescue_pending_replaced_by_newer_candidate,
+             test_rescue_offer_waits_for_utterance_release,
+             test_speech_mode_suppresses_rescue_candidate,
+             test_speech_mode_skips_worker_gate,
+             test_rescue_disabled_or_gateless_builds_nothing,
+             test_rescue_config_validation,
+             test_double_fire_guard_page_down,
+             test_rescue_delivery_skips_the_matching_segment,
+             test_word_match_rules,
+             test_word_match_rules_navigation_map):
     print(f"--- {case.__name__}")
     case()
-for case in (t_real_vosk_rescues_four_up_words,
-             t_real_vosk_noise_floor_never_matches,
-             t_page_down_standalone_decode_matches_page_down):
+for case in (test_real_vosk_rescues_four_up_words,
+             test_real_vosk_noise_floor_never_matches,
+             test_page_down_standalone_decode_matches_page_down):
     print(f"--- {case.__name__}")
     if VOSK is not None:
         case(VOSK)

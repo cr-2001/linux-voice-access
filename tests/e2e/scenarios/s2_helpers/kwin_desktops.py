@@ -101,8 +101,7 @@ def _via_kdotool(g, rx: re.Pattern) -> list[dict] | None:
         return None
     # Wayland kdotool ids are KWin UUID strings "{...}"; X11 prints
     # decimals. Both are opaque here — only the verb's ANSWER must be a
-    # number (live-proven 2026-11-29: get_desktop_for_window "{uuid}" -> 1
-    # on kwin_wayland). The old isdigit() filter dropped every Wayland id.
+    # number (get_desktop_for_window "{uuid}" -> 1 on kwin_wayland).
     ids = [ln.strip() for ln in out.splitlines()
            if ln.strip() and re.fullmatch(r"[0-9a-fA-Fx{}-]+", ln.strip())]
     hits: list[dict] = []

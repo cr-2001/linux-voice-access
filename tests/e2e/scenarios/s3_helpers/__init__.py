@@ -1,4 +1,4 @@
-"""s3_helpers — helpers for the S3 VS-62 scenarios (b8 paste matrix, b9
+"""s3_helpers — helpers for the S3 scenarios (b8 paste matrix, b9
 overview, b12 media).
 
 Two kinds of file live here on purpose:

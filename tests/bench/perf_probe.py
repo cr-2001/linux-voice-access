@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""VS-96 phase 1: detection-pipeline performance probe (metrics only).
+"""Detection-pipeline performance probe (metrics only).
 
-Drives the same production path the VS-95 scoreboard uses (tests/bench/run.py:
+Drives the same production path the scoreboard uses (tests/bench/run.py:
 one real LiveSession per take — reader thread, denoise stage, StreamVad,
 command gate, energy rescue, worker, deliver router — with only the device
 edges replaced), paced in WALL time: the fake mic releases one 160 ms frame
 per 160 ms of wall clock. The workload is N paced passes over the full
-tests/audio/corpus/ inside one process (owner protocol 2026-12-15: the corpus
-at real-time pacing is the reference workload; the card's 30-minute figure
-was cut to this). The frame-deadline watchdog is active for every frame.
+tests/audio/corpus/ inside one process (protocol: the corpus
+at real-time pacing is the reference workload). The frame-deadline
+watchdog is active for every frame.
 
 Artifacts written to --out (one directory per denoise variant):
   stage_cpu.csv / stage_cpu.md  per-stage CPU (time.thread_time) and wall
@@ -426,8 +426,8 @@ def main() -> int:
     frame_s = a.frame_ms / 1000.0
     frame_samples = a.frame_ms * SAMPLE_RATE // 1000
 
-    # The repo voicectl.toml carries [denoise] enabled = true (owner ruling
-    # decision-30, 2026-12-14), so the AS-IS repo config is the ON variant
+    # The repo voicectl.toml carries [denoise] enabled = true, so the
+    # AS-IS repo config is the ON variant
     # and the OFF variant needs a copy with the table's enabled flipped to
     # false — a full rewrite would silently drop the [ptt]/[stt]/[commands]
     # tuning the scoreboard path runs on.

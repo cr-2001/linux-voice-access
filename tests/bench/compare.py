@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""VS-98 compare mode: candidate scoreboard vs baseline scoreboard.
+"""Compare mode: candidate scoreboard vs baseline scoreboard.
 
 Both boards must come from the SAME corpus (tests/bench/run.py, one
 per configuration). The verdict unit is the per-entry pass/fail table,
-never the aggregate count (owner no-trade ruling 2026-12-14): an
+never the aggregate count: an
 expected entry that passes in the baseline and fails in the candidate
 is a REJECT even if the candidate makes other entries pass. Any
 regression exits 1; improvements are reported but never offset one.

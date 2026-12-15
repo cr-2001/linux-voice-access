@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""a1_vs24_evidence.py — VS-62.1: VS-24 live-acceptance evidence (card A1).
+"""Live-acceptance evidence: AT-SPI click/focus on a real desktop.
 
 Canonical state (fixture order, stated explicitly — each call is a gate):
   1. fixture.close_all()                     — clean slate
   2. fixture.firefox_page(long-article.html) — the named-widget page
-  3. fixture.konsole_tabs(2, "VS-24")        — a Qt app on the bus
+  3. fixture.konsole_tabs(2, "") — a Qt app on the bus
   4. fixture.transmission()                  — a GTK app with toolbar toggles
 
 Method: dump the AT-SPI surface BEFORE (probe_atspi --dump-nodes), pick the
@@ -31,7 +31,7 @@ written into result.json AND fails the named step — never a silent pass.
 
 result.json carries the per-phrase evidence table (machine rows + the same
 table as fixed-width text) plus the before/after dump paths: that is the
-bench artifact material for VS-24 (tests/bench/results/atspi-vm-<date>.md is
+bench artifact material for (tests/bench/results/atspi-vm-<date>.md is
 assembled by the main session from this file's output).
 
 Exit 0 = every phrase did what the expected table said.
@@ -516,7 +516,7 @@ def _judge(ctx, grp: dict, row: dict, gtag: str | None, findings: list[str],
                 findings.append(f"{grp['app']}/{row['phrase']!r}: no-crash "
                                 "evidence limited to the window list (the "
                                 "after-dump failed)")
-        # picked-window check on fired clicks (VS-43 rule read from the sidecar)
+        # picked-window check on fired clicks (rule read from the sidecar)
         if ae.get("verdict") == "FIRED" and ae.get("file"):
             header, _rows, _p = kit.sidecar(ctx.art, grp["tag"], ae)
             if header is None:

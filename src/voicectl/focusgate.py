@@ -1,13 +1,12 @@
-"""focusgate.py — VS-7: the paste gate's focus source and editable verdict.
+"""focusgate.py — the paste gate's focus source and editable verdict.
 
-decision-18 (owner ruling 2026-12-08): dictation may paste ONLY into a
-focused editable text field. AT-SPI answers "what has the caret" as an event
-stream only — there is no synchronous focused-element call — so the daemon
-keeps a keep-last focus cache fed by `org.a11y.atspi.Event.Object`
-StateChanged signals with state `focused`, subscribed with ONE
-`RegisterEvent("object:state-changed:focused", [], "")` on
-org.a11y.atspi.Registry. The registry, the signals and the verdict reads all
-live on the ACCESSIBILITY bus (org.a11y.Bus GetAddress on the session bus
+Dictation may paste ONLY into a focused editable text field. AT-SPI answers
+"what has the caret" as an event stream only — there is no synchronous
+focused-element call — so the daemon keeps a keep-last focus cache fed by
+`org.a11y.atspi.Event.Object` StateChanged signals with state `focused`,
+subscribed with ONE `RegisterEvent("object:state-changed:focused", [], "")`
+on org.a11y.atspi.Registry. The registry, the signals and the verdict reads
+all live on the ACCESSIBILITY bus (org.a11y.Bus GetAddress on the session bus
 names it); the listener rides dbus-fast on its own asyncio loop thread, the
 same process shape as identity.Service — no libatspi, no pyatspi, and the
 at-spi tree-walk child (atspi_host) stays untouched, because a gate read
@@ -15,39 +14,34 @@ there would queue behind tree walks in its single-request loop.
 
 The editable verdict is computed AT FOCUS-CHANGE TIME from three
 single-property reads of the event's source object (never a walk):
-GetRoleName (roles "password text" and "terminal" refuse before the
-evidence check — the first is the no-credential-entry invariant, the
-second is pending the owner's ruling and force-allowable per app through
-[exec] paste_gate_allow), GetState (bit checks EDITABLE=7, FOCUSED=12,
-READ_ONLY=43, DEFUNCT=6, STALE=27 in the returned au bitset) and
-GetInterfaces (org.a11y.atspi.EditableText presence). Editable-positive
-is the EVIDENCE pair EditableText-interface + EDITABLE-state (ruling
-2026-12-08: toolkits name entries 'text', 'entry', 'text box' and
-'combo box', so no role name may decide). The cache is filled at
-focus-change time and re-verified once at paste time (owner ruling,
-below).
+GetRoleName (roles "password text" and "terminal" refuse before the evidence
+check — password is the no-credential-entry invariant, terminal is
+force-allowable per app through [exec] paste_gate_allow), GetState (bit
+checks EDITABLE=7, FOCUSED=12, READ_ONLY=43, DEFUNCT=6, STALE=27 in the
+returned au bitset) and GetInterfaces (org.a11y.atspi.EditableText
+presence). Editable-positive is the EVIDENCE pair EditableText-interface +
+EDITABLE-state: toolkits name entries 'text', 'entry', 'text box' and
+'combo box', so no role name may decide. The cache is filled at
+focus-change time and re-verified once at paste time.
 
-Policy (decision-18 #3; value word per VS-82): paste_gate = on refuses EVERY
-paste that is not a positive editable verdict. UNKNOWN refuses and names its
-reason: no focus
-event, cache older than the last KWin activation push (identity.arrivals —
-the freshness anchor), app absent from the a11y bus, a query that raised or
-timed out, or a listener that never reached the bus. A gate that says nothing
-is a gate that is not working.
+Policy: paste_gate = on refuses EVERY paste that is not a positive editable
+verdict. UNKNOWN refuses and names its reason: no focus event, cache older
+than the last KWin activation push (identity.arrivals — the freshness
+anchor), app absent from the a11y bus, a query that raised or timed out, or
+a listener that never reached the bus. A gate that says nothing is a gate
+that is not working.
 
-Self-report (VM-PLAYBOOK doctrine, 2026-12-08): the listener lane names
-itself — "listening (RegisterEvent accepted)" at startup, a line naming any
-registration failure, "first focused event from <bus> (role ...)" once the
-stream starts, and, when a paste is refused after SILENCE_REPORT_S of zero
-events, one line recording the silence (once, never per refusal). A silent
-lane diagnoses itself instead of needing a bisect.
+Self-report: the listener lane names itself — "listening (RegisterEvent
+accepted)" at startup, a line naming any registration failure, "first
+focused event from <bus> (role ...)" once the stream starts, and, when a
+paste is refused after SILENCE_REPORT_S of zero events, one line recording
+the silence (once, never per refusal).
 
-Owner ruling 2026-12-08 (amends decision-18's "cache read only, zero round
-trips at paste time"): before check() returns ALLOW it re-verifies focus at
-paste time — ONE GetState round trip on the cached source; the paste needs
-STATE_FOCUSED present and DEFUNCT/STALE absent on THAT read. A raise, a
-timeout or a dead object refuses, naming the reason. Pasting into a window
-that is no longer focused is not acceptable, one extra 0.5 ms read is.
+Before check() returns ALLOW it re-verifies focus at paste time — ONE
+GetState round trip on the cached source; the paste needs STATE_FOCUSED
+present and DEFUNCT/STALE absent on THAT read. A raise, a timeout or a dead
+object refuses, naming the reason. Pasting into a window that is no longer
+focused is not acceptable; one extra 0.5 ms read is.
 """
 from __future__ import annotations
 
@@ -69,18 +63,17 @@ EVENT_INTERFACE = "org.a11y.atspi.Event.Object"   # StateChanged signals in
 ACCESSIBLE_INTERFACE = "org.a11y.atspi.Accessible"  # the three verdict reads
 FOCUS_EVENT = "object:state-changed:focused"
 
-#: the roles that refuse BEFORE the evidence check (ruling 2026-12-08):
-#: password = the no-credential-entry invariant; terminal = pending a
-#: better terminal mechanism (owner ruling 2026-12-08: konsole ships on the
-#: allow list below, the role rule itself stays).
+#: the roles that refuse BEFORE the evidence check: password = the
+#: no-credential-entry invariant; terminal = pending a better terminal
+#: mechanism (konsole ships on the allow list below, the role rule stays).
 TERMINAL_ROLE = "terminal"
 PASSWORD_ROLE = "password text"
 EDITABLE_TEXT_INTERFACE = "org.a11y.atspi.EditableText"
 
-#: owner ruling 2026-12-08: [exec] paste_gate_allow defaults to konsole —
-#: the stopgap "the caret trusts the terminal" tradeoff (a stray transcript
-#: can land on the prompt line; no Enter is sent, so nothing executes)
-#: until a better terminal mechanism is designed.
+#: [exec] paste_gate_allow defaults to konsole — the stopgap "the caret
+#: trusts the terminal" tradeoff (a stray transcript can land on the prompt
+#: line; no Enter is sent, so nothing executes) until a better terminal
+#: mechanism is designed.
 DEFAULT_ALLOW_APPS = frozenset({"org.kde.konsole"})
 
 # AtspiStateType bit positions, read out of GetState's au bitset.
@@ -93,9 +86,9 @@ STATE_READ_ONLY = 43
 #: per-read D-Bus timeout — a hung app must land as UNKNOWN, never as a hang
 QUERY_TIMEOUT_S = 0.5
 
-#: silence watchdog (VM-PLAYBOOK doctrine): this many seconds after
-#: registration with zero focused events, one paste refusal names the
-#: silence instead of leaving a dead lane unexplained.
+#: silence watchdog: this many seconds after registration with zero focused
+#: events, one paste refusal names the silence instead of leaving a dead
+#: lane unexplained.
 SILENCE_REPORT_S = 30.0
 
 # Refusal reasons: each names WHY the paste was refused (visible one-liner
@@ -114,21 +107,20 @@ REASON_RECHECK = ("paste-time focus re-check failed — the cached object did "
                   "not answer the state read")
 
 
-#: The refusals that are a DEFINITION rather than a guess (VS-68, decision-23
-#: #6): the focused object answered and proved it is not a paste target —
-#: a password entry (the no-credential-entry invariant) or a non-editable
-#: object. Confirming cannot change what the object is, so the paste gate's
-#: `ask` tier shows a panel for an UNKNOWN verdict only, and these two keep
-#: the plain refusal.
+#: The refusals that are a DEFINITION rather than a guess: the focused
+#: object answered and proved it is not a paste target — a password entry
+#: (the no-credential-entry invariant) or a non-editable object. Confirming
+#: cannot change what the object is, so the paste gate's `ask` tier shows a
+#: panel for an UNKNOWN verdict only, and these two keep the plain refusal.
 DEFINITE_REFUSALS = (REASON_PASSWORD, REASON_NOT_EDITABLE)
 
 
 def is_unknown_verdict(reason: str) -> bool:
     """True when a refusal reason says the caret is UNKNOWN (no focus event
     yet, stale cache, app off the bus, a query that raised or timed out, an
-    object that died before the paste-time re-check): the VS-68 confirmation
-    lane can ask about those. False for the definite verdicts above, and for
-    an empty reason (a paste the gate allowed)."""
+    object that died before the paste-time re-check): the confirmation lane
+    can ask about those. False for the definite verdicts above, and for an
+    empty reason (a paste the gate allowed)."""
     return bool(reason) and not reason.startswith(DEFINITE_REFUSALS)
 
 
@@ -152,18 +144,15 @@ def verdict_from(role: str, states: list[int],
                  interfaces: list[str]) -> tuple[bool, str]:
     """The pure decision ladder — no bus, fully testable.
 
-    Editable-positive is decided by EVIDENCE, not role names (ruling
-    2026-12-08, correcting decision-18's role allowlist): the object
-    carries the org.a11y.atspi.EditableText interface AND STATE_EDITABLE,
-    is FOCUSED, and is not DEFUNCT/STALE/READ_ONLY. Measured toolkits
-    name the same widget class four ways — 'text' (Qt), 'entry' (Gecko),
-    'text box' (GTK), 'combo box' (Firefox URL bar) — so a role-name
-    allowlist refused fields that every editable signal proved editable
-    (tests/bench/results/focus-gate-2026-12-08.md). The role refusals that stay
-    BEFORE the evidence check: 'password text' (no-credential-entry
-    invariant) and 'terminal' (pending the owner's ruling; force-allowable
-    per app through [exec] paste_gate_allow). Everything else refuses; the
-    reason tells a non-editable object apart from an unreadable one."""
+    Editable-positive is decided by EVIDENCE, not role names: the object
+    carries the org.a11y.atspi.EditableText interface AND STATE_EDITABLE, is
+    FOCUSED, and is not DEFUNCT/STALE/READ_ONLY. Toolkits name the same
+    widget class four ways — 'text' (Qt), 'entry' (Gecko), 'text box' (GTK),
+    'combo box' (Firefox URL bar) — so no role-name allowlist may decide.
+    The role refusals that stay BEFORE the evidence check: 'password text'
+    (no-credential-entry invariant) and 'terminal' (force-allowable per app
+    through [exec] paste_gate_allow). Everything else refuses; the reason
+    tells a non-editable object apart from an unreadable one."""
     if role == PASSWORD_ROLE:
         return False, REASON_PASSWORD
     if _state(states, STATE_DEFUNCT):
@@ -217,12 +206,12 @@ class FocusGate:
                  allow_apps: frozenset[str] | set[str] | None = None,
                  recheck=None) -> None:
         self._arrivals = arrivals if arrivals is not None else identity.arrivals
-        #: owner ruling 2026-12-08: konsole ships allowed (stopgap until a
-        #: better terminal mechanism — no config entry needed for that)
+        #: [exec] paste_gate_allow value in force: konsole ships allowed
+        #: (stopgap until a better terminal mechanism)
         self._allow_apps = frozenset(DEFAULT_ALLOW_APPS if allow_apps is None
                                      else allow_apps)
-        #: paste-time focus re-verification (owner ruling 2026-12-08); the
-        #: seam lets the headless tests script the second GetState answer
+        #: paste-time focus re-verification; the seam lets the headless
+        #: tests script the second GetState answer
         self._recheck = recheck if recheck is not None else (
             self._recheck_states_sync)
         self._log = log  # None -> stderr
@@ -235,7 +224,7 @@ class FocusGate:
         self._stop_requested: asyncio.Event | None = None
         self._bus = None  # the live a11y-bus connection (loop thread only)
         self._eval_seq = 0  # discard verdicts of superseded focus events
-        # self-report state (doctrine: silence must name itself)
+        # self-report state: silence must name itself
         self._registered_at: float | None = None  # RegisterEvent accepted
         self._focused_seen = 0    # focused events accepted (loop thread)
         self._first_seen = False  # first-event line printed (loop thread)
@@ -277,7 +266,7 @@ class FocusGate:
             print(msg, file=sys.stderr)
 
     def _report_listening(self) -> None:
-        """Registration accepted is on the record at startup (doctrine)."""
+        """Registration accepted is on the record at startup."""
         self._registered_at = time.monotonic()
         self._note("focus gate: listening (RegisterEvent accepted)")
 
@@ -285,7 +274,7 @@ class FocusGate:
         """A refusal on a listener that registered but never heard a
         focused event names the silence — once, not per refusal. Without
         a paste attempt the line never fires: an idle lane has nothing to
-        explain (doctrine 2026-12-08, born from the b13 silence hunt)."""
+        explain."""
         reg = self._registered_at
         if (reg is None or self._focused_seen or self._silence_reported
                 or time.monotonic() - reg < SILENCE_REPORT_S):
@@ -310,14 +299,14 @@ class FocusGate:
     def _check_inner(self, app_id: str | None = None) -> tuple[bool, str]:
         """(allowed, reason) for one paste attempt. The verdict is the
         cache; ALLOW is re-verified at paste time with ONE GetState round
-        trip on the cached source (owner ruling 2026-12-08): the paste
-        needs FOCUSED present and DEFUNCT/STALE absent on that read, and a
-        raise/timeout/dead object refuses naming the reason. Every refusal
-        names its reason (decision-18 #3: UNKNOWN refuses, visibly).
-        `app_id` is the focused window class the paste chord would use; the
-        allow list matches it through identity.match — exact lower-cased id
-        then reverse-DNS short name — and force-allows pasting whenever the
-        focus object reports STATE_FOCUSED (default: konsole)."""
+        trip on the cached source: the paste needs FOCUSED present and
+        DEFUNCT/STALE absent on that read, and a raise/timeout/dead object
+        refuses naming the reason. Every refusal names its reason: UNKNOWN
+        refuses, visibly. `app_id` is the focused window class the paste
+        chord would use; the allow list matches it through identity.match —
+        exact lower-cased id then reverse-DNS short name — and force-allows
+        pasting whenever the focus object reports STATE_FOCUSED (default:
+        konsole)."""
         with self._lock:
             if self._error is not None:
                 return False, f"{REASON_DOWN} ({self._error})"
@@ -407,8 +396,7 @@ class FocusGate:
 
     async def _a11y_address(self) -> str:
         """The a11y bus address, from org.a11y.Bus GetAddress on the session
-        bus (atspi._ADDRESS_ARGV's call, over the connection we already own
-        — decision-18: one dbus-fast lane, no busctl on this path)."""
+        bus — one dbus-fast lane, no busctl on this path."""
         sess = await MessageBus(bus_type=BusType.SESSION).connect()
         try:
             reply = await asyncio.wait_for(
@@ -448,13 +436,12 @@ class FocusGate:
                                   "/org/freedesktop/DBus",
                                   "org.freedesktop.DBus", "AddMatch", "s",
                                   # Bare signal rule, no interface/member
-                                  # filter: measured on both stack guests
-                                  # (b13 triage 2026-12-08), a filtered rule
-                                  # passes Gecko(Firefox)'s signals but the
-                                  # Qt/GTK bridges' StateChanged signals
-                                  # never arrive for a connection that
-                                  # registered after the app did. _on_message
-                                  # filters in code.
+                                  # filter: a filtered rule passes Gecko
+                                  # (Firefox)'s signals, but the Qt/GTK
+                                  # bridges' StateChanged signals never
+                                  # arrive for a connection that registered
+                                  # after the app did. _on_message filters
+                                  # in code.
                                   ["type='signal'"]))
         bus.add_message_handler(self._on_message)
         reply = await bus.call(self._call(REGISTRY_SERVICE, REGISTRY_PATH,
@@ -480,10 +467,9 @@ class FocusGate:
 
     def _on_message(self, msg: Message) -> None:
         """Loop thread: StateChanged signals only, focused=true only. Two
-        emit shapes exist on the wire (measured 2026-12-08, bench
-        probe_focus.py): the Qt bridge sends (s state, i enabled, i count, v
-        (so) context, a{sv} props) and the atk bridge sends
-        (s category, s state, b enabled, v (so) context) — parse both.
+        emit shapes exist on the wire: the Qt bridge sends (s state,
+        i enabled, i count, v (so) context, a{sv} props) and the atk bridge
+        sends (s category, s state, b enabled, v (so) context) — parse both.
         The focused-true accept increments the silence watchdog's counter
         used by _maybe_report_silence."""
         if (msg.message_type != MessageType.SIGNAL
@@ -500,10 +486,10 @@ class FocusGate:
             return
         source = _context_source(context)
         if source is None:
-            # Measured 2026-12-08 (bench probe): the atk/Gecko bridge sends
-            # the context variant as (i)0 — no object reference — but the
-            # signal itself carries the object on its PATH field with the
-            # app as SENDER. That pair is the gate's fallback source.
+            # The atk/Gecko bridge sends the context variant as (i)0 — no
+            # object reference — but the signal itself carries the object on
+            # its PATH field with the app as SENDER. That pair is the gate's
+            # fallback source.
             if (isinstance(msg.sender, str) and msg.sender.startswith(":")
                     and isinstance(msg.path, str) and msg.path.startswith("/")):
                 source = (msg.sender, msg.path)

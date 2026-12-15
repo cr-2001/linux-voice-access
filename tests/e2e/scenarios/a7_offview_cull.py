@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""a7_offview_cull.py — VS-66: the production walk culls pool nodes whose
+"""a7_offview_cull.py —: the production walk culls pool nodes whose
 rect lies fully outside the walked window's frame box (card A7). "What the
 speaker cannot see is never interactable" — a below-the-fold link is gone
 from the pool until the user scrolls it in.
@@ -9,7 +9,7 @@ Canonical state (fixture order, stated explicitly — each call is a gate):
   2. fixture.firefox_page(long-article.html)   — one window, top of page,
      unscrolled (exactly a2's window-1 state, minus the second window)
   3. fixture.focus_window(<the page's title>)  — the daemon walks the
-     FOCUSED app with the KWin caption as active_title (VS-43)
+     FOCUSED app with the KWin caption as active_title
   3b. raw-tree content gate: the probe dump must carry EVERY named link
      the page HTML guarantees; the first production walk that visits less
      than WALKED_FLOOR triggers ONE accessibility re-activation
@@ -50,7 +50,7 @@ owner; it is NOT this scenario's floor source.)
      fold: verdict NONE with the deliver line carrying the executor's
      loud error, and the window title proves nothing navigated. (The
      scrolled-into-view FIRE of the same phrase is a2's scroll step.)
-  E. Scroll regression (2026-11-30, both stacks): End chord, dump-gated
+  E. Scroll regression (both stacks): End chord, dump-gated
      settle, re-list — BOTH below-the-fold names must now be IN the pool
      and above-fold ones out. Gecko reports the fixture's (and Wikipedia's)
      wrapper <section> with above-screen extents once scrolled; a box test
@@ -96,17 +96,13 @@ FOOTER_LINK_NAME = "Contact Page"
 CLICK_PHRASE = f"click {DEEP_LINK_NAME}"
 
 #: The ceilings/floors bracket the repo page's MEASURED committed-tree
-#: numbers, both stacks, guests of 2026-11-30: wayland walked 111 / pool 8
-#: / out_of_view 32; x11 walked 105 / pool 8 / out_of_view 33. (The old
-#: 904/26/444 triple came from bench/offview-2026-11-29.md, whose page was
-#: a richer uncommitted bench variant — that fixture provenance gap is
-#: reported to the owner; the 470-row recorded dumps in tests/fixtures/
-#: remain valid evidence for the unit-level cull tests.) A missing cull
+#: numbers, both stacks: wayland walked 111 / pool 8 / out_of_view 32;
+#: x11 walked 105 / pool 8 / out_of_view 33. A missing cull
 #: leaks ~90 rows into the pool, a swallowed pool reads 0, a vanished
 #: counter reads None — all trip these brackets.
 POOL_CEILING = 60
-#: clickables only since the 2026-11-30 fix (containers are never box-
-#: judged, so paragraphs/sections no longer inflate the count): the top
+#: clickables only (containers are never box-
+#: judged, so paragraphs/sections do not inflate the count): the top
 #: fixture walk culls exactly the below-the-fold links (measured 3, both
 #: stacks); the scrolled wiki leg culled 51 above-fold ones (mirror).
 OUT_OF_VIEW_FLOOR = 2
@@ -196,12 +192,9 @@ def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
     # -- raw tree evidence BEFORE any command (rect-carrying probe dump) ----------
     # Gate: the raw dump must carry EVERY named link the page HTML guarantees
     # — the page is small (nav 2 + rail + footer), so names are a complete
-    # content commit signal. (A row-COUNT gate was tried and removed: it was
-    # calibrated against the 470-row dump in bench/offview-2026-11-29.md,
-    # which was taken on a richer bench page that no longer exists — that
-    # page never lived in git. The repo page's committed tree measures ~50
-    # dump rows, walked ~105-111, out_of_view ~32-33, both stacks, measured
-    # live 2026-11-30.) Build-waiting proper happens on the PRODUCTION walk
+    # content commit signal. The repo page's committed tree measures ~50
+    # dump rows, walked ~105-111, out_of_view ~32-33, both stacks.
+    # Build-waiting proper happens on the PRODUCTION walk
     # below (one re-activation retry): only the walk's own numbers prove a
     # tree is materialized enough to measure the cull against.
     wanted_raw = {kit.norm(str(lk["text"]))
@@ -260,7 +253,7 @@ def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
         return finish(1)
     # Gecko builds its document subtree lazily after a11y activation, and
     # a young tree walks THIN but honestly (walked ~60, out_of_view ~3 on
-    # both stacks, measured 2026-11-30). ONE retry: re-activate
+    # both stacks). ONE retry: re-activate
     # accessibility exactly the way the daemon enables it (IsEnabled
     # false->true — proven live to make Gecko rebuild the tree), then
     # re-list. If the retry still walks thin, the tree is honestly thin
@@ -452,8 +445,8 @@ def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
           f"window {wid1} shows {title_now!r} after the refused click — it "
           f"must still carry {alpha_title!r}")
 
-    # -- E. scrolling makes the article clickable (2026-11-30 regression) ------
-    # Live both-stack measurement (Wikipedia, guests 2026-11-30): scrolled to
+    # -- E. scrolling makes the article clickable (regression) -----------------
+    # Measured on both stacks (Wikipedia): scrolled to
     # the bottom, Gecko reports the article's wrapper section with extents
     # ABOVE the screen (y scroll-shifted, height viewport-pinned, showing
     # flipped false) while every leaf inside it stays correct. A box test on
@@ -506,7 +499,7 @@ def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
                   f"after End the ABOVE-fold links must leave the pool: "
                   f"prune={header5.get('prune')!r}")
 
-    # -- E2. the REAL page: Wikipedia, live, same guest (owner ruling) ---------
+    # -- E2. the REAL page: Wikipedia, live, same guest ----------------------
     # The bug was found on en.wikipedia.org/wiki/Variable_shadowing and NO
     # local page reproduces its broken scrolled extents (measured: seven CSS
     # wrapper variants report honest rects), so the regression that matters

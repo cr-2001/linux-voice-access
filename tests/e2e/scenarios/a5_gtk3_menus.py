@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""a5_gtk3_menus.py — VS-62.5: GTK3 menu-bar Action matrix (card A5).
+"""GTK3 menu-bar Action matrix.
 
-Research-bench for VS-41 (GTK3 menu items expose no Action interface over
+Research-bench for (GTK3 menu items expose no Action interface over
 AT-SPI on Fedora): launches the menued GTK3 apps the guest has —
 transmission-gtk (guaranteed), file-roller and eog (dnf-installed if
 missing) — and, per app, records every DIRECT menu-bar item as one JSONL
 row: name, role, states, has_action (Action interface present at all),
 action_count, action_names. The matrix artifact is
 <art>/gtk3-menu-matrix.jsonl; result.json aggregates per-app
-named-vs-actioned counts for the VS-41 solution-space memo. No production
+named-vs-actioned counts for the solution-space memo. No production
 code changes; nothing is ever clicked, no menu is opened — the walk is
 read-only (in-guest helper s4_helpers/menu_matrix.py, pyatspi via the
 probe's backends, run with SYSTEM python3).
@@ -30,7 +30,7 @@ the PASS gate below needs >=2 apps anyway.
 
 PASS = matrix captured (>=1 menu-bar item row) for >=2 apps. Apps matched
 on the bus but exposing no menu bar (GNOME headerbar migration) are
-recorded with items=0 as VS-41 data; the a11y bus names the helper saw on
+recorded with items=0 as data; the a11y bus names the helper saw on
 a NO-MATCH go into the app record so the regex can be widened next run.
 """
 from __future__ import annotations
@@ -68,14 +68,14 @@ APPS = [
      "proc_re": "file-rolle[r]",
      "bus_re": r"(?i)file.?roller|file roller|archive manager"},
     # file-roller is GTK4/Adwaita on F43: a11y node present, walked=44,
-    # ZERO "menu bar" roles — hamburger popovers replaced the menu bar
-    # (live 2026-11-29). It stays listed as negative evidence but can't
+    # ZERO "menu bar" roles — hamburger popovers replaced the menu bar.
+    # It stays listed as negative evidence but can't
     # feed the >=2 gate. Nautilus/GNOME Files 4x is GTK4 for the same
     # reason — the classic GtkMenuBar lives in the non-GNOME stacks now.
     # mousepad (XFCE GTK3 editor) proved the second menu bar: 6 items,
-    # 6/6 actioned (vs transmission's 0/5 — the VS-41 contrast, live
-    # 2026-11-29). Candidates that did NOT work on F43 and are not to be
-    # re-added: thunar (no such package in the Fedora repos) and gthumb
+    # 6/6 actioned (vs transmission's 0/5). Candidates that did NOT
+    # work on F43 and are not to be re-added: thunar (no such package
+    # in the Fedora repos) and gthumb
     # (rpm installs fine yet shows NO window within 60 s under
     # kwin_wayland + software GL — a11y probe never reached).
     {"label": "mousepad", "package": "mousepad",
@@ -87,7 +87,7 @@ APPS = [
      "wm_re": r"(?i)image viewer|eog", "proc_re": "eo[g]",
      "bus_re": r"(?i)eog|image viewer|eye of gnome",
      # eog with NO file opens nothing useful under GNOME 4x — the F43 run
-     # timed out the readiness gate (live 2026-11-29). A named file fixes
+     # timed out the readiness gate. A named file fixes
      # both: a real window, and the title carries "eog" either way.
      "args": ["/home/tester/eog-sample.pbm"]},
 ]
@@ -128,7 +128,7 @@ def _matrix_rows(ctx, app: dict) -> tuple[list[dict], str]:
 
 
 def _aggregate(rows: list[dict]) -> dict:
-    """Per-app named-vs-actioned counts — the VS-41 memo numbers."""
+    """Per-app named-vs-actioned counts — the memo numbers."""
     roles = Counter(r.get("role", "") for r in rows)
     vocab = Counter(a for r in rows for a in r.get("action_names", []))
     return {
@@ -255,7 +255,7 @@ def run(ctx) -> int:
                 rec["skipped"] = "a11y backend unusable"
             else:
                 # matched on the bus, walked clean, zero items: headerbar
-                # app with no menu bar — VS-41 data, not a failure
+                # app with no menu bar — expected data, not a failure
                 rec.update(_aggregate([]))
 
             ev = kit.kill_and_wait(ctx.g, app["proc_re"], app["wm_re"])

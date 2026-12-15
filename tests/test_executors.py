@@ -1,11 +1,11 @@
 #!/usr/bin/env python
 """tests/test_executors.py — keys/kde/launch/move_window/geometry executors
-and the atspi click policy (VS-25.1 Return-to-open), headless proof.
+and the atspi click policy (Return-to-open), headless proof.
 
 Executors are the tail of the router pipeline (DESIGN.md pipeline 7). The
 runner/finder seams let this test prove exact argv, per-app target overrides,
 the kde fallback order and the failure messages without an X session, without
-execing anything, and without any binary present. The geometry lane (VS-16)
+execing anything, and without any binary present. The geometry lane
 is pinned against a fixed 1920x1080 fixture screen read through the same
 seam, so its rect arithmetic is deterministic.
 """
@@ -79,7 +79,7 @@ class FakeFinder:
 
 
 class FakeKeyboard:
-    """VirtualKeyboard stand-in (VS-14): records every chord handed to
+    """VirtualKeyboard stand-in: records every chord handed to
     send(); the uinput keys path must touch nothing else."""
 
     def __init__(self):
@@ -95,7 +95,7 @@ ALL = ("xdotool", "kdotool", "qdbus-qt6", "qdbus6", "qdbus", "systemd-run",
 
 # --- 1. keys argv ------------------------------------------------------------
 
-def t_keys():
+def test_keys():
     r = FakeRunner()
     out = ex.run(Cmd("keys", "Shift+Prior"), None, runner=r, finder=FakeFinder(ALL))
     check("clean keys run returns None", out is None)
@@ -108,7 +108,7 @@ def t_keys():
 
 # --- 2. launch argv (shlex split, never a shell) ------------------------------
 
-def t_launch():
+def test_launch():
     r = FakeRunner()
     f = FakeFinder(())
     ex.run(Cmd("launch", "open my app"), None, runner=r, finder=f)
@@ -127,7 +127,7 @@ def t_launch():
 
 # --- 3. per-app target overrides ----------------------------------------------
 
-def t_overrides():
+def test_overrides():
     def argv_of(cmd, app, action="keys"):
         r = FakeRunner()
         ex.run(cmd, app, runner=r, finder=FakeFinder(ALL))
@@ -152,7 +152,7 @@ def t_overrides():
 
 # --- 4. kde tool chain and target contract --------------------------------------
 
-def t_kde_fallback():
+def test_kde_fallback():
     def kde_argv(present, target="kwin/Overview"):
         r = FakeRunner()
         ex.run(Cmd("kde", target), None, runner=r, finder=FakeFinder(present))
@@ -187,15 +187,15 @@ def t_kde_fallback():
               "component/name contract",
               msg is not None and "<component>/<shortcut name>" in msg)
 
-    # VS-16 shortcut rows, pinned by name: the snap family, maximize,
+    # shortcut rows, pinned by name: the snap family, maximize,
     # restore and minimize all ride the one invokeShortcut argv shape —
     # component kwin plus the internal name the guests' [kwin] section
-    # carries (verified 2026-12-10, both stacks). A window action with
+    # carries (both stacks). A window action with
     # nothing active is KWin's business: kglobalacceld answers every
     # invokeShortcut with exit 0 (unknown names included), so the lane
     # has no window state to check — the loud no-window failure lives in
     # the geometry lane (t_geometry) where the executor itself resolves
-    # the active window. The VS-76 screen moves are the one exception:
+    # the active window. The screen moves are the one exception:
     # they act on the active window and would be silent drops, so the
     # executor gates them (t_kde_screen_moves).
     for name in ("Window Quick Tile Left", "Window Quick Tile Top Right",
@@ -205,13 +205,13 @@ def t_kde_fallback():
               == ["qdbus-qt6", *kga, name])
 
 
-# --- 4b. kde screen moves gate on an active window (VS-76) --------------------
+# --- 4b. kde screen moves gate on an active window --------------------
 
-def t_kde_screen_moves():
+def test_kde_screen_moves():
     kga = ["org.kde.kglobalaccel", "/component/kwin",
            "org.kde.kglobalaccel.Component.invokeShortcut"]
     # The two pinned rows (AC#2): component kwin, the internal names the
-    # guests' [kwin] section carries (verified 2026-12-13, both stacks).
+    # guests' [kwin] section carries (both stacks).
     for shortcut in ("Window to Next Screen", "Window to Previous Screen"):
         r = FakeRunner()
         ex.run(Cmd("kde", f"kwin/{shortcut}"), None, runner=r,
@@ -231,7 +231,7 @@ def t_kde_screen_moves():
               "getactivewindow, nothing execed",
               msg is not None and "no active window" in msg
               and "getactivewindow" in msg and r.calls == [])
-    # No wired seam: the live kdotool read is the gate (the VS-31 pattern
+    # No wired seam: the live kdotool read is the gate (the pattern
     # move_window/geometry use); an empty answer refuses after that one read.
     r = FakeRunner()
     msg = raises_msg(RuntimeError, ex.run,
@@ -262,7 +262,7 @@ def _raises(exc: type, cmd, present) -> bool:
 
 # --- 5. failure honesty ----------------------------------------------------------
 
-def t_failures():
+def test_failures():
     r = FakeRunner(returncode=3)
     msg = raises_msg(RuntimeError, ex.run, Cmd("keys", "Shift+Prior"), None,
                      runner=r, finder=FakeFinder(ALL))
@@ -299,7 +299,7 @@ def t_failures():
 
 # --- 6. unknown action -------------------------------------------------------------
 
-def t_unknown_action():
+def test_unknown_action():
     msg = raises_msg(ValueError, ex.run, Cmd("teleport", "now"), None,
                      runner=FakeRunner(), finder=FakeFinder(ALL))
     check("run(unknown action) -> ValueError", msg is not None)
@@ -309,7 +309,7 @@ def t_unknown_action():
 
 # --- 7. available() with a fake finder -----------------------------------------------
 
-def t_available():
+def test_available():
     check("keys ok with xdotool present",
           ex.available("keys", finder=FakeFinder(("xdotool",))) == (True, ""))
     ok, why = ex.available("keys", finder=FakeFinder(()))
@@ -334,7 +334,7 @@ def _queries_after(fn, *args, present=ALL):
 
 # --- 8. import purity -----------------------------------------------------------------
 
-def t_import_purity():
+def test_import_purity():
     saved = os.environ.pop("DISPLAY", None)
     try:
         importlib.reload(ex)  # cold re-import: no X import, no binary probe
@@ -347,9 +347,9 @@ def t_import_purity():
     check("module re-imports with no DISPLAY (no X, no binary probes)" + why, ok)
 
 
-# --- 9. key delivery backends (VS-14) ------------------------------------------------
+# --- 9. key delivery backends ------------------------------------------------
 
-def t_backends():
+def test_backends():
     kb, r, f = FakeKeyboard(), FakeRunner(), FakeFinder(ALL)
     ex.run(Cmd("keys", "Prior"), None, runner=r, finder=f,
            backend="uinput", keyboard=kb)
@@ -408,9 +408,9 @@ def t_backends():
           not ok and "install-uinput-rule.sh" in why)
 
 
-# --- 10. move_window (VS-31) -----------------------------------------------------
+# --- 10. move_window -----------------------------------------------------
 
-def t_move_window():
+def test_move_window():
     WID = "{1b2a3c4d-0000-0000-0000-000000000003}"
     asked: list[str] = []
 
@@ -511,7 +511,7 @@ def t_move_window():
           _queries_after(ex.available, "move_window") == ["kdotool"])
 
 
-# --- 11. the atspi selection click and its gated Return (VS-25.1) --------------
+# --- 11. the atspi selection click and its gated Return --------------
 
 class PolicyHub:
     """The hub surface the open lane uses: activate answers with the
@@ -587,8 +587,8 @@ def open_lane(count=1, focus_ok=True, keyboard=True, fire="Selection",
     return exc, err.getvalue(), trace, hub, kb
 
 
-def t_atspi_open_policy():
-    """VS-25.1 (owner ruling: the Return lane "will not fire unless you're
+def test_atspi_open_policy():
+    """(the Return lane "will not fire unless you're
     certain that only one item is selected"): a selection click on a LIST
     ROW presses Return only on count == 1 + a focusable row + a wired
     keyboard; every other case skips with its reason on the line and in
@@ -668,11 +668,11 @@ def t_atspi_open_policy():
           and tr["verdict"] == "REFUSED")
 
 
-def t_tab_qualified_flag():
-    # VS-46 (owner ruling 2026-12-08): the skip flag rides the PHRASE —
+def test_tab_qualified_flag():
+    #: the skip flag rides the PHRASE —
     # the tab role word in the spoken argument sets it, a bare name does
     # not; the hub then decides the exemption on flag + page-tab role.
-    # VS-68 (decision-23) changes what a BARE name does with a blocklisted
+    # changes what a BARE name does with a blocklisted
     # tab: it no longer reaches the hub at all — it arms the confirmation
     # lane, and with the flag off the hub is asked with the NAME guard
     # bypassed (the tier decision already happened here).
@@ -699,28 +699,28 @@ def t_tab_qualified_flag():
           run("edge", confirm_on=False) == ([False], [True]))
 
 
-# --- 13. geometry (VS-16): thirds/center arithmetic, exact argv ----------------
+# --- 13. geometry: thirds/center arithmetic, exact argv ----------------
 
 # The one enabled output of the fixture: 1920x1080 at the origin, in
 # kscreen-doctor -o's block format (tab-indented fields, "Geometry:"
-# carrying the origin pair — the real guest output shape, 2026-12-10).
+# carrying the origin pair — the real guest output shape).
 SCREEN_ONE = (b"Output: 1 HDMI-1\n\tenabled\n\tconnected\n"
               b"\tGeometry: 0,0 1920x1080\n\tScale: 1\n")
 # The fixture window: 800x468 (kdotool getwindowgeometry's real shape).
 WINDOW_SIZE = (b"Window {1b2a3c4d-0000-0000-0000-000000000003}\n"
                b"  Position: 240,143\n  Geometry: 800x468\n")
 # The host's fractional-scaling read, VERBATIM from the failing daemon
-# stderr (debug-captures/run-20261211T001414.log, 2026-12-11): at a
+# stderr (debug-captures/run-20261211T001414.log): at a
 # fractional Wayland scale kdotool prints decimal sizes and positions, so
 # the size line is "1846.4x1676" and the position "842.8192954738197,0".
 # kdotool can also answer float noise — "600x380.0000000000001" — which
-# the VS-8 fractional pilot read back off the wayland guest on 2026-12-09.
+# the fractional pilot read back off the wayland guest.
 WINDOW_FRACTIONAL = (b"Window {ec89107a-8093-40ce-a399-d379566ca31d}\n"
                      b"  Position: 842.8192954738197,0\n"
                      b"  Geometry: 1846.4x1676\n")
 # The same condition on the screen read: a 3840x2160 output at a scale of
 # 1.25 reports the LOGICAL rect, and kscreen-doctor keeps that integral
-# (guest-proven 2026-12-09, VS-8: 1280x800 at 1.25 -> "Geometry: 0,0
+# (guest: 1280x800 at 1.25 -> "Geometry: 0,0
 # 1024x640" + "Scale: 1.25"). The window above fits this rect the way the
 # host's window fit its own screen.
 SCREEN_SCALE125 = (b"Output: 1 DP-1\n\tenabled\n\tconnected\n"
@@ -746,7 +746,7 @@ def geom_runner(screen=SCREEN_ONE, window=WINDOW_SIZE, active=b"{id-live}\n",
     read-back testable: the reads answer what the writes asked for, except
     the first `drop_move_times` moves and `drop_size_times` resizes, which
     are recorded and ignored — the KWin race the executor now verifies
-    against (guest probe 2026-12-11: a windowmove issued in the same burst
+    against (a windowmove issued in the same burst
     as a windowsize is sometimes dropped with exit 0). `nudge` shifts every
     applied axis by that many px, the way a compositor's own rounding puts
     the read a px or two off the request. `blank_read_times` answers that
@@ -805,7 +805,7 @@ def geom_runner(screen=SCREEN_ONE, window=WINDOW_SIZE, active=b"{id-live}\n",
     return r, seen
 
 
-def t_geometry():
+def test_geometry():
     WID = "{1b2a3c4d-0000-0000-0000-000000000003}"
     focus = lambda: WID
     # Exact rects on the 1920x1080 fixture, window 800x468: bands are
@@ -831,8 +831,7 @@ def t_geometry():
               _writes(seen) == want)
     # The whole chain once: read the frame, read the screen, MOVE, RESIZE,
     # then the read-back that proves it landed. The move comes first
-    # because that is the order KWin does not drop (guest probe 2026-12-11,
-    # executors._GEOMETRY_TOLERANCE_PX), and the read-back is what turns a
+    # because that is the order KWin does not drop    # executors._GEOMETRY_TOLERANCE_PX), and the read-back is what turns a
     # silently dropped op into a raise.
     r, seen = geom_runner()
     ex.run(Cmd("geometry", "left-third"), None, runner=r,
@@ -868,7 +867,7 @@ def t_geometry():
                             ["kdotool", "windowsize", WID, "640", "1080"]])
 
     # No focus injected: the id comes from kdotool itself, first (the
-    # VS-31 rule — kdotool actions only match kdotool's own ids).
+    # rule — kdotool actions only match kdotool's own ids).
     r, seen = geom_runner()
     ex.run(Cmd("geometry", "left-third"), None, runner=r,
            finder=FakeFinder(ALL))
@@ -878,7 +877,7 @@ def t_geometry():
 
     # Loud no-window failure, both answers (the focus seam and the live
     # read — a dead kdotool getactivewindow lands as the empty stdout the
-    # default answers here, exactly the VS-31 no-window shape).
+    # default answers here, exactly the no-window shape).
     r = FakeRunner()
     msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"), None,
                      runner=r, finder=FakeFinder(ALL), focus=lambda: None)
@@ -911,7 +910,7 @@ def t_geometry():
           "read (center needs the size)",
           msg is not None and "getwindowgeometry" in msg and len(seen) == 1)
 
-    # Fractional scaling (host, live 2026-12-11): at a scale != 1 kdotool
+    # Fractional scaling: at a scale != 1 kdotool
     # answers decimal sizes, and the integer-only parse rejected the line
     # — every verb died with 'no "Geometry: WxH" line'. The size is parsed
     # as a float and rounded (round(), so the same output always yields the
@@ -952,7 +951,7 @@ def t_geometry():
           "height rounds up", _writes(seen) == [["kdotool", "windowmove",
                                                  FWID, "613", "25"]])
 
-    # The float-noise shape the guest answered in the VS-8 pilot.
+    # The float-noise shape the guest answered in the pilot.
     r, seen = geom_runner(
         window=b"Window {x}\n  Position: 329.6,168.4\n"
                b"  Geometry: 600x380.0000000000001\n")
@@ -997,8 +996,8 @@ def t_geometry():
           _writes(seen) == [["kdotool", "windowmove", FWID, "-1921", "-108"],
                             ["kdotool", "windowsize", FWID, "615", "1677"]])
 
-    # kscreen-doctor colorizes EVEN when piped (guest-proven 2026-12-10,
-    # both stacks): the SGR codes must be stripped before the parse.
+    # kscreen-doctor colorizes EVEN when piped (both stacks): the SGR
+    # codes must be stripped before the parse.
     colored = (b"\x1b[01;32mOutput:\x1b[0;0m 1 Virtual-1\n\t"
                b"\x1b[01;32menabled\x1b[0;0m\n\t"
                b"\x1b[01;32mGeometry:\x1b[0;0m 0,0 1920x1080\n")
@@ -1072,7 +1071,7 @@ def t_geometry():
 
     # The read-back is the point of the chain, not a nicety: KWin drops a
     # windowmove that lands in the same burst as a windowsize with exit 0
-    # (3 of 12 pairs on the guest, 2026-12-11). A dropped move is retried
+    # (3 of 12 pairs on the guest). A dropped move is retried
     # once and the verb still lands; the settle sleeps are zeroed here so
     # the polling shows up as argv, not as wall time.
     settle_s, tries = ex._GEOMETRY_SETTLE_S, ex._GEOMETRY_SETTLE_TRIES
@@ -1104,7 +1103,7 @@ def t_geometry():
         check("center retries with a move only, never a resize",
               _writes(seen) == [["kdotool", "windowmove", WID, "560", "306"],
                                 ["kdotool", "windowmove", WID, "560", "306"]])
-        # kdotool can answer a read-back with NOTHING (guest, 2026-12-11:
+        # kdotool can answer a read-back with NOTHING (guest:
         # the verb died on an empty stdout after the placement had already
         # landed). One blank read is polled through, never taken as a
         # verdict — and a settle window of nothing but blanks gives up with
@@ -1167,9 +1166,9 @@ def t_geometry():
           == ["kdotool", "kscreen-doctor"])
 
 
-# --- 14. the kwin_wayland-only stack gate (`restore`, VS-16) --------------------
+# --- 14. the kwin_wayland-only stack gate (`restore`, --------------------
 
-def t_wayland_only_gate():
+def test_wayland_only_gate():
     def kde_argv(target):
         r = FakeRunner()
         ex.run(Cmd("kde", target), None, runner=r, finder=FakeFinder(ALL))
@@ -1209,8 +1208,8 @@ def t_wayland_only_gate():
           and kde_argv("kwin/Window Restore") == [want])
 
 
-def t_no_window_match():
-    """VS-85 (owner ruling 2026-12-13): when the walk cannot tell which
+def test_no_window_match():
+    """: when the walk cannot tell which
     window of a multi-window app is the speaker's, it walks NOTHING and the
     callers say so — an honest refusal, never a wrong pool and never the
     generic 'nothing matches that name' sentence."""
@@ -1287,11 +1286,11 @@ def t_no_window_match():
           in str(exc) and trace.get("detail") != "no window match")
 
 
-for test in (t_keys, t_launch, t_overrides, t_kde_fallback,
-             t_kde_screen_moves, t_failures,
-             t_unknown_action, t_available, t_import_purity, t_backends,
-             t_move_window, t_atspi_open_policy, t_tab_qualified_flag,
-             t_geometry, t_wayland_only_gate, t_no_window_match):
+for test in (test_keys, test_launch, test_overrides, test_kde_fallback,
+             test_kde_screen_moves, test_failures,
+             test_unknown_action, test_available, test_import_purity, test_backends,
+             test_move_window, test_atspi_open_policy, test_tab_qualified_flag,
+             test_geometry, test_wayland_only_gate, test_no_window_match):
     print(f"--- {test.__name__}")
     test()
 

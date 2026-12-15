@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal QMP client for the VS-51 test VM (stdlib only).
+"""Minimal QMP client for the test VM (stdlib only).
 
 Usage: qmp.py <socket> <subcommand> [args]
   status | powerdown | reset

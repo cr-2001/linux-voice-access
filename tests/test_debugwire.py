@@ -1,26 +1,7 @@
 #!/usr/bin/env python3
-"""test_debugwire.py — HS-76.8 integration: daemon wiring of the debug
-capture. The unit suites (test_debuglog.py writer, test_missed_speech_audit.py
-reader) own the file format; THIS suite owns the seams:
+"""Daemon wiring of the debug capture: the seams around the event writer.
 
-  1. debug off = byte-identical daemon: no directory, no events, pastes as
-     before (the privacy floor — proves every call site is a real no-op)
-  2. live session with debug on: tee audio + event flow through the fakes
-  3. missed-audio end-to-end: audio in the session WAV with NO vad event
-     (test-double VAD never reports bounds) -> the analyzer classifies the
-     loud window as CANDIDATE — the owner's corpus, proven in one process
-  4. real StreamVad end-to-end (skips without sherpa/model/corpus): VAD
-     transition events, seg-gN.wav byte-identical to its sample-offset
-     slice of the continuous file, analyzer covers every spoken utterance
-  5. make_deliver event routing (paste / command / failed command), with
-     the worker's sid/g context merged in
-  6. worker_died: a paste raising outside the caught classes lands in the
-     event log while the drain still completes
-  7. [debug] config parsing + --debug flag wiring
-
-Style copied from test_live.py (plain script, check() accumulating FAILS).
-No X, no mic, no network: everything is fakes, tmp dirs and patched
-module attributes.
+Run: python tests/test_debugwire.py (fakes and tmp dirs; no X, mic, network).
 """
 import array
 import json
@@ -98,7 +79,7 @@ def ev_names(events: list[dict]) -> list[str]:
 
 # --------------------------------------------------- 1. off = zero change
 
-def t_off_is_no_change():
+def test_off_is_no_change():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         sess, p = make_session(tmp, [burst(0.4, 300), silence(0.35)], ["one"],
@@ -112,14 +93,14 @@ def t_off_is_no_change():
         sess2, p2 = make_session(tmp, [burst(0.4, 300), silence(0.35)], ["x"],
                                  dbg_enabled=False)
         sess2.press()
-        sess2.teardown()  # kill-switch path with debug off: also silent
+        sess2.teardown()
         check("off: teardown creates nothing either",
               not (tmp / "captures").exists())
 
 
 # ------------------------------------------- 2. live session with debug on
 
-def t_debug_live_flow():
+def test_debug_live_flow():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         frames = [burst(0.4, 300), silence(0.35), burst(0.4, 500), silence(0.35)]
@@ -170,9 +151,7 @@ def t_debug_live_flow():
 
 # -------------------------------------- 3. missed audio -> CANDIDATE (fake)
 
-def t_dead_input_event():
-    # VS-53: a session whose source delivered only digital silence lands
-    # ONE dead_input event in events.jsonl, contract fields and all.
+def test_dead_input_event():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         orig = daemon.default_source_name
@@ -197,10 +176,10 @@ def t_dead_input_event():
             daemon.default_source_name = orig
 
 
-def t_missed_audio_candidate():
-    """The owner's loop in one process: a test-double VAD emits segments
-    without bounds (its stand-in "never noticed" the second burst), yet the
-    continuous tee + analyzer still surface the loud window as CANDIDATE."""
+def test_missed_audio_candidate():
+    """A test-double VAD emits segments without bounds, so the second burst
+    goes unnoticed; the continuous tee plus the analyzer still surface the
+    loud window as CANDIDATE."""
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         # frame-grid lengths (160 ms) and 2.08 s of leading silence: the
@@ -209,7 +188,7 @@ def t_missed_audio_candidate():
         frames = [silence(2.08), burst(0.32, 300), silence(0.32),
                   burst(0.32, 700), silence(0.32)]
         sess, p = make_session(tmp, frames, ["one"], dbg_enabled=True)
-        sess.press()  # StubEngine texts=["one", ...] -> second segment pastes
+        sess.press()
         wait_until(lambda: bool(p["pastes"]))
         sess.release()
         d = session_dirs(tmp)[0]
@@ -247,7 +226,7 @@ def real_stack():
         return h.readframes(h.getnframes())
 
 
-def t_real_vad_positions():
+def test_real_vad_positions():
     u1 = real_stack()
     if u1 is None:
         return
@@ -288,12 +267,11 @@ def t_real_vad_positions():
         if len(emits) != 1:
             return
         on, off, em = onsets[0], offsets[0], emits[0]
-        # HS-76.7: with the preroll ring live (default preroll_s=1.0) the emit
-        # window starts up to a second BEFORE the detected onset by design —
-        # the head back-fill is the feature. The window must still BRACKET the
-        # transitions; the tail pad stays tight (0.16 s), the head tolerance is
-        # the shipped preroll default + the pad (test_debugwire runs the real
-        # StreamVad defaults; see tests/test_preroll.py for preroll=0 equality).
+        # The preroll ring (default preroll_s=1.0) starts the emit window
+        # up to a second before the detected onset by design. The window
+        # must still bracket the transitions: tail pad 0.16 s, head
+        # tolerance preroll + pad. See tests/test_preroll.py for
+        # preroll=0 equality.
         check("real: padded emit window brackets the raw transitions",
               em["start_sample"] <= on["sample"] <= off["sample"]
               <= em["end_sample"]
@@ -316,9 +294,9 @@ def t_real_vad_positions():
         _, rep = analyze(d)
         check("real: analyzer covers the spoken utterance",
               rep.totals.covered >= 1)
-        # speech bounds (not the preroll-padded emit window): audio the
-        # VAD bracketed must never surface as a candidate; the detector's
-        # own intra-segment re-opening is interval coverage (classify)
+        # Speech bounds, not the preroll-padded emit window, define covered
+        # audio: what the VAD bracketed never surfaces as a candidate;
+        # intra-segment re-opening is interval coverage in classify.
         cand = [r for r in rep.rows if r.classification == "CANDIDATE"
                 and r.start_sample < off["sample"]
                 and r.end_sample > on["sample"]]
@@ -329,7 +307,7 @@ def t_real_vad_positions():
 
 # ------------------------------------------------- 5. deliver event routing
 
-def t_deliver_events():
+def test_deliver_events():
     import io
     import contextlib
     with tempfile.TemporaryDirectory() as td:
@@ -400,18 +378,18 @@ def t_deliver_events():
 
 # ------------------------------------------------------- 6. worker_died
 
-def t_worker_died_event():
+def test_worker_died_event():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
 
         def raiser(text: str) -> None:
-            raise ValueError("executor exploded")  # NOT paste-failure class
+            raise ValueError("executor exploded")  # not a paste-failure class
 
         sess, p = make_session(tmp, [burst(0.4, 300), silence(0.35)], ["one"],
                                paste=raiser, dbg_enabled=True)
         sess.press()
-        # the worker thread dies on the ValueError; drain must still finish
-        # (finally), release must not hang past DRAIN_TIMEOUT_S.
+        # The worker thread dies on the ValueError; the drain must still
+        # finish and release must not hang past DRAIN_TIMEOUT_S.
         sess.release()
         check("died: release completed despite worker death", True)
         check("died: the uncaught class produced no count-only stderr line "
@@ -431,7 +409,7 @@ def t_worker_died_event():
 
 # -------------------------------------------------------- 7. config wiring
 
-def t_debug_config():
+def test_debug_config():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         good = tmp / "a.toml"
@@ -451,8 +429,6 @@ def t_debug_config():
         empty = tmp / "empty.toml"
         empty.write_text("", encoding="utf-8")
         check("cfg: empty config = off", debug_config(empty) == (False, 300))
-        # VS-103 single search-order semantics: an explicit-but-missing
-        # file raises instead of silently falling back (test_config_single_source.py).
         try:
             debug_config(tmp / "nope.toml")
             check("cfg: missing explicit file raises FileNotFoundError", False)
@@ -467,10 +443,10 @@ def t_debug_config():
               r.returncode == 0 and "--debug" in r.stdout)
 
 
-for fn in [t_off_is_no_change, t_debug_live_flow, t_dead_input_event,
-           t_missed_audio_candidate,
-           t_real_vad_positions, t_deliver_events, t_worker_died_event,
-           t_debug_config]:
+for fn in [test_off_is_no_change, test_debug_live_flow, test_dead_input_event,
+           test_missed_audio_candidate,
+           test_real_vad_positions, test_deliver_events, test_worker_died_event,
+           test_debug_config]:
     print(f"--- {fn.__name__}")
     fn()
 

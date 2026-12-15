@@ -44,7 +44,7 @@ class Vosk(Engine):
         Vosk compiles the grammar into its own FST inside the recognizer, and
         every construction logs `Ignoring word missing in vocabulary: 'x'` to
         stderr for each map word the model has never seen (proper nouns, app
-        names — tests/bench/check_map_vocab.py lists them for a given map). Building
+        names). Building
         a fresh recognizer per decode therefore printed a warning per decoded
         segment. The grammar is compiled once per distinct grammar string
         instead; a reloaded command map yields a different string, so a decode

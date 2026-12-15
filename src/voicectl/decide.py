@@ -19,7 +19,7 @@ from .grammar import Command, CommandMap, normalize
 
 # The map entry that launches a Konsole window. Every other command — the
 # overview toggle above all, and navigation — fires normally while the
-# overview is open (ruling 2026-11-25).
+# overview is open.
 CONSOLE_LAUNCH = ("launch", "konsole")
 
 
@@ -28,7 +28,7 @@ def opens_new_console(cmd: Command) -> bool:
 
 
 def click_verb(cmap: CommandMap) -> Command | None:
-    """The map's `click` entry (VS-58): the route a spoken number takes when
+    """The map's `click` entry: the route a spoken number takes when
     it answers a disambiguation dialogue, so a number answered by voice runs
     the reviewed row — same action, target, tier ladder — never a hand-built
     command. None when the map has no click verb, which is also the case
@@ -39,7 +39,7 @@ def click_verb(cmap: CommandMap) -> Command | None:
 
 
 def is_transcription_class(speech: float, long_after: float) -> bool:
-    """The transcription-class rule, in one place (VS-102): a span of at
+    """The transcription-class rule, in one place: a span of at
     least long_after seconds of speech is transcription-class — never a
     command candidate. Every consumer compares through this function:
     the dynamic end-silence hold (vad._pop_dynamic), the segment router
@@ -138,7 +138,7 @@ def utterance_route(
     5. Argument capture: an `args = true` entry is a verb, so "click save
        as" is a command whose argument is "save as" — only after the exact
        match missed (that ordering keeps a static phrase on top).
-    6. The disambiguation dialogue (VS-58): while its chips are up, a
+    6. The disambiguation dialogue: while its chips are up, a
        whole-transcript number word answers it through the map's own click
        row; any other utterance takes the chips down first and routes as if
        no dialogue existed.

@@ -8,7 +8,7 @@ RUNS INSIDE THE GUEST, launched by run_scenario.py's ctx.inject() as:
 The repo sync (lib/guest.py) guarantees ~/voicectl/src and the venv exist;
 this file locates the repo from __file__, never from cwd.
 
-It mirrors daemon.run() (daemon.py:1885-2075) MINUS audio/engines/tray/VAD/
+It mirrors daemon.run() (daemon.py) MINUS audio/engines/tray/VAD/
 gate/lockgate, in the same construction order, because the order is the
 behavior:
   1. src/ on sys.path; load_profile (honors $VOICECTL_CONFIG)
@@ -21,10 +21,10 @@ behavior:
      deliver events have no contract slot in orphan-events.jsonl, so without
      a session every route line would be dropped as a "stale call".
   7. daemon.make_deliver(..., lock_gate=None) — no-arg guard scenarios;
-     B11 tests the guard with the real daemon instead. The VS-7 paste gate
+     B11 tests the guard with the real daemon instead. The paste gate
      is NOT skipped: [exec].paste_gate=on grows the same FocusGate the
-     daemon wires, so the e2e gate scenario measures production verdicts at
-     this seam (config-gated; with the VS-82 default off nothing changes).
+     daemon wires, so the e2e gate scenario measures production verdicts
+     at this seam (config-gated; the default is off).
 Then one phrase per line (# comments skipped, empty line = extra 2.5 s
 pause): deliver(p), print "PHRASE <i> delivered", pause 2.5 s. deliver()
 returns None — every result is observed via events.jsonl + probes.
@@ -72,7 +72,7 @@ def main() -> int:
     # The AT-SPI helper child runs `sys.executable -m voicectl.atspi_host`:
     # it does NOT inherit the parent's sys.path, and the guest venv has
     # no editable voicectl install — without src on PYTHONPATH the helper
-    # dies "No module named voicectl.atspi_host" (b8 round 3, 2026-11-29).
+    # dies "No module named voicectl.atspi_host".
     os.environ["PYTHONPATH"] = os.pathsep.join(
         [str(REPO / "src")] + ([os.environ["PYTHONPATH"]]
                                if os.environ.get("PYTHONPATH") else []))
@@ -108,15 +108,15 @@ def main() -> int:
     clipboard, clip_note = text.clipboard_tool(session_type, wl_version)
     log(f"clipboard: {clipboard}" + (f" — {clip_note}" if clip_note else ""))
 
-    # 3b. VS-16 stack gate, daemon parity (daemon.py): map rows whose KDE
+    # 3b. stack gate, daemon parity (daemon.py): map rows whose KDE
     # action is kwin_wayland-only must raise the named refusal on X11
     # instead of firing a shortcut KWin does not know (invokeShortcut on
     # an unknown name is a silent exit-0 no-op) — the injector must
     # measure what the real daemon would do on this stack.
     executors.set_wayland_only_allowed(
         (session_type or "").strip().lower() == "wayland")
-    # 3c. VS-8 hint-lane stack gate, daemon parity (daemon.py): the hint
-    # overlay is Wayland-only (decision-21), so on X11 the injector must
+    # 3c. hint-lane stack gate, daemon parity (daemon.py): the hint
+    # overlay is Wayland-only, so on X11 the injector must
     # measure the same loud refusal the production daemon raises for
     # show_numbers/show_names — and hide_numbers the same silent no-op.
     executors.set_overlay_allowed(
@@ -134,9 +134,9 @@ def main() -> int:
             if not args.dry_run:
                 return 1  # a live run with no keys lane is a fake result
 
-    # 6b. AT-SPI hub, mirroring daemon.py startup (set_hub before any
-    # deliver can hit an atspi action — without it 'focus' raises
-    # "no hub wired", the exact b8 round-1 failure 2026-11-29).
+    # 6b. AT-SPI hub, mirroring daemon.py startup: set_hub must run before
+    # any deliver can hit an atspi action — without it 'focus' raises
+    # "no hub wired".
     atspi_hub = atspi.AtspiHub(config_path=config_path,
                                title_refresher=kwinscript.refresh_title)
     executors.set_hub(atspi_hub)
@@ -149,7 +149,7 @@ def main() -> int:
     # 7. (before 5/6 so --dry-run shares this exact code) the deliver seam
     restore_ms = daemon.exec_restore_ms(config_path)
     paste_keys, paste_keys_by_class = daemon.exec_paste_keys(config_path)
-    # VS-7 paste gate: same config table the daemon reads. With on the
+    # Paste gate: same config table the daemon reads. With on the
     # injector grows the SAME FocusGate the daemon wires, so the e2e
     # scenario measures the production refuse/paste decision at the same
     # deliver() seam (the a11y bus is up: ensure_enabled ran above).
@@ -164,7 +164,7 @@ def main() -> int:
                if gate_err else " (focused-editable verdict required)")
             + (f" (paste_gate_allow: {', '.join(sorted(allow_apps))})"
                if allow_apps else " (paste_gate_allow: [])"))
-    # VS-68 confirmation lane: the SAME ConfirmGate the daemon wires, from the
+    # Confirmation lane: the SAME ConfirmGate the daemon wires, from the
     # same [exec] table, drawing through the same overlay helper accessor. The
     # arm lives in this process, so a phrase file can spend its armed window on
     # the next line (an empty line is the pause).
@@ -201,7 +201,7 @@ def main() -> int:
             "(overlay helper, yes / shown phrase / no)")
     else:
         log("confirm: OFF — tier-2 destructive actions fire on first contact")
-    # VS-4.4: the router-mode holder lives at this seam too — the reserved
+    # The router-mode holder lives at this seam too — the reserved
     # switch phrases work here exactly like in daemon.run(), so a scenario
     # drives the three modes through the same deliver closure the daemon
     # uses. The mode is observed in the deliver events and stderr, not

@@ -1,4 +1,4 @@
-"""hints.py — the hint-label core (VS-8): rows in, chips out. Pure functions only.
+"""hints.py — the hint-label core: rows in, chips out. Pure functions only.
 
 No daemon imports, no I/O: `build_tags` turns the `interactive` walk rows that
 `voicectl.atspi_host` answers (with `with_rect: true`) into placed, numbered
@@ -8,7 +8,7 @@ surface here means the numbering, the spoken-number folding and the chip
 placement all get tested without a display (tests/test_hints.py) — the daemon
 just wires them up.
 
-Decision-22 rulings this encodes:
+Rulings this encodes:
   - digit hints, never letter codes; both `show numbers` and `show names`;
   - the spoken number accepts digit transcriptions, folds "a"/"an" -> one and
     drops "and", and refuses anything else rather than guessing;
@@ -29,7 +29,7 @@ MAX_NUMBER = 999
 
 
 # ---------------------------------------------------------------------------
-# spoken numbers (decision-22)
+# spoken numbers
 
 
 def number_words(n: int) -> str:
@@ -66,7 +66,7 @@ def spoken_number(arg: str) -> int | None:
     """Decode the words after `click` into a hint number, or None to refuse.
 
     - bare digits ("42", the STT sometimes transcribing digits) are accepted;
-    - "a" / "an" fold to one (decision-22: "click a" is "click one");
+    - "a" / "an" fold to one ("click a" is "click one");
     - a stray "and" ("one hundred and two") is dropped;
     - anything else — an unknown word, an out-of-range number, mixed digits
       and words — answers None. Guessing is forbidden: a wrong click on a
@@ -119,7 +119,7 @@ def _contains(a: tuple, b: tuple) -> bool:
 
 def _free_slot(placed: list[tuple[int, int]], x: int, y: int,
                bottom: int | None) -> tuple[int, int] | None:
-    """The greedy chip slot (VS-78 owner design): the chip sits at the
+    """The greedy chip slot: the chip sits at the
     top-left INSIDE the element's rect — the number belongs on the thing —
     and steps down one chip height at a time until it clears every already
     placed chip. With a `bottom` (the visible box floor) a slot must fit
@@ -142,21 +142,21 @@ def build_tags(rows: list[dict], *, mode: str = "numbers", cap: int = 40,
 
     In walk order: skip a row with no usable rect; skip a menu bar row whose y
     is the window's top — screen y 0, or the `visible_box` top when a
-    translated walk moved the window origin (VS-8) — because Firefox's hidden
-    GTK menubar tags there (VS-8.2 finding) and would
+    translated walk moved the window origin — because Firefox's hidden
+    GTK menubar tags there and would
     eat tag one; clamp a row's rect to `visible_box` and drop it when less
     than 8 px of it survive (a clipped sliver is not clickable-adjacent);
     drop a row whose rect is contained in an earlier kept row's rect — the
     actionable ancestor keeps the number, so a button inside its own frame
     does not split one visual element across two numbers; drop a row whose
-    chip finds no slot inside the box (_free_slot, VS-78). Then number what
+    chip finds no slot inside the box (_free_slot). Then number what
     is left 1..N (walk order), cut at `cap`, and anchor each chip per
     _free_slot."""
     kept: list[tuple[int, int, int, int]] = []
     placed: list[tuple[int, int]] = []
     tags: list[Tag] = []
     # The menu skip follows the WINDOW origin, not the screen's y=0: the
-    # hidden GTK menubar ghosts anchor at the frame's rect origin (VS-8.2),
+    # hidden GTK menubar ghosts anchor at the frame's rect origin,
     # and a translated walk puts that origin wherever KWin placed the window
     # (visible_box top). Without a box the old screen-top rule stands.
     menu_top = visible_box[1] if visible_box is not None else 0

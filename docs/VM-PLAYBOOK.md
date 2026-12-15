@@ -1,8 +1,9 @@
 # VM playbook — the VS-51 KDE test VM (agent-drivable, both Plasma stacks)
 
-The goal (card VS-51): every host-side question — "is Dolphin on the a11y bus?", "why
-did the gate prune X?", "repro VS-50 orphaning" — becomes a command the agent runs
-alone, against a desktop it can break and restore at will. One golden guest, two
+The goal (card VS-51): every host-side question becomes a command the agent runs
+alone. Examples: "is Dolphin on the a11y bus?", "why did the gate prune X?",
+"repro VS-50 orphaning". The agent works against a desktop it can break and
+restore at will. One golden guest, two
 per-stack clones (`x11`, `wayland`), bare QEMU with full KVM acceleration driven over
 QMP, SSH over SLIRP port-forwarding, screenshots from the hypervisor's
 framebuffer (see "Debug and evidence from inside the guest").
@@ -13,8 +14,8 @@ keys, serial logs, QMP sockets all survive container restarts).
 
 ## Host prerequisites (owner, one-time)
 
-Full plan with per-change security analysis, blast radius, rollback, and the
-verification order — written for the probe review gate:
+The full plan carries the per-change security analysis, blast radius, rollback,
+and the verification order. It serves the probe review gate:
 `docs/VM-HOST-SETUP-PLAN.md`.
 
 1. `/dev/kvm` access for the container's owning user:
@@ -26,10 +27,10 @@ verification order — written for the probe review gate:
    (`keep-groups` is what carries the `kvm` group into a rootless container; crun-only.)
 4. Container packages: `dnf install -y qemu-system-x86 qemu-img genisoimage dbus-daemon`
    (reinstalled live 2026-11-29). They do NOT reliably persist: the exit-time
-   `podman commit` in run.sh silently skipped when the KVM-flags edit broke the
-   script — that is the proven cause of the 2026-11-29 regression (owner), and
-   `Dockerfile.fedora` carries none of these names. Until the Dockerfile layer
-   lands (chore card), re-verify with `rpm -q qemu-system-x86-core qemu-img
+   `podman commit` in run.sh skipped silently when the KVM-flags edit broke the
+   script. That skip is the proven cause of the 2026-11-29 regression (owner),
+   and `Dockerfile.fedora` carries none of these names. Until the Dockerfile
+   layer lands (chore card), re-verify with `rpm -q qemu-system-x86-core qemu-img
    genisoimage dbus-daemon` after every container rebuild.
 
 No `--privileged`, no capabilities, no libvirt, no host service. Networking needs
@@ -42,8 +43,8 @@ ports and the VNC displays (`:5901`/`:5902`) reachable from the host desktop too
 The overlay helper and its confirmation panel (decision-23) are PySide6/QML, so
 any scenario that shows the number grid or the confirmation panel needs
 `python3-pyside6` in the guest. It is NOT in the golden image and NOT in
-`vm/provision/apply-policy.sh` — baking it in is an owner call held for
-finalization. Scenarios install it in-guest with an idempotent guard so repeat
+`vm/provision/apply-policy.sh` — the owner holds the decision to bake it in
+until finalization. Scenarios install it in-guest with an idempotent guard so repeat
 reverts stay fast:
 
 ```sh
@@ -91,25 +92,28 @@ job with no deadline; after any interrupted build, `rm golden.qcow2` before retr
 | shut down | `scripts/vm.sh down x11` (ACPI; `kill` if wedged) |
 | raw escape hatch | `scripts/vm.sh qmp x11 hmp 'info status'` |
 
-Per-stack disks are qcow2 linked clones of the golden: the golden is never booted, so
-one bad run can never poison the baseline; `rm ../voicectl-vm/guest-*.qcow2` is a
-factory reset (next `up` re-clones).
+Per-stack disks are qcow2 linked clones of the golden. The playbook never boots
+the golden, so one bad run cannot poison the baseline;
+`rm ../voicectl-vm/guest-*.qcow2` is a factory reset (next `up` re-clones).
 
 Snapshots are **internal** (RAM + disk inside the clone, `savevm`-class):
 `snap <stack> <name>` while running, `revert <stack> <name>` while running (live,
-seconds) or when stopped (boots with `-loadvm`). That is the whole break/revert loop.
-**Take a snapshot before the container stops**: `podman stop` kills the qemu process
-with the guest still running — a guest-side power loss to the last saved state.
+seconds) or when stopped (boots with `-loadvm`). Those two commands are the whole
+break/revert loop.
+**Take a snapshot before the container stops**: `podman stop` kills the qemu
+process with the guest still running, so the guest takes a power loss back to
+the last saved state.
 
-`snap` on a LIVE session is a trap (live 2026-11-29): QEMU refuses `savevm` outright
-while the 9p share (`/mnt/offload`, tag `voicectl-offload`) is mounted, and after
-`sudo umount /mnt/offload` the precopy iteration never converges on a running KDE —
-the QMP socket stops answering entirely and the guest must be killed with `-9`. An
-interrupted savevm is safe for the data (post-mortem `qemu-img check` showed only 2
-leaked clusters, existing snapshots intact), but plan for it: snapshot early boots
-(the `clean` tag was taken at VM_CLOCK 55 s — that converged fine), never a chatty
-desktop. Reinstalling the e2e package deps from a fresh `clean` is minutes; a wedged
-snap costs a killed guest.
+`snap` on a LIVE session is a trap (live 2026-11-29): QEMU refuses `savevm`
+outright while the 9p share (`/mnt/offload`, tag `voicectl-offload`) is mounted,
+and after `sudo umount /mnt/offload` the precopy iteration never converges on a
+running KDE. The QMP socket stops answering entirely, and you must kill the guest
+with `-9`. An interrupted savevm is safe for the data (post-mortem
+`qemu-img check` showed only 2 leaked clusters, existing snapshots intact), but
+plan for it: snapshot early boots (the `clean` tag comes from an early boot at
+VM_CLOCK 55 s, and that converged fine), never a chatty desktop. Reinstalling
+the e2e package deps from a fresh `clean` takes minutes; a wedged snap costs a
+killed guest.
 
 ## Constraints baked into vm.sh (do not "modernize" away)
 
@@ -133,16 +137,16 @@ as `tester`). It executes: at golden build (cloud-init runcmd installs it into
 `cmd_seed`), at the first boot of every freshly created clone (`vm.sh up`
 detects the new disk and calls `provision`), on demand (`scripts/vm.sh
 provision <stack>` — use it after restoring a snapshot older than the bake),
-and inside every scenario (`sync_repo` re-runs the synced copy). All keys below
-were MEASURED on this image (Fedora 43, Plasma 6.7.6, both stacks, 2026-12-11)
-— evidence in `/project/voicectl-vm/e2e-runs/vs77-20261211T003354/`.
+and inside every scenario (`sync_repo` re-runs the synced copy). The values below
+are MEASURED on this image (Fedora 43, Plasma 6.7.6, both stacks, 2026-12-11);
+evidence in `/project/voicectl-vm/e2e-runs/vs77-20261211T003354/`.
 
 ### The three idle/power triggers
 
 | Trigger | File | Group | Key: before (default) → off | Notes (measured) |
 |---|---|---|---|---|
 | Idle auto-LOCK (both stacks) | `~/.config/kscreenlockerrc` | `[Daemon]` | `Autolock` true → **false**; `Timeout` 5 → 0; `LockOnResume` true → false | THE trigger. ksldapp.cpp arms the KIdleTime timer only when `autolock() && timeout() > 0`; default 5 min locked a fresh armed session at ~5:55 idle. `Autostart=false` is NOT the switch (daemon is hosted by ksmserver on X11 / kwin_wayland on Wayland; it locked anyway with Autostart=false) — kept for legacy hygiene. |
-| Screen-power / DPMS idle | `~/.config/powermanagementprofilesrc` | `[AC][DPMS]`, `[AC][DPMSInfo]`, `[AC][DimDisplay]` | `timeout`/`displayPowerOffTimeout` → 0 | **No reader exists on this image**: armed at 60 s, nothing blanked on either stack; no `sleepdisplay` kwin plugin file ships, and no shipped binary/library contains `displayPowerOffTimeout`. Zeroed as belt-and-braces. |
+| Screen-power / DPMS idle | `~/.config/powermanagementprofilesrc` | `[AC][DPMS]`, `[AC][DPMSInfo]`, `[AC][DimDisplay]` | `timeout`/`displayPowerOffTimeout` → 0 | **No reader exists on this image**: armed at 60 s, nothing blanked on either stack; no `sleepdisplay` kwin plugin file ships, and no shipped binary/library contains `displayPowerOffTimeout`. Zeroed as a precaution. |
 | Idle SUSPEND | same file + systemd | `[AC][SuspendSession]` + targets | `idleTimeout` → 0; `sleep/suspend/hibernate/hybrid-sleep.target` masked | Armed at 60 s: no attempt in the journal; targets masked (double lock). |
 
 Battery/LowBattery profile groups do not exist (no battery hardware) — AC-only
@@ -178,10 +182,11 @@ With the baked off-state, 8.5-minute idle on both stacks: no greeter process,
 same boot_id (probe outputs: `e2e-runs/vs77-20261211T003354/t2b-*`).
 
 Golden-bake method: **booted the golden once** (no seed, hostfwd `:2203`,
-serial to `serial-golden-bake.log`) and piped the policy in. Chosen because the
-container has no qemu-nbd module, no fuse, and no libguestfs — offline mounts
-are impossible here — and a full `vm.sh build` rebuild (30–60 min) was not
-needed to change config files. `golden.pre-vs77.qcow2` is the pre-bake backup.
+serial to `serial-golden-bake.log`) and piped the policy in. No offline mount
+works here, because the container has no qemu-nbd module, no fuse, and no
+libguestfs, so this was the only route. Changing config files also did not need
+a full `vm.sh build` rebuild (30–60 min). `golden.pre-vs77.qcow2` is the
+pre-bake backup.
 **Snapshots taken BEFORE 2026-12-11 (`clean`, `e2e-ready`, `apps-20261130`)
 predate the bake**: they still freeze the armed pre-policy config plus a live
 locker in RAM, so `revert` into them lands at a locked screen (the SnapVerbs
@@ -196,80 +201,81 @@ golden and retire the old tags instead of reverting into them.
 - **The idle screensaver falsifies AT-SPI on kwin_wayland** (live 2026-11-30,
   cost several a7 runs): the locked/blanked session occludes every surface, Gecko
   then strips `showing` from document nodes (they read `['visible']` only — chrome
-  keeps both), the daemon's visibility gate honestly prunes the page, and a
+  keeps both), the daemon's visibility gate prunes the page correctly, and the
   scenario silently measures chrome only. Diagnose: `busctl --user call
   org.freedesktop.ScreenSaver /ScreenSaver org.freedesktop.ScreenSaver GetActive`
   must be `false`, and a document's states must include `showing`.
-  SINCE VS-77 THE TRIGGERS ARE OFF IN THE IMAGE (section above) — a clone of
+  SINCE VS-77 THE TRIGGERS ARE OFF IN THE IMAGE (section above): a clone of
   the baked golden, and every snapshot taken from it, boots and restores with
   no DPMS blank, no idle auto-lock, no suspend. What still holds: guest
   CONFIG governs only sessions booted after it, so an un-baked image (or a
-  pre-2026-12-11 snapshot) keeps its live locker — there is no unlock D-Bus
-  API on ksmserver/KSMServer, and killing `kscreenlocker_greet` just respawns
-  it; the fix there is to apply `vm/provision/apply-policy.sh` and REBOOT.
-  The runtime triple inhibit (`ensure_runtime`) stays as belt-and-braces for
+  pre-2026-12-11 snapshot) keeps its live locker. No unlock D-Bus API exists
+  on ksmserver/KSMServer, and killing `kscreenlocker_greet` just respawns it;
+  the fix there is to apply `vm/provision/apply-policy.sh` and REBOOT.
+  The runtime triple inhibit (`ensure_runtime`) stays as a precaution for
   measurement runs on un-baked images: powerdevil6 ignores
   `org.freedesktop.ScreenSaver.Inhibit` AND `org.freedesktop.PowerManagement.Inhibit`;
   the one that stops DPMS is `org.kde.Solid.PowerManagement.PolicyAgent`
   `/org/kde/Solid/PowerManagement/PolicyAgent` `AddInhibition(us s)` — the
   shipped inhibit holds all three. Also: `pkill -f` over ssh matches the
-  launching shell's own cmdline — self-kill, exit 255; use a pidfile.
+  launching shell's own cmdline, so it self-kills with exit 255; use a pidfile.
 - Screenshots (vision): the helper (`tests/e2e/lib/probes.py::screenshot`) dumps
   the **hypervisor's framebuffer** first: `scripts/vm.sh qmp <stack> hmp
   'screendump /tmp/x.ppm'`, which qemu writes on the CONTAINER (host) side, then
-  converts PPM→PNG. 1280x800 in ~0.1 s on both stacks, nothing inside the guest
-  to install or to destabilise (rewritten 2026-12-11; before that the helper's
-  only paths were in-session tools).
+  converts PPM→PNG. It yields 1280x800 in ~0.1 s on both stacks, the guest
+  needs no install, and nothing in the guest can destabilise (rewritten
+  2026-12-11).
   - `grim` is in the image and useless: kwin 6.7.6 advertises no capture global
     at all (its registry offers `zwlr_layer_shell_v1` and nothing screencopy
     shaped), so grim can only answer "compositor doesn't support the screen
     capture protocol" (first seen 2026-11-30, re-measured 2026-12-11 — NOT a
     sickness, do not revert over it).
-  - `spectacle -b -n -o /tmp/s.png` (`-o` REQUIRED, proven 2026-11-29) is kept as
-    the X11-stack fallback and verifies a NON-EMPTY file (it can return 0 before
-    the PNG lands — `end.png` was silently missing until that check). It is
-    NEVER attempted on Wayland: it crashes kwin_wayland (AGENTS.md #7), and the
-    helper now raises instead of running it there. KWin's own
+  - The harness keeps `spectacle -b -n -o /tmp/s.png` (`-o` REQUIRED, proven
+    2026-11-29) as the X11-stack fallback, and the helper verifies a NON-EMPTY
+    file (spectacle can return 0 before the PNG lands; `end.png` went missing
+    silently until that check existed). The helper NEVER attempts it on
+    Wayland: it crashes kwin_wayland (AGENTS.md #7), and the helper now raises
+    instead of running it there. KWin's own
     `org.kde.KWin.ScreenShot2` `/org/kde/KWin/ScreenShot2` `CaptureWorkspace` is
     the same code path and answers `Error.NoAuthorized` to a bare caller
-    (measured 2026-12-11), so there is no supported in-session grab on Wayland.
+    (measured 2026-12-11), so no supported in-session grab exists on Wayland.
   - The dump really does contain the overlay: with the hint helper showing
     `{"op":"show","chips":[{"num":1,"label":"CHIPTEST","x":300,"y":300}]}` the
-    chip is painted in the frame (2026-12-11, kwin_wayland). The trap when
+    frame contains the chip (2026-12-11, kwin_wayland). The trap when
     testing that: a pipe-fed helper exits the moment stdin closes, so
-    `echo '{"op":"show",...}' | overlay_qt.py` is gone long before the dump —
+    `echo '{"op":"show",...}' | overlay_qt.py` is gone long before the dump;
     hold it open with `(cat req.txt; sleep 12) | overlay_qt.py`.
   VNC (`:5901`/`:5902`) for the owner's eyeballs.
 - Serial console: `../voicectl-vm/serial-<stack>.log` catches pre-login breakage;
   `qemu-<stack>.out` is the qemu-side error stream.
-- File findings: sidecars/dumps come back into `debug-captures/`-shaped artifacts and
-  get attached to the card (`backlog task edit VS-N --append-notes`).
+- File findings: sidecars/dumps come back into `debug-captures/`-shaped
+  artifacts; attach them to the card (`backlog task edit VS-N --append-notes`).
 
 ## Feature-test doctrine (owner ruling 2026-12-08, from the VS-7 b13 experience)
 
 1. **Pilot real before scripting.** Before writing a scenario, boot the REAL daemon
    in the guest (not the injector) and drive the feature with real clicks/keys,
    reading screenshots back with `read` as the first truth
-   (`probes.screenshot` works on both stacks). It kills
-   stack/toolkit dead-ends in one screenshot: the focus-gate probe's kdotool
+   (`probes.screenshot` works on both stacks). One screenshot ends a
+   stack/toolkit dead-end: the focus-gate probe's kdotool
    `windowactivate` cells emitted nothing on wayland (activation never landed), and
-   a scripted run lost windowed budget learning the same fact the pilot sees
+   a scripted run spent its windowed budget learning the same fact the pilot sees
    immediately.
 2. **Every listener lane self-reports.** Any lane whose failure mode is silence —
    D-Bus signal subscriptions, event pumps — logs its state as it starts:
    registration accepted (with the reply), first event seen (with its source), and
    a no-signal timeout ("registered, 0 focused events in 30 s"), all to stderr and
    the debug event log. VS-7 proved the cost of the alternative: the harness
-   connection silently never received Qt/GTK focused events, and the bug was
-   invisible until a temporary signal-dump lane was bolted on mid-debug. This
-   extends the VS-49 rule — if the owner can measure it and the logs cannot, that
-   is a logging bug — to *absence*: silence must name itself.
+   connection silently never received Qt/GTK focused events, and the bug stayed
+   invisible until a temporary signal-dump lane was added mid-debug. This extends
+   the VS-49 rule (if the owner can measure it and the logs cannot, that is a
+   logging bug) to *absence*: a lane that receives no event must log that.
 3. **The scripted e2e run stays the acceptance bar.** The pilot proves the feature
    works when a human drives the real boot order; only the scripted run catches the
    production-wiring class of bug — VS-7's interface+member-filtered AddMatch rule
    silently dropped focused events for late-registered connections, and no amount
    of clicking would have hit it. Vision-read screenshots per cell remain mandatory
-   (VS-62 contract); the pilot complements the suite, never replaces it.
+   (VS-62 contract); the pilot complements the suite, and it never replaces it.
 
 ## Feature-test harness (VS-62)
 
@@ -297,16 +303,16 @@ policy").
 **Artifacts per run:** `/project/voicectl-vm/e2e-runs/<scenario>-<UTCts>/` —
 `probe.log`, the uploaded phrase files, per-injection debug dirs
 (`inject-N/debug/session-*/events.jsonl` + `atspi-*.jsonl` node dumps) and
-`end.png`. Nothing from `e2e-runs/` is ever committed; scenario code, fixture
-pages (`tests/e2e/pages/`, titles pinned by the VS-62 contract) and bench
-summaries are what commit.
+`end.png`. Never commit anything from `e2e-runs/`; the commit carries scenario
+code, fixture pages (`tests/e2e/pages/`, titles pinned by the VS-62 contract)
+and bench summaries.
 
 **VM single-tenancy (hard rule):** one session owns the guest at a time.
 Only the main session boots/reverts/powers it via `scripts/vm.sh`; workers
 write harness/scenario code and never SSH. A running scenario must not
 overlap another, and while the injector runs no daemon may be up: it owns
-`org.voicectl.Identity` on the session bus, and a second owner means the
-identity pushes — the whole per-app-keys premise — land nowhere.
+`org.voicectl.Identity` on the session bus, and a second owner makes the
+identity pushes land nowhere, which breaks the whole per-app-keys premise.
 
 ## Open work on this card
 

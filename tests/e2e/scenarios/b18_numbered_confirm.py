@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""b18_numbered_confirm.py — VS-78: numbered chips reach tabs, and every
-click path that resolves to a dangerous name arms the VS-68 lane. Both
-kwin stacks, with the stack-true split the shipped gate draws.
+"""Numbered chips reach tabs, and every click path that resolves to a
+dangerous name arms the confirmation lane. Both kwin stacks, with the
+stack-true split the shipped gate draws.
 
-What is being proved (owner ruling on the card): a numbered click keeps
+What is being proved: a numbered click keeps
 the element's OWN action (a tab click IS a select), a dangerous-NAMED
 numbered target arms the confirmation instead of firing blind, and the
 never-permit catalog stays refused on the numbered path too.
 
 Why the legs split by stack: the hint overlay is Wayland-only behind the
-daemon's stack gate (decision-21), so `show numbers` — and with it every
+daemon's stack gate so `show numbers` — and with it every
 numbered leg — exists on kwin_wayland only. On X11 the scenario pins the
 loud refusal at the same deliver seam (the injector now wires the
 daemon's own gate line, inject_main step 3c) and proves the tier decision
@@ -21,7 +21,7 @@ The oracles:
   * chips-on-screen: real QMP desktop grabs mid-run (the owner reads
     them; one chip must sit on each marker tab, one on each fixture
     link); the machine-readable half is the debug capture — the atspi
-    sidecar's `tagged` rows (num/role/name/rect, VS-78) name what each chip
+    sidecar's `tagged` rows (num/role/name/rect, name what each chip
     numbers;
   * ACTIVE TAB: the AT-SPI frame title. konsole and Firefox both retitle
     the frame to the active tab's title, so the KWin window list
@@ -99,12 +99,11 @@ URL_B = f"file://{PAGES}/vs78b.html"
 CONFIRM_S = 8
 PANEL_CONFIRM_S = 30
 # Injector pacing: startup lands the first phrase ~4-5 s in, then one
-# phrase (a blank line is a pause) every 2.5 s. The grabs are EVENT-driven
-# (VS-78 owner reading, 2026-12-11): the injector's stderr file is polled
-# for the daemon line that proves the surface is up — a fixed delay once
-# grabbed at 7.0 s while the chips only drew after that, so the owner saw
-# an empty desktop. After the marker the compositor still needs a moment
-# to map the surface, hence the settle sleep.
+# phrase (a blank line is a pause) every 2.5 s. The grabs are EVENT-driven:
+# the injector's stderr file is polled for the daemon line that proves the
+# surface is up — a fixed delay can grab before the chips draw, and the
+# screenshot then shows an empty desktop. After the marker the compositor
+# still needs a moment to map the surface, hence the settle sleep.
 SHOT_WAIT_S = 25.0
 SHOT_SETTLE_S = 0.7
 # The daemon prints the chip payload line only after the overlay drew it,
@@ -189,7 +188,7 @@ def report(inj, pattern: str) -> list[str]:
 
 
 def tagged(inj) -> list[dict] | None:
-    """The VS-78 `tagged` rows (num/role/name per chip, chip order) from
+    """The `tagged` rows (num/role/name per chip, chip order) from
     the atspi sidecars of this run: the capture-side answer to "which
     number is my tab", read from the pulled debug directory. Only the
     `show numbers` captures carry the rows (the daemon puts `tagged` in
@@ -228,7 +227,7 @@ def inject_and_shots(ctx, phrases: list[str],
                      when: list[tuple[str, str]], shots):
     """Deliver phrases in a thread and take a real desktop grab for each
     (marker_regex, name) entry once the marker proves the surface is up
-    (VS-78 owner ruling: the grab waits for the daemon's proof line in the
+    (the grab waits for the daemon's proof line in the
     live injector's stderr file, not for a guessed delay). A marker proven
     earlier in the same run stands — a second grab behind the same marker
     is taken right away, for a moment further into the same live surface.

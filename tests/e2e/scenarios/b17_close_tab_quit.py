@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""b17_close_tab_quit.py — VS-3.21: voice 'close tab' and 'quit', both behind
-the VS-68 confirmation lane. Both stacks.
+"""Voice 'close tab' and 'quit', both behind the confirmation lane.
+Both stacks.
 
-What is being proved (owner ruling: never close unguarded): the shipped map's
-VS-3.21 pair — `close tab` (also: "close the tab"; keys Ctrl+w, konsole
+What is being proved (never close unguarded): the shipped map's
+the shipped map's pair — `close tab` (also: "close the tab"; keys Ctrl+w, konsole
 overridden to Ctrl+Shift+W) and `quit` (also: "quit app", "exit app"; kde
 kwin/Window Close) — arm the lane instead of firing, and the stored row runs
 only on the spoken confirmation. The bindings and the close path were
-measured on both guests before the rows shipped (2026-12-11): firefox 161.0
+measured on both guests before the rows shipped: firefox 161.0
 closes the active tab on Ctrl+W and ignores Ctrl+Shift+W; konsole 26.04.3
 closes the active tab on Ctrl+Shift+W, IGNORES Ctrl+W (bash erase-word eats
 it) and binds no Ctrl+q at all — measured a silent no-op, so quit rides the
@@ -352,7 +352,7 @@ def run(ctx) -> int:
         for n in range(2, ntabs + 1):
             # Focus gated IMMEDIATELY before the chord: a keystroke goes to
             # the focused window, so an unfocused fixture is a harness stop,
-            # never a phantom tab (pass-2 measurement lesson, 2026-12-11).
+            # never a phantom tab.
             fok, fname = kit.active_wait(ctx, rf"(?i){re.escape(TITLE)}", 8.0)
             if not fok:
                 ctx.fail(f"b17/{tag}: focus lost before the new-tab chord "

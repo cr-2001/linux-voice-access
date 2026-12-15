@@ -1,12 +1,12 @@
-"""toast.py — VS-88: the mode-state toast lane.
+"""toast.py — the mode-state toast lane.
 
 One Breeze card on the overlay surface (`scripts/ModeToast.qml`, drawn by the
 helper's `toast` op — `OverlayHelper.show_toast` / `hide_toast`) that names
 the daemon's resting state the way the confirmation panel names an arm: the
 router mode after a switch, the mic after an arm or a disarm, the daemon
 itself once at startup, and a microphone failure while one is live. Seven
-events, fixed payloads: the card reports daemon STATE, never speech
-(AGENTS.md #3), so a toast log line can never carry a transcript either.
+events, fixed payloads: the card reports daemon STATE, never speech,
+so a toast log line can never carry a transcript either.
 
 The DAEMON owns the timing: the QML card only fades in on a payload change
 and never hides itself. Each event's hold is a timer here, the same seam
@@ -15,8 +15,8 @@ new event replaces the shown card and restarts the hold — one surface, one
 card, newest wins.
 
 The failure card throttles itself: re-shown at most once per
-`FAILURE_THROTTLE_S`. The capture lanes log every occurrence (the VS-49
-rule lives on stderr); the toast is the quiet echo of the last one, so a
+`FAILURE_THROTTLE_S`. The capture lanes log every occurrence (that
+rule lives on stderr); the toast is the quiet echo of the last one — a
 flapping device cannot blink the screen.
 
 Dead-helper rule: fire-and-forget. A show that cannot draw costs the card,
@@ -105,7 +105,7 @@ class ModeToast:
         self._clock = clock
         self._timer_factory = timer_factory
         self._lock = threading.Lock()
-        self._mode = "default"          # startup RouterMode value (VS-4.4)
+        self._mode = "default"          # startup RouterMode value
         self._card: dict | None = None  # the shown payload, None = hidden
         self._timer: Any = None
         self._nonce = 0

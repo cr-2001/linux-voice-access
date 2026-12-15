@@ -1,5 +1,5 @@
-"""denoise.py — the optional cleanup stage (HS-76.11), ON by default
-(decision-30, 2026-12-14): the corpus A/B showed the flag changes no
+"""denoise.py — the optional cleanup stage, ON by default: the corpus A/B
+showed the flag changes no
 verdict and no latency, while the stage ON kept two command-mode words
 per take off the rescue (failure) lane; see the [denoise] section
 comment in voicectl.toml for the evidence and its limits.
@@ -9,17 +9,15 @@ gate + ratio-preserving AGC, streaming 160 ms int16 frames in, same
 length out.
 
 Production port of the measured "dspfloor" candidate; the DSP math is
-identical to that measurement's reference
-(§4.1 closed-form Butterworth high-pass, §4.2 minimum-statistics spectral
-gate α=2.0 β=0.02 d=0.9 with 3-subwin 3 s minima and WOLA 512/128, §4.3
+identical to that measurement's reference: closed-form Butterworth
+high-pass, minimum-statistics spectral
+gate α=2.0 β=0.02 d=0.9 with 3-subwin 3 s minima and WOLA 512/128,
 ratio-preserving AGC κ=0.6 Gmax=+12 dB attack/release 0.05/0.01, 2-frame
-crossfade). Provenance of the numbers:
-  tests/bench/results/audio-cleanup-2026-11-24.md      (§3/§8: +4...+14.5 dB
-      noise-floor suppression, speech p95 untouched, gate fixtures pass)
-  tests/bench/results/gate-tune-2026-11-24.md          (gate 10/10 quiet +
-      14/14 noisy labeled fixtures after the denoise stage)
+crossfade. Measured effect: +4...+14.5 dB noise-floor suppression, speech
+p95 untouched, gate fixtures pass — 10/10 quiet and 14/14 noisy labeled
+fixtures after the stage.
 
-Two deliberate deviations from the bench candidate, both owner-approved:
+Two deliberate deviations from the bench candidate:
   * AGC target is -14 dBFS by default (AGC_T was -20 in the bench);
   * the bench's per-frame tanh soft-clip is replaced by a true-peak
     limiter (see _limit): gain is applied linearly, a per-frame smoothed
@@ -28,11 +26,10 @@ Two deliberate deviations from the bench candidate, both owner-approved:
     transients the smoother has not reached yet. The limiter ceiling is
     -1.25 dBFS, i.e. the -1 dBFS promise minus a 0.25 dB true-peak margin,
     so no output sample — before or after int16 rounding — can reach
-    -1 dBFS; the bench demo files grazed 0 dBFS exactly because of the
-    unbounded soft-clip.
+    -1 dBFS; the unbounded bench soft-clip let demo files graze 0 dBFS.
 
 Headless purity: stdlib + numpy only (numpy is the stage's whole cost —
-the bench measured 3.9-5.6 ms per 160 ms frame, single thread). No logging
+3.9-5.6 ms per 160 ms frame, single thread). No logging
 inside: the daemon logs the public .gain_db / .limiter_db attributes.
 """
 from __future__ import annotations
@@ -85,7 +82,7 @@ class DenoiseStage:
 
     def __init__(self, agc_target_dbfs: float = -14.0) -> None:
         self._agc_target_dbfs = agc_target_dbfs
-        # §4.1 high-pass, closed form — static coefficients
+        # high-pass, closed form — static coefficients
         w = math.tan(math.pi * 80.0 / SR)
         k = w * w + math.sqrt(2.0) * w + 1.0
         self._b = np.array([1.0, -2.0, 1.0]) / k
@@ -100,7 +97,7 @@ class DenoiseStage:
         self._init_state()
 
     def _init_state(self) -> None:
-        # §4.1 filter state
+        # high-pass filter state
         self._s1 = 0.0
         self._s2 = 0.0
         self._xwin = np.zeros(self.N)
@@ -114,7 +111,7 @@ class DenoiseStage:
         self._emit = 0                 # next global sample index to emit
         self._ready = 0                # first not-yet-fully-summed index
         self._fed = 0                  # input samples fed (emit limit)
-        # §4.3 AGC state
+        # AGC state
         self._g = 1.0
         self._ramp_a = 1.0
         self._ramp_pos = self.XFADE   # ramp complete -> next frame starts one
@@ -125,7 +122,7 @@ class DenoiseStage:
         self.gain_db = 0.0
         self.limiter_db = 0.0
 
-    # -- §4.1 ----------------------------------------------------------------
+    # -- high-pass --------------------------------------------------------
     def _highpass(self, x: np.ndarray) -> np.ndarray:
         b0, b1, b2 = self._b
         a1, a2 = self._a[1], self._a[2]
@@ -140,7 +137,7 @@ class DenoiseStage:
         self._s1, self._s2 = s1, s2
         return y
 
-    # -- §4.2 (one hop) ------------------------------------------------------
+    # -- spectral gate (one hop) --------------------------------------------
     def _gate_hop(self, c: np.ndarray) -> None:
         """Process one 128-sample hop (c shorter than a hop is zero-padded —
         the session tail; the emit limit _fed keeps padded samples out)."""
@@ -210,9 +207,9 @@ class DenoiseStage:
         c = np.concatenate(([0.0], np.cumsum(p)))
         return (c[w:] - c[:-w]) / w
 
-    # -- §4.3 AGC + true-peak limiter ---------------------------------------
+    # -- AGC + true-peak limiter ---------------------------------------------
     def _limit(self, y: np.ndarray) -> np.ndarray:
-        """True-peak limiter (§4.3 replacement for the bench soft-clip):
+        """True-peak limiter (replaces the bench soft-clip):
         if the frame peak exceeds the ceiling, pull it down with a linear
         headroom scale smoothed per frame (fast clamp, slow recovery), then
         a knee-tanh net that only bites above 85 % of the ceiling. The net
@@ -233,7 +230,7 @@ class DenoiseStage:
         return z
 
     def _agc_frame(self, y: np.ndarray) -> np.ndarray:
-        """One FRAME-step of §4.3: ratio-preserving gain one-pole with the
+        """One FRAME-step of the AGC: ratio-preserving gain one-pole with the
         2-frame crossfade, then the limiter. Frame steps are fixed so the
         output cannot depend on how the caller chunked the stream."""
         r = math.sqrt(float(np.mean(y * y)))
@@ -271,7 +268,7 @@ class DenoiseStage:
             cond = (len(self._hold) >= self.HOP) if stop_at_hop_boundary \
                 else bool(len(self._hold))
         y = np.concatenate(parts) if parts else np.zeros(0)
-        # §4.2 WOLA normalization: Σw² = 3N/8 = 192 per window; at hop 128
+        # WOLA normalization: Σw² = 3N/8 = 192 per window; at hop 128
         # every output sample accumulates 192/128 = 1.5 -> unit gain at G=1.
         y /= 1.5
         # fixed FRAME steps (streaming == whole-file), AGC + limiter on top

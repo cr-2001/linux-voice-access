@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""b11_lockguard.py — VS-62.10: the screen-lock drill (card VS-62.10;
-VS-13 guard + VS-13 round-three auto-resume).
+"""The screen-lock drill: lock guard + auto-resume.
 
 Two parts, no audio:
 
@@ -27,7 +26,7 @@ Two parts, no audio:
       is real: Toggle -> "disarmed" (ends it, proving the rearm),
       Toggle -> "armed", Toggle -> "disarmed". The press(allowed=true)
       and locked(action=rearm) lines are asserted from the debug dir.
-    If the rearm line never lands that is a VS-13 finding (fail-step),
+    If the rearm line never lands that is a finding (fail-step),
     and the Toggle pair falls back to armed/disarmed directly.
 
 Fixture order: part A opens with fixture.close_all() (clean desktop,
@@ -35,7 +34,7 @@ daemon stopped); part B starts its own unit and ALWAYS tears down in a
 finally — stop unit, pkill daemon, unlock seat — regardless of where an
 assertion failed.
 
-Debug event names are read from the VS-13 code path (src/voicectl/
+Debug event names are read from the code path (src/voicectl/
 daemon.py): "press" (poll, wm_class, allowed, reason — sessionless, so
 orphan-events.jsonl) and "locked" (action refuse|abort|blocked|rearm,
 reason in lockgate.REASONS, route press|live|rescue|command|unlock).
@@ -315,7 +314,7 @@ def run(ctx) -> int:  # noqa: C901 — linear drill script, by design
                 time.sleep(2.0)
             result["b_rearm_seen"] = rearm_seen
             if rearm_seen:
-                # VS-13 round three: the refused session re-opened itself;
+                # The refused session re-opens itself;
                 # this Toggle stops IT, then the clean arm/disarm pair runs
                 toggle("after-rearm", DISARMED)
             else:

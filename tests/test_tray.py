@@ -1,26 +1,7 @@
 #!/usr/bin/env python
-"""tests/test_tray.py — VS-38 tray menu, headless proof over an injected
-fake pystray module (the pattern tray.py's docstring names: the live path
-can only be unit-proven with a fake — the container has no session bus and
-the real pystray import fails there).
+"""Tray menu, toggle handler, kill switch, and router mode over a fake pystray.
 
-Sections: (1) menu construction: on_toggle given -> BOTH items, "Toggle
-voice input" first, the kill item stays default=True; on_toggle absent ->
-kill-only menu (the pre-VS-38 shape), (2) the toggle handler: one click
-runs the injected on_toggle exactly once and prints the "[tray] toggle:
-<result>" line on stderr; a raising on_toggle is one "[tray] toggle
-raised ...; tray kept up" line — the tray stays live and its kill switch
-still works afterwards, (3) constructor honesty: a non-callable on_toggle
-is a TypeError, (4) the fallback backend walk: main --test-toggle prints
-the visible not-wired line and exits 0 with no traceback (the headless
-walk of `python -m voicectl.tray --test-toggle`, made deterministic by
-forcing the pystray import to fail), (5) the router-mode indicator
-(VS-4.4): the live tooltip composes the state base text with the mode
-suffix, set_router_mode re-titles, a later set_state keeps the suffix,
-an unknown mode raises ValueError, and the fallback backend prints the
-router-mode line. Plain script (house style):
-PYTHONPATH=src .venv/bin/python tests/test_tray.py, exit 0 + footer on
-pass.
+Run: python tests/test_tray.py (headless: no session bus needed).
 """
 from __future__ import annotations
 
@@ -52,9 +33,9 @@ class FakeMenu:
 
 
 class FakeIcon:
-    """Records the constructor kwargs — the menu is what this test reads —
-    and stays inert: run() executes the setup callback and returns, so
-    Tray.start()'s thread finishes at once (no GLib loop to quit)."""
+    """Records the constructor kwargs (the menu is what the tests read).
+    run() executes the setup callback and returns, so Tray.start()'s thread
+    finishes at once."""
 
     def __init__(self, name, icon=None, title=None, menu=None, **kw):
         self.name = name
@@ -72,8 +53,8 @@ class FakeIcon:
         self.stopped = True
 
 
-# pystray picks its backend by module and tray's probe accepts ONLY the
-# appindicator one, so the fake Icon must claim that module.
+# tray's backend probe accepts only the appindicator backend, which pystray
+# selects by module, so the fake Icon claims that module.
 FakeIcon.__module__ = "pystray._appindicator"
 
 
@@ -86,8 +67,8 @@ def install_fake_pystray() -> None:
 
 
 def install_broken_pystray() -> None:
-    """None in sys.modules makes `import pystray` raise ImportError on any
-    box — the deterministic fallback-backend injection."""
+    """None in sys.modules makes `import pystray` raise ImportError, forcing
+    the fallback backend on any box."""
     sys.modules["pystray"] = None
 
 
@@ -108,9 +89,7 @@ def capture(fn) -> str:
     return err.getvalue()
 
 
-# --- 1. menu construction ----------------------------------------------------
-
-def t_menu_items():
+def test_menu_items():
     install_fake_pystray()
     try:
         tray = tray_mod.Tray("voicectl-test", lambda: None,
@@ -126,9 +105,7 @@ def t_menu_items():
         remove_pystray()
 
 
-# --- 2. the toggle handler: fires once, survives a raise ---------------------
-
-def t_toggle_handler():
+def test_toggle_handler():
     install_fake_pystray()
     try:
         calls: list[int] = []
@@ -138,7 +115,6 @@ def t_toggle_handler():
         check("toggle click runs on_toggle exactly once", calls == [1])
         check("one '[tray] toggle: <result>' line on stderr",
               "[tray] toggle: armed" in out)
-        # A raising door must not kill the indicator — _fire_kill's shape.
         def boom() -> str:
             calls.append(2)
             raise RuntimeError("gate exploded")
@@ -159,9 +135,7 @@ def t_toggle_handler():
         remove_pystray()
 
 
-# --- 3. no on_toggle: the pre-VS-38 kill-only menu + arg honesty -------------
-
-def t_kill_only():
+def test_kill_only():
     install_fake_pystray()
     try:
         kills: list[int] = []
@@ -182,9 +156,7 @@ def t_kill_only():
         remove_pystray()
 
 
-# --- 4. the fallback-backend CLI walk ----------------------------------------
-
-def t_test_toggle_cli():
+def test_test_toggle_cli():
     install_broken_pystray()
     try:
         err = io.StringIO()
@@ -199,9 +171,7 @@ def t_test_toggle_cli():
         remove_pystray()
 
 
-# --- 5. the router-mode indicator (VS-4.4) ----------------------------------
-
-def t_router_mode():
+def test_router_mode():
     install_fake_pystray()
     try:
         tray = tray_mod.Tray("voicectl-test5", lambda: None)
@@ -236,8 +206,8 @@ def t_router_mode():
         remove_pystray()
 
 
-for test in (t_menu_items, t_toggle_handler, t_kill_only, t_test_toggle_cli,
-             t_router_mode):
+for test in (test_menu_items, test_toggle_handler, test_kill_only, test_test_toggle_cli,
+             test_router_mode):
     print(f"--- {test.__name__}")
     test()
 

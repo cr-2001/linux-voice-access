@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""b15_confirm_lane.py — VS-68: the spoken confirmation lane on a real desktop.
+"""The spoken confirmation lane on a real desktop.
 
-What is being proved (decision-23): a destructive action does NOT run on the
+What is being proved: a destructive action does NOT run on the
 first utterance. It arms: the panel names the action, the target, both spoken
 gestures and the countdown, and only `yes` — or the phrase the panel shows,
 `confirm <word>` — runs the stored action. `no`, any other utterance, and
@@ -18,12 +18,12 @@ and with that window focused the utterance `click close window` routes the
 shipped atspi verb row; the lane resolves the name to Konsole's own
 `Close Window` menu item, the blocklist claims it (tier ARM, label `Close`),
 and only the confirmation fires THAT element. The element names were
-measured on both guests on 2026-12-11 with `bench/probe_atspi.py
+measured on both guests with `bench/probe_atspi.py
 --dump-nodes` before pinning them here (CLOSE_NAME/CLOSE_ROLE/CLOSE_WORD).
 ARM LEGS ARE UNREACHABLE SINCE 2026-12-12: konsole 26.04.3's `popup menu`
 containers report [0,0,0,0] extents even while their items are SHOWN on
 screen (measured on kwin_wayland with the File menu opened through its own
-ShowMenu action — QMenu items report no state flags at all), so the VS-78
+ShowMenu action — QMenu items report no state flags at all), so the
 surface gate prunes every menu subtree, shown or not, on both stacks. The
 arm target needs a product decision before the legs can be re-pinned —
 this scenario's arm legs fail closed until then.
@@ -131,8 +131,8 @@ NO = "no"
 OTHER = "hello there"          # any other utterance: cancels, then is routed
 CONFIRM_PHRASE = "confirm close"  # what a transcript makes of the shown
                                   # phrase `confirm Close`
-# The close control, MEASURED 2026-12-11 on both guests via
-# bench/probe_atspi.py --dump-nodes against a dedicated VS68-style konsole:
+# The close control, measured on both guests via
+# bench/probe_atspi.py --dump-nodes against a dedicated konsole fixture:
 # exactly one konsole node named 'Close Window', role menu item, action
 # Press, and the word the blocklist tier-arms on is 'Close' — the text as
 # the element spells it, which is also the label the panel shows.
@@ -152,7 +152,7 @@ CONFIRM_S = 8
 PANEL_CONFIRM_S = 30
 PANEL_SHOT_DELAY_S = 6.0
 # The panel's own geometry in ConfirmPanel.qml: 430 px wide and centered on
-# the screen (VS-81), so a real paint must move pixels in this band. At the
+# the screen, so a real paint must move pixels in this band. At the
 # guests' 800 px height the panel spans ~y 325-475; the band clears the
 # bottom taskbar and the top strips and holds the whole panel.
 PANEL_BAND_TOP = 0.30
@@ -233,7 +233,7 @@ def changed_band(before: Path, after: Path) -> tuple[str, bool]:
     desktop motion (taskbar, the fixture window's own cursor) cannot fake the
     result and a compositor that swallowed the frame reads as an empty box.
     The band is the panel's own geometry in ConfirmPanel.qml: 430 px wide,
-    screen-centered (VS-81)."""
+    screen-centered"""
     a, b = _png_rows(before), _png_rows(after)
     if a is None or b is None or a[0] != b[0] or a[1] != b[1]:
         same = before.read_bytes() == after.read_bytes()
@@ -274,9 +274,7 @@ PANEL_PAYLOAD = {"title": "Confirm",
 def pyside_installed(ctx) -> bool:
     # A fresh revert has no package, and `rpm -q` exits 1 there — sh_try
     # answers "ERR guest cmd failed (1)", which is NOT a miss to treat as a
-    # failure: only a NEVRA in the output means installed (a reverted guest
-    # proved the old `package ` prefix test skipped the install branch,
-    # 2026-12-12 — the scenario died on every fresh revert of vs77-off).
+    # failure: only a NEVRA in the output means installed.
     out = ctx.g.sh_try("rpm -q python3-pyside6")
     if "python3-pyside6-" not in out:
         out = ctx.g.sh_try("sudo dnf -y install python3-pyside6 2>&1 | tail -2"

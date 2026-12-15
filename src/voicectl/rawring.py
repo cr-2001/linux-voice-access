@@ -1,6 +1,6 @@
 """rawring.py — the bounded retained copy of the raw s16le stream.
 
-One home (VS-102) for the mechanics the detection layers each repeated:
+One home for the mechanics the detection layers each repeated:
 extend, drop-oldest past capacity, slice by session-absolute sample
 position. Callers keep their storage and every rule above the mechanics:
 vad's consumed-pointer duplication guard, the daemon's raw-lock

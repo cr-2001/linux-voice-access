@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""tests/test_confirm.py — VS-68: the destructive-action confirmation lane.
+"""tests/test_confirm.py —: the destructive-action confirmation lane.
 
 Run:  <venv>/bin/python tests/test_confirm.py   (plain script, no framework)
 
@@ -20,8 +20,8 @@ desktop to click:
      router, a `confirm = true` map entry and a blocklisted atspi name arm
      instead of firing, the paste gate's UNKNOWN verdict asks while a definite
      verdict refuses, the catalog refuses even with the flag off, and the
-     shipped map's own destructive rows (`close window` VS-15, `quit` and
-     `close tab` VS-3.21) get the same treatment on the audited bytes;
+     shipped map's own destructive rows (`close window` `quit` and
+     `close tab` get the same treatment on the audited bytes;
   E. the debug-capture line (a real DebugLog write, the counts-only event).
 
 Privacy is checked, not assumed: the shown strings never appear in a log line
@@ -158,7 +158,7 @@ def arm_click(g: confirm.ConfirmGate, *, label="close", name="Close",
 
 
 # --- A. the tier ladder ------------------------------------------------------
-def t_tiers():
+def test_tiers():
     danger = atspi.build_dangerous()
     for name, word in (("Close", "close"), ("Delete", "delete"),
                        ("Remove", "remove"), ("Trash", "trash"),
@@ -198,7 +198,7 @@ def t_tiers():
           with_no_list == (atspi.TIER_SAFE, ""))
 
 
-def t_hub_tier_uses_config():
+def test_hub_tier_uses_config():
     with tempfile.TemporaryDirectory() as d:
         cfg = Path(d) / "voicectl.toml"
         cfg.write_text('[atspi]\nextra_destructive = ["nuke", "wipe disk"]\n',
@@ -215,8 +215,8 @@ def t_hub_tier_uses_config():
               == (atspi.TIER_NEVER, "format"))
 
 
-def t_dangerous_guard_still_applies_to_actions():
-    """The ACTION-name half of the guard is unchanged by VS-68: a node whose
+def test_dangerous_guard_still_applies_to_actions():
+    """The ACTION-name half of the guard is unchanged by: a node whose
     only actions are destructive still raises, and the confirmed re-fire does
     not bypass that half."""
     node = atspi.UINode("Weird thing", "push button", ("Delete",), "menu",
@@ -247,11 +247,11 @@ def t_dangerous_guard_still_applies_to_actions():
 
 
 # --- B. config --------------------------------------------------------------
-def t_config():
+def test_config():
     def read(text: str | None):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "voicectl.toml"
-            # VS-103 single search-order semantics: an explicit-but-missing
+            # single search-order semantics: an explicit-but-missing
             # file raises (test_config_single_source.py); the built-in
             # defaults are proven on an empty config.
             path.write_text(text if text is not None else "",
@@ -279,7 +279,7 @@ def t_config():
 
 
 # --- C. the gate ------------------------------------------------------------
-def t_panel_and_arm():
+def test_panel_and_arm():
     reset_logs()
     g, surface, _clock = gate()
     calls = arm_click(g)
@@ -301,7 +301,7 @@ def t_panel_and_arm():
           g.active and g.remaining_s() == 10.0)
 
 
-def t_yes_and_shown_phrase():
+def test_yes_and_shown_phrase():
     for word, spoken in (("yes", "yes"), ("phrase", "confirm close"),
                          ("case", "YES"), ("punctuation", "Yes!"),
                          ("spaces", "  confirm   CLOSE  ")):
@@ -313,7 +313,7 @@ def t_yes_and_shown_phrase():
               out == confirm.FIRE and calls == [1] and surface.cleared == 1)
     # A click arm labels the action with the blocklist word AS THE ELEMENT
     # SPELLS it (konsole's `Close Window` arms the label 'Close', measured
-    # guest 2026-12-11), while the answer arrives as transcribed text: the
+    #, while the answer arrives as transcribed text: the
     # shown phrase must be compared through normalize() too, or the panel
     # shows a phrase nobody can answer.
     reset_logs()
@@ -324,7 +324,7 @@ def t_yes_and_shown_phrase():
           out == confirm.FIRE and calls == [1] and surface.cleared == 1)
 
 
-def t_no_and_other():
+def test_no_and_other():
     reset_logs()
     g, surface, _clock = gate()
     calls = arm_click(g)
@@ -349,7 +349,7 @@ def t_no_and_other():
           g.handle("confirm close") is None)
 
 
-def t_nonce_once():
+def test_nonce_once():
     reset_logs()
     g, surface, _clock = gate()
     calls = arm_click(g)
@@ -362,7 +362,7 @@ def t_nonce_once():
     check("the burst never re-shows the panel", len(surface.shown) == 1)
 
 
-def t_expiry():
+def test_expiry():
     reset_logs()
     g, surface, clock = gate(timeout_s=10.0)
     calls = arm_click(g)
@@ -385,7 +385,7 @@ def t_expiry():
     check("and it logs the expiry on the way", logs_of("EXPIRED"))
 
 
-def t_rearm_nonce():
+def test_rearm_nonce():
     reset_logs()
     g, surface, _clock = gate()
     first_calls = arm_click(g, name="Close")
@@ -403,9 +403,9 @@ def t_rearm_nonce():
           logs_of("EXPIRED") == [])
 
 
-def t_surface_dead():
+def test_surface_dead():
     reset_logs()
-    # The VM's own shape (guest, 2026-12-11): nobody has started the helper
+    # The VM's own shape: nobody has started the helper
     # yet, so `alive()` says False, and the first arm must still come up —
     # the show callable is what starts the process.
     lazy = Surface(alive=False)
@@ -434,7 +434,7 @@ def t_surface_dead():
           calls == [] and not g.active and logs_of("NOT ARMED"))
 
 
-def t_revalidation():
+def test_revalidation():
     reset_logs()
     g, _s, _clock = gate()
     calls = arm_click(g, revalidate=lambda: None)
@@ -455,7 +455,7 @@ def t_revalidation():
           out == confirm.FIRE and calls == [] and logs_of("EXPIRED"))
 
 
-def t_fire_failure_is_loud():
+def test_fire_failure_is_loud():
     reset_logs()
 
     def boom():
@@ -470,7 +470,7 @@ def t_fire_failure_is_loud():
           and "defunct" in logs_of("FIRE")[0])
 
 
-def t_events_are_counts_only():
+def test_events_are_counts_only():
     events: list[tuple] = []
     reset_logs()
     g, _s, _clock = gate(events=lambda *a: events.append(a))
@@ -555,7 +555,7 @@ def patched(**attrs):
             setattr(obj, attr, value)
 
 
-def t_command_confirm_flag():
+def test_command_confirm_flag():
     cmap = map_with('say = "close window"\naction = "keys"\ntarget = "ctrl+w"\n'
                     'confirm = true\n',
                     'say = "yes"\naction = "kde"\ntarget = "kwin/Overview"\n',
@@ -635,10 +635,10 @@ def t_command_confirm_flag():
           run_calls == [("yes", None, None)])
 
 
-def t_shipped_close_row_lane():
-    # VS-15: the shipped map's `close window` row through the same route the
+def test_shipped_close_row_lane():
+    # the shipped map's `close window` row through the same route the
     # synthetic one above gets — but on the audited shipped bytes, so the pin
-    # is the real row (kde / kwin/Window Close, guest-measured 2026-12-11 on
+    # is the real row (kde / kwin/Window Close, guest-on
     # both stacks) and not a stand-in. Lane on: first utterance arms, the
     # confirmation runs the stored row, `no` leaves nothing executed; lane
     # off (no gate): the row fires on first contact.
@@ -707,8 +707,8 @@ def t_shipped_close_row_lane():
           run_calls == [("close window", "kde", "kwin/Window Close", None)])
 
 
-def t_shipped_close_tab_row_lane():
-    # VS-3.21: the shipped map's `close tab` row through the same route as
+def test_shipped_close_tab_row_lane():
+    # the shipped map's `close tab` row through the same route as
     # the synthetic case above, on the audited shipped bytes. The focused
     # app seam says konsole, so the ARMED line must carry the row's
     # RESOLVED chord (konsole's measured Ctrl+Shift+W, not the browser
@@ -769,8 +769,8 @@ def t_shipped_close_tab_row_lane():
           run_calls == [("close tab", "keys", "Ctrl+w", "konsole")])
 
 
-def t_shipped_quit_row_lane():
-    # VS-3.21: the shipped `quit` row on the audited bytes. Two shadow
+def test_shipped_quit_row_lane():
+    # the shipped `quit` row on the audited bytes. Two shadow
     # facts ride this route check: the route arms it as a COMMAND row (the
     # ARMED line carries the command identity, never an element name —
     # the click lane's dangerous-word list cannot swallow a whole-
@@ -840,7 +840,7 @@ def t_shipped_quit_row_lane():
           and atspi.name_tier("close tab", danger)[1] == "close")
 
 
-def t_click_name_arms_and_refires():
+def test_click_name_arms_and_refires():
     # The route needs the reviewed `click` verb (an `args = true` entry), which
     # is what makes "click close" an atspi command at all.
     cmap = map_with('say = "click"\naction = "atspi"\ntarget = "click"\n'
@@ -949,7 +949,7 @@ class FakeNameHub:
         return "Press"
 
 
-def t_paste_ask_tier():
+def test_paste_ask_tier():
     pasted: list[str] = []
     executors.set_confirm_enabled(True)
 
@@ -1018,8 +1018,8 @@ def t_paste_ask_tier():
           pasted == [secret] and s2.shown == [])
 
 
-def t_paste_gate_off_skips_the_lane():
-    """VS-82 default: with paste_gate off the daemon wires no gate at this
+def test_paste_gate_off_skips_the_lane():
+    """default: with paste_gate off the daemon wires no gate at this
     seam, so the dictation paste fires directly — no refusal, no panel, no
     ARMED line: the paste never reaches the confirmation lane."""
     executors.set_confirm_enabled(True)
@@ -1043,7 +1043,7 @@ def t_paste_gate_off_skips_the_lane():
     check("no gate line on stderr", "paste gate" not in err.getvalue())
 
 
-def t_locked_screen_drops_the_arm():
+def test_locked_screen_drops_the_arm():
     reset_logs()
     surface = Surface()
     g, _s, _clock = gate(surface=surface)
@@ -1059,7 +1059,7 @@ def t_locked_screen_drops_the_arm():
 
 
 # --- E. the debug-capture line ----------------------------------------------
-def t_debug_event():
+def test_debug_event():
     with tempfile.TemporaryDirectory() as d:
         dbg = DebugLog(enabled=True, root=Path(d))
         sid = dbg.open_session("confirm", live=True, cfg={})
@@ -1090,17 +1090,17 @@ def t_debug_event():
                      outcome="ARMED", panel="Close"))
 
 
-for case in (t_tiers, t_hub_tier_uses_config,
-             t_dangerous_guard_still_applies_to_actions, t_config,
-             t_panel_and_arm, t_yes_and_shown_phrase, t_no_and_other,
-             t_nonce_once, t_expiry, t_rearm_nonce, t_surface_dead,
-             t_revalidation, t_fire_failure_is_loud, t_events_are_counts_only,
-             t_command_confirm_flag, t_shipped_close_row_lane,
-             t_shipped_close_tab_row_lane, t_shipped_quit_row_lane,
-             t_click_name_arms_and_refires,
-             t_paste_ask_tier, t_paste_gate_off_skips_the_lane,
-             t_locked_screen_drops_the_arm,
-             t_debug_event):
+for case in (test_tiers, test_hub_tier_uses_config,
+             test_dangerous_guard_still_applies_to_actions, test_config,
+             test_panel_and_arm, test_yes_and_shown_phrase, test_no_and_other,
+             test_nonce_once, test_expiry, test_rearm_nonce, test_surface_dead,
+             test_revalidation, test_fire_failure_is_loud, test_events_are_counts_only,
+             test_command_confirm_flag, test_shipped_close_row_lane,
+             test_shipped_close_tab_row_lane, test_shipped_quit_row_lane,
+             test_click_name_arms_and_refires,
+             test_paste_ask_tier, test_paste_gate_off_skips_the_lane,
+             test_locked_screen_drops_the_arm,
+             test_debug_event):
     print(f"--- {case.__name__}")
     case()
 

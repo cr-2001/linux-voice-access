@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""b19_disambiguate.py — VS-58: an ambiguous `click <name>` numbers the
-candidates on screen and a spoken number picks one, instead of the old
-"that name is ambiguous" dead end. Wayland legs run the dialogue; the X11
+"""An ambiguous `click <name>` numbers the candidates on screen and a
+spoken number picks one. Wayland legs run the dialogue; the X11
 leg pins that the stack gate keeps today's refusal with nothing new added.
 
 Fixture: tests/e2e/pages/vs58a.html (marker `VS58 Open report`) carries the
@@ -35,7 +34,7 @@ The oracles, and why each one is honest:
     answered, the dialogue opened, no action went anywhere;
   * the pick: the number-word phrase is a WHOLE utterance (no "click"), so
     it proves the router's dialogue branch, not the numbered `click
-    <number>` lane VS-8 already shipped. Its atspi capture is verdict FIRED
+    <number>` lane already shipped. Its atspi capture is verdict FIRED
     naming the link, and the KWin window title moved to the target page —
     a page-side effect a log line cannot fake;
   * the chips came down: the dismiss line with its reason
@@ -252,7 +251,7 @@ def run(ctx) -> int:
 
     def x11_leg() -> int:
         """X11 (AGENTS.md #7): the overlay is refused by the stack gate, so
-        an ambiguous name must behave exactly as it did before VS-58 — the
+        an ambiguous name must behave exactly as it did before — the
         refusal, nothing else."""
         inj, rc = inject_checked("x11-leg", ["what can i click", "",
                                              "what can i click", "", CLICK])
@@ -296,8 +295,8 @@ def run(ctx) -> int:
         return finish(1)
 
     if stack != "wayland":
-        # X11: the overlay is refused there (AGENTS.md #7, owner ruling
-        # 2026-12-12), so a `show numbers` census could never read chips —
+        # X11: the overlay is refused there (AGENTS.md #7), so a `show
+        # numbers` census could never read chips —
         # the refusal leg warms its own pool and ends the run.
         return x11_leg()
 
@@ -305,12 +304,12 @@ def run(ctx) -> int:
     # candidates and their roles are the leg's precondition, and which role
     # answers is a measurement about Gecko, not an assumption.
     # Settle gate: for a moment after a page load Gecko answers one of the
-    # marker rects wrong, and the VS-66 box gate then culls that candidate
-    # (measured 2026-12-12: a walk 0.1 s after the fixture loaded pooled 14
+    # marker rects wrong, and the box gate then culls that candidate
+    # (measured: a walk 0.1 s after the fixture loaded pooled 14
     # rows with out_of_view=1 — the marker link missing — while every walk
     # from 3.2 s on pooled 15). Re-walking is what a speaker who waits a
     # beat does anyway; the attempt count is recorded so the transient stays
-    # visible in the artifact (its own card, not this scenario's).
+    # visible in the artifact.
     rows = pool = None
     for attempt in range(1, 6):
         inj, rc = inject_checked(f"census-{attempt}",

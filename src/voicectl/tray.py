@@ -1,5 +1,5 @@
-"""tray.py — honest capture-state tray icon + kill switch (DESIGN invariant
-"Tray = honest capture state"; B2). Only set_state() ever changes the icon:
+"""tray.py — honest capture-state tray icon + kill switch. Only set_state()
+ever changes the icon:
 no self-animation, no spinner unless the daemon says so ("think" is a
 static ring, never a fake spinner).
 
@@ -7,35 +7,21 @@ Backend ladder, probed in the constructor (never at import time):
 1. pystray's appindicator (SNI) backend — the only pystray backend Plasma 6
    draws (its gtk/xorg backends are XEmbed — dropped in Plasma 6; its dummy
    is no tray), so only pystray._appindicator counts as live=True.
+   Probing must be runtime: pystray's import itself fails without GObject.
 2. Pure-python StatusNotifierItem over dbus: SKIPPED. A jeepney-based SNI
-   (+dbusmenu for the right-click) is ~150–250 lines and this container has
-   no session bus to test against (no dbus-daemon/dbus-run-session, only
-   systemd-activated dbus-broker) — that would be unproven code, not a
-   fallback. Revisit only if the owner wants to drop the two dnf deps below.
+   (+dbusmenu for the right-click) is ~150–250 lines and the dev container
+   has no session bus to test against — that would be unproven code, not a
+   fallback.
 3. Fallback: no-op backend printing "[tray] state -> <state>" to stderr on
    every set_state (and "[tray] router mode -> <mode>" on every
    set_router_mode); .live stays False. A fallback tray has no menu at all —
    the menu items (toggle + kill) exist only on the real appindicator tray.
 
-Verification status — read before trusting a live icon:
-- CONTAINER-PROVEN (2026-11-23, no X, no session bus): import clean; demo
-  lands on the fallback (live=False) with visible state prints; --test-kill
-  fires on_kill; --test-toggle prints the visible not-wired line (the demo
-  has no daemon to inject a toggle brain); the live path is unit-proven
-  only with an injected fake pystray module (tests/test_tray.py pins the
-  menu items and the toggle handler). pystray 0.19.5 `import` fails here
-  (gi missing → xorg candidate → Xlib.error.DisplayNameError), which is why
-  probing is runtime.
-- HOST, NOT YET RUN (owner acceptance): KDE/X11 `python -m voicectl.tray
-  --hold 30` → icon in the Plasma tray, right-click → kill item fires on_kill;
-  under the daemon, the same right-click carries "Toggle voice input" above
-  it (VS-38 — the daemon host drill is the card's AC#3).
-- HOST REQUIREMENTS: pip: pystray + pillow (setup_env.sh). The daemon venv
-  must also see GObject: `dnf install python3-gobject libappindicator-gtk3`
-  (both names + the AppIndicator3-0.1.typelib path verified via dnf
-  repoquery 2026-11-23), then either recreate the venv with
-  --system-site-packages (setup_env.sh builds it without — owner call) or
-  pip PyGObject (needs gcc + cairo/girepository devel headers).
+Host requirements for a live icon: pip pystray + pillow (setup_env.sh), and
+the daemon venv must also see GObject: `dnf install python3-gobject
+libappindicator-gtk3`, then either recreate the venv with
+--system-site-packages (setup_env.sh builds it without) or pip PyGObject
+(needs gcc + cairo/girepository devel headers).
 
 Icons: pystray's GTK-family backends save PIL images (theme-name strings are
 not supported there); the theme names below are tooltips + hints for future
@@ -53,8 +39,7 @@ from collections.abc import Callable
 # Tooltips are claims about the mic; keep them matched to what the daemon
 # actually does around each set_state() call. "idle" says NOT recording, not
 # "muted": the daemon leaves the source unmuted between sessions (wpctl mute
-# is the kill-switch action only); revisit wording if the owner rules for
-# mute-outside-sessions per DESIGN. The tooltip the panel shows is this
+# is the kill-switch action only). The tooltip the panel shows is this
 # base text plus the router-mode suffix — only _tooltip() composes them.
 _STATES = {
     "idle": ("microphone-sensitive", "voicectl: idle — not recording", (110, 110, 110)),
@@ -62,7 +47,7 @@ _STATES = {
     "think": ("process-working", "voicectl: thinking — transcribing", (64, 128, 200)),
 }
 
-# The router modes the daemon can speak (VS-4.4); set_router_mode() raises
+# The router modes the daemon can speak; set_router_mode() raises
 # on anything else — set_state's raise-never-guess rule, same reasoning.
 _MODES = ("command", "default", "dictation")
 
@@ -71,8 +56,8 @@ def _tooltip(state: str, mode: str) -> str:
     """The one tooltip compositor: base state claim + " · <mode> mode"
     suffix. Tooltips are mic claims; the suffix adds which router mode is
     routing speech right now, so one hover answers "what is it doing"
-    fully. Always shown, "default" included: the VS-4.4 AC asks the tray
-    to name the mode, not just flag a departure from it. Both set_state
+    fully. Always shown, "default" included: the tray
+    names the mode, not just a departure from it. Both set_state
     and set_router_mode title through here, so a state change and a mode
     change can never disagree about the tooltip."""
     return f"{_STATES[state][1]} · {mode} mode"
@@ -104,7 +89,7 @@ class Tray:
     stderr fallback (.live == False). on_kill runs on the tray's loop thread
     (the daemon wires `wpctl` mute + shutdown there); the tray stops itself
     only if on_kill returns — a failing kill switch must not delete the one
-    indicator that shows the state. on_toggle (VS-38) is the daemon's ONE
+    indicator that shows the state. on_toggle is the daemon's ONE
     shared toggle callable (D-Bus door and menu click run the same
     object); it runs on the same loop thread and a raise there is one
     visible line, never a dead tray.
@@ -121,7 +106,7 @@ class Tray:
         self._on_toggle = on_toggle
         self._lock = threading.Lock()
         self._state = "idle"
-        self._mode = "default"  # VS-4.4: the daemon's startup mode, so
+        self._mode = "default"  # the daemon's startup mode, so
         # set_state() titles correctly before the first set_router_mode()
         self._icon = None  # pystray.Icon, set only on the appindicator backend
         self._thread = None
@@ -142,7 +127,7 @@ class Tray:
                                "Plasma 6 renders only appindicator (SNI)")
             items = []
             if self._on_toggle is not None:
-                # VS-38: the mouse activation door, above the kill switch.
+                # The mouse activation door, above the kill switch.
                 items.append(MenuItem("Toggle voice input",
                                       self._toggle_menu_action))
             items.append(MenuItem("Stop voicectl (kill switch)",
@@ -196,7 +181,7 @@ class Tray:
                 print(f"[tray] state -> {state}", file=sys.stderr, flush=True)
 
     def set_router_mode(self, name: str) -> None:
-        """The only way the mode suffix changes (VS-4.4): the daemon calls
+        """The only way the mode suffix changes: the daemon calls
         this at startup and on every spoken switch. An unknown mode is a
         daemon bug: raise, never name a guessed mode on the panel. Same
         stopped-tray rule as set_state — after stop() a mode change is one
@@ -234,7 +219,7 @@ class Tray:
 
     def _fire_toggle(self) -> None:
         """Menu click on "Toggle voice input": run the daemon's ONE shared
-        toggle (same object as the D-Bus handler, VS-38) on the tray loop
+        toggle (same object as the D-Bus handler) on the tray loop
         thread — press()/release() already tolerate foreign threads — and
         log the reply line. _fire_kill's honesty shape: a raise from the
         toggle is the daemon's bug, so one visible line and the tray (the

@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""run_scenario.py — VS-62 host runner: one scenario against a live guest.
+"""Host runner: one scenario against a live guest.
 
     python tests/e2e/run_scenario.py --scenario a1_vs24_evidence \
         [--stack wayland] [--no-revert]
 
-The guest must already be UP: this runner NEVER calls scripts/vm.sh (only
-the main session boots/reverts; --no-revert is accepted for orchestrator
-compat and changes nothing — reverting was never this runner's job).
+The guest must already be UP: this runner NEVER calls scripts/vm.sh
+(--no-revert is accepted for orchestrator compat and changes nothing).
 
 Flow: connect -> ensure_runtime -> repo sync + venv pins (idempotent) ->
 import scenarios.<name> -> run(ctx) -> pull artifacts -> PASS/FAIL line +
@@ -69,7 +68,7 @@ class Ctx:
         tag = f"inject-{self._inject_seq}"
         # run-id namespacing: tag names recycle across runs, and a bare
         # inject-<n> debug dir would re-pull older runs' sessions into this
-        # run's parse (b8 failure 2026-12-08). Guest sessions all stay.
+        # run's parse. Guest sessions all stay.
         remote = f"~/e2e-inject/{self.art.name}/{tag}"
         phrases_file = self.art / f"{tag}-phrases.txt"
         phrases_file.write_text("\n".join(phrases) + "\n", encoding="utf-8")

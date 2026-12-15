@@ -1,4 +1,4 @@
-"""lockgate.py — the screen-lock guard (VS-13): nothing reaches the keyboard
+"""lockgate.py — the screen-lock guard: nothing reaches the keyboard
 while KDE's lock screen owns it.
 
 The failure this closes: a live dictation session keeps running across a screen
@@ -10,7 +10,7 @@ locked, and neither is trusted alone:
      read ONCE PER SECOND on a background thread so the delivery path never
      waits on a subprocess (the cached value is what everything else reads);
   2. the focused window's app identity (``text.focused_window_class()``,
-     VS-36: pushed by the voicectl-identity KWin script) — when the locker
+     pushed by the voicectl-identity KWin script) — when the locker
      itself has focus, ``kscreenlocker_greet``, no injection may be sent.
 
 The two can disagree: the locker is up while logind still says unlocked (the
@@ -39,7 +39,7 @@ from typing import Callable
 
 from . import identity
 
-# KScreen's lock window. Compared through identity.short_name (VS-36), so any
+# KScreen's lock window. Compared through identity.short_name, so any
 # form KWin forwards matches: the X11 WM_CLASS class ("kscreenlocker_greet"),
 # or a Wayland-style id whose short name is the same
 # ("org.kde.kscreenlocker_greet(.desktop)"). An exact compare here would
@@ -69,7 +69,7 @@ DEFAULT_PROBE_TIMEOUT_S = 2.0
 
 _ARGV = ("loginctl", "show-session", "auto", "-p", "LockedHint", "--value")
 
-# The refusal tokens (events.jsonl's `reason` field, VS-13).
+# The refusal tokens (events.jsonl's `reason` field).
 REASONS = ("locked-poll", "locked-window", "locked-unknown", "locked-disagree")
 
 
@@ -102,8 +102,8 @@ class LockGate:
     thread; ``poll_once()`` is public so tests step the state machine without
     sleeping.
 
-    ``on_unlock`` (VS-13 auto-resume, owner ruling 2026-11-26) is the daemon's
-    seam for the one transition the guard otherwise only reports: a CONFIRMED
+    ``on_unlock`` is the daemon's seam for the one transition the guard
+    otherwise only reports: a CONFIRMED
     locked→unlocked edge — the last confirmed answer True, this poll False. A
     confirmation after the value went stale-expired counts (staleness clears
     the cached answer, never the memory of what was last confirmed);

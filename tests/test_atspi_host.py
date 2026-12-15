@@ -1,28 +1,8 @@
 #!/usr/bin/env python
-"""tests/test_atspi_host.py — the AT-SPI child process (crash isolation).
+"""AtspiHub talks JSON lines to an atspi_host.py child: protocol and crashes.
 
-Run:  <venv>/bin/python tests/test_atspi_host.py   (plain script, no framework)
-
-Why this exists: libatspi 2.58.9 aborts the owner's daemon — double-free SIGABRT
-in `_atspi_dbus_handle_event` while a walk read a role name (host core dump
-2026-11-28) — and no `try` in Python can catch a native abort. So the client
-library moved into a child process, `src/voicectl/atspi_host.py`, and
-`AtspiHub` talks to it over JSON lines. These checks cover both sides of that
-pipe:
-
-  1. the protocol, in one process: a fake Popen hands each request to the real
-     `atspi_host.Server` over the fake pyatspi in tests/fakepkg, so the round
-     trip, the node-id map, the trace passthrough and the blocklist refusal are
-     all shipped code at both ends;
-  2. crash handling: a helper lost mid-request is restarted once and the
-     request still succeeds; one that hangs is killed, restarted and reported;
-     the restart error is named once per 30 s; a helper with no client library
-     is not respawned;
-  3. a REAL subprocess smoke test: `sys.executable -m voicectl.atspi_host` with
-     PYTHONPATH at src + tests/fakepkg — ping, walk, activate, then kill the
-     child and ask again, which is the crash case with a real process.
-
-Nothing here needs a display, an accessibility bus or a native library.
+libatspi can abort the process natively, which Python cannot catch, so the
+client library runs in a child. Run: python tests/test_atspi_host.py.
 """
 from __future__ import annotations
 
@@ -171,7 +151,7 @@ def named(nodes, name):
 
 # --- 1. the protocol ----------------------------------------------------------
 
-def t_protocol_round_trip():
+def test_protocol_round_trip():
     """A walk over the pipe returns the same elements, the same trace, and node
     ids the activation can point at."""
     hub, factory, keep = hub_with()
@@ -219,10 +199,9 @@ def t_protocol_round_trip():
     pyatspi.DO_ACTION_LOG.clear()
 
 
-def t_with_rect_over_the_wire():
-    """VS-8.2: `with_rect` adds `rect` to every row — the hint overlay
-    places its numbered tags from it — and without the flag rows stay
-    exactly as they were."""
+def test_with_rect_over_the_wire():
+    """`with_rect` adds `rect` to every row for the hint overlay to place
+    its numbered tags; without the flag rows stay exactly as they were."""
     _hub, _factory, keep = hub_with()
     probe = atspi_host.Server(config_path=keep[1],
                               backend=atspi.PyAtspiBackend(pyatspi))
@@ -237,7 +216,7 @@ def t_with_rect_over_the_wire():
           all(row["rect"] is None for row in tagged["nodes"]))
 
 
-def t_destructive_refusal_over_the_wire():
+def test_destructive_refusal_over_the_wire():
     """The blocklist refuses in the helper, and the client still raises the
     exception executors catch — with the element's name in it."""
     hub, factory, keep = hub_with()
@@ -254,13 +233,12 @@ def t_destructive_refusal_over_the_wire():
           and "blocklist" in answer["detail"])
 
 
-def t_selection_over_the_wire():
-    """VS-25 increment 1: a named file row with no Action interface is
-    activated inside the helper through its list's own Selection interface,
-    and the wire answer carries the pseudo-action name and the index it
-    selected — the same judgement as the in-process hub, one fired thing.
-    Increment 2 (VS-25.1): the `selection-count` op reads that list's
-    nSelectedChildren back over the same pipe, int or honest null."""
+def test_selection_over_the_wire():
+    """A named file row with no Action interface is activated inside the
+    helper through its list's own Selection interface, and the wire answer
+    carries the pseudo-action name and the selected index. The
+    `selection-count` op reads that list's nSelectedChildren over the same
+    pipe, int or honest null."""
     real = pyatspi.Registry.getDesktop
     pyatspi.Registry.getDesktop = lambda index=0: pyatspi.DOLPHIN_DESKTOP
     try:
@@ -279,8 +257,6 @@ def t_selection_over_the_wire():
               answer["ok"] is True and answer["action"] == "Selection"
               and answer["index"] == 1)
 
-        # VS-25.1: the selection-count readback crosses the same pipe,
-        # as an int or an honest null — the Return gate's only evidence.
         check("the client reads the parent list's count over the pipe",
               hub.selection_state(row) == 1)
         wire_req = factory.procs[0].requests[-1]
@@ -311,7 +287,7 @@ def t_selection_over_the_wire():
         pyatspi.FILE_VIEW.selected.clear()
 
 
-def t_unknown_node_id():
+def test_unknown_node_id():
     """A node id from a helper that has since been restarted or re-walked is
     refused, not guessed at."""
     hub, factory, keep = hub_with()
@@ -326,7 +302,7 @@ def t_unknown_node_id():
           == "unknown node id")
 
 
-def t_enable_enabled_over_the_wire():
+def test_enable_enabled_over_the_wire():
     """Startup hands the IsEnabled write to the child, because the child owns
     the bus connection."""
     hub, factory, keep = hub_with()
@@ -351,7 +327,7 @@ def t_enable_enabled_over_the_wire():
 
 # --- 2. crash handling --------------------------------------------------------
 
-def t_helper_dies_mid_request():
+def test_helper_dies_mid_request():
     """The crash case: the child aborts while answering. The hub notices,
     restarts once, and the utterance still gets its tree."""
     hub, factory, keep = hub_with(("die_on_walk", "ok"))
@@ -375,7 +351,7 @@ def t_helper_dies_mid_request():
     pyatspi.DO_ACTION_LOG.clear()
 
 
-def t_helper_hangs_is_killed_and_reported():
+def test_helper_hangs_is_killed_and_reported():
     """A helper stuck in native code is not waited on forever: the request
     times out, the child is killed, and the failure is reported honestly."""
     hub, factory, keep = hub_with(("hang", "hang"), helper_timeout_s=0.2)
@@ -400,7 +376,7 @@ def t_helper_hangs_is_killed_and_reported():
           "helper" in hub.reason)
 
 
-def t_helper_restart_gate_uses_wall_clock():
+def test_helper_restart_gate_uses_wall_clock():
     """The 30 s gate is a rate, not a one-shot: after the window the restart is
     named again."""
     hub, factory, keep = hub_with(("hang", "hang"), helper_timeout_s=0.1)
@@ -416,7 +392,7 @@ def t_helper_restart_gate_uses_wall_clock():
           == atspi.HELPER_RESTARTED)
 
 
-def t_helper_without_a_client_is_not_respawned():
+def test_helper_without_a_client_is_not_respawned():
     """A box with no AT-SPI library: the child answers once, and the hub stops
     spawning it instead of failing per utterance."""
     real = atspi_host.make_backend
@@ -437,7 +413,7 @@ def t_helper_without_a_client_is_not_respawned():
         d.cleanup()
 
 
-def t_argv_names_the_helper_and_the_config():
+def test_argv_names_the_helper_and_the_config():
     """The spawn line is what makes the child inherit this interpreter."""
     hub, factory, keep = hub_with()
     check("readiness is what spawns it", hub.reason == "")
@@ -450,7 +426,7 @@ def t_argv_names_the_helper_and_the_config():
 
 # --- 3. the real child process ------------------------------------------------
 
-def t_real_subprocess_smoke():
+def test_real_subprocess_smoke():
     """End-to-end with a real process: spawn, ping, walk, activate, then kill
     it and ask again — the crash case, with no fake in sight."""
     if not Path(sys.executable).exists():
@@ -496,16 +472,15 @@ def t_real_subprocess_smoke():
         d.cleanup()
 
 
-def t_active_title_over_the_wire():
-    """VS-43 across the pipe: the caption the daemon holds travels down, the
-    window rows the helper decided travel back, and a caption that names
-    nothing is re-read once and the walk asked for again — with the child, not
-    the daemon, holding the tree."""
+def test_active_title_over_the_wire():
+    """The caption the daemon holds travels down; the window rows the helper
+    decided travel back. A caption that names nothing is re-read once and
+    the walk asked for again, with the child holding the tree."""
     real_registry = pyatspi.Registry
 
     def frame(title: str, label: str):
-        # Gecko on this box: a frame with no state set at all — nothing for the
-        # toolkit rule to bite on, which is why the caption is needed.
+        # A Gecko frame with no state set at all: nothing for the toolkit
+        # rule to bite on, which is why the caption is needed.
         return pyatspi.Accessible(title, "frame", children=[
             pyatspi.Accessible(label, "push button", ("Press",))])
 
@@ -554,10 +529,10 @@ def t_active_title_over_the_wire():
         pyatspi.Registry = real_registry
 
 
-def t_docs_over_the_wire():
-    """VS-44 across the pipe: the page identity the CHILD reads ships inside
-    the trace the client captures — and a mapping-shaped GetAttributes (what a
-    pyatspi build that hands back a dict gives) keeps its values on the way."""
+def test_docs_over_the_wire():
+    """The page identity the child reads ships inside the trace the client
+    captures, and a mapping-shaped GetAttributes (a dict-handed pyatspi
+    build) keeps its values on the way."""
     real_registry = pyatspi.Registry
     doc = pyatspi.Accessible("Web Content", "document web",
                              children=[pyatspi.Accessible(
@@ -589,16 +564,16 @@ def t_docs_over_the_wire():
 
 # --- runner ------------------------------------------------------------------
 
-for _test in (t_protocol_round_trip, t_with_rect_over_the_wire,
-              t_destructive_refusal_over_the_wire,
-              t_selection_over_the_wire,
-              t_unknown_node_id, t_enable_enabled_over_the_wire,
-              t_active_title_over_the_wire, t_docs_over_the_wire,
-              t_helper_dies_mid_request, t_helper_hangs_is_killed_and_reported,
-              t_helper_restart_gate_uses_wall_clock,
-              t_helper_without_a_client_is_not_respawned,
-              t_argv_names_the_helper_and_the_config,
-              t_real_subprocess_smoke):
+for _test in (test_protocol_round_trip, test_with_rect_over_the_wire,
+              test_destructive_refusal_over_the_wire,
+              test_selection_over_the_wire,
+              test_unknown_node_id, test_enable_enabled_over_the_wire,
+              test_active_title_over_the_wire, test_docs_over_the_wire,
+              test_helper_dies_mid_request, test_helper_hangs_is_killed_and_reported,
+              test_helper_restart_gate_uses_wall_clock,
+              test_helper_without_a_client_is_not_respawned,
+              test_argv_names_the_helper_and_the_config,
+              test_real_subprocess_smoke):
     print(f"--- {_test.__name__}")
     _test()
 

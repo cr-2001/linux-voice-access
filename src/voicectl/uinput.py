@@ -1,5 +1,5 @@
-"""uinput.py — a kernel virtual keyboard on /dev/uinput, stdlib-only
-(VS-14): the `keys` executor's Wayland-surviving backend.
+"""uinput.py — a kernel virtual keyboard on /dev/uinput, stdlib-only: the
+`keys` executor's Wayland-surviving backend.
 
 Why uinput: xdotool injects through XTEST, which is a call into the X
 server — under Wayland there is no X server owning input, so every X-based
@@ -9,15 +9,14 @@ exactly like a real hardware keystroke, so KWin, Wayland-native apps and
 XWayland clients all see the same key events.
 
 Permission model: /dev/uinput is root-owned by default, and the daemon
-runs unprivileged (AGENTS.md #4). scripts/install-uinput-rule.sh (run
+runs unprivileged. scripts/install-uinput-rule.sh (run
 once by the owner, sudo) installs a udev rule tagging the device uaccess
 — logind then ACLs /dev/uinput read|write to whoever owns the active
 local seat — plus a modules-load.d entry so the module is there at boot.
 No group membership, no setuid; SSH sessions get nothing.
 
-Stdlib-only (AGENTS.md #4): this is ctypes + os + fcntl. python-evdev
-would add a compiled dependency we cannot verify on the host for four
-ioctls and one struct write.
+Stdlib-only: this is ctypes + os + fcntl. python-evdev would add a
+compiled dependency for four ioctls and one struct write.
 
 Values cite linux/input-event-codes.h (KEY_*, EV_*, BUS_VIRTUAL) and
 linux/uinput.h (uinput_setup, UI_* ioctl numbers). Keysym names are
@@ -31,17 +30,15 @@ import fcntl
 import os
 import time
 
-# linux/input-event-codes.h EV_* bits and the uinput ioctl numbers, derived
-# per include/uapi/linux/uinput.h: UINPUT_IOCTL_BASE is 'U' (0x55), so
-# UI_DEV_CREATE = _IO('U',1) = 0x5501, UI_DEV_DESTROY = _IO('U',2) = 0x5502,
-# UI_SET_EVBIT = _IOW('U',100,int) = 0x40045564, UI_SET_KEYBIT = 0x40045565,
-# UI_DEV_SETUP = _IOW('U',3,struct uinput_setup=92B) = 0x405C5503.
-# The 0xAE01/0xAE02 numbers that float around userspace examples predate
-# 2.6.23's base change to 'U'; the current handler answers any 0xAE command
-# with -EINVAL (no compat shim). Device description goes through
-# UI_DEV_SETUP, never the legacy write(struct uinput_user_dev): the kernel
-# rejects any such write whose length is not its CURRENT sizeof, and that
-# struct grew with ABS_CNT.
+# ioctl numbers per include/uapi/linux/uinput.h: UINPUT_IOCTL_BASE is 'U'
+# (0x55), so UI_DEV_CREATE = _IO('U',1) = 0x5501, UI_DEV_DESTROY =
+# _IO('U',2) = 0x5502, UI_SET_EVBIT = _IOW('U',100,int) = 0x40045564,
+# UI_SET_KEYBIT = 0x40045565, UI_DEV_SETUP =
+# _IOW('U',3,struct uinput_setup=92B) = 0x405C5503. The 0xAE** numbers in
+# old userspace examples predate 2.6.23's base change to 'U' and answer
+# -EINVAL. Device description goes through UI_DEV_SETUP, never the legacy
+# write(struct uinput_user_dev): the kernel rejects any such write whose
+# length is not its CURRENT sizeof, and that struct grew with ABS_CNT.
 _EV_SYN, _EV_KEY = 0x00, 0x01
 _SYN_REPORT = 0x00
 _BUS_VIRTUAL = 0x06           # BUS_VIRTUAL
@@ -122,9 +119,9 @@ def key_syms(target: str) -> list[int]:
     return codes
 
 
-# Paste-chord tokens (VS-32). The paste route hands send_chord the same
+# Paste-chord tokens. The paste route hands send_chord the same
 # [exec] chord syntax text.parse_chord validates, and parse_chord runs in
-# main() at startup too — but uinput stays dependency-free (AGENTS.md #4)
+# main() at startup too — but uinput stays dependency-free
 # and tokenizes on its own; the two parsers accept the same vocabulary.
 # The modifier aliases match text._MOD_ALIASES; meta means the super key
 # (KEY_LEFTMETA 125), because that is the uinput spelling of the same key.
@@ -168,7 +165,7 @@ def chord_tokens(spec: str) -> str:
     return "+".join(tokens)
 
 
-# The type_text character table (VS-32): char -> (shift, base key name).
+# The type_text character table: char -> (shift, base key name).
 # It covers the printable US-ASCII set at US-layout positions; every code
 # comes from the KEYCODES map above, which cites linux/input-event-codes.h
 # (KEY_A 30.., KEY_SPACE 57, KEY_RETURN 28, KEY_TAB 15, KEY_MINUS 12 ..
@@ -249,8 +246,7 @@ class VirtualKeyboard:
                 "session write access") from None
         # One phase per step: the kernel answers both an unrecognized ioctl
         # and a refused setup with the same EINVAL, so the message must say
-        # WHICH command failed and with what errno — an ambiguous one
-        # stranded a real host debugging session (VS-14, 2026-11-26).
+        # WHICH command failed and with what errno.
         try:
             self._register()
         except OSError as e:
@@ -332,7 +328,7 @@ class VirtualKeyboard:
         """Inject one paste chord written in the [exec] paste-keys syntax
         ('ctrl+shift+v', 'shift+insert', a single char): the tokens are
         mapped by chord_tokens and the result reuses send()'s batching.
-        This is the uinput paste path (VS-32) — pynput is never needed:
+        This is the uinput paste path — pynput is never needed:
         it speaks XTEST, and there is no X under Wayland."""
         self.send(chord_tokens(spec))
 

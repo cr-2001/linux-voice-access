@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tests/bench/sidecar.py - the one reader/writer pair for paired
-expectation files (TOML, owner ruling 2026-12-14: human-readable like
+expectation files (TOML, human-readable like
 grammar/commands.toml, stdlib-readable via tomllib).
 
 Schema (fixed field order, written deterministically):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audio-replay end-to-end test (VS-51 e2e, owner spec 2026-11-29).
+"""Audio-replay end-to-end test.
 
 Replays a recorded debug session's mic audio (chunk-*.wav) into the REAL
 daemon running inside the wayland test VM — production code untouched: the
@@ -110,7 +110,7 @@ def setup(g: Guest, session: Path) -> None:
 def ensure_runtime(g: Guest) -> None:
     """Runtime-only state a reboot wipes: the 9p models mount and the uinput
     module+ACL (rule/module files persist, the loaded module + logind ACL do
-    not — a fresh boot needs one 'change' trigger, proven twice 2026-11-29)."""
+    not — a fresh boot needs one 'change' trigger)."""
     g.sh("sudo mkdir -p /mnt/offload; mountpoint -q /mnt/offload || "
          "sudo mount -t 9p -o trans=virtio,ro voicectl-offload /mnt/offload; "
          "ls /mnt/offload/models/silero_vad.onnx > /dev/null")
@@ -164,7 +164,7 @@ def start_daemon(g: Guest) -> None:
 
 def unlock_boot_session(g: Guest) -> None:
     """An autologin VM session can carry LockedHint=yes with no locker
-    visible — the daemon's Toggle then refuses to arm (seen 2026-11-29).
+    visible — the daemon's Toggle then refuses to arm.
     Unlocking the seat0 session is idempotent."""
     g.sh_try("sid=$(loginctl list-sessions --no-legend | "
              "awk '$4==\"seat0\"{print $1}'); "
@@ -181,7 +181,7 @@ def unlock(g: Guest) -> None:
     (the LockGate guard reads LockedHint + locker focus)."""
     log("lock fired — unlocking session")
     # resolve the seat0 session explicitly: "auto" from an ssh call would
-    # name the REMOTE ssh session, not the graphical one (2026-11-29)
+    # name the REMOTE ssh session, not the graphical one
     g.sh_try("sid=$(loginctl list-sessions --no-legend | "
              "awk '$4==\"seat0\"{print $1}'); "
              "sudo loginctl unlock-session $sid")

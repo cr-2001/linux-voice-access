@@ -1,14 +1,7 @@
 #!/usr/bin/env python
-"""tests/test_hints.py — the hint-label core (VS-8): numbering, spoken
-numbers, chip placement.
+"""The hint-label core: numbering, spoken numbers, chip placement.
 
-Run:  <venv>/bin/python tests/test_hints.py   (plain script, no framework)
-
-`voicectl.hints` holds every decision of the hint pipeline that does not need
-a display or an accessibility bus: which walk rows become tags, what number
-they carry, how a spoken number decodes back to one, and where chips land.
-Decision-22 makes the refusal behavior load-bearing (a wrong click is worse
-than a no-op), so the None answers get as many checks as the decoded ones.
+Run: python tests/test_hints.py
 """
 from __future__ import annotations
 
@@ -33,7 +26,7 @@ def row(i, rect, role="push button", name=""):
 
 # --- spoken numbers ---------------------------------------------------------
 
-def t_number_words_canonical():
+def test_number_words_canonical():
     check("1=one", hints.number_words(1) == "one")
     check("11=eleven", hints.number_words(11) == "eleven")
     check("21=twenty one", hints.number_words(21) == "twenty one")
@@ -52,13 +45,13 @@ def t_number_words_canonical():
     check("out of range raises", bad == 0)
 
 
-def t_words_inverse_exact():
+def test_words_inverse_exact():
     bad = [n for n in range(1, 1000)
            if hints.WORDS_TO_NUMBER.get(hints.number_words(n)) != n]
     check("every 1..999 round-trips through the table", not bad)
 
 
-def t_spoken_number_folds():
+def test_spoken_number_folds():
     check("digits pass", hints.spoken_number("42") == 42)
     check("digits padded", hints.spoken_number("007") == 7)
     check("a -> one", hints.spoken_number("a") == 1)
@@ -70,7 +63,7 @@ def t_spoken_number_folds():
     check("case and spaces", hints.spoken_number("  Twenty   One ") == 21)
 
 
-def t_spoken_number_refuses():
+def test_spoken_number_refuses():
     check("empty", hints.spoken_number("") is None)
     check("zero refused", hints.spoken_number("0") is None)
     check("over 999 refused", hints.spoken_number("1000") is None)
@@ -88,7 +81,7 @@ def t_spoken_number_refuses():
 BOX = (0, 0, 1280, 800)
 
 
-def t_build_tags_skips_and_numbers():
+def test_build_tags_skips_and_numbers():
     rows = [row(1, [0, 0, 1280, 24], role="menu", name="Menubar"),
             row(2, [100, 200, 80, 30], name="OK"),
             row(2, [100, 200, 80, 30], name="same"),        # identical rect
@@ -107,14 +100,14 @@ def t_build_tags_skips_and_numbers():
           (tags[-1].y, tags[-1].h) == (780, 20))
 
 
-def t_nested_rect_deduped():
+def test_nested_rect_deduped():
     rows = [row(1, [100, 100, 200, 100]), row(2, [120, 120, 40, 40])]
     tags = hints.build_tags(rows, visible_box=BOX)
     check("nested rect keeps ancestor", [t.node_id for t in tags] == [1])
     check("ancestor keeps number 1", tags[0].num == 1)
 
 
-def t_cap_and_mode():
+def test_cap_and_mode():
     rows = [row(i + 1, [100 + i * 50, 300, 40, 20]) for i in range(10)]
     check("cap truncates", len(hints.build_tags(rows, cap=4,
                                                 visible_box=BOX)) == 4)
@@ -128,7 +121,7 @@ def t_cap_and_mode():
           [t.label for t in names] == ["Save", "Cancel"])
 
 
-def t_chip_positions_chain():
+def test_chip_positions_chain():
     rows = [row(1, [100, 100, 40, 20]), row(2, [105, 102, 40, 20])]
     tags = hints.build_tags(rows, visible_box=BOX)
     pos = hints.chip_positions(tags)
@@ -144,17 +137,13 @@ def t_chip_positions_chain():
           hints.chips(edge)[0]["y"] == 200)
 
 
-def t_chip_placement_stays_in_box():
-    # VS-78 (owner capture, kwin_wayland): the greedy de-overlap descent
-    # walked colliding chips down past the bottom of the screen — numbers
-    # the speaker can neither see nor aim at (a phantom wall pushed the tab
-    # chips off the desktop entirely). A row whose chip cannot fit inside
-    # the visible box drops before numbering, and numbering stays
-    # contiguous.
+def test_chip_placement_stays_in_box():
+    # De-overlap must not push a chip below the visible box: a row whose
+    # chip cannot fit drops before numbering, so numbering stays contiguous.
     box = (0, 0, 200, 60)
-    # x steps of 4 keep the rects distinct (a fully nested rect is deduped
-    # by the containment rule, which is a different feature) but far too
-    # close for chips: every placement after the first collides.
+    # x steps of 4 keep the rects distinct (fully nested rects are deduped
+    # by the containment rule) but far too close for chips: every placement
+    # after the first collides.
     rows = [row(i + 1, [10 + 4 * i, 10, 60, 40]) for i in range(6)]
     tags = hints.build_tags(rows, visible_box=box)
     check("only chips that fit inside the box are kept", len(tags) == 2)
@@ -165,18 +154,18 @@ def t_chip_placement_stays_in_box():
     check("the first chip sits ON its rect", ys == [10, 34])
 
 
-def t_chips_payload():
+def test_chips_payload():
     rows = [row(1, [100, 100, 40, 20], name="OK")]
     payload = hints.chips(hints.build_tags(rows, visible_box=BOX))
     check("payload keys", payload == [
         {"num": 1, "label": "1", "x": 100, "y": 100}])
 
 
-for _test in (t_number_words_canonical, t_words_inverse_exact,
-              t_spoken_number_folds, t_spoken_number_refuses,
-              t_build_tags_skips_and_numbers, t_nested_rect_deduped,
-              t_cap_and_mode, t_chip_positions_chain,
-              t_chip_placement_stays_in_box, t_chips_payload):
+for _test in (test_number_words_canonical, test_words_inverse_exact,
+              test_spoken_number_folds, test_spoken_number_refuses,
+              test_build_tags_skips_and_numbers, test_nested_rect_deduped,
+              test_cap_and_mode, test_chip_positions_chain,
+              test_chip_placement_stays_in_box, test_chips_payload):
     print(f"--- {_test.__name__}")
     _test()
 

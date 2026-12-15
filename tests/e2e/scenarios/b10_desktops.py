@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""b10_desktops.py — VS-62.9: virtual-desktop commands + move-window
-regression (card VS-62.9, VS-31 stay-put ruling).
+"""Virtual-desktop commands + move-window regression (stay-put ruling).
 
 Fixture order (stated explicitly; each step is a readiness gate):
   1. fixture.close_all()
@@ -38,7 +37,7 @@ list is delivered, so probes cannot run BETWEEN phrases of one call. The
 view chain 1->3->4->3 is arithmetically exact — a dropped or reordered
 view change lands on a desktop other than 3 — and each phrase's own
 deliver line proves the KDE shortcut fired; combined, they pin every
-step. Flagged in the scenario report per the VS-62 contract.
+step. Flagged in the scenario report per the contract.
 
 Window desktop is READ via s2_helpers/kwin_desktops.py: qdbus
 introspection (windowList + getWindowInfo) first, kdotool's own verb
@@ -145,8 +144,8 @@ def run(ctx) -> int:  # noqa: C901 — linear evidence script, by design
         except RuntimeError:
             rows = {}
         # non-empty title required: Konsole maps an untitled transient
-        # first; taking it (any-new-id diff) activated a window that was
-        # gone when the main window appeared — b10 breaker 2026-11-29
+        # first; taking it (any-new-id diff) activates a window that is
+        # gone when the main window appears
         new = [wid for wid in rows
                if wid not in ids_before and rows[wid]["title"].strip()]
         if new:

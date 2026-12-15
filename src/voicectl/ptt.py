@@ -1,9 +1,8 @@
-"""ptt.py — speech-input front door (HS-76.2): arm with the key, talk,
-→ text. capture(tmpfs) → vad.trim → stt.get_engine().transcribe().
+"""ptt.py — speech-input front door: arm with the key, talk, → text.
+capture(tmpfs) → vad.trim → stt.get_engine().transcribe().
 One trigger mode: voice detection (press to arm, press to disarm) — the
-owner ruling of 2026-11-26; push-to-talk ("hold") was retired by decision-7,
-toggle being the parity model of the flagship voice-access products and the
-only mode a Plasma 6 global shortcut can carry (no release semantics).
+parity model of the flagship voice-access products and the only mode a
+Plasma 6 global shortcut can carry (no release semantics).
 
 pynput is a passive X11 (python-xlib/XRecord) listener: no EVIOCGRAB, no key
 suppression, no lockout — we only watch for press/release of one key. Default
@@ -36,7 +35,7 @@ import wave
 from pathlib import Path
 
 from .capture import Recorder, next_wav, tmpfs_dir
-# The shipped [ptt] defaults and clamp bounds live in config.py (VS-103);
+# The shipped [ptt] defaults and clamp bounds live in config.py;
 # this module keeps the readers' validation and clamping.
 from .config import (DEFAULT_DYNAMIC_END_SILENCE, DEFAULT_END_SILENCE_LONG_S,
                      DEFAULT_END_SILENCE_S, DEFAULT_END_SILENCE_SHORT_S,
@@ -52,22 +51,21 @@ from .vad import PAD_S, Vad
 
 
 class Ptt:
-    """Drives one start/stop pair per session, passively — voice detection
-    (voice-control-plan "toggle"), the only mode (decision-7): one press
-    starts, the next press stops (on_release is the stop callback).
-    Releases are ignored apart from clearing the auto-repeat gate, so holding
-    the key through X auto-repeat cannot flip-flop the session. Two flags,
-    not one: `_down` is the X logical key state (the gate), `_active` is
-    whether a capture session is open — those come apart, since the key is up
-    while you talk. A keyup lost to a focus change costs exactly one ignored
-    press (the next keyup re-arms the gate), and the recorder's 15 s cap
-    bounds the open mic either way.
-    Callback return values (VS-13 round two): an on_press that returns False
-    said no — the daemon refused the press (screen-lock guard) and opened
-    nothing — so the gate rolls itself back at once (`_active`) and the next
-    press reaches the daemon instead of being dropped as auto-repeat or read
-    as a stop. Returning None (every older caller) or True means a session is
-    open. on_release's result is ignored.
+    """Drives one start/stop pair per session, passively — voice detection,
+    the only mode: one press starts, the next press stops (on_release is the
+    stop callback). Releases are ignored apart from clearing the auto-repeat
+    gate, so holding the key through X auto-repeat cannot flip-flop the
+    session. Two flags, not one: `_down` is the X logical key state (the
+    gate), `_active` is whether a capture session is open — those come apart,
+    since the key is up while you talk. A keyup lost to a focus change costs
+    exactly one ignored press (the next keyup re-arms the gate), and the
+    recorder's 15 s cap bounds the open mic either way.
+    Callback return values: an on_press that returns False said no — the
+    daemon refused the press (screen-lock guard) and opened nothing — so the
+    gate rolls itself back at once (`_active`) and the next press reaches the
+    daemon instead of being dropped as auto-repeat or read as a stop.
+    Returning None or True means a session is open. on_release's result is
+    ignored.
     Callbacks run on the listener thread: keep them short.
     key: pynput Key attribute name ("pause", "ctrl_r", "f13") or one char."""
 
@@ -102,22 +100,21 @@ class Ptt:
         self._down = self._active = False
 
     def disarm(self) -> None:
-        """Release the gate without stopping the listener (VS-13): the
-        screen-lock guard can end a session while the key is still logically
-        held, and the keyup that would disarm the gate may never arrive —
-        the lock screen's keyboard grab swallows it, the same lost keyup that
-        forces capture.py's cap watchdog. Left armed, every later press reads
-        as auto-repeat and is dropped silently, so dictation would never come
-        back after unlocking (owner field report 2026-11-26)."""
+        """Release the gate without stopping the listener: the screen-lock
+        guard can end a session while the key is still logically held, and
+        the lock screen's keyboard grab swallows the keyup that would disarm
+        the gate. Left armed, every later press reads as auto-repeat and is
+        dropped silently, so dictation would never come back after
+        unlocking."""
         self._down = self._active = False
 
     def engage_session(self) -> None:
-        """Open the gate to match a session the DAEMON started (VS-13
-        auto-resume, owner ruling 2026-11-26): when the guard's unlock
-        transition re-opens the voice-detection session, no key was pressed
-        for it — left disarmed, the owner's next press would start a SECOND
-        session on top of the live one. `_active` says session open, so that
-        press is read as the normal stop instead. The mirror of disarm()."""
+        """Open the gate to match a session the DAEMON started (auto-resume):
+        when the guard's unlock transition re-opens the voice-detection
+        session, no key was pressed for it — left disarmed, the next press
+        would start a SECOND session on top of the live one. `_active` says
+        session open, so that press is read as the normal stop instead. The
+        mirror of disarm()."""
         self._active = True
 
     def _handlers(self, key: object) -> tuple:
@@ -137,12 +134,11 @@ class Ptt:
             else:
                 self._active = True
                 if self._on_press and self._on_press() is False:
-                    # Gate rollback (VS-13 round two, the owner's wedge):
-                    # the daemon refused the start (screen locked), so
-                    # `_active` must not stay true. Left true, the NEXT press
-                    # is taken for a stop and fired at a session that was
-                    # never opened: every second press silent, and nothing in
-                    # any capture says so.
+                    # Gate rollback: the daemon refused the start (screen
+                    # locked), so `_active` must not stay true. Left true, the
+                    # NEXT press is taken for a stop and fired at a session
+                    # that was never opened: every second press silent, and
+                    # nothing in any capture says so.
                     self._active = False
                     # `_down` deliberately stays as it is: it is this physical
                     # hold's auto-repeat gate, and clearing it here would let
@@ -170,10 +166,9 @@ def ptt_key(config_path: Path | None = None) -> str:
 
 
 def ptt_mode(config_path: Path | None = None) -> str:
-    """[ptt] mode, DEFAULT_MODE ("toggle") when unset. Anything else — first
-    of all the retired "hold" (decision-7, 2026-11-26) — is an error rather
-    than a silent fallback: which press opens the mic is a safety behaviour
-    the owner should have to write down correctly."""
+    """[ptt] mode, DEFAULT_MODE ("toggle") when unset. Anything else is an
+    error rather than a silent fallback: which press opens the mic is a
+    safety behaviour the owner should have to write down correctly."""
     mode = str(_ptt_table(config_path).get("mode", DEFAULT_MODE))
     if mode != DEFAULT_MODE:
         raise ValueError(f"[ptt].mode {mode!r} is not supported: \"toggle\" "
@@ -230,14 +225,13 @@ def ptt_vad_threshold(config_path: Path | None = None) -> float:
 
 
 def ptt_preroll_s(config_path: Path | None = None) -> float:
-    """[ptt] preroll_s (HS-76.7): seconds of raw audio kept before a
-    segment's detected onset and handed to the engine with it. The
-    confirmation floor is what makes bare words open at all
-    ([ptt].min_speech_duration); the preroll guarantees the word head
-    survives the slice whatever the detector's back-fill does — measured
-    (tests/bench/results/vad-preroll-2026-11-24.md) sherpa's raw_start sits at
-    or before the true RMS onset for the median word but lagged up to
-    278 ms on a noise-led onset, and its own back-fill is only PAD_S.
+    """[ptt] preroll_s: seconds of raw audio kept before a segment's detected
+    onset and handed to the engine with it. The confirmation floor is what
+    makes bare words open at all ([ptt].min_speech_duration); the preroll
+    guarantees the word head survives the slice whatever the detector's
+    back-fill does: sherpa's raw_start sits at or before the true RMS onset
+    for the median word but lags up to 278 ms on a noise-led onset, and its
+    own back-fill is only PAD_S.
     Clamped into PREROLL_RANGE: below ~0.5 s the back-fill stops
     covering clipped word onsets again, above 2.0 s every segment drags
     seconds of dead air into the engine, which helps nothing and wastes
@@ -250,18 +244,17 @@ def ptt_preroll_s(config_path: Path | None = None) -> float:
 
 
 def ptt_min_speech_duration(config_path: Path | None = None) -> float:
-    """[ptt] min_speech_duration (HS-76.7): the shortest speech burst the
-    VAD confirms at all. StreamVad's constructor keeps sherpa's 0.25, but
-    the shipped default here is 0.10: measured on 32 bare words cut from
-    the command fixtures (tests/bench/results/vad-preroll-2026-11-24.md), the
-    0.25 floor drops every word whose above-threshold energy is shorter
-    than a quarter second — "down" among them — while 0.10 confirms
+    """[ptt] min_speech_duration: the shortest speech burst the VAD confirms
+    at all. StreamVad's constructor keeps sherpa's 0.25, but the shipped
+    default here is 0.10: measured on 32 bare words cut from the command
+    fixtures, the 0.25 floor drops every word whose above-threshold energy is
+    shorter than a quarter second — "down" among them — while 0.10 confirms
     29/32 (all but three sub-threshold-energy raw-capture words no floor
-    catches) with zero noise-activation delta over 300 s of the owner's
-    quiet-room capture. Clamped into MIN_SPEECH_DURATION_RANGE: below
-    ~0.05 s plosive tails and desk noise start opening segments, above
-    0.5 s the very commands this exists to save are dropped again. A
-    non-numeric value raises rather than guessing."""
+    catches) with zero noise-activation delta over 300 s of quiet-room
+    capture. Clamped into MIN_SPEECH_DURATION_RANGE: below ~0.05 s plosive
+    tails and desk noise start opening segments, above 0.5 s the very
+    commands this exists to save are dropped again. A non-numeric value
+    raises rather than guessing."""
     val = _ptt_table(config_path).get("min_speech_duration",
                                       DEFAULT_MIN_SPEECH_DURATION)
     if isinstance(val, bool) or not isinstance(val, (int, float)):
@@ -272,15 +265,15 @@ def ptt_min_speech_duration(config_path: Path | None = None) -> float:
 
 def ptt_dynamic_config(config_path: Path | None = None
                        ) -> tuple[bool, float, float, float]:
-    """[ptt] dynamic end-silence (HS-76.16) as one tuple:
+    """[ptt] dynamic end-silence as one tuple:
     (dynamic_end_silence, end_silence_short_s, end_silence_long_s, long_after_s).
 
     dynamic_end_silence: False by default — the static [ptt].end_silence_s
-    closes every live segment exactly as before. True switches the live
-    segmenter to the two-window policy: speech shorter than long_after_s
-    closes end_silence_short_s after end-of-speech (a spoken command lands
-    fast), speech at least that long keeps waiting until end_silence_long_s
-    of silence so a breath mid-sentence never splits dictation in half.
+    closes every live segment. True switches the live segmenter to the
+    two-window policy: speech shorter than long_after_s closes
+    end_silence_short_s after end-of-speech (a spoken command lands fast),
+    speech at least that long keeps waiting until end_silence_long_s of
+    silence so a breath mid-sentence never splits dictation in half.
 
     Clamps, same bound-the-footgun rule as [ptt].end_silence_s: short into
     END_SILENCE_SHORT_RANGE (below 0.3 s sherpa cannot confirm the close

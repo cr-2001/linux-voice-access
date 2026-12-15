@@ -1,25 +1,8 @@
 #!/usr/bin/env python3
-"""tests/test_missed_speech_audit.py — capture audit, headless proof.
+"""The capture audit: detector replay, classify joins, crash tolerance, CLI.
 
-Run:  <venv>/bin/python tests/test_missed_speech_audit.py   (plain script, no
-pytest; exit code is the verdict)
-
-The analyzer consumes only the on-disk contract (chunk-NNN.wav +
-events.jsonl) and the production detector (voicectl.rescue.EnergyRescuer).
-Proofs:
-  1. detector replay: floor-relative burst finding (a loud bed raises the
-     p20 floor and a mid-level tone falls below floor+snr, so it is not a
-     burst), warmup gating, the EOF silence tail closing a held burst, and
-     the --min-dur override;
-  2. classify: the events join — COVERED (vad_onset or vad_offset in
-     margin) vs CANDIDATE, late_onset above 300 ms (HS-76.7 shape),
-     nearest_onset_ms sign;
-  3. end-to-end on a fabricated 2-chunk session: totals, frame-quantized
-     burst rows, report ordering and markers, notes naming the model;
-  4. crash tolerance (VS-32 shapes): placeholder/stale RIFF sizes, odd
-     trailing byte, malformed events.jsonl line counted not fatal, missing
-     chunk padded, unparseable chunk skipped, missing events file fine;
-  5. CLI: exit codes, per-burst CSV, python -m entry.
+Run: python tests/test_missed_speech_audit.py (synthetic WAVs; exit code
+is the verdict).
 """
 import contextlib
 import io
@@ -139,7 +122,7 @@ def make_session_a(root: Path) -> Path:
 
 # --- 1. detector replay ---------------------------------------------------------
 
-def t_detector_replay():
+def test_detector_replay():
     # one clean word after a silent warmup: exactly one burst, frame edges
     samples = array("h", silence(2 * SR) + sine(8000) + silence(SR))
     bursts, floor = audio_candidates(samples, 8.0, 0.15)
@@ -151,11 +134,11 @@ def t_detector_replay():
     check("floor tracked while replaying (digital-zero silence fixture)",
           floor is not None and floor < -200)
 
-    # floor-relative gate: with a -40.8 dBFS bed the +8 dB threshold sits
-    # near -32.8 dBFS — a -69 dBFS tone stays invisible, a -23 dBFS tone
-    # is a burst. The retired fixed-threshold detector got this backwards.
-    # Segment lengths are frame-aligned (2560) and the bed tail keeps the
-    # p20 window floor on the bed itself (a silence tail would drag it).
+    # Floor-relative gate: with a -40.8 dBFS bed the +8 dB threshold sits
+    # near -32.8 dBFS, so a -69 dBFS tone stays invisible and a -23 dBFS
+    # tone is a burst. Segment lengths are frame-aligned (2560) and the
+    # bed tail keeps the p20 window floor on the bed itself; a silence
+    # tail would drag it.
     quiet = sine(7680, amp=20.0)      # ~ -69 dBFS RMS
     loud = sine(7680, amp=3000.0)     # ~ -23 dBFS RMS
     samples = array("h", bed(33280) + quiet + loud + bed(33280))
@@ -185,7 +168,7 @@ def t_detector_replay():
 
 # --- 2. classify ------------------------------------------------------------------
 
-def t_classify():
+def test_classify():
     bursts = [LoudBurst(10000, 13200, -12.0),    # onset inside margin, early
               LoudBurst(50000, 56000, -20.0),    # covered by vad_offset only
               LoudBurst(100000, 106400, -10.0),  # no edges near
@@ -226,7 +209,7 @@ def t_classify():
 
 # --- 3. end-to-end on the fabricated session --------------------------------------
 
-def t_session_a():
+def test_session_a():
     tmp = Path(tempfile.mkdtemp())
     d = make_session_a(tmp)
     sess, rep = analyze(d)
@@ -289,7 +272,7 @@ def t_session_a():
 
 # --- 4. crash tolerance -----------------------------------------------------------
 
-def t_crash_tolerance():
+def test_crash_tolerance():
     tmp = Path(tempfile.mkdtemp())
 
     # placeholder sizes + odd trailing byte + stale (too-large) size
@@ -372,7 +355,7 @@ def _raises(fn, *a) -> bool:
 
 # --- 5. CSV + exit codes + -m -------------------------------------------------------
 
-def t_cli_and_csv(session_a_dir: Path):
+def test_cli_and_csv(session_a_dir: Path):
     tmp = Path(tempfile.mkdtemp())
     csvp = tmp / "bursts.csv"
     buf, err = io.StringIO(), io.StringIO()
@@ -412,13 +395,13 @@ def t_cli_and_csv(session_a_dir: Path):
 
 
 print()
-for test in (t_detector_replay, t_classify, t_crash_tolerance):
+for test in (test_detector_replay, test_classify, test_crash_tolerance):
     print(f"--- {test.__name__}")
     test()
-print("--- t_session_a")
-d_a, _ = t_session_a()
-print("--- t_cli_and_csv")
-t_cli_and_csv(d_a)
+print("--- test_session_a")
+d_a, _ = test_session_a()
+print("--- test_cli_and_csv")
+test_cli_and_csv(d_a)
 
 print()
 summary()

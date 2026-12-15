@@ -1,39 +1,8 @@
 #!/usr/bin/env python
-"""tests/test_gate.py — the vosk command gate (commandgate.py + the
-LiveSession gate seams), synthetic semantics plus a real-vosk regression.
+"""The command gate: worker routing, the match rule, real vosk regression.
 
-Run:  <venv>/bin/python tests/test_gate.py   (plain script, no framework,
-matching test_live.py — works on a vosk-less venv too, the real section
-prints SKIP)
-
-Part 1 — fake-gate plumbing (always runs): the worker semantics proven with
-injected fakes only. A gate text the predicate matched routes to paste and
-skips the primary engine; a non-match routes the primary engine's text and
-the gate's text NEVER appears in any paste (the invariant: vosk's text may
-only decide routing, never be dictated); an engine raise costs exactly one
-"command gate disabled" log line, disables the gate for the rest of the
-session, and parakeet keeps transcribing; an empty primary transcript logs
-the count-only "heard nothing" line; a VAD without bounds_out means the
-gate is never called; gate=None leaves the old flow byte-identical (no
-raw copy, same pastes/engine calls/logs).
-
-Part 2 — the live match rule and the restricted decode, as units: the six-phrase
-map of the tuning sweep's winning config, and an engine double that records
-which decode method the gate chose (the grammar must never reach the dictation
-path, AC6/AC7). Plus every miss exit — near-miss, '[unk]', empty decode, engine
-raise — ending on the dictation engine with the SAME samples (AC8).
-
-Part 3 — real vosk (skips cleanly where the module or model is absent, the
-test_live real-stack pattern): every fixture in tests/audio/pagedown* is
-decoded through CommandGate exactly as the worker feeds it, under the map the
-gate ships with: six phrases, restricted grammar, difflib >= 0.7. expected.json
-demands 10/10 quiet gate slices and 14/14 of the noisy set, raw AND after
-the cleanup stage runs inside the test (processed audio is never stored),
-fire 'page down' and NO other phrase (cross-talk zero), and both dictation
-guards to stay off.
-
-Synthetic audio is the test_live convention: sine bursts for "speech",
-zeros for silence, 16 kHz s16le, recorder-shaped 5120-byte frames.
+Run: python tests/test_gate.py (fake sections always run; the real-vosk
+section prints SKIP without the module or model).
 """
 from __future__ import annotations
 
@@ -246,7 +215,7 @@ SPEECH_THEN_SILENCE = chunked(silence(0.8) + burst(0.64, 300) + silence(0.4))
 
 # ------------------------------------------------- routing semantics
 
-def t_match_routes_gate_text():
+def test_match_routes_gate_text():
     """A matched gate text pastes AS IS (the router fires the command on it)
     and the primary engine never sees that segment."""
     gate = RecordingGate([PHRASE])
@@ -261,7 +230,7 @@ def t_match_routes_gate_text():
     check("routing logs nothing", not p["logs"] and not p["emitted"])
 
 
-def t_non_match_runs_parakeet_and_never_pastes_gate_text():
+def test_non_match_runs_parakeet_and_never_pastes_gate_text():
     """The privacy/routing invariant: on a non-match the gate's words are
     dropped — the paste is the primary engine's text and the gate's text
     appears in NO paste, ever."""
@@ -277,7 +246,7 @@ def t_non_match_runs_parakeet_and_never_pastes_gate_text():
     check("non-match still ran the primary engine once", p["eng"].sizes == [10240])
 
 
-def t_engine_raise_disables_gate_once_and_continues():
+def test_engine_raise_disables_gate_once_and_continues():
     """RuntimeError/ValueError from the gate engine: ONE 'command gate
     disabled' line, gate stays off for the rest of the session, every
     segment still transcribes and pastes on the primary engine."""
@@ -296,7 +265,7 @@ def t_engine_raise_disables_gate_once_and_continues():
               and p["pastes"] == ["a ", "b "])
 
 
-def t_no_bounds_gate_never_called():
+def test_no_bounds_gate_never_called():
     """A VAD without bounds_out gives the worker (seg, None): no slice, no
     gate call — existing no-bounds fakes/venvs are untouched even with a
     gate that WOULD have matched."""
@@ -310,7 +279,7 @@ def t_no_bounds_gate_never_called():
           ok and gate.calls == 0 and p["pastes"] == ["x "])
 
 
-def t_slice_none_before_session_start():
+def test_slice_none_before_session_start():
     """A segment whose context would precede sample 0 (speech on the very
     first frame): no slice — zero padding is measured worse than nothing —
     so the gate is skipped and parakeet runs."""
@@ -324,7 +293,7 @@ def t_slice_none_before_session_start():
           ok and gate.calls == 0 and p["pastes"] == ["x "])
 
 
-def t_context_slice_is_the_continuous_window():
+def test_context_slice_is_the_continuous_window():
     """The slice handed to the gate is raw[lo-ctx : hi+ctx] of the CONTINUOUS
     stream, ctx = LiveSession.GATE_CTX_S. Nothing here is pinned to a padding
     number: the window and the audio layout (leading silence and the
@@ -354,7 +323,7 @@ def t_context_slice_is_the_continuous_window():
           p["eng"].sizes == [seg] and p["pastes"] == ["par "])
 
 
-def t_flush_tail_gets_a_clamped_slice():
+def test_flush_tail_gets_a_clamped_slice():
     """The release()-time flush tail is enqueued as (tail, slice) too, with the
     left edge the full ctx and the right edge clamped to what was actually
     recorded — the burst is the end of the stream, so no context audio exists
@@ -376,7 +345,7 @@ def t_flush_tail_gets_a_clamped_slice():
           and p["pastes"] == [PHRASE] and p["eng"].sizes == [])
 
 
-def t_empty_transcript_is_visible():
+def test_empty_transcript_is_visible():
     """Parakeet hearing nothing in a segment logs the count-only line
     (samples + ms), with and without a wired gate that did not route."""
     pat = re.compile(r"live segment: engine heard nothing \((\d+) samples, (\d+) ms\)")
@@ -397,7 +366,7 @@ def t_empty_transcript_is_visible():
           ok and any("heard nothing (10240 samples" in s for s in p["logs"]))
 
 
-def t_failed_transcribe_does_not_log_heard_nothing():
+def test_failed_transcribe_does_not_log_heard_nothing():
     """A raising engine already logs 'live transcribe failed'; it must not
     ALSO claim the engine heard nothing."""
     class BoomEngine:
@@ -419,7 +388,7 @@ def t_failed_transcribe_does_not_log_heard_nothing():
           and not any("heard nothing" in s for s in logs))
 
 
-def t_gate_kwargs_none_is_the_old_flow():
+def test_gate_kwargs_none_is_the_old_flow():
     """gate=None + gate_match=None (every existing test + the no-map daemon):
     same pastes, same engine calls, same logs, and not one sample of raw
     audio copied into the session."""
@@ -435,7 +404,7 @@ def t_gate_kwargs_none_is_the_old_flow():
     check("gate=None: no raw audio copy kept", sess._raw_buf == bytearray())
 
 
-def t_kill_drops_a_routed_gate_paste():
+def test_kill_drops_a_routed_gate_paste():
     """Kill switch mid-gate-call: even the finished command text is dropped."""
     entered, release = threading.Event(), threading.Event()
     gate = BlockingGate(entered, release)
@@ -452,7 +421,7 @@ def t_kill_drops_a_routed_gate_paste():
 
 # ------------------------------------------------ CommandGate itself
 
-def t_commandgate_unit():
+def test_commandgate_unit():
     """text() feeds the injected engine (16 kHz, float list) and returns its
     transcript; a mis-wired gate raises lazily — at first use, through the
     worker's disable path, never at construction."""
@@ -480,19 +449,17 @@ def t_commandgate_unit():
           lazy_ok)
 
 
-def t_the_ring_delivers_the_full_gate_window_at_live_defaults():
-    """The gate's audio geometry, pinned where it can be seen. The slice is cut
-    from the rolling copy (LiveSession.GATE_RAW_CAP_S) at the moment the segment
-    pops — which is end_silence_s after its end — so the copy starts at
-    hi + end_silence - cap, and a full ±ctx window needs
-    cap >= seg + end_silence + ctx. The shipped cap (8.0 s) covers every segment
-    up to 6.0 s at the default 1.5 s end silence, so a command gets the SAME
-    window the tuning fixtures carry; longer segments are dictation prose, where
-    a tail slice is acceptable because match() rejects multi-phrase audio
-    anyway. The 2.0 s cap this replaced truncated the left context of EVERY
-    command segment: the gate decoded live tails while being tested on full
-    windows. Whatever the copy gives must be real, contiguous audio — never
-    zero padding, never a skipped decode. This check follows the constants."""
+def test_the_ring_delivers_the_full_gate_window_at_live_defaults():
+    """The gate's audio geometry: the slice is cut from the rolling copy
+    (LiveSession.GATE_RAW_CAP_S) at the moment the segment pops, which is
+    end_silence_s after its end, so the copy starts at hi + end_silence -
+    cap and a full +/-ctx window needs cap >= seg + end_silence + ctx. The
+    shipped cap (8.0 s) covers every segment up to 6.0 s at the default
+    1.5 s end silence, so a command gets the SAME window the tuning
+    fixtures carry; longer segments are dictation prose, where a tail
+    slice is acceptable because match() rejects multi-phrase audio.
+    Whatever the copy gives must be real, contiguous audio: never zero
+    padding, never a skipped decode. This check follows the constants."""
     ctx = round(LiveSession.GATE_CTX_S * SAMPLE_RATE)
     cap = int(LiveSession.GATE_RAW_CAP_S * SAMPLE_RATE)
     end_sil = frames_up(int(DEFAULT_END_SILENCE_S * SAMPLE_RATE))
@@ -522,7 +489,7 @@ def t_the_ring_delivers_the_full_gate_window_at_live_defaults():
 
 # ---------------------------------------------- the live match rule (no audio needed)
 
-def t_match_rule_over_a_six_phrase_map():
+def test_match_rule_over_a_six_phrase_map():
     """The gate's judgement, phrase by phrase. Exact equality after normalize()
     and difflib >= 0.7 are one rule — exact is the ratio-1.0 case — the best
     ratio wins, and nothing outside the map can fire. The ratios in the check
@@ -556,7 +523,7 @@ def t_match_rule_over_a_six_phrase_map():
           g.match("back home end") is None)
 
 
-def t_phrases_come_from_the_map_and_rebuild_on_reload():
+def test_phrases_come_from_the_map_and_rebuild_on_reload():
     """The matchable set is the map's, and only the map's: normalized,
     de-duplicated, in map order. set_phrases() replaces it wholesale, because
     the restricted grammar is derived from it — a stale list would let a
@@ -577,7 +544,7 @@ def t_phrases_come_from_the_map_and_rebuild_on_reload():
           json.loads(restricted_grammar(g.phrases)) == ["home", "[unk]"])
 
 
-def t_the_grammar_never_reaches_the_dictation_decode():
+def test_the_grammar_never_reaches_the_dictation_decode():
     """AC7 as a unit: which engine method the gate calls, and with what. A
     grammar on the dictation call would muzzle the paste engine to command
     words only — so that call must never carry one, while the restricted call
@@ -659,7 +626,7 @@ class ScriptedVosk:
         raise AssertionError("the gate must not use the dictation decode")
 
 
-def t_every_miss_exit_falls_through_to_dictation():
+def test_every_miss_exit_falls_through_to_dictation():
     """AC8 through the real CommandGate in the real worker seam: whatever the
     restricted decode answered — a near-miss below the floor, the escape token,
     nothing at all — or whether it raised, the segment still reaches the
@@ -766,7 +733,7 @@ def gate_fires(gate: CommandGate, samples: list[float]) -> str | None:
     return out if out in gate.phrases else None
 
 
-def t_real_vosk_gate_fixtures(eng):
+def test_real_vosk_gate_fixtures(eng):
     """The measured promise, end to end through the real gate boundary: every
     gate_g*.wav context slice fires the command (vosk+context hits what
     parakeet misheard in the owner session) and neither dictation guard does —
@@ -798,7 +765,7 @@ def t_real_vosk_gate_fixtures(eng):
     check("vosk gate fires on 0/2 dictation guards", misses_ok == 2)
 
 
-def t_real_vosk_six_phrase_map_noisy(eng):
+def test_real_vosk_six_phrase_map_noisy(eng):
     """AC6 — the reason the config changed: the owner-confirmed noisy
     'page down' set fires 14/14 under the SIX-phrase restricted grammar, and no
     fixture ever routes a DIFFERENT phrase ('back', 'escape', 'forward', 'home'
@@ -807,7 +774,7 @@ def t_real_vosk_six_phrase_map_noisy(eng):
 
     Cross-talk is only checkable in this direction: the fixtures are 'page down'
     audio, and the other five phrases have no audio in this repo — their
-    own-phrase coverage comes from the HS-76.12-15 live loops."""
+    own-phrase coverage comes from the -15 live loops."""
     if eng is None:
         return
     gate = CommandGate(eng, MAP6)
@@ -835,7 +802,7 @@ def t_real_vosk_six_phrase_map_noisy(eng):
         check(f"{label}: zero cross-talk to the other five phrases", not cross)
 
 
-def t_real_vosk_dictation_decode_stays_grammar_free(eng):
+def test_real_vosk_dictation_decode_stays_grammar_free(eng):
     """AC7 on the real adapter: the two decodes are separate calls on separate
     recognizer objects, and only the restricted one hands the recognizer a
     grammar. A guard clip is the proof against a leak: dictation still writes
@@ -887,10 +854,9 @@ def t_real_vosk_dictation_decode_stays_grammar_free(eng):
           f"grammar collapses the same audio to '{forced}'",
           bool(again) and again == spoken and len(spoken.split()) >= 5
           and normalize(forced) in ("", "unk"))
-    # Guard review for the fallback path (the sweep's second question: "did a
-    # forced phrase leak", here "would the guards' own WORDS have leaked if the
-    # grammar had silently been absent"). If this fails, a dictation sentence is
-    # a near-string of a map phrase — a finding, not a threshold to relax.
+    # Guard review for the fallback path: if this fails, a dictation
+    # sentence is a near-string of a map phrase — a finding, not a
+    # threshold to relax.
     matcher = CommandGate(object(), MAP6)
     sentences = [eng.transcribe((SAMPLE_RATE, wav_samples(FIXTURES / g)))
                  for g in ("guard_u01.wav", "guard_u02.wav")]
@@ -901,28 +867,28 @@ def t_real_vosk_dictation_decode_stays_grammar_free(eng):
 
 VOSK = vosk_engine()
 
-for case in (t_match_routes_gate_text,
-             t_non_match_runs_parakeet_and_never_pastes_gate_text,
-             t_engine_raise_disables_gate_once_and_continues,
-             t_no_bounds_gate_never_called,
-             t_slice_none_before_session_start,
-             t_context_slice_is_the_continuous_window,
-             t_flush_tail_gets_a_clamped_slice,
-             t_empty_transcript_is_visible,
-             t_failed_transcribe_does_not_log_heard_nothing,
-             t_gate_kwargs_none_is_the_old_flow,
-             t_kill_drops_a_routed_gate_paste,
-             t_commandgate_unit,
-             t_the_ring_delivers_the_full_gate_window_at_live_defaults,
-             t_match_rule_over_a_six_phrase_map,
-             t_phrases_come_from_the_map_and_rebuild_on_reload,
-             t_the_grammar_never_reaches_the_dictation_decode,
-             t_every_miss_exit_falls_through_to_dictation):
+for case in (test_match_routes_gate_text,
+             test_non_match_runs_parakeet_and_never_pastes_gate_text,
+             test_engine_raise_disables_gate_once_and_continues,
+             test_no_bounds_gate_never_called,
+             test_slice_none_before_session_start,
+             test_context_slice_is_the_continuous_window,
+             test_flush_tail_gets_a_clamped_slice,
+             test_empty_transcript_is_visible,
+             test_failed_transcribe_does_not_log_heard_nothing,
+             test_gate_kwargs_none_is_the_old_flow,
+             test_kill_drops_a_routed_gate_paste,
+             test_commandgate_unit,
+             test_the_ring_delivers_the_full_gate_window_at_live_defaults,
+             test_match_rule_over_a_six_phrase_map,
+             test_phrases_come_from_the_map_and_rebuild_on_reload,
+             test_the_grammar_never_reaches_the_dictation_decode,
+             test_every_miss_exit_falls_through_to_dictation):
     print(f"--- {case.__name__}")
     case()
-for case in (t_real_vosk_gate_fixtures,
-             t_real_vosk_six_phrase_map_noisy,
-             t_real_vosk_dictation_decode_stays_grammar_free):
+for case in (test_real_vosk_gate_fixtures,
+             test_real_vosk_six_phrase_map_noisy,
+             test_real_vosk_dictation_decode_stays_grammar_free):
     print(f"--- {case.__name__}")
     case(VOSK)
 

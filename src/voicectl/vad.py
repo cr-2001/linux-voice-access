@@ -1,15 +1,14 @@
 """vad.py — Silero VAD trims dead air between capture and the transcribe
-boundary (HS-76.2, DESIGN.md pipelines 2-3): engines see speech only.
+boundary: engines see speech only.
 
-Source shape matches stt.engines.transcribe(): wav path or (sr, samples) raw.
-Only the 16 kHz mic rate is accepted, same rule as the boundary. sherpa_onnx
-imports lazily inside _build_detector — its native libs read OMP_NUM_THREADS
-at import time, so pin_threads() must be able to run first (stt/engines.py
-rule).
+Source shape matches stt.engines.transcribe(): wav path or (sr, samples)
+raw. Only the 16 kHz mic rate is accepted, same rule as the boundary.
+sherpa_onnx imports lazily inside _build_detector — its native libs read
+OMP_NUM_THREADS at import time, so pin_threads() must be able to run first.
 
-Two shapes: Vad.trim() is the batch trims (one clip -> concatenated speech,
-HS-76.2), StreamVad is the live segmenter (frames in -> completed segments
-out, HS-76.5). They share the detector builder and the PAD_S rule.
+Two shapes: Vad.trim() is the batch trim (one clip -> concatenated speech),
+StreamVad is the live segmenter (frames in -> completed segments out). They
+share the detector builder and the PAD_S rule.
 """
 from __future__ import annotations
 
@@ -30,30 +29,27 @@ DETECT_LAG = int(0.42 * 16000)  # samples — a segment's final seg.start is
                # back-filled to the TRUE onset, but the detector only
                # surfaces that onset (current_segment / any pop) ~0.354 s
                # later (min_speech_duration confirmation + window
-               # quantization; measured identical on all 14 owner-corpus
-               # utterances 2026-11-24, probe documented in
-               # tests/test_dynamic_end_silence.py). The dynamic hold's
-               # release waits one DETECT_LAG past its deadline so a
-               # continuation whose onset is inside the merge window is
-               # always visible before the decision; cost: a long
-               # utterance's emission lands ~0.4 s after the long window
-               # closes, a short one is unaffected (drain-side emit).
+               # quantization). The dynamic hold's release waits one
+               # DETECT_LAG past its deadline so a continuation whose onset
+               # is inside the merge window is always visible before the
+               # decision; cost: a long utterance's emission lands ~0.4 s
+               # after the long window closes, a short one is unaffected
+               # (drain-side emit).
 
 
 class SegmentBounds(NamedTuple):
-    """Debug-mode position for one popped segment (HS-76.8): raw_* are
-    sherpa's speech boundaries, lo/hi the padded slice actually handed to
-    the engine — all session-absolute sample indices. Recorded per feed()
-    so the event log can point at byte-exact windows in the continuous
-    capture without changing what feed() returns to callers.
+    """Debug-mode position for one popped segment: raw_* are sherpa's
+    speech boundaries, lo/hi the padded slice actually handed to the
+    engine — all session-absolute sample indices. Recorded per feed() so
+    the event log can point at byte-exact windows in the continuous capture
+    without changing what feed() returns to callers.
 
-    preroll_applied (HS-76.7) counts the samples lo sits BEFORE the start
-    the pre-preroll rule would have used (max(previous hi, raw_start -
-    PAD_S)) — the audio the preroll back-fill added beyond the PAD_S
-    head; 0 = pre-preroll semantics. It is a trailing DEFAULTED field so
-    every existing consumer (daemon _gate_slice/_emit_segment, the debug
-    merged-bounds rebuild, bench scripts) keeps constructing and reading
-    bounds by the original four positions unchanged."""
+    preroll_applied counts the samples lo sits BEFORE the start the
+    pre-preroll rule would have used (max(previous hi, raw_start - PAD_S)):
+    the head the preroll back-fill added beyond the PAD_S head; 0 =
+    pre-preroll semantics. A trailing defaulted field so every existing
+    consumer keeps constructing and reading bounds by the original four
+    positions unchanged."""
     raw_start: int
     raw_end: int
     lo: int
@@ -62,13 +58,12 @@ class SegmentBounds(NamedTuple):
 
 
 class _Pending(NamedTuple):
-    """Dynamic end-silence (HS-76.16): one held candidate emission inside
-    StreamVad — raw_start/true_end bound the merged speech span in session-
-    absolute samples (true_end = end of the last speech, NOT the close
-    point, see _pop_dynamic's measured-semantics note), flush_at is the
-    sample-clock value the hold must emit at (re-armed at every merge).
-    The raw audio of a pending hold stays in _raw — nothing is consumed
-    until the hold emits."""
+    """One held candidate emission inside StreamVad — raw_start/true_end
+    bound the merged speech span in session-absolute samples (true_end =
+    end of the last speech, NOT the close point, see _pop_dynamic's
+    measured-semantics note), flush_at is the sample-clock value the hold
+    must emit at (re-armed at every merge). The raw audio of a pending hold
+    stays in _raw — nothing is consumed until the hold emits."""
     raw_start: int
     true_end: int
     flush_at: int
@@ -79,17 +74,15 @@ def _build_detector(threshold: float, min_silence_duration: float,
     """One sherpa silero detector with these timings (the model path and the
     16 kHz rate are fixed). Used by the resident batch Vad once and by
     StreamVad whenever end_silence_s changes — the silero_vad.onnx is ~2 MB,
-    so a load costs tens of ms, not the engine-scale cold start.
-    sherpa_onnx imports lazily here, see module docstring."""
+    so a load costs tens of ms, not the engine-scale cold start."""
     model = resolve_offload() / "models/silero_vad.onnx"
     if not model.is_file():
         raise RuntimeError(f"silero VAD model missing: {model} — run scripts/fetch_models.sh")
     try:
         import sherpa_onnx  # lazy, see module docstring
     except ImportError as e:
-        # RuntimeError, not ImportError: the daemon's press/startup gates catch
-        # this shape, and the line must name the fix (owner host 2026-11-23: a
-        # rebuilt venv silently lost the engine stack — same command, new venv).
+        # RuntimeError, not ImportError: the daemon's press/startup gates
+        # catch this shape, and the line must name the fix.
         raise RuntimeError(f"silero VAD needs the sherpa-onnx package ({e}) — "
                            "pip install sherpa-onnx into the venv the daemon runs "
                            "in, or re-run scripts/setup_env.sh") from e
@@ -103,8 +96,8 @@ def _build_detector(threshold: float, min_silence_duration: float,
         sample_rate=SAMPLE_RATE)
     # buffer_size_in_seconds is the detector's internal ring; segments queue
     # there until we drain, and a live session force-ends a segment at
-    # max_speech_duration, so nothing queues long — 60 s of headroom (DESIGN.md
-    # hot-mic cap) can never overflow it.
+    # max_speech_duration, so nothing queues long — 60 s of headroom can
+    # never overflow it.
     return sherpa_onnx.VoiceActivityDetector(cfg, buffer_size_in_seconds=60)
 
 
@@ -173,64 +166,57 @@ class Vad:
 
 
 class StreamVad:
-    """Live segmenter (HS-76.5): feed() s16le frames from the recorder, take
-    each completed speech segment the moment end_silence_s of trailing silence
+    """Live segmenter: feed() s16le frames from the recorder, take each
+    completed speech segment the moment end_silence_s of trailing silence
     closes it — that is what pastes an utterance without a keypress.
 
-    One instance is built at daemon start and reset() per session; the sherpa
-    detector is rebuilt only when end_silence_s changed in the TOML (sherpa
-    fixes min_silence_duration at construction; the silero model is ~2 MB —
-    a tens-of-ms load, see _build_detector).
+    One instance is built at daemon start and reset() per session; the
+    sherpa detector is rebuilt only when end_silence_s changed in the TOML
+    (sherpa fixes min_silence_duration at construction; the model load is
+    tens of ms, see _build_detector).
 
     Segment audio is sliced from the class's own copy of the raw stream,
     mirroring Vad.trim's PAD_S padding exactly — sherpa's segment samples
     start at the speech onset and hide the pre-onset audio the VAD clips.
     Unconsumed raw audio is bounded by max_speech_duration (segments
-    force-end) plus one end_silence gap: long dictation sessions never
-    accumulate audio here, and it exists only in memory.
+    force-end) plus one end_silence gap; it exists only in memory.
 
-    Dynamic end-silence (HS-76.16, dynamic_end_silence=True) puts a
-    hold-and-merge machine above ONE detector built at end_silence_short_s:
-    a candidate popped `short` after end-of-speech emits straight away when
-    its speech is shorter than long_after_s (a command pastes fast), and is
-    HELD when it is at least that long — mid-sentence breaths must survive,
-    so the hold waits until end_silence_long_s of silence has passed it
-    with nothing merging. A later candidate whose onset starts before
+    Dynamic end-silence (dynamic_end_silence=True) runs a hold-and-merge
+    machine above ONE detector built at end_silence_short_s: a candidate
+    popped `short` after end-of-speech emits straight away when its speech
+    is shorter than long_after_s (a command pastes fast), and is HELD when
+    it is at least that long — mid-sentence breaths must survive, so the
+    hold waits until end_silence_long_s of silence has passed it with
+    nothing merging. A later candidate whose onset starts before
     held_true_end + end_silence_long_s merges into the hold; the merged
     span is re-sliced from _raw as one continuous piece (the audio between
     pops is real audio, not stitched) and the deadline re-arms. A held
     candidate consumes no raw audio until it emits. reset()/close() drop
     the hold; flush() releases it merged with the sherpa flush tail. With
     dynamic_end_silence=False none of this runs and the class behaves
-    byte-identically to the static path.
+    identically to the static path.
 
-    Preroll ring (HS-76.7): single-word recovery is the confirmation
-    floor's job (min_speech_duration); the ring is headroom. Measured
-    (tests/bench/results/vad-preroll-2026-11-24.md): sherpa's back-filled
-    raw_start already lands at or BEFORE the true RMS onset for the
-    median word (median −42 ms, p95 96 ms, worst case 278 ms), so the
-    ring's role is to cover that worst case with margin and survive a
-    future VAD swap whose onset reporting is worse, while PAD_S alone
-    would clip the word head on any back-fill undershoot. With
-    preroll_s > 0 every emitted slice starts at raw_start - preroll_s
-    instead of raw_start - PAD_S, never before the previous emitted
-    segment's hi (the duplication guard — a held dynamic segment's hi
-    counts only once the hold emits) and never before the session start;
-    raw_start/raw_end keep their detector semantics so debug events stay
-    honest, and the extra head lands in SegmentBounds.preroll_applied.
-    The ring is the last (preroll_s + PAD_S) seconds of frames fed to
-    feed() — the back-fill normally reads the longer _raw copy, the ring
-    is the bounded history behind it (see _slice_lo). preroll_s = 0.0
-    disables all of it and feed()/flush() emit byte-identical audio to
-    pre-HS-76.7 (proven in tests/test_preroll.py). reset()/close() clear
-    the ring with the rest of the session state.
+    Preroll ring (preroll_s): single-word recovery is the confirmation
+    floor's job (min_speech_duration); the ring is headroom. sherpa's
+    back-filled raw_start lands at or BEFORE the true RMS onset for the
+    median word (worst observed case ~278 ms late), so the ring covers the
+    worst case with margin and survives a future VAD swap whose onset
+    reporting is worse, while PAD_S alone would clip the word head on any
+    back-fill undershoot. With preroll_s > 0 every emitted slice starts at
+    raw_start - preroll_s, never before the previous emitted segment's hi
+    (the duplication guard — a held dynamic segment's hi counts only once
+    the hold emits) and never before the session start; raw_start/raw_end
+    keep their detector semantics so debug events stay honest, and the
+    extra head lands in SegmentBounds.preroll_applied. The ring is the last
+    (preroll_s + PAD_S) seconds of frames fed to feed() — the back-fill
+    normally reads the longer _raw copy, the ring is the bounded history
+    behind it (see _slice_lo). preroll_s = 0.0 disables all of it.
+    reset()/close() clear the ring with the rest of the session state.
 
-    Chunk equivalence (owner ruling 2026-11-24): dynamic mode must not
-    change WHICH audio is emitted as one chunk on speech whose gaps are
-    not short+breath shaped — same chunk count, same [raw_start, raw_end)
-    bounds within sherpa's boundary jitter, only the emit moment may be
-    earlier for short chunks. Proven in tests/test_dynamic_end_silence.py
-    and tests/bench/results/chunk-equivalence-2026-11-24.md."""
+    Chunk equivalence: dynamic mode must not change WHICH audio is emitted
+    as one chunk on speech whose gaps are not short+breath shaped — same
+    chunk count, same [raw_start, raw_end) bounds within sherpa's boundary
+    jitter; only the emit moment may be earlier for short chunks."""
 
     def __init__(self, end_silence_s: float, threshold: float = 0.5,
                  min_speech_duration: float = 0.25,
@@ -245,10 +231,10 @@ class StreamVad:
         self.end_silence_short_s = end_silence_short_s
         self.end_silence_long_s = end_silence_long_s
         self.long_after_s = long_after_s
-        self.preroll_s = max(0.0, float(preroll_s))  # HS-76.7, see _slice_lo
+        self.preroll_s = max(0.0, float(preroll_s))  # see _slice_lo
         self._preroll_n = int(self.preroll_s * SAMPLE_RATE)
         # ring capacity in BYTES; a zero-floor preroll means no ring at all —
-        # feed() then never touches it and the slicing stays pre-HS-76.7
+        # feed() then never touches it and the slicing stays at PAD_S
         self._ring_cap = (2 * math.ceil((self.preroll_s + PAD_S) * SAMPLE_RATE)
                           if self._preroll_n > 0 else 0)
         self._cfg = (threshold, min_speech_duration, max_speech_duration)
@@ -280,7 +266,7 @@ class StreamVad:
                                  # hi of the last EMITTED segment (the
                                  # duplication guard _slice_lo floors at)
         self._part = b""         # trailing bytes that did not fill a WINDOW
-        self._ring = bytearray()  # preroll ring (HS-76.7): the last
+        self._ring = bytearray()  # preroll ring: the last
         # _ring_cap bytes feed() received; _ring_start its absolute sample
         # index, _fed the samples feed() has taken this session.
         self._ring_start = 0
@@ -302,13 +288,13 @@ class StreamVad:
         transcribe(). Empty list: the current utterance is still open.
 
         bounds_out holds one SegmentBounds per segment returned, parallel to
-        the result — debug mode's (HS-76.8) only view of where those segments
-        sit in the session's sample stream. In dynamic mode a segment popped
-        by the detector may instead be emitted by a LATER feed() (hold and
-        merge, see the class docstring); bounds_out still parallels exactly
-        what this call returns."""
+        the result — debug mode's only view of where those segments sit in
+        the session's sample stream. In dynamic mode a segment popped by the
+        detector may instead be emitted by a LATER feed() (hold and merge,
+        see the class docstring); bounds_out still parallels exactly what
+        this call returns."""
         self.bounds_out = []
-        if self._ring_cap:  # preroll ring (HS-76.7), fed the same frame the
+        if self._ring_cap:  # preroll ring, fed the same frame the
             # detector sees, before anything consumes: the last
             # (preroll_s + PAD_S) seconds of the session stay addressable
             # by session-absolute sample index.
@@ -331,8 +317,8 @@ class StreamVad:
         candidate pending hold/emission (the dynamic long-window machine's
         _pending — after sherpa pops at +0.5 s the detector says not-speech
         while a >= 2 s held sentence waits until +1.5 s to emit). Used by
-        the rescue offer gate (HS-76.18): no rescue candidate may be
-        offered while an emission covering it could still arrive."""
+        the rescue offer gate: no rescue candidate may be offered while an
+        emission covering it could still arrive."""
         return (self._det is not None and self._det.is_speech_detected()
                 or self._pending is not None)
 
@@ -349,9 +335,9 @@ class StreamVad:
         detected through min_silence until the pop), so it is an UPPER
         bound on the open utterance's eventual segment span, and the
         popped-but-HELD dynamic candidate is excluded: its emission can
-        reach the suppression ring any time, which is exactly what the
-        HS-76.19 offer floor waits for. The rescue offer gate (VS-100)
-        reads this to tell a command-class utterance (still able to pop a
+        reach the suppression ring any time, which is exactly what the offer
+        floor waits for. The rescue offer gate reads this to
+        tell a command-class utterance (still able to pop a
         segment the gate lane may route) from a transcription-class one
         (>= long_after_s of speech — decide.segment_route will skip the
         gate for its emission, so the command lane may take bursts inside
@@ -412,9 +398,9 @@ class StreamVad:
         self._pending = None
 
     def _slice_lo(self, raw_start: int) -> int:
-        """First session-absolute sample of one emitted slice (HS-76.7).
+        """First session-absolute sample of one emitted slice.
 
-        preroll_s = 0.0 returns the pre-HS-76.7 rule exactly —
+        preroll_s = 0.0 returns the legacy rule exactly —
         max(_consumed, raw_start - PAD_S, 0) — byte-identity, no ring math.
 
         Otherwise the back-fill grows from PAD_S to the whole preroll:
@@ -475,7 +461,7 @@ class StreamVad:
         back-fill before session sample 0. _consumed >= 0 already guarantees
         lo >= 0; the clamp states that bound where the slicing rule lives.
         Where the slice STARTS — the preroll back-fill and the duplication
-        guard (HS-76.7) — lives in _slice_lo."""
+        guard — lives in _slice_lo."""
         pad = int(PAD_S * SAMPLE_RATE)
         out: list[list[float]] = []
         while not self._det.empty():
@@ -500,26 +486,16 @@ class StreamVad:
         return out
 
     def _pop_dynamic(self) -> list[list[float]]:
-        """Drain sherpa pops through the hold-and-merge machine (HS-76.16),
-        then let the sample clock release a hold whose long window passed.
+        """Drain sherpa pops through the hold-and-merge machine, then let
+        the sample clock release a hold whose long window passed.
 
-        MEASURED sherpa semantics (sherpa_onnx 2.0.1 + silero_vad.onnx,
-        host venv 2026-11-24) — this anchors true_end: seg.start +
-        len(seg.samples) is the TRUE end of the speech, it does NOT include
-        the trailing silence the detector waited through. Proof:
-        tests/fixtures/pagedown/gate_g5.wav + 3 s silence through
-        StreamVad with end_silence_s in {0.5,1.0,1.5,3.0} popped raw_end
-        33344..33664 in all four runs (±1 512-sample window) while the pop
-        ARRIVED at fed = raw_end + end_silence + frame quantization
-        (+0.63/+1.10/+1.60/+3.03 s). Cross-check: the quiet control capture
-        debug-captures/session-20261124T051724 (events.jsonl, end_silence_s
-        1.5) carries vad_offset — same formula — at sample 40512 = 2.53 s,
-        while chunk-000.wav's voice ends ~2.4 s and the following silence
-        lasts seconds: the offset tracks speech, not speech+silence.
-        Re-run the probe with the semantics check in
-        tests/test_dynamic_end_silence.py. So raw_end/true_end needs no
-        correction here, and the pop's arrival time (fed - true_end) is
-        the detector's min_silence window, which in dynamic mode is
+        Sherpa semantics this anchors true_end on: seg.start +
+        len(seg.samples) is the TRUE end of the speech — it does NOT
+        include the trailing silence the detector waited through (verified
+        across four end_silence values: raw_end stays fixed while the pop's
+        arrival moves with the silence window). So raw_end/true_end needs no
+        correction here, and the pop's arrival time (fed - true_end) is the
+        detector's min_silence window, which in dynamic mode is
         end_silence_short_s.
 
         Hold rules, in order of this loop:
@@ -536,21 +512,18 @@ class StreamVad:
            end_silence_short_s), longer speech becomes the new hold.
         4. deadline + detection lag: the clock passed flush_at + DETECT_LAG
            and no visible in-progress segment could still merge into the
-           hold — emit. Two measured sherpa_onnx 2.0.1 facts drive this
-           gate (probed 2026-11-24, all 14 owner-corpus utterances):
-           (a) the in-progress signal is current_segment — an always-
-               present SpeechSegment whose .start is the in-progress
-               onset, -1 while idle; is_speech_detected alone is NOT
-               enough, it stays False ~0.25 s after a quiet onset (chain
-               probe: onset 7.58 s, flag still False at 7.84 s).
-           (b) that onset is surfaced ~0.354 s AFTER the back-filled
-               seg.start it will pop with (min_speech confirmation), so
-               releasing exactly at flush_at could split a continuation
-               that was audible but not yet visible. Waiting DETECT_LAG
-               makes the merge window watertight: any onset < the window
-               edge is visible well before the release fires. The visible
-               band -2*WINDOW around the window edge defers a hold whose
-               in-progress pop has not surfaced yet but will merge."""
+           hold — emit. Two detector facts drive this gate: (a) the
+           in-progress signal is current_segment — an always-present
+           SpeechSegment whose .start is the in-progress onset, -1 while
+           idle; is_speech_detected alone is NOT enough, it stays False
+           ~0.25 s after a quiet onset. (b) that onset is surfaced ~0.354 s
+           AFTER the back-filled seg.start it will pop with (min_speech
+           confirmation), so releasing exactly at flush_at could split a
+           continuation that was audible but not yet visible. Waiting
+           DETECT_LAG makes the merge window watertight: any onset below
+           the window edge is visible well before the release fires. The
+           visible band -2*WINDOW around the window edge defers a hold
+           whose in-progress pop has not surfaced yet but will merge."""
         out: list[list[float]] = []
         long_n = int(self.end_silence_long_s * SAMPLE_RATE)
         long_after_n = int(self.long_after_s * SAMPLE_RATE)
@@ -588,7 +561,7 @@ class StreamVad:
     def _emit_slice(self, raw_start: int, raw_end: int) -> list[list[float]]:
         """Engine audio + SegmentBounds for one emitted speech span, with
         _pop()'s exact slicing rule — including the preroll back-fill and
-        the duplication guard, both in _slice_lo (HS-76.7): a pending
+        the duplication guard, both in _slice_lo: a pending
         dynamic hold consumes no _raw, so it does not move the guard until
         this runs. PAD_S of raw back on the tail, clamped to the kept
         window, one bounds entry per emission, and the raw audio consumed

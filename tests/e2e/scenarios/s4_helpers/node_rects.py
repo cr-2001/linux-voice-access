@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""node_rects.py — VS-62.6 IN-GUEST absolute-rect emitter (A6 kit).
+"""node_rects.py — IN-GUEST absolute-rect emitter (A6 kit).
 
-The numbers-overlay work (VS-8.2/VS-57/VS-59) positions tags on element
+The numbers-overlay work (//) positions tags on element
 rects, so a testbed must be able to assert those rects WITHOUT pixels:
 this helper walks one app's AT-SPI tree and writes one JSONL row per
 frame/dialog/interactive node with its absolute on-screen rectangle —

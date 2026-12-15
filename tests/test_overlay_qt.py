@@ -1,16 +1,8 @@
 #!/usr/bin/env python
-"""tests/test_overlay_qt.py — the hint overlay helper process (VS-8).
+"""The hint overlay helper: JSON-line protocol and surface contract.
 
-Run:  <venv>/bin/python tests/test_overlay_qt.py   (plain script, no framework)
-
-`scripts/overlay_qt.py` is the Qt half of the hint session: it answers the
-JSON-line protocol that `voicectl.overlay_helper` speaks and paints chips on a
-layer-shell surface. Nothing here needs PySide6 or a display, because the
-protocol layer (`handle_line`) is kept apart from the Qt engine on purpose: the
-checks below cover the answers the daemon waits for, the fact that a malformed
-request is answered instead of fatal, the surface contract in
-`overlay_hints.qml` (input-transparent, overlay layer, no exclusive zone), and
-— only where PySide6 and a display exist — one real helper round trip.
+Run: python tests/test_overlay_qt.py (no PySide6 or display needed; one
+round trip runs only when both exist).
 """
 from __future__ import annotations
 
@@ -92,7 +84,7 @@ CHIPS = [{"num": 1, "label": "1", "x": 100, "y": 176},
 
 # --- the protocol -----------------------------------------------------------
 
-def t_show_records_exact_chips():
+def test_show_records_exact_chips():
     engine = FakeEngine()
     got = answer(request(op="show", chips=CHIPS), engine)
     check("show answers {\"ok\":true}", got == {"ok": True})
@@ -103,7 +95,7 @@ def t_show_records_exact_chips():
     check("show of no chips reaches the engine", engine.calls[-1] == ("show", []))
 
 
-def t_hide_and_quit_dispatch():
+def test_hide_and_quit_dispatch():
     engine = FakeEngine()
     check("hide answers ok", answer(request(op="hide"), engine) == {"ok": True})
     check("hide reaches the engine", engine.calls == [("hide",)])
@@ -111,7 +103,7 @@ def t_hide_and_quit_dispatch():
     check("quit reaches the engine", engine.calls[-1] == ("quit",))
 
 
-def t_garbage_line_is_answered_not_fatal():
+def test_garbage_line_is_answered_not_fatal():
     engine = FakeEngine()
     got = handle_line("show numbers", engine)
     parsed = json.loads(got)
@@ -124,7 +116,7 @@ def t_garbage_line_is_answered_not_fatal():
     check("next good request reached the engine", engine.calls == [("hide",)])
 
 
-def t_bad_requests_name_their_problem():
+def test_bad_requests_name_their_problem():
     cases = [
         (request(op="wobble"), "wobble", "unknown op names the op"),
         (json.dumps(["op", "hide"]), "not a JSON object", "array rejected"),
@@ -136,10 +128,10 @@ def t_bad_requests_name_their_problem():
          "misses y", "chip missing a key named"),
         (request(op="show", chips=[{"num": 1, "label": "1", "x": "5", "y": 2}]),
          "non-integer x", "chip with a string x named"),
-        # The wire stays integer-only on purpose (VS-8, owner host
-        # 2026-12-09): executors round the fractional-scale shift before
-        # the payload, so a fractional chip here means a producer bug —
-        # refusing the frame is the validator doing its job.
+        # The wire stays integer-only on purpose: executors round the
+        # fractional-scale shift before building the payload, so a fractional
+        # chip here means a producer bug; refusing the frame is the validator
+        # doing its job.
         (request(op="show", chips=[{"num": 1, "label": "1", "x": 5.5,
                                     "y": 2}]),
          "non-integer x", "chip with a fractional x named"),
@@ -159,7 +151,7 @@ PANEL = {"title": "Confirm", "action": "Type 40 chars into this window",
          "seconds": 10}
 
 
-def t_confirm_panel_dispatch():
+def test_confirm_panel_dispatch():
     engine = FakeEngine()
     got = answer(request(op="confirm", panel=PANEL), engine)
     check("confirm answers {\"ok\":true}", got == {"ok": True})
@@ -196,9 +188,9 @@ CARD = {"heading": "Command mode",
         "muted": False}
 
 
-def t_toast_card_dispatch():
-    """VS-88: the toast op shares the pipe, so it must not disturb chips or
-    panel, and a bad card is answered and refused like a bad panel."""
+def test_toast_card_dispatch():
+    """The toast op shares the pipe, so it must not disturb chips or
+    panel; a bad card is answered and refused like a bad panel."""
     engine = FakeEngine()
     got = answer(request(op="toast", card=CARD), engine)
     check("toast answers {\"ok\":true}", got == {"ok": True})
@@ -246,12 +238,12 @@ def t_toast_card_dispatch():
           answer(request(op="hide"), crashy) == {"ok": True})
 
 
-def t_grab_op_records_the_picture():
-    """VS-68 evidence path: the surface photographs itself. On kwin_wayland
-    there is no safe screen-capture tool (grim has no capture protocol, and
-    `spectacle -b` crashes that compositor), so the helper renders its own
-    window with `grabWindow()` — the Python side does the render and the write,
-    and the answer means the PNG is on disk."""
+def test_grab_op_records_the_picture():
+    """The surface photographs itself. kwin_wayland has no safe
+    screen-capture tool (grim has no capture protocol and `spectacle -b`
+    crashes the compositor), so the helper renders its own window with
+    `grabWindow()`; Python does the render and the write, and the answer
+    means the PNG is on disk."""
     class Ctx:
         def setContextProperty(self, name, value):
             pass
@@ -329,14 +321,14 @@ def t_grab_op_records_the_picture():
           "window.grabWindow()" in helper and "image.save(target)" in helper)
 
 
-def t_blank_lines_answer_nothing():
+def test_blank_lines_answer_nothing():
     engine = FakeEngine()
     for blank in ("", "   ", "\n", "\t \n"):
         check(f"blank {blank!r} answers nothing", handle_line(blank, engine) == "")
     check("blank lines never reach the engine", engine.calls == [])
 
 
-def t_engine_failure_is_reported_not_fatal():
+def test_engine_failure_is_reported_not_fatal():
     engine = FakeEngine(raise_on="show")
     got = answer(request(op="show", chips=CHIPS), engine)
     check("engine crash answers ok:false", got.get("ok") is False)
@@ -347,7 +339,7 @@ def t_engine_failure_is_reported_not_fatal():
 
 # --- the surface ------------------------------------------------------------
 
-def t_no_qt_at_module_level():
+def test_no_qt_at_module_level():
     """The helper must import without PySide6: that is what makes the
     protocol testable in a container with no Qt and no display."""
     tree = ast.parse(OVERLAY_PY.read_text())
@@ -361,7 +353,7 @@ def t_no_qt_at_module_level():
     check("no PySide6 import at module level", not offenders)
 
 
-def t_qt_engine_paints_through_the_context():
+def test_qt_engine_paints_through_the_context():
     """QtEngine is Qt-free by design: real class, fake context and windows.
     show/hide must land the list on the shared `chips` context property and
     bump every window's repaintTick so the whole surface takes damage."""
@@ -412,16 +404,14 @@ def t_qt_engine_paints_through_the_context():
           and all(name != "confirm" for name, _ in ctx.writes))
 
 
-def t_chips_defined_before_qml_load():
-    """Regression (owner host 2026-12-08): `model: chips` bound to a CONTEXT
-    property that did not exist at load; that Qt raised "chips is not
-    defined" and never re-armed the binding, so the wire answered
-    {"ok":true} over an unpainted surface. The mechanism now: main()
-    registers the EMPTY list via setContextProperty BEFORE qml_engine.load,
-    and QtEngine._paint keeps writing that same context property (the guest
-    proved a declared root property written after load never paints, so a
-    later setContextProperty is the only repaint path that survives both
-    stacks)."""
+def test_chips_defined_before_qml_load():
+    """`model: chips` must bind a context property that exists at load:
+    Qt raises "chips is not defined" and never re-arms the binding, so
+    the wire answers {"ok":true} over an unpainted surface. main()
+    registers the EMPTY list via setContextProperty BEFORE
+    qml_engine.load, and QtEngine._paint keeps writing that same
+    property: the only repaint path that survives both stacks (a
+    declared root property written after load never paints)."""
     tree = ast.parse(OVERLAY_PY.read_text())
     qml = OVERLAY_QML.read_text()
     main = next(n for n in ast.walk(tree)
@@ -456,12 +446,13 @@ def t_chips_defined_before_qml_load():
     check("qml tint rect binds the repaint tick", "repaintTick % 2" in qml)
 
 
-def t_confirm_panel_files_contract():
-    """VS-68: the panel is painted from three files and one context property.
-    The Python writes `confirm` (never a root property — the chips regression
-    in t_chips_defined_before_qml_load is why), ConfirmPanel.qml reads the
-    fields the daemon sends, and each compositor host wires the component in.
-    A missing needle here is a panel that shows nothing on that stack."""
+def test_confirm_panel_files_contract():
+    """The panel is painted from three files and one context property.
+    The Python writes `confirm` (never a root property; see
+    test_chips_defined_before_qml_load), ConfirmPanel.qml reads the
+    fields the daemon sends, and each compositor host wires the component
+    in. A missing needle here is a panel that shows nothing on that
+    stack."""
     tree = ast.parse(OVERLAY_PY.read_text())
     main = next(n for n in ast.walk(tree)
                 if isinstance(n, ast.FunctionDef) and n.name == "main")
@@ -496,9 +487,10 @@ def t_confirm_panel_files_contract():
           and "Qt.WindowTransparentForInput" in panel_qml
           and "Qt.X11BypassWindowManagerHint" in panel_qml)
     check("the x11 host embeds the panel too", "ConfirmPanel {" in panel_qml)
-    # A surface that fails to COMPILE otherwise looks healthy: the wire keeps
-    # answering {"ok":true} over nothing (guest xcb, 2026-12-11 — a QQuickItem
-    # FINAL property override in ConfirmPanel.qml cost a whole VM run).
+    # A QQuickItem FINAL property override breaks the surface at compile
+    # time, and a surface that fails to compile otherwise looks healthy:
+    # the wire keeps answering {"ok":true} over nothing (guest xcb,
+    #).
     main_src = next(n for n in ast.walk(tree)
                     if isinstance(n, ast.FunctionDef) and n.name == "main")
     check("main compiles the qml and prints the loader's error lines",
@@ -511,11 +503,11 @@ def t_confirm_panel_files_contract():
     for banned in ("property var data", "property int left", "onDataChanged"):
         check(f"no QQuickItem FINAL property overridden ({banned})",
               banned not in confirm_qml)
-    # VS-81: the dialog paints action, target and seconds only. title,
-    # gesture and cancel stay in the payload unpainted (owner ruling
-    # 2026-12-12): the dialog shape is the confirmation and the "Say
-    # Yes"/"Say No" captions are the gestures, so a re-pin here is a
-    # change of what the speaker sees, not of the wire.
+    # The dialog paints action, target and seconds only. title, gesture
+    # and cancel stay in the payload unpainted: the dialog shape is the
+    # confirmation and the "Say Yes"/"Say No" captions are the gestures,
+    # so a re-pin here changes what the speaker sees, not the wire
+    #
     for field in ("action", "target", "seconds"):
         check(f"ConfirmPanel.qml reads the {field} field",
               f"panel.arm.{field}" in confirm_qml)
@@ -544,14 +536,14 @@ def t_confirm_panel_files_contract():
         check(f"ConfirmPanel.qml has {name}", needle in confirm_qml)
 
 
-def t_toast_files_contract():
-    """VS-88: the toast is painted from three files and one context
-    property. main() registers `toast` EMPTY before the load (the chips' and
-    the panel's rule: a binding to a context property missing at load is
-    never re-armed), QtEngine.toast writes that same property and bumps the
-    repaint tick, both host windows embed ModeToast, and ModeToast.qml reads
-    the payload in the panel's dialog geometry. A missing needle here is a
-    card that shows nothing on that stack."""
+def test_toast_files_contract():
+    """The toast is painted from three files and one context property.
+    main() registers `toast` EMPTY before the load (the chips' and the
+    panel's rule: a binding to a context property missing at load is
+    never re-armed), QtEngine.toast writes that same property and bumps
+    the repaint tick, both host windows embed ModeToast, and ModeToast.qml
+    reads the payload in the panel's dialog geometry. A missing needle
+    here is a card that shows nothing on that stack."""
     tree = ast.parse(OVERLAY_PY.read_text())
     main = next(n for n in ast.walk(tree)
                 if isinstance(n, ast.FunctionDef) and n.name == "main")
@@ -588,8 +580,8 @@ def t_toast_files_contract():
     check("ModeToast.qml reads the guarded toast context property",
           "property var card: (typeof toast !== \"undefined\" && toast"
           in toast_qml)
-    # The FINAL-property trap that cost a whole VM run for ConfirmPanel
-    # (guest xcb, 2026-12-11): Item declares `data` and `left` FINAL.
+    # Item declares `data` and `left` FINAL; overriding them breaks the
+    # window at compile time (guest xcb).
     for banned in ("property var data", "property int left",
                    "onDataChanged"):
         check(f"ModeToast.qml overrides no QQuickItem FINAL property "
@@ -615,11 +607,11 @@ def t_toast_files_contract():
                          ("visible: toastCard.shown",
                           "an empty payload hides the card")]:
         check(f"ModeToast.qml has {name}", needle in toast_qml)
-    # The daemon owns the hold: the QML must not grow a timer, a self-hide
-    # or any input affordance of its own. The imperative opacity write is
-    # the guest lesson: a manually restarted NumberAnimation left the card
-    # permanently at opacity 0 with every binding claiming it was shown
-    # (2026-12-13) — only the implicit Behavior may touch the fade.
+    # The daemon owns the hold: the QML must not grow a timer, a
+    # self-hide or any input affordance of its own. Only the implicit
+    # Behavior may touch the fade: a manually restarted NumberAnimation
+    # left the card permanently at opacity 0 with every binding claiming
+    # it was shown
     for banned in ("Timer {", "MouseArea", "focus:",
                    "toastCard.opacity =", "onPaint", "requestPaint"):
         check(f"ModeToast.qml has no {banned} (daemon-owned hold, "
@@ -627,11 +619,11 @@ def t_toast_files_contract():
               banned not in toast_qml)
 
 
-def t_stdin_rides_the_qt_event_loop():
-    """Regression (guest 2026-12-08): the loop blocked on readline() between
-    requests, starving the QSG render thread — the first show answered ok
-    and never painted until a second show. main() must feed stdin through a
-    QSocketNotifier and run app.exec()."""
+def test_stdin_rides_the_qt_event_loop():
+    """main() feeds stdin through a QSocketNotifier and runs app.exec():
+    a blocking readline() between requests starves the QSG render thread,
+    and the first show then answers ok but never paints until a second
+    show"""
     tree = ast.parse(OVERLAY_PY.read_text())
     main = next(n for n in ast.walk(tree)
                 if isinstance(n, ast.FunctionDef) and n.name == "main")
@@ -646,7 +638,7 @@ def t_stdin_rides_the_qt_event_loop():
     check("no blocking while-True loop left in main", not loops)
 
 
-def t_qml_surface_contract():
+def test_qml_surface_contract():
     text = OVERLAY_QML.read_text()
     for needle, name in [
         ("WindowTransparentForInput", "pointer pass-through flag"),
@@ -667,7 +659,7 @@ def t_qml_surface_contract():
         check(f"qml has {name}", needle in text)
 
 
-def t_real_helper_round_trip():
+def test_real_helper_round_trip():
     """One real helper process, one hide, one answer. Needs distro PySide6
     and a compositor; the dev container has neither and takes the skip path."""
     if importlib.util.find_spec("PySide6") is None:
@@ -702,19 +694,19 @@ def t_real_helper_round_trip():
 def test_all():
     """pytest entry point: runs the whole script suite (import-time execution
     would make `pytest -x -q` report "no tests ran" and exit 5)."""
-    for _test in (t_show_records_exact_chips, t_hide_and_quit_dispatch,
-                  t_garbage_line_is_answered_not_fatal,
-                  t_bad_requests_name_their_problem,
-                  t_blank_lines_answer_nothing,
-                  t_engine_failure_is_reported_not_fatal,
-                  t_no_qt_at_module_level,
-                  t_qt_engine_paints_through_the_context,
-                  t_chips_defined_before_qml_load,
-                  t_confirm_panel_dispatch, t_toast_card_dispatch,
-                  t_grab_op_records_the_picture,
-                  t_confirm_panel_files_contract, t_toast_files_contract,
-                  t_stdin_rides_the_qt_event_loop,
-                  t_qml_surface_contract, t_real_helper_round_trip):
+    for _test in (test_show_records_exact_chips, test_hide_and_quit_dispatch,
+                  test_garbage_line_is_answered_not_fatal,
+                  test_bad_requests_name_their_problem,
+                  test_blank_lines_answer_nothing,
+                  test_engine_failure_is_reported_not_fatal,
+                  test_no_qt_at_module_level,
+                  test_qt_engine_paints_through_the_context,
+                  test_chips_defined_before_qml_load,
+                  test_confirm_panel_dispatch, test_toast_card_dispatch,
+                  test_grab_op_records_the_picture,
+                  test_confirm_panel_files_contract, test_toast_files_contract,
+                  test_stdin_rides_the_qt_event_loop,
+                  test_qml_surface_contract, test_real_helper_round_trip):
         print(f"--- {_test.__name__}")
         _test()
     summary()

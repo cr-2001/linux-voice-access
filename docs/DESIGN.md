@@ -1,7 +1,8 @@
 # voicectl — Design Spec (normative)
 
-Distills the locked design. Evidence, benchmarks, and alternatives-trimmed live in the
-research record: `docs/voice-control-plan.md` (2026-11-02 passes).
+This file states the locked design. Evidence, benchmarks, and the trimmed
+alternatives live in the research record:
+`docs/voice-control-plan.md` (2026-11-02 passes).
 
 ## Target platform
 
@@ -16,9 +17,9 @@ primary delivery pair (decision-6), xdotool/xclip the fallback.
 
 One user-level daemon (`systemd --user`) + tray icon (mode state, engine/profile picker,
 activation toggle, kill switch = `wpctl` mute-all + daemon suspend). No root services,
-no setuid, no kernel modules. Everything below runs in this one process (threads);
-engines are resident in-process behind the `transcribe` boundary (B1 measured 1 s cold
-— no subprocess tax).
+no setuid, no kernel modules. Everything below runs in this one process (threads),
+and the engines stay resident in-process behind the `transcribe` boundary (B1
+measured 1 s cold, so a subprocess would add cost).
 
 ## Pipeline
 
@@ -26,17 +27,18 @@ engines are resident in-process behind the `transcribe` boundary (B1 measured 1 
    2026-11-26; activation source switch `[ptt].source` since VS-33
    2026-11-27: `listener` = passive Xlib/pynput listener (X11 only),
    `shortcut` = the desktop's global shortcut calls the daemon's
-   org.voicectl.Activation.Toggle() on the session bus — the Wayland door,
-   listener never built; a third door since VS-38: the tray icon's
-   "Toggle voice input" menu item — every door shares the ONE brain whose
-   state is read from the live session (session_open predicate, no
-   per-door bit) and syncs the key's gate after any non-physical toggle;
-   either way one press arms, Silero VAD gates
-   each utterance, a second press disarms; push-to-talk `hold` retired the
-   same day by decision-7) · **hot-mic**
+   org.voicectl.Activation.Toggle() on the session bus, the Wayland door,
+   and the shortcut source builds no listener; a third door since VS-38: the
+   tray icon's "Toggle voice input" menu item. Every door shares the ONE
+   brain, which reads its state from the live session (session_open
+   predicate, no per-door bit) and syncs the key's gate after any
+   non-physical toggle. Either way one press arms, Silero VAD gates
+   each utterance, and a second press disarms; decision-7 retired
+   push-to-talk `hold` the same day) · **hot-mic**
    (parked design idea, quiet room): mic live,
    Silero VAD v5 gates utterances (≈0.8 s trailing silence, 60 s cap);
-   dictation behind a spoken wake prefix; commands matched on the grammar lane.
+   dictation sits behind a spoken wake prefix; the grammar lane matches
+   commands.
 2. **Capture:** `pw-record` → 16 kHz mono s16le. Non-live: tmpfs wav, hard caps,
    never persisted. Live (HS-76.5, `[ptt] live` default): stdout pipe, no file at
    all, session length unbounded.
@@ -51,44 +53,49 @@ engines are resident in-process behind the `transcribe` boundary (B1 measured 1 
    - **parakeet-unified-en-0.6b int8** (ONNX/sherpa) — prose default. B1-measured:
      WER med 0.00 / mean 0.086, RTF 0.021, cold 1.05 s on the owner corpus.
      (tdt-0.6b-v3 = multilingual export, worse: mean 0.152. ctc-1.1b = older, worse
-     AND slower: mean 0.214, RTF 0.069, cold 4.4 s — no bigger/better exists here.)
-   - **faster-whisper large-v3-turbo int8** — equal-accuracy swap, no prompt: the
-     glossary `initial_prompt` lane was retired 2026-11-26 (decision-5). Equal WER
-     (mean 0.087) but RTF 0.677 — second-pass, never the core; glossary wins were
-     tail-only and the prompt can echo back as fake dictation (measured 2026-11-23;
-     VS-10 obsoleted by the ruling).
-   - **sherpa-onnx KWS (streaming keywords)** — exact-phrase command lane. Chosen on
-     hit/miss-path proofs; the planned Vosk A/B was cancelled by owner ruling
-     (2026-11-23, no further recordings) — trigger tuning lands in B2 acceptance.
+     AND slower: mean 0.214, RTF 0.069, cold 4.4 s — nothing bigger or better
+     exists here.)
+   - **faster-whisper large-v3-turbo int8** — equal-accuracy swap, no prompt:
+     decision-5 retired the glossary `initial_prompt` lane on 2026-11-26. Equal
+     WER (mean 0.087) but RTF 0.677, so it stays a second-pass engine, never the
+     core; the glossary wins were tail-only, and the prompt can echo back as fake
+     dictation (measured 2026-11-23; the ruling obsoleted VS-10).
+   - **sherpa-onnx KWS (streaming keywords)** — exact-phrase command lane. The B1
+     selection rests on hit/miss-path proofs; an owner ruling cancelled the
+     planned Vosk A/B (2026-11-23, no further recordings), and trigger tuning
+     lands in B2 acceptance.
    - ~~Moonshine v2 streaming~~ rejected at B1 (WER mean 0.19–0.21, cold 25–47 s).
-   Threads pinned 4–8 away from GPU-server cores (`cpus` profile key). Stack ~1–2 GB
-   resident (parakeet ~0.5 GB; whisper pass +0.4 GB when active).
+   The daemon pins ASR to 4–8 threads away from the GPU-server cores (`cpus`
+   profile key). The stack is ~1–2 GB resident (parakeet ~0.5 GB; whisper pass
+   +0.4 GB when active).
    **B4 streaming partials** attach as a `stream()` entry point on the same registry
    (unified-en is a non-streaming export — streaming lane = future model pick).
 5. **Router:** exact-phrase match against versioned, sha256-audited TOML map
    (`grammar/`); match → named action; no match → dictation path. No LLM in execution.
 6. **Executors (X11, zero privilege):** `keys` (xdotool; **per-app-class keymaps** —
    Konsole `Shift+Prior` vs browser `Prior`), `text` (clipboard via the
-   session-specific tool — xclip on X11, wl-copy ≥ 2.2 on Wayland, chosen once
-   at startup and logged — plus one synthetic paste
+   session-specific tool that the daemon picks once at startup and logs — xclip
+   on X11, wl-copy ≥ 2.2 on Wayland — plus one synthetic paste
    chord, resolved per app by the focused window's app identity (VS-36): the
    `voicectl-identity` KWin script pushes KWin's own id on every activation
-   and at load time — loaded from the repo by the daemon at every start,
-   nothing installed on disk, KWin never reconfigured (owner ruling
-   2026-11-27) — lower-cased WM_CLASS class on X11, app_id on Wayland —
-   and tables resolve
+   and at load time; the daemon loads that script from the repo at every start,
+   installs nothing on disk and never reconfigures KWin (owner ruling
+   2026-11-27). KWin's id is the lower-cased WM_CLASS class on X11 and the
+   app_id on Wayland,
+   and the tables resolve
    exact-id-then-reverse-DNS-short-name, so one entry `konsole` hits on both
-   stacks — terminals swallow
-   Ctrl+V, so the built-in table maps Konsole to Ctrl+Shift+V — plus clipboard
-   save/restore; on the uinput backend the chord itself rides the virtual
+   stacks. Terminals swallow
+   Ctrl+V, so the built-in table maps Konsole to Ctrl+Shift+V; the executor
+   also saves and restores the clipboard. On the uinput backend the chord
+   itself rides the virtual
    keyboard, so dictation is compositor-agnostic end to end),
    `kde` (kglobalaccel `invokeShortcut` via qdbus6/qdbus,
    component+internal-name addressing), `launch` (`systemd-run --user`).
    `[delivery].backend = "xdotool" | "uinput"` switches the `keys` door:
    uinput (`src/voicectl/uinput.py`, stdlib ctypes) injects through a virtual
-   keyboard every compositor sees — the Wayland-surviving path, uaccess-gated,
-   and it reaches the screen locker too, which makes the VS-13 lock guard the
-   mitigation, not an option. `kde`/`launch` never touch the backend.
+   keyboard that every compositor sees, so it is the Wayland-surviving path,
+   uaccess-gated. It reaches the screen locker too, so the VS-13 lock guard
+   is mandatory, not optional. `kde`/`launch` never touch the backend.
    v1 verbs: page/scroll, overview, grid
    view, switch window, desktop next/prev, move window to desktop
    <number>, press <key>, launch <app>, media.
@@ -101,8 +108,9 @@ screen grids (slow).
 
 ## Command map contract
 
-Row = `phrase(s) -> executor -> args -> confirmation`. The map is the attack surface:
-human-readable, versioned, reviewed like a script. Wake-prefix + mode announcements per
+Row = `phrase(s) -> executor -> args -> confirmation`. The map is the attack
+surface: keep it human-readable and versioned, and review every change like a
+script. Wake-prefix + mode announcements per
 EasySpeak's anti-injection pattern.
 
 Executors: `keys` (xdotool / uinput), `kde` (kglobalaccel), `launch`
@@ -118,34 +126,35 @@ whole-utterance matches keep priority over every verb prefix, so a static
 phrase is never swallowed by a verb; the loader still refuses a phrase claimed
 twice, and nothing is fuzzy at the routing layer. An entry may add
 `confirm = true` to require a spoken confirmation before it fires (VS-68,
-decision-23); a typed map row is reviewed, a spoken second word is not, so the
-flag is for irreversible actions and is off by default. An `args = true` verb
-is always treated as flagged, because its argument is free text.
+decision-23); a review catches a bad typed map row but not a bad spoken second
+word, so reserve the flag for irreversible actions and leave it off by default.
+The daemon always treats an `args = true` verb as flagged, because its argument
+is free text.
 
 The `atspi` lane's safety net is inside the executor: one element fires or none
-does, and a dangerous name is checked before any D-Bus call. The list is split
-into two tiers (decision-23). Tier 2 (delete/close/quit/trash/…, extended by
+does, and the executor checks a dangerous name before any D-Bus call. The list
+has two tiers (decision-23). Tier 2 (delete/close/quit/trash/…, extended by
 `[atspi].extra_destructive`) arms the confirmation lane instead of firing: the
 overlay panel names the action, the target and both gestures, `yes` or the
 phrase shown on the panel presses the stored element, `no` or any other
 utterance cancels, an unanswered arm expires, and `[exec] confirm = "off"`
-lowers tier 2 back to first-contact firing. Tier 3 (shutdown, restart, reboot,
-log out/off, format, erase, empty trash, force) stays refused on every path —
-no config key reaches it, and the confirmation lane cannot lower it.
+lowers tier 2 back to first-contact firing. The daemon refuses tier 3
+(shutdown, restart, reboot, log out/off, format, erase, empty trash, force) on
+every path: no config key reaches it, and the confirmation lane cannot lower it.
 
 Router modes (VS-4.4, owner ruling 2026-12-13 — Windows Voice Access
 parity): the three map phrases `command mode`, `default mode`, `dictation
-mode` (plus their `switch to <name>` aliases) are reserved commands —
-recognized from every mode and never passed through as text.
-`command mode`: a map miss is LOGGED ONLY — never typed, never pasted, no
-overview keystroke either (the hands-free-browsing safety mode).
+mode` (plus their `switch to <name>` aliases) are reserved commands that the
+router recognizes from every mode and never passes through as text.
+`command mode`: the router logs a map miss ONLY — it types nothing, pastes
+nothing, and sends no overview keystroke (the hands-free-browsing safety mode).
 `default mode`: hit fires, miss pastes — the shipped route, and the mode at
 every daemon start (a restart can never come up silent). `dictation mode`:
 the router is off, every utterance becomes literal text, map phrases and
 verb arguments included. A switch takes a live confirmation arm down
-(decision-23's rule, named). The mode is daemon-local state (`RouterMode`
-holder, deliberately never bare `mode`); the live command gate routes only
-the switch phrases while dictation mode holds, so transcription keeps the
+(decision-23's rule, named). The mode lives in daemon-local state (a
+`RouterMode` holder, never a bare `mode`); while dictation mode holds, the live
+command gate routes only the switch phrases, so transcription keeps the
 words as heard; the tray tooltip names the current mode.
 
 ## Safety invariants
@@ -183,15 +192,16 @@ is a Breeze dialog card in the confirmation panel's exact language (same palette
 430 px, radius 8, 34 px glyph column, 16 px bold heading, 13 px detail line) with
 a microphone glyph instead of a warning triangle — and no color coding: the only
 state signal is a diagonal slash across the glyph when the mic is off. The card
-reports, it does not ask: no countdown, no affordances, input-transparent like the
+only reports: no countdown, no affordances, input-transparent like the
 panel, embedded in both stack windows (layer-shell / plain Qt). `toast.py` owns
 every hold — 2.0 s for the mode and startup cards, 1.2 s for the
-mic pair, 3.0 s for the failure card, re-shown at most once per 30 s — and hooks
-ONLY the daemon's existing failure lanes (press refused, stream error, zero
-frames, dead input); it detects nothing of its own. Payloads are seven fixed
-strings, so the log line `overlay toast shown: <heading>` records which state
-reached the compositor without ever carrying a word of speech. When the helper
-cannot draw, the card costs itself, not the route. Stock Plasma OSD
-(`org.kde.osdService.showText`) was evaluated and rejected: one line, global
-hold, fixed pill shape (owner ruling 2026-12-13); its `showText` remains a
-candidate fallback channel for the failure card only, as a follow-up.
+mic pair, 3.0 s for the failure card — shows a card at most once per 30 s, and
+hooks ONLY the daemon's existing failure lanes (press refused, stream error,
+zero frames, dead input); it detects nothing of its own. The payloads are seven
+fixed strings, so the log line `overlay toast shown: <heading>` records which
+state reached the compositor without ever carrying a word of speech. When the
+helper cannot draw, the run loses the card and the capture route keeps running.
+Owner ruling 2026-12-13 rejected stock Plasma OSD
+(`org.kde.osdService.showText`): one line, global hold, fixed pill shape; its
+`showText` remains a candidate fallback channel for the failure card only, as a
+follow-up.

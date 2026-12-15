@@ -1,9 +1,9 @@
-"""capture.py — press-to-talk capture (HS-76.2, DESIGN.md pipeline 2).
+"""capture.py — press-to-talk capture.
 
 One `pw-record` child per session writes a 16 kHz mono s16le wav: in file mode
 into the tmpfs session dir (captured audio never reaches disk), in live/stream
-mode into a plain temp wav that frame() tails as it grows (owner ruling
-2026-11-23: no tmpfs guard for the live path). start() spawns, stop()
+mode into a plain temp wav that frame() tails as it grows (no tmpfs guard for
+the live path). start() spawns, stop()
 finalizes (and for stream mode unlinks).
 cap_s is a hard wall-clock limit — a lost keyup (X11 focus change eats keyup
 events) may keep the mic open, so a monotonic watchdog kills after it.
@@ -102,7 +102,7 @@ def next_wav(directory: Path) -> Path:
 
 class Recorder:
     """One capture session: a wav path (file mode) or a temp session wav
-    tailed as it grows (stream mode, HS-76.5 live dictation). pw-record
+    tailed as it grows (stream mode, live dictation). pw-record
     flushes the wav header on SIGINT, so stop() yields a readable file; the
     watchdog uses the same order. Stream mode spawns pw-record EXACTLY like
     the already host-proven file mode (a real .wav path — pipes died on the
@@ -145,7 +145,7 @@ class Recorder:
     @classmethod
     def stream(cls, frame_s: float = FRAME_S) -> "Recorder":
         """Live session recorder: pw-record -> temp .wav (default temp dir,
-        honoring TMPDIR) -> frame() tails it (HS-76.5). Read with frame() on
+        honoring TMPDIR) -> frame() tails it. Read with frame() on
         one dedicated thread; end with stop() — stop() unlinks the wav."""
         return cls(None, frame_s=frame_s)
 
@@ -163,8 +163,8 @@ class Recorder:
             # pipe it rejects ("this file format does not support pipe
             # write"), and "-" means a different format per pipewire version.
             # mkstemp only fixes the name; pw-record truncates and owns the
-            # write. frame() tails it; stop() unlinks. No tmpfs guard here
-            # (owner ruling 2026-11-23) — the default temp dir is fine.
+            # write. frame() tails it; stop() unlinks. No tmpfs guard here —
+            # the default temp dir is fine.
             fd, name = tempfile.mkstemp(prefix="vc-live-", suffix=".wav")
             os.close(fd)
             self._wav = Path(name)
