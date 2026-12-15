@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """tests/test_engine_ready.py — the VS-9 readiness-truthfulness checks for
-Whisper.missing_reason().
+the whisper registry probe (engines.ENGINES["whisper"].missing_reason()).
 
 Incident pinned (2026-11-22, host): a venv rebuild silently dropped four
 transitive deps of faster_whisper (h11, six, typing_extensions, urllib3).
@@ -50,7 +50,7 @@ def main() -> int:
     # 1. cache gate first: no cache dir -> the fetch_models line, no probe
     (tmp / "offload" / "cache" / "hf").rmdir()
     (tmp / "offload" / "cache").rmdir()
-    why = E.Whisper.missing_reason()
+    why = E.ENGINES["whisper"].missing_reason()
     check("missing cache dir reports fetch_models.sh",
           why is not None and "fetch_models.sh" in why)
     with_fake_cache(tmp)  # restore for the import cases
@@ -66,7 +66,7 @@ def main() -> int:
     old_pp = os.environ.get("PYTHONPATH", "")
     os.environ["PYTHONPATH"] = str(shim) + (os.pathsep + old_pp if old_pp else "")
     try:
-        why = E.Whisper.missing_reason()
+        why = E.ENGINES["whisper"].missing_reason()
         check("broken transitive chain is NOT reported ready", why is not None)
         check("the reason names the missing module",
               why is not None and "_vs9_missing_dep" in why)
@@ -78,7 +78,7 @@ def main() -> int:
     # 3. real environment, cache present: ready here iff the wheel imports;
     #    without the wheel, the pre-existing module-missing line must hold.
     import importlib.util as iu
-    why = E.Whisper.missing_reason()
+    why = E.ENGINES["whisper"].missing_reason()
     if iu.find_spec("faster_whisper") is None:
         check("no wheel -> module-missing line",
               why is not None and "faster_whisper" in why)

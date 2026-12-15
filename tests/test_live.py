@@ -820,16 +820,17 @@ def t_startup_diagnostics():
     parakeet = ENGINES["parakeet"]
     if parakeet.missing_reason() is None:
         # full stack here: render the host's broken-venv state by simulating
-        # the sherpa import loss, then restore the class
-        parakeet.missing_reason = classmethod(
-            lambda cls: "python module 'sherpa_onnx' missing — re-run scripts/setup_env.sh")
+        # the sherpa import loss, then restore the probe
+        real_probe = parakeet.missing_reason
+        parakeet.missing_reason = lambda: ("python module 'sherpa_onnx' missing — "
+                                           "re-run scripts/setup_env.sh")
         try:
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
                 startup_diagnostics()
             lines = err.getvalue()
         finally:
-            del parakeet.missing_reason
+            parakeet.missing_reason = real_probe
         check("missing-sherpa state: parakeet unavailable, fix named",
               "engine parakeet: unavailable" in lines and "sherpa_onnx" in lines
               and "setup_env.sh" in lines)
