@@ -30,12 +30,9 @@ _POLL_S = 0.02  # stream frame(): wait-for-file-growth poll step; bounds the
 
 
 def _drain_wav_header(fh) -> bytes:
-    """Consume a RIFF/WAVE header from a binary stream positioned at its start;
-    return any leading bytes that are PCM data after all. Stream mode tails the
-    session wav from its first byte, so the 44-byte container header pw-record
-    writes there is absorbed here instead of delivered to the ASR as a click.
-    A stream that starts with raw PCM (no RIFF magic) is passed through
-    untouched — degrades to working, not to garbage."""
+    # The 44-byte container header is absorbed here instead of reaching the
+    # ASR as a click; a stream that starts with raw PCM passes through
+    # untouched.
     head = fh.read(12)
     if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
         return head
@@ -50,10 +47,9 @@ def _drain_wav_header(fh) -> bytes:
     return b""
 
 
-def _fs_type(path: Path) -> str:
-    """fstype of the longest /proc/mounts mount-point prefix containing path
-    ("" when nothing matched). Symlinks are resolved first so a link out of
-    tmpfs cannot smuggle a write onto disk."""
+def _filesystem_type(path: Path) -> str:
+    # Symlinks are resolved first so a link out of tmpfs cannot smuggle a
+    # write onto disk.
     text = os.path.realpath(str(path))
     best_len, best_type = -1, ""
     for line in Path("/proc/mounts").read_text().splitlines():
@@ -79,11 +75,11 @@ def tmpfs_dir() -> Path:
         candidates.append(Path(env))
     candidates += [Path(f"/run/user/{os.getuid()}"), Path("/tmp")]
     for base in candidates:
-        if _fs_type(base) == "tmpfs":
+        if _filesystem_type(base) == "tmpfs":
             d = base / "voicectl"
             d.mkdir(mode=0o700, parents=True, exist_ok=True)
             return d
-    tried = ", ".join(f"{c} ({_fs_type(c) or 'not mounted'})" for c in candidates)
+    tried = ", ".join(f"{c} ({_filesystem_type(c) or 'not mounted'})" for c in candidates)
     raise RuntimeError(f"no tmpfs capture dir among {tried} — on the host "
                        "$XDG_RUNTIME_DIR is tmpfs; in a container mount one, "
                        "e.g. a tmpfs at $XDG_RUNTIME_DIR")
@@ -125,7 +121,7 @@ class Recorder:
             self.dest = None
         else:
             dest = Path(dest)
-            fs = _fs_type(dest)
+            fs = _filesystem_type(dest)
             if fs != "tmpfs":
                 raise ValueError(f"capture dest {dest} is on filesystem {fs or 'unknown'!r}, "
                                  "not tmpfs (/proc/mounts tmpfs check — captured audio "
@@ -183,11 +179,11 @@ class Recorder:
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         # threading.Timer sleeps on time.monotonic: wall-clock jumps can't skip
         # the cap. The callback is idempotent, so racing stop() is harmless.
-        self._watchdog = threading.Timer(self.cap_s, self._kill, kwargs={"from_cap": True})
+        self._watchdog = threading.Timer(self.cap_s, self._stop_pw_record_process, kwargs={"from_cap": True})
         self._watchdog.daemon = True
         self._watchdog.start()
 
-    def frame(self) -> bytes | None:
+    def next_frame(self) -> bytes | None:
         """Stream mode only: the next frame_s of s16le capture (~frame_n bytes),
         blocking until the tail of the growing session wav has advanced that
         far. Growth granularity is pw-record/sndfile's write-flush cadence; a
@@ -205,7 +201,7 @@ class Recorder:
         if fh is None or proc is None:
             return None
         while self._first_frame:  # pw-record's wav header (RIFF/fmt/data, 44
-            avail = self._avail(fh)  # B for s16le mono) lands in one buffered
+            avail = self._unread_bytes(fh)  # B for s16le mono) lands in one buffered
             if avail >= 44 or proc.poll() is not None:  # write; drain only a
                 self._odd = _drain_wav_header(fh)       # complete header, never
                 self._first_frame = False               # a half-seen RIFF magic
@@ -235,8 +231,8 @@ class Recorder:
         return data
 
     @staticmethod
-    def _avail(fh) -> int:
-        """Bytes between the handle's position and the file's current size."""
+    def _unread_bytes(fh) -> int:
+
         return max(0, os.fstat(fh.fileno()).st_size - fh.tell())
 
     def stop(self) -> Path | None:
@@ -249,7 +245,7 @@ class Recorder:
         One stop per session, like file mode."""
         if self._proc is None:
             raise RuntimeError("not recording")
-        self._kill()
+        self._stop_pw_record_process()
         self._proc = None
         if self.stream_mode:
             fh, self._fh = self._fh, None
@@ -266,14 +262,14 @@ class Recorder:
                     pass
         return self.dest
 
-    def _kill(self, from_cap: bool = False) -> None:
+    def _stop_pw_record_process(self, from_cap: bool = False) -> None:
         if self._watchdog is not None:
             self._watchdog.cancel()
             self._watchdog = None
         proc = self._proc
         if proc is None or proc.poll() is not None:
             if from_cap and self._on_cap:      # stop() raced us: file still final
-                self._fire_cap()
+                self._fire_cap_callback()
             return
         try:
             proc.send_signal(signal.SIGINT)
@@ -291,9 +287,9 @@ class Recorder:
             # treats the closed handle as end of stream.
             self.stopped = True
         if from_cap:
-            self._fire_cap()
+            self._fire_cap_callback()
 
-    def _fire_cap(self) -> None:
+    def _fire_cap_callback(self) -> None:
         self.capped = True
         if self._on_cap is not None:
             try:

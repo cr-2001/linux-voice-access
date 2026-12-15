@@ -20,4 +20,4 @@ samples = np.frombuffer(w.readframes(w.getnframes()),
                         dtype="<i2").astype("float32") / 32768.0
 cmap = load_map(Path("grammar/commands.toml"))
 gate = CommandGate(get_engine("vosk", Profile()), cmap.phrases())
-print(repr(gate.text(samples.tolist())))
+print(repr(gate.routing_text(samples.tolist())))

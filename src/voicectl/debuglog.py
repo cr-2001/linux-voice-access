@@ -196,13 +196,9 @@ def _now_iso_ms() -> str:
 
 
 class _WavWriter:
-    """One 16 kHz mono s16le RIFF/WAVE file, placeholder sizes until close().
-
-    Unbuffered on purpose: every frame() lands in the OS immediately, so a
-    killed process loses nothing beyond the frame it was inside when it died —
-    which is what makes the placeholder-size tolerance in the reader worth
-    having rather than a lossy buffer. close() patches both size fields.
-    """
+    # Unbuffered, placeholder sizes until close(): a killed process loses
+    # nothing beyond the frame it was inside, which is why the reader tolerates
+    # placeholder RIFF sizes. close() patches both size fields.
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -329,8 +325,7 @@ class DebugLog:
         self._chunk_index = 0
 
     def _session_dir(self) -> Path:
-        """Fresh timestamped dir name; two sessions inside one second get a
-        -N suffix (session-...T120000, session-...T120000-2)."""
+
         stamp = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}"
         base = f"session-{stamp}"
         n = 1
@@ -395,9 +390,7 @@ class DebugLog:
 
     @staticmethod
     def _pump_run_log(read_fd: int, keep: int, file) -> None:
-        """Copy the pipe to the original stderr fd and the log file until
-        EOF; either destination dying (terminal closed, disk full) must not
-        stop the other."""
+
         try:
             while True:
                 try:
@@ -530,16 +523,11 @@ class DebugLog:
         self._events.flush()
 
     def _write_orphan(self, line: str) -> None:
-        """Persist one line with no session open: <root>/orphan-events.jsonl,
-        append + flush per line exactly like events.jsonl.
-
-        The events with no session are the ones that matter most: the
-        screen-lock guard's press-time refusal is decided before
-        ``open_session``, and dropping it would make "the guard said no" and
-        "the press never reached the daemon" the same invisible thing. Never
-        raises: the caller is the PTT listener thread, and one unwritable
-        debug file must not cost the owner their key — a failed write is
-        reported once on stderr and then stops being attempted."""
+        # The screen-lock guard's press-time refusal is decided before
+        # open_session; dropping it would make "the guard said no" and "the
+        # press never reached the daemon" the same invisible thing. Never
+        # raises: the caller is the PTT listener thread; a failed write is
+        # reported once on stderr and then stops being attempted.
         if self._orphans is False:
             return  # a previous write failed; the warning has been given
         try:

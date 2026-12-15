@@ -78,12 +78,6 @@ SOURCES = ("listener", "shortcut")
 
 
 def _ptt_table(config_path: Path | None = None) -> dict:
-    """The [ptt] table, via config.load_table — the one search order and
-    the one missing-file rule (an explicit-but-missing file raises
-    FileNotFoundError). config.py is stdlib-only, so reading the table
-    here keeps the module importable with no listener machinery attached
-    (and pynput-free by construction, which tests/test_activation.py
-    greps for)."""
     return load_table("ptt", config_path)
 
 
@@ -127,7 +121,7 @@ def make_toggle(on_press, on_release, session_open):
     state it did not create — a per-toggle flag here would be a second
     brain that drifts.
     The physical door keeps its own Ptt._active bit (that is its
-    auto-repeat gate — ptt._handlers); the daemon syncs it after every
+    auto-repeat gate — ptt._press_release_callbacks); the daemon syncs it after every
     non-physical toggle (engage_session when it armed, disarm when
     disarmed/refused — the daemon's sync_toggle).
     on_press() -> bool: True means a session is open afterwards ("armed"),
@@ -243,14 +237,9 @@ class Service:
 
 
 def _make_interface(on_toggle=None) -> "ServiceInterface":
-    """The exported object: Toggle() runs the injected handler and replies
-    its state line. A handler that raises (a daemon bug, not a refusal —
-    press() returns False for that) must not kill the loop thread, so it
-    comes back as an error: line and one stderr print, the same
-    degrade-never-crash rule as everything else here. Defined on call so
-    the module imports cleanly without dbus-fast. The __annotations__
-    rewrite is needed because PEP 563 (future annotations) would hand
-    dbus-fast the quoted source text of the signature."""
+    # A raising handler must not kill the loop thread: it answers error:.
+    # Defined on call so the module imports cleanly without dbus-fast;
+    # __annotations__ carries the D-Bus signature past future annotations.
 
     class VoicectlActivation(ServiceInterface):
         def __init__(self) -> None:
@@ -272,9 +261,6 @@ def _make_interface(on_toggle=None) -> "ServiceInterface":
 
 
 async def _toggle_once() -> tuple[int, str]:
-    """One Toggle() round trip on the session bus. An absent name is a
-    broker ERROR reply (the call never hangs in that case), so the caller
-    sees (2, reason) instead of a traceback."""
     bus = await MessageBus(bus_type=BusType.SESSION).connect()
     try:
         msg = Message(message_type=MessageType.METHOD_CALL,

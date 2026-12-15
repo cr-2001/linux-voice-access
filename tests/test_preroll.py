@@ -20,7 +20,7 @@ import numpy as np
 
 from voicectl.ptt import (DEFAULT_MIN_SPEECH_DURATION, DEFAULT_PREROLL_S,
                           ptt_min_speech_duration, ptt_preroll_s)
-from voicectl.stt.engines import SAMPLE_RATE, pcm_float, resolve_offload
+from voicectl.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, resolve_offload
 from voicectl.vad import PAD_S, SegmentBounds, StreamVad
 
 from _support import check, summary  # noqa: E402
@@ -128,7 +128,7 @@ def feed_frames(sv: StreamVad, stream: bytes) -> list[tuple[int, SegmentBounds, 
     for i in range(0, len(stream) // 2, FRAME):
         segs = sv.feed(stream[2 * i:2 * (i + FRAME)])
         for audio, b in zip(segs, sv.bounds_out):
-            out.append((sv._clock(), b, audio))
+            out.append((sv._session_sample_position(), b, audio))
     return out
 
 
@@ -177,7 +177,7 @@ def test_first_segment_starts_preroll_before_onset():
         check("preroll on: >= preroll_s before the detected onset",
               b.raw_start - b.lo >= PREROLL_N)
         check("preroll on: audio bytes == stream[lo:hi]",
-              audio == pcm_float(stream[2 * lo_exp:2 * hi_exp]))
+              audio == decode_pcm_int16_to_float(stream[2 * lo_exp:2 * hi_exp]))
         check("preroll on: bounds carry preroll_applied beyond the PAD head",
               b.preroll_applied == PREROLL_N - PAD)
 
@@ -227,7 +227,7 @@ def test_duplication_guard():
         check("dup guard: second slice starts at the first hi, not earlier",
               b2.lo == b1.hi and b2.lo > s2 - PREROLL_N)
         check("dup guard: second audio == stream[hi1:hi2]",
-              a2 == pcm_float(stream[2 * b1.hi:2 * b2.hi]))
+              a2 == decode_pcm_int16_to_float(stream[2 * b1.hi:2 * b2.hi]))
         check("dup guard: only a guard-clamped slice reports applied 0",
               b1.preroll_applied == PREROLL_N - PAD and b2.preroll_applied == 0)
 
@@ -265,7 +265,7 @@ def test_zero_preroll_byte_identical():
           == [(lo, hi, rs, re, 0) for (lo, hi), (rs, re)
               in zip(legacy, ((s1, s1 + d1), (s2, s2 + d2)))])
     check("off: bytes == stream[lo:hi] recomputed with PAD_S math",
-          all(a == pcm_float(stream[2 * lo:2 * hi])
+          all(a == decode_pcm_int16_to_float(stream[2 * lo:2 * hi])
               for (_, b, a), (lo, hi) in zip(fired_off, legacy)))
     check("off vs on: only the slice START moves (hi/raw identical), and "
           "preroll never starts later (segment 2 clamps to the dup guard "
@@ -300,7 +300,7 @@ def test_dynamic_hold_and_merge_preroll():
               b.lo == s1 - PREROLL_N and b.raw_start == s1
               and b.raw_end == s2 + d2)
         check("dynamic: merged audio == stream[lo:hi] (continuous span)",
-              b.hi == hi_exp and a == pcm_float(stream[2 * b.lo:2 * b.hi]))
+              b.hi == hi_exp and a == decode_pcm_int16_to_float(stream[2 * b.lo:2 * b.hi]))
         check("dynamic: merged bounds carry preroll_applied",
               b.preroll_applied == PREROLL_N - PAD)
 

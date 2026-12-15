@@ -48,8 +48,8 @@ from . import identity
 LOCKER_WM_CLASS = "kscreenlocker_greet"
 
 
-def _is_locker(wm_class: str | None) -> bool:
-    """False for None (identity unknown) — unknown is never locker-proof."""
+def _wm_class_is_lock_screen(wm_class: str | None) -> bool:
+
     return (wm_class is not None
             and identity.short_name(wm_class) == LOCKER_WM_CLASS)
 
@@ -257,13 +257,13 @@ def delivery_allowed(gate: LockGate,
     could not be determined); this helper makes no queries of its own, so the
     delivery path pays at most one X round-trip per utterance."""
     poll = gate.is_locked()
-    concrete_other = (wm_class is not None and not _is_locker(wm_class))
+    concrete_other = (wm_class is not None and not _wm_class_is_lock_screen(wm_class))
     if poll is True and concrete_other:
         gate.log(f"lock guard disagrees: loginctl says locked, focused window "
                  f"class is {wm_class!r} — refusing (poll=True, "
                  f"wm_class={wm_class!r})")
         return False, "locked-disagree"
-    if poll is False and _is_locker(wm_class):
+    if poll is False and _wm_class_is_lock_screen(wm_class):
         gate.log(f"lock guard disagrees: loginctl says unlocked, focused window "
                  f"class is {LOCKER_WM_CLASS!r} (the locker) — refusing "
                  "(poll=False, "
@@ -271,7 +271,7 @@ def delivery_allowed(gate: LockGate,
         return False, "locked-disagree"
     if poll is True:
         return False, "locked-poll"
-    if _is_locker(wm_class):
+    if _wm_class_is_lock_screen(wm_class):
         return False, "locked-window"
     if concrete_other:
         # A concrete, non-locker window: unlocked per the poll, or positive

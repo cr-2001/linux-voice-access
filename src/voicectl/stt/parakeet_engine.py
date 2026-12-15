@@ -10,7 +10,7 @@ import wave
 
 import sherpa_onnx
 
-from .engines import (PARAKEET_DIRPAT, Engine, Source, _check_rate, pcm_float,
+from .engines import (PARAKEET_DIRPAT, Engine, Source, _reject_unsupported_sample_rate, decode_pcm_int16_to_float,
                       resolve_offload)
 
 
@@ -34,12 +34,12 @@ class ParakeetEn(Engine):
     def transcribe(self, source: Source) -> str:
         if isinstance(source, tuple):
             sr, samples = source
-            _check_rate(sr, "raw pcm")
+            _reject_unsupported_sample_rate(sr, "raw pcm")
         else:
-            self._check_wav(source)
+            self._require_16k_wav(source)
             with wave.open(str(source), "rb") as w:
                 sr, data = w.getframerate(), w.readframes(w.getnframes())
-            samples = pcm_float(data)
+            samples = decode_pcm_int16_to_float(data)
         s = self._r.create_stream()
         s.accept_waveform(sr, samples)
         self._r.decode_stream(s)

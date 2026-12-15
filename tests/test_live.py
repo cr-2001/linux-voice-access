@@ -25,11 +25,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from voicectl import daemon as daemon_mod
 from voicectl.capture import FRAME_S, Recorder, _drain_wav_header
 from voicectl.daemon import (LiveSession, denoise_config, make_command_gate,
-                             startup_diagnostics)
+                             print_startup_diagnostics)
 from voicectl.debuglog import DebugLog
 from voicectl.denoise import DenoiseStage
 from voicectl.ptt import Ptt, ptt_end_silence_s, ptt_live, ptt_vad_threshold
-from voicectl.stt.engines import ENGINES, SAMPLE_RATE, pcm_float, pcm_int16
+from voicectl.stt.engines import ENGINES, SAMPLE_RATE, decode_pcm_int16_to_float, encode_float_to_pcm_int16
 from voicectl.vad import PAD_S, WINDOW, StreamVad, Vad
 
 from _support import FakeRec, FakeVad, check, summary, wait_until  # noqa: E402
@@ -321,14 +321,14 @@ def test_stream_spawn_target():
 def test_recorder_frame_transport():
     raw = bytes((i * 7) % 256 for i in range(3000))
     rec = fake_stream_recorder(wavish(raw), 1024)
-    got = b"".join(iter(lambda: rec.frame(), None))
+    got = b"".join(iter(lambda: rec.next_frame(), None))
     check("wav header absorbed, all pcm bytes through", got == raw)
     check("EOF marks the stream stopped", rec.stopped)
     rec = fake_stream_recorder(raw, 1024)  # no header: raw stream passes through
     check("raw stream passes untouched",
-          b"".join(iter(lambda: rec.frame(), None)) == raw)
+          b"".join(iter(lambda: rec.next_frame(), None)) == raw)
     rec = fake_stream_recorder(raw, 999)  # odd frame: samples never split
-    sizes = [len(f) for f in iter(lambda: rec.frame(), None)]
+    sizes = [len(f) for f in iter(lambda: rec.next_frame(), None)]
     check("odd reads carry the half sample, frames stay even",
           all(s % 2 == 0 for s in sizes) and sum(sizes) == len(raw))
     check("_drain_wav_header returns nothing after a wav header",
@@ -338,7 +338,7 @@ def test_recorder_frame_transport():
     fm = object.__new__(Recorder)
     fm.stream_mode = False
     try:
-        fm.frame()
+        fm.next_frame()
         check("file-mode Recorder refuses frame()", False)
     except RuntimeError:
         check("file-mode Recorder refuses frame()", True)
@@ -348,8 +348,8 @@ def test_recorder_frame_transport():
         check("stream start reaches the pw-record lookup", False)
     except RuntimeError as e:
         check("stream start reaches the pw-record lookup", "pw-record" in str(e))
-    from voicectl.capture import _fs_type
-    tmpfs_like = [d for d in ("/dev/shm",) if _fs_type(Path(d)) == "tmpfs"]
+    from voicectl.capture import _filesystem_type
+    tmpfs_like = [d for d in ("/dev/shm",) if _filesystem_type(Path(d)) == "tmpfs"]
     if tmpfs_like:  # a tmpfs dest must construct, then fail at pw-record
         r = Recorder(Path(tmpfs_like[0]) / "voicectl-test-session-0001.wav")
         try:
@@ -359,7 +359,7 @@ def test_recorder_frame_transport():
             check("file-mode start untouched (pw-record lookup runs)",
                   "pw-record" in str(e))
     check("file mode keeps its tmpfs guard on non-tmpfs dests",
-          _fs_type(Path("/tmp")) == "tmpfs"
+          _filesystem_type(Path("/tmp")) == "tmpfs"
           or _raises_valueerror_on_file_dest())
 
 
@@ -396,7 +396,7 @@ def test_stream_tail_grows():
     got: list[bytes] = []
     deadline = time.monotonic() + 10.0
     while time.monotonic() < deadline:
-        f = rec.frame()
+        f = rec.next_frame()
         if f is None:
             break
         got.append(f)
@@ -481,7 +481,7 @@ def test_stream_vad_padding_matches_trim():
     pad = int(PAD_S * SAMPLE_RATE)
     lo, hi = 8000 - pad, min(sv._det.total, 8000 + 8000 + pad)
     check("segment audio = [start-PAD, end+PAD] of the raw stream (Vad.trim rule)",
-          segs[0] == pcm_float(raw[2 * lo:2 * hi]))
+          segs[0] == decode_pcm_int16_to_float(raw[2 * lo:2 * hi]))
     check("consumed raw advanced to the segment end", sv._consumed == hi)
     check("audio older than the padding horizon dropped",
           len(sv._raw) == len(raw) - 2 * hi)  # minus what no pop has claimed
@@ -495,7 +495,7 @@ def test_stream_vad_padding_matches_trim():
                                                samples=[0.0] * 1000))
     seg = sv.feed(raw2)
     check("post-trim segment still indexes the stream, pad clamped to kept raw",
-          len(seg) == 1 and seg[0] == pcm_float(raw2))
+          len(seg) == 1 and seg[0] == decode_pcm_int16_to_float(raw2))
 
     # Session start: onset within PAD_S of sample 0 — the user is already
     # talking as they press. There is no captured audio before sample 0 to
@@ -518,7 +518,7 @@ def test_stream_vad_padding_matches_trim():
     segs = sv2.feed(head)
     check("segment with onset < PAD_S is never dropped", len(segs) == 1)
     check("session-start pad clamps to sample 0, never wraps the window",
-          len(segs) == 1 and segs[0] == pcm_float(head))
+          len(segs) == 1 and segs[0] == decode_pcm_int16_to_float(head))
 
 
 # ------------------------------------ real-stack sections (skip if no sherpa)
@@ -560,7 +560,7 @@ def test_real_sherpa_live_segments():
         return
     u1, u2 = stack
     sr = SAMPLE_RATE
-    frame_n = int(FRAME_S * sr) * 2          # exactly Recorder.frame()'s shape
+    frame_n = int(FRAME_S * sr) * 2          # exactly Recorder.next_frame()'s shape
     gap = bytes(int(2.0 * sr) * 2)           # > end_silence: closes utterance 1
     trail = bytes(int(2.5 * sr) * 2)
     end_sil = 1.5
@@ -604,8 +604,8 @@ def test_real_sherpa_live_segments():
         # 32 ms window between the batch and the streaming context. What must
         # never happen: the live segment starting later or ending earlier than
         # trim's by more than that one window (first/last word clipped).
-        live_at = stream.find(pcm_int16(seg[:WINDOW])) // 2
-        trim_at = off + wav_bytes.find(pcm_int16(trimmed[:WINDOW])) // 2
+        live_at = stream.find(encode_float_to_pcm_int16(seg[:WINDOW])) // 2
+        trim_at = off + wav_bytes.find(encode_float_to_pcm_int16(trimmed[:WINDOW])) // 2
         check(f"real sherpa: live segment brackets trim()'s audio within one "
               f"detection window ({wav_name})",
               live_at >= 0 and trim_at >= 0
@@ -659,7 +659,7 @@ def test_real_sherpa_live_session_pipeline():
           pastes == ["alpha "])
 
 
-def test_startup_diagnostics():
+def test_print_startup_diagnostics():
     """Startup names the interpreter + venv root and every engine's
     availability with its fix, before any warm path can fail: a rebuilt
     venv changes the stack under the same start command, and the output
@@ -667,7 +667,7 @@ def test_startup_diagnostics():
     transcripts."""
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
-        startup_diagnostics()
+        print_startup_diagnostics()
     lines = err.getvalue()
     check("diagnostics name the interpreter and the venv root",
           f"interpreter {sys.executable}" in lines and f"prefix {sys.prefix}" in lines)
@@ -684,7 +684,7 @@ def test_startup_diagnostics():
         try:
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
-                startup_diagnostics()
+                print_startup_diagnostics()
             lines = err.getvalue()
         finally:
             parakeet.missing_reason = real_probe
@@ -766,17 +766,17 @@ def test_live_config():
     # (sherpa_onnx may already be imported by the real-stack sections).
     import voicectl.vad as vad_mod
     built: list[float] = []
-    real_build = vad_mod._build_detector
+    real_build = vad_mod._build_silero_detector
 
     def stub_build(threshold: float, *rest) -> FakeDetector:
         built.append(threshold)
         return FakeDetector()
 
-    vad_mod._build_detector = stub_build
+    vad_mod._build_silero_detector = stub_build
     try:
         sv = StreamVad(1.5, threshold=0.3)
     finally:
-        vad_mod._build_detector = real_build
+        vad_mod._build_silero_detector = real_build
     check("StreamVad(threshold=0.3) stores it in _cfg", sv._cfg[0] == 0.3)
     check("the stored threshold is the one handed to the detector builder",
           built == [0.3])
@@ -858,7 +858,7 @@ def test_denoise_on_cleaned_path():
             def __init__(self) -> None:
                 self.calls = 0
 
-            def text(self, samples, speech_s=None) -> str:
+            def routing_text(self, samples, speech_s=None) -> str:
                 self.calls += 1
                 return ""
 
@@ -948,8 +948,8 @@ def test_dead_input_logging():
     # The recorder streams frames but the source delivers only digital
     # silence: one diagnostic line names it; every other shape stays
     # silent about it. The wpctl probe is patched for determinism.
-    orig = daemon_mod.default_source_name
-    daemon_mod.default_source_name = lambda: "USB Microphone Analog Stereo"
+    orig = daemon_mod.read_default_capture_source_name
+    daemon_mod.read_default_capture_source_name = lambda: "USB Microphone Analog Stereo"
     try:
         sess, p = make_session([silence(0.05)] * 32, [])  # 1.6 s of nothing
         sess.press()
@@ -989,14 +989,14 @@ def test_dead_input_logging():
         check("dead input: a zero-frame session does not double-report",
               not any("DEAD INPUT" in s for s in p["logs"]))
     finally:
-        daemon_mod.default_source_name = orig
+        daemon_mod.read_default_capture_source_name = orig
 
 
 def test_ptt_gates_unchanged():
     events: list[str] = []
     t = Ptt(key="pause", on_press=lambda: events.append("press"),
             on_release=lambda: events.append("release"))
-    on_press, on_release = t._handlers("pause")
+    on_press, on_release = t._press_release_callbacks("pause")
     on_press("pause")
     on_press("pause")  # auto-repeat while logically down: ignored
     on_release("pause")
@@ -1016,7 +1016,7 @@ for test in (test_live_pastes_without_release_in_order,
              test_stream_vad_padding_matches_trim,
              test_real_sherpa_live_segments,
              test_real_sherpa_live_session_pipeline,
-             test_startup_diagnostics,
+             test_print_startup_diagnostics,
              test_live_config,
              test_denoise_config,
              test_denoise_off_frame_path_identical,

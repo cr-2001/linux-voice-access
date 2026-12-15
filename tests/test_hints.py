@@ -27,18 +27,18 @@ def row(i, rect, role="push button", name=""):
 # --- spoken numbers ---------------------------------------------------------
 
 def test_number_words_canonical():
-    check("1=one", hints.number_words(1) == "one")
-    check("11=eleven", hints.number_words(11) == "eleven")
-    check("21=twenty one", hints.number_words(21) == "twenty one")
+    check("1=one", hints.number_to_words(1) == "one")
+    check("11=eleven", hints.number_to_words(11) == "eleven")
+    check("21=twenty one", hints.number_to_words(21) == "twenty one")
     check("100=one hundred (no and)",
-          hints.number_words(100) == "one hundred")
-    check("102=one hundred two", hints.number_words(102) == "one hundred two")
+          hints.number_to_words(100) == "one hundred")
+    check("102=one hundred two", hints.number_to_words(102) == "one hundred two")
     check("999=nine hundred ninety nine",
-          hints.number_words(999) == "nine hundred ninety nine")
+          hints.number_to_words(999) == "nine hundred ninety nine")
     bad = 0
     for n in (0, -1, 1000):
         try:
-            hints.number_words(n)
+            hints.number_to_words(n)
             bad += 1
         except ValueError:
             pass
@@ -47,7 +47,7 @@ def test_number_words_canonical():
 
 def test_words_inverse_exact():
     bad = [n for n in range(1, 1000)
-           if hints.WORDS_TO_NUMBER.get(hints.number_words(n)) != n]
+           if hints.WORDS_TO_NUMBER.get(hints.number_to_words(n)) != n]
     check("every 1..999 round-trips through the table", not bad)
 
 

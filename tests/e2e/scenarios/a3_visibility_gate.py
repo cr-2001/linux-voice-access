@@ -24,7 +24,7 @@ so a cross-window same-name click is a DETERMINISTIC FIRE in the first
 walked frame, never an AMBIG verdict. The step table records the
 code-derived expectation; the divergence is a finding in result.json.
 
-  frame rule (atspi.py _collect): windows are chosen by the toolkit's
+  frame rule (atspi.py _walk_app_subtree): windows are chosen by the toolkit's
   active/focused state; with no state readable (Gecko frames expose none)
   by the KWin-active-title match; every non-chosen frame gets
   {walked: false, reason: "background"} rows. Visibility gate: a
@@ -324,7 +324,7 @@ def run(ctx) -> int:  # noqa: C901 — linear evidence script, by design
             if f["reason"] != "background":
                 ctx.fail(f"a3/step1-frames: un-walked frame {f['name']!r} "
                          f"carries reason {f['reason']!r}, expected "
-                         f"'background' (atspi._collect's only skip reason)")
+                         f"'background' (atspi._walk_app_subtree's only skip reason)")
         beta_bg = [f for f in frames
                    if kit.norm(BETA) in kit.norm(f["name"] or "")]
         if not beta_bg:

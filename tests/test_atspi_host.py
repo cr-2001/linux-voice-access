@@ -104,7 +104,7 @@ class FakeProc:
         if self.mode == "die_on_walk" and req.get("op") != "ping":
             self.stop(-6)
             return
-        answer = self.server.handle(req)
+        answer = self.server.handle_request(req)
         answer["id"] = req.get("id")
         self.out.put(json.dumps(answer) + "\n")
 
@@ -182,7 +182,7 @@ def test_protocol_round_trip():
           == set(tr["nodes"][0]) and len(tr["nodes"]) == 3)
     probe = atspi_host.Server(config_path=keep[1],
                               backend=atspi.PyAtspiBackend(pyatspi))
-    answer = probe.handle({"op": "interactive", "app": "firefox"})
+    answer = probe.handle_request({"op": "interactive", "app": "firefox"})
     check("while the wire rows carry the node id an activation points at",
           all("id" in row for row in answer["nodes"])
           and len(answer["nodes"]) == 3)
@@ -195,7 +195,7 @@ def test_protocol_round_trip():
     check("a node with no focus path reports False over the wire too",
           hub.focus(named(nodes, "Home")) is False)
     check("`what can I click` still lists from the walked data",
-          len(hub.describe(nodes)[0]) == 3)
+          len(hub.describe_actionable_nodes(nodes)[0]) == 3)
     pyatspi.DO_ACTION_LOG.clear()
 
 
@@ -205,8 +205,8 @@ def test_with_rect_over_the_wire():
     _hub, _factory, keep = hub_with()
     probe = atspi_host.Server(config_path=keep[1],
                               backend=atspi.PyAtspiBackend(pyatspi))
-    plain = probe.handle({"op": "interactive", "app": "firefox"})
-    tagged = probe.handle({"op": "interactive", "app": "firefox",
+    plain = probe.handle_request({"op": "interactive", "app": "firefox"})
+    tagged = probe.handle_request({"op": "interactive", "app": "firefox",
                            "with_rect": True})
     check("a plain row still carries no rect",
           all("rect" not in row for row in plain["nodes"]))
@@ -227,7 +227,7 @@ def test_destructive_refusal_over_the_wire():
     check("the refusal crosses the wire as DestructiveActionError",
           msg is not None and "Delete profile" in msg)
     check("and nothing was fired", pyatspi.DO_ACTION_LOG == [])
-    answer = factory.procs[0].server.handle({"op": "activate", "node": danger.node})
+    answer = factory.procs[0].server.handle_request({"op": "activate", "node": danger.node})
     check("the wire form of the refusal is the documented one",
           answer["error"] == "DestructiveActionError:Delete profile"
           and "blocklist" in answer["detail"])
@@ -251,7 +251,7 @@ def test_selection_over_the_wire():
               and pyatspi.SELECT_LOG == [("notes.txt", 1)]
               and pyatspi.DO_ACTION_LOG == []
               and pyatspi.FILE_VIEW.selected == [pyatspi.ROW_NOTES])
-        answer = factory.procs[0].server.handle({"op": "activate",
+        answer = factory.procs[0].server.handle_request({"op": "activate",
                                                  "node": row.node})
         check("the wire form of the selection activation is the documented one",
               answer["ok"] is True and answer["action"] == "Selection"
@@ -264,7 +264,7 @@ def test_selection_over_the_wire():
               wire_req["op"] == "selection-count"
               and wire_req["node"] == row.node)
         check("the Server answers the stored node's parent, int-shaped",
-              factory.procs[0].server.handle(
+              factory.procs[0].server.handle_request(
                   {"op": "selection-count", "node": row.node})
               == {"ok": True, "count": 1})
         saved_sel = pyatspi.FILE_VIEW.selected
@@ -272,13 +272,13 @@ def test_selection_over_the_wire():
         try:
             check("an unreadable parent crosses as null — never a guessed 1",
                   hub.selection_state(row) is None
-                  and factory.procs[0].server.handle(
+                  and factory.procs[0].server.handle_request(
                       {"op": "selection-count", "node": row.node})["count"]
                   is None)
         finally:
             pyatspi.FILE_VIEW.selected = saved_sel
         check("a stale node id is refused on the new op too",
-              factory.procs[0].server.handle(
+              factory.procs[0].server.handle_request(
                   {"op": "selection-count", "node": 9999})["error"]
               == "unknown node id")
     finally:
@@ -297,7 +297,7 @@ def test_unknown_node_id():
     check("a stale node id raises with the helper's reason",
           msg is not None and "restarted or re-walked" in msg)
     check("and the wire error names the condition",
-          factory.procs[0].server.handle({"op": "activate",
+          factory.procs[0].server.handle_request({"op": "activate",
                                           "node": node.node})["error"]
           == "unknown node id")
 
@@ -516,7 +516,7 @@ def test_active_title_over_the_wire():
                   ("Probe Item - Wikipedia — Mozilla Firefox", False, "matched")])
         answer = atspi_host.Server(
             config_path=keep[1],
-            backend=atspi.PyAtspiBackend(pyatspi)).handle(
+            backend=atspi.PyAtspiBackend(pyatspi)).handle_request(
                 {"op": "interactive", "app": "firefox",
                  "active_title": "Probe Item - Wikipedia — Mozilla Firefox"})
         check("an untraced walk still answers with the window rows — the "

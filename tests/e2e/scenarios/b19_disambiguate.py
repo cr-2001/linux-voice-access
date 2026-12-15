@@ -348,7 +348,7 @@ def run(ctx) -> int:
         return finish(1)
 
     # -- leg 1: the dialogue, answered by a bare number word ----------------
-    dialogue_leg("PICK", hints.number_words(n_link), expect_fire=True)
+    dialogue_leg("PICK", hints.number_to_words(n_link), expect_fire=True)
 
     # -- leg 2: an unrelated utterance ends the dialogue --------------------
     if not open_fixture():

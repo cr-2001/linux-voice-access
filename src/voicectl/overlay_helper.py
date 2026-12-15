@@ -91,9 +91,7 @@ class OverlayHelper:
         return self.proc is not None and self.proc.poll() is None
 
     def _read_answer(self, stream) -> str | None:
-        """One answer line, at most `timeout` seconds away. Real helper pipes
-        are selectable, so a hung helper cannot freeze the daemon; test fake
-        streams answer instantly and need no select."""
+
         deadline = time.monotonic() + self.timeout
         try:
             fd = stream.fileno()

@@ -73,7 +73,7 @@ def take_order(names: list[str]) -> list[str]:
 
 class WavMic:
     """The mic seam: identical protocol to test_live.py's FakeRec —
-    frame() pops the next daemon-sized frame; while the session is open
+    next_frame() pops the next daemon-sized frame; while the session is open
     an exhausted queue yields b"" (a silent live mic), after stop()
     None (a closed pipe)."""
 
@@ -85,7 +85,7 @@ class WavMic:
     def start(self) -> None:
         pass
 
-    def frame(self) -> bytes | None:
+    def next_frame(self) -> bytes | None:
         if self._q:
             return self._q.pop(0)
         if self.stopped:

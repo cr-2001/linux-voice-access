@@ -244,7 +244,7 @@ def delayed_focus(ctx, title_rx: str, keys: tuple[str, ...] = (),
               "from voicectl.uinput import VirtualKeyboard; VirtualKeyboard()")
         keys_part = "".join(
             f"; sleep 0.5; /home/tester/voicectl/.venv/bin/python -c "
-            f"{shlex.quote(kb + '.send_chord(' + repr(k) + ')')}" for k in keys)
+            f"{shlex.quote(kb + '.send_paste_chord(' + repr(k) + ')')}" for k in keys)
         if click_at is not None:
             keys_part += ("; sleep 0.5; /home/tester/voicectl/.venv/bin/python "
                           "/home/tester/voicectl/tests/e2e/lib/guest_mouse.py "
@@ -647,7 +647,7 @@ def save_kate(ctx) -> None:
     else:
         kb = ("import sys; sys.path.insert(0, '/home/tester/voicectl/src'); "
               "from voicectl.uinput import VirtualKeyboard; "
-              "VirtualKeyboard().send_chord('ctrl+s')")
+              "VirtualKeyboard().send_paste_chord('ctrl+s')")
         ctx.g.sh_try(f"/home/tester/voicectl/.venv/bin/python -c "
                      f"{shlex.quote(kb)}")
     time.sleep(1.5)  # the save write lands before the cat

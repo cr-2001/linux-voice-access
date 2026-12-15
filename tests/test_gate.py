@@ -22,7 +22,7 @@ from voicectl.commandgate import CommandGate
 from voicectl.daemon import LiveSession
 from voicectl.grammar import normalize
 from voicectl.ptt import DEFAULT_END_SILENCE_S
-from voicectl.stt.engines import SAMPLE_RATE, pcm_float, restricted_grammar
+from voicectl.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, restricted_grammar_json
 from voicectl.vad import SegmentBounds
 
 from _support import (FakeRec, FakeVad, check, loud, summary,  # noqa: E402
@@ -62,7 +62,7 @@ def silence(dur_s: float) -> bytes:
 
 
 def chunked(data: bytes, n: int = 5120) -> list[bytes]:
-    """Recorder.frame()-shaped frames (160 ms = 5120 B s16le)."""
+    """Recorder.next_frame()-shaped frames (160 ms = 5120 B s16le)."""
     return [data[i:i + n] for i in range(0, len(data), n)]
 
 
@@ -119,7 +119,7 @@ class BoundsFakeVad(FakeVad):
             self._sil += n
             if self._sil >= self.end_n:
                 self._open = False
-                out.append(pcm_float(bytes(self._cur)))
+                out.append(decode_pcm_int16_to_float(bytes(self._cur)))
                 self.bounds_out.append(SegmentBounds(self._start, self._end,
                                                      self._start, self._end))
         self.pos += n
@@ -131,7 +131,7 @@ class BoundsFakeVad(FakeVad):
             self._open = False
             self.bounds_out.append(SegmentBounds(self._start, self._end,
                                                  self._start, self._end))
-            return pcm_float(bytes(self._cur))
+            return decode_pcm_int16_to_float(bytes(self._cur))
         return []
 
     def close(self) -> None:
@@ -166,7 +166,7 @@ class RecordingGate:
     def calls(self) -> int:
         return len(self.slices)
 
-    def text(self, slice: list[float], speech_s: float | None = None) -> str:
+    def routing_text(self, slice: list[float], speech_s: float | None = None) -> str:
         self.slices.append(slice)
         if self._raise is not None:
             raise self._raise
@@ -179,7 +179,7 @@ class BlockingGate:
     def __init__(self, entered: threading.Event, release: threading.Event) -> None:
         self._entered, self._release = entered, release
 
-    def text(self, slice: list[float], speech_s: float | None = None) -> str:
+    def routing_text(self, slice: list[float], speech_s: float | None = None) -> str:
         self._entered.set()
         self._release.wait(10)
         return PHRASE
@@ -312,7 +312,7 @@ def test_context_slice_is_the_continuous_window():
     ok = wait_until(lambda: gate.calls == 1)
     base = sess._raw_base     # read before release(): it discards the copy
     sess.release()
-    want = pcm_float(raw[(lead - ctx) * 2:(lead + seg + ctx) * 2])
+    want = decode_pcm_int16_to_float(raw[(lead - ctx) * 2:(lead + seg + ctx) * 2])
     got = gate.slices[0] if gate.slices else []
     check(f"gate slice == raw[lo-{ctx} : hi+{ctx}] of the continuous stream",
           ok and len(got) == 2 * ctx + seg and got == want)
@@ -338,7 +338,7 @@ def test_flush_tail_gets_a_clamped_slice():
     wait_until(p["rec"].idle)
     time.sleep(0.1)  # let the reader finish the last frame's feed()
     sess.release()
-    want = pcm_float(raw[(lead - ctx) * 2:])   # to the stream end: clamped
+    want = decode_pcm_int16_to_float(raw[(lead - ctx) * 2:])   # to the stream end: clamped
     got = gate.slices[0] if gate.slices else []
     check("flush tail: clamped context slice, routed on match",
           gate.calls == 1 and len(got) == len(want) and got == want
@@ -435,13 +435,13 @@ def test_commandgate_unit():
     eng = EchoEngine()
     g = CommandGate(eng)
     check("text() transcribes (16000, samples) through the injected engine",
-          g.text([0.25, -0.5]) == "page down"
+          g.routing_text([0.25, -0.5]) == "page down"
           and eng.sources == [(16000, [0.25, -0.5])])
     lazy_ok = True
     for broken in (None, object()):
         gate = CommandGate(broken)  # construction must NOT raise
         try:
-            gate.text([0.0])
+            gate.routing_text([0.0])
             lazy_ok = False
         except RuntimeError:
             pass
@@ -473,7 +473,7 @@ def test_the_ring_delivers_the_full_gate_window_at_live_defaults():
     ok = wait_until(lambda: gate.calls == 1)
     sess.release()
     got = gate.slices[0] if gate.slices else []
-    ideal = pcm_float(raw[(lead - ctx) * 2:(lead + seg + ctx) * 2])
+    ideal = decode_pcm_int16_to_float(raw[(lead - ctx) * 2:(lead + seg + ctx) * 2])
     check("a command segment gets its full +-ctx window, byte-identical to the "
           "ideal slice (truncation or padding would fail here)",
           ok and gate.calls == 1 and got == ideal)
@@ -496,31 +496,31 @@ def test_match_rule_over_a_six_phrase_map():
     names are the sweep's (gate-tune-2026-11-24.md §Regression risks)."""
     g = CommandGate(object(), MAP6)   # match() decodes nothing: no engine needed
     check("exact equality after normalize fires ('page down' ratio 1.00)",
-          g.match("Page Down.") == PHRASE)
+          g.matched_map_phrase("Page Down.") == PHRASE)
     check(f"'page page down' fires at ratio {ratio('page page down', PHRASE):.2f} "
-          f">= {RATIO}", g.match("page page down") == PHRASE)
+          f">= {RATIO}", g.matched_map_phrase("page page down") == PHRASE)
     check(f"'pitch down' stays off at ratio {ratio('pitch down', PHRASE):.2f} "
-          f"< {RATIO}", g.match("pitch down") is None)
+          f"< {RATIO}", g.matched_map_phrase("pitch down") is None)
     check("every map phrase fires itself, not a neighbour (no cross-talk)",
-          all(g.match(p) == p for p in MAP6))
+          all(g.matched_map_phrase(p) == p for p in MAP6))
     check("no two map phrases are near-strings of each other (all pairs < 0.7)",
           all(ratio(p, q) < RATIO for p in MAP6 for q in MAP6 if p != q))
     check("single-word phrases are STRICT: a near-string does not fire them "
           f"('a scape' at ratio {ratio('a scape', 'escape'):.2f} stays off; "
           "HS-76.18 word-attractor rule) ",
-          g.match("a scape") is None and g.match("escape", 0.5) == "escape"
-          and g.match("escape", 3.0) is None)
+          g.matched_map_phrase("a scape") is None and g.matched_map_phrase("escape", 0.5) == "escape"
+          and g.matched_map_phrase("escape", 3.0) is None)
     check("the short phrases keep the floor: 'and' stays off 'end' "
           f"(ratio {ratio('and', 'end'):.2f}) and 'back the' off 'back' "
           f"(ratio {ratio('back the', 'back'):.2f})",
-          g.match("and") is None and g.match("back the") is None)
+          g.matched_map_phrase("and") is None and g.matched_map_phrase("back the") is None)
     for miss, why in (("[unk]", "'[unk]' alone"), ("[unk] [unk]", "'[unk]' twice"),
                       ("", "empty decode"), ("  ", "blank decode")):
-        check(f"miss guard: {why} never fires", g.match(miss) is None)
+        check(f"miss guard: {why} never fires", g.matched_map_phrase(miss) is None)
     check("the escape token is not speech: '[unk] page down' still fires",
-          g.match("[unk] page down") == PHRASE)
+          g.matched_map_phrase("[unk] page down") == PHRASE)
     check("a decode of several phrases fires none of them (each ratio stays < 0.7)",
-          g.match("back home end") is None)
+          g.matched_map_phrase("back home end") is None)
 
 
 def test_phrases_come_from_the_map_and_rebuild_on_reload():
@@ -532,16 +532,16 @@ def test_phrases_come_from_the_map_and_rebuild_on_reload():
     g = CommandGate(object(), ["Page Down!", "back", "  back ", "Escape"])
     check("map phrases are normalized and de-duplicated, in map order",
           g.phrases == ("page down", "back", "escape"))
-    check("an added phrase starts firing", g.match("back") == "back")
+    check("an added phrase starts firing", g.matched_map_phrase("back") == "back")
     g.set_phrases(["home"])
     check("a reload retires the old phrases and keeps only the new map",
-          g.phrases == ("home",) and g.match("back") is None
-          and g.match("home") == "home")
+          g.phrases == ("home",) and g.matched_map_phrase("back") is None
+          and g.matched_map_phrase("home") == "home")
     check("no map: nothing fires, whatever the decode said",
-          CommandGate(object()).match(PHRASE) is None
+          CommandGate(object()).matched_map_phrase(PHRASE) is None
           and CommandGate(object(), ()).phrases == ())
     check("the grammar is exactly the live phrases + the escape token",
-          json.loads(restricted_grammar(g.phrases)) == ["home", "[unk]"])
+          json.loads(restricted_grammar_json(g.phrases)) == ["home", "[unk]"])
 
 
 def test_the_grammar_never_reaches_the_dictation_decode():
@@ -569,18 +569,18 @@ def test_the_grammar_never_reaches_the_dictation_decode():
     eng = PathSpyEngine()
     g = CommandGate(eng, MAP6)
     check("with a map the gate decodes restricted, with the map as the grammar",
-          g.text([0.1, -0.1]) == PHRASE     # near-string -> canonical phrase
+          g.routing_text([0.1, -0.1]) == PHRASE     # near-string -> canonical phrase
           and eng.restricted_calls == [((16000, [0.1, -0.1]), MAP6)])
     check("...and the dictation decode was never called at all",
           eng.transcribe_calls == [])
     no_grammar = PathSpyEngine(restricted=False)
     check("an engine without restricted support degrades to the plain decode",
-          CommandGate(no_grammar, MAP6).text([0.1]) == "dictated"
+          CommandGate(no_grammar, MAP6).routing_text([0.1]) == "dictated"
           and no_grammar.restricted_calls == []
           and no_grammar.transcribe_calls == [(16000, [0.1])])
     no_map = PathSpyEngine()
     check("and so does a capable engine with no map to build a grammar from",
-          CommandGate(no_map).text([0.1]) == "dictated"
+          CommandGate(no_map).routing_text([0.1]) == "dictated"
           and no_map.restricted_calls == []
           and no_map.transcribe_calls == [(16000, [0.1])])
 
@@ -632,7 +632,7 @@ def test_every_miss_exit_falls_through_to_dictation():
     nothing at all — or whether it raised, the segment still reaches the
     dictation engine with the SAME samples, and the gate's words are never
     pasted. The last case is the control: a hit routes, and dictation is skipped."""
-    segment = pcm_float(burst(0.64, 300))   # the burst SPEECH_THEN_SILENCE pops
+    segment = decode_pcm_int16_to_float(burst(0.64, 300))   # the burst SPEECH_THEN_SILENCE pops
     cases = [("near-miss below the fuzzy floor", "[unk] pitch down"),
              ("'[unk]' only", "[unk] [unk]"),
              ("empty decode", "")]
@@ -701,7 +701,7 @@ def wav_samples(path: Path) -> list[float]:
     with wave.open(str(path), "rb") as fh:
         assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) \
             == (SAMPLE_RATE, 1, 2), f"{path.name} must be 16 kHz mono s16le"
-        return pcm_float(fh.readframes(fh.getnframes()))
+        return decode_pcm_int16_to_float(fh.readframes(fh.getnframes()))
 
 
 def cleaned_samples(path: Path) -> list[float]:
@@ -721,15 +721,15 @@ def cleaned_samples(path: Path) -> list[float]:
     pcm = np.concatenate([raw, pad])
     out = np.concatenate([stage.feed(pcm[i * FRAME:(i + 1) * FRAME])
                           for i in range(n)])
-    return pcm_float(out[:len(raw)].astype("<i2").tobytes())
+    return decode_pcm_int16_to_float(out[:len(raw)].astype("<i2").tobytes())
 
 
 def gate_fires(gate: CommandGate, samples: list[float]) -> str | None:
-    """The routing decision the worker acts on: CommandGate.text() returns THE
+    """The routing decision the worker acts on: CommandGate.routing_text() returns THE
     MAP PHRASE when the decode means one and the raw decode otherwise, so
     "is it a phrase" is exactly "did the gate fire", and the value it returns
     is what the caller would paste."""
-    out = gate.text(samples)
+    out = gate.routing_text(samples)
     return out if out in gate.phrases else None
 
 
@@ -815,7 +815,7 @@ def test_real_vosk_dictation_decode_stays_grammar_free(eng):
           and not ENGINES["parakeet"].has_restricted_support
           and not ENGINES["whisper"].has_restricted_support)
     check("the grammar json is the map's phrases + the escape token",
-          json.loads(restricted_grammar(MAP6)) == list(MAP6) + ["[unk]"])
+          json.loads(restricted_grammar_json(MAP6)) == list(MAP6) + ["[unk]"])
     if not (FIXTURES / "guard_u02.wav").is_file():
         print("SKIP grammar-leak check: guard_u02.wav missing")
         return
@@ -862,7 +862,7 @@ def test_real_vosk_dictation_decode_stays_grammar_free(eng):
                  for g in ("guard_u01.wav", "guard_u02.wav")]
     check("both guards' full dictation is no near-string of any phrase even "
           "without the grammar",
-          all(len(s.split()) >= 5 and matcher.match(s) is None for s in sentences))
+          all(len(s.split()) >= 5 and matcher.matched_map_phrase(s) is None for s in sentences))
 
 
 VOSK = vosk_engine()

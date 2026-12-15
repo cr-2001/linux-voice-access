@@ -53,19 +53,12 @@ _MODES = ("command", "default", "dictation")
 
 
 def _tooltip(state: str, mode: str) -> str:
-    """The one tooltip compositor: base state claim + " · <mode> mode"
-    suffix. Tooltips are mic claims; the suffix adds which router mode is
-    routing speech right now, so one hover answers "what is it doing"
-    fully. Always shown, "default" included: the tray
-    names the mode, not just a departure from it. Both set_state
-    and set_router_mode title through here, so a state change and a mode
-    change can never disagree about the tooltip."""
+
     return f"{_STATES[state][1]} · {mode} mode"
 
 
 def _state_image(state: str):
-    """22x22 glyph: filled disc (idle grey / recording red), ring for
-    "think". Lazy PIL import: the fallback backend needs no pillow."""
+    # Lazy PIL import: the fallback backend needs no pillow.
     from PIL import Image, ImageDraw
 
     _hint, _tip, color = _STATES[state]
@@ -116,9 +109,7 @@ class Tray:
               file=sys.stderr, flush=True)
 
     def _probe_appindicator(self) -> tuple[bool, str]:
-        """Try the one tray backend Plasma 6 can render. Any failure — no
-        pystray, no gi, no Display, no session bus — is a fallback, never an
-        exception out of the constructor."""
+
         try:
             import pystray
             from pystray import Menu, MenuItem
@@ -218,12 +209,7 @@ class Tray:
         self._fire_toggle()
 
     def _fire_toggle(self) -> None:
-        """Menu click on "Toggle voice input": run the daemon's ONE shared
-        toggle (same object as the D-Bus handler) on the tray loop
-        thread — press()/release() already tolerate foreign threads — and
-        log the reply line. _fire_kill's honesty shape: a raise from the
-        toggle is the daemon's bug, so one visible line and the tray (the
-        state indicator and the kill switch) stays up."""
+
         try:
             result = self._on_toggle()
         except Exception as e:

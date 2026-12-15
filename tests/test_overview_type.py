@@ -231,10 +231,10 @@ def test_console_match_path():
     """How "console" reaches the "open console" match today: never the
     exact-phrase matcher, always the gate's fuzzy rule."""
     check("exact matcher misses the bare word (deliver alone never fired it)",
-          CMAP.match("console") is None)
+          CMAP.match_command("console") is None)
     gate = daemon.CommandGate(engine=None, phrases=CMAP.phrases())
     check("gate fuzzy-matches the bare word onto the map phrase",
-          gate.match("console") == "open console")
+          gate.matched_map_phrase("console") == "open console")
 
 
 def test_console_overview_inactive():
@@ -249,7 +249,7 @@ def test_console_overview_inactive():
           s.pastes and s.pastes[0][0] == "console" and not s.runs
           and not s.types)
     with Seams(overview=False) as s:
-        call_deliver(CMAP, gate.match("console"))
+        call_deliver(CMAP, gate.matched_map_phrase("console"))
     check("overview closed: the gate's substituted phrase fires the launch",
           s.runs == [(CONSOLE, "konsole")])
 

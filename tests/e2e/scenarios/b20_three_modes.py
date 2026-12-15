@@ -59,7 +59,7 @@ def save_kate(ctx) -> None:
     else:
         kb = ("import sys; sys.path.insert(0, '/home/tester/voicectl/src'); "
               "from voicectl.uinput import VirtualKeyboard; "
-              "VirtualKeyboard().send_chord('ctrl+s')")
+              "VirtualKeyboard().send_paste_chord('ctrl+s')")
         ctx.g.sh_try(f"/home/tester/voicectl/.venv/bin/python -c "
                      f"{shlex.quote(kb)}")
     time.sleep(1.5)  # the save write lands before the cat

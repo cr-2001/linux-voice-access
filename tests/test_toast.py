@@ -101,26 +101,26 @@ def test_mode_payloads():
                        "muted": False}),
     ]
     for name, payload in cases:
-        check(f"mode {name} answers drawn", g.mode(name) is True)
+        check(f"mode {name} answers drawn", g.show_mode_switch(name) is True)
         check(f"mode {name} shows the exact payload", s.shown[-1] == payload)
         timer = FakeTimer.created[-1]
         check(f"mode {name} arms a 2.0 s hold", timer.interval == 2.0
               and timer.started)
     check("an unknown mode name draws nothing",
-          g.mode("telepathy") is False and len(s.shown) == 3)
+          g.show_mode_switch("telepathy") is False and len(s.shown) == 3)
 
 
 def test_mic_payloads():
     """Arming and disarming the mic show Listening / Microphone off with
     1.2 s holds; only the disarmed card is muted, and it is a one-liner."""
     g, s, _clock = make_gate()
-    check("armed answers drawn", g.mic(armed=True) is True)
+    check("armed answers drawn", g.show_mic_state(armed=True) is True)
     check("armed shows Listening",
           s.shown[-1] == {"heading": "Listening",
                           "detail": "Press again to stop", "muted": False})
     check("armed arms a 1.2 s hold",
           FakeTimer.created[-1].interval == 1.2)
-    check("disarmed answers drawn", g.mic(armed=False) is True)
+    check("disarmed answers drawn", g.show_mic_state(armed=False) is True)
     check("disarmed shows Microphone off (null detail, muted)",
           s.shown[-1] == {"heading": "Microphone off", "detail": None,
                           "muted": True})
@@ -132,19 +132,19 @@ def test_ready_payload():
     """Startup card: fixed heading, capitalized mode as detail, muted follows
     armed state, 2.0 s hold; it is the only card startup draws."""
     g, s, _clock = make_gate()
-    check("ready answers drawn", g.ready(armed=False) is True)
+    check("ready answers drawn", g.show_ready(armed=False) is True)
     check("ready shows the default-mode card",
           s.shown[-1] == {"heading": "voicectl ready",
                           "detail": "Default mode", "muted": True})
     check("one card only: the mode wiring adds nothing on startup",
           len(s.shown) == 1)
     check("ready arms a 2.0 s hold", FakeTimer.created[-1].interval == 2.0)
-    g.mode("dictation")
-    g.ready(armed=True)
+    g.show_mode_switch("dictation")
+    g.show_ready(armed=True)
     check("ready follows the mode and the armed state",
           s.shown[-1] == {"heading": "voicectl ready",
                           "detail": "Dictation mode", "muted": False})
-    g.ready(armed=False)
+    g.show_ready(armed=False)
     check("an unarmed start paints the muted glyph",
           s.shown[-1]["muted"] is True)
 
@@ -153,7 +153,7 @@ def test_failure_payload_and_throttle():
     """The mic-failure card is the third payload; it re-arms its own 3.0 s
     hold and then refuses to re-show for FAILURE_THROTTLE_S (30 s)."""
     g, s, clock = make_gate()
-    check("failure answers drawn", g.mic_failure() is True)
+    check("failure answers drawn", g.show_mic_failure() is True)
     check("failure shows Microphone unavailable",
           s.shown[-1] == {"heading": "Microphone unavailable",
                           "detail": "check the input device",
@@ -161,16 +161,16 @@ def test_failure_payload_and_throttle():
     check("failure arms a 3.0 s hold",
           FakeTimer.created[-1].interval == 3.0)
     check("a second failure inside the throttle draws nothing",
-          g.mic_failure() is False)
+          g.show_mic_failure() is False)
     clock.advance(29.0)
-    check("still throttled at 29 s", g.mic_failure() is False)
+    check("still throttled at 29 s", g.show_mic_failure() is False)
     check("the throttle drew no second card", len(s.shown) == 1)
     clock.advance(1.0)
-    check("re-shown at 30 s", g.mic_failure() is True)
+    check("re-shown at 30 s", g.show_mic_failure() is True)
     check("the re-show is the second card", len(s.shown) == 2)
     clock.advance(31.0)
     check("and the throttle restarted from the re-show",
-          g.mic_failure() is True and len(s.shown) == 3)
+          g.show_mic_failure() is True and len(s.shown) == 3)
 
 
 # --- replacement and the hold -------------------------------------------------
@@ -178,7 +178,7 @@ def test_expiry_hides():
     """The hold is the daemon's: when the timer fires, the gate clears the
     card exactly once, and a late fire for nothing is quiet."""
     g, s, _clock = make_gate()
-    g.mic(armed=True)
+    g.show_mic_state(armed=True)
     timer = FakeTimer.created[-1]
     timer.fire()
     check("the hold ending clears the card", s.cleared == 1)
@@ -192,9 +192,9 @@ def test_replacement_restarts_the_hold():
     """A new event replaces the shown card (no clear in between) and
     restarts the hold; the replaced event's timer then does nothing."""
     g, s, _clock = make_gate()
-    g.mode("command")
+    g.show_mode_switch("command")
     first = FakeTimer.created[-1]
-    g.mic(armed=True)
+    g.show_mic_state(armed=True)
     check("the new card replaced the old on the surface",
           len(s.shown) == 2 and s.shown[-1]["heading"] == "Listening")
     check("no clear ran between the two cards", s.cleared == 0)
@@ -215,25 +215,25 @@ def test_dead_helper_is_fire_and_forget():
     no timer, one fixed-word log line for the whole miss streak."""
     s = Surface(draws=False)
     g, _s, _clock = make_gate(surface=s)
-    check("a refused card is False", g.mode("command") is False)
+    check("a refused card is False", g.show_mode_switch("command") is False)
     check("a refused card arms no timer", FakeTimer.created == [])
     check("the miss names itself once",
           len([line for line in LOGS if "voicectl.toast:" in line]) == 1)
-    g.mic(armed=True)
-    g.mic_failure()
+    g.show_mic_state(armed=True)
+    g.show_mic_failure()
     check("later misses stay quiet",
           len([line for line in LOGS if "voicectl.toast:" in line]) == 1)
     s.draws = True
-    check("a later draw succeeds", g.mode("default") is True)
+    check("a later draw succeeds", g.show_mode_switch("default") is True)
     s.draws = False
-    g.mode("command")
+    g.show_mode_switch("command")
     check("a fresh miss streak gets its one line again",
           len([line for line in LOGS if "voicectl.toast:" in line]) == 2)
     r = Surface()
     r.raises = True
     g2, _r, _c = make_gate(surface=r)
     check("a raising surface costs False, not a crash",
-          g2.mic(armed=True) is False)
+          g2.show_mic_state(armed=True) is False)
     check("the raise is named, not the payload",
           any("RuntimeError" in line for line in LOGS))
 
@@ -249,7 +249,7 @@ def test_production_timer_shape():
     g = toast.ModeToast(show=s.show, hide=s.hide, log=lambda m: None,
                         timer_factory=lambda secs, action: threading.Timer(
                             0.2, action))
-    check("the real-timer gate draws", g.mic(armed=True) is True)
+    check("the real-timer gate draws", g.show_mic_state(armed=True) is True)
     deadline = wall.monotonic() + 2.0
     while g.current is not None and wall.monotonic() < deadline:
         wall.sleep(0.02)

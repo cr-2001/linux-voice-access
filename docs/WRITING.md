@@ -43,9 +43,16 @@ records, never in the text these rules govern.
 
 ## Code comments
 
-- K1. Comments exist on the public API: modules, classes, functions and
-  methods that other modules import. A private helper needs no docstring;
-  when it is unclear, name it well instead.
+- K1. Documentation belongs on the boundary, not on internals. Surface =
+  what a reader outside Python source must honor: `python -m voicectl.*`
+  entry points, TOML knobs and clamps, D-Bus names and event shapes, files
+  written to disk, subprocess wire protocols, user-visible strings. These
+  keep contract docs (units, bounds, field meanings). Everything inside the
+  app is internal: a function or class whose name starts with `_` gets no
+  docstring (default; name it well instead), and any internal object whose
+  purpose its name already states gets none either. A hazard or protocol
+  fact about an internal object survives as a one-line `#` comment, never
+  as a docstring block.
 - K2. A comment inside the body is allowed only when it is needed to
   understand the code: it carries a reason, an outside-world constraint, or
   a hazard the code cannot show. FAIL on any comment that can be deleted
@@ -76,6 +83,11 @@ records, never in the text these rules govern.
   Brevity is never a justification for a vague or clipped name. This code
   is written and read by machines: character count costs nothing, clarity
   is everything.
+- N1a. The name answers "what?" without the body: a reader can predict
+  the arguments and the outcome from the name alone. Verb-only or
+  subject-less names FAIL (`_check`, `_matches`, `_tally_states`,
+  `_handle`); the object belongs in the name (`_frame_name_matches_window_title`,
+  `_tally_atspi_state_reads`). Renames follow N6.
 - N2. One- and two-character names FAIL. Exceptions: standard mathematical
   symbols inside a pure formula, and loop indices in a loop body under 5
   lines. Anything carrying state across more than one statement gets a word.

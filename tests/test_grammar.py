@@ -112,22 +112,22 @@ def test_match():
     d = Path(tempfile.mkdtemp())
     cm = load(write_map(d, MAP))
     check("map loaded", len(cm.commands) == 2)
-    hit = cm.match("page down")
+    hit = cm.match_command("page down")
     check("exact hit", hit is not None and hit.action == "keys")
     check("raw phrase kept for logs", hit is not None and hit.raw == "Page Down!")
-    check("hit through punctuation+case", cm.match("PAGE DOWN!") is hit)
+    check("hit through punctuation+case", cm.match_command("PAGE DOWN!") is hit)
     check("map-side normalization too",
-          cm.match("Show Overview") is not None
-          and cm.match("Show Overview").action == "kde")
+          cm.match_command("Show Overview") is not None
+          and cm.match_command("Show Overview").action == "kde")
     check("`in` keys lower-cased at load",
           hit is not None and hit.in_ == {"konsole": "Shift+Next"})
     check("longer sentence does NOT match",
-          cm.match("please page down now") is None)
-    check("trailing words do NOT match", cm.match("page down the file") is None)
-    check("prefix does NOT match", cm.match("page") is None)
-    check("almost-phrase does NOT match", cm.match("page dow") is None)
-    check("empty utterance -> None", cm.match("") is None)
-    check("punctuation-only utterance -> None", cm.match("!!!") is None)
+          cm.match_command("please page down now") is None)
+    check("trailing words do NOT match", cm.match_command("page down the file") is None)
+    check("prefix does NOT match", cm.match_command("page") is None)
+    check("almost-phrase does NOT match", cm.match_command("page dow") is None)
+    check("empty utterance -> None", cm.match_command("") is None)
+    check("punctuation-only utterance -> None", cm.match_command("!!!") is None)
 
 
 # --- 2b. aliases: `also` phrases -----------------------------------
@@ -161,33 +161,33 @@ def test_aliases():
     check("an entry with no `also` has no aliases",
           cm.commands[1].aliases == ("back",)
           and load(write_map(d, MAP)).commands[0].aliases == ())
-    pd = cm.match("page down")
-    check("alias hit IS the say hit", cm.match("down") is pd)
+    pd = cm.match_command("page down")
+    check("alias hit IS the say hit", cm.match_command("down") is pd)
     check("alias hit carries the reviewed action",
-          cm.match("down").action == "keys"
-          and cm.match("down").target == "Next"
-          and cm.match("down").raw == "Page Down!")
+          cm.match_command("down").action == "keys"
+          and cm.match_command("down").target == "Next"
+          and cm.match_command("down").raw == "Page Down!")
     check("alias hit goes through normalize too",
-          cm.match("  DOWN! ") is pd and cm.match("Down") is pd)
+          cm.match_command("  DOWN! ") is pd and cm.match_command("Down") is pd)
     check("multi-word alias matches like say",
-          cm.match("Next Page") is pd and cm.match("next-page") is pd)
-    check("second entry's alias hits", cm.match("back").target == "Escape")
+          cm.match_command("Next Page") is pd and cm.match_command("next-page") is pd)
+    check("second entry's alias hits", cm.match_command("back").target == "Escape")
     check("alias hit resolves the per-app target",
-          resolve(cm.match("down"), "konsole") == "Shift+Next")
+          resolve(cm.match_command("down"), "konsole") == "Shift+Next")
     # A sentence is never equal to a phrase, so an alias inside a sentence
     # stays dictation.
     check("sentence containing an alias does NOT match",
-          cm.match("please write it down now") is None)
+          cm.match_command("please write it down now") is None)
     check("alias as a prefix of dictation does NOT match",
-          cm.match("down the aisle") is None
-          and cm.match("back of the room") is None)
+          cm.match_command("down the aisle") is None
+          and cm.match_command("back of the room") is None)
     check("alias inside a longer utterance does NOT match",
-          cm.match("go back later") is None)
+          cm.match_command("go back later") is None)
     check("phrases() is say + aliases in map order",
           cm.phrases() == ("page down", "down", "next page", "go back",
                            "back"))
     check("phrases() covers every matchable phrase",
-          all(cm.match(p) is not None for p in cm.phrases())
+          all(cm.match_command(p) is not None for p in cm.phrases())
           and len(set(cm.phrases())) == len(cm.phrases()))
 
 
@@ -311,7 +311,7 @@ def test_absent():
     missing = Path(tempfile.mkdtemp()) / "commands.toml"
     cm = load(missing)
     check("absent map -> empty map, no raise", cm.commands == ())
-    check("absent map matches nothing", cm.match("page down") is None)
+    check("absent map matches nothing", cm.match_command("page down") is None)
     note = stderr_of(grammar.load_map, missing)
     check("absence is logged", "no command map" in note)
 
@@ -321,7 +321,7 @@ def test_absent():
 def test_resolve_target():
     d = Path(tempfile.mkdtemp())
     cm = load(write_map(d, MAP))
-    cmd = cm.match("page down")
+    cmd = cm.match_command("page down")
     check("konsole override", resolve(cmd, "konsole") == "Shift+Next")
     check("app class case-insensitive",
           resolve(cmd, "Konsole") == "Shift+Next"
@@ -333,11 +333,11 @@ def test_resolve_target():
     # KWin reports konsole's identity as the desktopFileName
     # 'org.kde.konsole' on both stacks. The ARMED line and the delivered
     # keystroke resolve one way, through chord_for_app and
-    # identity.match's short name.
+    # identity.table_entry_for_identity's short name.
     check("reverse-DNS identity finds the konsole override too",
           resolve(cmd, "org.kde.konsole") == "Shift+Next"
           and resolve(cmd, "Org.KDE.Konsole") == "Shift+Next")
-    kde = cm.match("show overview")
+    kde = cm.match_command("show overview")
     check("no `in` table -> target always",
           resolve(kde, "konsole") == "kwin/Overview")
 
@@ -378,29 +378,29 @@ def test_shipped_map():
           and not {"go back", "go forward", "hit enter", "press enter"}
           & {c.say for c in cm.commands})
     check("a navigation alias fires the same entry as its say",
-          cm.match("go back") is cm.match("back")
-          and cm.match("go forward") is cm.match("forward")
-          and cm.match("press enter") is cm.match("enter"))
+          cm.match_command("go back") is cm.match_command("back")
+          and cm.match_command("go forward") is cm.match_command("forward")
+          and cm.match_command("press enter") is cm.match_command("enter"))
     # The focused-window toggle is one keys entry; Space reaches the app's
     # own binding (KWin consumes no shortcut for it), the aliases are
     # sayings of the same entry, and the media key stays untouched.
-    space = cm.match("space")
+    space = cm.match_command("space")
     check("space is a keys entry on the Space keysym",
           space is not None and space.action == "keys"
           and space.target == "Space")
     check("the focused-toggle aliases fire the same entry",
-          all(cm.match(a) is space for a in
+          all(cm.match_command(a) is space for a in
               ("space bar", "pause this", "play this")))
     check("the media toggle is still the consumer keysym",
-          cm.match("pause").action == "keys"
-          and cm.match("play").target == "XF86AudioPlay")
+          cm.match_command("pause").action == "keys"
+          and cm.match_command("play").target == "XF86AudioPlay")
     # Geometry verbs: native rows name the internal action the guests'
     # [kwin] section carries (both stacks); the
     # arithmetic rows carry the closed placement-target grammar; the
     # snap-up/snap-down and move-window-to-screen sayings are aliases.
     check("the snap halves and corners name the quick-tile actions",
-          all(cm.match(p).action == "kde"
-              and cm.match(p).target == f"kwin/Window Quick Tile {act}"
+          all(cm.match_command(p).action == "kde"
+              and cm.match_command(p).target == f"kwin/Window Quick Tile {act}"
               for p, act in (("snap left", "Left"), ("snap right", "Right"),
                              ("snap top", "Top"), ("snap bottom", "Bottom"),
                              ("snap top left", "Top Left"),
@@ -408,12 +408,12 @@ def test_shipped_map():
                              ("snap bottom left", "Bottom Left"),
                              ("snap bottom right", "Bottom Right"))))
     check("snap up/snap down are aliases of the vertical halves",
-          cm.match("snap up") is cm.match("snap top")
-          and cm.match("snap down") is cm.match("snap bottom")
+          cm.match_command("snap up") is cm.match_command("snap top")
+          and cm.match_command("snap down") is cm.match_command("snap bottom")
           and not {"snap up", "snap down"} & {c.say for c in cm.commands})
     check("thirds ride the arithmetic lane with closed-set targets",
-          all(cm.match(p).action == "geometry"
-              and cm.match(p).target == t
+          all(cm.match_command(p).action == "geometry"
+              and cm.match_command(p).target == t
               for p, t in (("snap left third", "left-third"),
                            ("snap left two thirds", "left-two-thirds"),
                            ("snap right third", "right-third"),
@@ -424,25 +424,25 @@ def test_shipped_map():
                            ("snap bottom two thirds", "bottom-two-thirds"),
                            ("center", "center"))))
     check("maximize/restore/minimize name the guest-verified actions",
-          cm.match("maximize").target == "kwin/Window Maximize"
-          and cm.match("restore").target == "kwin/Window Restore"
-          and cm.match("minimize").action == "kde"
-          and cm.match("minimize").target == "kwin/Window Minimize")
+          cm.match_command("maximize").target == "kwin/Window Maximize"
+          and cm.match_command("restore").target == "kwin/Window Restore"
+          and cm.match_command("minimize").action == "kde"
+          and cm.match_command("minimize").target == "kwin/Window Minimize")
     check("minimize this is an alias of minimize, not an entry",
-          cm.match("minimize this") is cm.match("minimize")
+          cm.match_command("minimize this") is cm.match_command("minimize")
           and "minimize this" not in {c.say for c in cm.commands})
     # The carved-out screen verbs are their own rows: guest-verified kwin
     # internal names, both stacks (kglobalshortcutsrc [kwin], probed
     #).
     check("the screen moves are kde rows on the guest-verified actions",
-          cm.match("window to next screen").target == "kwin/Window to Next Screen"
-          and cm.match("window to previous screen").action == "kde"
-          and cm.match("window to previous screen").target
+          cm.match_command("window to next screen").target == "kwin/Window to Next Screen"
+          and cm.match_command("window to previous screen").action == "kde"
+          and cm.match_command("window to previous screen").target
           == "kwin/Window to Previous Screen")
     # The first destructive verb, confirmation-gated by declaration.
     # 'Window Close' is the only close-shaped kwin action, registered on
     # both stacks (guest-).
-    close = cm.match("close window")
+    close = cm.match_command("close window")
     check("close window is the kde row on the guest-verified close action",
           close is not None and close.action == "kde"
           and close.target == "kwin/Window Close")
@@ -451,29 +451,29 @@ def test_shipped_map():
           and [c.say for c in cm.commands if c.confirm]
           == ["close window", "quit", "close tab"])
     check("the close aliases are sayings of the SAME entry, not entries",
-          all(cm.match(a) is close for a in
+          all(cm.match_command(a) is close for a in
               ("close the window", "close this window"))
           and not {"close the window", "close this window"}
           & {c.say for c in cm.commands})
     check("normalization variants all reach the close row",
-          all(cm.match(v) is close for v in
+          all(cm.match_command(v) is close for v in
               ("Close the Window!", "CLOSE  WINDOW", "close-window")))
     # No other phrase in the map normalizes into a flagged row's phrases,
     # and none of those phrases is a click-verb prefix. load_map refuses a
     # shared phrase; this pins the wider shadowing.
-    quit_row = cm.match("quit")
-    tab = cm.match("close tab")
+    quit_row = cm.match_command("quit")
+    tab = cm.match_command("close tab")
     for row, label in ((close, "close window"), (quit_row, "quit"),
                        (tab, "close tab")):
         check(f"no other phrase resolves to the {label} row",
-              all(cm.match(p) is not row for p in cm.phrases()
+              all(cm.match_command(p) is not row for p in cm.phrases()
                   if p not in (row.say, *row.aliases)))
         check(f"the {label} phrases are not a verb prefix either",
-              cm.match_prefixed(row.say) is None
-              and all(cm.match_prefixed(a) is None for a in row.aliases))
+              cm.match_prefixed_command(row.say) is None
+              and all(cm.match_prefixed_command(a) is None for a in row.aliases))
     check("switch window and minimize keep their own rows",
-          cm.match("switch window").target == "Alt+Tab"
-          and cm.match("minimize this") is cm.match("minimize"))
+          cm.match_command("switch window").target == "Alt+Tab"
+          and cm.match_command("minimize this") is cm.match_command("minimize"))
     # Per-app tab-close chords, guest-measured on both stacks
     #: firefox 161.0 closes the active tab on Ctrl+W and
     # ignores Ctrl+Shift+W; konsole 26.04.3 closes it on Ctrl+Shift+W and
@@ -488,19 +488,19 @@ def test_shipped_map():
           quit_row is not None and quit_row.action == "kde"
           and quit_row.target == "kwin/Window Close")
     check("the new rows' aliases are sayings of the SAME entry, not entries",
-          all(cm.match(a) is quit_row for a in ("quit app", "exit app"))
-          and cm.match("close the tab") is tab
+          all(cm.match_command(a) is quit_row for a in ("quit app", "exit app"))
+          and cm.match_command("close the tab") is tab
           and not {"quit app", "exit app", "close the tab"}
           & {c.say for c in cm.commands})
     check("normalization variants all reach the new rows",
-          all(cm.match(v) is quit_row for v in ("Quit!", "QUIT APP", "exit-app"))
-          and all(cm.match(v) is tab for v in ("Close the Tab!", "CLOSE TAB")))
+          all(cm.match_command(v) is quit_row for v in ("Quit!", "QUIT APP", "exit-app"))
+          and all(cm.match_command(v) is tab for v in ("Close the Tab!", "CLOSE TAB")))
     check("the new rows arm too (destructive tier by declaration)",
           quit_row.confirm is True and tab.confirm is True)
     check("the tab neighbours keep their own rows",
-          cm.match("new tab").target == "Ctrl+t"
-          and cm.match("tab left").target == "Ctrl+Prior"
-          and cm.match("previous tab").target == "Ctrl+Tab")
+          cm.match_command("new tab").target == "Ctrl+t"
+          and cm.match_command("tab left").target == "Ctrl+Prior"
+          and cm.match_command("previous tab").target == "Ctrl+Tab")
     check("the runtime resolver sends konsole the override and firefox the default",
           resolve(tab, "konsole") == "Ctrl+Shift+w"
           and resolve(tab, "org.kde.konsole") == "Ctrl+Shift+w"

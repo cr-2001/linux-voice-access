@@ -86,7 +86,7 @@ class Ptt:
         if key is None:
             raise ValueError(f"not a pynput key name: {self.key_name!r} "
                              "(try 'pause', 'ctrl_r', 'f13'; single char = printable key)")
-        on_press, on_release = self._handlers(key)
+        on_press, on_release = self._press_release_callbacks(key)
         self._listener = keyboard.Listener(on_press=on_press, on_release=on_release,
                                            suppress=False)  # passive: never swallow keys
         self._listener.start()
@@ -117,12 +117,8 @@ class Ptt:
         mirror of disarm()."""
         self._active = True
 
-    def _handlers(self, key: object) -> tuple:
-        """Press starts the session, the next press stops it (on_release is
-        the stop callback), kept out of start() so it can be unit-proven with
-        direct callback invocation — no pynput, no X connection needed.
-        The repeat gate: presses arriving while the key is logically down are
-        auto-repeat, not new presses."""
+    def _press_release_callbacks(self, key: object) -> tuple:
+
         def on_press(k: object) -> None:
             if k != key or self._down:
                 return
@@ -153,10 +149,7 @@ class Ptt:
 
 
 def _ptt_table(config_path: Path | None = None) -> dict:
-    """The [ptt] table of the profile TOML. Search order and file rules
-    (explicit --config, $VOICECTL_CONFIG, repo voicectl.toml, built-in; an
-    explicit-but-missing file is a FileNotFoundError) live in
-    config.load_table."""
+
     return load_table("ptt", config_path)
 
 
@@ -321,8 +314,7 @@ def _load_engines(profile: Profile):
 
 
 def _transcribe(eng, vad: Vad, wav: Path) -> None:
-    """One capture -> one printed line, stt/cli.py shape:
-    ENGINE RAW_S SPEECH_S TEXT (second duration = vad-trimmed speech)."""
+
     secs = wav_seconds(wav)
     speech = vad.trim(wav)
     text = eng.transcribe((SAMPLE_RATE, speech))

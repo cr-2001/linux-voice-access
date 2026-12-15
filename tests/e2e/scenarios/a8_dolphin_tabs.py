@@ -6,7 +6,7 @@ tab's items, the hidden-tab click is refused, and a tab click switches
 tabs such that the next click lands there. The bug measured:
 9 of 62 pool rows named file-a-* while tab B was active, hidden cells
 lying states [active,focused,showing,visible] at in-window rects. The
-fix in atspi.py `_tab_axis`: the tab list's Selection interface decides
+fix in atspi.py `_pages_to_skip_by_selected_tab`: the tab list's Selection interface decides
 which stacked page is walked, off_tabs/tabs_unjudged count the verdicts,
 the trace carries `pages` rows {name,states,walked,reason}; actionless
 list
@@ -709,7 +709,7 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         b_in_pool = _count_prefix(pool_rows1, B_PREFIX)
 
         # What can I click's spoken 15-line list is the same pool through
-        # describe() (cap 15, card: it fills with hidden-tab rows first);
+        # describe_actionable_nodes() (cap 15, card: it fills with hidden-tab rows first);
         # the sidecar's pool rows are its machine-readable superset — the
         # count below is the "file-a-* reached the list/pool" measure.
         detail1 = str(ae1.get("detail") or "")

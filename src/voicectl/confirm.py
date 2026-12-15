@@ -74,7 +74,7 @@ def confirm_phrase(label: str) -> str:
     return f"{CONFIRM_VERB} {label}"
 
 
-def panel(label: str, action: str, target: str, seconds: float) -> dict:
+def panel_payload(label: str, action: str, target: str, seconds: float) -> dict:
     """The surface payload: what is being done, to what, both gestures, and
     the countdown the helper paints. Transient by contract — the only copy
     that outlives the call is the arm's, and no log line carries these
@@ -170,7 +170,7 @@ class ConfirmGate:
                       app=app, chars=chars, revalidate=revalidate,
                       nonce=self._nonce,
                       deadline=self._clock() + self.timeout_s,
-                      panel=panel(label, action, target, self.timeout_s))
+                      panel=panel_payload(label, action, target, self.timeout_s))
             problem = None
             # NOTE: no `_alive()` veto here. The surface comes up lazily — the
             # show callable is what starts the helper process (daemon and
@@ -185,14 +185,14 @@ class ConfirmGate:
             if problem is not None:
                 self._log(f"voicectl.confirm: NOT ARMED — {problem}; "
                           f"{log_line} did not fire")
-                self._emit("NOT_ARMED", arm, problem)
+                self._record_arm_outcome("NOT_ARMED", arm, problem)
                 return False
             self._arm = arm
             self._timer = self._start_timer_locked(arm)
         self._log(f"voicectl.confirm: ARMED {log_line} — say {YES.upper()} or "
                   f"\"{confirm_phrase(label)}\" within "
                   f"{self.timeout_s:g}s, or {NO.upper()} to cancel")
-        self._emit("ARMED", arm, None)
+        self._record_arm_outcome("ARMED", arm, None)
         return True
 
     def cancel(self, reason: str) -> bool:
@@ -206,11 +206,11 @@ class ConfirmGate:
             self._arm = None
             self._hide_quietly_locked()
         self._log(f"voicectl.confirm: CANCELLED — {reason}; nothing fired")
-        self._emit("CANCELLED", arm, reason)
+        self._record_arm_outcome("CANCELLED", arm, reason)
         return True
 
     # -- one utterance -------------------------------------------------------
-    def handle(self, text: str) -> str | None:
+    def handle_utterance(self, text: str) -> str | None:
         """One finished utterance against the live arm. None when there is no
         arm (or it just timed out) so the caller routes normally; otherwise
         FIRE / CANCEL / CLEARED, and the arm is already gone."""
@@ -240,26 +240,26 @@ class ConfirmGate:
                 self._log(f"voicectl.confirm: CANCELLED — the utterance was "
                           f"neither {YES.upper()} nor {NO.upper()} nor the "
                           f"shown phrase; {arm.log_line} did not fire")
-                self._emit("CLEARED", arm, "another utterance")
+                self._record_arm_outcome("CLEARED", arm, "another utterance")
                 return CLEARED
             self._hide_quietly_locked()
             if decision == "cancel":
                 self._log(f"voicectl.confirm: CANCELLED — said {NO.upper()}; "
                           f"{arm.log_line} did not fire")
-                self._emit("CANCELLED", arm, f"said {NO.upper()}")
+                self._record_arm_outcome("CANCELLED", arm, f"said {NO.upper()}")
                 return CANCEL
         if self._alive is not None and not self._alive():
             why = "the confirmation surface died"
             self._log(f"voicectl.confirm: EXPIRED — {why}; "
                       f"{arm.log_line} did not fire")
-            self._emit("EXPIRED", arm, why)
+            self._record_arm_outcome("EXPIRED", arm, why)
             return FIRE
         if arm.revalidate is not None:
             why = arm.revalidate()
             if why:
                 self._log(f"voicectl.confirm: EXPIRED — {why}; nothing fired "
                           f"(a confirmation never fires a substitute)")
-                self._emit("EXPIRED", arm, why)
+                self._record_arm_outcome("EXPIRED", arm, why)
                 return FIRE
         try:
             arm.fire()
@@ -267,10 +267,10 @@ class ConfirmGate:
             detail = f"{e.__class__.__name__}: {e}"
             self._log(f"voicectl.confirm: FIRE FAILED — {arm.log_line}: "
                       f"{detail}")
-            self._emit("FAILED", arm, detail)
+            self._record_arm_outcome("FAILED", arm, detail)
             return FIRE
         self._log(f"voicectl.confirm: FIRED {arm.log_line}")
-        self._emit("FIRED", arm, None)
+        self._record_arm_outcome("FIRED", arm, None)
         return FIRE
 
     # -- the timer -----------------------------------------------------------
@@ -282,8 +282,7 @@ class ConfirmGate:
         return timer
 
     def _timed_out(self, nonce: int) -> None:
-        """The armed window closed with nobody answering. A late timer for a
-        replaced arm answers for nothing — the nonce is the guard."""
+
         with self._lock:
             if self._arm is None or self._arm.nonce != nonce:
                 return
@@ -295,12 +294,11 @@ class ConfirmGate:
         self._hide_quietly_locked()
         self._log(f"voicectl.confirm: EXPIRED after {self.timeout_s:g}s with "
                   f"no answer; {arm.log_line} did not fire")
-        self._emit("EXPIRED", arm, "no answer in time")
+        self._record_arm_outcome("EXPIRED", arm, "no answer in time")
 
-    def _emit(self, outcome: str, arm: Arm, error: str | None) -> None:
-        """The structured line for the debug capture (counts, app id, length,
-        fixed verbs — never the shown text). Called with the lock held: the
-        callback writes and must never call back into the gate."""
+    def _record_arm_outcome(self, outcome: str, arm: Arm, error: str | None) -> None:
+        # Called with the lock held: the callback writes and must never call
+        # back into the gate.
         if self._event is None:
             return
         try:
@@ -317,8 +315,7 @@ class ConfirmGate:
                 pass
 
     def _hide_quietly_locked(self) -> None:
-        """Take the panel down; a surface that cannot answer has nothing to
-        hide, and the arm's own outcome is already decided."""
+
         try:
             if not self._hide():
                 self._log("voicectl.confirm: the confirmation surface did not "

@@ -57,7 +57,7 @@ a raising read). null is never a guessed 1: it is what blocks the client's
 Return-to-open.
 
 Node handles cannot cross a process boundary, so `interactive` hands back the
-same dicts `atspi.dump_line()` writes for the debug dump plus a small integer
+same dicts `atspi.node_to_dump_row()` writes for the debug dump plus a small integer
 id, and keeps the walked nodes itself for the `activate` / `focus` that follow
 in the same utterance. That map is replaced by the next walk: it holds
 references to accessibility objects, so it must not accumulate.
@@ -72,7 +72,7 @@ import time
 from pathlib import Path
 
 from .atspi import (AtspiHub, DestructiveActionError, NO_CLIENT_REASON,
-                    SELECTION_ACTION, dump_line, enable_accessibility,
+                    SELECTION_ACTION, node_to_dump_row, enable_accessibility,
                     make_backend)
 
 #: one request's own walk budget, clamped so it cannot outlive the client's
@@ -106,11 +106,11 @@ class Server:
             kwargs["budget_s"] = float(budget)
         return AtspiHub(be, **kwargs)
 
-    def _no_client(self) -> dict:
+    def _no_client_answer(self) -> dict:
         return {"ok": False, "error": f"no-client:{NO_CLIENT_REASON}"}
 
     # -- one request --------------------------------------------------------
-    def handle(self, req: dict) -> dict:
+    def handle_request(self, req: dict) -> dict:
         op = req.get("op")
         if op == "ping":
             be = self.backend()
@@ -122,7 +122,7 @@ class Server:
             enable_accessibility()
             return {"ok": True}
         if op == "interactive":
-            return self._interactive(req)
+            return self._answer_interactive(req)
         if op in ("activate", "focus", "selection-count", "node-state"):
             node = self.refs.get(_as_int(req.get("node")))
             if node is None:
@@ -143,17 +143,17 @@ class Server:
                 return {"ok": True,
                         "name": state[0] if state else None,
                         "role": state[1] if state else None}
-            return self._activate(node, req.get("verb"),
+            return self._answer_activate(node, req.get("verb"),
                                   bool(req.get("tab_qualified")),
                                   bool(req.get("bypass_name_guard")))
         return {"ok": False, "error": f"unknown op {op!r}"}
 
-    def _interactive(self, req: dict) -> dict:
+    def _answer_interactive(self, req: dict) -> dict:
         budget = min(_as_float(req.get("budget"), REQUEST_BUDGET_S),
                      REQUEST_BUDGET_S)
         hub = self.hub(req.get("cap"), budget)
         if hub is None:
-            return self._no_client()
+            return self._no_client_answer()
         trace = {} if req.get("trace") else None
         started = time.monotonic()
         # The window rows go back whether or not we are tracing: the daemon
@@ -169,7 +169,7 @@ class Server:
         for node in nodes:
             self._next += 1
             self.refs[self._next] = node
-            row = dump_line(node)
+            row = node_to_dump_row(node)
             row["id"] = self._next
             if want_rect:
                 # one getExtents round-trip per row, only on request
@@ -182,7 +182,7 @@ class Server:
             trace["helper_ms"] = int((time.monotonic() - started) * 1000)
         return {"ok": True, "nodes": rows, "frames": frames, "trace": trace or {}}
 
-    def _activate(self, node, verb, tab_qualified: bool = False,
+    def _answer_activate(self, node, verb, tab_qualified: bool = False,
                   bypass_name_guard: bool = False) -> dict:
         try:
             fired = self.hub().activate(node, verb=verb,
@@ -236,7 +236,7 @@ def serve(server: Server | None = None, stdin=None, stdout=None) -> int:
             sid = req.get("id") if isinstance(req, dict) else None
             if not isinstance(req, dict):
                 raise ValueError("request is not an object")
-            answer = server.handle(req)
+            answer = server.handle_request(req)
         except Exception as e:                      # the loop outlives anything
             answer = {"ok": False,
                       "error": f"{e.__class__.__name__}: {e}"}

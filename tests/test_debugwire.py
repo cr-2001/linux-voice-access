@@ -17,7 +17,7 @@ from voicectl import daemon
 from voicectl.daemon import DebugLog, LiveSession, debug_config, make_deliver
 from voicectl.missed_speech_audit import analyze
 from voicectl.grammar import load_map
-from voicectl.stt.engines import SAMPLE_RATE, pcm_int16
+from voicectl.stt.engines import SAMPLE_RATE, encode_float_to_pcm_int16
 
 from _support import FakeRec, FakeVad, check, summary, wait_until  # noqa: E402
 
@@ -154,8 +154,8 @@ def test_debug_live_flow():
 def test_dead_input_event():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
-        orig = daemon.default_source_name
-        daemon.default_source_name = lambda: "Dead Mic"
+        orig = daemon.read_default_capture_source_name
+        daemon.read_default_capture_source_name = lambda: "Dead Mic"
         try:
             sess, p = make_session(tmp, [silence(0.05)] * 32, [],
                                    dbg_enabled=True)
@@ -173,7 +173,7 @@ def test_dead_input_event():
             check("on: the event's sid matches the session's other events",
                   di and {di[0]["sid"]} == {e["sid"] for e in evs})
         finally:
-            daemon.default_source_name = orig
+            daemon.read_default_capture_source_name = orig
 
 
 def test_missed_audio_candidate():

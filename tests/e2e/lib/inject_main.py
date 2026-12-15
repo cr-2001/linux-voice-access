@@ -238,9 +238,9 @@ def main() -> int:
     status = kwinscript.ensure_loaded()
     log(f"kwinscript: {status}")
     deadline = time.monotonic() + 10.0
-    while time.monotonic() < deadline and identity.get() is None:
+    while time.monotonic() < deadline and identity.active_app_id() is None:
         time.sleep(0.2)  # first push arrives at script load; poll, no blind sleep
-    if identity.get() is None:
+    if identity.active_app_id() is None:
         log("WARNING: no identity push within 10 s — per-app paste keys "
             "will fall back to the default chord")
 

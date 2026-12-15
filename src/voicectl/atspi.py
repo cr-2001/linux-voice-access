@@ -159,7 +159,7 @@ LIST_ROLE = "list"
 # neither the states gate nor the box gate can tell a hidden tab's content
 # from the shown one (every hidden-tab cell reads showing+visible inside
 # the window box); the strip's own structure and its Selection interface
-# are the only truth (see `_tab_axis`).
+# are the only truth (see `_pages_to_skip_by_selected_tab`).
 PAGE_TAB_LIST_ROLE = "page tab list"
 PAGE_TAB_ROLE = "page tab"
 
@@ -285,7 +285,7 @@ class UINode:
     rect: tuple[int, int, int, int] | None = None
 
 
-def dump_line(n: UINode) -> dict:
+def node_to_dump_row(n: UINode) -> dict:
     """One node as a --dump-nodes JSONL object, so a daemon's per-command
     capture replays like any host dump."""
     return {"app": n.app, "frame": n.frame, "name": n.name, "role": n.role,
@@ -329,8 +329,6 @@ _STATE_LABELS = ("active", "focused", "showing", "visible")
 
 
 def _from_namespace(ns) -> dict[str, object] | None:
-    """The four state constants from one namespace, or None unless it has
-    them ALL — half a set is as useless as none, and quieter."""
     out: dict[str, object] = {}
     for label in _STATE_LABELS:
         const = getattr(ns, f"STATE_{label.upper()}", None)
@@ -341,12 +339,7 @@ def _from_namespace(ns) -> dict[str, object] | None:
 
 
 def _resolve_state_constants(pyatspi_module) -> tuple[dict[str, object], str]:
-    """`(constants, namespace)` for the first namespace that supplies all
-    four AT-SPI state constants, tried in order: the `pyatspi` module, its
-    `state` submodule, then `Atspi.StateType` through gi (imported here,
-    never at module import time). Returns `({}, "unknown")` when none do:
-    that is API drift, and the caller logs it once instead of degrading
-    silently."""
+
     name = getattr(pyatspi_module, "__name__", "pyatspi")
     got = _from_namespace(pyatspi_module)
     if got:
@@ -419,12 +412,12 @@ class PyAtspiBackend:
         return fn(i)
 
     @staticmethod
-    def _act_count(ia) -> int:
+    def _action_count(ia) -> int:
         n = getattr(ia, "nActions", None)
         return n if n is not None else ia.get_n_actions()
 
     @staticmethod
-    def _act_name(ia, i) -> str:
+    def _action_name_at_index(ia, i) -> str:
         fn = getattr(ia, "getName", None) or ia.get_action_name
         return fn(i) or ""
 
@@ -436,9 +429,9 @@ class PyAtspiBackend:
         except Exception:
             return None
         out = []
-        for i in range(self._act_count(ia)):
+        for i in range(self._action_count(ia)):
             try:
-                out.append(self._act_name(ia, i))
+                out.append(self._action_name_at_index(ia, i))
             except Exception:
                 out.append("")
         return out
@@ -449,12 +442,12 @@ class PyAtspiBackend:
         return fn(idx)
 
     @staticmethod
-    def _sel_count(isel) -> int:
+    def _selected_child_count(isel) -> int:
         n = getattr(isel, "nSelectedChildren", None)
         return n if n is not None else isel.get_n_selected_children()
 
     @staticmethod
-    def _sel_child(isel, i):
+    def _selected_child_at_index(isel, i):
         fn = getattr(isel, "getSelectedChild", None) or isel.get_selected_child
         return fn(i)
 
@@ -473,9 +466,9 @@ class PyAtspiBackend:
         if isel is None:
             return None
         try:
-            if self._sel_count(isel) != 1:
+            if self._selected_child_count(isel) != 1:
                 return None
-            selected = self._sel_child(isel, 0)
+            selected = self._selected_child_at_index(isel, 0)
         except Exception:
             return None
         if selected is None:
@@ -583,18 +576,17 @@ class PyAtspiBackend:
         if isel is None:
             return None
         try:
-            return int(self._sel_count(isel))
+            return int(self._selected_child_count(isel))
         except Exception:
             return None
 
     def _extents(self, n) -> tuple[int, int, int, int]:
-        """The component extents (x, y, w, h) in desktop coordinates, raising
-        whatever the toolkit raises — the two readers decide differently."""
+
         ic = n.queryComponent()
         x, y, w, h = ic.getExtents(self._p.DESKTOP_COORDS)
         return int(x), int(y), int(w), int(h)
 
-    def rect_ok(self, n) -> bool | None:
+    def has_real_component_rect(self, n) -> bool | None:
         """The probe's capability probe, tri-state on purpose: None = this
         node has no Component interface, False = the read failed, else whether
         it has a real area. `rect()` is the walk's reader."""
@@ -609,7 +601,7 @@ class PyAtspiBackend:
     def rect(self, n) -> tuple[int, int, int, int] | None:
         """(x, y, w, h) for the visibility gate, or None when the node is not
         a Component or the read fails — no signal, and the gate then judges on
-        states alone (`_on_screen`)."""
+        states alone (`_on_screen_visibility_and_signal`)."""
         try:
             return self._extents(n)
         except Exception:
@@ -805,8 +797,8 @@ class GiBackend:
             r = r[-1]
         return int(r.x), int(r.y), int(r.width), int(r.height)
 
-    def rect_ok(self, n) -> bool | None:
-        """See PyAtspiBackend.rect_ok: None = no Component interface."""
+    def has_real_component_rect(self, n) -> bool | None:
+        """See PyAtspiBackend.has_real_component_rect: None = no Component interface."""
         try:
             x, y, w, h = self._extents(n)
         except NotImplementedError:
@@ -892,7 +884,7 @@ class AtspiConfig:
     def dangerous(self) -> re.Pattern[str]:
         """The blocklist regex in force: the built-in words plus
         `extra_destructive`, validated by `atspi_config` at load."""
-        return build_dangerous(self.extra_destructive)
+        return build_dangerous_blocklist(self.extra_destructive)
 
 
 def atspi_config(config_path: Path | None = None) -> AtspiConfig:
@@ -917,19 +909,17 @@ def atspi_config(config_path: Path | None = None) -> AtspiConfig:
                              f"non-empty strings, got {word!r}")
         extra.append(word.strip())
     try:
-        build_dangerous(extra)
+        build_dangerous_blocklist(extra)
     except re.error as e:
         raise ValueError(f"[atspi].extra_destructive is not a usable "
                          f"blocklist: {e}") from e
-    aliases = _aliases(table.get("aliases", {}))
+    aliases = _parse_alias_table(table.get("aliases", {}))
     return AtspiConfig(enabled=enabled, extra_destructive=tuple(extra),
                        aliases=aliases)
 
 
-def _aliases(raw: object) -> dict[str, tuple[str, ...]]:
-    """[atspi].aliases validated and merged over the built-ins: the table
-    maps what people SAY to the name(s) toolkits expose. Keys and values are
-    normalized here, so lookups never re-fold."""
+def _parse_alias_table(raw: object) -> dict[str, tuple[str, ...]]:
+
     if not isinstance(raw, dict):
         raise ValueError('[atspi].aliases must be a table of '
                          'alias = ["name", ...] entries')
@@ -952,7 +942,7 @@ def _aliases(raw: object) -> dict[str, tuple[str, ...]]:
     return out
 
 
-def build_dangerous(extra: Sequence[str] = ()) -> re.Pattern[str] | None:
+def build_dangerous_blocklist(extra: Sequence[str] = ()) -> re.Pattern[str] | None:
     """The destructive-name blocklist: the probe's word list plus `extra`
     (config), word-bounded and case-insensitive. Raises re.error for a bad
     pattern so the config loader can name the key."""
@@ -962,7 +952,7 @@ def build_dangerous(extra: Sequence[str] = ()) -> re.Pattern[str] | None:
     return re.compile(rf"(?i)\b({words})\b")
 
 
-def build_never_permit() -> re.Pattern[str]:
+def build_never_permit_blocklist() -> re.Pattern[str]:
     """The never-permit catalog: fixed, config cannot widen or narrow it —
     `[atspi].extra_destructive` words join the armable tier only. Same
     word-bounded, case-insensitive shape as the blocklist."""
@@ -982,7 +972,7 @@ def name_tier(name: str,
     are the app's words and may be logged; the spoken query never enters
     here."""
     text = name or ""
-    hit = build_never_permit().search(text)
+    hit = build_never_permit_blocklist().search(text)
     if hit:
         return TIER_NEVER, hit.group(0)
     hit = dangerous.search(text) if dangerous is not None else None
@@ -991,7 +981,7 @@ def name_tier(name: str,
     return TIER_SAFE, ""
 
 
-def readiness(config_path: Path | None = None,
+def activation_readiness(config_path: Path | None = None,
               finder=importlib.util.find_spec) -> tuple[bool, str]:
     """(ok, why_not) for the named-activation lane at startup: config says
     enabled AND an AT-SPI client is importable. Probes imports, never does
@@ -1008,31 +998,22 @@ def readiness(config_path: Path | None = None,
     return True, ""
 
 
-def _states(be, node) -> frozenset[str]:
-    """The ranked state names of a node. A backend without the accessor
-    means no ranking information — which falls back to the merged walk,
-    never to a guessed window.
+def _read_states_with_tally(be, node) -> frozenset[str]:
 
-    Every read is tallied on the backend instance (`states_reads` /
-    `states_empty`) for the hub's API-drift self-test: a read that raises
-    is counted as empty, because an accessor name that no longer exists
-    raises on every node and silent emptiness is what the self-test
-    exists to catch."""
     fn = getattr(be, "states", None)
     if fn is None:
         return frozenset()
     try:
         out = frozenset(fn(node) or ())
     except Exception:
-        _tally_states(be, empty=True)
+        _tally_atspi_state_reads(be, empty=True)
         return frozenset()
-    _tally_states(be, empty=not out)
+    _tally_atspi_state_reads(be, empty=not out)
     return out
 
 
-def _tally_states(be, empty: bool) -> None:
-    """Count one state read against this backend. Best-effort: a backend that
-    refuses the attribute (slots, a frozen fake) simply has no self-test."""
+def _tally_atspi_state_reads(be, empty: bool) -> None:
+
     try:
         be.states_reads = getattr(be, "states_reads", 0) + 1
         be.states_empty = getattr(be, "states_empty", 0) + (1 if empty else 0)
@@ -1040,10 +1021,9 @@ def _tally_states(be, empty: bool) -> None:
         pass
 
 
-def _rank(be, app) -> int:
-    """1 when this application node — or one of its windows — is the one the
-    user is on (AT-SPI STATE_ACTIVE / STATE_FOCUSED), else 0."""
-    if _states(be, app) & ACTIVE_STATES:
+def _app_active_state_rank(be, app) -> int:
+
+    if _read_states_with_tally(be, app) & ACTIVE_STATES:
         return 1
     try:
         windows = be.child_count(app)
@@ -1051,7 +1031,7 @@ def _rank(be, app) -> int:
         return 0
     for i in range(windows):
         try:
-            if _states(be, be.child(app, i)) & ACTIVE_STATES:
+            if _read_states_with_tally(be, be.child(app, i)) & ACTIVE_STATES:
                 return 1
         except Exception:
             continue
@@ -1065,13 +1045,8 @@ _TRACE_MATCHES = 10
 # ---------------------------------------------------------------------------
 # resolution
 
-def _pick_reason(total: int, best: int, score: int) -> str:
-    """Why this candidate application node was or was not walked — the
-    trace's one-line answer to "why THAT window": `only` (one name-matched
-    app on the bus), `active-state` (this one is active, the others are not),
-    `background` (another one was active), `no-states-fallback` (nothing on
-    the bus claimed an active window, so every same-named node was walked and
-    the walk order decides — which is exactly what the capture must show)."""
+def _candidate_pick_reason(total: int, best: int, score: int) -> str:
+
     if total == 1:
         return "only"
     if best and score != best:
@@ -1079,22 +1054,15 @@ def _pick_reason(total: int, best: int, score: int) -> str:
     return "active-state" if best else "no-states-fallback"
 
 
-def names_tab_role(query: str) -> bool:
+def query_carries_tab_role_word(query: str) -> bool:
     """True when the spoken phrase carries the tab role word ('click tab
     <name>') — the phrasing that skips the destructive-name guard for a
     page tab."""
-    return PAGE_TAB_ROLE in _role_filter(query)[1]
+    return PAGE_TAB_ROLE in _split_off_role_words(query)[1]
 
 
-def _role_filter(query: str) -> tuple[str, tuple[str, ...]]:
-    """(query minus the role words, allowed AT-SPI roles) — "click button
-    ok" means a button named ok, "click ok" means anything named ok. A query
-    with no role word is unfiltered.
+def _split_off_role_words(query: str) -> tuple[str, tuple[str, ...]]:
 
-    The filter PREFERS the right role, it never vetoes a name: resolve()
-    retries the unfiltered pool when the filtered one has no answer, because
-    "tab"/"item"/"menu" are ordinary words inside real widget names ("New Tab"
-    is a push button, not a page tab)."""
     words = query.split()
     hits: list[str] = []
     rest: list[str] = []
@@ -1155,7 +1123,7 @@ def resolve(nodes: Sequence[UINode], query: str,
                       "rung": 0, "role_filter": None, "matches": []})
     if not key:
         return []
-    role_query, roles = _role_filter(key)
+    role_query, roles = _split_off_role_words(key)
     base = role_query or key
     filtered = [n for n in nodes if not roles or n.role in roles]
     if not role_query:
@@ -1164,8 +1132,8 @@ def resolve(nodes: Sequence[UINode], query: str,
         # whether that is one element or an ambiguity report.
         only = _dedupe(filtered)
         if trace is not None:
-            trace.update({"role_filter": _role_words(key, role_query),
-                          "matches": [_match(m)
+            trace.update({"role_filter": _key_words_not_in_role_query(key, role_query),
+                          "matches": [_trace_match_row(m)
                                       for m in only[:_TRACE_MATCHES]]})
         return only
     queries = [base]
@@ -1180,29 +1148,27 @@ def resolve(nodes: Sequence[UINode], query: str,
         if roles and len(filtered) != len(nodes):
             pools.append(list(nodes))
         for pool in pools:
-            rung, hit = _ladder(pool, q)
+            rung, hit = _best_match_rung_and_nodes(pool, q)
             if not hit:
                 continue
             out = _dedupe(hit)
             if trace is not None:
                 trace.update({"rung": rung,
-                              "role_filter": _role_words(key, role_query),
+                              "role_filter": _key_words_not_in_role_query(key, role_query),
                               "alias": q if q not in (base, key) else None,
-                              "matches": [_match(m)
+                              "matches": [_trace_match_row(m)
                                           for m in out[:_TRACE_MATCHES]]})
             return out
     return []
 
 
-def _match(n: UINode) -> dict:
-    """One resolution candidate as the trace records it."""
+def _trace_match_row(n: UINode) -> dict:
+
     return {"name": n.name or "<unnamed>", "role": n.role, "path": n.path}
 
 
-def _ladder(pool: Sequence[UINode], key: str) -> tuple[int, list[UINode]]:
-    """The five rungs in order, as `(rung number, matches)`; (0, []) for no
-    answer. The number exists for the debug trace — the ladder's order is the
-    whole policy, so nothing else reads it."""
+def _best_match_rung_and_nodes(pool: Sequence[UINode], key: str) -> tuple[int, list[UINode]]:
+
     named = [(n, normalize(n.name)) for n in pool]
     if not named:
         return 0, []
@@ -1224,9 +1190,8 @@ def _ladder(pool: Sequence[UINode], key: str) -> tuple[int, list[UINode]]:
     return (5, [n for n, nk in named if nk in close]) if close else (0, [])
 
 
-def _role_words(key: str, role_query: str) -> str | None:
-    """The role words the query carried ("menu file" -> "menu"), None when it
-    carried none — the trace's record of why the pool was filtered."""
+def _key_words_not_in_role_query(key: str, role_query: str) -> str | None:
+
     rest = set((role_query or "").split())
     words = [w for w in key.split() if w not in rest]
     return " ".join(words) if words else None
@@ -1250,17 +1215,10 @@ def _dedupe(nodes: Sequence[UINode]) -> list[UINode]:
 TITLE_REFRESH_S = 30.0
 
 
-def _title_matches(frame_name: str, active_title: str) -> bool:
-    """Does an AT-SPI frame name name the SAME window as the title KWin
-    says is active? Both sides are whatever a toolkit put in a title bar,
-    and `_collect` truncates frame names to 48 characters, so the test is
-    prefix equality of the SHORTER normalized string:
-
-        "Probe Item - Wikipedia — Mozilla Firef"  (AT-SPI)
-        "Probe Item - Wikipedia — Mozilla Firefox" (KWin)
-
-    Normalizing drops case and punctuation, so dashes and double spaces do
-    not decide the match."""
+def _frame_title_matches_active_title(frame_name: str, active_title: str) -> bool:
+    # Both sides are title-bar strings and frame names come truncated to 48
+    # characters, so the test is prefix equality of the SHORTER normalized
+    # string; normalizing drops case and punctuation.
     have, want = normalize(frame_name or ""), normalize(active_title or "")
     if not have or not want:
         return False
@@ -1268,11 +1226,9 @@ def _title_matches(frame_name: str, active_title: str) -> bool:
     return long_.startswith(short)
 
 
-def _attr(attrs: object, key: str) -> str:
-    """One value out of an AT-SPI GetAttributes result. Both clients hand back
-    a list of "key:value" strings; a mapping is accepted too (pyatspi versions
-    differ), and a value keeps its own colons, so a URL survives the split.
-    "" when the key is not there."""
+def _attribute_value(attrs: object, key: str) -> str:
+    # Both clients hand back "key:value" strings; the value keeps its own
+    # colons, so a URL survives the split. "" when the key is not there.
     want = key.lower()
     if not attrs:
         return ""
@@ -1289,9 +1245,7 @@ def _attr(attrs: object, key: str) -> str:
 
 
 def _document_info(be, node, role: str) -> dict:
-    """What a traced walk records about a document node: its role, the URL
-    the toolkit names for it, and the node's own name. Every read is
-    guarded and answers "" on failure: a trace never breaks a walk."""
+
     try:
         attrs = be.attributes(node)
     except Exception:
@@ -1301,19 +1255,13 @@ def _document_info(be, node, role: str) -> dict:
     except Exception:
         name = ""
     return {"role": role,
-            "uri": _attr(attrs, "url") or _attr(attrs, "URI"),
+            "uri": _attribute_value(attrs, "url") or _attribute_value(attrs, "URI"),
             "name": name}
 
 
-def _on_screen(be, node) -> tuple[bool | None, str]:
-    """Is this node on the screen the speaker is looking at, and which
-    signal answered? States first: a node that reports anything at all is
-    judged by SHOWING and VISIBLE. An empty read is no answer (a toolkit
-    that publishes nothing, or a broken accessor), so the component
-    extents decide: zero area is not on screen. `(None, "")` means neither
-    signal exists — the walk descends unjudged, and the caller counts the
-    node rather than pretending it was checked."""
-    shown = _states(be, node)
+def _on_screen_visibility_and_signal(be, node) -> tuple[bool | None, str]:
+
+    shown = _read_states_with_tally(be, node)
     if shown:
         return SHOWN_STATES <= shown, "states"
     read_rect = getattr(be, "rect", None)
@@ -1329,11 +1277,8 @@ def _on_screen(be, node) -> tuple[bool | None, str]:
     return (w > 0 and h > 0), "rect"
 
 
-def _box_verdict(rect: tuple | None, box: tuple) -> str:
-    """One node's AABB verdict against its window's box. Edge semantics:
-    full containment is "inside" (a point rect inside the window counts);
-    any overlap crossing an edge is "partial"; edge-tangent is "outside".
-    A rect that did not answer is "null" — unjudged, never culled."""
+def _containment_of_rect_in_window(rect: tuple | None, box: tuple) -> str:
+
     if rect is None:
         return "null"
     x, y, w, h = rect
@@ -1345,14 +1290,8 @@ def _box_verdict(rect: tuple | None, box: tuple) -> str:
     return "outside"
 
 
-def _window_box(be, window) -> tuple | None:
-    """The walked window's own component rect — the box the geometry gate
-    judges against, read once per window per walk call (the read is cheap;
-    per-node reads would price the whole walk out). None — axis off for
-    this window, walk it unchanged — when the accessor is absent, the read
-    raises, it answers None, or the answer has zero area. The caller
-    counts every None as `boxes_unjudged`: an axis silently off is not an
-    axis."""
+def _window_rect(be, window) -> tuple | None:
+
     read_rect = getattr(be, "rect", None)
     if read_rect is None:
         return None
@@ -1378,28 +1317,20 @@ _STRIP_SCAN = 4
 _MAX_TAB_PAGES = 64
 
 
-def _page_row(be, node, walked: bool, reason: str,
+def _page_trace_row(be, node, walked: bool, reason: str,
               named_by=None) -> dict:
-    """One `pages` trace row, one per page-tab widget: name, states,
-    walked, reason. `named_by` supplies the NAME while the states are read
-    from `node`: Qt's page fillers have an empty name and the strip's
-    i-th tab names the i-th page, so a page row is named by its tab. Both
-    reads are guarded: a trace never breaks a walk. Rows for pruned pages
-    are read at decision time, so the capture names what was hidden even
-    when a capped walk never pops that container again."""
+
     try:
         name = (be.name(node if named_by is None else named_by)
                 or "").strip()[:48]
     except Exception:
         name = ""
-    return {"name": name, "states": sorted(_states(be, node)),
+    return {"name": name, "states": sorted(_read_states_with_tally(be, node)),
             "walked": walked, "reason": reason}
 
 
-def _page_tabs(be, tab_list) -> list:
-    """The role-filtered page tabs of a strip, in child order: a Qt strip
-    also carries scroll buttons — they are not tabs and never join the
-    count. Guarded throughout: a child that cannot be read is not a tab."""
+def _page_tab_children(be, tab_list) -> list:
+
     try:
         kids = be.child_count(tab_list)
     except Exception:
@@ -1415,12 +1346,8 @@ def _page_tabs(be, tab_list) -> list:
     return tabs
 
 
-def _parent_strip(be, parent, cache: dict):
-    """The page tab list among a node's first children, as
-    `(child-index, node)`, or None — cached per parent (the key holds the
-    parent, so a collected node cannot have its id reused) so each parent
-    pays one child count plus at most `_STRIP_SCAN` role reads ONCE per
-    walk call, however many of its children pop."""
+def _page_tab_list_index_and_child(be, parent, cache: dict):
+
     key = (id(parent), parent)
     if key in cache:                      # cached answer, None included
         return cache[key]
@@ -1441,31 +1368,19 @@ def _parent_strip(be, parent, cache: dict):
     return found
 
 
-def _tab_axis(be, tab_list, container, tabs: list,
+def _pages_to_skip_by_selected_tab(be, tab_list, container, tabs: list,
               pages: list | None) -> tuple[str, frozenset[int] | None]:
-    """The tab-structure gate, self-served by the stacked container at its
-    own pop: which of a tabbed window's pages the speaker is looking at.
-    Qt tab pages are plain containers, so neither the states gate nor the
-    box gate reaches them — QStackedLayout keeps hidden pages laid out
-    inside the window's box. The structure is the only truth: the
-    container has exactly as many children as the strip has role-filtered
-    tabs (child i is tab i's content), and the strip's Selection interface
-    names the active tab.
-
-    Returns `(why, skip)`: "judged" with the page indices to skip
-    (everything but the selected one), or "no-selection" with None — no
-    accessor, no Selection interface, 0 or 2+ selected children, or a
-    reported child that is not one of the tabs: the active tab stays
-    unknown, so no page may be pruned. `pages` (the traced-walk rows) gets
-    one row per page, or one strip row on "no-selection"; None appends
-    nothing and pays no row reads. The decision never depends on the
-    trace."""
+    # QStackedLayout keeps hidden pages laid out inside the window's box,
+    # so neither the states nor the box gate reaches them: the structure
+    # is the only truth (child i is tab i's content, the strip's Selection
+    # interface names the active tab). "no-selection" means the active tab
+    # is unknown and no page may be pruned.
     n_tabs = len(tabs)
     read_sel = getattr(be, "selected_child_index", None)
     pos = read_sel(tab_list) if read_sel is not None else None
     if pos is None or not 0 <= pos < n_tabs:
         if pages is not None:
-            pages.append(_page_row(be, tab_list, False, "no-selection"))
+            pages.append(_page_trace_row(be, tab_list, False, "no-selection"))
         return "no-selection", None
     if pages is not None:
         for j, tab in enumerate(tabs):
@@ -1473,7 +1388,7 @@ def _tab_axis(be, tab_list, container, tabs: list,
                 page = be.child(container, j)
             except Exception:
                 continue              # the child vanished mid-walk
-            pages.append(_page_row(be, page, j == pos,
+            pages.append(_page_trace_row(be, page, j == pos,
                                    "selected-tab" if j == pos
                                    else "off-tab", named_by=tab))
     return ("judged",
@@ -1482,12 +1397,7 @@ def _tab_axis(be, tab_list, container, tabs: list,
 
 @dataclass(slots=True)
 class _GateCount:
-    """What the visibility gate did during one walk: the counters the debug
-    capture shows and which signal produced the judgements. Three axes —
-    document/menu states, geometry against the window's own box, and tab
-    structure — with separate counters, never one node counted by both.
-    Counters exist so a capture can tell "nothing was hidden" from "we
-    could not tell": a silent gate is not a working gate."""
+
     docs_hidden: int = 0
     docs_unjudged: int = 0
     menus_closed: int = 0
@@ -1500,7 +1410,7 @@ class _GateCount:
     by_states: int = 0
     by_rect: int = 0
 
-    def judge(self, signal: str, hidden: bool, document: bool) -> None:
+    def record_judgement(self, signal: str, hidden: bool, document: bool) -> None:
         """One judgement made: who made it, and which counter it belongs to."""
         if signal == "states":
             self.by_states += 1
@@ -1514,7 +1424,7 @@ class _GateCount:
         elif document and not signal:
             self.docs_unjudged += 1
 
-    def prune(self) -> dict:
+    def prune_counts(self) -> dict:
         return {"docs_hidden": self.docs_hidden,
                 "docs_unjudged": self.docs_unjudged,
                 "menus_closed": self.menus_closed,
@@ -1525,7 +1435,7 @@ class _GateCount:
                 "off_tabs": self.off_tabs,
                 "tabs_unjudged": self.tabs_unjudged}
 
-    def signal(self) -> str:
+    def judging_signal(self) -> str:
         """Which signal judged THIS walk; "unavailable" when nothing did —
         either nothing needed judging (every prune counter is 0) or nothing
         could (the counts say which)."""
@@ -1562,8 +1472,8 @@ def helper_argv(config_path: Path | None = None) -> list[str]:
     return argv
 
 
-def _exit_detail(rc: int | None) -> str:
-    """How the child ended, in the words that go on stderr and into a trace."""
+def _helper_exit_detail(rc: int | None) -> str:
+
     if rc is None:
         return "the AT-SPI helper stopped answering"
     if rc < 0:
@@ -1576,13 +1486,9 @@ class HelperDown(Exception):
 
 
 class _HelperChannel:
-    """One `python -m voicectl.atspi_host` child: JSON lines in, JSON lines out.
-
-    A reader thread owns the child's stdout so a request can time out without
-    stranding the pipe: the caller waits on a queue instead, and a helper stuck
-    in a native call simply never puts the answer there. Each response carries
-    the request id it belongs to, so a late answer to a request whose helper was
-    killed is skipped rather than filed against the next caller."""
+    # A reader thread owns the child's stdout so a request can time out
+    # without stranding the pipe; each response carries the request id, so a
+    # late answer to a killed helper's request is skipped.
 
     def __init__(self, popen=subprocess.Popen, timeout_s: float = HELPER_TIMEOUT_S,
                  argv: Sequence[str] | None = None) -> None:
@@ -1606,7 +1512,7 @@ class _HelperChannel:
         except OSError as e:
             raise HelperDown(f"could not start the AT-SPI helper "
                              f"({e.__class__.__name__}: {e})") from e
-        threading.Thread(target=self._pump, name="atspi-helper-reader",
+        threading.Thread(target=self._pump_helper_stdout, name="atspi-helper-reader",
                          daemon=True).start()
 
     def stop(self) -> None:
@@ -1624,9 +1530,8 @@ class _HelperChannel:
             except Exception:
                 pass
 
-    def _pump(self) -> None:
-        """Reader thread: decode lines into the queue, and mark the end of the
-        stream so a blocked request learns the child is gone."""
+    def _pump_helper_stdout(self) -> None:
+
         answers = self._answers
         try:
             for line in self._proc.stdout:
@@ -1646,7 +1551,7 @@ class _HelperChannel:
         elif self._proc.poll() is not None:
             # Spotted before the write: same story as losing it mid-request, so
             # it is reported the same way and the caller restarts once.
-            raise HelperDown(_exit_detail(self._proc.poll()))
+            raise HelperDown(_helper_exit_detail(self._proc.poll()))
         self._seq += 1
         sid = self._seq
         try:
@@ -1660,17 +1565,17 @@ class _HelperChannel:
         while True:
             left = deadline - time.monotonic()
             if left <= 0:
-                raise HelperDown(f"{_exit_detail(self._proc.poll())} "
+                raise HelperDown(f"{_helper_exit_detail(self._proc.poll())} "
                                  f"before answering {op!r} within "
                                  f"{self._timeout_s:g} s")
             try:
                 answer = self._answers.get(timeout=left)
             except queue.Empty:
-                raise HelperDown(f"{_exit_detail(self._proc.poll())} "
+                raise HelperDown(f"{_helper_exit_detail(self._proc.poll())} "
                                  f"before answering {op!r} within "
                                  f"{self._timeout_s:g} s") from None
             if answer is None:
-                raise HelperDown(_exit_detail(self._proc.poll()))
+                raise HelperDown(_helper_exit_detail(self._proc.poll()))
             if answer.get("id") == sid:
                 return answer
             # An answer to an earlier request: this child outlived that caller's
@@ -1773,17 +1678,9 @@ class AtspiHub:
 
     # -- the AT-SPI child (crash isolation) ---------------------------------
     def _request(self, op: str, **fields) -> dict | None:
-        """One round trip to the child, with ONE restart when it died or
-        stopped answering; None when the request cannot be completed, and
-        `self._helper_failure` says why.
-
-        The child is disposable on purpose: libatspi 2.58.9 double-frees on
-        this box during a walk, the resulting SIGABRT is not catchable from
-        Python, so the only way to survive it is for the library to live in
-        a process the daemon may lose. Restarting costs one walk (the tree
-        is rebuilt per utterance anyway), and the rate is bounded by the
-        request timeout itself. `self._helper_restarts` counts them for the
-        debug capture."""
+        # The child is disposable: libatspi 2.58.9 double-frees during a walk
+        # on this box and the SIGABRT is not catchable from Python, so one
+        # restart happens on death or timeout; _helper_restarts counts them.
         argv = helper_argv(self._config_path)
         for attempt in (1, 2):
             if self._helper is None:
@@ -1806,10 +1703,7 @@ class AtspiHub:
         return None
 
     def _remote_status(self) -> str:
-        """Start the child if needed and ask whether it can serve: startup
-        readiness and every utterance's `reason` check land here. A child that
-        already reported "no AT-SPI client in me" is not spawned again — that
-        answer does not change by asking twice."""
+
         if self._helper_no_client:
             return self._helper_no_client
         answer = self._request("ping")
@@ -1823,11 +1717,8 @@ class AtspiHub:
             return self._helper_no_client
         return ""
 
-    def _helper_error(self) -> str:
-        """The error line for a helper that could not be brought back: the
-        restart is named at most once per HELPER_RESTART_REPORT_S so a library
-        that crashes every utterance cannot storm the journal, while every
-        speaker still gets an honest refusal."""
+    def _helper_restart_report_line(self) -> str:
+
         now = time.monotonic()
         if now - self._helper_reported >= HELPER_RESTART_REPORT_S:
             self._helper_reported = now
@@ -1839,18 +1730,9 @@ class AtspiHub:
                             active_title: str | None = None,
                             with_rect: bool = False,
                             frames: list | None = None) -> list[UINode]:
-        """The walk, done in the child: the answer is probe-schema dicts plus
-        a node id, and the live handles stay on that side of the pipe. With
-        `with_rect` the request asks for the component rects too (the hint
-        overlay places its chips from them; one extra round-trip per row is
-        spent only on request).
-
-        The title rule is decided there, because the child is the one who can
-        see the frame names — so a stale KWin caption comes back as
-        `title: no-match` rows. That is the client's cue: re-read the title
-        once per TITLE_REFRESH_S (the child has no business poking KWin) and,
-        when the fresh title names a window the child listed, ask for the walk
-        again with it."""
+        # The title rule is decided in the child, the one who can see the
+        # frame names: a stale KWin caption comes back as `title: no-match`
+        # rows, the client's cue to re-read the title and re-ask.
         def walk(title: str) -> dict | None:
             fields = {"app": app_name, "cap": self._cap,
                       "budget": self._budget_s,
@@ -1873,7 +1755,7 @@ class AtspiHub:
         rows = answer.get("frames") or []
         if active_title and rows and all(
                 row.get("title") == "no-match" for row in rows):
-            fresh = self._refreshed_title([row.get("name", "") for row in rows])
+            fresh = self._matching_refreshed_title([row.get("name", "") for row in rows])
             if fresh:
                 again = walk(fresh)
                 if again is not None and again.get("ok"):
@@ -1911,7 +1793,7 @@ class AtspiHub:
                                tab_qualified=tab_qualified,
                                bypass_name_guard=bypass_name_guard)
         if answer is None:
-            raise RuntimeError(self._helper_error())
+            raise RuntimeError(self._helper_restart_report_line())
         error = answer.get("error") or ""
         if error:
             if error.startswith("DestructiveActionError:"):
@@ -1946,21 +1828,17 @@ class AtspiHub:
         return str(name), str(role)
 
     # -- the active window ------------------------------------------
-    def _title_gate_ok(self) -> bool:
-        """May the active-window title be re-read now? One refresh per
-        TITLE_REFRESH_S: asking KWin means loading a script, which is right
-        after a mismatch and wrong per utterance."""
+    def _title_refresh_allowed(self) -> bool:
+
         now = time.monotonic()
         if self._title_refresher is None or now - self._title_refreshed_at < TITLE_REFRESH_S:
             return False
         self._title_refreshed_at = now
         return True
 
-    def _refreshed_title(self, names) -> str:
-        """The active window's title, re-read from KWin once if the gate allows;
-        "" when that is not possible or the fresh title names none of `names`
-        (this app's window titles, already read)."""
-        if not self._title_gate_ok():
+    def _matching_refreshed_title(self, names) -> str:
+
+        if not self._title_refresh_allowed():
             return ""
         try:
             fresh = (self._title_refresher() or "").strip()
@@ -1969,14 +1847,12 @@ class AtspiHub:
                  f"({e.__class__.__name__}: {e}) — keeping the cached one")
             return ""
         want = normalize(fresh)
-        if not want or not any(_title_matches(name, want) for name in names):
+        if not want or not any(_frame_title_matches_active_title(name, want) for name in names):
             return ""              # KWin says another window is active after all
         return fresh
 
-    def _window_names(self, be, app) -> list[tuple[str, frozenset]]:
-        """(title, states) for each of this app node's windows — a couple of
-        reads, the cheapest way to know what the frames are called before
-        deciding which one may be walked."""
+    def _window_titles_and_states(self, be, app) -> list[tuple[str, frozenset]]:
+
         out: list[tuple[str, frozenset]] = []
         try:
             count = be.child_count(app)
@@ -1986,40 +1862,30 @@ class AtspiHub:
             try:
                 window = be.child(app, i)
                 out.append(((be.name(window) or "").strip()[:48],
-                            _states(be, window)))
+                            _read_states_with_tally(be, window)))
             except Exception:
                 continue
         return out
 
     def _active_title(self, be, app, title: str | None) -> str:
-        """The title to match against this app's frame names.
-
-        KWin pushes the active window's title when focus MOVES; Gecko renames
-        its frame on every page load. So a cached title that names none of this
-        app's windows is expected, not a contradiction — ask KWin once, and use
-        the answer only when it really names one of these windows. Anything
-        else returns the cached title and lets the walk fall back the way the
-        capture can explain (no exclusivity, `title: no-match`)."""
+        # KWin pushes the title when focus MOVES; Gecko renames its frame on
+        # every page load. So a cached title that names none of this app's
+        # windows is expected, not a contradiction — ask KWin once, and use
+        # the answer only when it names one of these windows.
         want = normalize(title or "")
         if not want:
             return ""
-        names = self._window_names(be, app)
+        names = self._window_titles_and_states(be, app)
         if any(states & ACTIVE_STATES for _name, states in names):
             return title           # the toolkit marks focus itself; states win
-        if any(_title_matches(name, want) for name, _states in names):
+        if any(_frame_title_matches_active_title(name, want) for name, _states in names):
             return title
-        return self._refreshed_title([name for name, _ in names]) or title
+        return self._matching_refreshed_title([name for name, _ in names]) or title
 
-    def _picked_frame(self, be, app, want: str) -> int | None:
-        """The CHILD INDEX of the frame this walk WILL walk: the window the
-        toolkit marks ACTIVE/FOCUSED, else the frame KWin names (empty
-        `want` → no name axis), else None — an honest "I don't know", which
-        keeps the visible-box gate off rather than pointed at a guess.
-        Same precedence the walk uses: states win, then the name, then child
-        order; same candidate set: every child of the app node, with no role
-        read spent — the walk itself never filters windows by role, and a
-        probe budget it holds must stay true here. Index, not handle: two
-        `be.child` reads of one window need not return the same object."""
+    def _picked_frame_index(self, be, app, want: str) -> int | None:
+        # Same precedence as the walk: states win, then the KWin name, then
+        # child order; None is an honest "I don't know", which keeps the
+        # visible-box gate off rather than pointed at a guess.
         order: list[tuple[bool, int]] = []
         try:
             count = be.child_count(app)
@@ -2027,7 +1893,7 @@ class AtspiHub:
             return None
         for i in range(count):
             try:
-                order.append((not bool(_states(be, be.child(app, i))
+                order.append((not bool(_read_states_with_tally(be, be.child(app, i))
                                        & ACTIVE_STATES), i))
             except Exception:
                 continue
@@ -2042,7 +1908,7 @@ class AtspiHub:
                     name = (be.name(be.child(app, i)) or "").strip()
                 except Exception:
                     continue
-                if _title_matches(name, want):
+                if _frame_title_matches_active_title(name, want):
                     return i
         return None
 
@@ -2069,7 +1935,7 @@ class AtspiHub:
         a named reason beats a wrong one.
 
         `active_title` is the title KWin says the ACTIVE window has
-        (identity.title()); when the toolkit exposes no focus state, the
+        (identity.active_window_title()); when the toolkit exposes no focus state, the
         frames whose names match it are the only ones walked. A stale
         title is refreshed once before the walk falls back to walk-all,
         and the `frames` rows say which of the three happened.
@@ -2099,7 +1965,7 @@ class AtspiHub:
         Chromium poke (attributes() on each frame, one wait, one re-walk).
 
         `frames`, when given, is filled with the per-window rows described
-        on `_collect` — free to build, and the AT-SPI child always asks
+        on `_walk_app_subtree` — free to build, and the AT-SPI child always asks
         for them, because a `no-match` title row is the client's cue to
         re-read the window title even in a run with the debug capture off.
 
@@ -2112,7 +1978,7 @@ class AtspiHub:
              "bus_apps": [{"name","children"} for every bus app] ONLY when
                       candidates is empty, plus "bus_apps_total" only when
                       the cap cut the list,
-             "frames": per-window rows, described on `_collect`,
+             "frames": per-window rows, described on `_walk_app_subtree`,
              "docs": [{"role","uri","name"} per document node, first
                       `_TRACE_DOCS` only — the page each walked window
                       shows; a document whose attributes do not answer
@@ -2122,13 +1988,13 @@ class AtspiHub:
                       per page (reason "selected-tab" / "off-tab", named
                       by its tab) or, on the axis-off legs, one row naming
                       the strip ("no-selection" / "no-container"); see
-                      `_tab_axis`,
+                      `_pages_to_skip_by_selected_tab`,
              "prune": the `_GateCount` counters,
              "gate": "states" | "rect" | "states+rect" | "unavailable",
              "states_api": "pyatspi" | "pyatspi.state" | "Atspi.StateType"
                            | "unknown",
              "picked_frame": "title|active,showing", "walked": n,
-             "nodes": [dump_line(...) per node], "truncated": bool,
+             "nodes": [node_to_dump_row(...) per node], "truncated": bool,
              "role_read_errors": n ONLY when some popped node's role read
                       raised, "settle_walks": n ONLY when nonzero,
              "ms": int}
@@ -2155,7 +2021,7 @@ class AtspiHub:
         except Exception as e:
             _log(f"desktop unreadable ({e.__class__.__name__}: {e})")
             return []
-        wanted = _app_keys(app_name)
+        wanted = _app_names_for_match(app_name)
         candidates: list[tuple[int, str, object]] = []
         cand_states: list[list[str]] = []      # trace-only, index-parallel
         cand_windows: list[int] = []
@@ -2168,20 +2034,20 @@ class AtspiHub:
                 windows = be.child_count(app)
                 if trace is not None:
                     bus_seen.append((bus_name, windows))
-                if not _app_matches(wanted, bus_name):
+                if not _atspi_app_name_matches_wanted(wanted, bus_name):
                     continue
                 if windows == 0:                    # ghost app: nothing to do
                     continue
-                candidates.append((_rank(be, app), bus_name, app))
+                candidates.append((_app_active_state_rank(be, app), bus_name, app))
                 if trace is not None:
                     # The states the ranking actually saw: the app node's own
                     # plus its windows' (Qt puts ACTIVE on the window, not on
                     # the app), so a captured "active-state" reason is always
                     # backed by a visible `active` in this list.
-                    mine = set(_states(be, app))
+                    mine = set(_read_states_with_tally(be, app))
                     try:
                         for w in range(windows):
-                            mine |= _states(be, be.child(app, w))
+                            mine |= _read_states_with_tally(be, be.child(app, w))
                     except Exception:
                         pass
                     cand_states.append(sorted(mine))
@@ -2208,7 +2074,7 @@ class AtspiHub:
         for app in chosen:
             # Which window the speaker means: the cached KWin title,
             # refreshed once when it matches none of this app's frame
-            # names. `_collect` sizes its own walk.
+            # names. `_walk_app_subtree` sizes its own walk.
             title = self._active_title(be, app, active_title)
             try:
                 # A settle re-walk REPLACES this app's tally, it never
@@ -2217,7 +2083,7 @@ class AtspiHub:
                 # from the last pass, so the counters must too).
                 mark = {f.name: getattr(gate, f.name)
                         for f in fields(gate)}
-                nodes, walked, cut, frame, errs = self._collect(
+                nodes, walked, cut, frame, errs = self._walk_app_subtree(
                     be, app, cap, deadline, states=trace is not None,
                     frames=frame_rows, active_title=title,
                     docs=doc_rows if trace is not None else None,
@@ -2231,12 +2097,12 @@ class AtspiHub:
                     # budget: the wait is already ~1 s, and a poke whose
                     # re-walk is starved by a spent deadline would be a poke
                     # for nothing.
-                    self._poke(be, app)
+                    self._wake_chromium_frames(be, app)
                     self._sleeper(WAKE_POKE_S)
                     # the tree that answers is the one worth naming
                     doc_rows.clear()
                     page_rows.clear()
-                    nodes2, _, cut2, frame2, errs2 = self._collect(
+                    nodes2, _, cut2, frame2, errs2 = self._walk_app_subtree(
                         be, app, cap, time.monotonic() + self._budget_s,
                         states=trace is not None, active_title=title,
                         docs=doc_rows if trace is not None else None,
@@ -2260,7 +2126,7 @@ class AtspiHub:
                         setattr(gate, fname, fval)
                     doc_rows.clear()
                     page_rows.clear()
-                    nodes, walked, cut, frame, errs = self._collect(
+                    nodes, walked, cut, frame, errs = self._walk_app_subtree(
                         be, app, cap, time.monotonic() + self._budget_s,
                         states=trace is not None, active_title=title,
                         docs=doc_rows if trace is not None else None,
@@ -2298,7 +2164,7 @@ class AtspiHub:
             trace["candidates"] = [
                 {"name": name, "windows": cand_windows[k],
                  "states": cand_states[k], "picked": id(app) in walked_apps,
-                 "reason": _pick_reason(len(candidates), best, score)}
+                 "reason": _candidate_pick_reason(len(candidates), best, score)}
                 for k, (score, name, app) in enumerate(candidates)]
             if not candidates:
                 # With no match the capture names every app the bus
@@ -2313,10 +2179,10 @@ class AtspiHub:
             trace["frames"] = frame_rows
             trace["docs"] = doc_rows
             trace["pages"] = page_rows
-            trace["prune"] = gate.prune()
-            trace["gate"] = gate.signal()
+            trace["prune"] = gate.prune_counts()
+            trace["gate"] = gate.judging_signal()
             trace["walked"] = walked_total
-            trace["nodes"] = [dump_line(n) for n in out]
+            trace["nodes"] = [node_to_dump_row(n) for n in out]
             trace["truncated"] = truncated
             if role_errors:
                 # A role read that raised skipped a node; the capture says
@@ -2341,15 +2207,11 @@ class AtspiHub:
                     r = read_rect(n.node) if n.node is not None else None
                     n.rect = (None if r is not None
                               and (r[2] < 0 or r[3] < 0) else r)
-        self._selftest(be)
+        self._log_if_all_state_reads_empty(be)
         return out
 
-    def _selftest(self, be) -> None:
-        """Log once when a whole walk read states and not ONE answered: that
-        is what client-library accessor drift looks like, and the constant
-        names still resolve, so nothing else reports it. The tallies live on
-        the backend, so a restarted AT-SPI child re-arms the check in the
-        process that lost the accessor."""
+    def _log_if_all_state_reads_empty(self, be) -> None:
+
         global _SELFTEST_LOGGED
         if _SELFTEST_LOGGED:
             return
@@ -2360,52 +2222,12 @@ class AtspiHub:
             _log("every state read came back empty - suspect client API drift "
                  "(see tests/bench/ATSPI-STATES.md)")
 
-    def _collect(self, be, app, cap: int, deadline: float, *, states: bool,
+    def _walk_app_subtree(self, be, app, cap: int, deadline: float, *, states: bool,
                  frames: list | None = None, active_title: str = "",
                  docs: list | None = None, pages: list | None = None,
                  gate: "_GateCount | None" = None
                  ) -> tuple[list[UINode], int, bool, str, int]:
-        """Iterative walk of one app subtree (no recursion, so a 3000-node
-        tree never touches the stack). Read-only: nothing is fired here.
 
-        Returns `(nodes, walked, truncated, frame, role_errors)`. Children
-        are visited in their own index order — the stack is LIFO, so they
-        are pushed in reverse — the order a sighted user scans a window: a
-        capped walk that visits a browser frame backwards spends its whole
-        budget on the document and never offers the chrome. Only the window
-        the speaker is looking at is walked: the one the toolkit marks
-        ACTIVE/FOCUSED, else the one whose name matches `active_title`; a
-        background window contributes no element to the pool, the dump, or
-        a click. Every element carries its window's descriptor `frame` =
-        "title|active,showing" — in the breadcrumb (`frame:Dolphin`) so a
-        report says WHERE an element lives. `truncated` means nodes were
-        still unvisited when the cap or the deadline stopped the walk.
-
-        `states` adds one state query per element and is set only by a
-        traced walk. `frames`, when given, gets one row per window of this
-        app node — {name, states, walked, picked, reason, title, document}:
-        reason "active-state"/"active-title" (walked because the toolkit or
-        KWin picked it), "background" (another was active),
-        "no-states-fallback" (the app's only window, nothing readable),
-        "no-window-match" (several windows, no state, and the caption named
-        none — nothing was walked); title "matched"/"no-match"/"no-title";
-        document True/False for a walked window (whether the walk itself
-        reached an on-screen document below it), None for a window it never
-        walked. `docs`, when given, gets one `_document_info` row per
-        document node up to `_TRACE_DOCS`; `pages` gets the rows described
-        on `interactive`. Both are paid for only by a traced walk.
-
-        Three visibility gates always run. The states gate never descends
-        into an off-screen document or a closed menu, and a closed named
-        menu keeps its own node so it can still be opened. The box gate
-        drops a POOLED clickable lying fully outside its window's own rect
-        (edge-tangent counts as outside; partial overlap and an unanswered
-        rect keep the node; containers are never judged and geometry never
-        cuts a subtree — Gecko reports scrolled wrapper containers with
-        lying extents while their children stay correct). The tab gate
-        skips every page but the selected one of a tabbed container (see
-        `_tab_axis`). `gate`, when given, collects the counters the capture
-        shows; the decisions never depend on it."""
         nodes: list[UINode] = []
         walked = 0
         truncated = False
@@ -2452,7 +2274,7 @@ class AtspiHub:
             if role == "frame":
                 if not frame:                 # a frame below the window level
                     title = (be.name(n) or "").strip()[:48]
-                    frame = f"{title}|{','.join(sorted(_states(be, n)))}"
+                    frame = f"{title}|{','.join(sorted(_read_states_with_tally(be, n)))}"
                 first_frame = first_frame or frame
                 if not active_frame and (set(frame.partition("|")[2]
                                              .split(",")) & ACTIVE_STATES):
@@ -2475,10 +2297,10 @@ class AtspiHub:
             pruned = False
             if role.startswith(DOCUMENT_ROLE) or role == MENU_ROLE:
                 document = role.startswith(DOCUMENT_ROLE)
-                on_screen, signal = _on_screen(be, n)
+                on_screen, signal = _on_screen_visibility_and_signal(be, n)
                 pruned = on_screen is False
                 if gate is not None:
-                    gate.judge(signal, pruned, document)
+                    gate.record_judgement(signal, pruned, document)
             elif role in (MENU_BAR_ROLE, POPUP_MENU_ROLE, PAGE_TAB_LIST_ROLE,
                           COMBO_BOX_ROLE, LIST_ROLE):
                 # Qt answers SHOWING|VISIBLE for a menu bar it hides, every
@@ -2497,7 +2319,7 @@ class AtspiHub:
                     area = None
                 pruned = area is not None and (area[2] <= 0 or area[3] <= 0)
                 if gate is not None:
-                    gate.judge("rect" if area is not None else "",
+                    gate.record_judgement("rect" if area is not None else "",
                                pruned, False)
             if role.startswith(DOCUMENT_ROLE) and not pruned:
                 # The first on-screen document the walk reaches raises its
@@ -2521,7 +2343,7 @@ class AtspiHub:
             # count; a strip the surface gate pruned was never mapped, so
             # its tabs are not tabs the speaker sees.
             if role == PAGE_TAB_LIST_ROLE and src is not None and not pruned:
-                if len(_page_tabs(be, n)) >= 2:
+                if len(_page_tab_children(be, n)) >= 2:
                     # (Held pair: the key is the parent's id.)
                     tab_witness[id(src[0])] = (src[0], n)
             if role in INTERACTIVE_ROLES:
@@ -2560,7 +2382,7 @@ class AtspiHub:
                                 gate.unplaced += 1
                         elif read == (0, 0, 0, 0):
                             read = None
-                        verdict = _box_verdict(read, box)
+                        verdict = _containment_of_rect_in_window(read, box)
                     except Exception:
                         verdict = "null"
                     if verdict == "outside":
@@ -2599,7 +2421,7 @@ class AtspiHub:
                                         actions=actions,
                                         path="/".join(here.split("/")[-3:]),
                                         node=n, app=app_name, frame=frame,
-                                        states=tuple(sorted(_states(be, n)))
+                                        states=tuple(sorted(_read_states_with_tally(be, n)))
                                                if states else ()))
             if pruned:
                 continue          # never descend into what is not on screen
@@ -2612,7 +2434,7 @@ class AtspiHub:
                 for i in range(children):
                     try:
                         window = be.child(n, i)
-                        win_states = _states(be, window)
+                        win_states = _read_states_with_tally(be, window)
                         title = (be.name(window) or "").strip()[:48]
                     except Exception:
                         continue
@@ -2629,7 +2451,7 @@ class AtspiHub:
                 # reported as an ambiguity, never guessed at.
                 want = normalize(active_title or "")
                 marked = [r for r in windows if r["states"] & ACTIVE_STATES]
-                hits = ([r for r in windows if _title_matches(r["title"], want)]
+                hits = ([r for r in windows if _frame_title_matches_active_title(r["title"], want)]
                         if want else [])
                 if marked:
                     # The app's own statement about focus outranks a cached
@@ -2637,7 +2459,7 @@ class AtspiHub:
                     chosen, reason = marked, "active-state"
                 elif hits:
                     chosen, reason = hits, "active-title"
-                elif _states(be, n) & ACTIVE_STATES:
+                elif _read_states_with_tally(be, n) & ACTIVE_STATES:
                     chosen, reason = windows, "active-state"
                 elif len(windows) == 1:
                     # The app's only window: no signal to pick it, but also
@@ -2658,7 +2480,7 @@ class AtspiHub:
                     # The row of the frame the walk will really walk, even
                     # when a second frame shares the walked flag. Its box is
                     # the visible box the hint overlay culls against.
-                    pick = self._picked_frame(be, app, want)
+                    pick = self._picked_frame_index(be, app, want)
                     for rows, walked_flag, why in (
                             (chosen, True, reason),
                             (skipped, False,
@@ -2686,7 +2508,7 @@ class AtspiHub:
                 # fresh). The row learns the box so the capture shows what the
                 # gate judged against.
                 for w in chosen:
-                    box = w["box"] = _window_box(be, w["window"])
+                    box = w["box"] = _window_rect(be, w["window"])
                     if box is None:
                         if gate is not None:
                             gate.boxes_unjudged += 1
@@ -2715,14 +2537,14 @@ class AtspiHub:
             # probe.
             if src is not None and 2 <= children <= _MAX_TAB_PAGES:
                 parent, ci = src
-                strip = _parent_strip(be, parent, tab_strips)
+                strip = _page_tab_list_index_and_child(be, parent, tab_strips)
                 if (strip is not None and ci != strip[0]
                         and id(parent) not in tab_evaluated):
-                    tabs = _page_tabs(be, strip[1])
+                    tabs = _page_tab_children(be, strip[1])
                     if len(tabs) >= 2 and children == len(tabs):
                         # Hold the parent: the evaluated key is its id.
                         tab_evaluated[id(parent)] = parent
-                        why, skip = _tab_axis(be, strip[1], n, tabs, pages)
+                        why, skip = _pages_to_skip_by_selected_tab(be, strip[1], n, tabs, pages)
                         if why == "judged":
                             skip_children = skip
                             if gate is not None:
@@ -2757,13 +2579,12 @@ class AtspiHub:
             if gate is not None:
                 gate.tabs_unjudged += 1
             if pages is not None:
-                pages.append(_page_row(be, strip, False, "no-container"))
+                pages.append(_page_trace_row(be, strip, False, "no-container"))
         return (nodes, walked, truncated,
                 active_frame or first_frame, role_errors)
 
-    def _poke(self, be, app) -> None:
-        """GetAttributes on each of the app's frames: the call Chromium
-        listens for. Best-effort by construction — attributes() swallows."""
+    def _wake_chromium_frames(self, be, app) -> None:
+
         try:
             for i in range(be.child_count(app)):
                 be.attributes(be.child(app, i))
@@ -2833,7 +2654,7 @@ class AtspiHub:
         if not safe:
             raise DestructiveActionError(node.name or "<unnamed>",
                                          f"only actions {', '.join(names)}")
-        chosen = _choose_action(safe, verb)
+        chosen = _choose_action_name(safe, verb)
         index = node.actions.index(chosen)
         try:
             be.do_action(node.node, index)
@@ -2921,7 +2742,7 @@ class AtspiHub:
         the caller that runs `resolve`."""
         return self._config.aliases
 
-    def describe(self, nodes: Sequence[UINode],
+    def describe_actionable_nodes(self, nodes: Sequence[UINode],
                  limit: int = 15) -> tuple[list[str], int]:
         """(`report lines`, `total`) for `what can I click`: deduplicated by
         name+role, first path kept, lines capped at `limit` — a 1500-node
@@ -2936,9 +2757,8 @@ class AtspiHub:
         return lines, len(every)
 
 
-def _choose_action(safe: Sequence[str], verb: str | None) -> str:
-    """Which action to fire, case-insensitively; ACTION_PREFERENCE order,
-    then the first remaining safe action."""
+def _choose_action_name(safe: Sequence[str], verb: str | None) -> str:
+
     lower = {a.lower(): a for a in safe}
     if verb:
         hit = lower.get(normalize(verb))
@@ -2950,12 +2770,8 @@ def _choose_action(safe: Sequence[str], verb: str | None) -> str:
     return safe[0]
 
 
-def _app_keys(app_name: str | None) -> tuple[str, ...]:
-    """The names an AT-SPI application node may answer to for this identity:
-    the identity as given, and its reverse-DNS short name (identity.short_name
-    — `org.kde.konsole` and `org.mozilla.firefox` arrive that way on
-    Wayland). The import of identity is lazy for the same reason gi is: it
-    pulls the bus module, and atspi must stay import-pure."""
+def _app_names_for_match(app_name: str | None) -> tuple[str, ...]:
+
     name = (app_name or "").strip().lower()
     if not name:
         return ()
@@ -2964,11 +2780,8 @@ def _app_keys(app_name: str | None) -> tuple[str, ...]:
     return tuple(dict.fromkeys([name, short]))
 
 
-def _app_matches(wanted: Sequence[str], node_name: str) -> bool:
-    """App name vs bus name: equal, or either containing the other. Loose on
-    purpose — the bus carries "Firefox", "Dolphin" and toolkit-version
-    suffixes, and a wrong app can still only ever be reported or refused by
-    the blocklist. An unnamed identity matches nothing (no guessing)."""
+def _atspi_app_name_matches_wanted(wanted: Sequence[str], node_name: str) -> bool:
+
     have = normalize(node_name)
     if not have:
         return False

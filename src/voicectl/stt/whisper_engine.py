@@ -10,7 +10,7 @@ import os
 
 import numpy as np
 
-from .engines import Engine, Source, _check_rate, resolve_offload
+from .engines import Engine, Source, _reject_unsupported_sample_rate, resolve_offload
 
 os.environ.setdefault("HF_HOME", str(resolve_offload() / "cache/hf"))
 
@@ -38,10 +38,10 @@ class Whisper(Engine):
     def transcribe(self, source: Source) -> str:
         if isinstance(source, tuple):
             sr, samples = source
-            _check_rate(sr, "raw pcm")
+            _reject_unsupported_sample_rate(sr, "raw pcm")
             audio = np.asarray(samples, dtype=np.float32)
         else:
-            self._check_wav(source)
+            self._require_16k_wav(source)
             audio = str(source)
         segs, _ = self._m.transcribe(audio, vad_filter=True)
         return " ".join(s.text for s in segs).strip()

@@ -32,12 +32,12 @@ MAX_NUMBER = 999
 # spoken numbers
 
 
-def number_words(n: int) -> str:
+def number_to_words(n: int) -> str:
     """Canonical words for 1..999: "one hundred two" — no commas, no "and",
     a single space between words. The words_to_number table is the exact
     inverse of this, so the two cannot drift apart."""
     if not 1 <= n <= 999:
-        raise ValueError(f"number_words: {n} outside 1..999")
+        raise ValueError(f"number_to_words: {n} outside 1..999")
     ones = ("one two three four five six seven eight nine ten eleven twelve "
             "thirteen fourteen fifteen sixteen seventeen eighteen nineteen").split()
     tens = ("twenty thirty forty fifty sixty seventy eighty ninety").split()
@@ -47,15 +47,15 @@ def number_words(n: int) -> str:
         t, r = divmod(n, 10)
         return tens[t - 2] + ("" if r == 0 else " " + ones[r - 1])
     h, r = divmod(n, 100)
-    return ones[h - 1] + " hundred" + ("" if r == 0 else " " + number_words(r))
+    return ones[h - 1] + " hundred" + ("" if r == 0 else " " + number_to_words(r))
 
 
-#: "twenty one" -> 21 for every 1..999; built from number_words so the table
+#: "twenty one" -> 21 for every 1..999; built from number_to_words so the table
 #: and the canonical spelling are one source.
 def _number_table() -> dict[str, int]:
     table = {}
     for n in range(1, MAX_NUMBER + 1):
-        table.setdefault(number_words(n), n)
+        table.setdefault(number_to_words(n), n)
     return table
 
 
@@ -110,23 +110,18 @@ class Tag:
     bottom: int | None = None
 
 
-def _contains(a: tuple, b: tuple) -> bool:
+def _rect_contains_rect(a: tuple, b: tuple) -> bool:
     ax, ay, aw, ah = a
     bx, by, bw, bh = b
     return (ax <= bx and ay <= by
             and ax + aw >= bx + bw and ay + ah >= by + bh)
 
 
-def _free_slot(placed: list[tuple[int, int]], x: int, y: int,
+def _first_free_chip_position(placed: list[tuple[int, int]], x: int, y: int,
                bottom: int | None) -> tuple[int, int] | None:
-    """The greedy chip slot: the chip sits at the
-    top-left INSIDE the element's rect — the number belongs on the thing —
-    and steps down one chip height at a time until it clears every already
-    placed chip. With a `bottom` (the visible box floor) a slot must fit
-    inside it: no room returns None, and the caller drops the row instead
-    of painting a number the speaker cannot see (the kwin_wayland capture:
-    phantom rows pushed the descent — and with it the real tab chips —
-    past the bottom of the screen)."""
+    # A `bottom` (visible box floor) bounds the descent: no room returns None
+    # and the caller drops the row, because a phantom row would push the real
+    # chips past the bottom of the screen.
     cx, cy = x, y
     while any(abs(cx - px) < CHIP_W and abs(cy - py) < CHIP_H
               for px, py in placed):
@@ -149,9 +144,9 @@ def build_tags(rows: list[dict], *, mode: str = "numbers", cap: int = 40,
     drop a row whose rect is contained in an earlier kept row's rect — the
     actionable ancestor keeps the number, so a button inside its own frame
     does not split one visual element across two numbers; drop a row whose
-    chip finds no slot inside the box (_free_slot). Then number what
+    chip finds no slot inside the box (_first_free_chip_position). Then number what
     is left 1..N (walk order), cut at `cap`, and anchor each chip per
-    _free_slot."""
+    _first_free_chip_position."""
     kept: list[tuple[int, int, int, int]] = []
     placed: list[tuple[int, int]] = []
     tags: list[Tag] = []
@@ -180,9 +175,9 @@ def build_tags(rows: list[dict], *, mode: str = "numbers", cap: int = 40,
             if nw < 8 or nh < 8:
                 continue
             x, y, w, h = nx, ny, nw, nh
-        if any(_contains(k, (x, y, w, h)) for k in kept):
+        if any(_rect_contains_rect(k, (x, y, w, h)) for k in kept):
             continue
-        slot = _free_slot(placed, x, y, floor)
+        slot = _first_free_chip_position(placed, x, y, floor)
         if slot is None:
             continue
         kept.append((x, y, w, h))
@@ -201,7 +196,7 @@ def build_tags(rows: list[dict], *, mode: str = "numbers", cap: int = 40,
 
 def chip_positions(tags: list[Tag]) -> list[tuple[int, int] | None]:
     """Final chip (x, y) per tag, walk order, with the greedy de-overlap
-    of _free_slot: top-left inside the rect, stepping down while the slot
+    of _first_free_chip_position: top-left inside the rect, stepping down while the slot
     stays above the tag's box floor (a tag built without a box descends
     unbounded). A tag whose floor leaves no room gets None — build_tags
     drops those rows before numbering, so None only appears when loose
@@ -209,7 +204,7 @@ def chip_positions(tags: list[Tag]) -> list[tuple[int, int] | None]:
     placed: list[tuple[int, int]] = []
     out: list[tuple[int, int] | None] = []
     for t in tags:
-        slot = _free_slot(placed, t.x, t.y, t.bottom)
+        slot = _first_free_chip_position(placed, t.x, t.y, t.bottom)
         if slot is not None:
             placed.append(slot)
         out.append(slot)

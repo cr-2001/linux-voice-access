@@ -55,7 +55,8 @@ Proven:
      open, the lock aborts it, a reflex press while still locked is refused,
      unlock, press opens a NEW session, press closes it — no silent stop;
  13. one raising abort step no longer re-wedges the daemon: every remaining
-     step of _locked_abort still runs, and the press after it works;
+     step of _abort_session_after_screen_lock still runs, and the press
+     after it works;
  14. auto-resume: a confirmed locked→unlocked
      transition makes the DAEMON re-open the voice-detection session — after a
      mid-hold abort (through the real Ptt callbacks: the re-armed session is
@@ -184,7 +185,7 @@ class ScriptGate:
         self.text_out = text
         self.calls = 0
 
-    def text(self, slice: list[float], speech_s: float | None = None) -> str:
+    def routing_text(self, slice: list[float], speech_s: float | None = None) -> str:
         self.calls += 1
         return self.text_out
 
@@ -680,7 +681,7 @@ def test_next_press_after_the_abort_reaches_the_daemon():
         pt = Ptt(key="pause",
                  on_press=h["sess"].press, on_release=h["sess"].release)
         pt_box["pt"] = pt
-        key_press, key_release = pt._handlers(KEY)
+        key_press, key_release = pt._press_release_callbacks(KEY)
         check("the gate starts disarmed", pt._down is False and pt._active is False)
         key_press(KEY)  # the owner presses to arm
         check("the press reaches the daemon and opens a session",
@@ -1022,7 +1023,7 @@ def test_refused_press_rolls_the_key_gate_back():
     stops: list[int] = []
     pt = Ptt(key="pause", on_press=cb,
              on_release=lambda: stops.append(1))
-    kp, kr = pt._handlers(KEY)
+    kp, kr = pt._press_release_callbacks(KEY)
     kp(KEY)
     check("voice-detection: a refused press leaves no session flag behind",
           cb.calls == 1 and pt._active is False)
@@ -1044,7 +1045,7 @@ def test_refused_press_rolls_the_key_gate_back():
     cb3 = Verdicts(None, None)
     stops3: list[int] = []
     pt3 = Ptt(key="pause", on_press=cb3, on_release=lambda: stops3.append(1))
-    kp3, kr3 = pt3._handlers(KEY)
+    kp3, kr3 = pt3._press_release_callbacks(KEY)
     kp3(KEY)
     kp3(KEY)  # auto-repeat while the key is still physically down
     check("a callback returning None still means success (old callers)",
@@ -1090,7 +1091,7 @@ def test_voice_detection_field_cycle_through_real_key_callbacks():
         pt = Ptt(key="pause", on_press=h["sess"].press,
                  on_release=h["sess"].release)
         pt_box["pt"] = pt
-        kp, kr = pt._handlers(KEY)
+        kp, kr = pt._press_release_callbacks(KEY)
         kp(KEY)                          # press #1: open
         opened_first = (h["states"][-1:] == ["rec"] and pt._active
                         and h["recs"][0].starts == 1)
@@ -1209,7 +1210,7 @@ def test_auto_resume_field_cycle():
         pt = Ptt(key="pause", on_press=h["sess"].press,
                  on_release=h["sess"].release)
         pt_box["pt"] = pt
-        kp, kr = pt._handlers(KEY)
+        kp, kr = pt._press_release_callbacks(KEY)
         kp(KEY)                       # the owner arms voice detection
         kr(KEY)
         opened = wait_until(lambda: (h["states"][-1:] == ["rec"]
@@ -1283,7 +1284,7 @@ def test_auto_resume_refused_press_rearms():
                                         for e in rearms]
               == [("rearm", "unlock", False)])
         KEY = object()
-        kp, kr = pt._handlers(KEY)
+        kp, kr = pt._press_release_callbacks(KEY)
         kp(KEY)                      # the next real press: the normal stop
         closed = wait_until(lambda: h["states"][-1:] == ["idle"], 5.0)
         kr(KEY)

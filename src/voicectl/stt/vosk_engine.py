@@ -12,8 +12,8 @@ from collections.abc import Iterable
 
 import vosk
 
-from .engines import (SAMPLE_RATE, Engine, Source, _check_rate, pcm_int16,
-                      restricted_grammar, resolve_offload)
+from .engines import (SAMPLE_RATE, Engine, Source, _reject_unsupported_sample_rate, encode_float_to_pcm_int16,
+                      restricted_grammar_json, resolve_offload)
 
 
 class Vosk(Engine):
@@ -49,15 +49,13 @@ class Vosk(Engine):
         segment. The grammar is compiled once per distinct grammar string
         instead; a reloaded command map yields a different string, so a decode
         can still never run on a stale grammar."""
-        return self._decode(source, restricted_grammar(grammar_phrases))
+        return self._decode(source, restricted_grammar_json(grammar_phrases))
 
     def _recognizer(self, sr: int, grammar: str | None):
-        """Recognizer for this decode: the grammar FST is expensive and is the
-        only state that has to be rebuilt, so one recognizer is kept per
-        distinct (sample rate, grammar) pair and Reset() between decodes. The
-        dictation decode (grammar None) and every restricted decode get their
-        own objects — a grammar can never reach the dictation path, because
-        that path only ever asks for the None key."""
+        # The grammar FST is expensive: one recognizer is cached per distinct
+        # (sample rate, grammar) pair and Reset() between decodes. The
+        # dictation decode (grammar None) and restricted decodes never share
+        # an object, so a grammar cannot reach the dictation path.
         key = (sr, grammar)
         rec = self._recs.get(key)
         if rec is None:
@@ -68,17 +66,14 @@ class Vosk(Engine):
         return rec
 
     def _decode(self, source: Source, grammar: str | None) -> str:
-        """One decode through the cached recognizer for (rate, grammar):
-        grammar None = vosk's default language model, else the grammar json
-        from restricted_grammar. The two paths differ in that one argument and
-        nowhere else, so a grammar can never leak into the dictation decode."""
+
         if isinstance(source, tuple):
             sr, samples = source
-            _check_rate(sr, "raw pcm")
+            _reject_unsupported_sample_rate(sr, "raw pcm")
             rec = self._recognizer(sr, grammar)
-            rec.AcceptWaveform(pcm_int16(samples))
+            rec.AcceptWaveform(encode_float_to_pcm_int16(samples))
         else:
-            self._check_wav(source)
+            self._require_16k_wav(source)
             rec = self._recognizer(SAMPLE_RATE, grammar)
             with wave.open(str(source), "rb") as w:
                 while chunk := w.readframes(4000):

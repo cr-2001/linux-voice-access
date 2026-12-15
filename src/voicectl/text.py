@@ -24,7 +24,7 @@ paste again; inventing an empty PRIMARY would be a selection that never
 existed.
 
 Headless honesty: `import voicectl.text` works without DISPLAY (pynput is
-imported lazily inside the key-synthesis step), available() says exactly what
+imported lazily inside the key-synthesis step), clipboard_backend_available() says exactly what
 is missing, and paste_text() raises instead of pretending to paste.
 
 The clipboard WRITE is session-specific — xclip owns selections on X11,
@@ -109,11 +109,11 @@ def chord_for_app(app_class: str | None,
                   paste_keys_by_class: dict[str, str] = PASTE_KEYS_BY_CLASS) -> str:
     """The chord for the focused app: per-identity override if the focused
     app's identity (KWin's pushed id — WM_CLASS class on X11, app_id on
-    Wayland) is in the table, else the global default. identity.match tries
+    Wayland) is in the table, else the global default. identity.table_entry_for_identity tries
     the exact lower-cased id then the reverse-DNS short name, so the
     built-in `konsole` seed keeps matching on both stacks; an unknown app
     gets the default, never a guess."""
-    hit = identity.match(paste_keys_by_class, app_class)
+    hit = identity.table_entry_for_identity(paste_keys_by_class, app_class)
     if hit:
         return hit[0]
     return paste_keys
@@ -135,7 +135,7 @@ def focused_window_class() -> str | None:
     below belongs on stderr: the paste route then uses the global default
     chord for every app."""
     global _focused_warned
-    ident = identity.get()
+    ident = identity.active_app_id()
     if ident is None and not _focused_warned:
         _focused_warned = True
         print("voicectl.text: no window identity from KWin (no push received — "
@@ -200,7 +200,7 @@ def set_clipboard(tool: str) -> None:
     _CLIPBOARD = tool
 
 
-def available(clipboard: str = "xclip") -> tuple[bool, str]:
+def clipboard_backend_available(clipboard: str = "xclip") -> tuple[bool, str]:
     """(ok, why_not) for the paste path on one clipboard backend.
 
     xclip: the xclip binary and an X display. DISPLAY is read from our own
@@ -225,7 +225,7 @@ def available(clipboard: str = "xclip") -> tuple[bool, str]:
     return True, ""
 
 
-def _xclip() -> str:
+def _xclip_binary() -> str:
     binary = shutil.which("xclip")
     if binary is None:
         raise RuntimeError("xclip not found — install it (dnf install xclip); the "
@@ -234,16 +234,12 @@ def _xclip() -> str:
 
 
 def _read_selection(selection: str) -> bytes | None:
-    """Current bytes of a selection, None when it holds nothing we can read.
-    Dispatches on the chosen clipboard backend (set_clipboard); both backends
-    honour the same contract, including None for an empty or unreadable
-    selection.
-    `xclip -o` exits non-zero for an unowned selection (the common empty case)
-    and can hang forever if the owning app died mid-handoff, so the read is
-    bounded: a timeout is treated as "nothing to restore", never as a crash."""
+    # `xclip -o` exits non-zero for an unowned selection and can hang forever
+    # if the owning app died mid-handoff: a timeout is treated as "nothing to
+    # restore", never as a crash. Both backends honour the same contract.
     if _CLIPBOARD == "wl-copy":
         return _wl_read(selection)
-    proc = subprocess.Popen([_xclip(), "-o", "-selection", selection],
+    proc = subprocess.Popen([_xclip_binary(), "-o", "-selection", selection],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
         out, _ = proc.communicate(timeout=_CLIPBOARD_TIMEOUT_S)
@@ -260,15 +256,13 @@ def _read_selection(selection: str) -> bytes | None:
 
 
 def _write_selection(selection: str, payload: bytes) -> None:
-    """Take ownership of a selection with the chosen clipboard backend
-    (set_clipboard); raises RuntimeError naming the tool on failure.
-    `-r` forks an xclip child that outlives the parent (and this call): the
-    paste target asks for the selection text only after Ctrl+V reaches it,
-    so a non-retaining write could find no owner by then."""
+    # `-r` forks an xclip child that outlives this call: the paste target asks
+    # for the selection text only after Ctrl+V reaches it, so a non-retaining
+    # write could find no owner by then. Raises RuntimeError naming the tool.
     if _CLIPBOARD == "wl-copy":
         _wl_write(selection, payload)
         return
-    proc = subprocess.Popen([_xclip(), "-i", "-selection", selection, "-r"],
+    proc = subprocess.Popen([_xclip_binary(), "-i", "-selection", selection, "-r"],
                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL)
     try:
@@ -284,7 +278,7 @@ def _write_selection(selection: str, payload: bytes) -> None:
         raise RuntimeError(f"xclip -i -selection {selection} exited {proc.returncode}")
 
 
-def _wl(name: str) -> str:
+def _wl_binary(name: str) -> str:
     binary = shutil.which(name)
     if binary is None:
         raise RuntimeError(f"{name} not found — install wl-clipboard "
@@ -294,26 +288,18 @@ def _wl(name: str) -> str:
 
 
 def _wl_argv(tool: str, selection: str) -> list[str]:
-    """wl-paste/wl-copy argv: `-n` / `-t text/plain` as pinned, plus
-    `-p` for PRIMARY — wl-clipboard exposes the compositor's primary selection
-    through the same tools, so paste_text's primary save/restore invariant
-    survives on Wayland too. CLIPBOARD keeps the pinned argv exactly.
-    Note: wl-copy with no selection flag sets BOTH clipboard and primary, so
-    the dictated text lands in primary mid-paste too — harmless, because
-    paste_text saves primary FIRST and restores it after the chord (and
-    middle-click then offers the same text an X user would expect)."""
-    argv = ([_wl("wl-paste"), "-n"] if tool == "wl-paste"
-            else [_wl("wl-copy"), "-t", "text/plain"])
+    # wl-copy with no selection flag sets BOTH clipboard and primary, so the
+    # dictated text lands in primary mid-paste too — harmless because
+    # paste_text saves primary first and restores it after the chord.
+    argv = ([_wl_binary("wl-paste"), "-n"] if tool == "wl-paste"
+            else [_wl_binary("wl-copy"), "-t", "text/plain"])
     if selection == "primary":
         argv.append("-p")
     return argv
 
 
 def _wl_read(selection: str) -> bytes | None:
-    """wl-paste -n [-p]: a non-zero exit means the selection holds nothing
-    (wl-paste's own "clipboard holds no data" error), same semantics as the
-    xclip read; its stderr is diagnostic noise for an empty selection, so it
-    is DEVNULLed, never logged."""
+
     proc = subprocess.Popen(_wl_argv("wl-paste", selection),
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
@@ -333,10 +319,7 @@ def _wl_read(selection: str) -> bytes | None:
 
 
 def _wl_write(selection: str, payload: bytes) -> None:
-    """wl-copy -t text/plain [-p]: no `-r` equivalent needed — wl-copy
-    backgrounds a retaining child itself by default, so the parent exits as
-    soon as the offer is set up. A non-zero exit means ownership failed and
-    the paste would paste nothing: raise, never continue silently."""
+
     proc = subprocess.Popen(_wl_argv("wl-copy", selection),
                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL)
@@ -355,14 +338,7 @@ def _wl_write(selection: str, payload: bytes) -> None:
 
 def _send_chord(mods: tuple[str, ...], key: str, controller=None,
                 keymod=None) -> None:
-    """Synthesize one chord: press modifiers (canonical order), tap the key,
-    release modifiers in reverse. pynput's XTEST backend injects real key
-    events for the focused window. Passive-safe like the PTT listener — no
-    grab, no key is swallowed for anyone else.
 
-    `controller`/`keymod` are the headless test seam: with them injected, no
-    pynput import happens (tests assert the exact press/tap/release event
-    sequence against a recorder)."""
     if controller is None:
         try:
             from pynput import keyboard  # lazy: keeps module import headless-clean
@@ -419,9 +395,9 @@ def paste_text(text: str, restore_ms: int = RESTORE_MS,
     if clipboard == "disabled":
         raise RuntimeError(f"cannot paste: {_CLIPBOARD_DISABLED}")
     set_clipboard(clipboard)
-    # xclip's readiness is judged by available(); any other tool must be
+    # xclip's readiness is judged by clipboard_backend_available(); any other tool must be
     # judged by its own checks, never by xclip's.
-    ok, why = available() if clipboard == "xclip" else available(clipboard)
+    ok, why = clipboard_backend_available() if clipboard == "xclip" else clipboard_backend_available(clipboard)
     if not ok:
         raise RuntimeError(f"cannot paste: {why}")
     spec = chord_for_app(focused_window_class(), paste_keys,
@@ -433,7 +409,7 @@ def paste_text(text: str, restore_ms: int = RESTORE_MS,
     if keyboard is None:
         _send_chord(mods, key)
     else:
-        keyboard.send_chord(spec)
+        keyboard.send_paste_chord(spec)
     if restore_ms > 0:
         time.sleep(restore_ms / 1000.0)
     if saved_clipboard is not None:
@@ -483,7 +459,7 @@ def overview_active(finder=shutil.which, runner=subprocess.run) -> bool:
     in probe_status() for the debug events."""
     global _probe_warned, _probe_status
 
-    def degraded(why: str) -> bool:
+    def record_probe_failure(why: str) -> bool:
         global _probe_warned, _probe_status
         _probe_status = f"probe failed: {why}"
         if not _probe_warned:
@@ -495,15 +471,15 @@ def overview_active(finder=shutil.which, runner=subprocess.run) -> bool:
 
     tool = next((t for t in _OVERVIEW_TOOLS if finder(t)), None)
     if tool is None:
-        return degraded("no qdbus binary found")
+        return record_probe_failure("no qdbus binary found")
     try:
         proc = runner([tool, *_OVERVIEW_CALL], capture_output=True, text=True,
                       timeout=1.0)
     except Exception as e:
-        return degraded(f"qdbus call failed: {e.__class__.__name__}")
+        return record_probe_failure(f"qdbus call failed: {e.__class__.__name__}")
     if proc.returncode != 0:
         err = " ".join((proc.stderr or "").split())[:160]
-        return degraded(f"{tool} {_OVERVIEW_CALL[1]} {_OVERVIEW_CALL[2]} "
+        return record_probe_failure(f"{tool} {_OVERVIEW_CALL[1]} {_OVERVIEW_CALL[2]} "
                         f"exited {proc.returncode}" + (f": {err}" if err else ""))
     active = " ".join(proc.stdout.split())[:160]
     on = "overview" in proc.stdout.lower()

@@ -63,7 +63,7 @@ class FakeRec:
     def start(self) -> None:
         self.starts += 1
 
-    def frame(self) -> bytes | None:
+    def next_frame(self) -> bytes | None:
         if self.on_frame is not None:
             self.on_frame()
         if self._q:
@@ -88,8 +88,8 @@ class FakeVad:
     fed frame is kept byte-exact in frames_in."""
 
     def __init__(self, end_n: int) -> None:
-        from voicectl.stt.engines import pcm_float  # numpy; lazy on purpose
-        self._pcm_float = pcm_float
+        from voicectl.stt.engines import decode_pcm_int16_to_float  # numpy; lazy on purpose
+        self._pcm_float = decode_pcm_int16_to_float
         self.end_n = end_n
         self._open = False
         self._cur = bytearray()

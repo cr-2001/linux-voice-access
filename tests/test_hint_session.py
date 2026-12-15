@@ -315,7 +315,7 @@ def test_rect_translation_gecko_origin():
     origin (owner run-log + probe capture 2026-12-09: chips stacked in the
     screen's top-left). show_* translate the walked rects by the KWin
     client-area origin minus the walked frame's own AT-SPI box origin
-    (identity.geom() - frame box); with no geometry pushed or no frame box
+    (identity.active_window_geometry() - frame box); with no geometry pushed or no frame box
     the rects travel raw, exactly as before."""
     reset()
     identity.clear()
@@ -346,7 +346,7 @@ def test_rect_translation_gecko_origin():
           in err.getvalue())
     run("hide_numbers", hub)
     # KWin says the window's client area starts at (350,250): delta (305,205)
-    identity.geom_process("350,250,620,420")
+    identity.push_window_geometry("350,250,620,420")
     tr = {}
     err = io.StringIO()
     with redirect_stderr(err):
@@ -368,7 +368,7 @@ def test_rect_translation_gecko_origin():
     # their sub-pixels, which the QML delegate accepts; int parsing once
     # dropped these pushes and every class
     # of window lost its position.
-    identity.geom_process("350.75,250.25,620,420")
+    identity.push_window_geometry("350.75,250.25,620,420")
     tr = {}
     run("show_numbers", hub, trace=tr)
     chips = popener.procs[0].requests[-1]["chips"]
@@ -404,7 +404,7 @@ def test_rect_translation_gecko_origin():
           ans.get("ok") is True and rec.shown == chips)
     run("hide_numbers", hub)
     # a frame whose own box is unreadable: nothing anchors the shift, raw
-    identity.geom_process("350,250,620,420")
+    identity.push_window_geometry("350,250,620,420")
     hub2, _ = hub_for(app(Node("Only window", "frame", states=("active",),
                                children=[button("save", (100, 140, 80, 24))])))
     helper2, popener2 = make_overlay()
@@ -426,7 +426,7 @@ def test_visible_box_culls_foreign_windows():
     clamps build_tags. Without a readable box nothing may be dropped."""
     reset()
     identity.clear()
-    identity.title_process("Main")
+    identity.push_window_title("Main")
     far = button("far", (950, 150, 80, 24))
     here = button("here", (50, 60, 80, 24))
     # two windows share the caption: the title axis walks BOTH    # ambiguity), and the picked frame — the first the caption names — is
@@ -504,7 +504,7 @@ class _HostProc:
     def receive(self, line: str) -> None:
         req = json.loads(line)
         HOST_POPEN.requests.append(req)
-        answer = self.server.handle(req)
+        answer = self.server.handle_request(req)
         answer["id"] = req.get("id")
         self.out.put(json.dumps(answer) + "\n")
 
@@ -791,7 +791,7 @@ def test_numbered_clicks_share_the_tier_decision():
                 run("show_numbers", hub)
                 num = next(k for k, n in ex.hint_session().nodes.items()
                            if n.name == name)
-                exc, tr = outcome(hub, hints.number_words(num))
+                exc, tr = outcome(hub, hints.number_to_words(num))
             else:
                 exc, tr = outcome(hub, name)
             expect_verdict(path, hub, be, exc, tr, name, tier, word)
@@ -823,14 +823,14 @@ def test_numbered_clicks_share_the_tier_decision():
         run("show_numbers", hub)
         num = next(k for k, n in ex.hint_session().nodes.items()
                    if n.name == "close account")
-        exc, tr = outcome(hub, hints.number_words(num))
+        exc, tr = outcome(hub, hints.number_to_words(num))
         check("confirm = off: the numbered armable fires directly",
               exc is None and be.fired == [("close account", 0)]
               and tr.get("verdict") == "FIRED")
         run("show_numbers", hub)
         num = next(k for k, n in ex.hint_session().nodes.items()
                    if n.name == "format drive")
-        exc, tr = outcome(hub, hints.number_words(num))
+        exc, tr = outcome(hub, hints.number_to_words(num))
         check("confirm = off never buys back the catalog on the numbered "
               "path", isinstance(exc, atspi.DestructiveActionError))
     finally:
@@ -1107,7 +1107,7 @@ def test_dialogue_blocklist_candidate_arms():
     run("click", hub, arg="close")
     num = next(k for k, n in ex.hint_session().nodes.items()
                if n.name == "close account")
-    exc, tr = outcome(hub, hints.number_words(num))
+    exc, tr = outcome(hub, hints.number_to_words(num))
     check("the armable candidate arms with its own node",
           isinstance(exc, atspi.ConfirmRequired) and exc.word == "close"
           and exc.node.name == "close account" and exc.node.node is dangerous
@@ -1171,7 +1171,7 @@ class StubConfirm:
     def __init__(self) -> None:
         self.armed: list[dict] = []
 
-    def handle(self, text):
+    def handle_utterance(self, text):
         return None
 
     def arm(self, **kwargs):

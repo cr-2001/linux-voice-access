@@ -141,11 +141,11 @@ def test_paste_text_wiring():
     sent: list[tuple] = []
     writes: list[tuple[str, bytes]] = []
     saved = {}
-    for name in ("available", "_read_selection", "_write_selection",
+    for name in ("clipboard_backend_available", "_read_selection", "_write_selection",
                  "_send_chord", "focused_window_class", "time"):
         saved[name] = getattr(text, name)
     try:
-        text.available = lambda: (True, "")
+        text.clipboard_backend_available = lambda: (True, "")
         text._read_selection = lambda sel: b"OLD-" + sel.encode()
         text._write_selection = lambda sel, payload: writes.append((sel, payload))
         text._send_chord = lambda mods, key: sent.append((mods, key))
@@ -305,29 +305,29 @@ def test_clipboard_tool():
 
 # --- 8. available() per backend -------------------------------------------------
 
-def test_available_backends():
+def test_clipboard_backend_availability():
     saved = {"shutil": text.shutil}
     saved_display = os.environ.pop("DISPLAY", None)
     try:
         text.shutil = types.SimpleNamespace(
             which=lambda n: {"wl-copy": "/usr/bin/wl-copy"}.get(n))
         check("wl-copy branch needs the binary but no DISPLAY",
-              text.available("wl-copy") == (True, ""))
+              text.clipboard_backend_available("wl-copy") == (True, ""))
         text.shutil = types.SimpleNamespace(which=lambda n: None)
-        ok, why = text.available("wl-copy")
+        ok, why = text.clipboard_backend_available("wl-copy")
         check("missing wl-copy names the package",
               not ok and "wl-clipboard" in why)
-        ok, why = text.available("disabled")
+        ok, why = text.clipboard_backend_available("disabled")
         check("disabled is its own honest answer",
               not ok and "2.2.0" in why
               and "dictation paste route disabled" in why)
         text.shutil = types.SimpleNamespace(which=lambda n: "/usr/bin/xclip")
-        ok, why = text.available()
+        ok, why = text.clipboard_backend_available()
         check("xclip branch unchanged: DISPLAY still required",
               not ok and "DISPLAY" in why)
         os.environ["DISPLAY"] = ":0"
         check("xclip branch complete when DISPLAY is set",
-              text.available() == (True, ""))
+              text.clipboard_backend_available() == (True, ""))
     finally:
         for name, obj in saved.items():
             setattr(text, name, obj)
@@ -393,7 +393,7 @@ def test_wl_clipboard():
 
 def test_backends_via_paste_text():
     saved = {name: getattr(text, name) for name in
-             ("subprocess", "shutil", "available", "focused_window_class",
+             ("subprocess", "shutil", "clipboard_backend_available", "focused_window_class",
               "_send_chord", "time")}
     try:
         text.shutil = types.SimpleNamespace(which=lambda n: n)
@@ -406,7 +406,7 @@ def test_backends_via_paste_text():
             avail_calls.append((a, kw))
             return True, ""
 
-        text.available = fake_available
+        text.clipboard_backend_available = fake_available
         fake = FakeWlPopen(returncodes=[1, 1, 0, 1, 1, 0, 1, 1, 0])
         install_popen(fake)
 
@@ -440,11 +440,11 @@ def test_backends_via_paste_text():
               and len(fake.calls) == n_before)
 
         chords: list[str] = []
-        kb = types.SimpleNamespace(send_chord=chords.append)
+        kb = types.SimpleNamespace(send_paste_chord=chords.append)
         text._send_chord = lambda *a, **kw: (_ for _ in ()).throw(
             AssertionError("_send_chord must not run when a keyboard exists"))
         text.paste_text("hi", restore_ms=0, keyboard=kb)
-        check("keyboard present: the app chord goes to send_chord, the "
+        check("keyboard present: the app chord goes to send_paste_chord, the "
               "pynput path never runs",
               chords == ["ctrl+v"] and fake.calls[6:9] == fake.calls[:3])
     finally:
@@ -479,7 +479,7 @@ def test_type_text_keyboard():
 
 for test in (test_parse_chord, test_chord_for_app, test_send_chord,
              test_focused_headless, test_paste_text_wiring, test_exec_paste_keys,
-             test_clipboard_tool, test_available_backends, test_wl_clipboard,
+             test_clipboard_tool, test_clipboard_backend_availability, test_wl_clipboard,
              test_backends_via_paste_text, test_type_text_keyboard):
     print(f"--- {test.__name__}")
     test()

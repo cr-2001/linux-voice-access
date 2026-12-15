@@ -53,7 +53,7 @@ from voicectl.daemon import (DEFAULT_RESCUE_MIN_SNR_DB, RESCUE_MIN_SNR_RANGE,
 from voicectl.debuglog import EVENTS
 from voicectl.grammar import load_map, normalize
 from voicectl.rescue import EnergyRescuer, FRAME_SAMPLES
-from voicectl.stt.engines import SAMPLE_RATE, pcm_float
+from voicectl.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float
 from voicectl.vad import SegmentBounds
 
 from _support import FakeRec, check, summary, wait_until  # noqa: E402
@@ -275,7 +275,7 @@ class ScriptVad:
         if b is None:
             return []
         self.bounds_out = [b]
-        return [pcm_float(frame)]
+        return [decode_pcm_int16_to_float(frame)]
 
     def flush(self) -> list[float]:
         self.bounds_out = []
@@ -305,7 +305,7 @@ class ScriptGate:
         self.audio_n: list[int] = []
         self.raise_exc: Exception | None = None
 
-    def text(self, slice: list[float],
+    def routing_text(self, slice: list[float],
              speech_s: float | None = None) -> str:
         self.audio_n.append(len(slice))
         if self.raise_exc is not None:
@@ -695,25 +695,25 @@ def test_word_match_rules():
     the engine object is never touched here."""
     gate = CommandGate(object(), PHRASES)
     check("word 'down' from 0.5 s speech matches",
-          gate.match("down", 0.5) == "down")
+          gate.matched_map_phrase("down", 0.5) == "down")
     check("word 'down' from 3 s speech does NOT match",
-          gate.match("down", 3.0) is None)
+          gate.matched_map_phrase("down", 3.0) is None)
     check("word match needs no duration evidence to fire",
-          gate.match("down") == "down")
+          gate.matched_map_phrase("down") == "down")
     check("'[unk] down' is a sentence, not a word",
-          gate.match("[unk] down", 0.5) is None)
+          gate.matched_map_phrase("[unk] down", 0.5) is None)
     check("'down [unk]' is a sentence, not a word",
-          gate.match("down [unk]", 0.5) is None)
+          gate.matched_map_phrase("down [unk]", 0.5) is None)
     check("'down down' matches neither word once nor twice",
-          gate.match("down down", 0.5) is None)
+          gate.matched_map_phrase("down down", 0.5) is None)
     check("word at exactly the cap still fires",
-          gate.match("up", 1.3) == "up")
+          gate.matched_map_phrase("up", 1.3) == "up")
     check("word over the cap is rejected",
-          gate.match("up", 1.31) is None)
+          gate.matched_map_phrase("up", 1.31) is None)
     check("multi-word 'page down' ignores the word cap",
-          gate.match("page down", 3.0) == "page down")
+          gate.matched_map_phrase("page down", 3.0) == "page down")
     check("multi-word fuzzy semantics unchanged ('page dwn')",
-          gate.match("page dwn", 3.0) == "page down")
+          gate.matched_map_phrase("page dwn", 3.0) == "page down")
 
 
 def test_word_match_rules_navigation_map():
@@ -729,48 +729,48 @@ def test_word_match_rules_navigation_map():
     t_rescue_offer_waits_for_utterance_release above."""
     shipped = load_map(REPO / "grammar" / "commands.toml")
     gate = CommandGate(object(), shipped.phrases())
-    check("'back' alone from 0.5 s fires", gate.match("back", 0.5) == "back")
+    check("'back' alone from 0.5 s fires", gate.matched_map_phrase("back", 0.5) == "back")
     check("'go back to the beginning' (3.0 s) does not fire",
-          gate.match("go back to the beginning", 3.0) is None)
+          gate.matched_map_phrase("go back to the beginning", 3.0) is None)
     check("'talk me back to it' (4.0 s) does not fire",
-          gate.match("talk me back to it", 4.0) is None)
+          gate.matched_map_phrase("talk me back to it", 4.0) is None)
     # Without the word_key guard in commandgate.match(), '[unk] back [unk]'
     # fuzzy-steals the 2-word alias 'go back' (ratio 0.727 >= 0.7, and the
     # fuzzy lane has no word cap) — the single-word attractor hijack class
     # AC#3 names. Pinned None.
     check("'[unk] back [unk]' is a sentence, not a word or an alias",
-          gate.match("[unk] back [unk]", 0.5) is None)
+          gate.matched_map_phrase("[unk] back [unk]", 0.5) is None)
     check("'[unk] forward [unk]' same guard ('forward' vs 'go forward' 0.824)",
-          gate.match("[unk] forward [unk]", 0.5) is None)
+          gate.matched_map_phrase("[unk] forward [unk]", 0.5) is None)
     check("'[unk] go back [unk]' still fires — genuine 2-word decode keeps "
-          "the alias's fuzzy lane", gate.match("[unk] go back [unk]", 0.9)
+          "the alias's fuzzy lane", gate.matched_map_phrase("[unk] go back [unk]", 0.9)
           == "go back")
     check("'home' alone fires with no duration evidence",
-          gate.match("home") == "home")
+          gate.matched_map_phrase("home") == "home")
     check("'home stretch' (2.0 s) does not fire",
-          gate.match("home stretch", 2.0) is None)
+          gate.matched_map_phrase("home stretch", 2.0) is None)
     check("'take me home' (2.0 s) does not fire",
-          gate.match("take me home", 2.0) is None)
+          gate.matched_map_phrase("take me home", 2.0) is None)
     check("'end' alone fires; 'the end of the meeting' (3.0 s) does not",
-          gate.match("end", 0.5) == "end"
-          and gate.match("the end of the meeting", 3.0) is None)
+          gate.matched_map_phrase("end", 0.5) == "end"
+          and gate.matched_map_phrase("the end of the meeting", 3.0) is None)
     check("HS-76.13 guard sentence ('...cancel the...') does not fire",
-          gate.match("in case of emergency cancel the", 4.0) is None)
+          gate.matched_map_phrase("in case of emergency cancel the", 4.0) is None)
     check("2-word alias own decode hits exact ('go back', 1.5 s)",
-          gate.match("go back", 1.5) == "go back")
+          gate.matched_map_phrase("go back", 1.5) == "go back")
     # 'reload'/'refresh' are single-word attractors too: the same guard that
     # keeps 'home' out of 'take me home' keeps them out of page-talk.
     check("'reload' alone from 0.5 s fires",
-          gate.match("reload", 0.5) == "reload")
+          gate.matched_map_phrase("reload", 0.5) == "reload")
     check("'reload the page' (2.0 s) does not fire",
-          gate.match("reload the page", 2.0) is None)
+          gate.matched_map_phrase("reload the page", 2.0) is None)
     # MEASURED, pinned as measured: report, do not tune.
     # [unk] is stripped from the fuzzy key, so one unknown sound before a
     # fully-heard phrase leaves the key phrase-shaped ('go back', ratio
     # 1.0) and the alias fires; the word_key guard does not apply because
     # the key is not a single word.
     check("MEASURED: 'unk go back' (0.9 s) fires 'go back'",
-          gate.match("unk go back", 0.9) == "go back")
+          gate.matched_map_phrase("unk go back", 0.9) == "go back")
 
 
 def speech_mode_frames() -> list[bytes]:
@@ -868,8 +868,8 @@ def test_real_vosk_rescues_four_up_words(eng):
     hits = 0
     for name in names:
         cands = rescuer_candidate_for(FIXDIR / name)
-        texts = [gate.text(c.samples) for c in cands]
-        matches = [gate.match(t) for t in texts]
+        texts = [gate.routing_text(c.samples) for c in cands]
+        matches = [gate.matched_map_phrase(t) for t in texts]
         hit = "up" in matches
         hits += hit
         check(f"{name}: candidate decoded to a matched 'up' "
@@ -886,8 +886,8 @@ def test_real_vosk_noise_floor_never_matches(eng):
     cmap = load_map(REPO / "grammar" / "commands.toml")
     gate = CommandGate(eng, cmap.phrases())
     cands = rescuer_candidate_for(FIXDIR / "silence-01.wav")
-    texts = [gate.text(c.samples) for c in cands]
-    fired = [gate.match(t) for t in texts]
+    texts = [gate.routing_text(c.samples) for c in cands]
+    fired = [gate.matched_map_phrase(t) for t in texts]
     check(f"noise floor: no match ({texts!r})", not any(fired))
 
 
@@ -924,14 +924,14 @@ def test_page_down_standalone_decode_matches_page_down(eng):
           len(cands) >= 1)
     if not cands:
         return
-    text = gate.text(cands[0].samples)
+    text = gate.routing_text(cands[0].samples)
     key = " ".join(w for w in normalize(text).split() if w != "unk")
     r_pd = difflib.SequenceMatcher(None, key, "page down").ratio()
     r_dn = difflib.SequenceMatcher(None, key, "down").ratio()
     print(f"  crosstalk report: decode={text!r} "
           f"ratio('page down')={r_pd:.3f} ratio('down')={r_dn:.3f}")
     check("standalone rescue decode matches 'page down', not 'down'",
-          gate.match(text) == "page down")
+          gate.matched_map_phrase(text) == "page down")
 
 
 VOSK = vosk_engine()

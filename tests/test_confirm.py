@@ -159,7 +159,7 @@ def arm_click(g: confirm.ConfirmGate, *, label="close", name="Close",
 
 # --- A. the tier ladder ------------------------------------------------------
 def test_tiers():
-    danger = atspi.build_dangerous()
+    danger = atspi.build_dangerous_blocklist()
     for name, word in (("Close", "close"), ("Delete", "delete"),
                        ("Remove", "remove"), ("Trash", "trash"),
                        ("Quit", "quit"), ("Kill process", "kill"),
@@ -190,7 +190,7 @@ def test_tiers():
         check(f"word boundary keeps {name!r} safe", tier == atspi.TIER_SAFE)
     # catalog first: these match BOTH lists, and the catalog decides
     for name in ("Empty Trash", "Force Quit", "Format and restart"):
-        assert atspi.build_dangerous().search(name)
+        assert atspi.build_dangerous_blocklist().search(name)
         check(f"{name!r} is in both lists and stays never-permit",
               atspi.name_tier(name, danger)[0] == atspi.TIER_NEVER)
     with_no_list = atspi.name_tier("Close", None)
@@ -308,7 +308,7 @@ def test_yes_and_shown_phrase():
         reset_logs()
         g, surface, _clock = gate()
         calls = arm_click(g)
-        out = g.handle(spoken)
+        out = g.handle_utterance(spoken)
         check(f"{word}: {spoken!r} fires the stored action once",
               out == confirm.FIRE and calls == [1] and surface.cleared == 1)
     # A click arm labels the action with the blocklist word AS THE ELEMENT
@@ -319,7 +319,7 @@ def test_yes_and_shown_phrase():
     reset_logs()
     g, surface, _clock = gate()
     calls = arm_click(g, label="Close")
-    out = g.handle("confirm close")
+    out = g.handle_utterance("confirm close")
     check("shown-phrase: a capitalised element word stays answerable",
           out == confirm.FIRE and calls == [1] and surface.cleared == 1)
 
@@ -328,34 +328,34 @@ def test_no_and_other():
     reset_logs()
     g, surface, _clock = gate()
     calls = arm_click(g)
-    out = g.handle("no")
+    out = g.handle_utterance("no")
     check("no clears the arm, fires nothing and consumes the word",
           out == confirm.CANCEL and calls == [] and not g.active
           and surface.cleared == 1 and logs_of("CANCELLED"))
     reset_logs()
     g, surface, _clock = gate()
     calls = arm_click(g)
-    out = g.handle("what can I click")
+    out = g.handle_utterance("what can I click")
     check("any other utterance clears the arm and is then routed normally",
           out == confirm.CLEARED and calls == [] and not g.active
           and logs_of("CANCELLED"))
     reset_logs()
     g, surface, _clock = gate()
-    g.handle("yes")
+    g.handle_utterance("yes")
     check("unarmed, YES resolves to NOTHING (the gate answers None)",
-          g.handle("yes") is None and surface.shown == [])
-    check("unarmed, NO resolves to NOTHING", g.handle("no") is None)
+          g.handle_utterance("yes") is None and surface.shown == [])
+    check("unarmed, NO resolves to NOTHING", g.handle_utterance("no") is None)
     check("unarmed, the shown phrase resolves to NOTHING",
-          g.handle("confirm close") is None)
+          g.handle_utterance("confirm close") is None)
 
 
 def test_nonce_once():
     reset_logs()
     g, surface, _clock = gate()
     calls = arm_click(g)
-    first = g.handle("yes")
-    second = g.handle("yes")
-    third = g.handle("confirm close")
+    first = g.handle_utterance("yes")
+    second = g.handle_utterance("yes")
+    third = g.handle_utterance("confirm close")
     check("a YES burst spends the nonce once: one fire, then nothing",
           first == confirm.FIRE and second is None and third is None
           and calls == [1])
@@ -374,12 +374,12 @@ def test_expiry():
           not g.active and calls == [] and surface.cleared == 1)
     check("an unanswered window logs EXPIRED with the timeout",
           logs_of("EXPIRED") and "10s" in logs_of("EXPIRED")[0])
-    check("after expiry YES is just a word again", g.handle("yes") is None)
+    check("after expiry YES is just a word again", g.handle_utterance("yes") is None)
     reset_logs()
     g, surface, clock = gate(timeout_s=10.0)
     calls = arm_click(g)
     clock.advance(11.0)
-    out = g.handle("yes")
+    out = g.handle_utterance("yes")
     check("a late answer past the deadline never fires",
           out is None and calls == [] and not g.active)
     check("and it logs the expiry on the way", logs_of("EXPIRED"))
@@ -394,7 +394,7 @@ def test_rearm_nonce():
     new_timer = FakeTimer.created[-1]
     check("re-arming replaces the arm and starts its own timer",
           g.active and old_timer.cancelled and not new_timer.cancelled)
-    out = g.handle("yes")
+    out = g.handle_utterance("yes")
     check("the confirmation fires the NEWEST arm only",
           out == confirm.FIRE and second_calls == [1] and first_calls == [])
     old_timer.fire()
@@ -423,7 +423,7 @@ def test_surface_dead():
     g, _s, _clock = gate(surface=surface)
     calls = arm_click(g)
     surface.alive_flag = False          # the helper died mid-window
-    out = g.handle("yes")
+    out = g.handle_utterance("yes")
     check("a surface that died mid-window fails closed: nothing fires",
           out == confirm.FIRE and calls == [] and logs_of("EXPIRED"))
     reset_logs()
@@ -439,18 +439,18 @@ def test_revalidation():
     g, _s, _clock = gate()
     calls = arm_click(g, revalidate=lambda: None)
     check("a revalidated element fires",
-          g.handle("yes") == confirm.FIRE and calls == [1])
+          g.handle_utterance("yes") == confirm.FIRE and calls == [1])
     reset_logs()
     g, _s, _clock = gate()
     calls = arm_click(g, revalidate=lambda: "the element shown is gone")
-    out = g.handle("yes")
+    out = g.handle_utterance("yes")
     check("a gone element expires the arm and fires NOTHING",
           out == confirm.FIRE and calls == [] and logs_of("EXPIRED")
           and "substitute" in logs_of("EXPIRED")[0])
     reset_logs()
     g, _s, _clock = gate()
     calls = arm_click(g, revalidate=lambda: "it is now 'Delete' (menu item)")
-    out = g.handle("confirm close")
+    out = g.handle_utterance("confirm close")
     check("a renamed or re-roled element never fires either",
           out == confirm.FIRE and calls == [] and logs_of("EXPIRED"))
 
@@ -464,7 +464,7 @@ def test_fire_failure_is_loud():
     g, _s, _clock = gate()
     g.arm(label="close", kind="click", log_line="'Close' (push button)",
           action="Click 'Close'", target="app", fire=boom)
-    out = g.handle("yes")
+    out = g.handle_utterance("yes")
     check("a stored action that raises is reported, not swallowed",
           out == confirm.FIRE and logs_of("FIRE")
           and "defunct" in logs_of("FIRE")[0])
@@ -480,7 +480,7 @@ def test_events_are_counts_only():
           action="Paste 39 characters",
           target="org.kde.konsole — no focus event yet",
           fire=lambda: None)
-    g.handle("yes")
+    g.handle_utterance("yes")
     outcomes = [e[0] for e in events]
     check("the lane writes one event per transition",
           outcomes == ["ARMED", "FIRED"])
@@ -502,7 +502,7 @@ class StubGate:
         self.reason = reason
         self.asks: list[str | None] = []
 
-    def check(self, app=None):
+    def paste_allowed(self, app=None):
         self.asks.append(app)
         return self.ok, self.reason
 
@@ -696,7 +696,7 @@ def test_shipped_close_row_lane():
     def clear_it() -> str:
         with patched(**{"voicectl.executors.run": fake_run}), \
                 contextlib.redirect_stderr(err):
-            return g.handle("anything else entirely")
+            return g.handle_utterance("anything else entirely")
 
     cleared = clear_it()
     check("another utterance clears the armed close row, nothing fires",
@@ -827,13 +827,13 @@ def test_shipped_quit_row_lane():
     say("exit app")
     check("the second alias arms too", run_calls == [] and g.active)
     check("another utterance clears the armed quit row, nothing fires",
-          g.handle("anything else entirely") == confirm.CLEARED
+          g.handle_utterance("anything else entirely") == confirm.CLEARED
           and run_calls == [] and not g.active)
     no_gate = deliver_case(cmap=cmap, gate_obj=None)
     say("quit", dl=no_gate)
     check("[exec] confirm = off (no gate): the shipped row fires directly",
           run_calls == [("quit", "kde", "kwin/Window Close", None)])
-    danger = atspi.build_dangerous()
+    danger = atspi.build_dangerous_blocklist()
     check("the click lane's blocklist still claims the new words as names",
           atspi.name_tier("quit", danger) == (atspi.TIER_ARM, "quit")
           and atspi.name_tier("close tab", danger)[0] == atspi.TIER_ARM
@@ -1072,7 +1072,7 @@ def test_debug_event():
                                        error=error))
         dbg.context = {"sid": sid, "g": "c1"}
         arm_click(g, app="org.kde.dolphin")
-        g.handle("no")
+        g.handle_utterance("no")
         dbg.context = {}
         dbg.close_session()
         lines = [json.loads(line) for line in

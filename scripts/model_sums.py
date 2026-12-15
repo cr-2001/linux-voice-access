@@ -9,7 +9,7 @@ failure. This module is the missing check, run BEFORE the rename, so nothing
 that does not match the pin file ever becomes visible to the daemon.
 
 Same role for the downloads as grammar/SHA256SUMS has for the command map
-(src/voicectl/grammar.py::_audit_hash): the bytes the daemon loads must be the
+(src/voicectl/grammar.py::_reject_map_hash_mismatch): the bytes the daemon loads must be the
 bytes that were reviewed, and a mismatch is a loud stop, never a warning that
 keeps going. An artifact with no line in the pin file is a named, self-declared
 gap (silence must name itself), not a silent pass.

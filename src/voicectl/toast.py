@@ -66,7 +66,7 @@ FAILURE_HOLD_S = 3.0
 FAILURE_THROTTLE_S = 30.0
 
 
-def card(heading: str, detail: str | None, muted: bool) -> dict:
+def card_payload(heading: str, detail: str | None, muted: bool) -> dict:
     """The wire payload for one card. `detail: None` renders a one-line
     card; the shape is the toast op's contract
     (`{"op":"toast","card":{heading,detail,muted}}`)."""
@@ -75,7 +75,7 @@ def card(heading: str, detail: str | None, muted: bool) -> dict:
 
 def _from_event(event: tuple[str, str | None, bool, float]) -> tuple[dict, float]:
     heading, detail, muted, hold_s = event
-    return card(heading, detail, muted), hold_s
+    return card_payload(heading, detail, muted), hold_s
 
 
 class ModeToast:
@@ -125,7 +125,7 @@ class ModeToast:
             return self._mode
 
     # -- the seven events ------------------------------------------------------
-    def mode(self, name: str) -> bool:
+    def show_mode_switch(self, name: str) -> bool:
         """A router-mode switch (the reserved phrases in deliver). Records
         the mode for the startup card's detail even when the surface refused
         the draw — the daemon's mode is the truth either way. An unknown
@@ -139,7 +139,7 @@ class ModeToast:
             shown, hold_s = _from_event(event)
             return self._replace_locked(shown, hold_s)
 
-    def mic(self, *, armed: bool) -> bool:
+    def show_mic_state(self, *, armed: bool) -> bool:
         """The mic armed (a press opened a session) or disarmed (the next
         press closed it)."""
         shown, hold_s = _from_event(MIC_EVENTS["armed" if armed
@@ -147,16 +147,16 @@ class ModeToast:
         with self._lock:
             return self._replace_locked(shown, hold_s)
 
-    def ready(self, *, armed: bool = False) -> bool:
+    def show_ready(self, *, armed: bool = False) -> bool:
         """The daemon is up: mode resolved, doors wired. `armed` is the
         session state read at call time — a daemon that starts armed must
         not flash the muted mic glyph."""
         with self._lock:
             detail = f"{self._mode.capitalize()} mode"
-            shown = card(READY_HEADING, detail, not armed)
+            shown = card_payload(READY_HEADING, detail, not armed)
             return self._replace_locked(shown, READY_HOLD_S)
 
-    def mic_failure(self) -> bool:
+    def show_mic_failure(self) -> bool:
         """A microphone failure, shown at most once per FAILURE_THROTTLE_S.
         Call it from the existing failure log lanes only (capture startup
         refused, stream error, zero frames, dead input) — this gate adds no
@@ -168,14 +168,12 @@ class ModeToast:
                 return False
             self._last_failure_shown = now
             return self._replace_locked(
-                card(FAILURE_HEADING, FAILURE_DETAIL, FAILURE_MUTED),
+                card_payload(FAILURE_HEADING, FAILURE_DETAIL, FAILURE_MUTED),
                 FAILURE_HOLD_S)
 
     # -- the surface, one card at a time ---------------------------------------
     def _replace_locked(self, shown: dict, hold_s: float) -> bool:
-        """Show this card NOW, replacing whatever was up. No clear first:
-        the same surface repaints (the QML fades in on the payload change),
-        and a card that never landed needs no clearing."""
+
         self._stop_timer_locked()
         self._nonce += 1
         try:
@@ -201,8 +199,7 @@ class ModeToast:
         return timer
 
     def _timed_out(self, nonce: int) -> None:
-        """This card's hold ran out. A late timer for a replaced event
-        answers for nothing — the nonce is the guard."""
+
         with self._lock:
             if nonce != self._nonce or self._card is None:
                 return
@@ -210,9 +207,7 @@ class ModeToast:
             self._hide_quietly_locked()
 
     def _hide_quietly_locked(self) -> None:
-        """Take the card down; a surface that cannot answer the clear has
-        nothing to hide, and the miss rule keeps one line, not a line per
-        timeout for as long as the helper stays dead."""
+
         try:
             if not self._hide():
                 self._miss_locked("the overlay helper did not answer the "
@@ -222,9 +217,7 @@ class ModeToast:
                               f"{e.__class__.__name__} on the card clear")
 
     def _miss_locked(self, why: str) -> None:
-        """One fixed-word line per miss streak — the toast is
-        fire-and-forget, and a dead courtesy surface must not fill the log
-        the lanes it reports are written in."""
+
         if self._miss_logged:
             return
         self._miss_logged = True

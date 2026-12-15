@@ -155,7 +155,7 @@ class FakeBackend:
         self.fired.append((n.name, idx))
         return True
 
-    def rect_ok(self, n):
+    def has_real_component_rect(self, n):
         return True
 
     def rect(self, n):
@@ -365,7 +365,7 @@ def test_focused_window():
                 name="konsole")
     h, be = hub_for(quiet)
     check("showing/visible alone is not mistaken for active",
-          atspi._rank(h.backend(), be.apps[0]) == 0
+          atspi._app_active_state_rank(h.backend(), be.apps[0]) == 0
           and len(h.interactive("konsole")) == 1)
 
 
@@ -464,25 +464,25 @@ MAP = CommandMap(path=Path("/test/commands.toml"), sha256="x",
 
 def test_match_prefixed():
     check("verb + argument captured, normalized",
-          MAP.match_prefixed("Click the Save As… button")
+          MAP.match_prefixed_command("Click the Save As… button")
           == (VERB, "the save as button"))
     check("'click save as' -> (click, 'save as')",
-          MAP.match_prefixed("click save as") == (VERB, "save as"))
+          MAP.match_prefixed_command("click save as") == (VERB, "save as"))
     check("bare verb answers with an empty argument",
-          MAP.match_prefixed("click") == (VERB, ""))
+          MAP.match_prefixed_command("click") == (VERB, ""))
     check("'clicky thing' matches no verb (word boundary)",
-          MAP.match_prefixed("clicky thing") is None)
+          MAP.match_prefixed_command("clicky thing") is None)
     check("a sentence that merely contains the verb matches nothing",
-          MAP.match_prefixed("please click the ok button later") is None)
+          MAP.match_prefixed_command("please click the ok button later") is None)
     check("multi-word verb captures its own argument",
-          MAP.match_prefixed("focus on the url bar") == (FOCUS,
+          MAP.match_prefixed_command("focus on the url bar") == (FOCUS,
                                                          "the url bar"))
     check("'what can i click' stays an exact-match command",
-          MAP.match("what can I click!") is WHAT
-          and MAP.match("list clickable") is WHAT
-          and MAP.match("what can you click") is None)
+          MAP.match_command("what can I click!") is WHAT
+          and MAP.match_command("list clickable") is WHAT
+          and MAP.match_command("what can you click") is None)
     check("non-verb entries never answer a prefix query",
-          MAP.match_prefixed("enter the room") is None)
+          MAP.match_prefixed_command("enter the room") is None)
     check("the longest verb wins when two could match",
           CommandMap(path=Path("/t"), sha256="",
                      commands=(Command(say="focus", raw="focus",
@@ -491,17 +491,17 @@ def test_match_prefixed():
                                Command(say="focus on", raw="focus on",
                                        action="atspi", target="focus",
                                        args=True))
-                     ).match_prefixed("focus on url bar")
+                     ).match_prefixed_command("focus on url bar")
           == (FOCUS, "url bar"))
     check("a static phrase's words give no verb (only args=true answers)",
           CommandMap(path=Path("/t"), sha256="", commands=(VERB, STATIC_ON)
-                     ).match("focus on") is STATIC_ON
+                     ).match_command("focus on") is STATIC_ON
           and CommandMap(path=Path("/t"), sha256="", commands=(VERB, STATIC_ON)
-                         ).match_prefixed("focus on url bar") is None)
+                         ).match_prefixed_command("focus on url bar") is None)
     check("phrases() still lists a verb (the vocab check must see it)",
           "click" in MAP.phrases() and "what can i click" in MAP.phrases())
     check("match() still answers the exact verb phrase",
-          MAP.match("click") is VERB)
+          MAP.match_command("click") is VERB)
 
 
 # --- 2. resolve: the ladder ---------------------------------------------------
@@ -945,7 +945,7 @@ def test_active_title():
                     children=[Node(label, "push button", ("Press",))])
 
     def browser():
-        # The first caption is 49 characters: `_collect` truncates frame names
+        # The first caption is 49 characters: `_walk_app_subtree` truncates frame names
         # to 48, so matching has to be prefix-first (the real Firefox capture
         # reads "Probe Item - Wikipedia — Mozilla Firef").
         return app(win("Probe Item - Wikipedia — Mozilla Firefox",
@@ -1077,12 +1077,12 @@ def test_trace_docs():
           [d["uri"] for d in tr["docs"]] == ["", ""]
           and [d["role"] for d in tr["docs"]]
           == ["document web", "document frame"] and len(nodes) == 2)
-    check("_attr reads a key case-insensitively, keeps the value's own colons, "
+    check("_attribute_value reads a key case-insensitively, keeps the value's own colons, "
           "and takes a mapping or a list of strings",
-          atspi._attr(["URL:https://e.org/a:b"], "url") == "https://e.org/a:b"
-          and atspi._attr({"Document-URI": "https://e.org"}, "document-uri")
+          atspi._attribute_value(["URL:https://e.org/a:b"], "url") == "https://e.org/a:b"
+          and atspi._attribute_value({"Document-URI": "https://e.org"}, "document-uri")
           == "https://e.org"
-          and atspi._attr(None, "url") == "" and atspi._attr(["junk"], "url")
+          and atspi._attribute_value(None, "url") == "" and atspi._attribute_value(["junk"], "url")
           == "")
 
 
@@ -1093,7 +1093,7 @@ def test_wake_poke():
     slept: list[float] = []
     h._sleeper = slept.append
     check("a thin tree is empty before the poke",
-          [n.name for n in h._collect(be, be.apps[0], 100, 1e9, states=False)[0]]
+          [n.name for n in h._walk_app_subtree(be, be.apps[0], 100, 1e9, states=False)[0]]
           == [])
     nodes = h.interactive("firefox")
     check("the poke + one re-walk finds the Chromium tree",
@@ -1128,7 +1128,7 @@ def test_action_choice():
     check("no hint: press before click before toggle",
           fired(["Toggle", "Press", "ClickAncestor"]) == "Press")
     check("Gecko's jump is preferred over clickAncestor",
-          atspi._choose_action(["clickAncestor", "jump", "select"], None)
+          atspi._choose_action_name(["clickAncestor", "jump", "select"], None)
           == "jump")
     check("a dangerous action is skipped, the safe one fires",
           fired(["Clear", "Press"]) == "Press")
@@ -1159,7 +1159,7 @@ def test_blocklist():
         check(f"blocklist refuses {bad!r}", msg is not None)
     good = Node("Delete Line Break", "menu item", ("Press",))
     check("the blocklist is word-bounded, not a substring veto",
-          good.actions == ["Press"] and atspi.build_dangerous().search(
+          good.actions == ["Press"] and atspi.build_dangerous_blocklist().search(
               "Selected") is None)
     msg = raises_msg(atspi.DestructiveActionError, fire, "OK")
     check("a safe name is not refused", msg is None)
@@ -1193,8 +1193,8 @@ def test_blocklist():
     check("VS-46: the same words on a menu item stay refused",
           msg2 is not None)
     check("VS-46: the flag follows the phrase",
-          atspi.names_tab_role("tab users") and not
-          atspi.names_tab_role("users"))
+          atspi.query_carries_tab_role_word("tab users") and not
+          atspi.query_carries_tab_role_word("users"))
 
 
 def test_selection_click():
@@ -1400,16 +1400,16 @@ def test_config():
 
 
 def test_readiness():
-    ok, why = atspi.readiness(finder=lambda name: None)
+    ok, why = atspi.activation_readiness(finder=lambda name: None)
     check("no AT-SPI client importable -> not ready, package named",
           ok is False and why == atspi.NO_CLIENT_REASON
           and "python3-pyatspi" in why)
     check("a present client module is enough for readiness",
-          atspi.readiness(finder=lambda name: "spec") == (True, ""))
+          atspi.activation_readiness(finder=lambda name: "spec") == (True, ""))
     off = Path(tempfile.mkdtemp()) / "voicectl.toml"
     off.write_text("[atspi]\nenabled = false\n", encoding="utf-8")
     check("disabled in config is reported before any import probe",
-          atspi.readiness(off, finder=lambda name: "spec")
+          atspi.activation_readiness(off, finder=lambda name: "spec")
           == (False, atspi.DISABLED_REASON))
     h, _ = hub_for()
     check("a wired hub decides readiness",
@@ -1453,7 +1453,7 @@ class FakeHub:
         if trace is not None:      # the real hub fills this; the seam fills
             trace.update({"identity": app_name, "candidates": [],  # enough of
                           "picked_frame": "", "walked": len(self.nodes),      # it for
-                          "nodes": [atspi.dump_line(n) for n in self.nodes],  # deliver
+                          "nodes": [atspi.node_to_dump_row(n) for n in self.nodes],  # deliver
                           "states_api": "fake_cached",                        # and
                           "docs": [{"role": "document web", "name": "Web Content",
                                     "uri": "https://example.org/here"}],
@@ -1471,7 +1471,7 @@ class FakeHub:
         subclass may answer `dangerous`)."""
         fn = getattr(self, "dangerous", None)
         return atspi.name_tier(name, fn() if fn is not None
-                               else atspi.build_dangerous())
+                               else atspi.build_dangerous_blocklist())
 
     def node_state(self, node):
         """The confirmation's revalidation read: a stored handle answers its
@@ -1486,7 +1486,7 @@ class FakeHub:
     def selection_state(self, node):
         return self.sel_result
 
-    def describe(self, nodes, limit=15):
+    def describe_actionable_nodes(self, nodes, limit=15):
         return self.described
 
 
@@ -1520,7 +1520,7 @@ def test_executor_reports():
     run_atspi("click", "new tab", hub)
     check("with no caption cached the walk is asked to match nothing",
           hub.titles == [None])
-    identity.title_process("Probe Item - Mozilla Firefox")
+    identity.push_window_title("Probe Item - Mozilla Firefox")
     try:
         hub = FakeHub(nodes=one)
         run_atspi("click", "new tab", hub)
@@ -1699,7 +1699,7 @@ class RefusingHub(FakeHub):
         raise atspi.DestructiveActionError(node.name, "action 'Empty Trash'")
 
     def dangerous(self):
-        return atspi.build_dangerous()
+        return atspi.build_dangerous_blocklist()
 
 
 def test_atspi_trace():
@@ -1932,7 +1932,7 @@ def test_debug_capture():
         # a8 run crashed the capture on unlisted fields — an event answer
         # must survive dbg.event's contract check, not just the trace dict).
         kb_sent: list[str] = []
-        kb = types.SimpleNamespace(send=kb_sent.append)
+        kb = types.SimpleNamespace(send_chord=kb_sent.append)
         row_hub = FakeHub(nodes=[ui("photo.jpg", "list item", (), "list")],
                           fire_result="Selection", sel_result=1)
         dbg5 = daemon.DebugLog(root=tmp, enabled=True)
@@ -2017,7 +2017,7 @@ def test_backend_states():
     # empty and every state rule degraded to walk-all while the fakes stayed
     # green. This pins the real name, and pins that a client whose name drifts
     # RAISES instead of being silenced: `PyAtspiBackend.states` catches
-    # nothing, and `_states` counts the raise as an empty read for the
+    # nothing, and `_read_states_with_tally` counts the raise as an empty read for the
     # self-test. Injected fake module: the fakes elsewhere speak our own
     # duck-type and cannot catch a mismatch with the real library.
     class StateSet:
@@ -2060,14 +2060,14 @@ def test_backend_states():
               raised is not None)
         # ...and the module-level reader turns that raise into the counted
         # empty read the self-test is built on.
-        check("_states counts a raising read as empty, not as an error",
-              atspi._states(be, Drifted()) == frozenset()
+        check("_read_states_with_tally counts a raising read as empty, not as an error",
+              atspi._read_states_with_tally(be, Drifted()) == frozenset()
               and (be.states_reads, be.states_empty) == (1, 1))
-        check("_states counts a real read as non-empty",
-              atspi._states(be, Real()) == frozenset({"active", "showing"})
+        check("_read_states_with_tally counts a real read as non-empty",
+              atspi._read_states_with_tally(be, Real()) == frozenset({"active", "showing"})
               and (be.states_reads, be.states_empty) == (2, 1))
-        check("_states does not count a backend without the accessor",
-              atspi._states(object(), Real()) == frozenset()
+        check("_read_states_with_tally does not count a backend without the accessor",
+              atspi._read_states_with_tally(object(), Real()) == frozenset()
               and getattr(be, "states_reads", 0) == 2)
     finally:
         if saved is None:
@@ -3038,9 +3038,9 @@ def test_backend_rect():
         check("PyAtspiBackend.rect reads the extents as (x, y, w, h)",
               be.rect(WithComp()) == (7, 8, 900, 600)
               and seen == [mod.DESKTOP_COORDS])
-        check("rect_ok is the same read, judged", be.rect_ok(WithComp()))
+        check("has_real_component_rect is the same read, judged", be.has_real_component_rect(WithComp()))
         check("no component interface is NO answer, not a hidden node",
-              be.rect(Vanished()) is None and be.rect_ok(Vanished()) is None)
+              be.rect(Vanished()) is None and be.has_real_component_rect(Vanished()) is None)
         check("a dead app is no answer either", be.rect(Dead()) is None)
     finally:
         if saved is None:
@@ -3077,9 +3077,9 @@ def test_backend_rect():
         check("GiBackend.rect unwraps the out-arg tuple",
               gb.rect(GiNode()) == (3, 4, 5, 6)
               and seen[-1] == ns.CoordType.SCREEN)
-        check("and rect_ok keeps judging on it", gb.rect_ok(GiNode()) is True)
+        check("and has_real_component_rect keeps judging on it", gb.has_real_component_rect(GiNode()) is True)
         check("a null Component interface is no signal",
-              gb.rect(NoIface()) is None and gb.rect_ok(NoIface()) is None)
+              gb.rect(NoIface()) is None and gb.has_real_component_rect(NoIface()) is None)
     finally:
         for k, v in saved.items():
             if v is None:

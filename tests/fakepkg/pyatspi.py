@@ -18,7 +18,7 @@ STATE_VISIBLE = 8
 
 _BY_CONST = {STATE_ACTIVE: "active", STATE_FOCUSED: "focused",
              STATE_SHOWING: "showing", STATE_VISIBLE: "visible"}
-#: PyAtspiBackend.rect_ok passes this to getExtents
+#: PyAtspiBackend.has_real_component_rect passes this to getExtents
 DESKTOP_COORDS = 0
 
 #: every doAction that reached this module, as (element name, action index)

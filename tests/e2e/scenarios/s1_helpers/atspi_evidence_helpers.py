@@ -48,7 +48,7 @@ def norm(text: str) -> str:
 
 
 def title_matches(a: str, b: str) -> bool:
-    """Same-window test used by atspi._title_matches: prefix equality of the
+    """Same-window test used by atspi._frame_title_matches_active_title: prefix equality of the
     SHORTER normalized string (AT-SPI truncates frame names to 48 chars)."""
     have, want = norm(a), norm(b)
     if not have or not want:

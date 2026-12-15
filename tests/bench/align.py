@@ -169,7 +169,7 @@ def rescue_fired(gate, wav: Path):
     for f in frames:
         c = r.feed(f)
         if c is not None:
-            m = gate.match(gate.text(c.samples))  # candidates carry floats
+            m = gate.matched_map_phrase(gate.routing_text(c.samples))  # candidates carry floats
             if m and fired is None:
                 fired = m
     return fired
@@ -185,7 +185,7 @@ def score_manifest(manifest: Path) -> int:
     import json
     from voicectl import daemon
     from voicectl.grammar import load_map
-    from voicectl.stt.engines import load_profile, pcm_float
+    from voicectl.stt.engines import load_profile, decode_pcm_int16_to_float
     rows = [json.loads(l) for l in manifest.read_text().splitlines() if l]
     gate = (daemon.make_command_gate(
                 load_profile(),
@@ -210,7 +210,7 @@ def score_manifest(manifest: Path) -> int:
                 fired = rescue_fired(gate, wav)
             else:
                 clean, _ = production_stream(wav)
-                text = gate.text(pcm_float(bytes(clean)))
+                text = gate.routing_text(decode_pcm_int16_to_float(bytes(clean)))
                 fired = text if text in gate.phrases else None
             ok = fired == want
             gap = r.get("known_gap")
@@ -272,9 +272,9 @@ def main() -> int:
         ent["start_s"] = ent["end_s"] = None
 
     segs = production_segments(wav)
-    from voicectl.stt.engines import get_engine, pcm_float
+    from voicectl.stt.engines import get_engine, decode_pcm_int16_to_float
     eng = get_engine("vosk")
-    texts = [eng.transcribe((SAMPLE_RATE, pcm_float(buf))) for _, _, buf in segs]
+    texts = [eng.transcribe((SAMPLE_RATE, decode_pcm_int16_to_float(buf))) for _, _, buf in segs]
     spans = dictation_spans(expected, texts)
     for ent, span in zip(expected, spans):
         if span:

@@ -48,9 +48,9 @@ from dataclasses import dataclass
 import numpy as np
 
 from .rawring import RawRing
-from .stt.engines import pcm_float
+from .stt.engines import decode_pcm_int16_to_float
 
-# Recorder.frame() shape: 160 ms of s16le at 16 kHz. The detector's timing
+# Recorder.next_frame() shape: 160 ms of s16le at 16 kHz. The detector's timing
 # rules (warmup, close window, cap, ring) are all expressed in these frames.
 FRAME_SAMPLES = 2560
 
@@ -93,7 +93,7 @@ class RescueCandidate:
     @property
     def duration_s(self) -> float:
         """Wall length of the returned window (the stt boundary is 16 kHz —
-        engines._check_rate; a candidate never exists at another rate)."""
+        engines._reject_unsupported_sample_rate; a candidate never exists at another rate)."""
         return len(self.samples) / 16000.0
 
 
@@ -217,15 +217,15 @@ class EnergyRescuer:
         out: RescueCandidate | None = None
         for off in range(0, whole, self._frame):
             chunk = frame[off * 2:(off + self._frame) * 2]
-            cand = self._step(chunk)
+            cand = self._process_detector_frame(chunk)
             if cand is not None:
                 out = cand  # recorder-shaped feeds close <= 1 burst per call
         return out
 
     # ------------------------------------------------------------------ core
 
-    def _step(self, chunk: bytes) -> RescueCandidate | None:
-        """One full detector frame: ring append, floor track, burst rules."""
+    def _process_detector_frame(self, chunk: bytes) -> RescueCandidate | None:
+
         x = np.frombuffer(chunk, dtype=np.int16)
         rms = math.sqrt(float(np.mean(x.astype(np.float64) ** 2)))
         db = 20.0 * math.log10(rms / 32768.0 + 1e-12)
@@ -233,7 +233,7 @@ class EnergyRescuer:
         ring.append(chunk)
         self._ring_base = ring.start
         self._db_window.append(db)
-        self._floor = self._p20()
+        self._floor = self._noise_floor_db()
         start = self._pos
         self._pos += len(x)
         self._fed += 1
@@ -252,18 +252,11 @@ class EnergyRescuer:
             self._silence += 1
             if self._silence >= self._close_frames:
                 self._open = False
-                return self._finish()
+                return self._closed_burst_candidate()
         return None
 
     def _track_speech_mode(self, loud: bool, start: int) -> None:
-        """Speech-mode latch state machine (see the in_speech_mode property).
-        A loud frame extends the merged run — across quiet shorter than the
-        gap limit — and a run spanning >= speech_mode_samples latches the
-        mode. The latch itself is only ever dropped by continuous quiet of
-        SPEECH_MODE_END_S or more: a loud frame inside that window resets
-        the quiet timer and re-latches, which is what keeps dictation with
-        word gaps inside the mode while an isolated blip after >= 1.0 s of
-        quiet must start a fresh run and re-earn the span."""
+
         if self._speech_mode_samples <= 0.0:
             return  # latch disabled (speech_mode_s 0.0/None): never latches
         if loud:
@@ -281,10 +274,8 @@ class EnergyRescuer:
             self._in_speech_mode = False
             self._speech_run_start = None
 
-    def _finish(self) -> RescueCandidate | None:
-        """Burst closed: cap check, then slice the contextual window from the
-        ring. Over-cap bursts are counted and dropped — dictation belongs to
-        the VAD/parakeet path, never to the command gate."""
+    def _closed_burst_candidate(self) -> RescueCandidate | None:
+
         if self._burst_end - self._burst_start > self._cap_samples:
             self._capped += 1
             return None
@@ -296,13 +287,12 @@ class EnergyRescuer:
                          # within the cap; never slice a lying window)
         raw = ring.slice(lo, hi)
         return RescueCandidate(
-            samples=pcm_float(raw),
+            samples=decode_pcm_int16_to_float(raw),
             start_sample=lo, stop_sample=hi,
             burst_start_sample=self._burst_start,
             burst_end_sample=self._burst_end)
 
-    def _p20(self) -> float:
-        """Nearest-rank 20th percentile of the rolling dB window (the
-        window is short, so sorting per frame costs microseconds)."""
+    def _noise_floor_db(self) -> float:
+
         vals = sorted(self._db_window)
         return vals[round(FLOOR_PERCENTILE * (len(vals) - 1))]

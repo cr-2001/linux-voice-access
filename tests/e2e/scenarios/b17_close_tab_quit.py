@@ -190,7 +190,7 @@ def key_send(ctx, spec: str) -> None:
           "sys.path.insert(0, '/home/tester/voicectl/src')\n"
           "from voicectl import uinput\n"
           "kb = uinput.VirtualKeyboard()\n"
-          f"kb.send_chord({spec!r})\nprint('KEYSENT ' + {spec!r})\n")
+          f"kb.send_paste_chord({spec!r})\nprint('KEYSENT ' + {spec!r})\n")
     out = ctx.g.sh("python3 - <<'B17KEY'\n" + py + "B17KEY\n")
     ctx.log(f"raw chord: {out.strip().splitlines()[-1]}")
     if "KEYSENT" not in out:

@@ -42,7 +42,7 @@ def is_transcription_class(speech: float, long_after: float) -> bool:
     """The transcription-class rule, in one place: a span of at
     least long_after seconds of speech is transcription-class — never a
     command candidate. Every consumer compares through this function:
-    the dynamic end-silence hold (vad._pop_dynamic), the segment router
+    the dynamic end-silence hold (vad._pop_with_dynamic_end_silence), the segment router
     below, and the reader's speech-class release (daemon._read). Both
     arguments carry the caller's unit — seconds where the caller
     measured seconds, sample counts where it counted samples — and the
@@ -86,9 +86,9 @@ def segment_route(gate: CommandGate | None,
         return SegmentDecision("transcribe", reason="gate_wired_off")
     if dur_s is not None and is_transcription_class(dur_s, long_after_s):
         return SegmentDecision("transcribe", reason="speech_mode")
-    from .stt.engines import pcm_float
+    from .stt.engines import decode_pcm_int16_to_float
     try:
-        gtxt = gate.text(pcm_float(gctx_bytes), dur_s)
+        gtxt = gate.routing_text(decode_pcm_int16_to_float(gctx_bytes), dur_s)
     except (RuntimeError, ValueError) as e:
         return SegmentDecision(
             "transcribe", reason="gate_disabled",
@@ -147,7 +147,7 @@ def utterance_route(
     """
     if locked:
         return UtteranceDecision("blocked", reason="screen locked")
-    cmd = cmap.match(text)
+    cmd = cmap.match_command(text)
     if cmd is not None and cmd.action == "mode":
         return UtteranceDecision("mode", command=cmd, mode=cmd.target)
     demoted = None
@@ -163,7 +163,7 @@ def utterance_route(
             cmd = None
     arg: str | None = None
     if cmd is None and router_mode != "dictation":
-        prefixed = cmap.match_prefixed(text)
+        prefixed = cmap.match_prefixed_command(text)
         if prefixed is not None:
             cmd, arg = prefixed
     hint_dismiss = False

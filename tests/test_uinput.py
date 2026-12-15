@@ -42,12 +42,12 @@ def decode(data: bytes) -> list[tuple[int, int, int]]:
 
 
 def pipe_roundtrip(target: str) -> list[tuple[int, int, int]]:
-    """send() through a pipe-backed keyboard and decode exactly the bytes
+    """send_chord() through a pipe-backed keyboard and decode exactly the bytes
     a real /dev/uinput would have received."""
     rfd, wfd = os.pipe()
     try:
         kb = ui.VirtualKeyboard.for_fd(wfd)
-        kb.send(target)
+        kb.send_chord(target)
         kb.close()  # close the writer so the read below terminates at EOF
         data = b""
         while True:
@@ -100,8 +100,8 @@ def test_codes():
                         ("Shift", 42), ("alt", 56), ("Alt", 56),
                         ("super", 125), ("Super", 125)):
         check(f"modifier {spell!r} = LEFT variant {code}", kc.get(spell) == code)
-    check("key_syms resolves a chord to codes, modifiers first",
-          ui.key_syms("Ctrl+Shift+Tab") == [29, 42, 15])
+    check("event_codes_for_chord resolves a chord to codes, modifiers first",
+          ui.event_codes_for_chord("Ctrl+Shift+Tab") == [29, 42, 15])
     check("input_event is the expected 24-byte record (x86_64)",
           RECORD == 24)
     check("uinput_setup is the expected 92-byte record (size-stable)",
@@ -112,15 +112,15 @@ def test_codes():
 # --- 3. unknown / empty keysyms --------------------------------------------------
 
 def test_key_syms_errors():
-    msg = raises_msg(ValueError, ui.key_syms, "Hyper+Left")
+    msg = raises_msg(ValueError, ui.event_codes_for_chord, "Hyper+Left")
     check("unknown keysym -> ValueError naming the token and KEYCODES",
           msg is not None and "Hyper" in msg and "KEYCODES" in msg)
-    msg = raises_msg(ValueError, ui.key_syms, "Alt+Hyper")
+    msg = raises_msg(ValueError, ui.event_codes_for_chord, "Alt+Hyper")
     check("unknown final key is caught too", msg is not None and "Hyper" in msg)
     for bad in ("", "Ctrl+", "Alt++Left"):
-        msg = raises_msg(ValueError, ui.key_syms, bad)
+        msg = raises_msg(ValueError, ui.event_codes_for_chord, bad)
         check(f"empty token in {bad!r} -> ValueError", msg is not None)
-    msg = raises_msg(ValueError, ui.key_syms, None)
+    msg = raises_msg(ValueError, ui.event_codes_for_chord, None)
     check("None target -> ValueError", msg is not None)
 
 
@@ -186,8 +186,8 @@ def test_pipe_events():
 def test_close_paths():
     rfd, wfd = os.pipe()
     with ui.VirtualKeyboard.for_fd(wfd) as kb:  # context manager closes
-        kb.send("Space")
-    msg = raises_msg(RuntimeError, kb.send, "Space")
+        kb.send_chord("Space")
+    msg = raises_msg(RuntimeError, kb.send_chord, "Space")
     check("send after close -> RuntimeError naming the closed device",
           msg is not None and "closed" in msg)
     ok = True
@@ -241,15 +241,15 @@ def test_open_errors():
         ui.fcntl = real_fcntl
 
 
-# --- 7. paste-chord syntax -> send_chord --------------------------------
+# --- 7. paste-chord syntax -> send_paste_chord --------------------------------
 
 def pipe_send_chord(spec: str) -> list[tuple[int, int, int]]:
-    """send_chord() through a pipe-backed keyboard: the paste-chord spec,
+    """send_paste_chord() through a pipe-backed keyboard: the paste-chord spec,
     decoded as the exact event bytes the kernel would have seen."""
     rfd, wfd = os.pipe()
     try:
         kb = ui.VirtualKeyboard.for_fd(wfd)
-        kb.send_chord(spec)
+        kb.send_paste_chord(spec)
         kb.close()
         data = b""
         while True:
@@ -290,8 +290,8 @@ def test_send_chord():
     rfd, wfd = os.pipe()
     try:
         kb = ui.VirtualKeyboard.for_fd(wfd)
-        msg = raises_msg(ValueError, kb.send_chord, "ctrl+hyper")
-        check("unknown key token -> the key_syms ValueError naming it",
+        msg = raises_msg(ValueError, kb.send_paste_chord, "ctrl+hyper")
+        check("unknown key token -> the event_codes_for_chord ValueError naming it",
               msg is not None and "hyper" in msg)
         kb.close()
     finally:

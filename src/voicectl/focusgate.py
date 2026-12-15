@@ -26,7 +26,7 @@ focus-change time and re-verified once at paste time.
 
 Policy: paste_gate = on refuses EVERY paste that is not a positive editable
 verdict. UNKNOWN refuses and names its reason: no focus event, cache older
-than the last KWin activation push (identity.arrivals — the freshness
+than the last KWin activation push (identity.identity_push_count — the freshness
 anchor), app absent from the a11y bus, a query that raised or timed out, or
 a listener that never reached the bus. A gate that says nothing is a gate
 that is not working.
@@ -37,7 +37,7 @@ focused event from <bus> (role ...)" once the stream starts, and, when a
 paste is refused after SILENCE_REPORT_S of zero events, one line recording
 the silence (once, never per refusal).
 
-Before check() returns ALLOW it re-verifies focus at paste time — ONE
+Before paste_allowed() returns ALLOW it re-verifies focus at paste time — ONE
 GetState round trip on the cached source; the paste needs STATE_FOCUSED
 present and DEFUNCT/STALE absent on THAT read. A raise, a timeout or a dead
 object refuses, naming the reason. Pasting into a window that is no longer
@@ -134,8 +134,8 @@ except ImportError as e:  # pragma: no cover - dev box without the dep
     _DBUS_IMPORT_ERROR = str(e)
 
 
-def _state(states: list[int], bit: int) -> bool:
-    """True when bit is set in an atspi state set (au bitsets, LSB first)."""
+def _state_bit_is_set(states: list[int], bit: int) -> bool:
+    # atspi state sets are au bitsets, LSB first.
     word, offset = divmod(bit, 32)
     return word < len(states) and bool(states[word] & (1 << offset))
 
@@ -155,18 +155,18 @@ def verdict_from(role: str, states: list[int],
     tells a non-editable object apart from an unreadable one."""
     if role == PASSWORD_ROLE:
         return False, REASON_PASSWORD
-    if _state(states, STATE_DEFUNCT):
+    if _state_bit_is_set(states, STATE_DEFUNCT):
         return False, REASON_DEFUNCT
-    if _state(states, STATE_STALE):
+    if _state_bit_is_set(states, STATE_STALE):
         return False, REASON_STALE_OBJ
-    if not _state(states, STATE_FOCUSED):
+    if not _state_bit_is_set(states, STATE_FOCUSED):
         return False, REASON_NO_FOCUS
     if role == TERMINAL_ROLE:
         return False, (f"{REASON_NOT_EDITABLE} (role 'terminal' — needs "
                        "[exec] paste_gate_allow)")
-    if not _state(states, STATE_EDITABLE):
+    if not _state_bit_is_set(states, STATE_EDITABLE):
         return False, f"{REASON_NOT_EDITABLE} (role {role!r} is not EDITABLE)"
-    if _state(states, STATE_READ_ONLY):
+    if _state_bit_is_set(states, STATE_READ_ONLY):
         return False, f"{REASON_NOT_EDITABLE} (role {role!r} is READ_ONLY)"
     if EDITABLE_TEXT_INTERFACE not in interfaces:
         return False, (f"{REASON_NOT_EDITABLE} (role {role!r} has no "
@@ -190,7 +190,7 @@ class Verdict:
         self.states = states
         self.interfaces = interfaces
         self.source = source          # "bus-name object-path" for the logs
-        self.seq = seq                # identity.arrivals() at event time
+        self.seq = seq                # identity.identity_push_count() at event time
         self.at = time.monotonic()
         self.latencies: dict[str, float] = {}  # per-read ms (probe/debug)
 
@@ -205,7 +205,7 @@ class FocusGate:
     def __init__(self, arrivals=None, log=None,
                  allow_apps: frozenset[str] | set[str] | None = None,
                  recheck=None) -> None:
-        self._arrivals = arrivals if arrivals is not None else identity.arrivals
+        self._arrivals = arrivals if arrivals is not None else identity.identity_push_count
         #: [exec] paste_gate_allow value in force: konsole ships allowed
         #: (stopgap until a better terminal mechanism)
         self._allow_apps = frozenset(DEFAULT_ALLOW_APPS if allow_apps is None
@@ -229,7 +229,7 @@ class FocusGate:
         self._focused_seen = 0    # focused events accepted (loop thread)
         self._first_seen = False  # first-event line printed (loop thread)
         self._silence_reported = False  # watchdog line printed once
-        self._paste_attempts = 0  # check() calls (the watchdog trigger)
+        self._paste_attempts = 0  # paste_allowed() calls (the watchdog trigger)
 
     # -- lifecycle -----------------------------------------------------------
 
@@ -257,56 +257,45 @@ class FocusGate:
         if self._thread is not None:
             self._thread.join(5.0)
 
-    def _note(self, msg: str) -> None:
-        """One self-report line: through the caller's log sink when given,
-        else straight to stderr. Every line carries its own subject."""
+    def _log_line(self, msg: str) -> None:
+
         if self._log is not None:
             self._log(msg)
         else:
             print(msg, file=sys.stderr)
 
     def _report_listening(self) -> None:
-        """Registration accepted is on the record at startup."""
+
         self._registered_at = time.monotonic()
-        self._note("focus gate: listening (RegisterEvent accepted)")
+        self._log_line("focus gate: listening (RegisterEvent accepted)")
 
     def _maybe_report_silence(self) -> None:
-        """A refusal on a listener that registered but never heard a
-        focused event names the silence — once, not per refusal. Without
-        a paste attempt the line never fires: an idle lane has nothing to
-        explain."""
+
         reg = self._registered_at
         if (reg is None or self._focused_seen or self._silence_reported
                 or time.monotonic() - reg < SILENCE_REPORT_S):
             return
         self._silence_reported = True
-        self._note(f"focus gate: registered, 0 focused events seen in "
+        self._log_line(f"focus gate: registered, 0 focused events seen in "
                    f"{SILENCE_REPORT_S:.0f} s - toolkits may not route to "
                    f"this connection")
 
     # -- the cached answer the paste path reads -------------------------------
 
-    def check(self, app_id: str | None = None) -> tuple[bool, str]:
+    def paste_allowed(self, app_id: str | None = None) -> tuple[bool, str]:
         """One paste attempt through the gate. Every refusal on a listener
         that has heard nothing for SILENCE_REPORT_S s gets the silence
         watchdog line (once) — see _maybe_report_silence."""
         self._paste_attempts += 1
-        allowed, reason = self._check_inner(app_id)
+        allowed, reason = self._paste_attempt_verdict(app_id)
         if not allowed:
             self._maybe_report_silence()
         return allowed, reason
 
-    def _check_inner(self, app_id: str | None = None) -> tuple[bool, str]:
-        """(allowed, reason) for one paste attempt. The verdict is the
-        cache; ALLOW is re-verified at paste time with ONE GetState round
-        trip on the cached source: the paste needs FOCUSED present and
-        DEFUNCT/STALE absent on that read, and a raise/timeout/dead object
-        refuses naming the reason. Every refusal names its reason: UNKNOWN
-        refuses, visibly. `app_id` is the focused window class the paste
-        chord would use; the allow list matches it through identity.match —
-        exact lower-cased id then reverse-DNS short name — and force-allows
-        pasting whenever the focus object reports STATE_FOCUSED (default:
-        konsole)."""
+    def _paste_attempt_verdict(self, app_id: str | None = None) -> tuple[bool, str]:
+        # ALLOW is re-verified at paste time with ONE GetState round trip on
+        # the cached source: FOCUSED present and DEFUNCT/STALE absent, or the
+        # paste refuses naming the reason. Every refusal names its reason.
         with self._lock:
             if self._error is not None:
                 return False, f"{REASON_DOWN} ({self._error})"
@@ -317,27 +306,26 @@ class FocusGate:
             return False, REASON_STALE
         force = (app_id is not None
                  and verdict.role != PASSWORD_ROLE  # password refuses first
-                 and identity.match({a: a for a in self._allow_apps},
+                 and identity.table_entry_for_identity({a: a for a in self._allow_apps},
                                     app_id) is not None
-                 and _state(verdict.states, STATE_FOCUSED))
+                 and _state_bit_is_set(verdict.states, STATE_FOCUSED))
         if not (verdict.editable or force):
             return False, verdict.reason
         try:
             states = self._recheck(verdict.source)
         except Exception as e:  # a dead or hung object never gets a paste
             return False, f"{REASON_RECHECK} ({e.__class__.__name__}: {e})"
-        if _state(states, STATE_DEFUNCT):
+        if _state_bit_is_set(states, STATE_DEFUNCT):
             return False, REASON_DEFUNCT
-        if _state(states, STATE_STALE):
+        if _state_bit_is_set(states, STATE_STALE):
             return False, REASON_STALE_OBJ
-        if not _state(states, STATE_FOCUSED):
+        if not _state_bit_is_set(states, STATE_FOCUSED):
             return False, REASON_NO_FOCUS
         return True, ""
 
     def _recheck_states_sync(self, source: str) -> list[int]:
-        """One GetState on the cached source, awaited from the caller's
-        thread onto the listener's loop (the a11y connection lives there —
-        the same thread rule the verdict reads follow)."""
+        # Awaited onto the listener's loop: the a11y connection lives there —
+        # the same thread rule the verdict reads follow.
         loop, bus = self._loop, self._bus
         if loop is None or bus is None:
             raise RuntimeError("focus listener is not connected")
@@ -347,7 +335,7 @@ class FocusGate:
 
     async def _states_read(self, source: str) -> list[int]:
         bus_name, path = source.split(" ", 1)
-        msg = _gate_call(ACCESSIBLE_INTERFACE, "GetState", bus_name, path)
+        msg = _method_call_message(ACCESSIBLE_INTERFACE, "GetState", bus_name, path)
         reply = await asyncio.wait_for(self._bus.call(msg), QUERY_TIMEOUT_S)
         return list(reply.body[0]) if reply and reply.body else []
 
@@ -362,7 +350,7 @@ class FocusGate:
         with self._lock:
             self._verdict = None
 
-    def seed(self, verdict: Verdict) -> None:
+    def seed_verdict(self, verdict: Verdict) -> None:
         """Install a verdict directly (test seam for an injected focus
         cache; production fills the cache only through signals)."""
         with self._lock:
@@ -380,28 +368,19 @@ class FocusGate:
             with self._lock:
                 self._error = f"focus listener died ({e.__class__.__name__}: {e})"
             if self._ready.is_set():
-                self._note(self._error + " — every paste will refuse")
+                self._log_line(self._error + " — every paste will refuse")
         finally:
             self._ready.set()
             loop.close()
 
-    def _call(self, destination: str, path: str, interface: str, member: str,
-              signature: str | None = None, body: list | None = None):
-        kw = {}
-        if signature is not None:
-            kw["signature"], kw["body"] = signature, body or []
-        return Message(message_type=MessageType.METHOD_CALL,
-                       destination=destination, path=path,
-                       interface=interface, member=member, **kw)
+    async def _query_a11y_bus_address(self) -> str:
 
-    async def _a11y_address(self) -> str:
-        """The a11y bus address, from org.a11y.Bus GetAddress on the session
-        bus — one dbus-fast lane, no busctl on this path."""
         sess = await MessageBus(bus_type=BusType.SESSION).connect()
         try:
             reply = await asyncio.wait_for(
-                sess.call(self._call(A11Y_BUS_SERVICE, A11Y_BUS_PATH,
-                                     A11Y_BUS_INTERFACE, "GetAddress")),
+                sess.call(_method_call_message(
+                    A11Y_BUS_INTERFACE, "GetAddress",
+                    A11Y_BUS_SERVICE, A11Y_BUS_PATH)),
                 QUERY_TIMEOUT_S * 10)
         finally:
             try:
@@ -412,12 +391,12 @@ class FocusGate:
 
     async def _serve(self) -> None:
         try:
-            address = await self._a11y_address()
+            address = await self._query_a11y_bus_address()
         except Exception as e:
             with self._lock:
                 self._error = (f"no accessibility bus address "
                                f"({e.__class__.__name__}: {e})")
-            self._note(f"focus gate: {self._error} — every paste will refuse")
+            self._log_line(f"focus gate: {self._error} — every paste will refuse")
             self._ready.set()
             return
         try:
@@ -425,33 +404,30 @@ class FocusGate:
         except Exception as e:
             with self._lock:
                 self._error = f"cannot connect to the a11y bus ({e.__class__.__name__}: {e})"
-            self._note(f"focus gate: {self._error} — every paste will refuse")
+            self._log_line(f"focus gate: {self._error} — every paste will refuse")
             self._ready.set()
             return
         self._bus = bus
         # dbus delivers signals only to connections that asked: the match
         # rule + add_message_handler pair, same as identity.Service uses for
         # NameOwnerChanged (interface+member filter, any sender).
-        await bus.call(self._call("org.freedesktop.DBus",
-                                  "/org/freedesktop/DBus",
-                                  "org.freedesktop.DBus", "AddMatch", "s",
-                                  # Bare signal rule, no interface/member
-                                  # filter: a filtered rule passes Gecko
-                                  # (Firefox)'s signals, but the Qt/GTK
-                                  # bridges' StateChanged signals never
-                                  # arrive for a connection that registered
-                                  # after the app did. _on_message filters
-                                  # in code.
-                                  ["type='signal'"]))
+        await bus.call(_method_call_message(
+            "org.freedesktop.DBus", "AddMatch",
+            "org.freedesktop.DBus", "/org/freedesktop/DBus", "s",
+            # Bare signal rule, no interface/member filter: a filtered rule
+            # passes Gecko (Firefox)'s signals, but the Qt/GTK bridges'
+            # StateChanged signals never arrive for a connection that
+            # registered after the app did. _on_message filters in code.
+            ["type='signal'"]))
         bus.add_message_handler(self._on_message)
-        reply = await bus.call(self._call(REGISTRY_SERVICE, REGISTRY_PATH,
-                                          REGISTRY_INTERFACE, "RegisterEvent",
-                                          "sas", [FOCUS_EVENT, [], ""]))
+        reply = await bus.call(_method_call_message(
+            REGISTRY_INTERFACE, "RegisterEvent", REGISTRY_SERVICE,
+            REGISTRY_PATH, "sas", [FOCUS_EVENT, [], ""]))
         if reply is not None and reply.message_type == MessageType.ERROR:
             with self._lock:
                 self._error = (f"RegisterEvent({FOCUS_EVENT!r}) refused "
                                f"({reply.body[0] if reply.body else '?'})")
-            self._note(f"focus gate: {self._error} — every paste will refuse")
+            self._log_line(f"focus gate: {self._error} — every paste will refuse")
             self._ready.set()
             return
         with self._lock:
@@ -463,15 +439,12 @@ class FocusGate:
         try:
             bus.disconnect()
         except OSError as e:  # already-dead connection (identity.py's case)
-            self._note(f"disconnect ({e.__class__.__name__}: {e})")
+            self._log_line(f"disconnect ({e.__class__.__name__}: {e})")
 
     def _on_message(self, msg: Message) -> None:
-        """Loop thread: StateChanged signals only, focused=true only. Two
-        emit shapes exist on the wire: the Qt bridge sends (s state,
-        i enabled, i count, v (so) context, a{sv} props) and the atk bridge
-        sends (s category, s state, b enabled, v (so) context) — parse both.
-        The focused-true accept increments the silence watchdog's counter
-        used by _maybe_report_silence."""
+        # Two emit shapes exist on the wire: the Qt bridge sends (s state,
+        # i enabled, i count, v (so) context, a{sv} props) and the atk bridge
+        # sends (s category, s state, b enabled, v (so) context) — parse both.
         if (msg.message_type != MessageType.SIGNAL
                 or msg.member != "StateChanged"
                 or msg.interface != EVENT_INTERFACE
@@ -484,7 +457,7 @@ class FocusGate:
             state, enabled = "focused", bool(msg.body[1])    # Qt shape
         if state != "focused" or not enabled:
             return
-        source = _context_source(context)
+        source = _bus_name_and_path_from_context(context)
         if source is None:
             # The atk/Gecko bridge sends the context variant as (i)0 — no
             # object reference — but the signal itself carries the object on
@@ -498,11 +471,10 @@ class FocusGate:
         self._focused_seen += 1  # loop thread: feeds the silence watchdog
         self._eval_seq += 1  # loop thread: the last focus event wins
         seq = self._eval_seq
-        asyncio.ensure_future(self._evaluate(source, seq))
+        asyncio.ensure_future(self._cache_verdict_for_source(source, seq))
 
-    async def _evaluate(self, source: tuple[str, str], seq: int) -> None:
-        """Three single-property reads of the event's source object; the
-        verdict lands in the cache unless a NEWER focus event already won."""
+    async def _cache_verdict_for_source(self, source: tuple[str, str], seq: int) -> None:
+
         bus_name, path = source
         try:
             verdict = await self.verdict_for(self._bus, bus_name, path,
@@ -518,7 +490,7 @@ class FocusGate:
             self._verdict = verdict
         if not self._first_seen:
             self._first_seen = True
-            self._note(f"focus gate: first focused event from {bus_name} "
+            self._log_line(f"focus gate: first focused event from {bus_name} "
                        f"(role {verdict.role!r})")
 
     @staticmethod
@@ -536,7 +508,7 @@ class FocusGate:
                             ("GetInterfaces", "ifaces")):
             t0 = time.monotonic()
             try:
-                msg = _gate_call(ACCESSIBLE_INTERFACE, member, bus_name, path)
+                msg = _method_call_message(ACCESSIBLE_INTERFACE, member, bus_name, path)
                 reply = await asyncio.wait_for(bus.call(msg), QUERY_TIMEOUT_S)
                 latencies[key] = (time.monotonic() - t0) * 1000.0
                 value = reply.body[0] if reply.body else None
@@ -551,7 +523,7 @@ class FocusGate:
                 error = f"{e.__class__.__name__}: {e}"
                 break
         if error is not None:
-            reason = (REASON_OFF_BUS if _is_absent(error) else
+            reason = (REASON_OFF_BUS if _bus_error_means_app_absent(error) else
                       f"{REASON_QUERY} ({error})")
             return Verdict(False, reason, role, states, interfaces,
                            f"{bus_name} {path}", seq)
@@ -562,26 +534,26 @@ class FocusGate:
         return verdict
 
 
-def _gate_call(interface: str, member: str, destination: str, path: str):
-    """Method call for the three verdict reads (no args, plain Message —
-    the focusgate module owns its message construction exactly once)."""
+def _method_call_message(interface: str, member: str, destination: str,
+                         path: str, signature: str | None = None,
+                         body: list | None = None):
+    kw = {}
+    if signature is not None:
+        kw["signature"], kw["body"] = signature, body or []
     return Message(message_type=MessageType.METHOD_CALL,
                    destination=destination, path=path,
-                   interface=interface, member=member)
+                   interface=interface, member=member, **kw)
 
 
-def _is_absent(error_text: str) -> bool:
-    """The error names a bus-level absence (app not on the a11y bus) rather
-    than a hung/raised call — the two UNKNOWN classes the refusal line
-    distinguishes."""
+def _bus_error_means_app_absent(error_text: str) -> bool:
+
     return any(t in error_text for t in
                ("ServiceUnknown", "NameHasNoOwner", "Does not exist",
                 "Disconnect", "NoReply"))
 
 
-def _context_source(context):
-    """The event context, whatever wrapper the binding returned: the
-    (service, path) pair of the object that gained focus, else None."""
+def _bus_name_and_path_from_context(context):
+
     value = getattr(context, "value", context)  # dbus_fast Variant unwrap
     if (isinstance(value, tuple) and len(value) == 2
             and isinstance(value[0], str) and isinstance(value[1], str)):

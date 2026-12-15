@@ -85,7 +85,7 @@ class FakeKeyboard:
     def __init__(self):
         self.sent: list[str] = []
 
-    def send(self, target: str) -> None:
+    def send_chord(self, target: str) -> None:
         self.sent.append(target)
 
 
@@ -538,7 +538,7 @@ class PolicyHub:
     def name_tier(self, name):
         """The real classification, with the built-in blocklist (this hub
         adds no `extra_destructive` words)."""
-        return atspi.name_tier(name, atspi.build_dangerous())
+        return atspi.name_tier(name, atspi.build_dangerous_blocklist())
 
     def activate(self, node, verb=None, tab_qualified=False, *,
                  bypass_name_guard=False):
@@ -561,7 +561,7 @@ class PolicyHub:
 class BreakingKeyboard:
     """A keyboard whose press raises — the lane must report it, not die."""
 
-    def send(self, target):
+    def send_chord(self, target):
         raise RuntimeError("device destroyed")
 
 
@@ -754,7 +754,7 @@ def geom_runner(screen=SCREEN_ONE, window=WINDOW_SIZE, active=b"{id-live}\n",
     itself produced mid-placement on the guest, 2026-12-11."""
     seen: list[list[str]] = []
     try:
-        state = list(ex._window_frame(window.decode()))
+        state = list(ex._window_frame_from_geometry_output(window.decode()))
     except RuntimeError:  # an unparseable fixture never reaches a read-back
         state = [0, 0, 0, 0]
     head = window.split(b"\n", 1)[0]        # the "Window {id}" line

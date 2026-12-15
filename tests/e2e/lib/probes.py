@@ -38,7 +38,7 @@ def _run(g, cmd: str, timeout: int = 60) -> str:
         raise ProbeError(f"probe failed: {cmd[:120]} — {e}") from e
 
 
-def _qdbus(g) -> str:
+def _find_kde_tool(g) -> str:
     for tool in ("qdbus-qt6", "qdbus6", "qdbus"):
         if "ERR" not in g.sh_try(f"command -v {tool}"):
             return tool
@@ -53,7 +53,7 @@ def desktop(g) -> str:
     currentDesktop` — the same call the kdotool view flips track. The
     desktop COUNT lives on /VirtualDesktopManager (fixture._desktop_count);
     no /VirtualDesktops object exists on KWin 6.5."""
-    tool = _qdbus(g)
+    tool = _find_kde_tool(g)
     return _run(g, f"{tool} org.kde.KWin /KWin org.kde.KWin.currentDesktop")
 
 
@@ -148,7 +148,7 @@ def effects(g) -> str:
     for the overview probe)."""
     # NOTE the lowercase `kwin` in the interface name
     # (org.kde.KWin.Effects does not exist).
-    tool = _qdbus(g)
+    tool = _find_kde_tool(g)
     # Read via the standard Properties interface: during a scenario the
     # direct `iface.member` form answers "Cannot find
     # 'org.kde.kwin.Effects' in object /Effects" although the very same
@@ -197,7 +197,7 @@ def mpris_status(g) -> str:
     qdbus needs its qt6 name on the guest (bare `qdbus` is absent), and
     Properties.Get answers `variant string "Playing"` — the quoted value
     is what scenarios compare against."""
-    out = _run(g, f"{_qdbus(g)} org.mpris.MediaPlayer2.mpv "
+    out = _run(g, f"{_find_kde_tool(g)} org.mpris.MediaPlayer2.mpv "
                   "/org/mpris/MediaPlayer2 "
                   "org.freedesktop.DBus.Properties.Get "
                   "org.mpris.MediaPlayer2.Player PlaybackStatus")

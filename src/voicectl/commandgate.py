@@ -18,7 +18,7 @@ both halves are needed:
 
 Vosk's own dictation WER (~0.19) disqualifies it as the text engine, so this
 gate decides ROUTING only, and its text never reaches a paste as heard: on a
-match text() returns THE MAP PHRASE it matched (which the router executes), on
+match routing_text() returns THE MAP PHRASE it matched (which the router executes), on
 a miss the raw decode, which the caller's predicate drops and the primary
 engine runs exactly as if the gate had never existed.
 
@@ -58,7 +58,7 @@ class CommandGate:
     reports has_restricted_support is handed decode_restricted((sr, samples),
     phrases) instead: same audio, same model, a vocabulary closed to the map.
 
-    The engine's presence is validated lazily — at the first text() call, not
+    The engine's presence is validated lazily — at the first routing_text() call, not
     at construction — because a gate wired to nothing must not raise at the
     daemon's startup seam: it raises RuntimeError on the first decode instead,
     and the worker's "command gate disabled" path then degrades the session to
@@ -108,7 +108,7 @@ class CommandGate:
         """The map phrases this gate matches, normalized, in map order."""
         return self._phrases
 
-    def text(self, slice: list[float], speech_s: float | None = None) -> str:
+    def routing_text(self, slice: list[float], speech_s: float | None = None) -> str:
         """Decode the segment's context slice: the segment's own engine-input
         audio plus the real recorded samples around it (the daemon's
         GATE_CTX_S window on both sides, continuous capture — never zero
@@ -120,9 +120,9 @@ class CommandGate:
         otherwise the raw decode, which exists only to be dropped by the
         caller's predicate."""
         decoded = self._decode(slice)
-        return self.match(decoded, speech_s) or decoded
+        return self.matched_map_phrase(decoded, speech_s) or decoded
 
-    def match(self, decoded: str,
+    def matched_map_phrase(self, decoded: str,
               speech_s: float | None = None) -> str | None:
         """The map phrase this decode means, or None: not a command.
 
@@ -173,10 +173,7 @@ class CommandGate:
         return best
 
     def _decode(self, slice: list[float]) -> str:
-        """The gate's decode: the restricted one whenever there is a map and an
-        engine that can close its vocabulary, the dictation decode otherwise
-        (weaker and slower, measured 7/14 noisy — it is a degradation, not a
-        second opinion)."""
+
         eng = self._eng
         src = (self._sr, list(slice))
         if self._phrases and getattr(eng, "has_restricted_support", False):

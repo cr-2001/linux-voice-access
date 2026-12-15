@@ -220,7 +220,7 @@ def chip_of(rows, **want) -> int | None:
 
 
 def say_num(num: int) -> str:
-    return "click " + hints.number_words(num)
+    return "click " + hints.number_to_words(num)
 
 
 def inject_and_shots(ctx, phrases: list[str],

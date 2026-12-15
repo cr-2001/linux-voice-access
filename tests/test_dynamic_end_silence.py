@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from voicectl.ptt import ptt_dynamic_config
-from voicectl.stt.engines import SAMPLE_RATE, pcm_float, resolve_offload
+from voicectl.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, resolve_offload
 from voicectl.vad import DETECT_LAG, PAD_S, StreamVad
 
 from _support import check, summary  # noqa: E402
@@ -117,7 +117,7 @@ def feeds(sv: StreamVad, total_samples: int) -> list[tuple[int, list]]:
     for i in range(0, total_samples, FRAME):
         sv.feed(bytes(2 * FRAME))
         if sv.bounds_out:
-            out.append((sv._clock(), list(sv.bounds_out)))
+            out.append((sv._session_sample_position(), list(sv.bounds_out)))
     return out
 
 
@@ -144,7 +144,7 @@ def real_stack() -> bool:
 
 
 def _seg_audio(sv: StreamVad, stream: bytes, lo: int, hi: int) -> list[float]:
-    return pcm_float(stream[2 * lo:2 * hi])
+    return decode_pcm_int16_to_float(stream[2 * lo:2 * hi])
 
 
 def test_short_emits_at_short_delay():
@@ -187,14 +187,14 @@ def test_long_holds_then_emits_at_long_delay():
     for i in range(0, pop_frame + FRAME, FRAME):
         sv.feed(bytes(2 * FRAME))
         if sv.bounds_out:
-            fired.append((sv._clock(), list(sv.bounds_out)))
+            fired.append((sv._session_sample_position(), list(sv.bounds_out)))
     check("long speech: the pop holds — no emission, no raw consumed",
           not fired and sv._pending is not None and sv._consumed == 0
-          and len(sv._raw) == sv._clock() * 2 and sv._clock() >= pop_frame)
+          and len(sv._raw) == sv._session_sample_position() * 2 and sv._session_sample_position() >= pop_frame)
     for i in range(pop_frame + FRAME, int(7.5 * SR), FRAME):
         sv.feed(bytes(2 * FRAME))
         if sv.bounds_out:
-            fired.append((sv._clock(), list(sv.bounds_out)))
+            fired.append((sv._session_sample_position(), list(sv.bounds_out)))
     check("long speech: emitted once, on the clock alone", len(fired) == 1)
     clock, bounds = fired[0]
     check("long speech: emit delay ~end_silence_long_s + detection lag",
@@ -222,7 +222,7 @@ def test_merge_keeps_audio_continuous():
     for i in range(0, len(raw), 2 * FRAME):
         segs = sv.feed(raw[i:i + 2 * FRAME])
         if segs:
-            fired.append((sv._clock(), segs, list(sv.bounds_out)))
+            fired.append((sv._session_sample_position(), segs, list(sv.bounds_out)))
     check("merge: one emission for the merged span", len(fired) == 1)
     clock, segs, bounds = fired[0]
     check("merge: bounds span first onset .. merged end, one SegmentBounds",
@@ -259,7 +259,7 @@ def test_deadline_defers_while_speech_in_progress():
                                and i < b_end + int(0.5 * SR)) else -1
         segs = sv.feed(bytes(2 * FRAME))
         if segs:
-            fired.append((sv._clock(), list(sv.bounds_out)))
+            fired.append((sv._session_sample_position(), list(sv.bounds_out)))
     check("defer: nothing emitted between the deadline and the late pop",
           all(c < a_end + int(1.5 * SR) or c >= b_end + int(0.5 * SR)
               for c, _ in fired))
@@ -294,7 +294,7 @@ def test_out_of_window_speech_does_not_delay_release():
         det.prog = b_start if fed > b_start - 2 * 512 else -1
         segs = sv.feed(bytes(2 * FRAME))
         if segs:
-            fired.append((sv._clock(), list(sv.bounds_out)))
+            fired.append((sv._session_sample_position(), list(sv.bounds_out)))
     check("no tax: hold released on schedule despite out-of-window speech",
           len(fired) >= 1 and fired[0][1][0].raw_end == a_end
           and fired[0][0] <= a_end + int(0.5 * SR) + DETECT_LAG + 2 * FRAME)
@@ -321,7 +321,7 @@ def test_unmergeable_pop_closes_the_hold_first():
         det.prog = b_start if fed > b_start - 2 * 512 else -1
         segs = sv.feed(bytes(2 * FRAME))
         if segs:
-            fired.append((sv._clock(), list(sv.bounds_out)))
+            fired.append((sv._session_sample_position(), list(sv.bounds_out)))
     same_feed = [f for f in fired if len(f[1]) == 2]
     check("no-merge: both segments emitted, the held one first in the same feed",
           len(same_feed) == 1
@@ -403,7 +403,7 @@ def test_reset_clears_dynamic_state():
     det.prog = SR + int(6.0 * SR)
     sv.reset()
     check("reset: hold, clock, queue and detector segment state cleared",
-          sv._pending is None and sv._clock() == 0 and sv._consumed == 0
+          sv._pending is None and sv._session_sample_position() == 0 and sv._consumed == 0
           and not sv._raw and not det.queue and det.prog == -1)
     check("reset: same warm detector (built_end == short, no rebuild path)",
           det.resets == 1 and sv._built_end == sv.end_silence_short_s)
@@ -420,7 +420,7 @@ def test_static_path_unchanged():
     for i in range(0, int(7.0 * SR), FRAME):
         segs = sv.feed(bytes(2 * FRAME))
         if segs:
-            fired.append((sv._clock(), segs))
+            fired.append((sv._session_sample_position(), segs))
     check("static off: emits on the pop frame, never held",
           len(fired) == 1 and sv._pending is None
           and fired[0][0] - true_end <= int(1.5 * SR) + 2 * FRAME)
@@ -591,7 +591,7 @@ def test_real_sherpa_long_chain_merges():
     for i in range(0, len(stream), 2 * FRAME):
         segs = sv.feed(stream[i:i + 2 * FRAME])
         if segs:
-            fired.append((sv._clock(), segs))
+            fired.append((sv._session_sample_position(), segs))
             segs_bounds += list(sv.bounds_out)
     check("real merge: one live emission for the whole chain", len(fired) == 1)
     if len(fired) != 1:
@@ -610,7 +610,7 @@ def test_real_sherpa_long_chain_merges():
     # back-fill when on. The slice must stay ONE continuous raw span
     # across the breath however far the head reaches.
     check("real merge: audio is the continuous raw slice across the breath",
-          len(segs) == 1 and segs[0] == pcm_float(stream[2 * lo:2 * hi])
+          len(segs) == 1 and segs[0] == decode_pcm_int16_to_float(stream[2 * lo:2 * hi])
           and hi - lo == (b.raw_end - b.raw_start) + PAD + (b.raw_start - lo))
     sv.close()
 

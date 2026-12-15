@@ -89,7 +89,7 @@ class SessionData:
 
 
 def _chunk_index(path: Path) -> int:
-    """Sort key: chunk-NNN.wav -> N (garbage suffixes sort last)."""
+
     try:
         return int(path.stem.split("-", 1)[1])
     except (IndexError, ValueError):
@@ -97,7 +97,7 @@ def _chunk_index(path: Path) -> int:
 
 
 def _find_data(raw: bytes) -> tuple[int, int] | None:
-    """Locate the 'data' chunk: (payload_offset, declared_size) or None."""
+
     if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
         i = 12
         while i + 8 <= len(raw):
@@ -113,7 +113,7 @@ def _find_data(raw: bytes) -> tuple[int, int] | None:
 
 
 def _pcm_to_samples(pcm: bytes) -> array:
-    """s16le payload -> array('h'); a truncated final sample is dropped."""
+
     if len(pcm) & 1:
         pcm = pcm[:-1]
     a = array("h")
@@ -124,10 +124,9 @@ def _pcm_to_samples(pcm: bytes) -> array:
 
 
 def _read_wav_samples(path: Path) -> array | None:
-    """Read one chunk file's PCM. Tolerates placeholder/stale RIFF sizes
-    (0xFFFFFFFF or declared > actual, the crash-left-open case) by taking
-    min(declared, bytes to EOF) of the raw data chunk itself, and a
-    truncated final sample. None when no 'data' chunk is findable."""
+    # Tolerates placeholder/stale RIFF sizes (0xFFFFFFFF or declared > actual,
+    # the crash-left-open case) by taking min(declared, bytes to EOF); None
+    # when no 'data' chunk is findable.
     raw = path.read_bytes()
     loc = _find_data(raw)
     if loc is None:
@@ -145,8 +144,8 @@ def _read_wav_samples(path: Path) -> array | None:
 
 
 def _read_events(path: Path) -> tuple[list[dict], int]:
-    """events.jsonl -> (event dicts, malformed line count). Malformed lines
-    are skipped, never fatal: the capture side may be mid-write on a crash."""
+    # Malformed lines are skipped, never fatal: the capture side may be
+    # mid-write on a crash.
     events: list[dict] = []
     bad = 0
     if not path.is_file():

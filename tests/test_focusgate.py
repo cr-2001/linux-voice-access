@@ -47,7 +47,7 @@ class FakeGate:
         self.reason = reason
         self.calls = 0
 
-    def check(self, app_id: str | None = None) -> tuple[bool, str]:
+    def paste_allowed(self, app_id: str | None = None) -> tuple[bool, str]:
         self.calls += 1
         self.last_app = app_id
         return self.allowed, self.reason
@@ -106,9 +106,9 @@ class ClipboardSpies:
 
     def __enter__(self):
         for name in ("_read_selection", "_write_selection", "_send_chord",
-                     "available"):
+                     "clipboard_backend_available"):
             self._saved[name] = getattr(text, name)
-        text.available = lambda *a, **kw: (True, "")
+        text.clipboard_backend_available = lambda *a, **kw: (True, "")
         text._read_selection = lambda sel: self.reads.append(sel) or b"old"
         text._write_selection = lambda sel, payload: self.writes.append(
             (sel, payload))
@@ -143,7 +143,7 @@ class FakeBus:
 
 
 class Arrivals:
-    """identity.arrivals seam: an explicit counter so freshness is scripted."""
+    """identity.identity_push_count seam: an explicit counter so freshness is scripted."""
 
     def __init__(self, value: int = 0):
         self.value = value
@@ -250,13 +250,13 @@ def test_ladder_unknown_object_states():
 
 def test_check_no_event_and_seeded():
     g = fg.FocusGate(arrivals=Arrivals(0), recheck=FOCUS_OK)
-    allowed, why = g.check()
+    allowed, why = g.paste_allowed()
     check("empty cache refuses with the no-event reason",
           not allowed and why == fg.REASON_NO_EVENT)
-    g.seed(mk_verdict(True, seq=0))
-    check("positive verdict allows", g.check() == (True, ""))
-    g.seed(mk_verdict(False, fg.REASON_NOT_EDITABLE + " (role 'frame')", 0))
-    allowed, why = g.check()
+    g.seed_verdict(mk_verdict(True, seq=0))
+    check("positive verdict allows", g.paste_allowed() == (True, ""))
+    g.seed_verdict(mk_verdict(False, fg.REASON_NOT_EDITABLE + " (role 'frame')", 0))
+    allowed, why = g.paste_allowed()
     check("negative verdict refuses with its own reason",
           not allowed and "frame" in why)
 
@@ -264,35 +264,35 @@ def test_check_no_event_and_seeded():
 def test_check_freshness_anchor():
     arr = Arrivals(3)
     g = fg.FocusGate(arrivals=arr, recheck=FOCUS_OK)
-    g.seed(mk_verdict(True, seq=3))
+    g.seed_verdict(mk_verdict(True, seq=3))
     check("verdict stamped at the current push count is fresh",
-          g.check()[0])
+          g.paste_allowed()[0])
     arr.value = 4  # a window activation pushed after the focus event
-    allowed, why = g.check()
+    allowed, why = g.paste_allowed()
     check("cache older than the last activation push is UNKNOWN",
           not allowed and why == fg.REASON_STALE)
     g.clear()
-    allowed, why = g.check()
+    allowed, why = g.paste_allowed()
     check("clear() (KWin restart) falls back to the no-event reason",
           not allowed and why == fg.REASON_NO_EVENT)
 
 
 def test_check_real_identity_anchor():
-    base = identity.arrivals()
+    base = identity.identity_push_count()
     g = fg.FocusGate(recheck=FOCUS_OK)
-    g.seed(mk_verdict(True, seq=base))
-    check("gate reads the real identity counter", g.check()[0])
-    identity.process("org.kde.konsole")  # one activation push
-    allowed, why = g.check()
+    g.seed_verdict(mk_verdict(True, seq=base))
+    check("gate reads the real identity counter", g.paste_allowed()[0])
+    identity.push_identity("org.kde.konsole")  # one activation push
+    allowed, why = g.paste_allowed()
     check("a real Set() push makes the cache stale",
           not allowed and why == fg.REASON_STALE)
-    check("arrivals() counts pushes", identity.arrivals() == base + 1)
+    check("identity_push_count() counts pushes", identity.identity_push_count() == base + 1)
 
 
 def test_check_listener_down():
     g = fg.FocusGate(arrivals=Arrivals(0))
     g._error = "no accessibility bus address (FileNotFoundError: x)"
-    allowed, why = g.check()
+    allowed, why = g.paste_allowed()
     check("a dead listener refuses, visibly, never fails open",
           not allowed and why.startswith(fg.REASON_DOWN) and "x" in why)
 
@@ -354,7 +354,7 @@ def test_on_message_shapes():
         async def fake_eval(source, seq):
             seen.append((source, seq))
 
-        g._evaluate = fake_eval  # capture instead of querying
+        g._cache_verdict_for_source = fake_eval  # capture instead of querying
         from dbus_fast import Variant
         ctx = Variant("(so)", (":1.5", "/org/a11y/atspi/accessible/3"))
         # Qt bridge shape: (s state, i enabled, i 0, v, a{sv})
@@ -385,8 +385,8 @@ def test_on_message_shapes():
 
 def test_context_source_rejects_junk():
     check("missing/garbled context is ignored",
-          fg._context_source("nope") is None
-          and fg._context_source((":", 1)) is None)
+          fg._bus_name_and_path_from_context("nope") is None
+          and fg._bus_name_and_path_from_context((":", 1)) is None)
 
 
 # --- 5. [exec] paste_gate config validation ------------------------------------
@@ -452,42 +452,42 @@ def test_gate_allow_list():
     strict = fg.FocusGate(arrivals=Arrivals(0), allow_apps=set(),
                           recheck=FOCUS_OK)
     default = fg.FocusGate(arrivals=Arrivals(0), recheck=FOCUS_OK)
-    strict.seed(term)
-    default.seed(term)
-    ok, _ = strict.check()
+    strict.seed_verdict(term)
+    default.seed_verdict(term)
+    ok, _ = strict.paste_allowed()
     check("explicit empty allow list keeps Konsole refusing", not ok)
-    ok, _ = strict.check("org.kde.konsole")
+    ok, _ = strict.paste_allowed("org.kde.konsole")
     check("explicit empty allow list refuses even the konsole id", not ok)
-    ok, why = default.check("org.kde.konsole")
+    ok, why = default.paste_allowed("org.kde.konsole")
     check("DEFAULT allow list (konsole) + focused object force-allows",
           ok and why == "")
-    ok, _ = default.check("org.kde.dolphin")
+    ok, _ = default.paste_allowed("org.kde.dolphin")
     check("an unlisted app is unaffected by the default", not ok)
-    ok, _ = default.check()
+    ok, _ = default.paste_allowed()
     check("no app id at all never force-allows", not ok)
     short = fg.FocusGate(arrivals=Arrivals(0), allow_apps={"konsole"},
                          recheck=FOCUS_OK)
-    short.seed(term)
-    ok, _ = short.check("org.kde.konsole")
+    short.seed_verdict(term)
+    ok, _ = short.paste_allowed("org.kde.konsole")
     check("identity short-name resolution: table key 'konsole' hits the "
           "reverse-DNS app id (paste-chord semantics, both stacks)", ok)
-    ok, _ = short.check("konsole")
+    ok, _ = short.paste_allowed("konsole")
     check("exact-id resolution: 'konsole' hits the bare app id", ok)
     pw = fg.Verdict(False, fg.REASON_PASSWORD, fg.PASSWORD_ROLE,
                     [FOCUSED], [], ":1.9 /pw", 0)
-    default.seed(pw)
-    allowed, why = default.check("org.kde.konsole")
+    default.seed_verdict(pw)
+    allowed, why = default.paste_allowed("org.kde.konsole")
     check("a password field refuses BEFORE any allow-list effect",
           not allowed and why == fg.REASON_PASSWORD)
-    default.seed(term)
+    default.seed_verdict(term)
     unfocused = fg.Verdict(False, fg.REASON_NO_FOCUS, fg.TERMINAL_ROLE,
                            [], [], ":1.9 /x", 0)
-    default.seed(unfocused)
-    ok, _ = default.check("org.kde.konsole")
+    default.seed_verdict(unfocused)
+    ok, _ = default.paste_allowed("org.kde.konsole")
     check("force-allow still needs the FOCUSED state", not ok)
-    default.seed(term)
+    default.seed_verdict(term)
     default.clear()
-    ok, _ = default.check("org.kde.konsole")
+    ok, _ = default.paste_allowed("org.kde.konsole")
     check("force-allow never outranks the no-event refusal", not ok)
 
 
@@ -501,29 +501,29 @@ def test_check_reverification():
                 raise raises
             return states if states is not None else EDITABLE_FOCUSED
         g = fg.FocusGate(arrivals=Arrivals(0), recheck=recheck)
-        g.seed(mk_verdict(True, seq=0))
+        g.seed_verdict(mk_verdict(True, seq=0))
         return g
 
-    ok, why = mkgate().check()
+    ok, why = mkgate().paste_allowed()
     check("re-check sees the object still focused -> allow", ok and why == "")
-    ok, why = mkgate(states=[EDITABLE]).check()
+    ok, why = mkgate(states=[EDITABLE]).paste_allowed()
     check("focus lost between the event and the paste -> refuse",
           not ok and why == fg.REASON_NO_FOCUS)
-    ok, why = mkgate(states=[FOCUSED | (1 << fg.STATE_DEFUNCT)]).check()
+    ok, why = mkgate(states=[FOCUSED | (1 << fg.STATE_DEFUNCT)]).paste_allowed()
     check("dead object at paste time -> refuse naming defunct",
           not ok and why == fg.REASON_DEFUNCT)
-    ok, why = mkgate(raises=TimeoutError("no reply")).check()
+    ok, why = mkgate(raises=TimeoutError("no reply")).paste_allowed()
     check("re-check raising/timing out -> refuse naming the re-check",
           not ok and fg.REASON_RECHECK in why and "TimeoutError" in why)
     g = mkgate(states=[])
-    ok, _ = g.check()
+    ok, _ = g.paste_allowed()
     check("refusals from the cache never trigger the round trip "
           "(reason is the verdict's own)", ok is False)
     strict = fg.FocusGate(arrivals=Arrivals(0), allow_apps=set(),
                           recheck=lambda s: [])
-    strict.seed(mk_verdict(False, fg.REASON_NOT_EDITABLE + " (role 'frame')",
+    strict.seed_verdict(mk_verdict(False, fg.REASON_NOT_EDITABLE + " (role 'frame')",
                            0))
-    allowed, why = strict.check()
+    allowed, why = strict.paste_allowed()
     check("a negative verdict refuses with its reason, no round trip needed",
           not allowed and "frame" in why)
 
@@ -694,7 +694,7 @@ def test_self_report_startup_and_failure():
 
     async def bad_address():
         raise RuntimeError("no org.a11y.Bus on this session")
-    g2._a11y_address = bad_address
+    g2._query_a11y_bus_address = bad_address
     asyncio.run(g2._serve())
     check("address failure names itself and fails closed",
           len(lines) == 1
@@ -703,7 +703,7 @@ def test_self_report_startup_and_failure():
 
     lines.clear()
     g3 = fg.FocusGate(log=lines.append)
-    g3._a11y_address = _fake_address
+    g3._query_a11y_bus_address = _fake_address
     saved = fg.MessageBus
     fg.MessageBus = FakeBusFactory(connect_error=ConnectionRefusedError("gone"))
     try:
@@ -717,7 +717,7 @@ def test_self_report_startup_and_failure():
 
     lines.clear()
     g4 = fg.FocusGate(log=lines.append)
-    g4._a11y_address = _fake_address
+    g4._query_a11y_bus_address = _fake_address
     fg.MessageBus = FakeBusFactory(
         FakeConnReply(fg.MessageType.ERROR,
                       ["org.a11y.atspi.Registry.Error.NotPermitted: no"]))
@@ -737,8 +737,8 @@ def test_self_report_startup_and_failure():
                           f"{bus_name} {path}", seq)
     g5.verdict_for = scripted_verdict
     g5._eval_seq = 1
-    asyncio.run(g5._evaluate((":1.42", "/a/b"), 1))
-    asyncio.run(g5._evaluate((":1.43", "/a/c"), 1))
+    asyncio.run(g5._cache_verdict_for_source((":1.42", "/a/b"), 1))
+    asyncio.run(g5._cache_verdict_for_source((":1.43", "/a/c"), 1))
     check("first focused event line names source and role, once",
           lines == ["focus gate: first focused event from :1.42 (role 'text')"]
           and g5.verdict() is not None)
@@ -752,7 +752,7 @@ def test_self_report_silence_watchdog():
     g = fg.FocusGate(arrivals=Arrivals(0), log=lines.append)
     g._report_listening()
     g._registered_at = time.monotonic() - fg.SILENCE_REPORT_S - 1
-    allowed, reason = g.check(None)
+    allowed, reason = g.paste_allowed(None)
     check("refusal on an empty cache after old silence",
           not allowed and reason == fg.REASON_NO_EVENT)
     check("silence line states the fact and the doubt",
@@ -762,13 +762,13 @@ def test_self_report_silence_watchdog():
               for ln in lines) == 1)
     n = len(lines)
     for _ in range(3):
-        g.check(None)
+        g.paste_allowed(None)
     check("the watchdog never spams per refusal", len(lines) == n)
 
     lines2: list[str] = []
     g2 = fg.FocusGate(arrivals=Arrivals(0), log=lines2.append)
     g2._report_listening()
-    g2.check(None)  # registration is young: no silence to report
+    g2.paste_allowed(None)  # registration is young: no silence to report
     check("young silence is not reported",
           lines2 == ["focus gate: listening (RegisterEvent accepted)"])
 
@@ -777,7 +777,7 @@ def test_self_report_silence_watchdog():
     g3._report_listening()
     g3._registered_at = time.monotonic() - fg.SILENCE_REPORT_S - 1
     g3._focused_seen = 1  # events DID arrive (they just are not editable)
-    g3.check(None)
+    g3.paste_allowed(None)
     check("a lane that heard events never claims silence",
           lines3 == ["focus gate: listening (RegisterEvent accepted)"])
 

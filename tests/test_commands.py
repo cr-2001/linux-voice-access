@@ -161,17 +161,17 @@ def test_shipped_navigation_end_to_end():
                            ("previous tab", "Ctrl+Tab"),
                            ("tab right", "Ctrl+Next"),
                            ("tab left", "Ctrl+Prior")):
-        cmd = cmap.match(phrase)
+        cmd = cmap.match_command(phrase)
         check(f"shipped phrase {phrase!r} routes {target}",
               cmd is not None and cmd.action == "keys"
               and cmd.target == target)
     check("'go back' is the 'back' entry's alias, not a second entry",
-          cmap.match("go back") is cmap.match("back")
+          cmap.match_command("go back") is cmap.match_command("back")
           and "go back" not in {c.say for c in cmap.commands})
     with Seams(app="firefox") as s:
         log = call_deliver(cmap, "Go back!")
     check("alias utterance fires the history chord, no paste",
-          s.runs == [(cmap.match("back"), "firefox")] and not s.pastes
+          s.runs == [(cmap.match_command("back"), "firefox")] and not s.pastes
           and "command 'back' -> keys Alt+Left" in log
           and "(app" not in log)  # no [command.in] override: base target
     for sentence in ("take me home", "go back to the beginning",
@@ -193,23 +193,23 @@ def test_shipped_page_reload_end_to_end():
     shipped = daemon.REPO_ROOT / "grammar" / "commands.toml"
     cmap = load_map(shipped)
     for phrase in ("reload", "refresh"):
-        cmd = cmap.match(phrase)
+        cmd = cmap.match_command(phrase)
         check(f"shipped phrase {phrase!r} routes Ctrl+r",
               cmd is not None and cmd.action == "keys"
               and cmd.target == "Ctrl+r")
     check("'refresh' is the 'reload' entry's alias, not a second entry",
-          cmap.match("refresh") is cmap.match("reload")
+          cmap.match_command("refresh") is cmap.match_command("reload")
           and "refresh" not in {c.say for c in cmap.commands})
     for app in ("konsole", "dolphin"):
         with Seams(app=app) as s:
             log = call_deliver(cmap, "reload")
         check(f"{app} override routes reload to F5, no paste",
-              s.runs == [(cmap.match("reload"), app)] and not s.pastes
+              s.runs == [(cmap.match_command("reload"), app)] and not s.pastes
               and f"command 'reload' -> keys F5 (app {app})" in log)
     with Seams(app="firefox") as s:
         log = call_deliver(cmap, "Refresh!")
     check("a browser gets the base Ctrl+r, alias utterance normalized",
-          s.runs == [(cmap.match("refresh"), "firefox")] and not s.pastes
+          s.runs == [(cmap.match_command("refresh"), "firefox")] and not s.pastes
           and "command 'reload' -> keys Ctrl+r (app firefox)" in log
           and "F5" not in log)
     with Seams() as s:
@@ -341,7 +341,7 @@ def test_mode_switch_clears_the_confirm_arm():
         def __init__(self):
             self.cancelled: list[str] = []
 
-        def handle(self, text):
+        def handle_utterance(self, text):
             return None
 
         def cancel(self, why):
@@ -375,7 +375,7 @@ def test_shipped_map_carries_the_three_switches():
                            ("switch to command mode", "command"),
                            ("switch to default mode", "default"),
                            ("switch to dictation mode", "dictation")):
-        c = cmap.match(phrase)
+        c = cmap.match_command(phrase)
         check(f"shipped map: {phrase!r} is the reserved switch to {target}",
               c is not None and c.action == "mode" and c.target == target)
 

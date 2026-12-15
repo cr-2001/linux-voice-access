@@ -19,7 +19,7 @@ One entry shape may add `args = true`: the phrase is then a VERB, and the
 rest of the utterance is its argument — `click save as` routes the
 `click` entry with arg "save as". Nothing about exact matching changes:
 `match()` still only answers when the whole utterance IS a phrase, and
-`match_prefixed()` is consulted by the caller ONLY after that miss, so a
+`match_prefixed_command()` is consulted by the caller ONLY after that miss, so a
 static phrase always wins over a verb prefix ("press enter" is still the
 `enter` command, never a click on something named "enter"). The argument
 is the normalized remainder — the same match space resolve() uses.
@@ -125,7 +125,7 @@ class CommandMap:
     sha256: str
     commands: tuple[Command, ...] = ()
 
-    def match(self, text: str) -> Command | None:
+    def match_command(self, text: str) -> Command | None:
         """The command whose phrase — `say` or any `also` alias — IS this
         utterance (both normalized), else None. None is the normal answer and
         means: paste as dictation. A linear scan over tens of entries beats an
@@ -138,7 +138,7 @@ class CommandMap:
                 return cmd
         return None
 
-    def match_prefixed(self, text: str) -> tuple[Command, str] | None:
+    def match_prefixed_command(self, text: str) -> tuple[Command, str] | None:
         """(verb entry, argument) when this utterance is an `args = true`
         phrase followed by an argument — `click save as` -> (click, "save
         as"), the bare verb -> (click, ""). None means no verb prefix, and
@@ -217,7 +217,7 @@ def load_map(path: Path) -> CommandMap:
     # accurate "re-audit" error even if the tamper also broke the TOML.
     sums = path.with_name("SHA256SUMS")
     if sums.is_file():
-        _audit_hash(sums, path, digest)
+        _reject_map_hash_mismatch(sums, path, digest)
 
     try:
         doc = tomllib.loads(raw.decode("utf-8"))
@@ -316,10 +316,7 @@ def _parse_entry(path: Path, index: int, entry: object) -> Command:
 
 
 def _reject_duplicates(path: Path, commands: tuple[Command, ...]) -> None:
-    """One phrase, one command. `say` and `also` share a single match space,
-    so a normalized phrase repeated anywhere — inside one entry or across two
-    — would leave the router with two actions for one utterance and is
-    refused at load."""
+
     seen: dict[str, int] = {}
     for i, cmd in enumerate(commands, 1):
         for phrase in (cmd.say, *cmd.aliases):
@@ -337,10 +334,8 @@ def _reject_duplicates(path: Path, commands: tuple[Command, ...]) -> None:
             seen[phrase] = i
 
 
-def _audit_hash(sums: Path, path: Path, digest: str) -> None:
-    """The map bytes must be listed in the existing audit file next to
-    the map. If the map was edited the audit must be re-run so the change
-    was seen, not just made."""
+def _reject_map_hash_mismatch(sums: Path, path: Path, digest: str) -> None:
+
     lines = sums.read_text(encoding="utf-8").splitlines()
     reaudit = f"sha256sum {path.name} > {sums.name} (run in {path.parent})"
     for line in lines:

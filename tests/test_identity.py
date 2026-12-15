@@ -33,59 +33,59 @@ from _support import check, summary  # noqa: E402
 
 def test_cache():
     identity.clear()
-    check("empty cache -> get None", identity.get() is None)
-    identity.process("Konsole")
-    check("get lower-cases", identity.get() == "konsole")
-    identity.process("org.kde.konsole")
-    check("last non-empty push wins", identity.get() == "org.kde.konsole")
-    identity.process("")
+    check("empty cache -> get None", identity.active_app_id() is None)
+    identity.push_identity("Konsole")
+    check("get lower-cases", identity.active_app_id() == "konsole")
+    identity.push_identity("org.kde.konsole")
+    check("last non-empty push wins", identity.active_app_id() == "org.kde.konsole")
+    identity.push_identity("")
     check("Set('') never clears (keep-last)",
-          identity.get() == "org.kde.konsole")
-    identity.process("   ")
-    check("whitespace push never clears", identity.get() == "org.kde.konsole")
-    identity.process(None)
-    identity.process(7)
-    check("non-string pushes ignored", identity.get() == "org.kde.konsole")
+          identity.active_app_id() == "org.kde.konsole")
+    identity.push_identity("   ")
+    check("whitespace push never clears", identity.active_app_id() == "org.kde.konsole")
+    identity.push_identity(None)
+    identity.push_identity(7)
+    check("non-string pushes ignored", identity.active_app_id() == "org.kde.konsole")
     identity.clear()
-    check("clear() empties", identity.get() is None)
+    check("clear() empties", identity.active_app_id() is None)
     # The caption cache follows the same rules, on its own counter.
-    arrivals = identity.title_arrivals()
-    identity.title_process("Probe Item - Wikipedia — Mozilla Firefox")
+    arrivals = identity.title_push_count()
+    identity.push_window_title("Probe Item - Wikipedia — Mozilla Firefox")
     check("title(): the pushed caption, lower-cased",
-          identity.title() == "probe item - wikipedia — mozilla firefox")
-    identity.title_process("")
-    identity.title_process("   ")
-    identity.title_process(None)
+          identity.active_window_title() == "probe item - wikipedia — mozilla firefox")
+    identity.push_window_title("")
+    identity.push_window_title("   ")
+    identity.push_window_title(None)
     check("title keep-last: blank and non-string pushes never clear it",
-          identity.title() == "probe item - wikipedia — mozilla firefox")
+          identity.active_window_title() == "probe item - wikipedia — mozilla firefox")
     check("every accepted push is counted, so a refresh can wait for one",
-          identity.title_arrivals() == arrivals + 1)
+          identity.title_push_count() == arrivals + 1)
     identity.clear()
     check("clear() drops the caption too (a restarted KWin pushed nothing)",
-          identity.title() is None)
+          identity.active_window_title() is None)
     # The client-geometry cache follows the same rules, and a malformed
     # push must be dropped rather than guessed: a wrong geometry moves
     # every hint chip off the element it labels.
-    check("empty geometry cache -> geom() None", identity.geom() is None)
-    identity.geom_process("100,200,640,480")
-    check("geom(): the pushed (x, y, w, h)", identity.geom() ==
+    check("empty geometry cache -> geom() None", identity.active_window_geometry() is None)
+    identity.push_window_geometry("100,200,640,480")
+    check("geom(): the pushed (x, y, w, h)", identity.active_window_geometry() ==
           (100, 200, 640, 480))
     # KWin scripting sends QRect values snapped to the device-pixel grid,
     # so a 125%-scaled output legitimately sends fractional fields; the
     # cache accepts them.
-    identity.geom_process("508.75,10,2002.5,1627.5")
+    identity.push_window_geometry("508.75,10,2002.5,1627.5")
     check("geom(): fractional-scale fields parse (KWin QRectF)",
-          identity.geom() == (508.75, 10.0, 2002.5, 1627.5))
-    identity.geom_process(" -12 , 34 , 500 , 260 ")
+          identity.active_window_geometry() == (508.75, 10.0, 2002.5, 1627.5))
+    identity.push_window_geometry(" -12 , 34 , 500 , 260 ")
     check("geom(): signed and spaced fields parse",
-          identity.geom() == (-12, 34, 500, 260))
+          identity.active_window_geometry() == (-12, 34, 500, 260))
     for junk in ("", "1,2,3", "1,2,3,4,5", "x,y,w,h", "1,2,3,4x",
                  None, 7, ["1,2,3,4"]):
-        identity.geom_process(junk)
+        identity.push_window_geometry(junk)
     check("geom(): malformed and non-string pushes never clear (keep-last)",
-          identity.geom() == (-12, 34, 500, 260))
+          identity.active_window_geometry() == (-12, 34, 500, 260))
     identity.clear()
-    check("clear() drops the geometry too", identity.geom() is None)
+    check("clear() drops the geometry too", identity.active_window_geometry() is None)
 
 
 # --- 2. short_name -----------------------------------------------------------
@@ -111,18 +111,18 @@ def test_short_name():
 def test_match():
     table = {"konsole": "ctrl+shift+v", "firefox": "ctrl+v"}
     check("exact lower hit with matched key",
-          identity.match(table, "konsole") == ("ctrl+shift+v", "konsole"))
+          identity.table_entry_for_identity(table, "konsole") == ("ctrl+shift+v", "konsole"))
     check("exact match is case-insensitive on the id",
-          identity.match(table, "Konsole") == ("ctrl+shift+v", "konsole"))
+          identity.table_entry_for_identity(table, "Konsole") == ("ctrl+shift+v", "konsole"))
     check("wayland id resolves via short name",
-          identity.match(table, "org.kde.konsole") == ("ctrl+shift+v",
+          identity.table_entry_for_identity(table, "org.kde.konsole") == ("ctrl+shift+v",
                                                        "konsole"))
-    check("short miss -> None (no guess)", identity.match(table, "gimp") is None)
+    check("short miss -> None (no guess)", identity.table_entry_for_identity(table, "gimp") is None)
     identity.clear()
-    check("no cache + no app arg -> None", identity.match(table) is None)
-    identity.process("org.mozilla.Firefox")
+    check("no cache + no app arg -> None", identity.table_entry_for_identity(table) is None)
+    identity.push_identity("org.mozilla.Firefox")
     check("match() without app arg resolves the cache",
-          identity.match(table) == ("ctrl+v", "firefox"))
+          identity.table_entry_for_identity(table) == ("ctrl+v", "firefox"))
     identity.clear()
 
 
@@ -131,7 +131,7 @@ def test_match():
 def test_paste_resolution():
     # Fake identity: the cache holds the wayland app_id; the Konsole
     # paste chord must resolve through the short name.
-    identity.process("org.kde.konsole")
+    identity.push_identity("org.kde.konsole")
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
         app = text.focused_window_class()
@@ -357,7 +357,7 @@ def test_kwinscript():
 # --- 6b. refresh_push's one-shot script: contract literals + payload shape ---
 
 def test_refresh():
-    src = kwinscript.refresh_script_source(True)
+    src = kwinscript.one_shot_push_script_source(True)
     for lit in (identity.BUS_NAME, identity.OBJECT_PATH, identity.INTERFACE,
                 identity.METHOD, identity.TITLE_METHOD):
         check(f"refresh script carries the identity.py literal {lit}",
@@ -371,7 +371,7 @@ def test_refresh():
           in src)
     check("probe script adds Probe(uuid + tab + id)",
           '"Probe", uuid4() + "\\t" + id' in src)
-    plain = kwinscript.refresh_script_source(False)
+    plain = kwinscript.one_shot_push_script_source(False)
     check("non-probe script: Set only, never Probe",
           '"Set", id)' in plain and "Probe" not in plain)
     # module-level cache pair (what refresh_push/identity-probe read)
@@ -388,7 +388,7 @@ def test_refresh():
         check("clear_probe resets", identity.probe_result() is None)
         iface.SetTitle("Cat - Wikipedia — Mozilla Firefox")  # main.js's member
         check("SetTitle stores the caption in the title cache",
-              identity.title() == "cat - wikipedia — mozilla firefox")
+              identity.active_window_title() == "cat - wikipedia — mozilla firefox")
         identity.clear()
 
 
@@ -401,7 +401,7 @@ class PushingRunner(FakeRunner):
         out = super().__call__(argv, **kw)
         joined = " ".join(argv)
         if "Script.run" in joined:
-            identity.title_process("Probe Item - Wikipedia — Mozilla Firefox")
+            identity.push_window_title("Probe Item - Wikipedia — Mozilla Firefox")
         return out
 
 
@@ -413,7 +413,7 @@ def test_refresh_title():
     got = kwinscript.refresh_title(finder=fake_finder, runner=runner)
     check("refresh_title injects the one-shot and returns the fresh caption",
           got == "probe item - wikipedia — mozilla firefox"
-          and identity.title() == got)
+          and identity.active_window_title() == got)
     check("over the same v3 conversation: ListNames, loadScript, run, unload",
           runner.calls[0][-1] == "org.freedesktop.DBus.ListNames"
           and runner.index("Scripting.loadScript") is not None
@@ -427,7 +427,7 @@ def test_refresh_title():
     check("a caption that never arrives is None — never the stale value",
           kwinscript.refresh_title(timeout_s=0.05, finder=fake_finder,
                                    runner=quiet) is None
-          and identity.title() is None)
+          and identity.active_window_title() is None)
     no_kwin = FakeRunner(kwin_on_bus=False)
     check("no KWin on the bus is a named 'disabled', not a hang",
           kwinscript.refresh_title(timeout_s=0.05, finder=fake_finder,
@@ -532,21 +532,21 @@ def main():
 
     async def run():
         await call_from_js_script()
-        print(f"PEER cache_after_sets={identity.get()!r}")
+        print(f"PEER cache_after_sets={identity.active_app_id()!r}")
         await call_probe()
         print(f"PEER probe_result={identity.probe_result()!r}")
         await call_set_title()
-        seen["title"] = identity.title()
+        seen["title"] = identity.active_window_title()
         print(f"PEER title_cache={seen['title']!r}")
         await fake_kwin_startup(restarted)
     asyncio.run(run())
 
-    got = identity.get()
+    got = identity.active_app_id()
     cache_ok = got is None  # the fake KWin start cleared the stale cache
     probe_ok = identity.probe_result() == PROBE_PAYLOAD
     title_ok = seen.get("title") == "probe item - wikipedia — mozilla firefox"
     # ... and the caption cache with it: a restarted KWin has pushed nothing.
-    title_cleared = identity.title() is None
+    title_cleared = identity.active_window_title() is None
     print(f"PEER cache_after_push={VALUE.lower()!r} kept={cache_ok} "
           f"probe_ok={probe_ok} title_ok={title_ok} "
           f"title_cleared={title_cleared}")

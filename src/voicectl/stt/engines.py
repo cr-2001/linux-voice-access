@@ -23,7 +23,7 @@ import importlib
 import importlib.util  # find_spec never imports its target (probes stay stdlib-only)
 import json
 import os
-import subprocess  # import probe (throwaway interpreter, see _whisper_chain)
+import subprocess  # import probe (throwaway interpreter, see _whisper_import_chain_failure_reason)
 import sys
 import wave
 from collections.abc import Callable, Iterable
@@ -57,7 +57,7 @@ def resolve_offload() -> Path:
     return Path(os.environ.get("VOICECTL_OFFLOAD", default))
 
 
-def pcm_float(raw: bytes) -> list[float]:
+def decode_pcm_int16_to_float(raw: bytes) -> list[float]:
     """int16 PCM bytes -> normalized float list (what every engine API wants).
 
     Vectorized: the per-sample loop was the reader-thread term in a 160 ms
@@ -67,7 +67,7 @@ def pcm_float(raw: bytes) -> list[float]:
     return (np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0).tolist()
 
 
-def pcm_int16(samples: list[float]) -> bytes:
+def encode_float_to_pcm_int16(samples: list[float]) -> bytes:
     """float list -> int16 PCM bytes (the one API needing ints: vosk AcceptWaveform).
 
     np.rint rounds half-to-even like Python's round(), and the clip
@@ -76,7 +76,7 @@ def pcm_int16(samples: list[float]) -> bytes:
     return np.clip(np.rint(scaled), -32768, 32767).astype(np.int16).tobytes()
 
 
-def _check_rate(sr: int, what: str) -> None:
+def _reject_unsupported_sample_rate(sr: int, what: str) -> None:
     if sr != SAMPLE_RATE:
         raise ValueError(f"{what}: {sr} Hz; the stt boundary is 16 kHz — resample first")
 
@@ -125,7 +125,7 @@ def rss_mib() -> float:
 
 # ---------------- contract (shared by every adapter) ----------------
 
-def restricted_grammar(phrases: Iterable[str]) -> str:
+def restricted_grammar_json(phrases: Iterable[str]) -> str:
     """The grammar json a restricted decode needs: one allowed utterance per
     phrase, plus the escape token '[unk]' so everything else decodes to THAT
     instead of being forced onto the nearest phrase (a grammar without it
@@ -171,14 +171,13 @@ class Engine:
         raise NotImplementedError(f"{self.name}: no grammar-forced decode")
 
     @staticmethod
-    def _check_wav(path: str | Path) -> Path:
-        """Reject non-16 kHz wav up front: a wrong sample rate decoded silently is the
-        classic dictation bug — raise, never emit confident garbage."""
+    def _require_16k_wav(path: str | Path) -> Path:
+
         import wave
         p = Path(path)
         with wave.open(str(p), "rb") as w:
             sr = w.getframerate()
-        _check_rate(sr, str(p))
+        _reject_unsupported_sample_rate(sr, str(p))
         return p
 
 
@@ -189,7 +188,7 @@ class Engine:
 PARAKEET_DIRPAT = "models/sherpa-onnx-nemo-parakeet-unified-en*"
 
 
-def _vosk_model(root: Path) -> str | None:
+def _vosk_model_missing_reason(root: Path) -> str | None:
     if not (root / "models/vosk-model-small-en-us-0.15").is_dir():
         return ("model missing: "
                 f"{root / 'models/vosk-model-small-en-us-0.15'} "
@@ -197,22 +196,23 @@ def _vosk_model(root: Path) -> str | None:
     return None
 
 
-def _whisper_model(root: Path) -> str | None:
+def _whisper_hf_cache_missing_reason(root: Path) -> str | None:
     if not (root / "cache/hf").is_dir():
         return (f"whisper HF cache missing: {root / 'cache/hf'} "
                 "— run scripts/fetch_models.sh")
     return None
 
 
-def _whisper_chain() -> str | None:
+def _whisper_import_chain_failure_reason() -> str | None:
     # find_spec sees the top-level package only — it misses dropped
     # transitive deps (h11/six/typing_extensions/urllib3 under
     # faster_whisper's chain): startup says "ready", the first
     # transcription dies at import. Probe the real import instead — in a
-    # throwaway interpreter, because startup_diagnostics() checks EVERY
-    # engine on every daemon start and importing the whisper stack here
-    # (ctranslate2 natives, hundreds of MB) would tax boots that select
-    # parakeet. A failing chain names itself in the last stderr line.
+    # throwaway interpreter, because print_startup_diagnostics() checks
+    # EVERY engine on every daemon start and importing the whisper stack
+    # here (ctranslate2 natives, hundreds of MB) would tax boots that
+    # select parakeet. A failing chain names itself in the last stderr
+    # line.
     try:
         probe = subprocess.run([sys.executable, "-c", "import faster_whisper"],
                                capture_output=True, text=True, timeout=120)
@@ -224,7 +224,7 @@ def _whisper_chain() -> str | None:
     return None
 
 
-def _parakeet_model(root: Path) -> str | None:
+def _parakeet_model_missing_reason(root: Path) -> str | None:
     if next(iter(sorted(root.glob(PARAKEET_DIRPAT))), None) is None:
         return (f"model dir missing ({root / PARAKEET_DIRPAT}) "
                 "— run scripts/fetch_models.sh")
@@ -237,10 +237,11 @@ class EngineSpec:
     without importing an engine library, and to build the adapter once an
     engine is selected.
 
-    Readiness is asked by daemon startup_diagnostics() of EVERY engine on
-    every boot, so missing_reason() stays stdlib-only: model presence,
-    find_spec of the pip package, at most the throwaway-interpreter chain
-    probe — never an import of vosk/faster_whisper/sherpa_onnx into the
+    Readiness is asked by daemon print_startup_diagnostics() of EVERY
+    engine on every boot, so missing_reason() stays stdlib-only: model
+    presence, find_spec of the pip package, at most the
+    throwaway-interpreter chain probe — never an import of
+    vosk/faster_whisper/sherpa_onnx into the
     daemon process. build() is the whole boundary's single conditional
     import: it pulls in exactly the handler module of the engine chosen."""
     module: str                              # handler module in this package
@@ -287,10 +288,10 @@ ENGINES: dict[str, EngineSpec] = {
     # gate's short windows, and it cannot say anything the command map does
     # not contain. has_restricted_support=True is what commandgate routes on.
     "parakeet": EngineSpec(".parakeet_engine", "ParakeetEn", "sherpa_onnx",
-                           _parakeet_model),
+                           _parakeet_model_missing_reason),
     "whisper": EngineSpec(".whisper_engine", "Whisper", "faster_whisper",
-                          _whisper_model, _whisper_chain),
-    "vosk": EngineSpec(".vosk_engine", "Vosk", "vosk", _vosk_model,
+                          _whisper_hf_cache_missing_reason, _whisper_import_chain_failure_reason),
+    "vosk": EngineSpec(".vosk_engine", "Vosk", "vosk", _vosk_model_missing_reason,
                        has_restricted_support=True),
 }
 

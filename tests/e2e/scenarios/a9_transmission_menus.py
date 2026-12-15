@@ -545,7 +545,7 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
                   "from voicectl.uinput import VirtualKeyboard\n"
                   f"with VirtualKeyboard() as k:\n"
                   f"    for c in {specs!r}:\n"
-                  "        k.send(c)\n")
+                  "        k.send_chord(c)\n")
         r = ctx.g.sh_try(
             f"{ctx.g.env_pre} {kit4.GUEST_REPO}/.venv/bin/python -c "
             f"{shlex.quote(script)}", timeout=30)

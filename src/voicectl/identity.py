@@ -19,11 +19,11 @@ precedence): X11 WM_CLASS class values (`konsole`) and Wayland app_ids
 
 Cache policy (keep-last): the last non-empty push wins; an empty string or
 the script's silence when focus leaves the workspace never clears the cache.
-Callers already treat get() -> None as "identity unavailable" (default paste
+Callers already treat active_app_id() -> None as "identity unavailable" (default paste
 chord, lock-guard unknown).
 
 Headless import purity: the dbus-fast imports are wrapped, so importing this
-module (text.py does, for match()/get()) never needs a bus; only
+module (text.py does, for table_entry_for_identity()/active_app_id()) never needs a bus; only
 Service.start() requires dbus-fast at runtime (pyproject dependency).
 """
 from __future__ import annotations
@@ -71,7 +71,7 @@ _arrivals = 0  # Set() identity pushes since the daemon started — the
                # the last activation push is UNKNOWN
 
 
-def process(raw: object) -> None:
+def push_identity(raw: object) -> None:
     """Store one pushed identity. Keep-last: empty/whitespace and
     non-string pushes are ignored, never overwrite."""
     global _cache, _arrivals
@@ -81,7 +81,7 @@ def process(raw: object) -> None:
             _arrivals += 1
 
 
-def get() -> str | None:
+def active_app_id() -> str | None:
     """The cached identity, lower-cased (KWin forwards WM_CLASS verbatim —
     classic Firefox ships `Firefox`/`Navigator`), or None until the first
     push lands."""
@@ -100,7 +100,7 @@ def clear() -> None:
         _geom_cache = None
 
 
-def title_process(raw: object) -> None:
+def push_window_title(raw: object) -> None:
     """Store one pushed window title. Keep-last exactly like `process`: a
     blank push (no window focused, a window on its way out) never clears the
     cache, because the previous caption is the only answer there is and the AT-SPI
@@ -112,7 +112,7 @@ def title_process(raw: object) -> None:
             _title_arrivals += 1
 
 
-def title() -> str | None:
+def active_window_title() -> str | None:
     """The cached active-window title, lower-cased (mirrors `get`; the hub
     normalizes before matching), or None until the first push lands.
 
@@ -126,14 +126,12 @@ def title() -> str | None:
     return raw.lower() if raw else None
 
 
-def _note(msg: str) -> None:
-    """One status line on stderr — the daemon's debug run log records it
-    (the fd2 tee), so a push that arrives, and one that gets dropped, both
-    leave a trace."""
+def _log_line(msg: str) -> None:
+
     print(f"voicectl.identity: {msg}", file=sys.stderr)
 
 
-def geom_process(raw: object) -> None:
+def push_window_geometry(raw: object) -> None:
     """Store one pushed client geometry, sent as "x,y,w,h" (a plain string:
     the wire contract is one string per method, same as Set and SetTitle).
     The fields are floats, not ints: KWin scripting hands out QRectF values
@@ -145,25 +143,25 @@ def geom_process(raw: object) -> None:
     AT-SPI, the overlay) must be comparable from the capture alone."""
     global _geom_cache
     if not isinstance(raw, str):
-        _note(f"SetGeometry dropped: payload is {type(raw).__name__}, "
+        _log_line(f"SetGeometry dropped: payload is {type(raw).__name__}, "
               "not a string")
         return
     parts = raw.split(",")
     if len(parts) != 4:
-        _note(f'SetGeometry dropped: "{raw}" is not four comma-separated '
+        _log_line(f'SetGeometry dropped: "{raw}" is not four comma-separated '
               "fields")
         return
     try:
         values = tuple(float(part.strip()) for part in parts)
     except ValueError:
-        _note(f'SetGeometry dropped: "{raw}" carries a non-numeric field')
+        _log_line(f'SetGeometry dropped: "{raw}" carries a non-numeric field')
         return
     with _LOCK:
         _geom_cache = values
-    _note(f"SetGeometry cached {values}")
+    _log_line(f"SetGeometry cached {values}")
 
 
-def geom() -> tuple[float, float, float, float] | None:
+def active_window_geometry() -> tuple[float, float, float, float] | None:
     """The active window's client-area (x, y, w, h) in global scene
     coordinates — fractional where the output's scale makes them so —
     the rectangle the AT-SPI hint rects must be measured against —
@@ -172,15 +170,15 @@ def geom() -> tuple[float, float, float, float] | None:
         return _geom_cache
 
 
-def title_arrivals() -> int:
+def title_push_count() -> int:
     """How many title pushes have arrived since the daemon started — the count
     `kwinscript.refresh_title` watches (read it before injecting, wait until it
-    grows, and the value in `title()` is current)."""
+    grows, and the value in `active_window_title()` is current)."""
     with _LOCK:
         return _title_arrivals
 
 
-def arrivals() -> int:
+def identity_push_count() -> int:
     """How many identity Set() pushes have arrived since the daemon started.
     The paste gate (focusgate) anchors its cache freshness here: a focus
     cache stamped before the newest activation push predates the current
@@ -222,7 +220,7 @@ def short_name(identity_id: str) -> str:
     return s.split(".")[-1]
 
 
-def match(table: dict[str, str],
+def table_entry_for_identity(table: dict[str, str],
           app: str | None = None) -> tuple[str, str] | None:
     """Resolve an identity (default: the cached push) against a lower-cased
     per-app table. Tries the exact lower-cased id first (`konsole` hits
@@ -230,7 +228,7 @@ def match(table: dict[str, str],
     app_id `org.kde.konsole` finds the same entry. Returns
     (value, matched_table_key), or None for no identity
     or no entry; a table miss is the caller's default-chord path."""
-    ident = get() if app is None else (app or "").strip().lower()
+    ident = active_app_id() if app is None else (app or "").strip().lower()
     if not ident:
         return None
     hit = table.get(ident)
@@ -352,10 +350,9 @@ class Service:
                   f"{e})", file=sys.stderr)
 
     def _on_message(self, msg: Message) -> None:
-        """Runs on the loop thread: only NameOwnerChanged for org.kde.KWin
-        matters — a KWin (re)start invalidates the pushed identity, and the
-        fresh KWin has no script of ours at all (nothing persists on disk),
-        so the callback re-loads it."""
+        # A KWin (re)start invalidates the pushed identity, and the fresh KWin
+        # has no script of ours at all (nothing persists on disk), so the
+        # callback re-loads it.
         if (msg.member == "NameOwnerChanged"
                 and msg.message_type == MessageType.SIGNAL
                 and msg.body and msg.body[0] == KWIN_SERVICE
@@ -363,11 +360,11 @@ class Service:
             if self._on_kwin_restart is not None:
                 # The callback re-runs ensure_loaded (blocking subprocesses)
                 # — keep it off the loop thread.
-                threading.Thread(target=self._safe_restart_cb,
+                threading.Thread(target=self._safe_restart_callback,
                                  name="voicectl-kwin-restarted",
                                  daemon=True).start()
 
-    def _safe_restart_cb(self) -> None:
+    def _safe_restart_callback(self) -> None:
         try:
             self._on_kwin_restart()
         except Exception as e:  # a failed re-check must not kill the watcher
@@ -376,28 +373,22 @@ class Service:
 
 
 def _make_interface(on_probe=None) -> "ServiceInterface":
-    """The exported object: Set(s) writes straight to the identity cache;
-    SetTitle(s) writes the active window's caption to the parallel title
-    cache; SetGeometry(s) the client-area box; Probe(s) records the
-    round-trip receipt and, when the Service was built with an on_probe
-    callback, fires it (Event.set() is thread-safe, so a plain call from
-    this loop thread needs no call_soon_threadsafe dance). Defined on call
-    so the module imports cleanly without dbus-fast. The __annotations__
-    rewrite is needed because PEP 563 (future annotations) would hand
-    dbus-fast the quoted source text of a literal signature."""
+    # Defined at call time so the module imports without dbus-fast. The
+    # __annotations__ rewrite is needed because PEP 563 would hand dbus-fast
+    # the quoted source text of the literal D-Bus signatures.
 
     class KwinIdentity(ServiceInterface):
         def __init__(self) -> None:
             super().__init__(INTERFACE)
 
     def Set(self, identity) -> None:  # noqa: N802 - the member name
-        process(identity)
+        push_identity(identity)
 
     def SetTitle(self, title) -> None:  # noqa: N802 - the member name
-        title_process(title)
+        push_window_title(title)
 
     def SetGeometry(self, geometry) -> None:  # noqa: N802 - the member name
-        geom_process(geometry)
+        push_window_geometry(geometry)
 
     def Probe(self, payload) -> None:  # noqa: N802 - the member name
         global _probe_cache

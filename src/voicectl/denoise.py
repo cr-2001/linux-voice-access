@@ -46,8 +46,8 @@ LIMIT_DBFS = -1.25              # -1 dBFS promise minus 0.25 dB TP margin
 _LIMIT_CEIL = 10.0 ** (LIMIT_DBFS / 20.0)   # 0.8659 linear
 
 
-def _f2i16(x: np.ndarray) -> np.ndarray:
-    """float [-1,1] -> int16 with rounding and clipping (bench helper)."""
+def _float_to_int16(x: np.ndarray) -> np.ndarray:
+
     return np.clip(np.rint(x * 32768.0), -32768, 32767).astype(np.int16)
 
 
@@ -139,8 +139,7 @@ class DenoiseStage:
 
     # -- spectral gate (one hop) --------------------------------------------
     def _gate_hop(self, c: np.ndarray) -> None:
-        """Process one 128-sample hop (c shorter than a hop is zero-padded —
-        the session tail; the emit limit _fed keeps padded samples out)."""
+
         if len(c) < self.HOP:
             c = np.concatenate((c, np.zeros(self.HOP - len(c))))
         k = self._hop
@@ -189,7 +188,7 @@ class DenoiseStage:
         self._hop += 1
 
     def _drain(self) -> np.ndarray:
-        """Take fully-summed emitted samples, trimming the accumulator."""
+
         end = min(self._ready, self._acc_off + len(self._acc))
         chunk = self._acc[self._emit - self._acc_off:end - self._acc_off]
         self._emit = end
@@ -209,12 +208,8 @@ class DenoiseStage:
 
     # -- AGC + true-peak limiter ---------------------------------------------
     def _limit(self, y: np.ndarray) -> np.ndarray:
-        """True-peak limiter (replaces the bench soft-clip):
-        if the frame peak exceeds the ceiling, pull it down with a linear
-        headroom scale smoothed per frame (fast clamp, slow recovery), then
-        a knee-tanh net that only bites above 85 % of the ceiling. The net
-        is asymptotic AT the ceiling, so the output can never reach it:
-        after int16 rounding no sample is >= -1 dBFS, whatever the input."""
+        # The knee-tanh net is asymptotic AT the ceiling, so after int16
+        # rounding no output sample reaches -1 dBFS, whatever the input.
         peak = float(np.max(np.abs(y))) if len(y) else 0.0
         s_t = _LIMIT_CEIL / peak if peak > _LIMIT_CEIL else 1.0
         alpha = self.LS_ATTACK if s_t < self._ls else self.LS_RELEASE
@@ -230,9 +225,8 @@ class DenoiseStage:
         return z
 
     def _agc_frame(self, y: np.ndarray) -> np.ndarray:
-        """One FRAME-step of the AGC: ratio-preserving gain one-pole with the
-        2-frame crossfade, then the limiter. Frame steps are fixed so the
-        output cannot depend on how the caller chunked the stream."""
+        # Frame steps are fixed so the output cannot depend on how the caller
+        # chunked the stream.
         r = math.sqrt(float(np.mean(y * y)))
         r_db = 20.0 * math.log10(max(r, 1e-6))
         target_db = min(max(self.AGC_K * (self._agc_target_dbfs - r_db), 0.0),
@@ -283,4 +277,4 @@ class DenoiseStage:
         x = np.asarray(frame, dtype=np.int16).astype(np.float64) / 32768.0
         self._fed += len(x)
         self._hold = np.concatenate((self._hold, x))
-        return _f2i16(self._run_hops(True))
+        return _float_to_int16(self._run_hops(True))

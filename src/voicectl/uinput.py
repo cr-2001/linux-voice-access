@@ -96,7 +96,7 @@ KEYCODES: dict[str, int] = {
 }
 
 
-def key_syms(target: str) -> list[int]:
+def event_codes_for_chord(target: str) -> list[int]:
     """Resolve a chord 'Mod+Mod+Key' to event codes: modifiers first, the
     key last. Unknown or empty tokens raise a ValueError naming the token:
     guessing a code for a name we do not ship is how a chord silently
@@ -119,7 +119,7 @@ def key_syms(target: str) -> list[int]:
     return codes
 
 
-# Paste-chord tokens. The paste route hands send_chord the same
+# Paste-chord tokens. The paste route hands send_paste_chord the same
 # [exec] chord syntax text.parse_chord validates, and parse_chord runs in
 # main() at startup too — but uinput stays dependency-free
 # and tokenizes on its own; the two parsers accept the same vocabulary.
@@ -131,7 +131,7 @@ _CHORD_MODS = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift",
                "cmd": "super"}
 # Named key tokens in lower-case chord spelling -> KEYCODES names. Single
 # characters pass through: KEYCODES already spells digits and lowercase
-# letters as themselves, and an unknown token stays key_syms' ValueError —
+# letters as themselves, and an unknown token stays event_codes_for_chord' ValueError —
 # neither parser guesses a keystroke it does not ship.
 _CHORD_KEYS = {"insert": "Insert", "delete": "Delete", "home": "Home",
                "end": "End", "page_up": "Page_Up", "page_down": "Page_Down",
@@ -142,8 +142,8 @@ _CHORD_KEYS = {"insert": "Insert", "delete": "Delete", "home": "Home",
 
 def chord_tokens(spec: str) -> str:
     """A paste-chord spec ('ctrl+shift+v', 'shift+insert', 'v') as a
-    key_syms target ('ctrl+shift+v', 'shift+Insert', 'v'). Pure and
-    unit-checkable; send_chord just feeds the result to send(). Case- and
+    event_codes_for_chord target ('ctrl+shift+v', 'shift+Insert', 'v'). Pure and
+    unit-checkable; send_paste_chord just feeds the result to send(). Case- and
     whitespace-tolerant like text.parse_chord, with repeated modifiers
     folded; a modifier-only or empty chord raises ValueError."""
     parts = [p.strip().lower() for p in spec.split("+")]
@@ -203,19 +203,17 @@ del _c
 
 
 class _InputEvent(ctypes.Structure):
-    """struct input_event (linux/input-event-codes.h): the kernel stamps
-    the real timeval itself, so callers write zeros; ctypes computes the
-    natural alignment (24 bytes on x86_64)."""
+    # struct input_event (linux/input-event-codes.h): the kernel stamps the
+    # real timeval itself, so callers write zeros (24 bytes on x86_64).
     _fields_ = [("tv_sec", ctypes.c_long), ("tv_usec", ctypes.c_long),
                 ("type", ctypes.c_uint16), ("code", ctypes.c_uint16),
                 ("value", ctypes.c_int32)]
 
 
 class _UinputSetup(ctypes.Structure):
-    """struct uinput_setup (linux/uinput.h), the payload of UI_DEV_SETUP:
-    id + name + ff_effects_max only — no abs arrays, so the record is
-    size-stable (92 bytes) across kernel releases. For a pure-keyboard
-    device only name and bustype carry meaning."""
+    # struct uinput_setup (linux/uinput.h), payload of UI_DEV_SETUP: id + name
+    # + ff_effects_max only — no abs arrays, so the record stays 92 bytes
+    # across kernel releases.
     _fields_ = [("bustype", ctypes.c_uint16), ("vendor", ctypes.c_uint16),
                 ("product", ctypes.c_uint16), ("version", ctypes.c_uint16),
                 ("name", ctypes.c_char * 80),
@@ -250,24 +248,23 @@ class VirtualKeyboard:
         try:
             self._register()
         except OSError as e:
-            self._fail(dev_path,
+            self._raise_setup_failure(dev_path,
                        f"UI_SET_EVBIT/UI_SET_KEYBIT (0x{UI_SET_EVBIT:08x}/"
                        f"0x{UI_SET_KEYBIT:08x})", e)
         try:
-            self._setup()
+            self._send_device_setup()
         except OSError as e:
-            self._fail(dev_path, f"UI_DEV_SETUP (0x{UI_DEV_SETUP:08x})", e)
+            self._raise_setup_failure(dev_path, f"UI_DEV_SETUP (0x{UI_DEV_SETUP:08x})", e)
         try:
-            self._create()
+            self._create_uinput_device()
         except OSError as e:
-            self._fail(dev_path, f"UI_DEV_CREATE (0x{UI_DEV_CREATE:08x})", e)
+            self._raise_setup_failure(dev_path, f"UI_DEV_CREATE (0x{UI_DEV_CREATE:08x})", e)
         # The kernel needs a moment to publish the evdev node; a write
         # before that races device registration and can drop the chord.
         time.sleep(_SETTLE_S)
 
-    def _fail(self, dev_path: str, step: str, e: OSError) -> None:
-        """Single failure funnel: close the fd, then raise with the phase,
-        the kernel's own errno text, and what to do about it."""
+    def _raise_setup_failure(self, dev_path: str, step: str, e: OSError) -> None:
+
         os.close(self._fd)
         self._fd = -1
         raise RuntimeError(
@@ -295,22 +292,22 @@ class VirtualKeyboard:
         for code in sorted(set(KEYCODES.values())):
             fcntl.ioctl(self._fd, UI_SET_KEYBIT, code)
 
-    def _setup(self) -> None:
+    def _send_device_setup(self) -> None:
         setup = _UinputSetup()
         setup.bustype = _BUS_VIRTUAL
         setup.name = self.name.encode("utf-8")[:_NAME_MAX - 1]
         fcntl.ioctl(self._fd, UI_DEV_SETUP, setup)
 
-    def _create(self) -> None:
+    def _create_uinput_device(self) -> None:
         fcntl.ioctl(self._fd, UI_DEV_CREATE)
 
-    def send(self, target: str) -> None:
+    def send_chord(self, target: str) -> None:
         """Deliver one chord: modifiers down, key down, SYN; then key up
         and modifiers up in REVERSE order (so no intermediate state is
         ever 'the wrong chord'), SYN again. Every event is followed by
         nothing here except the SYN that closes each batch — the kernel
         dispatches on SYN_REPORT."""
-        codes = key_syms(target)
+        codes = event_codes_for_chord(target)
         if self._fd < 0:
             raise RuntimeError(f"uinput keyboard closed — cannot send "
                                f"{target!r}: the device was destroyed")
@@ -318,19 +315,19 @@ class VirtualKeyboard:
         for code in mods:
             self._write_key(code, 1)
         self._write_key(key, 1)
-        self._syn()
+        self._write_syn_report()
         self._write_key(key, 0)
         for code in reversed(mods):
             self._write_key(code, 0)
-        self._syn()
+        self._write_syn_report()
 
-    def send_chord(self, spec: str) -> None:
+    def send_paste_chord(self, spec: str) -> None:
         """Inject one paste chord written in the [exec] paste-keys syntax
         ('ctrl+shift+v', 'shift+insert', a single char): the tokens are
         mapped by chord_tokens and the result reuses send()'s batching.
         This is the uinput paste path — pynput is never needed:
         it speaks XTEST, and there is no X under Wayland."""
-        self.send(chord_tokens(spec))
+        self.send_chord(chord_tokens(spec))
 
     def type_text(self, text: str) -> tuple[int, int]:
         """Type `text` one character at a time through the _TYPE_CHARS
@@ -359,21 +356,21 @@ class VirtualKeyboard:
             if use_shift:
                 self._write_key(shift_code, 1)
             self._write_key(code, 1)
-            self._syn()
+            self._write_syn_report()
             self._write_key(code, 0)
             if use_shift:
                 self._write_key(shift_code, 0)
-            self._syn()
+            self._write_syn_report()
             typed += 1
         return typed, skipped
 
     def _write_key(self, code: int, value: int) -> None:
-        self._event(_EV_KEY, code, value)
+        self._write_event(_EV_KEY, code, value)
 
-    def _syn(self) -> None:
-        self._event(_EV_SYN, _SYN_REPORT, 0)
+    def _write_syn_report(self) -> None:
+        self._write_event(_EV_SYN, _SYN_REPORT, 0)
 
-    def _event(self, etype: int, code: int, value: int) -> None:
+    def _write_event(self, etype: int, code: int, value: int) -> None:
         try:
             os.write(self._fd, bytes(_InputEvent(0, 0, etype, code, value)))
         except OSError as e:

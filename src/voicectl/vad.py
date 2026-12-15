@@ -3,7 +3,7 @@ boundary: engines see speech only.
 
 Source shape matches stt.engines.transcribe(): wav path or (sr, samples)
 raw. Only the 16 kHz mic rate is accepted, same rule as the boundary.
-sherpa_onnx imports lazily inside _build_detector — its native libs read
+sherpa_onnx imports lazily inside _build_silero_detector — its native libs read
 OMP_NUM_THREADS at import time, so pin_threads() must be able to run first.
 
 Two shapes: Vad.trim() is the batch trim (one clip -> concatenated speech),
@@ -20,7 +20,7 @@ from typing import NamedTuple
 
 from .decide import is_transcription_class
 from .rawring import RawRing
-from .stt.engines import SAMPLE_RATE, Source, pcm_float, resolve_offload
+from .stt.engines import SAMPLE_RATE, Source, decode_pcm_int16_to_float, resolve_offload
 
 PAD_S = 0.15   # raw audio grabbed back around each segment: the VAD clips
                # word onsets/ends by roughly this much
@@ -58,23 +58,16 @@ class SegmentBounds(NamedTuple):
 
 
 class _Pending(NamedTuple):
-    """One held candidate emission inside StreamVad — raw_start/true_end
-    bound the merged speech span in session-absolute samples (true_end =
-    end of the last speech, NOT the close point, see _pop_dynamic's
-    measured-semantics note), flush_at is the sample-clock value the hold
-    must emit at (re-armed at every merge). The raw audio of a pending hold
-    stays in _raw — nothing is consumed until the hold emits."""
+
     raw_start: int
     true_end: int
     flush_at: int
 
 
-def _build_detector(threshold: float, min_silence_duration: float,
+def _build_silero_detector(threshold: float, min_silence_duration: float,
                     min_speech_duration: float, max_speech_duration: float):
-    """One sherpa silero detector with these timings (the model path and the
-    16 kHz rate are fixed). Used by the resident batch Vad once and by
-    StreamVad whenever end_silence_s changes — the silero_vad.onnx is ~2 MB,
-    so a load costs tens of ms, not the engine-scale cold start."""
+    # The silero model bakes its timings into the detector, so StreamVad
+    # rebuilds on every end_silence_s change; a load costs tens of ms.
     model = resolve_offload() / "models/silero_vad.onnx"
     if not model.is_file():
         raise RuntimeError(f"silero VAD model missing: {model} — run scripts/fetch_models.sh")
@@ -107,7 +100,7 @@ class Vad:
 
     def __init__(self, threshold: float = 0.5, min_silence_duration: float = 0.35,
                  min_speech_duration: float = 0.25, max_speech_duration: float = 15.0) -> None:
-        self._vad = _build_detector(threshold, min_silence_duration,
+        self._vad = _build_silero_detector(threshold, min_silence_duration,
                                     min_speech_duration, max_speech_duration)
         self._warned_no_speech = False
 
@@ -162,7 +155,7 @@ class Vad:
                              "16 kHz — resample first")
         if nch != 1 or sw != 2:
             raise ValueError(f"{p}: {nch} ch / {sw * 8} bit; capture is 16 kHz mono s16le")
-        return pcm_float(data)
+        return decode_pcm_int16_to_float(data)
 
 
 class StreamVad:
@@ -173,7 +166,7 @@ class StreamVad:
     One instance is built at daemon start and reset() per session; the
     sherpa detector is rebuilt only when end_silence_s changed in the TOML
     (sherpa fixes min_silence_duration at construction; the model load is
-    tens of ms, see _build_detector).
+    tens of ms, see _build_silero_detector).
 
     Segment audio is sliced from the class's own copy of the raw stream,
     mirroring Vad.trim's PAD_S padding exactly — sherpa's segment samples
@@ -210,7 +203,7 @@ class StreamVad:
     extra head lands in SegmentBounds.preroll_applied. The ring is the last
     (preroll_s + PAD_S) seconds of frames fed to feed() — the back-fill
     normally reads the longer _raw copy, the ring is the bounded history
-    behind it (see _slice_lo). preroll_s = 0.0 disables all of it.
+    behind it (see _first_sample_of_slice). preroll_s = 0.0 disables all of it.
     reset()/close() clear the ring with the rest of the session state.
 
     Chunk equivalence: dynamic mode must not change WHICH audio is emitted
@@ -231,7 +224,7 @@ class StreamVad:
         self.end_silence_short_s = end_silence_short_s
         self.end_silence_long_s = end_silence_long_s
         self.long_after_s = long_after_s
-        self.preroll_s = max(0.0, float(preroll_s))  # see _slice_lo
+        self.preroll_s = max(0.0, float(preroll_s))  # see _first_sample_of_slice
         self._preroll_n = int(self.preroll_s * SAMPLE_RATE)
         # ring capacity in BYTES; a zero-floor preroll means no ring at all —
         # feed() then never touches it and the slicing stays at PAD_S
@@ -256,7 +249,7 @@ class StreamVad:
                        else self.end_silence_s)
         if self._det is None or self._built_end != det_silence:
             threshold, min_speech, max_speech = self._cfg
-            self._det = _build_detector(threshold, det_silence,
+            self._det = _build_silero_detector(threshold, det_silence,
                                         min_speech, max_speech)
             self._built_end = det_silence
         else:
@@ -264,7 +257,7 @@ class StreamVad:
         self._raw = bytearray()  # samples no popped segment has claimed
         self._consumed = 0       # absolute sample index of _raw[0]; also the
                                  # hi of the last EMITTED segment (the
-                                 # duplication guard _slice_lo floors at)
+                                 # duplication guard _first_sample_of_slice floors at)
         self._part = b""         # trailing bytes that did not fill a WINDOW
         self._ring = bytearray()  # preroll ring: the last
         # _ring_cap bytes feed() received; _ring_start its absolute sample
@@ -274,12 +267,8 @@ class StreamVad:
         self.bounds_out: list[SegmentBounds] = []
         self._pending: _Pending | None = None
 
-    def _clock(self) -> int:
-        """Samples accepted by the detector so far. _raw holds every
-        consumed-else-open sample of the session, and a feed() accepts every
-        sample it received except its sub-chunk _part tail (always shorter
-        than one accept chunk) — so consumed + kept is exactly the clock
-        (the same identity _pop's hi clamp relies on)."""
+    def _session_sample_position(self) -> int:
+
         return self._consumed + len(self._raw) // 2
 
     def feed(self, frame: bytes) -> list[list[float]]:
@@ -306,10 +295,10 @@ class StreamVad:
         end = len(buf) - len(buf) % (WINDOW * 2)
         self._part = buf[end:]
         for i in range(0, end, WINDOW * 2):
-            self._det.accept_waveform(pcm_float(buf[i:i + WINDOW * 2]))
+            self._det.accept_waveform(decode_pcm_int16_to_float(buf[i:i + WINDOW * 2]))
         if not self.dynamic_end_silence:
-            return self._pop()
-        return self._pop_dynamic()
+            return self._pop_detector_segments()
+        return self._pop_with_dynamic_end_silence()
 
     def in_utterance(self) -> bool:
         """True while the segmentation pipeline still owns the live audio:
@@ -348,7 +337,7 @@ class StreamVad:
         onset = -1 if cs is None else int(cs.start)
         if onset < 0:
             return -1.0
-        return max(0.0, (self._clock() - onset) / SAMPLE_RATE)
+        return max(0.0, (self._session_sample_position() - onset) / SAMPLE_RATE)
 
     def flush(self) -> list[float]:
         """Session end (release): complete an in-progress segment as if
@@ -363,7 +352,7 @@ class StreamVad:
         that surfaces at flush is never held: the session is over."""
         self._det.flush()
         if not self.dynamic_end_silence:
-            return [x for seg in self._pop() for x in seg]  # straight concat, trim() rule
+            return [x for seg in self._pop_detector_segments() for x in seg]  # straight concat, trim() rule
         segs: list[list[float]] = []
         p = self._pending
         self._pending = None
@@ -375,9 +364,9 @@ class StreamVad:
                 p = _Pending(min(p.raw_start, start),
                              max(p.true_end, end), 0)
             else:
-                segs.extend(self._emit_slice(start, end))
+                segs.extend(self._emit_segment_for_raw_range(start, end))
         if p is not None:
-            segs.extend(self._emit_slice(p.raw_start, p.true_end))
+            segs.extend(self._emit_segment_for_raw_range(p.raw_start, p.true_end))
         return [x for seg in segs for x in seg]  # straight concat, trim() rule
 
     def close(self) -> None:
@@ -397,28 +386,9 @@ class StreamVad:
         self._fed = 0
         self._pending = None
 
-    def _slice_lo(self, raw_start: int) -> int:
-        """First session-absolute sample of one emitted slice.
-
-        preroll_s = 0.0 returns the legacy rule exactly —
-        max(_consumed, raw_start - PAD_S, 0) — byte-identity, no ring math.
-
-        Otherwise the back-fill grows from PAD_S to the whole preroll:
-        lo = max(previous emitted hi, oldest sample still held,
-        raw_start - preroll_s, 0). _consumed IS the previous emitted hi
-        (both _pop and _emit_slice advance it to the emitted hi, and a
-        dynamic hold consumes nothing while pending, so its hi only
-        counts once the hold emits/merges) — the duplication guard. The
-        floor term is the ring's contract: never demand audio older than
-        the retained copies. _raw holds everything since the last emit
-        and the ring the last (preroll_s + PAD_S) seconds behind it, so
-        the union starts at min(_consumed, _ring_start) — and the guard
-        already floors at _consumed, so in this class the floor only
-        states the bound where the rule lives (a slice can never reach
-        audio neither copy holds). The segment's audio start may be
-        earlier than raw_start - PAD_S now; raw_start/raw_end keep their
-        detector semantics and the extra head is reported as
-        SegmentBounds.preroll_applied."""
+    def _first_sample_of_slice(self, raw_start: int) -> int:
+        # Duplication guard: _consumed IS the previous emitted hi. The ring
+        # floor (oldest retained sample) bounds the preroll back-fill.
         if self._preroll_n == 0:
             return max(self._consumed, raw_start - int(PAD_S * SAMPLE_RATE), 0)
         floor = (min(self._consumed, self._ring_start) if self._ring
@@ -426,19 +396,12 @@ class StreamVad:
         return max(self._consumed, floor, raw_start - self._preroll_n, 0)
 
     @staticmethod
-    def _preroll_applied(legacy_lo: int, lo: int) -> int:
-        """SegmentBounds.preroll_applied: how many samples earlier than the
-        pre-preroll start (the caller passes max(_consumed, raw_start -
-        PAD_S, 0) computed BEFORE _consumed moves) this slice begins;
-        0 = pre-preroll semantics. Never negative: the guard/floor terms
-        could place lo later than the legacy start."""
+    def _preroll_applied_sample_count(legacy_lo: int, lo: int) -> int:
+
         return max(0, legacy_lo - lo)
 
-    def _take(self, lo: int, hi: int) -> bytes:
-        """s16le bytes of [lo, hi) from the retained copies: _ring covers
-        [ring_start, _consumed) — reachable only if a future trim lets a
-        slice start below _consumed, today the guard floors lo at
-        _consumed — _raw covers [_consumed, clock)."""
+    def _read_retained_audio(self, lo: int, hi: int) -> bytes:
+
         parts = []
         if lo < self._consumed and self._ring:
             chunk = RawRing(self._ring, self._ring_cap // 2,
@@ -450,18 +413,8 @@ class StreamVad:
             parts.append(bytes(self._raw[a:(hi - self._consumed) * 2]))
         return b"".join(parts)
 
-    def _pop(self) -> list[list[float]]:
-        """Drain completed sherpa segments; seg.start is the session-absolute
-        sample index, so the pad comes from _raw exactly as Vad.trim slices
-        it. Raw audio older than the padding horizon is dropped per pop —
-        the segment force-end keeps the kept region to seconds of audio.
+    def _pop_detector_segments(self) -> list[list[float]]:
 
-        The explicit 0 floor mirrors Vad.trim's max(0, ...): a segment whose
-        onset falls within PAD_S of the press has no captured audio to
-        back-fill before session sample 0. _consumed >= 0 already guarantees
-        lo >= 0; the clamp states that bound where the slicing rule lives.
-        Where the slice STARTS — the preroll back-fill and the duplication
-        guard — lives in _slice_lo."""
         pad = int(PAD_S * SAMPLE_RATE)
         out: list[list[float]] = []
         while not self._det.empty():
@@ -470,14 +423,14 @@ class StreamVad:
             raw_start = int(seg.start)
             raw_end = raw_start + len(seg.samples)
             legacy_lo = max(self._consumed, raw_start - pad, 0)  # before
-            lo = self._slice_lo(raw_start)                       # _consumed moves
+            lo = self._first_sample_of_slice(raw_start)                       # _consumed moves
             hi = min(total, raw_end + pad)
-            data = self._take(lo, hi)
+            data = self._read_retained_audio(lo, hi)
             if data:
-                out.append(pcm_float(data))
+                out.append(decode_pcm_int16_to_float(data))
                 self.bounds_out.append(
                     SegmentBounds(raw_start, raw_end, lo, hi,
-                                  self._preroll_applied(legacy_lo, lo)))
+                                  self._preroll_applied_sample_count(legacy_lo, lo)))
             b = (hi - self._consumed) * 2
             if b > 0:
                 del self._raw[:b]
@@ -485,45 +438,14 @@ class StreamVad:
             self._det.pop()
         return out
 
-    def _pop_dynamic(self) -> list[list[float]]:
-        """Drain sherpa pops through the hold-and-merge machine, then let
-        the sample clock release a hold whose long window passed.
-
-        Sherpa semantics this anchors true_end on: seg.start +
-        len(seg.samples) is the TRUE end of the speech — it does NOT
-        include the trailing silence the detector waited through (verified
-        across four end_silence values: raw_end stays fixed while the pop's
-        arrival moves with the silence window). So raw_end/true_end needs no
-        correction here, and the pop's arrival time (fed - true_end) is the
-        detector's min_silence window, which in dynamic mode is
-        end_silence_short_s.
-
-        Hold rules, in order of this loop:
-        1. a pop whose onset starts before held_true_end + end_silence_long_s
-           MERGES: the hold extends its true_end and re-arms its deadline
-           (flush_at = latest_true_end + long) — a mid-sentence breath under
-           the long window stays inside one emission.
-        2. the merged span reaching max_speech_duration flushes immediately
-           (the detector's own force-end cap, mirrored above the machine so
-           a merged hold cannot grow unbounded).
-        3. a pop that cannot merge closes the old hold first (the clock
-           check below may not have run yet if the pop surfaced first),
-           then classifies: speech < long_after_s emits now (delay ≈
-           end_silence_short_s), longer speech becomes the new hold.
-        4. deadline + detection lag: the clock passed flush_at + DETECT_LAG
-           and no visible in-progress segment could still merge into the
-           hold — emit. Two detector facts drive this gate: (a) the
-           in-progress signal is current_segment — an always-present
-           SpeechSegment whose .start is the in-progress onset, -1 while
-           idle; is_speech_detected alone is NOT enough, it stays False
-           ~0.25 s after a quiet onset. (b) that onset is surfaced ~0.354 s
-           AFTER the back-filled seg.start it will pop with (min_speech
-           confirmation), so releasing exactly at flush_at could split a
-           continuation that was audible but not yet visible. Waiting
-           DETECT_LAG makes the merge window watertight: any onset below
-           the window edge is visible well before the release fires. The
-           visible band -2*WINDOW around the window edge defers a hold
-           whose in-progress pop has not surfaced yet but will merge."""
+    def _pop_with_dynamic_end_silence(self) -> list[list[float]]:
+        # sherpa: seg.start + len(seg.samples) is the TRUE end of the speech —
+        # it does NOT include the trailing silence the detector waited through
+        # (verified across four end_silence values). The clock release waits
+        # DETECT_LAG past flush_at because an in-progress onset is surfaced
+        # ~0.354 s after the back-filled seg.start it will pop with, and
+        # is_speech_detected stays False ~0.25 s after a quiet onset — the
+        # in-progress signal is current_segment.start (-1 when idle).
         out: list[list[float]] = []
         long_n = int(self.end_silence_long_s * SAMPLE_RATE)
         long_after_n = int(self.long_after_s * SAMPLE_RATE)
@@ -536,49 +458,42 @@ class StreamVad:
             if p is not None and start < p.true_end + long_n:
                 merged = _Pending(p.raw_start, max(p.true_end, end), 0)
                 if merged.true_end - merged.raw_start >= cap_n:
-                    out.extend(self._emit_slice(merged.raw_start, merged.true_end))
+                    out.extend(self._emit_segment_for_raw_range(merged.raw_start, merged.true_end))
                     self._pending = None
                 else:
                     self._pending = _Pending(merged.raw_start, merged.true_end,
                                              merged.true_end + long_n)
                 continue
             if p is not None:
-                out.extend(self._emit_slice(p.raw_start, p.true_end))
+                out.extend(self._emit_segment_for_raw_range(p.raw_start, p.true_end))
                 self._pending = None
             if is_transcription_class(end - start, long_after_n):
                 self._pending = _Pending(start, end, end + long_n)
             else:
-                out.extend(self._emit_slice(start, end))
+                out.extend(self._emit_segment_for_raw_range(start, end))
         p = self._pending
-        if p is not None and self._clock() >= p.flush_at + DETECT_LAG:
+        if p is not None and self._session_sample_position() >= p.flush_at + DETECT_LAG:
             cs = self._det.current_segment
             onset = -1 if cs is None else int(cs.start)
             if onset < 0 or onset - 2 * WINDOW >= p.true_end + long_n:
-                out.extend(self._emit_slice(p.raw_start, p.true_end))
+                out.extend(self._emit_segment_for_raw_range(p.raw_start, p.true_end))
                 self._pending = None
         return out
 
-    def _emit_slice(self, raw_start: int, raw_end: int) -> list[list[float]]:
-        """Engine audio + SegmentBounds for one emitted speech span, with
-        _pop()'s exact slicing rule — including the preroll back-fill and
-        the duplication guard, both in _slice_lo: a pending
-        dynamic hold consumes no _raw, so it does not move the guard until
-        this runs. PAD_S of raw back on the tail, clamped to the kept
-        window, one bounds entry per emission, and the raw audio consumed
-        up to the slice — the hold's audio stays in _raw until this runs,
-        which is the whole point of holding."""
+    def _emit_segment_for_raw_range(self, raw_start: int, raw_end: int) -> list[list[float]]:
+
         pad = int(PAD_S * SAMPLE_RATE)
         total = self._consumed + len(self._raw) // 2
         legacy_lo = max(self._consumed, raw_start - pad, 0)  # before
-        lo = self._slice_lo(raw_start)                       # _consumed moves
+        lo = self._first_sample_of_slice(raw_start)                       # _consumed moves
         hi = min(total, raw_end + pad)
-        seg = self._take(lo, hi)
+        seg = self._read_retained_audio(lo, hi)
         if not seg:
             return []
         self.bounds_out.append(SegmentBounds(raw_start, raw_end, lo, hi,
-                                             self._preroll_applied(legacy_lo, lo)))
+                                             self._preroll_applied_sample_count(legacy_lo, lo)))
         b = (hi - self._consumed) * 2
         if b > 0:
             del self._raw[:b]
         self._consumed = hi
-        return [pcm_float(seg)]
+        return [decode_pcm_int16_to_float(seg)]

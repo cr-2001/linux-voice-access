@@ -81,7 +81,7 @@ def get_hub():
 BACKENDS = ("xdotool", "uinput")
 
 
-def delivery_backend(value: object) -> str:
+def validated_delivery_backend(value: object) -> str:
     """Validate a backend name. Any other value is an error rather than a
     silent fallback — which backend injects keystrokes is a behaviour the
     owner has to spell correctly (same rule as [ptt].mode)."""
@@ -116,16 +116,16 @@ _PACKAGES = {"xdotool": "xdotool", "qdbus-qt6": "qdbus-qt6",
              "kscreen-doctor": "libkscreen"}
 
 
-def _missing(binary: str) -> str:
+def _missing_binary_message(binary: str) -> str:
     return f"{binary} not found — dnf install {_PACKAGES[binary]}"
 
 
-def _kde_missing() -> str:
+def _kde_tools_missing_message() -> str:
     return ("none of " + ", ".join(_KDE_TOOLS) + " found — dnf install "
             + _PACKAGES["qdbus6"])
 
 
-def _uinput_missing() -> str:
+def _uinput_device_missing_message() -> str:
     return (f"{_UINPUT_DEV} is not writable — run "
             "scripts/install-uinput-rule.sh (uaccess tag + module load), "
             "then restart the daemon")
@@ -143,11 +143,8 @@ def _uinput_missing() -> str:
 _DESKTOP_MIN, _DESKTOP_MAX = 1, 10
 
 
-def _desktop_number(target: str) -> int:
-    """The map's target for a move_window entry, validated as a desktop
-    number. The spoken range is the whole map (ten number words bless
-    1..10), so anything else is a contract break — a ValueError like the
-    kde target-shape rule, which map validation should have prevented."""
+def _validated_desktop_number(target: str) -> int:
+
     try:
         n = int(target)
     except ValueError:
@@ -172,7 +169,7 @@ def active_window_id(runner=subprocess.run) -> str | None:
         proc = runner(["kdotool", "getactivewindow"], timeout=_RUN_TIMEOUT_S,
                       capture_output=True)
     except FileNotFoundError:
-        raise RuntimeError(_missing("kdotool")) from None
+        raise RuntimeError(_missing_binary_message("kdotool")) from None
     if proc.returncode != 0:
         return None
     first = (proc.stdout or b"").decode("utf-8", "replace").split("\n", 1)[0]
@@ -258,15 +255,12 @@ _KDE_NEEDS_ACTIVE = frozenset({"kwin/Window to Next Screen",
                                "kwin/Window to Previous Screen"})
 
 
-def _tool_line(runner, argv, target: str) -> str:
-    """One read of the geometry chain: run argv, require exit 0, return
-    stdout. The message is the tail's house wording (tool, target, code,
-    quoted stderr) so a mid-chain failure reads like every other executor
-    failure in the journal."""
+def _run_tool_for_stdout(runner, argv, target: str) -> str:
+
     try:
         proc = runner(argv, timeout=_RUN_TIMEOUT_S, capture_output=True)
     except FileNotFoundError:
-        raise RuntimeError(_missing(argv[0])) from None
+        raise RuntimeError(_missing_binary_message(argv[0])) from None
     if proc.returncode != 0:
         detail = (proc.stderr or b"").decode("utf-8", "replace").strip()
         raise RuntimeError(f"{argv[0]} {target!r} exited {proc.returncode}"
@@ -274,19 +268,16 @@ def _tool_line(runner, argv, target: str) -> str:
     return (proc.stdout or b"").decode("utf-8", "replace")
 
 
-def _logical(value: str) -> int:
-    """One number off the geometry wire as an int: at a fractional scale
-    kdotool answers decimals, and rounding here fixes the rule once, so
-    every argv the lane emits carries whole numbers in kdotool's own
-    (logical) units — the same units its window ops take."""
+def _logical_unit_number(value: str) -> int:
+    # At a fractional scale kdotool answers decimals; rounding once here means
+    # every argv the lane emits carries whole numbers in kdotool's own
+    # (logical) units.
     return round(float(value))
 
 
-def _window_frame(out: str) -> tuple[int, int, int, int]:
-    """(x, y, width, height) from kdotool getwindowgeometry output — the
-    decimals of a fractional scale included, rounded once here so every
-    consumer and every argv works in integers. A missing Geometry or
-    Position line is a raise, never a placement built on a guess."""
+def _window_frame_from_geometry_output(
+        out: str) -> tuple[int, int, int, int]:
+
     m = _WINDOW_GEOMETRY.search(out)
     if not m:
         raise RuntimeError("kdotool getwindowgeometry answered no "
@@ -295,16 +286,15 @@ def _window_frame(out: str) -> tuple[int, int, int, int]:
     if not p:
         raise RuntimeError("kdotool getwindowgeometry answered no "
                            f"\"Position: x,y\" line: {out[:200]!r}")
-    return (_logical(p.group(1)), _logical(p.group(2)),
-            _logical(m.group(1)), _logical(m.group(2)))
+    return (_logical_unit_number(p.group(1)),
+            _logical_unit_number(p.group(2)),
+            _logical_unit_number(m.group(1)),
+            _logical_unit_number(m.group(2)))
 
 
-def _screen_rect(out: str) -> tuple[int, int, int, int]:
-    """(x, y, width, height) of the one ENABLED output kscreen-doctor -o
-    reports. An output block counts when it carries the lone `enabled`
-    line; zero or several enabled geometries raise — which screen the
-    speaker means is not a thing to guess (moving a window between
-    outputs is the separate window-move lane, not this arithmetic)."""
+def _enabled_screen_rect_from_output(out: str) -> tuple[int, int, int, int]:
+    # Zero or several enabled geometries raise — which screen the speaker
+    # means is not a thing to guess.
     rects: list[tuple[int, int, int, int]] = []
     stripped = _ANSI_SGR.sub("", out)
     for block in re.split(r"(?m)^Output:", "\n" + stripped)[1:]:
@@ -312,8 +302,10 @@ def _screen_rect(out: str) -> tuple[int, int, int, int]:
             continue
         m = _SCREEN_GEOMETRY.search(block)
         if m:
-            rects.append((_logical(m.group(1)), _logical(m.group(2)),
-                          _logical(m.group(3)), _logical(m.group(4))))
+            rects.append((_logical_unit_number(m.group(1)),
+                          _logical_unit_number(m.group(2)),
+                          _logical_unit_number(m.group(3)),
+                          _logical_unit_number(m.group(4))))
     if len(rects) != 1:
         raise RuntimeError("the geometry verbs place against one screen — "
                            f"kscreen-doctor -o reported {len(rects)} enabled "
@@ -323,10 +315,7 @@ def _screen_rect(out: str) -> tuple[int, int, int, int]:
 
 def _placement_rect(target: str, screen: tuple[int, int, int, int],
                     size: tuple[int, int]) -> tuple[int, int, int, int]:
-    """(x, y, w, h) for one geometry target: the band of the screen rect
-    the target names, or the window's own size centered in it. The
-    placement's coordinate space is the output's own origin, so the
-    arithmetic holds even if a single output starts at an offset."""
+
     ox, oy, w_screen, h_screen = screen
     if target == "center":
         w, h = size
@@ -356,44 +345,40 @@ _GEOMETRY_SETTLE_TRIES = 6  # a mismatch is polled, never slept through
 _GEOMETRY_SETTLE_S = 0.2    # a matching first read costs no sleep at all
 
 
-def _read_frame(runner, window_id: str, target: str) -> tuple[int, int, int, int]:
-    """(x, y, w, h) of the window right now, kdotool's own units."""
-    return _window_frame(_tool_line(runner, ["kdotool", "getwindowgeometry",
-                                             window_id], target))
+def _read_window_frame(runner, window_id: str,
+                       target: str) -> tuple[int, int, int, int]:
+
+    out = _run_tool_for_stdout(
+        runner, ["kdotool", "getwindowgeometry", window_id], target)
+    return _window_frame_from_geometry_output(out)
 
 
-def _close(actual: tuple[int, int, int, int],
+def _all_axes_within_tolerance(actual: tuple[int, int, int, int],
            want: tuple[int, int, int, int],
            axes: tuple[int, ...] = (0, 1, 2, 3)) -> bool:
-    """Every named axis (x, y, w, h = 0..3, all four by default) of
-    `actual` within _GEOMETRY_TOLERANCE_PX of `want`."""
+
     return all(abs(actual[i] - want[i]) <= _GEOMETRY_TOLERANCE_PX
                for i in axes)
 
 
-def _settled_frame(runner, window_id: str, target: str,
-                   want: tuple[int, int, int, int],
-                   axes: tuple[int, ...] = (0, 1, 2, 3)
-                   ) -> tuple[int, int, int, int]:
-    """The window rect once KWin has applied the writes. The first read
-    answers when the compositor is done, so the loop only costs time when
-    something is off — and then only for the settle window, after which a
-    still-wrong rect is reported, not hidden. kdotool can also answer one of
-    these reads with an EMPTY stdout during the same burst of window ops in
-    which it drops a move, so an unreadable read is polled through, and only
-    a settle window of nothing but bad reads raises the parse's own loud
-    message."""
+def _read_window_frame_until_settled(runner, window_id: str, target: str,
+                                     want: tuple[int, int, int, int],
+                                     axes: tuple[int, ...] = (0, 1, 2, 3)
+                                     ) -> tuple[int, int, int, int]:
+    # kdotool can answer one of these reads with EMPTY stdout during the same
+    # burst of window ops in which it drops a move, so an unreadable read is
+    # polled through; only a settle window of nothing but bad reads raises.
     tries = _GEOMETRY_SETTLE_TRIES + 1
     got: tuple[int, int, int, int] | None = None
     last: RuntimeError | None = None
     for attempt in range(tries):
         try:
-            got = _read_frame(runner, window_id, target)
+            got = _read_window_frame(runner, window_id, target)
         except RuntimeError as bad:
             last = bad
         else:
             last = None
-            if _close(got, want, axes):
+            if _all_axes_within_tolerance(got, want, axes):
                 break
         if attempt + 1 < tries:
             time.sleep(_GEOMETRY_SETTLE_S)
@@ -403,72 +388,67 @@ def _settled_frame(runner, window_id: str, target: str,
     return got
 
 
-def _move(runner, window_id: str, target: str,
-          want: tuple[int, int, int, int]) -> None:
-    _tool_line(runner, ["kdotool", "windowmove", window_id,
-                        str(want[0]), str(want[1])], target)
+def _move_window(runner, window_id: str, target: str,
+                 want: tuple[int, int, int, int]) -> None:
+    _run_tool_for_stdout(runner, ["kdotool", "windowmove", window_id,
+                                  str(want[0]), str(want[1])], target)
 
 
-def _resize(runner, window_id: str, target: str,
-            want: tuple[int, int, int, int]) -> None:
-    _tool_line(runner, ["kdotool", "windowsize", window_id,
-                        str(want[2]), str(want[3])], target)
+def _resize_window(runner, window_id: str, target: str,
+                   want: tuple[int, int, int, int]) -> None:
+    _run_tool_for_stdout(runner, ["kdotool", "windowsize", window_id,
+                                  str(want[2]), str(want[3])], target)
 
 
 def _verify_placement(runner, window_id: str, target: str,
                       want: tuple[int, int, int, int],
                       before: tuple[int, int, int, int],
                       axes: tuple[int, ...] = (0, 1, 2, 3)) -> None:
-    """Prove the placement is on screen: re-read, retry the step KWin
-    dropped once, re-read, then fail loudly with the rect it asked for and
-    both reads it got. Naming the before/after geometry is the point — a
-    dropped move with exit code 0 is otherwise invisible. `axes` is what the
-    verb actually commands: a band verb commands position AND size, while
-    center commands only a position — its size axes are the window's own,
-    and re-asserting them would resize what "center" said to leave alone."""
-    got = _settled_frame(runner, window_id, target, want, axes)
-    if _close(got, want, axes):
+    # `axes` is what the verb commands: a band verb commands position AND
+    # size, center only position — re-asserting center's size axes would
+    # resize what "center" said to leave alone. Naming the before/after
+    # geometry matters: a dropped move with exit code 0 is otherwise invisible.
+    got = _read_window_frame_until_settled(runner, window_id, target, want,
+                                           axes)
+    if _all_axes_within_tolerance(got, want, axes):
         return
-    if 0 in axes and not _close(got, want, (0, 1)):
-        _move(runner, window_id, target, want)
-    if 2 in axes and not _close(got, want, (2, 3)):
-        _resize(runner, window_id, target, want)
-    got = _settled_frame(runner, window_id, target, want, axes)
-    if not _close(got, want, axes):
+    if 0 in axes and not _all_axes_within_tolerance(got, want, (0, 1)):
+        _move_window(runner, window_id, target, want)
+    if 2 in axes and not _all_axes_within_tolerance(got, want, (2, 3)):
+        _resize_window(runner, window_id, target, want)
+    got = _read_window_frame_until_settled(runner, window_id, target, want,
+                                           axes)
+    if not _all_axes_within_tolerance(got, want, axes):
         raise RuntimeError(f"kdotool could not hold {target!r} at {want} — the "
                            f"window read {got} after the retry (it was {before} "
                            "before the placement)")
 
 
 def _run_geometry(target: str, runner, finder, focus) -> None:
-    """`geometry`: place the active window as a thirds/two-thirds band or
-    centered. Fixed read-then-write order, all through the one runner seam:
-    the id (kdotool's internalId — a foreign id is a silent no-op, so it must
-    come from kdotool or the wired focus seam), the window's frame, the one
-    screen rect, then windowmove + windowsize (that order — see the note
-    above _GEOMETRY_TOLERANCE_PX) and the read-back that proves it. center
-    keeps the window's size — move only, never a resize: rounding the user's
-    own window is not what "center" said."""
+    # Fixed read-then-write order, all through the one runner seam. The id
+    # must be kdotool's internalId — a foreign id is a silent no-op. Writes
+    # go windowmove then windowsize (see the note above
+    # _GEOMETRY_TOLERANCE_PX); center moves only, never resizes.
     if target not in _GEOMETRY_TARGETS:
         raise ValueError(
             f"geometry target {target!r} must be one of "
             f"{', '.join(_GEOMETRY_TARGETS)} — map validation should have "
             "rejected it")
     if not finder("kdotool"):
-        raise RuntimeError(_missing("kdotool"))
+        raise RuntimeError(_missing_binary_message("kdotool"))
     if not finder("kscreen-doctor"):
-        raise RuntimeError(_missing("kscreen-doctor"))
+        raise RuntimeError(_missing_binary_message("kscreen-doctor"))
     window_id = focus() if focus is not None else active_window_id(runner)
     if not window_id:
         raise RuntimeError("no active window to place — kdotool "
                            "getactivewindow answered nothing")
-    before = _read_frame(runner, window_id, target)
-    screen = _screen_rect(_tool_line(runner, ["kscreen-doctor", "-o"],
-                                     target))
+    before = _read_window_frame(runner, window_id, target)
+    screen = _enabled_screen_rect_from_output(
+        _run_tool_for_stdout(runner, ["kscreen-doctor", "-o"], target))
     want = _placement_rect(target, screen, before[2:])
-    _move(runner, window_id, target, want)
+    _move_window(runner, window_id, target, want)
     if target != "center":
-        _resize(runner, window_id, target, want)
+        _resize_window(runner, window_id, target, want)
     # center commands a position only; every other target commands the band
     # itself, size included.
     _verify_placement(runner, window_id, target, want, before,
@@ -489,31 +469,33 @@ def available(action: str, finder=shutil.which, *,
     imports only, so answering never needs a bus."""
     if action not in ACTIONS:
         raise ValueError(f"unknown action {action!r} (known: {', '.join(ACTIONS)})")
-    backend = delivery_backend(backend)
+    backend = validated_delivery_backend(backend)
     if action == "keys":
         if backend == "uinput":
             # No binary involved: the kernel device IS the tool, so an
             # xdotool probe would lie about this path's readiness.
             if access(_UINPUT_DEV, os.W_OK):
                 return True, ""
-            return False, _uinput_missing()
-        return (True, "") if finder("xdotool") else (False, _missing("xdotool"))
+            return False, _uinput_device_missing_message()
+        return ((True, "") if finder("xdotool")
+                else (False, _missing_binary_message("xdotool")))
     if action == "kde":
         if any(finder(tool) for tool in _KDE_TOOLS):
             return True, ""
-        return False, _kde_missing()
+        return False, _kde_tools_missing_message()
     if action == "move_window":
         # The one tool of this lane is kdotool: it resolves the active
         # window AND applies the desktop, over KWin scripting.
-        return (True, "") if finder("kdotool") else (False, _missing("kdotool"))
+        return ((True, "") if finder("kdotool")
+                else (False, _missing_binary_message("kdotool")))
     if action == "geometry":
         # The arithmetic lane needs both of its tools: kdotool for the
         # window ops, kscreen-doctor for the one screen rect the placement
         # is computed against.
         if not finder("kdotool"):
-            return False, _missing("kdotool")
+            return False, _missing_binary_message("kdotool")
         if not finder("kscreen-doctor"):
-            return False, _missing("kscreen-doctor")
+            return False, _missing_binary_message("kscreen-doctor")
         return True, ""
     if action == "atspi":
         # The wired hub answers (it can, it tried); with none, the module's
@@ -521,7 +503,7 @@ def available(action: str, finder=shutil.which, *,
         # seam — the AT-SPI client question is not a binary on PATH, so it
         # deliberately does not reuse `finder`.
         wired = hub if hub is not None else _HUB
-        why = wired.reason if wired is not None else atspi.readiness()[1]
+        why = wired.reason if wired is not None else atspi.activation_readiness()[1]
         return (True, "") if not why else (False, f"atspi: {why}")
     return True, ""
 
@@ -559,7 +541,7 @@ def run(cmd, app_class: str | None,
     action = cmd.action
     if action not in ACTIONS:
         raise ValueError(f"unknown action {action!r} (known: {', '.join(ACTIONS)})")
-    backend = delivery_backend(backend)
+    backend = validated_delivery_backend(backend)
     target = chord_for_app(app_class, cmd.target, cmd.in_)
 
     if action == "atspi":
@@ -586,16 +568,16 @@ def run(cmd, app_class: str | None,
         if keyboard is None:
             raise RuntimeError("uinput backend but no keyboard wired — daemon "
                                "bug (executors.run needs keyboard=...)")
-        keyboard.send(target)
+        keyboard.send_chord(target)
         return
     if action == "keys":
         if not finder("xdotool"):
-            raise RuntimeError(_missing("xdotool"))
+            raise RuntimeError(_missing_binary_message("xdotool"))
         argv = ["xdotool", "key", target]
     elif action == "kde":
         tool = next((t for t in _KDE_TOOLS if finder(t)), None)
         if tool is None:
-            raise RuntimeError(_kde_missing())
+            raise RuntimeError(_kde_tools_missing_message())
         # target contract: "<component>/<internal shortcut name>", e.g.
         # "kwin/Overview" — the name kglobalacceld matches against, NOT the
         # System Settings display text ("Toggle Overview").
@@ -623,11 +605,11 @@ def run(cmd, app_class: str | None,
                 _KGA_IFACE_METHOD, shortcut]
     elif action == "move_window":
         if not finder("kdotool"):
-            raise RuntimeError(_missing("kdotool"))
+            raise RuntimeError(_missing_binary_message("kdotool"))
         # Validate the desktop before anything is exec'd or asked (a broken
         # map entry must not spend a KWin round-trip), then the window the
         # move applies to — focus() when wired, else the live kdotool read.
-        desktop = _desktop_number(target)
+        desktop = _validated_desktop_number(target)
         window_id = focus() if focus is not None else active_window_id(runner)
         if not window_id:
             raise RuntimeError("no active window to move — kdotool "
@@ -641,7 +623,7 @@ def run(cmd, app_class: str | None,
     except FileNotFoundError:
         # Binary vanished between which() and exec (or launch ran anyway and
         # systemd-run is gone): same honest message as the precheck.
-        raise RuntimeError(_missing(argv[0])) from None
+        raise RuntimeError(_missing_binary_message(argv[0])) from None
     if proc.returncode != 0:
         # The tool's own stderr is the only diagnostic that distinguishes a
         # typo'd shortcut name ("No such method ...") from a dead session bus,
@@ -692,7 +674,8 @@ _PICK_MAX = 10
 #: aid, not a dialogue).
 PICK_MODE = "pick"
 
-# What a disambiguation attempt decided (see _disambiguate).
+# What a disambiguation attempt decided (see
+# _disambiguate_spoken_element_name).
 _DISAMBIG_DIALOGUE = "dialogue"   # chips up over the candidates, _SESSION set
 _DISAMBIG_FIRE = "fire"           # the fresh walk answered one element
 _DISAMBIG_NONE = "none"           # the fresh walk answered nothing
@@ -700,10 +683,7 @@ _DISAMBIG_REFUSE = "refuse"       # no dialogue: today's ambiguity refusal
 
 
 class _HintSession:
-    """The tags on screen: the walked UINodes keyed by the number the
-    speaker says, plus the mode that labeled the chips (for the report):
-    "numbers" / "names" for a `show_*` session, PICK_MODE for the
-    disambiguation dialogue."""
+
 
     __slots__ = ("mode", "nodes")
 
@@ -764,13 +744,13 @@ def fire_confirmed(node, *, keyboard=None, trace: dict | None = None) -> str:
                            "(executors.set_hub at startup)")
     fired = hub.activate(node, verb="click", tab_qualified=False,
                          bypass_name_guard=True)
-    _trace(trace, verdict="FIRED",
+    _record_trace_fields(trace, verdict="FIRED",
            detail=f"confirmed {node.name!r} ({node.role} @ {node.path})",
-           action=fired, action_index=_action_index(node, fired))
+           action=fired, action_index=_fired_action_index(node, fired))
     line = (f"{_PREFIX}clicked {node.name!r} ({node.role}) via {fired} "
             f"[{node.path}] (confirmed)")
     if fired == atspi.SELECTION_ACTION and node.role == "list item":
-        line += _return_to_open(hub, node, trace, keyboard)
+        line += _press_return_to_open_row(hub, node, trace, keyboard)
     print(line, file=sys.stderr)
     return fired
 
@@ -816,12 +796,8 @@ def dismiss_hint_session(reason: str) -> bool:
     return True
 
 
-def _no_window_match(trace: dict | None) -> bool:
-    """True when the walk REFUSED rather than found nothing: every frame row
-    reports `no-window-match` (several windows, no state, and the caption
-    named none of them) and no window was walked. An empty pool then means
-    the refusal, not an empty app — the caller owes the speaker a different
-    sentence."""
+def _all_frames_reported_no_window_match(trace: dict | None) -> bool:
+
     rows = (trace or {}).get("frames") or []
     return bool(rows) and all(
         r.get("reason") == "no-window-match" and not r.get("walked")
@@ -831,48 +807,17 @@ def _no_window_match(trace: dict | None) -> bool:
 def _run_atspi(hub, sub: str, app_class: str | None,
                arg: str | None, trace: dict | None = None, *,
                keyboard=None) -> None:
-    """`click <name>` / `focus on <name>` / `what can I click`, on the focused
-    app's accessibility tree.
-
-    The hint lane is decided BEFORE the walk, because it does its own (with
-    rects) or none: `show_numbers`/`show_names` build a tag session and draw
-    chips through `_show_hints`, `hide_numbers` tears the session down (both
-    chip styles at once), and a `click <number>` with a session up fires the
-    tagged element through `_activate_hint` — which runs the same tier
-    decision as a named click, so no click path bypasses the confirmation
-    lane. The stack gate refuses the overlay commands on X11 with the
-    sentence the owner hears, and lets `hide_numbers` through as the no-op it
-    is there. Every other atspi call below behaves exactly as before the lane
-    existed.
-
-    Exactly one outcome activates an element, and it prints what it fired.
-    Every other outcome RAISES with the sentence the owner needs to hear —
-    unavailable hub, nothing clickable, no match, an ambiguous name — because
-    that is what makes a failure loud and consumed in deliver (daemon.py): a
-    command that matched never becomes dictated prose. The blocklist lives in
-    atspi.py and raises DestructiveActionError, which propagates through here
-    untouched: refusing is loud too. The one exception is an ambiguous
-    `click`: it becomes the number dialogue (`_disambiguate`) whenever the
-    overlay is available and the candidate count is speakable, and only falls
-    back to the refusal when the dialogue cannot be had.
-
-    `trace` is the debug capture's dict (daemon.py), filled on the way out of
-    EVERY branch, including the raising ones, so events.jsonl alone explains
-    a failed click: "verdict" ONE|AMBIG|NONE|FIRED|REFUSED|ERROR, "detail" in
-    the app's own words, plus "action"/"action_index" when something fired.
-    The hub's walk and the resolver write their halves of the same dict. With
-    trace=None nothing is built and behaviour is identical.
-
-    A click that fired the Selection pseudo-action on a LIST ROW opens its
-    row too — but only under `_return_to_open`'s certainty gates; every
-    skipped opening says its reason on this line and in the trace, and the
-    verdict stays FIRED because the selection itself fired."""
+    # The hint lane is decided BEFORE the walk. Exactly one outcome activates
+    # an element; every other outcome RAISES with the sentence the owner needs
+    # (a command that matched never becomes dictated prose). `trace` is filled
+    # on the way out of EVERY branch, including the raising ones; with
+    # trace=None nothing is built and behaviour is identical.
     if hub is None:
         raise RuntimeError("atspi action but no hub wired — daemon bug "
                            "(executors.set_hub at startup)")
     reason = hub.reason
     if reason:
-        _trace(trace, verdict="ERROR", detail=reason)
+        _record_trace_fields(trace, verdict="ERROR", detail=reason)
         raise RuntimeError(f"atspi: {reason}")
     if sub not in _ATSPI_SUBS:
         raise ValueError(f"atspi target {sub!r} must be one of "
@@ -883,18 +828,20 @@ def _run_atspi(hub, sub: str, app_class: str | None,
         if not _OVERLAY_ALLOWED:
             # Stack gate: the helper maps a Wayland layer-shell surface; on
             # X11 there is nothing to draw on.
-            _trace(trace, verdict="ERROR", detail="stack gate: X11")
+            _record_trace_fields(trace, verdict="ERROR",
+                                 detail="stack gate: X11")
             raise RuntimeError("hint overlay is not available on X11 yet")
         _show_hints(hub, sub.removeprefix("show_"), app_class, trace)
         return
     if sub == "hide_numbers":
         if not _OVERLAY_ALLOWED:
-            _trace(trace, verdict="ONE", detail="stack gate: X11, nothing up")
+            _record_trace_fields(trace, verdict="ONE",
+                                 detail="stack gate: X11, nothing up")
             return
         # One hide covers both chip styles: the session holds whichever mode
         # was shown, and the chips themselves carry no mode marker.
         gone = dismiss_hint_session("hide numbers")
-        _trace(trace, verdict="ONE",
+        _record_trace_fields(trace, verdict="ONE",
                detail="hint session dismissed" if gone
                       else "no hint session was up")
         return
@@ -921,21 +868,21 @@ def _run_atspi(hub, sub: str, app_class: str | None,
     # state, so this is the only thing that says which of the program's
     # windows the speaker is looking at.
     nodes = hub.interactive(app_class, trace=trace,
-                            active_title=identity.title())
-    if not nodes and _no_window_match(trace):
+                            active_title=identity.active_window_title())
+    if not nodes and _all_frames_reported_no_window_match(trace):
         # The walk refused to pool a multi-window app it could not identify.
         # The refusal is its own sentence — "nothing matches that name" would
         # be a lie when the walk never looked.
-        _trace(trace, verdict="NONE", detail="no window match")
+        _record_trace_fields(trace, verdict="NONE", detail="no window match")
         raise RuntimeError(
             f"atspi: none of {app}'s windows matches the active title "
-            f"{identity.title() or '<no caption>'!r} — nothing was walked; "
+            f"{identity.active_window_title() or '<no caption>'!r} — nothing was walked; "
             'say it again after clicking into the window once')
 
     if sub == "list":
-        lines, total = hub.describe(nodes, limit=_LIST_LIMIT)
+        lines, total = hub.describe_actionable_nodes(nodes, limit=_LIST_LIMIT)
         if not lines:
-            _trace(trace, verdict="NONE",
+            _record_trace_fields(trace, verdict="NONE",
                    detail=f"nothing clickable for {app} (tree empty or absent)")
             raise RuntimeError(
                 f"atspi: nothing clickable for {app} — either it is not on "
@@ -944,7 +891,8 @@ def _run_atspi(hub, sub: str, app_class: str | None,
                 "it (tests/bench/ATSPI-PROBE.md §1)")
         # `what can I click` resolves nothing, so its verdict is ONE in the
         # contract's sense: the route ended with an answer and fired nothing.
-        _trace(trace, verdict="ONE", detail=f"listed {len(lines)} of {total}")
+        _record_trace_fields(trace, verdict="ONE",
+                             detail=f"listed {len(lines)} of {total}")
         shown = str(len(lines)) + (f" of {total}" if total > len(lines) else "")
         print(f"{_PREFIX}{shown} clickable in {app} — say \"click <name>\":",
               file=sys.stderr)
@@ -953,50 +901,54 @@ def _run_atspi(hub, sub: str, app_class: str | None,
         return
 
     if not arg:
-        _trace(trace, verdict="NONE", detail=f"{sub} reached without a name")
+        _record_trace_fields(trace, verdict="NONE",
+                             detail=f"{sub} reached without a name")
         raise RuntimeError(f'atspi {sub} needs a name — say e.g. "{sub} ok"')
     matches = atspi.resolve(nodes, arg, hub.aliases, trace=trace)
     # No message here quotes the spoken name — it is transcript content, and
     # these lines land in the journal. The candidates, which are the app's
     # own element names, carry the whole diagnostic.
     if not matches:
-        _trace(trace, verdict="NONE",
+        _record_trace_fields(trace, verdict="NONE",
                detail=f"no clickable element in {app} matched")
         raise RuntimeError(f'atspi: nothing clickable in {app} matches that '
                            'name — say "what can I click"')
     if len(matches) > 1 and sub == "click" and _OVERLAY_ALLOWED \
             and len(matches) <= _PICK_MAX:
         # A multi-match click is a dialogue, not a dead end — chips on the
-        # candidates and a spoken number answers (`_disambiguate`). `focus`
+        # candidates and a spoken number answers
+        # (`_disambiguate_spoken_element_name`). `focus`
         # keeps the plain refusal: the dialogue fires what it numbers, which
         # is what a click commands and not what a focus asked for. On X11
         # the whole lane is off, so an ambiguous name keeps today's sentence
         # there, unchanged.
-        outcome, fresh = _disambiguate(hub, app_class, app, arg, trace)
+        outcome, fresh = _disambiguate_spoken_element_name(
+            hub, app_class, app, arg, trace)
         if outcome == _DISAMBIG_DIALOGUE:
             return
         if outcome == _DISAMBIG_FIRE:
             matches = [fresh]      # the tree settled: today's single-match path
         elif outcome == _DISAMBIG_NONE:
-            _trace(trace, verdict="NONE",
+            _record_trace_fields(trace, verdict="NONE",
                    detail=f"no clickable element in {app} matched")
             raise RuntimeError(f'atspi: nothing clickable in {app} matches that '
                                'name — say "what can I click"')
     if len(matches) > 1:
         options = "; ".join(f"{m.name or '<unnamed>'} ({m.role} @ {m.path})"
                             for m in matches[:_AMBIGUITY_SHOWN])
-        _trace(trace, verdict="AMBIG", detail=f"{len(matches)} candidates")
+        _record_trace_fields(trace, verdict="AMBIG",
+                             detail=f"{len(matches)} candidates")
         raise RuntimeError(f"atspi: that name is ambiguous "
                            f"({len(matches)}): {options} — name it more "
                            "precisely")
     node = matches[0]
     if sub == "focus":
         if not hub.focus(node):
-            _trace(trace, verdict="ERROR",
+            _record_trace_fields(trace, verdict="ERROR",
                    detail=f"{node.name!r} ({node.role}) exposes no focus path")
             raise RuntimeError(f"atspi: {node.name!r} ({node.role}) exposes no "
                                "way to focus it")
-        _trace(trace, verdict="ONE",
+        _record_trace_fields(trace, verdict="ONE",
                detail=f"focused {node.name!r} ({node.role} @ {node.path})")
         print(f"{_PREFIX}focus -> {node.name!r} ({node.role})",
               file=sys.stderr)
@@ -1007,17 +959,17 @@ def _run_atspi(hub, sub: str, app_class: str | None,
     # confirm = off` fires it on first contact. The tab exemption is
     # untouched: 'click tab <name>' onto a page tab names the target kind, so
     # it is not confirmation material at all.
-    tab_qualified = atspi.names_tab_role(arg)
+    tab_qualified = atspi.query_carries_tab_role_word(arg)
     tab_exempt = tab_qualified and node.role == atspi.PAGE_TAB_ROLE
     tier, word = hub.name_tier(node.name) if not tab_exempt \
         else (atspi.TIER_SAFE, "")
     if tier == atspi.TIER_NEVER:
-        _trace(trace, verdict="REFUSED",
+        _record_trace_fields(trace, verdict="REFUSED",
                detail=f"never-permit catalog word {word!r} on {node.name!r}")
         raise atspi.DestructiveActionError(node.name or "<unnamed>",
                                           f"never-permit word {word!r}")
     if tier == atspi.TIER_ARM and _CONFIRM_ON:
-        _trace(trace, verdict="ARMED",
+        _record_trace_fields(trace, verdict="ARMED",
                detail=f"blocklist word {word!r} on {node.name!r} "
                       f"({node.role} @ {node.path})")
         raise atspi.ConfirmRequired(node, word)
@@ -1025,14 +977,14 @@ def _run_atspi(hub, sub: str, app_class: str | None,
         fired = hub.activate(node, verb="click", tab_qualified=tab_qualified,
                              bypass_name_guard=(tier == atspi.TIER_ARM))
     except atspi.DestructiveActionError:
-        word = _blocked_word(hub, node)
-        _trace(trace, verdict="REFUSED",
+        word = _matching_blocklist_word(hub, node)
+        _record_trace_fields(trace, verdict="REFUSED",
                detail=f"blocklist word {word!r} on {node.name!r}"
                       if word else f"destructive name {node.name!r}")
         raise
-    _trace(trace, verdict="FIRED",
+    _record_trace_fields(trace, verdict="FIRED",
            detail=f"{node.name!r} ({node.role} @ {node.path})",
-           action=fired, action_index=_action_index(node, fired))
+           action=fired, action_index=_fired_action_index(node, fired))
     line = (f"{_PREFIX}clicked {node.name!r} ({node.role}) via {fired} "
             f"[{node.path}]")
     if fired == atspi.SELECTION_ACTION and node.role == "list item":
@@ -1040,36 +992,22 @@ def _run_atspi(hub, sub: str, app_class: str | None,
         # certain one row — and only one — is selected. Page tabs and table
         # cells never reach this line: switching IS the tab's open, and Enter
         # edits a spreadsheet cell.
-        line += _return_to_open(hub, node, trace, keyboard)
+        line += _press_return_to_open_row(hub, node, trace, keyboard)
     print(line, file=sys.stderr)
 
 
-def _disambiguate(hub, app_class: str | None, app: str, arg: str | None,
-                  trace: dict | None) -> tuple[str, object | None]:
-    """Turn an ambiguous `click <name>` into a number dialogue.
-
-    The dialogue is built on a SECOND walk, deliberately: the AT-SPI child
-    keys its node handles to its LAST walk, so the handles the first walk
-    answered with cannot be activated (the same reason `click <number>` is
-    decoded before any walk, in `_run_atspi`). The re-walk asks for rects,
-    resolves the same words against the FRESH nodes, and numbers exactly the
-    candidates through `_draw_hints`.
-
-    Returns (outcome, node), outcome one of the `_DISAMBIG_*` words and node
-    the single fresh match for `_DISAMBIG_FIRE`. The tree may have settled
-    between the two walks: one element is fired by the caller's ordinary
-    single-match path (no chips), zero takes today's no-match sentence, more
-    than `_PICK_MAX` candidates or an overlay that will not draw takes
-    today's ambiguity refusal. Nothing here is silent: the chips leave
-    `verdict AMBIG` with the count and the session state, and an overlay
-    that refused leaves its own sentence in `chips_error`, so a capture
-    always tells a dialogue from a refusal and a dead helper from a
-    crowded screen."""
+def _disambiguate_spoken_element_name(hub, app_class: str | None, app: str,
+                                      arg: str | None,
+                                      trace: dict | None
+                                      ) -> tuple[str, object | None]:
+    # Built on a SECOND walk, deliberately: the AT-SPI child keys its node
+    # handles to its LAST walk, so handles from the first walk cannot be
+    # activated (same reason `click <number>` decodes before any walk).
     frames: list[dict] = []
     fresh = hub.interactive(app_class, trace=trace,
-                            active_title=identity.title(), frames=frames,
+                            active_title=identity.active_window_title(), frames=frames,
                             with_rect=True)
-    if not fresh and _no_window_match(trace):
+    if not fresh and _all_frames_reported_no_window_match(trace):
         # The windows left the bus between the two walks; the ambiguity
         # refusal the caller falls back to is already the honest sentence.
         return _DISAMBIG_REFUSE, None
@@ -1089,9 +1027,9 @@ def _disambiguate(hub, app_class: str | None, app: str, arg: str | None,
         # to read (verdict AMBIG, "<n> candidates"). The reason lives in its
         # own field, like `helper_error`: the overlay's sentence, never the
         # speaker's words.
-        _trace(trace, chips_error=str(e))
+        _record_trace_fields(trace, chips_error=str(e))
         return _DISAMBIG_REFUSE, None
-    _trace(trace, verdict="AMBIG",
+    _record_trace_fields(trace, verdict="AMBIG",
            detail=f"{len(cands)} candidates, {len(session.nodes)} tagged, "
                   "session up")
     print(f"{_PREFIX}disambiguate: {len(session.nodes)} of {len(cands)} "
@@ -1107,13 +1045,9 @@ def _disambiguate(hub, app_class: str | None, app: str, arg: str | None,
 def _hint_rect_delta(frames: list[dict],
                      client: tuple[float, float, float, float] | None
                      ) -> tuple[tuple[float, float], dict]:
-    """(delta, provenance) for translating one hint walk's rects into screen
-    space: delta = KWin's client-area origin − the walked frame's AT-SPI box
-    origin. (0,0) — translate nothing — whenever either side is unknown:
-    no frames reported, no walked frame carrying a box, or no SetGeometry
-    push yet. `where` always carries both rectangles (None when unknown):
-    the capture must be able to tell "no shift needed" from "no geometry
-    received"."""
+    # delta = KWin's client-area origin − the walked frame's AT-SPI box origin;
+    # (0,0) whenever either side is unknown. `where` carries both rectangles so
+    # a capture can tell "no shift needed" from "no geometry received".
     box = next((f["box"] for f in frames
                 if f.get("walked") and f.get("box")), None)
     where = {"frame_box": list(box) if box else None,
@@ -1125,55 +1059,36 @@ def _hint_rect_delta(frames: list[dict],
 
 def _show_hints(hub, mode: str, app_class: str | None,
                 trace: dict | None) -> None:
-    """`show numbers` / `show names`: walk the focused app asking for rects
-    and hand the whole walk to `_draw_hints`, which numbers the rows and
-    draws them. The disambiguation dialogue calls that same helper with only
-    the candidates, so one code path owns chip placement everywhere."""
+
     app = app_class or "<no focused app>"
     frames: list[dict] = []
     nodes = hub.interactive(app_class, trace=trace,
-                            active_title=identity.title(), frames=frames,
+                            active_title=identity.active_window_title(), frames=frames,
                             with_rect=True)
-    if not nodes and _no_window_match(trace):
+    if not nodes and _all_frames_reported_no_window_match(trace):
         # Chips on an unidentified window are the multi-window failure the
         # walk refuses: no chips, and the sentence names the missing title
         # rather than blaming the app for being empty.
-        _trace(trace, verdict="NONE", detail="no window match")
+        _record_trace_fields(trace, verdict="NONE", detail="no window match")
         raise RuntimeError(
             f"atspi: none of {app}'s windows matches the active title "
-            f"{identity.title() or '<no caption>'!r} — no chips were drawn")
+            f"{identity.active_window_title() or '<no caption>'!r} — no chips were drawn")
     session = _draw_hints(mode, f"show_{mode}", app, nodes, frames, trace)
     tagged = len(session.nodes)
-    _trace(trace, verdict="ONE", detail=f"tagged {tagged} of {len(nodes)}")
+    _record_trace_fields(trace, verdict="ONE",
+                         detail=f"tagged {tagged} of {len(nodes)}")
     print(f"{_PREFIX}show_{mode}: tagged {tagged} of {len(nodes)} in {app}",
           file=sys.stderr)
 
 
 def _draw_hints(mode: str, label: str, app: str, nodes: list,
                 frames: list[dict], trace: dict | None) -> _HintSession:
-    """Number `nodes` through hints.build_tags, draw the chips, and make the
-    result the live session. Shared by `show_*` and the disambiguation
-    dialogue; the session's `mode` is what the daemon branches on, the
-    `label` is which caller's report lines these are.
-
-    The walked UINodes are keyed by the tag number the speaker will say, so
-    `click <number>` fires the exact element its chip covered. The row id
-    handed to build_tags is the hub's node id when it IS one (the remote
-    child's wire handle — hints.Tag stores int(id)); an in-process walk
-    hands out live tree handles, which cannot survive the int() build_tags
-    does, so those rows key on their walk position instead and the mapping
-    back uses the same key.
-
-    `frames` must be the per-window rows of the SAME walk that produced
-    `nodes`: the rect translation and the visible-box cull only describe the
-    chips they are drawn for when rect, box and delta come from one walk.
-
-    Nothing becomes session state before the chips are actually up: a
-    helper that will not start or will not draw raises the consumed
-    sentence with the session left exactly as it was — a failed overlay is
-    loud like every other failed lane, and never a silent name path."""
+    # Rows are keyed by the tag number the speaker says, so `click <number>`
+    # fires the exact element its chip covered; `frames` must come from the
+    # SAME walk as `nodes` (rect, box and delta describe one walk together).
+    # Nothing becomes session state before the chips are actually up.
     global _SESSION
-    delta, where = _hint_rect_delta(frames, identity.geom())
+    delta, where = _hint_rect_delta(frames, identity.active_window_geometry())
     # One line per draw, always: both origins and the shift, so a capture
     # distinguishes a native window (delta 0 by right) from a lost geometry
     # push (delta 0 by amnesia) — silence must name itself.
@@ -1237,19 +1152,19 @@ def _draw_hints(mode: str, label: str, app: str, nodes: list,
         # 8 px of the rect overlap it (hints.build_tags clamp-and-drop).
         vx, vy, vw, vh = visible_box
 
-        def _sliver(r: list) -> bool:
+        def _rect_is_sliver(r: list) -> bool:
             return (min(r[0] + r[2], vx + vw) - max(r[0], vx) < 8
                     or min(r[1] + r[3], vy + vh) - max(r[1], vy) < 8)
         outside = sum(1 for r in rows
-                      if r["rect"] is not None and _sliver(r["rect"]))
-    _trace(trace, rects={"requested": len(nodes),
+                      if r["rect"] is not None and _rect_is_sliver(r["rect"]))
+    _record_trace_fields(trace, rects={"requested": len(nodes),
                          "with": sum(1 for r in rows if r["rect"]),
                          "outside": outside,
                          "visible_box": visible_box})
     tags = hints.build_tags(rows, mode=mode, cap=_HINT_CAP,
                             visible_box=visible_box)
     if not tags:
-        _trace(trace, verdict="NONE",
+        _record_trace_fields(trace, verdict="NONE",
                detail=f"no visible element to tag in {app}")
         raise RuntimeError(f"atspi: nothing visible to tag in {app} — say "
                            '"what can I click"')
@@ -1270,11 +1185,13 @@ def _draw_hints(mode: str, label: str, app: str, nodes: list,
                             "rect": [t.x, t.y, t.w, t.h]} for t in tags]
     overlay = get_overlay()
     if not overlay.start():
-        _trace(trace, verdict="ERROR", detail="overlay helper did not start")
+        _record_trace_fields(trace, verdict="ERROR",
+                             detail="overlay helper did not start")
         raise RuntimeError("atspi: the hint overlay helper did not start — "
                            "restart the overlay or say \"hide numbers\"")
     if not overlay.show(payload):
-        _trace(trace, verdict="ERROR", detail="overlay helper refused to draw")
+        _record_trace_fields(trace, verdict="ERROR",
+                             detail="overlay helper refused to draw")
         raise RuntimeError("atspi: the hint overlay refused to draw — say "
                            '"hide numbers" and try again')
     _SESSION = _HintSession(mode, {t.num: by_key[t.node_id] for t in tags})
@@ -1283,30 +1200,18 @@ def _draw_hints(mode: str, label: str, app: str, nodes: list,
 
 def _activate_hint(hub, num: int, node, trace: dict | None,
                    keyboard) -> None:
-    """Fire the element a chip numbered, then dismiss the session: the screen
-    changed under the chips, so no later number may fire the old tree again.
-
-    The numbered path runs the SAME tier decision as the named path
-    (`_run_atspi`), on the hub's single `name_tier` ladder — no second
-    heuristic. A never-permit catalog name is refused outright (the session
-    stays up for a safer number); a dangerous NAME arms the confirmation
-    lane with the real element — the panel names it with its role, and the
-    chips come down before the arm: the panel replaces them, and the stored
-    handle fires exactly once. `[exec] confirm = off` fires an armable name
-    on first contact; the ACTION-name guard inside `hub.activate` applies to
-    every outcome alike. The report line matches the name path's shape with
-    the tag number in place of a resolved name — element names are the app's
-    words and may be quoted, the speaker's number address is never
-    re-quoted."""
+    # Same tier decision as the named path — no second heuristic. The chips
+    # come down BEFORE a confirmation arm: the panel replaces them, and the
+    # stored handle fires exactly once.
     tier, word = hub.name_tier(node.name)
     if tier == atspi.TIER_NEVER:
-        _trace(trace, verdict="REFUSED",
+        _record_trace_fields(trace, verdict="REFUSED",
                detail=f"never-permit catalog word {word!r} on {node.name!r}")
         raise atspi.DestructiveActionError(node.name or "<unnamed>",
                                           f"never-permit word {word!r}")
     if tier == atspi.TIER_ARM and _CONFIRM_ON:
         dismiss_hint_session("armed")
-        _trace(trace, verdict="ARMED",
+        _record_trace_fields(trace, verdict="ARMED",
                detail=f"blocklist word {word!r} on {node.name!r} "
                       f"({node.role} @ {node.path})")
         raise atspi.ConfirmRequired(node, word)
@@ -1314,86 +1219,70 @@ def _activate_hint(hub, num: int, node, trace: dict | None,
         fired = hub.activate(node, verb="click", tab_qualified=False,
                              bypass_name_guard=(tier == atspi.TIER_ARM))
     except atspi.DestructiveActionError:
-        word = _blocked_word(hub, node)
-        _trace(trace, verdict="REFUSED",
+        word = _matching_blocklist_word(hub, node)
+        _record_trace_fields(trace, verdict="REFUSED",
                detail=f"blocklist word {word!r} on {node.name!r}"
                       if word else f"destructive name {node.name!r}")
         raise
     dismiss_hint_session("activated")
-    _trace(trace, verdict="FIRED",
+    _record_trace_fields(trace, verdict="FIRED",
            detail=f"hint {num} -> {node.name!r} ({node.role} @ {node.path})",
-           action=fired, action_index=_action_index(node, fired))
+           action=fired, action_index=_fired_action_index(node, fired))
     line = (f"{_PREFIX}clicked {num} {node.name!r} ({node.role}) via {fired} "
             f"[{node.path}]")
     if fired == atspi.SELECTION_ACTION and node.role == "list item":
         # Same open lane the named click runs: a selected row is opened once
         # the gates are certain, number or name address aside.
-        line += _return_to_open(hub, node, trace, keyboard)
+        line += _press_return_to_open_row(hub, node, trace, keyboard)
     print(line, file=sys.stderr)
 
 
-def _return_to_open(hub, node, trace: dict | None, keyboard) -> str:
-    """The open lane, run after a selection click landed on a list row:
-    press Return — through the daemon's keyboard — ONLY on certainty that
-    exactly one item is selected, read back from the parent list, never
-    assumed (selectChild ADDs, so an uncleared or a foreign multi-selection
-    must block the key). The gates, in order, each with its own reason: an
-    unreadable count (null blocks — never a guessed 1), a count that is not
-    one, a row the toolkit will not focus, no keyboard wired, a keyboard
-    that raises on the press. Returns the suffix for the clicked line —
-    opened, or skipped with the reason — and fills "selection_count"
-    (int|null), "key" ("Return"|null) and "open_note" (null|reason) in the
-    trace. The caller's verdict stays FIRED: it is the selection's verdict,
-    and the selection fired."""
+def _press_return_to_open_row(hub, node, trace: dict | None, keyboard) -> str:
+    # Return is pressed ONLY on certainty that exactly one item is selected,
+    # read back from the parent list: selectChild ADDs, so an uncleared or
+    # foreign multi-selection must block the key. An unreadable count (null)
+    # blocks — never a guessed 1.
     count = hub.selection_state(node)
-    _trace(trace, selection_count=count)
+    _record_trace_fields(trace, selection_count=count)
     if count is None:
-        return _open_skipped(trace, "selection count unreadable")
+        return _open_skipped_log_suffix(trace, "selection count unreadable")
     if count != 1:
-        return _open_skipped(trace, f"{count} items selected")
+        return _open_skipped_log_suffix(trace, f"{count} items selected")
     if not hub.focus(node):
-        return _open_skipped(trace, "row not focusable")
+        return _open_skipped_log_suffix(trace, "row not focusable")
     if keyboard is None:
-        return _open_skipped(trace, "no keyboard")
+        return _open_skipped_log_suffix(trace, "no keyboard")
     try:
-        keyboard.send("Return")
+        keyboard.send_chord("Return")
     except Exception as e:
-        return _open_skipped(
+        return _open_skipped_log_suffix(
             trace, f"keyboard raised {e.__class__.__name__}: {e}")
-    _trace(trace, key="Return", open_note=None)
+    _record_trace_fields(trace, key="Return", open_note=None)
     return "; opened with Return"
 
 
-def _open_skipped(trace: dict | None, reason: str) -> str:
-    """One open-gate refusal, worded the same on the executor line and in
-    the trace: the key did not go, and this says why."""
-    _trace(trace, key=None, open_note=reason)
+def _open_skipped_log_suffix(trace: dict | None, reason: str) -> str:
+
+    _record_trace_fields(trace, key=None, open_note=reason)
     return f"; open skipped: {reason}"
 
 
-def _trace(trace: dict | None, **fields) -> None:
-    """Fill the debug trace when one is open; with None this is a no-op, which
-    is what keeps the production path free of any capture work."""
+def _record_trace_fields(trace: dict | None, **fields) -> None:
+
     if trace is not None:
         trace.update(fields)
 
 
-def _action_index(node, fired: str) -> int | None:
-    """Which of the element's own action names was fired (the index the AT-SPI
-    Action interface received), None when the name is not one of them: today
-    only the Selection lane (a list-row activation carries no Action name);
-    any other None means a hub bug."""
+def _fired_action_index(node, fired: str) -> int | None:
+
     for i, name in enumerate(node.actions):
         if name.lower() == (fired or "").lower():
             return i
     return None
 
 
-def _blocked_word(hub, node) -> str:
-    """The blocklist word that refused this node, searched in the element name
-    first and then in its action names ("" when the hub exposes no pattern,
-    which is what a test seam looks like). Element and action names are the
-    app's words, never the speaker's, so quoting one is allowed."""
+def _matching_blocklist_word(hub, node) -> str:
+
     fn = getattr(hub, "dangerous", None)
     if fn is None:
         return ""

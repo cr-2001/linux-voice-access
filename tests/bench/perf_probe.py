@@ -198,7 +198,7 @@ class PacedMic:
     (closed pipe) — the FakeRec protocol test_live.py and run.py use.
 
     The wrapper also owns frame-deadline accounting: processing of frame i
-    runs between frame() returning and the next frame() being entered, so
+    runs between frame() returning and the next next_frame() being entered, so
     gap = entry - prev_return > budget means the reader fell behind the
     capture deadline by that much."""
 
@@ -217,7 +217,7 @@ class PacedMic:
     def start(self) -> None:
         pass
 
-    def frame(self) -> bytes | None:
+    def next_frame(self) -> bytes | None:
         entry = time.monotonic()
         if self._t0 is None:
             self._t0 = entry
