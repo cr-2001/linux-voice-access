@@ -4,6 +4,7 @@ title: 'Deslop pass: rewrite AI-style text in existing docs and code comments'
 status: To Do
 assignee: []
 created_date: '2026-12-14T00:57:00Z'
+updated_date: '2026-12-15T15:52:00Z'
 labels: []
 milestone: m-12
 dependencies:
@@ -27,6 +28,7 @@ As the owner, I want the documentation and code comments already in the tree rew
 - [ ] #4 The banned-word list from the style guide greps empty over tracked .md and source comments (exceptions only where a word is a literal identifier)
 - [ ] #5 Unit suite green (30/30 standalone) - the pass touched only comments and prose
 - [ ] #6 Going forward the pass is cheap: WRITING.md states the rule so new docs and comments are written clean at authoring time, and this card is the one-time cleanup
+- [ ] #7 7. Test discoverability (owner ruling 2026-12-15): every unit-suite test function or method starts with 'test' - the t_-prefixed functions in the standalone suites are renamed and their call sites updated; all suites stay green standalone and through scripts/run_tests.sh
 <!-- AC:END -->
 
 ## Definition of Done

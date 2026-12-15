@@ -4,7 +4,7 @@ title: 'Writing style guide: the documentation quality gate'
 status: To Do
 assignee: []
 created_date: '2026-12-14T00:55:00Z'
-updated_date: '2026-12-14T00:56:00Z'
+updated_date: '2026-12-15T15:52:00Z'
 labels: []
 milestone: m-12
 dependencies: []
@@ -34,3 +34,9 @@ As the owner, I want a writing style guide checked into the repo, so every READM
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Write docs/WRITING.md from docs/research/vs89-python-comment-naming-standards-2026-12-15.md. Owner ruling 2026-12-15 on the 26-rule set: code-comment guidance centers on rules 1 and 2 (a comment must add a reason, constraint or outside-world fact - otherwise delete; stale or contradicting comments are defects); the imperative-mood docstring rule is explicitly out of scope (minor grammar, not a focus). The guide also carries the test-function discoverability requirement (test_ prefix) that VS-92 AC7 implements.
+<!-- SECTION:PLAN:END -->
