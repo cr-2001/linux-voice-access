@@ -1524,3 +1524,10 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   test and died in `t_rescue_offer_waits_for_utterance_release` — the
   sentinel is -1.0. Report:
   `tests/bench/results/vs100-fast-speech-release-2026-12-14.md`.
+- 2026-12-15: VS-103 config single source — src/voicectl/config.py now owns the
+  profile search order (explicit, else $VOICECTL_CONFIG, else repo voicectl.toml;
+  explicit/env-pointed missing raises, repo default optional), the TOML table
+  reader, and the shipped [ptt] default constants; the five reader copies and
+  the daemon's 0.25 fallback literals are gone (the drift class: ptt shipped
+  0.10 as min_speech_duration while config-less callers segmented on 0.25).
+  Tests pin it: tests/test_config_single_source.py.
