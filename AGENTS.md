@@ -45,7 +45,8 @@ carries its origin id as a `from-HS-<id>` label.
 - Bench-first: engine/routing decisions require on-box numbers (`bench/`), not leaderboards.
 - Boring design: stdlib-first Python 3.14, single daemon process, TOML config, no frameworks.
 - Every command-map change is reviewable like an outbox script (diff + rationale).
-- Keep `docs/DESIGN.md` current when decisions change; log decisions in its changelog.
+- Keep `docs/DESIGN.md` current when decisions change. No document or source file
+  carries a changelog: history lives in git, decision records in the backlog.
 - **Pilot real before scripting:** a VM-verified feature gets a real-daemon pilot in
   the guest (real clicks, screenshots read back) before it gets a `tests/e2e/`
   scenario; the scripted both-stack run stays the acceptance bar. Doctrine:
