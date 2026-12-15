@@ -3,9 +3,11 @@ id: VS-102
 title: >-
   Tidy the detection stack: one transcription-class rule, one raw-ring helper,
   stale-path sweep
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@omp'
 created_date: '2026-12-15T04:11:00Z'
+updated_date: '2026-12-15T04:21:00Z'
 labels: []
 milestone: m-10
 dependencies: []
@@ -37,3 +39,9 @@ As the owner, I want the duplicated detection-stack rules and stale artifacts co
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Isolated-worktree batch, disjoint file ownership: (1) CoreTidy - vad.py/decide.py/rescue.py/daemon.py: one transcription-class predicate in decide.py imported by all three, shared bounded-ring helper module replacing the three ring copies, new tests/test_detector_rules.py pinning long_after_s consumers, X3 strings inside daemon.py/rescue.py. (2) DocsTidy - README.md rewrite vs DESIGN.md decision-13 reality + voicectl.example.toml debuganalyze line. (3) SweepTidy - ptt.py/atspi.py/debuglog.py/executors.py/focusgate.py/stt/cli.py/stt/engines.py: bench/ docstring refs, dead getters + GateDownError deletion, wav_seconds single home. Parent verifies: git diff review, full run_tests --bench, bench ACCEPT, line-count delta; then board + commit. VS-103 runs after VS-102 lands (same files, no parallel).
+<!-- SECTION:PLAN:END -->
