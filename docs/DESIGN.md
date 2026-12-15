@@ -1531,3 +1531,13 @@ scenario order is refusals-first. a8 PASS both stacks (43/43, 5 Vision screensho
   the daemon's 0.25 fallback literals are gone (the drift class: ptt shipped
   0.10 as min_speech_duration while config-less callers segmented on 0.25).
   Tests pin it: tests/test_config_single_source.py.
+- 2026-12-15: VS-106 batch transcription retired — `[ptt] live = false` and
+  `--no-live` (one clip per session: capture until the stop press, one paste
+  at the end) are gone; the daemon has one capture path. The owner walked
+  every user-visible case and ruled the batch path unusable: commands must
+  execute at once and dictation delivers a chunk per pause — an
+  end-of-session paste does neither — and nobody runs it. `live = false`
+  now raises at startup, named in the error, exactly like the retired
+  `hold` mode (decision-7); `live = true` or an absent key stay valid.
+  `CAP_S`, the single-temp-wav capture branch in the daemon's press/release
+  closures, and the debug-config "live" field are deleted.

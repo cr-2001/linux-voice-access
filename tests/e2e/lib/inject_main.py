@@ -249,7 +249,7 @@ def main() -> int:
     root.mkdir(parents=True, exist_ok=True)
     dbg = DebugLog(enabled=True, root=root)
     dbg_ref["dbg"] = dbg
-    sid = dbg.open_session("inject", live=False,
+    sid = dbg.open_session("inject", live=True,
                            cfg={"engine": profile.engine, "mode": "inject",
                                 "backend": backend, "clipboard": clipboard,
                                 "map_sha256": cmap.sha256})

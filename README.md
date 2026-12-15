@@ -19,7 +19,7 @@ Vosk routing gate, energy rescue), named activation (VS-24) and the confirmation
   platform profile in [`docs/target-host.md`](docs/target-host.md).
 - Shape: one `systemd --user` daemon + tray icon (mode indicator, activation toggle, kill switch).
 - Pipeline: toggle wake — voice detection, the only trigger since decision-7 →
-  `pw-record` 16 kHz mono (live: piped, no file; VAD-segmented, caps) →
+  `pw-record` 16 kHz mono (piped, no file; VAD-segmented, caps) →
   resident ASR server (engine-swappable behind `transcribe(wav) -> text`) →
   exact-phrase router (versioned TOML, sha256-audited) → executors
   (the uinput virtual keyboard or `xdotool` / `wl-copy` or `xclip` + paste
@@ -76,9 +76,6 @@ degrade the measured transcript accuracy and auto-pause was rejected as UX.
 The menu exists only on a real tray: with no session bus the tray is
 a stderr-only backend and there is nothing to click.
 
-- `[ptt] live = true` (default): segment-wise pasting. `false` (or
-  `--no-live`) restores the original one-clip-per-session path: capture
-  until the stop press, one paste, 15 s cap.
 - `[ptt] end_silence_s = 1.5` (clamped 0.8–3.0): the trailing silence that
   closes an utterance. Lower pastes faster but splits sentences on thinking
   pauses; higher waits longer for the next word.

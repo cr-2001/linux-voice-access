@@ -1068,7 +1068,7 @@ def t_locked_screen_drops_the_arm():
 def t_debug_event():
     with tempfile.TemporaryDirectory() as d:
         dbg = DebugLog(enabled=True, root=Path(d))
-        sid = dbg.open_session("confirm", live=False, cfg={})
+        sid = dbg.open_session("confirm", live=True, cfg={})
         dbg_dir = dbg.dir
         events: list[tuple] = []
         g, _s, _clock = gate(events=lambda outcome, arm, error:

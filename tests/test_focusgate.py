@@ -573,7 +573,7 @@ def t_deliver_default_off_pastes_without_the_gate():
         check("the absent-key config is what wires no gate",
               daemon.exec_paste_gate(absent) == "off")
         dbg = DebugLog(enabled=True, root=Path(td))
-        sid = dbg.open_session("gate", live=False, cfg={})
+        sid = dbg.open_session("gate", live=True, cfg={})
         dbg.context = {"sid": sid, "g": "i1"}
         with Seams() as s:
             err = io.StringIO()
@@ -631,7 +631,7 @@ def t_debug_contract_reason_leg():
     line lands on disk with route=paste_refused and the named reason."""
     with tempfile.TemporaryDirectory() as td:
         dbg = DebugLog(enabled=True, root=Path(td))
-        sid = dbg.open_session("gate", live=False, cfg={})
+        sid = dbg.open_session("gate", live=True, cfg={})
         dbg.context = {"sid": sid, "g": "i1"}
         g = FakeGate(False, fg.REASON_NO_EVENT)
         with Seams():

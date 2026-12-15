@@ -27,8 +27,8 @@ Proven:
   8. [ptt] live / end_silence_s / vad_threshold parse with the documented
      defaults and clamp, and a StreamVad built from a threshold carries it
      into its detector config,
-  9. the non-live path is untouched: file-mode guards, the pre-HS-76.5
-     Recorder/press gates behave exactly as before,
+  9. the Recorder file-mode guards and the Ptt single-press key gates are
+     proven alongside the live stack,
   10. real-sherpa integration (skips cleanly where sherpa/model/corpus are
       absent — the host venv until scripts/setup_env.sh is re-run): the real
       StreamVad pops owner-corpus utterances DURING feed ~end_silence after
@@ -870,7 +870,12 @@ def t_live_config():
     none = cfg("")
     check("[ptt] live defaults to True", ptt_live(none) is True)
     check("end_silence_s defaults to 1.5", ptt_end_silence_s(none) == 1.5)
-    check("live = false honored", ptt_live(cfg("[ptt]\nlive = false\n")) is False)
+    check("live = true honored", ptt_live(cfg("[ptt]\nlive = true\n")) is True)
+    try:
+        ptt_live(cfg("[ptt]\nlive = false\n"))
+        check("live = false raises (batch mode retired)", False)
+    except ValueError:
+        check("live = false raises (batch mode retired)", True)
     check("end_silence_s below 0.8 clamps up",
           ptt_end_silence_s(cfg("[ptt]\nend_silence_s = 0.2\n")) == 0.8)
     check("end_silence_s above 3.0 clamps down",
@@ -1080,7 +1085,7 @@ def t_gate_ctx_and_armed_phrases():
           degraded is None and "command gate unavailable" in err.getvalue())
 
 
-# -------------------------------------------- non-live pynput gates intact
+# ------------------------------------- recorder file mode + pynput gate
 
 def t_dead_input_logging():
     # VS-53: the recorder streams frames but the source delivers only

@@ -17,19 +17,17 @@ engine is warm from startup (DESIGN §4: ~1 s cold load, so no per-utterance
 subprocess tax), the tray shows the live capture state, and the kill switch is
 the tray button — `wpctl` mutes the mic, one click away (safety invariants).
 
-Per session, live mode ([ptt] live = true, the default, HS-76.5): one press
-opens an unbounded capture stream (pw-record -> pipe, never a file) and the
-streaming VAD closes each utterance after end_silence_s of trailing silence;
-one worker thread transcribes and pastes every segment the moment it
-completes — a whole multi-sentence dictation in a single toggle session, with
-a keypress only at the start and the end. live = false keeps the original
-path byte-identically: Recorder(tmpfs, 15 s cap) -> vad.trim ->
-engine.transcribe -> deliver (HS-76.3 command router: an exact phrase in the
-audited grammar/commands.toml fires its keys/kde/launch action; anything else
-goes to text.paste_text — clipboard save/restore + the per-app paste chord).
-The wav is unlinked as soon as the transcript exists: captured audio
-and transcripts never persist — when pasting works, the text is not printed
-anywhere (a systemd journal would keep it). If the paste path is unavailable
+Per session (HS-76.5): one press opens an unbounded capture stream (pw-record
+-> pipe, never a file) and the streaming VAD closes each utterance after
+end_silence_s of trailing silence; one worker thread transcribes and pastes
+every segment the moment it completes — a whole multi-sentence dictation in a
+single toggle session, with a keypress only at the start and the end. Every
+segment goes through deliver, the HS-76.3 command router: an exact phrase in
+the audited grammar/commands.toml fires its keys/kde/launch action; anything
+else goes to text.paste_text — clipboard save/restore + the per-app paste
+chord. The stream's temp wav is unlinked when the session ends: captured
+audio and transcripts never persist — when pasting works, the text is not
+printed anywhere (a systemd journal would keep it). If the paste path is unavailable
 the daemon
 says so once at startup and prints transcripts to stdout instead: degraded,
 visible, not a crash. Same for a missing tray backend or listener (dev
@@ -69,7 +67,6 @@ import subprocess
 import sys
 import threading
 import time
-import wave
 from collections import deque
 from datetime import datetime
 from pathlib import Path
@@ -81,7 +78,7 @@ import numpy as np  # frame bytes -> DenoiseStage int16 arrays; denoise.py
 from . import executors
 from . import (activation, atspi, confirm, decide, focusgate, identity,
                kwinscript, toast)
-from .capture import Recorder, next_wav, tmpfs_dir
+from .capture import Recorder
 from .commandgate import UNK, CommandGate
 # One search order, one table reader, and the shipped [ptt] defaults
 # (VS-103); the [denoise]/[commands] clamp constants live below.
@@ -108,13 +105,8 @@ from .text import (PASTE_KEYS, PASTE_KEYS_BY_CLASS, RESTORE_MS,
                    overview_active, parse_chord, paste_text,
                    probe_status as text_probe_status, search_text, type_text)
 from .uinput import VirtualKeyboard
-from .vad import PAD_S, SegmentBounds, StreamVad, Vad
+from .vad import PAD_S, SegmentBounds, StreamVad
 
-CAP_S = 15.0   # non-live: Recorder wall-clock cap, same budget as the VAD
-               # segment length. Live (HS-76.5): session length is unbounded —
-               # the same 15 s budget becomes the per-segment force-end
-               # (StreamVad max_speech_duration), bounding ASR latency instead
-               # of the mic.
 TRAY_NAME = "voicectl"
 # PipeWire/WirePlumber alias, not a fixed node id: the mute must follow the mic
 # even after a device swap (host-profile.md §Audio).
@@ -1241,8 +1233,8 @@ class LiveSession:
     def _work(self) -> None:
         """Worker thread (the only one): queue -> [command gate] -> transcribe
         -> paste. None is the session's final sentinel; paste failures log
-        count-only lines like the non-live path — a raising paste (degraded
-        mode) falls back to the emit sink.
+        count-only lines — a raising paste (degraded mode) falls back to the
+        emit sink.
 
         Gate semantics: an engine raise (RuntimeError/ValueError) disables
         the gate for the rest of the session with ONE log line and the
@@ -2636,7 +2628,7 @@ def run(args) -> int:
           file=sys.stderr)
     # (dbg was built — and its run log started — at the top of run(), so
     # every startup line below is in the run log too.)
-    dbg_cfg = {"engine": profile.engine, "mode": "toggle", "live": args.live,
+    dbg_cfg = {"engine": profile.engine, "mode": "toggle",
                "end_silence_s": args.end_silence_s, "threads": profile.threads,
                # HS-76.16: a debug session is unreadable without knowing which
                # end-silence policy produced it; getattr keeps hand-built
@@ -2688,8 +2680,7 @@ def run(args) -> int:
         """VS-13 auto-resume wiring (owner ruling 2026-11-26): the guard's
         confirmed locked→unlocked edge hands off to the live session's rearm
         intent. Late-bound through parts like the ptt seams, so the poller can
-        never see a half-built daemon; live=False mode has no parts["live"]
-        and stays silent; a stop already in flight — Ctrl-C/SIGTERM or the
+        never see a half-built daemon; a stop already in flight — Ctrl-C/SIGTERM or the
         tray kill switch — must not open a session the exit path will not
         tear down, so the stop event outranks the intent."""
         if stop.is_set():
@@ -2731,38 +2722,32 @@ def run(args) -> int:
           f"{profile.threads} threads", file=sys.stderr)
 
     # vad.py loads the silero model in the constructor (lazy sherpa import),
-    # so the pipeline in use must be built here, before any press: live mode
-    # gets the streaming segmenter, live = false the untouched batch trim.
+    # so the streaming segmenter must be built here, before any press.
     try:
-        if args.live:
-            # HS-76.5; the threshold getattr keeps hand-built Namespaces
-            # (probes, tools) on the shipped defaults, like the reads above.
-            # HS-76.16: same getattr pattern for the dynamic end-silence
-            # block — off by default, so a hand-built Namespace reproduces
-            # the static behavior without knowing the feature exists.
-            stream_vad = StreamVad(args.end_silence_s,
-                                   threshold=getattr(args, "vad_threshold",
-                                                     DEFAULT_VAD_THRESHOLD),
-                                   min_speech_duration=getattr(
-                                       args, "min_speech_duration",
-                                       DEFAULT_MIN_SPEECH_DURATION),
-                                   dynamic_end_silence=getattr(
-                                       args, "dynamic_end_silence",
-                                       DEFAULT_DYNAMIC_END_SILENCE),
-                                   end_silence_short_s=getattr(
-                                       args, "end_silence_short_s",
-                                       DEFAULT_END_SILENCE_SHORT_S),
-                                   end_silence_long_s=getattr(
-                                       args, "end_silence_long_s",
-                                       DEFAULT_END_SILENCE_LONG_S),
-                                   long_after_s=getattr(args, "long_after_s",
-                                                        DEFAULT_LONG_AFTER_S),
-                                   preroll_s=getattr(args, "preroll_s",
-                                                     DEFAULT_PREROLL_S))
-            vad = None
-        else:
-            stream_vad = None
-            vad = Vad()
+        # HS-76.5; the threshold getattr keeps hand-built Namespaces
+        # (probes, tools) on the shipped defaults, like the reads above.
+        # HS-76.16: same getattr pattern for the dynamic end-silence
+        # block — off by default, so a hand-built Namespace reproduces
+        # the static behavior without knowing the feature exists.
+        stream_vad = StreamVad(args.end_silence_s,
+                               threshold=getattr(args, "vad_threshold",
+                                                 DEFAULT_VAD_THRESHOLD),
+                               min_speech_duration=getattr(
+                                   args, "min_speech_duration",
+                                   DEFAULT_MIN_SPEECH_DURATION),
+                               dynamic_end_silence=getattr(
+                                   args, "dynamic_end_silence",
+                                   DEFAULT_DYNAMIC_END_SILENCE),
+                               end_silence_short_s=getattr(
+                                   args, "end_silence_short_s",
+                                   DEFAULT_END_SILENCE_SHORT_S),
+                               end_silence_long_s=getattr(
+                                   args, "end_silence_long_s",
+                                   DEFAULT_END_SILENCE_LONG_S),
+                               long_after_s=getattr(args, "long_after_s",
+                                                    DEFAULT_LONG_AFTER_S),
+                               preroll_s=getattr(args, "preroll_s",
+                                                 DEFAULT_PREROLL_S))
     except (RuntimeError, ValueError, ImportError) as e:
         print(f"voicectl.daemon: {e}", file=sys.stderr)
         print("voicectl.daemon: the VAD needs the sherpa-onnx package and the "
@@ -2779,8 +2764,6 @@ def run(args) -> int:
                   # early return above (engine/VAD unavailable) leaves a thread
     for sig in (signal.SIGINT, signal.SIGTERM):  # main thread, before the threads start
         signal.signal(sig, lambda *_: stop.set())
-
-    session: dict[str, Recorder] = {}
 
     def set_state(state: str) -> None:
         """Honest capture state (safety invariant): tray when it works, stderr
@@ -2823,7 +2806,7 @@ def run(args) -> int:
     # Live dictation state machine (HS-76.5): one object for the process,
     # driven by the ptt callbacks below. The StreamVad built at startup is
     # shared (warm detector, reset() per press); a raising paste in degraded
-    # mode routes the worker to the emit sink, like the non-live path does.
+    # mode routes the worker to the emit sink.
     do_paste = deliver if can_paste else None
     if do_paste is None:
         def do_paste(text: str) -> None:
@@ -2836,70 +2819,70 @@ def run(args) -> int:
     # ruling 2026-11-25).
     gate = None
     gate_match = None
-    if args.live and cmap.commands:
+    if cmap.commands:
         gate = make_command_gate(profile, cmap)
         if gate is not None:
             gate_match = make_gate_match(cmap, router_mode)
-    live = (LiveSession(set_state=set_state, engine=eng, paste=do_paste,
-                        emit=emit_transcript, end_silence_s=args.end_silence_s,
-                        vad_threshold=getattr(args, "vad_threshold",
-                                              DEFAULT_VAD_THRESHOLD),
-                        dynamic_end_silence=getattr(
-                            args, "dynamic_end_silence",
-                            DEFAULT_DYNAMIC_END_SILENCE),
-                        end_silence_short_s=getattr(
-                            args, "end_silence_short_s",
-                            DEFAULT_END_SILENCE_SHORT_S),
-                        end_silence_long_s=getattr(
-                            args, "end_silence_long_s",
-                            DEFAULT_END_SILENCE_LONG_S),
-                        long_after_s=getattr(args, "long_after_s",
-                                             DEFAULT_LONG_AFTER_S),
-                        preroll_s=getattr(args, "preroll_s",
-                                          DEFAULT_PREROLL_S),
-                        min_speech_duration=getattr(
-                            args, "min_speech_duration",
-                            DEFAULT_MIN_SPEECH_DURATION),
-                        denoise=getattr(args, "denoise_enabled", False),
-                        agc_target_dbfs=getattr(args, "denoise_agc_dbfs",
-                                                DEFAULT_AGC_TARGET_DBFS),
-                        gate=gate, gate_match=gate_match,
-                        # HS-76.18 trial: rescue arms with the gate (it
-                        # decodes through it); getattr defaults keep
-                        # hand-built Namespaces on the shipped trial config
-                        energy_rescue=getattr(args, "energy_rescue", True),
-                        rescue_min_snr_db=getattr(args, "rescue_min_snr_db",
-                                                  DEFAULT_RESCUE_MIN_SNR_DB),
-                        rescue_offer_delay_s=getattr(
-                            args, "rescue_offer_delay_s",
-                            DEFAULT_RESCUE_OFFER_DELAY_S),
-                        # VS-13 recovery: the same gate object deliver() has, so press,
-                        # the live frame loop and the rescue lane all read one
-                        # cached screen-lock state.
-                        lock_gate=lock,
-                        # VS-88: the microphone-failure lanes (press refused,
-                        # stream error, zero frames, dead input) echo onto
-                        # the toast surface too — throttled gate-side, the
-                        # log lines stay exactly where they were.
-                        mic_failure=mode_toast.mic_failure,
-                        # VS-13 recovery: the mid-session abort releases the PTT
-                        # auto-repeat gate — the aborted session's keyup may
-                        # never reach the listener (locker grab), and an armed
-                        # gate would silently drop every press after the
-                        # unlock (owner field report 2026-11-26). VS-33:
-                        # parts["ptt"] is None under [ptt].source "shortcut"
-                        # (no listener to disarm) — the seams no-op there.
-                        ptt_disarm=lambda: (p := parts.get("ptt")) and p.disarm(),
-                        # VS-13 auto-resume: the mirror seam — once the unlock
-                        # edge re-opens the toggle session, the voice-detection
-                        # gate is told a session is open, so the owner's next
-                        # press is the normal stop, not a second start.
-                        ptt_engage=lambda: (p := parts.get("ptt")) and p.engage_session(),
-                        stream_vad=lambda: stream_vad,
-                        dbg=dbg, engine_snapshot=dbg_cfg)
-            if args.live else None)
-    parts["live"] = live  # the auto-resume late-binding: rearm_on_unlock
-                          # reads this (None in non-live mode → stays silent)
+    live = LiveSession(set_state=set_state, engine=eng, paste=do_paste,
+                       emit=emit_transcript, end_silence_s=args.end_silence_s,
+                       vad_threshold=getattr(args, "vad_threshold",
+                                             DEFAULT_VAD_THRESHOLD),
+                       dynamic_end_silence=getattr(
+                           args, "dynamic_end_silence",
+                           DEFAULT_DYNAMIC_END_SILENCE),
+                       end_silence_short_s=getattr(
+                           args, "end_silence_short_s",
+                           DEFAULT_END_SILENCE_SHORT_S),
+                       end_silence_long_s=getattr(
+                           args, "end_silence_long_s",
+                           DEFAULT_END_SILENCE_LONG_S),
+                       long_after_s=getattr(args, "long_after_s",
+                                            DEFAULT_LONG_AFTER_S),
+                       preroll_s=getattr(args, "preroll_s",
+                                         DEFAULT_PREROLL_S),
+                       min_speech_duration=getattr(
+                           args, "min_speech_duration",
+                           DEFAULT_MIN_SPEECH_DURATION),
+                       denoise=getattr(args, "denoise_enabled", False),
+                       agc_target_dbfs=getattr(args, "denoise_agc_dbfs",
+                                               DEFAULT_AGC_TARGET_DBFS),
+                       gate=gate, gate_match=gate_match,
+                       # HS-76.18 trial: rescue arms with the gate (it
+                       # decodes through it); getattr defaults keep
+                       # hand-built Namespaces on the shipped trial config
+                       energy_rescue=getattr(args, "energy_rescue", True),
+                       rescue_min_snr_db=getattr(args, "rescue_min_snr_db",
+                                                 DEFAULT_RESCUE_MIN_SNR_DB),
+                       rescue_offer_delay_s=getattr(
+                           args, "rescue_offer_delay_s",
+                           DEFAULT_RESCUE_OFFER_DELAY_S),
+                       # VS-13 recovery: the same gate object deliver() has, so press,
+                       # the live frame loop and the rescue lane all read one
+                       # cached screen-lock state.
+                       lock_gate=lock,
+                       # VS-88: the microphone-failure lanes (press refused,
+                       # stream error, zero frames, dead input) echo onto
+                       # the toast surface too — throttled gate-side, the
+                       # log lines stay exactly where they were.
+                       mic_failure=mode_toast.mic_failure,
+                       # VS-13 recovery: the mid-session abort releases the PTT
+                       # auto-repeat gate — the aborted session's keyup may
+                       # never reach the listener (locker grab), and an armed
+                       # gate would silently drop every press after the
+                       # unlock (owner field report 2026-11-26). VS-33:
+                       # parts["ptt"] is None under [ptt].source "shortcut"
+                       # (no listener to disarm) — the seams no-op there.
+                       ptt_disarm=lambda: (p := parts.get("ptt")) and p.disarm(),
+                       # VS-13 auto-resume: the mirror seam — once the unlock
+                       # edge re-opens the toggle session, the voice-detection
+                       # gate is told a session is open, so the owner's next
+                       # press is the normal stop, not a second start.
+                       ptt_engage=lambda: (p := parts.get("ptt")) and p.engage_session(),
+                       stream_vad=lambda: stream_vad,
+                       dbg=dbg, engine_snapshot=dbg_cfg)
+    parts["live"] = live  # the auto-resume late-binding: the lock poller is
+                          # already running (lock.start()), so a rearm edge
+                          # before this line reads None and stays silent
 
     def press() -> bool:
         """Returns whether a session is open afterwards (VS-13): the Ptt gate
@@ -2908,104 +2891,31 @@ def run(args) -> int:
         if parts.get("killed"):  # kill switch raced this press (or raced startup)
             print("voicectl.daemon: capture refused — kill switch is active", file=sys.stderr)
             return False
-        if live is not None:
-            # VS-88: the "Listening" card rides the transition into an open
-            # session, not every press — the ptt gate rolls auto-repeats
-            # back, and an already-live no-op re-shows nothing.
-            was_open = live.is_open
-            opened = live.press()
-            if opened and not was_open:
-                mode_toast.mic(armed=True)
-            return opened
-        try:
-            rec = Recorder(next_wav(tmpfs_dir()), cap_s=CAP_S,
-                           on_cap=lambda _dest: release())
-            rec.start()
-        except (RuntimeError, ValueError) as e:
-            print(f"voicectl.daemon: capture failed: {e}", file=sys.stderr)
-            mode_toast.mic_failure()
-            set_state("idle")
-            return False
-        session["rec"] = rec
-        set_state("rec")
-        mode_toast.mic(armed=True)
-        return True
+        # VS-88: the "Listening" card rides the transition into an open
+        # session, not every press — the ptt gate rolls auto-repeats
+        # back, and an already-live no-op re-shows nothing.
+        was_open = live.is_open
+        opened = live.press()
+        if opened and not was_open:
+            mode_toast.mic(armed=True)
+        return opened
 
     def release() -> None:
-        if live is not None:
-            was_open = live.is_open
-            live.release()
-            if was_open:
-                mode_toast.mic(armed=False)
-            return
-        rec = session.pop("rec", None)
-        if rec is None:  # a stop with no open capture (e.g. the cap already fired)
-            set_state("idle")
-            return
-        wav = rec.stop()
-        # VS-88: the mic went closed with the recorder — the card says so
-        # now, not when the transcript finishes.
-        mode_toast.mic(armed=False)
-        set_state("think")
-        text = ""
-        sid = ""
-        if dbg.enabled:  # HS-76.8: the whole clip becomes one debug session
-            sid = dbg.open_session("toggle", False, dbg_cfg)
-            dbg.context = {"sid": sid, "g": "g0"}
-
-        def close_dbg() -> None:
-            if dbg.enabled and sid:
-                dbg.context = {}
-                dbg.close_session()
-
-        try:
-            if dbg.enabled:
-                # tee the raw capture first: a failed transcribe must still
-                # leave its audio on disk
-                with wave.open(str(wav), "rb") as fh:
-                    dbg.frame(fh.readframes(fh.getnframes()))
-            t0 = time.monotonic()
-            speech = vad.trim(wav)
-            text = eng.transcribe((SAMPLE_RATE, speech))
-            if dbg.enabled:
-                dbg.event("transcribe", sid=sid, g="g0",
-                          ms=round((time.monotonic() - t0) * 1000),
-                          chars=len(text), text=text)
-                dbg.event("segment_emit", sid=sid, g="g0", pad_applied=0,
-                          file=dbg.segment_file("g0", pcm_int16(speech)))
-        except Exception as e:  # one bad utterance must not take the daemon down
-            print(f"voicectl.daemon: transcribe failed: {e}", file=sys.stderr)
-        finally:
-            wav.unlink(missing_ok=True)  # non-persistence invariant
-        if not text:
-            print("voicectl.daemon: empty transcript — nothing sent", file=sys.stderr)
-            close_dbg()
-            set_state("idle")
-            return
-        if can_paste:
-            try:
-                deliver(text)  # command map first, dictation paste on a miss
-            except (RuntimeError, OSError) as e:  # paste path only: commands self-log in deliver
-                print(f"voicectl.daemon: paste failed: {e}", file=sys.stderr)
-                emit_transcript(text)
-        else:
-            emit_transcript(text)  # degraded mode sink — tty-only, see helper
-        close_dbg()
-        set_state("idle")
+        was_open = live.is_open
+        live.release()
+        if was_open:
+            mode_toast.mic(armed=False)
 
     # VS-38: the ONE toggle brain, fed to BOTH mouse doors. The decision
     # reads reality (session_open), never a per-door bit, and the wrapper
     # syncs the physical Ptt gate after every non-physical toggle, so a
     # menu click after a key press — or the reverse — arms/disarms honestly
-    # in both directions. session_open splits live/non-live exactly like
-    # press()/release() above. All of this is built HERE because it closes
-    # over those closures — which is also where the tray now starts: its
-    # menu toggle item and the D-Bus handler below receive the very same
+    # in both directions. All of this is built HERE because it closes over
+    # those closures — which is also where the tray now starts: its menu
+    # toggle item and the D-Bus handler below receive the very same
     # sync_toggle object.
     def session_open() -> bool:
-        if live is not None:
-            return live.is_open
-        return "rec" in session
+        return live.is_open
 
     toggle = activation.make_toggle(press, release, session_open)
     sync_toggle = build_synced_toggle(toggle, lambda: parts.get("ptt"))
@@ -3055,12 +2965,9 @@ def run(args) -> int:
             print(f"voicectl.daemon: no PTT listener ({e.__class__.__name__}: {_flat(e)}) — "
                   "running with no trigger; the key needs the X11 session", file=sys.stderr)
         else:
-            if args.live:
-                how = (f"press {args.key} to start live dictation — each utterance "
-                       "pastes when you stop speaking, press again to end")
-            else:
-                how = f"press {args.key} to start, press again to stop"
-            print(f"voicectl.daemon: {how}; tray kill switch mutes the mic; Ctrl-C quits",
+            print(f"voicectl.daemon: press {args.key} to start live dictation — "
+                  "each utterance pastes when you stop speaking, press again "
+                  "to end; tray kill switch mutes the mic; Ctrl-C quits",
                   file=sys.stderr)
     else:
         print("voicectl.daemon: trigger: [ptt].source = shortcut — no key "
@@ -3075,11 +2982,8 @@ def run(args) -> int:
         while not stop.wait(0.2):
             pass
     finally:  # graceful in every exit path: no orphaned recorder, listener or icon
-        if live is not None:  # live session open at exit/kill: mic off, threads
-            live.teardown()   # joined, queued audio and pastes discarded
-        rec = session.pop("rec", None)
-        if rec is not None:
-            rec.stop().unlink(missing_ok=True)  # mid-utterance exit: audio must not linger
+        live.teardown()  # open session at exit/kill: mic off, threads joined,
+                         # queued audio and pastes discarded
         if ptt is not None:  # VS-33: "shortcut" source has no listener
             ptt.stop()
         if tray is not None:
@@ -3181,17 +3085,12 @@ def main(argv: list[str] | None = None) -> int:
         prog="python -m voicectl.daemon",
         description="voicectl daemon (B2): key-triggered capture -> VAD -> ASR -> "
                     "paste into the focused app, with a tray indicator and kill "
-                    "switch. By default (live, HS-76.5) each utterance is pasted "
-                    "the moment you stop speaking.")
+                    "switch. Each utterance is pasted the moment you stop "
+                    "speaking (HS-76.5).")
     ap.add_argument("--config", type=Path, help="profile TOML (default: $VOICECTL_CONFIG, "
                                                 "else repo voicectl.toml, else built-in)")
     ap.add_argument("--key", help="trigger key: any pynput Key attribute name "
                                   "(default: [ptt].key, else 'pause')")
-    ap.add_argument("--no-live", action="store_true",
-                    help="dictate one clip per session: capture until the stop press, "
-                         "then a single paste (the pre-HS-76.5 path). The "
-                         "default is segment-wise live dictation, pasting each "
-                         "utterance on its end silence ([ptt] live)")
     ap.add_argument("--engine", choices=sorted(ENGINES),
                     help="engine override (default: profile engine)")
     ap.add_argument("--restore-ms", type=int, metavar="MS",
@@ -3247,7 +3146,7 @@ def main(argv: list[str] | None = None) -> int:
         # the bound D-Bus shortcut (no listener built at all). An invalid
         # value fails here with the same exit-2 path as the mode typo.
         args.ptt_source = activation.ptt_source(args.config)
-        args.live = not args.no_live and ptt_live(args.config)
+        ptt_live(args.config)  # validate [ptt].live even though only True is accepted
         args.end_silence_s = ptt_end_silence_s(args.config)
         args.vad_threshold = ptt_vad_threshold(args.config)
         args.preroll_s = ptt_preroll_s(args.config)

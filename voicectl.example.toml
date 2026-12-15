@@ -59,16 +59,6 @@ threads = 4
 # starts under BOTH sources; see README "Bound shortcut activation".
 # source = "listener"
 
-# Live segment-wise dictation (HS-76.5): true (default) — one press opens an
-# open-ended capture, and EACH utterance is transcribed and pasted the moment
-# you stop speaking, so a single toggle session carries a whole paragraph;
-# key presses only start and end the session. false = the original path: one
-# clip per session, captured until release, then a single paste (the 15 s cap
-# applies again). Read by voicectl.ptt.ptt_live; force off per run with
-# `--no-live` on voicectl.daemon. A non-boolean fails at startup — same rule
-# as mode.
-# live = true
-
 # Trailing silence (seconds) that ends a live segment and sends it to be
 # transcribed and pasted. Clamped to 0.8..3.0: below ~0.8 s a thinking pause
 # inside a sentence cuts the utterance in half (conversational endpointers at

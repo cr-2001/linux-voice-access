@@ -183,14 +183,21 @@ def ptt_mode(config_path: Path | None = None) -> str:
 
 
 def ptt_live(config_path: Path | None = None) -> bool:
-    """[ptt] live (HS-76.5): True by default — each utterance is transcribed and
-    pasted the moment the speaker stops, no keypress per sentence. False restores
-    the one-clip-per-session path. A non-boolean (say `live = "yes"`) raises at
-    startup rather than becoming truthy by accident — which capture pipeline
-    runs is a safety behaviour, same rule as a [ptt].mode typo."""
+    """[ptt] live: True (or unset) — segment-wise live dictation, the only
+    capture path: each utterance is transcribed and pasted the moment the
+    speaker stops, no keypress per sentence. False — the retired
+    one-clip-per-session path — raises at startup rather than being silently
+    ignored: which capture pipeline runs is a safety behaviour, same rule as
+    a [ptt].mode typo. A non-boolean (say `live = "yes"`) raises too, rather
+    than becoming truthy by accident."""
     val = _ptt_table(config_path).get("live", DEFAULT_LIVE)
     if not isinstance(val, bool):
         raise ValueError(f"[ptt].live {val!r} is not a boolean")
+    if not val:
+        raise ValueError(f"[ptt].live {val!r} is not supported: \"live\" "
+                         "dictation is the only capture path — batch "
+                         "transcription (one clip per session) was retired "
+                         "on 2026-12-15")
     return val
 
 
