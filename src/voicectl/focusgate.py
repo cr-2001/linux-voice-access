@@ -132,10 +132,6 @@ def is_unknown_verdict(reason: str) -> bool:
     return bool(reason) and not reason.startswith(DEFINITE_REFUSALS)
 
 
-class GateDownError(RuntimeError):
-    """The listener could not start; every paste must then refuse, visibly."""
-
-
 try:  # module import must not need a bus (identity.py's rule, same reason)
     from dbus_fast import (BusType, Message, MessageType, Variant)
     from dbus_fast.aio import MessageBus

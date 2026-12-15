@@ -11,7 +11,7 @@ import sys
 import wave
 from pathlib import Path
 
-from .engines import ENGINES, Profile, get_engine, load_profile, pin_threads, rss_mib
+from .engines import ENGINES, Profile, get_engine, load_profile, pin_threads, rss_mib, wav_seconds
 
 
 def parse_pin(spec: str) -> set[int]:
@@ -29,11 +29,6 @@ def parse_pin(spec: str) -> set[int]:
     if not out:
         raise ValueError("empty cpu set")
     return out
-
-
-def wav_seconds(path: Path) -> float:
-    with wave.open(str(path), "rb") as w:
-        return w.getnframes() / w.getframerate()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -66,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
         eng = get_engine(profile.engine, profile)
     except Exception as e:
         print(f"voicectl.stt: cannot start engine {profile.engine!r}: {e}", file=sys.stderr)
-        print("voicectl.stt: models live under $VOICECTL_OFFLOAD; if missing, run bench/fetch_models.sh",
+        print("voicectl.stt: models live under $VOICECTL_OFFLOAD; if missing, run scripts/fetch_models.sh",
               file=sys.stderr)
         return 1
 

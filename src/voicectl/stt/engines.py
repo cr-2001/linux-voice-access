@@ -25,6 +25,7 @@ import json
 import os
 import subprocess  # VS-9 import probe (throwaway interpreter, see _whisper_chain)
 import sys
+import wave
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,6 +34,13 @@ from typing import Union
 import numpy as np  # base requirement, not an engine extra: pcm_* conversions below
 
 SAMPLE_RATE = 16000
+
+
+def wav_seconds(path: Path) -> float:
+    """Playback duration of a wav, read from its header (frames / rate)."""
+    with wave.open(str(path), "rb") as w:
+        return w.getnframes() / w.getframerate()
+
 
 # A transcribe() source is either a wav file or raw PCM already at the mic rate:
 # (sample_rate:int, samples:list[float] normalized to [-1, 1)).
@@ -43,8 +51,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def resolve_offload() -> Path:
-    """Root holding models/ and cache/. Same rule as bench_asr.py: the host path lives
-    under agent-models/; the container bind exposes the same subvol as /offload/voicectl."""
+    """Root holding models/ and cache/: the host path lives under
+    agent-models/; the container bind exposes the same subvol as /offload/voicectl."""
     default = ("/run/media/<user>/offload/agent-models/voicectl" if Path("/run/media/<user>/offload").exists()
                else "/offload/voicectl")
     return Path(os.environ.get("VOICECTL_OFFLOAD", default))
@@ -118,8 +126,8 @@ def pin_threads(profile: Profile) -> None:
 
 
 def rss_mib() -> float:
-    """Whole-process peak RSS in MiB (ru_maxrss is KiB on Linux). Same instrument as
-    bench_asr.rss_mb, in MiB for the B2 RAM budget."""
+    """Whole-process peak RSS in MiB (ru_maxrss is KiB on Linux), the
+    instrument of the B2 RAM budget."""
     import resource
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
 
@@ -185,7 +193,7 @@ class Engine:
 
 # ---------------- registry ----------------
 
-# The model dir arrives versioned from bench/fetch_models.sh; the probe below
+# The model dir arrives versioned from scripts/fetch_models.sh; the probe below
 # and the handler's load() share this one pattern.
 PARAKEET_DIRPAT = "models/sherpa-onnx-nemo-parakeet-unified-en*"
 
@@ -194,14 +202,14 @@ def _vosk_model(root: Path) -> str | None:
     if not (root / "models/vosk-model-small-en-us-0.15").is_dir():
         return ("model missing: "
                 f"{root / 'models/vosk-model-small-en-us-0.15'} "
-                "— run bench/fetch_models.sh")
+                "— run scripts/fetch_models.sh")
     return None
 
 
 def _whisper_model(root: Path) -> str | None:
     if not (root / "cache/hf").is_dir():
         return (f"whisper HF cache missing: {root / 'cache/hf'} "
-                "— run bench/fetch_models.sh")
+                "— run scripts/fetch_models.sh")
     return None
 
 
@@ -221,14 +229,14 @@ def _whisper_chain() -> str | None:
         return "faster_whisper import probe timed out (120 s) — engine unhealthy"
     if probe.returncode != 0:
         err = (probe.stderr.strip().splitlines() or ["unknown error"])[-1]
-        return f"faster_whisper import chain broken: {err} — re-run bench/setup_env.sh"
+        return f"faster_whisper import chain broken: {err} — re-run scripts/setup_env.sh"
     return None
 
 
 def _parakeet_model(root: Path) -> str | None:
     if next(iter(sorted(root.glob(PARAKEET_DIRPAT))), None) is None:
         return (f"model dir missing ({root / PARAKEET_DIRPAT}) "
-                "— run bench/fetch_models.sh")
+                "— run scripts/fetch_models.sh")
     return None
 
 
@@ -264,7 +272,7 @@ class EngineSpec:
             return reason
         if importlib.util.find_spec(self.pip_package) is None:
             return (f"python module '{self.pip_package}' missing — "
-                    "re-run bench/setup_env.sh")
+                    "re-run scripts/setup_env.sh")
         if self.chain is not None:
             return self.chain()
         return None

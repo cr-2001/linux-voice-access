@@ -24,7 +24,7 @@ class ParakeetEn(Engine):
         d = next(iter(sorted(resolve_offload().glob(self.dirpat))), None)
         if d is None:
             raise FileNotFoundError(f"parakeet model dir missing "
-                                    f"({resolve_offload() / self.dirpat}) — run bench/fetch_models.sh")
+                                    f"({resolve_offload() / self.dirpat}) — run scripts/fetch_models.sh")
         self._r = sherpa_onnx.OfflineRecognizer.from_transducer(
             str(d / "encoder.int8.onnx"), str(d / "decoder.int8.onnx"),
             str(d / "joiner.int8.onnx"), str(d / "tokens.txt"),

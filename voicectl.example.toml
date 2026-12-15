@@ -4,7 +4,7 @@
 
 [stt]
 # Recognition engine: parakeet | whisper | vosk.
-# parakeet = sherpa-onnx Parakeet unified-en 0.6B int8 — the B1 winner (bench/results/DECISION.md).
+# parakeet = sherpa-onnx Parakeet unified-en 0.6B int8 — the B1 winner (tests/bench/results/DECISION.md).
 # whisper  = second-pass lane only (equal accuracy, ~32x slower; glossary/initial_prompt
 #            lane retired by decision-5 — corpus WER tied parakeet, prompt can echo back).
 # vosk     = lightweight command-grammar option; weak on prose.
@@ -82,7 +82,7 @@ threads = 4
 # 0.1-0.9, default 0.5; read by voicectl.ptt.ptt_vad_threshold). Lower
 # detects quieter speech, too low sends noise bursts to the engine. The
 # owner's noisy-mic host runs 0.3 (measured: 5 utterances recovered,
-# zero noise-only segments; see bench/results/page-down-missed-2026-11-24.md).
+# zero noise-only segments; see tests/bench/results/page-down-missed-2026-11-24.md).
 # vad_threshold = 0.5
 
 [exec]
@@ -212,7 +212,7 @@ threads = 4
 # instead of a chord. Needs an AT-SPI client on the interpreter's path:
 #   dnf install python3-pyatspi        (preferred)  or  python3-gobject
 # Startup writes org.a11y.Status IsEnabled=true once (at-spi2 <= 2.58 writes
-# nothing itself — bench/ATSPI-PROBE.md), and browsers must be STARTED AFTER
+# nothing itself — tests/bench/ATSPI-PROBE.md), and browsers must be STARTED AFTER
 # that write to register. An unusable lane is one startup line, never a
 # failing daemon. Read at startup; changing this table needs a restart.
 [atspi]
@@ -245,7 +245,7 @@ threads = 4
 # an events.jsonl (VAD onset/offset at sample offsets, transcriptions
 # with latency, deliver routes). The startup line prints the directory.
 # Finding missed words:
-#   .venv/bin/python -m voicectl.debuganalyze debug-captures/session-<ts>
+#   .venv/bin/python -m voicectl.missed_speech_audit debug-captures/session-<ts>
 # lists sustained loud windows with no VAD event as candidates to listen
 # to. Nothing is ever auto-deleted (~115 MB per dictation hour):
 # promote keepers by copying them elsewhere, clean by hand.
@@ -260,7 +260,7 @@ threads = 4
 # noisy-mic measurements were about. The debug tee keeps recording the
 # RAW mic audio either way — it stays evidence of what the mic delivered.
 # Read at startup only: changing this needs a daemon restart.
-# Measured (bench/results/audio-cleanup-2026-11-24.md): ~4 dB noise-floor
+# Measured (tests/bench/results/audio-cleanup-2026-11-24.md): ~4 dB noise-floor
 # cut and +8 dB speech level on the owner's quiet control session, speech
 # peaks untouched, 3.9-5.6 ms of CPU per 160 ms frame.
 # [denoise]

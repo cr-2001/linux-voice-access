@@ -88,6 +88,7 @@ from .debuglog import DebugLog
 from .denoise import DenoiseStage
 from .grammar import Command, CommandMap, load_map, normalize
 from .lockgate import LockGate, delivery_allowed
+from .rawring import RawRing
 from .rescue import EnergyRescuer, RescueCandidate
 from .ptt import (Ptt, ptt_dynamic_config, ptt_end_silence_s, ptt_key,
                   ptt_live, ptt_min_speech_duration, ptt_mode, ptt_preroll_s,
@@ -825,13 +826,11 @@ class LiveSession:
         keep the last GATE_RAW_CAP_S seconds, advance the global position of
         _raw_buf[0]. Frames are 5120-byte s16le (Recorder.frame), the cap is
         an even sample count, so every offset stays byte-aligned."""
-        cap_bytes = int(self.GATE_RAW_CAP_S * SAMPLE_RATE) * 2
+        cap_samples = int(self.GATE_RAW_CAP_S * SAMPLE_RATE)
         with self._raw_lock:
-            self._raw_buf.extend(frame)
-            over = len(self._raw_buf) - cap_bytes
-            if over > 0:
-                del self._raw_buf[:over]
-                self._raw_base += over // 2
+            ring = RawRing(self._raw_buf, cap_samples, self._raw_base)
+            ring.append(frame)
+            self._raw_base = ring.start
 
     def _gate_slice(self, b: SegmentBounds | None) -> bytes | None:
         """The continuous context slice for one segment: raw samples
@@ -847,13 +846,14 @@ class LiveSession:
         ctx = int(self.GATE_CTX_S * SAMPLE_RATE)
         if b.lo - ctx < 0:
             return None  # context would precede the session start
+        cap_samples = int(self.GATE_RAW_CAP_S * SAMPLE_RATE)
         with self._raw_lock:
-            start = max(b.lo - ctx, self._raw_base)
-            stop = min(b.hi + ctx, self._raw_base + len(self._raw_buf) // 2)
+            ring = RawRing(self._raw_buf, cap_samples, self._raw_base)
+            start = max(b.lo - ctx, ring.start)
+            stop = min(b.hi + ctx, ring.end)
             if start >= stop:
                 return None
-            return bytes(self._raw_buf[(start - self._raw_base) * 2:
-                                       (stop - self._raw_base) * 2])
+            return ring.slice(start, stop)
 
     def _gate_on(self) -> bool:
         """The gate runs only when both seams are wired and its engine has
@@ -960,6 +960,24 @@ class LiveSession:
             return max(-1.0, float(fn()))
         except Exception:  # noqa: BLE001 - guard lane, deaf not blind here
             return -1.0
+
+    def _speech_class(self, vad, cand) -> bool:
+        """The reader's speech-class release test for one held candidate
+        (VS-102 single home; _read calls it only when a candidate exists
+        and a detector utterance is open). Word-class bursts only
+        (WORD_SPEECH_MAX_S - the gate's own cap): a longer burst is a
+        dictation fragment whose decode spans the run, and the same-audio
+        double the detector's speech measure could hide (its
+        trailing-silence wait over-reads the span) is caught worker-side
+        by the delivered-containment skip. Test doubles without
+        open_speech_s: the accessor returns -1.0 - release off, shipped
+        rules byte-identical. The threshold half compares through the
+        shared transcription-class predicate: that call must stay the
+        only comparison of open speech against long_after_s."""
+        return ((cand.burst_end_sample - cand.burst_start_sample)
+                <= int(CommandGate.WORD_SPEECH_MAX_S * SAMPLE_RATE)
+                and decide.is_transcription_class(self._open_speech_s(vad),
+                                                  self._long_after_s))
 
     def _read(self) -> None:
         """Reader thread: recorder frame -> StreamVad -> queue. stop() closes
@@ -1129,22 +1147,10 @@ class LiveSession:
                     # emission can double-route this burst's audio and
                     # neither the veto nor the offer floor protects
                     # anything: offer now, back to back, so every command
-                    # of a run-on burst train fires. Word-class bursts
-                    # only (WORD_SPEECH_MAX_S — the gate's own cap): a
-                    # longer burst is a dictation fragment whose decode
-                    # spans the run, and the same-audio double the
-                    # detector's speech measure could hide (its trailing-
-                    # silence wait over-reads the span) is caught worker-
-                    # side by the delivered-containment skip. Test doubles
-                    # without open_speech_s: the accessor returns -1.0 —
-                    # release off, shipped rules byte-identical.
+                    # of a run-on burst train fires. The word-class bound
+                    # and the double-slice guard are _speech_class.
                     speech_class = (pending is not None and vad_utterance
-                                    and (pending.burst_end_sample
-                                         - pending.burst_start_sample)
-                                    <= int(CommandGate.WORD_SPEECH_MAX_S
-                                           * SAMPLE_RATE)
-                                    and self._open_speech_s(vad)
-                                    >= self._long_after_s)
+                                    and self._speech_class(vad, pending))
                     if speech_class:
                         self._offer_rescue(pending, pending_speech,
                                            pending_samples, True)
@@ -2757,7 +2763,7 @@ def run(args) -> int:
     except Exception as e:
         print(f"voicectl.daemon: cannot start engine {profile.engine!r}: {e}", file=sys.stderr)
         print("voicectl.daemon: models live under $VOICECTL_OFFLOAD; if missing, "
-              "run bench/fetch_models.sh", file=sys.stderr)
+              "run scripts/fetch_models.sh", file=sys.stderr)
         return 1
     print(f"voicectl.daemon: engine {eng.name} warm, rss={rss_mib():.0f} MiB, "
           f"{profile.threads} threads", file=sys.stderr)
@@ -2787,8 +2793,8 @@ def run(args) -> int:
     except (RuntimeError, ValueError, ImportError) as e:
         print(f"voicectl.daemon: {e}", file=sys.stderr)
         print("voicectl.daemon: the VAD needs the sherpa-onnx package and the "
-              "silero model in the interpreter above — re-run bench/setup_env.sh "
-              "and bench/fetch_models.sh", file=sys.stderr)
+              "silero model in the interpreter above — re-run scripts/setup_env.sh "
+              "and scripts/fetch_models.sh", file=sys.stderr)
         return 1
 
     can_paste, why = paste_available(clipboard)  # the ONE startup decision

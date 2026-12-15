@@ -120,9 +120,9 @@ EVENTS: dict[str, tuple[str, ...]] = {
     # the resolver could see, walked the nodes the walk touched, ms the walk
     # time, truncated whether the node cap or the time budget cut it; file is
     # the per-command node dump (atspi-<sid>-<g>.jsonl) whose lines are the
-    # bench/probe_atspi.py --dump-nodes schema, so the tree this decision was
-    # made from replays in bench/bench_atspi_resolve.py; detail is the outcome
-    # in the app's own element names.
+    # --dump-nodes line schema (tests/bench/ATSPI-PROBE.md), so the tree
+    # this decision was made from replays in tests/bench/atspi_dump.py;
+    # detail is the outcome in the app's own element names.
     # VS-25.1 adds the open lane, conditional like the rest (a click that
     # never entered it writes none): selection_count is the post-selection
     # readback (null = unreadable), key the pressed key ("Return") or null,

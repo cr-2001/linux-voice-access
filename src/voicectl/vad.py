@@ -19,6 +19,8 @@ import wave
 from pathlib import Path
 from typing import NamedTuple
 
+from .decide import is_transcription_class
+from .rawring import RawRing
 from .stt.engines import SAMPLE_RATE, Source, pcm_float, resolve_offload
 
 PAD_S = 0.15   # raw audio grabbed back around each segment: the VAD clips
@@ -81,7 +83,7 @@ def _build_detector(threshold: float, min_silence_duration: float,
     sherpa_onnx imports lazily here, see module docstring."""
     model = resolve_offload() / "models/silero_vad.onnx"
     if not model.is_file():
-        raise RuntimeError(f"silero VAD model missing: {model} — run bench/fetch_models.sh")
+        raise RuntimeError(f"silero VAD model missing: {model} — run scripts/fetch_models.sh")
     try:
         import sherpa_onnx  # lazy, see module docstring
     except ImportError as e:
@@ -90,7 +92,7 @@ def _build_detector(threshold: float, min_silence_duration: float,
         # rebuilt venv silently lost the engine stack — same command, new venv).
         raise RuntimeError(f"silero VAD needs the sherpa-onnx package ({e}) — "
                            "pip install sherpa-onnx into the venv the daemon runs "
-                           "in, or re-run bench/setup_env.sh") from e
+                           "in, or re-run scripts/setup_env.sh") from e
     cfg = sherpa_onnx.VadModelConfig(
         silero_vad=sherpa_onnx.SileroVadModelConfig(
             str(model), threshold=threshold,
@@ -228,7 +230,7 @@ class StreamVad:
     not short+breath shaped — same chunk count, same [raw_start, raw_end)
     bounds within sherpa's boundary jitter, only the emit moment may be
     earlier for short chunks. Proven in tests/test_dynamic_end_silence.py
-    and bench/chunk_equivalence.py."""
+    and tests/bench/results/chunk-equivalence-2026-11-24.md."""
 
     def __init__(self, end_silence_s: float, threshold: float = 0.5,
                  min_speech_duration: float = 0.25,
@@ -310,12 +312,9 @@ class StreamVad:
             # detector sees, before anything consumes: the last
             # (preroll_s + PAD_S) seconds of the session stay addressable
             # by session-absolute sample index.
-            self._fed += len(frame) // 2
-            self._ring.extend(frame)
-            over = len(self._ring) - self._ring_cap
-            if over > 0:
-                del self._ring[:over]
-            self._ring_start = self._fed - len(self._ring) // 2
+            ring = RawRing(self._ring, self._ring_cap // 2, self._ring_start)
+            ring.append(frame)
+            self._ring_start, self._fed = ring.start, ring.fed
         self._raw.extend(frame)
         buf = self._part + frame
         end = len(buf) - len(buf) % (WINDOW * 2)
@@ -456,10 +455,10 @@ class StreamVad:
         _consumed — _raw covers [_consumed, clock)."""
         parts = []
         if lo < self._consumed and self._ring:
-            a = (max(lo, self._ring_start) - self._ring_start) * 2
-            b = (min(hi, self._consumed) - self._ring_start) * 2
-            if a < b:
-                parts.append(bytes(self._ring[a:b]))
+            chunk = RawRing(self._ring, self._ring_cap // 2,
+                            self._ring_start).slice(lo, min(hi, self._consumed))
+            if chunk:
+                parts.append(chunk)
         if hi > self._consumed:
             a = (max(lo, self._consumed) - self._consumed) * 2
             parts.append(bytes(self._raw[a:(hi - self._consumed) * 2]))
@@ -573,10 +572,10 @@ class StreamVad:
             if p is not None:
                 out.extend(self._emit_slice(p.raw_start, p.true_end))
                 self._pending = None
-            if end - start < long_after_n:
-                out.extend(self._emit_slice(start, end))
-            else:
+            if is_transcription_class(end - start, long_after_n):
                 self._pending = _Pending(start, end, end + long_n)
+            else:
+                out.extend(self._emit_slice(start, end))
         p = self._pending
         if p is not None and self._clock() >= p.flush_at + DETECT_LAG:
             cs = self._det.current_segment

@@ -1,11 +1,15 @@
-# voicectl — voice control plane for KDE Plasma (X11)
+# voicectl — voice control plane for KDE Plasma
 
-Local, offline, FOSS voice control for the desktop: exact-phrase commands (`overview`,
-`page down`, `desktop next`), dictation, hot-mic mode —
-CPU-only, zero privilege on X11, no LLM in the execution path, transcripts never persisted.
+Local, offline, FOSS voice control for the desktop: exact-phrase commands (`page down`,
+`click ok`), dictation, named activation — CPU-only, no root, no setuid, no LLM in the
+execution path, transcripts never persisted. Fedora 44, KDE Plasma 6 on Wayland
+(kwin_wayland) is the primary platform (decision-13); X11 (kwin_x11) is the secondary
+regression stack under the same both-stacks rule, uinput + `wl-copy` the primary
+delivery pair, `xdotool`/`xclip` the fallback (decision-6).
 
-**Status: B1 benchmark done, B2 daemon (PTT dictation) shipped — live dictation
-since HS-76.5. Command lane + hot-mic = B3 (see `docs/DESIGN.md` §Milestones).**
+**Status: live segment-wise dictation (HS-76.5), the command lane (exact-phrase map,
+Vosk routing gate, energy rescue), named activation (VS-24) and the confirmation lane
+(VS-68) are shipped; hot-mic and the B5 pedal stay parked (`docs/DESIGN.md`).**
 
 ## Design (normative)
 
@@ -14,44 +18,41 @@ since HS-76.5. Command lane + hot-mic = B3 (see `docs/DESIGN.md` §Milestones).*
   [`docs/voice-control-plan.md`](docs/voice-control-plan.md); the tested
   platform profile in [`docs/target-host.md`](docs/target-host.md).
 - Shape: one `systemd --user` daemon + tray icon (mode indicator, activation toggle, kill switch).
-- Pipeline: PTT/hot-mic wake → `pw-record` 16 kHz mono tmpfs (VAD-segmented, caps) →
+- Pipeline: toggle wake — voice detection, the only trigger since decision-7 →
+  `pw-record` 16 kHz mono (live: piped, no file; VAD-segmented, caps) →
   resident ASR server (engine-swappable behind `transcribe(wav) -> text`) →
   exact-phrase router (versioned TOML, sha256-audited) → executors
-  (`xdotool` or the uinput virtual keyboard / `xclip` or `wl-copy` + paste
+  (the uinput virtual keyboard or `xdotool` / `wl-copy` or `xclip` + paste
   chord / `qdbus6`→`kglobalaccel` / `systemd-run --user`).
-- Engines (open weights required): Parakeet TDT 0.6B v3 int8 (prose, #1),
-  Moonshine v2 streaming (live partials), faster-whisper large-v3-turbo int8
-  (second-pass swap — glossary/`initial_prompt` lane retired, decision-5),
-  Vosk small dynamic-vocabulary / sherpa-onnx KWS (command lane — A/B TBD).
-- v1.5 lane: AT-SPI menu-bar commands (`doAction` — app-agnostic, keymap-free).
+- Engines (open weights required, registry in `src/voicectl/stt/engines.py`):
+  parakeet-unified-en 0.6B int8 (prose default), faster-whisper large-v3-turbo
+  int8 (equal-accuracy second-pass swap, no prompt — decision-5), Vosk small (the
+  routing-only command gate). Rejected at B1, no profile: Moonshine v2 streaming
+  (WER mean 0.19–0.21, cold 25–47 s) and tdt-v3-multilingual; sherpa-onnx KWS was
+  the B1 command-lane pick and never shipped — the gate decodes with Vosk (HS-76.2).
+- Shipped: named activation on the focused app's AT-SPI tree (VS-24) — app-agnostic,
+  keymap-free, the same door under kwin_x11 and kwin_wayland.
 - Rejected: screen grids (slow UX), LLM-driven action execution, cloud STT.
 
 ## Layout
 
 | Path | Purpose |
 |---|---|
-| `bench/` | B1 on-box benchmark protocol + scripts (first code) |
-| `docs/` | DESIGN.md (spec), decisions |
-| `src/voicectl/` | daemon package (B2) |
-| `tests/` | headless proofs, plain scripts run with the repo venv |
+| `src/voicectl/` | the daemon package |
+| `grammar/` | the command map and its `SHA256SUMS` audit |
+| `tests/` | headless proofs (plain scripts), the audio corpus, the `tests/bench/` tooling |
+| `scripts/` | host setup, installers, `run_tests.sh`, the shipped overlay UI |
+| `docs/` | DESIGN.md (spec), research, VM playbook |
 
-
-## Quickstart (B1 — owner runs on the host)
+## Setup (owner runs on the host)
 
 ```bash
-cd ~/src/voicectl/bench
-./b0_hostfacts.sh | tee results/hostfacts.md   # read-only host facts (done 2026-11-22)
-./fetch_models.sh                              # models+weights to offload (network)
-./setup_env.sh                                 # host-only: venv + pip, prints SETUP OK
-./record_corpus.sh                             # speak the corpus (private, gitignored)
-../.venv/bin/python bench_asr.py               # venv lives in the repo
-python bench_grammar_ab.py                      # Vosk vs sherpa KWS
-./smoke_easyspeak.sh                          # side smoke
+cd ~/src/voicectl
+scripts/fetch_models.sh      # models + weights to the offload disk (sha256-pinned)
+scripts/setup_env.sh         # host-only: venv + pinned deps + engine import report
 ```
 
-Fill `bench/results/*.md`, write `DECISION.md` — that gates B2 (daemon MVP).
-
-## Usage (B2 daemon — owner runs on the host)
+## Usage (daemon — owner runs on the host)
 
 ```bash
 cd ~/src/voicectl
@@ -90,7 +91,7 @@ a stderr-only backend and there is nothing to click.
 - `[ptt] preroll_s = 1.0` (clamped 0.5–2.0): seconds of raw audio kept before
   each segment's detected onset and handed to the engine with it, so a clipped
   word head survives the slice (measured onset back-fill undershoots up to
-  278 ms; `bench/results/vad-preroll-2026-11-24.md`).
+  278 ms; `tests/bench/results/vad-preroll-2026-11-24.md`).
 - `[ptt] min_speech_duration = 0.10` (clamped 0.05–0.5): the shortest speech
   burst the VAD confirms — sherpa's own default 0.25 never confirms a bare
   "down" at all; measured over 32 bare words the 0.10 floor confirms 29/32
@@ -115,7 +116,7 @@ a stderr-only backend and there is nothing to click.
     expired fails at startup)
   - `long_after_s = 2.0` (clamped 0.5–5.0): the speech duration that counts
     as an utterance rather than a command.
-  Measured (`bench/results/chunk-equivalence-2026-11-24.md`): commands paste
+  Measured (`tests/bench/results/chunk-equivalence-2026-11-24.md`): commands paste
   ~1 s earlier; on the owner's noisy command capture the emitted chunks are
   identical to the static window (9/9, bounds within 20 ms). Long emissions
   land ~0.4 s after their window closes — one measured detector
@@ -156,8 +157,7 @@ a stderr-only backend and there is nothing to click.
   every window title out, so trailing whitespace and punctuation are stripped
   before typing; the paste route keeps dictation byte-identical. pynput
   is deliberately NOT used for typing: its Xorg backend sends characters via
-  XSendEvent (send_event flag set) and kwin ignores synthetic-flagged events,
-  which is exactly why the first implementation typed into the void. If the
+  XSendEvent (send_event flag set) and kwin ignores synthetic-flagged events. If the
   probe fails — no qdbus, no session bus — dictation falls back to the paste
   route and says so once; every dictation debug event carries the probe
   outcome and the focused window class. `tests/test_overview_type.py` covers
@@ -198,7 +198,7 @@ a stderr-only backend and there is nothing to click.
   refuses to start unless its bytes match `grammar/SHA256SUMS`, so every
   edit — aliases included — is reviewed like an outbox script and then
   blessed (`cd grammar && sha256sum commands.toml > SHA256SUMS`). Sample
-  map (43 commands, 56 phrases): page up/down (Konsole-aware) and the
+  map (85 commands, 114 phrases): page up/down (Konsole-aware) and the
   single-word arrows `left`/`right`/`up`/`down` plus `enter` with the aliases
   `hit enter`/`press enter` — `up`/`down` used to be the one-word aliases of
   the page commands and are the arrow keys themselves now (owner ruling
@@ -286,7 +286,7 @@ a stderr-only backend and there is nothing to click.
   `_atspi_dbus_handle_event` during a walk — and a child the daemon restarts
   turns that crash into one failed utterance instead of a dead session. Startup
   writes `org.a11y.Status IsEnabled=true`
-  once (required on this box's at-spi2 2.58.9 — `bench/ATSPI-PROBE.md`), logs
+  once (required on this box's at-spi2 2.58.9 — `tests/bench/ATSPI-PROBE.md`), logs
   the accessibility-bus address it resolved, and
   a Chromium-family tree is poked once with `getAttributes` and re-walked.
   An app that was already running when the accessibility bus last restarted
@@ -296,9 +296,9 @@ a stderr-only backend and there is nothing to click.
   ("click the link in the mail" tries to click "the link") — a wrong guess
   fires nothing and is reported like any failed command, never pasted.
   The spoken name is never logged (it is transcript content); the reports
-  quote the app's element names. Measure it offline with
-  `python3 bench/probe_atspi.py --dump-nodes /tmp/nodes.jsonl` (host) then
-  `.venv/bin/python bench/bench_atspi_resolve.py /tmp/nodes.jsonl`.
+  quote the app's element names. A recorded node dump replays through
+  `.venv/bin/python tests/bench/atspi_dump.py <dump>`; the resolver is pinned by
+  `tests/test_atspi.py`, findings in `tests/bench/ATSPI-STATES.md`.
 - **Vosk command gate:** live sessions with a non-empty command map arm a
   second, routing-only decoder. Its grammar is the full command map (every
   `say` and `also` phrase + `[unk]`), it decodes each segment's ±0.5 s
@@ -329,21 +329,17 @@ a stderr-only backend and there is nothing to click.
   pick the wrong neighbour. Exact decodes are unaffected.
   Cost: ~220 MiB RSS (the small model) and ~25 ms mean per decode; measured
   on the owner-labeled noisy fixtures: 14/14 commands fired, 10/10 quiet,
-  0/2 dictation guards misfired (`bench/results/gate-tune-2026-11-24.md`;
-  earlier eras: `page-down-tuning-2026-11-23.md`, `page-down-simulation-
-  2026-11-24.md`). Live geometry matches: the ring carries the same ±0.5 s
-  window the fixtures bake in (cap 8.0 s covers every segment to 6 s; the
-  old 2.0 s cap truncated the left context of every command — fixed
-  2026-11-24, pinned by `tests/test_gate.py`). Vosk silently drops any
-  grammar word outside its vocabulary, and such a phrase can then never
-  fire: `bench/check_map_vocab.py` names the dead ones after every map
-  change. The live 56-phrase map checks 56/56; the only phrase that ever
-  died that way was `open konsole`, rephrased to `open console` (owner
-  ruling). The
-  daemon-side router stays the confirmation gate: only
-  a phrase `cmap.match` also accepts can fire an action. Regression
-  fixtures: `tests/fixtures/pagedown/` + noisy sets (rebuild with
-  `bench/make_gate_fixtures.py`, checked by `tests/test_gate.py`). A missing
+  0/2 dictation guards misfired (`tests/bench/results/gate-tune-2026-11-24.md`).
+  Live geometry matches: the ring carries the same ±0.5 s window the fixtures bake
+  in (cap 8.0 s covers every segment to 6 s; the old 2.0 s cap truncated the left
+  context of every command — fixed 2026-11-24, pinned by `tests/test_gate.py`).
+  Vosk silently drops any grammar word outside its vocabulary, and such a phrase
+  can then never fire: `tests/bench/check_map_vocab.py` names the dead ones after
+  every map change; the live map passes it clean. The daemon-side router stays the
+  confirmation gate: only a phrase `cmap.match` also accepts can fire an action.
+  Regression fixtures: `tests/audio/pagedown/` and the noisy raw set
+  `tests/audio/pagedown-noisy-raw/` (rebuild the slices with
+  `tests/audio/make_fixtures.py`, checked by `tests/test_gate.py`). A missing
   vosk model or module degrades to router-only with one startup line —
   dictation never depends on the gate.
 - **Energy rescue (`[commands]`, HS-76.18, trial):** the VAD misses
@@ -378,13 +374,11 @@ a stderr-only backend and there is nothing to click.
   `held_s`/`released_by` logs showed the in-utterance veto, not the
   timer, is what releases offers; 0 runs on the veto alone — clean on
   the corpus). Regression fixtures:
-  `tests/fixtures/short-words/` (4 VAD-missed "up" windows + a noise-floor
+  `tests/audio/short-words/` (4 VAD-missed "up" windows + a noise-floor
   guard, from `debug-captures/session-20261124T203048`), proof
-  `tests/test_rescue.py`; the live 51-phrase map's guard matrix (noisy 14/14,
-  quiet 10/10, guards 0/2 fired, and a rescued "page down" never decodes as
-  the new `down` — the closest wrong phrase sits at 0.615 < 0.7, the
-  `volume down` neighbour at 0.600) is
-  `bench/rescue_guard_matrix.py`.
+  `tests/test_rescue.py`; the same guard matrix (noisy 14/14, quiet 10/10, guards
+  0/2 fired, a rescued "page down" never decodes as the new `down`) is frozen in
+  those fixtures and the reports they cite under `tests/bench/results/`.
 - **Audio cleanup (`[denoise]`, HS-76.11):** a streaming cleanup stage
   (noise-floor gate + ratio-preserving AGC, `src/voicectl/denoise.py`)
   between the mic frames and the live pipeline: the VAD and the command
@@ -394,7 +388,7 @@ a stderr-only backend and there is nothing to click.
   restart is needed — the table is read at startup. The debug tee keeps
   recording RAW either way. Measured on the owner's quiet control session:
   ~4 dB noise-floor cut, speech level +8 dB, speech peaks untouched,
-  3.9–5.6 ms CPU per 160 ms frame (`bench/results/
+  3.9–5.6 ms CPU per 160 ms frame (`tests/bench/results/
   audio-cleanup-2026-11-24.md`).
 - **Debug mode (HS-76.8):** `--debug` or `[debug] enabled = true` captures
   full evidence per session under `debug-captures/` (`VOICECTL_DEBUG_DIR`
@@ -413,8 +407,8 @@ a stderr-only backend and there is nothing to click.
   command, one `atspi` line (the bus applications that matched the focused
   window, their states and which one won, the walked/considered counts, the
   verdict, the argument the resolver received) next to `atspi-<sid>-<g>.jsonl`,
-  the full tree that decision was made from, in the `bench/probe_atspi.py
-  --dump-nodes` schema so it replays in `bench/bench_atspi_resolve.py`. That
+  the full tree that decision was made from, in the node-dump schema
+  `tests/bench/atspi_dump.py` reads. That
   file's own header self-dates (`ts`, ISO-8601 with offset) and names the
   walked windows (`frames`: which one was picked and why, its title match and
   its document scan) and the pages they show (`docs`: role, url and name of the
@@ -435,7 +429,9 @@ a stderr-only backend and there is nothing to click.
   pasting; transcripts are never logged or persisted (the opt-in debug
   capture above is the only exception).
 
-Tests (all headless, plain scripts, no framework): `tests/test_live.py` the
+Tests run through `scripts/run_tests.sh` (every `tests/test_*.py` plus the
+tracked-clip manifest scoring; `--bench` and `--e2e` add the corpus board and the
+VM scenarios). All headless plain scripts, no framework: `tests/test_live.py` the
 live pipeline (synthetic PCM + fakes); `tests/test_paste.py` the paste chord;
 `tests/test_grammar.py` the map loader/audit/matcher; `tests/test_executors.py`
 the argv builders; `tests/test_commands.py` the router wiring in the daemon;
@@ -526,3 +522,5 @@ Nothing leaves the machine. No commits without explicit owner permission.
 ## License
 
 AGPL-3.0-or-later — see `LICENSE`. Owner stance: copyleft is a feature.
+
+Last reviewed against decision-33 (2026-12-15).

@@ -766,11 +766,6 @@ def set_overlay_allowed(allowed: bool) -> None:
     _OVERLAY_ALLOWED = bool(allowed)
 
 
-def get_overlay_allowed() -> bool:
-    """The stack gate in force."""
-    return _OVERLAY_ALLOWED
-
-
 # VS-68 stack-independent safety gate: `[exec] confirm`. True (the default)
 # makes a tier-2 destructive action raise `atspi.ConfirmRequired` instead of
 # firing — the daemon's confirmation gate shows it and the spoken confirmation
@@ -785,11 +780,6 @@ def set_confirm_enabled(on: bool) -> None:
     """Install `[exec] confirm` for the `atspi` lane."""
     global _CONFIRM_ON
     _CONFIRM_ON = bool(on)
-
-
-def get_confirm_enabled() -> bool:
-    """The confirmation flag in force."""
-    return _CONFIRM_ON
 
 
 def fire_confirmed(node, *, keyboard=None, trace: dict | None = None) -> str:
@@ -989,7 +979,7 @@ def _run_atspi(hub, sub: str, app_class: str | None,
                 f"atspi: nothing clickable for {app} — either it is not on "
                 "the accessibility bus or its tree is empty; if it was "
                 "running before the accessibility bus restarted, relaunch "
-                "it (bench/ATSPI-PROBE.md §1)")
+                "it (tests/bench/ATSPI-PROBE.md §1)")
         # `what can I click` resolves nothing, so its verdict is ONE in the
         # contract's sense: the route ended with an answer and fired nothing.
         _trace(trace, verdict="ONE", detail=f"listed {len(lines)} of {total}")

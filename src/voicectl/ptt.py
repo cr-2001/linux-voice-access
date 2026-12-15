@@ -37,7 +37,7 @@ import wave
 from pathlib import Path
 
 from .capture import Recorder, next_wav, tmpfs_dir
-from .stt.engines import ENGINES, SAMPLE_RATE, Profile, get_engine, load_profile, pin_threads
+from .stt.engines import ENGINES, SAMPLE_RATE, Profile, get_engine, load_profile, pin_threads, wav_seconds
 from .vad import PAD_S, Vad
 
 DEFAULT_KEY = "pause"
@@ -167,11 +167,6 @@ class Ptt:
                 self._down = False  # arm the gate for the next real press
 
         return on_press, on_release
-
-
-def wav_seconds(path: Path) -> float:
-    with wave.open(str(path), "rb") as w:
-        return w.getnframes() / w.getframerate()
 
 
 def _ptt_table(config_path: Path | None = None) -> dict:
@@ -340,7 +335,7 @@ def _load_engines(profile: Profile):
     except Exception as e:
         print(f"voicectl.ptt: cannot start engine {profile.engine!r}: {e}", file=sys.stderr)
         print("voicectl.ptt: models live under $VOICECTL_OFFLOAD; if missing, "
-              "run bench/fetch_models.sh", file=sys.stderr)
+              "run scripts/fetch_models.sh", file=sys.stderr)
         return None
 
 

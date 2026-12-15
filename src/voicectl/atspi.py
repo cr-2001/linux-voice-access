@@ -4,15 +4,15 @@
 The daemon asks for the focused app's interactive elements, resolves the
 spoken name against them, and fires the element's OWN action — no chord, no
 per-app keymap, and the same door on kwin_x11 and kwin_wayland because the
-tree is session-bus D-Bus, not X (bench/ATSPI-PROBE.md).
+tree is session-bus D-Bus, not X (tests/bench/ATSPI-PROBE.md).
 
 The AT-SPI client is a duck-typed pair of backends (pyatspi, then gi's
-Atspi) copied from the proven bench/probe_atspi.py: both expose the same
-accessors (name/role/child_count/child/actions/do_action/rect_ok/attributes)
-and both hide the camelCase-vs-snake_case traps of the two Fedora wrappers
-behind those accessors (probe_atspi.py:86-126 — the wrong spelling raised
-deep in every walk and looked exactly like a dead Qt bridge). The probe
-stays the measurement tool; this module is the runtime path.
+Atspi): both expose the same accessors (name/role/child_count/child/
+actions/do_action/rect_ok/attributes) and both hide the
+camelCase-vs-snake_case traps of the two Fedora wrappers behind those
+accessors — the wrong spelling raised deep in every walk and looked
+exactly like a dead Qt bridge (tests/bench/ATSPI-PROBE.md). The runbook
+stays the measurement reference; this module is the runtime path.
 
 Headless purity: `gi` and `pyatspi` exist only on the host's system python,
 never in the dev venv, so they are imported INSIDE the backend constructors
@@ -29,12 +29,12 @@ therefore cannot delete, close, quit or empty anything; the repo invariant
 "no destructive verbs" (DESIGN.md safety) holds on this lane too. Focus is
 not an activation and is not blocklisted.
 
-Enablement (bench/ATSPI-PROBE.md ruling 1, measured on at-spi2 2.58.9):
+Enablement (tests/bench/ATSPI-PROBE.md ruling 1, measured on at-spi2 2.58.9):
 nothing turns the tree on by itself here — the daemon WRITES
 org.a11y.Status IsEnabled=true once at startup and tolerates the failure
 visibly. Chromium-family trees additionally stay empty until something
 touches them, so a thin walk pokes each frame with getAttributes() and
-re-walks once (probe_atspi.py:29-30, results/atspi.md:30-33).
+re-walks once (tests/bench/results/atspi.md:30-33).
 """
 from __future__ import annotations
 
@@ -57,9 +57,9 @@ from .grammar import normalize
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# Roles that can be acted on. Same set the probe measured with
-# (bench/probe_atspi.py:45-51), so "interactive" means the same thing in the
-# probe matrix and in the runtime path.
+# Roles that can be acted on. Same set the probe matrix measured
+# (tests/bench/results/atspi.md), so "interactive" means the same thing in
+# the matrix and in the runtime path.
 INTERACTIVE_ROLES = frozenset({
     "push button", "toggle button", "check box", "radio button",
     "menu", "menu item", "check menu item", "radio menu item",
@@ -68,11 +68,12 @@ INTERACTIVE_ROLES = frozenset({
     "column header", "row header",
 })
 
-# The blocklist: names that must never be fired by voice. Ported from
-# bench/probe_atspi.py:53-55 (the probe's --fire refusal) and extended with
-# the trash/power words VS-24 can reach in a file manager or a system
-# dialog. Word-bounded and case-insensitive, matched against the element
-# name AND the action name; the element-name half exempts the page-tab role
+# The blocklist: names that must never be fired by voice. Ported from the
+# probe's --fire refusal (recorded in tests/bench/ATSPI-PROBE.md, pinned
+# by tests/test_atspi.py) and extended with the trash/power words VS-24
+# can reach in a file manager or a system dialog. Word-bounded and
+# case-insensitive, matched against the element name AND the action name;
+# the element-name half exempts the page-tab role
 # (VS-46: a tab title is prose, and switching a tab is never destructive).
 _DANGEROUS_WORDS = (r"delete|remove|empty trash|trash|quit|close|force|kill|"
                     r"format|shutdown|restart|log ?out|erase|clear|discard|"
@@ -224,8 +225,9 @@ _SELFTEST_MIN_NODES = 20
 _SELFTEST_LOGGED = False
 
 # The enablement write and its guard. 2.58.9 leaves IsEnabled false on KDE
-# unless a client writes it (ATSPI-PROBE.md §1/§2, ruling 1); busctl is in
-# every systemd image, and a failure is a logged line, never a dead daemon.
+# unless a client writes it (tests/bench/ATSPI-PROBE.md §1/§2, ruling 1);
+# busctl is in every systemd image, and a failure is a logged line, never a
+# dead daemon.
 _BUSCTL_TIMEOUT_S = 5.0
 _ENABLE_ARGV = ("busctl", "--user", "set-property", "org.a11y.Bus",
                 "/org/a11y/bus", "org.a11y.Status", "IsEnabled", "b", "true")
@@ -243,11 +245,11 @@ _BUS_APPS_CAP = 40
 
 
 def enable_accessibility(runner=subprocess.run) -> None:
-    """Write org.a11y.Status IsEnabled=true (ATSPI-PROBE.md ruling 1: this
-    box's at-spi2 2.58.9 leaves it false on KDE, and a false gate means every
-    app's tree is empty). Idempotent, once at startup, and failure is ONE
-    visible line — a missing bus or busctl must not stop the daemon, which
-    still has dictation and every key command.
+    """Write org.a11y.Status IsEnabled=true (tests/bench/ATSPI-PROBE.md
+    ruling 1: this box's at-spi2 2.58.9 leaves it false on KDE, and a false
+    gate means every app's tree is empty). Idempotent, once at startup, and
+    failure is ONE visible line — a missing bus or busctl must not stop the
+    daemon, which still has dictation and every key command.
 
     Module-level because both sides may need it: the hub when it owns the
     connection, and the AT-SPI child process when the daemon runs isolated."""
@@ -335,9 +337,9 @@ class UINode:
 
 
 def dump_line(n: UINode) -> dict:
-    """One node as a `bench/probe_atspi.py --dump-nodes` JSONL object, so a
-    daemon's per-command capture replays through
-    `bench/bench_atspi_resolve.py` like any host dump."""
+    """One node as a --dump-nodes JSONL object (line schema:
+    tests/bench/ATSPI-PROBE.md), so a daemon's per-command capture replays
+    through tests/bench/atspi_dump.py like any host dump."""
     return {"app": n.app, "frame": n.frame, "name": n.name, "role": n.role,
             "actions": list(n.actions), "states": list(n.states),
             "path": n.path}
@@ -698,9 +700,9 @@ class PyAtspiBackend:
         `Accessible.getStates` / `queryState` do not exist in that package at
         all — the name that used to be tried here raised on every node and the
         fallback turned it into a silent empty set, for every toolkit
-        (bench/ATSPI-STATES.md). So nothing is caught: a failing read reaches
-        the caller counted as empty, and the hub's self-test says so out loud
-        once the whole walk reads empty. The constants come from
+        (tests/bench/ATSPI-STATES.md). So nothing is caught: a failing read
+        reaches the caller counted as empty, and the hub's self-test says so
+        out loud once the whole walk reads empty. The constants come from
         `state_constants()`, which resolves them once and loudly."""
         consts = self.state_constants()
         if not consts:
@@ -1097,7 +1099,7 @@ def _states(be, node) -> frozenset[str]:
     `states_empty`) for the hub's API-drift self-test: a read that RAISES is
     counted as empty, because an accessor name that no longer exists raises on
     every node and the old silent fallback is exactly what the self-test
-    exists to catch (bench/ATSPI-STATES.md)."""
+    exists to catch (tests/bench/ATSPI-STATES.md)."""
     fn = getattr(be, "states", None)
     if fn is None:
         return frozenset()
@@ -1422,8 +1424,9 @@ def _on_screen(be, node) -> tuple[bool | None, str]:
 
 
 def _box_verdict(rect: tuple | None, box: tuple) -> str:
-    """One node's AABB verdict against its window's box — the tested rule of
-    bench/measure_offview.py's `classify`, edge semantics copied exactly:
+    """One node's AABB verdict against its window's box — the tested rule
+    of the VS-66 off-view `classify`, edge semantics copied exactly (the
+    measurement is frozen in tests/bench/results/offview-2026-11-29.md):
     full containment is "inside" (a point rect inside the window counts as
     inside); any overlap that crosses an edge is "partial"; edge-tangent is
     no overlap to see = "outside". A rect that did not answer is "null":
@@ -1864,13 +1867,13 @@ class AtspiHub:
         return ""
 
     def ensure_enabled(self) -> None:
-        """Write org.a11y.Status IsEnabled=true (ATSPI-PROBE.md ruling 1:
-        this box's at-spi2 2.58.9 leaves it false on KDE, and a false gate
-        means every app's tree is empty). Idempotent, once at startup, and
-        failure is ONE visible line — a missing bus or busctl must not stop
-        the daemon, which still has dictation and every key command. In the
-        isolated mode the child writes it, which is also where startup starts
-        the child."""
+        """Write org.a11y.Status IsEnabled=true (tests/bench/ATSPI-PROBE.md
+        ruling 1: this box's at-spi2 2.58.9 leaves it false on KDE, and a
+        false gate means every app's tree is empty). Idempotent, once at
+        startup, and failure is ONE visible line — a missing bus or busctl
+        must not stop the daemon, which still has dictation and every key
+        command. In the isolated mode the child writes it, which is also
+        where startup starts the child."""
         if not self._config.enabled:
             _log("atspi disabled in config — IsEnabled not written")
             return
@@ -2518,7 +2521,7 @@ class AtspiHub:
         the silence around it is how 557/557 empty reads passed for a month
         while every window and visibility rule quietly degraded (the constant
         names resolve fine, so even `states_api` looked healthy —
-        bench/ATSPI-STATES.md). Once per process; the tallies live on the
+        tests/bench/ATSPI-STATES.md). Once per process; the tallies live on the
         backend, so a restarted AT-SPI child re-arms the check where it belongs
         (the process that lost the accessor is the one that says so)."""
         global _SELFTEST_LOGGED
@@ -2529,7 +2532,7 @@ class AtspiHub:
         if reads >= _SELFTEST_MIN_NODES and empty == reads:
             _SELFTEST_LOGGED = True
             _log("every state read came back empty - suspect client API drift "
-                 "(see bench/ATSPI-STATES.md)")
+                 "(see tests/bench/ATSPI-STATES.md)")
 
     def _collect(self, be, app, cap: int, deadline: float, *, states: bool,
                  frames: list | None = None, active_title: str = "",
@@ -2754,8 +2757,7 @@ class AtspiHub:
                 # states gate owns whole-subtree pruning, geometry owns
                 # the fold. A rect that does not answer keeps the node,
                 # counted: a (0,0,0,0) answer is "some toolkits' way of
-                # answering no rect" (bench/probe_atspi.py normalizes the
-                # same sentinel) — judged RAW against an X11 box that
+                # answering no rect" — judged RAW against an X11 box that
                 # starts BELOW the origin (a title bar, e.g. [0,28,...])
                 # the sentinel sits fully outside and would be culled,
                 # while on Wayland it lands "inside": a stack-dependent

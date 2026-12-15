@@ -29,7 +29,7 @@ class Whisper(Engine):
         root = resolve_offload()
         if not (root / "cache/hf").is_dir():
             raise FileNotFoundError(f"whisper HF cache missing: {root / 'cache/hf'} "
-                                    "— run bench/fetch_models.sh")
+                                    "— run scripts/fetch_models.sh")
         self._m = WhisperModel("mobiuslabsgmbh/faster-whisper-large-v3-turbo",
                                device="cpu", compute_type="int8",
                                cpu_threads=self.profile.threads,

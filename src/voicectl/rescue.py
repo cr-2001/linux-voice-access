@@ -10,13 +10,11 @@ only the command-gate decode on what it catches: a map-phrase match fires
 the command, anything else is dropped silently. Rescue NEVER transcribes,
 never pastes text, never persists audio.
 
-Detector shape (bench/find_missed_utterances.py + bench/vad_preroll_measure.py
-— the floor-relative envelope, made streaming):
+Detector shape (floor-relative envelope, made streaming):
 
 - each recorder frame (160 ms s16le) becomes one RMS dBFS value into a
   rolling ~30 s window; floor = p20 of that window (the quietest fifth is
-  the room's own noise floor — bench/vad_preroll_measure.py's envelope rule,
-  nearest-rank percentile like bench/find_missed_utterances.py);
+  the room's own noise floor; nearest-rank percentile);
 - the first ~2 s only seed the window: no rescue decision before warm, so a
   session that opens mid-sentence or on a door slam cannot fire on frame 1;
 - a burst opens on a frame >= floor + min_snr_db (default 8.0 dB — the
@@ -50,6 +48,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .rawring import RawRing
 from .stt.engines import pcm_float
 
 # Recorder.frame() shape: 160 ms of s16le at 16 kHz. The detector's timing
@@ -108,9 +107,8 @@ class EnergyRescuer:
     sub-floor frames closed it — with recorder-shaped frames (one frame per
     feed) at most one burst can close per call.
 
-    Level math is numpy RMS per frame in dBFS (same envelope as
-    bench/vad_preroll_measure.py: rms + 1e-12 inside the log, so a digital
-    zero frame is just very quiet, never -inf)."""
+    Level math is numpy RMS per frame in dBFS (rms + 1e-12 inside the log,
+    so a digital zero frame is just very quiet, never -inf)."""
 
     def __init__(self, *, min_snr_db: float = DEFAULT_MIN_SNR_DB,
                  close_ms: float = DEFAULT_CLOSE_MS,
@@ -150,8 +148,7 @@ class EnergyRescuer:
         # Bounded raw ring: the longest a burst can occupy (the cap plus the
         # close hangover, rounded to the contract's 3 s) plus context both
         # sides. Audio older than that can never be part of a candidate.
-        ring_samples = int(3.0 * self._sr) + 2 * self._ctx_samples
-        self._ring_cap_bytes = ring_samples * 2
+        self._ring_cap_samples = int(3.0 * self._sr) + 2 * self._ctx_samples
         self.reset()
 
     @property
@@ -233,11 +230,9 @@ class EnergyRescuer:
         x = np.frombuffer(chunk, dtype=np.int16)
         rms = math.sqrt(float(np.mean(x.astype(np.float64) ** 2)))
         db = 20.0 * math.log10(rms / 32768.0 + 1e-12)
-        self._ring.extend(chunk)
-        over = len(self._ring) - self._ring_cap_bytes
-        if over > 0:
-            del self._ring[:over]
-            self._ring_base += over // 2
+        ring = RawRing(self._ring, self._ring_cap_samples, self._ring_base)
+        ring.append(chunk)
+        self._ring_base = ring.start
         self._db_window.append(db)
         self._floor = self._p20()
         start = self._pos
@@ -294,14 +289,13 @@ class EnergyRescuer:
         if self._burst_end - self._burst_start > self._cap_samples:
             self._capped += 1
             return None
-        lo = max(self._burst_start - self._ctx_samples, self._ring_base)
-        hi = min(self._burst_end + self._ctx_samples,
-                 self._ring_base + len(self._ring) // 2)
+        ring = RawRing(self._ring, self._ring_cap_samples, self._ring_base)
+        lo = max(self._burst_start - self._ctx_samples, ring.start)
+        hi = min(self._burst_end + self._ctx_samples, ring.end)
         if lo >= hi:
             return None  # ring already rolled past the burst (cannot happen
                          # within the cap; never slice a lying window)
-        raw = bytes(self._ring[(lo - self._ring_base) * 2:
-                               (hi - self._ring_base) * 2])
+        raw = ring.slice(lo, hi)
         return RescueCandidate(
             samples=pcm_float(raw),
             start_sample=lo, stop_sample=hi,
@@ -309,8 +303,7 @@ class EnergyRescuer:
             burst_end_sample=self._burst_end)
 
     def _p20(self) -> float:
-        """Nearest-rank 20th percentile of the rolling dB window (the rule
-        bench/find_missed_utterances.py uses; the window is short so sorting
-        per frame costs microseconds)."""
+        """Nearest-rank 20th percentile of the rolling dB window (the
+        window is short, so sorting per frame costs microseconds)."""
         vals = sorted(self._db_window)
         return vals[round(FLOOR_PERCENTILE * (len(vals) - 1))]

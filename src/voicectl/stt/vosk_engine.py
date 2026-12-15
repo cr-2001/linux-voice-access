@@ -24,7 +24,7 @@ class Vosk(Engine):
     def load(self) -> None:
         mdir = resolve_offload() / "models/vosk-model-small-en-us-0.15"
         if not mdir.is_dir():
-            raise FileNotFoundError(f"vosk model missing: {mdir} — run bench/fetch_models.sh")
+            raise FileNotFoundError(f"vosk model missing: {mdir} — run scripts/fetch_models.sh")
         vosk.SetLogLevel(-1)
         self._K = vosk.KaldiRecognizer
         self._m = vosk.Model(str(mdir))
@@ -44,7 +44,7 @@ class Vosk(Engine):
         Vosk compiles the grammar into its own FST inside the recognizer, and
         every construction logs `Ignoring word missing in vocabulary: 'x'` to
         stderr for each map word the model has never seen (proper nouns, app
-        names — bench/check_map_vocab.py lists them for a given map). Building
+        names — tests/bench/check_map_vocab.py lists them for a given map). Building
         a fresh recognizer per decode therefore printed a warning per decoded
         segment. The grammar is compiled once per distinct grammar string
         instead; a reloaded command map yields a different string, so a decode

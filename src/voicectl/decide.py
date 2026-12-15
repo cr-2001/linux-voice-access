@@ -38,6 +38,18 @@ def click_verb(cmap: CommandMap) -> Command | None:
                  and c.args), None)
 
 
+def is_transcription_class(speech: float, long_after: float) -> bool:
+    """The transcription-class rule, in one place (VS-102): a span of at
+    least long_after seconds of speech is transcription-class — never a
+    command candidate. Every consumer compares through this function:
+    the dynamic end-silence hold (vad._pop_dynamic), the segment router
+    below, and the reader's speech-class release (daemon._read). Both
+    arguments carry the caller's unit — seconds where the caller
+    measured seconds, sample counts where it counted samples — and the
+    comparison is the rule: no rounding, no margin."""
+    return speech >= long_after
+
+
 class SegmentDecision(NamedTuple):
     """One live segment from the worker loop: what the command lane makes of it."""
     route: str                 # "command" | "transcribe" | "skip"
@@ -72,7 +84,7 @@ def segment_route(gate: CommandGate | None,
         return SegmentDecision("skip", reason="delivered")
     if gate is None or gate_match is None or gctx_bytes is None:
         return SegmentDecision("transcribe", reason="gate_wired_off")
-    if dur_s is not None and dur_s >= long_after_s:
+    if dur_s is not None and is_transcription_class(dur_s, long_after_s):
         return SegmentDecision("transcribe", reason="speech_mode")
     from .stt.engines import pcm_float
     try:
