@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@omp'
 created_date: '2026-12-15T04:11:00Z'
-updated_date: '2026-12-15T05:45:00Z'
+updated_date: '2026-12-15T06:08:00Z'
 labels: []
 milestone: m-10
 dependencies: []
@@ -25,7 +25,7 @@ As the owner, I want the duplicated detection-stack rules and stale artifacts co
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 1. The 'speech >= long_after_s is transcription-class' predicate exists in exactly one named function, called by vad._pop_dynamic, decide.segment_route, and the daemon offer gate (replacing vad.py:556-562, decide.py:75, daemon.py:1141); every existing test file stays green UNMODIFIED (the behavior-neutral acceptance bar from the research doc)
-- [ ] #2 2. All four long_after_s consumers (dynamic hold, rescuer speech-mode latch, segment_route skip, offer-gate release) stay pinned by the existing suites test_dynamic_end_silence.py, test_rescue.py, test_gate.py and test_live.py: flipping the knob in their fixtures moves the consumers together
+- [x] #2 2. All four long_after_s consumers (dynamic hold, rescuer speech-mode latch, segment_route skip, offer-gate release) stay pinned by the existing suites test_dynamic_end_silence.py, test_rescue.py, test_gate.py and test_live.py: flipping the knob in their fixtures moves the consumers together
 - [x] #3 3. The three bounded-raw-ring implementations (vad.py preroll, rescue.py ring, daemon.py LiveSession raw window) are replaced by one shared helper; tests/test_preroll.py, test_rescue.py, test_live.py green unmodified
 - [x] #4 4. README.md matches shipped reality: no '(X11)'/zero-privilege-X11 framing (Wayland-primary per decision-13), no rejected engines (moonshine, KWS) presented as current, no 'B3' status line, every path it names exists; ends with a 'last reviewed against decision-N' line
 - [x] #5 5. No user-visible string names a nonexistent path: startup logs say tests/bench or scripts paths that exist (daemon.py:2760, 2791, ptt.py:343), voicectl.example.toml debuganalyze line names voicectl.missed_speech_audit; stale docstring bench/ references re-pointed

@@ -210,6 +210,50 @@ candidate fallback channel for the failure card only, as a follow-up.
 - **B3** command lane + hot-mic + map v1. **B4** streaming partials (glossary routing
   retired 2026-11-26 by decision-5). **B5** pedal (udev hwdb, owner-run) / Stream Deck.
 
+## Runtime knob inventory (VS-97)
+
+Every key the daemon reads, its shipped default (clamp where bounded), and the
+failure it exists to control. Clamps and defaults are code truth
+(`config.py` for `[ptt]`, `daemon.py` for `[exec]`/`[denoise]`/`[commands]`/
+`[debug]`); this table names what goes wrong at the bounds so a knob change is
+a reviewed act, like a command-map change.
+
+Detection (segmentation and rescue):
+
+| Knob | Default (clamp) | Failure it guards |
+|---|---|---|
+| `[ptt].mode` | `toggle` (only value) | anything else, incl. retired hold (push-to-talk), is a startup error — decision-7 |
+| `[ptt].key` | `"pause"` | the trigger hotkey; a wrong name simply never arms — the tray shows armed state |
+| `[ptt].source` | `"listener"` | `shortcut` routes the trigger through KGlobalAccel (Wayland); unknown value = startup error (decision-8) |
+| `[ptt].live` | `true` (only value) | `false` = the retired end-paste batch mode, startup error — 2026-12-15 |
+| `[ptt].end_silence_s` | `1.5` (0.8–3.0) | pause that closes a segment; lower splits sentences at commas, higher delays every paste |
+| `[ptt].vad_threshold` | `0.5` (0.1–0.9) | Silero speech probability; higher misses quiet words (the rescue-lane class), lower turns breath into speech |
+| `[ptt].preroll_s` | `1.0` (0.5–2.0) | raw audio kept before onset (HS-76.7); lower clips first words |
+| `[ptt].min_speech_duration` | `0.10` (0.05–0.5) | speech-confirmation floor; higher drops isolated short words (VS-3.19 finding) |
+| `[ptt].dynamic_end_silence` | `false` | off = static path above; on switches the close window by utterance class below |
+| `[ptt].end_silence_short_s` | `0.5` (0.3–1.5) | close window for short utterances when dynamic is on (HS-76.16) |
+| `[ptt].end_silence_long_s` | `1.5` (1.0–3.0) | close window for long utterances when dynamic is on |
+| `[ptt].long_after_s` | `2.0` (0.5–5.0) | utterance-vs-command boundary (one rule: `decide.is_transcription_class`); wrong value holds commands as dictation or executes words |
+| `[commands].energy_rescue` | `true` | HS-76.18 energy rescuer; off loses quiet tail words the VAD missed |
+| `[commands].rescue_min_snr_db` | `8.0` (4.0–16.0) | rescue trigger SNR; lower admits noise bursts as speech |
+| `[commands].rescue_offer_delay_s` | `0.5` (0.0–2.0) | wait before offering the rescue decode (decision-30); higher delays the fix |
+| `[denoise].enabled` | `false` | optional AGC stage (HS-76.11); on trades CPU for fewer rescue rides in noisy rooms |
+| `[denoise].agc_target_dbfs` | `-14.0` (−24…−6) | AGC target; louder amplifies room noise into the ASR |
+
+Delivery (paste and confirmation):
+
+| Knob | Default (clamp) | Failure it guards |
+|---|---|---|
+| `[exec].restore_ms` | `750` | clipboard-selection restore window after Ctrl+V; too short pastes a stale selection |
+| `[exec].paste_keys` | `"ctrl+v"` | paste chord; `[exec].paste_keys_by_class` overrides per WM_CLASS |
+| `[exec].paste_gate` | `"off"` | focus gate before pasting (focusgate); `[exec].paste_gate_allow` lists exempt classes |
+| `[exec].confirm` | `"on"` | confirmation panel for destructive commands (VS-68) |
+| `[exec].confirm_timeout_s` | `10.0` (floor 10) | panel auto-dismiss (decision-23) |
+| `[exec].backend` | `"xdotool"` | delivery backend picker — the stack gate (`kdotool`/`kglobalaccel` on Wayland) |
+| `[exec].command_map` | `grammar/commands.toml` | the command map the router loads (every edit reviewable as a diff) |
+| `[debug].enabled` | `false` | rotating debug capture (HS-76.8); `[debug].chunk_s` `300` bounds crash loss to one chunk |
+| `[atspi].enabled` | `true` | desktop-hints helper; `[atspi].extra_destructive` / `[atspi].aliases` extend action safety and names |
+
 ## Changelog
 
 - 2026-11-02: spec distilled from locked design (Option A, own daemon; neru parked;

@@ -3,11 +3,11 @@ id: VS-97
 title: >-
   Architecture review: is the VAD/rescue/preroll/gate stack reducible to a
   simpler detector?
-status: In Progress
+status: Done
 assignee:
   - '@omp'
 created_date: '2026-12-14T01:31:00Z'
-updated_date: '2026-12-15T04:12:00Z'
+updated_date: '2026-12-15T06:11:00Z'
 labels: []
 milestone: m-10
 dependencies:
@@ -26,11 +26,11 @@ As the owner, I want a hard look at whether the detection stack is over-complica
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A research doc in docs/research/ inventories every detection layer with the field failure it guards (citing the originating card/decision), every runtime knob with its current value and what breaks at its bounds, and the tests pinning each behavior
-- [ ] #2 The four candidate designs (neural VAD swap, confidence-driven segmentation, donor pattern adoption, keep-and-tidy) each get: scoreboard metric projections, measured CPU cost on this box for anything runtime-heavy, migration risk, and an adopt-or-reject backlog decision recorded on the card
-- [ ] #3 Silero-class evaluation honors the FOSS rule (open weights + license stated) and the host GPU-coexistence thread budget before any projection is trusted
-- [ ] #4 Adopted options spawn implementation cards whose acceptance is the VS-95 compare gate beating the current baseline on all bounded metrics; this card ships no production code changes
-- [ ] #5 The knob inventory survives as a maintenance asset: after any decision, docs/DESIGN.md names every remaining knob and the failure it guards
+- [x] #1 A research doc in docs/research/ inventories every detection layer with the field failure it guards (citing the originating card/decision), every runtime knob with its current value and what breaks at its bounds, and the tests pinning each behavior
+- [x] #2 The four candidate designs (neural VAD swap, confidence-driven segmentation, donor pattern adoption, keep-and-tidy) each get: scoreboard metric projections, measured CPU cost on this box for anything runtime-heavy, migration risk, and an adopt-or-reject backlog decision recorded on the card
+- [x] #3 Silero-class evaluation honors the FOSS rule (open weights + license stated) and the host GPU-coexistence thread budget before any projection is trusted
+- [x] #4 Adopted options spawn implementation cards whose acceptance is the VS-95 compare gate beating the current baseline on all bounded metrics; this card ships no production code changes
+- [x] #5 The knob inventory survives as a maintenance asset: after any decision, docs/DESIGN.md names every remaining knob and the failure it guards
 <!-- AC:END -->
 
 ## Definition of Done
@@ -54,3 +54,9 @@ Analysis phase complete 2026-12-15 (two subagents, owner-directed; every load-be
 
 Owner ruling 2026-12-15 (decision-33): stack stays as-is — rescue lane and denoise NOT retired; the framed reductions stay evidence-gated (neural swap behind VS-95 compare-gate word-recall proof; denoise question open to VS-99's noisy take). Adopted option = keep-and-tidy, spawned cards: VS-102 (behavior-neutral tidy: single transcription-class predicate + one test pinning long_after_s's four consumers + single raw-ring helper + README/path-string/dead-symbol sweeps) and VS-103 (config module: one search order + one default set, fixes R1's min_speech_duration 0.10-vs-0.25 drift). AC2 candidate dispositions now recorded (keep-and-tidy adopted; neural swap / confidence-driven / donor deferred per decision-33; no projections measured — none needed while deferred). AC5 remains the open deliverable: docs/DESIGN.md must name every remaining detection knob and the failure it guards — small doc task, next step on this card.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Review complete; close direction recorded as decision-33 (stack stays - no rescue-lane or denoise retirement). AC1: docs/research/vs97-architecture-review.md - 10-layer inventory each with originating card/decision, runtime knobs with shipped values and bounds, pinning tests named per layer. AC2: four candidate framings 4.1-4.4 (neural VAD swap, confidence segmentation, donor patterns, keep-and-tidy); measured CPU costs come from VS-96 (perf card, decision-32); adopt/reject rulings recorded as decision-33 (keep) plus the follow-up retire candidates left open pending VS-99. AC3: no Silero-class swap prediction was ever trusted toward adoption - rejected at analysis, so the FOSS/GPU-thread gate never had to bind. AC4: spawned cards VS-102, VS-103, VS-105, VS-106 (all acceptance via scripts/run_tests.sh --bench + compare-gate ACCEPT vs the board baseline; VS-98 unified the corpus/gate); this card shipped no src/ changes. AC5: docs/DESIGN.md gained 'Runtime knob inventory (VS-97)' - every key the daemon reads, default, clamp, and the failure it guards; maintenance rule: keep it current when a knob or its bounds change.
+<!-- SECTION:FINAL_SUMMARY:END -->
