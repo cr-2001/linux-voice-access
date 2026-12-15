@@ -1,8 +1,10 @@
 """engines.py — the STT boundary (HS-76.4): engine-agnostic transcribe() + adapters.
 
 B2 daemon code must never touch vosk / faster-whisper / sherpa-onnx APIs; it imports
-voicectl.stt only. Every third-party engine import is lazy (inside load()), so
-`import voicectl.stt` needs nothing beyond the stdlib even without the extras.
+voicectl.stt only. Every third-party ENGINE import is lazy (inside load()), so
+`import voicectl.stt` needs nothing beyond the stdlib and numpy — numpy is a base
+requirement (scripts/requirements.txt), not an engine extra, and the daemon imports
+it at module level anyway.
 
 Engine set follows tests/bench/results/DECISION.md: parakeet-unified-en is the tier-1 lane,
 whisper the slower equal-accuracy swap (no prompt — glossary lane retired, decision-5),
@@ -21,6 +23,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Union
+
+import numpy as np  # base requirement, not an engine extra: pcm_* conversions below
 
 SAMPLE_RATE = 16000
 
@@ -41,16 +45,23 @@ def resolve_offload() -> Path:
 
 
 def pcm_float(raw: bytes) -> list[float]:
-    """int16 PCM bytes -> normalized float list (what every engine API wants)."""
-    import array
-    return [x / 32768.0 for x in array.array("h", raw)]
+    """int16 PCM bytes -> normalized float list (what every engine API wants).
+
+    Vectorized (VS-96): the per-sample loop was the reader-thread term in the
+    only 160 ms frame-deadline miss of the paced perf run, and its ~28
+    bytes/sample of throwaway floats multiplied allocator pressure under
+    live load. int16/32768 is exact in binary, so values are identical to
+    the loop's, bit for bit."""
+    return (np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0).tolist()
 
 
 def pcm_int16(samples: list[float]) -> bytes:
-    """float list -> int16 PCM bytes (the one API needing ints: vosk AcceptWaveform)."""
-    import array
-    return array.array("h", (max(-32768, min(32767, int(round(x * 32768.0))))
-                             for x in samples)).tobytes()
+    """float list -> int16 PCM bytes (the one API needing ints: vosk AcceptWaveform).
+
+    np.rint rounds half-to-even like Python's round(), and the clip
+    reproduces the old loop's clamp value for value (VS-96 vectorization)."""
+    scaled = np.asarray(samples, dtype=np.float64) * 32768.0
+    return np.clip(np.rint(scaled), -32768, 32767).astype(np.int16).tobytes()
 
 
 def _check_rate(sr: int, what: str) -> None:
@@ -309,7 +320,6 @@ class Whisper(Engine):
         if isinstance(source, tuple):
             sr, samples = source
             _check_rate(sr, "raw pcm")
-            import numpy as np  # transitive dep of faster-whisper; lazy like the rest
             audio = np.asarray(samples, dtype=np.float32)
         else:
             self._check_wav(source)
