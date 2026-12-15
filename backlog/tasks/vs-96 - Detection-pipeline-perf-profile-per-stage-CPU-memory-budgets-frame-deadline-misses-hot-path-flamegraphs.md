@@ -3,9 +3,11 @@ id: VS-96
 title: >-
   Detection pipeline perf profile: per-stage CPU/memory budgets, frame-deadline
   misses, hot-path flamegraphs
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@omp'
 created_date: '2026-12-14T01:31:00Z'
+updated_date: '2026-12-15T00:46:00Z'
 labels: []
 milestone: m-10
 dependencies:
@@ -37,3 +39,17 @@ As the owner, I want the detection/transcription pipeline profiled and budgeted,
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Bench-side harness (tests/bench/, production untouched): per-stage CPU timers (monkeypatched stage entries), RSS sampler (/proc), frame-deadline watchdog dumping blocking stacks on >160 ms misses. 2. Paced 30-min scoreboard run, denoise OFF (repo default) and ON (throwaway /tmp config), honoring thread-pinning env; py-spy record (installed in .venv, dev-only). 3. Artifacts to tests/bench/results/perf-2026-12-14/: stage CPU table, RSS curve, overrun log w/ stacks, flamegraphs SVGs, exact commands. 4. Report numbers + hung-path findings to owner; budget numbers + compare-mode perf gate land only after owner blesses the passing numbers.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Phase 1 measured 2026-12-15 (owner-cut protocol: 3 paced corpus passes per denoise variant, parallel pinned cores 0-7/8-15, OMP_NUM_THREADS=4, py-spy 0.4.4 dev-only; the AC1 30-min figure cut by owner instruction, deviation recorded in README). Artifacts: tests/bench/results/perf-2026-12-14/ (stage_cpu.csv/md, rss.csv, frame_misses.log, off/ on/ flamegraphs+speedscope+tracemalloc, README w/ exact commands). KEY NUMBERS: worst stage = DenoiseStage.feed 27.9 CPU-s per 125-s pass = 0.210 core (the entire ON/OFF delta); ASR worker 0.028 core; every other seam <=0.010 core. RSS 1150->1419 MiB but per-pass deltas +127/+142/+0.3 (OFF), +163/+111/+8 (ON) = warmup, flattens, tracemalloc heap flat; 3-point slope catches clear leaks only. FRAME MISSES (2612/2364 frames): ON zero; OFF one - take 50 (u15) frame 63, 174 ms vs 160 ms budget, fully explained. HUNG-PATH BUG LINES (AC5): [bug] reader-thread deadline risk is emission-burst shaped: whole-segment per-sample Python conversions at end-of-utterance - pcm_float (engines.py:46) <- _emit_slice (vad.py:612) <- _pop_dynamic (vad.py:585) and pcm_int16 (engines.py:52) <- _emit_segment (daemon.py:1229) segment WAV tee; ~130 ms of the 174 miss, scales with segment length; stacks in frame_misses.log. [info] eng.transcribe wall max 1.16 s worker-side behind queue - never blocks reader. [info] CommandGate.text max 0.11 s worker-side. [info] release() tail flush 0.76 s main-thread (release latency, production semantics). NOT MEASURABLE from bench seat: real capture subprocess (wpctl) CPU/jitter, real paste/executors (stubbed), ONNX/Vosk native worker-thread CPU (calling-thread views only). AC4 (BUDGET.md + compare-mode perf gate) awaits owner-blessed passing numbers.
+
+Refinement after owner follow-up (2026-12-15, both stacks re-read in code): the emission-burst bug line splits by mode - pcm_float (engines.py:42) whole-segment loop via vad.py:612 is the PRODUCTION miss exposure (~90 ms at the 11.9 s take, reader thread; also re-paid worker-side per segment via decide), pcm_int16 (engines.py:50) is DEBUG-ONLY (guard daemon.py:1220 'not dbg.enabled -> return'; second site daemon.py:2985 also under 'if dbg.enabled') - it joined the miss only because the scoreboard runs the tee. Memory conclusion: no leak; churn is the same loops - ~28 B/sample throwaway floats, ~5 MB GC pressure per emission twice, tracemalloc names engines.py:46 (2.6 MB resident, 113k objects) as the only allocation storm. Proposed fix (awaiting owner go): vectorize both helpers in engines.py (np.frombuffer int16->float32/32768 + inverse clamp); est. miss window 174 -> ~85 ms (prod path) at corpus's longest take, ~30 ms with debug tee on; no behavior change. Denoise (0.21 core): leave alone, decision-30 priced it; only lever if budget tightens (bytes<->array copy at the VAD boundary).
+<!-- SECTION:NOTES:END -->
