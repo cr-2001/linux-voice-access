@@ -1,10 +1,10 @@
 ---
 id: VS-89
 title: 'Writing style guide: the documentation quality gate'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-14T00:55:00Z'
-updated_date: '2026-12-15T15:52:00Z'
+updated_date: '2026-12-15T16:02:00Z'
 labels: []
 milestone: m-12
 dependencies: []
@@ -21,10 +21,10 @@ As the owner, I want a writing style guide checked into the repo, so every READM
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 docs/WRITING.md exists and covers: voice and tone rules; a banned-word list (seamless, leverage, empower, delve, game-changer, robust, cutting-edge, intuitive, journey...); sentence and paragraph length limits; active voice; concrete over abstract (every claim names a file, command, phrase or number); terminology glossary fixed to the codebase (daemon, command map, map row, lane, voice detection vs push-to-talk, tray state); templates for feature sections, how-tos and error/troubleshooting text
-- [ ] #2 An audit task can run against it: for each rule, a reviewer can mark a passage pass or fail without judgment calls
-- [ ] #3 Two existing passages (one changelog entry, one card final summary) are rewritten to the guide as worked examples, WRONG vs RIGHT side by side
-- [ ] #4 The guide states the project's hard content rules: privacy invariants and the no-LLM execution path are described exactly as docs/DESIGN.md words them; no invented features; no version or hardware claims that are not in the tree
+- [x] #1 docs/WRITING.md exists and covers: voice and tone rules; a banned-word list (seamless, leverage, empower, delve, game-changer, robust, cutting-edge, intuitive, journey...); sentence and paragraph length limits; active voice; concrete over abstract (every claim names a file, command, phrase or number); terminology glossary fixed to the codebase (daemon, command map, map row, lane, voice detection vs push-to-talk, tray state); templates for feature sections, how-tos and error/troubleshooting text
+- [x] #2 An audit task can run against it: for each rule, a reviewer can mark a passage pass or fail without judgment calls
+- [x] #3 Two existing passages (one changelog entry, one card final summary) are rewritten to the guide as worked examples, WRONG vs RIGHT side by side
+- [x] #4 The guide states the project's hard content rules: privacy invariants and the no-LLM execution path are described exactly as docs/DESIGN.md words them; no invented features; no version or hardware claims that are not in the tree
 <!-- AC:END -->
 
 ## Definition of Done
@@ -40,3 +40,9 @@ As the owner, I want a writing style guide checked into the repo, so every READM
 <!-- SECTION:PLAN:BEGIN -->
 Write docs/WRITING.md from docs/research/vs89-python-comment-naming-standards-2026-12-15.md. Owner ruling 2026-12-15 on the 26-rule set: code-comment guidance centers on rules 1 and 2 (a comment must add a reason, constraint or outside-world fact - otherwise delete; stale or contradicting comments are defects); the imperative-mood docstring rule is explicitly out of scope (minor grammar, not a focus). The guide also carries the test-function discoverability requirement (test_ prefix) that VS-92 AC7 implements.
 <!-- SECTION:PLAN:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+docs/WRITING.md written (160 lines). Rule ids W1-W8 voice/tone (active voice, <=35-word sentences, <=5-line paragraphs, no jargon/metaphor/aphorism/rule-of-three/em-dash-pivot, no hedges, no 'we'); banned-word list (17 items); C1-C3 concreteness (claims name file/command/number/date; claims match the tree; absolute dates); H1-H2 carry the DESIGN.md safety invariants verbatim ('Transcripts: non-persistent, non-logged, non-networked. Mic muted outside sessions.'; 'No LLM in execution') and H3 bans invented features/hardware; terminology glossary fixes daemon/command map/map row/voice detection vs retired push-to-talk/segment/rescue lane/preroll/tray state/stack/knob/card; K1-K10 code-comment rules per owner rulings (comments on public API only, body comments only when needed to understand; no restatement; stale=defect; no card/history references; PEP 8 format; TODO shape; 72 col; docstring mood churn banned) and N1-N6 naming rules per owner ruling 2026-12-15 (full descriptive words, multi-word expected, one-two-character names fail except math/short loop indices, no type-tag suffixes, PEP 8 shapes, test_ discoverability, renames only in code passes). AC3 examples use two real tree passages (VS-106 final summary, VS-103 changelog entry) rewritten WRONG vs RIGHT. Enforcement split: VS-92 audits prose/comments (wording-only); new VS-107 runs the variable-renaming pass (code change, suite-gated).
+<!-- SECTION:FINAL_SUMMARY:END -->
