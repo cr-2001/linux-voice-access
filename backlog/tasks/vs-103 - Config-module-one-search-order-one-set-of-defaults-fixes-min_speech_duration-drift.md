@@ -3,9 +3,11 @@ id: VS-103
 title: >-
   Config module: one search order, one set of defaults (fixes
   min_speech_duration drift)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@omp'
 created_date: '2026-12-15T04:12:00Z'
+updated_date: '2026-12-15T05:16:00Z'
 labels: []
 milestone: m-10
 dependencies: []
@@ -37,3 +39,9 @@ As the owner, I want the config-file search order and shipped defaults to live i
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+One task agent (no worktree isolation available - fuse blocked, VS-104 tracks the host fix). Steps: new src/voicectl/config.py (search order, load_table, shipped defaults); migrate the five readers (stt/engines.py load_profile, ptt.py _ptt_table, activation.py _ptt_table keeping its pynput-free rule, daemon.py _config_path + the ten same-shape accessors, atspi.py config block); replace daemon's hard-coded min_speech_duration 0.25 fallbacks with the shipped default constant; _REPO_ROOT single home; e2e inject_main resolves defaults through the shared module; new drift-pin test. Parent verifies: full run_tests --bench + ACCEPT, pynput-free import probe, grep sweep for leftover literals, honest AC accounting.
+<!-- SECTION:PLAN:END -->
