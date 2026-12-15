@@ -56,8 +56,8 @@ gate (`backlog/tasks/vs-48*`). The answer a user needs has three parts:
 ### 1.4 Per-stack and platform constraints
 
 - Works on X11 now; must not make the Wayland port worse. Every feature works on both stacks
-  or ships per-stack behind a gate (decision-9; `docs/DESIGN.md` 2026-11-27 changelog,
-  AGENTS.md non-negotiable 7).
+  or ships per-stack behind a gate (backlog decision-9; AGENTS.md
+  non-negotiable 7).
 - The only established on-screen drawing path is the repo-loaded KWin script
   (`src/voicectl/kwinscript.py`, `src/voicectl/kwin_script/main.js`, VS-36). Today main.js only
   *pushes* identity/title over DBus (70 lines, no drawing); an overlay is new code in that
@@ -471,8 +471,8 @@ Phasing (each step independently useful):
 | P5 (park) | Geometry grid fallback for a11y-opaque regions | low | PARKED | VS-8's rejected-grid lane, only if P3 spike disappoints |
 
 VS-8.1 stays parked (unchanged 2026-11-28 reasoning). If the owner approves this path, VS-48
-closes against this document plus a `backlog decision create` record (DOD #3) and the DESIGN.md
-changelog line recording the 2026-11-02 grid-ruling disposition (VS-8 AC #1).
+closes against this document plus a `backlog decision create` record (DOD #3);
+the 2026-11-02 grid-ruling disposition stays as recorded (VS-8 AC #1).
 
 ## 5. Sources
 
