@@ -36,18 +36,12 @@ import numpy as np
 
 from voicectl.denoise import DenoiseStage
 
-FAILS: list[str] = []
+from _support import check, summary  # noqa: E402
 
 SR = 16000
 FRAME = 2560
 SEED = 20261124
 LSB = 1.0 / 32768.0
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
 
 
 # ----------------------------------------------------------- synthetic audio
@@ -281,9 +275,4 @@ for test in (t_frame_shape,
     test()
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for f in FAILS:
-        print(f"  - {f}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

@@ -36,13 +36,7 @@ sys.path.insert(0, str(SRC))
 from voicectl import config, daemon  # noqa: E402
 from voicectl.stt import engines as E  # noqa: E402
 
-FAILS = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 # --- (a) the drift class is dead ---------------------------------------------
@@ -156,12 +150,7 @@ def main() -> int:
         test()
 
     print()
-    if FAILS:
-        print(f"FAILED: {len(FAILS)} check(s):")
-        for f in FAILS:
-            print(f"  {f}")
-        return 1
-    print("ALL CHECKS PASSED")
+    summary()
     return 0
 
 

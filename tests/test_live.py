@@ -74,22 +74,7 @@ from voicectl.ptt import Ptt, ptt_end_silence_s, ptt_live, ptt_vad_threshold
 from voicectl.stt.engines import ENGINES, SAMPLE_RATE, pcm_float, pcm_int16
 from voicectl.vad import PAD_S, WINDOW, StreamVad, Vad
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
-
-
-def wait_until(pred, timeout: float = 5.0) -> bool:
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < timeout:
-        if pred():
-            return True
-        time.sleep(0.005)
-    return False
+from _support import FakeRec, FakeVad, check, summary, wait_until  # noqa: E402
 
 
 # ----------------------------------------------------------- synthetic audio
@@ -110,89 +95,6 @@ def chunked(data: bytes, n: int) -> list[bytes]:
 
 
 # ------------------------------------------------------------------- fakes
-
-def loud(frame: bytes) -> bool:
-    return bool(frame) and max(abs(x) for x in array.array("h", frame)) > 2000
-
-
-class FakeRec:
-    """Stands in for Recorder.stream(): frame() pops queued frames; while the
-    session is open an empty queue yields b"" (what a silent live mic gives),
-    after stop() it yields None (what a closed pipe gives)."""
-
-    def __init__(self, frames=()) -> None:
-        self._q = list(frames)
-        self.stopped = False
-        self.starts = 0
-        self.stops = 0
-
-    def start(self) -> None:
-        self.starts += 1
-
-    def frame(self) -> bytes | None:
-        if self._q:
-            return self._q.pop(0)
-        return None if self.stopped else b""
-
-    def stop(self) -> None:
-        self.stopped = True
-        self.stops += 1
-
-    def idle(self) -> bool:
-        return not self._q
-
-
-class FakeVad:
-    """Stands in for StreamVad: a segment opens on a loud frame and closes
-    once trailing silence reaches end_n samples — sherpa's min_silence rule
-    in five lines. flush() closes an open segment at once."""
-
-    def __init__(self, end_n: int) -> None:
-        self.end_n = end_n
-        self._open = False
-        self._cur = bytearray()
-        self._sil = 0
-        self.resets = 0
-        self.flushes = 0
-        self.closes = 0
-        # every non-empty frame fed, byte-exact (seam check for the
-        # denoise stage: what shape did the reader hand over?)
-        self.frames_in: list[bytes] = []
-
-    def reset(self) -> None:
-        self._open = False
-        self._cur = bytearray()
-        self._sil = 0
-        self.resets += 1
-
-    def feed(self, frame: bytes) -> list[list[float]]:
-        if not frame:
-            return []
-        self.frames_in.append(bytes(frame))
-        if loud(frame):
-            if not self._open:
-                self._open, self._cur = True, bytearray()
-            self._cur.extend(frame)
-            self._sil = 0
-            return []
-        if not self._open:
-            return []
-        self._sil += len(frame) // 2
-        if self._sil >= self.end_n:
-            self._open = False
-            return [pcm_float(bytes(self._cur))]
-        return []
-
-    def flush(self) -> list[float]:
-        self.flushes += 1
-        if self._open:
-            self._open = False
-            return pcm_float(bytes(self._cur))
-        return []
-
-    def close(self) -> None:
-        self.closes += 1
-
 
 class StubEngine:
     """transcribe((sr, samples)) -> the next scripted text; optional gate so
@@ -1175,9 +1077,4 @@ live_threads = [t.name for t in threading.enumerate()
 check("no voicectl-live threads stranded", not live_threads)
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for name in FAILS:
-        print(f"  - {name}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

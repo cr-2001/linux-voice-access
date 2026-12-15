@@ -24,13 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import voicectl.executors as ex
 from voicectl import atspi
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 def raises_msg(exc: type, fn, *a, **kw) -> str | None:
@@ -1302,9 +1296,4 @@ for test in (t_keys, t_launch, t_overrides, t_kde_fallback,
     test()
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for name in FAILS:
-        print(f"  - {name}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

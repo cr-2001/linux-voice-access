@@ -62,13 +62,7 @@ def resolve(cmd, app_class):
 REPO = Path(__file__).resolve().parents[1]
 SHIPPED_MAP = REPO / "grammar" / "commands.toml"
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 def errmsg(fn, *a, **kw) -> str:
@@ -577,9 +571,4 @@ for test in (t_normalize, t_match, t_aliases, t_schema, t_audit, t_absent,
     test()
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for name in FAILS:
-        print(f"  - {name}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

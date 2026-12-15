@@ -38,7 +38,6 @@ import json
 import sys
 import tempfile
 import threading
-import time
 import wave
 from pathlib import Path
 
@@ -57,27 +56,13 @@ from voicectl.rescue import EnergyRescuer, FRAME_SAMPLES
 from voicectl.stt.engines import SAMPLE_RATE, pcm_float
 from voicectl.vad import SegmentBounds
 
-FAILS: list[str] = []
+from _support import FakeRec, check, summary, wait_until  # noqa: E402
+
 SR = SAMPLE_RATE
 FIXDIR = Path(__file__).resolve().parent / "audio" / "short-words"
 NOISY_FIX = Path(__file__).resolve().parent / "audio" \
     / "pagedown-noisy-raw" / "n00.wav"
 REPO = Path(__file__).resolve().parents[1]
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
-
-
-def wait_until(pred, timeout: float = 5.0) -> bool:
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < timeout:
-        if pred():
-            return True
-        time.sleep(0.01)
-    return False
 
 
 # ----------------------------------------------------- synthetic frame audio
@@ -250,29 +235,6 @@ def t_speech_mode_latches_and_unlatches():
 
 PHRASES = ("page down", "page up", "down", "up", "play", "pause",
            "show overview", "open console")
-
-
-class FakeRec:
-    """Recorder.stream() stand-in (tests/test_gate.py shape): pop frames,
-    b"" while open, None after stop()."""
-
-    def __init__(self, frames=()) -> None:
-        self._q = list(frames)
-        self.stopped = False
-
-    def start(self) -> None:
-        pass
-
-    def frame(self) -> bytes | None:
-        if self._q:
-            return self._q.pop(0)
-        return None if self.stopped else b""
-
-    def stop(self) -> None:
-        self.stopped = True
-
-    def idle(self) -> bool:
-        return not self._q
 
 
 class ScriptVad:
@@ -1012,9 +974,4 @@ live_threads = [t.name for t in threading.enumerate()
 check("no voicectl-live threads stranded", not live_threads)
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for name in FAILS:
-        print(f"  - {name}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

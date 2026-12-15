@@ -44,13 +44,7 @@ from voicectl import atspi, confirm, focusgate
 from voicectl.debuglog import DebugLog
 from voicectl.grammar import load_map
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 def raises(exc, call, *args, **kwargs) -> bool:
@@ -1111,9 +1105,4 @@ for case in (t_tiers, t_hub_tier_uses_config,
     case()
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for f in FAILS:
-        print(f"  - {f}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

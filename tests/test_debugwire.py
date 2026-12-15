@@ -36,27 +36,9 @@ from voicectl import daemon
 from voicectl.daemon import DebugLog, LiveSession, debug_config, make_deliver
 from voicectl.missed_speech_audit import analyze
 from voicectl.grammar import load_map
-from voicectl.stt.engines import SAMPLE_RATE, pcm_float, pcm_int16
+from voicectl.stt.engines import SAMPLE_RATE, pcm_int16
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    if not cond:
-        FAILS.append(name)
-        print(f"FAIL: {name}")
-    else:
-        print(f"ok:   {name}")
-
-
-def wait_until(pred, timeout: float = 5.0) -> bool:
-    import time
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < timeout:
-        if pred():
-            return True
-        time.sleep(0.02)
-    return pred()
+from _support import FakeRec, FakeVad, check, summary, wait_until  # noqa: E402
 
 
 # ----------------------------------------------------------- synthetic audio
@@ -71,72 +53,6 @@ def burst(dur_s: float, freq: float = 440.0, level: int = 12000) -> bytes:
 
 def silence(dur_s: float) -> bytes:
     return bytes(int(dur_s * SAMPLE_RATE) * 2)
-
-
-def loud(frame: bytes) -> bool:
-    return bool(frame) and max(abs(x) for x in array.array("h", frame)) > 2000
-
-
-class FakeRec:
-    def __init__(self, frames=()) -> None:
-        self._q = list(frames)
-        self.stopped = False
-        self.starts = 0
-        self.stops = 0
-
-    def start(self) -> None:
-        self.starts += 1
-
-    def frame(self) -> bytes | None:
-        if self._q:
-            return self._q.pop(0)
-        return None if self.stopped else b""
-
-    def stop(self) -> None:
-        self.stopped = True
-        self.stops += 1
-
-
-class FakeVad:
-    """No bounds_out on purpose: debug events must skip cleanly when the
-    VAD is a test double (the tee keeps the audio truth regardless)."""
-
-    def __init__(self, end_n: int) -> None:
-        self.end_n = end_n
-        self._open = False
-        self._cur = bytearray()
-        self._sil = 0
-
-    def reset(self) -> None:
-        self._open = False
-        self._cur = bytearray()
-        self._sil = 0
-
-    def feed(self, frame: bytes) -> list[list[float]]:
-        if not frame:
-            return []
-        if loud(frame):
-            if not self._open:
-                self._open, self._cur = True, bytearray()
-            self._cur.extend(frame)
-            self._sil = 0
-            return []
-        if not self._open:
-            return []
-        self._sil += len(frame) // 2
-        if self._sil >= self.end_n:
-            self._open = False
-            return [pcm_float(bytes(self._cur))]
-        return []
-
-    def flush(self) -> list[float]:
-        if self._open:
-            self._open = False
-            return pcm_float(bytes(self._cur))
-        return []
-
-    def close(self) -> None:
-        pass
 
 
 class StubEngine:
@@ -559,9 +475,4 @@ for fn in [t_off_is_no_change, t_debug_live_flow, t_dead_input_event,
     fn()
 
 print()
-if FAILS:
-    print(f"{len(FAILS)} FAILURES:")
-    for f in FAILS:
-        print(f"  {f}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

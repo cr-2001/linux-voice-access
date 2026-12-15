@@ -43,13 +43,7 @@ sys.path.insert(0, str(ROOT / "tests" / "fakepkg"))
 import pyatspi                                  # tests/fakepkg: the stand-in
 from voicectl import atspi, atspi_host
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 def raises_msg(exc: type, fn, *a, **kw) -> str | None:
@@ -608,9 +602,4 @@ for _test in (t_protocol_round_trip, t_with_rect_over_the_wire,
     print(f"--- {_test.__name__}")
     _test()
 
-if FAILS:
-    print(f"\n{len(FAILS)} CHECK(S) FAILED:")
-    for name in FAILS:
-        print(f"  - {name}")
-    raise SystemExit(1)
-print("\nALL CHECKS PASSED")
+summary()

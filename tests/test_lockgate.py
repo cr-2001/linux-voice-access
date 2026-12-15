@@ -93,27 +93,12 @@ from voicectl.lockgate import (DEFAULT_PROBE_TIMEOUT_S, LOCKER_WM_CLASS,
                                LockGate, delivery_allowed, poll_locked_hint)
 from voicectl.ptt import Ptt
 
-FAILS: list[str] = []
+from _support import FakeRec, check, summary, wait_until  # noqa: E402
 
 # Spellings that are part of the capture contract, spelled out here rather than
 # imported: a rename in the shipped code must fail a check, not the import.
 ORPHAN_EVENTS = "orphan-events.jsonl"  # DebugLog's sessionless event file
 TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
-
-
-def wait_until(pred, timeout: float = 5.0) -> bool:
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < timeout:
-        if pred():
-            return True
-        time.sleep(0.005)
-    return False
 
 
 # ------------------------------------------------------------------- doubles
@@ -153,36 +138,11 @@ class GateSpy:
         return [f for e, f in self.events if e == ev]
 
 
-class FakeRec:
-    """Recorder.stream() stand-in: frame() calls on_frame (the deterministic
-    seam that advances the gate mid-session) and pops a queued frame; after
-    stop() it returns None, which is what a closed pipe gives."""
-
-    def __init__(self, frames=(), on_frame=None) -> None:
-        self._q = list(frames)
-        self.on_frame = on_frame
-        self.stopped = False
-        self.starts = 0
-        self.stops = 0
-
-    def start(self) -> None:
-        self.starts += 1
-
-    def frame(self) -> bytes | None:
-        if self.on_frame is not None:
-            self.on_frame()
-        if self._q:
-            return self._q.pop(0)
-        return None if self.stopped else b""
-
-    def stop(self) -> None:
-        self.stopped = True
-        self.stops += 1
-
-
-class FakeVad:
+class SilentVad:
     """StreamVad stand-in that never emits an utterance: these checks are about
-    what must NOT happen, and silence keeps that unambiguous."""
+    what must NOT happen, and silence keeps that unambiguous. Kept local — the
+    shared FakeVad takes end_n and pops a segment on loud frames, which is the
+    opposite of the silence these checks rely on."""
 
     def __init__(self) -> None:
         self.bounds_out: list = []
@@ -344,7 +304,7 @@ def live_session(lock_gate, *, frames=(), on_frame=None, gate_obj=None,
                                                   else None),
                        lock_gate=lock_gate, ptt_disarm=ptt_disarm,
                        ptt_engage=ptt_engage,
-                       recorder=make_rec, stream_vad=vad_factory or FakeVad,
+                       recorder=make_rec, stream_vad=vad_factory or SilentVad,
                        log=logs.append, dbg=spy)
     return {"sess": sess, "recs": recs, "states": states, "pastes": pastes,
             "emitted": emitted, "logs": logs, "eng": eng, "dbg": spy}
@@ -686,7 +646,7 @@ def t_next_press_after_the_abort_reaches_the_daemon():
             set_probe(g, lambda: True)  # the desktop locks mid-hold
         g.poll_once()                   # the poller's work, timed by the frames
 
-    class EmittingVad(FakeVad):
+    class EmittingVad(SilentVad):
         """StreamVad double that completes one utterance after emit_after
         feeds — the recovery assertions need audio to actually come out."""
 
@@ -1587,9 +1547,4 @@ stranded = [t.name for t in threading.enumerate()
 check("no voicectl-live or voicectl-lockgate threads stranded", not stranded)
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for f in FAILS:
-        print(f"  - {f}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

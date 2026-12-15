@@ -34,13 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import voicectl.tray as tray_mod
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 # --- the injected fake pystray ----------------------------------------------
@@ -248,9 +242,4 @@ for test in (t_menu_items, t_toggle_handler, t_kill_only, t_test_toggle_cli,
     test()
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for f in FAILS:
-        print(f"  {f}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

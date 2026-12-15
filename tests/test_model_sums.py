@@ -52,13 +52,7 @@ STAGED = {  # the download basenames scripts/fetch_models.sh publishes
     "sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming.tar.bz2",
 }
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 def errmsg(fn, *a, **kw) -> str:
@@ -262,9 +256,4 @@ for test in (t_parse, t_verify, t_streaming, t_cli, t_shipped_sums):
     test()
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for name in FAILS:
-        print(f"  - {name}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

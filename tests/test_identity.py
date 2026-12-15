@@ -36,13 +36,7 @@ import voicectl.text as text
 SRC = Path(__file__).resolve().parents[1] / "src"
 ASSETS = SRC / "voicectl" / "kwin_script"
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 # --- 1. cache: process + get, keep-last -------------------------------------
@@ -620,9 +614,4 @@ for test in (t_cache, t_short_name, t_match, t_paste_resolution,
     test()
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for f in FAILS:
-        print(f"  {f}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

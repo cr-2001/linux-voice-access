@@ -39,14 +39,9 @@ from voicectl.missed_speech_audit import LoudBurst, analyze, classify
 from voicectl.missed_speech_audit import _read_wav_samples, audio_candidates
 from voicectl.missed_speech_audit import main, print_report, read_session
 
+from _support import check, summary  # noqa: E402
+
 SR = 16000
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
 
 
 def approx(a, b: float, tol: float = 1e-6) -> bool:
@@ -426,9 +421,4 @@ print("--- t_cli_and_csv")
 t_cli_and_csv(d_a)
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for name in FAILS:
-        print(f"  - {name}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

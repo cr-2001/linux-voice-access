@@ -32,13 +32,7 @@ from voicectl.ptt import ptt_dynamic_config
 from voicectl.stt.engines import SAMPLE_RATE, pcm_float, resolve_offload
 from voicectl.vad import DETECT_LAG, PAD_S, StreamVad
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 SR = SAMPLE_RATE
@@ -700,11 +694,6 @@ if __name__ == "__main__":
         test()
 
     print()
-    if FAILS:
-        print(f"FAILED: {len(FAILS)} check(s):")
-        for name in FAILS:
-            print(f"  - {name}")
-        raise SystemExit(1)
-    print("ALL CHECKS PASSED")
+    summary()
 
 

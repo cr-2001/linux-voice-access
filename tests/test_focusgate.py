@@ -30,13 +30,7 @@ from voicectl import executors
 from voicectl.debuglog import DebugLog
 from voicectl.grammar import Command, CommandMap
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 EDITABLE = 1 << fg.STATE_EDITABLE
@@ -827,9 +821,4 @@ for case in (t_ladder_positive,
     case()
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for name in FAILS:
-        print(f"  - {name}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

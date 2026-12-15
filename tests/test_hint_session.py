@@ -38,13 +38,7 @@ from voicectl import atspi, hints, atspi_host, identity  # noqa: E402
 from voicectl.grammar import load_map  # noqa: E402
 from voicectl.overlay_helper import OverlayHelper  # noqa: E402
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"  {'ok' if cond else 'FAIL'}  {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 def raises_msg(exc: type, fn, *a, **kw) -> str | None:
@@ -1342,9 +1336,4 @@ for _test in (t_show_numbers_tags_the_walk, t_show_names_labels_are_names,
     _test()
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for f in FAILS:
-        print(f"  {f}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

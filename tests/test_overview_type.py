@@ -40,13 +40,7 @@ import voicectl.daemon as daemon
 import voicectl.text as text
 from voicectl.grammar import Command, CommandMap
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 CMD = Command(say="page down", raw="page down", action="keys", target="Next")
@@ -337,5 +331,4 @@ if __name__ == "__main__":
     t_console_overview_inactive()
     t_console_overview_active()
     t_gate_predicate_declines_console()
-    print(f"\n{len(FAILS)} failed" if FAILS else "\nall passed")
-    sys.exit(1 if FAILS else 0)
+    summary()

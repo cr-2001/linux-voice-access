@@ -62,13 +62,7 @@ import voicectl.debuglog as dbg
 from voicectl.debuglog import CHUNK_SAMPLES, DebugLog, EVENTS, resolve_root
 from voicectl.stt.engines import SAMPLE_RATE
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 def raises(fn, *a, **kw) -> bool:
@@ -647,9 +641,4 @@ for t in (t_disabled_noop, t_dir_only_on_open, t_resolve_root, t_rotation,
     t()
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for name in FAILS:
-        print(f"  - {name}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

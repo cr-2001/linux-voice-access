@@ -20,13 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from voicectl import hints  # noqa: E402
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    if not cond:
-        FAILS.append(name)
-    print(f"  {'ok' if cond else 'FAIL'}  {name}")
+from _support import check, summary  # noqa: E402
 
 
 def row(i, rect, role="push button", name=""):
@@ -186,9 +180,4 @@ for _test in (t_number_words_canonical, t_words_inverse_exact,
     print(f"--- {_test.__name__}")
     _test()
 
-if FAILS:
-    print(f"\n{len(FAILS)} CHECK(S) FAILED:")
-    for name in FAILS:
-        print(f"  - {name}")
-    raise SystemExit(1)
-print("\nALL CHECKS PASSED")
+summary()

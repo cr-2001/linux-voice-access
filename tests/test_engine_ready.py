@@ -26,13 +26,7 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 from voicectl.stt import engines as E  # noqa: E402
 
-FAILS = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 def with_fake_cache(tmp: pathlib.Path):
@@ -90,8 +84,8 @@ def main() -> int:
     check("probe did not import faster_whisper into this process",
           "faster_whisper" not in sys.modules)
 
-    print("ALL CHECKS PASSED" if not FAILS else f"{len(FAILS)} CHECK(S) FAILED")
-    return 0 if not FAILS else 1
+    summary()
+    return 0
 
 
 if __name__ == "__main__":

@@ -54,13 +54,7 @@ import voicectl.executors as executors
 from voicectl import atspi, identity
 from voicectl.grammar import Command, CommandMap, load_map
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 def raises_msg(exc: type, fn, *a, **kw) -> str | None:
@@ -3363,9 +3357,4 @@ for test in (t_match_prefixed, t_resolve_ladder, t_ellipsis, t_aliases,
     test()
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for name in FAILS:
-        print(f"  - {name}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()

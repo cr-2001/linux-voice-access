@@ -32,13 +32,7 @@ from voicectl.ptt import (DEFAULT_MIN_SPEECH_DURATION, DEFAULT_PREROLL_S,
 from voicectl.stt.engines import SAMPLE_RATE, pcm_float, resolve_offload
 from voicectl.vad import PAD_S, SegmentBounds, StreamVad
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 SR = SAMPLE_RATE
@@ -519,7 +513,4 @@ if __name__ == "__main__":
     if real_stack():
         for test in (t_real_bare_words_open_at_floor,):
             test()
-    if FAILS:
-        print(f"{len(FAILS)} CHECK(S) FAILED")
-        sys.exit(1)
-    print("ALL CHECKS PASSED")
+    summary()

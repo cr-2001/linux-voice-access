@@ -44,13 +44,7 @@ import voicectl.daemon as daemon
 SRC = Path(__file__).resolve().parents[1] / "src"
 DAEMON_PY = SRC / "voicectl" / "daemon.py"
 
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
+from _support import check, summary  # noqa: E402
 
 
 # --- 1. [ptt].source config reader ------------------------------------------
@@ -524,9 +518,4 @@ for test in (t_config, t_adapter, t_handler_errors, t_synced_toggle,
     test()
 
 print()
-if FAILS:
-    print(f"FAILED: {len(FAILS)} check(s):")
-    for f in FAILS:
-        print(f"  {f}")
-    raise SystemExit(1)
-print("ALL CHECKS PASSED")
+summary()
