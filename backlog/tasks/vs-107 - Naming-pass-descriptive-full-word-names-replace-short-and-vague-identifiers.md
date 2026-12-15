@@ -4,7 +4,9 @@ title: 'Naming pass: descriptive full-word names replace short and vague identif
 status: To Do
 assignee: []
 created_date: '2026-12-15T16:02:00Z'
+updated_date: '2026-12-15T16:33:00Z'
 labels: []
+milestone: m-12
 dependencies: []
 priority: medium
 type: enhancement
