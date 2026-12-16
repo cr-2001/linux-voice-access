@@ -83,7 +83,7 @@ def band_db(x_f: np.ndarray, lo: float, hi: float) -> float:
 
 # ------------------------------------------------------------------- checks
 
-def test_frame_shape():
+def test_every_frame_feed_returns_int16_of_the_input_length_so_the_total_sample_count_is_unchanged():
     """Every feed returns int16 of the input's length, and a 200-frame
     stream returns exactly 200*2560 samples total (recorder/VAD contract)."""
     rng = np.random.default_rng(SEED)
@@ -103,7 +103,7 @@ def test_frame_shape():
           == 200 * FRAME)
 
 
-def test_noise_floor_and_snr():
+def test_noise_floor_drops_by_at_least_2_5_db_without_touching_the_speech_band_snr_by_more_than_0_5_db():
     """In speechless noise the floor drops >= 2.5 dB, and over speech +
     noise the SNR (550 Hz-partial band vs 3-7 kHz noise band) worsens by
     at most 0.5 dB: suppression must be ratio-preserving."""
@@ -131,7 +131,7 @@ def test_noise_floor_and_snr():
           snr_cln >= snr_raw - 0.5)
 
 
-def test_agc_quiet_speech():
+def test_agc_raises_quiet_speech_by_5_to_15_db_with_settled_gain_between_6_and_14_db():
     """-35 dBFS speech over a -42 dBFS floor: the AGC ramps toward the
     -14 dBFS target; settled gain lands in +6..+14 dB (Gmax clamps at
     +12) and the output rise over the raw signal is +5..+15 dB."""
@@ -148,7 +148,7 @@ def test_agc_quiet_speech():
           5.0 <= rise <= 15.0)
 
 
-def test_agc_loud_no_duck():
+def test_agc_leaves_loud_speech_above_the_target_unattenuated_with_gain_at_most_2_db():
     """-8 dBFS speech is already above the -14 target, so the AGC clamps
     at 0 dB: settled gain <= +2 dB, output RMS within 2.5 dB of input.
     Continuous speech (p_gap=0) is required: the gate crushes silent
@@ -167,7 +167,7 @@ def test_agc_loud_no_duck():
     check(f"loud speech not ducked (delta {rise:+.1f} dB)", rise >= -2.5)
 
 
-def test_limiter_ceiling():
+def test_limiter_keeps_a_full_scale_burst_below_minus_1_dbfs_even_with_pumped_up_gain():
     """With the gain pumped up on quiet speech, a 0.95-amplitude burst
     must stay below -1 dBFS (0.891 linear) in every output frame, even
     mid-limiter-attack."""
@@ -185,7 +185,7 @@ def test_limiter_ceiling():
           peak < 0.891)
 
 
-def test_streaming_equals_whole_file():
+def test_frame_by_frame_streaming_equals_a_single_whole_feed_within_2_lsb_after_warmup():
     """Feeding the stream frame by frame equals one feed() of the whole
     array to within 2 LSB after warmup."""
     rng = np.random.default_rng(SEED + 5)
@@ -201,7 +201,7 @@ def test_streaming_equals_whole_file():
           len(whole) == len(streamed) and diff <= 2)
 
 
-def test_reset_clears_floor():
+def test_reset_erases_the_noise_floor_memory_so_replay_is_bit_identical_to_a_fresh_stage():
     """reset() must erase the floor memory: after a warm 40-frame session,
     resetting and replaying gives output bit-identical to a fresh stage."""
     rng = np.random.default_rng(SEED + 6)
@@ -216,7 +216,7 @@ def test_reset_clears_floor():
           np.array_equal(after_reset, fresh))
 
 
-def test_speed():
+def test_p95_per_frame_cost_stays_below_25_ms_over_2000_frames():
     """p95 per-frame cost over 2000 frames < 25 ms; host measures run
     4-6 ms/frame, so the bound is CI slack."""
     rng = np.random.default_rng(SEED + 7)
@@ -237,14 +237,14 @@ def test_speed():
 
 # -------------------------------------------------------------------- runner
 
-for test in (test_frame_shape,
-             test_noise_floor_and_snr,
-             test_agc_quiet_speech,
-             test_agc_loud_no_duck,
-             test_limiter_ceiling,
-             test_streaming_equals_whole_file,
-             test_reset_clears_floor,
-             test_speed):
+for test in (test_every_frame_feed_returns_int16_of_the_input_length_so_the_total_sample_count_is_unchanged,
+             test_noise_floor_drops_by_at_least_2_5_db_without_touching_the_speech_band_snr_by_more_than_0_5_db,
+             test_agc_raises_quiet_speech_by_5_to_15_db_with_settled_gain_between_6_and_14_db,
+             test_agc_leaves_loud_speech_above_the_target_unattenuated_with_gain_at_most_2_db,
+             test_limiter_keeps_a_full_scale_burst_below_minus_1_dbfs_even_with_pumped_up_gain,
+             test_frame_by_frame_streaming_equals_a_single_whole_feed_within_2_lsb_after_warmup,
+             test_reset_erases_the_noise_floor_memory_so_replay_is_bit_identical_to_a_fresh_stage,
+             test_p95_per_frame_cost_stays_below_25_ms_over_2000_frames):
     print(f"--- {test.__name__}")
     test()
 

@@ -52,7 +52,7 @@ def raises(fn, *a, **kw) -> bool:
 
 # --- 1. parse_chord ---------------------------------------------------------
 
-def test_parse_chord():
+def test_parse_chord_folds_modifiers_to_canonical_form_and_raises_on_malformed_chords():
     check("ctrl+v canonical", text.parse_chord("ctrl+v") == (("ctrl",), "v"))
     check("case/whitespace tolerated",
           text.parse_chord(" Ctrl + Shift + V ") == (("ctrl", "shift"), "v"))
@@ -74,7 +74,7 @@ def test_parse_chord():
 
 # --- 2. chord_for_app -------------------------------------------------------
 
-def test_chord_for_app():
+def test_chord_for_app_returns_the_per_class_override_and_keeps_the_global_default_for_unknown_classes():
     check("built-in konsole override",
           text.chord_for_app("konsole") == "ctrl+shift+v")
     check("class matched case-insensitively",
@@ -91,7 +91,7 @@ def test_chord_for_app():
 
 # --- 3. _send_chord sequence ------------------------------------------------
 
-def test_send_chord():
+def test_send_chord_presses_modifiers_taps_the_key_and_releases_modifiers_even_when_the_tap_fails():
     f = FakeController()
     text._send_chord(*text.parse_chord("ctrl+shift+v"), controller=f)
     check("full sequence", f.events == ["press ctrl", "press shift",
@@ -117,7 +117,7 @@ def test_send_chord():
 
 # --- 4. focused_window_class honesty without X -------------------------------
 
-def test_focused_headless():
+def test_focused_window_query_without_an_x_server_returns_none_and_notes_the_default_chord_once():
     saved = os.environ.pop("DISPLAY", None)
     text._focused_warned = False
     err = io.StringIO()
@@ -137,7 +137,7 @@ def test_focused_headless():
 
 # --- 5. paste_text wiring ----------------------------------------------------
 
-def test_paste_text_wiring():
+def test_paste_text_sends_the_per_app_chord_and_restores_the_saved_clipboard_and_primary_selection():
     sent: list[tuple] = []
     writes: list[tuple[str, bytes]] = []
     saved = {}
@@ -178,7 +178,7 @@ def test_paste_text_wiring():
 
 # --- 6. [exec] config loader --------------------------------------------------
 
-def test_exec_paste_keys():
+def test_exec_paste_keys_merges_user_overrides_into_the_built_in_table_and_raises_on_invalid_chords():
     d = Path(tempfile.mkdtemp())
     empty = d / "empty.toml"
     empty.write_text("", encoding="utf-8")
@@ -257,7 +257,7 @@ def install_popen(fake) -> None:
 
 # --- 7. clipboard_tool decision table ---------------------------------
 
-def test_clipboard_tool():
+def test_clipboard_tool_selects_wl_copy_only_for_wl_clipboard_2_2_0_or_later_and_xclip_for_x11_sessions():
     check("x11 -> xclip, clean note",
           text.clipboard_tool("x11", None) == ("xclip", ""))
     check("wayland + 2.3.0 -> wl-copy",
@@ -305,7 +305,7 @@ def test_clipboard_tool():
 
 # --- 8. available() per backend -------------------------------------------------
 
-def test_clipboard_backend_availability():
+def test_clipboard_backend_availability_requires_only_the_wl_copy_binary_but_still_needs_a_display_for_xclip():
     saved = {"shutil": text.shutil}
     saved_display = os.environ.pop("DISPLAY", None)
     try:
@@ -338,7 +338,7 @@ def test_clipboard_backend_availability():
 
 # --- 9. wl backend argv + exit codes (fake Popen) --------------------------------
 
-def test_wl_clipboard():
+def test_wl_clipboard_reads_and_writes_selections_with_exact_argv_and_raises_on_a_failing_write():
     saved = {name: getattr(text, name) for name in ("subprocess", "shutil")}
     try:
         text.shutil = types.SimpleNamespace(which=lambda n: n)
@@ -391,7 +391,7 @@ def test_wl_clipboard():
 
 # --- 10. paste_text dispatch: xclip argv unchanged, wl argv, gate, keyboard -----
 
-def test_backends_via_paste_text():
+def test_paste_text_drives_each_backend_with_exact_argv_and_raises_before_touching_a_disabled_backend():
     saved = {name: getattr(text, name) for name in
              ("subprocess", "shutil", "clipboard_backend_available", "focused_window_class",
               "_send_chord", "time")}
@@ -455,7 +455,7 @@ def test_backends_via_paste_text():
 
 # --- 11. type_text keyboard path: honest skip summary, no xdotool ---------------
 
-def test_type_text_keyboard():
+def test_type_text_on_the_keyboard_logs_one_skip_summary_and_never_probes_xdotool():
     kb = types.SimpleNamespace(type_text=lambda t: (3, 2))
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
@@ -477,10 +477,18 @@ def test_type_text_keyboard():
     check("keyboard path never probes or needs xdotool", not raised)
 
 
-for test in (test_parse_chord, test_chord_for_app, test_send_chord,
-             test_focused_headless, test_paste_text_wiring, test_exec_paste_keys,
-             test_clipboard_tool, test_clipboard_backend_availability, test_wl_clipboard,
-             test_backends_via_paste_text, test_type_text_keyboard):
+for test in (
+        test_parse_chord_folds_modifiers_to_canonical_form_and_raises_on_malformed_chords,
+        test_chord_for_app_returns_the_per_class_override_and_keeps_the_global_default_for_unknown_classes,
+        test_send_chord_presses_modifiers_taps_the_key_and_releases_modifiers_even_when_the_tap_fails,
+        test_focused_window_query_without_an_x_server_returns_none_and_notes_the_default_chord_once,
+        test_paste_text_sends_the_per_app_chord_and_restores_the_saved_clipboard_and_primary_selection,
+        test_exec_paste_keys_merges_user_overrides_into_the_built_in_table_and_raises_on_invalid_chords,
+        test_clipboard_tool_selects_wl_copy_only_for_wl_clipboard_2_2_0_or_later_and_xclip_for_x11_sessions,
+        test_clipboard_backend_availability_requires_only_the_wl_copy_binary_but_still_needs_a_display_for_xclip,
+        test_wl_clipboard_reads_and_writes_selections_with_exact_argv_and_raises_on_a_failing_write,
+        test_paste_text_drives_each_backend_with_exact_argv_and_raises_before_touching_a_disabled_backend,
+        test_type_text_on_the_keyboard_logs_one_skip_summary_and_never_probes_xdotool):
     print(f"--- {test.__name__}")
     test()
 

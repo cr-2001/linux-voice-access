@@ -151,7 +151,7 @@ def named(nodes, name):
 
 # --- 1. the protocol ----------------------------------------------------------
 
-def test_protocol_round_trip():
+def test_a_walk_over_the_pipe_returns_the_same_nodes_and_trace_and_activation_fires_by_node_id():
     """A walk over the pipe returns the same elements, the same trace, and node
     ids the activation can point at."""
     hub, factory, keep = hub_with()
@@ -199,7 +199,7 @@ def test_protocol_round_trip():
     pyatspi.DO_ACTION_LOG.clear()
 
 
-def test_with_rect_over_the_wire():
+def test_the_with_rect_flag_adds_a_rect_key_to_every_wire_row_and_none_when_the_toolkit_cannot_answer():
     """`with_rect` adds `rect` to every row for the hint overlay to place
     its numbered tags; without the flag rows stay exactly as they were."""
     _hub, _factory, keep = hub_with()
@@ -216,7 +216,7 @@ def test_with_rect_over_the_wire():
           all(row["rect"] is None for row in tagged["nodes"]))
 
 
-def test_destructive_refusal_over_the_wire():
+def test_a_blocklisted_activation_crosses_the_wire_as_destructive_action_error_naming_the_element():
     """The blocklist refuses in the helper, and the client still raises the
     exception executors catch — with the element's name in it."""
     hub, factory, keep = hub_with()
@@ -233,7 +233,7 @@ def test_destructive_refusal_over_the_wire():
           and "blocklist" in answer["detail"])
 
 
-def test_selection_over_the_wire():
+def test_an_actionless_file_row_fires_through_its_lists_selection_interface_and_the_selection_count_reads_over_the_pipe():
     """A named file row with no Action interface is activated inside the
     helper through its list's own Selection interface, and the wire answer
     carries the pseudo-action name and the selected index. The
@@ -287,7 +287,7 @@ def test_selection_over_the_wire():
         pyatspi.FILE_VIEW.selected.clear()
 
 
-def test_unknown_node_id():
+def test_a_node_id_from_a_restarted_helper_is_refused_with_a_named_reason():
     """A node id from a helper that has since been restarted or re-walked is
     refused, not guessed at."""
     hub, factory, keep = hub_with()
@@ -302,7 +302,7 @@ def test_unknown_node_id():
           == "unknown node id")
 
 
-def test_enable_enabled_over_the_wire():
+def test_the_isenabled_write_runs_inside_the_child_and_disabled_in_config_starts_no_child_at_all():
     """Startup hands the IsEnabled write to the child, because the child owns
     the bus connection."""
     hub, factory, keep = hub_with()
@@ -327,7 +327,7 @@ def test_enable_enabled_over_the_wire():
 
 # --- 2. crash handling --------------------------------------------------------
 
-def test_helper_dies_mid_request():
+def test_a_helper_that_dies_mid_request_is_restarted_once_and_the_utterance_still_gets_its_tree():
     """The crash case: the child aborts while answering. The hub notices,
     restarts once, and the utterance still gets its tree."""
     hub, factory, keep = hub_with(("die_on_walk", "ok"))
@@ -351,7 +351,7 @@ def test_helper_dies_mid_request():
     pyatspi.DO_ACTION_LOG.clear()
 
 
-def test_helper_hangs_is_killed_and_reported():
+def test_a_hung_helper_is_killed_after_the_timeout_and_the_failure_is_reported_honestly():
     """A helper stuck in native code is not waited on forever: the request
     times out, the child is killed, and the failure is reported honestly."""
     hub, factory, keep = hub_with(("hang", "hang"), helper_timeout_s=0.2)
@@ -376,7 +376,7 @@ def test_helper_hangs_is_killed_and_reported():
           "helper" in hub.reason)
 
 
-def test_helper_restart_gate_uses_wall_clock():
+def test_the_restart_message_goes_quiet_inside_the_report_window_and_names_the_restart_again_after_it():
     """The 30 s gate is a rate, not a one-shot: after the window the restart is
     named again."""
     hub, factory, keep = hub_with(("hang", "hang"), helper_timeout_s=0.1)
@@ -392,7 +392,7 @@ def test_helper_restart_gate_uses_wall_clock():
           == atspi.HELPER_RESTARTED)
 
 
-def test_helper_without_a_client_is_not_respawned():
+def test_a_machine_without_an_atspi_library_asks_the_reason_once_and_stops_spawning_the_child():
     """A box with no AT-SPI library: the child answers once, and the hub stops
     spawning it instead of failing per utterance."""
     real = atspi_host.make_backend
@@ -413,7 +413,7 @@ def test_helper_without_a_client_is_not_respawned():
         d.cleanup()
 
 
-def test_argv_names_the_helper_and_the_config():
+def test_the_spawned_child_is_this_interpreter_running_voicectl_atspi_host_with_the_same_config():
     """The spawn line is what makes the child inherit this interpreter."""
     hub, factory, keep = hub_with()
     check("readiness is what spawns it", hub.reason == "")
@@ -426,7 +426,7 @@ def test_argv_names_the_helper_and_the_config():
 
 # --- 3. the real child process ------------------------------------------------
 
-def test_real_subprocess_smoke():
+def test_a_real_helper_process_walks_activates_and_survives_being_killed():
     """End-to-end with a real process: spawn, ping, walk, activate, then kill
     it and ask again — the crash case, with no fake in sight."""
     if not Path(sys.executable).exists():
@@ -472,7 +472,7 @@ def test_real_subprocess_smoke():
         d.cleanup()
 
 
-def test_active_title_over_the_wire():
+def test_a_caption_that_names_no_window_is_re_read_once_and_the_retry_walks_only_the_named_window():
     """The caption the daemon holds travels down; the window rows the helper
     decided travel back. A caption that names nothing is re-read once and
     the walk asked for again, with the child holding the tree."""
@@ -529,7 +529,7 @@ def test_active_title_over_the_wire():
         pyatspi.Registry = real_registry
 
 
-def test_docs_over_the_wire():
+def test_the_document_rows_the_child_reads_arrive_in_the_client_trace_with_their_uri():
     """The page identity the child reads ships inside the trace the client
     captures, and a mapping-shaped GetAttributes (a dict-handed pyatspi
     build) keeps its values on the way."""
@@ -564,16 +564,16 @@ def test_docs_over_the_wire():
 
 # --- runner ------------------------------------------------------------------
 
-for _test in (test_protocol_round_trip, test_with_rect_over_the_wire,
-              test_destructive_refusal_over_the_wire,
-              test_selection_over_the_wire,
-              test_unknown_node_id, test_enable_enabled_over_the_wire,
-              test_active_title_over_the_wire, test_docs_over_the_wire,
-              test_helper_dies_mid_request, test_helper_hangs_is_killed_and_reported,
-              test_helper_restart_gate_uses_wall_clock,
-              test_helper_without_a_client_is_not_respawned,
-              test_argv_names_the_helper_and_the_config,
-              test_real_subprocess_smoke):
+for _test in (test_a_walk_over_the_pipe_returns_the_same_nodes_and_trace_and_activation_fires_by_node_id, test_the_with_rect_flag_adds_a_rect_key_to_every_wire_row_and_none_when_the_toolkit_cannot_answer,
+              test_a_blocklisted_activation_crosses_the_wire_as_destructive_action_error_naming_the_element,
+              test_an_actionless_file_row_fires_through_its_lists_selection_interface_and_the_selection_count_reads_over_the_pipe,
+              test_a_node_id_from_a_restarted_helper_is_refused_with_a_named_reason, test_the_isenabled_write_runs_inside_the_child_and_disabled_in_config_starts_no_child_at_all,
+              test_a_caption_that_names_no_window_is_re_read_once_and_the_retry_walks_only_the_named_window, test_the_document_rows_the_child_reads_arrive_in_the_client_trace_with_their_uri,
+              test_a_helper_that_dies_mid_request_is_restarted_once_and_the_utterance_still_gets_its_tree, test_a_hung_helper_is_killed_after_the_timeout_and_the_failure_is_reported_honestly,
+              test_the_restart_message_goes_quiet_inside_the_report_window_and_names_the_restart_again_after_it,
+              test_a_machine_without_an_atspi_library_asks_the_reason_once_and_stops_spawning_the_child,
+              test_the_spawned_child_is_this_interpreter_running_voicectl_atspi_host_with_the_same_config,
+              test_a_real_helper_process_walks_activates_and_survives_being_killed):
     print(f"--- {_test.__name__}")
     _test()
 

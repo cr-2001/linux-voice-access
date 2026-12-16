@@ -21,7 +21,7 @@ from voicectl.stt import engines as E  # noqa: E402
 from _support import check, summary  # noqa: E402
 
 
-def test_no_drift():
+def test_live_session_parameter_defaults_equal_the_config_shipped_defaults():
     params = inspect.signature(daemon.LiveSession.__init__).parameters
     check("LiveSession min_speech_duration default == config's shipped 0.10",
           params["min_speech_duration"].default
@@ -51,7 +51,7 @@ def test_no_drift():
         print(f"  {off}")
 
 
-def test_search_order():
+def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_files_and_falls_back_for_the_repo_default():
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="vs103-"))
     old_env = os.environ.pop("VOICECTL_CONFIG", None)
     old_root = config.REPO_ROOT
@@ -102,7 +102,7 @@ def test_search_order():
             os.environ["VOICECTL_CONFIG"] = old_env
 
 
-def test_activation_import_pure():
+def test_importing_voicectl_activation_in_a_fresh_interpreter_keeps_pynput_out_of_sys_modules():
     code = ("import sys; import voicectl.activation; "
             "print(sorted(m for m in sys.modules "
             "if m == 'pynput' or m.startswith('pynput.')))")
@@ -121,7 +121,9 @@ def test_activation_import_pure():
 
 
 def main() -> int:
-    for test in (test_no_drift, test_search_order, test_activation_import_pure):
+    for test in (test_live_session_parameter_defaults_equal_the_config_shipped_defaults,
+                 test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_files_and_falls_back_for_the_repo_default,
+                 test_importing_voicectl_activation_in_a_fresh_interpreter_keeps_pynput_out_of_sys_modules):
         print(f"--- {test.__name__}")
         test()
 

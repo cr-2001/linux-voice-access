@@ -259,7 +259,7 @@ def tagged_env():
 
 # --- 1. show_numbers draws chips for the walk ---------------------------------
 
-def test_show_numbers_tags_the_walk():
+def test_show_numbers_draws_one_chip_per_taggable_element_in_walk_order():
     reset()
     hub, be, popener, _ = tagged_env()
     tr: dict = {}
@@ -280,7 +280,7 @@ def test_show_numbers_tags_the_walk():
           tr["verdict"] == "ONE" and tr["detail"] == "tagged 3 of 4")
 
 
-def test_show_names_labels_are_names():
+def test_show_names_labels_each_chip_with_the_element_name_and_one_hide_phrase_dismisses_it():
     reset()
     hub, be, popener, _ = tagged_env()
     run("show_names", hub)
@@ -294,7 +294,7 @@ def test_show_names_labels_are_names():
           and ex.hint_session() is None)
 
 
-def test_with_rect_in_process():
+def test_the_in_process_walk_fills_rects_only_when_with_rect_is_asked():
     """Step 1 (in-process leg): the walk fills rects through the backend's
     rect() accessor exactly when asked, never otherwise."""
     hub, _ = hub_for(app(Node("W", "frame", states=("active",),
@@ -310,7 +310,7 @@ def test_with_rect_in_process():
           noref[0].interactive("konsole", with_rect=True)[0].rect is None)
 
 
-def test_rect_translation_gecko_origin():
+def test_show_shifts_walked_rects_by_the_client_area_origin_minus_the_frame_box_origin():
     """Wayland Gecko reports element rects against a STALE constant window
     origin (owner run-log + probe capture 2026-12-09: chips stacked in the
     screen's top-left). show_* translate the walked rects by the KWin
@@ -419,7 +419,7 @@ def test_rect_translation_gecko_origin():
     identity.clear()
 
 
-def test_visible_box_culls_foreign_windows():
+def test_rows_outside_the_picked_frames_visible_box_are_never_tagged_and_an_unknown_box_culls_nothing():
     """: elements of another window of the same app must not steal the
     tag numbers from the window the walk picked. The picked frame is the one
     the walk will really walk (states, then the KWin caption); its box
@@ -546,7 +546,7 @@ HOST_POPEN = None  # bound by the wire check below
 
 # --- 2. click <number> fires the tagged node, not the name --------------------
 
-def test_click_number_fires_the_tag():
+def test_clicking_a_number_fires_the_tagged_node_not_the_element_named_by_that_word():
     reset()
     hub, be, popener, nodes = tagged_env()
     run("show_numbers", hub)
@@ -567,7 +567,7 @@ def test_click_number_fires_the_tag():
 
 # --- 3./4. everything else keeps today's name path ----------------------------
 
-def test_click_number_without_session():
+def test_without_a_hint_session_a_number_resolves_as_an_element_name():
     reset()
     hub, be, popener, nodes = tagged_env()
     err = io.StringIO()
@@ -584,7 +584,7 @@ def test_click_number_without_session():
           msg is not None and "matches that name" in msg and be2.fired == [])
 
 
-def test_click_garbage_takes_the_name_path():
+def test_an_unreadable_click_argument_falls_through_to_the_name_path_and_takes_the_tags_down():
     reset()
     hub, be, _, nodes = tagged_env()
     run("show_numbers", hub)
@@ -602,7 +602,7 @@ def test_click_garbage_takes_the_name_path():
 
 # --- 5. focus change dismisses -----------------------------------------------
 
-def test_focus_change_dismisses():
+def test_a_focus_change_hides_the_chips_and_stale_numbers_then_refuse_via_the_name_path():
     reset()
     hub, be, popener, _ = tagged_env()
     run("show_numbers", hub)
@@ -622,7 +622,7 @@ def test_focus_change_dismisses():
 
 # --- 5b. any other walk invalidates the live tags ------------------------------
 
-def test_new_walk_invalidates_tags():
+def test_a_new_walk_takes_the_live_tags_down_so_the_next_click_never_uses_a_stale_handle():
     reset()
     hub, be, popener, nodes = tagged_env()
     run("show_numbers", hub)
@@ -639,7 +639,7 @@ def test_new_walk_invalidates_tags():
 
 # --- 6. the X11 stack gate -----------------------------------------------------
 
-def test_x11_gate():
+def test_the_hint_phrases_refuse_on_x11_while_hide_stays_a_no_op_and_click_behaves_normally():
     reset()
     ex.set_overlay_allowed(False)
     try:
@@ -664,7 +664,7 @@ def test_x11_gate():
 
 # --- 7. a failing overlay is loud and leaves no session ------------------------
 
-def test_show_failure_is_loud():
+def test_an_overlay_that_refuses_or_cannot_start_raises_loudly_and_leaves_no_session():
     reset()
     hub, be, _, _ = tagged_env()
     helper, popener = make_overlay(
@@ -691,7 +691,7 @@ def _boom(argv, **kwargs):
     raise OSError("no python for the overlay")
 
 
-def test_dead_helper_restarts_on_next_show():
+def test_the_next_show_replaces_a_dead_overlay_helper_with_a_fresh_spawn():
     reset()
     hub, be, popener, _ = tagged_env()
     run("show_numbers", hub)
@@ -776,7 +776,7 @@ def expect_verdict(tag, hub, be, exc, tr, name, tier, word):
               and not be.fired and not be.selected)
 
 
-def test_numbered_clicks_share_the_tier_decision():
+def test_a_numbered_click_makes_the_same_tier_decision_as_the_named_click_for_every_role():
     """AC#2/#3/#4: role x click path x tier. Every path that
     resolves to a dangerous-NAMED element arms the lane with the
     real element and word; the never-permit catalog stays refused with no
@@ -837,7 +837,7 @@ def test_numbered_clicks_share_the_tier_decision():
         ex.set_confirm_enabled(True)
 
 
-def test_show_numbers_trace_names_the_tags():
+def test_the_show_numbers_trace_names_the_role_and_element_behind_every_chip():
     """: the capture names what each chip numbers (role + name — the
     app's words, the policy the node dump already follows), so a VM
     scenario resolves 'which number is my tab' from events.jsonl."""
@@ -857,7 +857,7 @@ def test_show_numbers_trace_names_the_tags():
 
 # --- the with_rect wire flag (separate popener bookkeeping) --------------------
 
-def test_wire_flag():
+def test_the_with_rect_flag_crosses_the_wire_and_the_frame_rows_cross_back_into_the_callers_list():
     global HOST_POPEN
     sys.path.insert(0, str(ROOT / "tests" / "fakepkg"))
     import pyatspi  # noqa: F401 — fakepy stands in for the client library
@@ -931,7 +931,7 @@ class RewalkHub:
         return self.hub.interactive(app_name, **kw)
 
 
-def test_ambiguous_click_numbers_the_candidates():
+def test_an_ambiguous_click_chips_only_the_candidates_and_asks_for_a_number():
     """AC#1: 2..10 candidates get chips on THE CANDIDATES ONLY and a
     prompt for a number; nothing fires and the dialogue is a pick session."""
     reset()
@@ -972,7 +972,7 @@ def test_ambiguous_click_numbers_the_candidates():
           in err.getvalue())
 
 
-def test_ambiguous_click_refuses_past_the_cap():
+def test_an_ambiguity_past_the_readability_cap_keeps_the_plain_refusal_and_spends_no_second_walk():
     """More candidates than a speaker can read (ten)
     keeps today's refusal: no chips, no session, no second walk."""
     reset()
@@ -993,7 +993,7 @@ def test_ambiguous_click_refuses_past_the_cap():
           tr["verdict"] == "AMBIG" and tr["detail"] == "11 candidates")
 
 
-def test_fresh_walk_settling_to_one_fires_normally():
+def test_a_rewalk_that_settles_to_one_match_fires_the_fresh_handle_instead_of_numbering():
     """The two walks can disagree (the tree changed under the first one).
     A fresh walk answering ONE element is fired by the ordinary single-match
     path — the fresh handle is the only one the child can still activate —
@@ -1018,7 +1018,7 @@ def test_fresh_walk_settling_to_one_fires_normally():
           tr["verdict"] == "FIRED" and tr["action"] == "Press")
 
 
-def test_x11_ambiguous_click_keeps_the_refusal():
+def test_an_ambiguous_click_on_x11_keeps_the_pre_dialogue_refusal_without_chips_or_a_second_walk():
     """The stack gate (AGENTS.md #7) is a per-stack implementation, not a
     degradation: on X11 an ambiguous name behaves EXACTLY as it did before
     — the same sentence, no chips, no dialogue to be stuck in."""
@@ -1045,7 +1045,7 @@ def test_x11_ambiguous_click_keeps_the_refusal():
         ex.set_overlay_allowed(True)
 
 
-def test_dialogue_refusal_keeps_the_chips_up():
+def test_a_refused_dialogue_candidate_keeps_the_chips_up_so_a_safer_number_can_follow():
     """The safety ladder is the named click's, on the number path too: a
     never-permit candidate answered by number stays REFUSED with the session
     up, so the safer number can still be said afterwards."""
@@ -1074,7 +1074,7 @@ def test_dialogue_refusal_keeps_the_chips_up():
           and popener.procs[0].requests[-1] == {"op": "hide"})
 
 
-def test_dialogue_without_chips_falls_back_to_the_refusal():
+def test_a_dialogue_the_overlay_refuses_to_draw_falls_back_to_the_ambiguity_sentence():
     """A chip-less dialogue is worse than the refusal: when the overlay
     refuses to draw, the speaker hears today's ambiguity sentence, the
     session stays down, and the trace says both what was counted and why
@@ -1097,7 +1097,7 @@ def test_dialogue_without_chips_falls_back_to_the_refusal():
           and "overlay" in tr.get("chips_error", ""))
 
 
-def test_dialogue_blocklist_candidate_arms():
+def test_a_blocklisted_dialogue_candidate_answered_by_number_arms_the_panel_and_takes_the_chips_down():
     """A blocklist-tier candidate answered by number raises ConfirmRequired
     with THAT element and takes the chips down first ("armed") — the
     panel replaces them and fires the stored handle exactly once."""
@@ -1221,7 +1221,7 @@ def dialogue_env(*specs: tuple[str, str], confirm_gate=None):
     return deliver, popener, be, nodes, say, log, pasted, gate
 
 
-def test_spoken_number_answers_the_dialogue():
+def test_a_bare_number_word_fires_the_dialogue_candidate_under_that_chip_once():
     """AC#2 through the router: the utterance is exactly the word "two", the
     candidate under that chip fires once, the chips come down, and the route
     is the map's own `click` row (so the tier ladder and the reporting are
@@ -1246,7 +1246,7 @@ def test_spoken_number_answers_the_dialogue():
           "clicked 2 'OK' (toggle button)" in log[-1])
 
 
-def test_dialogue_arm_reaches_the_confirm_panel():
+def test_a_dialogue_number_arms_the_confirm_panel_with_the_stored_element():
     """The dialogue hands a blocklist candidate to the lane through the
     router, not just the executor: the number arms the panel with THAT
     element, and the stored handle is what the confirmation fires."""
@@ -1270,7 +1270,7 @@ def test_dialogue_arm_reaches_the_confirm_panel():
           and be.fired == [("close account", 0)])
 
 
-def test_other_utterance_dismisses_the_dialogue():
+def test_any_other_utterance_dismisses_the_dialogue_before_it_takes_its_ordinary_route():
     """AC#3: anything that is not a number ends the dialogue — the chips come
     down with the reason, and the utterance then takes its ordinary route.
     The line never carries what was said (AGENTS.md #3)."""
@@ -1289,7 +1289,7 @@ def test_other_utterance_dismisses_the_dialogue():
           "pod bay" not in log[-1].split("dismissed")[0])
 
 
-def test_show_numbers_session_never_takes_a_bare_number():
+def test_a_show_numbers_session_treats_a_bare_number_as_prose_and_only_click_addresses_it():
     """Only the dialogue accepts a bare number. A `show numbers` session
     keeps 's rule: the number is prose, the session stays up, and
     `click <number>` remains the only numbered address there."""
@@ -1308,29 +1308,29 @@ def test_show_numbers_session_never_takes_a_bare_number():
           be.fired == [("OK", 0)] and ex.hint_session() is None)
 
 
-for _test in (test_show_numbers_tags_the_walk, test_show_names_labels_are_names,
-              test_with_rect_in_process, test_rect_translation_gecko_origin,
-              test_visible_box_culls_foreign_windows,
-              test_click_number_fires_the_tag,
-              test_click_number_without_session,
-              test_click_garbage_takes_the_name_path,
-              test_focus_change_dismisses, test_new_walk_invalidates_tags,
-              test_x11_gate, test_show_failure_is_loud,
-              test_dead_helper_restarts_on_next_show,
-              test_numbered_clicks_share_the_tier_decision,
-              test_show_numbers_trace_names_the_tags,
-              test_wire_flag,
-              test_ambiguous_click_numbers_the_candidates,
-              test_ambiguous_click_refuses_past_the_cap,
-              test_fresh_walk_settling_to_one_fires_normally,
-              test_x11_ambiguous_click_keeps_the_refusal,
-              test_dialogue_refusal_keeps_the_chips_up,
-              test_dialogue_without_chips_falls_back_to_the_refusal,
-              test_dialogue_blocklist_candidate_arms,
-              test_spoken_number_answers_the_dialogue,
-              test_dialogue_arm_reaches_the_confirm_panel,
-              test_other_utterance_dismisses_the_dialogue,
-              test_show_numbers_session_never_takes_a_bare_number):
+for _test in (test_show_numbers_draws_one_chip_per_taggable_element_in_walk_order, test_show_names_labels_each_chip_with_the_element_name_and_one_hide_phrase_dismisses_it,
+              test_the_in_process_walk_fills_rects_only_when_with_rect_is_asked, test_show_shifts_walked_rects_by_the_client_area_origin_minus_the_frame_box_origin,
+              test_rows_outside_the_picked_frames_visible_box_are_never_tagged_and_an_unknown_box_culls_nothing,
+              test_clicking_a_number_fires_the_tagged_node_not_the_element_named_by_that_word,
+              test_without_a_hint_session_a_number_resolves_as_an_element_name,
+              test_an_unreadable_click_argument_falls_through_to_the_name_path_and_takes_the_tags_down,
+              test_a_focus_change_hides_the_chips_and_stale_numbers_then_refuse_via_the_name_path, test_a_new_walk_takes_the_live_tags_down_so_the_next_click_never_uses_a_stale_handle,
+              test_the_hint_phrases_refuse_on_x11_while_hide_stays_a_no_op_and_click_behaves_normally, test_an_overlay_that_refuses_or_cannot_start_raises_loudly_and_leaves_no_session,
+              test_the_next_show_replaces_a_dead_overlay_helper_with_a_fresh_spawn,
+              test_a_numbered_click_makes_the_same_tier_decision_as_the_named_click_for_every_role,
+              test_the_show_numbers_trace_names_the_role_and_element_behind_every_chip,
+              test_the_with_rect_flag_crosses_the_wire_and_the_frame_rows_cross_back_into_the_callers_list,
+              test_an_ambiguous_click_chips_only_the_candidates_and_asks_for_a_number,
+              test_an_ambiguity_past_the_readability_cap_keeps_the_plain_refusal_and_spends_no_second_walk,
+              test_a_rewalk_that_settles_to_one_match_fires_the_fresh_handle_instead_of_numbering,
+              test_an_ambiguous_click_on_x11_keeps_the_pre_dialogue_refusal_without_chips_or_a_second_walk,
+              test_a_refused_dialogue_candidate_keeps_the_chips_up_so_a_safer_number_can_follow,
+              test_a_dialogue_the_overlay_refuses_to_draw_falls_back_to_the_ambiguity_sentence,
+              test_a_blocklisted_dialogue_candidate_answered_by_number_arms_the_panel_and_takes_the_chips_down,
+              test_a_bare_number_word_fires_the_dialogue_candidate_under_that_chip_once,
+              test_a_dialogue_number_arms_the_confirm_panel_with_the_stored_element,
+              test_any_other_utterance_dismisses_the_dialogue_before_it_takes_its_ordinary_route,
+              test_a_show_numbers_session_treats_a_bare_number_as_prose_and_only_click_addresses_it):
     print(f"--- {_test.__name__}")
     _test()
 

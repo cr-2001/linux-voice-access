@@ -31,7 +31,7 @@ from _support import check, summary  # noqa: E402
 
 # --- 1. cache: process + get, keep-last -------------------------------------
 
-def test_cache():
+def test_the_identity_cache_lower_cases_pushes_and_keeps_the_last_value_against_blank_and_malformed_pushes():
     identity.clear()
     check("empty cache -> get None", identity.active_app_id() is None)
     identity.push_identity("Konsole")
@@ -90,7 +90,7 @@ def test_cache():
 
 # --- 2. short_name -----------------------------------------------------------
 
-def test_short_name():
+def test_short_name_takes_the_final_component_of_any_app_id_form_and_lower_cases_it():
     check("org.kde.konsole -> konsole",
           identity.short_name("org.kde.konsole") == "konsole")
     check("org.mozilla.firefox -> firefox",
@@ -108,7 +108,7 @@ def test_short_name():
 
 # --- 3. match: exact, then short, then None ----------------------------------
 
-def test_match():
+def test_table_entry_for_identity_matches_the_exact_id_first_then_the_short_name_and_returns_none_on_a_miss():
     table = {"konsole": "ctrl+shift+v", "firefox": "ctrl+v"}
     check("exact lower hit with matched key",
           identity.table_entry_for_identity(table, "konsole") == ("ctrl+shift+v", "konsole"))
@@ -128,7 +128,7 @@ def test_match():
 
 # --- 4. the paste route resolves a wayland-style identity --------------------
 
-def test_paste_resolution():
+def test_the_paste_route_resolves_a_wayland_app_id_through_the_short_name_and_notes_once_when_no_identity_exists():
     # Fake identity: the cache holds the wayland app_id; the Konsole
     # paste chord must resolve through the short name.
     identity.push_identity("org.kde.konsole")
@@ -185,7 +185,7 @@ def js_literals() -> tuple[str, str, str, str]:
     raise AssertionError(f"main.js never calls {identity.METHOD}")
 
 
-def test_asset_contract():
+def test_main_js_pushes_identity_caption_and_geometry_under_the_exact_dbus_names_identity_declares():
     svc, path, iface, member = js_literals()
     check("main.js service literal == identity.BUS_NAME", svc == identity.BUS_NAME)
     check("main.js path literal == identity.OBJECT_PATH",
@@ -292,7 +292,7 @@ def check_no_forbidden_calls() -> None:
         print(f"      offending: {' '.join(a)}")
 
 
-def test_kwinscript():
+def test_ensure_loaded_loads_the_repo_script_over_dbus_only_and_returns_a_visible_disabled_reason_when_kwin_is_absent():
     repo_js = str(ASSETS / "main.js")
     check("kwinscript loads the repo asset dir this test reads",
           str(kwinscript.ASSETS_DIR) == str(ASSETS))
@@ -356,7 +356,7 @@ def test_kwinscript():
 
 # --- 6b. refresh_push's one-shot script: contract literals + payload shape ---
 
-def test_refresh():
+def test_the_one_shot_push_script_carries_the_identity_dbus_literals_and_probes_only_when_asked():
     src = kwinscript.one_shot_push_script_source(True)
     for lit in (identity.BUS_NAME, identity.OBJECT_PATH, identity.INTERFACE,
                 identity.METHOD, identity.TITLE_METHOD):
@@ -405,7 +405,7 @@ class PushingRunner(FakeRunner):
         return out
 
 
-def test_refresh_title():
+def test_refresh_title_injects_the_one_shot_and_returns_a_fresh_caption_or_none_never_the_stale_value():
     """refresh_title: the hub's one way to re-read a caption KWin never
     pushed; KWin pushes on activation only."""
     identity.clear()
@@ -561,7 +561,7 @@ sys.exit(main())
 '''
 
 
-def test_transport():
+def test_the_identity_service_serves_the_main_js_call_over_a_real_bus_and_clears_the_cache_on_a_kwin_restart():
     dbus_run_session = shutil.which("dbus-run-session")
     if not dbus_run_session:
         check("dbus-run-session available (/usr/bin/dbus-run-session)", False)
@@ -589,9 +589,9 @@ def test_transport():
     peer.unlink(missing_ok=True)
 
 
-for test in (test_cache, test_short_name, test_match, test_paste_resolution,
-             test_asset_contract, test_refresh_title, test_kwinscript, test_refresh,
-             test_transport):
+for test in (test_the_identity_cache_lower_cases_pushes_and_keeps_the_last_value_against_blank_and_malformed_pushes, test_short_name_takes_the_final_component_of_any_app_id_form_and_lower_cases_it, test_table_entry_for_identity_matches_the_exact_id_first_then_the_short_name_and_returns_none_on_a_miss, test_the_paste_route_resolves_a_wayland_app_id_through_the_short_name_and_notes_once_when_no_identity_exists,
+             test_main_js_pushes_identity_caption_and_geometry_under_the_exact_dbus_names_identity_declares, test_refresh_title_injects_the_one_shot_and_returns_a_fresh_caption_or_none_never_the_stale_value, test_ensure_loaded_loads_the_repo_script_over_dbus_only_and_returns_a_visible_disabled_reason_when_kwin_is_absent, test_the_one_shot_push_script_carries_the_identity_dbus_literals_and_probes_only_when_asked,
+             test_the_identity_service_serves_the_main_js_call_over_a_real_bus_and_clears_the_cache_on_a_kwin_restart):
     print(f"--- {test.__name__}")
     test()
 

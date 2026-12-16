@@ -158,7 +158,7 @@ def arm_click(g: confirm.ConfirmGate, *, label="close", name="Close",
 
 
 # --- A. the tier ladder ------------------------------------------------------
-def test_tiers():
+def test_the_tier_ladder_arms_blocklisted_names_keeps_catalog_words_never_permitted_and_leaves_ordinary_names_safe():
     danger = atspi.build_dangerous_blocklist()
     for name, word in (("Close", "close"), ("Delete", "delete"),
                        ("Remove", "remove"), ("Trash", "trash"),
@@ -247,7 +247,7 @@ def test_dangerous_guard_still_applies_to_actions():
 
 
 # --- B. config --------------------------------------------------------------
-def test_config():
+def test_the_confirm_config_defaults_to_on_and_fails_at_startup_on_illegal_values():
     def read(text: str | None):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "voicectl.toml"
@@ -279,7 +279,7 @@ def test_config():
 
 
 # --- C. the gate ------------------------------------------------------------
-def test_panel_and_arm():
+def test_arming_draws_one_panel_naming_the_action_target_countdown_and_gestures():
     reset_logs()
     g, surface, _clock = gate()
     calls = arm_click(g)
@@ -301,7 +301,7 @@ def test_panel_and_arm():
           g.active and g.remaining_s() == 10.0)
 
 
-def test_yes_and_shown_phrase():
+def test_yes_and_the_shown_phrase_each_fire_the_stored_action_exactly_once():
     for word, spoken in (("yes", "yes"), ("phrase", "confirm close"),
                          ("case", "YES"), ("punctuation", "Yes!"),
                          ("spaces", "  confirm   CLOSE  ")):
@@ -324,7 +324,7 @@ def test_yes_and_shown_phrase():
           out == confirm.FIRE and calls == [1] and surface.cleared == 1)
 
 
-def test_no_and_other():
+def test_no_cancels_an_arm_and_any_other_utterance_clears_it_and_is_then_routed_normally():
     reset_logs()
     g, surface, _clock = gate()
     calls = arm_click(g)
@@ -349,7 +349,7 @@ def test_no_and_other():
           g.handle_utterance("confirm close") is None)
 
 
-def test_nonce_once():
+def test_a_burst_of_confirmation_words_spends_the_nonce_and_fires_exactly_once():
     reset_logs()
     g, surface, _clock = gate()
     calls = arm_click(g)
@@ -362,7 +362,7 @@ def test_nonce_once():
     check("the burst never re-shows the panel", len(surface.shown) == 1)
 
 
-def test_expiry():
+def test_an_unanswered_confirmation_window_expires_and_a_late_yes_never_fires():
     reset_logs()
     g, surface, clock = gate(timeout_s=10.0)
     calls = arm_click(g)
@@ -385,7 +385,7 @@ def test_expiry():
     check("and it logs the expiry on the way", logs_of("EXPIRED"))
 
 
-def test_rearm_nonce():
+def test_rearming_replaces_the_pending_arm_so_only_the_newest_action_can_fire():
     reset_logs()
     g, surface, _clock = gate()
     first_calls = arm_click(g, name="Close")
@@ -403,7 +403,7 @@ def test_rearm_nonce():
           logs_of("EXPIRED") == [])
 
 
-def test_surface_dead():
+def test_a_surface_that_cannot_be_brought_up_or_dies_mid_window_never_fires_the_action():
     reset_logs()
     # The VM's own shape: nobody has started the helper
     # yet, so `alive()` says False, and the first arm must still come up —
@@ -434,7 +434,7 @@ def test_surface_dead():
           calls == [] and not g.active and logs_of("NOT ARMED"))
 
 
-def test_revalidation():
+def test_an_element_that_vanished_or_changed_identity_never_fires_a_substitute():
     reset_logs()
     g, _s, _clock = gate()
     calls = arm_click(g, revalidate=lambda: None)
@@ -455,7 +455,7 @@ def test_revalidation():
           out == confirm.FIRE and calls == [] and logs_of("EXPIRED"))
 
 
-def test_fire_failure_is_loud():
+def test_a_stored_action_that_raises_is_reported_in_the_log_not_swallowed():
     reset_logs()
 
     def boom():
@@ -555,7 +555,7 @@ def patched(**attrs):
             setattr(obj, attr, value)
 
 
-def test_command_confirm_flag():
+def test_a_confirm_true_command_row_arms_the_lane_and_yes_runs_the_stored_row():
     cmap = map_with('say = "close window"\naction = "keys"\ntarget = "ctrl+w"\n'
                     'confirm = true\n',
                     'say = "yes"\naction = "kde"\ntarget = "kwin/Overview"\n',
@@ -635,7 +635,7 @@ def test_command_confirm_flag():
           run_calls == [("yes", None, None)])
 
 
-def test_shipped_close_row_lane():
+def test_the_shipped_close_window_row_arms_until_yes_and_fires_directly_with_the_lane_off():
     # the shipped map's `close window` row through the same route the
     # synthetic one above gets — but on the audited shipped bytes, so the pin
     # is the real row (kde / kwin/Window Close, guest-on
@@ -707,7 +707,7 @@ def test_shipped_close_row_lane():
           run_calls == [("close window", "kde", "kwin/Window Close", None)])
 
 
-def test_shipped_close_tab_row_lane():
+def test_the_shipped_close_tab_row_arms_with_the_app_resolved_chord_and_fires_directly_with_the_lane_off():
     # the shipped map's `close tab` row through the same route as
     # the synthetic case above, on the audited shipped bytes. The focused
     # app seam says konsole, so the ARMED line must carry the row's
@@ -769,7 +769,7 @@ def test_shipped_close_tab_row_lane():
           run_calls == [("close tab", "keys", "Ctrl+w", "konsole")])
 
 
-def test_shipped_quit_row_lane():
+def test_the_shipped_quit_row_arms_as_a_command_while_the_blocklist_still_claims_its_words_as_names():
     # the shipped `quit` row on the audited bytes. Two shadow
     # facts ride this route check: the route arms it as a COMMAND row (the
     # ARMED line carries the command identity, never an element name —
@@ -840,7 +840,7 @@ def test_shipped_quit_row_lane():
           and atspi.name_tier("close tab", danger)[1] == "close")
 
 
-def test_click_name_arms_and_refires():
+def test_clicking_a_blocklisted_element_name_arms_the_lane_and_only_fires_the_verified_element():
     # The route needs the reviewed `click` verb (an `args = true` entry), which
     # is what makes "click close" an atspi command at all.
     cmap = map_with('say = "click"\naction = "atspi"\ntarget = "click"\n'
@@ -949,7 +949,7 @@ class FakeNameHub:
         return "Press"
 
 
-def test_paste_ask_tier():
+def test_a_paste_the_focus_gate_cannot_judge_asks_for_confirmation_while_a_definite_verdict_refuses_plainly():
     pasted: list[str] = []
     executors.set_confirm_enabled(True)
 
@@ -1059,7 +1059,7 @@ def test_locked_screen_drops_the_arm():
 
 
 # --- E. the debug-capture line ----------------------------------------------
-def test_debug_event():
+def test_the_lane_writes_count_only_outcome_events_into_the_debug_capture():
     with tempfile.TemporaryDirectory() as d:
         dbg = DebugLog(enabled=True, root=Path(d))
         sid = dbg.open_session("confirm", live=True, cfg={})
@@ -1090,17 +1090,29 @@ def test_debug_event():
                      outcome="ARMED", panel="Close"))
 
 
-for case in (test_tiers, test_hub_tier_uses_config,
-             test_dangerous_guard_still_applies_to_actions, test_config,
-             test_panel_and_arm, test_yes_and_shown_phrase, test_no_and_other,
-             test_nonce_once, test_expiry, test_rearm_nonce, test_surface_dead,
-             test_revalidation, test_fire_failure_is_loud, test_events_are_counts_only,
-             test_command_confirm_flag, test_shipped_close_row_lane,
-             test_shipped_close_tab_row_lane, test_shipped_quit_row_lane,
-             test_click_name_arms_and_refires,
-             test_paste_ask_tier, test_paste_gate_off_skips_the_lane,
+for case in (test_the_tier_ladder_arms_blocklisted_names_keeps_catalog_words_never_permitted_and_leaves_ordinary_names_safe,
+             test_hub_tier_uses_config,
+             test_dangerous_guard_still_applies_to_actions,
+             test_the_confirm_config_defaults_to_on_and_fails_at_startup_on_illegal_values,
+             test_arming_draws_one_panel_naming_the_action_target_countdown_and_gestures,
+             test_yes_and_the_shown_phrase_each_fire_the_stored_action_exactly_once,
+             test_no_cancels_an_arm_and_any_other_utterance_clears_it_and_is_then_routed_normally,
+             test_a_burst_of_confirmation_words_spends_the_nonce_and_fires_exactly_once,
+             test_an_unanswered_confirmation_window_expires_and_a_late_yes_never_fires,
+             test_rearming_replaces_the_pending_arm_so_only_the_newest_action_can_fire,
+             test_a_surface_that_cannot_be_brought_up_or_dies_mid_window_never_fires_the_action,
+             test_an_element_that_vanished_or_changed_identity_never_fires_a_substitute,
+             test_a_stored_action_that_raises_is_reported_in_the_log_not_swallowed,
+             test_events_are_counts_only,
+             test_a_confirm_true_command_row_arms_the_lane_and_yes_runs_the_stored_row,
+             test_the_shipped_close_window_row_arms_until_yes_and_fires_directly_with_the_lane_off,
+             test_the_shipped_close_tab_row_arms_with_the_app_resolved_chord_and_fires_directly_with_the_lane_off,
+             test_the_shipped_quit_row_arms_as_a_command_while_the_blocklist_still_claims_its_words_as_names,
+             test_clicking_a_blocklisted_element_name_arms_the_lane_and_only_fires_the_verified_element,
+             test_a_paste_the_focus_gate_cannot_judge_asks_for_confirmation_while_a_definite_verdict_refuses_plainly,
+             test_paste_gate_off_skips_the_lane,
              test_locked_screen_drops_the_arm,
-             test_debug_event):
+             test_the_lane_writes_count_only_outcome_events_into_the_debug_capture):
     print(f"--- {case.__name__}")
     case()
 

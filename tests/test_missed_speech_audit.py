@@ -122,7 +122,7 @@ def make_session_a(root: Path) -> Path:
 
 # --- 1. detector replay ---------------------------------------------------------
 
-def test_detector_replay():
+def test_the_detector_reports_frame_quantized_bursts_relative_to_the_tracked_floor_and_drops_quiet_or_short_or_sub_warmup_audio():
     # one clean word after a silent warmup: exactly one burst, frame edges
     samples = array("h", silence(2 * SR) + sine(8000) + silence(SR))
     bursts, floor = audio_candidates(samples, 8.0, 0.15)
@@ -168,7 +168,7 @@ def test_detector_replay():
 
 # --- 2. classify ------------------------------------------------------------------
 
-def test_classify():
+def test_classify_marks_bursts_covered_only_for_nearby_vad_edges_and_late_onset_only_past_300_ms():
     bursts = [LoudBurst(10000, 13200, -12.0),    # onset inside margin, early
               LoudBurst(50000, 56000, -20.0),    # covered by vad_offset only
               LoudBurst(100000, 106400, -10.0),  # no edges near
@@ -209,7 +209,7 @@ def test_classify():
 
 # --- 3. end-to-end on the fabricated session --------------------------------------
 
-def test_session_a():
+def test_analyzing_a_crash_terminated_session_yields_right_totals_verdicts_and_a_candidates_first_table():
     tmp = Path(tempfile.mkdtemp())
     d = make_session_a(tmp)
     sess, rep = analyze(d)
@@ -272,7 +272,7 @@ def test_session_a():
 
 # --- 4. crash tolerance -----------------------------------------------------------
 
-def test_crash_tolerance():
+def test_the_session_reader_survives_placeholder_stale_odd_and_unparseable_chunk_files_and_tolerates_missing_events():
     tmp = Path(tempfile.mkdtemp())
 
     # placeholder sizes + odd trailing byte + stale (too-large) size
@@ -355,7 +355,7 @@ def _raises(fn, *a) -> bool:
 
 # --- 5. CSV + exit codes + -m -------------------------------------------------------
 
-def test_cli_and_csv(session_a_dir: Path):
+def test_the_cli_writes_a_classified_csv_exits_2_on_bad_input_and_never_prints_transcript_text(session_a_dir: Path):
     tmp = Path(tempfile.mkdtemp())
     csvp = tmp / "bursts.csv"
     buf, err = io.StringIO(), io.StringIO()
@@ -395,13 +395,15 @@ def test_cli_and_csv(session_a_dir: Path):
 
 
 print()
-for test in (test_detector_replay, test_classify, test_crash_tolerance):
+for test in (test_the_detector_reports_frame_quantized_bursts_relative_to_the_tracked_floor_and_drops_quiet_or_short_or_sub_warmup_audio,
+             test_classify_marks_bursts_covered_only_for_nearby_vad_edges_and_late_onset_only_past_300_ms,
+             test_the_session_reader_survives_placeholder_stale_odd_and_unparseable_chunk_files_and_tolerates_missing_events):
     print(f"--- {test.__name__}")
     test()
-print("--- test_session_a")
-d_a, _ = test_session_a()
-print("--- test_cli_and_csv")
-test_cli_and_csv(d_a)
+print("--- test_analyzing_a_crash_terminated_session_yields_right_totals_verdicts_and_a_candidates_first_table")
+d_a, _ = test_analyzing_a_crash_terminated_session_yields_right_totals_verdicts_and_a_candidates_first_table()
+print("--- test_the_cli_writes_a_classified_csv_exits_2_on_bad_input_and_never_prints_transcript_text")
+test_the_cli_writes_a_classified_csv_exits_2_on_bad_input_and_never_prints_transcript_text(d_a)
 
 print()
 summary()

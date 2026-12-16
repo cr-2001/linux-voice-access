@@ -86,7 +86,7 @@ def make_gate(*, surface: Surface | None = None, clock: Clock | None = None):
 
 
 # --- the seven payloads -------------------------------------------------------
-def test_mode_payloads():
+def test_every_mode_switch_shows_its_exact_card_and_arms_a_two_second_hold():
     """Every mode switch draws its exact card and arms its 2.0 s hold."""
     g, s, _clock = make_gate()
     cases = [
@@ -110,7 +110,7 @@ def test_mode_payloads():
           g.show_mode_switch("telepathy") is False and len(s.shown) == 3)
 
 
-def test_mic_payloads():
+def test_arming_the_mic_shows_listening_and_disarming_shows_microphone_off():
     """Arming and disarming the mic show Listening / Microphone off with
     1.2 s holds; only the disarmed card is muted, and it is a one-liner."""
     g, s, _clock = make_gate()
@@ -128,7 +128,7 @@ def test_mic_payloads():
           FakeTimer.created[-1].interval == 1.2)
 
 
-def test_ready_payload():
+def test_the_startup_ready_card_shows_the_current_mode_and_mutes_with_the_mic_state():
     """Startup card: fixed heading, capitalized mode as detail, muted follows
     armed state, 2.0 s hold; it is the only card startup draws."""
     g, s, _clock = make_gate()
@@ -149,7 +149,7 @@ def test_ready_payload():
           s.shown[-1]["muted"] is True)
 
 
-def test_failure_payload_and_throttle():
+def test_the_mic_failure_card_arms_a_three_second_hold_and_refuses_redraws_for_thirty_seconds():
     """The mic-failure card is the third payload; it re-arms its own 3.0 s
     hold and then refuses to re-show for FAILURE_THROTTLE_S (30 s)."""
     g, s, clock = make_gate()
@@ -174,7 +174,7 @@ def test_failure_payload_and_throttle():
 
 
 # --- replacement and the hold -------------------------------------------------
-def test_expiry_hides():
+def test_the_hold_timer_expiring_clears_the_card_once_and_a_late_fire_clears_nothing():
     """The hold is the daemon's: when the timer fires, the gate clears the
     card exactly once, and a late fire for nothing is quiet."""
     g, s, _clock = make_gate()
@@ -188,7 +188,7 @@ def test_expiry_hides():
           s.cleared == 1)
 
 
-def test_replacement_restarts_the_hold():
+def test_a_new_event_replaces_the_shown_card_and_restarts_the_hold_without_clearing():
     """A new event replaces the shown card (no clear in between) and
     restarts the hold; the replaced event's timer then does nothing."""
     g, s, _clock = make_gate()
@@ -210,7 +210,7 @@ def test_replacement_restarts_the_hold():
 
 
 # --- the dead-helper rule ------------------------------------------------------
-def test_dead_helper_is_fire_and_forget():
+def test_a_surface_that_cannot_draw_returns_false_without_a_timer_and_logs_one_line_per_miss_streak():
     """A surface that cannot draw costs the card, not the route: False in,
     no timer, one fixed-word log line for the whole miss streak."""
     s = Surface(draws=False)
@@ -239,7 +239,7 @@ def test_dead_helper_is_fire_and_forget():
 
 
 # --- the real timer, no fake ---------------------------------------------------
-def test_production_timer_shape():
+def test_a_real_threading_timer_ends_the_hold_without_test_help():
     """With a real threading.Timer the hold ends by itself; a 0.2 s hold
     stands in for the table's seconds. This is the only place the suite
     waits, capped at 2 s."""
@@ -257,18 +257,21 @@ def test_production_timer_shape():
           g.current is None and s.cleared == 1)
 
 
-def test_all():
+def test_the_full_toast_suite_passes_when_run_under_pytest():
     """pytest entry point: runs the whole script suite (import-time execution
     would make `pytest -x -q` report "no tests ran" and exit 5)."""
-    for _test in (test_mode_payloads, test_mic_payloads, test_ready_payload,
-                  test_failure_payload_and_throttle, test_expiry_hides,
-                  test_replacement_restarts_the_hold,
-                  test_dead_helper_is_fire_and_forget,
-                  test_production_timer_shape):
+    for _test in (test_every_mode_switch_shows_its_exact_card_and_arms_a_two_second_hold,
+                  test_arming_the_mic_shows_listening_and_disarming_shows_microphone_off,
+                  test_the_startup_ready_card_shows_the_current_mode_and_mutes_with_the_mic_state,
+                  test_the_mic_failure_card_arms_a_three_second_hold_and_refuses_redraws_for_thirty_seconds,
+                  test_the_hold_timer_expiring_clears_the_card_once_and_a_late_fire_clears_nothing,
+                  test_a_new_event_replaces_the_shown_card_and_restarts_the_hold_without_clearing,
+                  test_a_surface_that_cannot_draw_returns_false_without_a_timer_and_logs_one_line_per_miss_streak,
+                  test_a_real_threading_timer_ends_the_hold_without_test_help):
         print(f"--- {_test.__name__}")
         _test()
     summary()
 
 
 if __name__ == "__main__":
-    test_all()
+    test_the_full_toast_suite_passes_when_run_under_pytest()

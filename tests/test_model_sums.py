@@ -69,7 +69,7 @@ A = "a" * 64
 B = "deadbeef" * 8
 
 
-def test_parse():
+def test_parse_pin_accepts_sha256sum_lines_and_refuses_malformed_ones_with_their_line_number():
     check("sha256sum line parses",
           model_sums.parse_pin(f"{A}  silero_vad.onnx\n")
           == {"silero_vad.onnx": A})
@@ -93,7 +93,7 @@ def test_parse():
 
 # --- 2. verify ------------------------------------------------------------------
 
-def test_verify():
+def test_verify_passes_bytes_matching_their_pin_and_names_the_file_and_remedy_when_refusing_tampered_or_unpinned_models():
     d = tmp_dir()
     payload = b"onnx bytes, reviewed\n"
     model = write_model(d, "silero_vad.onnx", payload)
@@ -131,7 +131,7 @@ def test_verify():
 
 # --- 3. streaming over chunk boundaries ----------------------------------------
 
-def test_streaming():
+def test_digesting_in_chunks_equals_hashlib_over_the_whole_file_and_still_catches_mismatch_past_the_first_chunk():
     d = tmp_dir()
     payload = bytes(range(256)) * (model_sums.CHUNK // 256 * 3 + 7) + b"tail"
     check("fixture is larger than one chunk", len(payload) > model_sums.CHUNK)
@@ -146,7 +146,7 @@ def test_streaming():
 
 # --- 4. CLI exit codes ----------------------------------------------------------
 
-def test_cli():
+def test_cli_exit_codes_separate_verified_mismatch_unreadable_and_unpinned_targets_and_name_the_file():
     d = tmp_dir()
     sums = d / "SHA256SUMS"
     good = write_model(d, "silero_vad.onnx", b"reviewed\n")
@@ -209,7 +209,7 @@ def test_cli():
 
 # --- 5. the shipped pin file ----------------------------------------------------
 
-def test_shipped_sums():
+def test_shipped_sha256sums_file_parses_and_pins_only_staged_download_basenames_as_64_hex():
     text = SHIPPED_SUMS.read_text(encoding="utf-8")
     pins = model_sums.parse_pin(text)
     check("shipped SHA256SUMS parses clean", len(pins) >= 1)
@@ -225,7 +225,11 @@ def test_shipped_sums():
     check("silero_vad.onnx is pinned", "silero_vad.onnx" in pins)
 
 
-for test in (test_parse, test_verify, test_streaming, test_cli, test_shipped_sums):
+for test in (test_parse_pin_accepts_sha256sum_lines_and_refuses_malformed_ones_with_their_line_number,
+             test_verify_passes_bytes_matching_their_pin_and_names_the_file_and_remedy_when_refusing_tampered_or_unpinned_models,
+             test_digesting_in_chunks_equals_hashlib_over_the_whole_file_and_still_catches_mismatch_past_the_first_chunk,
+             test_cli_exit_codes_separate_verified_mismatch_unreadable_and_unpinned_targets_and_name_the_file,
+             test_shipped_sha256sums_file_parses_and_pins_only_staged_download_basenames_as_64_hex):
     print(f"--- {test.__name__}")
     test()
 

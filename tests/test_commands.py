@@ -75,7 +75,7 @@ def call_deliver(cmap: CommandMap, text: str) -> str:
 
 # --- 1. miss = pure dictation -------------------------------------------------
 
-def test_miss_is_dictation():
+def test_an_utterance_that_matches_no_command_pastes_the_transcript_verbatim_and_runs_no_executor():
     with Seams() as s:
         log = call_deliver(MAP, "write a haiku about rivers")
     check("miss pastes the transcript verbatim",
@@ -90,7 +90,7 @@ def test_miss_is_dictation():
 
 # --- 2. hit = action, not paste ------------------------------------------------
 
-def test_hit_fires_action():
+def test_an_utterance_that_matches_a_command_runs_the_action_and_never_pastes():
     with Seams(app="konsole") as s:
         log = call_deliver(MAP, "Page down!")
     check("normalized hit resolves the app class and runs it",
@@ -106,7 +106,7 @@ def test_hit_fires_action():
 
 # --- 3. failed command: loud, consumed, never pasted ---------------------------
 
-def test_failed_command_stays_consumed():
+def test_a_command_whose_executor_fails_is_logged_loudly_and_is_never_pasted_instead():
     boom = RuntimeError("xdotool exited 1")
     with Seams(run_raises=boom) as s:
         log = call_deliver(MAP, "page down")
@@ -118,7 +118,7 @@ def test_failed_command_stays_consumed():
 
 # --- 4. empty map = yesterday's daemon ------------------------------------------
 
-def test_empty_map_pastes_everything():
+def test_an_empty_command_map_pastes_every_utterance_including_mapped_phrases():
     with Seams() as s:
         call_deliver(EMPTY, "page down")   # the mapped phrase, with no map
     check("empty map pastes even a phrase the sample map would match",
@@ -127,7 +127,7 @@ def test_empty_map_pastes_everything():
 
 # --- 5. the shipped map through the real matcher ----------------------------------
 
-def test_shipped_map_end_to_end():
+def test_the_shipped_commands_map_loads_audited_and_its_pause_phrase_fires_the_media_toggle():
     # the repo root lives in config.py, re-exported by daemon
     shipped = daemon.REPO_ROOT / "grammar" / "commands.toml"
     cmap = load_map(shipped)
@@ -145,7 +145,7 @@ def test_shipped_map_end_to_end():
 
 # --- 5b. shipped navigation map end-to-end (..) ---------------
 
-def test_shipped_navigation_end_to_end():
+def test_the_shipped_navigation_phrases_route_the_history_and_tab_chords_and_stay_dictation_inside_sentences():
     shipped = daemon.REPO_ROOT / "grammar" / "commands.toml"
     cmap = load_map(shipped)
     for phrase, target in (("back", "Alt+Left"), ("go back", "Alt+Left"),
@@ -185,7 +185,7 @@ def test_shipped_navigation_end_to_end():
 
 # --- 5c. shipped page-reload entry end-to-end (reload/refresh) ----------------
 
-def test_shipped_page_reload_end_to_end():
+def test_reload_routes_ctrl_r_everywhere_except_konsole_and_dolphin_which_get_f5():
     """`reload` (alias `refresh`) is Ctrl+r everywhere a web page lives, but
     konsole and dolphin resolve the entry to F5 through [command.in]: Ctrl+r
     is readline reverse-search in a terminal and a bound action in the file
@@ -220,7 +220,7 @@ def test_shipped_page_reload_end_to_end():
 
 # --- 6. startup contract: tampered map -> rc 2 --------------------------------------
 
-def test_startup_rejects_tampered_map():
+def test_the_daemon_refuses_to_start_when_the_command_map_hash_does_not_match():
     d = Path(tempfile.mkdtemp())
     (d / "commands.toml").write_text('version = 1\n\n[[command]]\nsay = "x"\n'
                                      'action = "keys"\ntarget = "v"\n', encoding="utf-8")
@@ -268,7 +268,7 @@ def call_mode(cmap: CommandMap, start: str, text: str, **kw):
     return rm.value, seen, err.getvalue()
 
 
-def test_switch_phrases_set_the_mode():
+def test_saying_a_switch_phrase_sets_the_router_mode_and_names_it_in_the_log():
     with Seams() as s:
         mode, seen, log = call_mode(MODE_MAP, "default", "command mode")
     check("saying 'command mode' sets it, names it, pastes nothing",
@@ -282,7 +282,7 @@ def test_switch_phrases_set_the_mode():
           daemon.RouterMode().value == "default")
 
 
-def test_command_mode_miss_is_logged_only():
+def test_command_mode_pastes_nothing_for_a_miss_but_still_fires_command_hits():
     with Seams() as s:
         _, _, log = call_mode(MODE_MAP, "command",
                               "write a haiku about rivers")
@@ -296,7 +296,7 @@ def test_command_mode_miss_is_logged_only():
     check("command mode hits still fire", bool(s.runs) and not s.pastes)
 
 
-def test_dictation_mode_map_phrases_become_words():
+def test_dictation_mode_types_mapped_phrases_as_words_and_still_recognizes_switch_phrases():
     cmap = CommandMap(path=Path("/test/modes2.toml"), sha256="x",
                       commands=MODE_MAP.commands + (CLICK,))
     with Seams() as s:
@@ -313,7 +313,7 @@ def test_dictation_mode_map_phrases_become_words():
           mode == "command" and seen == ["command"] and not s.pastes)
 
 
-def test_modes_switch_from_every_mode():
+def test_a_switch_phrase_works_from_every_starting_mode():
     for start, phrase, want in (("command", "dictation mode", "dictation"),
                                 ("dictation", "default mode", "default"),
                                 ("dictation", "command mode", "command"),
@@ -324,7 +324,7 @@ def test_modes_switch_from_every_mode():
               mode == want and not s.pastes and not s.runs)
 
 
-def test_unknown_mode_target_fails_loud():
+def test_a_command_with_an_unknown_mode_target_fails_loud_and_leaves_the_mode_unchanged():
     bad = Command(say="turbo mode", raw="turbo mode", action="mode",
                   target="turbo")
     cmap = CommandMap(path=Path("/test/modes3.toml"), sha256="x",
@@ -336,7 +336,7 @@ def test_unknown_mode_target_fails_loud():
           and "FAILED" in log)
 
 
-def test_mode_switch_clears_the_confirm_arm():
+def test_a_mode_switch_cancels_a_live_confirmation_arm():
     class FakeGate:
         def __init__(self):
             self.cancelled: list[str] = []
@@ -354,7 +354,7 @@ def test_mode_switch_clears_the_confirm_arm():
           gate.cancelled == ["router mode switch"])
 
 
-def test_gate_match_dictation_mode_routes_only_switches():
+def test_the_gate_matcher_in_dictation_mode_routes_switch_phrases_only():
     rm = daemon.RouterMode("dictation")
     gm = daemon.make_gate_match(MODE_MAP, rm)
     check("dictation mode: the live gate routes the switch phrase only",
@@ -366,7 +366,7 @@ def test_gate_match_dictation_mode_routes_only_switches():
           daemon.make_gate_match(MODE_MAP)("page down"))
 
 
-def test_shipped_map_carries_the_three_switches():
+def test_the_shipped_map_reserves_the_three_mode_switch_phrases():
     shipped = daemon.REPO_ROOT / "grammar" / "commands.toml"
     cmap = load_map(shipped)
     for phrase, target in (("command mode", "command"),
@@ -380,16 +380,16 @@ def test_shipped_map_carries_the_three_switches():
               c is not None and c.action == "mode" and c.target == target)
 
 
-for test in (test_miss_is_dictation, test_hit_fires_action, test_failed_command_stays_consumed,
-             test_empty_map_pastes_everything, test_shipped_map_end_to_end,
-             test_shipped_navigation_end_to_end, test_shipped_page_reload_end_to_end,
-             test_startup_rejects_tampered_map,
-             test_switch_phrases_set_the_mode, test_command_mode_miss_is_logged_only,
-             test_dictation_mode_map_phrases_become_words,
-             test_modes_switch_from_every_mode, test_unknown_mode_target_fails_loud,
-             test_mode_switch_clears_the_confirm_arm,
-             test_gate_match_dictation_mode_routes_only_switches,
-             test_shipped_map_carries_the_three_switches):
+for test in (test_an_utterance_that_matches_no_command_pastes_the_transcript_verbatim_and_runs_no_executor, test_an_utterance_that_matches_a_command_runs_the_action_and_never_pastes, test_a_command_whose_executor_fails_is_logged_loudly_and_is_never_pasted_instead,
+             test_an_empty_command_map_pastes_every_utterance_including_mapped_phrases, test_the_shipped_commands_map_loads_audited_and_its_pause_phrase_fires_the_media_toggle,
+             test_the_shipped_navigation_phrases_route_the_history_and_tab_chords_and_stay_dictation_inside_sentences, test_reload_routes_ctrl_r_everywhere_except_konsole_and_dolphin_which_get_f5,
+             test_the_daemon_refuses_to_start_when_the_command_map_hash_does_not_match,
+             test_saying_a_switch_phrase_sets_the_router_mode_and_names_it_in_the_log, test_command_mode_pastes_nothing_for_a_miss_but_still_fires_command_hits,
+             test_dictation_mode_types_mapped_phrases_as_words_and_still_recognizes_switch_phrases,
+             test_a_switch_phrase_works_from_every_starting_mode, test_a_command_with_an_unknown_mode_target_fails_loud_and_leaves_the_mode_unchanged,
+             test_a_mode_switch_cancels_a_live_confirmation_arm,
+             test_the_gate_matcher_in_dictation_mode_routes_switch_phrases_only,
+             test_the_shipped_map_reserves_the_three_mode_switch_phrases):
     print(f"--- {test.__name__}")
     test()
 

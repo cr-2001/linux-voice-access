@@ -89,7 +89,7 @@ def capture(fn) -> str:
     return err.getvalue()
 
 
-def test_menu_items():
+def test_the_tray_menu_lists_toggle_before_kill_and_keeps_kill_as_the_default_item():
     install_fake_pystray()
     try:
         tray = tray_mod.Tray("voicectl-test", lambda: None,
@@ -105,7 +105,7 @@ def test_menu_items():
         remove_pystray()
 
 
-def test_toggle_handler():
+def test_a_tray_toggle_click_runs_on_toggle_once_and_a_raising_handler_keeps_the_tray_up():
     install_fake_pystray()
     try:
         calls: list[int] = []
@@ -135,7 +135,7 @@ def test_toggle_handler():
         remove_pystray()
 
 
-def test_kill_only():
+def test_a_tray_without_on_toggle_shows_the_kill_item_only_and_the_kill_stops_the_tray():
     install_fake_pystray()
     try:
         kills: list[int] = []
@@ -156,7 +156,7 @@ def test_kill_only():
         remove_pystray()
 
 
-def test_test_toggle_cli():
+def test_the_test_toggle_flag_exits_zero_on_the_fallback_backend_and_prints_the_not_wired_line():
     install_broken_pystray()
     try:
         err = io.StringIO()
@@ -171,7 +171,7 @@ def test_test_toggle_cli():
         remove_pystray()
 
 
-def test_router_mode():
+def test_set_router_mode_retitles_the_tray_and_later_set_state_keeps_the_mode_suffix():
     install_fake_pystray()
     try:
         tray = tray_mod.Tray("voicectl-test5", lambda: None)
@@ -206,8 +206,11 @@ def test_router_mode():
         remove_pystray()
 
 
-for test in (test_menu_items, test_toggle_handler, test_kill_only, test_test_toggle_cli,
-             test_router_mode):
+for test in (test_the_tray_menu_lists_toggle_before_kill_and_keeps_kill_as_the_default_item,
+             test_a_tray_toggle_click_runs_on_toggle_once_and_a_raising_handler_keeps_the_tray_up,
+             test_a_tray_without_on_toggle_shows_the_kill_item_only_and_the_kill_stops_the_tray,
+             test_the_test_toggle_flag_exits_zero_on_the_fallback_backend_and_prints_the_not_wired_line,
+             test_set_router_mode_retitles_the_tray_and_later_set_state_keeps_the_mode_suffix):
     print(f"--- {test.__name__}")
     test()
 

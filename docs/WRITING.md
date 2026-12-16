@@ -97,9 +97,16 @@ records, never in the text these rules govern.
 - N4. Shape follows PEP 8: modules `lower_with_under`, functions/variables
   `lower_with_under`, classes `CapWords` (errors end in `Error`), module
   constants `UPPER_CASE`, internals one leading underscore.
-- N5. Tests: files `tests/test_*.py`; every test function starts with
-  `test_` and names behavior plus condition: `test_gate_rejects_while_live`.
-  Helper modules stay invisible to the `test_*.py` glob (`_support.py`).
+- N5. A test function name is a true-or-false sentence naming the
+  behaviour the run disproves: Action, Condition, Expectation (after
+  Arundel, "Test names should be sentences"). `test_` stays as the
+  collection prefix; the rest is the sentence in snake_case:
+  `test_clicking_no_cancels_the_action`, not `test_box_gate`. Length
+  costs nothing. If the honest sentence needs "and" between unrelated
+  behaviours, the test is a split candidate - report it, split
+  separately. The failing name is the first line of the failure
+  message; it must make sense standalone. Files `tests/test_*.py`;
+  helper modules stay invisible to the glob (`_support.py`).
 - N6. Renaming is a code change: run the affected suite and
   `scripts/run_tests.sh`; it never rides in a wording-only pass.
 

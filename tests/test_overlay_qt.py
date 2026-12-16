@@ -84,7 +84,7 @@ CHIPS = [{"num": 1, "label": "1", "x": 100, "y": 176},
 
 # --- the protocol -----------------------------------------------------------
 
-def test_show_records_exact_chips():
+def test_a_show_request_answers_ok_and_hands_the_chip_list_to_the_engine_unchanged():
     engine = FakeEngine()
     got = answer(request(op="show", chips=CHIPS), engine)
     check("show answers {\"ok\":true}", got == {"ok": True})
@@ -95,7 +95,7 @@ def test_show_records_exact_chips():
     check("show of no chips reaches the engine", engine.calls[-1] == ("show", []))
 
 
-def test_hide_and_quit_dispatch():
+def test_hide_and_quit_each_answer_ok_and_reach_the_engine():
     engine = FakeEngine()
     check("hide answers ok", answer(request(op="hide"), engine) == {"ok": True})
     check("hide reaches the engine", engine.calls == [("hide",)])
@@ -151,7 +151,7 @@ PANEL = {"title": "Confirm", "action": "Type 40 chars into this window",
          "seconds": 10}
 
 
-def test_confirm_panel_dispatch():
+def test_a_confirm_request_hands_the_panel_over_and_refuses_malformed_panels_naming_the_fault():
     engine = FakeEngine()
     got = answer(request(op="confirm", panel=PANEL), engine)
     check("confirm answers {\"ok\":true}", got == {"ok": True})
@@ -188,7 +188,7 @@ CARD = {"heading": "Command mode",
         "muted": False}
 
 
-def test_toast_card_dispatch():
+def test_a_toast_request_hands_the_card_over_and_refuses_malformed_cards_naming_the_fault():
     """The toast op shares the pipe, so it must not disturb chips or
     panel; a bad card is answered and refused like a bad panel."""
     engine = FakeEngine()
@@ -238,7 +238,7 @@ def test_toast_card_dispatch():
           answer(request(op="hide"), crashy) == {"ok": True})
 
 
-def test_grab_op_records_the_picture():
+def test_a_grab_request_writes_one_png_per_mapped_window_and_reports_failures_instead_of_faking_ok():
     """The surface photographs itself. kwin_wayland has no safe
     screen-capture tool (grim has no capture protocol and `spectacle -b`
     crashes the compositor), so the helper renders its own window with
@@ -339,7 +339,7 @@ def test_engine_failure_is_reported_not_fatal():
 
 # --- the surface ------------------------------------------------------------
 
-def test_no_qt_at_module_level():
+def test_the_overlay_helper_defers_every_pyside6_import_below_module_level():
     """The helper must import without PySide6: that is what makes the
     protocol testable in a container with no Qt and no display."""
     tree = ast.parse(OVERLAY_PY.read_text())
@@ -404,7 +404,7 @@ def test_qt_engine_paints_through_the_context():
           and all(name != "confirm" for name, _ in ctx.writes))
 
 
-def test_chips_defined_before_qml_load():
+def test_main_registers_the_chips_context_property_before_loading_the_qml():
     """`model: chips` must bind a context property that exists at load:
     Qt raises "chips is not defined" and never re-arms the binding, so
     the wire answers {"ok":true} over an unpainted surface. main()
@@ -446,10 +446,10 @@ def test_chips_defined_before_qml_load():
     check("qml tint rect binds the repaint tick", "repaintTick % 2" in qml)
 
 
-def test_confirm_panel_files_contract():
+def test_the_confirm_panel_is_wired_from_python_to_qml_on_both_hosts_without_overriding_final_item_properties():
     """The panel is painted from three files and one context property.
     The Python writes `confirm` (never a root property; see
-    test_chips_defined_before_qml_load), ConfirmPanel.qml reads the
+    test_main_registers_the_chips_context_property_before_loading_the_qml), ConfirmPanel.qml reads the
     fields the daemon sends, and each compositor host wires the component
     in. A missing needle here is a panel that shows nothing on that
     stack."""
@@ -536,7 +536,7 @@ def test_confirm_panel_files_contract():
         check(f"ConfirmPanel.qml has {name}", needle in confirm_qml)
 
 
-def test_toast_files_contract():
+def test_the_mode_toast_is_wired_from_python_to_qml_on_both_hosts_without_its_own_timers_or_input():
     """The toast is painted from three files and one context property.
     main() registers `toast` EMPTY before the load (the chips' and the
     panel's rule: a binding to a context property missing at load is
@@ -638,7 +638,7 @@ def test_stdin_rides_the_qt_event_loop():
     check("no blocking while-True loop left in main", not loops)
 
 
-def test_qml_surface_contract():
+def test_the_overlay_qml_declares_every_layer_shell_flag_and_chip_binding_the_surface_contract_needs():
     text = OVERLAY_QML.read_text()
     for needle, name in [
         ("WindowTransparentForInput", "pointer pass-through flag"),
@@ -659,7 +659,7 @@ def test_qml_surface_contract():
         check(f"qml has {name}", needle in text)
 
 
-def test_real_helper_round_trip():
+def test_the_real_helper_process_answers_hide_with_ok_and_exits_zero_after_quit():
     """One real helper process, one hide, one answer. Needs distro PySide6
     and a compositor; the dev container has neither and takes the skip path."""
     if importlib.util.find_spec("PySide6") is None:
@@ -691,26 +691,30 @@ def test_real_helper_round_trip():
         print(f"  helper stderr: {done.stderr.strip()[-400:]}")
 
 
-def test_all():
+def test_every_suite_in_this_file_runs_under_a_single_pytest_entry_point():
     """pytest entry point: runs the whole script suite (import-time execution
     would make `pytest -x -q` report "no tests ran" and exit 5)."""
-    for _test in (test_show_records_exact_chips, test_hide_and_quit_dispatch,
+    for _test in (test_a_show_request_answers_ok_and_hands_the_chip_list_to_the_engine_unchanged,
+                  test_hide_and_quit_each_answer_ok_and_reach_the_engine,
                   test_garbage_line_is_answered_not_fatal,
                   test_bad_requests_name_their_problem,
                   test_blank_lines_answer_nothing,
                   test_engine_failure_is_reported_not_fatal,
-                  test_no_qt_at_module_level,
+                  test_the_overlay_helper_defers_every_pyside6_import_below_module_level,
                   test_qt_engine_paints_through_the_context,
-                  test_chips_defined_before_qml_load,
-                  test_confirm_panel_dispatch, test_toast_card_dispatch,
-                  test_grab_op_records_the_picture,
-                  test_confirm_panel_files_contract, test_toast_files_contract,
+                  test_main_registers_the_chips_context_property_before_loading_the_qml,
+                  test_a_confirm_request_hands_the_panel_over_and_refuses_malformed_panels_naming_the_fault,
+                  test_a_toast_request_hands_the_card_over_and_refuses_malformed_cards_naming_the_fault,
+                  test_a_grab_request_writes_one_png_per_mapped_window_and_reports_failures_instead_of_faking_ok,
+                  test_the_confirm_panel_is_wired_from_python_to_qml_on_both_hosts_without_overriding_final_item_properties,
+                  test_the_mode_toast_is_wired_from_python_to_qml_on_both_hosts_without_its_own_timers_or_input,
                   test_stdin_rides_the_qt_event_loop,
-                  test_qml_surface_contract, test_real_helper_round_trip):
+                  test_the_overlay_qml_declares_every_layer_shell_flag_and_chip_binding_the_surface_contract_needs,
+                  test_the_real_helper_process_answers_hide_with_ok_and_exits_zero_after_quit):
         print(f"--- {_test.__name__}")
         _test()
     summary()
 
 
 if __name__ == "__main__":
-    test_all()
+    test_every_suite_in_this_file_runs_under_a_single_pytest_entry_point()

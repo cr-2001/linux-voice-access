@@ -186,14 +186,14 @@ FOCUS_OK = lambda source: EDITABLE_FOCUSED
 
 # --- 1. the pure ladder -----------------------------------------------------
 
-def test_ladder_positive():
+def test_an_editable_focused_object_with_the_editable_text_interface_allows_paste():
     ok, why = fg.verdict_from("entry", EDITABLE_FOCUSED, [ETXT])
     check("entry + EDITABLE + EditableText -> allow", ok and why == "")
     ok, _ = fg.verdict_from("text", EDITABLE_FOCUSED, [ETXT])
     check("text (Qt editors) is allowed by evidence", ok)
 
 
-def test_ladder_evidence_not_role_names():
+def test_the_ladder_allows_editors_by_interface_evidence_not_role_names():
     # The toolkits name the same editable widget class four ways; the
     # decision is the evidence pair EditableText + EDITABLE, never the
     # role name. Rows from
@@ -207,7 +207,7 @@ def test_ladder_evidence_not_role_names():
           "(wayland Gecko 'text' rows)", not ok and ETXT in why)
 
 
-def test_ladder_terminal_role():
+def test_the_terminal_role_refuses_paste_even_with_every_editable_bit_set():
     ok, why = fg.verdict_from(fg.TERMINAL_ROLE, [FOCUSED], [])
     check("Konsole's measured terminal cell (FOCUSED only) refuses",
           not ok and fg.REASON_NOT_EDITABLE in why)
@@ -217,13 +217,13 @@ def test_ladder_terminal_role():
           not ok and "paste_gate_allow" in why)
 
 
-def test_ladder_password_first():
+def test_a_password_field_refuses_even_with_every_editable_bit_set():
     ok, why = fg.verdict_from(fg.PASSWORD_ROLE, EDITABLE_FOCUSED, [ETXT])
     check("password text refuses even with every editable bit set",
           not ok and why == fg.REASON_PASSWORD)
 
 
-def test_ladder_role_and_states():
+def test_an_object_missing_ladder_evidence_refuses_naming_the_missing_piece():
     ok, why = fg.verdict_from("paragraph", [FOCUSED], [])
     check("no evidence (page content) refuses, naming the role",
           not ok and "paragraph" in why and fg.REASON_NOT_EDITABLE in why)
@@ -235,7 +235,7 @@ def test_ladder_role_and_states():
     check("no EditableText interface refuses", not ok and ETXT in why)
 
 
-def test_ladder_unknown_object_states():
+def test_a_defunct_stale_or_unfocused_object_answers_unknown_with_its_own_reason():
     ok, why = fg.verdict_from("entry", [EF | (1 << fg.STATE_DEFUNCT)], [ETXT])
     check("DEFUNCT answers UNKNOWN (not 'not editable')",
           not ok and why == fg.REASON_DEFUNCT)
@@ -248,7 +248,7 @@ def test_ladder_unknown_object_states():
 
 # --- 2. check(): the UNKNOWN classes and freshness ----------------------------
 
-def test_check_no_event_and_seeded():
+def test_paste_allowed_reports_the_seeded_verdict_and_refuses_a_no_event_reason_for_an_empty_cache():
     g = fg.FocusGate(arrivals=Arrivals(0), recheck=FOCUS_OK)
     allowed, why = g.paste_allowed()
     check("empty cache refuses with the no-event reason",
@@ -261,7 +261,7 @@ def test_check_no_event_and_seeded():
           not allowed and "frame" in why)
 
 
-def test_check_freshness_anchor():
+def test_a_verdict_older_than_the_last_window_change_is_refused_as_stale():
     arr = Arrivals(3)
     g = fg.FocusGate(arrivals=arr, recheck=FOCUS_OK)
     g.seed_verdict(mk_verdict(True, seq=3))
@@ -277,7 +277,7 @@ def test_check_freshness_anchor():
           not allowed and why == fg.REASON_NO_EVENT)
 
 
-def test_check_real_identity_anchor():
+def test_a_real_window_identity_push_makes_the_cached_verdict_stale():
     base = identity.identity_push_count()
     g = fg.FocusGate(recheck=FOCUS_OK)
     g.seed_verdict(mk_verdict(True, seq=base))
@@ -289,7 +289,7 @@ def test_check_real_identity_anchor():
     check("identity_push_count() counts pushes", identity.identity_push_count() == base + 1)
 
 
-def test_check_listener_down():
+def test_a_dead_listener_refuses_visibly_and_never_fails_open():
     g = fg.FocusGate(arrivals=Arrivals(0))
     g._error = "no accessibility bus address (FileNotFoundError: x)"
     allowed, why = g.paste_allowed()
@@ -299,7 +299,7 @@ def test_check_listener_down():
 
 # --- 3. verdict_for against a fake bus ---------------------------------------
 
-def test_verdict_for_reads():
+def test_a_verdict_asks_role_then_state_then_interfaces_and_measures_each_latency():
     bus = FakeBus({"GetRoleName": "entry", "GetState": EDITABLE_FOCUSED,
                    "GetInterfaces": ["org.a11y.atspi.Action", ETXT]})
     v = asyncio.run(fg.FocusGate.verdict_for(bus, ":1.5", "/p", 0))
@@ -313,7 +313,7 @@ def test_verdict_for_reads():
           and all(isinstance(x, float) for x in lat.values()))
 
 
-def test_verdict_for_off_bus():
+def test_an_app_absent_from_the_accessibility_bus_refuses_with_the_off_bus_reason():
     bus = FakeBus({"GetRoleName": ValueError(
         "org.freedesktop.DBus.Error.ServiceUnknown: The name :1.5 "
         "was not provided by any .service files")})
@@ -322,7 +322,7 @@ def test_verdict_for_off_bus():
           not v.editable and v.reason == fg.REASON_OFF_BUS)
 
 
-def test_verdict_for_query_raise():
+def test_a_raising_or_timing_out_read_answers_unknown_naming_the_query():
     bus = FakeBus({"GetRoleName": "entry",
                    "GetState": TimeoutError("call timed out")})
     v = asyncio.run(fg.FocusGate.verdict_for(bus, ":1.5", "/p", 0))
@@ -345,7 +345,7 @@ def _sig(body, signature="siiva{sv}", sender=None,
                    signature=signature, body=body, **kw)
 
 
-def test_on_message_shapes():
+def test_a_focused_true_property_change_schedules_one_verdict_whatever_the_toolkit_shape():
     seen: list[tuple] = []
 
     async def drive():
@@ -383,7 +383,7 @@ def test_on_message_shapes():
           len(seen) == 3)
 
 
-def test_context_source_rejects_junk():
+def test_a_missing_or_garbled_focus_context_is_ignored_as_no_source():
     check("missing/garbled context is ignored",
           fg._bus_name_and_path_from_context("nope") is None
           and fg._bus_name_and_path_from_context((":", 1)) is None)
@@ -391,7 +391,7 @@ def test_context_source_rejects_junk():
 
 # --- 5. [exec] paste_gate config validation ------------------------------------
 
-def test_exec_paste_gate_config():
+def test_exec_paste_gate_defaults_to_off_and_refuses_an_unknown_value_at_startup():
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / "v.toml"
         p.write_text('[exec]\npaste_gate = "on"\n', encoding="utf-8")
@@ -414,7 +414,7 @@ def test_exec_paste_gate_config():
               daemon.exec_paste_gate(p) == "on")
 
 
-def test_exec_paste_gate_allow_config():
+def test_exec_paste_gate_allow_ships_konsole_as_the_default_and_refuses_a_malformed_list_at_startup():
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / "v.toml"
         p.write_text("", encoding="utf-8")
@@ -444,7 +444,7 @@ def test_exec_paste_gate_allow_config():
         check("a non-string entry raises at startup", ok)
 
 
-def test_gate_allow_list():
+def test_the_allow_list_force_allows_only_a_listed_focused_app_and_never_a_password_or_no_event_refusal():
     term_states = [FOCUSED]
     term = fg.Verdict(False, fg.REASON_NOT_EDITABLE + " (role 'terminal')",
                       fg.TERMINAL_ROLE, term_states, [],
@@ -491,7 +491,7 @@ def test_gate_allow_list():
     check("force-allow never outranks the no-event refusal", not ok)
 
 
-def test_check_reverification():
+def test_the_cached_allow_is_re_verified_with_one_state_read_at_paste_time_and_never_fails_open():
     """ALLOW is re-verified at paste time with ONE GetState on the cached
     source: FOCUSED must be present and DEFUNCT/STALE absent on that
     read; a raise refuses, never fails open."""
@@ -530,7 +530,7 @@ def test_check_reverification():
 
 # --- 6. the delivery route ------------------------------------------------------
 
-def test_deliver_refuses_paste_and_names_reason():
+def test_deliver_skips_the_paste_and_logs_one_refusal_line_naming_the_reason():
     g = FakeGate(False, fg.REASON_NOT_EDITABLE + " (role 'frame')")
     s, err = deliver_for(g)
     check("refusal: paste_text never called", s.pastes == [])
@@ -539,7 +539,7 @@ def test_deliver_refuses_paste_and_names_reason():
     check("the gate was consulted exactly once", g.calls == 1)
 
 
-def test_deliver_allows_paste():
+def test_deliver_pastes_once_when_the_gate_allows_and_asks_it_with_the_focused_app():
     g = FakeGate(True)
     s, err = deliver_for(g)
     check("positive verdict pastes exactly once",
@@ -550,7 +550,7 @@ def test_deliver_allows_paste():
           g.last_app == "konsole")
 
 
-def test_deliver_default_off_pastes_without_the_gate():
+def test_a_config_without_the_paste_gate_key_pastes_directly_and_writes_no_gate_lines_or_events():
     """[exec] paste_gate absent parses to "off" and the daemon then wires
     NO gate (paste_gate=None at this seam), so the paste route fires
     directly — no gate.check call is even possible, no refusal line, no
@@ -583,7 +583,7 @@ def test_deliver_default_off_pastes_without_the_gate():
               not [r for r in rows if r.get("ev") == "confirm"])
 
 
-def test_deliver_commands_never_consult_the_gate():
+def test_a_command_delivery_never_consults_the_paste_gate():
     g = CountingGate()
     with Seams() as s:
         daemon.make_deliver(MAP, 0, "ctrl+v", {}, paste_gate=g)("page down")
@@ -591,7 +591,7 @@ def test_deliver_commands_never_consult_the_gate():
     check("the paste gate is not on the command route", g.calls == 0)
 
 
-def test_deliver_overview_typing_untouched():
+def test_typing_into_the_overview_is_not_the_paste_route_and_never_meets_the_gate():
     g = FakeGate(False, "any reason")
     s, err = deliver_for(g, overview=True, app="plasmashell")
     check("overview typing is not the paste route: no refusal",
@@ -615,7 +615,7 @@ def test_refusal_leaves_the_clipboard_untouched():
                   and c.chords != [])
 
 
-def test_debug_contract_reason_leg():
+def test_a_refusal_lands_on_disk_as_a_paste_refused_event_naming_its_reason():
     """The real DebugLog leg for the extended deliver contract: the refusal
     line lands on disk with route=paste_refused and the named reason."""
     with tempfile.TemporaryDirectory() as td:
@@ -679,7 +679,7 @@ async def _fake_address(addr="unix:abstract=fake"):
     return addr
 
 
-def test_self_report_startup_and_failure():
+def test_the_focus_gate_reports_listening_startup_and_names_every_startup_failure():
     """Startup line, named failure lines, and the first-event line — the
     loop-thread paths run against scripted fakes, never a live bus."""
     lines: list[str] = []
@@ -744,7 +744,7 @@ def test_self_report_startup_and_failure():
           and g5.verdict() is not None)
 
 
-def test_self_report_silence_watchdog():
+def test_the_silence_watchdog_reports_zero_events_once_and_stays_quiet_while_events_flow():
     """The watchdog line fires once, only for a refusal that lands after
     SILENCE_REPORT_S of zero events, and never while events flow or for
     a lane that was never asked to paste."""
@@ -784,34 +784,34 @@ def test_self_report_silence_watchdog():
 
 # --- runner ----------------------------------------------------------------
 
-for case in (test_ladder_positive,
-             test_ladder_evidence_not_role_names,
-             test_ladder_terminal_role,
-             test_ladder_password_first,
-             test_ladder_role_and_states,
-             test_ladder_unknown_object_states,
-             test_check_no_event_and_seeded,
-             test_check_freshness_anchor,
-             test_check_real_identity_anchor,
-             test_check_listener_down,
-             test_verdict_for_reads,
-             test_verdict_for_off_bus,
-             test_verdict_for_query_raise,
-             test_on_message_shapes,
-             test_context_source_rejects_junk,
-             test_exec_paste_gate_config,
-             test_exec_paste_gate_allow_config,
-             test_gate_allow_list,
-             test_check_reverification,
-             test_deliver_refuses_paste_and_names_reason,
-             test_deliver_allows_paste,
-             test_deliver_default_off_pastes_without_the_gate,
-             test_deliver_commands_never_consult_the_gate,
-             test_deliver_overview_typing_untouched,
+for case in (test_an_editable_focused_object_with_the_editable_text_interface_allows_paste,
+             test_the_ladder_allows_editors_by_interface_evidence_not_role_names,
+             test_the_terminal_role_refuses_paste_even_with_every_editable_bit_set,
+             test_a_password_field_refuses_even_with_every_editable_bit_set,
+             test_an_object_missing_ladder_evidence_refuses_naming_the_missing_piece,
+             test_a_defunct_stale_or_unfocused_object_answers_unknown_with_its_own_reason,
+             test_paste_allowed_reports_the_seeded_verdict_and_refuses_a_no_event_reason_for_an_empty_cache,
+             test_a_verdict_older_than_the_last_window_change_is_refused_as_stale,
+             test_a_real_window_identity_push_makes_the_cached_verdict_stale,
+             test_a_dead_listener_refuses_visibly_and_never_fails_open,
+             test_a_verdict_asks_role_then_state_then_interfaces_and_measures_each_latency,
+             test_an_app_absent_from_the_accessibility_bus_refuses_with_the_off_bus_reason,
+             test_a_raising_or_timing_out_read_answers_unknown_naming_the_query,
+             test_a_focused_true_property_change_schedules_one_verdict_whatever_the_toolkit_shape,
+             test_a_missing_or_garbled_focus_context_is_ignored_as_no_source,
+             test_exec_paste_gate_defaults_to_off_and_refuses_an_unknown_value_at_startup,
+             test_exec_paste_gate_allow_ships_konsole_as_the_default_and_refuses_a_malformed_list_at_startup,
+             test_the_allow_list_force_allows_only_a_listed_focused_app_and_never_a_password_or_no_event_refusal,
+             test_the_cached_allow_is_re_verified_with_one_state_read_at_paste_time_and_never_fails_open,
+             test_deliver_skips_the_paste_and_logs_one_refusal_line_naming_the_reason,
+             test_deliver_pastes_once_when_the_gate_allows_and_asks_it_with_the_focused_app,
+             test_a_config_without_the_paste_gate_key_pastes_directly_and_writes_no_gate_lines_or_events,
+             test_a_command_delivery_never_consults_the_paste_gate,
+             test_typing_into_the_overview_is_not_the_paste_route_and_never_meets_the_gate,
              test_refusal_leaves_the_clipboard_untouched,
-             test_debug_contract_reason_leg,
-             test_self_report_startup_and_failure,
-             test_self_report_silence_watchdog):
+             test_a_refusal_lands_on_disk_as_a_paste_refused_event_naming_its_reason,
+             test_the_focus_gate_reports_listening_startup_and_names_every_startup_failure,
+             test_the_silence_watchdog_reports_zero_events_once_and_stays_quiet_while_events_flow):
     print(f"--- {case.__name__}")
     case()
 

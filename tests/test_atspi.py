@@ -320,7 +320,7 @@ def hub_for(*apps: Node, sleeper=None, cap: int = atspi.WALK_CAP,
     return hub, be
 
 
-def test_focused_window():
+def test_the_active_windows_tree_is_walked_whatever_the_bus_order_and_unlabeled_windows_walk_nothing():
     """One program is several application nodes on the bus (one per window),
     so the state set — not the walk order — has to decide which window a
     name belongs to. When no toolkit says, the merged walk reports duplicates
@@ -369,7 +369,7 @@ def test_focused_window():
           and len(h.interactive("konsole")) == 1)
 
 
-def test_exclusive_frames():
+def test_a_frame_that_reports_active_excludes_every_other_frame_of_the_app_from_the_walk():
     """Frames under ONE app node are exclusive, not merely first: a frame
     that says `active`/`focused` is the only one walked, so a background
     window of the same program is neither pooled nor dumped, whatever the
@@ -462,7 +462,7 @@ MAP = CommandMap(path=Path("/test/commands.toml"), sha256="x",
                  commands=(VERB, FOCUS, ENTER, WHAT))
 
 
-def test_match_prefixed():
+def test_a_verb_command_captures_its_argument_only_when_the_phrase_starts_with_the_verb_and_the_longest_verb_wins():
     check("verb + argument captured, normalized",
           MAP.match_prefixed_command("Click the Save As… button")
           == (VERB, "the save as button"))
@@ -527,7 +527,7 @@ def r(names_or_nodes, query, aliases=None):
                              else aliases)]
 
 
-def test_resolve_ladder():
+def test_resolution_walks_exact_then_normalized_then_prefix_then_words_then_slack_and_returns_nothing_on_a_miss():
     check("rung 1 exact name wins over every later rung",
           r(TREE, "Save") == [("Save", "menu item")])
     check("rung 2 exact after normalize (case)",
@@ -546,7 +546,7 @@ def test_resolve_ladder():
     check("empty query is no query", r(TREE, "   ") == [])
 
 
-def test_ellipsis():
+def test_save_as_still_matches_a_node_named_save_as_with_a_trailing_ellipsis():
     check("'save as' finds Save As… (ellipsis is punctuation)",
           r(TREE, "save as") == [("Save As…", "menu item")])
     check("a run-together 'saveas' is what the slack rung is for",
@@ -554,7 +554,7 @@ def test_ellipsis():
                                 ("Save", "menu item")])
 
 
-def test_aliases():
+def test_a_config_alias_adds_a_spoken_name_without_touching_the_builtin_aliases():
     check("built-in alias 'address bar' reaches the exposed name",
           r(TREE, "address bar") == [("Search and Address Bar", "entry")])
     check("'url bar' resolves to the entry named URL Bar",
@@ -565,7 +565,7 @@ def test_aliases():
           and r(TREE, "address bar") == [("Search and Address Bar", "entry")])
 
 
-def test_role_filter():
+def test_a_role_word_in_the_query_filters_the_pool_and_a_role_word_inside_a_name_still_resolves():
     check("role word filters the pool: 'tab' means the page tab",
           r(TREE, "tab") == [("First Tab", "page tab")])
     check("a role word that is part of the name still resolves",
@@ -581,7 +581,7 @@ def test_role_filter():
 
 # --- 3. the hub over the fake tree --------------------------------------------
 
-def test_app_matching():
+def test_the_walk_finds_its_app_on_the_bus_by_short_name_and_walks_nothing_without_an_identity():
     button = Node("New Tab", "push button", ("Press",))
     frame = Node("Window", "frame", children=[button])
     h, _ = hub_for(app(frame, name="konsole"),
@@ -602,7 +602,7 @@ def test_app_matching():
           h.interactive(None) == [] and h.interactive("") == [])
 
 
-def test_walk_bounds_and_roles():
+def test_only_interactive_roles_are_walked_and_the_node_cap_bounds_the_walk():
     deep = Node("Deep", "menu item", ("Press",))
     frame = Node("Window", "frame", children=[
         Node("Toolbar", "tool bar", children=[Node("Save", "push button",
@@ -621,7 +621,7 @@ def test_walk_bounds_and_roles():
           <= 2)
 
 
-def test_state_constants():
+def test_state_constants_resolve_across_the_namespaces_pyatspi_uses_and_a_build_with_none_says_so_loudly():
     """The AT-SPI state constants are resolved across the namespaces pyatspi
     has used them in, once per client, and a build that has none says so out
     loud — a silently empty state set degrades every window rule to walk-all
@@ -732,7 +732,7 @@ def test_state_constants():
           "states_api" not in tr)
 
 
-def test_walk_order():
+def test_a_capped_walk_visits_children_in_toolkit_order_so_browser_chrome_outranks_web_content():
     """A capped walk decides what is clickable, so it must visit children in
     the toolkit's own order — a browser lists its tab strip and toolbars
     BEFORE the page — and give a document window the room that needs. Measured
@@ -793,7 +793,7 @@ def test_walk_order():
           and tr["truncated"] is True)
 
 
-def test_document_allowance():
+def test_the_walk_raises_its_own_allowance_when_a_document_node_arrives_midwalk_rather_than_truncating_at_the_cap():
     """Who decides the size of the walk: the walk itself —
     one walk, one truth. The measured failure (capture
     session-20261127T182722, and the VM run): a live Firefox
@@ -933,7 +933,7 @@ def test_document_allowance():
           and tr.get("role_read_errors", 0) >= 1)
 
 
-def test_active_title():
+def test_the_window_named_by_the_kwin_caption_is_the_only_one_walked_when_the_toolkit_reports_no_states():
     """Which window the speaker is looking at when the toolkit says nothing
     . Owner ruling: what the speaker cannot see is never interactable.
     Measured failure (capture session-20261127T182722, group g14): two Firefox
@@ -1027,7 +1027,7 @@ def test_active_title():
           == {"active-state"})
 
 
-def test_trace_docs():
+def test_a_traced_walk_records_the_documents_it_walked_with_bounded_guarded_attribute_reads():
     """What a TRACED walk records about the pages it walked: the
     owner's stale-tree experiment needs the URL each document node answers
     with, bounded and guarded so the trace can never cost or break a walk."""
@@ -1086,7 +1086,7 @@ def test_trace_docs():
           == "")
 
 
-def test_wake_poke():
+def test_a_thin_tree_is_poked_once_and_rewalked_while_a_tree_with_content_is_never_poked():
     late = Node("Reload", "push button", ("Press",))
     frame = Node("firefox", "frame", grow_on_poke=[late])
     h, be = hub_for(app(frame, name="firefox"))
@@ -1115,7 +1115,7 @@ def test_wake_poke():
           fat.pokes == 0 and slept2 == [])
 
 
-def test_action_choice():
+def test_activation_picks_the_hinted_verb_then_press_click_toggle_and_skips_destructive_or_focus_actions():
     def fired(actions, verb=None, name="Thing"):
         node = Node(name, "push button", actions)
         h, _ = hub_for(app(Node("w", "frame", children=[node])))
@@ -1144,7 +1144,7 @@ def test_action_choice():
           msg is not None and "no action" in msg)
 
 
-def test_blocklist():
+def test_the_blocklist_refuses_destructive_names_word_boundedly_except_for_a_tab_qualified_click_on_a_page_tab():
     def fire(name, actions=("Press",)):
         node = Node(name, "menu item", actions)
         h, _ = hub_for(app(Node("w", "frame", children=[node])))
@@ -1197,7 +1197,7 @@ def test_blocklist():
           atspi.query_carries_tab_role_word("users"))
 
 
-def test_selection_click():
+def test_an_actionless_list_row_is_clicked_through_its_parents_selection_after_a_clear_and_every_other_shape_refuses_loudly():
     """`click <name>` on a named row that exposes no
     Action at all moves the parent list's Selection — reported by that one
     fired lane's name — and every other outcome stays a loud refusal.
@@ -1286,7 +1286,7 @@ def test_selection_click():
                                          None)) is None)
 
 
-def test_focus():
+def test_focusing_uses_the_setfocus_action_then_grab_focus_and_reports_false_when_the_widget_refuses():
     sf = Node("Filter", "entry", ("Press", "SetFocus"))
     gf = Node("Document View", "document frame", ())
     nofocus = Node("Panel", "panel", (), focusable=False)
@@ -1302,7 +1302,7 @@ def test_focus():
           h.focus(node_no) is False)
 
 
-def test_ensure_enabled():
+def test_startup_writes_isenabled_through_busctl_tolerates_every_failure_and_stays_silent_when_config_disables_atspi():
     class Runner:
         def __init__(self, rc=0, error=None, stderr=b""):
             self.calls = []
@@ -1357,7 +1357,7 @@ def test_ensure_enabled():
                          "konsole", "ok").startswith("atspi: atspi disabled"))
 
 
-def test_config():
+def test_the_atspi_table_reads_aliases_and_dangerous_words_and_a_typo_raises_naming_the_key():
     def cfg(text: str) -> atspi.AtspiConfig:
         path = Path(tempfile.mkdtemp()) / "voicectl.toml"
         path.write_text(text, encoding="utf-8")
@@ -1399,7 +1399,7 @@ def test_config():
             os.environ["VOICECTL_CONFIG"] = saved
 
 
-def test_readiness():
+def test_readiness_names_the_missing_client_package_or_disabled_config_and_a_wired_hub_decides_availability():
     ok, why = atspi.activation_readiness(finder=lambda name: None)
     check("no AT-SPI client importable -> not ready, package named",
           ok is False and why == atspi.NO_CLIENT_REASON
@@ -1505,7 +1505,7 @@ def run_atspi(target, arg, hub, app_class="konsole",
     return err.getvalue()
 
 
-def test_executor_reports():
+def test_every_executor_route_reports_its_outcome_loudly_and_a_miss_never_quotes_the_spoken_name_back():
     one = [ui("New Tab", "push button", ("Press",), "tool bar")]
     hub = FakeHub(nodes=one)
     log = run_atspi("click", "new tab", hub)
@@ -1641,7 +1641,7 @@ def say(text: str, cmap=DELIVER_MAP, hub=None,
     return err.getvalue(), s
 
 
-def test_deliver_routing():
+def test_deliver_routes_a_verb_prefix_hit_with_its_argument_and_keeps_sentences_merely_containing_the_verb_as_dictation():
     out, s = say("click save as")
     check("a prefix hit routes the command with its argument",
           s.runs == [("click", "konsole", "save as")] and not s.pastes)
@@ -1702,7 +1702,7 @@ class RefusingHub(FakeHub):
         return atspi.build_dangerous_blocklist()
 
 
-def test_atspi_trace():
+def test_the_trace_records_candidates_ladder_rungs_and_verdicts_without_ever_changing_an_answer():
     """The trace dict is what makes the owner's question ("why THAT window?")
     answerable from the capture: bus candidates with states and a pick reason,
     the picked window, the elements, the ladder rung — and it must never
@@ -1846,7 +1846,7 @@ def test_atspi_trace():
           tr["verdict"] == "ONE" and tr["detail"] == "listed 1 of 9")
 
 
-def test_debug_capture():
+def test_a_debug_session_writes_one_atspi_event_plus_a_replayable_dump_and_debug_off_writes_nothing():
     """The capture side: one debug session holds one event line per atspi
     command plus the node dump it was decided from, and debug mode off leaves
     no trace of either."""
@@ -2008,7 +2008,7 @@ def bench_load(path: Path) -> bool:
 
 # --- 7. import purity ---------------------------------------------------------
 
-def test_backend_states():
+def test_the_state_reader_uses_the_real_get_state_set_name_and_a_missing_accessor_raises_instead_of_reading_empty():
     # Host truth, (tests/bench/ATSPI-STATES.md): a gi-based
     # pyatspi Accessible has NO getStates() and NO queryState() — the only
     # state accessor is `get_state_set` (aliased `getState`), while the
@@ -2076,7 +2076,7 @@ def test_backend_states():
             sys.modules["pyatspi"] = saved
 
 
-def test_import_purity():
+def test_the_module_reimports_without_a_display_and_no_import_pulls_in_an_atspi_library():
     saved = os.environ.pop("DISPLAY", None)
     try:
         try:
@@ -2107,7 +2107,7 @@ def test_import_purity():
                                              "gi.repository")))
 
 
-def test_visibility_gate():
+def test_hidden_documents_and_closed_menus_are_pruned_and_a_walk_without_either_signal_admits_it_could_not_judge():
     # What the speaker cannot see is never interactable.
     # The two junk masses a browser tree is built of are hidden-tab documents
     # and closed menus — 14 and 417 rows of 4293 in the two-window dump
@@ -2204,7 +2204,7 @@ def test_visibility_gate():
                               "off_tabs": 0, "tabs_unjudged": 0})
 
 
-def test_zero_area_surfaces():
+def test_a_zero_area_surface_is_unmapped_whatever_its_states_claim_so_its_phantom_children_are_pruned():
     # Konsole on kwin_wayland: Qt answers
     # SHOWING|VISIBLE for a menu bar it hides and for every popup surface it
     # never realized, and anchors the popup items' extents in the popup's own
@@ -2269,7 +2269,7 @@ def test_zero_area_surfaces():
           tr["prune"]["menus_closed"] >= 1)
 
 
-def test_web_list_rows():
+def test_a_web_document_list_row_without_its_own_action_yields_its_slot_to_the_actionable_content_inside():
     # (Firefox + Wikipedia 'Close'): on a
     # web page every list entry is a `list item` to Gecko — a container
     # with NO action of its own, named bullet plus content — while the
@@ -2346,7 +2346,7 @@ def test_web_list_rows():
           [(n.name, n.role) for n in h.interactive("konsole")] == pool)
 
 
-def test_box_gate():
+def test_nodes_fully_outside_the_window_rect_are_culled_while_partials_and_unreadable_rects_stay_pooled():
     """box cull, the grid: what lies FULLY outside the walked
     window's own component rect is never pooled (edge-tangent is outside,
     the bench rule's edge semantics); a partial overlap is kept, and so is
@@ -2454,7 +2454,7 @@ def test_box_gate():
           and tx["prune"]["rects_unjudged"] == 1)
 
 
-def test_box_gate_subtree():
+def test_an_off_screen_container_is_descended_and_only_its_clickable_children_are_culled_one_by_one():
     """The box verdict judges CLICKABLES only — containers are always
     descended into. Measured 2026-11-30 on both guest stacks: scrolled,
     Gecko reported Wikipedia's article wrapper section with y shifted by
@@ -2517,7 +2517,7 @@ def test_box_gate_subtree():
           and be.visits.get("out-child") == 1)
 
 
-def test_box_gate_axes():
+def test_the_box_axis_and_the_states_axis_keep_separate_counters_and_no_node_is_culled_by_both():
     """vs: two axes, two counter sets. The hidden-document and
     closed-menu cases keep their old counters with box culling ON, and
     what the states gate pruned is never re-judged — so nothing the box
@@ -2589,7 +2589,7 @@ def test_box_gate_axes():
           and ("Reload", "menu item") in pool_on)
 
 
-def test_tab_gate():
+def test_only_the_selected_tabs_page_is_walked_and_hidden_tab_subtrees_are_pruned_whatever_the_child_order():
     """tab-structure gate, SELF-SERVED at the container's own pop,
     (a8_dolphin_tabs, wayland guest, Dolphin KF6,
     tabs e2e-tabA-dir / e2e-tabB-dir, tabB active). The live dump is the
@@ -2792,7 +2792,7 @@ def test_tab_gate():
           and t2["prune"]["tabs_unjudged"] == 0 and t2["pages"] == [])
 
 
-def test_unplaced_settle():
+def test_the_walk_repolls_until_the_unplaced_count_stops_moving_and_confirms_a_steady_placeholder_after_one_stable_poll():
     """: the count of elements answering
     the (-1,-1,-1,-1) layout placeholder MOVES while the page lays out
     and STOPS moving when it is done. The walk polls that count and
@@ -2872,7 +2872,7 @@ def test_unplaced_settle():
           and tr3["prune"]["rects_unjudged"] == tr3["prune"]["unplaced"])
 
 
-def test_offview_fixtures():
+def test_the_walk_reproduces_the_recorded_offview_classification_of_every_fixture_box():
     """against the recorded VM runs: for every
     tests/fixtures/offview-*.jsonl (header line {"box":...}, then the
     interactive-pool rows the offview measurement (history,
@@ -2944,7 +2944,7 @@ def test_offview_fixtures():
                   and sentinel == 54)
 
 
-def test_states_selftest():
+def test_a_walk_that_reads_empty_states_for_a_floor_of_nodes_accuses_the_client_library_once():
     """deliverable 3: a client-library accessor drift returns empty for
     EVERY node, which is indistinguishable from a toolkit that publishes
     nothing — and it degrades every state rule to walk-all in total silence
@@ -2998,7 +2998,7 @@ def test_states_selftest():
         atspi._SELFTEST_LOGGED = saved
 
 
-def test_backend_rect():
+def test_the_component_rect_reads_the_extents_of_both_client_shapes_and_a_missing_component_answers_nothing():
     """The gate's second signal, pinned against the real accessor shapes:
     `queryComponent().getExtents(DESKTOP_COORDS)` for the pyatspi path,
     `get_component_iface().get_extents(CoordType.SCREEN)` returning a
@@ -3088,7 +3088,7 @@ def test_backend_rect():
                 sys.modules[k] = v
 
 
-def test_backend_selection():
+def test_the_selection_reads_count_the_page_tab_position_not_the_raw_child_and_clear_before_selecting_on_both_client_shapes():
     """`selected_child_index`, pinned against the REAL Selection surface
     (lying-fake lesson): `querySelection` answering
     `nSelectedChildren` and `getSelectedChild(i)` with the selected CHILD
@@ -3295,7 +3295,7 @@ def test_backend_selection():
                 sys.modules[k] = v
 
 
-def test_bus_inventory():
+def test_a_walk_with_no_match_lists_the_bus_inventory_and_startup_names_the_resolved_bus_address():
     """: an empty candidate list must not hide WHETHER
     the app was on the bus at all — the trace answers absent-vs-unmatched,
     and startup names the bus it resolved."""
@@ -3337,22 +3337,22 @@ def test_bus_inventory():
                   and "/at-spi/bus_0" in m for m in logs))
 
 
-for test in (test_match_prefixed, test_resolve_ladder, test_ellipsis, test_aliases,
-             test_role_filter, test_app_matching, test_walk_bounds_and_roles,
-             test_focused_window, test_exclusive_frames, test_state_constants,
-             test_walk_order, test_document_allowance, test_active_title, test_trace_docs,
-             test_wake_poke,
-             test_action_choice,
-             test_blocklist, test_selection_click, test_focus, test_ensure_enabled,
-             test_config, test_readiness,
-             test_executor_reports, test_deliver_routing, test_atspi_trace,
-             test_visibility_gate, test_zero_area_surfaces,
-             test_web_list_rows, test_box_gate,
-             test_box_gate_subtree,
-             test_box_gate_axes, test_tab_gate, test_offview_fixtures,
-             test_states_selftest, test_backend_rect, test_backend_selection,
-             test_debug_capture, test_backend_states, test_bus_inventory,
-             test_unplaced_settle, test_import_purity):
+for test in (test_a_verb_command_captures_its_argument_only_when_the_phrase_starts_with_the_verb_and_the_longest_verb_wins, test_resolution_walks_exact_then_normalized_then_prefix_then_words_then_slack_and_returns_nothing_on_a_miss, test_save_as_still_matches_a_node_named_save_as_with_a_trailing_ellipsis, test_a_config_alias_adds_a_spoken_name_without_touching_the_builtin_aliases,
+             test_a_role_word_in_the_query_filters_the_pool_and_a_role_word_inside_a_name_still_resolves, test_the_walk_finds_its_app_on_the_bus_by_short_name_and_walks_nothing_without_an_identity, test_only_interactive_roles_are_walked_and_the_node_cap_bounds_the_walk,
+             test_the_active_windows_tree_is_walked_whatever_the_bus_order_and_unlabeled_windows_walk_nothing, test_a_frame_that_reports_active_excludes_every_other_frame_of_the_app_from_the_walk, test_state_constants_resolve_across_the_namespaces_pyatspi_uses_and_a_build_with_none_says_so_loudly,
+             test_a_capped_walk_visits_children_in_toolkit_order_so_browser_chrome_outranks_web_content, test_the_walk_raises_its_own_allowance_when_a_document_node_arrives_midwalk_rather_than_truncating_at_the_cap, test_the_window_named_by_the_kwin_caption_is_the_only_one_walked_when_the_toolkit_reports_no_states, test_a_traced_walk_records_the_documents_it_walked_with_bounded_guarded_attribute_reads,
+             test_a_thin_tree_is_poked_once_and_rewalked_while_a_tree_with_content_is_never_poked,
+             test_activation_picks_the_hinted_verb_then_press_click_toggle_and_skips_destructive_or_focus_actions,
+             test_the_blocklist_refuses_destructive_names_word_boundedly_except_for_a_tab_qualified_click_on_a_page_tab, test_an_actionless_list_row_is_clicked_through_its_parents_selection_after_a_clear_and_every_other_shape_refuses_loudly, test_focusing_uses_the_setfocus_action_then_grab_focus_and_reports_false_when_the_widget_refuses, test_startup_writes_isenabled_through_busctl_tolerates_every_failure_and_stays_silent_when_config_disables_atspi,
+             test_the_atspi_table_reads_aliases_and_dangerous_words_and_a_typo_raises_naming_the_key, test_readiness_names_the_missing_client_package_or_disabled_config_and_a_wired_hub_decides_availability,
+             test_every_executor_route_reports_its_outcome_loudly_and_a_miss_never_quotes_the_spoken_name_back, test_deliver_routes_a_verb_prefix_hit_with_its_argument_and_keeps_sentences_merely_containing_the_verb_as_dictation, test_the_trace_records_candidates_ladder_rungs_and_verdicts_without_ever_changing_an_answer,
+             test_hidden_documents_and_closed_menus_are_pruned_and_a_walk_without_either_signal_admits_it_could_not_judge, test_a_zero_area_surface_is_unmapped_whatever_its_states_claim_so_its_phantom_children_are_pruned,
+             test_a_web_document_list_row_without_its_own_action_yields_its_slot_to_the_actionable_content_inside, test_nodes_fully_outside_the_window_rect_are_culled_while_partials_and_unreadable_rects_stay_pooled,
+             test_an_off_screen_container_is_descended_and_only_its_clickable_children_are_culled_one_by_one,
+             test_the_box_axis_and_the_states_axis_keep_separate_counters_and_no_node_is_culled_by_both, test_only_the_selected_tabs_page_is_walked_and_hidden_tab_subtrees_are_pruned_whatever_the_child_order, test_the_walk_reproduces_the_recorded_offview_classification_of_every_fixture_box,
+             test_a_walk_that_reads_empty_states_for_a_floor_of_nodes_accuses_the_client_library_once, test_the_component_rect_reads_the_extents_of_both_client_shapes_and_a_missing_component_answers_nothing, test_the_selection_reads_count_the_page_tab_position_not_the_raw_child_and_clear_before_selecting_on_both_client_shapes,
+             test_a_debug_session_writes_one_atspi_event_plus_a_replayable_dump_and_debug_off_writes_nothing, test_the_state_reader_uses_the_real_get_state_set_name_and_a_missing_accessor_raises_instead_of_reading_empty, test_a_walk_with_no_match_lists_the_bus_inventory_and_startup_names_the_resolved_bus_address,
+             test_the_walk_repolls_until_the_unplaced_count_stops_moving_and_confirms_a_steady_placeholder_after_one_stable_poll, test_the_module_reimports_without_a_display_and_no_import_pulls_in_an_atspi_library):
     print(f"--- {test.__name__}")
     test()
 

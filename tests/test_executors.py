@@ -95,7 +95,7 @@ ALL = ("xdotool", "kdotool", "qdbus-qt6", "qdbus6", "qdbus", "systemd-run",
 
 # --- 1. keys argv ------------------------------------------------------------
 
-def test_keys():
+def test_a_keys_action_shells_out_once_to_xdotool_key_with_a_timeout():
     r = FakeRunner()
     out = ex.run(Cmd("keys", "Shift+Prior"), None, runner=r, finder=FakeFinder(ALL))
     check("clean keys run returns None", out is None)
@@ -108,7 +108,7 @@ def test_keys():
 
 # --- 2. launch argv (shlex split, never a shell) ------------------------------
 
-def test_launch():
+def test_a_launch_target_is_shlex_split_into_a_systemd_run_argv_and_needs_no_binary_probe():
     r = FakeRunner()
     f = FakeFinder(())
     ex.run(Cmd("launch", "open my app"), None, runner=r, finder=f)
@@ -127,7 +127,7 @@ def test_launch():
 
 # --- 3. per-app target overrides ----------------------------------------------
 
-def test_overrides():
+def test_a_per_app_override_replaces_the_target_for_that_class_only_and_other_classes_keep_the_global_target():
     def argv_of(cmd, app, action="keys"):
         r = FakeRunner()
         ex.run(cmd, app, runner=r, finder=FakeFinder(ALL))
@@ -152,7 +152,7 @@ def test_overrides():
 
 # --- 4. kde tool chain and target contract --------------------------------------
 
-def test_kde_fallback():
+def test_a_kde_shortcut_walks_the_qdbus_tool_ladder_and_rejects_targets_that_break_the_component_contract():
     def kde_argv(present, target="kwin/Overview"):
         r = FakeRunner()
         ex.run(Cmd("kde", target), None, runner=r, finder=FakeFinder(present))
@@ -207,7 +207,7 @@ def test_kde_fallback():
 
 # --- 4b. kde screen moves gate on an active window --------------------
 
-def test_kde_screen_moves():
+def test_a_kde_screen_move_refuses_loudly_before_the_dbus_call_when_no_window_is_active():
     kga = ["org.kde.kglobalaccel", "/component/kwin",
            "org.kde.kglobalaccel.Component.invokeShortcut"]
     # The two pinned rows (AC#2): component kwin, the internal names the
@@ -262,7 +262,7 @@ def _raises(exc: type, cmd, present) -> bool:
 
 # --- 5. failure honesty ----------------------------------------------------------
 
-def test_failures():
+def test_a_nonzero_exit_or_vanished_binary_raises_naming_the_tool_the_code_and_the_dnf_package():
     r = FakeRunner(returncode=3)
     msg = raises_msg(RuntimeError, ex.run, Cmd("keys", "Shift+Prior"), None,
                      runner=r, finder=FakeFinder(ALL))
@@ -299,7 +299,7 @@ def test_failures():
 
 # --- 6. unknown action -------------------------------------------------------------
 
-def test_unknown_action():
+def test_an_action_that_is_not_in_the_contract_raises_value_error_from_run_and_available():
     msg = raises_msg(ValueError, ex.run, Cmd("teleport", "now"), None,
                      runner=FakeRunner(), finder=FakeFinder(ALL))
     check("run(unknown action) -> ValueError", msg is not None)
@@ -309,7 +309,7 @@ def test_unknown_action():
 
 # --- 7. available() with a fake finder -----------------------------------------------
 
-def test_available():
+def test_available_names_the_tools_each_action_lacks_and_calls_launch_always_available():
     check("keys ok with xdotool present",
           ex.available("keys", finder=FakeFinder(("xdotool",))) == (True, ""))
     ok, why = ex.available("keys", finder=FakeFinder(()))
@@ -334,7 +334,7 @@ def _queries_after(fn, *args, present=ALL):
 
 # --- 8. import purity -----------------------------------------------------------------
 
-def test_import_purity():
+def test_the_executors_module_reimports_without_a_display_or_a_binary_probe():
     saved = os.environ.pop("DISPLAY", None)
     try:
         importlib.reload(ex)  # cold re-import: no X import, no binary probe
@@ -349,7 +349,7 @@ def test_import_purity():
 
 # --- 9. key delivery backends ------------------------------------------------
 
-def test_backends():
+def test_the_uinput_backend_sends_resolved_keys_without_execing_and_reports_an_unwired_keyboard():
     kb, r, f = FakeKeyboard(), FakeRunner(), FakeFinder(ALL)
     ex.run(Cmd("keys", "Prior"), None, runner=r, finder=f,
            backend="uinput", keyboard=kb)
@@ -410,7 +410,7 @@ def test_backends():
 
 # --- 10. move_window -----------------------------------------------------
 
-def test_move_window():
+def test_move_window_applies_the_desktop_number_with_the_opaque_window_id_and_refuses_bad_numbers_or_missing_windows():
     WID = "{1b2a3c4d-0000-0000-0000-000000000003}"
     asked: list[str] = []
 
@@ -587,7 +587,7 @@ def open_lane(count=1, focus_ok=True, keyboard=True, fire="Selection",
     return exc, err.getvalue(), trace, hub, kb
 
 
-def test_atspi_open_policy():
+def test_a_selection_click_presses_return_only_with_one_row_selected_and_otherwise_skips_with_its_reason():
     """(the Return lane "will not fire unless you're
     certain that only one item is selected"): a selection click on a LIST
     ROW presses Return only on count == 1 + a focusable row + a wired
@@ -668,7 +668,7 @@ def test_atspi_open_policy():
           and tr["verdict"] == "REFUSED")
 
 
-def test_tab_qualified_flag():
+def test_the_word_tab_in_a_click_argument_qualifies_the_hub_call_and_a_bare_blocklisted_tab_arms_confirmation():
     #: the skip flag rides the PHRASE —
     # the tab role word in the spoken argument sets it, a bare name does
     # not; the hub then decides the exemption on flag + page-tab role.
@@ -805,7 +805,7 @@ def geom_runner(screen=SCREEN_ONE, window=WINDOW_SIZE, active=b"{id-live}\n",
     return r, seen
 
 
-def test_geometry():
+def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read_back_proves_it_landed():
     WID = "{1b2a3c4d-0000-0000-0000-000000000003}"
     focus = lambda: WID
     # Exact rects on the 1920x1080 fixture, window 800x468: bands are
@@ -1168,7 +1168,7 @@ def test_geometry():
 
 # --- 14. the kwin_wayland-only stack gate (`restore`, --------------------
 
-def test_wayland_only_gate():
+def test_the_wayland_only_gate_refuses_window_restore_when_closed_and_leaves_every_other_shortcut_alone():
     def kde_argv(target):
         r = FakeRunner()
         ex.run(Cmd("kde", target), None, runner=r, finder=FakeFinder(ALL))
@@ -1208,7 +1208,7 @@ def test_wayland_only_gate():
           and kde_argv("kwin/Window Restore") == [want])
 
 
-def test_no_window_match():
+def test_an_unresolvable_multi_window_app_refuses_by_naming_the_missing_window_instead_of_walking_a_wrong_one():
     """: when the walk cannot tell which
     window of a multi-window app is the speaker's, it walks NOTHING and the
     callers say so — an honest refusal, never a wrong pool and never the
@@ -1286,11 +1286,11 @@ def test_no_window_match():
           in str(exc) and trace.get("detail") != "no window match")
 
 
-for test in (test_keys, test_launch, test_overrides, test_kde_fallback,
-             test_kde_screen_moves, test_failures,
-             test_unknown_action, test_available, test_import_purity, test_backends,
-             test_move_window, test_atspi_open_policy, test_tab_qualified_flag,
-             test_geometry, test_wayland_only_gate, test_no_window_match):
+for test in (test_a_keys_action_shells_out_once_to_xdotool_key_with_a_timeout, test_a_launch_target_is_shlex_split_into_a_systemd_run_argv_and_needs_no_binary_probe, test_a_per_app_override_replaces_the_target_for_that_class_only_and_other_classes_keep_the_global_target, test_a_kde_shortcut_walks_the_qdbus_tool_ladder_and_rejects_targets_that_break_the_component_contract,
+             test_a_kde_screen_move_refuses_loudly_before_the_dbus_call_when_no_window_is_active, test_a_nonzero_exit_or_vanished_binary_raises_naming_the_tool_the_code_and_the_dnf_package,
+             test_an_action_that_is_not_in_the_contract_raises_value_error_from_run_and_available, test_available_names_the_tools_each_action_lacks_and_calls_launch_always_available, test_the_executors_module_reimports_without_a_display_or_a_binary_probe, test_the_uinput_backend_sends_resolved_keys_without_execing_and_reports_an_unwired_keyboard,
+             test_move_window_applies_the_desktop_number_with_the_opaque_window_id_and_refuses_bad_numbers_or_missing_windows, test_a_selection_click_presses_return_only_with_one_row_selected_and_otherwise_skips_with_its_reason, test_the_word_tab_in_a_click_argument_qualifies_the_hub_call_and_a_bare_blocklisted_tab_arms_confirmation,
+             test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read_back_proves_it_landed, test_the_wayland_only_gate_refuses_window_restore_when_closed_and_leaves_every_other_shortcut_alone, test_an_unresolvable_multi_window_app_refuses_by_naming_the_missing_window_instead_of_walking_a_wrong_one):
     print(f"--- {test.__name__}")
     test()
 

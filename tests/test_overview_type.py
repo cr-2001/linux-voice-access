@@ -42,7 +42,7 @@ class Proc:
 
 # --- 1. overview_active probe --------------------------------------------------
 
-def test_probe():
+def test_overview_active_returns_true_only_when_the_effect_list_contains_overview_and_returns_false_on_every_other_outcome():
     calls: list[list] = []
 
     def runner(argv, **kw):
@@ -87,7 +87,7 @@ def test_probe():
 
 # --- 2. type_text ---------------------------------------------------------------
 
-def test_type_text():
+def test_type_text_sends_the_whole_transcript_as_one_argv_element_and_raises_naming_stderr_when_xdotool_fails_or_is_missing():
     calls: list[list] = []
 
     def runner(argv, **kw):
@@ -158,7 +158,7 @@ def call_deliver(cmap: CommandMap, txt: str) -> str:
     return err.getvalue()
 
 
-def test_search_text():
+def test_search_text_strips_trailing_punctuation_but_keeps_interior_punctuation():
     check("trailing period+space stripped",
           text.search_text("Transmission. ") == "Transmission")
     check("trailing comma and unicode ellipsis stripped",
@@ -169,7 +169,7 @@ def test_search_text():
     check("pure punctuation trims to empty", text.search_text("!.") == "")
 
 
-def test_routing():
+def test_deliver_types_dictation_when_the_overview_is_open_and_pastes_when_it_is_closed_while_map_hits_still_fire():
     with Seams(overview=True) as s:
         log = call_deliver(MAP, "firefox browser")
     check("overview open: dictation typed, never pasted",
@@ -209,7 +209,7 @@ def test_routing():
           not s.types and not s.pastes and not raised)
 
 
-def test_type_failure_loud():
+def test_a_failing_type_raises_like_paste_and_never_falls_through_to_pasting():
     with Seams(overview=True, type_raises=RuntimeError("xdotool type failed: no X")) as s:
         try:
             deliver = daemon.make_deliver(MAP, 750, "ctrl+v", {})
@@ -227,7 +227,7 @@ def test_type_failure_loud():
 # must not fire; the utterance takes the dictation (type) route. Every
 # other command fires as before.
 
-def test_console_match_path():
+def test_the_bare_word_console_reaches_the_open_console_match_only_through_the_gate_fuzzy_rule():
     """How "console" reaches the "open console" match today: never the
     exact-phrase matcher, always the gate's fuzzy rule."""
     check("exact matcher misses the bare word (deliver alone never fired it)",
@@ -237,7 +237,7 @@ def test_console_match_path():
           gate.matched_map_phrase("console") == "open console")
 
 
-def test_console_overview_inactive():
+def test_with_the_overview_closed_the_console_phrase_launches_and_the_bare_word_stays_dictation():
     gate = daemon.CommandGate(engine=None, phrases=CMAP.phrases())
     with Seams(overview=False) as s:
         call_deliver(CMAP, "open console")
@@ -254,7 +254,7 @@ def test_console_overview_inactive():
           s.runs == [(CONSOLE, "konsole")])
 
 
-def test_console_overview_active():
+def test_with_the_overview_open_the_console_phrase_is_typed_instead_of_launching_while_toggle_and_navigation_still_fire():
     with Seams(overview=True) as s:
         log = call_deliver(CMAP, "open console")
     check("overview open: the console command does NOT fire", s.runs == [])
@@ -275,7 +275,7 @@ def test_console_overview_active():
           s.runs == [(CMD, "konsole")] and not s.types)
 
 
-def test_gate_predicate_declines_console():
+def test_the_gate_predicate_accepts_the_console_phrase_only_while_the_overview_is_closed():
     """Declining the console phrase sends the segment to the transcription
     engine, so the speaker's own words land in the overview search field."""
     pred = daemon.make_gate_match(CMAP)
@@ -293,13 +293,13 @@ def test_gate_predicate_declines_console():
 
 
 if __name__ == "__main__":
-    test_probe()
-    test_type_text()
-    test_search_text()
-    test_routing()
-    test_type_failure_loud()
-    test_console_match_path()
-    test_console_overview_inactive()
-    test_console_overview_active()
-    test_gate_predicate_declines_console()
+    test_overview_active_returns_true_only_when_the_effect_list_contains_overview_and_returns_false_on_every_other_outcome()
+    test_type_text_sends_the_whole_transcript_as_one_argv_element_and_raises_naming_stderr_when_xdotool_fails_or_is_missing()
+    test_search_text_strips_trailing_punctuation_but_keeps_interior_punctuation()
+    test_deliver_types_dictation_when_the_overview_is_open_and_pastes_when_it_is_closed_while_map_hits_still_fire()
+    test_a_failing_type_raises_like_paste_and_never_falls_through_to_pasting()
+    test_the_bare_word_console_reaches_the_open_console_match_only_through_the_gate_fuzzy_rule()
+    test_with_the_overview_closed_the_console_phrase_launches_and_the_bare_word_stays_dictation()
+    test_with_the_overview_open_the_console_phrase_is_typed_instead_of_launching_while_toggle_and_navigation_still_fire()
+    test_the_gate_predicate_accepts_the_console_phrase_only_while_the_overview_is_closed()
     summary()

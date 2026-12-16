@@ -73,7 +73,7 @@ def write_map(tmp: Path, text: str, audit: bool = True) -> Path:
 
 # --- 1. normalize ------------------------------------------------------------
 
-def test_normalize():
+def test_normalize_folds_case_punctuation_and_unicode_into_lowercase_words_or_empties():
     check("case folds", grammar.normalize("Page DOWN") == "page down")
     check("punctuation stripped", grammar.normalize("Page down!") == "page down")
     check("punctuation splits words",
@@ -108,7 +108,7 @@ target = "kwin/Overview"
 """
 
 
-def test_match():
+def test_the_map_matches_only_whole_normalized_utterances_and_never_a_word_inside_a_sentence():
     d = Path(tempfile.mkdtemp())
     cm = load(write_map(d, MAP))
     check("map loaded", len(cm.commands) == 2)
@@ -151,7 +151,7 @@ target = "Escape"
 """
 
 
-def test_aliases():
+def test_an_alias_is_a_full_phrase_firing_the_same_entry_as_its_say_and_nothing_inside_a_sentence():
     """An alias is a phrase, not a hint: exact whole-utterance matching, the
     entry's own action, and the same collision rules as `say`."""
     d = Path(tempfile.mkdtemp())
@@ -193,7 +193,7 @@ def test_aliases():
 
 # --- 3. strict schema ---------------------------------------------------------
 
-def test_schema():
+def test_load_map_refuses_every_schema_violation_naming_the_entry_and_the_bad_field():
     d = Path(tempfile.mkdtemp())
 
     def bad(name: str, body: str, *needles: str) -> None:
@@ -272,7 +272,7 @@ AUDITED = ('version = 1\n[[command]]\nsay = "page down"\naction = "keys"\n'
            'target = "Next"\n')
 
 
-def test_audit():
+def test_load_map_refuses_a_command_map_whose_bytes_changed_since_the_audit_and_names_the_remedy():
     d = Path(tempfile.mkdtemp())
     path = write_map(d, AUDITED)
     check("audited map loads clean", len(load(path).commands) == 1)
@@ -307,7 +307,7 @@ def test_audit():
 
 # --- 5. absent map --------------------------------------------------------------
 
-def test_absent():
+def test_a_missing_command_map_loads_as_an_empty_map_that_matches_nothing_and_logs_its_absence():
     missing = Path(tempfile.mkdtemp()) / "commands.toml"
     cm = load(missing)
     check("absent map -> empty map, no raise", cm.commands == ())
@@ -318,7 +318,7 @@ def test_absent():
 
 # --- 6. `in` override resolution (text.chord_for_app, the runtime path) ------
 
-def test_resolve_target():
+def test_the_per_app_chord_override_matches_by_lowercased_or_reverse_dns_class_and_otherwise_keeps_the_default_target():
     d = Path(tempfile.mkdtemp())
     cm = load(write_map(d, MAP))
     cmd = cm.match_command("page down")
@@ -344,7 +344,7 @@ def test_resolve_target():
 
 # --- 7. the shipped sample map ----------------------------------------------------
 
-def test_shipped_map():
+def test_the_shipped_command_map_loads_under_its_pinned_hash_with_exactly_the_reviewed_rows_aliases_and_flags():
     buf = io.StringIO()
     with contextlib.redirect_stderr(buf):
         cm = grammar.load_map(SHIPPED_MAP)
@@ -521,8 +521,14 @@ def test_shipped_map():
                            "right", "reload", "refresh")))
 
 
-for test in (test_normalize, test_match, test_aliases, test_schema, test_audit, test_absent,
-             test_resolve_target, test_shipped_map):
+for test in (test_normalize_folds_case_punctuation_and_unicode_into_lowercase_words_or_empties,
+             test_the_map_matches_only_whole_normalized_utterances_and_never_a_word_inside_a_sentence,
+             test_an_alias_is_a_full_phrase_firing_the_same_entry_as_its_say_and_nothing_inside_a_sentence,
+             test_load_map_refuses_every_schema_violation_naming_the_entry_and_the_bad_field,
+             test_load_map_refuses_a_command_map_whose_bytes_changed_since_the_audit_and_names_the_remedy,
+             test_a_missing_command_map_loads_as_an_empty_map_that_matches_nothing_and_logs_its_absence,
+             test_the_per_app_chord_override_matches_by_lowercased_or_reverse_dns_class_and_otherwise_keeps_the_default_target,
+             test_the_shipped_command_map_loads_under_its_pinned_hash_with_exactly_the_reviewed_rows_aliases_and_flags):
     print(f"--- {test.__name__}")
     test()
 

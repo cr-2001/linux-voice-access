@@ -35,7 +35,7 @@ def write_toml(body: str) -> Path:
     return Path(name)
 
 
-def test_config():
+def test_ptt_source_defaults_to_listener_and_refuses_illegal_values_naming_the_key_and_legal_values():
     check("constant default", activation.DEFAULT_SOURCE == "listener")
     # An explicit (or $VOICECTL_CONFIG-pointed) file that does not exist
     # is an error; only the repo voicectl.toml fallback is optional.
@@ -116,7 +116,7 @@ class FakeDaemon:
         return self.open
 
 
-def test_adapter():
+def test_the_toggle_brain_presses_and_releases_by_reading_reality_so_every_door_shares_one_state():
     d = FakeDaemon()
     toggle = activation.make_toggle(d.press, d.release, d.session_open)
     check("closed + press True -> armed", toggle() == "armed")
@@ -172,7 +172,7 @@ def test_adapter():
 
 # --- 3. Service handler: raises become an error: reply, never a crash ------
 
-def test_handler_errors():
+def test_every_raise_inside_the_toggle_handler_becomes_an_error_reply_instead_of_a_crash():
     if activation._DBUS_IMPORT_ERROR is not None:  # pragma: no cover
         check("dbus-fast importable", False)
         return
@@ -191,7 +191,7 @@ def test_handler_errors():
 
     # The @method wrapper dbus_fast puts on the class discards return
     # values on direct calls, so unit tests call the raw handler
-    # _Method.fn; the wire path (test_transport) asserts the real replies
+    # _Method.fn; the wire path (test_the_service_answers_the_stored_qdbus_call_over_a_live_bus_and_survives_every_raise) asserts the real replies
     # end to end.
     meta = type(activation._make_interface(boom)).Toggle.__dict__[
         "__DBUS_METHOD"]
@@ -253,7 +253,7 @@ class FakePtt:
         self.calls.append("disarm")
 
 
-def test_synced_toggle():
+def test_the_synced_toggle_engages_the_physical_gate_on_armed_and_disarms_it_on_disarmed_or_refused():
     ptt = FakePtt()
     results = iter([activation.ARMED, activation.DISARMED, activation.REFUSED])
     st = daemon.build_synced_toggle(lambda: next(results), lambda: ptt)
@@ -288,7 +288,7 @@ def test_synced_toggle():
 
 # --- 4. shortcut source => no listener built at all (AC#2) ------------------
 
-def test_trigger_seam():
+def test_build_trigger_returns_no_physical_key_for_the_shortcut_source_and_a_ptt_for_the_listener_source():
     d = FakeDaemon()
 
     def noop() -> bool:
@@ -313,7 +313,7 @@ IMPORT_RE = re.compile(r"^\s*(from|import)\s+\S*(pynput|voicectl\.ptt|\.ptt)\b",
                        re.MULTILINE)
 
 
-def test_purity():
+def test_importing_activation_without_display_or_bus_never_touches_pynput():
     src = (SRC / "voicectl" / "activation.py").read_text(encoding="utf-8")
     check("activation.py imports nothing from pynput or voicectl.ptt",
           IMPORT_RE.search(src) is None)
@@ -437,7 +437,7 @@ sys.exit(main())
 '''
 
 
-def test_transport():
+def test_the_service_answers_the_stored_qdbus_call_over_a_live_bus_and_survives_every_raise():
     dbus_run_session = shutil.which("dbus-run-session")
     if not dbus_run_session:
         check("dbus-run-session available (/usr/bin/dbus-run-session)", False)
@@ -481,8 +481,13 @@ def test_transport():
           and "Traceback" not in out)
 
 
-for test in (test_config, test_adapter, test_handler_errors, test_synced_toggle,
-             test_trigger_seam, test_purity, test_transport):
+for test in (test_ptt_source_defaults_to_listener_and_refuses_illegal_values_naming_the_key_and_legal_values,
+             test_the_toggle_brain_presses_and_releases_by_reading_reality_so_every_door_shares_one_state,
+             test_every_raise_inside_the_toggle_handler_becomes_an_error_reply_instead_of_a_crash,
+             test_the_synced_toggle_engages_the_physical_gate_on_armed_and_disarms_it_on_disarmed_or_refused,
+             test_build_trigger_returns_no_physical_key_for_the_shortcut_source_and_a_ptt_for_the_listener_source,
+             test_importing_activation_without_display_or_bus_never_touches_pynput,
+             test_the_service_answers_the_stored_qdbus_call_over_a_live_bus_and_survives_every_raise):
     print(f"--- {test.__name__}")
     test()
 

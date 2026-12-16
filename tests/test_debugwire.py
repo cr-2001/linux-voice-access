@@ -79,7 +79,7 @@ def ev_names(events: list[dict]) -> list[str]:
 
 # --------------------------------------------------- 1. off = zero change
 
-def test_off_is_no_change():
+def test_with_debug_disabled_pasting_still_works_and_no_capture_directory_is_ever_created():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         sess, p = make_session(tmp, [burst(0.4, 300), silence(0.35)], ["one"],
@@ -100,7 +100,7 @@ def test_off_is_no_change():
 
 # ------------------------------------------- 2. live session with debug on
 
-def test_debug_live_flow():
+def test_with_debug_enabled_a_live_session_writes_one_event_stream_and_a_continuous_wav_holding_every_frame():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         frames = [burst(0.4, 300), silence(0.35), burst(0.4, 500), silence(0.35)]
@@ -151,7 +151,7 @@ def test_debug_live_flow():
 
 # -------------------------------------- 3. missed audio -> CANDIDATE (fake)
 
-def test_dead_input_event():
+def test_a_session_that_heard_nothing_writes_exactly_one_dead_input_event_naming_the_device():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         orig = daemon.read_default_capture_source_name
@@ -176,7 +176,7 @@ def test_dead_input_event():
             daemon.read_default_capture_source_name = orig
 
 
-def test_missed_audio_candidate():
+def test_a_burst_the_test_double_vad_missed_still_surfaces_as_a_candidate_when_the_saved_session_is_analyzed():
     """A test-double VAD emits segments without bounds, so the second burst
     goes unnoticed; the continuous tee plus the analyzer still surface the
     loud window as CANDIDATE."""
@@ -226,7 +226,7 @@ def real_stack():
         return h.readframes(h.getnframes())
 
 
-def test_real_vad_positions():
+def test_the_real_stream_vad_writes_bracketed_position_events_and_a_segment_wav_that_is_a_byte_exact_slice_of_the_continuous_wav():
     u1 = real_stack()
     if u1 is None:
         return
@@ -307,7 +307,7 @@ def test_real_vad_positions():
 
 # ------------------------------------------------- 5. deliver event routing
 
-def test_deliver_events():
+def test_deliver_records_one_routed_event_per_utterance_naming_route_target_and_error():
     import io
     import contextlib
     with tempfile.TemporaryDirectory() as td:
@@ -378,7 +378,7 @@ def test_deliver_events():
 
 # ------------------------------------------------------- 6. worker_died
 
-def test_worker_died_event():
+def test_a_dying_paste_worker_logs_a_worker_died_event_and_release_still_completes_cleanly():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
 
@@ -409,7 +409,7 @@ def test_worker_died_event():
 
 # -------------------------------------------------------- 7. config wiring
 
-def test_debug_config():
+def test_debug_config_reads_enabled_and_chunk_s_and_rejects_a_zero_chunk_s_at_startup():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         good = tmp / "a.toml"
@@ -443,10 +443,14 @@ def test_debug_config():
               r.returncode == 0 and "--debug" in r.stdout)
 
 
-for fn in [test_off_is_no_change, test_debug_live_flow, test_dead_input_event,
-           test_missed_audio_candidate,
-           test_real_vad_positions, test_deliver_events, test_worker_died_event,
-           test_debug_config]:
+for fn in [test_with_debug_disabled_pasting_still_works_and_no_capture_directory_is_ever_created,
+           test_with_debug_enabled_a_live_session_writes_one_event_stream_and_a_continuous_wav_holding_every_frame,
+           test_a_session_that_heard_nothing_writes_exactly_one_dead_input_event_naming_the_device,
+           test_a_burst_the_test_double_vad_missed_still_surfaces_as_a_candidate_when_the_saved_session_is_analyzed,
+           test_the_real_stream_vad_writes_bracketed_position_events_and_a_segment_wav_that_is_a_byte_exact_slice_of_the_continuous_wav,
+           test_deliver_records_one_routed_event_per_utterance_naming_route_target_and_error,
+           test_a_dying_paste_worker_logs_a_worker_died_event_and_release_still_completes_cleanly,
+           test_debug_config_reads_enabled_and_chunk_s_and_rejects_a_zero_chunk_s_at_startup]:
     print(f"--- {fn.__name__}")
     fn()
 

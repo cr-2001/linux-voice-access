@@ -158,7 +158,7 @@ def pattern_stream(n_samples: int) -> bytes:
 
 # ------------------------------------------------ scripted ring sections
 
-def test_first_segment_starts_preroll_before_onset():
+def test_the_first_segment_slice_starts_preroll_audio_before_the_detected_onset():
     """The first segment's slice starts preroll_s of audio before the
     detected onset — PAD_S alone is not the back-fill bound — and the
     returned bytes are exactly that window."""
@@ -182,7 +182,7 @@ def test_first_segment_starts_preroll_before_onset():
               b.preroll_applied == PREROLL_N - PAD)
 
 
-def test_ring_wraps():
+def test_the_preroll_ring_holds_exactly_the_configured_window_and_tracks_the_fed_clock_as_it_wraps():
     """The ring holds exactly ceil((preroll_s + PAD_S)) s of the fed
     stream and its absolute start tracks the fed clock (wrap), bounded
     whatever the session length; reset()/close() clear it."""
@@ -207,7 +207,7 @@ def test_ring_wraps():
           and sv._fed == 0)
 
 
-def test_duplication_guard():
+def test_the_ring_never_re_serves_audio_the_engine_already_received_when_a_second_onset_arrives_within_the_preroll():
     """Two onsets 0.6 s apart, preroll 1.0 s: the second slice must start
     at the first emitted hi, never earlier — the ring never re-serves
     audio the engine already got. (A held dynamic hi counts only once
@@ -232,7 +232,7 @@ def test_duplication_guard():
               b1.preroll_applied == PREROLL_N - PAD and b2.preroll_applied == 0)
 
 
-def test_zero_preroll_byte_identical():
+def test_preroll_s_zero_emits_slices_byte_identical_to_plain_padding_slicing_and_never_builds_the_ring():
     """preroll_s = 0.0: emitted bytes and bounds match plain PAD_S
     slicing, recomputed here independently
     (max(prev_hi, raw_start - PAD_S, 0) .. raw_end + PAD_S), and the
@@ -279,7 +279,7 @@ def test_zero_preroll_byte_identical():
           and fired_on[1][1].lo == fired_off[1][1].lo)
 
 
-def test_dynamic_hold_and_merge_preroll():
+def test_a_held_dynamic_segment_merged_with_its_continuation_emits_one_slice_starting_with_preroll_before_the_merged_onset():
     """Dynamic mode coexists with the ring: a held candidate plus a merged
     continuation emits ONE slice starting preroll_s before the merged
     onset; the hold consumed no _raw while pending, and the merged audio
@@ -305,7 +305,7 @@ def test_dynamic_hold_and_merge_preroll():
               b.preroll_applied == PREROLL_N - PAD)
 
 
-def test_ptt_preroll_config():
+def test_ptt_preroll_and_min_speech_readers_ship_defaults_and_clamp_values_into_their_ranges():
     """ptt_preroll_s / ptt_min_speech_duration: documented defaults,
     clamps, type raises (bools rejected) — the [ptt].end_silence_s
     validation style."""
@@ -421,7 +421,7 @@ def _trim_bare_word(s16: bytes) -> tuple[bytes, int] | None:
     return stream, pre + int(w_above[0]) * 160
 
 
-def test_real_bare_words_open_at_floor():
+def test_real_bare_words_from_the_pagedown_fixtures_open_segments_at_the_shipped_floor_with_full_preroll_front():
     """The owner complaint, end to end: bare words derived in-memory from
     the quiet pagedown fixtures must each produce a segment at the
     shipped values (floor 0.10, threshold 0.3, preroll 1.0) — and the
@@ -494,14 +494,14 @@ def test_real_bare_words_open_at_floor():
 
 
 if __name__ == "__main__":
-    for test in (test_first_segment_starts_preroll_before_onset,
-                 test_ring_wraps,
-                 test_duplication_guard,
-                 test_zero_preroll_byte_identical,
-                 test_dynamic_hold_and_merge_preroll,
-                 test_ptt_preroll_config):
+    for test in (test_the_first_segment_slice_starts_preroll_audio_before_the_detected_onset,
+                 test_the_preroll_ring_holds_exactly_the_configured_window_and_tracks_the_fed_clock_as_it_wraps,
+                 test_the_ring_never_re_serves_audio_the_engine_already_received_when_a_second_onset_arrives_within_the_preroll,
+                 test_preroll_s_zero_emits_slices_byte_identical_to_plain_padding_slicing_and_never_builds_the_ring,
+                 test_a_held_dynamic_segment_merged_with_its_continuation_emits_one_slice_starting_with_preroll_before_the_merged_onset,
+                 test_ptt_preroll_and_min_speech_readers_ship_defaults_and_clamp_values_into_their_ranges):
         test()
     if real_stack():
-        for test in (test_real_bare_words_open_at_floor,):
+        for test in (test_real_bare_words_from_the_pagedown_fixtures_open_segments_at_the_shipped_floor_with_full_preroll_front,):
             test()
     summary()

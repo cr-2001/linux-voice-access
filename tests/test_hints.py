@@ -26,7 +26,7 @@ def row(i, rect, role="push button", name=""):
 
 # --- spoken numbers ---------------------------------------------------------
 
-def test_number_words_canonical():
+def test_number_to_words_spells_the_canonical_words_and_raises_outside_the_supported_range():
     check("1=one", hints.number_to_words(1) == "one")
     check("11=eleven", hints.number_to_words(11) == "eleven")
     check("21=twenty one", hints.number_to_words(21) == "twenty one")
@@ -45,13 +45,13 @@ def test_number_words_canonical():
     check("out of range raises", bad == 0)
 
 
-def test_words_inverse_exact():
+def test_words_to_number_inverts_number_to_words_for_every_number_from_1_to_999():
     bad = [n for n in range(1, 1000)
            if hints.WORDS_TO_NUMBER.get(hints.number_to_words(n)) != n]
     check("every 1..999 round-trips through the table", not bad)
 
 
-def test_spoken_number_folds():
+def test_spoken_number_folds_written_digits_the_article_a_and_mixed_case_words_into_the_number():
     check("digits pass", hints.spoken_number("42") == 42)
     check("digits padded", hints.spoken_number("007") == 7)
     check("a -> one", hints.spoken_number("a") == 1)
@@ -63,7 +63,7 @@ def test_spoken_number_folds():
     check("case and spaces", hints.spoken_number("  Twenty   One ") == 21)
 
 
-def test_spoken_number_refuses():
+def test_spoken_number_returns_none_for_every_input_that_is_not_one_number_from_1_to_999():
     check("empty", hints.spoken_number("") is None)
     check("zero refused", hints.spoken_number("0") is None)
     check("over 999 refused", hints.spoken_number("1000") is None)
@@ -81,7 +81,7 @@ def test_spoken_number_refuses():
 BOX = (0, 0, 1280, 800)
 
 
-def test_build_tags_skips_and_numbers():
+def test_build_tags_skips_rows_without_a_usable_rect_and_numbers_the_rest_in_walk_order():
     rows = [row(1, [0, 0, 1280, 24], role="menu", name="Menubar"),
             row(2, [100, 200, 80, 30], name="OK"),
             row(2, [100, 200, 80, 30], name="same"),        # identical rect
@@ -100,14 +100,14 @@ def test_build_tags_skips_and_numbers():
           (tags[-1].y, tags[-1].h) == (780, 20))
 
 
-def test_nested_rect_deduped():
+def test_build_tags_drops_a_rect_nested_inside_another_rect_so_the_ancestor_keeps_the_tag():
     rows = [row(1, [100, 100, 200, 100]), row(2, [120, 120, 40, 40])]
     tags = hints.build_tags(rows, visible_box=BOX)
     check("nested rect keeps ancestor", [t.node_id for t in tags] == [1])
     check("ancestor keeps number 1", tags[0].num == 1)
 
 
-def test_cap_and_mode():
+def test_cap_truncates_the_tag_list_and_names_mode_labels_tags_with_the_accessible_name():
     rows = [row(i + 1, [100 + i * 50, 300, 40, 20]) for i in range(10)]
     check("cap truncates", len(hints.build_tags(rows, cap=4,
                                                 visible_box=BOX)) == 4)
@@ -121,7 +121,7 @@ def test_cap_and_mode():
           [t.label for t in names] == ["Save", "Cancel"])
 
 
-def test_chip_positions_chain():
+def test_chip_positions_place_a_chip_on_its_rect_and_step_colliding_chips_down_one_chip_height():
     rows = [row(1, [100, 100, 40, 20]), row(2, [105, 102, 40, 20])]
     tags = hints.build_tags(rows, visible_box=BOX)
     pos = hints.chip_positions(tags)
@@ -137,7 +137,7 @@ def test_chip_positions_chain():
           hints.chips(edge)[0]["y"] == 200)
 
 
-def test_chip_placement_stays_in_box():
+def test_build_tags_drops_rows_whose_chips_cannot_fit_inside_the_visible_box_before_numbering():
     # De-overlap must not push a chip below the visible box: a row whose
     # chip cannot fit drops before numbering, so numbering stays contiguous.
     box = (0, 0, 200, 60)
@@ -154,18 +154,23 @@ def test_chip_placement_stays_in_box():
     check("the first chip sits ON its rect", ys == [10, 34])
 
 
-def test_chips_payload():
+def test_chips_emits_only_the_num_label_x_and_y_keys_per_tag():
     rows = [row(1, [100, 100, 40, 20], name="OK")]
     payload = hints.chips(hints.build_tags(rows, visible_box=BOX))
     check("payload keys", payload == [
         {"num": 1, "label": "1", "x": 100, "y": 100}])
 
 
-for _test in (test_number_words_canonical, test_words_inverse_exact,
-              test_spoken_number_folds, test_spoken_number_refuses,
-              test_build_tags_skips_and_numbers, test_nested_rect_deduped,
-              test_cap_and_mode, test_chip_positions_chain,
-              test_chip_placement_stays_in_box, test_chips_payload):
+for _test in (test_number_to_words_spells_the_canonical_words_and_raises_outside_the_supported_range,
+              test_words_to_number_inverts_number_to_words_for_every_number_from_1_to_999,
+              test_spoken_number_folds_written_digits_the_article_a_and_mixed_case_words_into_the_number,
+              test_spoken_number_returns_none_for_every_input_that_is_not_one_number_from_1_to_999,
+              test_build_tags_skips_rows_without_a_usable_rect_and_numbers_the_rest_in_walk_order,
+              test_build_tags_drops_a_rect_nested_inside_another_rect_so_the_ancestor_keeps_the_tag,
+              test_cap_truncates_the_tag_list_and_names_mode_labels_tags_with_the_accessible_name,
+              test_chip_positions_place_a_chip_on_its_rect_and_step_colliding_chips_down_one_chip_height,
+              test_build_tags_drops_rows_whose_chips_cannot_fit_inside_the_visible_box_before_numbering,
+              test_chips_emits_only_the_num_label_x_and_y_keys_per_tag):
     print(f"--- {_test.__name__}")
     _test()
 

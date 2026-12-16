@@ -94,7 +94,7 @@ def make(**kw) -> tuple[OverlayHelper, FakeProc, list[str]]:
 CHIPS = [{"num": 1, "label": "Save", "x": 10, "y": 20}]
 
 
-def test_show_hide_quit_round_trip():
+def test_show_hide_and_quit_return_ok_and_put_their_op_on_the_wire_with_quit_waiting_for_the_process_to_exit():
     h, p, logs = make()
     check("show answers ok", h.show(CHIPS) is True)
     check("show op+chips on the wire",
@@ -108,7 +108,7 @@ def test_show_hide_quit_round_trip():
     check("not alive after quit", h.alive() is False)
 
 
-def test_confirm_panel_round_trip():
+def test_the_confirm_panel_crosses_the_wire_unchanged_while_the_log_keeps_fixed_words_and_refusals_name_themselves():
     """The wire carries the panel dict unchanged; the log keeps fixed words."""
     panel = {"title": "Confirm", "action": "Click 'Empty Trash' (push button)",
              "target": "org.kde.dolphin", "gesture": 'say YES  or  say "empty trash"',
@@ -134,7 +134,7 @@ def test_confirm_panel_round_trip():
           not any("overlay confirm shown" in m for m in logs2))
 
 
-def test_toast_card_round_trip():
+def test_the_toast_card_survives_the_wire_unchanged_and_every_failing_helper_answers_false_with_a_named_reason():
     """The wire carries the card dict unchanged; a null card takes it down."""
     card = {"heading": "Command mode",
             "detail": "Voice commands only - dictation is off",
@@ -175,7 +175,7 @@ def test_toast_card_round_trip():
           h4.show_toast(card) is False and p4.requests == [])
 
 
-def test_privacy_counts_only():
+def test_the_log_counts_chips_and_never_carries_their_labels():
     h, p, logs = make()
     h.show(CHIPS)
     text = " | ".join(logs)
@@ -183,20 +183,20 @@ def test_privacy_counts_only():
     check("count logged", "1 chips" in text)
 
 
-def test_ok_false_named():
+def test_a_refused_request_returns_false_and_the_log_names_the_refusal_reason():
     h, p, logs = make(responder=lambda req: "{\"ok\":false,\"error\":\"no screen\"}\n")
     check("refusal is False", h.show(CHIPS) is False)
     check("refusal names itself", any("no screen" in m for m in logs))
 
 
-def test_dead_between_poll_and_write():
+def test_show_on_a_helper_that_died_before_the_request_returns_false_without_writing_to_stdin():
     h, p, logs = make()
     p.dead = True
     check("dead helper: show False", h.show(CHIPS) is False)
     check("dead helper logged nothing fake", p.requests == [])
 
 
-def test_closed_pipe_mid_request():
+def test_show_returns_false_and_logs_pipe_closed_when_stdin_raises_on_a_closed_pipe():
     h, p, logs = make()
 
     class Closed(_Stdin):
@@ -208,25 +208,25 @@ def test_closed_pipe_mid_request():
     check("closed pipe logged", any("pipe closed" in m for m in logs))
 
 
-def test_silent_helper_times_out():
+def test_a_helper_that_never_answers_times_out_to_false_and_the_log_names_the_timeout():
     h, p, logs = make(responder=lambda req: "")  # answers nothing
     check("silence times out to False", h.show(CHIPS) is False)
     check("silence names itself", any("stopped answering" in m for m in logs))
 
 
-def test_non_json_answer():
+def test_a_non_json_answer_is_treated_as_failure_and_named_in_the_log():
     h, p, logs = make(responder=lambda req: "hello\n")
     check("non-JSON is False", h.show(CHIPS) is False)
     check("non-JSON names itself", any("non-JSON" in m for m in logs))
 
 
-def test_blank_line_before_answer():
+def test_a_blank_line_before_the_answer_is_skipped_and_the_answer_is_kept():
     h, p, logs = make()
     p.responses = ["\n", "{\"ok\":true}\n"]
     check("blank line skipped, answer kept", h.show(CHIPS) is True)
 
 
-def test_start_failure_reported():
+def test_a_spawn_failure_makes_start_return_false_names_the_exception_in_the_log_and_leaves_show_returning_false():
     logs: list[str] = []
 
     def boom(argv, **k):
@@ -239,26 +239,32 @@ def test_start_failure_reported():
     check("show on never-started is False", h.show(CHIPS) is False)
 
 
-def test_default_script_path():
+def test_the_default_overlay_helper_script_path_is_the_shipped_scripts_overlay_qt_file():
     h = OverlayHelper()
     check("default helper is scripts/overlay_qt.py",
           h.script.endswith("scripts/overlay_qt.py")
           and Path(h.script).name == "overlay_qt.py")
 
 
-def test_all():
+def test_every_suite_in_this_file_runs_under_a_single_pytest_entry_point():
     """pytest entry point: runs the whole script suite (import-time execution
     would make `pytest -x -q` report "no tests ran" and exit 5)."""
-    for _test in (test_show_hide_quit_round_trip, test_confirm_panel_round_trip,
-                  test_toast_card_round_trip, test_privacy_counts_only,
-                  test_ok_false_named, test_dead_between_poll_and_write,
-                  test_closed_pipe_mid_request, test_silent_helper_times_out,
-                  test_non_json_answer, test_blank_line_before_answer,
-                  test_start_failure_reported, test_default_script_path):
+    for _test in (test_show_hide_and_quit_return_ok_and_put_their_op_on_the_wire_with_quit_waiting_for_the_process_to_exit,
+                  test_the_confirm_panel_crosses_the_wire_unchanged_while_the_log_keeps_fixed_words_and_refusals_name_themselves,
+                  test_the_toast_card_survives_the_wire_unchanged_and_every_failing_helper_answers_false_with_a_named_reason,
+                  test_the_log_counts_chips_and_never_carries_their_labels,
+                  test_a_refused_request_returns_false_and_the_log_names_the_refusal_reason,
+                  test_show_on_a_helper_that_died_before_the_request_returns_false_without_writing_to_stdin,
+                  test_show_returns_false_and_logs_pipe_closed_when_stdin_raises_on_a_closed_pipe,
+                  test_a_helper_that_never_answers_times_out_to_false_and_the_log_names_the_timeout,
+                  test_a_non_json_answer_is_treated_as_failure_and_named_in_the_log,
+                  test_a_blank_line_before_the_answer_is_skipped_and_the_answer_is_kept,
+                  test_a_spawn_failure_makes_start_return_false_names_the_exception_in_the_log_and_leaves_show_returning_false,
+                  test_the_default_overlay_helper_script_path_is_the_shipped_scripts_overlay_qt_file):
         print(f"--- {_test.__name__}")
         _test()
     summary()
 
 
 if __name__ == "__main__":
-    test_all()
+    test_every_suite_in_this_file_runs_under_a_single_pytest_entry_point()

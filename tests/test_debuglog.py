@@ -111,7 +111,7 @@ def new_log(root: Path, chunk_samples: int | None = None) -> DebugLog:
 
 # --- 1. disabled is a total no-op ------------------------------------------
 
-def test_disabled_noop():
+def test_a_disabled_debug_log_writes_nothing_through_a_full_session_lifecycle():
     parent = Path(tempfile.mkdtemp())
     root = parent / "captures"
     dlog = DebugLog(root=root, enabled=False)
@@ -136,7 +136,7 @@ def test_disabled_noop():
 
 # --- 2. the directory appears only at open_session -------------------------
 
-def test_dir_only_on_open():
+def test_the_capture_directory_appears_only_at_open_session_with_a_placeholder_chunk_header():
     root = Path(tempfile.mkdtemp()) / "captures"
     dlog = new_log(root)
     dlog.frame(sine_bytes(80))
@@ -163,7 +163,7 @@ def test_dir_only_on_open():
 
 # --- 3. resolve_root -------------------------------------------------------
 
-def test_resolve_root():
+def test_resolve_root_defaults_to_the_repo_debug_captures_dir_and_follows_the_env_override_without_creating_anything():
     tmp = Path(tempfile.mkdtemp())
     saved = os.environ.pop("VOICECTL_DEBUG_DIR", None)
     try:
@@ -203,7 +203,7 @@ def test_resolve_root():
 
 # --- 4. chunk rotation -----------------------------------------------------
 
-def test_rotation():
+def test_the_frame_stream_rotates_at_the_chunk_boundary_without_splitting_a_frame_and_stays_byte_exact():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root, chunk_samples=240)
     dlog.open_session("ptt", True, {})
@@ -280,7 +280,7 @@ def test_rotation():
 
 # --- 5. crash simulation: an abandoned chunk --------------------------------
 
-def test_abandoned_chunk():
+def test_a_chunk_left_open_by_a_crash_keeps_placeholder_sizes_yet_holds_its_whole_payload_for_a_tolerant_reader():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root, chunk_samples=10_000)
     dlog.open_session("ptt", True, {})
@@ -314,7 +314,7 @@ def test_abandoned_chunk():
 
 # --- 6. segment_file -------------------------------------------------------
 
-def test_segment_file():
+def test_a_written_segment_file_round_trips_its_bytes_immediately_under_the_contract_name():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root)
     dlog.open_session("ptt", True, {})
@@ -342,7 +342,7 @@ def test_segment_file():
 
 # --- 7. events.jsonl -------------------------------------------------------
 
-def test_events():
+def test_events_jsonl_carries_one_contract_line_per_call_from_session_open_through_session_close():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root, chunk_samples=240)
     cfg = {"end_silence_s": 1.5, "engine": "parakeet", "path": Path("/offload")}
@@ -428,7 +428,7 @@ def test_events():
 
 # --- 8. contract enforcement -----------------------------------------------
 
-def test_contract_typos():
+def test_an_unknown_event_or_field_name_raises_value_error_naming_the_offender_while_every_contracted_name_is_accepted():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root)
     dlog.open_session("ptt", True, {})
@@ -448,7 +448,7 @@ def test_contract_typos():
 
 # --- 9. close, reset, reopen, same-second dirs ------------------------------
 
-def test_close_and_reopen():
+def test_close_writes_session_close_silences_later_calls_and_reopening_starts_a_fresh_numbered_directory():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root, chunk_samples=1000)
     dlog.open_session("ptt", True, {})
@@ -502,7 +502,7 @@ def test_close_and_reopen():
 
 # --- 9. the atspi event and the extra capture file ---------------------
 
-def test_atspi_event_and_write_text():
+def test_write_text_lands_a_dump_file_only_inside_an_open_session_and_the_atspi_event_names_it():
     """Named activation records one event line plus one node-dump file per
     command. The file writer behaves exactly like `event()`: sessionless or
     disabled means dropped, never raised, never a stray file."""
@@ -546,7 +546,7 @@ def test_atspi_event_and_write_text():
           orphan_free)
 
 
-def test_run_log():
+def test_the_run_log_tees_every_stderr_writer_into_the_capture_root_while_the_original_sink_keeps_receiving():
     """The run log tees fd 2 — this process's prints, raw fd writes, and a
     child process's stderr — into the capture root while the original sink
     keeps receiving every byte. The test parks fd 2 in a scratch file first
@@ -597,9 +597,17 @@ def test_run_log():
     d2.stop_run_log()
 
 
-for t in (test_disabled_noop, test_dir_only_on_open, test_resolve_root, test_rotation,
-          test_abandoned_chunk, test_segment_file, test_events, test_contract_typos,
-          test_atspi_event_and_write_text, test_close_and_reopen, test_run_log):
+for t in (test_a_disabled_debug_log_writes_nothing_through_a_full_session_lifecycle,
+          test_the_capture_directory_appears_only_at_open_session_with_a_placeholder_chunk_header,
+          test_resolve_root_defaults_to_the_repo_debug_captures_dir_and_follows_the_env_override_without_creating_anything,
+          test_the_frame_stream_rotates_at_the_chunk_boundary_without_splitting_a_frame_and_stays_byte_exact,
+          test_a_chunk_left_open_by_a_crash_keeps_placeholder_sizes_yet_holds_its_whole_payload_for_a_tolerant_reader,
+          test_a_written_segment_file_round_trips_its_bytes_immediately_under_the_contract_name,
+          test_events_jsonl_carries_one_contract_line_per_call_from_session_open_through_session_close,
+          test_an_unknown_event_or_field_name_raises_value_error_naming_the_offender_while_every_contracted_name_is_accepted,
+          test_write_text_lands_a_dump_file_only_inside_an_open_session_and_the_atspi_event_names_it,
+          test_close_writes_session_close_silences_later_calls_and_reopening_starts_a_fresh_numbered_directory,
+          test_the_run_log_tees_every_stderr_writer_into_the_capture_root_while_the_original_sink_keeps_receiving):
     print(f"--- {t.__name__}")
     t()
 

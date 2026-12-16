@@ -61,7 +61,7 @@ def pipe_roundtrip(target: str) -> list[tuple[int, int, int]]:
 
 # --- 1. vocabulary against the live map ---------------------------------------
 
-def test_coverage():
+def test_every_keysym_of_every_keys_chord_in_the_shipped_command_map_has_a_keycode():
     toml = Path(__file__).resolve().parents[1] / "grammar" / "commands.toml"
     with toml.open("rb") as fh:
         cmap = tomllib.load(fh)
@@ -83,7 +83,7 @@ def test_coverage():
 
 # --- 2. exact codes (linux/input-event-codes.h) --------------------------------
 
-def test_codes():
+def test_keycode_values_match_linux_input_event_codes_and_chords_resolve_modifiers_first():
     kc = ui.KEYCODES
     for name, code in (("Next", 109), ("Prior", 104), ("Page_Down", 109),
                        ("Page_Up", 104), ("Return", 28), ("Escape", 1),
@@ -111,7 +111,7 @@ def test_codes():
 
 # --- 3. unknown / empty keysyms --------------------------------------------------
 
-def test_key_syms_errors():
+def test_an_unmappable_chord_raises_value_error_naming_the_offending_token():
     msg = raises_msg(ValueError, ui.event_codes_for_chord, "Hyper+Left")
     check("unknown keysym -> ValueError naming the token and KEYCODES",
           msg is not None and "Hyper" in msg and "KEYCODES" in msg)
@@ -126,7 +126,7 @@ def test_key_syms_errors():
 
 # --- 3b. the exact ioctl sequence a real create would send -------------------
 
-def test_ioctl_sequence():
+def test_keyboard_setup_sends_evbit_then_one_keybit_per_key_then_setup_then_create_with_the_header_u_base_ioctl_numbers():
     """Record the syscalls VirtualKeyboard.__init__ issues and pin the ioctl
     numbers: a wrong number looks identical to a refused setup (EINVAL).
     Fake open hands /dev/null; fake ioctl records only."""
@@ -167,7 +167,7 @@ def test_ioctl_sequence():
 
 # --- 4. the exact event stream over a pipe fd ------------------------------------
 
-def test_pipe_events():
+def test_a_sent_chord_presses_modifiers_then_key_and_releases_in_reverse_order_with_a_syn_after_each_batch():
     check("Alt+Left: mods down, key down, SYN, key up, mod up, SYN",
           pipe_roundtrip("Alt+Left")
           == [(1, 56, 1), (1, 105, 1), (0, 0, 0),
@@ -183,7 +183,7 @@ def test_pipe_events():
 
 # --- 5. close paths -----------------------------------------------------------------
 
-def test_close_paths():
+def test_sending_after_close_raises_naming_the_closed_device_and_close_is_idempotent_and_really_closes_the_fd():
     rfd, wfd = os.pipe()
     with ui.VirtualKeyboard.for_fd(wfd) as kb:  # context manager closes
         kb.send_chord("Space")
@@ -209,7 +209,7 @@ def test_close_paths():
 
 # --- 6. open / setup failures name the installer --------------------------------------
 
-def test_open_errors():
+def test_every_keyboard_setup_failure_raises_naming_the_remedy_in_the_error_message():
     real_open = os.open
     real_fcntl = ui.fcntl
     try:
@@ -261,7 +261,7 @@ def pipe_send_chord(spec: str) -> list[tuple[int, int, int]]:
         os.close(rfd)
 
 
-def test_send_chord():
+def test_a_paste_chord_spec_folds_aliases_to_keycode_spellings_and_injects_the_exactly_ordered_event_stream():
     check("chord_tokens maps the named key tokens to KEYCODES spellings",
           ui.chord_tokens("shift+insert") == "shift+Insert"
           and ui.chord_tokens("page_up") == "Page_Up"
@@ -318,7 +318,7 @@ def pipe_type(chars: str) -> tuple[tuple[int, int], list[tuple[int, int, int]]]:
         os.close(rfd)
 
 
-def test_type_text():
+def test_type_text_types_us_ascii_chars_with_shift_pairs_and_skips_unicode_counting_it_exactly():
     ret, ev = pipe_type("A b1\n")
     check("return contract: (typed, skipped) for five covered chars",
           ret == (5, 0))
@@ -357,9 +357,15 @@ def test_type_text():
     os.close(rfd)
 
 
-for test in (test_coverage, test_codes, test_key_syms_errors, test_ioctl_sequence,
-             test_pipe_events, test_close_paths, test_open_errors,
-             test_send_chord, test_type_text):
+for test in (test_every_keysym_of_every_keys_chord_in_the_shipped_command_map_has_a_keycode,
+             test_keycode_values_match_linux_input_event_codes_and_chords_resolve_modifiers_first,
+             test_an_unmappable_chord_raises_value_error_naming_the_offending_token,
+             test_keyboard_setup_sends_evbit_then_one_keybit_per_key_then_setup_then_create_with_the_header_u_base_ioctl_numbers,
+             test_a_sent_chord_presses_modifiers_then_key_and_releases_in_reverse_order_with_a_syn_after_each_batch,
+             test_sending_after_close_raises_naming_the_closed_device_and_close_is_idempotent_and_really_closes_the_fd,
+             test_every_keyboard_setup_failure_raises_naming_the_remedy_in_the_error_message,
+             test_a_paste_chord_spec_folds_aliases_to_keycode_spellings_and_injects_the_exactly_ordered_event_stream,
+             test_type_text_types_us_ascii_chars_with_shift_pairs_and_skips_unicode_counting_it_exactly):
     print(f"--- {test.__name__}")
     test()
 
