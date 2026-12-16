@@ -17,3 +17,13 @@ license = "AGPL-3.0-or-later"
 dependencies = ["dbus-fast>=5.2"]
 
 packages = ["src/voicectl"]
+
+[tool.pytest.ini_options]
+# Single unit-suite command: `pytest` from the repo root. `tests` stays on the
+# path so `from _support import ...` resolves; `src` puts voicectl importable.
+# e2e/bench/fakepkg/results/audio/fixtures hold scripts and data, not unit
+# tests, so pytest must not recurse into them.
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+norecursedirs = ["*.egg", ".*", "build", "dist", "venv", "{arch}",
+                 "e2e", "bench", "fakepkg", "results", "audio", "fixtures"]

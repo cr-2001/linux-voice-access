@@ -24,8 +24,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import voicectl.executors as ex
 from voicectl import atspi
 
-from _support import check, summary  # noqa: E402
-
 
 def raises_msg(exc: type, fn, *a, **kw) -> str | None:
     """Message of the expected exception, or None when it did not raise."""
@@ -35,7 +33,6 @@ def raises_msg(exc: type, fn, *a, **kw) -> str | None:
         return str(e)
     return None
 
-
 class Cmd:
     """Duck-typed routed command, exactly the shape grammar.py will hand us."""
 
@@ -43,7 +40,6 @@ class Cmd:
         self.action = action
         self.target = target
         self.in_ = in_ if in_ is not None else {}
-
 
 class FakeRunner:
     """Records every (argv, kwargs) call; returns returncode 0 unless
@@ -64,7 +60,6 @@ class FakeRunner:
         return types.SimpleNamespace(returncode=self.returncode,
                                      stdout=b"", stderr=self.stderr)
 
-
 class FakeFinder:
     """shutil.which stand-in: present names resolve, anything else is None.
     .queries proves exactly which binaries a call probed."""
@@ -77,7 +72,6 @@ class FakeFinder:
         self.queries.append(name)
         return f"/usr/bin/{name}" if name in self.present else None
 
-
 class FakeKeyboard:
     """VirtualKeyboard stand-in: records every chord handed to
     send(); the uinput keys path must touch nothing else."""
@@ -88,23 +82,18 @@ class FakeKeyboard:
     def send_chord(self, target: str) -> None:
         self.sent.append(target)
 
-
 ALL = ("xdotool", "kdotool", "qdbus-qt6", "qdbus6", "qdbus", "systemd-run",
        "kscreen-doctor")
-
 
 # --- 1. keys argv ------------------------------------------------------------
 
 def test_a_keys_action_shells_out_once_to_xdotool_key_with_a_timeout():
     r = FakeRunner()
     out = ex.run(Cmd("keys", "Shift+Prior"), None, runner=r, finder=FakeFinder(ALL))
-    check("clean keys run returns None", out is None)
-    check("keys argv is [xdotool key target]",
-          r.calls == [(["xdotool", "key", "Shift+Prior"],
-                       {"timeout": ex._RUN_TIMEOUT_S, "capture_output": True})])
-    check("runner guarded by timeout and captured output",
-          r.calls[0][1]["timeout"] > 0 and r.calls[0][1]["capture_output"])
-
+    assert (out is None), ("clean keys run returns None")
+    assert (r.calls == [(["xdotool", "key", "Shift+Prior"],
+                       {"timeout": ex._RUN_TIMEOUT_S, "capture_output": True})]), ("keys argv is [xdotool key target]")
+    assert (r.calls[0][1]["timeout"] > 0 and r.calls[0][1]["capture_output"]), ("runner guarded by timeout and captured output")
 
 # --- 2. launch argv (shlex split, never a shell) ------------------------------
 
@@ -112,18 +101,14 @@ def test_a_launch_target_is_shlex_split_into_a_systemd_run_argv_and_needs_no_bin
     r = FakeRunner()
     f = FakeFinder(())
     ex.run(Cmd("launch", "open my app"), None, runner=r, finder=f)
-    check("launch target shlex-splits to argv",
-          r.calls[0][0] == ["systemd-run", "--user", "--collect", "--",
-                            "open", "my", "app"])
-    check("launch needs no binary probe (systemd-run always present)",
-          f.queries == [])
+    assert (r.calls[0][0] == ["systemd-run", "--user", "--collect", "--",
+                            "open", "my", "app"]), ("launch target shlex-splits to argv")
+    assert (f.queries == []), ("launch needs no binary probe (systemd-run always present)")
     r2 = FakeRunner()
     ex.run(Cmd("launch", "bash -c 'echo hi there'"), None,
            runner=r2, finder=FakeFinder(()))
-    check("quoted words survive shlex as single argv entries",
-          r2.calls[0][0] == ["systemd-run", "--user", "--collect", "--",
-                             "bash", "-c", "echo hi there"])
-
+    assert (r2.calls[0][0] == ["systemd-run", "--user", "--collect", "--",
+                             "bash", "-c", "echo hi there"]), ("quoted words survive shlex as single argv entries")
 
 # --- 3. per-app target overrides ----------------------------------------------
 
@@ -134,21 +119,15 @@ def test_a_per_app_override_replaces_the_target_for_that_class_only_and_other_cl
         return r.calls[0][0]
 
     cmd = Cmd("keys", "Prior", {"konsole": "Shift+Next"})
-    check("known class uses its override (case-insensitive class)",
-          argv_of(cmd, "Konsole") == ["xdotool", "key", "Shift+Next"])
-    check("unknown class keeps the global target",
-          argv_of(cmd, "firefox") == ["xdotool", "key", "Prior"])
-    check("no app class keeps the global target",
-          argv_of(cmd, None) == ["xdotool", "key", "Prior"])
+    assert (argv_of(cmd, "Konsole") == ["xdotool", "key", "Shift+Next"]), ("known class uses its override (case-insensitive class)")
+    assert (argv_of(cmd, "firefox") == ["xdotool", "key", "Prior"]), ("unknown class keeps the global target")
+    assert (argv_of(cmd, None) == ["xdotool", "key", "Prior"]), ("no app class keeps the global target")
     kde = Cmd("kde", "kwin/Overview", {"plasmashell": "kwin/Grid View"})
-    check("kde resolves overrides too",
-          argv_of(kde, "plasmashell")
+    assert (argv_of(kde, "plasmashell")
           == ["qdbus-qt6", "org.kde.kglobalaccel", "/component/kwin",
-              "org.kde.kglobalaccel.Component.invokeShortcut", "Grid View"])
+              "org.kde.kglobalaccel.Component.invokeShortcut", "Grid View"]), ("kde resolves overrides too")
     launch = Cmd("launch", "firefox", {"konsole": "xterm"})
-    check("launch resolves overrides too",
-          argv_of(launch, "konsole")[-2:] == ["--", "xterm"])
-
+    assert (argv_of(launch, "konsole")[-2:] == ["--", "xterm"]), ("launch resolves overrides too")
 
 # --- 4. kde tool chain and target contract --------------------------------------
 
@@ -157,7 +136,6 @@ def test_a_per_app_override_replaces_the_target_for_that_class_only_and_other_cl
 KWIN_INVOKE_SHORTCUT = ["org.kde.kglobalaccel", "/component/kwin",
                         "org.kde.kglobalaccel.Component.invokeShortcut"]
 
-
 def kde_shortcut_argv(present, target="kwin/Overview"):
     """The argv the kde executor execs for `target` when `present` names the
     binaries on PATH; a refusal raises before any exec."""
@@ -165,45 +143,33 @@ def kde_shortcut_argv(present, target="kwin/Overview"):
     ex.run(Cmd("kde", target), None, runner=runner, finder=FakeFinder(present))
     return runner.calls[0][0]
 
-
 def test_a_kde_shortcut_picks_qdbus_qt6_then_qdbus6_then_qdbus():
-    check("qdbus-qt6 (the Fedora binary name) preferred even when kdotool "
+    assert (kde_shortcut_argv(ALL)
+          == ["qdbus-qt6", *KWIN_INVOKE_SHORTCUT, "Overview"]), ("qdbus-qt6 (the Fedora binary name) preferred even when kdotool "
           "is present (kdotool has no shortcut command and must never be "
-          "tried for shortcuts)",
-          kde_shortcut_argv(ALL)
-          == ["qdbus-qt6", *KWIN_INVOKE_SHORTCUT, "Overview"])
-    check("no qdbus-qt6 -> qdbus6 invokeShortcut",
-          kde_shortcut_argv(("kdotool", "qdbus6", "qdbus"))
-          == ["qdbus6", *KWIN_INVOKE_SHORTCUT, "Overview"])
-    check("no qdbus6 -> qdbus invokeShortcut",
-          kde_shortcut_argv(("kdotool", "qdbus"))
-          == ["qdbus", *KWIN_INVOKE_SHORTCUT, "Overview"])
-
+          "tried for shortcuts)")
+    assert (kde_shortcut_argv(("kdotool", "qdbus6", "qdbus"))
+          == ["qdbus6", *KWIN_INVOKE_SHORTCUT, "Overview"]), ("no qdbus-qt6 -> qdbus6 invokeShortcut")
+    assert (kde_shortcut_argv(("kdotool", "qdbus"))
+          == ["qdbus", *KWIN_INVOKE_SHORTCUT, "Overview"]), ("no qdbus6 -> qdbus invokeShortcut")
 
 def test_a_kde_shortcut_raises_naming_qdbus_and_dnf_when_no_qdbus_is_installed():
-    check("kdotool alone is NOT a kde shortcut tool -> RuntimeError naming "
-          "qdbus + dnf, nothing exec'd",
-          _raises(RuntimeError, Cmd("kde", "kwin/Overview"), ("kdotool",)))
+    assert (_raises(RuntimeError, Cmd("kde", "kwin/Overview"), ("kdotool",))), ("kdotool alone is NOT a kde shortcut tool -> RuntimeError naming "
+          "qdbus + dnf, nothing exec'd")
     msg = raises_msg(RuntimeError, ex.run, Cmd("kde", "kwin/Overview"), None,
                      runner=FakeRunner(), finder=FakeFinder(()))
-    check("no kde tool at all -> RuntimeError naming qdbus + dnf",
-          msg is not None and "qdbus" in msg and "dnf" in msg)
-
+    assert (msg is not None and "qdbus" in msg and "dnf" in msg), ("no kde tool at all -> RuntimeError naming qdbus + dnf")
 
 def test_available_kde_is_false_and_names_qdbus_with_no_shortcut_tool():
     ok, why = ex.available("kde", finder=FakeFinder(()))
-    check("available(kde) false when none present, names qdbus",
-          not ok and "qdbus" in why)
-
+    assert (not ok and "qdbus" in why), ("available(kde) false when none present, names qdbus")
 
 def test_a_kde_shortcut_target_that_breaks_the_component_contract_raises_before_exec():
     for bad in ("overview", "/Overview", "kwin/", ""):
         msg = raises_msg(ValueError, ex.run, Cmd("kde", bad), None,
                          runner=FakeRunner(), finder=FakeFinder(ALL))
-        check(f"kde target {bad!r} rejected before exec with the exact "
-              "component/name contract",
-              msg is not None and "<component>/<shortcut name>" in msg)
-
+        assert (msg is not None and "<component>/<shortcut name>" in msg), (f"kde target {bad!r} rejected before exec with the exact "
+              "component/name contract")
 
 def test_each_pinned_kwin_shortcut_row_fires_its_internal_name_verbatim():
     # shortcut rows, pinned by name: the snap family, maximize,
@@ -219,10 +185,8 @@ def test_each_pinned_kwin_shortcut_row_fires_its_internal_name_verbatim():
     # executor gates them (t_kde_screen_moves).
     for name in ("Window Quick Tile Left", "Window Quick Tile Top Right",
                  "Window Maximize", "Window Minimize"):
-        check(f"shortcut row fires invokeShortcut kwin/{name!r} verbatim",
-              kde_shortcut_argv(ALL, f"kwin/{name}")
-              == ["qdbus-qt6", *KWIN_INVOKE_SHORTCUT, name])
-
+        assert (kde_shortcut_argv(ALL, f"kwin/{name}")
+              == ["qdbus-qt6", *KWIN_INVOKE_SHORTCUT, name]), (f"shortcut row fires invokeShortcut kwin/{name!r} verbatim")
 
 # --- 4b. kde screen moves gate on an active window --------------------
 
@@ -235,10 +199,9 @@ def test_a_kde_screen_move_refuses_loudly_before_the_dbus_call_when_no_window_is
         r = FakeRunner()
         ex.run(Cmd("kde", f"kwin/{shortcut}"), None, runner=r,
                finder=FakeFinder(ALL), focus=lambda: "77")
-        check(f"screen move fires invokeShortcut {shortcut!r} verbatim",
-              r.calls == [(["qdbus-qt6", *kga, shortcut],
+        assert (r.calls == [(["qdbus-qt6", *kga, shortcut],
                            {"timeout": ex._RUN_TIMEOUT_S,
-                            "capture_output": True})])
+                            "capture_output": True})]), (f"screen move fires invokeShortcut {shortcut!r} verbatim")
     # Nothing active: refuse loudly, before any D-Bus call (a fired
     # shortcut with no window exits 0 and moves nothing — silence).
     for shortcut in ("Window to Next Screen", "Window to Previous Screen"):
@@ -246,29 +209,25 @@ def test_a_kde_screen_move_refuses_loudly_before_the_dbus_call_when_no_window_is
         msg = raises_msg(RuntimeError, ex.run, Cmd("kde", f"kwin/{shortcut}"),
                          None, runner=r, finder=FakeFinder(ALL),
                          focus=lambda: None)
-        check(f"no active window -> loud {shortcut!r} refusal naming "
-              "getactivewindow, nothing execed",
-              msg is not None and "no active window" in msg
-              and "getactivewindow" in msg and r.calls == [])
+        assert (msg is not None and "no active window" in msg
+              and "getactivewindow" in msg and r.calls == []), (f"no active window -> loud {shortcut!r} refusal naming "
+              "getactivewindow, nothing execed")
     # No wired seam: the live kdotool read is the gate (the pattern
     # move_window/geometry use); an empty answer refuses after that one read.
     r = FakeRunner()
     msg = raises_msg(RuntimeError, ex.run,
                      Cmd("kde", "kwin/Window to Next Screen"), None,
                      runner=r, finder=FakeFinder(ALL))
-    check("no focus seam -> the live getactivewindow read gates the call",
-          msg is not None and "no active window" in msg
+    assert (msg is not None and "no active window" in msg
           and r.calls == [(["kdotool", "getactivewindow"],
                            {"timeout": ex._RUN_TIMEOUT_S,
-                            "capture_output": True})])
+                            "capture_output": True})]), ("no focus seam -> the live getactivewindow read gates the call")
     # The gate is per-target: every other kde action fires with an active
     # window or without one, exactly as before.
     r = FakeRunner()
     ex.run(Cmd("kde", "kwin/Overview"), None, runner=r,
            finder=FakeFinder(ALL), focus=lambda: None)
-    check("plain kde actions ignore the active-window gate",
-          r.calls[0][0][-1] == "Overview")
-
+    assert (r.calls[0][0][-1] == "Overview"), ("plain kde actions ignore the active-window gate")
 
 def _raises(exc: type, cmd, present) -> bool:
     r = FakeRunner()
@@ -278,78 +237,61 @@ def _raises(exc: type, cmd, present) -> bool:
         return r.calls == []
     return False
 
-
 # --- 5. failure honesty ----------------------------------------------------------
 
 def test_a_nonzero_exit_or_vanished_binary_raises_naming_the_tool_the_code_and_the_dnf_package():
     r = FakeRunner(returncode=3)
     msg = raises_msg(RuntimeError, ex.run, Cmd("keys", "Shift+Prior"), None,
                      runner=r, finder=FakeFinder(ALL))
-    check("nonzero exit -> RuntimeError naming tool, target, code",
-          msg is not None and "xdotool" in msg and "3" in msg
-          and "Shift+Prior" in msg)
+    assert (msg is not None and "xdotool" in msg and "3" in msg
+          and "Shift+Prior" in msg), ("nonzero exit -> RuntimeError naming tool, target, code")
 
     r = FakeRunner(returncode=1, stderr=b"No such method 'invokeShortcut'\n")
     msg = raises_msg(RuntimeError, ex.run, Cmd("kde", "kwin/Overview"), None,
                      runner=r, finder=FakeFinder(ALL))
-    check("kde nonzero exit names qdbus-qt6, target, code and quotes the "
-          "tool's stderr (the only name-typo vs dead-bus diagnostic)",
-          msg is not None and "qdbus-qt6" in msg and "'kwin/Overview'" in msg
-          and "exited 1" in msg and "No such method" in msg)
+    assert (msg is not None and "qdbus-qt6" in msg and "'kwin/Overview'" in msg
+          and "exited 1" in msg and "No such method" in msg), ("kde nonzero exit names qdbus-qt6, target, code and quotes the "
+          "tool's stderr (the only name-typo vs dead-bus diagnostic)")
 
     msg = raises_msg(RuntimeError, ex.run, Cmd("keys", "Prior"), None,
                      runner=FakeRunner(error=FileNotFoundError("xdotool")),
                      finder=FakeFinder(ALL))
-    check("vanished binary -> RuntimeError names the dnf package",
-          msg is not None and "dnf install xdotool" in msg)
+    assert (msg is not None and "dnf install xdotool" in msg), ("vanished binary -> RuntimeError names the dnf package")
 
     msg = raises_msg(RuntimeError, ex.run, Cmd("launch", "xterm"), None,
                      runner=FakeRunner(error=FileNotFoundError("systemd-run")),
                      finder=FakeFinder(()))
-    check("vanished systemd-run -> RuntimeError names systemd",
-          msg is not None and "dnf" in msg and "systemd" in msg)
+    assert (msg is not None and "dnf" in msg and "systemd" in msg), ("vanished systemd-run -> RuntimeError names systemd")
 
     r = FakeRunner()
     msg = raises_msg(RuntimeError, ex.run, Cmd("keys", "Prior"), None,
                      runner=r, finder=FakeFinder(("kdotool",)))
-    check("missing xdotool -> RuntimeError before exec, names dnf",
-          msg is not None and "dnf" in msg and r.calls == [])
-
+    assert (msg is not None and "dnf" in msg and r.calls == []), ("missing xdotool -> RuntimeError before exec, names dnf")
 
 # --- 6. unknown action -------------------------------------------------------------
 
 def test_an_action_that_is_not_in_the_contract_raises_value_error_from_run_and_available():
     msg = raises_msg(ValueError, ex.run, Cmd("teleport", "now"), None,
                      runner=FakeRunner(), finder=FakeFinder(ALL))
-    check("run(unknown action) -> ValueError", msg is not None)
-    check("available(unknown action) -> ValueError",
-          raises_msg(ValueError, ex.available, "teleport") is not None)
-
+    assert (msg is not None), ("run(unknown action) -> ValueError")
+    assert (raises_msg(ValueError, ex.available, "teleport") is not None), ("available(unknown action) -> ValueError")
 
 # --- 7. available() with a fake finder -----------------------------------------------
 
 def test_available_names_the_tools_each_action_lacks_and_calls_launch_always_available():
-    check("keys ok with xdotool present",
-          ex.available("keys", finder=FakeFinder(("xdotool",))) == (True, ""))
+    assert (ex.available("keys", finder=FakeFinder(("xdotool",))) == (True, "")), ("keys ok with xdotool present")
     ok, why = ex.available("keys", finder=FakeFinder(()))
-    check("keys false without xdotool, why names dnf",
-          not ok and "xdotool" in why and "dnf" in why)
-    check("keys availability probes only xdotool",
-          _queries_after(ex.available, "keys") == ["xdotool"])
-    check("kde ok on qdbus6 alone",
-          ex.available("kde", finder=FakeFinder(("qdbus6",))) == (True, ""))
-    check("kde ok on qdbus-qt6 alone (the name Fedora actually installs)",
-          ex.available("kde", finder=FakeFinder(("qdbus-qt6",)))
-          == (True, ""))
-    check("launch always ok, even with nothing installed",
-          ex.available("launch", finder=FakeFinder(())) == (True, ""))
-
+    assert (not ok and "xdotool" in why and "dnf" in why), ("keys false without xdotool, why names dnf")
+    assert (_queries_after(ex.available, "keys") == ["xdotool"]), ("keys availability probes only xdotool")
+    assert (ex.available("kde", finder=FakeFinder(("qdbus6",))) == (True, "")), ("kde ok on qdbus6 alone")
+    assert (ex.available("kde", finder=FakeFinder(("qdbus-qt6",)))
+          == (True, "")), ("kde ok on qdbus-qt6 alone (the name Fedora actually installs)")
+    assert (ex.available("launch", finder=FakeFinder(())) == (True, "")), ("launch always ok, even with nothing installed")
 
 def _queries_after(fn, *args, present=ALL):
     f = FakeFinder(present)
     fn(*args, finder=f)
     return f.queries
-
 
 # --- 8. import purity -----------------------------------------------------------------
 
@@ -363,8 +305,7 @@ def test_the_executors_module_reimports_without_a_display_or_a_binary_probe():
     finally:
         if saved is not None:
             os.environ["DISPLAY"] = saved
-    check("module re-imports with no DISPLAY (no X, no binary probes)" + why, ok)
-
+    assert (ok), ("module re-imports with no DISPLAY (no X, no binary probes)" + why)
 
 # --- 9. key delivery backends ------------------------------------------------
 
@@ -372,35 +313,29 @@ def test_the_uinput_backend_sends_resolved_keys_without_execing_and_reports_an_u
     kb, r, f = FakeKeyboard(), FakeRunner(), FakeFinder(ALL)
     ex.run(Cmd("keys", "Prior"), None, runner=r, finder=f,
            backend="uinput", keyboard=kb)
-    check("uinput keys path sends the resolved target once",
-          kb.sent == ["Prior"])
-    check("uinput keys path execs nothing and probes no binary",
-          r.calls == [] and f.queries == [])
+    assert (kb.sent == ["Prior"]), ("uinput keys path sends the resolved target once")
+    assert (r.calls == [] and f.queries == []), ("uinput keys path execs nothing and probes no binary")
     kb = FakeKeyboard()
     ex.run(Cmd("keys", "Prior", {"konsole": "Shift+Next"}), "Konsole",
            runner=FakeRunner(), finder=FakeFinder(()),
            backend="uinput", keyboard=kb)
-    check("per-app `in` override resolves before a uinput send too",
-          kb.sent == ["Shift+Next"])
+    assert (kb.sent == ["Shift+Next"]), ("per-app `in` override resolves before a uinput send too")
     msg = raises_msg(RuntimeError, ex.run, Cmd("keys", "Prior"), None,
                      runner=FakeRunner(), finder=FakeFinder(()),
                      backend="uinput")
-    check("uinput keys without a keyboard -> RuntimeError naming the "
-          "wiring bug (never a dnf message)",
-          msg is not None and "keyboard" in msg and "dnf" not in msg)
+    assert (msg is not None and "keyboard" in msg and "dnf" not in msg), ("uinput keys without a keyboard -> RuntimeError naming the "
+          "wiring bug (never a dnf message)")
 
     r = FakeRunner()
     ex.run(Cmd("keys", "Shift+Prior"), None, runner=r, finder=FakeFinder(ALL))
-    check("default backend keeps the xdotool argv path exactly",
-          r.calls[0][0] == ["xdotool", "key", "Shift+Prior"])
+    assert (r.calls[0][0] == ["xdotool", "key", "Shift+Prior"]), ("default backend keeps the xdotool argv path exactly")
     r = FakeRunner()
     ex.run(Cmd("kde", "kwin/Overview"), None, runner=r,
            finder=FakeFinder(ALL), backend="uinput")
-    check("kde path is backend-independent: same qdbus-qt6 argv",
-          r.calls[0][0] == ["qdbus-qt6", "org.kde.kglobalaccel",
+    assert (r.calls[0][0] == ["qdbus-qt6", "org.kde.kglobalaccel",
                             "/component/kwin",
                             "org.kde.kglobalaccel.Component.invokeShortcut",
-                            "Overview"])
+                            "Overview"]), ("kde path is backend-independent: same qdbus-qt6 argv")
 
     def bad_run():
         ex.run(Cmd("keys", "Prior"), None, runner=FakeRunner(),
@@ -411,21 +346,17 @@ def test_the_uinput_backend_sends_resolved_keys_without_execing_and_reports_an_u
 
     for name, call in (("run", bad_run), ("available", bad_available)):
         msg = raises_msg(ValueError, call)
-        check(f"{name} rejects a typo'd backend naming BACKENDS + "
-              "[delivery].backend",
-              msg is not None and "xdotool" in msg and "uinput" in msg
-              and "[delivery].backend" in msg)
+        assert (msg is not None and "xdotool" in msg and "uinput" in msg
+              and "[delivery].backend" in msg), (f"{name} rejects a typo'd backend naming BACKENDS + "
+              "[delivery].backend")
 
     ok, why = ex.available("keys", finder=FakeFinder(()), backend="uinput",
                            access=lambda path, mode: True)
-    check("keys+uinput ready when /dev/uinput is writable, no binary needed",
-          ok and why == "")
+    assert (ok and why == ""), ("keys+uinput ready when /dev/uinput is writable, no binary needed")
     ok, why = ex.available("keys", finder=FakeFinder(ALL), backend="uinput",
                            access=lambda path, mode: False)
-    check("keys+uinput false when device not writable, why names the "
-          "installer script",
-          not ok and "install-uinput-rule.sh" in why)
-
+    assert (not ok and "install-uinput-rule.sh" in why), ("keys+uinput false when device not writable, why names the "
+          "installer script")
 
 # --- 10. move_window -----------------------------------------------------
 
@@ -442,13 +373,11 @@ def test_move_window_applies_the_desktop_number_with_the_opaque_window_id_and_re
     r = FakeRunner()
     f = FakeFinder(ALL)
     ex.run(Cmd("move_window", "3"), None, runner=r, finder=f, focus=focus)
-    check("move argv is [kdotool set_desktop_for_window <id> <n>] "
-          "— spoken three is argv three, id verbatim",
-          r.calls == [(["kdotool", "set_desktop_for_window", WID, "3"],
+    assert (r.calls == [(["kdotool", "set_desktop_for_window", WID, "3"],
                        {"timeout": ex._RUN_TIMEOUT_S,
-                        "capture_output": True})])
-    check("move_window probes only kdotool and asks focus once",
-          f.queries == ["kdotool"] and asked == ["focus"])
+                        "capture_output": True})]), ("move argv is [kdotool set_desktop_for_window <id> <n>] "
+          "— spoken three is argv three, id verbatim")
+    assert (f.queries == ["kdotool"] and asked == ["focus"]), ("move_window probes only kdotool and asks focus once")
 
     # No focus injected: the id comes from kdotool itself, one argv-only
     # subprocess through the same runner (KWin's internalId is the only id
@@ -462,11 +391,10 @@ def test_move_window_applies_the_desktop_number_with_the_opaque_window_id_and_re
 
     ex.run(Cmd("move_window", "1"), None, runner=live_runner,
            finder=FakeFinder(ALL))
-    check("without focus the id is read live with kdotool getactivewindow "
-          "first, then applied",
-          seen == [["kdotool", "getactivewindow"],
+    assert (seen == [["kdotool", "getactivewindow"],
                    ["kdotool", "set_desktop_for_window", "{id-active}",
-                    "1"]])
+                    "1"]]), ("without focus the id is read live with kdotool getactivewindow "
+          "first, then applied")
 
     # Out-of-range / unparseable N: ValueError per the router contract
     # (loud, consumed, no paste fallback) BEFORE anything is asked or exec'd.
@@ -475,10 +403,9 @@ def test_move_window_applies_the_desktop_number_with_the_opaque_window_id_and_re
         r = FakeRunner()
         msg = raises_msg(ValueError, ex.run, Cmd("move_window", bad), None,
                          runner=r, finder=FakeFinder(ALL), focus=focus)
-        check(f"move_window target {bad!r} rejected with the 1..10 contract, "
-              "focus untouched, nothing exec'd",
-              msg is not None and "1..10" in msg and r.calls == []
-              and asked == [])
+        assert (msg is not None and "1..10" in msg and r.calls == []
+              and asked == []), (f"move_window target {bad!r} rejected with the 1..10 contract, "
+              "focus untouched, nothing exec'd")
 
     # No active window id: RuntimeError, nothing exec'd (both the injected
     # answer and the live read — the default FakeRunner answers stdout=b"",
@@ -487,48 +414,40 @@ def test_move_window_applies_the_desktop_number_with_the_opaque_window_id_and_re
     msg = raises_msg(RuntimeError, ex.run, Cmd("move_window", "2"), None,
                      runner=r, finder=FakeFinder(ALL),
                      focus=lambda: None)
-    check("focus answers None -> RuntimeError naming the active window, "
-          "nothing exec'd",
-          msg is not None and "active window" in msg and r.calls == [])
+    assert (msg is not None and "active window" in msg and r.calls == []), ("focus answers None -> RuntimeError naming the active window, "
+          "nothing exec'd")
     r = FakeRunner()
     msg = raises_msg(RuntimeError, ex.run, Cmd("move_window", "2"), None,
                      runner=r, finder=FakeFinder(ALL))
-    check("live id read empty -> RuntimeError, the id read is the only "
-          "subprocess attempted",
-          msg is not None and "active window" in msg
-          and [c[0] for c in r.calls] == [["kdotool", "getactivewindow"]])
+    assert (msg is not None and "active window" in msg
+          and [c[0] for c in r.calls] == [["kdotool", "getactivewindow"]]), ("live id read empty -> RuntimeError, the id read is the only "
+          "subprocess attempted")
 
     msg = raises_msg(RuntimeError, ex.run, Cmd("move_window", "2"), None,
                      runner=FakeRunner(error=FileNotFoundError("kdotool")),
                      finder=FakeFinder(ALL))
-    check("vanished kdotool during the id read -> RuntimeError naming the "
-          "dnf package", msg is not None and "dnf install kdotool" in msg)
+    assert (msg is not None and "dnf install kdotool" in msg), ("vanished kdotool during the id read -> RuntimeError naming the "
+          "dnf package")
 
     msg = raises_msg(RuntimeError, ex.run, Cmd("move_window", "2"), None,
                      runner=FakeRunner(), finder=FakeFinder(("xdotool",)),
                      focus=focus)
-    check("missing kdotool -> RuntimeError naming dnf before exec, focus "
-          "not even consulted",
-          msg is not None and "dnf" in msg and asked == [])
+    assert (msg is not None and "dnf" in msg and asked == []), ("missing kdotool -> RuntimeError naming dnf before exec, focus "
+          "not even consulted")
 
     r = FakeRunner(returncode=1,
                    stderr=b"ERROR: Invalid desktop number 11\n")
     msg = raises_msg(RuntimeError, ex.run, Cmd("move_window", "4"), None,
                      runner=r, finder=FakeFinder(ALL), focus=focus)
-    check("kdotool nonzero exit names kdotool, the target, the code and "
-          "quotes the tool's stderr",
-          msg is not None and "kdotool" in msg and "'4'" in msg
-          and "exited 1" in msg and "Invalid desktop number" in msg)
+    assert (msg is not None and "kdotool" in msg and "'4'" in msg
+          and "exited 1" in msg and "Invalid desktop number" in msg), ("kdotool nonzero exit names kdotool, the target, the code and "
+          "quotes the tool's stderr")
 
-    check("move_window ok with kdotool present",
-          ex.available("move_window", finder=FakeFinder(("kdotool",)))
-          == (True, ""))
+    assert (ex.available("move_window", finder=FakeFinder(("kdotool",)))
+          == (True, "")), ("move_window ok with kdotool present")
     ok, why = ex.available("move_window", finder=FakeFinder(()))
-    check("available(move_window) false without kdotool, why names dnf",
-          not ok and "kdotool" in why and "dnf" in why)
-    check("move_window availability probes only kdotool",
-          _queries_after(ex.available, "move_window") == ["kdotool"])
-
+    assert (not ok and "kdotool" in why and "dnf" in why), ("available(move_window) false without kdotool, why names dnf")
+    assert (_queries_after(ex.available, "move_window") == ["kdotool"]), ("move_window availability probes only kdotool")
 
 # --- 11. the atspi selection click and its gated Return --------------
 
@@ -576,13 +495,11 @@ class PolicyHub:
         self.focus_calls.append(node.name)
         return self.focus_ok
 
-
 class BreakingKeyboard:
     """A keyboard whose press raises — the lane must report it, not die."""
 
     def send_chord(self, target):
         raise RuntimeError("device destroyed")
-
 
 def open_lane(count=1, focus_ok=True, keyboard=True, fire="Selection",
               role="list item", name="photo.jpg"):
@@ -605,7 +522,6 @@ def open_lane(count=1, focus_ok=True, keyboard=True, fire="Selection",
             exc = e
     return exc, err.getvalue(), trace, hub, kb
 
-
 def test_a_selection_click_presses_return_only_with_one_row_selected_and_otherwise_skips_with_its_reason():
     """(the Return lane "will not fire unless you're
     certain that only one item is selected"): a selection click on a LIST
@@ -613,79 +529,61 @@ def test_a_selection_click_presses_return_only_with_one_row_selected_and_otherwi
     keyboard; every other case skips with its reason on the line and in
     the trace, and the blocklist still refuses before any of it."""
     exc, log, tr, hub, kb = open_lane()
-    check("count 1 + focusable + keyboard: Return pressed exactly once",
-          exc is None and kb.sent == ["Return"]
-          and hub.focus_calls == ["photo.jpg"])
-    check("the clicked line extends with the opening",
-          "clicked 'photo.jpg' (list item) via Selection [layered pane]; "
-          "opened with Return" in log)
-    check("the trace records the firing: count, key, no note, FIRED",
-          tr["selection_count"] == 1 and tr["key"] == "Return"
+    assert (exc is None and kb.sent == ["Return"]
+          and hub.focus_calls == ["photo.jpg"]), ("count 1 + focusable + keyboard: Return pressed exactly once")
+    assert ("clicked 'photo.jpg' (list item) via Selection [layered pane]; "
+          "opened with Return" in log), ("the clicked line extends with the opening")
+    assert (tr["selection_count"] == 1 and tr["key"] == "Return"
           and tr["open_note"] is None and tr["verdict"] == "FIRED"
-          and tr["action"] == "Selection")
+          and tr["action"] == "Selection"), ("the trace records the firing: count, key, no note, FIRED")
 
     exc, log, tr, hub, kb = open_lane(count=2)
-    check("two selected: no key, the exact skip reason on the line",
-          exc is None and kb.sent == [] and hub.focus_calls == []
-          and "; open skipped: 2 items selected" in log)
-    check("the trace says 2, no key, the reason — and FIRED anyway",
-          tr["selection_count"] == 2 and tr["key"] is None
+    assert (exc is None and kb.sent == [] and hub.focus_calls == []
+          and "; open skipped: 2 items selected" in log), ("two selected: no key, the exact skip reason on the line")
+    assert (tr["selection_count"] == 2 and tr["key"] is None
           and tr["open_note"] == "2 items selected"
-          and tr["verdict"] == "FIRED")
+          and tr["verdict"] == "FIRED"), ("the trace says 2, no key, the reason — and FIRED anyway")
 
     exc, log, tr, hub, kb = open_lane(count=None)
-    check("an unreadable count BLOCKS the key — never a guessed 1",
-          exc is None and kb.sent == [] and hub.focus_calls == []
-          and "; open skipped: selection count unreadable" in log)
-    check("the trace keeps the null, not a stand-in number",
-          tr["selection_count"] is None
-          and tr["open_note"] == "selection count unreadable")
+    assert (exc is None and kb.sent == [] and hub.focus_calls == []
+          and "; open skipped: selection count unreadable" in log), ("an unreadable count BLOCKS the key — never a guessed 1")
+    assert (tr["selection_count"] is None
+          and tr["open_note"] == "selection count unreadable"), ("the trace keeps the null, not a stand-in number")
 
     exc, log, tr, hub, kb = open_lane(focus_ok=False)
-    check("a row the toolkit will not focus never gets the key",
-          exc is None and kb.sent == []
+    assert (exc is None and kb.sent == []
           and hub.focus_calls == ["photo.jpg"]
-          and "; open skipped: row not focusable" in log)
-    check("the trace names the focus gate",
-          tr["key"] is None and tr["open_note"] == "row not focusable")
+          and "; open skipped: row not focusable" in log), ("a row the toolkit will not focus never gets the key")
+    assert (tr["key"] is None and tr["open_note"] == "row not focusable"), ("the trace names the focus gate")
 
     exc, log, tr, hub, kb = open_lane(keyboard=False)
-    check("no keyboard wired: the selection still fires, the key skips",
-          exc is None and hub.activated == ["photo.jpg"]
-          and "; open skipped: no keyboard" in log)
-    check("the trace names the missing keyboard",
-          tr["open_note"] == "no keyboard" and tr["key"] is None
-          and tr["verdict"] == "FIRED")
+    assert (exc is None and hub.activated == ["photo.jpg"]
+          and "; open skipped: no keyboard" in log), ("no keyboard wired: the selection still fires, the key skips")
+    assert (tr["open_note"] == "no keyboard" and tr["key"] is None
+          and tr["verdict"] == "FIRED"), ("the trace names the missing keyboard")
 
     exc, log, tr, hub, kb = open_lane(keyboard=BreakingKeyboard())
-    check("a keyboard that raises is a reported skip, not a crash",
-          exc is None and "; open skipped: keyboard raised RuntimeError: "
-          "device destroyed" in log and tr["verdict"] == "FIRED")
+    assert (exc is None and "; open skipped: keyboard raised RuntimeError: "
+          "device destroyed" in log and tr["verdict"] == "FIRED"), ("a keyboard that raises is a reported skip, not a crash")
 
     exc, log, tr, hub, kb = open_lane(role="page tab")
-    check("a page tab never reaches the readback or the key",
-          exc is None and hub.count_calls == [] and kb.sent == []
-          and "; open" not in log and "; opened" not in log)
-    check("and the trace carries no open-lane keys at all",
-          not {"selection_count", "key", "open_note"} & set(tr))
+    assert (exc is None and hub.count_calls == [] and kb.sent == []
+          and "; open" not in log and "; opened" not in log), ("a page tab never reaches the readback or the key")
+    assert (not {"selection_count", "key", "open_note"} & set(tr)), ("and the trace carries no open-lane keys at all")
 
     exc, log, tr, hub, kb = open_lane(role="table cell")
-    check("a table cell never reaches them either (Enter edits cells)",
-          exc is None and hub.count_calls == [] and kb.sent == [])
+    assert (exc is None and hub.count_calls == [] and kb.sent == []), ("a table cell never reaches them either (Enter edits cells)")
 
     exc, log, tr, hub, kb = open_lane(fire="Press")
-    check("a real Action click is untouched by the open lane",
-          exc is None and hub.count_calls == [] and kb.sent == []
-          and "; opened" not in log and tr["verdict"] == "FIRED")
+    assert (exc is None and hub.count_calls == [] and kb.sent == []
+          and "; opened" not in log and tr["verdict"] == "FIRED"), ("a real Action click is untouched by the open lane")
 
     exc, log, tr, hub, kb = open_lane(fire="refuse")
-    check("the blocklist still preempts everything: refuse raises before "
-          "the readback, the focus or the key",
-          isinstance(exc, atspi.DestructiveActionError)
+    assert (isinstance(exc, atspi.DestructiveActionError)
           and hub.count_calls == [] and hub.focus_calls == []
           and kb.sent == [] and not {"key", "open_note"} & set(tr)
-          and tr["verdict"] == "REFUSED")
-
+          and tr["verdict"] == "REFUSED"), ("the blocklist still preempts everything: refuse raises before "
+          "the readback, the focus or the key")
 
 def test_the_word_tab_in_a_click_argument_qualifies_the_hub_call_and_a_bare_blocklisted_tab_arms_confirmation():
     #: the skip flag rides the PHRASE —
@@ -709,14 +607,10 @@ def test_the_word_tab_in_a_click_argument_qualifies_the_hub_call_and_a_bare_bloc
         finally:
             ex.set_confirm_enabled(True)
         return hub.flags, hub.bypassed
-    check("VS-46: 'click tab <name>' reaches the hub flag-qualified",
-          run("tab edge") == ([True], [False]))
-    check("VS-68: bare 'click <name>' on a blocklisted tab arms, hub untouched",
-          run("edge") == "armed")
-    check("VS-68: confirm=off fires the same click with the NAME guard "
-          "bypassed and the tab flag untouched",
-          run("edge", confirm_on=False) == ([False], [True]))
-
+    assert (run("tab edge") == ([True], [False])), ("VS-46: 'click tab <name>' reaches the hub flag-qualified")
+    assert (run("edge") == "armed"), ("VS-68: bare 'click <name>' on a blocklisted tab arms, hub untouched")
+    assert (run("edge", confirm_on=False) == ([False], [True])), ("VS-68: confirm=off fires the same click with the NAME guard "
+          "bypassed and the tab flag untouched")
 
 # --- 13. geometry: thirds/center arithmetic, exact argv ----------------
 
@@ -725,16 +619,13 @@ def test_the_word_tab_in_a_click_argument_qualifies_the_hub_call_and_a_bare_bloc
 GEOMETRY_WINDOW_ID = "{1b2a3c4d-0000-0000-0000-000000000003}"
 GEOMETRY_FRACTIONAL_WINDOW_ID = "{ec89107a-8093-40ce-a399-d379566ca31d}"
 
-
 def geometry_window_is_active() -> str:
     """The focus seam: the 1920x1080 fixture's window is the active window."""
     return GEOMETRY_WINDOW_ID
 
-
 def geometry_fractional_window_is_active() -> str:
     """The focus seam: the fractional-scale fixture's window is active."""
     return GEOMETRY_FRACTIONAL_WINDOW_ID
-
 
 @contextlib.contextmanager
 def zeroed_geometry_settle():
@@ -746,7 +637,6 @@ def zeroed_geometry_settle():
         yield
     finally:
         ex._GEOMETRY_SETTLE_S = saved
-
 
 # The one enabled output of the fixture: 1920x1080 at the origin, in
 # kscreen-doctor -o's block format (tab-indented fields, "Geometry:"
@@ -773,14 +663,12 @@ WINDOW_FRACTIONAL = (b"Window {ec89107a-8093-40ce-a399-d379566ca31d}\n"
 SCREEN_SCALE125 = (b"Output: 1 DP-1\n\tenabled\n\tconnected\n"
                    b"\tGeometry: 0,0 3072x1728\n\tScale: 1.25\n")
 
-
 def _writes(seen: list[list[str]]) -> list[list[str]]:
     """Only the write argvs of a recorded geometry run. The read-backs
     belong to the verify loop; pinning them into every placement check
     would bury the ordering these checks are about."""
     return [a for a in seen if len(a) > 1 and a[0] == "kdotool"
             and a[1] in ("windowsize", "windowmove")]
-
 
 def geom_runner(screen=SCREEN_ONE, window=WINDOW_SIZE, active=b"{id-live}\n",
                 window_rc=0, screen_rc=0, move_rc=0, size_rc=0, write_err=b"",
@@ -851,7 +739,6 @@ def geom_runner(screen=SCREEN_ONE, window=WINDOW_SIZE, active=b"{id-live}\n",
                                      stderr=write_err)
     return r, seen
 
-
 def test_each_geometry_target_applies_its_named_band_rect_on_the_fixture_screen():
     WID = GEOMETRY_WINDOW_ID
     focus = geometry_window_is_active
@@ -874,9 +761,7 @@ def test_each_geometry_target_applies_its_named_band_rect_on_the_fixture_screen(
         want = [["kdotool", "windowmove", WID, str(x), str(y)]]
         if w is not None:
             want.append(["kdotool", "windowsize", WID, str(w), str(h)])
-        check(f"geometry {target!r}: reads size+screen then applies {want}",
-              _writes(seen) == want)
-
+        assert (_writes(seen) == want), (f"geometry {target!r}: reads size+screen then applies {want}")
 
 def test_the_geometry_chain_reads_the_frame_and_screen_then_moves_resizes_and_reads_back():
     WID = GEOMETRY_WINDOW_ID
@@ -888,13 +773,11 @@ def test_the_geometry_chain_reads_the_frame_and_screen_then_moves_resizes_and_re
     r, seen = geom_runner()
     ex.run(Cmd("geometry", "left-third"), None, runner=r,
            finder=FakeFinder(ALL), focus=focus)
-    check("the geometry chain reads frame+screen, moves, resizes, reads back",
-          seen == [["kdotool", "getwindowgeometry", WID],
+    assert (seen == [["kdotool", "getwindowgeometry", WID],
                    ["kscreen-doctor", "-o"],
                    ["kdotool", "windowmove", WID, "0", "0"],
                    ["kdotool", "windowsize", WID, "640", "1080"],
-                   ["kdotool", "getwindowgeometry", WID]])
-
+                   ["kdotool", "getwindowgeometry", WID]]), ("the geometry chain reads frame+screen, moves, resizes, reads back")
 
 def test_every_geometry_subprocess_call_pins_a_timeout_and_captured_output():
     focus = geometry_window_is_active
@@ -907,10 +790,8 @@ def test_every_geometry_subprocess_call_pins_a_timeout_and_captured_output():
         return r2(argv, timeout, capture_output)
     ex.run(Cmd("geometry", "left-third"), None, runner=pin_kwargs,
            finder=FakeFinder(ALL), focus=focus)
-    check("geometry pins timeout>0 and capture_output on every subprocess",
-          calls == [{"timeout": ex._RUN_TIMEOUT_S, "capture_output": True}]
-          * len(calls))
-
+    assert (calls == [{"timeout": ex._RUN_TIMEOUT_S, "capture_output": True}]
+          * len(calls)), ("geometry pins timeout>0 and capture_output on every subprocess")
 
 def test_an_output_that_starts_at_an_offset_places_the_window_at_its_own_origin():
     WID = GEOMETRY_WINDOW_ID
@@ -922,10 +803,8 @@ def test_an_output_that_starts_at_an_offset_places_the_window_at_its_own_origin(
     r, seen = geom_runner(screen=screen_off)
     ex.run(Cmd("geometry", "left-third"), None, runner=r,
            finder=FakeFinder(ALL), focus=focus)
-    check("an offset output places at its own origin",
-          _writes(seen) == [["kdotool", "windowmove", WID, "1920", "0"],
-                            ["kdotool", "windowsize", WID, "640", "1080"]])
-
+    assert (_writes(seen) == [["kdotool", "windowmove", WID, "1920", "0"],
+                            ["kdotool", "windowsize", WID, "640", "1080"]]), ("an offset output places at its own origin")
 
 def test_without_a_focus_seam_the_window_id_is_read_live_before_anything_else():
     # No focus injected: the id comes from kdotool itself, first (the
@@ -933,10 +812,8 @@ def test_without_a_focus_seam_the_window_id_is_read_live_before_anything_else():
     r, seen = geom_runner()
     ex.run(Cmd("geometry", "left-third"), None, runner=r,
            finder=FakeFinder(ALL))
-    check("without focus the id is read live with getactivewindow first",
-          seen[0] == ["kdotool", "getactivewindow"]
-          and seen[1] == ["kdotool", "getwindowgeometry", "{id-live}"])
-
+    assert (seen[0] == ["kdotool", "getactivewindow"]
+          and seen[1] == ["kdotool", "getwindowgeometry", "{id-live}"]), ("without focus the id is read live with getactivewindow first")
 
 def test_geometry_refuses_before_any_exec_when_no_window_is_active():
     # Loud no-window failure, both answers (the focus seam and the live
@@ -945,17 +822,14 @@ def test_geometry_refuses_before_any_exec_when_no_window_is_active():
     r = FakeRunner()
     msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"), None,
                      runner=r, finder=FakeFinder(ALL), focus=lambda: None)
-    check("geometry focus None -> RuntimeError naming the active window, "
-          "nothing exec'd",
-          msg is not None and "active window" in msg and r.calls == [])
+    assert (msg is not None and "active window" in msg and r.calls == []), ("geometry focus None -> RuntimeError naming the active window, "
+          "nothing exec'd")
     r = FakeRunner()
     msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"), None,
                      runner=r, finder=FakeFinder(ALL))
-    check("geometry live id read empty -> RuntimeError, the id read is the "
-          "only subprocess attempted",
-          msg is not None and "active window" in msg
-          and [c[0] for c in r.calls] == [["kdotool", "getactivewindow"]])
-
+    assert (msg is not None and "active window" in msg
+          and [c[0] for c in r.calls] == [["kdotool", "getactivewindow"]]), ("geometry live id read empty -> RuntimeError, the id read is the "
+          "only subprocess attempted")
 
 def test_an_unknown_geometry_target_raises_the_closed_set_contract_before_any_probe_or_exec():
     focus = geometry_window_is_active
@@ -965,10 +839,9 @@ def test_an_unknown_geometry_target_raises_the_closed_set_contract_before_any_pr
     f = FakeFinder(ALL)
     msg = raises_msg(ValueError, ex.run, Cmd("geometry", "banana"), None,
                      runner=r, finder=f, focus=focus)
-    check("geometry target 'banana' rejected with the closed-set contract, "
-          "no probe, no exec", msg is not None and "left-third" in msg
-          and seen == [] and f.queries == [])
-
+    assert (msg is not None and "left-third" in msg
+          and seen == [] and f.queries == []), ("geometry target 'banana' rejected with the closed-set contract, "
+          "no probe, no exec")
 
 def test_an_unparseable_window_geometry_read_raises_before_the_screen_read():
     focus = geometry_window_is_active
@@ -976,10 +849,8 @@ def test_an_unparseable_window_geometry_read_raises_before_the_screen_read():
     r, seen = geom_runner(window=b"Window {x}\n  Position: 1,2\n")
     msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"), None,
                      runner=r, finder=FakeFinder(ALL), focus=focus)
-    check("unparseable getwindowgeometry output raises before the screen "
-          "read (center needs the size)",
-          msg is not None and "getwindowgeometry" in msg and len(seen) == 1)
-
+    assert (msg is not None and "getwindowgeometry" in msg and len(seen) == 1), ("unparseable getwindowgeometry output raises before the screen "
+          "read (center needs the size)")
 
 def test_a_fractionally_scaled_window_places_in_rounded_integer_rects():
     FWID = GEOMETRY_FRACTIONAL_WINDOW_ID
@@ -1004,9 +875,8 @@ def test_a_fractionally_scaled_window_places_in_rounded_integer_rects():
         want = [["kdotool", "windowmove", FWID, str(x), str(y)]]
         if w is not None:
             want.append(["kdotool", "windowsize", FWID, str(w), str(h)])
-        check(f"fractional window 1846.4x1676: {target!r} rounds to ints "
-              f"and applies {want}", _writes(seen) == want)
-
+        assert (_writes(seen) == want), (f"fractional window 1846.4x1676: {target!r} rounds to ints "
+              f"and applies {want}")
 
 def test_a_negative_fractional_position_and_a_fractional_height_round_into_the_move():
     FWID = GEOMETRY_FRACTIONAL_WINDOW_ID
@@ -1023,10 +893,9 @@ def test_a_negative_fractional_position_and_a_fractional_height_round_into_the_m
                b"  Geometry: 1846.4x1676.6\n")
     ex.run(Cmd("geometry", "center"), None, runner=r, finder=FakeFinder(ALL),
            focus=ffocus)
-    check("negative fractional Position and fractional height parse, "
-          "height rounds up", _writes(seen) == [["kdotool", "windowmove",
-                                                 FWID, "613", "25"]])
-
+    assert (_writes(seen) == [["kdotool", "windowmove",
+                                                 FWID, "613", "25"]]), ("negative fractional Position and fractional height parse, "
+          "height rounds up")
 
 def test_float_noise_on_a_geometry_line_reads_as_the_integer_size():
     WID = GEOMETRY_WINDOW_ID
@@ -1037,9 +906,7 @@ def test_float_noise_on_a_geometry_line_reads_as_the_integer_size():
                b"  Geometry: 600x380.0000000000001\n")
     ex.run(Cmd("geometry", "center"), None, runner=r, finder=FakeFinder(ALL),
            focus=focus)
-    check("float noise 600x380.0000000000001 reads as 600x380",
-          _writes(seen) == [["kdotool", "windowmove", WID, "660", "350"]])
-
+    assert (_writes(seen) == [["kdotool", "windowmove", WID, "660", "350"]]), ("float noise 600x380.0000000000001 reads as 600x380")
 
 def test_a_non_numeric_geometry_line_still_raises_the_loud_parse_message():
     focus = geometry_window_is_active
@@ -1052,10 +919,8 @@ def test_a_non_numeric_geometry_line_still_raises_the_loud_parse_message():
         r, seen = geom_runner(window=bad)
         msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"),
                          None, runner=r, finder=FakeFinder(ALL), focus=focus)
-        check(f"{why} in the Geometry line still raises the loud message",
-              msg is not None and 'no "Geometry: WxH" line' in msg
-              and len(seen) == 1)
-
+        assert (msg is not None and 'no "Geometry: WxH" line' in msg
+              and len(seen) == 1), (f"{why} in the Geometry line still raises the loud message")
 
 def test_a_window_geometry_read_with_no_position_line_raises_the_loud_parse_message():
     focus = geometry_window_is_active
@@ -1064,11 +929,9 @@ def test_a_window_geometry_read_with_no_position_line_raises_the_loud_parse_mess
     r, seen = geom_runner(window=b"Window {x}\n  Geometry: 800x468\n")
     msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"), None,
                      runner=r, finder=FakeFinder(ALL), focus=focus)
-    check("a getwindowgeometry read with no Position line raises the loud "
-          "message before the screen read",
-          msg is not None and 'no "Position: x,y" line' in msg
-          and len(seen) == 1)
-
+    assert (msg is not None and 'no "Position: x,y" line' in msg
+          and len(seen) == 1), ("a getwindowgeometry read with no Position line raises the loud "
+          "message before the screen read")
 
 def test_a_fractional_output_rect_places_the_window_relative_to_its_own_origin():
     FWID = GEOMETRY_FRACTIONAL_WINDOW_ID
@@ -1082,10 +945,8 @@ def test_a_fractional_output_rect_places_the_window_relative_to_its_own_origin()
         window=WINDOW_FRACTIONAL)
     ex.run(Cmd("geometry", "left-third"), None, runner=r,
            finder=FakeFinder(ALL), focus=ffocus)
-    check("a fractional output rect rounds and places in its own space",
-          _writes(seen) == [["kdotool", "windowmove", FWID, "-1921", "-108"],
-                            ["kdotool", "windowsize", FWID, "615", "1677"]])
-
+    assert (_writes(seen) == [["kdotool", "windowmove", FWID, "-1921", "-108"],
+                            ["kdotool", "windowsize", FWID, "615", "1677"]]), ("a fractional output rect rounds and places in its own space")
 
 def test_piped_kscreen_doctor_color_codes_are_stripped_before_the_rect_is_parsed():
     WID = GEOMETRY_WINDOW_ID
@@ -1098,13 +959,11 @@ def test_piped_kscreen_doctor_color_codes_are_stripped_before_the_rect_is_parsed
     r, seen = geom_runner(screen=colored)
     ex.run(Cmd("geometry", "left-third"), None, runner=r,
            finder=FakeFinder(ALL), focus=focus)
-    check("piped kscreen-doctor color codes are stripped before parsing",
-          seen == [["kdotool", "getwindowgeometry", WID],
+    assert (seen == [["kdotool", "getwindowgeometry", WID],
                    ["kscreen-doctor", "-o"],
                    ["kdotool", "windowmove", WID, "0", "0"],
                    ["kdotool", "windowsize", WID, "640", "1080"],
-                   ["kdotool", "getwindowgeometry", WID]])
-
+                   ["kdotool", "getwindowgeometry", WID]]), ("piped kscreen-doctor color codes are stripped before parsing")
 
 def test_the_screen_read_refuses_unless_exactly_one_output_is_enabled():
     WID = GEOMETRY_WINDOW_ID
@@ -1116,17 +975,14 @@ def test_the_screen_read_refuses_unless_exactly_one_output_is_enabled():
     r, seen = geom_runner(screen=two)
     msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "left-third"),
                      None, runner=r, finder=FakeFinder(ALL), focus=focus)
-    check("two enabled outputs -> RuntimeError naming 2, nothing written",
-          msg is not None and "2 enabled outputs" in msg
+    assert (msg is not None and "2 enabled outputs" in msg
           and seen == [["kdotool", "getwindowgeometry", WID],
-                       ["kscreen-doctor", "-o"]])
+                       ["kscreen-doctor", "-o"]]), ("two enabled outputs -> RuntimeError naming 2, nothing written")
     zero = b"Output: 1 DP-1\n\tdisabled\n\tGeometry: 0,0 1920x1080\n"
     r, seen = geom_runner(screen=zero)
     msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "left-third"),
                      None, runner=r, finder=FakeFinder(ALL), focus=focus)
-    check("zero enabled outputs -> RuntimeError naming 0",
-          msg is not None and "0 enabled outputs" in msg)
-
+    assert (msg is not None and "0 enabled outputs" in msg), ("zero enabled outputs -> RuntimeError naming 0")
 
 def test_a_missing_kdotool_names_its_dnf_package_before_focus_is_touched():
     WID = GEOMETRY_WINDOW_ID
@@ -1138,10 +994,8 @@ def test_a_missing_kdotool_names_its_dnf_package_before_focus_is_touched():
     msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"), None,
                      runner=r, finder=f,
                      focus=lambda: asked.append("f") or WID)
-    check("missing kdotool -> RuntimeError naming dnf, focus untouched",
-          msg is not None and "dnf install kdotool" in msg and asked == []
-          and f.queries == ["kdotool"])
-
+    assert (msg is not None and "dnf install kdotool" in msg and asked == []
+          and f.queries == ["kdotool"]), ("missing kdotool -> RuntimeError naming dnf, focus untouched")
 
 def test_a_missing_kscreen_doctor_names_libkscreen_before_any_exec():
     focus = geometry_window_is_active
@@ -1149,10 +1003,9 @@ def test_a_missing_kscreen_doctor_names_libkscreen_before_any_exec():
     r, seen = geom_runner()
     msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"), None,
                      runner=r, finder=f, focus=focus)
-    check("missing kscreen-doctor -> RuntimeError naming libkscreen before "
-          "any exec", msg is not None and "dnf install libkscreen" in msg
-          and seen == [] and f.queries == ["kdotool", "kscreen-doctor"])
-
+    assert (msg is not None and "dnf install libkscreen" in msg
+          and seen == [] and f.queries == ["kdotool", "kscreen-doctor"]), ("missing kscreen-doctor -> RuntimeError naming libkscreen before "
+          "any exec")
 
 def test_a_nonzero_windowmove_raises_naming_the_tool_target_code_and_stderr():
     WID = GEOMETRY_WINDOW_ID
@@ -1163,14 +1016,12 @@ def test_a_nonzero_windowmove_raises_naming_the_tool_target_code_and_stderr():
     r, seen = geom_runner(move_rc=1, write_err=b"ERROR: window vanished\n")
     msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "left-third"),
                      None, runner=r, finder=FakeFinder(ALL), focus=focus)
-    check("nonzero windowmove raises naming kdotool, the target, the code "
-          "and the stderr, before any resize",
-          msg is not None and "kdotool" in msg and "'left-third'" in msg
+    assert (msg is not None and "kdotool" in msg and "'left-third'" in msg
           and "exited 1" in msg and "window vanished" in msg
           and seen == [["kdotool", "getwindowgeometry", WID],
                        ["kscreen-doctor", "-o"],
-                       ["kdotool", "windowmove", WID, "0", "0"]])
-
+                       ["kdotool", "windowmove", WID, "0", "0"]]), ("nonzero windowmove raises naming kdotool, the target, the code "
+          "and the stderr, before any resize")
 
 def test_a_nonzero_windowsize_raises_after_the_move_with_the_same_wording():
     WID = GEOMETRY_WINDOW_ID
@@ -1178,11 +1029,9 @@ def test_a_nonzero_windowsize_raises_after_the_move_with_the_same_wording():
     r, seen = geom_runner(size_rc=1, write_err=b"ERROR: window vanished\n")
     msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "left-third"),
                      None, runner=r, finder=FakeFinder(ALL), focus=focus)
-    check("nonzero windowsize raises after the move with the same wording",
-          msg is not None and "exited 1" in msg and "window vanished" in msg
+    assert (msg is not None and "exited 1" in msg and "window vanished" in msg
           and _writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
-                                ["kdotool", "windowsize", WID, "640", "1080"]])
-
+                                ["kdotool", "windowsize", WID, "640", "1080"]]), ("nonzero windowsize raises after the move with the same wording")
 
 def test_a_dropped_windowmove_is_caught_by_the_read_back_and_retried_once():
     WID = GEOMETRY_WINDOW_ID
@@ -1195,14 +1044,12 @@ def test_a_dropped_windowmove_is_caught_by_the_read_back_and_retried_once():
         r, seen = geom_runner(drop_move_times=1)
         ex.run(Cmd("geometry", "left-third"), None, runner=r,
                finder=FakeFinder(ALL), focus=focus)
-        check("a dropped windowmove is caught by the read-back and retried "
-              "once, so the verb still succeeds",
-              _writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
+        assert (_writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
                                 ["kdotool", "windowsize", WID, "640", "1080"],
                                 ["kdotool", "windowmove", WID, "0", "0"]]
               and sum(1 for a in seen
-                      if a[1] == "getwindowgeometry") > 1)
-
+                      if a[1] == "getwindowgeometry") > 1), ("a dropped windowmove is caught by the read-back and retried "
+              "once, so the verb still succeeds")
 
 def test_a_dropped_windowsize_is_retried_by_the_read_back_loop():
     WID = GEOMETRY_WINDOW_ID
@@ -1211,11 +1058,9 @@ def test_a_dropped_windowsize_is_retried_by_the_read_back_loop():
         r, seen = geom_runner(drop_size_times=1)
         ex.run(Cmd("geometry", "left-third"), None, runner=r,
                finder=FakeFinder(ALL), focus=focus)
-        check("a dropped windowsize is retried the same way",
-              _writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
+        assert (_writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
                                 ["kdotool", "windowsize", WID, "640", "1080"],
-                                ["kdotool", "windowsize", WID, "640", "1080"]])
-
+                                ["kdotool", "windowsize", WID, "640", "1080"]]), ("a dropped windowsize is retried the same way")
 
 def test_a_center_placement_retries_with_a_move_and_never_resizes():
     WID = GEOMETRY_WINDOW_ID
@@ -1227,10 +1072,8 @@ def test_a_center_placement_retries_with_a_move_and_never_resizes():
         r, seen = geom_runner(drop_move_times=1)
         ex.run(Cmd("geometry", "center"), None, runner=r,
                finder=FakeFinder(ALL), focus=focus)
-        check("center retries with a move only, never a resize",
-              _writes(seen) == [["kdotool", "windowmove", WID, "560", "306"],
-                                ["kdotool", "windowmove", WID, "560", "306"]])
-
+        assert (_writes(seen) == [["kdotool", "windowmove", WID, "560", "306"],
+                                ["kdotool", "windowmove", WID, "560", "306"]]), ("center retries with a move only, never a resize")
 
 def test_a_blank_geometry_read_back_is_polled_through_and_the_placement_still_lands():
     WID = GEOMETRY_WINDOW_ID
@@ -1242,10 +1085,8 @@ def test_a_blank_geometry_read_back_is_polled_through_and_the_placement_still_la
         r, seen = geom_runner(blank_read_times=1)
         ex.run(Cmd("geometry", "left-third"), None, runner=r,
                finder=FakeFinder(ALL), focus=focus)
-        check("a blank read-back is polled through and the verb still lands",
-              _writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
-                                ["kdotool", "windowsize", WID, "640", "1080"]])
-
+        assert (_writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
+                                ["kdotool", "windowsize", WID, "640", "1080"]]), ("a blank read-back is polled through and the verb still lands")
 
 def test_a_geometry_read_back_that_never_answers_raises_the_loud_message():
     focus = geometry_window_is_active
@@ -1256,9 +1097,7 @@ def test_a_geometry_read_back_that_never_answers_raises_the_loud_message():
         r, seen = geom_runner(blank_read_times=1 + tries)
         msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"),
                          None, runner=r, finder=FakeFinder(ALL), focus=focus)
-        check("a read-back that never answers raises the loud message",
-              msg is not None and 'no "Geometry: WxH" line' in msg)
-
+        assert (msg is not None and 'no "Geometry: WxH" line' in msg), ("a read-back that never answers raises the loud message")
 
 def test_a_move_kwin_keeps_dropping_raises_naming_the_wanted_rect_and_both_reads():
     WID = GEOMETRY_WINDOW_ID
@@ -1271,16 +1110,14 @@ def test_a_move_kwin_keeps_dropping_raises_naming_the_wanted_rect_and_both_reads
         r, seen = geom_runner(drop_move_times=1 + tries)
         msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "right-third"),
                          None, runner=r, finder=FakeFinder(ALL), focus=focus)
-        check("a move KWin keeps dropping raises with the wanted rect and "
-              "the geometry read before and after",
-              msg is not None and "could not hold 'right-third' at "
+        assert (msg is not None and "could not hold 'right-third' at "
               "(1280, 0, 640, 1080)" in msg
               and "read (240, 143, 640, 1080)" in msg
               and "was (240, 143, 800, 468)" in msg
               and _writes(seen) == [["kdotool", "windowmove", WID, "1280", "0"],
                                     ["kdotool", "windowsize", WID, "640", "1080"],
-                                    ["kdotool", "windowmove", WID, "1280", "0"]])
-
+                                    ["kdotool", "windowmove", WID, "1280", "0"]]), ("a move KWin keeps dropping raises with the wanted rect and "
+              "the geometry read before and after")
 
 def test_a_read_within_the_tolerance_is_the_placement_the_speaker_asked_for():
     WID = GEOMETRY_WINDOW_ID
@@ -1291,11 +1128,9 @@ def test_a_read_within_the_tolerance_is_the_placement_the_speaker_asked_for():
         r, seen = geom_runner(nudge=ex._GEOMETRY_TOLERANCE_PX)
         ex.run(Cmd("geometry", "left-third"), None, runner=r,
                finder=FakeFinder(ALL), focus=focus)
-        check(f"a read {ex._GEOMETRY_TOLERANCE_PX} px off the request is the "
-              "same placement — no retry, no raise",
-              _writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
-                                ["kdotool", "windowsize", WID, "640", "1080"]])
-
+        assert (_writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
+                                ["kdotool", "windowsize", WID, "640", "1080"]]), (f"a read {ex._GEOMETRY_TOLERANCE_PX} px off the request is the "
+              "same placement — no retry, no raise")
 
 def test_a_read_past_the_tolerance_raises_instead_of_passing_the_placement():
     focus = geometry_window_is_active
@@ -1305,27 +1140,20 @@ def test_a_read_past_the_tolerance_raises_instead_of_passing_the_placement():
                               drop_move_times=1 + tries)
         msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "left-third"),
                          None, runner=r, finder=FakeFinder(ALL), focus=focus)
-        check("a read past the tolerance raises instead of passing",
-              msg is not None and "could not hold 'left-third'" in msg)
-
+        assert (msg is not None and "could not hold 'left-third'" in msg), ("a read past the tolerance raises instead of passing")
 
 def test_geometry_is_available_only_with_kdotool_and_kscreen_doctor_present():
-    check("geometry ok with kdotool + kscreen-doctor present",
-          ex.available("geometry", finder=FakeFinder(ALL)) == (True, ""))
+    assert (ex.available("geometry", finder=FakeFinder(ALL)) == (True, "")), ("geometry ok with kdotool + kscreen-doctor present")
     ok, why = ex.available("geometry", finder=FakeFinder(("kdotool",)))
-    check("available(geometry) false without kscreen-doctor, why names "
-          "libkscreen", not ok and "kscreen-doctor" in why and "libkscreen"
-          in why)
-
+    assert (not ok and "kscreen-doctor" in why and "libkscreen"
+          in why), ("available(geometry) false without kscreen-doctor, why names "
+          "libkscreen")
 
 def test_available_geometry_names_the_first_missing_tool_and_probes_in_order():
     ok, why = ex.available("geometry", finder=FakeFinder(()))
-    check("available(geometry) names the first missing tool",
-          not ok and "kdotool" in why)
-    check("geometry availability probes kdotool then kscreen-doctor",
-          _queries_after(ex.available, "geometry")
-          == ["kdotool", "kscreen-doctor"])
-
+    assert (not ok and "kdotool" in why), ("available(geometry) names the first missing tool")
+    assert (_queries_after(ex.available, "geometry")
+          == ["kdotool", "kscreen-doctor"]), ("geometry availability probes kdotool then kscreen-doctor")
 
 # --- 14. the kwin_wayland-only stack gate (`restore`, --------------------
 
@@ -1339,8 +1167,8 @@ def test_the_wayland_only_gate_refuses_window_restore_when_closed_and_leaves_eve
             "org.kde.kglobalaccel.Component.invokeShortcut", "Window Restore"]
     # Gate open (the unwired default): the phrase fires the action the
     # wayland guest registers (Meta+Backspace's internal name).
-    check("restore fires invokeShortcut kwin/Window Restore with the gate "
-          "open", kde_argv("kwin/Window Restore") == [want])
+    assert (kde_argv("kwin/Window Restore") == [want]), ("restore fires invokeShortcut kwin/Window Restore with the gate "
+          "open")
 
     ex.set_wayland_only_allowed(False)
     try:
@@ -1348,26 +1176,22 @@ def test_the_wayland_only_gate_refuses_window_restore_when_closed_and_leaves_eve
         msg = raises_msg(RuntimeError, ex.run, Cmd("kde",
                                                    "kwin/Window Restore"),
                          None, runner=r, finder=FakeFinder(ALL))
-        check("gate closed: RuntimeError naming the wayland-only action, "
-              "nothing exec'd",
-              msg is not None and "kwin_wayland-only" in msg
-              and "Window Restore" in msg and r.calls == [])
+        assert (msg is not None and "kwin_wayland-only" in msg
+              and "Window Restore" in msg and r.calls == []), ("gate closed: RuntimeError naming the wayland-only action, "
+              "nothing exec'd")
         # The gate is per-target: every other kde row is untouched —
         # including the maximize toggle that X11 users fall back to.
-        check("gate closed: kwin/Window Maximize still fires",
-              kde_argv("kwin/Window Maximize") == [want[:-1]
-                                                   + ["Window Maximize"]])
-        check("gate closed: a different component still fires",
-              kde_argv("ksmserver/Lock Session") == [[
+        assert (kde_argv("kwin/Window Maximize") == [want[:-1]
+                                                   + ["Window Maximize"]]), ("gate closed: kwin/Window Maximize still fires")
+        assert (kde_argv("ksmserver/Lock Session") == [[
                   "qdbus-qt6", "org.kde.kglobalaccel",
                   "/component/ksmserver",
                   "org.kde.kglobalaccel.Component.invokeShortcut",
-                  "Lock Session"]])
+                  "Lock Session"]]), ("gate closed: a different component still fires")
     finally:
         ex.set_wayland_only_allowed(True)
-    check("gate reopens (daemon default)", ex.get_wayland_only_allowed()
-          and kde_argv("kwin/Window Restore") == [want])
-
+    assert (ex.get_wayland_only_allowed()
+          and kde_argv("kwin/Window Restore") == [want]), ("gate reopens (daemon default)")
 
 def test_an_unresolvable_multi_window_app_refuses_by_naming_the_missing_window_instead_of_walking_a_wrong_one():
     """: when the walk cannot tell which
@@ -1408,18 +1232,15 @@ def test_an_unresolvable_multi_window_app_refuses_by_naming_the_missing_window_i
         return exc, err.getvalue(), trace
 
     exc, log, tr = refuse("click")
-    check("the refusal says nothing was walked and the capture names the "
-          "missing window, not an empty app",
-          exc is not None and "nothing was walked" in str(exc)
+    assert (exc is not None and "nothing was walked" in str(exc)
           and tr.get("verdict") == "NONE"
-          and tr.get("detail") == "no window match")
-    check("the refusal never blames the name it was given",
-          exc is not None and "matches that name" not in str(exc))
+          and tr.get("detail") == "no window match"), ("the refusal says nothing was walked and the capture names the "
+          "missing window, not an empty app")
+    assert (exc is not None and "matches that name" not in str(exc)), ("the refusal never blames the name it was given")
     exc, log, tr = refuse("show_numbers")
-    check("'show numbers' on an unidentified window draws no chips and "
-          "says why",
-          exc is not None and "no chips were drawn" in str(exc)
-          and tr.get("detail") == "no window match")
+    assert (exc is not None and "no chips were drawn" in str(exc)
+          and tr.get("detail") == "no window match"), ("'show numbers' on an unidentified window draws no chips and "
+          "says why")
 
     class EmptyHub(RefusingHub):
         """The OTHER empty-pool case, unchanged: the app is on the bus and
@@ -1442,48 +1263,5 @@ def test_an_unresolvable_multi_window_app_refuses_by_naming_the_missing_window_i
                    arg="ok", trace=trace)
         except Exception as e:
             exc = e
-    check("an empty-but-walked app keeps today's sentence",
-          exc is not None and "nothing clickable in dolphin matches"
-          in str(exc) and trace.get("detail") != "no window match")
-
-
-for test in (test_a_keys_action_shells_out_once_to_xdotool_key_with_a_timeout, test_a_launch_target_is_shlex_split_into_a_systemd_run_argv_and_needs_no_binary_probe, test_a_per_app_override_replaces_the_target_for_that_class_only_and_other_classes_keep_the_global_target, test_a_kde_shortcut_picks_qdbus_qt6_then_qdbus6_then_qdbus, test_a_kde_shortcut_raises_naming_qdbus_and_dnf_when_no_qdbus_is_installed, test_available_kde_is_false_and_names_qdbus_with_no_shortcut_tool, test_a_kde_shortcut_target_that_breaks_the_component_contract_raises_before_exec, test_each_pinned_kwin_shortcut_row_fires_its_internal_name_verbatim,
-             test_a_kde_screen_move_refuses_loudly_before_the_dbus_call_when_no_window_is_active, test_a_nonzero_exit_or_vanished_binary_raises_naming_the_tool_the_code_and_the_dnf_package,
-             test_an_action_that_is_not_in_the_contract_raises_value_error_from_run_and_available, test_available_names_the_tools_each_action_lacks_and_calls_launch_always_available, test_the_executors_module_reimports_without_a_display_or_a_binary_probe, test_the_uinput_backend_sends_resolved_keys_without_execing_and_reports_an_unwired_keyboard,
-             test_move_window_applies_the_desktop_number_with_the_opaque_window_id_and_refuses_bad_numbers_or_missing_windows, test_a_selection_click_presses_return_only_with_one_row_selected_and_otherwise_skips_with_its_reason, test_the_word_tab_in_a_click_argument_qualifies_the_hub_call_and_a_bare_blocklisted_tab_arms_confirmation,
-             test_each_geometry_target_applies_its_named_band_rect_on_the_fixture_screen,
-             test_the_geometry_chain_reads_the_frame_and_screen_then_moves_resizes_and_reads_back,
-             test_every_geometry_subprocess_call_pins_a_timeout_and_captured_output,
-             test_an_output_that_starts_at_an_offset_places_the_window_at_its_own_origin,
-             test_without_a_focus_seam_the_window_id_is_read_live_before_anything_else,
-             test_geometry_refuses_before_any_exec_when_no_window_is_active,
-             test_an_unknown_geometry_target_raises_the_closed_set_contract_before_any_probe_or_exec,
-             test_an_unparseable_window_geometry_read_raises_before_the_screen_read,
-             test_a_fractionally_scaled_window_places_in_rounded_integer_rects,
-             test_a_negative_fractional_position_and_a_fractional_height_round_into_the_move,
-             test_float_noise_on_a_geometry_line_reads_as_the_integer_size,
-             test_a_non_numeric_geometry_line_still_raises_the_loud_parse_message,
-             test_a_window_geometry_read_with_no_position_line_raises_the_loud_parse_message,
-             test_a_fractional_output_rect_places_the_window_relative_to_its_own_origin,
-             test_piped_kscreen_doctor_color_codes_are_stripped_before_the_rect_is_parsed,
-             test_the_screen_read_refuses_unless_exactly_one_output_is_enabled,
-             test_a_missing_kdotool_names_its_dnf_package_before_focus_is_touched,
-             test_a_missing_kscreen_doctor_names_libkscreen_before_any_exec,
-             test_a_nonzero_windowmove_raises_naming_the_tool_target_code_and_stderr,
-             test_a_nonzero_windowsize_raises_after_the_move_with_the_same_wording,
-             test_a_dropped_windowmove_is_caught_by_the_read_back_and_retried_once,
-             test_a_dropped_windowsize_is_retried_by_the_read_back_loop,
-             test_a_center_placement_retries_with_a_move_and_never_resizes,
-             test_a_blank_geometry_read_back_is_polled_through_and_the_placement_still_lands,
-             test_a_geometry_read_back_that_never_answers_raises_the_loud_message,
-             test_a_move_kwin_keeps_dropping_raises_naming_the_wanted_rect_and_both_reads,
-             test_a_read_within_the_tolerance_is_the_placement_the_speaker_asked_for,
-             test_a_read_past_the_tolerance_raises_instead_of_passing_the_placement,
-             test_geometry_is_available_only_with_kdotool_and_kscreen_doctor_present,
-             test_available_geometry_names_the_first_missing_tool_and_probes_in_order,
-             test_the_wayland_only_gate_refuses_window_restore_when_closed_and_leaves_every_other_shortcut_alone, test_an_unresolvable_multi_window_app_refuses_by_naming_the_missing_window_instead_of_walking_a_wrong_one):
-    print(f"--- {test.__name__}")
-    test()
-
-print()
-summary()
+    assert (exc is not None and "nothing clickable in dolphin matches"
+          in str(exc) and trace.get("detail") != "no window match"), ("an empty-but-walked app keeps today's sentence")

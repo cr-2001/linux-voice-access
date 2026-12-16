@@ -28,8 +28,7 @@ Sections:
      rescue decode matches 'page down', not 'down' — crosstalk ratios
      printed, nothing tuned.
 
-Plain script: PASS/FAIL lines, exit 1 on failure (tests/test_preroll.py
-shape). Real-vosk sections skip with a printed reason when the model or
+Runs under pytest. Real-vosk sections skip with a reason when the model or
 module is absent; the synthetic ones never need it.
 """
 from __future__ import annotations
@@ -44,6 +43,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import numpy as np
+import pytest
 
 from voicectl.commandgate import CommandGate
 from voicectl.daemon import (DEFAULT_RESCUE_MIN_SNR_DB, RESCUE_MIN_SNR_RANGE,
@@ -56,7 +56,7 @@ from voicectl.rescue import EnergyRescuer, FRAME_SAMPLES
 from voicectl.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float
 from voicectl.vad import SegmentBounds
 
-from _support import FakeRec, check, summary, wait_until  # noqa: E402
+from _support import FakeRec, wait_until  # noqa: E402
 
 SR = SAMPLE_RATE
 FIXDIR = Path(__file__).resolve().parent / "audio" / "short-words"
@@ -64,11 +64,9 @@ NOISY_FIX = Path(__file__).resolve().parent / "audio" \
     / "pagedown-noisy-raw" / "n00.wav"
 REPO = Path(__file__).resolve().parents[1]
 
-
 # ----------------------------------------------------- synthetic frame audio
 
 RNG = np.random.default_rng(20261124)
-
 
 def frames(noise_amp: float, burst: list[int], loud_amp: float) -> list[bytes]:
     """Recorder-shaped 160 ms s16le frames (20 long): room noise everywhere,
@@ -80,7 +78,6 @@ def frames(noise_amp: float, burst: list[int], loud_amp: float) -> list[bytes]:
         out.append(np.clip(x, -32768, 32767).astype("<i2").tobytes())
     return out
 
-
 def wav_frames(path: Path) -> list[bytes]:
     with wave.open(str(path), "rb") as fh:
         assert fh.getnchannels() == 1 and fh.getsampwidth() == 2 \
@@ -89,10 +86,8 @@ def wav_frames(path: Path) -> list[bytes]:
     n = FRAME_SAMPLES * 2
     return [data[i:i + n] for i in range(0, len(data), n)]
 
-
 def zero_frames(count: int) -> list[bytes]:
     return [bytes(2 * FRAME_SAMPLES)] * count
-
 
 # ------------------------------------------------------------ (a) state machine
 
@@ -104,24 +99,20 @@ def test_the_rescuer_opens_a_burst_at_floor_plus_snr_and_emits_one_candidate_whe
     fr = frames(40, [14, 15], 3000)
     out = [r.feed(f) for f in fr]
     cands = [c for c in out if c is not None]
-    check("one candidate per burst close", len(cands) == 1)
+    assert (len(cands) == 1), ("one candidate per burst close")
     if not cands:
         return
     c = cands[0]
     # frame 14..15 loud -> burst [35840, 40960); close on frame 17
-    check("burst positions on the frame clock",
-          c.burst_start_sample == 14 * FRAME_SAMPLES
-          and c.burst_end_sample == 16 * FRAME_SAMPLES)
-    check("candidate = burst + 0.5 s context both sides (ring-clamped)",
-          c.start_sample == 14 * FRAME_SAMPLES - int(0.5 * SR)
+    assert (c.burst_start_sample == 14 * FRAME_SAMPLES
+          and c.burst_end_sample == 16 * FRAME_SAMPLES), ("burst positions on the frame clock")
+    assert (c.start_sample == 14 * FRAME_SAMPLES - int(0.5 * SR)
           and c.stop_sample <= 16 * FRAME_SAMPLES + int(0.5 * SR)
-          and len(c.samples) == c.stop_sample - c.start_sample)
-    check("candidate audio is RAW (not zeros, not the burst alone)",
-          len(c.samples) > 4 * FRAME_SAMPLES
-          and max(abs(s) for s in c.samples) > 0.05)
-    check("warm/floor probes", r.warm and r.floor_db is not None
-          and r.floor_db < -40)
-
+          and len(c.samples) == c.stop_sample - c.start_sample), ("candidate = burst + 0.5 s context both sides (ring-clamped)")
+    assert (len(c.samples) > 4 * FRAME_SAMPLES
+          and max(abs(s) for s in c.samples) > 0.05), ("candidate audio is RAW (not zeros, not the burst alone)")
+    assert (r.warm and r.floor_db is not None
+          and r.floor_db < -40), ("warm/floor probes")
 
 def test_a_loud_burst_during_the_warmup_window_never_opens_a_burst_or_yields_a_candidate():
     """The first ~2 s only seed the floor: a loud burst inside warmup never
@@ -129,9 +120,7 @@ def test_a_loud_burst_during_the_warmup_window_never_opens_a_burst_or_yields_a_c
     r = EnergyRescuer()
     fr = frames(40, [3, 4, 5], 3000)  # burst at frames 3-5 = 0.48 s < 2 s
     out = [r.feed(f) for f in fr]
-    check("warmup burst yields no candidate and never opened a burst",
-          not any(c is not None for c in out) and not r._open)
-
+    assert (not any(c is not None for c in out) and not r._open), ("warmup burst yields no candidate and never opened a burst")
 
 def test_a_burst_longer_than_the_cap_is_dropped_counted_once_and_the_rescuer_keeps_working():
     """A burst over the 2.5 s cap is dictation-shaped: no candidate, one
@@ -139,14 +128,12 @@ def test_a_burst_longer_than_the_cap_is_dropped_counted_once_and_the_rescuer_kee
     r = EnergyRescuer()
     fr = frames(40, list(range(14, 34)), 3000)  # 20 frames = 3.2 s loud
     out = [r.feed(f) for f in fr]
-    check("capped burst returns no candidate", not any(c for c in out))
-    check("capped burst counted once", r.capped == 1)
+    assert (not any(c for c in out)), ("capped burst returns no candidate")
+    assert (r.capped == 1), ("capped burst counted once")
     after = [r.feed(f) for f in (frames(40, [0], 3000)[0],
                                  frames(40, [0], 3000)[0]) + tuple(
                                  [frames(40, [13], 3000)[0]] * 3)]
-    check("rescuer catches the next short burst after a cap",
-          any(c is not None for c in after))
-
+    assert (any(c is not None for c in after)), ("rescuer catches the next short burst after a cap")
 
 def test_the_energy_floor_rises_with_the_room_so_a_weak_word_no_longer_clears_it():
     """Floor = p20 of the rolling window: after the room gets loud, the same
@@ -169,21 +156,19 @@ def test_the_energy_floor_rises_with_the_room_so_a_weak_word_no_longer_clears_it
         r.feed(loud_room)
     fired_weak_after = burst_and_close(weak)     # same level is now BELOW floor
     fired_loud_after = burst_and_close(loud)     # clearly above floor+8
-    check("quiet floor catches a weak word", fired_quiet)
-    check("loud floor rejects the same weak level", not fired_weak_after)
-    check("loud floor still catches a clearly louder word", fired_loud_after)
+    assert (fired_quiet), ("quiet floor catches a weak word")
+    assert (not fired_weak_after), ("loud floor rejects the same weak level")
+    assert (fired_loud_after), ("loud floor still catches a clearly louder word")
     # merge rule: 1-frame gap (< close 2 frames) stays one burst
     r3 = EnergyRescuer()
     for _ in range(16):
         r3.feed(q)
     l = frames(1000, [], 0)[0]
     outs = [r3.feed(f) for f in (l, l, q, l, l, q, q)]
-    check("gap shorter than close_ms merges into ONE candidate",
-          sum(c is not None for c in outs) == 1)
+    assert (sum(c is not None for c in outs) == 1), ("gap shorter than close_ms merges into ONE candidate")
     r3.reset()
-    check("reset clears floor/warm/ring", r3.floor_db is None
-          and not r3.warm and len(r3._ring) == 0)
-
+    assert (r3.floor_db is None
+          and not r3.warm and len(r3._ring) == 0), ("reset clears floor/warm/ring")
 
 def test_feeding_an_odd_number_of_bytes_raises_because_sixteen_bit_frames_are_two_bytes():
     r = EnergyRescuer()
@@ -192,8 +177,7 @@ def test_feeding_an_odd_number_of_bytes_raises_because_sixteen_bit_frames_are_tw
         ok = False
     except ValueError:
         ok = True
-    check("odd byte count raises (s16le frames only)", ok)
-
+    assert (ok), ("odd byte count raises (s16le frames only)")
 
 def test_loud_frames_spanning_two_seconds_latch_speech_mode_and_continuous_quiet_unlatches_it():
     """Speech-mode latch: loud frames merged
@@ -203,39 +187,36 @@ def test_loud_frames_spanning_two_seconds_latch_speech_mode_and_continuous_quiet
     r = EnergyRescuer()
     q = frames(40, [], 0)[0]
     l = frames(40, [0], 3000)[0]
-    check("off during warmup", not r.in_speech_mode)
+    assert (not r.in_speech_mode), ("off during warmup")
     for _ in range(14):
         r.feed(q)
-    check("off while quiet", not r.in_speech_mode)
+    assert (not r.in_speech_mode), ("off while quiet")
     # ~3.4 s run: 7 loud, 0.32 s gap, 7 loud, 0.32 s gap, 7 loud
     for f in [l] * 7 + [q] * 2 + [l] * 7 + [q] * 2 + [l] * 7:
         r.feed(f)
-    check("merged run >= 2.0 s latches speech mode", r.in_speech_mode)
+    assert (r.in_speech_mode), ("merged run >= 2.0 s latches speech mode")
     for _ in range(8):
         r.feed(q)
-    check("1.28 s of continuous quiet unlatches", not r.in_speech_mode)
+    assert (not r.in_speech_mode), ("1.28 s of continuous quiet unlatches")
     # two 1.28 s runs separated by 0.64 s (> 0.4 s): never latches
     r2 = EnergyRescuer()
     for f in [q] * 14 + [l] * 8 + [q] * 4 + [l] * 8:
         r2.feed(f)
-    check("two short runs across a >0.4 s gap never latch",
-          not r2.in_speech_mode)
+    assert (not r2.in_speech_mode), ("two short runs across a >0.4 s gap never latch")
     # feature off: 0.0 and None both mean never latches
     for off in (0.0, None):
         r3 = EnergyRescuer(speech_mode_s=off)
         for f in [q] * 14 + [l] * 20:  # 3.2 s continuous loud
             r3.feed(f)
-        check(f"speech_mode_s={off!r}: never latches", not r3.in_speech_mode)
+        assert (not r3.in_speech_mode), (f"speech_mode_s={off!r}: never latches")
     # reset() is the full clear
     r.reset()
-    check("reset clears speech mode", not r.in_speech_mode)
-
+    assert (not r.in_speech_mode), ("reset clears speech mode")
 
 # --------------------------------------------------- (b) LiveSession over fakes
 
 PHRASES = ("page down", "page up", "down", "up", "play", "pause",
            "show overview", "open console")
-
 
 class ScriptVad:
     """StreamVad stand-in with bounds_out. Emission at a given NON-EMPTY
@@ -284,7 +265,6 @@ class ScriptVad:
     def close(self) -> None:
         pass
 
-
 class SpyEngine:
     """Primary (parakeet) engine: records every call; rescue must make that
     list EMPTY."""
@@ -295,7 +275,6 @@ class SpyEngine:
     def transcribe(self, source) -> str:
         self.sizes.append(len(source[1]))
         return ""
-
 
 class ScriptGate:
     """CommandGate seam: scripted text() answers, records audio lengths."""
@@ -312,12 +291,10 @@ class ScriptGate:
             raise self.raise_exc
         return next(self._texts, "")
 
-
 def rescue_frames() -> list[bytes]:
     """14 quiet warmup frames (floor seeded, warm at 13), loud burst on
     frames 14-15, quiet tail: one candidate closes at frame 17."""
     return frames(40, [14, 15], 3000)
-
 
 class DbgSpy:
     """DebugLog-shaped event sink for the offer-gate tests: enabled=True
@@ -351,7 +328,6 @@ class DbgSpy:
     def rescue_bursts(self) -> list[dict]:
         return [f for e, f in self.events if e == "rescue_burst"]
 
-
 def run_rescue_session(frames, *, gate_texts=(), vad_emissions=None,
                        energy_rescue=True, gate=None, engine=None,
                        long_after_s=2.0, utterance_frames=(),
@@ -380,11 +356,9 @@ def run_rescue_session(frames, *, gate_texts=(), vad_emissions=None,
             "states": states, "pastes": pastes, "emitted": emitted,
             "logs": logs, "dbg": dbg}
 
-
 def drive_and_release(p) -> None:
     wait_until(p["rec"].idle)
     p["sess"].release()
-
 
 def test_a_rescued_candidate_decodes_through_the_gate_once_and_pastes_the_map_phrase_without_touching_the_engine():
     """The promise: a burst the VAD never claimed reaches the gate ONCE,
@@ -394,14 +368,11 @@ def test_a_rescued_candidate_decodes_through_the_gate_once_and_pastes_the_map_ph
     assert wait_until(lambda: p["sess"]._rescuer is not None, 5.0), \
         "rescuer never built"
     drive_and_release(p)
-    check("candidate decoded by the gate exactly once",
-          p["gate"].audio_n and len(p["gate"].audio_n) == 1)
-    check("gate heard the RAW candidate with context (longer than the burst)",
-          p["gate"].audio_n and p["gate"].audio_n[0] > 3 * FRAME_SAMPLES)
-    check("match pastes the map phrase exactly once", p["pastes"] == ["up"])
-    check("rescue NEVER reaches the transcription engine", p["eng"].sizes == [])
-    check("no logs on the happy path", not p["logs"])
-
+    assert (p["gate"].audio_n and len(p["gate"].audio_n) == 1), ("candidate decoded by the gate exactly once")
+    assert (p["gate"].audio_n and p["gate"].audio_n[0] > 3 * FRAME_SAMPLES), ("gate heard the RAW candidate with context (longer than the burst)")
+    assert (p["pastes"] == ["up"]), ("match pastes the map phrase exactly once")
+    assert (p["eng"].sizes == []), ("rescue NEVER reaches the transcription engine")
+    assert (not p["logs"]), ("no logs on the happy path")
 
 def test_a_rescue_non_match_pastes_nothing_logs_once_and_is_never_transcribed():
     """Every miss shape (decode outside the map) is dropped silently: no
@@ -409,12 +380,10 @@ def test_a_rescue_non_match_pastes_nothing_logs_once_and_is_never_transcribed():
     for text in ("[unk]", "", "page up down"):
         p = run_rescue_session(rescue_frames(), gate_texts=[text])
         drive_and_release(p)
-        check(f"non-match {text!r}: zero pastes zero transcribes",
-              not p["pastes"] and not p["emitted"]
-              and p["eng"].sizes == [] and p["gate"].audio_n)
+        assert (not p["pastes"] and not p["emitted"]
+              and p["eng"].sizes == [] and p["gate"].audio_n), (f"non-match {text!r}: zero pastes zero transcribes")
         ok_log = any("no command match" in s for s in p["logs"])
-        check(f"non-match {text!r}: count-only log line", ok_log)
-
+        assert (ok_log), (f"non-match {text!r}: count-only log line")
 
 def test_a_raising_gate_on_a_rescue_candidate_drops_it_disables_the_gate_and_never_transcribes():
     """A raising gate on a rescue candidate: log, drop, gate disabled —
@@ -423,13 +392,10 @@ def test_a_raising_gate_on_a_rescue_candidate_drops_it_disables_the_gate_and_nev
     g.raise_exc = RuntimeError("vosk died")
     p = run_rescue_session(rescue_frames(), gate=g)
     drive_and_release(p)
-    check("gate raise on rescue: no paste no transcribe",
-          not p["pastes"] and p["eng"].sizes == [])
-    check("gate raise on rescue: gate disabled for the session",
-          p["sess"]._gate_off)
-    check("gate raise on rescue: logged", any(
-        "command gate disabled" in s for s in p["logs"]))
-
+    assert (not p["pastes"] and p["eng"].sizes == []), ("gate raise on rescue: no paste no transcribe")
+    assert (p["sess"]._gate_off), ("gate raise on rescue: gate disabled for the session")
+    assert (any(
+        "command gate disabled" in s for s in p["logs"])), ("gate raise on rescue: logged")
 
 def test_a_candidate_covered_by_a_vad_emission_never_reaches_the_gate():
     """Double-fire guard: a segment the VAD emitted with bounds covering
@@ -441,17 +407,14 @@ def test_a_candidate_covered_by_a_vad_emission_never_reaches_the_gate():
     p = run_rescue_session(rescue_frames(), gate_texts=["up"],
                            vad_emissions={15: b})
     drive_and_release(p)
-    check("VAD-overlapping candidate: gate never called",
-          p["gate"].audio_n == [])
-    check("VAD-overlapping candidate: no rescue paste", p["pastes"] == [])
+    assert (p["gate"].audio_n == []), ("VAD-overlapping candidate: gate never called")
+    assert (p["pastes"] == []), ("VAD-overlapping candidate: no rescue paste")
     # control: same frames, emission far away -> NOT suppressed
     b_far = SegmentBounds(raw_start=2560, raw_end=5120, lo=0, hi=5120)
     p2 = run_rescue_session(rescue_frames(), gate_texts=["up"],
                             vad_emissions={5: b_far})
     drive_and_release(p2)
-    check("non-overlapping emission: candidate still decoded and pasted",
-          p2["gate"].audio_n and p2["pastes"] == ["up"])
-
+    assert (p2["gate"].audio_n and p2["pastes"] == ["up"]), ("non-overlapping emission: candidate still decoded and pasted")
 
 def test_holding_the_candidate_for_the_offer_delay_lets_the_vad_segment_win_the_race():
     """The session-20261124T223653 regression: the rescuer closes ~250 ms
@@ -467,10 +430,8 @@ def test_holding_the_candidate_for_the_offer_delay_lets_the_vad_segment_win_the_
     p = run_rescue_session(rescue_frames(), gate_texts=["up"],
                            vad_emissions={22: b})
     drive_and_release(p)
-    check("covering emission inside the hold: gate never called",
-          p["gate"].audio_n == [])
-    check("covering emission inside the hold: zero pastes",
-          p["pastes"] == [])
+    assert (p["gate"].audio_n == []), ("covering emission inside the hold: gate never called")
+    assert (p["pastes"] == []), ("covering emission inside the hold: zero pastes")
     # sanity, the delay is the whole story: with the hold switched off the
     # frame-17 offer beats the frame-22 emission (ring empty) and the
     # command fires — exactly the live bug. The control passes the 0.0 s
@@ -478,9 +439,7 @@ def test_holding_the_candidate_for_the_offer_delay_lets_the_vad_segment_win_the_
     p2 = run_rescue_session(rescue_frames(), gate_texts=["up"],
                             vad_emissions={22: b}, rescue_offer_delay_s=0.0)
     drive_and_release(p2)
-    check("zero-delay control: the old race fires the command",
-          p2["gate"].audio_n and p2["pastes"] == ["up"])
-
+    assert (p2["gate"].audio_n and p2["pastes"] == ["up"]), ("zero-delay control: the old race fires the command")
 
 def test_a_burst_the_vad_never_claims_is_offered_when_the_hold_expires_and_pastes_once():
     """The rescue's reason to exist survives the hold: a burst the VAD
@@ -493,20 +452,16 @@ def test_a_burst_the_vad_never_claims_is_offered_when_the_hold_expires_and_paste
     p = run_rescue_session(rescue_frames()[:26], gate_texts=["up"],
                            dbg=DbgSpy())
     drive_and_release(p)
-    check("true miss: gate ran exactly once after the hold",
-          len(p["gate"].audio_n) == 1)
-    check("true miss: one paste 'up'", p["pastes"] == ["up"])
-    check("true miss: rescue audio never transcribed",
-          p["eng"].sizes == [])
+    assert (len(p["gate"].audio_n) == 1), ("true miss: gate ran exactly once after the hold")
+    assert (p["pastes"] == ["up"]), ("true miss: one paste 'up'")
+    assert (p["eng"].sizes == []), ("true miss: rescue audio never transcribed")
     # the hold as events.jsonl sees it: exactly one rescue_burst, held at
     # least the 1.0 s floor of AUDIO, released by the floor (no VAD in
     # this test ever vetoed an offer check)
     evs = p["dbg"].rescue_bursts()
-    check("true miss: one rescue_burst event", len(evs) == 1)
-    check("true miss: held_s >= 1.0 of audio, released_by floor",
-          evs and evs[0]["held_s"] >= 1.0
-          and evs[0]["released_by"] == "floor")
-
+    assert (len(evs) == 1), ("true miss: one rescue_burst event")
+    assert (evs and evs[0]["held_s"] >= 1.0
+          and evs[0]["released_by"] == "floor"), ("true miss: held_s >= 1.0 of audio, released_by floor")
 
 def test_a_newer_burst_inside_the_hold_replaces_the_pending_candidate_and_only_the_newer_is_offered():
     """Two bursts 0.64 s apart (close 17, close 23): the second closes
@@ -518,13 +473,9 @@ def test_a_newer_burst_inside_the_hold_replaces_the_pending_candidate_and_only_t
     assert wait_until(lambda: p["sess"]._rescuer is not None, 5.0), \
         "rescuer never built"
     drive_and_release(p)
-    check("replaced candidate: exactly one gate decode",
-          len(p["gate"].audio_n) == 1)
-    check("replaced candidate: one count-only replacement log line",
-          sum("pending candidate replaced" in s for s in p["logs"]) == 1)
-    check("replaced candidate: the second burst still fires once",
-          p["pastes"] == ["up"])
-
+    assert (len(p["gate"].audio_n) == 1), ("replaced candidate: exactly one gate decode")
+    assert (sum("pending candidate replaced" in s for s in p["logs"]) == 1), ("replaced candidate: one count-only replacement log line")
+    assert (p["pastes"] == ["up"]), ("replaced candidate: the second burst still fires once")
 
 def test_the_rescue_offer_waits_until_the_pipeline_releases_a_held_utterance():
     """The replay regression (session-20261124T223653 through the real
@@ -542,24 +493,19 @@ def test_the_rescue_offer_waits_until_the_pipeline_releases_a_held_utterance():
                            utterance_frames=set(range(17, 26)),
                            dbg=DbgSpy())
     drive_and_release(p)
-    check("held utterance defers the offer to the covering emission",
-          p["gate"].audio_n == [] and p["pastes"] == [])
+    assert (p["gate"].audio_n == [] and p["pastes"] == []), ("held utterance defers the offer to the covering emission")
     # the hold as events.jsonl sees it: the offer DID happen at frame 26
     # (then the ring dropped the candidate — no paste), and its event
     # says so: released by the utterance veto, held well past the floor
     # across the veto window (rounding to whole frames, so compare with a
     # margin, never exactly)
     evs = p["dbg"].rescue_bursts()
-    check("utterance release: one rescue_burst, released_by utterance",
-          len(evs) == 1 and evs[0]["released_by"] == "utterance")
-    check("utterance release: held_s clearly > 1.0 floor",
-          evs and evs[0]["held_s"] >= 1.44)
+    assert (len(evs) == 1 and evs[0]["released_by"] == "utterance"), ("utterance release: one rescue_burst, released_by utterance")
+    assert (evs and evs[0]["held_s"] >= 1.44), ("utterance release: held_s clearly > 1.0 floor")
     p2 = run_rescue_session(rescue_frames(), gate_texts=["up"],
                             utterance_frames=set())
     drive_and_release(p2)
-    check("no in-utterance frames: floor alone governs, fires once",
-          len(p2["gate"].audio_n) == 1 and p2["pastes"] == ["up"])
-
+    assert (len(p2["gate"].audio_n) == 1 and p2["pastes"] == ["up"]), ("no in-utterance frames: floor alone governs, fires once")
 
 def test_the_session_builds_no_rescuer_when_energy_rescue_is_off_or_no_gate_is_wired():
     """energy_rescue=False, or the flag on with no gate wired (the rescue
@@ -568,10 +514,9 @@ def test_the_session_builds_no_rescuer_when_energy_rescue_is_off_or_no_gate_is_w
     p = run_rescue_session(rescue_frames(), gate_texts=["up"],
                            energy_rescue=False)
     assert wait_until(p["rec"].idle, 5.0)
-    check("flag off: no rescuer constructed", p["sess"]._rescuer is None)
+    assert (p["sess"]._rescuer is None), ("flag off: no rescuer constructed")
     drive_and_release(p)
-    check("flag off: gate never called, nothing pasted",
-          p["gate"].audio_n == [] and p["pastes"] == [])
+    assert (p["gate"].audio_n == [] and p["pastes"] == []), ("flag off: gate never called, nothing pasted")
     # flag ON, gate seam absent (the daemon's no-map shape):
     rec = FakeRec(rescue_frames())
     vad = ScriptVad({})
@@ -584,12 +529,10 @@ def test_the_session_builds_no_rescuer_when_energy_rescue_is_off_or_no_gate_is_w
                        log=lambda m: None)
     sess.press()
     assert wait_until(rec.idle, 5.0)
-    check("flag on but gate unwired: still no rescuer constructed",
-          sess._rescuer is None)
+    assert (sess._rescuer is None), ("flag on but gate unwired: still no rescuer constructed")
     sess.release()
-    check("flag on but gate unwired: nothing pasted, nothing transcribed "
-          "into a paste", not pastes and eng.sizes == [])
-
+    assert (not pastes and eng.sizes == []), ("flag on but gate unwired: nothing pasted, nothing transcribed "
+          "into a paste")
 
 def test_commands_rescue_config_ships_defaults_clamps_ranges_and_raises_on_a_non_numeric_value():
     """[commands] energy_rescue/rescue_min_snr_db ptt-style: default ON
@@ -602,37 +545,29 @@ def test_commands_rescue_config_ships_defaults_clamps_ranges_and_raises_on_a_non
             p.write_text(text, encoding="utf-8")
             return p
 
-        check("absent table: defaults (True, 8.0, 0.5)",
-              commands_rescue_config(cfg("x = 1\n"))
-              == (True, 8.0, DEFAULT_RESCUE_OFFER_DELAY_S))
-        check("explicit off honoured",
-              commands_rescue_config(cfg('[commands]\nenergy_rescue = false\n'))
-              == (False, 8.0, DEFAULT_RESCUE_OFFER_DELAY_S))
+        assert (commands_rescue_config(cfg("x = 1\n"))
+              == (True, 8.0, DEFAULT_RESCUE_OFFER_DELAY_S)), ("absent table: defaults (True, 8.0, 0.5)")
+        assert (commands_rescue_config(cfg('[commands]\nenergy_rescue = false\n'))
+              == (False, 8.0, DEFAULT_RESCUE_OFFER_DELAY_S)), ("explicit off honoured")
         on, snr, _ = commands_rescue_config(
             cfg('[commands]\nrescue_min_snr_db = 20\n'))
-        check("rescue_min_snr_db clamped to range top",
-              on and snr == RESCUE_MIN_SNR_RANGE[1])
+        assert (on and snr == RESCUE_MIN_SNR_RANGE[1]), ("rescue_min_snr_db clamped to range top")
         _, snr, _ = commands_rescue_config(
             cfg('[commands]\nrescue_min_snr_db = 1\n'))
-        check("rescue_min_snr_db clamped to range bottom",
-              snr == RESCUE_MIN_SNR_RANGE[0])
+        assert (snr == RESCUE_MIN_SNR_RANGE[0]), ("rescue_min_snr_db clamped to range bottom")
         _, snr, _ = commands_rescue_config(
             cfg('[commands]\nrescue_min_snr_db = 6\n'))
-        check("in-range value passes through", snr == 6.0)
+        assert (snr == 6.0), ("in-range value passes through")
         _, _, delay = commands_rescue_config(
             cfg('[commands]\nrescue_offer_delay_s = 0.4\n'))
-        check("rescue_offer_delay_s in-range value passes through",
-              delay == 0.4)
+        assert (delay == 0.4), ("rescue_offer_delay_s in-range value passes through")
         _, _, delay = commands_rescue_config(
             cfg('[commands]\nrescue_offer_delay_s = 5\n'))
-        check("rescue_offer_delay_s clamped to range top",
-              delay == RESCUE_OFFER_DELAY_RANGE[1])
+        assert (delay == RESCUE_OFFER_DELAY_RANGE[1]), ("rescue_offer_delay_s clamped to range top")
         _, _, delay = commands_rescue_config(
             cfg('[commands]\nrescue_offer_delay_s = -1\n'))
-        check("rescue_offer_delay_s clamped to range bottom",
-              delay == RESCUE_OFFER_DELAY_RANGE[0])
-        check("rescue_offer_delay_s default is the audited 0.5 s",
-              DEFAULT_RESCUE_OFFER_DELAY_S == 0.5)
+        assert (delay == RESCUE_OFFER_DELAY_RANGE[0]), ("rescue_offer_delay_s clamped to range bottom")
+        assert (DEFAULT_RESCUE_OFFER_DELAY_S == 0.5), ("rescue_offer_delay_s default is the audited 0.5 s")
         for bad, why in (('[commands]\nenergy_rescue = "yes"\n',
                           "string energy_rescue"),
                          ('[commands]\nenergy_rescue = 1\n',
@@ -650,10 +585,8 @@ def test_commands_rescue_config_ships_defaults_clamps_ranges_and_raises_on_a_non
                 ok = False
             except ValueError:
                 ok = True
-            check(f"type-raise on {why}", ok)
-    check("module default constant is the shipped trial value",
-          DEFAULT_RESCUE_MIN_SNR_DB == 8.0)
-
+            assert (ok), (f"type-raise on {why}")
+    assert (DEFAULT_RESCUE_MIN_SNR_DB == 8.0), ("module default constant is the shipped trial value")
 
 def test_the_word_segment_matching_delivered_rescue_audio_is_skipped_without_a_second_paste_or_transcription():
     """One utterance, one command (the double-fire regression, owner field
@@ -673,20 +606,15 @@ def test_the_word_segment_matching_delivered_rescue_audio_is_skipped_without_a_s
     p = run_rescue_session(rescue_frames(), gate_texts=["up"],
                            vad_emissions={26: b_word})
     drive_and_release(p)
-    check("word segment over delivered audio: one paste total",
-          p["pastes"] == ["up"])
-    check("word segment over delivered audio: never transcribed",
-          p["eng"].sizes == [])
-    check("word segment over delivered audio: skipped with a log line",
-          any("already delivered" in s for s in p["logs"]))
+    assert (p["pastes"] == ["up"]), ("word segment over delivered audio: one paste total")
+    assert (p["eng"].sizes == []), ("word segment over delivered audio: never transcribed")
+    assert (any("already delivered" in s for s in p["logs"])), ("word segment over delivered audio: skipped with a log line")
     b_sentence = SegmentBounds(raw_start=27840, raw_end=49840,
                                lo=0, hi=49840)  # 1.375 s > the word cap
     p2 = run_rescue_session(rescue_frames(), gate_texts=["up"],
                             vad_emissions={26: b_sentence})
     drive_and_release(p2)
-    check("long segment over delivered audio: transcribed, not skipped",
-          len(p2["eng"].sizes) == 1 and p2["pastes"] == ["up"])
-
+    assert (len(p2["eng"].sizes) == 1 and p2["pastes"] == ["up"]), ("long segment over delivered audio: transcribed, not skipped")
 
 def test_a_single_word_map_phrase_fires_only_on_word_length_speech_decoded_as_that_word_alone():
     """Single-word map phrases are strict (CommandGate.WORD_SPEECH_MAX_S):
@@ -694,27 +622,16 @@ def test_a_single_word_map_phrase_fires_only_on_word_length_speech_decoded_as_th
     phrases keep the tuned fuzzy semantics untouched. match() is pure —
     the engine object is never touched here."""
     gate = CommandGate(object(), PHRASES)
-    check("word 'down' from 0.5 s speech matches",
-          gate.matched_map_phrase("down", 0.5) == "down")
-    check("word 'down' from 3 s speech does NOT match",
-          gate.matched_map_phrase("down", 3.0) is None)
-    check("word match needs no duration evidence to fire",
-          gate.matched_map_phrase("down") == "down")
-    check("'[unk] down' is a sentence, not a word",
-          gate.matched_map_phrase("[unk] down", 0.5) is None)
-    check("'down [unk]' is a sentence, not a word",
-          gate.matched_map_phrase("down [unk]", 0.5) is None)
-    check("'down down' matches neither word once nor twice",
-          gate.matched_map_phrase("down down", 0.5) is None)
-    check("word at exactly the cap still fires",
-          gate.matched_map_phrase("up", 1.3) == "up")
-    check("word over the cap is rejected",
-          gate.matched_map_phrase("up", 1.31) is None)
-    check("multi-word 'page down' ignores the word cap",
-          gate.matched_map_phrase("page down", 3.0) == "page down")
-    check("multi-word fuzzy semantics unchanged ('page dwn')",
-          gate.matched_map_phrase("page dwn", 3.0) == "page down")
-
+    assert (gate.matched_map_phrase("down", 0.5) == "down"), ("word 'down' from 0.5 s speech matches")
+    assert (gate.matched_map_phrase("down", 3.0) is None), ("word 'down' from 3 s speech does NOT match")
+    assert (gate.matched_map_phrase("down") == "down"), ("word match needs no duration evidence to fire")
+    assert (gate.matched_map_phrase("[unk] down", 0.5) is None), ("'[unk] down' is a sentence, not a word")
+    assert (gate.matched_map_phrase("down [unk]", 0.5) is None), ("'down [unk]' is a sentence, not a word")
+    assert (gate.matched_map_phrase("down down", 0.5) is None), ("'down down' matches neither word once nor twice")
+    assert (gate.matched_map_phrase("up", 1.3) == "up"), ("word at exactly the cap still fires")
+    assert (gate.matched_map_phrase("up", 1.31) is None), ("word over the cap is rejected")
+    assert (gate.matched_map_phrase("page down", 3.0) == "page down"), ("multi-word 'page down' ignores the word cap")
+    assert (gate.matched_map_phrase("page dwn", 3.0) == "page down"), ("multi-word fuzzy semantics unchanged ('page dwn')")
 
 def test_the_navigation_aliases_fire_only_on_their_own_words_not_on_sentences_that_contain_them():
     """/13/14/15 AC#3 — the dictation-collision guard for the five
@@ -729,49 +646,35 @@ def test_the_navigation_aliases_fire_only_on_their_own_words_not_on_sentences_th
     t_rescue_offer_waits_for_utterance_release above."""
     shipped = load_map(REPO / "grammar" / "commands.toml")
     gate = CommandGate(object(), shipped.phrases())
-    check("'back' alone from 0.5 s fires", gate.matched_map_phrase("back", 0.5) == "back")
-    check("'go back to the beginning' (3.0 s) does not fire",
-          gate.matched_map_phrase("go back to the beginning", 3.0) is None)
-    check("'talk me back to it' (4.0 s) does not fire",
-          gate.matched_map_phrase("talk me back to it", 4.0) is None)
+    assert (gate.matched_map_phrase("back", 0.5) == "back"), ("'back' alone from 0.5 s fires")
+    assert (gate.matched_map_phrase("go back to the beginning", 3.0) is None), ("'go back to the beginning' (3.0 s) does not fire")
+    assert (gate.matched_map_phrase("talk me back to it", 4.0) is None), ("'talk me back to it' (4.0 s) does not fire")
     # Without the word_key guard in commandgate.match(), '[unk] back [unk]'
     # fuzzy-steals the 2-word alias 'go back' (ratio 0.727 >= 0.7, and the
     # fuzzy lane has no word cap) — the single-word attractor hijack class
     # AC#3 names. Pinned None.
-    check("'[unk] back [unk]' is a sentence, not a word or an alias",
-          gate.matched_map_phrase("[unk] back [unk]", 0.5) is None)
-    check("'[unk] forward [unk]' same guard ('forward' vs 'go forward' 0.824)",
-          gate.matched_map_phrase("[unk] forward [unk]", 0.5) is None)
-    check("'[unk] go back [unk]' still fires — genuine 2-word decode keeps "
-          "the alias's fuzzy lane", gate.matched_map_phrase("[unk] go back [unk]", 0.9)
-          == "go back")
-    check("'home' alone fires with no duration evidence",
-          gate.matched_map_phrase("home") == "home")
-    check("'home stretch' (2.0 s) does not fire",
-          gate.matched_map_phrase("home stretch", 2.0) is None)
-    check("'take me home' (2.0 s) does not fire",
-          gate.matched_map_phrase("take me home", 2.0) is None)
-    check("'end' alone fires; 'the end of the meeting' (3.0 s) does not",
-          gate.matched_map_phrase("end", 0.5) == "end"
-          and gate.matched_map_phrase("the end of the meeting", 3.0) is None)
-    check("HS-76.13 guard sentence ('...cancel the...') does not fire",
-          gate.matched_map_phrase("in case of emergency cancel the", 4.0) is None)
-    check("2-word alias own decode hits exact ('go back', 1.5 s)",
-          gate.matched_map_phrase("go back", 1.5) == "go back")
+    assert (gate.matched_map_phrase("[unk] back [unk]", 0.5) is None), ("'[unk] back [unk]' is a sentence, not a word or an alias")
+    assert (gate.matched_map_phrase("[unk] forward [unk]", 0.5) is None), ("'[unk] forward [unk]' same guard ('forward' vs 'go forward' 0.824)")
+    assert (gate.matched_map_phrase("[unk] go back [unk]", 0.9)
+          == "go back"), ("'[unk] go back [unk]' still fires — genuine 2-word decode keeps "
+          "the alias's fuzzy lane")
+    assert (gate.matched_map_phrase("home") == "home"), ("'home' alone fires with no duration evidence")
+    assert (gate.matched_map_phrase("home stretch", 2.0) is None), ("'home stretch' (2.0 s) does not fire")
+    assert (gate.matched_map_phrase("take me home", 2.0) is None), ("'take me home' (2.0 s) does not fire")
+    assert (gate.matched_map_phrase("end", 0.5) == "end"
+          and gate.matched_map_phrase("the end of the meeting", 3.0) is None), ("'end' alone fires; 'the end of the meeting' (3.0 s) does not")
+    assert (gate.matched_map_phrase("in case of emergency cancel the", 4.0) is None), ("HS-76.13 guard sentence ('...cancel the...') does not fire")
+    assert (gate.matched_map_phrase("go back", 1.5) == "go back"), ("2-word alias own decode hits exact ('go back', 1.5 s)")
     # 'reload'/'refresh' are single-word attractors too: the same guard that
     # keeps 'home' out of 'take me home' keeps them out of page-talk.
-    check("'reload' alone from 0.5 s fires",
-          gate.matched_map_phrase("reload", 0.5) == "reload")
-    check("'reload the page' (2.0 s) does not fire",
-          gate.matched_map_phrase("reload the page", 2.0) is None)
+    assert (gate.matched_map_phrase("reload", 0.5) == "reload"), ("'reload' alone from 0.5 s fires")
+    assert (gate.matched_map_phrase("reload the page", 2.0) is None), ("'reload the page' (2.0 s) does not fire")
     # MEASURED, pinned as measured: report, do not tune.
     # [unk] is stripped from the fuzzy key, so one unknown sound before a
     # fully-heard phrase leaves the key phrase-shaped ('go back', ratio
     # 1.0) and the alias fires; the word_key guard does not apply because
     # the key is not a single word.
-    check("MEASURED: 'unk go back' (0.9 s) fires 'go back'",
-          gate.matched_map_phrase("unk go back", 0.9) == "go back")
-
+    assert (gate.matched_map_phrase("unk go back", 0.9) == "go back"), ("MEASURED: 'unk go back' (0.9 s) fires 'go back'")
 
 def speech_mode_frames() -> list[bytes]:
     """Toggle speech-mode fixture: 14 quiet warmup frames, a 3.2 s loud
@@ -781,7 +684,6 @@ def speech_mode_frames() -> list[bytes]:
     quiet frames 40-47 (>= 1.0 s: unlatches), an isolated burst on 48-49
     (closes on 51, must fire normally), quiet tail."""
     return frames(40, list(range(14, 34)) + [36, 37, 48, 49], 3000)
-
 
 def test_a_candidate_caught_while_in_speech_mode_never_reaches_the_gate():
     """Wiring: a candidate the rescuer caught while in
@@ -794,18 +696,12 @@ def test_a_candidate_caught_while_in_speech_mode_never_reaches_the_gate():
         "rescuer never built"
     rescuer = p["sess"]._rescuer  # release() privacy-clears the attribute
     assert wait_until(p["rec"].idle, 5.0)
-    check("loud stretch closed one capped burst (no candidate)",
-          rescuer.capped == 1)
-    check("speech run unlatched after the quiet tail",
-          not rescuer.in_speech_mode)
+    assert (rescuer.capped == 1), ("loud stretch closed one capped burst (no candidate)")
+    assert (not rescuer.in_speech_mode), ("speech run unlatched after the quiet tail")
     drive_and_release(p)
-    check("speech-mode burst: gate ran for the control burst only",
-          len(p["gate"].audio_n) == 1)
-    check("speech-mode burst: the only paste is the control command",
-          p["pastes"] == ["up"])
-    check("speech-mode suppression: one count-only log line",
-          sum("speech mode" in s for s in p["logs"]) == 1)
-
+    assert (len(p["gate"].audio_n) == 1), ("speech-mode burst: gate ran for the control burst only")
+    assert (p["pastes"] == ["up"]), ("speech-mode burst: the only paste is the control command")
+    assert (sum("speech mode" in s for s in p["logs"]) == 1), ("speech-mode suppression: one count-only log line")
 
 def test_a_segment_at_least_as_long_as_the_long_floor_skips_the_worker_gate_and_transcribes():
     """Worker gate skip: a VAD segment whose raw speech
@@ -819,15 +715,10 @@ def test_a_segment_at_least_as_long_as_the_long_floor_skips_the_worker_gate_and_
     p = run_rescue_session(frames(40, [], 0), gate_texts=["open console"],
                            vad_emissions={19: b})
     drive_and_release(p)
-    check("toggle 2.125 s segment: gate never called",
-          p["gate"].audio_n == [])
-    check("toggle 2.125 s segment: nothing routed as a command",
-          not p["pastes"] and not p["emitted"])
-    check("toggle 2.125 s segment: engine transcribed it once",
-          p["eng"].sizes == [FRAME_SAMPLES])
-    check("toggle gate skip: one count-only log line",
-          sum("speech mode" in s for s in p["logs"]) == 1)
-
+    assert (p["gate"].audio_n == []), ("toggle 2.125 s segment: gate never called")
+    assert (not p["pastes"] and not p["emitted"]), ("toggle 2.125 s segment: nothing routed as a command")
+    assert (p["eng"].sizes == [FRAME_SAMPLES]), ("toggle 2.125 s segment: engine transcribed it once")
+    assert (sum("speech mode" in s for s in p["logs"]) == 1), ("toggle gate skip: one count-only log line")
 
 # ------------------------------------------------------------- (c) real vosk
 
@@ -839,7 +730,6 @@ def vosk_engine():
     except Exception as e:
         print(f"SKIP real-vosk sections: {e}")
         return None
-
 
 def rescuer_candidate_for(path: Path) -> list:
     """Drive one fixture wav through a fresh rescuer: 2.5 s of leading
@@ -853,7 +743,6 @@ def rescuer_candidate_for(path: Path) -> list:
             out.append(c)
     return out
 
-
 def test_the_real_vosk_rescuer_and_gate_fire_up_on_every_up_word_fixture(eng):
     """The measured promise end to end: every fixture window -> rescuer
     candidate -> CommandGate over the LIVE 8-phrase map (restricted
@@ -862,8 +751,7 @@ def test_the_real_vosk_rescuer_and_gate_fire_up_on_every_up_word_fixture(eng):
     names = sorted(n for n, want in expected.items() if want == "up")
     from voicectl.grammar import load_map
     cmap = load_map(REPO / "grammar" / "commands.toml")
-    check("live map carries the HS-76.18 single words",
-          {"up", "down"} <= set(cmap.phrases()))
+    assert ({"up", "down"} <= set(cmap.phrases())), ("live map carries the HS-76.18 single words")
     gate = CommandGate(eng, cmap.phrases())
     hits = 0
     for name in names:
@@ -872,11 +760,9 @@ def test_the_real_vosk_rescuer_and_gate_fire_up_on_every_up_word_fixture(eng):
         matches = [gate.matched_map_phrase(t) for t in texts]
         hit = "up" in matches
         hits += hit
-        check(f"{name}: candidate decoded to a matched 'up' "
-              f"(decodes={texts!r})", hit and len(cands) == 1)
-    check(f"rescuer + gate fires 'up' on {len(names)}/{len(names)} fixtures",
-          hits == len(names) == 4)
-
+        assert (hit and len(cands) == 1), (f"{name}: candidate decoded to a matched 'up' "
+              f"(decodes={texts!r})")
+    assert (hits == len(names) == 4), (f"rescuer + gate fires 'up' on {len(names)}/{len(names)} fixtures")
 
 def test_the_real_vosk_decode_of_the_noise_floor_minute_matches_no_map_phrase(eng):
     """The session's own noise floor minute: whatever the rescuer makes of
@@ -888,8 +774,7 @@ def test_the_real_vosk_decode_of_the_noise_floor_minute_matches_no_map_phrase(en
     cands = rescuer_candidate_for(FIXDIR / "silence-01.wav")
     texts = [gate.routing_text(c.samples) for c in cands]
     fired = [gate.matched_map_phrase(t) for t in texts]
-    check(f"noise floor: no match ({texts!r})", not any(fired))
-
+    assert (not any(fired)), (f"noise floor: no match ({texts!r})")
 
 # ------------------------------------------------------ (d) double-fire guard
 
@@ -902,14 +787,11 @@ def test_a_page_down_burst_already_claimed_by_the_vad_is_never_decoded_by_the_re
     b = SegmentBounds(raw_start=lo - 800, raw_end=hi + 2400, lo=0, hi=hi)
     p = run_rescue_session(fr, gate_texts=["page down"], vad_emissions={19: b})
     drive_and_release(p)
-    check("'page down' claimed by VAD: rescue gate never called",
-          p["gate"].audio_n == [])
-    check("'page down' claimed by VAD: zero rescue pastes", p["pastes"] == [])
+    assert (p["gate"].audio_n == []), ("'page down' claimed by VAD: rescue gate never called")
+    assert (p["pastes"] == []), ("'page down' claimed by VAD: zero rescue pastes")
     p2 = run_rescue_session(fr, gate_texts=["page down"])
     drive_and_release(p2)
-    check("uncalled burst: rescue decodes and pastes 'page down'",
-          p2["pastes"] == ["page down"])
-
+    assert (p2["pastes"] == ["page down"]), ("uncalled burst: rescue decodes and pastes 'page down'")
 
 def test_the_real_noisy_page_down_fixture_matches_page_down_not_the_single_word_down(eng):
     """Crosstalk report, nothing tuned: the real noisy 'page down' fixture
@@ -920,8 +802,7 @@ def test_the_real_noisy_page_down_fixture_matches_page_down_not_the_single_word_
     cmap = load_map(REPO / "grammar" / "commands.toml")
     gate = CommandGate(eng, cmap.phrases())
     cands = rescuer_candidate_for(NOISY_FIX)
-    check("noisy 'page down' fixture produces a rescue candidate",
-          len(cands) >= 1)
+    assert (len(cands) >= 1), ("noisy 'page down' fixture produces a rescue candidate")
     if not cands:
         return
     text = gate.routing_text(cands[0].samples)
@@ -930,48 +811,17 @@ def test_the_real_noisy_page_down_fixture_matches_page_down_not_the_single_word_
     r_dn = difflib.SequenceMatcher(None, key, "down").ratio()
     print(f"  crosstalk report: decode={text!r} "
           f"ratio('page down')={r_pd:.3f} ratio('down')={r_dn:.3f}")
-    check("standalone rescue decode matches 'page down', not 'down'",
-          gate.matched_map_phrase(text) == "page down")
+    assert (gate.matched_map_phrase(text) == "page down"), ("standalone rescue decode matches 'page down', not 'down'")
+
+@pytest.fixture
+def eng():
+    engine = vosk_engine()
+    if engine is None:
+        pytest.skip("real-vosk section unavailable in this environment")
+    return engine
 
 
-VOSK = vosk_engine()
-
-for case in (test_the_rescuer_opens_a_burst_at_floor_plus_snr_and_emits_one_candidate_when_it_closes,
-             test_a_loud_burst_during_the_warmup_window_never_opens_a_burst_or_yields_a_candidate,
-             test_a_burst_longer_than_the_cap_is_dropped_counted_once_and_the_rescuer_keeps_working,
-             test_the_energy_floor_rises_with_the_room_so_a_weak_word_no_longer_clears_it,
-             test_feeding_an_odd_number_of_bytes_raises_because_sixteen_bit_frames_are_two_bytes,
-             test_loud_frames_spanning_two_seconds_latch_speech_mode_and_continuous_quiet_unlatches_it,
-             test_a_rescued_candidate_decodes_through_the_gate_once_and_pastes_the_map_phrase_without_touching_the_engine,
-             test_a_rescue_non_match_pastes_nothing_logs_once_and_is_never_transcribed,
-             test_a_raising_gate_on_a_rescue_candidate_drops_it_disables_the_gate_and_never_transcribes,
-             test_a_candidate_covered_by_a_vad_emission_never_reaches_the_gate,
-             test_holding_the_candidate_for_the_offer_delay_lets_the_vad_segment_win_the_race,
-             test_a_burst_the_vad_never_claims_is_offered_when_the_hold_expires_and_pastes_once,
-             test_a_newer_burst_inside_the_hold_replaces_the_pending_candidate_and_only_the_newer_is_offered,
-             test_the_rescue_offer_waits_until_the_pipeline_releases_a_held_utterance,
-             test_a_candidate_caught_while_in_speech_mode_never_reaches_the_gate,
-             test_a_segment_at_least_as_long_as_the_long_floor_skips_the_worker_gate_and_transcribes,
-             test_the_session_builds_no_rescuer_when_energy_rescue_is_off_or_no_gate_is_wired,
-             test_commands_rescue_config_ships_defaults_clamps_ranges_and_raises_on_a_non_numeric_value,
-             test_a_page_down_burst_already_claimed_by_the_vad_is_never_decoded_by_the_rescue,
-             test_the_word_segment_matching_delivered_rescue_audio_is_skipped_without_a_second_paste_or_transcription,
-             test_a_single_word_map_phrase_fires_only_on_word_length_speech_decoded_as_that_word_alone,
-             test_the_navigation_aliases_fire_only_on_their_own_words_not_on_sentences_that_contain_them):
-    print(f"--- {case.__name__}")
-    case()
-for case in (test_the_real_vosk_rescuer_and_gate_fire_up_on_every_up_word_fixture,
-             test_the_real_vosk_decode_of_the_noise_floor_minute_matches_no_map_phrase,
-             test_the_real_noisy_page_down_fixture_matches_page_down_not_the_single_word_down):
-    print(f"--- {case.__name__}")
-    if VOSK is not None:
-        case(VOSK)
-    else:
-        print("SKIP (no vosk engine)")
-
-live_threads = [t.name for t in threading.enumerate()
-                if t.name.startswith("voicectl-live")]
-check("no voicectl-live threads stranded", not live_threads)
-
-print()
-summary()
+def test_no_live_threads_are_stranded():
+    live_threads = [t.name for t in threading.enumerate()
+                    if t.name.startswith("voicectl-live")]
+    assert not live_threads, "no voicectl-live threads stranded"

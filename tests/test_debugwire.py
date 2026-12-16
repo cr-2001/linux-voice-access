@@ -11,6 +11,8 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from voicectl import daemon
@@ -19,8 +21,7 @@ from voicectl.missed_speech_audit import analyze
 from voicectl.grammar import load_map
 from voicectl.stt.engines import SAMPLE_RATE, encode_float_to_pcm_int16
 
-from _support import FakeRec, FakeVad, check, summary, wait_until  # noqa: E402
-
+from _support import FakeRec, FakeVad, wait_until  # noqa: E402
 
 # ----------------------------------------------------------- synthetic audio
 
@@ -31,10 +32,8 @@ def burst(dur_s: float, freq: float = 440.0, level: int = 12000) -> bytes:
         a[i] = int(level * math.sin(2 * math.pi * freq * i / SAMPLE_RATE))
     return a.tobytes()
 
-
 def silence(dur_s: float) -> bytes:
     return bytes(int(dur_s * SAMPLE_RATE) * 2)
-
 
 class StubEngine:
     def __init__(self, texts) -> None:
@@ -45,7 +44,6 @@ class StubEngine:
         _sr, samples = source
         self.sizes.append(len(samples))
         return next(self._texts, "")
-
 
 def make_session(tmp: Path, frames, texts, end_n: int = 4800,
                  paste=None, dbg_enabled: bool = False):
@@ -62,20 +60,16 @@ def make_session(tmp: Path, frames, texts, end_n: int = 4800,
                   "states": states, "pastes": pastes, "emitted": emitted,
                   "logs": logs}
 
-
 def session_dirs(tmp: Path) -> list[Path]:
     root = tmp / "captures"
     return sorted(p for p in root.iterdir()) if root.is_dir() else []
-
 
 def read_events(d: Path) -> list[dict]:
     return [json.loads(line) for line in
             (d / "events.jsonl").read_text().splitlines()]
 
-
 def ev_names(events: list[dict]) -> list[str]:
     return [e["ev"] for e in events]
-
 
 # --------------------------------------------------- 1. off = zero change
 
@@ -87,16 +81,13 @@ def test_with_debug_disabled_pasting_still_works_and_no_capture_directory_is_eve
         sess.press()
         ok = wait_until(lambda: bool(p["pastes"]))
         sess.release()
-        check("off: paste still lands", ok and p["pastes"] == ["one "])
-        check("off: NO capture root is ever created",
-              not (tmp / "captures").exists())
+        assert (ok and p["pastes"] == ["one "]), ("off: paste still lands")
+        assert (not (tmp / "captures").exists()), ("off: NO capture root is ever created")
         sess2, p2 = make_session(tmp, [burst(0.4, 300), silence(0.35)], ["x"],
                                  dbg_enabled=False)
         sess2.press()
         sess2.teardown()
-        check("off: teardown creates nothing either",
-              not (tmp / "captures").exists())
-
+        assert (not (tmp / "captures").exists()), ("off: teardown creates nothing either")
 
 # ------------------------------------------- 2. live session with debug on
 
@@ -109,45 +100,33 @@ def test_with_debug_enabled_a_live_session_writes_one_event_stream_and_a_continu
         ok = wait_until(lambda: len(p["pastes"]) == 2)
         sess.release()
         dirs = session_dirs(tmp)
-        check("on: one session dir", len(dirs) == 1 and
-              dirs[0].name.startswith("session-"))
+        assert (len(dirs) == 1 and
+              dirs[0].name.startswith("session-")), ("on: one session dir")
         evs = read_events(dirs[0])
         names = ev_names(evs)
-        check("on: session_open first, session_close last",
-              names[0] == "session_open" and names[-1] == "session_close")
+        assert (names[0] == "session_open" and names[-1] == "session_close"), ("on: session_open first, session_close last")
         open_ev = evs[0]
-        check("on: session_open carries the config snapshot",
-              open_ev["live"] is True and open_ev["mode"] == "toggle"
-              and open_ev["cfg"]["engine"] == "stub")
-        check("on: sid consistent across events",
-              {e["sid"] for e in evs} == {open_ev["sid"]})
-        check("on: transcribe events match the two segments",
-              [e["text"] for e in evs if e["ev"] == "transcribe"]
-              == ["one", "two"])
-        check("on: transcribe reports latency and length",
-              all(isinstance(e["ms"], int) and e["chars"] == len(e["text"])
-                  for e in evs if e["ev"] == "transcribe"))
+        assert (open_ev["live"] is True and open_ev["mode"] == "toggle"
+              and open_ev["cfg"]["engine"] == "stub"), ("on: session_open carries the config snapshot")
+        assert ({e["sid"] for e in evs} == {open_ev["sid"]}), ("on: sid consistent across events")
+        assert ([e["text"] for e in evs if e["ev"] == "transcribe"]
+              == ["one", "two"]), ("on: transcribe events match the two segments")
+        assert (all(isinstance(e["ms"], int) and e["chars"] == len(e["text"])
+                  for e in evs if e["ev"] == "transcribe")), ("on: transcribe reports latency and length")
         eof = [e for e in evs if e["ev"] == "recorder_eof"]
-        check("on: recorder_eof reports the frame count",
-              len(eof) == 1 and eof[0]["frames"] >= 4
-              and eof[0]["zero_frames"] is False)
-        check("on: a session with real audio writes NO dead_input",
-              not any(e["ev"] == "dead_input" for e in evs))
+        assert (len(eof) == 1 and eof[0]["frames"] >= 4
+              and eof[0]["zero_frames"] is False), ("on: recorder_eof reports the frame count")
+        assert (not any(e["ev"] == "dead_input" for e in evs)), ("on: a session with real audio writes NO dead_input")
         close_ev = [e for e in evs if e["ev"] == "session_close"][0]
-        check("on: session_close counts frames and segments",
-              close_ev["frames"] >= 4 and close_ev["segments"] == 0)
-        check("on: test-double VAD -> NO position events (skipped, not faked)",
-              not {"vad_onset", "vad_offset", "segment_emit"} & set(names))
-        check("on: close patched the chunk into a parseable WAV",
-              list(dirs[0].glob("chunk-*.wav")) == [dirs[0] / "chunk-000.wav"])
+        assert (close_ev["frames"] >= 4 and close_ev["segments"] == 0), ("on: session_close counts frames and segments")
+        assert (not {"vad_onset", "vad_offset", "segment_emit"} & set(names)), ("on: test-double VAD -> NO position events (skipped, not faked)")
+        assert (list(dirs[0].glob("chunk-*.wav")) == [dirs[0] / "chunk-000.wav"]), ("on: close patched the chunk into a parseable WAV")
         import wave
         with wave.open(str(dirs[0] / "chunk-000.wav"), "rb") as fh:
             n = fh.getnframes()
             data = fh.readframes(n)
         fed = sum(len(f) for f in frames) // 2
-        check("on: continuous WAV holds every frame fed, incl. the silences",
-              n == fed and data[:4096] == frames[0][:4096])
-
+        assert (n == fed and data[:4096] == frames[0][:4096]), ("on: continuous WAV holds every frame fed, incl. the silences")
 
 # -------------------------------------- 3. missed audio -> CANDIDATE (fake)
 
@@ -164,17 +143,13 @@ def test_a_session_that_heard_nothing_writes_exactly_one_dead_input_event_naming
             sess.release()
             evs = read_events(session_dirs(tmp)[0])
             di = [e for e in evs if e["ev"] == "dead_input"]
-            check("on: dead session writes exactly one dead_input event",
-                  len(di) == 1)
-            check("on: dead_input carries samples, peak, duration, device",
-                  di and di[0]["samples"] == int(32 * 0.05 * SAMPLE_RATE)
+            assert (len(di) == 1), ("on: dead session writes exactly one dead_input event")
+            assert (di and di[0]["samples"] == int(32 * 0.05 * SAMPLE_RATE)
                   and di[0]["peak"] == 0 and di[0]["duration_s"] == 1.6
-                  and di[0]["device"] == "Dead Mic")
-            check("on: the event's sid matches the session's other events",
-                  di and {di[0]["sid"]} == {e["sid"] for e in evs})
+                  and di[0]["device"] == "Dead Mic"), ("on: dead_input carries samples, peak, duration, device")
+            assert (di and {di[0]["sid"]} == {e["sid"] for e in evs}), ("on: the event's sid matches the session's other events")
         finally:
             daemon.read_default_capture_source_name = orig
-
 
 def test_a_burst_the_test_double_vad_missed_still_surfaces_as_a_candidate_when_the_saved_session_is_analyzed():
     """A test-double VAD emits segments without bounds, so the second burst
@@ -193,19 +168,14 @@ def test_a_burst_the_test_double_vad_missed_still_surfaces_as_a_candidate_when_t
         sess.release()
         d = session_dirs(tmp)[0]
         _, rep = analyze(d)
-        check("missed: analyzer saw the whole session",
-              rep.totals.frames == sum(len(f) for f in frames) // 2)
-        check("missed: loud bursts become exactly two detector bursts",
-              rep.totals.bursts == 2)
-        check("missed: with no VAD events AT ALL both bursts are candidates",
-              rep.totals.candidates == 2 and rep.totals.covered == 0)
+        assert (rep.totals.frames == sum(len(f) for f in frames) // 2), ("missed: analyzer saw the whole session")
+        assert (rep.totals.bursts == 2), ("missed: loud bursts become exactly two detector bursts")
+        assert (rep.totals.candidates == 2 and rep.totals.covered == 0), ("missed: with no VAD events AT ALL both bursts are candidates")
         row = sorted(rep.rows, key=lambda r: r.start_sample)[1]
         want = (len(frames[0]) + len(frames[1]) + len(frames[2])) // 2
-        check(f"missed: candidate lands on the second burst "
+        assert (abs(row.start_sample - want) < int(0.06 * SAMPLE_RATE)), (f"missed: candidate lands on the second burst "
               f"(frame grid): got {row.start_sample} want {want} "
-              f"starts={[r.start_sample for r in sorted(rep.rows, key=lambda r: r.start_sample)]}",
-              abs(row.start_sample - want) < int(0.06 * SAMPLE_RATE))
-
+              f"starts={[r.start_sample for r in sorted(rep.rows, key=lambda r: r.start_sample)]}")
 
 # --------------------------- 4. real StreamVad (skip cleanly without stack)
 
@@ -225,11 +195,10 @@ def real_stack():
     with wave.open(str(wav), "rb") as h:
         return h.readframes(h.getnframes())
 
-
 def test_the_real_stream_vad_writes_bracketed_position_events_and_a_segment_wav_that_is_a_byte_exact_slice_of_the_continuous_wav():
     u1 = real_stack()
     if u1 is None:
-        return
+        pytest.skip("real-stack checks need sherpa_onnx + model + corpus")
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         frame_n = int(0.16 * SAMPLE_RATE) * 2
@@ -256,14 +225,13 @@ def test_the_real_stream_vad_writes_bracketed_position_events_and_a_segment_wav_
         sess.press()
         landed = wait_until(lambda: bool(pastes), timeout=30.0)
         sess.release()
-        check("real: one paste while session open", landed and pastes == ["alpha "])
+        assert (landed and pastes == ["alpha "]), ("real: one paste while session open")
         d = session_dirs(tmp)[0]
         evs = read_events(d)
         onsets = [e for e in evs if e["ev"] == "vad_onset"]
         offsets = [e for e in evs if e["ev"] == "vad_offset"]
         emits = [e for e in evs if e["ev"] == "segment_emit"]
-        check("real: one onset/offset/emit trio for the one utterance",
-              len(onsets) == len(offsets) == len(emits) == 1)
+        assert (len(onsets) == len(offsets) == len(emits) == 1), ("real: one onset/offset/emit trio for the one utterance")
         if len(emits) != 1:
             return
         on, off, em = onsets[0], offsets[0], emits[0]
@@ -272,38 +240,32 @@ def test_the_real_stream_vad_writes_bracketed_position_events_and_a_segment_wav_
         # must still bracket the transitions: tail pad 0.16 s, head
         # tolerance preroll + pad. See tests/test_preroll.py for
         # preroll=0 equality.
-        check("real: padded emit window brackets the raw transitions",
-              em["start_sample"] <= on["sample"] <= off["sample"]
+        assert (em["start_sample"] <= on["sample"] <= off["sample"]
               <= em["end_sample"]
               and on["sample"] - em["start_sample"] <= int(1.16 * SAMPLE_RATE)
-              and em["end_sample"] - off["sample"] <= int(0.16 * SAMPLE_RATE))
-        check("real: pad applied to the engine slice",
-              em["pad_applied"] == int(0.15 * SAMPLE_RATE))
+              and em["end_sample"] - off["sample"] <= int(0.16 * SAMPLE_RATE)), ("real: padded emit window brackets the raw transitions")
+        assert (em["pad_applied"] == int(0.15 * SAMPLE_RATE)), ("real: pad applied to the engine slice")
         import wave
         with wave.open(str(d / em["file"]), "rb") as fh:
             seg_bytes = fh.readframes(fh.getnframes())
         with wave.open(str(d / "chunk-000.wav"), "rb") as fh:
             cont = fh.readframes(fh.getnframes())
         sl = cont[em["start_sample"] * 2:em["end_sample"] * 2]
-        check("real: segment file == byte-exact slice of the continuous file",
-              sl == seg_bytes and (em["end_sample"] - em["start_sample"])
-              == len(seg_bytes) // 2)
-        check("real: continuous file is LONGER than the emitted audio "
-              "(the silence around it — and anything missed — is on disk)",
-              len(cont) // 2 > em["end_sample"])
+        assert (sl == seg_bytes and (em["end_sample"] - em["start_sample"])
+              == len(seg_bytes) // 2), ("real: segment file == byte-exact slice of the continuous file")
+        assert (len(cont) // 2 > em["end_sample"]), ("real: continuous file is LONGER than the emitted audio "
+              "(the silence around it — and anything missed — is on disk)")
         _, rep = analyze(d)
-        check("real: analyzer covers the spoken utterance",
-              rep.totals.covered >= 1)
+        assert (rep.totals.covered >= 1), ("real: analyzer covers the spoken utterance")
         # Speech bounds, not the preroll-padded emit window, define covered
         # audio: what the VAD bracketed never surfaces as a candidate;
         # intra-segment re-opening is interval coverage in classify.
         cand = [r for r in rep.rows if r.classification == "CANDIDATE"
                 and r.start_sample < off["sample"]
                 and r.end_sample > on["sample"]]
-        check(f"real: no candidate overlaps the detected speech "
+        assert (not cand), (f"real: no candidate overlaps the detected speech "
               f"(cand={[(r.start_sample, r.end_sample) for r in cand]} "
-              f"on={on['sample']} off={off['sample']})", not cand)
-
+              f"on={on['sample']} off={off['sample']})")
 
 # ------------------------------------------------- 5. deliver event routing
 
@@ -354,27 +316,22 @@ def test_deliver_records_one_routed_event_per_utterance_naming_route_target_and_
             dbg.close_session()
         evs = read_events(session_dirs(tmp)[0])
         dvs = [e for e in evs if e["ev"] == "deliver"]
-        check("deliver: three routed utterances logged", len(dvs) == 3)
+        assert (len(dvs) == 3), ("deliver: three routed utterances logged")
         if len(dvs) != 3:
             return
-        check("deliver: paste route recorded",
-              dvs[0]["route"] == "paste" and "cmd" not in dvs[0])
-        check("deliver: command route records cmd/action/target/app",
-              dvs[1]["route"] == "command" and dvs[1]["cmd"] == "page down"
+        assert (dvs[0]["route"] == "paste" and "cmd" not in dvs[0]), ("deliver: paste route recorded")
+        assert (dvs[1]["route"] == "command" and dvs[1]["cmd"] == "page down"
               and dvs[1]["target"] and dvs[1]["app"] == "konsole"
-              and "error" not in dvs[1])
-        check("deliver: failed command keeps the error text",
-              dvs[2]["route"] == "command" and "RuntimeError" in dvs[2]["error"])
-        check("deliver: sid/g context merged from the worker",
-              all(e["sid"] == sid and e["g"] == "g1" for e in dvs))
+              and "error" not in dvs[1]), ("deliver: command route records cmd/action/target/app")
+        assert (dvs[2]["route"] == "command" and "RuntimeError" in dvs[2]["error"]), ("deliver: failed command keeps the error text")
+        assert (all(e["sid"] == sid and e["g"] == "g1" for e in dvs)), ("deliver: sid/g context merged from the worker")
         # disabled logger: event names still validated (typo dies anywhere)
         off = DebugLog(enabled=False)
         try:
             off.event("deliver", route="paste", not_a_contract_field=1)
-            check("deliver: field validation active even when disabled", False)
+            assert (False), ("deliver: field validation active even when disabled")
         except ValueError:
-            check("deliver: field validation active even when disabled", True)
-
+            assert (True), ("deliver: field validation active even when disabled")
 
 # ------------------------------------------------------- 6. worker_died
 
@@ -391,21 +348,17 @@ def test_a_dying_paste_worker_logs_a_worker_died_event_and_release_still_complet
         # The worker thread dies on the ValueError; the drain must still
         # finish and release must not hang past DRAIN_TIMEOUT_S.
         sess.release()
-        check("died: release completed despite worker death", True)
-        check("died: the uncaught class produced no count-only stderr line "
-              "(it is not a paste failure — the thread simply died)",
-              p["logs"] == [])
+        assert (True), ("died: release completed despite worker death")
+        assert (p["logs"] == []), ("died: the uncaught class produced no count-only stderr line "
+              "(it is not a paste failure — the thread simply died)")
         d = session_dirs(tmp)[0]
         evs = read_events(d)
         names = ev_names(evs)
-        check("died: worker_died event logged with the exception repr",
-              "worker_died" in names
+        assert ("worker_died" in names
               and "ValueError" in [e for e in evs
-                                   if e["ev"] == "worker_died"][0]["error"])
-        check("died: transcribe happened before the death",
-              names.index("transcribe") < names.index("worker_died"))
-        check("died: session still closed cleanly", names[-1] == "session_close")
-
+                                   if e["ev"] == "worker_died"][0]["error"]), ("died: worker_died event logged with the exception repr")
+        assert (names.index("transcribe") < names.index("worker_died")), ("died: transcribe happened before the death")
+        assert (names[-1] == "session_close"), ("died: session still closed cleanly")
 
 # -------------------------------------------------------- 7. config wiring
 
@@ -414,34 +367,31 @@ def test_debug_config_reads_enabled_and_chunk_s_and_rejects_a_zero_chunk_s_at_st
         tmp = Path(td)
         good = tmp / "a.toml"
         good.write_text('[debug]\nenabled = true\nchunk_s = 60\n')
-        check("cfg: enabled + chunk_s read", debug_config(good) == (True, 60))
+        assert (debug_config(good) == (True, 60)), ("cfg: enabled + chunk_s read")
         bad = tmp / "b.toml"
         bad.write_text('[debug]\nchunk_s = 0\n')
         try:
             debug_config(bad)
-            check("cfg: chunk_s 0 rejected at startup", False)
+            assert (False), ("cfg: chunk_s 0 rejected at startup")
         except ValueError:
-            check("cfg: chunk_s 0 rejected at startup", True)
+            assert (True), ("cfg: chunk_s 0 rejected at startup")
         none = tmp / "c.toml"
         none.write_text("[ptt]\nkey = \"pause\"\n")
-        check("cfg: absent [debug] table = off, default 300",
-              debug_config(none) == (False, 300))
+        assert (debug_config(none) == (False, 300)), ("cfg: absent [debug] table = off, default 300")
         empty = tmp / "empty.toml"
         empty.write_text("", encoding="utf-8")
-        check("cfg: empty config = off", debug_config(empty) == (False, 300))
+        assert (debug_config(empty) == (False, 300)), ("cfg: empty config = off")
         try:
             debug_config(tmp / "nope.toml")
-            check("cfg: missing explicit file raises FileNotFoundError", False)
+            assert (False), ("cfg: missing explicit file raises FileNotFoundError")
         except FileNotFoundError:
-            check("cfg: missing explicit file raises FileNotFoundError", True)
+            assert (True), ("cfg: missing explicit file raises FileNotFoundError")
         import subprocess
         r = subprocess.run([sys.executable, "-m", "voicectl.daemon", "--help"],
                            capture_output=True, text=True,
                            cwd=str(Path(__file__).resolve().parents[1]),
                            env={"PYTHONPATH": "src", "PATH": "/usr/bin:/bin"})
-        check("cfg: --debug is a real daemon flag",
-              r.returncode == 0 and "--debug" in r.stdout)
-
+        assert (r.returncode == 0 and "--debug" in r.stdout), ("cfg: --debug is a real daemon flag")
 
 for fn in [test_with_debug_disabled_pasting_still_works_and_no_capture_directory_is_ever_created,
            test_with_debug_enabled_a_live_session_writes_one_event_stream_and_a_continuous_wav_holding_every_frame,
@@ -453,6 +403,3 @@ for fn in [test_with_debug_disabled_pasting_still_works_and_no_capture_directory
            test_debug_config_reads_enabled_and_chunk_s_and_rejects_a_zero_chunk_s_at_startup]:
     print(f"--- {fn.__name__}")
     fn()
-
-print()
-summary()

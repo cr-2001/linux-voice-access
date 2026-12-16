@@ -1,31 +1,13 @@
-"""Shared unit-suite harness: check(), summary(), wait_until(), and doubles.
+"""Shared unit-suite helpers: wait_until(), loud(), and the doubles.
 
-Import with `from _support import check, summary`; nothing here pulls the
-numpy-backed engine registry at import time.
+Import with `from _support import wait_until, loud, FakeRec, FakeVad`; nothing
+here pulls the numpy-backed engine registry at import time. Assertions live in
+the test functions themselves under pytest.
 """
 from __future__ import annotations
 
 import array
 import time
-
-FAILS: list[str] = []
-
-
-def check(name: str, cond: bool) -> None:
-    """Print one check line and collect the name on failure for summary()."""
-    print(f"{'PASS' if cond else 'FAIL'}: {name}")
-    if not cond:
-        FAILS.append(name)
-
-
-def summary() -> None:
-    """Close a suite: list every failed check and exit 1, else pass."""
-    if FAILS:
-        print(f"FAILED: {len(FAILS)} check(s):")
-        for name in FAILS:
-            print(f"  - {name}")
-        raise SystemExit(1)
-    print("ALL CHECKS PASSED")
 
 
 def wait_until(pred, timeout: float = 5.0, poll: float = 0.005) -> bool:

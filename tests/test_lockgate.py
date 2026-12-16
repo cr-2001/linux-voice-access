@@ -94,13 +94,12 @@ from voicectl.lockgate import (DEFAULT_PROBE_TIMEOUT_S, LOCKER_WM_CLASS,
                                LockGate, delivery_allowed, poll_locked_hint)
 from voicectl.ptt import Ptt
 
-from _support import FakeRec, check, summary, wait_until  # noqa: E402
+from _support import FakeRec, wait_until  # noqa: E402
 
 # Spellings that are part of the capture contract, spelled out here rather than
 # imported: a rename in the shipped code must fail a check, not the import.
 ORPHAN_EVENTS = "orphan-events.jsonl"  # DebugLog's sessionless event file
 TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
-
 
 # ------------------------------------------------------------------- doubles
 
@@ -138,7 +137,6 @@ class GateSpy:
     def named(self, ev: str) -> list[dict]:
         return [f for e, f in self.events if e == ev]
 
-
 class SilentVad:
     """StreamVad stand-in that never emits an utterance: these checks are about
     what must NOT happen, and silence keeps that unambiguous. Kept local — the
@@ -165,7 +163,6 @@ class SilentVad:
     def close(self) -> None:
         self.closed += 1
 
-
 class SpyEngine:
     """Primary engine: records every call — a lock-aborted session must leave
     this list empty."""
@@ -176,7 +173,6 @@ class SpyEngine:
     def transcribe(self, source) -> str:
         self.sizes.append(len(source[1]))
         return "spoken words"
-
 
 class ScriptGate:
     """CommandGate seam: one scripted answer, call count recorded."""
@@ -189,7 +185,6 @@ class ScriptGate:
         self.calls += 1
         return self.text_out
 
-
 class FakeCandidate:
     """RescueCandidate shape, for a direct _rescue_route call."""
 
@@ -199,7 +194,6 @@ class FakeCandidate:
         self.burst_end_sample = 64
         self.start_sample = 0
         self.stop_sample = 128
-
 
 class Seams:
     """Records every production call make_deliver / LiveSession makes toward X
@@ -240,13 +234,11 @@ class Seams:
             setattr(mod, name, fn)
         return False
 
-
 class FakeCompleted:
     def __init__(self, returncode=0, stdout="", stderr="") -> None:
         self.returncode = returncode
         self.stdout = stdout
         self.stderr = stderr
-
 
 class FakeSubprocess:
     """Stands in for the subprocess MODULE lockgate calls into: run() records
@@ -266,24 +258,20 @@ class FakeSubprocess:
             raise self.outcome
         return self.outcome
 
-
 def gate(probe, logs: list[str] | None = None, **kw) -> LockGate:
     """A gate with a fake probe, an injected log list and no poller thread."""
     return LockGate(probe=probe,
                     log=(logs if logs is not None else []).append, **kw)
-
 
 def set_probe(g: LockGate, fn) -> None:
     """Swap the injected probe mid-test (the same attribute the constructor
     writes), so one gate can walk through answer -> fail -> expire -> answer."""
     g._probe = fn
 
-
 CMD = Command(say="page down", raw="page down", action="keys", target="Next",
               in_={})
 MAP = CommandMap(path=Path("/test/commands.toml"), sha256="x", commands=(CMD,))
 EMPTY = CommandMap(path=Path("/test/none.toml"), sha256="")
-
 
 def live_session(lock_gate, *, frames=(), on_frame=None, gate_obj=None,
                  gate_match=lambda t: True, dbg=None, vad_factory=None,
@@ -310,7 +298,6 @@ def live_session(lock_gate, *, frames=(), on_frame=None, gate_obj=None,
     return {"sess": sess, "recs": recs, "states": states, "pastes": pastes,
             "emitted": emitted, "logs": logs, "eng": eng, "dbg": spy}
 
-
 def daemon_rearm(sess, stop: threading.Event | None = None):
     """The daemon's lock.on_unlock wiring (auto-resume    ): the poll edge hands off to the session's rearm intent, and
     a stop in flight — daemon shutdown or the tray kill switch, which sets
@@ -323,7 +310,6 @@ def daemon_rearm(sess, stop: threading.Event | None = None):
         sess.rearm_after_unlock()
         return True
     return on_unlock
-
 
 # --- 1. the loginctl parser, with subprocess injected -----------------------
 
@@ -339,22 +325,16 @@ def with_fake_run(outcome, probe_timeout: float | None = None):
         lockgate.subprocess = real
     return value, fake
 
-
 def test_the_probe_reads_loginctl_locked_hint_and_treats_every_command_failure_as_unknown():
     value, fake = with_fake_run(FakeCompleted(stdout="yes\n"))
-    check("loginctl argv is exactly the LockedHint query",
-          fake.argv == ["loginctl", "show-session", "auto", "-p", "LockedHint",
-                        "--value"])
-    check("the default poll timeout is 2 s",
-          fake.kwargs.get("timeout") == DEFAULT_PROBE_TIMEOUT_S == 2.0)
-    check("LockedHint=yes means locked", value is True)
-    check("LockedHint=no means unlocked",
-          with_fake_run(FakeCompleted(stdout="no\n"))[0] is False)
-    check("output casing and whitespace tolerated",
-          with_fake_run(FakeCompleted(stdout="  NO \n"))[0] is False)
-    check("a custom timeout reaches the subprocess",
-          with_fake_run(FakeCompleted(stdout="no"),
-                        probe_timeout=0.5)[1].kwargs.get("timeout") == 0.5)
+    assert (fake.argv == ["loginctl", "show-session", "auto", "-p", "LockedHint",
+                        "--value"]), ("loginctl argv is exactly the LockedHint query")
+    assert (fake.kwargs.get("timeout") == DEFAULT_PROBE_TIMEOUT_S == 2.0), ("the default poll timeout is 2 s")
+    assert (value is True), ("LockedHint=yes means locked")
+    assert (with_fake_run(FakeCompleted(stdout="no\n"))[0] is False), ("LockedHint=no means unlocked")
+    assert (with_fake_run(FakeCompleted(stdout="  NO \n"))[0] is False), ("output casing and whitespace tolerated")
+    assert (with_fake_run(FakeCompleted(stdout="no"),
+                        probe_timeout=0.5)[1].kwargs.get("timeout") == 0.5), ("a custom timeout reaches the subprocess")
     for name, outcome in (("garbage output", FakeCompleted(stdout="maybe")),
                           ("empty output", FakeCompleted(stdout="")),
                           ("non-zero exit", FakeCompleted(returncode=1,
@@ -366,42 +346,35 @@ def test_the_probe_reads_loginctl_locked_hint_and_treats_every_command_failure_a
                           ("a killed poll",
                            subprocess.CalledProcessError(-9, "loginctl"))):
         value, _ = with_fake_run(outcome)
-        check(f"{name} is a poll failure (None), not a crash", value is None)
-
+        assert (value is None), (f"{name} is a poll failure (None), not a crash")
 
 # --- 2. cached value: keep-last, expiry, restore ----------------------------
 
 def test_poll_failures_keep_the_last_confirmed_state_until_the_expiry_turns_it_unknown():
     answers = iter([True])
     g = gate(lambda: next(answers, None))
-    check("unknown before the first confirmation",
-          g.is_locked() is None and g.is_unknown())
+    assert (g.is_locked() is None and g.is_unknown()), ("unknown before the first confirmation")
     broken = gate(lambda: (_ for _ in ()).throw(RuntimeError("boom")),
                   logs=(raise_logs := []))
-    check("a raising probe is a failure, never a raise out",
-          broken.poll_once() is None and broken.is_unknown())
-    check("a raising probe is logged with its exception",
-          len(raise_logs) == 1 and "RuntimeError" in raise_logs[0])
-    check("poll_once returns the new cached value", g.poll_once() is True)
+    assert (broken.poll_once() is None and broken.is_unknown()), ("a raising probe is a failure, never a raise out")
+    assert (len(raise_logs) == 1 and "RuntimeError" in raise_logs[0]), ("a raising probe is logged with its exception")
+    assert (g.poll_once() is True), ("poll_once returns the new cached value")
 
     kept = gate(lambda: True, unknown_after_s=10.0)
     kept.poll_once()
     set_probe(kept, lambda: None)
     for _ in range(3):
         kept.poll_once()
-    check("poll failures keep the last confirmed value",
-          kept.is_locked() is True and not kept.is_unknown())
+    assert (kept.is_locked() is True and not kept.is_unknown()), ("poll failures keep the last confirmed value")
 
     expiring = gate(lambda: False, unknown_after_s=0.01)
     expiring.poll_once()
-    check("a confirmation inside the window is still trusted",
-          expiring.poll_once() is False)
+    assert (expiring.poll_once() is False), ("a confirmation inside the window is still trusted")
     set_probe(expiring, lambda: None)
     time.sleep(0.03)
-    check("a confirmation older than unknown_after_s becomes unknown",
-          expiring.poll_once() is None and expiring.is_unknown())
+    assert (expiring.poll_once() is None and expiring.is_unknown()), ("a confirmation older than unknown_after_s becomes unknown")
     set_probe(expiring, lambda: True)
-    check("a later answer restores the state", expiring.poll_once() is True)
+    assert (expiring.poll_once() is True), ("a later answer restores the state")
 
     logs: list[str] = []
     expiry_log = gate(lambda: True, logs=logs, unknown_after_s=0.01)
@@ -409,9 +382,7 @@ def test_poll_failures_keep_the_last_confirmed_state_until_the_expiry_turns_it_u
     set_probe(expiry_log, lambda: None)
     time.sleep(0.03)
     expiry_log.poll_once()
-    check("the flip to unknown is logged once, with the last answer",
-          len(logs) == 1 and "unknown" in logs[0] and "locked" in logs[0])
-
+    assert (len(logs) == 1 and "unknown" in logs[0] and "locked" in logs[0]), ("the flip to unknown is logged once, with the last answer")
 
 # --- 3. the poller thread ---------------------------------------------------
 
@@ -420,18 +391,15 @@ def test_the_poller_thread_polls_on_its_interval_and_a_raising_probe_never_kills
     g = gate(lambda: calls.append(1) or False, poll_interval_s=0.01)
     g.start()
     g.start()  # idempotent: one poller per gate
-    check("the poller polls on its interval",
-          wait_until(lambda: len(calls) >= 3, 2.0))
-    check("the cached value is readable while polling", g.is_locked() is False)
+    assert (wait_until(lambda: len(calls) >= 3, 2.0)), ("the poller polls on its interval")
+    assert (g.is_locked() is False), ("the cached value is readable while polling")
     g.stop()
-    check("stop() joins the poller",
-          not any(t.name == "voicectl-lockgate" for t in threading.enumerate()))
+    assert (not any(t.name == "voicectl-lockgate" for t in threading.enumerate())), ("stop() joins the poller")
     n = len(calls)
     time.sleep(0.05)
-    check("no poll happens after stop()", len(calls) == n)
+    assert (len(calls) == n), ("no poll happens after stop()")
     g.stop()
-    check("stop() is idempotent",
-          not any(t.name == "voicectl-lockgate" for t in threading.enumerate()))
+    assert (not any(t.name == "voicectl-lockgate" for t in threading.enumerate())), ("stop() is idempotent")
 
     raises: list[int] = []
 
@@ -441,13 +409,11 @@ def test_the_poller_thread_polls_on_its_interval_and_a_raising_probe_never_kills
 
     stubborn = gate(boom, poll_interval_s=0.01)
     stubborn.start()
-    check("a probe that raises never kills the poll thread",
-          wait_until(lambda: len(raises) >= 3, 2.0)
+    assert (wait_until(lambda: len(raises) >= 3, 2.0)
           and any(t.name == "voicectl-lockgate"
                   for t in threading.enumerate())
-          and stubborn.is_unknown())
+          and stubborn.is_unknown()), ("a probe that raises never kills the poll thread")
     stubborn.stop()
-
 
 # --- 4. the decision table --------------------------------------------------
 
@@ -477,36 +443,29 @@ def test_delivery_allowed_answers_the_poll_and_window_state_table_with_declared_
     ]
     for g, app, allowed, reason in cases:
         got = delivery_allowed(g, app)
-        check(f"poll={g.is_locked()!r} wm_class={app!r} -> ({allowed}, "
-              f"{reason!r})", got == (allowed, reason))
-    check("every refusal reason is a declared token",
-          all(r in lockgate.REASONS for _, _, allowed, r in cases
-              if not allowed))
-
+        assert (got == (allowed, reason)), (f"poll={g.is_locked()!r} wm_class={app!r} -> ({allowed}, "
+              f"{reason!r})")
+    assert (all(r in lockgate.REASONS for _, _, allowed, r in cases
+              if not allowed)), ("every refusal reason is a declared token")
 
 def test_a_disagreement_between_the_poll_and_the_window_refuses_and_logs_both_readings():
     logs: list[str] = []
     g = gate(lambda: True, logs=logs)
     g.poll_once()
     ok, reason = delivery_allowed(g, "konsole")
-    check("a poll/window conflict refuses",
-          not ok and reason == "locked-disagree")
-    check("the poll-side conflict logs both readings",
-          len(logs) == 1 and "loginctl says locked" in logs[0]
-          and "'konsole'" in logs[0] and "poll=True" in logs[0])
+    assert (not ok and reason == "locked-disagree"), ("a poll/window conflict refuses")
+    assert (len(logs) == 1 and "loginctl says locked" in logs[0]
+          and "'konsole'" in logs[0] and "poll=True" in logs[0]), ("the poll-side conflict logs both readings")
     logs.clear()
     g2 = gate(lambda: False, logs=logs)
     g2.poll_once()
     ok, reason = delivery_allowed(g2, LOCKER_WM_CLASS)
-    check("the window-side conflict refuses too",
-          not ok and reason == "locked-disagree")
-    check("the window-side conflict logs both readings",
-          len(logs) == 1 and "loginctl says unlocked" in logs[0]
-          and LOCKER_WM_CLASS in logs[0] and "poll=False" in logs[0])
+    assert (not ok and reason == "locked-disagree"), ("the window-side conflict refuses too")
+    assert (len(logs) == 1 and "loginctl says unlocked" in logs[0]
+          and LOCKER_WM_CLASS in logs[0] and "poll=False" in logs[0]), ("the window-side conflict logs both readings")
     logs.clear()
     delivery_allowed(g2, "konsole")
-    check("an agreement logs nothing", logs == [])
-
+    assert (logs == []), ("an agreement logs nothing")
 
 # --- 5. press refuses -------------------------------------------------------
 
@@ -521,23 +480,16 @@ def test_a_press_on_a_locked_desktop_opens_nothing_and_logs_one_refusal_naming_t
         with Seams(app=app) as s:
             h = live_session(g, frames=(b"\0\0" * 16,))
             refused = h["sess"].press()
-        check(f"press refused ({reason}): no recorder built, nothing live",
-              h["recs"] == [] and h["sess"]._reader is None)
-        check(f"press refused ({reason}): press() says it opened nothing",
-              refused is False)
-        check(f"press refused ({reason}): capture state back to idle",
-              h["states"] == ["idle"])
-        check(f"press refused ({reason}): one log line naming the reason",
-              len(h["logs"]) == 1 and "refused" in h["logs"][0]
-              and reason in h["logs"][0])
+        assert (h["recs"] == [] and h["sess"]._reader is None), (f"press refused ({reason}): no recorder built, nothing live")
+        assert (refused is False), (f"press refused ({reason}): press() says it opened nothing")
+        assert (h["states"] == ["idle"]), (f"press refused ({reason}): capture state back to idle")
+        assert (len(h["logs"]) == 1 and "refused" in h["logs"][0]
+              and reason in h["logs"][0]), (f"press refused ({reason}): one log line naming the reason")
         evs = h["dbg"].locked()
-        check(f"press refused ({reason}): one refuse event",
-              len(evs) == 1 and evs[0]["action"] == "refuse"
+        assert (len(evs) == 1 and evs[0]["action"] == "refuse"
               and evs[0]["reason"] == reason and evs[0]["route"] == "press"
-              and evs[0]["poll"] is poll)
-        check(f"press refused ({reason}): one focused-window query",
-              s.focus_calls == 1)
-
+              and evs[0]["poll"] is poll), (f"press refused ({reason}): one refuse event")
+        assert (s.focus_calls == 1), (f"press refused ({reason}): one focused-window query")
 
 def test_a_press_on_an_unlocked_desktop_opens_the_session_and_emits_no_locked_event():
     g = gate(lambda: False)
@@ -545,12 +497,10 @@ def test_a_press_on_an_unlocked_desktop_opens_the_session_and_emits_no_locked_ev
     with Seams(app="konsole"):
         h = live_session(g, frames=(b"\0\0" * 160,))
         opened = h["sess"].press()
-        check("an unlocked press opens the session as before",
-              h["states"] == ["rec"] and h["recs"][0].starts == 1)
-        check("an unlocked press says it opened a session", opened is True)
+        assert (h["states"] == ["rec"] and h["recs"][0].starts == 1), ("an unlocked press opens the session as before")
+        assert (opened is True), ("an unlocked press says it opened a session")
         h["sess"].release()
-    check("an allowed press emits no locked event", h["dbg"].locked() == [])
-
+    assert (h["dbg"].locked() == []), ("an allowed press emits no locked event")
 
 # --- 6. the mid-hold abort --------------------------------------------------
 
@@ -570,31 +520,24 @@ def test_a_lock_arriving_during_a_hold_aborts_the_session_without_waiting_for_th
         h["sess"].press()
         reached_idle = wait_until(lambda: h["states"][-1:] == ["idle"], 5.0)
         h["sess"].release()  # and the owner's key release arrives late
-    check("the locked session ends without waiting for the release",
-          reached_idle and state["n"] < 20)
-    check("the recorder was stopped", h["recs"][0].stopped
-          and h["recs"][0].stops >= 1)
-    check("nothing was transcribed", h["eng"].sizes == [])
-    check("nothing was pasted or emitted", not h["pastes"] and not h["emitted"])
-    check("the kill-switch flag is what blocks a late paste",
-          h["sess"]._killed is True)
-    check("the abort is logged",
-          any("aborted" in line and "locked-poll" in line for line in h["logs"]))
+    assert (reached_idle and state["n"] < 20), ("the locked session ends without waiting for the release")
+    assert (h["recs"][0].stopped
+          and h["recs"][0].stops >= 1), ("the recorder was stopped")
+    assert (h["eng"].sizes == []), ("nothing was transcribed")
+    assert (not h["pastes"] and not h["emitted"]), ("nothing was pasted or emitted")
+    assert (h["sess"]._killed is True), ("the kill-switch flag is what blocks a late paste")
+    assert (any("aborted" in line and "locked-poll" in line for line in h["logs"])), ("the abort is logged")
     evs = h["dbg"].locked()
-    check("the abort is one locked event, no window reading",
-          len(evs) == 1 and evs[0]["action"] == "abort"
+    assert (len(evs) == 1 and evs[0]["action"] == "abort"
           and evs[0]["reason"] == "locked-poll" and evs[0]["route"] == "live"
-          and evs[0]["poll"] is True and "wm_class" not in evs[0])
-    check("the reader handle is cleared, so a later press works",
-          h["sess"]._reader is None)
+          and evs[0]["poll"] is True and "wm_class" not in evs[0]), ("the abort is one locked event, no window reading")
+    assert (h["sess"]._reader is None), ("the reader handle is cleared, so a later press works")
     set_probe(g, lambda: False)  # the owner unlocks
     g.poll_once()
     with Seams(app="konsole"):
         h["sess"].press()
-        check("dictation recovers once the desktop is unlocked",
-              h["states"][-1:] == ["rec"] and len(h["recs"]) == 2)
+        assert (h["states"][-1:] == ["rec"] and len(h["recs"]) == 2), ("dictation recovers once the desktop is unlocked")
         h["sess"].release()
-
 
 def test_an_unknown_poll_during_a_hold_keeps_the_session_capturing():
     """An unknown poll still blocks every delivery, but it is not a confirmed
@@ -613,11 +556,9 @@ def test_an_unknown_poll_during_a_hold_keeps_the_session_capturing():
         h = live_session(g, frames=[b"\0\0" * 160] * 12, on_frame=on_frame)
         h["sess"].press()
         wait_until(lambda: state["n"] >= 8, 5.0)
-        check("an unknown poll leaves the session live",
-              h["states"][-1:] == ["rec"] and state["n"] >= 8)
+        assert (h["states"][-1:] == ["rec"] and state["n"] >= 8), ("an unknown poll leaves the session live")
         h["sess"].release()
-    check("an unknown poll aborts nothing", h["dbg"].locked() == [])
-
+    assert (h["dbg"].locked() == []), ("an unknown poll aborts nothing")
 
 def test_the_press_after_an_abort_and_unlock_opens_a_new_working_session():
     """regression (owner field report, live KDE): after
@@ -682,33 +623,26 @@ def test_the_press_after_an_abort_and_unlock_opens_a_new_working_session():
                  on_press=h["sess"].press, on_release=h["sess"].release)
         pt_box["pt"] = pt
         key_press, key_release = pt._press_release_callbacks(KEY)
-        check("the gate starts disarmed", pt._down is False and pt._active is False)
+        assert (pt._down is False and pt._active is False), ("the gate starts disarmed")
         key_press(KEY)  # the owner presses to arm
-        check("the press reaches the daemon and opens a session",
-              h["states"][-1:] == ["rec"])
-        check("the session is the one that aborts",
-              wait_until(lambda: h["states"][-1:] == ["idle"], 5.0))
+        assert (h["states"][-1:] == ["rec"]), ("the press reaches the daemon and opens a session")
+        assert (wait_until(lambda: h["states"][-1:] == ["idle"], 5.0)), ("the session is the one that aborts")
         # the owner's keyup never arrives: the locker's grab ate it — the
         # only thing that could disarm the gate is gone
         set_probe(g, lambda: False)  # the owner unlocks
         g.poll_once()
         key_press(KEY)  # the first press after unlocking
-        check("the press after unlock is not refused and not silently "
-              "dropped by the gate", h["states"][-1:] == ["rec"])
+        assert (h["states"][-1:] == ["rec"]), ("the press after unlock is not refused and not silently "
+              "dropped by the gate")
         sess = h["sess"]
-        check("the press after unlock starts a NEW recorder, not the no-op "
-              "path", len(h["recs"]) == 2 and h["recs"][1].starts == 1)
-        check("the press after unlock runs a reader thread",
-              sess._reader is not None and sess._reader.is_alive())
-        check("frames flow into the VAD after unlock",
-              wait_until(lambda: len(vads) == 2 and vads[-1].feeds >= 3, 5.0))
-        check("a segment reaches the deliver seam after unlock",
-              wait_until(lambda: h["pastes"] == ["spoken words "], 5.0))
+        assert (len(h["recs"]) == 2 and h["recs"][1].starts == 1), ("the press after unlock starts a NEW recorder, not the no-op "
+              "path")
+        assert (sess._reader is not None and sess._reader.is_alive()), ("the press after unlock runs a reader thread")
+        assert (wait_until(lambda: len(vads) == 2 and vads[-1].feeds >= 3, 5.0)), ("frames flow into the VAD after unlock")
+        assert (wait_until(lambda: h["pastes"] == ["spoken words "], 5.0)), ("a segment reaches the deliver seam after unlock")
         key_release(KEY)  # this time the keyup does arrive, re-arming the gate
         key_press(KEY)    # the stop press
-        check("the recovered session releases normally",
-              h["states"][-1:] == ["idle"])
-
+        assert (h["states"][-1:] == ["idle"]), ("the recovered session releases normally")
 
 # --- 7. the rescue lane -----------------------------------------------------
 
@@ -730,37 +664,28 @@ def run_rescue(g: LockGate, app, *, phrase="page down",
         fired = h["sess"]._rescue_route("g0", FakeCandidate())
     return h, s, fired
 
-
 def test_a_rescue_closing_while_locked_pastes_nothing_and_logs_one_blocked_event():
     h, s, fired = run_rescue(gate(lambda: True), LOCKER_WM_CLASS)
-    check("a locked rescue does not paste", h["pastes"] == [])
-    check("a locked rescue leaves the delivered ledger empty",
-          len(h["sess"]._rescue_delivered) == 0)
-    check("a locked rescue is not the kill-switch exit", fired is False)
-    check("the rescue refusal is logged",
-          any("rescue" in line and "locked-poll" in line for line in h["logs"]))
+    assert (h["pastes"] == []), ("a locked rescue does not paste")
+    assert (len(h["sess"]._rescue_delivered) == 0), ("a locked rescue leaves the delivered ledger empty")
+    assert (fired is False), ("a locked rescue is not the kill-switch exit")
+    assert (any("rescue" in line and "locked-poll" in line for line in h["logs"])), ("the rescue refusal is logged")
     evs = h["dbg"].locked()
-    check("the rescue refusal is one blocked event with both readings",
-          len(evs) == 1 and evs[0]["action"] == "blocked"
+    assert (len(evs) == 1 and evs[0]["action"] == "blocked"
           and evs[0]["route"] == "rescue" and evs[0]["reason"] == "locked-poll"
           and evs[0]["poll"] is True
-          and evs[0]["wm_class"] == LOCKER_WM_CLASS)
-    check("a blocked rescue never reports fired",
-          not any(f.get("fired") for e, f in h["dbg"].events
-                  if e == "rescue_decode"))
-
+          and evs[0]["wm_class"] == LOCKER_WM_CLASS), ("the rescue refusal is one blocked event with both readings")
+    assert (not any(f.get("fired") for e, f in h["dbg"].events
+                  if e == "rescue_decode")), ("a blocked rescue never reports fired")
 
 def test_an_unlocked_rescue_still_fires_exactly_once_and_emits_no_locked_event():
     h, s, fired = run_rescue(gate(lambda: False), "konsole")
-    check("the unlocked rescue still fires exactly once",
-          h["pastes"] == ["page down"] and h["sess"]._rescue_delivered
-          and fired is False)
-    check("an allowed rescue emits no locked event", h["dbg"].locked() == [])
+    assert (h["pastes"] == ["page down"] and h["sess"]._rescue_delivered
+          and fired is False), ("the unlocked rescue still fires exactly once")
+    assert (h["dbg"].locked() == []), ("an allowed rescue emits no locked event")
     h2, _, _ = run_rescue(gate(lambda: False), "konsole",
                           phrase="not in the map")
-    check("a missed rescue pastes nothing and emits no locked event",
-          h2["dbg"].locked() == [] and h2["pastes"] == [])
-
+    assert (h2["dbg"].locked() == [] and h2["pastes"] == []), ("a missed rescue pastes nothing and emits no locked event")
 
 # --- 8. the delivery router -------------------------------------------------
 
@@ -772,18 +697,14 @@ def test_a_locked_desktop_refuses_the_command_and_dictation_routes_with_one_bloc
         deliver = make_deliver(MAP, 750, "ctrl+v", {}, dbg, lock_gate=g)
         deliver("page down")            # keys route
         deliver("write a haiku")        # dictation paste route
-    check("keys route refused: no executor ran", s.runs == [])
-    check("dictation route refused: no clipboard write", s.pastes == [])
+    assert (s.runs == []), ("keys route refused: no executor ran")
+    assert (s.pastes == []), ("dictation route refused: no clipboard write")
     evs = dbg.locked()
-    check("a refused command and a refused dictation each emit one event",
-          [(e["action"], e["route"]) for e in evs]
-          == [("blocked", "command"), ("blocked", "dictation")])
-    check("the blocked events carry the decision and both readings",
-          all(e["reason"] == "locked-poll" and e["poll"] is True
-              and e["wm_class"] == LOCKER_WM_CLASS for e in evs))
-    check("no deliver event for a refused utterance",
-          not [e for e, _ in dbg.events if e == "deliver"])
-
+    assert ([(e["action"], e["route"]) for e in evs]
+          == [("blocked", "command"), ("blocked", "dictation")]), ("a refused command and a refused dictation each emit one event")
+    assert (all(e["reason"] == "locked-poll" and e["poll"] is True
+              and e["wm_class"] == LOCKER_WM_CLASS for e in evs)), ("the blocked events carry the decision and both readings")
+    assert (not [e for e, _ in dbg.events if e == "deliver"]), ("no deliver event for a refused utterance")
 
 def test_a_locked_desktop_refuses_typing_into_the_overview_as_a_dictation_route():
     g = gate(lambda: True)
@@ -791,10 +712,8 @@ def test_a_locked_desktop_refuses_typing_into_the_overview_as_a_dictation_route(
     with Seams(app=LOCKER_WM_CLASS, overview=True) as s:
         dbg = GateSpy()
         make_deliver(EMPTY, 750, "ctrl+v", {}, dbg, lock_gate=g)("open console")
-    check("the overview type route refused: no keystrokes", s.types == [])
-    check("the overview refusal is a dictation block",
-          len(dbg.locked()) == 1 and dbg.locked()[0]["route"] == "dictation")
-
+    assert (s.types == []), ("the overview type route refused: no keystrokes")
+    assert (len(dbg.locked()) == 1 and dbg.locked()[0]["route"] == "dictation"), ("the overview refusal is a dictation block")
 
 def test_only_a_positive_unlock_delivers_while_disagreement_and_unknown_refuse():
     g = gate(lambda: True)
@@ -802,24 +721,20 @@ def test_only_a_positive_unlock_delivers_while_disagreement_and_unknown_refuse()
     with Seams(app="konsole") as s:
         dbg = GateSpy()
         make_deliver(MAP, 750, "ctrl+v", {}, dbg, lock_gate=g)("page down")
-    check("a poll/window disagreement refuses the command outright",
-          s.runs == [] and dbg.locked()[0]["reason"] == "locked-disagree")
+    assert (s.runs == [] and dbg.locked()[0]["reason"] == "locked-disagree"), ("a poll/window disagreement refuses the command outright")
 
     unknown = gate(lambda: None)
     with Seams(app=None) as s:
         dbg = GateSpy()
         make_deliver(EMPTY, 750, "ctrl+v", {}, dbg, lock_gate=unknown)(
             "some prose")
-    check("unknown state with no window proof refuses",
-          s.pastes == [] and dbg.locked()[0]["reason"] == "locked-unknown")
+    assert (s.pastes == [] and dbg.locked()[0]["reason"] == "locked-unknown"), ("unknown state with no window proof refuses")
 
     with Seams(app="konsole") as s:
         dbg = GateSpy()
         make_deliver(EMPTY, 750, "ctrl+v", {}, dbg, lock_gate=unknown)(
             "some prose")
-    check("unknown + a concrete non-locker class is a positive unlock",
-          len(s.pastes) == 1 and dbg.locked() == [])
-
+    assert (len(s.pastes) == 1 and dbg.locked() == []), ("unknown + a concrete non-locker class is a positive unlock")
 
 def test_a_guarded_utterance_asks_the_focused_window_exactly_once_and_keeps_its_chords():
     g = gate(lambda: False)
@@ -830,15 +745,12 @@ def test_a_guarded_utterance_asks_the_focused_window_exactly_once_and_keeps_its_
                                {"konsole": "ctrl+shift+v"}, dbg, lock_gate=g)
         deliver("page down")
         deliver("some prose")
-    check("allowed routes run", len(s.runs) == 1 and len(s.pastes) == 1)
-    check("a guarded utterance queries the focused window exactly once",
-          s.focus_calls == 2)
-    check("the guarded paste still carries the configured chords",
-          s.pastes[0][1] == {"restore_ms": 750, "paste_keys": "ctrl+v",
+    assert (len(s.runs) == 1 and len(s.pastes) == 1), ("allowed routes run")
+    assert (s.focus_calls == 2), ("a guarded utterance queries the focused window exactly once")
+    assert (s.pastes[0][1] == {"restore_ms": 750, "paste_keys": "ctrl+v",
                              "paste_keys_by_class":
-                                 {"konsole": "ctrl+shift+v"}})
-    check("an allowed utterance emits no locked event", dbg.locked() == [])
-
+                                 {"konsole": "ctrl+shift+v"}}), ("the guarded paste still carries the configured chords")
+    assert (dbg.locked() == []), ("an allowed utterance emits no locked event")
 
 def test_an_unwired_lock_gate_leaves_the_guarded_routes_running_with_one_focus_query():
     """lock_gate=None (every pre-fix call site and test): the guard is simply
@@ -846,18 +758,14 @@ def test_an_unwired_lock_gate_leaves_the_guarded_routes_running_with_one_focus_q
     with Seams(app="konsole") as s:
         dbg = GateSpy()
         make_deliver(MAP, 750, "ctrl+v", {}, dbg)("page down")
-    check("unguarded route still runs the command", len(s.runs) == 1)
-    check("unguarded route costs one focus query and no locked event",
-          s.focus_calls == 1 and dbg.locked() == [])
+    assert (len(s.runs) == 1), ("unguarded route still runs the command")
+    assert (s.focus_calls == 1 and dbg.locked() == []), ("unguarded route costs one focus query and no locked event")
     h = live_session(None, frames=(b"\0\0" * 160,) * 3)
     h["sess"].press()
     wait_until(lambda: len(h["recs"]) == 1, 0.2)
     h["sess"].release()
-    check("unguarded live session behaves as before",
-          h["dbg"].locked() == [] and h["states"] == ["rec", "idle"])
-    check("an unwired press emits no press-arrival event (no new I/O)",
-          h["dbg"].named("press") == [])
-
+    assert (h["dbg"].locked() == [] and h["states"] == ["rec", "idle"]), ("unguarded live session behaves as before")
+    assert (h["dbg"].named("press") == []), ("an unwired press emits no press-arrival event (no new I/O)")
 
 # --- 9. press arrival, with no session open --------------------------------
 
@@ -871,22 +779,19 @@ def test_press_writes_one_press_line_per_arrival_naming_the_guard_decision():
         h = live_session(g, frames=(b"\0\0" * 16,))
         h["sess"].press()
     evs = h["dbg"].named("press")
-    check("a refused press still leaves a press line",
-          len(evs) == 1 and evs[0]["allowed"] is False
+    assert (len(evs) == 1 and evs[0]["allowed"] is False
           and evs[0]["reason"] == "locked-poll" and evs[0]["poll"] is True
-          and evs[0]["wm_class"] == LOCKER_WM_CLASS)
-    check("the press line stays inside its contract",
-          all(set(e) <= set(EVENTS.get("press", ())) for e in evs))
+          and evs[0]["wm_class"] == LOCKER_WM_CLASS), ("a refused press still leaves a press line")
+    assert (all(set(e) <= set(EVENTS.get("press", ())) for e in evs)), ("the press line stays inside its contract")
 
     g2 = gate(lambda: True)
     g2.poll_once()
     with Seams(app="konsole"):
         h2 = live_session(g2, frames=(b"\0\0" * 160,))
         h2["sess"].press()
-    check("the press line names the disagreement it refused on",
-          len(h2["dbg"].named("press")) == 1
+    assert (len(h2["dbg"].named("press")) == 1
           and h2["dbg"].named("press")[0]["allowed"] is False
-          and h2["dbg"].named("press")[0]["reason"] == "locked-disagree")
+          and h2["dbg"].named("press")[0]["reason"] == "locked-disagree"), ("the press line names the disagreement it refused on")
 
     g3 = gate(lambda: False)
     g3.poll_once()
@@ -894,11 +799,9 @@ def test_press_writes_one_press_line_per_arrival_naming_the_guard_decision():
         h3 = live_session(g3, frames=(b"\0\0" * 160,))
         h3["sess"].press()
         h3["sess"].release()
-    check("a plainly unlocked press says allowed with no reason",
-          len(h3["dbg"].named("press")) == 1
+    assert (len(h3["dbg"].named("press")) == 1
           and h3["dbg"].named("press")[0]["allowed"] is True
-          and h3["dbg"].named("press")[0]["reason"] == "")
-
+          and h3["dbg"].named("press")[0]["reason"] == ""), ("a plainly unlocked press says allowed with no reason")
 
 def orphan_lines(root: Path) -> list[dict]:
     """Parsed <root>/orphan-events.jsonl, [] when the file does not exist (the
@@ -908,7 +811,6 @@ def orphan_lines(root: Path) -> list[dict]:
         return []
     return [json.loads(l) for l in
             path.read_text(encoding="utf-8").splitlines()]
-
 
 def test_sessionless_events_land_in_the_orphan_file_keeping_the_events_jsonl_line_shape():
     """The writer half of the observability fix: debug mode on, no session
@@ -923,45 +825,38 @@ def test_sessionless_events_land_in_the_orphan_file_keeping_the_events_jsonl_lin
             try:
                 log.event("press", **fields)
             except (ValueError, OSError) as e:
-                check(f"a press event is written, not raised ({e})", False)
+                assert (False), (f"a press event is written, not raised ({e})")
 
-        check("no capture directory before the first line", not root.exists())
+        assert (not root.exists()), ("no capture directory before the first line")
         press_line(dbg, poll=True, wm_class="konsole", allowed=False,
                    reason="locked-disagree")
         lines = orphan_lines(root)
-        check("the sessionless line lands in orphan-events.jsonl",
-              len(lines) == 1
-              and sorted(p.name for p in root.iterdir()) == [ORPHAN_EVENTS])
-        check("the orphan line has events.jsonl's shape",
-              len(lines) == 1 and lines[0].get("ev") == "press"
+        assert (len(lines) == 1
+              and sorted(p.name for p in root.iterdir()) == [ORPHAN_EVENTS]), ("the sessionless line lands in orphan-events.jsonl")
+        assert (len(lines) == 1 and lines[0].get("ev") == "press"
               and lines[0].get("allowed") is False
               and lines[0].get("reason") == "locked-disagree"
-              and TS_RE.match(str(lines[0].get("ts"))) is not None)
+              and TS_RE.match(str(lines[0].get("ts"))) is not None), ("the orphan line has events.jsonl's shape")
         sid = dbg.open_session("toggle", True, {})
         dbg.event("transcribe", sid=sid, g="g0", ms=1, chars=0, text="")
         session_events = [json.loads(l) for l in
                           (dbg.dir / "events.jsonl").read_text(
                               encoding="utf-8").splitlines()]
-        check("an event inside a session still goes to events.jsonl",
-              [e["ev"] for e in session_events] == ["session_open", "transcribe"]
-              and len(orphan_lines(root)) == 1)
+        assert ([e["ev"] for e in session_events] == ["session_open", "transcribe"]
+              and len(orphan_lines(root)) == 1), ("an event inside a session still goes to events.jsonl")
         dbg.close_session()
         press_line(dbg, poll=None, wm_class=None, allowed=False,
                    reason="locked-unknown")
         lines = orphan_lines(root)
-        check("a closed session's events are orphans again (append, no loss)",
-              len(lines) == 2 and lines[1]["allowed"] is False
+        assert (len(lines) == 2 and lines[1]["allowed"] is False
               and lines[1]["reason"] == "locked-unknown"
-              and lines[1]["poll"] is None)
+              and lines[1]["poll"] is None), ("a closed session's events are orphans again (append, no loss)")
         dbg.event("vad_onset", sid="s9", g="g9", sample=1)
-        check("a session event with no session open is still dropped "
-              "(only SESSIONLESS names go to the orphan file)",
-              len(orphan_lines(root)) == 2)
+        assert (len(orphan_lines(root)) == 2), ("a session event with no session open is still dropped "
+              "(only SESSIONLESS names go to the orphan file)")
         off = DebugLog(root=Path(td) / "off", enabled=False)
         press_line(off, poll=None, wm_class=None, allowed=True, reason="")
-        check("a disabled DebugLog still writes nothing",
-              not (Path(td) / "off").exists())
-
+        assert (not (Path(td) / "off").exists()), ("a disabled DebugLog still writes nothing")
 
 def test_a_refused_press_reaches_disk_in_the_orphan_file_although_no_session_dir_exists():
     """The field shape end to end: debug mode on, a locked desktop, one press.
@@ -978,21 +873,17 @@ def test_a_refused_press_reaches_disk_in_the_orphan_file_although_no_session_dir
             h = live_session(g, dbg=dbg, frames=(b"\0\0" * 16,))
             h["sess"].press()
         lines = orphan_lines(root)
-        check("the refused press is on disk although no session dir exists",
-              len(lines) == 2
+        assert (len(lines) == 2
               and not any(p.name.startswith("session-")
-                          for p in root.iterdir()))
+                          for p in root.iterdir())), ("the refused press is on disk although no session dir exists")
         by_ev = {l["ev"]: l for l in lines}
         press = by_ev.get("press", {})
         locked = by_ev.get("locked", {})
-        check("the orphan press line proves the press arrived",
-              press.get("allowed") is False
+        assert (press.get("allowed") is False
               and press.get("reason") == "locked-poll"
-              and press.get("wm_class") == LOCKER_WM_CLASS)
-        check("the orphan locked line carries the guard's own account",
-              locked.get("action") == "refuse"
-              and locked.get("route") == "press")
-
+              and press.get("wm_class") == LOCKER_WM_CLASS), ("the orphan press line proves the press arrived")
+        assert (locked.get("action") == "refuse"
+              and locked.get("route") == "press"), ("the orphan locked line carries the guard's own account")
 
 # --- 10. the key gate after a refusal, and a raising abort -----------------
 
@@ -1009,7 +900,6 @@ class Verdicts:
         self.calls += 1
         return self.verdicts.pop(0) if self.verdicts else True
 
-
 def test_a_refused_press_rolls_back_the_voice_detection_flag_but_leaves_the_auto_repeat_gate_armed():
     """A refused press must leave the gate believing nothing is open. In
     voice-detection mode (the field host's mode) an `_active` left true turns
@@ -1025,21 +915,16 @@ def test_a_refused_press_rolls_back_the_voice_detection_flag_but_leaves_the_auto
              on_release=lambda: stops.append(1))
     kp, kr = pt._press_release_callbacks(KEY)
     kp(KEY)
-    check("voice-detection: a refused press leaves no session flag behind",
-          cb.calls == 1 and pt._active is False)
-    check("voice-detection: the auto-repeat gate is untouched by the rollback",
-          pt._down is True)
+    assert (cb.calls == 1 and pt._active is False), ("voice-detection: a refused press leaves no session flag behind")
+    assert (pt._down is True), ("voice-detection: the auto-repeat gate is untouched by the rollback")
     kp(KEY)  # X auto-repeat, the key still physically down
-    check("voice-detection: auto-repeat still cannot re-enter the daemon",
-          cb.calls == 1 and stops == [])
+    assert (cb.calls == 1 and stops == []), ("voice-detection: auto-repeat still cannot re-enter the daemon")
     kr(KEY)  # the keyup of that press arrives (the desktop is unlocked)
     kp(KEY)  # the next press
-    check("voice-detection: the next press opens, it is not a silent stop",
-          cb.calls == 2 and stops == [] and pt._active is True)
+    assert (cb.calls == 2 and stops == [] and pt._active is True), ("voice-detection: the next press opens, it is not a silent stop")
     kr(KEY)  # release, then press again: the stop
     kp(KEY)
-    check("voice-detection: the press after an open session stops it",
-          stops == [1] and pt._active is False)
+    assert (stops == [1] and pt._active is False), ("voice-detection: the press after an open session stops it")
 
     # an older caller that says nothing (the pre-fix contract)
     cb3 = Verdicts(None, None)
@@ -1048,16 +933,13 @@ def test_a_refused_press_rolls_back_the_voice_detection_flag_but_leaves_the_auto
     kp3, kr3 = pt3._press_release_callbacks(KEY)
     kp3(KEY)
     kp3(KEY)  # auto-repeat while the key is still physically down
-    check("a callback returning None still means success (old callers)",
-          cb3.calls == 1 and pt3._active is True)
+    assert (cb3.calls == 1 and pt3._active is True), ("a callback returning None still means success (old callers)")
     kr3(KEY)
     kp3(KEY)  # the next real press: voice detection reads it as the stop
-    check("the re-armed press stops the session, it is not dropped",
-          cb3.calls == 1 and stops3 == [1])
+    assert (cb3.calls == 1 and stops3 == [1]), ("the re-armed press stops the session, it is not dropped")
     kr3(KEY)
     kp3(KEY)
-    check("and a press after that stop opens a session again", cb3.calls == 2)
-
+    assert (cb3.calls == 2), ("and a press after that stop opens a session again")
 
 def test_in_voice_detection_mode_the_press_after_an_unlock_reaches_the_daemon_and_opens():
     """The owner's front door ([ptt] mode = toggle — the mode every field
@@ -1110,17 +992,14 @@ def test_in_voice_detection_mode_the_press_after_an_unlock_reaches_the_daemon_an
         kr(KEY)                          # release, then press #4: the stop
         kp(KEY)
         stopped = h["states"][-1:] == ["idle"] and pt._active is False
-    check("voice-detection: press #1 opens a session", opened_first)
-    check("voice-detection: the mid-hold lock aborts it", aborted)
-    check("voice-detection: the aborted session delivered nothing",
-          pastes_after_abort == [])
-    check("voice-detection: the reflex press while locked builds no recorder "
-          "and leaves no session flag", refused)
-    check("voice-detection: the press after the unlock reaches the daemon and "
-          "opens", opened_second)
-    check("voice-detection: the next press closes it, with nothing desynced",
-          stopped)
-
+    assert (opened_first), ("voice-detection: press #1 opens a session")
+    assert (aborted), ("voice-detection: the mid-hold lock aborts it")
+    assert (pastes_after_abort == []), ("voice-detection: the aborted session delivered nothing")
+    assert (refused), ("voice-detection: the reflex press while locked builds no recorder "
+          "and leaves no session flag")
+    assert (opened_second), ("voice-detection: the press after the unlock reaches the daemon and "
+          "opens")
+    assert (stopped), ("voice-detection: the next press closes it, with nothing desynced")
 
 def test_a_raising_abort_step_is_logged_and_the_remaining_abort_steps_still_run():
     """round two: one raising abort step re-wedged the daemon. teardown
@@ -1167,15 +1046,13 @@ def test_a_raising_abort_step_is_logged_and_the_remaining_abort_steps_still_run(
         opened = h["sess"].press()
         recovered = opened is True and h["states"][-1:] == ["rec"]
         h["sess"].release()
-    check("the raising abort step is logged with the step that failed",
-          len(failed) == 1 and "teardown" in failed[0])
-    check("the abort still cleared the reader handle", reader_cleared)
-    check("the abort still marked the session released", released)
-    check("the abort still stopped the recorder", rec_stopped)
-    check("the abort still disarmed the key gate", disarms == [1])
-    check("the abort still put the capture state back to idle", reached_idle)
-    check("the press after a raising abort opens a session again", recovered)
-
+    assert (len(failed) == 1 and "teardown" in failed[0]), ("the raising abort step is logged with the step that failed")
+    assert (reader_cleared), ("the abort still cleared the reader handle")
+    assert (released), ("the abort still marked the session released")
+    assert (rec_stopped), ("the abort still stopped the recorder")
+    assert (disarms == [1]), ("the abort still disarmed the key gate")
+    assert (reached_idle), ("the abort still put the capture state back to idle")
+    assert (recovered), ("the press after a raising abort opens a session again")
 
 # --- 11. auto-resume after the unlock -------------
 
@@ -1234,20 +1111,17 @@ def test_a_confirmed_unlock_reopens_the_aborted_session_without_another_press():
         kr(KEY)
         nothing_pasted = h["pastes"] == []
         g.stop()
-    check("auto-resume: press #1 opened the resting session", opened)
-    check("auto-resume: the lock aborted it", aborted)
-    check("auto-resume: the unlock re-opened it with no press — new "
-          "recorder, live state, gate engaged", rearmed)
-    check("auto-resume: the re-armed recorder is the one running", rec2_live)
-    check("auto-resume: the next press stops the re-armed session",
-          stopped and rec2.stopped)
-    check("auto-resume: the stop opened nothing else", no_third)
-    check("auto-resume: the normal stop cleared the rearm intent",
-          h["sess"]._rearm is False)
-    check("auto-resume: the aborted session delivered nothing", nothing_pasted)
-    check("auto-resume: the poll consulted the session exactly once, on the "
-          "transition, not while nothing was armed", unlock_calls == [True])
-
+    assert (opened), ("auto-resume: press #1 opened the resting session")
+    assert (aborted), ("auto-resume: the lock aborted it")
+    assert (rearmed), ("auto-resume: the unlock re-opened it with no press — new "
+          "recorder, live state, gate engaged")
+    assert (rec2_live), ("auto-resume: the re-armed recorder is the one running")
+    assert (stopped and rec2.stopped), ("auto-resume: the next press stops the re-armed session")
+    assert (no_third), ("auto-resume: the stop opened nothing else")
+    assert (h["sess"]._rearm is False), ("auto-resume: the normal stop cleared the rearm intent")
+    assert (nothing_pasted), ("auto-resume: the aborted session delivered nothing")
+    assert (unlock_calls == [True]), ("auto-resume: the poll consulted the session exactly once, on the "
+          "transition, not while nothing was armed")
 
 def test_a_refused_press_also_arms_the_rearm_that_the_next_unlock_fires_by_itself():
     """The press-time half of the ruling: a (re)start the guard refused is
@@ -1267,30 +1141,26 @@ def test_a_refused_press_also_arms_the_rearm_that_the_next_unlock_fires_by_itsel
                  on_release=h["sess"].release)
         pt_box["pt"] = pt
         refused = h["sess"].press()  # the owner presses while locked
-        check("auto-resume: the refused press arms the intent, opens nothing",
-              refused is False and h["sess"]._rearm is True
-              and h["recs"] == [] and pt._active is False)
+        assert (refused is False and h["sess"]._rearm is True
+              and h["recs"] == [] and pt._active is False), ("auto-resume: the refused press arms the intent, opens nothing")
         set_probe(g, lambda: False)
         g.poll_once()                # the unlock confirmation — no key touch
         opened = wait_until(lambda: (len(h["recs"]) == 1
                                      and h["states"][-1:] == ["rec"]
                                      and pt._active is True), 5.0)
-        check("auto-resume: the unlock opens the session by itself, gate "
-              "engaged, exactly one transition hand-off",
-              opened and fired == [1])
+        assert (opened and fired == [1]), ("auto-resume: the unlock opens the session by itself, gate "
+              "engaged, exactly one transition hand-off")
         rearms = [e for e in h["dbg"].locked() if e["action"] == "rearm"]
-        check("auto-resume: the rearm lands as one locked event (unlock "
-              "route, unlocked poll)", [(e["action"], e["route"], e["poll"])
+        assert ([(e["action"], e["route"], e["poll"])
                                         for e in rearms]
-              == [("rearm", "unlock", False)])
+              == [("rearm", "unlock", False)]), ("auto-resume: the rearm lands as one locked event (unlock "
+              "route, unlocked poll)")
         KEY = object()
         kp, kr = pt._press_release_callbacks(KEY)
         kp(KEY)                      # the next real press: the normal stop
         closed = wait_until(lambda: h["states"][-1:] == ["idle"], 5.0)
         kr(KEY)
-    check("auto-resume: the owner's next press stops the re-armed session",
-          closed and pt._active is False and h["sess"]._rearm is False)
-
+    assert (closed and pt._active is False and h["sess"]._rearm is False), ("auto-resume: the owner's next press stops the re-armed session")
 
 def test_a_session_the_owner_stopped_by_hand_never_reopens_on_the_next_unlock():
     """The owner's stop is final: a session the owner closed by hand must not
@@ -1303,19 +1173,16 @@ def test_a_session_the_owner_stopped_by_hand_never_reopens_on_the_next_unlock():
         g._on_unlock = daemon_rearm(h["sess"])
         h["sess"].press()
         h["sess"].release()
-        check("normal stop: the intent is clear and no rearm event exists",
-              h["sess"]._rearm is False
+        assert (h["sess"]._rearm is False
               and [e for e in h["dbg"].locked() if e["action"] == "rearm"]
-              == [])
+              == []), ("normal stop: the intent is clear and no rearm event exists")
         set_probe(g, lambda: True)
         g.poll_once()                 # a lock the session never sees
         set_probe(g, lambda: False)
         g.poll_once()                 # ... and its unlock — nothing rearms
         time.sleep(0.1)
-        check("a stop leaves no intent, so the unlock opens nothing",
-              h["sess"]._rearm is False and len(h["recs"]) == 1
-              and h["states"][-1:] == ["idle"])
-
+        assert (h["sess"]._rearm is False and len(h["recs"]) == 1
+              and h["states"][-1:] == ["idle"]), ("a stop leaves no intent, so the unlock opens nothing")
 
 def test_the_kill_switch_clears_an_armed_rearm_so_a_later_unlock_stays_refused():
     """The kill switch outranks the intent: even when the guard had already
@@ -1336,10 +1203,8 @@ def test_the_kill_switch_clears_an_armed_rearm_so_a_later_unlock_stays_refused()
         set_probe(g, lambda: False)
         g.poll_once()                 # the unlock — refused
         time.sleep(0.1)
-        check("kill switch: the abort had armed the intent", armed)
-        check("kill switch: teardown cleared it and the unlock opens nothing",
-              h["sess"]._rearm is False and len(h["recs"]) == 1)
-
+        assert (armed), ("kill switch: the abort had armed the intent")
+        assert (h["sess"]._rearm is False and len(h["recs"]) == 1), ("kill switch: teardown cleared it and the unlock opens nothing")
 
 def test_the_unlock_edge_fires_only_on_a_confirmed_locked_to_unlocked_transition():
     """The transition is CONFIRMED True -> CONFIRMED False, and only that:
@@ -1352,21 +1217,19 @@ def test_the_unlock_edge_fires_only_on_a_confirmed_locked_to_unlocked_transition
     g = gate(lambda: False)
     g._on_unlock = lambda: fired.append(1)
     g.poll_once()
-    check("the first-ever reading of False is not a locked→unlocked edge",
-          fired == [])
+    assert (fired == []), ("the first-ever reading of False is not a locked→unlocked edge")
     set_probe(g, lambda: True)
     g.poll_once()
-    check("the lock confirmation itself fires nothing", fired == [])
+    assert (fired == []), ("the lock confirmation itself fires nothing")
     set_probe(g, lambda: None)
     g._unknown_after_s = 0.01
     time.sleep(0.03)
     g.poll_once()
-    check("the flip to unknown fires nothing", g.is_locked() is None
-          and fired == [])
+    assert (g.is_locked() is None
+          and fired == []), ("the flip to unknown fires nothing")
     set_probe(g, lambda: False)
     g.poll_once()
-    check("an unlock confirmed after expiry from a confirmed lock counts",
-          fired == [1])
+    assert (fired == [1]), ("an unlock confirmed after expiry from a confirmed lock counts")
 
     unfired: list[int] = []
     g2 = gate(lambda: False)
@@ -1378,9 +1241,7 @@ def test_the_unlock_edge_fires_only_on_a_confirmed_locked_to_unlocked_transition
     g2.poll_once()
     set_probe(g2, lambda: False)
     g2.poll_once()
-    check("unknown→False after a confirmed False never fires",
-          g2.is_locked() is False and unfired == [])
-
+    assert (g2.is_locked() is False and unfired == []), ("unknown→False after a confirmed False never fires")
 
 def test_a_refused_rearm_keeps_the_intent_and_reopens_on_the_next_unlock_edge():
     """on_unlock fires exactly on the edge; if press() is still refused (the
@@ -1410,22 +1271,19 @@ def test_a_refused_rearm_keeps_the_intent_and_reopens_on_the_next_unlock_edge():
         fired2 = g.poll_once()
         opened = wait_until(lambda: h["states"][-1:] == ["rec"], 2.0)
         h["sess"].release()
-    check("the transition edge fires on_unlock once, and the refused rearm "
-          "keeps its intent", fired1 is False and mid)
-    check("the refused rearm re-fires on the NEXT locked→unlocked "
-          "transition and opens", fired2 is False and opened
-          and len(fired) == 2)
-    check("a successful rearm clears the intent and opened the session",
-          h["sess"]._rearm is False and h["recs"][0].starts == 1)
-    check("the refused rearm stayed silent beyond its press lines (three "
-          "presses reached the guard: refused, refused, allowed), and the "
-          "success is the one rearm event",
-          len(h["dbg"].named("press")) == 3
+    assert (fired1 is False and mid), ("the transition edge fires on_unlock once, and the refused rearm "
+          "keeps its intent")
+    assert (fired2 is False and opened
+          and len(fired) == 2), ("the refused rearm re-fires on the NEXT locked→unlocked "
+          "transition and opens")
+    assert (h["sess"]._rearm is False and h["recs"][0].starts == 1), ("a successful rearm clears the intent and opened the session")
+    assert (len(h["dbg"].named("press")) == 3
           and sum(1 for e in h["dbg"].locked()
                   if e["action"] == "refuse") == 2
           and [e["action"] for e in h["dbg"].locked()
-               if e["action"] == "rearm"] == ["rearm"])
-
+               if e["action"] == "rearm"] == ["rearm"]), ("the refused rearm stayed silent beyond its press lines (three "
+          "presses reached the guard: refused, refused, allowed), and the "
+          "success is the one rearm event")
 
 def test_a_raising_unlock_handler_is_logged_and_the_poller_keeps_polling():
     """Same never-dies rule as the poll itself: a rearm handler that raises —
@@ -1444,9 +1302,8 @@ def test_a_raising_unlock_handler_is_logged_and_the_poller_keeps_polling():
     g.poll_once()
     set_probe(g, lambda: False)
     g.poll_once()
-    check("a raising on_unlock is logged with its exception, not raised",
-          len(calls) == 1 and g.is_locked() is False
-          and any("RuntimeError" in l for l in glog))
+    assert (len(calls) == 1 and g.is_locked() is False
+          and any("RuntimeError" in l for l in glog)), ("a raising on_unlock is logged with its exception, not raised")
 
     # the thread shape, with a handler that raises on EVERY edge and a probe
     # that flip-flops: the poller survives, keeps polling, joins on stop().
@@ -1464,11 +1321,8 @@ def test_a_raising_unlock_handler_is_logged_and_the_poller_keeps_polling():
     g2.stop()
     joined = not any(t.name == "voicectl-lockgate"
                      for t in threading.enumerate())
-    check("a poller whose handler raises on every transition keeps polling",
-          polling and alive and len(calls) >= 3)
-    check("stop() still joins it, and every raise was logged",
-          joined and sum(1 for l in tlog if "RuntimeError" in l) >= 2)
-
+    assert (polling and alive and len(calls) >= 3), ("a poller whose handler raises on every transition keeps polling")
+    assert (joined and sum(1 for l in tlog if "RuntimeError" in l) >= 2), ("stop() still joins it, and every raise was logged")
 
 def test_a_sessionless_rearm_engages_the_gate_and_lands_in_the_orphan_file():
     """Spec §3: orphan handling applies to the rearm's locked event like to
@@ -1491,60 +1345,19 @@ def test_a_sessionless_rearm_engages_the_gate_and_lands_in_the_orphan_file():
             h["sess"]._reader = object()       # live, no debug session open
             g._on_unlock()                     # the poll edge's hand-off
             lines = orphan_lines(root)
-            check("the sessionless rearm succeeds and engages the gate",
-                  engages == [1] and h["sess"]._rearm is False)
-            check("the rearm line lands in orphan-events.jsonl, no session "
-                  "dir opened", len(lines) == 1
+            assert (engages == [1] and h["sess"]._rearm is False), ("the sessionless rearm succeeds and engages the gate")
+            assert (len(lines) == 1
                   and lines[0]["ev"] == "locked"
                   and lines[0]["action"] == "rearm"
                   and lines[0]["route"] == "unlock"
                   and lines[0]["poll"] is False
                   and not any(p.name.startswith("session-")
-                              for p in root.iterdir()))
+                              for p in root.iterdir())), ("the rearm line lands in orphan-events.jsonl, no session "
+                  "dir opened")
             g._on_unlock()  # a second edge with nothing armed: silent
-            check("a rearm with nothing armed writes nothing further",
-                  len(orphan_lines(root)) == 1)
+            assert (len(orphan_lines(root)) == 1), ("a rearm with nothing armed writes nothing further")
 
-
-# --- runner ----------------------------------------------------------------
-
-for case in (test_the_probe_reads_loginctl_locked_hint_and_treats_every_command_failure_as_unknown,
-             test_poll_failures_keep_the_last_confirmed_state_until_the_expiry_turns_it_unknown,
-             test_the_poller_thread_polls_on_its_interval_and_a_raising_probe_never_kills_it,
-             test_delivery_allowed_answers_the_poll_and_window_state_table_with_declared_reasons,
-             test_a_disagreement_between_the_poll_and_the_window_refuses_and_logs_both_readings,
-             test_a_press_on_a_locked_desktop_opens_nothing_and_logs_one_refusal_naming_the_reason,
-             test_a_press_on_an_unlocked_desktop_opens_the_session_and_emits_no_locked_event,
-             test_a_lock_arriving_during_a_hold_aborts_the_session_without_waiting_for_the_release,
-             test_an_unknown_poll_during_a_hold_keeps_the_session_capturing,
-             test_the_press_after_an_abort_and_unlock_opens_a_new_working_session,
-             test_a_rescue_closing_while_locked_pastes_nothing_and_logs_one_blocked_event,
-             test_an_unlocked_rescue_still_fires_exactly_once_and_emits_no_locked_event,
-             test_a_locked_desktop_refuses_the_command_and_dictation_routes_with_one_blocked_event_each,
-             test_a_locked_desktop_refuses_typing_into_the_overview_as_a_dictation_route,
-             test_only_a_positive_unlock_delivers_while_disagreement_and_unknown_refuse,
-             test_a_guarded_utterance_asks_the_focused_window_exactly_once_and_keeps_its_chords,
-             test_an_unwired_lock_gate_leaves_the_guarded_routes_running_with_one_focus_query,
-             test_press_writes_one_press_line_per_arrival_naming_the_guard_decision,
-             test_sessionless_events_land_in_the_orphan_file_keeping_the_events_jsonl_line_shape,
-             test_a_refused_press_reaches_disk_in_the_orphan_file_although_no_session_dir_exists,
-             test_a_refused_press_rolls_back_the_voice_detection_flag_but_leaves_the_auto_repeat_gate_armed,
-             test_in_voice_detection_mode_the_press_after_an_unlock_reaches_the_daemon_and_opens,
-             test_a_raising_abort_step_is_logged_and_the_remaining_abort_steps_still_run,
-             test_a_confirmed_unlock_reopens_the_aborted_session_without_another_press,
-             test_a_refused_press_also_arms_the_rearm_that_the_next_unlock_fires_by_itself,
-             test_a_session_the_owner_stopped_by_hand_never_reopens_on_the_next_unlock,
-             test_the_kill_switch_clears_an_armed_rearm_so_a_later_unlock_stays_refused,
-             test_the_unlock_edge_fires_only_on_a_confirmed_locked_to_unlocked_transition,
-             test_a_refused_rearm_keeps_the_intent_and_reopens_on_the_next_unlock_edge,
-             test_a_raising_unlock_handler_is_logged_and_the_poller_keeps_polling,
-             test_a_sessionless_rearm_engages_the_gate_and_lands_in_the_orphan_file):
-    print(f"--- {case.__name__}")
-    case()
-
-stranded = [t.name for t in threading.enumerate()
-            if t.name.startswith(("voicectl-live", "voicectl-lockgate"))]
-check("no voicectl-live or voicectl-lockgate threads stranded", not stranded)
-
-print()
-summary()
+def test_no_live_or_lockgate_threads_are_stranded():
+    stranded = [t.name for t in threading.enumerate()
+                if t.name.startswith(("voicectl-live", "voicectl-lockgate"))]
+    assert not stranded, "no voicectl-live or voicectl-lockgate threads stranded"

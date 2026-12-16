@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # run_tests.sh — the whole pass/fail surface in one command.
-# WHAT: 1) every tests/test_*.py standalone unit file (no pytest, prints
-#       PASS/FAIL lines, exit code is the verdict); 2) the tracked-clip
-#       manifest scoring (tests/bench/align.py --manifest), the eval runner
-#       mode that needs no new recordings.
+# WHAT: 1) the pytest unit suite (one `pytest -q -ra` run over tests/, the
+#       single unit-suite command — exit code is the verdict); 2) the
+#       tracked-clip manifest scoring (tests/bench/align.py --manifest), the
+#       eval runner mode that needs no new recordings.
 # FLAGS: --bench  also replays the owner corpus through tests/bench/run.py
 #        and gates the entry table against tests/bench/results/
 #        board-baseline.json with compare.py (needs the untracked wavs;
@@ -17,16 +17,11 @@ PY=${PY:-.venv/bin/python}
 export PYTHONPATH=src
 fail=0
 
-for t in tests/test_*.py; do
-  if out=$("$PY" "$t" 2>&1); then
-    :
-  else
-    fail=1
-    echo "FAIL unit $t"
-    echo "$out" | tail -3
-  fi
-done
-if [ "$fail" -eq 0 ]; then echo "unit files: all green"; fi
+if "$PY" -m pytest -q -ra; then
+  echo "unit files: all green"
+else
+  fail=1
+fi
 
 if ! "$PY" tests/bench/align.py --manifest tests/audio/recordings/manifest.jsonl \
      > /tmp/manifest-score.log 2>&1; then

@@ -19,6 +19,7 @@ import wave
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -32,8 +33,7 @@ from voicectl.ptt import Ptt, ptt_end_silence_s, ptt_live, ptt_vad_threshold
 from voicectl.stt.engines import ENGINES, SAMPLE_RATE, decode_pcm_int16_to_float, encode_float_to_pcm_int16
 from voicectl.vad import PAD_S, WINDOW, StreamVad, Vad
 
-from _support import FakeRec, FakeVad, check, summary, wait_until  # noqa: E402
-
+from _support import FakeRec, FakeVad, wait_until  # noqa: E402
 
 # ----------------------------------------------------------- synthetic audio
 
@@ -43,14 +43,11 @@ def burst(dur_s: float, freq: float = 440.0, level: int = 12000) -> bytes:
     return array.array("h", (int(level * math.sin(2 * math.pi * freq * i / SAMPLE_RATE))
                              for i in range(n))).tobytes()
 
-
 def silence(dur_s: float) -> bytes:
     return bytes(2 * int(dur_s * SAMPLE_RATE))
 
-
 def chunked(data: bytes, n: int) -> list[bytes]:
     return [data[i:i + n] for i in range(0, len(data), n)]
-
 
 # ------------------------------------------------------------------- fakes
 
@@ -76,7 +73,6 @@ class StubEngine:
             self._gate.wait(10)
         return next(self._texts, "")
 
-
 def make_session(frames, texts, end_n: int = 4800, paste=None, gate=None,
                  entered=None):
     """One LiveSession over fakes; returns (session, parts dict)."""
@@ -90,7 +86,6 @@ def make_session(frames, texts, end_n: int = 4800, paste=None, gate=None,
     return sess, {"rec": rec, "vad": vad, "eng": eng, "states": states,
                   "pastes": pastes, "emitted": emitted, "logs": logs}
 
-
 # ------------------------------------------------- LiveSession end-to-end
 
 def test_live_pastes_without_release_in_order():
@@ -98,43 +93,37 @@ def test_live_pastes_without_release_in_order():
         [burst(0.4, 300), silence(0.35), burst(0.4, 500), silence(0.35)],
         ["one", "two"])
     sess.press()
-    check("press -> state rec", p["states"][-1] == "rec")
-    check("press resets the stream vad", p["vad"].resets == 1)
+    assert (p["states"][-1] == "rec"), ("press -> state rec")
+    assert (p["vad"].resets == 1), ("press resets the stream vad")
     ok = wait_until(lambda: len(p["pastes"]) == 2)
-    check("segments paste WITHOUT release, after the end silence", ok)
-    check("trailing space joins utterances", p["pastes"] == ["one ", "two "])
-    check("state stays rec while live", p["states"][-1] == "rec")
+    assert (ok), ("segments paste WITHOUT release, after the end silence")
+    assert (p["pastes"] == ["one ", "two "]), ("trailing space joins utterances")
+    assert (p["states"][-1] == "rec"), ("state stays rec while live")
     sess.release()
-    check("release ends at idle", p["states"][-1] == "idle")
-    check("engine saw 16 kHz samples", p["eng"].rates == [SAMPLE_RATE, SAMPLE_RATE])
-    check("vad closed on release", p["vad"].closes == 1)
-
+    assert (p["states"][-1] == "idle"), ("release ends at idle")
+    assert (p["eng"].rates == [SAMPLE_RATE, SAMPLE_RATE]), ("engine saw 16 kHz samples")
+    assert (p["vad"].closes == 1), ("vad closed on release")
 
 def test_release_flushes_mid_utterance_tail():
     sess, p = make_session([burst(0.4, 300)], ["tail"])
     sess.press()
     ok = wait_until(p["rec"].idle)
-    check("frames consumed while the session is open", ok)
+    assert (ok), ("frames consumed while the session is open")
     time.sleep(0.1)  # settle: below the end silence nothing may paste
-    check("no paste before the end silence closes the segment", not p["pastes"])
+    assert (not p["pastes"]), ("no paste before the end silence closes the segment")
     sess.release()  # synchronous drain: the tail paste must have landed
-    check("release flushes a mid-utterance tail, pasted before return",
-          p["pastes"] == ["tail "])
-    check("flush ran exactly once", p["vad"].flushes == 1)
-    check("recorder stopped on release", p["rec"].stopped and p["rec"].stops == 1)
-
+    assert (p["pastes"] == ["tail "]), ("release flushes a mid-utterance tail, pasted before return")
+    assert (p["vad"].flushes == 1), ("flush ran exactly once")
+    assert (p["rec"].stopped and p["rec"].stops == 1), ("recorder stopped on release")
 
 def test_three_utterances_paste_in_speech_order_and_the_release_tail_lands_last():
     frames = [burst(0.3, 300), silence(0.35)] * 3 + [burst(0.3, 700)]
     sess, p = make_session(frames, ["a", "b", "c", "tail"])
     sess.press()
-    check("three utterances paste in speech order",
-          wait_until(lambda: len(p["pastes"]) == 3)
-          and p["pastes"] == ["a ", "b ", "c "])
+    assert (wait_until(lambda: len(p["pastes"]) == 3)
+          and p["pastes"] == ["a ", "b ", "c "]), ("three utterances paste in speech order")
     sess.release()
-    check("whole session reads joined, in order",
-          "".join(p["pastes"]) == "a b c tail ")
-
+    assert ("".join(p["pastes"]) == "a b c tail "), ("whole session reads joined, in order")
 
 def session_with_a_failing_paste(text: str = "secret words"):
     """A live session over fakes whose paste sink raises, as a clipboard
@@ -144,34 +133,28 @@ def session_with_a_failing_paste(text: str = "secret words"):
     return make_session([burst(0.4, 300), silence(0.35)], [text],
                         paste=failing_paste)
 
-
 def test_an_empty_engine_result_reaches_neither_the_paste_nor_the_emit_sink():
     sess, p = make_session([burst(0.4, 300), silence(0.35)], [""])
     sess.press()
     wait_until(p["rec"].idle)
     time.sleep(0.15)
     sess.release()
-    check("empty engine result pastes nothing", not p["pastes"] and not p["emitted"])
-
+    assert (not p["pastes"] and not p["emitted"]), ("empty engine result pastes nothing")
 
 def test_a_failing_paste_falls_back_to_the_emit_sink_with_the_whole_transcript():
     sess, p = session_with_a_failing_paste()
     sess.press()
     ok = wait_until(lambda: bool(p["emitted"]))
     sess.release()
-    check("paste failure falls back to the emit sink",
-          ok and p["emitted"] == ["secret words"])
-
+    assert (ok and p["emitted"] == ["secret words"]), ("paste failure falls back to the emit sink")
 
 def test_a_failed_paste_is_logged_as_counts_only():
     sess, p = session_with_a_failing_paste()
     sess.press()
     wait_until(lambda: bool(p["emitted"]))
     sess.release()
-    check("paste failures are logged count-only",
-          any("live paste failed" in s for s in p["logs"])
-          and any("1 paste failure(s)" in s for s in p["logs"]))
-
+    assert (any("live paste failed" in s for s in p["logs"])
+          and any("1 paste failure(s)" in s for s in p["logs"])), ("paste failures are logged count-only")
 
 def test_a_failed_paste_leaves_no_transcript_bytes_in_any_log_line():
     sess, p = session_with_a_failing_paste()
@@ -179,8 +162,7 @@ def test_a_failed_paste_leaves_no_transcript_bytes_in_any_log_line():
     wait_until(lambda: bool(p["emitted"]))
     sess.release()
     lines = "\n".join(p["logs"])
-    check("no transcript bytes in any log line", "secret words" not in lines)
-
+    assert ("secret words" not in lines), ("no transcript bytes in any log line")
 
 def test_kill_teardown_discards_everything():
     gate, entered = threading.Event(), threading.Event()
@@ -188,14 +170,12 @@ def test_kill_teardown_discards_everything():
                            gate=gate, entered=entered)
     sess.press()
     reached = wait_until(entered.is_set)  # worker parked inside transcribe()
-    check("worker reached transcribe() before the kill", reached)
+    assert (reached), ("worker reached transcribe() before the kill")
     sess.teardown()
     gate.set()  # let the parked transcribe finish — it must not paste now
     gone = wait_until(lambda: not [t for t in threading.enumerate()
                                    if t.name.startswith("voicectl-live")], 3.0)
-    check("kill switch: threads gone, recorder stopped, nothing pasted",
-          gone and p["rec"].stopped and not p["pastes"] and not p["emitted"])
-
+    assert (gone and p["rec"].stopped and not p["pastes"] and not p["emitted"]), ("kill switch: threads gone, recorder stopped, nothing pasted")
 
 def test_a_failing_recorder_or_vad_factory_refuses_press_and_the_next_press_works():
     boom = {"fail": True}
@@ -211,15 +191,14 @@ def test_a_failing_recorder_or_vad_factory_refuses_press_and_the_next_press_work
                        end_silence_s=0.3, recorder=recorder,
                        stream_vad=lambda: vad, log=logs.append)
     sess.press()
-    check("failed press logs once and lands idle",
-          any("live capture failed" in s for s in logs) and states[-1] == "idle")
+    assert (any("live capture failed" in s for s in logs) and states[-1] == "idle"), ("failed press logs once and lands idle")
     sess.release()  # stop with no open session: quiet, stays idle
-    check("release after a failed press is a no-op", states[-1] == "idle")
+    assert (states[-1] == "idle"), ("release after a failed press is a no-op")
     boom["fail"] = False
     sess.press()
-    check("session works after a failed press", states[-1] == "rec")
+    assert (states[-1] == "rec"), ("session works after a failed press")
     sess.release()
-    check("...and ends idle", states[-1] == "idle")
+    assert (states[-1] == "idle"), ("...and ends idle")
 
     # A ModuleNotFoundError from the VAD factory (the venv lost sherpa)
     # must refuse that session, naming the module in the log, not die on
@@ -232,11 +211,10 @@ def test_a_failing_recorder_or_vad_factory_refuses_press_and_the_next_press_work
                         end_silence_s=0.3, recorder=lambda: FakeRec(),
                         stream_vad=bad_vad, log=logs2.append)
     sess2.press()
-    check("VAD factory ImportError: press refused, module named, state idle",
-          any("live capture failed" in s and "sherpa_onnx" in s for s in logs2)
-          and states2[-1] == "idle")
+    assert (any("live capture failed" in s and "sherpa_onnx" in s for s in logs2)
+          and states2[-1] == "idle"), ("VAD factory ImportError: press refused, module named, state idle")
     sess2.release()  # no session open: must not raise, stays idle
-    check("release after a VAD-fault press stays idle", states2[-1] == "idle")
+    assert (states2[-1] == "idle"), ("release after a VAD-fault press stays idle")
 
     # A recorder whose pipe hits EOF before the first frame (pw-record
     # dying at startup) must not die silently: the session would look
@@ -251,8 +229,7 @@ def test_a_failing_recorder_or_vad_factory_refuses_press_and_the_next_press_work
     sess3.press()
     surfaced = wait_until(lambda: any("0 audio frames" in s for s in logs3))
     sess3.teardown()
-    check("recorder dead before the first frame: surfaced in the log", surfaced)
-
+    assert (surfaced), ("recorder dead before the first frame: surfaced in the log")
 
 # --------------------------------------------- Recorder stream transport
 
@@ -261,7 +238,6 @@ def wavish(pcm: bytes) -> bytes:
     return (b"RIFF" + (36 + len(pcm)).to_bytes(4, "little") + b"WAVE"
             + b"fmt " + (16).to_bytes(4, "little") + bytes(16)
             + b"data" + len(pcm).to_bytes(4, "little") + pcm)
-
 
 def fake_stream_recorder(payload: bytes, frame_n: int) -> Recorder:
     """A started stream Recorder over a real temp wav (no pw-record here):
@@ -279,7 +255,6 @@ def fake_stream_recorder(payload: bytes, frame_n: int) -> Recorder:
     Path(name).unlink()  # leave nothing behind: the open fd still reads it
     rec._proc = types.SimpleNamespace(poll=lambda: 0)
     return rec
-
 
 def test_stream_mode_spawns_pw_record_onto_a_temp_wav_that_stop_unlinks():
     """Stream mode spawns pw-record onto a REAL temp .wav: libsndfile
@@ -331,19 +306,15 @@ def test_stream_mode_spawns_pw_record_onto_a_temp_wav_that_stop_unlinks():
         cap.shutil.which = real_which
     argv = captured[-1]
     target = Path(argv[-1])
-    check("stream spawn target is a temp vc-live-*.wav",
-          target.name.startswith("vc-live-") and target.suffix == ".wav")
-    check("stream spawn target exists as a regular file at spawn", seen[-1])
-    check("stream spawn pins pw-record + rate + channels",
-          argv[0] == "pw-record" and "--rate=16000" in argv and "--channels=1" in argv)
+    assert (target.name.startswith("vc-live-") and target.suffix == ".wav"), ("stream spawn target is a temp vc-live-*.wav")
+    assert (seen[-1]), ("stream spawn target exists as a regular file at spawn")
+    assert (argv[0] == "pw-record" and "--rate=16000" in argv and "--channels=1" in argv), ("stream spawn pins pw-record + rate + channels")
     rec.stop()
-    check("stop() unlinks the session wav", not target.exists())
-
+    assert (not target.exists()), ("stop() unlinks the session wav")
 
 def pcm_payload() -> bytes:
     """A 3000-byte deterministic PCM body, not a multiple of any frame."""
     return bytes((index * 7) % 256 for index in range(3000))
-
 
 def drained_frames(rec: Recorder) -> list[bytes]:
     """Every frame frame() hands out until it reports EOF."""
@@ -352,67 +323,53 @@ def drained_frames(rec: Recorder) -> list[bytes]:
         frames.append(frame)
     return frames
 
-
 def test_the_stream_recorder_absorbs_the_wav_header_and_delivers_every_pcm_byte():
     """The stream transport's contract: pw-record writes a wav header into
     the temp file, frame() must swallow it and hand out exactly the PCM."""
     raw = pcm_payload()
     rec = fake_stream_recorder(wavish(raw), 1024)
     got = b"".join(drained_frames(rec))
-    check("wav header absorbed, all pcm bytes through", got == raw)
-
+    assert (got == raw), ("wav header absorbed, all pcm bytes through")
 
 def test_reaching_the_end_of_the_file_marks_the_stream_recorder_stopped():
     raw = pcm_payload()
     rec = fake_stream_recorder(wavish(raw), 1024)
     drained_frames(rec)
-    check("EOF marks the stream stopped", rec.stopped)
-
+    assert (rec.stopped), ("EOF marks the stream stopped")
 
 def test_a_raw_stream_without_a_wav_header_passes_through_untouched():
     raw = pcm_payload()
     rec = fake_stream_recorder(raw, 1024)  # no header: raw stream passes through
-    check("raw stream passes untouched",
-          b"".join(drained_frames(rec)) == raw)
-
+    assert (b"".join(drained_frames(rec)) == raw), ("raw stream passes untouched")
 
 def test_an_odd_frame_size_holds_back_the_half_sample_and_keeps_every_frame_even():
     raw = pcm_payload()
     rec = fake_stream_recorder(raw, 999)  # odd frame: samples never split
     sizes = [len(frame) for frame in drained_frames(rec)]
-    check("odd reads carry the half sample, frames stay even",
-          all(size % 2 == 0 for size in sizes) and sum(sizes) == len(raw))
-
+    assert (all(size % 2 == 0 for size in sizes) and sum(sizes) == len(raw)), ("odd reads carry the half sample, frames stay even")
 
 def test_drain_wav_header_returns_nothing_after_a_wav_header():
-    check("_drain_wav_header returns nothing after a wav header",
-          _drain_wav_header(io.BytesIO(wavish(pcm_payload()))) == b"")
-
+    assert (_drain_wav_header(io.BytesIO(wavish(pcm_payload()))) == b""), ("_drain_wav_header returns nothing after a wav header")
 
 def test_drain_wav_header_hands_non_wav_bytes_back_as_data():
-    check("_drain_wav_header hands non-wav bytes back as data",
-          _drain_wav_header(io.BytesIO(pcm_payload())) == pcm_payload()[:12])
-
+    assert (_drain_wav_header(io.BytesIO(pcm_payload())) == pcm_payload()[:12]), ("_drain_wav_header hands non-wav bytes back as data")
 
 def test_a_file_mode_recorder_refuses_next_frame():
     file_mode = object.__new__(Recorder)
     file_mode.stream_mode = False
     try:
         file_mode.next_frame()
-        check("file-mode Recorder refuses frame()", False)
+        assert (False), ("file-mode Recorder refuses frame()")
     except RuntimeError:
-        check("file-mode Recorder refuses frame()", True)
-
+        assert (True), ("file-mode Recorder refuses frame()")
 
 def test_stream_start_reaches_the_pw_record_lookup():
     # both start paths run, in order, headless (pw-record absent -> RuntimeError):
     try:
         Recorder.stream().start()
-        check("stream start reaches the pw-record lookup", False)
+        assert (False), ("stream start reaches the pw-record lookup")
     except RuntimeError as error:
-        check("stream start reaches the pw-record lookup",
-              "pw-record" in str(error))
-
+        assert ("pw-record" in str(error)), ("stream start reaches the pw-record lookup")
 
 def test_a_tmpfs_file_destination_constructs_and_still_reaches_the_pw_record_lookup():
     from voicectl.capture import _filesystem_type
@@ -421,18 +378,14 @@ def test_a_tmpfs_file_destination_constructs_and_still_reaches_the_pw_record_loo
         rec = Recorder(Path(tmpfs_like[0]) / "voicectl-test-session-0001.wav")
         try:
             rec.start()
-            check("file-mode start untouched (pw-record lookup runs)", False)
+            assert (False), ("file-mode start untouched (pw-record lookup runs)")
         except RuntimeError as error:
-            check("file-mode start untouched (pw-record lookup runs)",
-                  "pw-record" in str(error))
-
+            assert ("pw-record" in str(error)), ("file-mode start untouched (pw-record lookup runs)")
 
 def test_file_mode_keeps_its_tmpfs_guard_on_non_tmpfs_dests():
     from voicectl.capture import _filesystem_type
-    check("file mode keeps its tmpfs guard on non-tmpfs dests",
-          _filesystem_type(Path("/tmp")) == "tmpfs"
-          or _raises_valueerror_on_file_dest())
-
+    assert (_filesystem_type(Path("/tmp")) == "tmpfs"
+          or _raises_valueerror_on_file_dest()), ("file mode keeps its tmpfs guard on non-tmpfs dests")
 
 def _grow_writer(fd, payload: bytes, live: dict) -> None:
     """A pw-record-shaped writer for the tail fake: append the wav in
@@ -444,7 +397,6 @@ def _grow_writer(fd, payload: bytes, live: dict) -> None:
             f.flush()
             time.sleep(0.03)
     live["alive"] = False
-
 
 def test_the_recorder_rereads_the_growing_wav_to_completion_and_marks_eof_when_the_writer_exits():
     """The tail design's core promise, beyond the static-bytes fake: frame()
@@ -474,12 +426,9 @@ def test_the_recorder_rereads_the_growing_wav_to_completion_and_marks_eof_when_t
     writer.join(2.0)
     rec._fh.close()
     Path(name).unlink(missing_ok=True)
-    check("growing wav: frames complete, in order, header absorbed",
-          bool(got) and b"".join(got) == raw)
-    check("growing wav: frames stay even and frame_n-bounded",
-          all(len(f) % 2 == 0 and len(f) <= 512 for f in got))
-    check("growing wav: writer exit marks EOF stopped", rec.stopped)
-
+    assert (bool(got) and b"".join(got) == raw), ("growing wav: frames complete, in order, header absorbed")
+    assert (all(len(f) % 2 == 0 and len(f) <= 512 for f in got)), ("growing wav: frames stay even and frame_n-bounded")
+    assert (rec.stopped), ("growing wav: writer exit marks EOF stopped")
 
 def _raises_valueerror_on_file_dest() -> bool:
     try:
@@ -487,7 +436,6 @@ def _raises_valueerror_on_file_dest() -> bool:
     except ValueError:
         return True
     return False
-
 
 # --------------------------------------------------- StreamVad pad/index math
 
@@ -531,7 +479,6 @@ class FakeDetector:
     def pop(self) -> None:
         self.queue.pop(0)
 
-
 def test_stream_vad_padding_matches_trim():
     sv = object.__new__(StreamVad)  # no sherpa here: the _pop math is the subject
     sv.end_silence_s = 0.8
@@ -548,25 +495,21 @@ def test_stream_vad_padding_matches_trim():
     segs: list[list[float]] = []
     for frame in chunked(raw, int(FRAME_S * SAMPLE_RATE) * 2):
         segs.extend(sv.feed(frame))
-    check("segment popped exactly once", len(segs) == 1)
+    assert (len(segs) == 1), ("segment popped exactly once")
     pad = int(PAD_S * SAMPLE_RATE)
     lo, hi = 8000 - pad, min(sv._det.total, 8000 + 8000 + pad)
-    check("segment audio = [start-PAD, end+PAD] of the raw stream (Vad.trim rule)",
-          segs[0] == decode_pcm_int16_to_float(raw[2 * lo:2 * hi]))
-    check("consumed raw advanced to the segment end", sv._consumed == hi)
-    check("audio older than the padding horizon dropped",
-          len(sv._raw) == len(raw) - 2 * hi)  # minus what no pop has claimed
+    assert (segs[0] == decode_pcm_int16_to_float(raw[2 * lo:2 * hi])), ("segment audio = [start-PAD, end+PAD] of the raw stream (Vad.trim rule)")
+    assert (sv._consumed == hi), ("consumed raw advanced to the segment end")
+    assert (len(sv._raw) == len(raw) - 2 * hi), ("audio older than the padding horizon dropped")  # minus what no pop has claimed
     tail = sv.flush()
-    check("flush returns the remaining tail",
-          len(tail) > 0 and sv._det.flushed == 1 and sv._consumed == len(raw) // 2)
+    assert (len(tail) > 0 and sv._det.flushed == 1 and sv._consumed == len(raw) // 2), ("flush returns the remaining tail")
     # indexing must stay correct after the trim advanced the raw window:
     # a next-session segment partially before the horizon clamps to it
     raw2 = bytes((i * 13) % 256 for i in range(10000))  # 5 s
     sv._det.queue.append(types.SimpleNamespace(start=sv._consumed + 2000,
                                                samples=[0.0] * 1000))
     seg = sv.feed(raw2)
-    check("post-trim segment still indexes the stream, pad clamped to kept raw",
-          len(seg) == 1 and seg[0] == decode_pcm_int16_to_float(raw2))
+    assert (len(seg) == 1 and seg[0] == decode_pcm_int16_to_float(raw2)), ("post-trim segment still indexes the stream, pad clamped to kept raw")
 
     # Session start: onset within PAD_S of sample 0 — the user is already
     # talking as they press. There is no captured audio before sample 0 to
@@ -587,10 +530,8 @@ def test_stream_vad_padding_matches_trim():
     sv2._ring, sv2._ring_start, sv2._fed = bytearray(), 0, 0
     head = bytes((i * 5) % 256 for i in range(2560))  # one 80 ms frame
     segs = sv2.feed(head)
-    check("segment with onset < PAD_S is never dropped", len(segs) == 1)
-    check("session-start pad clamps to sample 0, never wraps the window",
-          len(segs) == 1 and segs[0] == decode_pcm_int16_to_float(head))
-
+    assert (len(segs) == 1), ("segment with onset < PAD_S is never dropped")
+    assert (len(segs) == 1 and segs[0] == decode_pcm_int16_to_float(head)), ("session-start pad clamps to sample 0, never wraps the window")
 
 # ------------------------------------ real-stack sections (skip if no sherpa)
 
@@ -617,7 +558,6 @@ def real_stack() -> tuple[bytes, bytes] | None:
             out.append(h.readframes(h.getnframes()))
     return tuple(out)
 
-
 def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_the_mid_utterance_tail():
     """The production contract on the real stack: StreamVad(end_silence_s=1.5)
     fed recorder-shaped 160 ms s16le byte frames of corpus speech must
@@ -628,7 +568,7 @@ def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_t
     tail from flush(). Counts and durations only — never transcript bytes."""
     stack = real_stack()
     if stack is None:
-        return
+        pytest.skip("real-stack checks need sherpa_onnx + model + corpus")
     u1, u2 = stack
     sr = SAMPLE_RATE
     frame_n = int(FRAME_S * sr) * 2          # exactly Recorder.next_frame()'s shape
@@ -651,8 +591,7 @@ def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_t
     stream = u1 + gap + u2 + trail
     sv = StreamVad(end_silence_s=end_sil)
     pops, tail = run(sv, stream)
-    check("real sherpa: both corpus utterances pop DURING feed (no flush/keypress)",
-          len(pops) == 2 and not tail)
+    assert (len(pops) == 2 and not tail), ("real sherpa: both corpus utterances pop DURING feed (no flush/keypress)")
     if len(pops) != 2:
         return
     # anchors: sherpa's segment ends within PAD_S of each file's last voiced
@@ -661,8 +600,7 @@ def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_t
     u1_end = len(u1) // 2
     u2_end = (len(u1) + len(gap) + len(u2)) // 2
     lo_s, hi_s = (end_sil - 0.6) * sr, (end_sil + 0.6) * sr
-    check("real sherpa: end-of-speech pop fires ~end_silence after the last word",
-          all(lo_s <= p[0] - e <= hi_s for p, e in zip(pops, (u1_end, u2_end))))
+    assert (all(lo_s <= p[0] - e <= hi_s for p, e in zip(pops, (u1_end, u2_end)))), ("real sherpa: end-of-speech pop fires ~end_silence after the last word")
     base = Vad()
     corpus = Path(__file__).resolve().parents[1] / "tests" / "audio" / "corpus"
     offs = (0, (len(u1) + len(gap)) // 2)   # each wav's stream-absolute sample 0
@@ -677,25 +615,20 @@ def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_t
         # trim's by more than that one window (first/last word clipped).
         live_at = stream.find(encode_float_to_pcm_int16(seg[:WINDOW])) // 2
         trim_at = off + wav_bytes.find(encode_float_to_pcm_int16(trimmed[:WINDOW])) // 2
-        check(f"real sherpa: live segment brackets trim()'s audio within one "
-              f"detection window ({wav_name})",
-              live_at >= 0 and trim_at >= 0
+        assert (live_at >= 0 and trim_at >= 0
               and live_at <= trim_at + WINDOW
-              and live_at + len(seg) >= trim_at + len(trimmed) - WINDOW)
+              and live_at + len(seg) >= trim_at + len(trimmed) - WINDOW), (f"real sherpa: live segment brackets trim()'s audio within one "
+              f"detection window ({wav_name})")
     # end-of-silence drives the close, not the stream end: shrinking it moves
     # the first pop earlier by (roughly) that much
     fast_pops, _ = run(StreamVad(end_silence_s=0.8), stream)
-    check("real sherpa: shorter end_silence closes the first segment sooner",
-          len(fast_pops) == 2 and fast_pops[0][0] <= pops[0][0] - int(0.6 * sr))
+    assert (len(fast_pops) == 2 and fast_pops[0][0] <= pops[0][0] - int(0.6 * sr)), ("real sherpa: shorter end_silence closes the first segment sooner")
     # release mid-sentence: the tail comes out of flush(), not a pop
     # (u02 carries ~1 s of leading silence — cut at 2.5 s for a ~1.5 s spoken tail)
     pops3, tail3 = run(sv, u1 + gap + u2[:int(2.5 * sr) * 2])
-    check("real sherpa: flush returns the mid-utterance tail",
-          len(pops3) == 1 and len(tail3) >= int(1.3 * sr))
+    assert (len(pops3) == 1 and len(tail3) >= int(1.3 * sr)), ("real sherpa: flush returns the mid-utterance tail")
     # the daemon shares one instance: after reset() it must still segment
-    check("real sherpa: reused instance pops again after reset() (daemon shares one)",
-          len(run(sv, u2 + trail)[0]) == 1)
-
+    assert (len(run(sv, u2 + trail)[0]) == 1), ("real sherpa: reused instance pops again after reset() (daemon shares one)")
 
 def test_a_corpus_utterance_pastes_while_the_session_is_still_open_with_the_real_vad():
     """The whole daemon live chain in one process: Recorder-shaped byte
@@ -705,7 +638,7 @@ def test_a_corpus_utterance_pastes_while_the_session_is_still_open_with_the_real
     receive one real padded segment."""
     stack = real_stack()
     if stack is None:
-        return
+        pytest.skip("real-stack checks need sherpa_onnx + model + corpus")
     u1, _ = stack
     sr = SAMPLE_RATE
     frame_n = int(FRAME_S * sr) * 2
@@ -720,15 +653,11 @@ def test_a_corpus_utterance_pastes_while_the_session_is_still_open_with_the_real
                        stream_vad=lambda: StreamVad(end_silence_s=1.5))
     sess.press()
     landed = wait_until(lambda: bool(pastes), timeout=30.0)
-    check("pipeline: real VAD segment pastes while the session is open",
-          landed and states[-1] == "rec")
+    assert (landed and states[-1] == "rec"), ("pipeline: real VAD segment pastes while the session is open")
     sess.release()
-    check("pipeline: engine got one real 16 kHz segment, not an empty frame",
-          eng.rates == [16000] and len(eng.sizes) == 1
-          and eng.sizes[0] > int(4.5 * sr))
-    check("pipeline: paste carries the joining trailing space",
-          pastes == ["alpha "])
-
+    assert (eng.rates == [16000] and len(eng.sizes) == 1
+          and eng.sizes[0] > int(4.5 * sr)), ("pipeline: engine got one real 16 kHz segment, not an empty frame")
+    assert (pastes == ["alpha "]), ("pipeline: paste carries the joining trailing space")
 
 def test_startup_diagnostics_names_the_running_interpreter_and_every_engines_availability_with_its_fix():
     """Startup names the interpreter + venv root and every engine's
@@ -740,11 +669,9 @@ def test_startup_diagnostics_names_the_running_interpreter_and_every_engines_ava
     with contextlib.redirect_stderr(err):
         print_startup_diagnostics()
     lines = err.getvalue()
-    check("diagnostics name the interpreter and the venv root",
-          f"interpreter {sys.executable}" in lines and f"prefix {sys.prefix}" in lines)
-    check("one availability line per registered engine",
-          all(f"engine {name}:" in lines for name in ENGINES)
-          and sum(1 for ln in lines.splitlines() if "engine " in ln) == len(ENGINES))
+    assert (f"interpreter {sys.executable}" in lines and f"prefix {sys.prefix}" in lines), ("diagnostics name the interpreter and the venv root")
+    assert (all(f"engine {name}:" in lines for name in ENGINES)
+          and sum(1 for ln in lines.splitlines() if "engine " in ln) == len(ENGINES)), ("one availability line per registered engine")
     parakeet = ENGINES["parakeet"]
     if parakeet.missing_reason() is None:
         # full stack here: render the host's broken-venv state by simulating
@@ -759,17 +686,14 @@ def test_startup_diagnostics_names_the_running_interpreter_and_every_engines_ava
             lines = err.getvalue()
         finally:
             parakeet.missing_reason = real_probe
-        check("missing-sherpa state: parakeet unavailable, fix named",
-              "engine parakeet: unavailable" in lines and "sherpa_onnx" in lines
-              and "setup_env.sh" in lines)
+        assert ("engine parakeet: unavailable" in lines and "sherpa_onnx" in lines
+              and "setup_env.sh" in lines), ("missing-sherpa state: parakeet unavailable, fix named")
     else:
         # sherpa-less venv (host .venv today): the real line must be there
-        check("this venv's parakeet gap is surfaced with its fix",
-              "engine parakeet: unavailable" in lines
-              and ("sherpa_onnx" in lines or "setup_env.sh" in lines))
-        check("missing-sherpa venv: vad construction raises the fix message, not a "
-              "raw ImportError", _vad_import_error_is_runtime_error())
-
+        assert ("engine parakeet: unavailable" in lines
+              and ("sherpa_onnx" in lines or "setup_env.sh" in lines)), ("this venv's parakeet gap is surfaced with its fix")
+        assert (_vad_import_error_is_runtime_error()), ("missing-sherpa venv: vad construction raises the fix message, not a "
+              "raw ImportError")
 
 def _vad_import_error_is_runtime_error() -> bool:
     """On a sherpa-less venv, StreamVad() must raise RuntimeError naming the
@@ -784,7 +708,6 @@ def _vad_import_error_is_runtime_error() -> bool:
         return False  # an unguarded import error escaping to the daemon
     return True  # full stack: it built, the guard is inert
 
-
 # ---------------------------------------------------------- [ptt] live config
 
 def write_live_ptt_config(text: str) -> Path:
@@ -793,87 +716,67 @@ def write_live_ptt_config(text: str) -> Path:
     path.write_text(text)
     return path
 
-
 def test_the_live_ptt_readers_default_to_live_on_and_end_silence_1_5_without_a_ptt_table():
     # An explicit-but-missing config file raises (pinned in
     # test_config_single_source.py); the defaults are proven on a file
     # without the table.
     no_table = write_live_ptt_config("")
-    check("[ptt] live defaults to True", ptt_live(no_table) is True)
-    check("end_silence_s defaults to 1.5", ptt_end_silence_s(no_table) == 1.5)
-
+    assert (ptt_live(no_table) is True), ("[ptt] live defaults to True")
+    assert (ptt_end_silence_s(no_table) == 1.5), ("end_silence_s defaults to 1.5")
 
 def test_a_ptt_table_with_live_true_is_honored():
-    check("live = true honored",
-          ptt_live(write_live_ptt_config("[ptt]\nlive = true\n")) is True)
-
+    assert (ptt_live(write_live_ptt_config("[ptt]\nlive = true\n")) is True), ("live = true honored")
 
 def test_the_live_reader_raises_for_live_false_because_batch_mode_is_retired():
     try:
         ptt_live(write_live_ptt_config("[ptt]\nlive = false\n"))
-        check("live = false raises (batch mode retired)", False)
+        assert (False), ("live = false raises (batch mode retired)")
     except ValueError:
-        check("live = false raises (batch mode retired)", True)
-
+        assert (True), ("live = false raises (batch mode retired)")
 
 def test_the_live_reader_raises_for_a_non_boolean_value():
     try:
         ptt_live(write_live_ptt_config('[ptt]\nlive = "yes"\n'))
-        check("live non-boolean raises", False)
+        assert (False), ("live non-boolean raises")
     except ValueError:
-        check("live non-boolean raises", True)
-
+        assert (True), ("live non-boolean raises")
 
 def test_an_end_silence_outside_the_documented_range_clamps_to_the_nearest_bound():
-    check("end_silence_s below 0.8 clamps up",
-          ptt_end_silence_s(write_live_ptt_config(
-              "[ptt]\nend_silence_s = 0.2\n")) == 0.8)
-    check("end_silence_s above 3.0 clamps down",
-          ptt_end_silence_s(write_live_ptt_config(
-              "[ptt]\nend_silence_s = 9.0\n")) == 3.0)
-
+    assert (ptt_end_silence_s(write_live_ptt_config(
+              "[ptt]\nend_silence_s = 0.2\n")) == 0.8), ("end_silence_s below 0.8 clamps up")
+    assert (ptt_end_silence_s(write_live_ptt_config(
+              "[ptt]\nend_silence_s = 9.0\n")) == 3.0), ("end_silence_s above 3.0 clamps down")
 
 def test_an_end_silence_inside_the_documented_range_passes_unchanged():
-    check("end_silence_s in range passes",
-          ptt_end_silence_s(write_live_ptt_config(
-              "[ptt]\nend_silence_s = 2.25\n")) == 2.25)
-
+    assert (ptt_end_silence_s(write_live_ptt_config(
+              "[ptt]\nend_silence_s = 2.25\n")) == 2.25), ("end_silence_s in range passes")
 
 def test_the_end_silence_reader_raises_for_a_non_numeric_value():
     try:
         ptt_end_silence_s(write_live_ptt_config('[ptt]\nend_silence_s = "1.5"\n'))
-        check("end_silence_s non-numeric raises", False)
+        assert (False), ("end_silence_s non-numeric raises")
     except ValueError:
-        check("end_silence_s non-numeric raises", True)
-
+        assert (True), ("end_silence_s non-numeric raises")
 
 def test_the_vad_threshold_defaults_to_0_5():
-    check("vad_threshold defaults to 0.5",
-          ptt_vad_threshold(write_live_ptt_config("")) == 0.5)
-
+    assert (ptt_vad_threshold(write_live_ptt_config("")) == 0.5), ("vad_threshold defaults to 0.5")
 
 def test_a_configured_vad_threshold_is_honored():
-    check("vad_threshold = 0.3 honored",
-          ptt_vad_threshold(write_live_ptt_config(
-              "[ptt]\nvad_threshold = 0.3\n")) == 0.3)
-
+    assert (ptt_vad_threshold(write_live_ptt_config(
+              "[ptt]\nvad_threshold = 0.3\n")) == 0.3), ("vad_threshold = 0.3 honored")
 
 def test_a_vad_threshold_outside_the_documented_range_clamps_to_the_nearest_bound():
-    check("vad_threshold below 0.1 clamps up",
-          ptt_vad_threshold(write_live_ptt_config(
-              "[ptt]\nvad_threshold = 0.01\n")) == 0.1)
-    check("vad_threshold above 0.9 clamps down",
-          ptt_vad_threshold(write_live_ptt_config(
-              "[ptt]\nvad_threshold = 0.99\n")) == 0.9)
-
+    assert (ptt_vad_threshold(write_live_ptt_config(
+              "[ptt]\nvad_threshold = 0.01\n")) == 0.1), ("vad_threshold below 0.1 clamps up")
+    assert (ptt_vad_threshold(write_live_ptt_config(
+              "[ptt]\nvad_threshold = 0.99\n")) == 0.9), ("vad_threshold above 0.9 clamps down")
 
 def test_the_vad_threshold_reader_raises_for_a_non_numeric_value():
     try:
         ptt_vad_threshold(write_live_ptt_config('[ptt]\nvad_threshold = "0.3"\n'))
-        check("vad_threshold non-numeric raises", False)
+        assert (False), ("vad_threshold non-numeric raises")
     except ValueError:
-        check("vad_threshold non-numeric raises", True)
-
+        assert (True), ("vad_threshold non-numeric raises")
 
 def test_the_stream_vad_hands_the_configured_threshold_to_the_detector_builder():
     # The configured value must reach the live segmenter. Stubbed builder:
@@ -892,10 +795,8 @@ def test_the_stream_vad_hands_the_configured_threshold_to_the_detector_builder()
         sv = StreamVad(1.5, threshold=0.3)
     finally:
         vad_mod._build_silero_detector = real_build
-    check("StreamVad(threshold=0.3) stores it in _cfg", sv._cfg[0] == 0.3)
-    check("the stored threshold is the one handed to the detector builder",
-          built == [0.3])
-
+    assert (sv._cfg[0] == 0.3), ("StreamVad(threshold=0.3) stores it in _cfg")
+    assert (built == [0.3]), ("the stored threshold is the one handed to the detector builder")
 
 # --------------------------------- [denoise] + armed gate seams
 
@@ -910,7 +811,6 @@ def spy_denoise_stage(builds: list[float]):
             super().__init__(agc_target_dbfs)
     return SpyStage
 
-
 def test_denoise_settings_default_to_off_and_clamp_the_agc_target_into_range():
     def cfg(text: str) -> Path:
         f = Path(tempfile.mkstemp(suffix=".toml")[1])
@@ -918,22 +818,16 @@ def test_denoise_settings_default_to_off_and_clamp_the_agc_target_into_range():
         return f
     none = cfg("")  # missing table -> defaults; missing explicit
                     # file raises (see test_config_single_source.py)
-    check("denoise defaults to off, target -14.0",
-          denoise_config(none) == (False, -14.0))
-    check("denoise enabled = true honored",
-          denoise_config(cfg("[denoise]\nenabled = true\n")) == (True, -14.0))
-    check("agc_target_dbfs honored in range",
-          denoise_config(cfg("[denoise]\nagc_target_dbfs = -10.0\n"))[1] == -10.0)
-    check("agc_target_dbfs below -24 clamps up",
-          denoise_config(cfg("[denoise]\nagc_target_dbfs = -40.0\n"))[1] == -24.0)
-    check("agc_target_dbfs above -6 clamps down",
-          denoise_config(cfg("[denoise]\nagc_target_dbfs = -2.0\n"))[1] == -6.0)
+    assert (denoise_config(none) == (False, -14.0)), ("denoise defaults to off, target -14.0")
+    assert (denoise_config(cfg("[denoise]\nenabled = true\n")) == (True, -14.0)), ("denoise enabled = true honored")
+    assert (denoise_config(cfg("[denoise]\nagc_target_dbfs = -10.0\n"))[1] == -10.0), ("agc_target_dbfs honored in range")
+    assert (denoise_config(cfg("[denoise]\nagc_target_dbfs = -40.0\n"))[1] == -24.0), ("agc_target_dbfs below -24 clamps up")
+    assert (denoise_config(cfg("[denoise]\nagc_target_dbfs = -2.0\n"))[1] == -6.0), ("agc_target_dbfs above -6 clamps down")
     try:
         denoise_config(cfg('[denoise]\nagc_target_dbfs = "-14"\n'))
-        check("agc_target_dbfs non-numeric raises", False)
+        assert (False), ("agc_target_dbfs non-numeric raises")
     except ValueError:
-        check("agc_target_dbfs non-numeric raises", True)
-
+        assert (True), ("agc_target_dbfs non-numeric raises")
 
 def test_a_session_with_denoise_off_feeds_the_vad_the_recorder_frames_byte_identically():
     builds: list[float] = []
@@ -947,12 +841,9 @@ def test_a_session_with_denoise_off_feeds_the_vad_the_recorder_frames_byte_ident
         sess.release()
     finally:
         daemon_mod.DenoiseStage = orig
-    check("flag off: no DenoiseStage constructed", not builds)
-    check("flag off: vad.feed saw the recorder frames byte-identically",
-          p["vad"].frames_in == frames)
-    check("flag off: the session still works end to end",
-          ok and p["pastes"] == ["one ", "two "])
-
+    assert (not builds), ("flag off: no DenoiseStage constructed")
+    assert (p["vad"].frames_in == frames), ("flag off: vad.feed saw the recorder frames byte-identically")
+    assert (ok and p["pastes"] == ["one ", "two "]), ("flag off: the session still works end to end")
 
 def test_a_session_with_denoise_on_gives_the_vad_and_gate_only_cleaned_frames_while_the_tee_records_raw():
     # quiet 'speech' (below the fake VAD's loud rule) + silence: the AGC's
@@ -999,26 +890,20 @@ def test_a_session_with_denoise_on_gives_the_vad_and_gate_only_cleaned_frames_wh
         sess.release()
     finally:
         daemon_mod.DenoiseStage = orig
-    check("flag on: every frame was consumed", consumed and snap_ok)
-    check("flag on: vad received exactly stage.feed(raw) for every frame",
-          vad.frames_in == expected)
-    check("flag on: cleaned frames differ from the raw ones (not a no-op)",
-          expected != frames)
-    check("flag on: the gate ring holds the cleaned frames, not the raw",
-          ring == b"".join(expected) and ring != b"".join(frames))
-    check("flag on: the stage got the configured agc_target_dbfs",
-          builds[:1] == [-10.0])
-    check("a fresh stage is constructed per session (restart)",
-          builds == [-10.0, -10.0])
+    assert (consumed and snap_ok), ("flag on: every frame was consumed")
+    assert (vad.frames_in == expected), ("flag on: vad received exactly stage.feed(raw) for every frame")
+    assert (expected != frames), ("flag on: cleaned frames differ from the raw ones (not a no-op)")
+    assert (ring == b"".join(expected) and ring != b"".join(frames)), ("flag on: the gate ring holds the cleaned frames, not the raw")
+    assert (builds[:1] == [-10.0]), ("flag on: the stage got the configured agc_target_dbfs")
+    assert (builds == [-10.0, -10.0]), ("a fresh stage is constructed per session (restart)")
     teed = b""
     for chunk in sorted(dbg.root.rglob("chunk-*.wav")):
         with wave.open(str(chunk), "rb") as fh:
             teed += fh.readframes(fh.getnframes())
-    check("the debug tee recorded RAW, not cleaned", teed == b"".join(frames))
-
+    assert (teed == b"".join(frames)), ("the debug tee recorded RAW, not cleaned")
 
 def test_the_command_gate_is_armed_with_the_map_phrases_and_degrades_to_none_without_a_vosk_model():
-    check("gate context is 0.50 s", LiveSession.GATE_CTX_S == 0.50)
+    assert (LiveSession.GATE_CTX_S == 0.50), ("gate context is 0.50 s")
     seen_engine: list[str] = []
     fake_engine = object()
     inits: list[tuple] = []
@@ -1041,9 +926,8 @@ def test_the_command_gate_is_armed_with_the_map_phrases_and_degrades_to_none_wit
     finally:
         daemon_mod.CommandGate = orig_gate
         daemon_mod.get_engine = orig_ge
-    check("the gate is armed with the map's phrases",
-          inits == [(fake_engine, ["page down", "page up"])] and gate is not None)
-    check("the gate engine is the vosk one", seen_engine == ["vosk"])
+    assert (inits == [(fake_engine, ["page down", "page up"])] and gate is not None), ("the gate is armed with the map's phrases")
+    assert (seen_engine == ["vosk"]), ("the gate engine is the vosk one")
 
     def boom(name, profile):
         raise RuntimeError("no vosk model")
@@ -1053,9 +937,7 @@ def test_the_command_gate_is_armed_with_the_map_phrases_and_degrades_to_none_wit
             degraded = make_command_gate(types.SimpleNamespace(), cmap)
     finally:
         daemon_mod.get_engine = orig_ge
-    check("a missing vosk model degrades to None (router-only, one line)",
-          degraded is None and "command gate unavailable" in err.getvalue())
-
+    assert (degraded is None and "command gate unavailable" in err.getvalue()), ("a missing vosk model degrades to None (router-only, one line)")
 
 # ------------------------------------- recorder file mode + pynput gate
 
@@ -1072,13 +954,10 @@ def test_a_silent_source_logs_exactly_one_dead_input_line_naming_device_peak_and
         time.sleep(0.1)
         sess.release()
         lines = "\n".join(p["logs"])
-        check("dead input: silent source logs exactly one DEAD INPUT line",
-              sum("DEAD INPUT" in s for s in p["logs"]) == 1)
-        check("dead input: the line carries peak, seconds and device name",
-              "peak 0/32767" in lines and "1.6 s" in lines
-              and "USB Microphone Analog Stereo" in lines)
-        check("dead input: the verdict changes no behavior",
-              not p["pastes"] and not p["emitted"])
+        assert (sum("DEAD INPUT" in s for s in p["logs"]) == 1), ("dead input: silent source logs exactly one DEAD INPUT line")
+        assert ("peak 0/32767" in lines and "1.6 s" in lines
+              and "USB Microphone Analog Stereo" in lines), ("dead input: the line carries peak, seconds and device name")
+        assert (not p["pastes"] and not p["emitted"]), ("dead input: the verdict changes no behavior")
 
         sess, p = make_session([burst(0.4, 300), silence(0.35)]
                                + [silence(0.05)] * 20, ["x"])
@@ -1086,26 +965,22 @@ def test_a_silent_source_logs_exactly_one_dead_input_line_naming_device_peak_and
         wait_until(p["rec"].idle)
         time.sleep(0.15)
         sess.release()
-        check("dead input: a session that heard speech never logs it",
-              not any("DEAD INPUT" in s for s in p["logs"]))
+        assert (not any("DEAD INPUT" in s for s in p["logs"])), ("dead input: a session that heard speech never logs it")
 
         sess, p = make_session([silence(0.05)] * 8, [])  # 0.4 s: too short
         sess.press()
         wait_until(p["rec"].idle)
         time.sleep(0.1)
         sess.release()
-        check("dead input: a sub-second silent arm logs nothing",
-              not any("DEAD INPUT" in s for s in p["logs"]))
+        assert (not any("DEAD INPUT" in s for s in p["logs"])), ("dead input: a sub-second silent arm logs nothing")
 
         sess, p = make_session([], [])  # dead recorder keeps its own shape
         sess.press()
         time.sleep(0.1)
         sess.release()
-        check("dead input: a zero-frame session does not double-report",
-              not any("DEAD INPUT" in s for s in p["logs"]))
+        assert (not any("DEAD INPUT" in s for s in p["logs"])), ("dead input: a zero-frame session does not double-report")
     finally:
         daemon_mod.read_default_capture_source_name = orig
-
 
 def test_the_single_mode_ptt_gate_ignores_key_auto_repeat_while_logically_down():
     events: list[str] = []
@@ -1116,58 +991,9 @@ def test_the_single_mode_ptt_gate_ignores_key_auto_repeat_while_logically_down()
     on_press("pause")  # auto-repeat while logically down: ignored
     on_release("pause")
     on_press("pause")
-    check("the single-mode gate behaves as before", events == ["press", "release"])
+    assert (events == ["press", "release"]), ("the single-mode gate behaves as before")
 
-
-for test in (test_live_pastes_without_release_in_order,
-             test_release_flushes_mid_utterance_tail,
-             test_three_utterances_paste_in_speech_order_and_the_release_tail_lands_last,
-             test_an_empty_engine_result_reaches_neither_the_paste_nor_the_emit_sink,
-             test_a_failing_paste_falls_back_to_the_emit_sink_with_the_whole_transcript,
-             test_a_failed_paste_is_logged_as_counts_only,
-             test_a_failed_paste_leaves_no_transcript_bytes_in_any_log_line,
-             test_kill_teardown_discards_everything,
-             test_a_failing_recorder_or_vad_factory_refuses_press_and_the_next_press_works,
-             test_stream_mode_spawns_pw_record_onto_a_temp_wav_that_stop_unlinks,
-             test_the_stream_recorder_absorbs_the_wav_header_and_delivers_every_pcm_byte,
-             test_reaching_the_end_of_the_file_marks_the_stream_recorder_stopped,
-             test_a_raw_stream_without_a_wav_header_passes_through_untouched,
-             test_an_odd_frame_size_holds_back_the_half_sample_and_keeps_every_frame_even,
-             test_drain_wav_header_returns_nothing_after_a_wav_header,
-             test_drain_wav_header_hands_non_wav_bytes_back_as_data,
-             test_a_file_mode_recorder_refuses_next_frame,
-             test_stream_start_reaches_the_pw_record_lookup,
-             test_a_tmpfs_file_destination_constructs_and_still_reaches_the_pw_record_lookup,
-             test_file_mode_keeps_its_tmpfs_guard_on_non_tmpfs_dests,
-             test_the_recorder_rereads_the_growing_wav_to_completion_and_marks_eof_when_the_writer_exits,
-             test_stream_vad_padding_matches_trim,
-             test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_the_mid_utterance_tail,
-             test_a_corpus_utterance_pastes_while_the_session_is_still_open_with_the_real_vad,
-             test_startup_diagnostics_names_the_running_interpreter_and_every_engines_availability_with_its_fix,
-             test_the_live_ptt_readers_default_to_live_on_and_end_silence_1_5_without_a_ptt_table,
-             test_a_ptt_table_with_live_true_is_honored,
-             test_the_live_reader_raises_for_live_false_because_batch_mode_is_retired,
-             test_the_live_reader_raises_for_a_non_boolean_value,
-             test_an_end_silence_outside_the_documented_range_clamps_to_the_nearest_bound,
-             test_an_end_silence_inside_the_documented_range_passes_unchanged,
-             test_the_end_silence_reader_raises_for_a_non_numeric_value,
-             test_the_vad_threshold_defaults_to_0_5,
-             test_a_configured_vad_threshold_is_honored,
-             test_a_vad_threshold_outside_the_documented_range_clamps_to_the_nearest_bound,
-             test_the_vad_threshold_reader_raises_for_a_non_numeric_value,
-             test_the_stream_vad_hands_the_configured_threshold_to_the_detector_builder,
-             test_denoise_settings_default_to_off_and_clamp_the_agc_target_into_range,
-             test_a_session_with_denoise_off_feeds_the_vad_the_recorder_frames_byte_identically,
-             test_a_session_with_denoise_on_gives_the_vad_and_gate_only_cleaned_frames_while_the_tee_records_raw,
-             test_the_command_gate_is_armed_with_the_map_phrases_and_degrades_to_none_without_a_vosk_model,
-             test_a_silent_source_logs_exactly_one_dead_input_line_naming_device_peak_and_seconds,
-             test_the_single_mode_ptt_gate_ignores_key_auto_repeat_while_logically_down):
-    print(f"--- {test.__name__}")
-    test()
-
-live_threads = [t.name for t in threading.enumerate()
-                if t.name.startswith("voicectl-live")]
-check("no voicectl-live threads stranded", not live_threads)
-
-print()
-summary()
+def test_no_live_threads_are_stranded():
+    live_threads = [t.name for t in threading.enumerate()
+                    if t.name.startswith("voicectl-live")]
+    assert not live_threads, "no voicectl-live threads stranded"

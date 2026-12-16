@@ -13,19 +13,18 @@ import types
 import wave
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from voicectl.ptt import ptt_dynamic_config
 from voicectl.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, resolve_offload
 from voicectl.vad import DETECT_LAG, PAD_S, StreamVad
 
-from _support import check, summary  # noqa: E402
-
 
 SR = SAMPLE_RATE
 PAD = int(PAD_S * SAMPLE_RATE)
 FRAME = int(0.16 * SAMPLE_RATE)          # recorder-shaped 160 ms frames
-
 
 class ScriptDetector:
     """Deterministic stand-in for sherpa's detector (the front/empty/pop/
@@ -84,7 +83,6 @@ class ScriptDetector:
     def pop(self) -> None:
         self.queue.pop(0)
 
-
 def dyn(short=0.5, long_s=1.5, after=2.0, cap=15.0,
         dynamic=True) -> tuple[StreamVad, ScriptDetector]:
     """StreamVad WITHOUT sherpa (the hold machine is the subject; the
@@ -109,7 +107,6 @@ def dyn(short=0.5, long_s=1.5, after=2.0, cap=15.0,
     sv._pending = None
     return sv, det
 
-
 def feeds(sv: StreamVad, total_samples: int) -> list[tuple[int, list]]:
     """Feed SAMPLE-rate-shaped 160 ms frames up to total_samples accepted;
     return [(clock_at_frame, bounds)] for every frame that emitted."""
@@ -120,11 +117,9 @@ def feeds(sv: StreamVad, total_samples: int) -> list[tuple[int, list]]:
             out.append((sv._session_sample_position(), list(sv.bounds_out)))
     return out
 
-
 def wav_body(path: Path) -> bytes:
     with wave.open(str(path), "rb") as w:
         return w.readframes(w.getnframes())
-
 
 def real_stack() -> bool:
     """True when the real-sherpa checks can run; a loud SKIP (and False)
@@ -142,10 +137,8 @@ def real_stack() -> bool:
         return False
     return True
 
-
 def _seg_audio(sv: StreamVad, stream: bytes, lo: int, hi: int) -> list[float]:
     return decode_pcm_int16_to_float(stream[2 * lo:2 * hi])
-
 
 def test_speech_shorter_than_the_long_floor_emits_at_the_short_end_silence_delay():
     """Speech < long_after_s emits ~end_silence_short_s after
@@ -155,24 +148,20 @@ def test_speech_shorter_than_the_long_floor_emits_at_the_short_end_silence_delay
     true_end = start + nsamp
     det.plan(start, nsamp, pop_at=true_end + int(0.5 * SR))  # pops `short` after end
     fired = feeds(sv, int(7.0 * SR))
-    check("short speech: exactly one emission", len(fired) == 1)
+    assert (len(fired) == 1), ("short speech: exactly one emission")
     clock, bounds = fired[0]
     delay = clock - true_end
-    check("short speech: emit delay ~end_silence_short_s (>=short, <=short+2 frames)",
-          int(0.5 * SR) <= delay <= int(0.5 * SR) + 2 * FRAME)
+    assert (int(0.5 * SR) <= delay <= int(0.5 * SR) + 2 * FRAME), ("short speech: emit delay ~end_silence_short_s (>=short, <=short+2 frames)")
     b = bounds[0]
-    check("short speech: bounds = the sherpa span, bounds_out parallel",
-          len(bounds) == 1 and b.raw_start == start and b.raw_end == true_end)
+    assert (len(bounds) == 1 and b.raw_start == start and b.raw_end == true_end), ("short speech: bounds = the sherpa span, bounds_out parallel")
     sv2, det2 = dyn()
     det2.plan(start, nsamp, pop_at=true_end + int(0.5 * SR))
     raw = bytes((i * 37 + 11) % 256 for i in range(2 * int(7.0 * SR)))
     segs = []
     for i in range(0, len(raw), 2 * FRAME):
         segs += sv2.feed(raw[i:i + 2 * FRAME])
-    check("short speech: emitted audio = [start-PAD, true_end+PAD] continuous slice",
-          len(segs) == 1 and segs[0] == _seg_audio(sv2, raw, start - PAD, true_end + PAD)
-          and sv2._consumed == true_end + PAD)
-
+    assert (len(segs) == 1 and segs[0] == _seg_audio(sv2, raw, start - PAD, true_end + PAD)
+          and sv2._consumed == true_end + PAD), ("short speech: emitted audio = [start-PAD, true_end+PAD] continuous slice")
 
 def test_long_speech_is_held_without_emission_and_emits_at_the_long_end_silence_delay():
     """Speech >= long_after_s is HELD — popped with nothing
@@ -188,22 +177,18 @@ def test_long_speech_is_held_without_emission_and_emits_at_the_long_end_silence_
         sv.feed(bytes(2 * FRAME))
         if sv.bounds_out:
             fired.append((sv._session_sample_position(), list(sv.bounds_out)))
-    check("long speech: the pop holds — no emission, no raw consumed",
-          not fired and sv._pending is not None and sv._consumed == 0
-          and len(sv._raw) == sv._session_sample_position() * 2 and sv._session_sample_position() >= pop_frame)
+    assert (not fired and sv._pending is not None and sv._consumed == 0
+          and len(sv._raw) == sv._session_sample_position() * 2 and sv._session_sample_position() >= pop_frame), ("long speech: the pop holds — no emission, no raw consumed")
     for i in range(pop_frame + FRAME, int(7.5 * SR), FRAME):
         sv.feed(bytes(2 * FRAME))
         if sv.bounds_out:
             fired.append((sv._session_sample_position(), list(sv.bounds_out)))
-    check("long speech: emitted once, on the clock alone", len(fired) == 1)
+    assert (len(fired) == 1), ("long speech: emitted once, on the clock alone")
     clock, bounds = fired[0]
-    check("long speech: emit delay ~end_silence_long_s + detection lag",
-          int(1.5 * SR) + DETECT_LAG <= clock - true_end
-          <= int(1.5 * SR) + DETECT_LAG + 2 * FRAME)
-    check("long speech: bounds honest, pending cleared",
-          bounds[0].raw_start == start and bounds[0].raw_end == true_end
-          and sv._pending is None)
-
+    assert (int(1.5 * SR) + DETECT_LAG <= clock - true_end
+          <= int(1.5 * SR) + DETECT_LAG + 2 * FRAME), ("long speech: emit delay ~end_silence_long_s + detection lag")
+    assert (bounds[0].raw_start == start and bounds[0].raw_end == true_end
+          and sv._pending is None), ("long speech: bounds honest, pending cleared")
 
 def test_a_continuation_inside_the_merge_window_merges_into_one_continuous_slice_and_rearms_the_deadline():
     """While held, a pop whose onset starts before
@@ -223,17 +208,13 @@ def test_a_continuation_inside_the_merge_window_merges_into_one_continuous_slice
         segs = sv.feed(raw[i:i + 2 * FRAME])
         if segs:
             fired.append((sv._session_sample_position(), segs, list(sv.bounds_out)))
-    check("merge: one emission for the merged span", len(fired) == 1)
+    assert (len(fired) == 1), ("merge: one emission for the merged span")
     clock, segs, bounds = fired[0]
-    check("merge: bounds span first onset .. merged end, one SegmentBounds",
-          len(bounds) == 1 and bounds[0].raw_start == a_start
-          and bounds[0].raw_end == b_end)
-    check("merge: audio is the continuous slice across the gap",
-          len(segs) == 1 and segs[0] == _seg_audio(sv, raw, a_start - PAD, b_end + PAD))
-    check("merge: deadline re-armed — emitted ~long+lag after the LATER end",
-          int(1.5 * SR) + DETECT_LAG <= clock - b_end
-          <= int(1.5 * SR) + DETECT_LAG + 2 * FRAME)
-
+    assert (len(bounds) == 1 and bounds[0].raw_start == a_start
+          and bounds[0].raw_end == b_end), ("merge: bounds span first onset .. merged end, one SegmentBounds")
+    assert (len(segs) == 1 and segs[0] == _seg_audio(sv, raw, a_start - PAD, b_end + PAD)), ("merge: audio is the continuous slice across the gap")
+    assert (int(1.5 * SR) + DETECT_LAG <= clock - b_end
+          <= int(1.5 * SR) + DETECT_LAG + 2 * FRAME), ("merge: deadline re-armed — emitted ~long+lag after the LATER end")
 
 def test_the_merge_deadline_waits_for_an_in_progress_utterance_inside_the_merge_window():
     """The merge rule must survive its own deadline: when the clock passes
@@ -260,21 +241,16 @@ def test_the_merge_deadline_waits_for_an_in_progress_utterance_inside_the_merge_
         segs = sv.feed(bytes(2 * FRAME))
         if segs:
             fired.append((sv._session_sample_position(), list(sv.bounds_out)))
-    check("defer: nothing emitted between the deadline and the late pop",
-          all(c < a_end + int(1.5 * SR) or c >= b_end + int(0.5 * SR)
-              for c, _ in fired))
-    check("defer: merged emission once the in-progress speech popped",
-          len(fired) == 1 and sv._pending is None and len(fired[0][1]) == 1)
+    assert (all(c < a_end + int(1.5 * SR) or c >= b_end + int(0.5 * SR)
+              for c, _ in fired)), ("defer: nothing emitted between the deadline and the late pop")
+    assert (len(fired) == 1 and sv._pending is None and len(fired[0][1]) == 1), ("defer: merged emission once the in-progress speech popped")
     if fired and fired[0][1]:
         clock, bounds = fired[0]
-        check("defer: emission spans onset..late end, delay ~long+lag from the late end",
-              bounds[0].raw_start == a_start and bounds[0].raw_end == b_end
+        assert (bounds[0].raw_start == a_start and bounds[0].raw_end == b_end
               and int(1.5 * SR) + DETECT_LAG <= clock - b_end
-              <= int(1.5 * SR) + DETECT_LAG + 2 * FRAME)
+              <= int(1.5 * SR) + DETECT_LAG + 2 * FRAME), ("defer: emission spans onset..late end, delay ~long+lag from the late end")
     else:
-        check("defer: emission spans onset..late end, delay ~long from the late end",
-              False)
-
+        assert (False), ("defer: emission spans onset..late end, delay ~long from the late end")
 
 def test_speech_outside_the_merge_window_does_not_delay_the_pending_emission():
     """Latency floor of the gate: an in-progress segment whose onset is
@@ -295,10 +271,8 @@ def test_speech_outside_the_merge_window_does_not_delay_the_pending_emission():
         segs = sv.feed(bytes(2 * FRAME))
         if segs:
             fired.append((sv._session_sample_position(), list(sv.bounds_out)))
-    check("no tax: hold released on schedule despite out-of-window speech",
-          len(fired) >= 1 and fired[0][1][0].raw_end == a_end
-          and fired[0][0] <= a_end + int(0.5 * SR) + DETECT_LAG + 2 * FRAME)
-
+    assert (len(fired) >= 1 and fired[0][1][0].raw_end == a_end
+          and fired[0][0] <= a_end + int(0.5 * SR) + DETECT_LAG + 2 * FRAME), ("no tax: hold released on schedule despite out-of-window speech")
 
 def test_a_pop_that_cannot_merge_emits_the_held_segment_first_in_the_same_feed():
     """A pop that cannot merge (onset >= held_true_end + long)
@@ -323,12 +297,10 @@ def test_a_pop_that_cannot_merge_emits_the_held_segment_first_in_the_same_feed()
         if segs:
             fired.append((sv._session_sample_position(), list(sv.bounds_out)))
     same_feed = [f for f in fired if len(f[1]) == 2]
-    check("no-merge: both segments emitted, the held one first in the same feed",
-          len(same_feed) == 1
+    assert (len(same_feed) == 1
           and same_feed[0][1][0].raw_start == a_start
           and same_feed[0][1][0].raw_end == a_end
-          and same_feed[0][1][1].raw_start == b_start)
-
+          and same_feed[0][1][1].raw_start == b_start), ("no-merge: both segments emitted, the held one first in the same feed")
 
 def test_a_merged_span_reaching_the_max_duration_flushes_before_the_re_armed_deadline():
     """The merged span reaching max_speech_duration flushes
@@ -342,13 +314,10 @@ def test_a_merged_span_reaching_the_max_duration_flushes_before_the_re_armed_dea
     det.plan(a_start, a_ns, pop_at=a_end + int(0.5 * SR))
     det.plan(b_start, b_ns, pop_at=b_end + int(0.5 * SR))
     fired = feeds(sv, int(8.0 * SR))
-    check("cap: flush exactly at the merging pop (deadline not reached yet)",
-          len(fired) == 1 and fired[0][0] < b_end + int(1.5 * SR))
-    check("cap: one merged segment spanning to the merging pop's end",
-          fired and len(fired[0][1]) == 1
+    assert (len(fired) == 1 and fired[0][0] < b_end + int(1.5 * SR)), ("cap: flush exactly at the merging pop (deadline not reached yet)")
+    assert (fired and len(fired[0][1]) == 1
           and fired[0][1][0].raw_start == a_start and fired[0][1][0].raw_end == b_end
-          and sv._pending is None)
-
+          and sv._pending is None), ("cap: one merged segment spanning to the merging pop's end")
 
 def test_release_flushes_the_held_segment_merged_with_the_tail_as_one_emission():
     """flush() emits the held segment FIRST, merged with the
@@ -369,31 +338,26 @@ def test_release_flushes_the_held_segment_merged_with_the_tail_as_one_emission()
         sv.feed(bytes(2 * FRAME))
         if sv.bounds_out:
             fired.append(list(sv.bounds_out))
-    check("flush: the hold survives the deferral until release", not fired)
+    assert (not fired), ("flush: the hold survives the deferral until release")
     tail = sv.flush()
-    check("flush: held+tail come out as ONE emission, pending cleared",
-          len(tail) > 0 and len(sv.bounds_out) == 1 and sv._pending is None
+    assert (len(tail) > 0 and len(sv.bounds_out) == 1 and sv._pending is None
           and sv.bounds_out[0].raw_start == a_start
-          and sv.bounds_out[0].raw_end == t_start + t_ns)
+          and sv.bounds_out[0].raw_end == t_start + t_ns), ("flush: held+tail come out as ONE emission, pending cleared")
     sv2, det2 = dyn()
     det2.plan_on_flush(SR, int(3.0 * SR))                   # long tail, no hold
     segs2 = feeds(sv2, int(2.5 * SR))
     tail2 = sv2.flush()
-    check("flush: a long tail without a hold emits at flush, never re-held",
-          not segs2 and len(sv2.bounds_out) == 1 and len(tail2) > 0
-          and sv2._pending is None)
-
+    assert (not segs2 and len(sv2.bounds_out) == 1 and len(tail2) > 0
+          and sv2._pending is None), ("flush: a long tail without a hold emits at flush, never re-held")
 
 def test_closing_the_session_drops_the_pending_hold_and_the_raw_state():
     sv, det = dyn()
     det.plan(SR, int(3.0 * SR), pop_at=SR + int(3.5 * SR))
     feeds(sv, int(5.0 * SR))
-    check("close precondition: a hold is pending", sv._pending is not None)
+    assert (sv._pending is not None), ("close precondition: a hold is pending")
     sv.close()
-    check("close: hold dropped with the session, raw state gone",
-          sv._pending is None and not sv._raw and sv._consumed == 0
-          and det.resets >= 1)
-
+    assert (sv._pending is None and not sv._raw and sv._consumed == 0
+          and det.resets >= 1), ("close: hold dropped with the session, raw state gone")
 
 def test_reset_clears_the_hold_the_sample_clock_the_queue_and_the_detector_state():
     sv, det = dyn()
@@ -402,12 +366,9 @@ def test_reset_clears_the_hold_the_sample_clock_the_queue_and_the_detector_state
     det.plan(SR + int(6.0 * SR), int(3.0 * SR), pop_at=SR + int(10.0 * SR))
     det.prog = SR + int(6.0 * SR)
     sv.reset()
-    check("reset: hold, clock, queue and detector segment state cleared",
-          sv._pending is None and sv._session_sample_position() == 0 and sv._consumed == 0
-          and not sv._raw and not det.queue and det.prog == -1)
-    check("reset: same warm detector (built_end == short, no rebuild path)",
-          det.resets == 1 and sv._built_end == sv.end_silence_short_s)
-
+    assert (sv._pending is None and sv._session_sample_position() == 0 and sv._consumed == 0
+          and not sv._raw and not det.queue and det.prog == -1), ("reset: hold, clock, queue and detector segment state cleared")
+    assert (det.resets == 1 and sv._built_end == sv.end_silence_short_s), ("reset: same warm detector (built_end == short, no rebuild path)")
 
 def test_with_dynamic_off_every_pop_emits_on_arrival_and_the_hold_machine_never_engages():
     """Config OFF: the detector is built at end_silence_s and every pop
@@ -421,59 +382,47 @@ def test_with_dynamic_off_every_pop_emits_on_arrival_and_the_hold_machine_never_
         segs = sv.feed(bytes(2 * FRAME))
         if segs:
             fired.append((sv._session_sample_position(), segs))
-    check("static off: emits on the pop frame, never held",
-          len(fired) == 1 and sv._pending is None
-          and fired[0][0] - true_end <= int(1.5 * SR) + 2 * FRAME)
-    check("static off: detector built at end_silence_s, not short",
-          sv._built_end == sv.end_silence_s == 1.5)
-
+    assert (len(fired) == 1 and sv._pending is None
+          and fired[0][0] - true_end <= int(1.5 * SR) + 2 * FRAME), ("static off: emits on the pop frame, never held")
+    assert (sv._built_end == sv.end_silence_s == 1.5), ("static off: detector built at end_silence_s, not short")
 
 def write_ptt_toml(directory: str, name: str, body: str) -> Path:
     path = Path(directory) / name
     path.write_text(body, encoding="utf-8")
     return path
 
-
 def check_ptt_dynamic_config_raises(directory: str, name: str, body: str,
                                     needle: str) -> None:
     try:
         ptt_dynamic_config(write_ptt_toml(directory, name, body))
     except ValueError as error:
-        check(f"config raises on {needle}", needle in str(error))
+        assert (needle in str(error)), (f"config raises on {needle}")
     else:
-        check(f"config raises on {needle}", False)
-
+        assert (False), (f"config raises on {needle}")
 
 def test_ptt_dynamic_config_ships_the_documented_defaults_for_an_empty_ptt_table():
     """ptt_dynamic_config: documented defaults, clamps and raises; the
     daemon startup must refuse a short>=long table with exit code 2."""
     with tempfile.TemporaryDirectory() as directory:
         parsed = ptt_dynamic_config(write_ptt_toml(directory, "empty.toml", ""))
-        check("config defaults: (False, 0.5, 1.5, 2.0)",
-              parsed == (False, 0.5, 1.5, 2.0))
-
+        assert (parsed == (False, 0.5, 1.5, 2.0)), ("config defaults: (False, 0.5, 1.5, 2.0)")
 
 def test_ptt_dynamic_config_passes_a_fully_specified_ptt_table_through_unchanged():
     with tempfile.TemporaryDirectory() as directory:
         parsed = ptt_dynamic_config(write_ptt_toml(
             directory, "full.toml", '[ptt]\ndynamic_end_silence = true\n'
             'end_silence_short_s = 0.7\nend_silence_long_s = 2.5\nlong_after_s = 3.0\n'))
-        check("config full table passes through",
-              parsed == (True, 0.7, 2.5, 3.0))
-
+        assert (parsed == (True, 0.7, 2.5, 3.0)), ("config full table passes through")
 
 def test_ptt_dynamic_config_clamps_every_out_of_range_value_into_its_documented_bounds():
     with tempfile.TemporaryDirectory() as directory:
         parsed = ptt_dynamic_config(write_ptt_toml(
             directory, "clamped.toml", '[ptt]\nend_silence_short_s = 0.1\n'
             'end_silence_long_s = 9.0\nlong_after_s = 0.2\n'))
-        check("config clamps into (0.3..1.5), (1.0..3.0), (0.5..5.0)",
-              parsed == (False, 0.3, 3.0, 0.5))
+        assert (parsed == (False, 0.3, 3.0, 0.5)), ("config clamps into (0.3..1.5), (1.0..3.0), (0.5..5.0)")
         parsed = ptt_dynamic_config(write_ptt_toml(
             directory, "clamped2.toml", '[ptt]\nlong_after_s = 40\n'))
-        check("config clamps the long_after upper bound to 5.0",
-              parsed == (False, 0.5, 1.5, 5.0))
-
+        assert (parsed == (False, 0.5, 1.5, 5.0)), ("config clamps the long_after upper bound to 5.0")
 
 def test_ptt_dynamic_config_raises_naming_the_key_of_a_value_that_is_not_a_number():
     with tempfile.TemporaryDirectory() as directory:
@@ -486,7 +435,6 @@ def test_ptt_dynamic_config_raises_naming_the_key_of_a_value_that_is_not_a_numbe
         check_ptt_dynamic_config_raises(
             directory, "bad3.toml", '[ptt]\nlong_after_s = true\n', "long_after_s")
 
-
 def test_ptt_dynamic_config_raises_when_short_end_silence_is_not_below_long_end_silence():
     with tempfile.TemporaryDirectory() as directory:
         # clamped first, then cross-checked: 7 -> 1.5 vs 0.8 -> 1.0 contradicts
@@ -497,7 +445,6 @@ def test_ptt_dynamic_config_raises_when_short_end_silence_is_not_below_long_end_
         check_ptt_dynamic_config_raises(
             directory, "cross.toml", '[ptt]\nend_silence_short_s = 2.4\n'
             'end_silence_long_s = 1.2\n', "must stay below")
-
 
 def test_daemon_startup_refuses_a_ptt_table_whose_short_end_silence_is_not_below_the_long():
     from voicectl import daemon as daemon_mod
@@ -510,10 +457,8 @@ def test_daemon_startup_refuses_a_ptt_table_whose_short_end_silence_is_not_below
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             code = daemon_mod.main(["--config", str(config)])
-        check("daemon startup: short>=long refuses with exit 2 naming both keys",
-              code == 2 and "end_silence_short_s" in err.getvalue()
-              and "end_silence_long_s" in err.getvalue())
-
+        assert (code == 2 and "end_silence_short_s" in err.getvalue()
+              and "end_silence_long_s" in err.getvalue()), ("daemon startup: short>=long refuses with exit 2 naming both keys")
 
 # ---------------------------------------------------- real-sherpa sections
 
@@ -524,7 +469,7 @@ def test_real_sherpa_reports_the_true_end_of_speech_stable_across_end_silence_se
     end_silence (+ frame quantization). Also proves the dynamic detector
     is built at end_silence_short_s."""
     if not real_stack():
-        return
+        pytest.skip("real-sherpa checks need sherpa_onnx + the silero model")
     body = wav_body(Path(__file__).resolve().parents[1]
                     / "tests/audio/pagedown/gate_g5.wav")
     trail = bytes(int(3.0 * SR) * 2)
@@ -548,15 +493,11 @@ def test_real_sherpa_reports_the_true_end_of_speech_stable_across_end_silence_se
 
     f1, s1, e1 = one_pop(0.5)
     f3, s3, e3 = one_pop(3.0)
-    check("real sherpa: raw_end stable across end_silence (true end, not close point)",
-          abs(e1 - e3) <= int(0.02 * SR) + 2 and abs(s1 - s3) <= int(0.02 * SR) + 2)
-    check("real sherpa: pop arrival moves with end_silence (close point = end+silence)",
-          (f3 - e3) - (f1 - e1) >= int(2.0 * SR) - 2 * FRAME)
+    assert (abs(e1 - e3) <= int(0.02 * SR) + 2 and abs(s1 - s3) <= int(0.02 * SR) + 2), ("real sherpa: raw_end stable across end_silence (true end, not close point)")
+    assert ((f3 - e3) - (f1 - e1) >= int(2.0 * SR) - 2 * FRAME), ("real sherpa: pop arrival moves with end_silence (close point = end+silence)")
     sv = StreamVad(1.5, dynamic_end_silence=True, end_silence_short_s=0.5)
-    check("real sherpa: dynamic builds the one detector at end_silence_short_s",
-          sv._built_end == 0.5)
+    assert (sv._built_end == 0.5), ("real sherpa: dynamic builds the one detector at end_silence_short_s")
     sv.close()
-
 
 def _real_feed(sv: StreamVad, data: bytes) -> list[tuple[int, tuple[int, int]]]:
     """One reset()-ed session over 160 ms frames: [(clock_at_emit,
@@ -572,14 +513,13 @@ def _real_feed(sv: StreamVad, data: bytes) -> list[tuple[int, tuple[int, int]]]:
     sv.close()
     return out
 
-
 def test_real_sherpa_emits_the_short_fixture_at_least_half_a_second_earlier_under_dynamic_than_static():
     """The known short 'page down' fixture
     (gate_g5.wav, ~0.8 s of speech) under dynamic (short 0.5 / long 1.5 /
     after 2.0) pops DURING feed ~short after end-of-speech — at least 0.5 s
     earlier than the static 1.5 s window, same audio span."""
     if not real_stack():
-        return
+        pytest.skip("real-sherpa checks need sherpa_onnx + the silero model")
     body = wav_body(Path(__file__).resolve().parents[1]
                     / "tests/audio/pagedown/gate_g5.wav")
     stream = bytes(int(1.0 * SR) * 2) + body + bytes(int(2.5 * SR) * 2)
@@ -588,19 +528,14 @@ def test_real_sherpa_emits_the_short_fixture_at_least_half_a_second_earlier_unde
                                     end_silence_long_s=1.5, long_after_s=2.0),
                            stream)
     static_pops = _real_feed(StreamVad(1.5), stream)
-    check("real short fixture: both modes pop exactly one live segment",
-          len(dyn_pops) == 1 and len(static_pops) == 1)
+    assert (len(dyn_pops) == 1 and len(static_pops) == 1), ("real short fixture: both modes pop exactly one live segment")
     if len(dyn_pops) != 1 or len(static_pops) != 1:
         return
     d_clock, (d_s, d_e) = dyn_pops[0]
     s_clock, (s_s, s_e) = static_pops[0]
-    check("real short fixture: dynamic emits ~short after end (0.4..1.1 s)",
-          int(0.4 * SR) <= d_clock - d_e <= int(1.1 * SR))
-    check("real short fixture: dynamic at least 0.5 s ahead of static",
-          s_clock - d_clock >= int(0.5 * SR))
-    check("real short fixture: emitted span matches static within 40 ms",
-          abs(d_s - s_s) <= int(0.04 * SR) and abs(d_e - s_e) <= int(0.04 * SR))
-
+    assert (int(0.4 * SR) <= d_clock - d_e <= int(1.1 * SR)), ("real short fixture: dynamic emits ~short after end (0.4..1.1 s)")
+    assert (s_clock - d_clock >= int(0.5 * SR)), ("real short fixture: dynamic at least 0.5 s ahead of static")
+    assert (abs(d_s - s_s) <= int(0.04 * SR) and abs(d_e - s_e) <= int(0.04 * SR)), ("real short fixture: emitted span matches static within 40 ms")
 
 def test_real_sherpa_keeps_an_utterance_continued_after_a_short_breath_as_one_merged_emission():
     """A ~5 s dictation utterance continued by a short phrase after a ~1 s
@@ -609,7 +544,7 @@ def test_real_sherpa_keeps_an_utterance_continued_after_a_short_breath_as_one_me
     the long window — proven by is_speech_detected deferring the deadline),
     emitted ~long after the LAST end, audio a single continuous slice."""
     if not real_stack():
-        return
+        pytest.skip("real-sherpa checks need sherpa_onnx + the silero model")
     root = Path(__file__).resolve().parents[1] / "tests/audio/pagedown"
     u1, g5 = wav_body(root / "guard_u01.wav"), wav_body(root / "gate_g5.wav")
     gap = bytes(int(1.0 * SR) * 2)
@@ -624,27 +559,23 @@ def test_real_sherpa_keeps_an_utterance_continued_after_a_short_breath_as_one_me
         if segs:
             fired.append((sv._session_sample_position(), segs))
             segs_bounds += list(sv.bounds_out)
-    check("real merge: one live emission for the whole chain", len(fired) == 1)
+    assert (len(fired) == 1), ("real merge: one live emission for the whole chain")
     if len(fired) != 1:
         sv.close()
         return
     clock, segs = fired[0]
     b = segs_bounds[0]
-    check("real merge: bounds span first onset .. last true end",
-          len(segs_bounds) == 1
+    assert (len(segs_bounds) == 1
           and abs(b.raw_start - 1.12 * SR) < int(0.35 * SR)
-          and abs(b.raw_end - (len(u1) // 2 + SR + 1.07 * SR)) < int(0.35 * SR))
-    check("real merge: emitted ~long+lag after the last end (1.2..2.4 s)",
-          int(1.2 * SR) <= clock - b.raw_end <= int(2.4 * SR))
+          and abs(b.raw_end - (len(u1) // 2 + SR + 1.07 * SR)) < int(0.35 * SR)), ("real merge: bounds span first onset .. last true end")
+    assert (int(1.2 * SR) <= clock - b.raw_end <= int(2.4 * SR)), ("real merge: emitted ~long+lag after the last end (1.2..2.4 s)")
     lo, hi = b.lo, b.hi
     # head = raw_start - lo: PAD_S with preroll_s=0, the full preroll
     # back-fill when on. The slice must stay ONE continuous raw span
     # across the breath however far the head reaches.
-    check("real merge: audio is the continuous raw slice across the breath",
-          len(segs) == 1 and segs[0] == decode_pcm_int16_to_float(stream[2 * lo:2 * hi])
-          and hi - lo == (b.raw_end - b.raw_start) + PAD + (b.raw_start - lo))
+    assert (len(segs) == 1 and segs[0] == decode_pcm_int16_to_float(stream[2 * lo:2 * hi])
+          and hi - lo == (b.raw_end - b.raw_start) + PAD + (b.raw_start - lo)), ("real merge: audio is the continuous raw slice across the breath")
     sv.close()
-
 
 def test_dynamic_and_static_emit_identical_chunks_on_identical_audio_and_only_the_moment_moves():
     """Chunk equivalence: on identical fixture audio the static window
@@ -654,7 +585,7 @@ def test_dynamic_and_static_emit_identical_chunks_on_identical_audio_and_only_th
     tests/audio/pagedown utterance, the two corpus wavs test_live.py
     replays (each alone, and the u01+2.0 s gap+u02 chain)."""
     if not real_stack():
-        return
+        pytest.skip("real-sherpa checks need sherpa_onnx + the silero model")
     root = Path(__file__).resolve().parents[1]
     streams: list[tuple[str, bytes]] = []
     fix = root / "tests/audio/pagedown"
@@ -676,8 +607,8 @@ def test_dynamic_and_static_emit_identical_chunks_on_identical_audio_and_only_th
         ok = (len(stat) == len(dyna)
               and all(abs(a[1][0] - b[1][0]) <= tol and abs(a[1][1] - b[1][1]) <= tol
                       for a, b in zip(stat, dyna)))
-        check(f"chunk-equivalence static(1.5) vs dynamic(0.5/1.5/2.0): {name} "
-              f"({len(stat)} vs {len(dyna)} chunks, tol {tol} samples)", ok)
+        assert (ok), (f"chunk-equivalence static(1.5) vs dynamic(0.5/1.5/2.0): {name} "
+              f"({len(stat)} vs {len(dyna)} chunks, tol {tol} samples)")
     # the earlier emit moment is the whole point: at least one short-chunk
     # stream must show the dynamic clock strictly ahead of the static one
     stream = bytes(int(1.0 * SR) * 2) + wav_body(fix / "gate_g5.wav") \
@@ -686,36 +617,4 @@ def test_dynamic_and_static_emit_identical_chunks_on_identical_audio_and_only_th
     dyna = _real_feed(StreamVad(1.5, dynamic_end_silence=True,
                                 end_silence_short_s=0.5,
                                 end_silence_long_s=1.5, long_after_s=2.0), stream)
-    check("chunk-equivalence: emit moment differs — dynamic fires earlier",
-          len(stat) == len(dyna) == 1 and stat[0][0] > dyna[0][0])
-
-
-if __name__ == "__main__":
-    for test in (test_speech_shorter_than_the_long_floor_emits_at_the_short_end_silence_delay,
-                 test_long_speech_is_held_without_emission_and_emits_at_the_long_end_silence_delay,
-                 test_a_continuation_inside_the_merge_window_merges_into_one_continuous_slice_and_rearms_the_deadline,
-                 test_the_merge_deadline_waits_for_an_in_progress_utterance_inside_the_merge_window,
-                 test_speech_outside_the_merge_window_does_not_delay_the_pending_emission,
-                 test_a_pop_that_cannot_merge_emits_the_held_segment_first_in_the_same_feed,
-                 test_a_merged_span_reaching_the_max_duration_flushes_before_the_re_armed_deadline,
-                 test_release_flushes_the_held_segment_merged_with_the_tail_as_one_emission,
-                 test_closing_the_session_drops_the_pending_hold_and_the_raw_state,
-                 test_reset_clears_the_hold_the_sample_clock_the_queue_and_the_detector_state,
-                 test_with_dynamic_off_every_pop_emits_on_arrival_and_the_hold_machine_never_engages,
-                 test_ptt_dynamic_config_ships_the_documented_defaults_for_an_empty_ptt_table,
-                 test_ptt_dynamic_config_passes_a_fully_specified_ptt_table_through_unchanged,
-                 test_ptt_dynamic_config_clamps_every_out_of_range_value_into_its_documented_bounds,
-                 test_ptt_dynamic_config_raises_naming_the_key_of_a_value_that_is_not_a_number,
-                 test_ptt_dynamic_config_raises_when_short_end_silence_is_not_below_long_end_silence,
-                 test_daemon_startup_refuses_a_ptt_table_whose_short_end_silence_is_not_below_the_long,
-                 test_real_sherpa_reports_the_true_end_of_speech_stable_across_end_silence_settings,
-                 test_real_sherpa_emits_the_short_fixture_at_least_half_a_second_earlier_under_dynamic_than_static,
-                 test_real_sherpa_keeps_an_utterance_continued_after_a_short_breath_as_one_merged_emission,
-                 test_dynamic_and_static_emit_identical_chunks_on_identical_audio_and_only_the_moment_moves):
-        print(f"--- {test.__name__}")
-        test()
-
-    print()
-    summary()
-
-
+    assert (len(stat) == len(dyna) == 1 and stat[0][0] > dyna[0][0]), ("chunk-equivalence: emit moment differs — dynamic fires earlier")

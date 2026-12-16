@@ -14,6 +14,8 @@ import types
 import wave
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import numpy as np
@@ -22,8 +24,6 @@ from voicectl.ptt import (DEFAULT_MIN_SPEECH_DURATION, DEFAULT_PREROLL_S,
                           ptt_min_speech_duration, ptt_preroll_s)
 from voicectl.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, resolve_offload
 from voicectl.vad import PAD_S, SegmentBounds, StreamVad
-
-from _support import check, summary  # noqa: E402
 
 
 SR = SAMPLE_RATE
@@ -37,7 +37,6 @@ THRESHOLD = 0.3
 FLOOR = 0.10
 PREROLL_S = 1.0
 PREROLL_N = int(PREROLL_S * SR)
-
 
 class ScriptDetector:
     """Deterministic stand-in for sherpa's detector — the front/empty/pop/
@@ -93,7 +92,6 @@ class ScriptDetector:
     def pop(self) -> None:
         self.queue.pop(0)
 
-
 def script_vad(preroll_s: float, dynamic: bool = False,
                cap: float = 15.0) -> tuple[StreamVad, ScriptDetector]:
     """StreamVad WITHOUT sherpa (the object.__new__ pattern of
@@ -119,7 +117,6 @@ def script_vad(preroll_s: float, dynamic: bool = False,
     sv._pending = None
     return sv, det
 
-
 def feed_frames(sv: StreamVad, stream: bytes) -> list[tuple[int, SegmentBounds, list[float]]]:
     """Feed stream as 160 ms frames; return [(clock, bounds, AUDIO)] for
     every emitted segment — AUDIO is what feed() actually returned, never
@@ -130,7 +127,6 @@ def feed_frames(sv: StreamVad, stream: bytes) -> list[tuple[int, SegmentBounds, 
         for audio, b in zip(segs, sv.bounds_out):
             out.append((sv._session_sample_position(), b, audio))
     return out
-
 
 def real_stack() -> bool:
     """True when the real-sherpa checks can run; a loud SKIP (and False)
@@ -147,14 +143,12 @@ def real_stack() -> bool:
         return False
     return True
 
-
 def pattern_stream(n_samples: int) -> bytes:
     """Deterministic byte-distinguishable s16le filler of n_samples (no
     two 4-byte windows alike), so emitted bytes compared against
     stream[lo:hi] slices prove real positions."""
     return bytes((i * 37) % 256 if i % 2 else (i * 7) % 253
                  for i in range(2 * n_samples))
-
 
 # ------------------------------------------------ scripted ring sections
 
@@ -167,45 +161,36 @@ def test_the_first_segment_slice_starts_preroll_audio_before_the_detected_onset(
     det.plan(onset, dur, int(5.4 * SR))       # pops ~0.5 s after speech end
     stream = pattern_stream(int(6.0 * SR))
     fired = feed_frames(sv, stream)
-    check("preroll on: exactly one segment", len(fired) == 1)
+    assert (len(fired) == 1), ("preroll on: exactly one segment")
     if fired:
         clock, b, audio = fired[0]
         lo_exp = onset - PREROLL_N
         hi_exp = onset + dur + PAD
-        check("preroll on: slice starts at onset - preroll_s",
-              b.lo == lo_exp and b.hi == hi_exp)
-        check("preroll on: >= preroll_s before the detected onset",
-              b.raw_start - b.lo >= PREROLL_N)
-        check("preroll on: audio bytes == stream[lo:hi]",
-              audio == decode_pcm_int16_to_float(stream[2 * lo_exp:2 * hi_exp]))
-        check("preroll on: bounds carry preroll_applied beyond the PAD head",
-              b.preroll_applied == PREROLL_N - PAD)
-
+        assert (b.lo == lo_exp and b.hi == hi_exp), ("preroll on: slice starts at onset - preroll_s")
+        assert (b.raw_start - b.lo >= PREROLL_N), ("preroll on: >= preroll_s before the detected onset")
+        assert (audio == decode_pcm_int16_to_float(stream[2 * lo_exp:2 * hi_exp])), ("preroll on: audio bytes == stream[lo:hi]")
+        assert (b.preroll_applied == PREROLL_N - PAD), ("preroll on: bounds carry preroll_applied beyond the PAD head")
 
 def test_the_preroll_ring_holds_exactly_the_configured_window_and_tracks_the_fed_clock_as_it_wraps():
     """The ring holds exactly ceil((preroll_s + PAD_S)) s of the fed
     stream and its absolute start tracks the fed clock (wrap), bounded
     whatever the session length; reset()/close() clear it."""
     sv, det = script_vad(0.5)
-    check("ring capacity == ceil((preroll_s + PAD_S) s) bytes",
-          sv._ring_cap == 2 * 10400)
+    assert (sv._ring_cap == 2 * 10400), ("ring capacity == ceil((preroll_s + PAD_S) s) bytes")
     fed = 0
     for k in range(30):                        # 4.8 s of frames
         sv.feed(bytes([k % 256]) * 2 * FRAME)
         fed += FRAME
-    check("ring capped after 4.8 s of feeding", len(sv._ring) == sv._ring_cap)
-    check("ring start == fed clock - ring length",
-          sv._ring_start == sv._fed - sv._ring_cap // 2 and sv._fed == fed)
-    check("ring holds the NEWEST fed bytes",
-          bytes(sv._ring[-2 * FRAME:]) == bytes([29]) * 2 * FRAME)
+    assert (len(sv._ring) == sv._ring_cap), ("ring capped after 4.8 s of feeding")
+    assert (sv._ring_start == sv._fed - sv._ring_cap // 2 and sv._fed == fed), ("ring start == fed clock - ring length")
+    assert (bytes(sv._ring[-2 * FRAME:]) == bytes([29]) * 2 * FRAME), ("ring holds the NEWEST fed bytes")
     sv.reset()
-    check("reset() clears the ring", not sv._ring and sv._ring_start == 0
-          and sv._fed == 0)
+    assert (not sv._ring and sv._ring_start == 0
+          and sv._fed == 0), ("reset() clears the ring")
     sv.feed(bytes(2 * FRAME))
     sv.close()
-    check("close() clears the ring", not sv._ring and sv._ring_start == 0
-          and sv._fed == 0)
-
+    assert (not sv._ring and sv._ring_start == 0
+          and sv._fed == 0), ("close() clears the ring")
 
 def test_the_ring_never_re_serves_audio_the_engine_already_received_when_a_second_onset_arrives_within_the_preroll():
     """Two onsets 0.6 s apart, preroll 1.0 s: the second slice must start
@@ -219,18 +204,13 @@ def test_the_ring_never_re_serves_audio_the_engine_already_received_when_a_secon
     det.plan(s2, d2, int(4.2 * SR))
     stream = pattern_stream(int(4.6 * SR))
     fired = feed_frames(sv, stream)
-    check("dup guard: two segments emitted", len(fired) == 2)
+    assert (len(fired) == 2), ("dup guard: two segments emitted")
     if len(fired) == 2:
         (_, b1, _), (_, b2, a2) = fired
-        check("dup guard: first slice uses the full preroll",
-              b1.lo == s1 - PREROLL_N)
-        check("dup guard: second slice starts at the first hi, not earlier",
-              b2.lo == b1.hi and b2.lo > s2 - PREROLL_N)
-        check("dup guard: second audio == stream[hi1:hi2]",
-              a2 == decode_pcm_int16_to_float(stream[2 * b1.hi:2 * b2.hi]))
-        check("dup guard: only a guard-clamped slice reports applied 0",
-              b1.preroll_applied == PREROLL_N - PAD and b2.preroll_applied == 0)
-
+        assert (b1.lo == s1 - PREROLL_N), ("dup guard: first slice uses the full preroll")
+        assert (b2.lo == b1.hi and b2.lo > s2 - PREROLL_N), ("dup guard: second slice starts at the first hi, not earlier")
+        assert (a2 == decode_pcm_int16_to_float(stream[2 * b1.hi:2 * b2.hi])), ("dup guard: second audio == stream[hi1:hi2]")
+        assert (b1.preroll_applied == PREROLL_N - PAD and b2.preroll_applied == 0), ("dup guard: only a guard-clamped slice reports applied 0")
 
 def test_preroll_s_zero_emits_slices_byte_identical_to_plain_padding_slicing_and_never_builds_the_ring():
     """preroll_s = 0.0: emitted bytes and bounds match plain PAD_S
@@ -257,27 +237,23 @@ def test_preroll_s_zero_emits_slices_byte_identical_to_plain_padding_slicing_and
         hi = min(total, re + PAD)
         legacy.append((lo, hi))
         prev_hi = hi
-    check("off: no ring exists", sv_off._ring_cap == 0 and not sv_off._ring
-          and sv_off._fed == 0)
-    check("off: bounds == the recomputed PAD_S slicing",
-          [(b.lo, b.hi, b.raw_start, b.raw_end, b.preroll_applied)
+    assert (sv_off._ring_cap == 0 and not sv_off._ring
+          and sv_off._fed == 0), ("off: no ring exists")
+    assert ([(b.lo, b.hi, b.raw_start, b.raw_end, b.preroll_applied)
            for _, b, _ in fired_off]
           == [(lo, hi, rs, re, 0) for (lo, hi), (rs, re)
-              in zip(legacy, ((s1, s1 + d1), (s2, s2 + d2)))])
-    check("off: bytes == stream[lo:hi] recomputed with PAD_S math",
-          all(a == decode_pcm_int16_to_float(stream[2 * lo:2 * hi])
-              for (_, b, a), (lo, hi) in zip(fired_off, legacy)))
-    check("off vs on: only the slice START moves (hi/raw identical), and "
-          "preroll never starts later (segment 2 clamps to the dup guard "
-          "on both)",
-          len(fired_off) == len(fired_on)
+              in zip(legacy, ((s1, s1 + d1), (s2, s2 + d2)))]), ("off: bounds == the recomputed PAD_S slicing")
+    assert (all(a == decode_pcm_int16_to_float(stream[2 * lo:2 * hi])
+              for (_, b, a), (lo, hi) in zip(fired_off, legacy))), ("off: bytes == stream[lo:hi] recomputed with PAD_S math")
+    assert (len(fired_off) == len(fired_on)
           and [(b.hi, b.raw_start, b.raw_end) for _, b, _ in fired_off]
           == [(b.hi, b.raw_start, b.raw_end) for _, b, _ in fired_on]
           and all(b_on.lo <= b_off.lo for (_, b_off, _), (_, b_on, _)
                   in zip(fired_off, fired_on))
           and fired_on[0][1].lo < fired_off[0][1].lo
-          and fired_on[1][1].lo == fired_off[1][1].lo)
-
+          and fired_on[1][1].lo == fired_off[1][1].lo), ("off vs on: only the slice START moves (hi/raw identical), and "
+          "preroll never starts later (segment 2 clamps to the dup guard "
+          "on both)")
 
 def test_a_held_dynamic_segment_merged_with_its_continuation_emits_one_slice_starting_with_preroll_before_the_merged_onset():
     """Dynamic mode coexists with the ring: a held candidate plus a merged
@@ -291,26 +267,21 @@ def test_a_held_dynamic_segment_merged_with_its_continuation_emits_one_slice_sta
     det.plan(s2, d2, int(7.4 * SR))
     stream = pattern_stream(int(9.2 * SR))
     fired = feed_frames(sv, stream)
-    check("dynamic: hold+merge emits exactly one segment", len(fired) == 1)
-    check("dynamic: no hold left pending after emission", sv._pending is None)
+    assert (len(fired) == 1), ("dynamic: hold+merge emits exactly one segment")
+    assert (sv._pending is None), ("dynamic: no hold left pending after emission")
     if len(fired) == 1:
         clock, b, a = fired[0]
         hi_exp = s2 + d2 + PAD
-        check("dynamic: merged slice starts preroll before the merged onset",
-              b.lo == s1 - PREROLL_N and b.raw_start == s1
-              and b.raw_end == s2 + d2)
-        check("dynamic: merged audio == stream[lo:hi] (continuous span)",
-              b.hi == hi_exp and a == decode_pcm_int16_to_float(stream[2 * b.lo:2 * b.hi]))
-        check("dynamic: merged bounds carry preroll_applied",
-              b.preroll_applied == PREROLL_N - PAD)
-
+        assert (b.lo == s1 - PREROLL_N and b.raw_start == s1
+              and b.raw_end == s2 + d2), ("dynamic: merged slice starts preroll before the merged onset")
+        assert (b.hi == hi_exp and a == decode_pcm_int16_to_float(stream[2 * b.lo:2 * b.hi])), ("dynamic: merged audio == stream[lo:hi] (continuous span)")
+        assert (b.preroll_applied == PREROLL_N - PAD), ("dynamic: merged bounds carry preroll_applied")
 
 def test_ptt_preroll_and_min_speech_readers_ship_defaults_and_clamp_values_into_their_ranges():
     """ptt_preroll_s / ptt_min_speech_duration: documented defaults,
     clamps, type raises (bools rejected) — the [ptt].end_silence_s
     validation style."""
-    check("defaults shipped: preroll 1.0, floor 0.10",
-          DEFAULT_MIN_SPEECH_DURATION == 0.10 and DEFAULT_PREROLL_S == 1.0)
+    assert (DEFAULT_MIN_SPEECH_DURATION == 0.10 and DEFAULT_PREROLL_S == 1.0), ("defaults shipped: preroll 1.0, floor 0.10")
     with tempfile.TemporaryDirectory() as d:
         def cfg(body: str) -> Path:
             p = Path(d) / f"p{abs(hash(body))}.toml"
@@ -321,16 +292,12 @@ def test_ptt_preroll_and_min_speech_readers_ship_defaults_and_clamp_values_into_
         ok = cfg('[ptt]\npreroll_s = 0.7\nmin_speech_duration = 0.2\n')
         bad = cfg('[ptt]\npreroll_s = "1"\n')
         badm = cfg('[ptt]\nmin_speech_duration = true\n')
-        check("preroll clamped into (0.5, 2.0)",
-              ptt_preroll_s(lo) == 0.5 and ptt_preroll_s(hi) == 2.0)
-        check("floor clamped into (0.05, 0.5)",
-              ptt_min_speech_duration(lo) == 0.05
-              and ptt_min_speech_duration(hi) == 0.5)
-        check("in-range values pass through",
-              ptt_preroll_s(ok) == 0.7 and ptt_min_speech_duration(ok) == 0.2)
-        check("unset keys give the defaults",
-              ptt_preroll_s(cfg("[ptt]\n")) == 1.0
-              and ptt_min_speech_duration(cfg("[ptt]\n")) == 0.10)
+        assert (ptt_preroll_s(lo) == 0.5 and ptt_preroll_s(hi) == 2.0), ("preroll clamped into (0.5, 2.0)")
+        assert (ptt_min_speech_duration(lo) == 0.05
+              and ptt_min_speech_duration(hi) == 0.5), ("floor clamped into (0.05, 0.5)")
+        assert (ptt_preroll_s(ok) == 0.7 and ptt_min_speech_duration(ok) == 0.2), ("in-range values pass through")
+        assert (ptt_preroll_s(cfg("[ptt]\n")) == 1.0
+              and ptt_min_speech_duration(cfg("[ptt]\n")) == 0.10), ("unset keys give the defaults")
         for what, fn, path in (("preroll_s", ptt_preroll_s, bad),
                                ("min_speech_duration",
                                 ptt_min_speech_duration, badm)):
@@ -339,8 +306,7 @@ def test_ptt_preroll_and_min_speech_readers_ship_defaults_and_clamp_values_into_
                 raised = False
             except ValueError as e:
                 raised = what in str(e)
-            check(f"non-numeric [ptt].{what} raises naming the key", raised)
-
+            assert (raised), (f"non-numeric [ptt].{what} raises naming the key")
 
 # ---------------------------------------------------- real-sherpa sections
 
@@ -350,7 +316,6 @@ def _rms_env(x: np.ndarray, win: int = 160) -> np.ndarray:
     c = np.concatenate(([0.0], np.cumsum(p2)))
     e = (c[win:] - c[:-win]) / win
     return np.sqrt(np.concatenate((e[:1], e, e[-1:])))[:len(x)]
-
 
 def _trim_bare_word(s16: bytes) -> tuple[bytes, int] | None:
     """Derive a bare word in-memory with a local RMS-valley trim (the
@@ -420,7 +385,6 @@ def _trim_bare_word(s16: bytes) -> tuple[bytes, int] | None:
         return None
     return stream, pre + int(w_above[0]) * 160
 
-
 def test_real_bare_words_from_the_pagedown_fixtures_open_segments_at_the_shipped_floor_with_full_preroll_front():
     """The owner complaint, end to end: bare words derived in-memory from
     the quiet pagedown fixtures must each produce a segment at the
@@ -429,6 +393,8 @@ def test_real_bare_words_from_the_pagedown_fixtures_open_segments_at_the_shipped
     preroll in front (transcribable front). Expected passes follow the
     bench's split table, not a wish: gate files whose word gap the noise
     gate destroyed skip with the bench citation."""
+    if not real_stack():
+        pytest.skip("real-sherpa checks need sherpa_onnx + the silero model")
     sv = StreamVad(1.5, threshold=THRESHOLD, min_speech_duration=FLOOR,
                    preroll_s=PREROLL_S)
     wavs = sorted(FIXDIR.glob("gate_*.wav")) + sorted(FIXDIR.glob("guard_u*.wav"))
@@ -450,7 +416,7 @@ def test_real_bare_words_from_the_pagedown_fixtures_open_segments_at_the_shipped
         trimmed = _trim_bare_word(body)
         if trimmed is None:
             if w.name in must:
-                check(f"{w.name}: bare word derivable (must)", False)
+                assert (False), (f"{w.name}: bare word derivable (must)")
             else:
                 print(f"SKIP {w.name}: local simplified rule finds no "
                       "word gap (bench skip class; the bench's "
@@ -481,27 +447,10 @@ def test_real_bare_words_from_the_pagedown_fixtures_open_segments_at_the_shipped
             print(f"SKIP {w.name}: split opened nothing — sub-threshold "
                   "energy the gate left behind (bench skip-table class)")
             continue
-        check(f"{w.name}: bare word opened at floor {FLOOR} with preroll front",
-              ok)
+        assert (ok), (f"{w.name}: bare word opened at floor {FLOOR} with preroll front")
         if ok:
             passed.add(w.name)
-    check(f"the {len(must)} must-words (bench-detected at every floor) "
+    assert (must <= passed), (f"the {len(must)} must-words (bench-detected at every floor) "
           f"all opened at floor {FLOOR}; trims derived: {n_trimmed}, "
-          f"opened: {len(passed)}", must <= passed)
+          f"opened: {len(passed)}")
     sv.close()
-
-
-
-
-if __name__ == "__main__":
-    for test in (test_the_first_segment_slice_starts_preroll_audio_before_the_detected_onset,
-                 test_the_preroll_ring_holds_exactly_the_configured_window_and_tracks_the_fed_clock_as_it_wraps,
-                 test_the_ring_never_re_serves_audio_the_engine_already_received_when_a_second_onset_arrives_within_the_preroll,
-                 test_preroll_s_zero_emits_slices_byte_identical_to_plain_padding_slicing_and_never_builds_the_ring,
-                 test_a_held_dynamic_segment_merged_with_its_continuation_emits_one_slice_starting_with_preroll_before_the_merged_onset,
-                 test_ptt_preroll_and_min_speech_readers_ship_defaults_and_clamp_values_into_their_ranges):
-        test()
-    if real_stack():
-        for test in (test_real_bare_words_from_the_pagedown_fixtures_open_segments_at_the_shipped_floor_with_full_preroll_front,):
-            test()
-    summary()
