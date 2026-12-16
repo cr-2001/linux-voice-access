@@ -3,8 +3,8 @@
 Goal: measure, app by app, whether the AT-SPI tree on THIS host is good enough for
 `click <name>` (VS-24) and a numbers overlay (VS-8.2). One host sitting, ~30 min.
 Everything runs with **system python3**, not the voicectl venv. Evidence lands in
-`bench/results/atspi.md` + the JSON artifact; the ruling is a backlog decision.
-`bench/probe_atspi.py` is READ-ONLY except for the explicit `--fire` menu test.
+`tests/bench/results/atspi.md` + the JSON artifact; the ruling is a backlog decision.
+`tests/bench/probe_atspi.py` is READ-ONLY except for the explicit `--fire` menu test.
 
 **Repo location:** this repo is a folder shared between the dev container and the
 host — container `/project/voicectl` **is** host `~/src/voicectl`.
@@ -64,7 +64,7 @@ busctl --user call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress   # forces
 busctl --user get-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled
 busctl --user call org.a11y.atspi.Registry /org/a11y/atspi/registry \
   org.a11y.atspi.Registry GetRegisteredEvents                           # who registered what
-python3 bench/probe_atspi.py --list-apps   # whole bus incl. plasmashell + toolkit versions
+python3 tests/bench/probe_atspi.py --list-apps   # whole bus incl. plasmashell + toolkit versions
 ```
 
 Record all four outputs; confirm Firefox `about:config` →
@@ -80,7 +80,7 @@ as control.
 
 ```bash
 busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true
-python3 bench/probe_atspi.py --json bench/results/atspi-$(date +%F).json | tee bench/results/atspi-$(date +%F).txt
+python3 tests/bench/probe_atspi.py --json tests/bench/results/atspi-$(date +%F).json | tee tests/bench/results/atspi-$(date +%F).txt
 ```
 
 NOTE 2026-11-30: `probe_atspi.py` now writes IsEnabled itself at startup (same busctl call, one
@@ -99,9 +99,9 @@ launch? That decides whether VS-24 works on already-open apps. Sequence
 (start Konsole BEFORE the §2 flip):
 
 ```bash
-python3 bench/probe_atspi.py --app konsole        # (1) pre-flip: expect thin/absent
+python3 tests/bench/probe_atspi.py --app konsole        # (1) pre-flip: expect thin/absent
 # ... §2 flip happens ...
-python3 bench/probe_atspi.py --app konsole        # (2) same window, post-flip: populated?
+python3 tests/bench/probe_atspi.py --app konsole        # (2) same window, post-flip: populated?
 ```
 
 (2) populated → live pickup CONFIRMED (open apps work, no restart).
@@ -124,8 +124,8 @@ Registration needs IsEnabled/env **at launch**, so confirm §3(3)=true, then
 ## §5 — fire test (VS-6 AC#1: doAction without keystrokes)
 
 ```bash
-python3 bench/probe_atspi.py --fire dolphin "Help"     # opens the menu, prints the action
-python3 bench/probe_atspi.py --fire dolphin "Delete"   # must REFUSE with blocklist message
+python3 tests/bench/probe_atspi.py --fire dolphin "Help"     # opens the menu, prints the action
+python3 tests/bench/probe_atspi.py --fire dolphin "Delete"   # must REFUSE with blocklist message
 ```
 
 Dismiss with Escape. Record: the doAction line, the menu opened with zero
@@ -145,7 +145,7 @@ state, every same-named window is walked and a name found in two of them is
 reported as an ambiguity instead of being picked. `--dump-nodes` records
 `"frame": "window title|active,showing,visible"` per element line, so a host
 dump settles per toolkit how much of the preference is real; replay with
-`bench/bench_atspi_resolve.py`.
+`tests/bench/bench_atspi_resolve.py`.
 
 **Dump line schema** (`--dump-nodes`; the daemon's debug captures reuse the
 same line objects — `dump_line` in `src/voicectl/atspi.py`). One JSON object
@@ -187,9 +187,10 @@ classification line per input line into bench/results/.
 
 ```bash
 # dump first (rects need the 2026-11-29 probe), then measure, per app:
-python3 bench/probe_atspi.py --app konsole --dump-nodes /tmp/ov-konsole.jsonl \
-  && python3 bench/measure_offview.py --dump /tmp/ov-konsole.jsonl --app konsole \
-       --out bench/results/offview-konsole.jsonl
+python3 tests/bench/probe_atspi.py --app konsole --dump-nodes /tmp/ov-konsole.jsonl \
+  && python3 tests/bench/atspi_dump.py /tmp/ov-konsole.jsonl
+# measure_offview.py was retired by VS-98; the per-app off-view findings are
+# pinned in tests/bench/results/offview-2026-11-29.md + tests/test_atspi.py.
 # firefox / transmission: same one-liner with the app name swapped.
 ```
 

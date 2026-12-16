@@ -196,7 +196,7 @@ golden and retire the old tags instead of reverting into them.
 ## Debug and evidence from inside the guest
 
 - Desktop state: `wmctrl -lp`, `kdotool getactivewindow`, clipboard reads.
-- A11y: `bench/probe_atspi.py --dump-nodes` (scp'd in) answers bus-membership and
+- A11y: `tests/bench/probe_atspi.py --dump-nodes` (scp'd in) answers bus-membership and
   tree questions; VS-49's `bus_apps` trace lands in the debug capture.
 - **The idle screensaver falsifies AT-SPI on kwin_wayland** (live 2026-11-30,
   cost several a7 runs): the locked/blanked session occludes every surface, Gecko

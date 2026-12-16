@@ -12,7 +12,7 @@ WHAT IT DOES: enables the accessibility gate (voicectl's own
 matches --app, and prints one JSONL row per node whose effective name matches
 --name (normalized with voicectl.grammar.normalize, i.e. EXACTLY the space the
 daemon's resolver compares in — pass --contains for a substring match). Each
-row carries the node in bench/probe_atspi.py's dump schema plus what the Text
+row carries the node in tests/bench/probe_atspi.py's dump schema plus what the Text
 interface answered:
 
     {"app": "firefox", "frame": "E2E Article Alpha", "name": "Notes field",

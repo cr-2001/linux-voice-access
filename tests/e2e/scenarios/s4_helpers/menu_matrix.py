@@ -2,12 +2,12 @@
 """menu_matrix.py — IN-GUEST GTK3 menu-bar Action probe
 
 Run with SYSTEM python3 inside the guest (what owns pyatspi), same rule as
-bench/probe_atspi.py's header; the a5 scenario invokes it as
+tests/bench/probe_atspi.py's header; the a5 scenario invokes it as
 
     python3 ~/voicectl/tests/e2e/scenarios/s4_helpers/menu_matrix.py \
         --app '(?i)transmission' --out /tmp/e2e-a5-transmission.jsonl
 
-Backends are the already-proven ones: bench/probe_atspi.py's make_backend
+Backends are the already-proven ones: tests/bench/probe_atspi.py's make_backend
 (pyatspi preferred, gi Atspi fallback), reached through the synced repo
 layout — no duplicated accessibility glue in this file.
 

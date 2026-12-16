@@ -208,16 +208,16 @@ def mpris_status(g) -> str:
 # -- a11y / screenshots ---------------------------------------------------------
 
 def atspi_dump(g, remote_path: str, local_path: Path | None = None) -> str:
-    """Run bench/probe_atspi.py --dump-nodes <remote_path> in the guest and
+    """Run tests/bench/probe_atspi.py --dump-nodes <remote_path> in the guest and
     return the JSONL text ({app,frame,name,role,actions,states,path} lines).
     Runs with SYSTEM python3, NOT the venv: pyatspi is a system-python
     package (probe_atspi.py header). The bench file is scp'd in first so
     the guest copy always matches the host one. With local_path the JSONL
     is also written there (run_scenario pulls node dumps into the artifact
     dir)."""
-    g.put(REPO / "bench" / "probe_atspi.py", "~/voicectl/bench/")
+    g.put(REPO / "tests" / "bench" / "probe_atspi.py", "~/voicectl/tests/bench/")
     out = g.sh_try(
-        f"{g.env_pre} cd ~/voicectl && python3 bench/probe_atspi.py "
+        f"{g.env_pre} cd ~/voicectl && python3 tests/bench/probe_atspi.py "
         f"--dump-nodes {shlex.quote(remote_path)}", timeout=180)
     if out.startswith("ERR"):
         raise ProbeError(f"atspi_dump failed: {out[:300]}")

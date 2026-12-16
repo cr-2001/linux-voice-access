@@ -18,7 +18,7 @@ and with that window focused the utterance `click close window` routes the
 shipped atspi verb row; the lane resolves the name to Konsole's own
 `Close Window` menu item, the blocklist claims it (tier ARM, label `Close`),
 and only the confirmation fires THAT element. The element names were
-measured on both guests with `bench/probe_atspi.py
+measured on both guests with `tests/bench/probe_atspi.py
 --dump-nodes` before pinning them here (CLOSE_NAME/CLOSE_ROLE/CLOSE_WORD).
 ARM LEGS ARE UNREACHABLE SINCE 2026-12-12: konsole 26.04.3's `popup menu`
 containers report [0,0,0,0] extents even while their items are SHOWN on
@@ -132,7 +132,7 @@ OTHER = "hello there"          # any other utterance: cancels, then is routed
 CONFIRM_PHRASE = "confirm close"  # what a transcript makes of the shown
                                   # phrase `confirm Close`
 # The close control, measured on both guests via
-# bench/probe_atspi.py --dump-nodes against a dedicated konsole fixture:
+# tests/bench/probe_atspi.py --dump-nodes against a dedicated konsole fixture:
 # exactly one konsole node named 'Close Window', role menu item, action
 # Press, and the word the blocklist tier-arms on is 'Close' — the text as
 # the element spells it, which is also the label the panel shows.
@@ -439,7 +439,7 @@ def spawn_window(ctx, qbus: str) -> tuple[str, str]:
 def close_control_rows(ctx, local_path: Path) -> list[dict]:
     """The fixture window's OWN close control as the accessibility tree says
     it: the konsole nodes named exactly CLOSE_NAME, from a
-    bench/probe_atspi.py --dump-nodes run whose JSONL lands in the artifact
+    tests/bench/probe_atspi.py --dump-nodes run whose JSONL lands in the artifact
     dir. Raises probes.ProbeError when the dump itself fails."""
     text = ctx.probes.atspi_dump(ctx.g, "/tmp/b15-close-control.jsonl",
                                  local_path)

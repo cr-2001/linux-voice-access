@@ -19,7 +19,7 @@ Why the oracles are honest:
     both stacks) AND `ps -p <pid>` of the fixture's own `konsole --nofork`
     process — gone means both say gone (b16's rule);
   * TAB presence: the AT-SPI page-tab rows of the fixture's window, read with
-    bench/probe_atspi.py --app konsole (system python3 + pyatspi — the same
+    tests/bench/probe_atspi.py --app konsole (system python3 + pyatspi — the same
     contract as probes.atspi_dump; the tree is session-bus D-Bus, so the
     oracle is identical on both stacks). Measured 2026-12-11 on both guests:
     konsole's tab list carries two EXTRA constant `page tab` rows named
@@ -141,7 +141,7 @@ def tab_rows(ctx) -> list[tuple[str, str]]:
     package — same contract as probes.atspi_dump, which also ENABLES the
     a11y bus at startup); --app konsole keeps the walk to the fixture."""
     out = ctx.g.sh_try(f"{ctx.g.env_pre} cd ~/voicectl && python3 "
-                       f"bench/probe_atspi.py --dump-nodes {ORACLE_DUMP} "
+                       f"tests/bench/probe_atspi.py --dump-nodes {ORACLE_DUMP} "
                        "--app konsole", timeout=240)
     if out.startswith("ERR"):
         raise kit.KitError(f"tab oracle dump failed: {out[:200]}")
@@ -509,7 +509,7 @@ def run(ctx) -> int:
          f"{present(pid)} tabs={tab_count(ctx)}", fired_ok
          and bool(fixture_windows(ctx)) and proc_alive(ctx, pid))
 
-    notes.append(f"tab oracle: AT-SPI page-tab rows via bench/probe_atspi.py "
+    notes.append(f"tab oracle: AT-SPI page-tab rows via tests/bench/probe_atspi.py "
                  f"--app konsole; konsole 26 carries constant extra rows "
                  f"'Command'/'Warnings' (measured both stacks 2026-12-11: "
                  f"1 tab -> 3 rows, 2 tabs -> 4) — only VS321TAB<n>-titled "

@@ -109,17 +109,17 @@ def frame_rows(header: dict) -> list[dict]:
 def firefox_dump(g, remote_path: str, local_path: Path,
                  app_re: str = "firefox", cap: int = 20000,
                  budget: float = 90.0) -> list[dict]:
-    """bench/probe_atspi.py --dump-nodes in the guest (system python3 —
+    """tests/bench/probe_atspi.py --dump-nodes in the guest (system python3 —
     pyatspi lives there, same rule as lib/probes.py's atspi_dump), with
     --app/--cap/--budget set so a 4-tab Firefox tree is dumped WHOLE:
     counting per-tab link rows is only sound when nothing truncated.
     Runs the bench probe exactly as probes.atspi_dump does, plus the three
     knobs; returns the parsed rows and writes them (JSONL text as-is) to
     local_path. Raises RuntimeError naming the failing step."""
-    g.put(REPO / "bench" / "probe_atspi.py", "~/voicectl/bench/")
+    g.put(REPO / "tests" / "bench" / "probe_atspi.py", "~/voicectl/tests/bench/")
     remote = shlex.quote(remote_path)
     out = g.sh_try(f"{g.env_pre} cd ~/voicectl && python3 "
-                   f"bench/probe_atspi.py --dump-nodes {remote} "
+                   f"tests/bench/probe_atspi.py --dump-nodes {remote} "
                    f"--app {shlex.quote(app_re)} --cap {int(cap)} "
                    f"--budget {float(budget)}",
                    timeout=int(budget) + 120)

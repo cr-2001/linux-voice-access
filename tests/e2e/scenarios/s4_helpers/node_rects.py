@@ -5,7 +5,7 @@ The numbers-overlay work (//) positions tags on element
 rects, so a testbed must be able to assert those rects WITHOUT pixels:
 this helper walks one app's AT-SPI tree and writes one JSONL row per
 frame/dialog/interactive node with its absolute on-screen rectangle —
-the same Component-extents access bench/probe_atspi.py's rect_ok uses,
+the same Component-extents access tests/bench/probe_atspi.py's rect_ok uses,
 emitted instead of bool'd.
 
 Read-only walk: no actions, no state writes. Rows are keyed by a

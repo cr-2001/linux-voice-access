@@ -35,12 +35,12 @@ What this proves, in order:
   C. Scroll makes it clickable: ONE injected `end` (the map's End chord,
      grammar/commands.toml — deliver action=keys target=End),
      the scroll settling gated by repeated node dumps (the deep link's
-     rect stops lifting; bench/probe_atspi.py persists per-node rects),
+     rect stops lifting; tests/bench/probe_atspi.py persists per-node rects),
      then the SAME click phrase must read verdict FIRED and window 1's id
      must carry the article2 page title (probes.windows).
   D. The corpus: before/after node dumps of BOTH windows land in the
      artifact dir for offline replay:
-        .venv/bin/python bench/bench_atspi_resolve.py <artifact>/dump-corpus-after.jsonl
+        .venv/bin/python tests/bench/bench_atspi_resolve.py <artifact>/dump-corpus-after.jsonl
 
 Exit 0 = held AND holds: unique name, hunt engaged, no
 truncation, below-the-fold click refused (NONE + loud error + cull
@@ -510,7 +510,7 @@ def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
             "host_file": str(art / "dump-corpus-after.jsonl"),
             "guest_file": f"{GUEST_TMP}-corpus-after.jsonl",
             "command": ("~/voicectl/.venv/bin/python "
-                        "bench/bench_atspi_resolve.py "
+                        "tests/bench/bench_atspi_resolve.py "
                         f"{GUEST_TMP}-corpus-after.jsonl"),
             "note": "run inside the venv on a machine with the dump; the "
                     "sidecar lines of inject-3/debug/... replay the tree of "
@@ -537,7 +537,7 @@ def scrolled_into_view(ctx, name: str, frame_title: str, guest_path: str,
     {"settled", "y_before", "y_last", "lift", "polls"}; asserting is the
     caller's job.
 
-    bench/probe_atspi.py --dump-nodes persists a per-node absolute rect
+    tests/bench/probe_atspi.py --dump-nodes persists a per-node absolute rect
     , so the dump IS the scroll probe: a page still animating answers
     with a different rect.y set between consecutive dumps. Hidden tabs of
     the same page can keep stale rects, so the gate tracks the WHOLE sorted

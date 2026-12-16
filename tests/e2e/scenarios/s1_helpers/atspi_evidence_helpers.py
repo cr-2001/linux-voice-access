@@ -20,7 +20,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 #: the destructive-name blocklist of src/voicectl/atspi.py (_DANGEROUS_WORDS,
-# itself ported from bench/probe_atspi.py DANGEROUS). Selection code in the
+# itself ported from tests/bench/probe_atspi.py DANGEROUS). Selection code in the
 # scenarios MUST refuse to phrase a matching element as a click; the block
 # mirrors atspi.py:76-77 word-for-word, so a name this kit lets through is a
 # name the daemon would not refuse (and a REFUSED verdict in the events is

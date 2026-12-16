@@ -3,7 +3,7 @@ lib/probes.py does not expose. Nothing here edits or replaces the frozen
 lib; it is scenario-local glue only.
 
 What lives here and why the lib does not cover it:
-  * run_probe() / list_apps(): run bench/probe_atspi.py in the guest with a
+  * run_probe() / list_apps(): run tests/bench/probe_atspi.py in the guest with a
     CUSTOM --app regex, or take the raw a11y bus inventory (--list-apps,
     the bus_apps-style "'name' children=N" lines the card names).
     probes.atspi_dump hardcodes the default --app regex and only the
@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 
 GUEST_REPO = "/home/tester/voicectl"
-PROBE = "bench/probe_atspi.py"
+PROBE = "tests/bench/probe_atspi.py"
 
 
 # -- artifacts ----------------------------------------------------------------
@@ -134,7 +134,7 @@ def parse_bus_apps(text: str) -> list[dict]:
 
 
 def run_probe(g, args: list[str], timeout: int = 240) -> str:
-    """bench/probe_atspi.py in the guest with custom flags (system python3,
+    """tests/bench/probe_atspi.py in the guest with custom flags (system python3,
     desktop env, like probes.atspi_dump). sh_try semantics: failure comes
     back as an 'ERR ...' string, so a probe that exits nonzero (e.g. "no
     bus apps matched") still yields its stdout for parsing."""

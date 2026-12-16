@@ -6,9 +6,9 @@ RUN IT IN THE VENV (no gi, no bus, no display). The dump comes from the
 host, where the AT-SPI client lives:
 
     # on the host, with the apps open:
-    python3 bench/probe_atspi.py --dump-nodes /tmp/atspi-nodes.jsonl
+    python3 tests/bench/probe_atspi.py --dump-nodes /tmp/atspi-nodes.jsonl
     # copy/see that file in the repo, then here:
-    .venv/bin/python bench/bench_atspi_resolve.py /tmp/atspi-nodes.jsonl
+    .venv/bin/python tests/bench/bench_atspi_resolve.py /tmp/atspi-nodes.jsonl
 
 WHAT IT MEASURES, for each (app, spoken name): how many interactive elements
 the resolver answers, and which one wins. The daemon fires a click only when
@@ -116,7 +116,7 @@ def main() -> int:
                     "dump and report how many spoken names answer exactly "
                     "one element.")
     ap.add_argument("dump", nargs="?",
-                    help="JSONL from bench/probe_atspi.py --dump-nodes")
+                    help="JSONL from tests/bench/probe_atspi.py --dump-nodes")
     ap.add_argument("--out", type=Path,
                     help="result file (default tests/bench/results/"
                          "atspi-resolve-<date>.txt)")
@@ -129,7 +129,7 @@ def main() -> int:
         print("no dump given — VS-24 resolve is measured against a real tree, "
               "never a synthetic one.\n"
               "capture it on the host:\n"
-              "  python3 bench/probe_atspi.py --dump-nodes /tmp/"
+              "  python3 tests/bench/probe_atspi.py --dump-nodes /tmp/"
               "atspi-nodes.jsonl\n"
               "then re-run: bench/bench_atspi_resolve.py /tmp/atspi-nodes.jsonl")
         return 2

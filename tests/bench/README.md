@@ -47,7 +47,9 @@ are listed at the bottom.
 | `measure_denoise.py`, `denoise_page_down.py` | A/B absorbed by run.py + compare.py (decision-30 keeps the stage ON; latency + rescue counts are board columns now) |
 | `bench_number_words.py` | number-word coverage is in the command map + `check_map_vocab.py` |
 | `chunk_equivalence.py` | chunk-shape invariants pinned by `tests/test_rescue.py` frame tests |
-| `probe_atspi.py`, `states_probe.py`, `probe_bus_census.py`, `probe_focus.py`, `probe_menu_focus_walk.py`, `bench_atspi_resolve.py` | findings recorded in `ATSPI-STATES.md`/`ATSPI-PROBE.md` and pinned by `tests/test_atspi.py`; the dump parser lives on as `atspi_dump.py` |
+| `probe_atspi.py` | REVIVED 2026-12-16 at `tests/bench/probe_atspi.py` as the in-guest AT-SPI dumper (VS-109: `tests/e2e` probes/helpers run it; `atspi_dump.py` is only its offline parser) |
+| `states_probe.py`, `probe_bus_census.py`, `probe_focus.py`, `probe_menu_focus_walk.py` | findings recorded in `ATSPI-STATES.md`/`ATSPI-PROBE.md` and pinned by `tests/test_atspi.py` |
+| `bench_atspi_resolve.py` | REVIVED 2026-12-16 at `tests/bench/bench_atspi_resolve.py` (VS-109: a2/a7 artifact replay commands invoke it) |
 | `record_corpus.sh`, `commands.toml`, `glossary.txt`, `long_passage.txt`, `utterances.example.txt`, `models/` | B1 corpus era, superseded by the sheet/sidecar system (`make_scripts.py` + `record.sh`); `models/` held only downloaded denoiser weights |
 | `setup_env.sh`, `fetch_models.sh`, `model_sums.py`, `requirements.txt`, `b0_hostfacts.sh`, `smoke_easyspeak.sh` | moved to `scripts/` (they set up the environment; they measure nothing) |
 | `bench/results/` | already `tests/bench/results/` |

@@ -7,7 +7,7 @@ work tests against BEFORE the overlay exists:
     ids, live on kwin_wayland), rebuilt from a closed desktop;
   * pixel-agnostic position truth: in-guest s4_helpers/node_rects.py
     emits every frame/interactive node's ABSOLUTE AT-SPI rect (the same
-    Component-extents call bench/probe_atspi.py bool-ifies as rect_ok);
+    Component-extents call tests/bench/probe_atspi.py bool-ifies as rect_ok);
   * vision evidence: grim screenshots pulled back (probes.screenshot);
   * the assertion primitive: probes.rect_diff — two row sets keyed by
     (app, name, role, path) + occurrence index, exact / within-tol /

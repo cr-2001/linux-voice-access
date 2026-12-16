@@ -58,7 +58,7 @@ owner; it is NOT this scenario's floor source.)
      test judges clickables only and containers are always descended.
 
 Artifacts: <art>/dump-a7-page.jsonl (the raw rect-carrying node dump of
-the fixture state — replays through bench/bench_atspi_resolve.py), the
+the fixture state — replays through tests/bench/bench_atspi_resolve.py), the
 per-command sidecars + events.jsonl under inject-N/debug/, result.json.
 
 Exit 0 = the cull holds end-to-end (pool size, pool membership, counted
@@ -220,7 +220,7 @@ def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
         "host_file": str(art / "dump-a7-page.jsonl"),
         "guest_file": f"{GUEST_TMP}-page.jsonl",
         "command": ("~/voicectl/.venv/bin/python "
-                    "bench/bench_atspi_resolve.py "
+                    "tests/bench/bench_atspi_resolve.py "
                     f"{GUEST_TMP}-page.jsonl"),
         "note": "the RAW tree (every row, rect included) — the cull gates "
                 "the daemon's pool only, never the probe's dump"}
