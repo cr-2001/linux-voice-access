@@ -218,22 +218,32 @@ def test_reload_routes_ctrl_r_everywhere_except_konsole_and_dolphin_which_get_f5
           bool(s.pastes) and not s.runs)
 
 
-# --- 6. startup contract: tampered map -> rc 2 --------------------------------------
+# --- 6. startup contract: tampered map -> rc 2, absent map -> empty ------
 
-def test_the_daemon_refuses_to_start_when_the_command_map_hash_does_not_match():
+def tampered_map_config_dir() -> Path:
+    """A throwaway config tree whose command map contradicts its own
+    SHA256SUMS entry, with a voicectl.toml pointing at that map."""
     d = Path(tempfile.mkdtemp())
     (d / "commands.toml").write_text('version = 1\n\n[[command]]\nsay = "x"\n'
                                      'action = "keys"\ntarget = "v"\n', encoding="utf-8")
     (d / "SHA256SUMS").write_text("0" * 64 + "  commands.toml\n", encoding="utf-8")
-    cfg = d / "voicectl.toml"
-    cfg.write_text(f'[exec]\ncommand_map = "{d / "commands.toml"}"\n', encoding="utf-8")
+    (d / "voicectl.toml").write_text(
+        f'[exec]\ncommand_map = "{d / "commands.toml"}"\n', encoding="utf-8")
+    return d
+
+
+def test_the_daemon_refuses_to_start_when_the_command_map_hash_does_not_match():
+    d = tampered_map_config_dir()
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
-        rc = daemon.main(["--config", str(cfg)])
+        rc = daemon.main(["--config", str(d / "voicectl.toml")])
     out = err.getvalue()
     check("tampered map refuses to start (rc 2, audit named)",
           rc == 2 and ("re-audit" in out.lower() or "SHA256SUMS" in out))
 
+
+def test_a_command_map_path_that_does_not_exist_loads_as_the_empty_map():
+    d = tampered_map_config_dir()
     bad_cfg = d / "bad.toml"  # command_map pointing nowhere -> empty map, NOT an error
     bad_cfg.write_text(f'[exec]\ncommand_map = "{d / "gone" / "m.toml"}"\n', encoding="utf-8")
     p = daemon.exec_command_map_path(bad_cfg)
@@ -384,6 +394,7 @@ for test in (test_an_utterance_that_matches_no_command_pastes_the_transcript_ver
              test_an_empty_command_map_pastes_every_utterance_including_mapped_phrases, test_the_shipped_commands_map_loads_audited_and_its_pause_phrase_fires_the_media_toggle,
              test_the_shipped_navigation_phrases_route_the_history_and_tab_chords_and_stay_dictation_inside_sentences, test_reload_routes_ctrl_r_everywhere_except_konsole_and_dolphin_which_get_f5,
              test_the_daemon_refuses_to_start_when_the_command_map_hash_does_not_match,
+             test_a_command_map_path_that_does_not_exist_loads_as_the_empty_map,
              test_saying_a_switch_phrase_sets_the_router_mode_and_names_it_in_the_log, test_command_mode_pastes_nothing_for_a_miss_but_still_fires_command_hits,
              test_dictation_mode_types_mapped_phrases_as_words_and_still_recognizes_switch_phrases,
              test_a_switch_phrase_works_from_every_starting_mode, test_a_command_with_an_unknown_mode_target_fails_loud_and_leaves_the_mode_unchanged,

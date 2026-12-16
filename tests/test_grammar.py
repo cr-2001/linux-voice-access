@@ -344,173 +344,250 @@ def test_the_per_app_chord_override_matches_by_lowercased_or_reverse_dns_class_a
 
 # --- 7. the shipped sample map ----------------------------------------------------
 
-def test_the_shipped_command_map_loads_under_its_pinned_hash_with_exactly_the_reviewed_rows_aliases_and_flags():
+def shipped_command_map() -> grammar.CommandMap:
+    """The shipped map, loaded with the informational stderr line silenced."""
+    with contextlib.redirect_stderr(io.StringIO()):
+        return grammar.load_map(SHIPPED_MAP)
+
+
+def shipped_command_map_load_log() -> str:
+    """What loading the shipped map writes to stderr."""
     buf = io.StringIO()
     with contextlib.redirect_stderr(buf):
-        cm = grammar.load_map(SHIPPED_MAP)
-    log = buf.getvalue()
-    check("shipped map loads clean", len(cm.commands) == 85)
+        grammar.load_map(SHIPPED_MAP)
+    return buf.getvalue()
+
+
+def destructive_rows(shipped: grammar.CommandMap) -> list:
+    """The three confirmation-flagged rows, in map order."""
+    return [shipped.match_command(say)
+            for say in ("close window", "quit", "close tab")]
+
+
+def test_the_shipped_map_loads_under_the_hash_pinned_in_sha256sums():
+    shipped = shipped_command_map()
+    sums = (SHIPPED_MAP.parent / "SHA256SUMS").read_text(encoding="utf-8")
+    check("shipped map loads clean", len(shipped.commands) == 85)
+    check("SHA256SUMS holds the live hash",
+          sums.split() == [shipped.sha256, "commands.toml"])
+
+
+def test_every_shipped_row_names_a_known_action_a_non_empty_target_and_a_unique_phrase():
+    shipped = shipped_command_map()
     check("shipped map carries 114 matchable phrases",
-          len(cm.phrases()) == 114)
+          len(shipped.phrases()) == 114)
     check("shipped actions all known",
-          all(c.action in grammar.ACTIONS for c in cm.commands))
+          all(row.action in grammar.ACTIONS for row in shipped.commands))
     check("shipped targets all non-empty",
-          all(c.target.strip() for c in cm.commands))
+          all(row.target.strip() for row in shipped.commands))
     check("shipped phrases (say + also) unique",
-          len(set(cm.phrases())) == len(cm.phrases()) == 114)
+          len(set(shipped.phrases())) == len(shipped.phrases()) == 114)
+
+
+def test_the_navigation_rows_say_the_arrow_words_whole_and_keep_the_longer_sayings_as_aliases():
     # "up"/"down" are the arrow entries: a rescued one-word utterance is a
     # cursor move, and the page commands page only when said in full.
-    check("up/down are standalone arrow entries, not page aliases",
-          {c.say: c.target for c in cm.commands}.get("up") == "Up"
-          and {c.say: c.target for c in cm.commands}.get("down") == "Down")
-    check("the page commands carry no one-word aliases",
-          not any(c.aliases for c in cm.commands
-                  if c.say in ("page up", "page down")))
     # The bare word is the command: 'go back'/'go forward' are aliases of
     # the history entries and 'hit enter'/'press enter' of 'enter', never
     # standalone entries.
+    shipped = shipped_command_map()
+    says = {row.say for row in shipped.commands}
+    targets = {row.say: row.target for row in shipped.commands}
+    check("up/down are standalone arrow entries, not page aliases",
+          targets.get("up") == "Up" and targets.get("down") == "Down")
+    check("the page commands carry no one-word aliases",
+          not any(row.aliases for row in shipped.commands
+                  if row.say in ("page up", "page down")))
     check("navigation says present",
           {"back", "forward", "escape", "home", "end", "enter", "left",
-           "right", "up", "down"} <= {c.say for c in cm.commands})
+           "right", "up", "down"} <= says)
     check("navigation aliases are aliases, not standalone entries",
           {"go back", "go forward", "hit enter", "press enter"}
-          <= set(cm.phrases())
-          and not {"go back", "go forward", "hit enter", "press enter"}
-          & {c.say for c in cm.commands})
+          <= set(shipped.phrases())
+          and not {"go back", "go forward", "hit enter", "press enter"} & says)
     check("a navigation alias fires the same entry as its say",
-          cm.match_command("go back") is cm.match_command("back")
-          and cm.match_command("go forward") is cm.match_command("forward")
-          and cm.match_command("press enter") is cm.match_command("enter"))
+          shipped.match_command("go back") is shipped.match_command("back")
+          and shipped.match_command("go forward") is shipped.match_command("forward")
+          and shipped.match_command("press enter") is shipped.match_command("enter"))
+
+
+def test_the_space_row_and_its_aliases_toggle_the_focused_window_while_pause_and_play_stay_media_keysyms():
     # The focused-window toggle is one keys entry; Space reaches the app's
     # own binding (KWin consumes no shortcut for it), the aliases are
     # sayings of the same entry, and the media key stays untouched.
-    space = cm.match_command("space")
+    shipped = shipped_command_map()
+    space = shipped.match_command("space")
     check("space is a keys entry on the Space keysym",
           space is not None and space.action == "keys"
           and space.target == "Space")
     check("the focused-toggle aliases fire the same entry",
-          all(cm.match_command(a) is space for a in
+          all(shipped.match_command(alias) is space for alias in
               ("space bar", "pause this", "play this")))
     check("the media toggle is still the consumer keysym",
-          cm.match_command("pause").action == "keys"
-          and cm.match_command("play").target == "XF86AudioPlay")
+          shipped.match_command("pause").action == "keys"
+          and shipped.match_command("play").target == "XF86AudioPlay")
+
+
+def test_the_snap_rows_name_the_quick_tile_and_closed_set_targets_with_snap_up_and_down_as_aliases():
     # Geometry verbs: native rows name the internal action the guests'
     # [kwin] section carries (both stacks); the
     # arithmetic rows carry the closed placement-target grammar; the
     # snap-up/snap-down and move-window-to-screen sayings are aliases.
+    shipped = shipped_command_map()
     check("the snap halves and corners name the quick-tile actions",
-          all(cm.match_command(p).action == "kde"
-              and cm.match_command(p).target == f"kwin/Window Quick Tile {act}"
-              for p, act in (("snap left", "Left"), ("snap right", "Right"),
-                             ("snap top", "Top"), ("snap bottom", "Bottom"),
-                             ("snap top left", "Top Left"),
-                             ("snap top right", "Top Right"),
-                             ("snap bottom left", "Bottom Left"),
-                             ("snap bottom right", "Bottom Right"))))
+          all(shipped.match_command(phrase).action == "kde"
+              and shipped.match_command(phrase).target
+              == f"kwin/Window Quick Tile {action}"
+              for phrase, action in (("snap left", "Left"),
+                                     ("snap right", "Right"),
+                                     ("snap top", "Top"),
+                                     ("snap bottom", "Bottom"),
+                                     ("snap top left", "Top Left"),
+                                     ("snap top right", "Top Right"),
+                                     ("snap bottom left", "Bottom Left"),
+                                     ("snap bottom right", "Bottom Right"))))
     check("snap up/snap down are aliases of the vertical halves",
-          cm.match_command("snap up") is cm.match_command("snap top")
-          and cm.match_command("snap down") is cm.match_command("snap bottom")
-          and not {"snap up", "snap down"} & {c.say for c in cm.commands})
+          shipped.match_command("snap up") is shipped.match_command("snap top")
+          and shipped.match_command("snap down") is shipped.match_command("snap bottom")
+          and not {"snap up", "snap down"}
+          & {row.say for row in shipped.commands})
     check("thirds ride the arithmetic lane with closed-set targets",
-          all(cm.match_command(p).action == "geometry"
-              and cm.match_command(p).target == t
-              for p, t in (("snap left third", "left-third"),
-                           ("snap left two thirds", "left-two-thirds"),
-                           ("snap right third", "right-third"),
-                           ("snap right two thirds", "right-two-thirds"),
-                           ("snap top third", "top-third"),
-                           ("snap top two thirds", "top-two-thirds"),
-                           ("snap bottom third", "bottom-third"),
-                           ("snap bottom two thirds", "bottom-two-thirds"),
-                           ("center", "center"))))
-    check("maximize/restore/minimize name the guest-verified actions",
-          cm.match_command("maximize").target == "kwin/Window Maximize"
-          and cm.match_command("restore").target == "kwin/Window Restore"
-          and cm.match_command("minimize").action == "kde"
-          and cm.match_command("minimize").target == "kwin/Window Minimize")
-    check("minimize this is an alias of minimize, not an entry",
-          cm.match_command("minimize this") is cm.match_command("minimize")
-          and "minimize this" not in {c.say for c in cm.commands})
+          all(shipped.match_command(phrase).action == "geometry"
+              and shipped.match_command(phrase).target == target
+              for phrase, target in (("snap left third", "left-third"),
+                                     ("snap left two thirds", "left-two-thirds"),
+                                     ("snap right third", "right-third"),
+                                     ("snap right two thirds", "right-two-thirds"),
+                                     ("snap top third", "top-third"),
+                                     ("snap top two thirds", "top-two-thirds"),
+                                     ("snap bottom third", "bottom-third"),
+                                     ("snap bottom two thirds", "bottom-two-thirds"),
+                                     ("center", "center"))))
+
+
+def test_the_window_state_and_screen_move_rows_name_the_guest_verified_kwin_actions():
     # The carved-out screen verbs are their own rows: guest-verified kwin
-    # internal names, both stacks (kglobalshortcutsrc [kwin], probed
+    # internal names, both stacks (guest-verified
     #).
+    shipped = shipped_command_map()
+    check("maximize/restore/minimize name the guest-verified actions",
+          shipped.match_command("maximize").target == "kwin/Window Maximize"
+          and shipped.match_command("restore").target == "kwin/Window Restore"
+          and shipped.match_command("minimize").action == "kde"
+          and shipped.match_command("minimize").target == "kwin/Window Minimize")
+    check("minimize this is an alias of minimize, not an entry",
+          shipped.match_command("minimize this") is shipped.match_command("minimize")
+          and "minimize this" not in {row.say for row in shipped.commands})
     check("the screen moves are kde rows on the guest-verified actions",
-          cm.match_command("window to next screen").target == "kwin/Window to Next Screen"
-          and cm.match_command("window to previous screen").action == "kde"
-          and cm.match_command("window to previous screen").target
+          shipped.match_command("window to next screen").target
+          == "kwin/Window to Next Screen"
+          and shipped.match_command("window to previous screen").action == "kde"
+          and shipped.match_command("window to previous screen").target
           == "kwin/Window to Previous Screen")
+
+
+def test_the_close_window_and_quit_rows_drive_the_guest_verified_window_close_action():
     # The first destructive verb, confirmation-gated by declaration.
     # 'Window Close' is the only close-shaped kwin action, registered on
     # both stacks (guest-).
-    close = cm.match_command("close window")
+    shipped = shipped_command_map()
+    close = shipped.match_command("close window")
     check("close window is the kde row on the guest-verified close action",
           close is not None and close.action == "kde"
           and close.target == "kwin/Window Close")
+    check("quit is the kde row on the guest-verified close action",
+          shipped.match_command("quit").action == "kde"
+          and shipped.match_command("quit").target == "kwin/Window Close")
+
+
+def test_the_three_destructive_rows_arm_the_confirmation_lane_by_declaration():
+    shipped = shipped_command_map()
+    close, quit_row, tab = destructive_rows(shipped)
     check("close window arms the confirmation lane (one of three flagged rows)",
           close.confirm is True
-          and [c.say for c in cm.commands if c.confirm]
+          and [row.say for row in shipped.commands if row.confirm]
           == ["close window", "quit", "close tab"])
+    check("the new rows arm too (destructive tier by declaration)",
+          quit_row.confirm is True and tab.confirm is True)
+
+
+def test_the_destructive_rows_keep_every_alias_and_normalization_variant_on_the_same_row():
+    shipped = shipped_command_map()
+    close, quit_row, tab = destructive_rows(shipped)
+    says = {row.say for row in shipped.commands}
     check("the close aliases are sayings of the SAME entry, not entries",
-          all(cm.match_command(a) is close for a in
+          all(shipped.match_command(alias) is close for alias in
               ("close the window", "close this window"))
-          and not {"close the window", "close this window"}
-          & {c.say for c in cm.commands})
+          and not {"close the window", "close this window"} & says)
     check("normalization variants all reach the close row",
-          all(cm.match_command(v) is close for v in
+          all(shipped.match_command(variant) is close for variant in
               ("Close the Window!", "CLOSE  WINDOW", "close-window")))
-    # No other phrase in the map normalizes into a flagged row's phrases,
-    # and none of those phrases is a click-verb prefix. load_map refuses a
-    # shared phrase; this pins the wider shadowing.
-    quit_row = cm.match_command("quit")
-    tab = cm.match_command("close tab")
-    for row, label in ((close, "close window"), (quit_row, "quit"),
-                       (tab, "close tab")):
-        check(f"no other phrase resolves to the {label} row",
-              all(cm.match_command(p) is not row for p in cm.phrases()
-                  if p not in (row.say, *row.aliases)))
-        check(f"the {label} phrases are not a verb prefix either",
-              cm.match_prefixed_command(row.say) is None
-              and all(cm.match_prefixed_command(a) is None for a in row.aliases))
-    check("switch window and minimize keep their own rows",
-          cm.match_command("switch window").target == "Alt+Tab"
-          and cm.match_command("minimize this") is cm.match_command("minimize"))
+    check("the new rows' aliases are sayings of the SAME entry, not entries",
+          all(shipped.match_command(alias) is quit_row
+              for alias in ("quit app", "exit app"))
+          and shipped.match_command("close the tab") is tab
+          and not {"quit app", "exit app", "close the tab"} & says)
+    check("normalization variants all reach the new rows",
+          all(shipped.match_command(variant) is quit_row for variant in
+              ("Quit!", "QUIT APP", "exit-app"))
+          and all(shipped.match_command(variant) is tab for variant in
+                  ("Close the Tab!", "CLOSE TAB")))
+
+
+def test_the_close_tab_row_sends_the_browser_chord_and_the_konsole_override_at_runtime():
     # Per-app tab-close chords, guest-measured on both stacks
     #: firefox 161.0 closes the active tab on Ctrl+W and
     # ignores Ctrl+Shift+W; konsole 26.04.3 closes it on Ctrl+Shift+W and
     # ignores Ctrl+W (bash erase-word eats it at the prompt). konsole
     # binds no Ctrl+q (measured silent no-op), so quit rides the same kde
     # path as `close window`.
+    shipped = shipped_command_map()
+    tab = shipped.match_command("close tab")
     check("close tab is the keys row on the browser chord with the konsole override",
           tab is not None and tab.action == "keys"
           and tab.target == "Ctrl+w"
           and tab.in_ == {"konsole": "Ctrl+Shift+w"})
-    check("quit is the kde row on the guest-verified close action",
-          quit_row is not None and quit_row.action == "kde"
-          and quit_row.target == "kwin/Window Close")
-    check("the new rows' aliases are sayings of the SAME entry, not entries",
-          all(cm.match_command(a) is quit_row for a in ("quit app", "exit app"))
-          and cm.match_command("close the tab") is tab
-          and not {"quit app", "exit app", "close the tab"}
-          & {c.say for c in cm.commands})
-    check("normalization variants all reach the new rows",
-          all(cm.match_command(v) is quit_row for v in ("Quit!", "QUIT APP", "exit-app"))
-          and all(cm.match_command(v) is tab for v in ("Close the Tab!", "CLOSE TAB")))
-    check("the new rows arm too (destructive tier by declaration)",
-          quit_row.confirm is True and tab.confirm is True)
-    check("the tab neighbours keep their own rows",
-          cm.match_command("new tab").target == "Ctrl+t"
-          and cm.match_command("tab left").target == "Ctrl+Prior"
-          and cm.match_command("previous tab").target == "Ctrl+Tab")
     check("the runtime resolver sends konsole the override and firefox the default",
           resolve(tab, "konsole") == "Ctrl+Shift+w"
           and resolve(tab, "org.kde.konsole") == "Ctrl+Shift+w"
           and resolve(tab, "Firefox") == "Ctrl+w"
           and resolve(tab, None) == "Ctrl+w")
-    sums = (SHIPPED_MAP.parent / "SHA256SUMS").read_text(encoding="utf-8")
-    check("SHA256SUMS holds the live hash",
-          sums.split() == [cm.sha256, "commands.toml"])
+
+
+def test_no_other_phrase_or_verb_prefix_resolves_to_a_confirmation_flagged_row():
+    # No other phrase in the map normalizes into a flagged row's phrases,
+    # and none of those phrases is a click-verb prefix. load_map refuses a
+    # shared phrase; this pins the wider shadowing.
+    shipped = shipped_command_map()
+    close, quit_row, tab = destructive_rows(shipped)
+    for row, label in ((close, "close window"), (quit_row, "quit"),
+                       (tab, "close tab")):
+        check(f"no other phrase resolves to the {label} row",
+              all(shipped.match_command(phrase) is not row
+                  for phrase in shipped.phrases()
+                  if phrase not in (row.say, *row.aliases)))
+        check(f"the {label} phrases are not a verb prefix either",
+              shipped.match_prefixed_command(row.say) is None
+              and all(shipped.match_prefixed_command(alias) is None
+                      for alias in row.aliases))
+
+
+def test_the_rows_next_to_the_destructive_verbs_keep_their_own_targets():
+    shipped = shipped_command_map()
+    check("switch window and minimize keep their own rows",
+          shipped.match_command("switch window").target == "Alt+Tab"
+          and shipped.match_command("minimize this") is shipped.match_command("minimize"))
+    check("the tab neighbours keep their own rows",
+          shipped.match_command("new tab").target == "Ctrl+t"
+          and shipped.match_command("tab left").target == "Ctrl+Prior"
+          and shipped.match_command("previous tab").target == "Ctrl+Tab")
+
+
+def test_the_load_log_names_the_map_file_its_hash_and_the_row_count_without_any_phrase_or_target():
+    shipped = shipped_command_map()
+    log = shipped_command_map_load_log()
     check("log line has path + sha256 + count",
-          str(SHIPPED_MAP.name) in log and cm.sha256 in log
+          str(SHIPPED_MAP.name) in log and shipped.sha256 in log
           and "85 commands" in log)
     lowered = log.lower()
     check("log line carries no phrases/targets",
@@ -528,7 +605,19 @@ for test in (test_normalize_folds_case_punctuation_and_unicode_into_lowercase_wo
              test_load_map_refuses_a_command_map_whose_bytes_changed_since_the_audit_and_names_the_remedy,
              test_a_missing_command_map_loads_as_an_empty_map_that_matches_nothing_and_logs_its_absence,
              test_the_per_app_chord_override_matches_by_lowercased_or_reverse_dns_class_and_otherwise_keeps_the_default_target,
-             test_the_shipped_command_map_loads_under_its_pinned_hash_with_exactly_the_reviewed_rows_aliases_and_flags):
+             test_the_shipped_map_loads_under_the_hash_pinned_in_sha256sums,
+             test_every_shipped_row_names_a_known_action_a_non_empty_target_and_a_unique_phrase,
+             test_the_navigation_rows_say_the_arrow_words_whole_and_keep_the_longer_sayings_as_aliases,
+             test_the_space_row_and_its_aliases_toggle_the_focused_window_while_pause_and_play_stay_media_keysyms,
+             test_the_snap_rows_name_the_quick_tile_and_closed_set_targets_with_snap_up_and_down_as_aliases,
+             test_the_window_state_and_screen_move_rows_name_the_guest_verified_kwin_actions,
+             test_the_close_window_and_quit_rows_drive_the_guest_verified_window_close_action,
+             test_the_three_destructive_rows_arm_the_confirmation_lane_by_declaration,
+             test_the_destructive_rows_keep_every_alias_and_normalization_variant_on_the_same_row,
+             test_the_close_tab_row_sends_the_browser_chord_and_the_konsole_override_at_runtime,
+             test_no_other_phrase_or_verb_prefix_resolves_to_a_confirmation_flagged_row,
+             test_the_rows_next_to_the_destructive_verbs_keep_their_own_targets,
+             test_the_load_log_names_the_map_file_its_hash_and_the_row_count_without_any_phrase_or_target):
     print(f"--- {test.__name__}")
     test()
 

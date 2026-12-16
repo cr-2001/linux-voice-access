@@ -523,25 +523,48 @@ def test_the_match_rule_fires_only_map_phrases_at_or_above_the_ratio_floor_and_n
           g.matched_map_phrase("back home end") is None)
 
 
-def test_the_matchable_phrase_set_comes_from_the_map_and_a_reload_replaces_it_wholesale():
+def command_gate_over_a_map_with_a_repeated_phrase() -> CommandGate:
+    """Gate over a raw map list: capitalized, repeated and padded rows, as
+    a config file ships them."""
+    return CommandGate(object(), ["Page Down!", "back", "  back ", "Escape"])
+
+
+def test_the_command_gate_holds_the_map_phrases_normalized_de_duplicated_in_map_order():
     """The matchable set is the map's, and only the map's: normalized,
     de-duplicated, in map order. set_phrases() replaces it wholesale, because
     the restricted grammar is derived from it — a stale list would let a
     retired command fire, and would decode audio for a map that no longer
     exists."""
-    g = CommandGate(object(), ["Page Down!", "back", "  back ", "Escape"])
+    gate = command_gate_over_a_map_with_a_repeated_phrase()
     check("map phrases are normalized and de-duplicated, in map order",
-          g.phrases == ("page down", "back", "escape"))
-    check("an added phrase starts firing", g.matched_map_phrase("back") == "back")
-    g.set_phrases(["home"])
+          gate.phrases == ("page down", "back", "escape"))
+
+
+def test_a_phrase_the_gate_holds_fires_when_the_transcript_says_it():
+    gate = command_gate_over_a_map_with_a_repeated_phrase()
+    check("an added phrase starts firing",
+          gate.matched_map_phrase("back") == "back")
+
+
+def test_setting_a_new_phrase_set_retires_every_phrase_of_the_previous_map():
+    gate = command_gate_over_a_map_with_a_repeated_phrase()
+    gate.set_phrases(["home"])
     check("a reload retires the old phrases and keeps only the new map",
-          g.phrases == ("home",) and g.matched_map_phrase("back") is None
-          and g.matched_map_phrase("home") == "home")
+          gate.phrases == ("home",) and gate.matched_map_phrase("back") is None
+          and gate.matched_map_phrase("home") == "home")
+
+
+def test_a_command_gate_without_a_map_holds_no_phrases_and_never_fires():
     check("no map: nothing fires, whatever the decode said",
           CommandGate(object()).matched_map_phrase(PHRASE) is None
           and CommandGate(object(), ()).phrases == ())
+
+
+def test_the_restricted_grammar_json_is_the_live_phrase_set_plus_the_escape_token():
+    gate = command_gate_over_a_map_with_a_repeated_phrase()
+    gate.set_phrases(["home"])
     check("the grammar is exactly the live phrases + the escape token",
-          json.loads(restricted_grammar_json(g.phrases)) == ["home", "[unk]"])
+          json.loads(restricted_grammar_json(gate.phrases)) == ["home", "[unk]"])
 
 
 def test_the_grammar_never_reaches_the_dictation_decode():
@@ -881,7 +904,11 @@ for case in (test_a_matched_gate_transcript_pastes_the_map_phrase_and_skips_the_
              test_commandgate_transcribes_through_the_injected_engine_and_raises_at_first_use_when_unwired,
              test_the_rolling_raw_copy_delivers_the_full_gate_window_at_the_shipped_defaults,
              test_the_match_rule_fires_only_map_phrases_at_or_above_the_ratio_floor_and_no_near_strings,
-             test_the_matchable_phrase_set_comes_from_the_map_and_a_reload_replaces_it_wholesale,
+             test_the_command_gate_holds_the_map_phrases_normalized_de_duplicated_in_map_order,
+             test_a_phrase_the_gate_holds_fires_when_the_transcript_says_it,
+             test_setting_a_new_phrase_set_retires_every_phrase_of_the_previous_map,
+             test_a_command_gate_without_a_map_holds_no_phrases_and_never_fires,
+             test_the_restricted_grammar_json_is_the_live_phrase_set_plus_the_escape_token,
              test_the_grammar_never_reaches_the_dictation_decode,
              test_every_gate_miss_exit_still_reaches_the_dictation_engine_with_the_same_samples):
     print(f"--- {case.__name__}")

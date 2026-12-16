@@ -428,57 +428,88 @@ def test_with_dynamic_off_every_pop_emits_on_arrival_and_the_hold_machine_never_
           sv._built_end == sv.end_silence_s == 1.5)
 
 
-def test_ptt_dynamic_config_ships_defaults_clamps_ranges_and_startup_refuses_short_not_less_than_long():
+def write_ptt_toml(directory: str, name: str, body: str) -> Path:
+    path = Path(directory) / name
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
+def check_ptt_dynamic_config_raises(directory: str, name: str, body: str,
+                                    needle: str) -> None:
+    try:
+        ptt_dynamic_config(write_ptt_toml(directory, name, body))
+    except ValueError as error:
+        check(f"config raises on {needle}", needle in str(error))
+    else:
+        check(f"config raises on {needle}", False)
+
+
+def test_ptt_dynamic_config_ships_the_documented_defaults_for_an_empty_ptt_table():
     """ptt_dynamic_config: documented defaults, clamps and raises; the
     daemon startup must refuse a short>=long table with exit code 2."""
-    from voicectl import daemon as daemon_mod
-    with tempfile.TemporaryDirectory() as td:
-        def toml(name: str, body: str) -> Path:
-            p = Path(td) / name
-            p.write_text(body, encoding="utf-8")
-            return p
-
-        d = ptt_dynamic_config(toml("empty.toml", ""))
+    with tempfile.TemporaryDirectory() as directory:
+        parsed = ptt_dynamic_config(write_ptt_toml(directory, "empty.toml", ""))
         check("config defaults: (False, 0.5, 1.5, 2.0)",
-              d == (False, 0.5, 1.5, 2.0))
-        d = ptt_dynamic_config(toml(
-            "full.toml", '[ptt]\ndynamic_end_silence = true\n'
+              parsed == (False, 0.5, 1.5, 2.0))
+
+
+def test_ptt_dynamic_config_passes_a_fully_specified_ptt_table_through_unchanged():
+    with tempfile.TemporaryDirectory() as directory:
+        parsed = ptt_dynamic_config(write_ptt_toml(
+            directory, "full.toml", '[ptt]\ndynamic_end_silence = true\n'
             'end_silence_short_s = 0.7\nend_silence_long_s = 2.5\nlong_after_s = 3.0\n'))
         check("config full table passes through",
-              d == (True, 0.7, 2.5, 3.0))
-        d = ptt_dynamic_config(toml(
-            "clamped.toml", '[ptt]\nend_silence_short_s = 0.1\n'
+              parsed == (True, 0.7, 2.5, 3.0))
+
+
+def test_ptt_dynamic_config_clamps_every_out_of_range_value_into_its_documented_bounds():
+    with tempfile.TemporaryDirectory() as directory:
+        parsed = ptt_dynamic_config(write_ptt_toml(
+            directory, "clamped.toml", '[ptt]\nend_silence_short_s = 0.1\n'
             'end_silence_long_s = 9.0\nlong_after_s = 0.2\n'))
         check("config clamps into (0.3..1.5), (1.0..3.0), (0.5..5.0)",
-              d == (False, 0.3, 3.0, 0.5))
-        d = ptt_dynamic_config(toml(
-            "clamped2.toml", '[ptt]\nlong_after_s = 40\n'))
+              parsed == (False, 0.3, 3.0, 0.5))
+        parsed = ptt_dynamic_config(write_ptt_toml(
+            directory, "clamped2.toml", '[ptt]\nlong_after_s = 40\n'))
         check("config clamps the long_after upper bound to 5.0",
-              d == (False, 0.5, 1.5, 5.0))
+              parsed == (False, 0.5, 1.5, 5.0))
 
-        def raises(name: str, body: str, needle: str) -> None:
-            try:
-                ptt_dynamic_config(toml(name, body))
-            except ValueError as e:
-                check(f"config raises on {needle}", needle in str(e))
-            else:
-                check(f"config raises on {needle}", False)
 
-        raises("bad.toml", '[ptt]\ndynamic_end_silence = "yes"\n',
-               "dynamic_end_silence")
-        raises("bad2.toml", '[ptt]\nend_silence_short_s = "fast"\n',
-               "end_silence_short_s")
-        raises("bad3.toml", '[ptt]\nlong_after_s = true\n', "long_after_s")
+def test_ptt_dynamic_config_raises_naming_the_key_of_a_value_that_is_not_a_number():
+    with tempfile.TemporaryDirectory() as directory:
+        check_ptt_dynamic_config_raises(
+            directory, "bad.toml", '[ptt]\ndynamic_end_silence = "yes"\n',
+            "dynamic_end_silence")
+        check_ptt_dynamic_config_raises(
+            directory, "bad2.toml", '[ptt]\nend_silence_short_s = "fast"\n',
+            "end_silence_short_s")
+        check_ptt_dynamic_config_raises(
+            directory, "bad3.toml", '[ptt]\nlong_after_s = true\n', "long_after_s")
+
+
+def test_ptt_dynamic_config_raises_when_short_end_silence_is_not_below_long_end_silence():
+    with tempfile.TemporaryDirectory() as directory:
         # clamped first, then cross-checked: 7 -> 1.5 vs 0.8 -> 1.0 contradicts
-        raises("clampcross.toml", '[ptt]\nend_silence_short_s = 7\n'
-               'end_silence_long_s = 0.8\n', "must stay below")
-        raises("cross.toml", '[ptt]\nend_silence_short_s = 2.4\n'
-               'end_silence_long_s = 1.2\n', "must stay below")
+        check_ptt_dynamic_config_raises(
+            directory, "clampcross.toml",
+            '[ptt]\nend_silence_short_s = 7\n'
+            'end_silence_long_s = 0.8\n', "must stay below")
+        check_ptt_dynamic_config_raises(
+            directory, "cross.toml", '[ptt]\nend_silence_short_s = 2.4\n'
+            'end_silence_long_s = 1.2\n', "must stay below")
+
+
+def test_daemon_startup_refuses_a_ptt_table_whose_short_end_silence_is_not_below_the_long():
+    from voicectl import daemon as daemon_mod
+    with tempfile.TemporaryDirectory() as directory:
+        config = write_ptt_toml(directory, "cross.toml",
+                                '[ptt]\nend_silence_short_s = 2.4\n'
+                                'end_silence_long_s = 1.2\n')
         import io
         import contextlib
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            code = daemon_mod.main(["--config", str(Path(td) / "cross.toml")])
+            code = daemon_mod.main(["--config", str(config)])
         check("daemon startup: short>=long refuses with exit 2 naming both keys",
               code == 2 and "end_silence_short_s" in err.getvalue()
               and "end_silence_long_s" in err.getvalue())
@@ -671,7 +702,12 @@ if __name__ == "__main__":
                  test_closing_the_session_drops_the_pending_hold_and_the_raw_state,
                  test_reset_clears_the_hold_the_sample_clock_the_queue_and_the_detector_state,
                  test_with_dynamic_off_every_pop_emits_on_arrival_and_the_hold_machine_never_engages,
-                 test_ptt_dynamic_config_ships_defaults_clamps_ranges_and_startup_refuses_short_not_less_than_long,
+                 test_ptt_dynamic_config_ships_the_documented_defaults_for_an_empty_ptt_table,
+                 test_ptt_dynamic_config_passes_a_fully_specified_ptt_table_through_unchanged,
+                 test_ptt_dynamic_config_clamps_every_out_of_range_value_into_its_documented_bounds,
+                 test_ptt_dynamic_config_raises_naming_the_key_of_a_value_that_is_not_a_number,
+                 test_ptt_dynamic_config_raises_when_short_end_silence_is_not_below_long_end_silence,
+                 test_daemon_startup_refuses_a_ptt_table_whose_short_end_silence_is_not_below_the_long,
                  test_real_sherpa_reports_the_true_end_of_speech_stable_across_end_silence_settings,
                  test_real_sherpa_emits_the_short_fixture_at_least_half_a_second_earlier_under_dynamic_than_static,
                  test_real_sherpa_keeps_an_utterance_continued_after_a_short_breath_as_one_merged_emission,

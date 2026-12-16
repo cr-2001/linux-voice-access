@@ -136,7 +136,16 @@ def test_three_utterances_paste_in_speech_order_and_the_release_tail_lands_last(
           "".join(p["pastes"]) == "a b c tail ")
 
 
-def test_an_empty_transcript_pastes_nothing_and_a_failing_paste_falls_back_to_the_emit_sink_without_leaking_words():
+def session_with_a_failing_paste(text: str = "secret words"):
+    """A live session over fakes whose paste sink raises, as a clipboard
+    without a DISPLAY does; the emit sink stays the fallback."""
+    def failing_paste(pasted: str) -> None:
+        raise RuntimeError("xclip: no DISPLAY")
+    return make_session([burst(0.4, 300), silence(0.35)], [text],
+                        paste=failing_paste)
+
+
+def test_an_empty_engine_result_reaches_neither_the_paste_nor_the_emit_sink():
     sess, p = make_session([burst(0.4, 300), silence(0.35)], [""])
     sess.press()
     wait_until(p["rec"].idle)
@@ -144,19 +153,32 @@ def test_an_empty_transcript_pastes_nothing_and_a_failing_paste_falls_back_to_th
     sess.release()
     check("empty engine result pastes nothing", not p["pastes"] and not p["emitted"])
 
-    def bad_paste(text: str) -> None:
-        raise RuntimeError("xclip: no DISPLAY")
-    sess, p = make_session([burst(0.4, 300), silence(0.35)], ["secret words"],
-                           paste=bad_paste)
+
+def test_a_failing_paste_falls_back_to_the_emit_sink_with_the_whole_transcript():
+    sess, p = session_with_a_failing_paste()
     sess.press()
     ok = wait_until(lambda: bool(p["emitted"]))
     sess.release()
     check("paste failure falls back to the emit sink",
           ok and p["emitted"] == ["secret words"])
-    lines = "\n".join(p["logs"])
+
+
+def test_a_failed_paste_is_logged_as_counts_only():
+    sess, p = session_with_a_failing_paste()
+    sess.press()
+    wait_until(lambda: bool(p["emitted"]))
+    sess.release()
     check("paste failures are logged count-only",
           any("live paste failed" in s for s in p["logs"])
           and any("1 paste failure(s)" in s for s in p["logs"]))
+
+
+def test_a_failed_paste_leaves_no_transcript_bytes_in_any_log_line():
+    sess, p = session_with_a_failing_paste()
+    sess.press()
+    wait_until(lambda: bool(p["emitted"]))
+    sess.release()
+    lines = "\n".join(p["logs"])
     check("no transcript bytes in any log line", "secret words" not in lines)
 
 
@@ -318,46 +340,95 @@ def test_stream_mode_spawns_pw_record_onto_a_temp_wav_that_stop_unlinks():
     check("stop() unlinks the session wav", not target.exists())
 
 
-def test_the_stream_recorder_absorbs_the_wav_header_and_delivers_every_pcm_byte_in_even_frames():
-    raw = bytes((i * 7) % 256 for i in range(3000))
+def pcm_payload() -> bytes:
+    """A 3000-byte deterministic PCM body, not a multiple of any frame."""
+    return bytes((index * 7) % 256 for index in range(3000))
+
+
+def drained_frames(rec: Recorder) -> list[bytes]:
+    """Every frame frame() hands out until it reports EOF."""
+    frames: list[bytes] = []
+    while (frame := rec.next_frame()) is not None:
+        frames.append(frame)
+    return frames
+
+
+def test_the_stream_recorder_absorbs_the_wav_header_and_delivers_every_pcm_byte():
+    """The stream transport's contract: pw-record writes a wav header into
+    the temp file, frame() must swallow it and hand out exactly the PCM."""
+    raw = pcm_payload()
     rec = fake_stream_recorder(wavish(raw), 1024)
-    got = b"".join(iter(lambda: rec.next_frame(), None))
+    got = b"".join(drained_frames(rec))
     check("wav header absorbed, all pcm bytes through", got == raw)
+
+
+def test_reaching_the_end_of_the_file_marks_the_stream_recorder_stopped():
+    raw = pcm_payload()
+    rec = fake_stream_recorder(wavish(raw), 1024)
+    drained_frames(rec)
     check("EOF marks the stream stopped", rec.stopped)
+
+
+def test_a_raw_stream_without_a_wav_header_passes_through_untouched():
+    raw = pcm_payload()
     rec = fake_stream_recorder(raw, 1024)  # no header: raw stream passes through
     check("raw stream passes untouched",
-          b"".join(iter(lambda: rec.next_frame(), None)) == raw)
+          b"".join(drained_frames(rec)) == raw)
+
+
+def test_an_odd_frame_size_holds_back_the_half_sample_and_keeps_every_frame_even():
+    raw = pcm_payload()
     rec = fake_stream_recorder(raw, 999)  # odd frame: samples never split
-    sizes = [len(f) for f in iter(lambda: rec.next_frame(), None)]
+    sizes = [len(frame) for frame in drained_frames(rec)]
     check("odd reads carry the half sample, frames stay even",
-          all(s % 2 == 0 for s in sizes) and sum(sizes) == len(raw))
+          all(size % 2 == 0 for size in sizes) and sum(sizes) == len(raw))
+
+
+def test_drain_wav_header_returns_nothing_after_a_wav_header():
     check("_drain_wav_header returns nothing after a wav header",
-          _drain_wav_header(io.BytesIO(wavish(raw))) == b"")
+          _drain_wav_header(io.BytesIO(wavish(pcm_payload()))) == b"")
+
+
+def test_drain_wav_header_hands_non_wav_bytes_back_as_data():
     check("_drain_wav_header hands non-wav bytes back as data",
-          _drain_wav_header(io.BytesIO(raw)) == raw[:12])
-    fm = object.__new__(Recorder)
-    fm.stream_mode = False
+          _drain_wav_header(io.BytesIO(pcm_payload())) == pcm_payload()[:12])
+
+
+def test_a_file_mode_recorder_refuses_next_frame():
+    file_mode = object.__new__(Recorder)
+    file_mode.stream_mode = False
     try:
-        fm.next_frame()
+        file_mode.next_frame()
         check("file-mode Recorder refuses frame()", False)
     except RuntimeError:
         check("file-mode Recorder refuses frame()", True)
+
+
+def test_stream_start_reaches_the_pw_record_lookup():
     # both start paths run, in order, headless (pw-record absent -> RuntimeError):
     try:
         Recorder.stream().start()
         check("stream start reaches the pw-record lookup", False)
-    except RuntimeError as e:
-        check("stream start reaches the pw-record lookup", "pw-record" in str(e))
+    except RuntimeError as error:
+        check("stream start reaches the pw-record lookup",
+              "pw-record" in str(error))
+
+
+def test_a_tmpfs_file_destination_constructs_and_still_reaches_the_pw_record_lookup():
     from voicectl.capture import _filesystem_type
     tmpfs_like = [d for d in ("/dev/shm",) if _filesystem_type(Path(d)) == "tmpfs"]
     if tmpfs_like:  # a tmpfs dest must construct, then fail at pw-record
-        r = Recorder(Path(tmpfs_like[0]) / "voicectl-test-session-0001.wav")
+        rec = Recorder(Path(tmpfs_like[0]) / "voicectl-test-session-0001.wav")
         try:
-            r.start()
+            rec.start()
             check("file-mode start untouched (pw-record lookup runs)", False)
-        except RuntimeError as e:
+        except RuntimeError as error:
             check("file-mode start untouched (pw-record lookup runs)",
-                  "pw-record" in str(e))
+                  "pw-record" in str(error))
+
+
+def test_file_mode_keeps_its_tmpfs_guard_on_non_tmpfs_dests():
+    from voicectl.capture import _filesystem_type
     check("file mode keeps its tmpfs guard on non-tmpfs dests",
           _filesystem_type(Path("/tmp")) == "tmpfs"
           or _raises_valueerror_on_file_dest())
@@ -716,51 +787,95 @@ def _vad_import_error_is_runtime_error() -> bool:
 
 # ---------------------------------------------------------- [ptt] live config
 
-def test_the_live_ptt_settings_apply_defaults_clamps_and_rejections_and_the_threshold_reaches_the_detector():
-    def cfg(text: str) -> Path:
-        f = Path(tempfile.mkstemp(suffix=".toml")[1])
-        f.write_text(text)
-        return f
+def write_live_ptt_config(text: str) -> Path:
+    """A real .toml file on disk holding exactly this text."""
+    path = Path(tempfile.mkstemp(suffix=".toml")[1])
+    path.write_text(text)
+    return path
+
+
+def test_the_live_ptt_readers_default_to_live_on_and_end_silence_1_5_without_a_ptt_table():
     # An explicit-but-missing config file raises (pinned in
     # test_config_single_source.py); the defaults are proven on a file
     # without the table.
-    none = cfg("")
-    check("[ptt] live defaults to True", ptt_live(none) is True)
-    check("end_silence_s defaults to 1.5", ptt_end_silence_s(none) == 1.5)
-    check("live = true honored", ptt_live(cfg("[ptt]\nlive = true\n")) is True)
+    no_table = write_live_ptt_config("")
+    check("[ptt] live defaults to True", ptt_live(no_table) is True)
+    check("end_silence_s defaults to 1.5", ptt_end_silence_s(no_table) == 1.5)
+
+
+def test_a_ptt_table_with_live_true_is_honored():
+    check("live = true honored",
+          ptt_live(write_live_ptt_config("[ptt]\nlive = true\n")) is True)
+
+
+def test_the_live_reader_raises_for_live_false_because_batch_mode_is_retired():
     try:
-        ptt_live(cfg("[ptt]\nlive = false\n"))
+        ptt_live(write_live_ptt_config("[ptt]\nlive = false\n"))
         check("live = false raises (batch mode retired)", False)
     except ValueError:
         check("live = false raises (batch mode retired)", True)
-    check("end_silence_s below 0.8 clamps up",
-          ptt_end_silence_s(cfg("[ptt]\nend_silence_s = 0.2\n")) == 0.8)
-    check("end_silence_s above 3.0 clamps down",
-          ptt_end_silence_s(cfg("[ptt]\nend_silence_s = 9.0\n")) == 3.0)
-    check("end_silence_s in range passes",
-          ptt_end_silence_s(cfg("[ptt]\nend_silence_s = 2.25\n")) == 2.25)
+
+
+def test_the_live_reader_raises_for_a_non_boolean_value():
     try:
-        ptt_live(cfg('[ptt]\nlive = "yes"\n'))
+        ptt_live(write_live_ptt_config('[ptt]\nlive = "yes"\n'))
         check("live non-boolean raises", False)
     except ValueError:
         check("live non-boolean raises", True)
+
+
+def test_an_end_silence_outside_the_documented_range_clamps_to_the_nearest_bound():
+    check("end_silence_s below 0.8 clamps up",
+          ptt_end_silence_s(write_live_ptt_config(
+              "[ptt]\nend_silence_s = 0.2\n")) == 0.8)
+    check("end_silence_s above 3.0 clamps down",
+          ptt_end_silence_s(write_live_ptt_config(
+              "[ptt]\nend_silence_s = 9.0\n")) == 3.0)
+
+
+def test_an_end_silence_inside_the_documented_range_passes_unchanged():
+    check("end_silence_s in range passes",
+          ptt_end_silence_s(write_live_ptt_config(
+              "[ptt]\nend_silence_s = 2.25\n")) == 2.25)
+
+
+def test_the_end_silence_reader_raises_for_a_non_numeric_value():
     try:
-        ptt_end_silence_s(cfg('[ptt]\nend_silence_s = "1.5"\n'))
+        ptt_end_silence_s(write_live_ptt_config('[ptt]\nend_silence_s = "1.5"\n'))
         check("end_silence_s non-numeric raises", False)
     except ValueError:
         check("end_silence_s non-numeric raises", True)
-    check("vad_threshold defaults to 0.5", ptt_vad_threshold(none) == 0.5)
+
+
+def test_the_vad_threshold_defaults_to_0_5():
+    check("vad_threshold defaults to 0.5",
+          ptt_vad_threshold(write_live_ptt_config("")) == 0.5)
+
+
+def test_a_configured_vad_threshold_is_honored():
     check("vad_threshold = 0.3 honored",
-          ptt_vad_threshold(cfg("[ptt]\nvad_threshold = 0.3\n")) == 0.3)
+          ptt_vad_threshold(write_live_ptt_config(
+              "[ptt]\nvad_threshold = 0.3\n")) == 0.3)
+
+
+def test_a_vad_threshold_outside_the_documented_range_clamps_to_the_nearest_bound():
     check("vad_threshold below 0.1 clamps up",
-          ptt_vad_threshold(cfg("[ptt]\nvad_threshold = 0.01\n")) == 0.1)
+          ptt_vad_threshold(write_live_ptt_config(
+              "[ptt]\nvad_threshold = 0.01\n")) == 0.1)
     check("vad_threshold above 0.9 clamps down",
-          ptt_vad_threshold(cfg("[ptt]\nvad_threshold = 0.99\n")) == 0.9)
+          ptt_vad_threshold(write_live_ptt_config(
+              "[ptt]\nvad_threshold = 0.99\n")) == 0.9)
+
+
+def test_the_vad_threshold_reader_raises_for_a_non_numeric_value():
     try:
-        ptt_vad_threshold(cfg('[ptt]\nvad_threshold = "0.3"\n'))
+        ptt_vad_threshold(write_live_ptt_config('[ptt]\nvad_threshold = "0.3"\n'))
         check("vad_threshold non-numeric raises", False)
     except ValueError:
         check("vad_threshold non-numeric raises", True)
+
+
+def test_the_stream_vad_hands_the_configured_threshold_to_the_detector_builder():
     # The configured value must reach the live segmenter. Stubbed builder:
     # this check owns the constructor, so no sherpa/model load is involved
     # (sherpa_onnx may already be imported by the real-stack sections).
@@ -1007,17 +1122,40 @@ def test_the_single_mode_ptt_gate_ignores_key_auto_repeat_while_logically_down()
 for test in (test_live_pastes_without_release_in_order,
              test_release_flushes_mid_utterance_tail,
              test_three_utterances_paste_in_speech_order_and_the_release_tail_lands_last,
-             test_an_empty_transcript_pastes_nothing_and_a_failing_paste_falls_back_to_the_emit_sink_without_leaking_words,
+             test_an_empty_engine_result_reaches_neither_the_paste_nor_the_emit_sink,
+             test_a_failing_paste_falls_back_to_the_emit_sink_with_the_whole_transcript,
+             test_a_failed_paste_is_logged_as_counts_only,
+             test_a_failed_paste_leaves_no_transcript_bytes_in_any_log_line,
              test_kill_teardown_discards_everything,
              test_a_failing_recorder_or_vad_factory_refuses_press_and_the_next_press_works,
              test_stream_mode_spawns_pw_record_onto_a_temp_wav_that_stop_unlinks,
-             test_the_stream_recorder_absorbs_the_wav_header_and_delivers_every_pcm_byte_in_even_frames,
+             test_the_stream_recorder_absorbs_the_wav_header_and_delivers_every_pcm_byte,
+             test_reaching_the_end_of_the_file_marks_the_stream_recorder_stopped,
+             test_a_raw_stream_without_a_wav_header_passes_through_untouched,
+             test_an_odd_frame_size_holds_back_the_half_sample_and_keeps_every_frame_even,
+             test_drain_wav_header_returns_nothing_after_a_wav_header,
+             test_drain_wav_header_hands_non_wav_bytes_back_as_data,
+             test_a_file_mode_recorder_refuses_next_frame,
+             test_stream_start_reaches_the_pw_record_lookup,
+             test_a_tmpfs_file_destination_constructs_and_still_reaches_the_pw_record_lookup,
+             test_file_mode_keeps_its_tmpfs_guard_on_non_tmpfs_dests,
              test_the_recorder_rereads_the_growing_wav_to_completion_and_marks_eof_when_the_writer_exits,
              test_stream_vad_padding_matches_trim,
              test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_the_mid_utterance_tail,
              test_a_corpus_utterance_pastes_while_the_session_is_still_open_with_the_real_vad,
              test_startup_diagnostics_names_the_running_interpreter_and_every_engines_availability_with_its_fix,
-             test_the_live_ptt_settings_apply_defaults_clamps_and_rejections_and_the_threshold_reaches_the_detector,
+             test_the_live_ptt_readers_default_to_live_on_and_end_silence_1_5_without_a_ptt_table,
+             test_a_ptt_table_with_live_true_is_honored,
+             test_the_live_reader_raises_for_live_false_because_batch_mode_is_retired,
+             test_the_live_reader_raises_for_a_non_boolean_value,
+             test_an_end_silence_outside_the_documented_range_clamps_to_the_nearest_bound,
+             test_an_end_silence_inside_the_documented_range_passes_unchanged,
+             test_the_end_silence_reader_raises_for_a_non_numeric_value,
+             test_the_vad_threshold_defaults_to_0_5,
+             test_a_configured_vad_threshold_is_honored,
+             test_a_vad_threshold_outside_the_documented_range_clamps_to_the_nearest_bound,
+             test_the_vad_threshold_reader_raises_for_a_non_numeric_value,
+             test_the_stream_vad_hands_the_configured_threshold_to_the_detector_builder,
              test_denoise_settings_default_to_off_and_clamp_the_agc_target_into_range,
              test_a_session_with_denoise_off_feeds_the_vad_the_recorder_frames_byte_identically,
              test_a_session_with_denoise_on_gives_the_vad_and_gate_only_cleaned_frames_while_the_tee_records_raw,

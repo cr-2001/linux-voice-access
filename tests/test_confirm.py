@@ -35,6 +35,7 @@ import json
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -840,82 +841,63 @@ def test_the_shipped_quit_row_arms_as_a_command_while_the_blocklist_still_claims
           and atspi.name_tier("close tab", danger)[1] == "close")
 
 
-def test_clicking_a_blocklisted_element_name_arms_the_lane_and_only_fires_the_verified_element():
-    # The route needs the reviewed `click` verb (an `args = true` entry), which
-    # is what makes "click close" an atspi command at all.
-    cmap = map_with('say = "click"\naction = "atspi"\ntarget = "click"\n'
-                    'args = true\n')
-    node = atspi.UINode("Close", "push button", ("Press",), "tool bar",
-                        object())
-    hub = FakeNameHub(node, tier=(atspi.TIER_ARM, "close"))
-    executors.set_hub(hub)
-    executors.set_confirm_enabled(True)
-    fired: list = []
-    surface = Surface()
-    g, _s, _clock = gate(surface=surface)
-    deliver = deliver_case(cmap=cmap, gate_obj=g)
-    err = io.StringIO()
-    with patched(**{"voicectl.executors.fire_confirmed":
-                    lambda n, **kw: fired.append(n.name)}), \
-            contextlib.redirect_stderr(err):
-        deliver("click close")
+def test_clicking_a_blocklisted_element_name_arms_the_panel_without_firing():
+    hub = FakeNameHub(close_button_node(), tier=(atspi.TIER_ARM, "close"))
+    route = click_route(hub)
+    route.say("click close")
     check("a blocklisted name arms instead of firing",
-          fired == [] and len(surface.shown) == 1
-          and surface.shown[0]["action"] == "Click 'Close' (push button)"
+          route.fired == [] and len(route.surface.shown) == 1
+          and route.surface.shown[0]["action"]
+          == "Click 'Close' (push button)"
           and hub.activate_calls == [])
-    with patched(**{"voicectl.executors.fire_confirmed":
-                    lambda n, **kw: fired.append(n.name)}), \
-            contextlib.redirect_stderr(err):
-        deliver("yes")
-    check("YES fires the stored element through the hub", fired == ["Close"])
 
-    # revalidation: the hub's live read decides
-    fired.clear()
+
+def test_yes_on_an_armed_blocklisted_click_fires_the_stored_element_through_the_hub():
+    hub = FakeNameHub(close_button_node(), tier=(atspi.TIER_ARM, "close"))
+    route = click_route(hub)
+    route.say("click close")
+    route.say("yes")
+    check("YES fires the stored element through the hub",
+          route.fired == ["Close"])
+
+
+def test_an_element_that_vanished_between_arm_and_yes_fires_nothing():
+    hub = FakeNameHub(close_button_node(), tier=(atspi.TIER_ARM, "close"))
+    route = click_route(hub)
     hub.states = {"Close": None}
-    with patched(**{"voicectl.executors.fire_confirmed":
-                    lambda n, **kw: fired.append(n.name)}), \
-            contextlib.redirect_stderr(err):
-        deliver("click close")
-        deliver("yes")
+    route.say("click close", "yes")
     check("an element that vanished between arm and YES fires nothing",
-          fired == [])
-    fired.clear()
+          route.fired == [])
+
+
+def test_a_renamed_element_between_arm_and_yes_fires_no_substitute():
+    hub = FakeNameHub(close_button_node(), tier=(atspi.TIER_ARM, "close"))
+    route = click_route(hub)
     hub.states = {"Close": ("Delete", "menu item")}
-    with patched(**{"voicectl.executors.fire_confirmed":
-                    lambda n, **kw: fired.append(n.name)}), \
-            contextlib.redirect_stderr(err):
-        deliver("click close")
-        deliver("yes")
-    check("a renamed element fires nothing either (no substitute)", fired == [])
+    route.say("click close", "yes")
+    check("a renamed element fires nothing either (no substitute)",
+          route.fired == [])
 
-    # the never-permit catalog refuses even with confirm = off
-    fired.clear()
-    executors.set_confirm_enabled(False)
-    never_hub = FakeNameHub(atspi.UINode("Format", "push button", ("Press",),
-                                         "menu", object()),
-                            tier=(atspi.TIER_NEVER, "format"))
-    executors.set_hub(never_hub)
-    off_deliver = deliver_case(cmap=cmap, gate_obj=None)
-    with patched(**{"voicectl.executors.fire_confirmed":
-                    lambda n, **kw: fired.append(n.name)}), \
-            contextlib.redirect_stderr(err):
-        off_deliver("click format")
+
+def test_the_never_permit_catalog_refuses_a_click_even_with_the_lane_off():
+    never_hub = FakeNameHub(
+        atspi.UINode("Format", "push button", ("Press",), "menu", object()),
+        tier=(atspi.TIER_NEVER, "format"))
+    route = click_route(never_hub, lane_on=False, with_gate=False)
+    route.say("click format")
     check("the catalog refuses with confirm=off (AC #3)",
-          fired == [] and never_hub.activate_calls == []
-          and "FAILED" in err.getvalue())
-    executors.set_confirm_enabled(True)
+          route.fired == [] and never_hub.activate_calls == []
+          and "FAILED" in route.err.getvalue())
 
-    # confirm=off: tier 2 fires on first contact, through the guard-bypassed
+
+def test_the_lane_off_route_fires_a_blocklisted_name_directly_bypassing_the_guard():
+    # confirm=off fires tier 2 on first contact, through the guard-bypassed
     # hub path (pinned in test_executors for the flag itself)
-    executors.set_confirm_enabled(False)
-    arm_hub = FakeNameHub(node, tier=(atspi.TIER_ARM, "close"))
-    executors.set_hub(arm_hub)
-    with patched(**{"voicectl.executors.fire_confirmed":
-                    lambda n, **kw: fired.append(n.name)}), \
-            contextlib.redirect_stderr(err):
-        off_deliver("click close")
+    arm_hub = FakeNameHub(close_button_node(), tier=(atspi.TIER_ARM, "close"))
+    route = click_route(arm_hub, lane_on=False, with_gate=False)
+    route.say("click close")
     check("confirm=off fires a tier-2 name directly (no panel, no arm)",
-          fired == [] and arm_hub.activate_calls == ["Close"]
+          route.fired == [] and arm_hub.activate_calls == ["Close"]
           and arm_hub.bypassed == [True])
     executors.set_confirm_enabled(True)
 
@@ -947,6 +929,42 @@ class FakeNameHub:
         self.activate_calls.append(node.name)
         self.bypassed.append(bypass_name_guard)
         return "Press"
+
+
+# The route needs the reviewed `click` verb (an `args = true` entry), which
+# is what makes "click close" an atspi command at all.
+CLICK_COMMAND_TOML = ('say = "click"\naction = "atspi"\ntarget = "click"\n'
+                      'args = true\n')
+
+
+def close_button_node() -> atspi.UINode:
+    return atspi.UINode("Close", "push button", ("Press",), "tool bar",
+                        object())
+
+
+def click_route(hub, *, lane_on: bool = True, with_gate: bool = True):
+    """One `click <name>` deliver route on the hub + gate seams: installs
+    the hub and the confirm flag, and says phrases through it, recording
+    every fired element name in route.fired, the drawn panels in
+    route.surface.shown and the refusals in route.err."""
+    executors.set_hub(hub)
+    executors.set_confirm_enabled(lane_on)
+    surface = Surface()
+    g, _s, _clock = gate(surface=surface)
+    deliver = deliver_case(cmap=map_with(CLICK_COMMAND_TOML),
+                           gate_obj=g if with_gate else None)
+    fired: list[str] = []
+    err = io.StringIO()
+
+    def say(*phrases: str) -> None:
+        with patched(**{"voicectl.executors.fire_confirmed":
+                        lambda n, **kw: fired.append(n.name)}), \
+                contextlib.redirect_stderr(err):
+            for phrase in phrases:
+                deliver(phrase)
+
+    return SimpleNamespace(hub=hub, fired=fired, surface=surface, err=err,
+                           say=say)
 
 
 def test_a_paste_the_focus_gate_cannot_judge_asks_for_confirmation_while_a_definite_verdict_refuses_plainly():
@@ -1108,7 +1126,12 @@ for case in (test_the_tier_ladder_arms_blocklisted_names_keeps_catalog_words_nev
              test_the_shipped_close_window_row_arms_until_yes_and_fires_directly_with_the_lane_off,
              test_the_shipped_close_tab_row_arms_with_the_app_resolved_chord_and_fires_directly_with_the_lane_off,
              test_the_shipped_quit_row_arms_as_a_command_while_the_blocklist_still_claims_its_words_as_names,
-             test_clicking_a_blocklisted_element_name_arms_the_lane_and_only_fires_the_verified_element,
+             test_clicking_a_blocklisted_element_name_arms_the_panel_without_firing,
+             test_yes_on_an_armed_blocklisted_click_fires_the_stored_element_through_the_hub,
+             test_an_element_that_vanished_between_arm_and_yes_fires_nothing,
+             test_a_renamed_element_between_arm_and_yes_fires_no_substitute,
+             test_the_never_permit_catalog_refuses_a_click_even_with_the_lane_off,
+             test_the_lane_off_route_fires_a_blocklisted_name_directly_bypassing_the_guard,
              test_a_paste_the_focus_gate_cannot_judge_asks_for_confirmation_while_a_definite_verdict_refuses_plainly,
              test_paste_gate_off_skips_the_lane,
              test_locked_screen_drops_the_arm,

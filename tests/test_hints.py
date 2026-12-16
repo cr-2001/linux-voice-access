@@ -81,6 +81,11 @@ def test_spoken_number_returns_none_for_every_input_that_is_not_one_number_from_
 BOX = (0, 0, 1280, 800)
 
 
+def ten_taggable_rows():
+    """Ten distinct 40x20 rects along one line: a walk that numbers 1..10."""
+    return [row(i + 1, [100 + i * 50, 300, 40, 20]) for i in range(10)]
+
+
 def test_build_tags_skips_rows_without_a_usable_rect_and_numbers_the_rest_in_walk_order():
     rows = [row(1, [0, 0, 1280, 24], role="menu", name="Menubar"),
             row(2, [100, 200, 80, 30], name="OK"),
@@ -107,13 +112,19 @@ def test_build_tags_drops_a_rect_nested_inside_another_rect_so_the_ancestor_keep
     check("ancestor keeps number 1", tags[0].num == 1)
 
 
-def test_cap_truncates_the_tag_list_and_names_mode_labels_tags_with_the_accessible_name():
-    rows = [row(i + 1, [100 + i * 50, 300, 40, 20]) for i in range(10)]
-    check("cap truncates", len(hints.build_tags(rows, cap=4,
+def test_a_cap_of_four_truncates_a_ten_row_walk_to_four_tags():
+    check("cap truncates", len(hints.build_tags(ten_taggable_rows(), cap=4,
                                                 visible_box=BOX)) == 4)
-    names = hints.build_tags(rows, mode="names", visible_box=BOX)
+
+
+def test_names_mode_still_numbers_every_tag_in_walk_order():
+    names = hints.build_tags(ten_taggable_rows(), mode="names",
+                             visible_box=BOX)
     check("names mode: num still assigned",
           [t.num for t in names] == list(range(1, 11)))
+
+
+def test_names_mode_labels_each_tag_with_the_element_accessible_name():
     rows_named = [row(1, [100, 300, 40, 20], name="Save"),
                   row(2, [200, 300, 40, 20], name="Cancel")]
     names = hints.build_tags(rows_named, mode="names", visible_box=BOX)
@@ -167,7 +178,9 @@ for _test in (test_number_to_words_spells_the_canonical_words_and_raises_outside
               test_spoken_number_returns_none_for_every_input_that_is_not_one_number_from_1_to_999,
               test_build_tags_skips_rows_without_a_usable_rect_and_numbers_the_rest_in_walk_order,
               test_build_tags_drops_a_rect_nested_inside_another_rect_so_the_ancestor_keeps_the_tag,
-              test_cap_truncates_the_tag_list_and_names_mode_labels_tags_with_the_accessible_name,
+              test_a_cap_of_four_truncates_a_ten_row_walk_to_four_tags,
+              test_names_mode_still_numbers_every_tag_in_walk_order,
+              test_names_mode_labels_each_tag_with_the_element_accessible_name,
               test_chip_positions_place_a_chip_on_its_rect_and_step_colliding_chips_down_one_chip_height,
               test_build_tags_drops_rows_whose_chips_cannot_fit_inside_the_visible_box_before_numbering,
               test_chips_emits_only_the_num_label_x_and_y_keys_per_tag):

@@ -152,23 +152,35 @@ def test_a_per_app_override_replaces_the_target_for_that_class_only_and_other_cl
 
 # --- 4. kde tool chain and target contract --------------------------------------
 
-def test_a_kde_shortcut_walks_the_qdbus_tool_ladder_and_rejects_targets_that_break_the_component_contract():
-    def kde_argv(present, target="kwin/Overview"):
-        r = FakeRunner()
-        ex.run(Cmd("kde", target), None, runner=r, finder=FakeFinder(present))
-        return r.calls[0][0]
+# The invokeShortcut argv every kde shortcut row must exec: the service, the
+# kwin component object, the Component member, then the internal name.
+KWIN_INVOKE_SHORTCUT = ["org.kde.kglobalaccel", "/component/kwin",
+                        "org.kde.kglobalaccel.Component.invokeShortcut"]
 
-    kga = ["org.kde.kglobalaccel", "/component/kwin",
-           "org.kde.kglobalaccel.Component.invokeShortcut"]
+
+def kde_shortcut_argv(present, target="kwin/Overview"):
+    """The argv the kde executor execs for `target` when `present` names the
+    binaries on PATH; a refusal raises before any exec."""
+    runner = FakeRunner()
+    ex.run(Cmd("kde", target), None, runner=runner, finder=FakeFinder(present))
+    return runner.calls[0][0]
+
+
+def test_a_kde_shortcut_picks_qdbus_qt6_then_qdbus6_then_qdbus():
     check("qdbus-qt6 (the Fedora binary name) preferred even when kdotool "
           "is present (kdotool has no shortcut command and must never be "
           "tried for shortcuts)",
-          kde_argv(ALL) == ["qdbus-qt6", *kga, "Overview"])
+          kde_shortcut_argv(ALL)
+          == ["qdbus-qt6", *KWIN_INVOKE_SHORTCUT, "Overview"])
     check("no qdbus-qt6 -> qdbus6 invokeShortcut",
-          kde_argv(("kdotool", "qdbus6", "qdbus"))
-          == ["qdbus6", *kga, "Overview"])
+          kde_shortcut_argv(("kdotool", "qdbus6", "qdbus"))
+          == ["qdbus6", *KWIN_INVOKE_SHORTCUT, "Overview"])
     check("no qdbus6 -> qdbus invokeShortcut",
-          kde_argv(("kdotool", "qdbus")) == ["qdbus", *kga, "Overview"])
+          kde_shortcut_argv(("kdotool", "qdbus"))
+          == ["qdbus", *KWIN_INVOKE_SHORTCUT, "Overview"])
+
+
+def test_a_kde_shortcut_raises_naming_qdbus_and_dnf_when_no_qdbus_is_installed():
     check("kdotool alone is NOT a kde shortcut tool -> RuntimeError naming "
           "qdbus + dnf, nothing exec'd",
           _raises(RuntimeError, Cmd("kde", "kwin/Overview"), ("kdotool",)))
@@ -176,10 +188,15 @@ def test_a_kde_shortcut_walks_the_qdbus_tool_ladder_and_rejects_targets_that_bre
                      runner=FakeRunner(), finder=FakeFinder(()))
     check("no kde tool at all -> RuntimeError naming qdbus + dnf",
           msg is not None and "qdbus" in msg and "dnf" in msg)
+
+
+def test_available_kde_is_false_and_names_qdbus_with_no_shortcut_tool():
     ok, why = ex.available("kde", finder=FakeFinder(()))
     check("available(kde) false when none present, names qdbus",
           not ok and "qdbus" in why)
 
+
+def test_a_kde_shortcut_target_that_breaks_the_component_contract_raises_before_exec():
     for bad in ("overview", "/Overview", "kwin/", ""):
         msg = raises_msg(ValueError, ex.run, Cmd("kde", bad), None,
                          runner=FakeRunner(), finder=FakeFinder(ALL))
@@ -187,6 +204,8 @@ def test_a_kde_shortcut_walks_the_qdbus_tool_ladder_and_rejects_targets_that_bre
               "component/name contract",
               msg is not None and "<component>/<shortcut name>" in msg)
 
+
+def test_each_pinned_kwin_shortcut_row_fires_its_internal_name_verbatim():
     # shortcut rows, pinned by name: the snap family, maximize,
     # restore and minimize all ride the one invokeShortcut argv shape —
     # component kwin plus the internal name the guests' [kwin] section
@@ -201,8 +220,8 @@ def test_a_kde_shortcut_walks_the_qdbus_tool_ladder_and_rejects_targets_that_bre
     for name in ("Window Quick Tile Left", "Window Quick Tile Top Right",
                  "Window Maximize", "Window Minimize"):
         check(f"shortcut row fires invokeShortcut kwin/{name!r} verbatim",
-              kde_argv(ALL, f"kwin/{name}")
-              == ["qdbus-qt6", *kga, name])
+              kde_shortcut_argv(ALL, f"kwin/{name}")
+              == ["qdbus-qt6", *KWIN_INVOKE_SHORTCUT, name])
 
 
 # --- 4b. kde screen moves gate on an active window --------------------
@@ -701,6 +720,34 @@ def test_the_word_tab_in_a_click_argument_qualifies_the_hub_call_and_a_bare_bloc
 
 # --- 13. geometry: thirds/center arithmetic, exact argv ----------------
 
+# The window ids the geometry fixtures name in every kdotool read, and the
+# focus seams that report each one active.
+GEOMETRY_WINDOW_ID = "{1b2a3c4d-0000-0000-0000-000000000003}"
+GEOMETRY_FRACTIONAL_WINDOW_ID = "{ec89107a-8093-40ce-a399-d379566ca31d}"
+
+
+def geometry_window_is_active() -> str:
+    """The focus seam: the 1920x1080 fixture's window is the active window."""
+    return GEOMETRY_WINDOW_ID
+
+
+def geometry_fractional_window_is_active() -> str:
+    """The focus seam: the fractional-scale fixture's window is active."""
+    return GEOMETRY_FRACTIONAL_WINDOW_ID
+
+
+@contextlib.contextmanager
+def zeroed_geometry_settle():
+    """Zero the read-back settle sleeps so the verify loop's polling shows up
+    as argv, not as wall time."""
+    saved = ex._GEOMETRY_SETTLE_S
+    ex._GEOMETRY_SETTLE_S = 0.0
+    try:
+        yield
+    finally:
+        ex._GEOMETRY_SETTLE_S = saved
+
+
 # The one enabled output of the fixture: 1920x1080 at the origin, in
 # kscreen-doctor -o's block format (tab-indented fields, "Geometry:"
 # carrying the origin pair — the real guest output shape).
@@ -805,9 +852,9 @@ def geom_runner(screen=SCREEN_ONE, window=WINDOW_SIZE, active=b"{id-live}\n",
     return r, seen
 
 
-def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read_back_proves_it_landed():
-    WID = "{1b2a3c4d-0000-0000-0000-000000000003}"
-    focus = lambda: WID
+def test_each_geometry_target_applies_its_named_band_rect_on_the_fixture_screen():
+    WID = GEOMETRY_WINDOW_ID
+    focus = geometry_window_is_active
     # Exact rects on the 1920x1080 fixture, window 800x468: bands are
     # W//3 / 2W//3 (640 / 1280) and H//3 / 2H//3 (360 / 720), pinned to
     # the far edge; center keeps the window's own size (no windowsize).
@@ -829,6 +876,11 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
             want.append(["kdotool", "windowsize", WID, str(w), str(h)])
         check(f"geometry {target!r}: reads size+screen then applies {want}",
               _writes(seen) == want)
+
+
+def test_the_geometry_chain_reads_the_frame_and_screen_then_moves_resizes_and_reads_back():
+    WID = GEOMETRY_WINDOW_ID
+    focus = geometry_window_is_active
     # The whole chain once: read the frame, read the screen, MOVE, RESIZE,
     # then the read-back that proves it landed. The move comes first
     # because that is the order KWin does not drop    # executors._GEOMETRY_TOLERANCE_PX), and the read-back is what turns a
@@ -842,6 +894,10 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
                    ["kdotool", "windowmove", WID, "0", "0"],
                    ["kdotool", "windowsize", WID, "640", "1080"],
                    ["kdotool", "getwindowgeometry", WID]])
+
+
+def test_every_geometry_subprocess_call_pins_a_timeout_and_captured_output():
+    focus = geometry_window_is_active
     # The kwargs pin, once, on one representative call.
     calls: list[dict] = []
     r2, _ = geom_runner()
@@ -855,6 +911,10 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
           calls == [{"timeout": ex._RUN_TIMEOUT_S, "capture_output": True}]
           * len(calls))
 
+
+def test_an_output_that_starts_at_an_offset_places_the_window_at_its_own_origin():
+    WID = GEOMETRY_WINDOW_ID
+    focus = geometry_window_is_active
     # The placement arithmetic runs in the OUTPUT's own coordinate space:
     # a single output that starts at an offset places relative to it.
     screen_off = (b"Output: 1 DP-1\n\tenabled\n"
@@ -866,6 +926,8 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
           _writes(seen) == [["kdotool", "windowmove", WID, "1920", "0"],
                             ["kdotool", "windowsize", WID, "640", "1080"]])
 
+
+def test_without_a_focus_seam_the_window_id_is_read_live_before_anything_else():
     # No focus injected: the id comes from kdotool itself, first (the
     # rule — kdotool actions only match kdotool's own ids).
     r, seen = geom_runner()
@@ -875,6 +937,8 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
           seen[0] == ["kdotool", "getactivewindow"]
           and seen[1] == ["kdotool", "getwindowgeometry", "{id-live}"])
 
+
+def test_geometry_refuses_before_any_exec_when_no_window_is_active():
     # Loud no-window failure, both answers (the focus seam and the live
     # read — a dead kdotool getactivewindow lands as the empty stdout the
     # default answers here, exactly the no-window shape).
@@ -892,6 +956,9 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
           msg is not None and "active window" in msg
           and [c[0] for c in r.calls] == [["kdotool", "getactivewindow"]])
 
+
+def test_an_unknown_geometry_target_raises_the_closed_set_contract_before_any_probe_or_exec():
+    focus = geometry_window_is_active
     # Unknown placement: ValueError before any probe or exec (map contract
     # break, same class as move_window's out-of-range desktop).
     r, seen = geom_runner()
@@ -902,6 +969,9 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
           "no probe, no exec", msg is not None and "left-third" in msg
           and seen == [] and f.queries == [])
 
+
+def test_an_unparseable_window_geometry_read_raises_before_the_screen_read():
+    focus = geometry_window_is_active
     # An unparseable size line is a raise, never a placement on a guess.
     r, seen = geom_runner(window=b"Window {x}\n  Position: 1,2\n")
     msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"), None,
@@ -910,6 +980,10 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
           "read (center needs the size)",
           msg is not None and "getwindowgeometry" in msg and len(seen) == 1)
 
+
+def test_a_fractionally_scaled_window_places_in_rounded_integer_rects():
+    FWID = GEOMETRY_FRACTIONAL_WINDOW_ID
+    ffocus = geometry_fractional_window_is_active
     # Fractional scaling: at a scale != 1 kdotool
     # answers decimal sizes, and the integer-only parse rejected the line
     # — every verb died with 'no "Geometry: WxH" line'. The size is parsed
@@ -918,8 +992,6 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
     # 3072x1728: bands 1024 / 2048, center moves a 1846x1676 window to
     # ((3072-1846)//2, (1728-1676)//2) = (613, 26) — an int-truncated parse
     # would land at 612, so the pin tells rounding from truncation.
-    FWID = "{ec89107a-8093-40ce-a399-d379566ca31d}"
-    ffocus = lambda: FWID
     FRAC_FIXTURE = {"left-third": (1024, 1728, 0, 0),
                     "left-two-thirds": (2048, 1728, 0, 0),
                     "right-third": (1024, 1728, 2048, 0),
@@ -935,6 +1007,10 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
         check(f"fractional window 1846.4x1676: {target!r} rounds to ints "
               f"and applies {want}", _writes(seen) == want)
 
+
+def test_a_negative_fractional_position_and_a_fractional_height_round_into_the_move():
+    FWID = GEOMETRY_FRACTIONAL_WINDOW_ID
+    ffocus = geometry_fractional_window_is_active
     # Fractional Position with a negative x, and decimals on both size
     # axes: 1676.6 -> 1677 is the rounding proof on the size, and the
     # negative x is the proof that the Position read-back parse takes the
@@ -951,6 +1027,10 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
           "height rounds up", _writes(seen) == [["kdotool", "windowmove",
                                                  FWID, "613", "25"]])
 
+
+def test_float_noise_on_a_geometry_line_reads_as_the_integer_size():
+    WID = GEOMETRY_WINDOW_ID
+    focus = geometry_window_is_active
     # The float-noise shape the guest answered in the pilot.
     r, seen = geom_runner(
         window=b"Window {x}\n  Position: 329.6,168.4\n"
@@ -960,6 +1040,9 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
     check("float noise 600x380.0000000000001 reads as 600x380",
           _writes(seen) == [["kdotool", "windowmove", WID, "660", "350"]])
 
+
+def test_a_non_numeric_geometry_line_still_raises_the_loud_parse_message():
+    focus = geometry_window_is_active
     # A Geometry line that is not numeric still raises the loud message —
     # the optional decimal never turns a bad read into a guessed placement.
     for bad, why in ((b"Window {x}\n  Position: 1.5,2.5\n"
@@ -973,6 +1056,9 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
               msg is not None and 'no "Geometry: WxH" line' in msg
               and len(seen) == 1)
 
+
+def test_a_window_geometry_read_with_no_position_line_raises_the_loud_parse_message():
+    focus = geometry_window_is_active
     # A read with no Position line is the same class of failure: the
     # read-back below the writes cannot prove a move without it.
     r, seen = geom_runner(window=b"Window {x}\n  Geometry: 800x468\n")
@@ -983,6 +1069,10 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
           msg is not None and 'no "Position: x,y" line' in msg
           and len(seen) == 1)
 
+
+def test_a_fractional_output_rect_places_the_window_relative_to_its_own_origin():
+    FWID = GEOMETRY_FRACTIONAL_WINDOW_ID
+    ffocus = geometry_fractional_window_is_active
     # The screen read takes the same optional decimals and the same
     # rounding, with the origin pair still signed: -1920.6,-108.25
     # 1846.4x1676.6 -> (-1921, -108) 1846x1677, band 1846//3 = 615.
@@ -996,6 +1086,10 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
           _writes(seen) == [["kdotool", "windowmove", FWID, "-1921", "-108"],
                             ["kdotool", "windowsize", FWID, "615", "1677"]])
 
+
+def test_piped_kscreen_doctor_color_codes_are_stripped_before_the_rect_is_parsed():
+    WID = GEOMETRY_WINDOW_ID
+    focus = geometry_window_is_active
     # kscreen-doctor colorizes EVEN when piped (both stacks): the SGR
     # codes must be stripped before the parse.
     colored = (b"\x1b[01;32mOutput:\x1b[0;0m 1 Virtual-1\n\t"
@@ -1011,6 +1105,10 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
                    ["kdotool", "windowsize", WID, "640", "1080"],
                    ["kdotool", "getwindowgeometry", WID]])
 
+
+def test_the_screen_read_refuses_unless_exactly_one_output_is_enabled():
+    WID = GEOMETRY_WINDOW_ID
+    focus = geometry_window_is_active
     # Screen rect refusals: kscreen-doctor answering zero or two enabled
     # outputs must name the single-output invariant, never pick one.
     two = (b"Output: 1 DP-1\n\tenabled\n\tGeometry: 0,0 1920x1080\n"
@@ -1029,6 +1127,9 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
     check("zero enabled outputs -> RuntimeError naming 0",
           msg is not None and "0 enabled outputs" in msg)
 
+
+def test_a_missing_kdotool_names_its_dnf_package_before_focus_is_touched():
+    WID = GEOMETRY_WINDOW_ID
     # Missing tools name the dnf package before the id read; the finder
     # order is kdotool then kscreen-doctor.
     asked: list[str] = []
@@ -1040,6 +1141,10 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
     check("missing kdotool -> RuntimeError naming dnf, focus untouched",
           msg is not None and "dnf install kdotool" in msg and asked == []
           and f.queries == ["kdotool"])
+
+
+def test_a_missing_kscreen_doctor_names_libkscreen_before_any_exec():
+    focus = geometry_window_is_active
     f = FakeFinder(ALL[:5])  # every tool except kscreen-doctor
     r, seen = geom_runner()
     msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"), None,
@@ -1048,6 +1153,10 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
           "any exec", msg is not None and "dnf install libkscreen" in msg
           and seen == [] and f.queries == ["kdotool", "kscreen-doctor"])
 
+
+def test_a_nonzero_windowmove_raises_naming_the_tool_target_code_and_stderr():
+    WID = GEOMETRY_WINDOW_ID
+    focus = geometry_window_is_active
     # A nonzero window op is the house failure: tool, target, code, stderr.
     # The move goes first, so a window that died mid-chain fails there,
     # before anything tries to resize it.
@@ -1061,6 +1170,11 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
           and seen == [["kdotool", "getwindowgeometry", WID],
                        ["kscreen-doctor", "-o"],
                        ["kdotool", "windowmove", WID, "0", "0"]])
+
+
+def test_a_nonzero_windowsize_raises_after_the_move_with_the_same_wording():
+    WID = GEOMETRY_WINDOW_ID
+    focus = geometry_window_is_active
     r, seen = geom_runner(size_rc=1, write_err=b"ERROR: window vanished\n")
     msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "left-third"),
                      None, runner=r, finder=FakeFinder(ALL), focus=focus)
@@ -1069,14 +1183,15 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
           and _writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
                                 ["kdotool", "windowsize", WID, "640", "1080"]])
 
+
+def test_a_dropped_windowmove_is_caught_by_the_read_back_and_retried_once():
+    WID = GEOMETRY_WINDOW_ID
+    focus = geometry_window_is_active
     # The read-back is the point of the chain, not a nicety: KWin drops a
     # windowmove that lands in the same burst as a windowsize with exit 0
     # (3 of 12 pairs on the guest). A dropped move is retried
-    # once and the verb still lands; the settle sleeps are zeroed here so
-    # the polling shows up as argv, not as wall time.
-    settle_s, tries = ex._GEOMETRY_SETTLE_S, ex._GEOMETRY_SETTLE_TRIES
-    ex._GEOMETRY_SETTLE_S = 0.0
-    try:
+    # once and the verb still lands.
+    with zeroed_geometry_settle():
         r, seen = geom_runner(drop_move_times=1)
         ex.run(Cmd("geometry", "left-third"), None, runner=r,
                finder=FakeFinder(ALL), focus=focus)
@@ -1087,6 +1202,12 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
                                 ["kdotool", "windowmove", WID, "0", "0"]]
               and sum(1 for a in seen
                       if a[1] == "getwindowgeometry") > 1)
+
+
+def test_a_dropped_windowsize_is_retried_by_the_read_back_loop():
+    WID = GEOMETRY_WINDOW_ID
+    focus = geometry_window_is_active
+    with zeroed_geometry_settle():
         r, seen = geom_runner(drop_size_times=1)
         ex.run(Cmd("geometry", "left-third"), None, runner=r,
                finder=FakeFinder(ALL), focus=focus)
@@ -1094,34 +1215,59 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
               _writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
                                 ["kdotool", "windowsize", WID, "640", "1080"],
                                 ["kdotool", "windowsize", WID, "640", "1080"]])
-        # center's verdict is its position alone — it commands no size, so
-        # its retry is a move and nothing else, and a center verb never
-        # resizes the user's window.
+
+
+def test_a_center_placement_retries_with_a_move_and_never_resizes():
+    WID = GEOMETRY_WINDOW_ID
+    focus = geometry_window_is_active
+    # center's verdict is its position alone — it commands no size, so
+    # its retry is a move and nothing else, and a center verb never
+    # resizes the user's window.
+    with zeroed_geometry_settle():
         r, seen = geom_runner(drop_move_times=1)
         ex.run(Cmd("geometry", "center"), None, runner=r,
                finder=FakeFinder(ALL), focus=focus)
         check("center retries with a move only, never a resize",
               _writes(seen) == [["kdotool", "windowmove", WID, "560", "306"],
                                 ["kdotool", "windowmove", WID, "560", "306"]])
-        # kdotool can answer a read-back with NOTHING (guest:
-        # the verb died on an empty stdout after the placement had already
-        # landed). One blank read is polled through, never taken as a
-        # verdict — and a settle window of nothing but blanks gives up with
-        # the parse's loud message, not a silent pass.
+
+
+def test_a_blank_geometry_read_back_is_polled_through_and_the_placement_still_lands():
+    WID = GEOMETRY_WINDOW_ID
+    focus = geometry_window_is_active
+    # kdotool can answer a read-back with NOTHING (guest:
+    # the verb died on an empty stdout after the placement had already
+    # landed). One blank read is polled through, never taken as a verdict.
+    with zeroed_geometry_settle():
         r, seen = geom_runner(blank_read_times=1)
         ex.run(Cmd("geometry", "left-third"), None, runner=r,
                finder=FakeFinder(ALL), focus=focus)
         check("a blank read-back is polled through and the verb still lands",
               _writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
                                 ["kdotool", "windowsize", WID, "640", "1080"]])
+
+
+def test_a_geometry_read_back_that_never_answers_raises_the_loud_message():
+    focus = geometry_window_is_active
+    tries = ex._GEOMETRY_SETTLE_TRIES
+    # A settle window of nothing but blank reads gives up with the parse's
+    # loud message, not a silent pass.
+    with zeroed_geometry_settle():
         r, seen = geom_runner(blank_read_times=1 + tries)
         msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "center"),
                          None, runner=r, finder=FakeFinder(ALL), focus=focus)
         check("a read-back that never answers raises the loud message",
               msg is not None and 'no "Geometry: WxH" line' in msg)
-        # Retry exhausted -> the loud failure, naming what was asked for and
-        # both geometry reads: a silent wrong placement is the failure this
-        # lane cannot have, because nothing else can see it.
+
+
+def test_a_move_kwin_keeps_dropping_raises_naming_the_wanted_rect_and_both_reads():
+    WID = GEOMETRY_WINDOW_ID
+    focus = geometry_window_is_active
+    tries = ex._GEOMETRY_SETTLE_TRIES
+    # Retry exhausted -> the loud failure, naming what was asked for and
+    # both geometry reads: a silent wrong placement is the failure this
+    # lane cannot have, because nothing else can see it.
+    with zeroed_geometry_settle():
         r, seen = geom_runner(drop_move_times=1 + tries)
         msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "right-third"),
                          None, runner=r, finder=FakeFinder(ALL), focus=focus)
@@ -1134,8 +1280,14 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
               and _writes(seen) == [["kdotool", "windowmove", WID, "1280", "0"],
                                     ["kdotool", "windowsize", WID, "640", "1080"],
                                     ["kdotool", "windowmove", WID, "1280", "0"]])
-        # The tolerance is a rounding allowance, not a pass: 2 px of KWin
-        # rounding is the placement the speaker asked for, 3 px is not.
+
+
+def test_a_read_within_the_tolerance_is_the_placement_the_speaker_asked_for():
+    WID = GEOMETRY_WINDOW_ID
+    focus = geometry_window_is_active
+    # The tolerance is a rounding allowance, not a pass: 2 px of KWin
+    # rounding is the placement the speaker asked for, 3 px is not.
+    with zeroed_geometry_settle():
         r, seen = geom_runner(nudge=ex._GEOMETRY_TOLERANCE_PX)
         ex.run(Cmd("geometry", "left-third"), None, runner=r,
                finder=FakeFinder(ALL), focus=focus)
@@ -1143,21 +1295,30 @@ def test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read
               "same placement — no retry, no raise",
               _writes(seen) == [["kdotool", "windowmove", WID, "0", "0"],
                                 ["kdotool", "windowsize", WID, "640", "1080"]])
+
+
+def test_a_read_past_the_tolerance_raises_instead_of_passing_the_placement():
+    focus = geometry_window_is_active
+    tries = ex._GEOMETRY_SETTLE_TRIES
+    with zeroed_geometry_settle():
         r, seen = geom_runner(nudge=ex._GEOMETRY_TOLERANCE_PX + 1,
                               drop_move_times=1 + tries)
         msg = raises_msg(RuntimeError, ex.run, Cmd("geometry", "left-third"),
                          None, runner=r, finder=FakeFinder(ALL), focus=focus)
         check("a read past the tolerance raises instead of passing",
               msg is not None and "could not hold 'left-third'" in msg)
-    finally:
-        ex._GEOMETRY_SETTLE_S = settle_s
 
+
+def test_geometry_is_available_only_with_kdotool_and_kscreen_doctor_present():
     check("geometry ok with kdotool + kscreen-doctor present",
           ex.available("geometry", finder=FakeFinder(ALL)) == (True, ""))
     ok, why = ex.available("geometry", finder=FakeFinder(("kdotool",)))
     check("available(geometry) false without kscreen-doctor, why names "
           "libkscreen", not ok and "kscreen-doctor" in why and "libkscreen"
           in why)
+
+
+def test_available_geometry_names_the_first_missing_tool_and_probes_in_order():
     ok, why = ex.available("geometry", finder=FakeFinder(()))
     check("available(geometry) names the first missing tool",
           not ok and "kdotool" in why)
@@ -1286,11 +1447,41 @@ def test_an_unresolvable_multi_window_app_refuses_by_naming_the_missing_window_i
           in str(exc) and trace.get("detail") != "no window match")
 
 
-for test in (test_a_keys_action_shells_out_once_to_xdotool_key_with_a_timeout, test_a_launch_target_is_shlex_split_into_a_systemd_run_argv_and_needs_no_binary_probe, test_a_per_app_override_replaces_the_target_for_that_class_only_and_other_classes_keep_the_global_target, test_a_kde_shortcut_walks_the_qdbus_tool_ladder_and_rejects_targets_that_break_the_component_contract,
+for test in (test_a_keys_action_shells_out_once_to_xdotool_key_with_a_timeout, test_a_launch_target_is_shlex_split_into_a_systemd_run_argv_and_needs_no_binary_probe, test_a_per_app_override_replaces_the_target_for_that_class_only_and_other_classes_keep_the_global_target, test_a_kde_shortcut_picks_qdbus_qt6_then_qdbus6_then_qdbus, test_a_kde_shortcut_raises_naming_qdbus_and_dnf_when_no_qdbus_is_installed, test_available_kde_is_false_and_names_qdbus_with_no_shortcut_tool, test_a_kde_shortcut_target_that_breaks_the_component_contract_raises_before_exec, test_each_pinned_kwin_shortcut_row_fires_its_internal_name_verbatim,
              test_a_kde_screen_move_refuses_loudly_before_the_dbus_call_when_no_window_is_active, test_a_nonzero_exit_or_vanished_binary_raises_naming_the_tool_the_code_and_the_dnf_package,
              test_an_action_that_is_not_in_the_contract_raises_value_error_from_run_and_available, test_available_names_the_tools_each_action_lacks_and_calls_launch_always_available, test_the_executors_module_reimports_without_a_display_or_a_binary_probe, test_the_uinput_backend_sends_resolved_keys_without_execing_and_reports_an_unwired_keyboard,
              test_move_window_applies_the_desktop_number_with_the_opaque_window_id_and_refuses_bad_numbers_or_missing_windows, test_a_selection_click_presses_return_only_with_one_row_selected_and_otherwise_skips_with_its_reason, test_the_word_tab_in_a_click_argument_qualifies_the_hub_call_and_a_bare_blocklisted_tab_arms_confirmation,
-             test_geometry_places_the_window_in_the_named_band_and_retries_until_the_read_back_proves_it_landed, test_the_wayland_only_gate_refuses_window_restore_when_closed_and_leaves_every_other_shortcut_alone, test_an_unresolvable_multi_window_app_refuses_by_naming_the_missing_window_instead_of_walking_a_wrong_one):
+             test_each_geometry_target_applies_its_named_band_rect_on_the_fixture_screen,
+             test_the_geometry_chain_reads_the_frame_and_screen_then_moves_resizes_and_reads_back,
+             test_every_geometry_subprocess_call_pins_a_timeout_and_captured_output,
+             test_an_output_that_starts_at_an_offset_places_the_window_at_its_own_origin,
+             test_without_a_focus_seam_the_window_id_is_read_live_before_anything_else,
+             test_geometry_refuses_before_any_exec_when_no_window_is_active,
+             test_an_unknown_geometry_target_raises_the_closed_set_contract_before_any_probe_or_exec,
+             test_an_unparseable_window_geometry_read_raises_before_the_screen_read,
+             test_a_fractionally_scaled_window_places_in_rounded_integer_rects,
+             test_a_negative_fractional_position_and_a_fractional_height_round_into_the_move,
+             test_float_noise_on_a_geometry_line_reads_as_the_integer_size,
+             test_a_non_numeric_geometry_line_still_raises_the_loud_parse_message,
+             test_a_window_geometry_read_with_no_position_line_raises_the_loud_parse_message,
+             test_a_fractional_output_rect_places_the_window_relative_to_its_own_origin,
+             test_piped_kscreen_doctor_color_codes_are_stripped_before_the_rect_is_parsed,
+             test_the_screen_read_refuses_unless_exactly_one_output_is_enabled,
+             test_a_missing_kdotool_names_its_dnf_package_before_focus_is_touched,
+             test_a_missing_kscreen_doctor_names_libkscreen_before_any_exec,
+             test_a_nonzero_windowmove_raises_naming_the_tool_target_code_and_stderr,
+             test_a_nonzero_windowsize_raises_after_the_move_with_the_same_wording,
+             test_a_dropped_windowmove_is_caught_by_the_read_back_and_retried_once,
+             test_a_dropped_windowsize_is_retried_by_the_read_back_loop,
+             test_a_center_placement_retries_with_a_move_and_never_resizes,
+             test_a_blank_geometry_read_back_is_polled_through_and_the_placement_still_lands,
+             test_a_geometry_read_back_that_never_answers_raises_the_loud_message,
+             test_a_move_kwin_keeps_dropping_raises_naming_the_wanted_rect_and_both_reads,
+             test_a_read_within_the_tolerance_is_the_placement_the_speaker_asked_for,
+             test_a_read_past_the_tolerance_raises_instead_of_passing_the_placement,
+             test_geometry_is_available_only_with_kdotool_and_kscreen_doctor_present,
+             test_available_geometry_names_the_first_missing_tool_and_probes_in_order,
+             test_the_wayland_only_gate_refuses_window_restore_when_closed_and_leaves_every_other_shortcut_alone, test_an_unresolvable_multi_window_app_refuses_by_naming_the_missing_window_instead_of_walking_a_wrong_one):
     print(f"--- {test.__name__}")
     test()
 

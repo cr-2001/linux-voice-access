@@ -355,7 +355,7 @@ def _raises(fn, *a) -> bool:
 
 # --- 5. CSV + exit codes + -m -------------------------------------------------------
 
-def test_the_cli_writes_a_classified_csv_exits_2_on_bad_input_and_never_prints_transcript_text(session_a_dir: Path):
+def test_the_csv_flag_writes_a_header_and_one_classified_row_per_burst(session_a_dir: Path):
     tmp = Path(tempfile.mkdtemp())
     csvp = tmp / "bursts.csv"
     buf, err = io.StringIO(), io.StringIO()
@@ -369,8 +369,12 @@ def test_the_cli_writes_a_classified_csv_exits_2_on_bad_input_and_never_prints_t
     check("--csv rows carry verdicts and global sample coords",
           lines[1].split(",")[0] in ("CANDIDATE", "COVERED")
           and any(line.split(",")[1] == "120320" for line in lines[1:]))
-    buf2 = io.StringIO()
-    with contextlib.redirect_stdout(buf2), contextlib.redirect_stderr(io.StringIO()):
+
+
+def test_the_cli_exits_2_on_a_missing_session_dir_and_on_a_bogus_flag(session_a_dir: Path):
+    tmp = Path(tempfile.mkdtemp())
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(io.StringIO()):
         rc = main([str(tmp / "definitely-not-here")])
     check("missing session dir exits 2", rc == 2)
     try:
@@ -380,6 +384,10 @@ def test_the_cli_writes_a_classified_csv_exits_2_on_bad_input_and_never_prints_t
     except SystemExit as e:
         code = e.code
     check("bad flag exits 2", code == 2)
+
+
+def test_the_module_invocation_prints_the_ranked_table_without_transcript_text(session_a_dir: Path):
+    tmp = Path(tempfile.mkdtemp())
     root = Path(__file__).resolve().parents[1]
     envp = dict(os.environ, PYTHONPATH=str(root / "src"))
     r = subprocess.run([sys.executable, "-m", "voicectl.missed_speech_audit",
@@ -402,8 +410,11 @@ for test in (test_the_detector_reports_frame_quantized_bursts_relative_to_the_tr
     test()
 print("--- test_analyzing_a_crash_terminated_session_yields_right_totals_verdicts_and_a_candidates_first_table")
 d_a, _ = test_analyzing_a_crash_terminated_session_yields_right_totals_verdicts_and_a_candidates_first_table()
-print("--- test_the_cli_writes_a_classified_csv_exits_2_on_bad_input_and_never_prints_transcript_text")
-test_the_cli_writes_a_classified_csv_exits_2_on_bad_input_and_never_prints_transcript_text(d_a)
+for test in (test_the_csv_flag_writes_a_header_and_one_classified_row_per_burst,
+             test_the_cli_exits_2_on_a_missing_session_dir_and_on_a_bogus_flag,
+             test_the_module_invocation_prints_the_ranked_table_without_transcript_text):
+    print(f"--- {test.__name__}")
+    test(d_a)
 
 print()
 summary()

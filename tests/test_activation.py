@@ -437,6 +437,13 @@ sys.exit(main())
 '''
 
 
+def session_bus_env() -> dict[str, str]:
+    """The parent environment minus the inherited session bus: each run
+    below gets a private bus from dbus-run-session."""
+    return {k: v for k, v in os.environ.items()
+            if k != "DBUS_SESSION_BUS_ADDRESS"}
+
+
 def test_the_service_answers_the_stored_qdbus_call_over_a_live_bus_and_survives_every_raise():
     dbus_run_session = shutil.which("dbus-run-session")
     if not dbus_run_session:
@@ -444,13 +451,11 @@ def test_the_service_answers_the_stored_qdbus_call_over_a_live_bus_and_survives_
         return
     peer = Path(tempfile.mkdtemp()) / "activation_peer.py"
     peer.write_text(PEER, encoding="utf-8")
-    env = {k: v for k, v in os.environ.items()
-           if k != "DBUS_SESSION_BUS_ADDRESS"}
     proc = subprocess.run(
         [dbus_run_session, "--", sys.executable, str(peer), str(SRC),
          activation.BUS_NAME, activation.OBJECT_PATH, activation.INTERFACE,
          activation.METHOD],
-        capture_output=True, text=True, timeout=90, env=env)
+        capture_output=True, text=True, timeout=90, env=session_bus_env())
     out = proc.stdout + proc.stderr
     print(out, end="" if out.endswith("\n") else "\n")
     check(f"peer served Toggle over dbus-run-session (rc {proc.returncode})",
@@ -465,13 +470,17 @@ def test_the_service_answers_the_stored_qdbus_call_over_a_live_bus_and_survives_
           "bus, service still answers the next Toggle (VS-38)",
           "error: RuntimeError: session_open exploded" in out
           and "(0, 'disarmed')]" in out)
-    # `toggle` with no daemon on the bus: visible error line, exit 2, no
-    # traceback.
-    env2 = dict(env, PYTHONPATH=str(SRC))
+
+
+def test_the_toggle_cli_exits_2_with_a_visible_error_when_no_daemon_owns_the_bus():
+    dbus_run_session = shutil.which("dbus-run-session")
+    if not dbus_run_session:
+        raise RuntimeError("dbus-run-session is not installed")
+    env = dict(session_bus_env(), PYTHONPATH=str(SRC))
     proc = subprocess.run(
         [dbus_run_session, "--", sys.executable, "-m", "voicectl.daemon",
          "toggle"],
-        capture_output=True, text=True, timeout=60, env=env2)
+        capture_output=True, text=True, timeout=60, env=env)
     out = proc.stdout + proc.stderr
     print(out, end="" if out.endswith("\n") else "\n")
     check(f"toggle CLI with no daemon -> exit 2 (got {proc.returncode})",
@@ -487,7 +496,8 @@ for test in (test_ptt_source_defaults_to_listener_and_refuses_illegal_values_nam
              test_the_synced_toggle_engages_the_physical_gate_on_armed_and_disarms_it_on_disarmed_or_refused,
              test_build_trigger_returns_no_physical_key_for_the_shortcut_source_and_a_ptt_for_the_listener_source,
              test_importing_activation_without_display_or_bus_never_touches_pynput,
-             test_the_service_answers_the_stored_qdbus_call_over_a_live_bus_and_survives_every_raise):
+             test_the_service_answers_the_stored_qdbus_call_over_a_live_bus_and_survives_every_raise,
+             test_the_toggle_cli_exits_2_with_a_visible_error_when_no_daemon_owns_the_bus):
     print(f"--- {test.__name__}")
     test()
 

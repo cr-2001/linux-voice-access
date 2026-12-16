@@ -455,23 +455,40 @@ def test_paste_text_drives_each_backend_with_exact_argv_and_raises_before_touchi
 
 # --- 11. type_text keyboard path: honest skip summary, no xdotool ---------------
 
-def test_type_text_on_the_keyboard_logs_one_skip_summary_and_never_probes_xdotool():
-    kb = types.SimpleNamespace(type_text=lambda t: (3, 2))
+def keyboard_that_skips_two_chars():
+    """Stand-in uinput keyboard: type_text reports 3 of 5 chars typed."""
+    return types.SimpleNamespace(type_text=lambda typed: (3, 2))
+
+
+def keyboard_that_types_every_char():
+    """Stand-in uinput keyboard: type_text reports every char typed."""
+    return types.SimpleNamespace(type_text=lambda typed: (len(typed), 0))
+
+
+def test_type_text_logs_one_skip_summary_naming_the_typed_and_skipped_char_counts():
+    keyboard = keyboard_that_skips_two_chars()
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
-        text.type_text("abcxy", keyboard=kb)
+        text.type_text("abcxy", keyboard=keyboard)
     check("skip summary printed once per call",
           err.getvalue().count("voicectl.text: typed 3 of 5 chars on uinput "
                                "keyboard (2 unsupported chars skipped)") == 1)
-    kb_all = types.SimpleNamespace(type_text=lambda t: (len(t), 0))
+
+
+def test_type_text_logs_nothing_when_the_keyboard_typed_every_character():
+    keyboard = keyboard_that_types_every_char()
     quiet = io.StringIO()
     with contextlib.redirect_stderr(quiet):
-        text.type_text("plain", keyboard=kb_all)
+        text.type_text("plain", keyboard=keyboard)
     check("nothing logged when nothing was skipped", quiet.getvalue() == "")
+
+
+def test_type_text_on_the_keyboard_never_probes_or_needs_xdotool():
+    keyboard = keyboard_that_types_every_char()
     raised = False
     try:
         # No xdotool on the finder: the keyboard path must not need it.
-        text.type_text("x", finder=lambda n: None, keyboard=kb_all)
+        text.type_text("x", finder=lambda name: None, keyboard=keyboard)
     except RuntimeError:
         raised = True
     check("keyboard path never probes or needs xdotool", not raised)
@@ -488,7 +505,9 @@ for test in (
         test_clipboard_backend_availability_requires_only_the_wl_copy_binary_but_still_needs_a_display_for_xclip,
         test_wl_clipboard_reads_and_writes_selections_with_exact_argv_and_raises_on_a_failing_write,
         test_paste_text_drives_each_backend_with_exact_argv_and_raises_before_touching_a_disabled_backend,
-        test_type_text_on_the_keyboard_logs_one_skip_summary_and_never_probes_xdotool):
+        test_type_text_logs_one_skip_summary_naming_the_typed_and_skipped_char_counts,
+        test_type_text_logs_nothing_when_the_keyboard_typed_every_character,
+        test_type_text_on_the_keyboard_never_probes_or_needs_xdotool):
     print(f"--- {test.__name__}")
     test()
 

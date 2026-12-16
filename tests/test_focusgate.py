@@ -444,20 +444,40 @@ def test_exec_paste_gate_allow_ships_konsole_as_the_default_and_refuses_a_malfor
         check("a non-string entry raises at startup", ok)
 
 
-def test_the_allow_list_force_allows_only_a_listed_focused_app_and_never_a_password_or_no_event_refusal():
-    term_states = [FOCUSED]
-    term = fg.Verdict(False, fg.REASON_NOT_EDITABLE + " (role 'terminal')",
-                      fg.TERMINAL_ROLE, term_states, [],
+def focused_terminal_verdict() -> fg.Verdict:
+    """A listed-app object that is focused but refused by the ladder."""
+    return fg.Verdict(False, fg.REASON_NOT_EDITABLE + " (role 'terminal')",
+                      fg.TERMINAL_ROLE, [FOCUSED], [],
                       ":1.9 /org/a11y/atspi/accessible/1", 0)
-    strict = fg.FocusGate(arrivals=Arrivals(0), allow_apps=set(),
-                          recheck=FOCUS_OK)
-    default = fg.FocusGate(arrivals=Arrivals(0), recheck=FOCUS_OK)
+
+
+def gate_with_allow_list(allow_apps) -> fg.FocusGate:
+    return fg.FocusGate(arrivals=Arrivals(0), allow_apps=allow_apps,
+                        recheck=FOCUS_OK)
+
+
+def gate_with_the_shipped_default_allow_list() -> fg.FocusGate:
+    return fg.FocusGate(arrivals=Arrivals(0), recheck=FOCUS_OK)
+
+
+def seeded_gate(gate: fg.FocusGate, verdict: fg.Verdict) -> fg.FocusGate:
+    gate.seed_verdict(verdict)
+    return gate
+
+
+def test_an_explicit_empty_allow_list_refuses_even_the_app_id_it_would_allow_by_default():
+    term = focused_terminal_verdict()
+    strict = gate_with_allow_list(set())
     strict.seed_verdict(term)
-    default.seed_verdict(term)
     ok, _ = strict.paste_allowed()
     check("explicit empty allow list keeps Konsole refusing", not ok)
     ok, _ = strict.paste_allowed("org.kde.konsole")
     check("explicit empty allow list refuses even the konsole id", not ok)
+
+
+def test_the_default_allow_list_force_allows_only_a_listed_focused_app():
+    term = focused_terminal_verdict()
+    default = seeded_gate(gate_with_the_shipped_default_allow_list(), term)
     ok, why = default.paste_allowed("org.kde.konsole")
     check("DEFAULT allow list (konsole) + focused object force-allows",
           ok and why == "")
@@ -465,27 +485,47 @@ def test_the_allow_list_force_allows_only_a_listed_focused_app_and_never_a_passw
     check("an unlisted app is unaffected by the default", not ok)
     ok, _ = default.paste_allowed()
     check("no app id at all never force-allows", not ok)
-    short = fg.FocusGate(arrivals=Arrivals(0), allow_apps={"konsole"},
-                         recheck=FOCUS_OK)
-    short.seed_verdict(term)
+
+
+def test_an_allow_list_short_name_matches_the_reverse_dns_id_of_the_focused_app():
+    short = seeded_gate(gate_with_allow_list({"konsole"}), focused_terminal_verdict())
     ok, _ = short.paste_allowed("org.kde.konsole")
     check("identity short-name resolution: table key 'konsole' hits the "
           "reverse-DNS app id (paste-chord semantics, both stacks)", ok)
+
+
+def test_an_allow_list_entry_written_as_an_exact_id_matches_the_bare_app_id():
+    short = seeded_gate(gate_with_allow_list({"konsole"}), focused_terminal_verdict())
     ok, _ = short.paste_allowed("konsole")
     check("exact-id resolution: 'konsole' hits the bare app id", ok)
+
+
+def test_the_allow_list_force_allow_still_requires_the_focused_state_on_the_verdict():
+    default = seeded_gate(gate_with_the_shipped_default_allow_list(),
+                          focused_terminal_verdict())
+    unfocused = fg.Verdict(False, fg.REASON_NO_FOCUS, fg.TERMINAL_ROLE,
+                           [], [], ":1.9 /x", 0)
+    default.seed_verdict(unfocused)
+    ok, _ = default.paste_allowed("org.kde.konsole")
+    check("force-allow still needs the FOCUSED state", not ok)
+
+
+def test_a_password_refusal_outranks_the_allow_list_force_allow():
+    """The refusal reasons that name a dangerous object are decided before
+    the allow list is consulted, whatever it lists."""
+    default = seeded_gate(gate_with_the_shipped_default_allow_list(),
+                          focused_terminal_verdict())
     pw = fg.Verdict(False, fg.REASON_PASSWORD, fg.PASSWORD_ROLE,
                     [FOCUSED], [], ":1.9 /pw", 0)
     default.seed_verdict(pw)
     allowed, why = default.paste_allowed("org.kde.konsole")
     check("a password field refuses BEFORE any allow-list effect",
           not allowed and why == fg.REASON_PASSWORD)
-    default.seed_verdict(term)
-    unfocused = fg.Verdict(False, fg.REASON_NO_FOCUS, fg.TERMINAL_ROLE,
-                           [], [], ":1.9 /x", 0)
-    default.seed_verdict(unfocused)
-    ok, _ = default.paste_allowed("org.kde.konsole")
-    check("force-allow still needs the FOCUSED state", not ok)
-    default.seed_verdict(term)
+
+
+def test_the_no_event_refusal_outranks_the_allow_list_force_allow():
+    default = gate_with_the_shipped_default_allow_list()
+    default.seed_verdict(focused_terminal_verdict())
     default.clear()
     ok, _ = default.paste_allowed("org.kde.konsole")
     check("force-allow never outranks the no-event refusal", not ok)
@@ -801,7 +841,13 @@ for case in (test_an_editable_focused_object_with_the_editable_text_interface_al
              test_a_missing_or_garbled_focus_context_is_ignored_as_no_source,
              test_exec_paste_gate_defaults_to_off_and_refuses_an_unknown_value_at_startup,
              test_exec_paste_gate_allow_ships_konsole_as_the_default_and_refuses_a_malformed_list_at_startup,
-             test_the_allow_list_force_allows_only_a_listed_focused_app_and_never_a_password_or_no_event_refusal,
+             test_an_explicit_empty_allow_list_refuses_even_the_app_id_it_would_allow_by_default,
+             test_the_default_allow_list_force_allows_only_a_listed_focused_app,
+             test_an_allow_list_short_name_matches_the_reverse_dns_id_of_the_focused_app,
+             test_an_allow_list_entry_written_as_an_exact_id_matches_the_bare_app_id,
+             test_the_allow_list_force_allow_still_requires_the_focused_state_on_the_verdict,
+             test_a_password_refusal_outranks_the_allow_list_force_allow,
+             test_the_no_event_refusal_outranks_the_allow_list_force_allow,
              test_the_cached_allow_is_re_verified_with_one_state_read_at_paste_time_and_never_fails_open,
              test_deliver_skips_the_paste_and_logs_one_refusal_line_naming_the_reason,
              test_deliver_pastes_once_when_the_gate_allows_and_asks_it_with_the_focused_app,

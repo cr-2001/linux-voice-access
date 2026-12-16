@@ -31,7 +31,7 @@ from _support import check, summary  # noqa: E402
 
 # --- 1. cache: process + get, keep-last -------------------------------------
 
-def test_the_identity_cache_lower_cases_pushes_and_keeps_the_last_value_against_blank_and_malformed_pushes():
+def test_the_app_id_cache_lower_cases_the_first_push_and_keeps_the_last_value_against_blank_and_non_string_pushes():
     identity.clear()
     check("empty cache -> get None", identity.active_app_id() is None)
     identity.push_identity("Konsole")
@@ -46,10 +46,17 @@ def test_the_identity_cache_lower_cases_pushes_and_keeps_the_last_value_against_
     identity.push_identity(None)
     identity.push_identity(7)
     check("non-string pushes ignored", identity.active_app_id() == "org.kde.konsole")
+
+
+def test_clear_empties_the_cached_app_id():
+    identity.push_identity("org.kde.konsole")
     identity.clear()
     check("clear() empties", identity.active_app_id() is None)
-    # The caption cache follows the same rules, on its own counter.
-    arrivals = identity.title_push_count()
+
+
+def test_the_window_title_cache_lower_cases_the_caption_and_keeps_it_against_blank_and_non_string_pushes():
+    # The caption cache follows the app-id rules, on its own counter.
+    identity.clear()
     identity.push_window_title("Probe Item - Wikipedia — Mozilla Firefox")
     check("title(): the pushed caption, lower-cased",
           identity.active_window_title() == "probe item - wikipedia — mozilla firefox")
@@ -58,32 +65,58 @@ def test_the_identity_cache_lower_cases_pushes_and_keeps_the_last_value_against_
     identity.push_window_title(None)
     check("title keep-last: blank and non-string pushes never clear it",
           identity.active_window_title() == "probe item - wikipedia — mozilla firefox")
+
+
+def test_an_accepted_caption_push_advances_the_title_push_counter_by_one():
+    arrivals = identity.title_push_count()
+    identity.push_window_title("Probe Item - Wikipedia — Mozilla Firefox")
     check("every accepted push is counted, so a refresh can wait for one",
           identity.title_push_count() == arrivals + 1)
+
+
+def test_clear_drops_the_cached_caption_because_a_restarted_kwin_pushed_nothing():
+    identity.push_window_title("Probe Item - Wikipedia — Mozilla Firefox")
     identity.clear()
     check("clear() drops the caption too (a restarted KWin pushed nothing)",
           identity.active_window_title() is None)
-    # The client-geometry cache follows the same rules, and a malformed
-    # push must be dropped rather than guessed: a wrong geometry moves
-    # every hint chip off the element it labels.
+
+
+def test_the_geometry_cache_reads_none_before_the_first_push_and_returns_the_pushed_rect():
+    identity.clear()
     check("empty geometry cache -> geom() None", identity.active_window_geometry() is None)
     identity.push_window_geometry("100,200,640,480")
     check("geom(): the pushed (x, y, w, h)", identity.active_window_geometry() ==
           (100, 200, 640, 480))
+
+
+def test_the_geometry_cache_accepts_the_fractional_fields_a_scaled_kwin_pushes():
     # KWin scripting sends QRect values snapped to the device-pixel grid,
     # so a 125%-scaled output legitimately sends fractional fields; the
     # cache accepts them.
     identity.push_window_geometry("508.75,10,2002.5,1627.5")
     check("geom(): fractional-scale fields parse (KWin QRectF)",
           identity.active_window_geometry() == (508.75, 10.0, 2002.5, 1627.5))
+
+
+def test_the_geometry_cache_parses_signed_and_space_padded_fields():
     identity.push_window_geometry(" -12 , 34 , 500 , 260 ")
     check("geom(): signed and spaced fields parse",
           identity.active_window_geometry() == (-12, 34, 500, 260))
+
+
+def test_the_geometry_cache_keeps_the_last_rect_against_malformed_and_non_string_pushes():
+    # A malformed push must be dropped rather than guessed: a wrong
+    # geometry moves every hint chip off the element it labels.
+    identity.push_window_geometry(" -12 , 34 , 500 , 260 ")
     for junk in ("", "1,2,3", "1,2,3,4,5", "x,y,w,h", "1,2,3,4x",
                  None, 7, ["1,2,3,4"]):
         identity.push_window_geometry(junk)
     check("geom(): malformed and non-string pushes never clear (keep-last)",
           identity.active_window_geometry() == (-12, 34, 500, 260))
+
+
+def test_clear_drops_the_cached_window_geometry_too():
+    identity.push_window_geometry("100,200,640,480")
     identity.clear()
     check("clear() drops the geometry too", identity.active_window_geometry() is None)
 
@@ -292,65 +325,103 @@ def check_no_forbidden_calls() -> None:
         print(f"      offending: {' '.join(a)}")
 
 
-def test_ensure_loaded_loads_the_repo_script_over_dbus_only_and_returns_a_visible_disabled_reason_when_kwin_is_absent():
-    repo_js = str(ASSETS / "main.js")
+def fresh_load_conversation() -> tuple[FakeRunner, str]:
+    """One ensure_loaded over a fake bus: KWin present, loadScript answers
+    an id. Returns the recording runner and the returned status."""
+    runner = FakeRunner()
+    return runner, kwinscript.ensure_loaded(finder=fake_finder, runner=runner)
+
+
+def test_kwinscript_points_at_the_repo_kwin_script_asset_dir():
     check("kwinscript loads the repo asset dir this test reads",
           str(kwinscript.ASSETS_DIR) == str(ASSETS))
 
-    r = FakeRunner()
-    st = kwinscript.ensure_loaded(finder=fake_finder, runner=r)
-    check("fresh load -> loaded", st == "loaded")
+
+def test_a_fresh_load_conversation_is_listnames_unload_load_run_and_reports_loaded():
+    r, status = fresh_load_conversation()
+    check("fresh load -> loaded", status == "loaded")
     check("KWin presence checked first via ListNames",
           r.index("org.freedesktop.DBus.ListNames") == 0)
-    u = r.index("Scripting.unloadScript")
-    l = r.index("Scripting.loadScript")
-    n = r.index("org.kde.kwin.Script.run")
+    unload_call = r.index("Scripting.unloadScript")
+    load_call = r.index("Scripting.loadScript")
+    run_call = r.index("org.kde.kwin.Script.run")
     check("order: ListNames, unloadScript (reply false ignored), loadScript, run",
-          u is not None and l is not None and n is not None and 0 < u < l < n
-          and kwinscript.SCRIPT_ID in r.calls[u])
+          unload_call is not None and load_call is not None
+          and run_call is not None and 0 < unload_call < load_call < run_call
+          and kwinscript.SCRIPT_ID in r.calls[unload_call])
+
+
+def test_loadscript_is_handed_the_absolute_repo_script_and_the_script_id():
+    repo_js = str(ASSETS / "main.js")
+    r, _status = fresh_load_conversation()
+    load_call = r.index("Scripting.loadScript")
     check("loadScript gets the ABS REPO main.js + the script id",
-          repo_js in " ".join(r.calls[l])
-          and kwinscript.SCRIPT_ID in r.calls[l])
+          repo_js in " ".join(r.calls[load_call])
+          and kwinscript.SCRIPT_ID in r.calls[load_call])
+
+
+def test_the_loadscript_reply_id_selects_the_script_path_that_runs():
+    r, _status = fresh_load_conversation()
+    run_call = r.index("org.kde.kwin.Script.run")
     check("load reply 7 -> /Scripting/Script7 run",
-          f"{kwinscript._SCRIPTING_PATH}/Script7" in " ".join(r.calls[n]))
+          f"{kwinscript._SCRIPTING_PATH}/Script7" in " ".join(r.calls[run_call]))
+
+
+def test_a_fresh_load_unloads_the_previous_instance_exactly_once():
+    r, _status = fresh_load_conversation()
     check("one fresh load unloads exactly once before loading",
           len(r.all("Scripting.unloadScript")) == 1)
 
+
+def test_a_busy_loadscript_reply_is_unloaded_and_reloaded_once_more():
     # loadScript -1 (name still busy): unload again + one retry
-    r2 = FakeRunner(load_ids=("-1", "5"))
-    st = kwinscript.ensure_loaded(finder=fake_finder, runner=r2)
-    check("loadScript -1 -> unload+load retry -> loaded", st == "loaded")
+    retry = FakeRunner(load_ids=("-1", "5"))
+    status = kwinscript.ensure_loaded(finder=fake_finder, runner=retry)
+    check("loadScript -1 -> unload+load retry -> loaded", status == "loaded")
     check("retried once (2 loads, 2 unloads) and ran id 5",
-          len(r2.all("Scripting.loadScript")) == 2
-          and len(r2.all("Scripting.unloadScript")) == 2
-          and r2.index("/Scripting/Script5") is not None)
+          len(retry.all("Scripting.loadScript")) == 2
+          and len(retry.all("Scripting.unloadScript")) == 2
+          and retry.index("/Scripting/Script5") is not None)
 
+
+def test_two_busy_loadscript_replies_report_the_busy_name_and_run_nothing():
     # loadScript -1 twice: visible status, no run
-    r3 = FakeRunner(load_ids=("-1", "-1"))
-    st = kwinscript.ensure_loaded(finder=fake_finder, runner=r3)
+    busy_twice = FakeRunner(load_ids=("-1", "-1"))
+    status = kwinscript.ensure_loaded(finder=fake_finder, runner=busy_twice)
     check("loadScript busy twice -> disabled: script name busy",
-          st == "disabled: script name busy"
-          and r3.index("org.kde.kwin.Script.run") is None)
+          status == "disabled: script name busy"
+          and busy_twice.index("org.kde.kwin.Script.run") is None)
 
+
+def test_ensure_loaded_reports_disabled_when_kwin_is_not_on_the_bus():
     # KWin absent: visible disabled status and NOTHING else poked
-    r4 = FakeRunner(kwin_on_bus=False)
-    st = kwinscript.ensure_loaded(finder=fake_finder, runner=r4)
+    no_kwin = FakeRunner(kwin_on_bus=False)
+    status = kwinscript.ensure_loaded(finder=fake_finder, runner=no_kwin)
     check("KWin not on the bus -> disabled status",
-          st.startswith("disabled") and "KWin" in st)
+          status.startswith("disabled") and "KWin" in status)
     check("no KWin -> ListNames only, no load/unload",
-          len(r4.calls) == 1 and r4.index("Scripting") is None)
-    st = kwinscript.ensure_loaded(finder=lambda n: None, runner=FakeRunner())
-    check("no qdbus -> disabled naming qdbus-qt6, never raises",
-          st.startswith("disabled") and "qdbus" in st)
+          len(no_kwin.calls) == 1 and no_kwin.index("Scripting") is None)
 
+
+def test_ensure_loaded_names_qdbus_qt6_as_disabled_when_no_finder_returns_a_binary():
+    status = kwinscript.ensure_loaded(finder=lambda n: None, runner=FakeRunner())
+    check("no qdbus -> disabled naming qdbus-qt6, never raises",
+          status.startswith("disabled") and "qdbus" in status)
+
+
+def test_uninstall_sends_one_unloadscript_and_says_it_installs_nothing_on_disk():
     # uninstall = unloadScript ONLY (nothing exists on disk to remove)
-    r5 = FakeRunner()
-    st = kwinscript.uninstall(finder=fake_finder, runner=r5)
+    unloaded = FakeRunner()
+    status = kwinscript.uninstall(finder=fake_finder, runner=unloaded)
     check("uninstall -> unloaded, message says nothing is installed",
-          st.startswith("unloaded from the running KWin")
-          and "installs nothing on disk" in st)
+          status.startswith("unloaded from the running KWin")
+          and "installs nothing on disk" in status)
     check("uninstall poked exactly one unloadScript and nothing else",
-          len(r5.calls) == 1 and r5.index("Scripting.unloadScript") == 0)
+          len(unloaded.calls) == 1
+          and unloaded.index("Scripting.unloadScript") == 0)
+
+
+def test_no_kwinscript_conversation_names_reconfigure_the_compositor_or_kconfig():
     check_no_forbidden_calls()
 
 
@@ -589,8 +660,30 @@ def test_the_identity_service_serves_the_main_js_call_over_a_real_bus_and_clears
     peer.unlink(missing_ok=True)
 
 
-for test in (test_the_identity_cache_lower_cases_pushes_and_keeps_the_last_value_against_blank_and_malformed_pushes, test_short_name_takes_the_final_component_of_any_app_id_form_and_lower_cases_it, test_table_entry_for_identity_matches_the_exact_id_first_then_the_short_name_and_returns_none_on_a_miss, test_the_paste_route_resolves_a_wayland_app_id_through_the_short_name_and_notes_once_when_no_identity_exists,
-             test_main_js_pushes_identity_caption_and_geometry_under_the_exact_dbus_names_identity_declares, test_refresh_title_injects_the_one_shot_and_returns_a_fresh_caption_or_none_never_the_stale_value, test_ensure_loaded_loads_the_repo_script_over_dbus_only_and_returns_a_visible_disabled_reason_when_kwin_is_absent, test_the_one_shot_push_script_carries_the_identity_dbus_literals_and_probes_only_when_asked,
+for test in (test_the_app_id_cache_lower_cases_the_first_push_and_keeps_the_last_value_against_blank_and_non_string_pushes,
+             test_clear_empties_the_cached_app_id,
+             test_the_window_title_cache_lower_cases_the_caption_and_keeps_it_against_blank_and_non_string_pushes,
+             test_an_accepted_caption_push_advances_the_title_push_counter_by_one,
+             test_clear_drops_the_cached_caption_because_a_restarted_kwin_pushed_nothing,
+             test_the_geometry_cache_reads_none_before_the_first_push_and_returns_the_pushed_rect,
+             test_the_geometry_cache_accepts_the_fractional_fields_a_scaled_kwin_pushes,
+             test_the_geometry_cache_parses_signed_and_space_padded_fields,
+             test_the_geometry_cache_keeps_the_last_rect_against_malformed_and_non_string_pushes,
+             test_clear_drops_the_cached_window_geometry_too,
+             test_short_name_takes_the_final_component_of_any_app_id_form_and_lower_cases_it, test_table_entry_for_identity_matches_the_exact_id_first_then_the_short_name_and_returns_none_on_a_miss, test_the_paste_route_resolves_a_wayland_app_id_through_the_short_name_and_notes_once_when_no_identity_exists,
+             test_main_js_pushes_identity_caption_and_geometry_under_the_exact_dbus_names_identity_declares, test_refresh_title_injects_the_one_shot_and_returns_a_fresh_caption_or_none_never_the_stale_value,
+             test_kwinscript_points_at_the_repo_kwin_script_asset_dir,
+             test_a_fresh_load_conversation_is_listnames_unload_load_run_and_reports_loaded,
+             test_loadscript_is_handed_the_absolute_repo_script_and_the_script_id,
+             test_the_loadscript_reply_id_selects_the_script_path_that_runs,
+             test_a_fresh_load_unloads_the_previous_instance_exactly_once,
+             test_a_busy_loadscript_reply_is_unloaded_and_reloaded_once_more,
+             test_two_busy_loadscript_replies_report_the_busy_name_and_run_nothing,
+             test_ensure_loaded_reports_disabled_when_kwin_is_not_on_the_bus,
+             test_ensure_loaded_names_qdbus_qt6_as_disabled_when_no_finder_returns_a_binary,
+             test_uninstall_sends_one_unloadscript_and_says_it_installs_nothing_on_disk,
+             test_no_kwinscript_conversation_names_reconfigure_the_compositor_or_kconfig,
+             test_the_one_shot_push_script_carries_the_identity_dbus_literals_and_probes_only_when_asked,
              test_the_identity_service_serves_the_main_js_call_over_a_real_bus_and_clears_the_cache_on_a_kwin_restart):
     print(f"--- {test.__name__}")
     test()

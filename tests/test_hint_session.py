@@ -238,6 +238,31 @@ def run(sub: str, hub, arg=None, trace=None):
     ex.run(Cmd("atspi", sub), "konsole", arg=arg, hub=hub, trace=trace)
 
 
+def shifted_env():
+    """Hub + fake overlay over a frame whose AT-SPI box lies: the frame box
+    sits at (45,45), the stale origin Wayland Gecko reports its element rects
+    against, and `menus` is the hidden GTK menubar ghost anchored there too.
+    Returns the hub and the overlay popener recorder."""
+    alpha = button("alpha", (100, 180, 80, 24))
+    save = button("save", (100, 140, 80, 24))
+    menus = Node("File", "menu", ("Click",), rect=(45, 45, 35, 25))
+    frame = Node("Only window", "frame", states=("active",),
+                 rect=(45, 45, 620, 420), children=[menus, save, alpha])
+    hub, _backend = hub_for(app(frame))
+    helper, popener = make_overlay()
+    ex.set_overlay(helper)
+    return hub, popener
+
+
+def load_production_overlay():
+    """The shipped scripts/overlay_qt.py module, loaded from source."""
+    spec = importlib.util.spec_from_file_location(
+        "overlay_qt_prod", ROOT / "scripts" / "overlay_qt.py")
+    overlay_qt_prod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(overlay_qt_prod)
+    return overlay_qt_prod
+
+
 def tagged_env():
     """Hub over a four-button window (the fourth has no component, so it is
     not taggable) + a fake overlay: returns hub, backend, popener, and the
@@ -310,25 +335,10 @@ def test_the_in_process_walk_fills_rects_only_when_with_rect_is_asked():
           noref[0].interactive("konsole", with_rect=True)[0].rect is None)
 
 
-def test_show_shifts_walked_rects_by_the_client_area_origin_minus_the_frame_box_origin():
-    """Wayland Gecko reports element rects against a STALE constant window
-    origin (owner run-log + probe capture 2026-12-09: chips stacked in the
-    screen's top-left). show_* translate the walked rects by the KWin
-    client-area origin minus the walked frame's own AT-SPI box origin
-    (identity.active_window_geometry() - frame box); with no geometry pushed or no frame box
-    the rects travel raw, exactly as before."""
+def test_show_leaves_the_walked_rects_raw_and_logs_the_missing_client_area():
     reset()
     identity.clear()
-    alpha = button("alpha", (100, 180, 80, 24))
-    save = button("save", (100, 140, 80, 24))
-    # the frame's AT-SPI box sits at (45,45) — the lying origin
-    # `menus` is the hidden GTK menubar ghost anchored at that origin
-    menus = Node("File", "menu", ("Click",), rect=(45, 45, 35, 25))
-    frame = Node("Only window", "frame", states=("active",),
-                 rect=(45, 45, 620, 420), children=[menus, save, alpha])
-    hub, be = hub_for(app(frame))
-    helper, popener = make_overlay()
-    ex.set_overlay(helper)
+    hub, popener = shifted_env()
     tr: dict = {}
     err = io.StringIO()
     with redirect_stderr(err):
@@ -344,10 +354,21 @@ def test_show_shifts_walked_rects_by_the_client_area_origin_minus_the_frame_box_
     check("the log names the missing geometry, never hides delta 0",
           "client UNSET (no SetGeometry received) -> delta (0, 0)"
           in err.getvalue())
-    run("hide_numbers", hub)
+
+
+def test_show_shifts_walked_rects_by_the_client_area_origin_minus_the_frame_box_origin():
+    """Wayland Gecko reports element rects against a STALE constant window
+    origin (owner run-log + probe capture 2026-12-09: chips stacked in the
+    screen's top-left). show_* translate the walked rects by the KWin
+    client-area origin minus the walked frame's own AT-SPI box origin
+    (identity.active_window_geometry() - frame box); with no geometry pushed or no frame box
+    the rects travel raw, exactly as before."""
+    reset()
+    identity.clear()
+    hub, popener = shifted_env()
     # KWin says the window's client area starts at (350,250): delta (305,205)
     identity.push_window_geometry("350,250,620,420")
-    tr = {}
+    tr: dict = {}
     err = io.StringIO()
     with redirect_stderr(err):
         run("show_numbers", hub, trace=tr)
@@ -362,27 +383,40 @@ def test_show_shifts_walked_rects_by_the_client_area_origin_minus_the_frame_box_
           "rects frame-box [45, 45, 620, 420] "
           "client [350.0, 250.0, 620.0, 420.0] -> delta (305.0, 205.0)"
           in err.getvalue())
-    run("hide_numbers", hub)
+    identity.clear()
+
+
+def test_a_fractional_client_origin_shifts_the_chips_by_a_fractional_delta():
+    reset()
+    identity.clear()
+    hub, popener = shifted_env()
     # Fractional client origin, exactly what a 125%-scaled KWin sends
     # (QRectF on the device-pixel grid): the delta and the chips keep
     # their sub-pixels, which the QML delegate accepts; int parsing once
     # dropped these pushes and every class
     # of window lost its position.
     identity.push_window_geometry("350.75,250.25,620,420")
-    tr = {}
+    tr: dict = {}
     run("show_numbers", hub, trace=tr)
     chips = popener.procs[0].requests[-1]["chips"]
     check("fractional client origin shifts chips by fractional delta",
           [(c["x"], c["y"]) for c in chips] == [(406, 345), (406, 385)]
           and tr["rect_translation"]["delta"] == [305.75, 205.25])
+    identity.clear()
+
+
+def test_the_real_overlay_validator_draws_the_shifted_chip_payload():
+    reset()
+    identity.clear()
+    hub, popener = shifted_env()
+    identity.push_window_geometry("350.75,250.25,620,420")
+    run("show_numbers", hub)
+    chips = popener.procs[0].requests[-1]["chips"]
     # The regression that blanked the overlay on the owner's host
     #: the SHIFTED payload is now fed through the real
     # overlay validator — the one that refused the whole frame with
     # "chip 0 has a non-integer x". It must answer ok and paint.
-    spec = importlib.util.spec_from_file_location(
-        "overlay_qt_prod", ROOT / "scripts" / "overlay_qt.py")
-    overlay_qt_prod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(overlay_qt_prod)
+    overlay_qt_prod = load_production_overlay()
 
     class _Recorder:
         def __init__(self):
@@ -402,20 +436,24 @@ def test_show_shifts_walked_rects_by_the_client_area_origin_minus_the_frame_box_
         json.dumps(popener.procs[0].requests[-1]), rec))
     check("the real overlay validator draws the shifted chips",
           ans.get("ok") is True and rec.shown == chips)
-    run("hide_numbers", hub)
+    identity.clear()
+
+
+def test_an_unreadable_frame_box_leaves_the_rects_raw_and_reports_delta_zero():
+    reset()
+    identity.clear()
     # a frame whose own box is unreadable: nothing anchors the shift, raw
     identity.push_window_geometry("350,250,620,420")
-    hub2, _ = hub_for(app(Node("Only window", "frame", states=("active",),
-                               children=[button("save", (100, 140, 80, 24))])))
-    helper2, popener2 = make_overlay()
-    ex.set_overlay(helper2)
-    tr = {}
-    run("show_numbers", hub2, trace=tr)
-    chips = popener2.procs[0].requests[0]["chips"]
+    hub, _ = hub_for(app(Node("Only window", "frame", states=("active",),
+                              children=[button("save", (100, 140, 80, 24))])))
+    helper, popener = make_overlay()
+    ex.set_overlay(helper)
+    tr: dict = {}
+    run("show_numbers", hub, trace=tr)
+    chips = popener.procs[0].requests[0]["chips"]
     check("frame box unreadable: rects raw, trace says delta 0",
           [(c["x"], c["y"]) for c in chips] == [(100, 140)]
           and tr["rect_translation"]["delta"] == [0, 0])
-    run("hide_numbers", hub2)
     identity.clear()
 
 
@@ -1310,6 +1348,10 @@ def test_a_show_numbers_session_treats_a_bare_number_as_prose_and_only_click_add
 
 for _test in (test_show_numbers_draws_one_chip_per_taggable_element_in_walk_order, test_show_names_labels_each_chip_with_the_element_name_and_one_hide_phrase_dismisses_it,
               test_the_in_process_walk_fills_rects_only_when_with_rect_is_asked, test_show_shifts_walked_rects_by_the_client_area_origin_minus_the_frame_box_origin,
+              test_show_leaves_the_walked_rects_raw_and_logs_the_missing_client_area,
+              test_a_fractional_client_origin_shifts_the_chips_by_a_fractional_delta,
+              test_the_real_overlay_validator_draws_the_shifted_chip_payload,
+              test_an_unreadable_frame_box_leaves_the_rects_raw_and_reports_delta_zero,
               test_rows_outside_the_picked_frames_visible_box_are_never_tagged_and_an_unknown_box_culls_nothing,
               test_clicking_a_number_fires_the_tagged_node_not_the_element_named_by_that_word,
               test_without_a_hint_session_a_number_resolves_as_an_element_name,

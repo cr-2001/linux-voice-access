@@ -93,6 +93,10 @@ def make(**kw) -> tuple[OverlayHelper, FakeProc, list[str]]:
 
 CHIPS = [{"num": 1, "label": "Save", "x": 10, "y": 20}]
 
+TOAST_CARD = {"heading": "Command mode",
+              "detail": "Voice commands only - dictation is off",
+              "muted": False}
+
 
 def test_show_hide_and_quit_return_ok_and_put_their_op_on_the_wire_with_quit_waiting_for_the_process_to_exit():
     h, p, logs = make()
@@ -134,15 +138,12 @@ def test_the_confirm_panel_crosses_the_wire_unchanged_while_the_log_keeps_fixed_
           not any("overlay confirm shown" in m for m in logs2))
 
 
-def test_the_toast_card_survives_the_wire_unchanged_and_every_failing_helper_answers_false_with_a_named_reason():
+def test_the_toast_card_crosses_the_wire_unchanged_while_the_log_names_it_by_heading():
     """The wire carries the card dict unchanged; a null card takes it down."""
-    card = {"heading": "Command mode",
-            "detail": "Voice commands only - dictation is off",
-            "muted": False}
     h, p, logs = make()
-    check("show_toast answers ok", h.show_toast(card) is True)
+    check("show_toast answers ok", h.show_toast(TOAST_CARD) is True)
     check("toast op+card on the wire",
-          p.requests[0] == {"op": "toast", "card": card})
+          p.requests[0] == {"op": "toast", "card": TOAST_CARD})
     check("hide_toast sends a null card", h.hide_toast() is True)
     check("the down request is on the wire",
           p.requests[1] == {"op": "toast", "card": None})
@@ -158,21 +159,30 @@ def test_the_toast_card_survives_the_wire_unchanged_and_every_failing_helper_ans
           not any("Voice commands only" in m for m in logs))
     check("the toast log lines are fixed words",
           any("overlay toast hidden" in m for m in logs))
-    dead = make(responder=lambda req: "{\"ok\":false,\"error\":\"no screen\"}\n")
-    h2, _p2, logs2 = dead
-    check("a refused card is False", h2.show_toast(card) is False)
+
+
+def test_a_refused_toast_returns_false_and_the_log_names_the_refusal_reason():
+    h2, _p2, logs2 = make(
+        responder=lambda req: "{\"ok\":false,\"error\":\"no screen\"}\n")
+    check("a refused card is False", h2.show_toast(TOAST_CARD) is False)
     check("the refusal is named", any("no screen" in m for m in logs2))
     check("a refused card logs no shown line",
           not any("overlay toast shown" in m for m in logs2))
-    h3, p3, logs3 = make(responder=lambda req: "")  # a hung helper
+
+
+def test_a_hung_helper_times_the_toast_out_to_false_and_the_log_names_the_timeout():
+    h3, _p3, logs3 = make(responder=lambda req: "")  # a hung helper
     check("a silent helper times the toast out to False",
-          h3.show_toast(card) is False)
+          h3.show_toast(TOAST_CARD) is False)
     check("the timeout names itself",
           any("stopped answering" in m for m in logs3))
+
+
+def test_show_toast_on_a_helper_that_died_before_the_request_returns_false_without_writing_to_stdin():
     h4, p4, _logs4 = make()
     p4.dead = True
     check("a dead helper answers False with no request",
-          h4.show_toast(card) is False and p4.requests == [])
+          h4.show_toast(TOAST_CARD) is False and p4.requests == [])
 
 
 def test_the_log_counts_chips_and_never_carries_their_labels():
@@ -251,7 +261,10 @@ def test_every_suite_in_this_file_runs_under_a_single_pytest_entry_point():
     would make `pytest -x -q` report "no tests ran" and exit 5)."""
     for _test in (test_show_hide_and_quit_return_ok_and_put_their_op_on_the_wire_with_quit_waiting_for_the_process_to_exit,
                   test_the_confirm_panel_crosses_the_wire_unchanged_while_the_log_keeps_fixed_words_and_refusals_name_themselves,
-                  test_the_toast_card_survives_the_wire_unchanged_and_every_failing_helper_answers_false_with_a_named_reason,
+                  test_the_toast_card_crosses_the_wire_unchanged_while_the_log_names_it_by_heading,
+                  test_a_refused_toast_returns_false_and_the_log_names_the_refusal_reason,
+                  test_a_hung_helper_times_the_toast_out_to_false_and_the_log_names_the_timeout,
+                  test_show_toast_on_a_helper_that_died_before_the_request_returns_false_without_writing_to_stdin,
                   test_the_log_counts_chips_and_never_carries_their_labels,
                   test_a_refused_request_returns_false_and_the_log_names_the_refusal_reason,
                   test_show_on_a_helper_that_died_before_the_request_returns_false_without_writing_to_stdin,

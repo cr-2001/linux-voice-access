@@ -446,7 +446,7 @@ def test_main_registers_the_chips_context_property_before_loading_the_qml():
     check("qml tint rect binds the repaint tick", "repaintTick % 2" in qml)
 
 
-def test_the_confirm_panel_is_wired_from_python_to_qml_on_both_hosts_without_overriding_final_item_properties():
+def test_main_and_the_qt_engine_wire_the_confirm_panel_through_one_context_property():
     """The panel is painted from three files and one context property.
     The Python writes `confirm` (never a root property; see
     test_main_registers_the_chips_context_property_before_loading_the_qml), ConfirmPanel.qml reads the
@@ -474,9 +474,20 @@ def test_the_confirm_panel_is_wired_from_python_to_qml_on_both_hosts_without_ove
     check("QtEngine.confirm bumps the repaint tick",
           any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
               and n.func.attr == "setProperty" for n in ast.walk(confirm_fn)))
+    # A surface that fails to compile otherwise looks healthy: the wire
+    # keeps answering {"ok":true} over nothing (guest xcb).
+    check("main compiles the qml and prints the loader's error lines",
+          any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+              and n.func.attr == "loadUrl" for n in ast.walk(main))
+          and "overlay: qml error:" in ast.get_source_segment(OVERLAY_PY.read_text(), main))
+    check("main names the chosen theme on stderr",
+          "overlay: theme"
+          in ast.get_source_segment(OVERLAY_PY.read_text(), main))
+
+
+def test_both_compositor_hosts_embed_the_confirm_panel_and_keep_it_click_through():
     hints = OVERLAY_QML.read_text()
     panel_qml = PANEL_QML.read_text()
-    confirm_qml = CONFIRM_QML.read_text()
     check("the wayland host embeds the panel", "ConfirmPanel {" in hints)
     check("the wayland host keeps the panel click-through",
           "WindowTransparentForInput" in hints
@@ -487,19 +498,16 @@ def test_the_confirm_panel_is_wired_from_python_to_qml_on_both_hosts_without_ove
           and "Qt.WindowTransparentForInput" in panel_qml
           and "Qt.X11BypassWindowManagerHint" in panel_qml)
     check("the x11 host embeds the panel too", "ConfirmPanel {" in panel_qml)
-    # A QQuickItem FINAL property override breaks the surface at compile
-    # time, and a surface that fails to compile otherwise looks healthy:
-    # the wire keeps answering {"ok":true} over nothing (guest xcb,
-    #).
-    main_src = next(n for n in ast.walk(tree)
-                    if isinstance(n, ast.FunctionDef) and n.name == "main")
-    check("main compiles the qml and prints the loader's error lines",
-          any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-              and n.func.attr == "loadUrl" for n in ast.walk(main_src))
-          and "overlay: qml error:" in ast.get_source_segment(OVERLAY_PY.read_text(), main_src))
+
+
+def test_confirm_panel_qml_paints_the_panel_from_the_confirm_property_without_final_overrides():
+    confirm_qml = CONFIRM_QML.read_text()
     check("both hosts use the confirm context property",
           "property var arm: (typeof confirm !== \"undefined\" && confirm"
           in confirm_qml)
+    # A QQuickItem FINAL property override breaks the surface at compile
+    # time, and a surface that fails to compile otherwise looks healthy:
+    # the wire keeps answering {"ok":true} over nothing (guest xcb).
     for banned in ("property var data", "property int left", "onDataChanged"):
         check(f"no QQuickItem FINAL property overridden ({banned})",
               banned not in confirm_qml)
@@ -507,7 +515,6 @@ def test_the_confirm_panel_is_wired_from_python_to_qml_on_both_hosts_without_ove
     # and cancel stay in the payload unpainted: the dialog shape is the
     # confirmation and the "Say Yes"/"Say No" captions are the gestures,
     # so a re-pin here changes what the speaker sees, not the wire
-    #
     for field in ("action", "target", "seconds"):
         check(f"ConfirmPanel.qml reads the {field} field",
               f"panel.arm.{field}" in confirm_qml)
@@ -517,9 +524,6 @@ def test_the_confirm_panel_is_wired_from_python_to_qml_on_both_hosts_without_ove
     check("ConfirmPanel.qml reads the guarded theme context property",
           "typeof theme" in confirm_qml
           and "property bool dark:" in confirm_qml)
-    check("main names the chosen theme on stderr",
-          "overlay: theme"
-          in ast.get_source_segment(OVERLAY_PY.read_text(), main))
     check("the two gesture affordances carry their captions",
           '"Say \\u201CNo\\u201D"' in confirm_qml
           and '"Say \\u201CYes\\u201D"' in confirm_qml)
@@ -536,7 +540,7 @@ def test_the_confirm_panel_is_wired_from_python_to_qml_on_both_hosts_without_ove
         check(f"ConfirmPanel.qml has {name}", needle in confirm_qml)
 
 
-def test_the_mode_toast_is_wired_from_python_to_qml_on_both_hosts_without_its_own_timers_or_input():
+def test_main_and_the_qt_engine_wire_the_mode_toast_through_one_context_property():
     """The toast is painted from three files and one context property.
     main() registers `toast` EMPTY before the load (the chips' and the
     panel's rule: a binding to a context property missing at load is
@@ -572,11 +576,17 @@ def test_the_mode_toast_is_wired_from_python_to_qml_on_both_hosts_without_its_ow
     check("QtEngine.toast bumps the repaint tick",
           any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
               and n.func.attr == "setProperty" for n in ast.walk(toast_fn)))
+
+
+def test_both_compositor_hosts_embed_the_mode_toast():
     hints = OVERLAY_QML.read_text()
     panel_qml = PANEL_QML.read_text()
-    toast_qml = TOAST_QML.read_text()
     check("the wayland host embeds the toast", "ModeToast {" in hints)
     check("the x11 host embeds the toast too", "ModeToast {" in panel_qml)
+
+
+def test_mode_toast_qml_paints_the_card_from_the_toast_property_without_final_overrides():
+    toast_qml = TOAST_QML.read_text()
     check("ModeToast.qml reads the guarded toast context property",
           "property var card: (typeof toast !== \"undefined\" && toast"
           in toast_qml)
@@ -607,11 +617,15 @@ def test_the_mode_toast_is_wired_from_python_to_qml_on_both_hosts_without_its_ow
                          ("visible: toastCard.shown",
                           "an empty payload hides the card")]:
         check(f"ModeToast.qml has {name}", needle in toast_qml)
+
+
+def test_mode_toast_qml_grows_no_timer_no_input_and_no_imperative_fade():
+    toast_qml = TOAST_QML.read_text()
     # The daemon owns the hold: the QML must not grow a timer, a
     # self-hide or any input affordance of its own. Only the implicit
     # Behavior may touch the fade: a manually restarted NumberAnimation
     # left the card permanently at opacity 0 with every binding claiming
-    # it was shown
+    # it was shown
     for banned in ("Timer {", "MouseArea", "focus:",
                    "toastCard.opacity =", "onPaint", "requestPaint"):
         check(f"ModeToast.qml has no {banned} (daemon-owned hold, "
@@ -706,8 +720,13 @@ def test_every_suite_in_this_file_runs_under_a_single_pytest_entry_point():
                   test_a_confirm_request_hands_the_panel_over_and_refuses_malformed_panels_naming_the_fault,
                   test_a_toast_request_hands_the_card_over_and_refuses_malformed_cards_naming_the_fault,
                   test_a_grab_request_writes_one_png_per_mapped_window_and_reports_failures_instead_of_faking_ok,
-                  test_the_confirm_panel_is_wired_from_python_to_qml_on_both_hosts_without_overriding_final_item_properties,
-                  test_the_mode_toast_is_wired_from_python_to_qml_on_both_hosts_without_its_own_timers_or_input,
+                  test_main_and_the_qt_engine_wire_the_confirm_panel_through_one_context_property,
+                  test_both_compositor_hosts_embed_the_confirm_panel_and_keep_it_click_through,
+                  test_confirm_panel_qml_paints_the_panel_from_the_confirm_property_without_final_overrides,
+                  test_main_and_the_qt_engine_wire_the_mode_toast_through_one_context_property,
+                  test_both_compositor_hosts_embed_the_mode_toast,
+                  test_mode_toast_qml_paints_the_card_from_the_toast_property_without_final_overrides,
+                  test_mode_toast_qml_grows_no_timer_no_input_and_no_imperative_fade,
                   test_stdin_rides_the_qt_event_loop,
                   test_the_overlay_qml_declares_every_layer_shell_flag_and_chip_binding_the_surface_contract_needs,
                   test_the_real_helper_process_answers_hide_with_ok_and_exits_zero_after_quit):
