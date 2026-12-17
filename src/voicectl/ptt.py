@@ -334,11 +334,12 @@ def _load_engines(profile: Profile):
     try:
         return get_engine(profile.engine, profile)
     except Exception as e:
-        print(f"voicectl.ptt: cannot start engine {profile.engine!r}: {e}", file=sys.stderr)
-        print(
-            "voicectl.ptt: models live under $VOICECTL_OFFLOAD; if missing, "
-            "run scripts/fetch_models.sh",
-            file=sys.stderr,
+        sys.stderr.write(f"voicectl.ptt: cannot start engine {profile.engine!r}: {e}\n")
+        sys.stderr.write(
+            (
+                "voicectl.ptt: models live under $VOICECTL_OFFLOAD; if missing, run scripts/fetch_models.sh"
+            )
+            + "\n"
         )
         return None
 
@@ -348,7 +349,7 @@ def _transcribe(eng, vad: Vad, wav: Path) -> None:
     secs = wav_seconds(wav)
     speech = vad.trim(wav)
     text = eng.transcribe((SAMPLE_RATE, speech))
-    print(f"{eng.name} {wav} {secs:.2f} {len(speech) / SAMPLE_RATE:.2f} {text}")
+    print(f"{eng.name} {wav} {secs:.2f} {len(speech) / SAMPLE_RATE:.2f} {text}")  # noqa: T201 - offline --file mode result line is the product output
 
 
 def _run_file(vad: Vad, profile: Profile, args) -> int:
@@ -359,12 +360,11 @@ def _run_file(vad: Vad, profile: Profile, args) -> int:
         secs = wav_seconds(args.file)
         _transcribe(eng, vad, args.file)
     except (FileNotFoundError, wave.Error, ValueError) as e:
-        print(f"voicectl.ptt: {args.file}: {e}", file=sys.stderr)
+        sys.stderr.write(f"voicectl.ptt: {args.file}: {e}\n")
         return 1
     if args.stats:
-        print(
-            f"voicectl.ptt: {args.file} raw {secs:.2f} s (vad: pad ±{PAD_S * 1000:.0f} ms)",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"voicectl.ptt: {args.file} raw {secs:.2f} s (vad: pad ±{PAD_S * 1000:.0f} ms)\n"
         )
     return 0
 
@@ -380,10 +380,10 @@ def _run_ptt(vad: Vad, profile: Profile, args) -> int:
             rec = Recorder(next_wav(tmpfs_dir()), cap_s=15.0)
             rec.start()
         except (RuntimeError, ValueError) as e:
-            print(f"voicectl.ptt: capture failed: {e}", file=sys.stderr)
+            sys.stderr.write(f"voicectl.ptt: capture failed: {e}\n")
             return
         session["rec"] = rec
-        print("REC", file=sys.stderr)
+        sys.stderr.write(("REC") + "\n")
 
     def release() -> None:
         rec = session.pop("rec", None)
@@ -401,16 +401,13 @@ def _run_ptt(vad: Vad, profile: Profile, args) -> int:
     try:
         ptt.start()
     except Exception as e:  # bad key name / no X display
-        print(f"voicectl.ptt: cannot start passive listener: {e}", file=sys.stderr)
-        print(
-            "voicectl.ptt: PTT needs an X11 session; headless test: --file SOME.wav",
-            file=sys.stderr,
+        sys.stderr.write(f"voicectl.ptt: cannot start passive listener: {e}\n")
+        sys.stderr.write(
+            ("voicectl.ptt: PTT needs an X11 session; headless test: --file SOME.wav") + "\n"
         )
         return 1
-    print(
-        f"ptt: press {args.key} to start, press again to stop (Ctrl-C quits); "
-        "passive listener, keys never swallowed",
-        file=sys.stderr,
+    sys.stderr.write(
+        f"ptt: press {args.key} to start, press again to stop (Ctrl-C quits); passive listener, keys never swallowed\n"
     )
     try:
         while True:
@@ -463,13 +460,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ptt_mode(args.config)  # validate [ptt].mode even though only one exists
     except ValueError as e:
-        print(f"voicectl.ptt: {e}", file=sys.stderr)
+        sys.stderr.write(f"voicectl.ptt: {e}\n")
         return 2
     pin_threads(profile)  # before any engine/sherpa import (OMP_NUM_THREADS ordering)
     try:
         vad = Vad()
     except RuntimeError as e:
-        print(f"voicectl.ptt: {e}", file=sys.stderr)
+        sys.stderr.write(f"voicectl.ptt: {e}\n")
         return 1
     return _run_file(vad, profile, args) if args.file else _run_ptt(vad, profile, args)
 

@@ -307,4 +307,4 @@ class Recorder:
             try:
                 self._on_cap(self.dest)
             except Exception as e:  # a raising callback must not die silently
-                print(f"voicectl.capture: on_cap raised {e!r}", file=sys.stderr)
+                sys.stderr.write(f"voicectl.capture: on_cap raised {e!r}\n")

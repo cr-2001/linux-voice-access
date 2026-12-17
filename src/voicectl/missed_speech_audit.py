@@ -537,17 +537,17 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)  # bad args -> argparse exits 2
     session_dir = Path(args.session_dir)
     if not session_dir.is_dir():
-        print(f"error: not a session dir: {session_dir}", file=sys.stderr)
+        sys.stderr.write(f"error: not a session dir: {session_dir}\n")
         return 2
     try:
         _session, report = analyze(session_dir, args.snr_db, args.min_dur)
     except OSError as exc:  # e.g. permission-denied during read
-        print(f"error: {exc}", file=sys.stderr)
+        sys.stderr.write(f"error: {exc}\n")
         return 2
     print_report(report)
     if args.csv:
         write_csv(report, args.csv)
-        print(f"csv: {args.csv}", file=sys.stderr)
+        sys.stderr.write(f"csv: {args.csv}\n")
     return 0
 
 

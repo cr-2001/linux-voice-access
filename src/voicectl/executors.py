@@ -810,7 +810,7 @@ def fire_confirmed(
     line = f"{_PREFIX}clicked {node.name!r} ({node.role}) via {fired} [{node.path}] (confirmed)"
     if fired == atspi.SELECTION_ACTION and node.role == "list item":
         line += _press_return_to_open_row(hub, node, trace, keyboard)
-    print(line, file=sys.stderr)
+    sys.stderr.write((line) + "\n")
     return fired
 
 
@@ -827,7 +827,11 @@ def get_overlay() -> OverlayHelper:
     and a helper that died is restarted there (start() checks alive first)."""
     global _OVERLAY
     if _OVERLAY is None:
-        _OVERLAY = OverlayHelper(log=lambda message: print(_PREFIX + message, file=sys.stderr))
+
+        def _overlay_log(message: str) -> None:
+            sys.stderr.write((_PREFIX + message) + "\n")
+
+        _OVERLAY = OverlayHelper(log=_overlay_log)
     return _OVERLAY
 
 
@@ -850,7 +854,7 @@ def dismiss_hint_session(reason: str) -> bool:
         # A dead helper answers False here and has no chips to hide anyway;
         # the reference stays so the next show restarts it.
         _OVERLAY.hide()
-    print(f"{_PREFIX}hint session dismissed ({reason})", file=sys.stderr)
+    sys.stderr.write(f"{_PREFIX}hint session dismissed ({reason})\n")
     return True
 
 
@@ -964,9 +968,9 @@ def _run_atspi(
         # contract's sense: the route ended with an answer and fired nothing.
         _record_trace_fields(trace, verdict="ONE", detail=f"listed {len(lines)} of {total}")
         shown = str(len(lines)) + (f" of {total}" if total > len(lines) else "")
-        print(f'{_PREFIX}{shown} clickable in {app} — say "click <name>":', file=sys.stderr)
+        sys.stderr.write(f'{_PREFIX}{shown} clickable in {app} — say "click <name>":\n')
         for line in lines:
-            print(f"{_PREFIX}{line}", file=sys.stderr)
+            sys.stderr.write(f"{_PREFIX}{line}\n")
         return
 
     if not arg:
@@ -1022,7 +1026,7 @@ def _run_atspi(
         _record_trace_fields(
             trace, verdict="ONE", detail=f"focused {node.name!r} ({node.role} @ {node.path})"
         )
-        print(f"{_PREFIX}focus -> {node.name!r} ({node.role})", file=sys.stderr)
+        sys.stderr.write(f"{_PREFIX}focus -> {node.name!r} ({node.role})\n")
         return
     # The NAME guard is a tier decision. The catalog refuses outright, a
     # tier-2 name arms the confirmation lane (raise with the RESOLVED node,
@@ -1076,7 +1080,7 @@ def _run_atspi(
         # cells never reach this line: switching IS the tab's open, and Enter
         # edits a spreadsheet cell.
         line += _press_return_to_open_row(hub, node, trace, keyboard)
-    print(line, file=sys.stderr)
+    sys.stderr.write((line) + "\n")
 
 
 def _disambiguate_spoken_element_name(
@@ -1123,14 +1127,12 @@ def _disambiguate_spoken_element_name(
         verdict="AMBIG",
         detail=f"{len(cands)} candidates, {len(session.nodes)} tagged, session up",
     )
-    print(
-        f"{_PREFIX}disambiguate: {len(session.nodes)} of {len(cands)} "
-        f"elements in {app} match that name — say a number:",
-        file=sys.stderr,
+    sys.stderr.write(
+        f"{_PREFIX}disambiguate: {len(session.nodes)} of {len(cands)} elements in {app} match that name — say a number:\n"
     )
     for num in sorted(session.nodes):
         node = session.nodes[num]
-        print(f"{_PREFIX}{num} {node.name or '<unnamed>'} ({node.role})", file=sys.stderr)
+        sys.stderr.write(f"{_PREFIX}{num} {node.name or '<unnamed>'} ({node.role})\n")
     return _DISAMBIG_DIALOGUE, None
 
 
@@ -1176,7 +1178,7 @@ def _show_hints(
     session = _draw_hints(mode, f"show_{mode}", app, nodes, frames, trace)
     tagged = len(session.nodes)
     _record_trace_fields(trace, verdict="ONE", detail=f"tagged {tagged} of {len(nodes)}")
-    print(f"{_PREFIX}show_{mode}: tagged {tagged} of {len(nodes)} in {app}", file=sys.stderr)
+    sys.stderr.write(f"{_PREFIX}show_{mode}: tagged {tagged} of {len(nodes)} in {app}\n")
 
 
 def _draw_hints(
@@ -1196,11 +1198,8 @@ def _draw_hints(
     # One line per draw, always: both origins and the shift, so a capture
     # distinguishes a native window (delta 0 by right) from a lost geometry
     # push (delta 0 by amnesia) — silence must name itself.
-    print(
-        f"{_PREFIX}{label}: rects frame-box {where['frame_box']} "
-        f"client {where['client'] or 'UNSET (no SetGeometry received)'} "
-        f"-> delta {delta}",
-        file=sys.stderr,
+    sys.stderr.write(
+        f"{_PREFIX}{label}: rects frame-box {where['frame_box']} client {where['client'] or 'UNSET (no SetGeometry received)'} -> delta {delta}\n"
     )
     # Why a shift exists at all: Wayland toolkits anchor their AT-SPI rects
     # to an origin they keep internally, and Gecko's copy goes stale when a
@@ -1229,12 +1228,10 @@ def _draw_hints(
             raw_box[2],
             raw_box[3],
         )
-        print(f"{_PREFIX}{label}: visible-box: {picked_row['name']}", file=sys.stderr)
+        sys.stderr.write(f"{_PREFIX}{label}: visible-box: {picked_row['name']}\n")
     else:
-        print(
-            f"{_PREFIX}{label}: visible-box: unknown "
-            "(the walk did not single out a frame with a readable box)",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"{_PREFIX}{label}: visible-box: unknown (the walk did not single out a frame with a readable box)\n"
         )
     rows: list[hints.HintRow] = []
     by_key: dict[int, atspi.UINode] = {}
@@ -1368,7 +1365,7 @@ def _activate_hint(
         # Same open lane the named click runs: a selected row is opened once
         # the gates are certain, number or name address aside.
         line += _press_return_to_open_row(hub, node, trace, keyboard)
-    print(line, file=sys.stderr)
+    sys.stderr.write((line) + "\n")
 
 
 def _press_return_to_open_row(

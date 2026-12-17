@@ -141,7 +141,13 @@ class ConfirmGate:
         self._hide = hide
         self._alive = alive
         self._event = event
-        self._log = log or (lambda msg: print(msg, file=sys.stderr))
+        if log is None:
+
+            def _stderr_log(msg: str) -> None:
+                sys.stderr.write((msg) + "\n")
+
+            log = _stderr_log
+        self._log = log
         self._clock = clock
         self._timer_factory = timer_factory
         self.timeout_s = max(MIN_TIMEOUT_S, float(timeout_s))

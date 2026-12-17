@@ -317,7 +317,7 @@ def main(argv: list[str] | None = None) -> int:
         help="[atspi] table to honour (same file as the daemon)",
     )
     args = parser.parse_args(argv)
-    print(f"voicectl.atspi_host: started (pid {os.getpid()})", file=sys.stderr)
+    sys.stderr.write(f"voicectl.atspi_host: started (pid {os.getpid()})\n")
     return serve(Server(config_path=args.config))
 
 

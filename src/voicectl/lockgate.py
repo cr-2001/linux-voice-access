@@ -130,9 +130,15 @@ class LockGate:
         on_unlock: Callable[[], None] | None = None,
     ) -> None:
         self._probe = probe or (lambda: poll_locked_hint(timeout_s))
+        if log is None:
+
+            def _stderr_log(msg: str) -> None:
+                sys.stderr.write(f"voicectl.lockgate: {msg}\n")
+
+            log = _stderr_log
         # Public: delivery_allowed() reports a poll/window disagreement through
         # the same logger the owner sees, so both readings land in one stream.
-        self.log = log or (lambda msg: print(f"voicectl.lockgate: {msg}", file=sys.stderr))
+        self.log = log
         self._poll_interval_s = float(poll_interval_s)
         self._unknown_after_s = float(unknown_after_s)
         self._lock = threading.Lock()

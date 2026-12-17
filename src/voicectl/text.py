@@ -157,12 +157,11 @@ def focused_window_class() -> str | None:
     ident = identity.active_app_id()
     if ident is None and not _focused_warned:
         _focused_warned = True
-        print(
-            "voicectl.text: no window identity from KWin (no push received — "
-            "is the voicectl-identity script installed and is the daemon "
-            "listening?) — per-app paste keys are unavailable, using the "
-            "default paste chord for every app (logged once per run)",
-            file=sys.stderr,
+        sys.stderr.write(
+            (
+                "voicectl.text: no window identity from KWin (no push received — is the voicectl-identity script installed and is the daemon listening?) — per-app paste keys are unavailable, using the default paste chord for every app (logged once per run)"
+            )
+            + "\n"
         )
     return ident
 
@@ -274,9 +273,7 @@ def _read_selection(selection: str) -> bytes | None:
             # SIGKILL ignored (uninterruptible sleep): abandon the read,
             # forget the child
             proc.communicate()
-        print(
-            f"voicectl.text: reading {selection} timed out — treating it as empty", file=sys.stderr
-        )
+        sys.stderr.write(f"voicectl.text: reading {selection} timed out — treating it as empty\n")
         return None
     return out or None
 
@@ -343,9 +340,7 @@ def _wl_read(selection: str) -> bytes | None:
         with contextlib.suppress(subprocess.TimeoutExpired):
             # SIGKILL ignored: abandon the read
             proc.communicate()
-        print(
-            f"voicectl.text: reading {selection} timed out — treating it as empty", file=sys.stderr
-        )
+        sys.stderr.write(f"voicectl.text: reading {selection} timed out — treating it as empty\n")
         return None
     if proc.returncode != 0:
         return None
@@ -508,10 +503,8 @@ def overview_active(finder=shutil.which, runner=subprocess.run) -> bool:
         _probe_status = f"probe failed: {why}"
         if not _probe_warned:
             _probe_warned = True
-            print(
-                f"voicectl.text: cannot detect the overview ({why}) — dictation "
-                "always takes the paste route (logged once per run)",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"voicectl.text: cannot detect the overview ({why}) — dictation always takes the paste route (logged once per run)\n"
             )
         return False
 
@@ -588,10 +581,8 @@ def type_text(
     if keyboard is not None:
         typed, skipped = keyboard.type_text(text)
         if skipped > 0:
-            print(
-                f"voicectl.text: typed {typed} of {len(text)} chars on "
-                f"uinput keyboard ({skipped} unsupported chars skipped)",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"voicectl.text: typed {typed} of {len(text)} chars on uinput keyboard ({skipped} unsupported chars skipped)\n"
             )
         return
     if finder("xdotool") is None:

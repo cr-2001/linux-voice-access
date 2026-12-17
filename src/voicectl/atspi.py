@@ -3279,4 +3279,4 @@ def _atspi_app_name_matches_wanted(wanted: Sequence[str], node_name: str) -> boo
 
 
 def _log(msg: str) -> None:
-    print(f"voicectl.atspi: {msg}", file=sys.stderr)
+    sys.stderr.write(f"voicectl.atspi: {msg}\n")

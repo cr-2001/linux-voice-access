@@ -72,10 +72,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         eng = get_engine(profile.engine, profile)
     except Exception as error:
-        print(f"voicectl.stt: cannot start engine {profile.engine!r}: {error}", file=sys.stderr)
-        print(
-            "voicectl.stt: models live under $VOICECTL_OFFLOAD; if missing, run scripts/fetch_models.sh",
-            file=sys.stderr,
+        sys.stderr.write(f"voicectl.stt: cannot start engine {profile.engine!r}: {error}\n")
+        sys.stderr.write(
+            (
+                "voicectl.stt: models live under $VOICECTL_OFFLOAD; if missing, run scripts/fetch_models.sh"
+            )
+            + "\n"
         )
         return 1
 
@@ -85,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
             secs = wav_seconds(wav)
             text = eng.transcribe(wav)
         except (FileNotFoundError, wave.Error, ValueError) as error:
-            print(f"voicectl.stt: {wav}: {error}", file=sys.stderr)
+            sys.stderr.write(f"voicectl.stt: {wav}: {error}\n")
             exit_code = 1
             continue
         line = f"{eng.name} {wav} {secs:.2f} {text}"

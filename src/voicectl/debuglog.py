@@ -401,11 +401,8 @@ class DebugLog:
             os.dup2(write_fd, 2)
             os.close(write_fd)
         except OSError as error:
-            print(
-                f"voicectl.debuglog: run log NOT started "
-                f"({error.__class__.__name__}: "
-                f"{error}) — capture files only this run",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"voicectl.debuglog: run log NOT started ({error.__class__.__name__}: {error}) — capture files only this run\n"
             )
             return None
         pump = threading.Thread(target=self._pump_run_log, args=(read_fd, keep, file), daemon=True)
@@ -512,12 +509,8 @@ class DebugLog:
         except OSError as error:
             if not self._text_warned:
                 self._text_warned = True
-                print(
-                    f"voicectl.debuglog: cannot write {name} to "
-                    f"{self.dir / name} ({error.__class__.__name__}: "
-                    f"{error}) "
-                    "— capture files skipped",
-                    file=sys.stderr,
+                sys.stderr.write(
+                    f"voicectl.debuglog: cannot write {name} to {self.dir / name} ({error.__class__.__name__}: {error}) — capture files skipped\n"
                 )
             return None
         return name
@@ -581,10 +574,6 @@ class DebugLog:
             self._orphans.flush()
         except OSError as error:
             self._orphans = False
-            print(
-                f"voicectl.debuglog: cannot append to "
-                f"{self.root / ORPHAN_EVENTS} ({error.__class__.__name__}: "
-                f"{error}) "
-                "— sessionless debug events dropped",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"voicectl.debuglog: cannot append to {self.root / ORPHAN_EVENTS} ({error.__class__.__name__}: {error}) — sessionless debug events dropped\n"
             )

@@ -161,9 +161,8 @@ class Vad:
             self._vad.pop()
         if not out:
             if not self._warned_no_speech:
-                print(
-                    "voicectl.vad: no speech detected — passing the full capture through",
-                    file=sys.stderr,
+                sys.stderr.write(
+                    ("voicectl.vad: no speech detected — passing the full capture through") + "\n"
                 )
                 self._warned_no_speech = True
             return list(samples)

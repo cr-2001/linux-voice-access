@@ -105,7 +105,13 @@ class ModeToast:
     ) -> None:
         self._show = show
         self._hide = hide
-        self._log = log or (lambda msg: print(msg, file=sys.stderr))
+        if log is None:
+
+            def _stderr_log(msg: str) -> None:
+                sys.stderr.write((msg) + "\n")
+
+            log = _stderr_log
+        self._log = log
         self._clock = clock
         self._timer_factory = timer_factory
         self._lock = threading.Lock()

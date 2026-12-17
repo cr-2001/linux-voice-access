@@ -205,10 +205,8 @@ class Service:
             if not self._ready.is_set():
                 self._error = f"activation service failed: {e.__class__.__name__}: {e}"
             else:
-                print(
-                    f"voicectl.activation: service died ({e.__class__.__name__}: {e}) "
-                    "— bound activation stopped",
-                    file=sys.stderr,
+                sys.stderr.write(
+                    f"voicectl.activation: service died ({e.__class__.__name__}: {e}) — bound activation stopped\n"
                 )
         finally:
             self._ready.set()
@@ -240,22 +238,16 @@ class Service:
         try:
             released = await bus.release_name(BUS_NAME)
         except OSError as e:
-            print(
-                f"voicectl.activation: {BUS_NAME} release skipped "
-                f"({e.__class__.__name__}: {e}) — the broker reclaims "
-                "the name at exit",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"voicectl.activation: {BUS_NAME} release skipped ({e.__class__.__name__}: {e}) — the broker reclaims the name at exit\n"
             )
         else:
             if released != ReleaseNameReply.RELEASED:
-                print(
-                    f"voicectl.activation: releasing {BUS_NAME} returned {released}",
-                    file=sys.stderr,
-                )
+                sys.stderr.write(f"voicectl.activation: releasing {BUS_NAME} returned {released}\n")
         try:
             bus.disconnect()
         except OSError as e:  # already-dead connection: nothing left to do
-            print(f"voicectl.activation: disconnect ({e.__class__.__name__}: {e})", file=sys.stderr)
+            sys.stderr.write(f"voicectl.activation: disconnect ({e.__class__.__name__}: {e})\n")
 
 
 def _make_interface(on_toggle=None) -> ServiceInterface:
@@ -281,9 +273,8 @@ def _make_interface(on_toggle=None) -> ServiceInterface:
         try:
             return str(on_toggle())
         except Exception as e:
-            print(
-                f"voicectl.activation: Toggle handler failed ({e.__class__.__name__}: {e})",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"voicectl.activation: Toggle handler failed ({e.__class__.__name__}: {e})\n"
             )
             return ERROR_PREFIX + f"{e.__class__.__name__}: {e}"
 

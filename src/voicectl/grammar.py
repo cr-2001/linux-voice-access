@@ -369,4 +369,4 @@ def _reject_map_hash_mismatch(sums: Path, path: Path, digest: str) -> None:
 
 
 def _log(msg: str) -> None:
-    print(f"voicectl.grammar: {msg}", file=sys.stderr)
+    sys.stderr.write(f"voicectl.grammar: {msg}\n")

@@ -290,7 +290,7 @@ class FocusGate:
         if self._log is not None:
             self._log(msg)
         else:
-            print(msg, file=sys.stderr)
+            sys.stderr.write((msg) + "\n")
 
     def _report_listening(self) -> None:
 

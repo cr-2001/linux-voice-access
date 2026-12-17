@@ -137,7 +137,7 @@ def active_window_title() -> str | None:
 
 def _log_line(msg: str) -> None:
 
-    print(f"voicectl.identity: {msg}", file=sys.stderr)
+    sys.stderr.write(f"voicectl.identity: {msg}\n")
 
 
 def push_window_geometry(raw: object) -> None:
@@ -297,10 +297,8 @@ class Service:
             if not self._ready.is_set():
                 self._error = f"identity service failed: {e.__class__.__name__}: {e}"
             else:
-                print(
-                    f"voicectl.identity: service died ({e.__class__.__name__}: {e}) "
-                    "— identity pushes stopped",
-                    file=sys.stderr,
+                sys.stderr.write(
+                    f"voicectl.identity: service died ({e.__class__.__name__}: {e}) — identity pushes stopped\n"
                 )
         finally:
             self._ready.set()
@@ -354,21 +352,16 @@ class Service:
         try:
             released = await bus.release_name(BUS_NAME)
         except OSError as e:
-            print(
-                f"voicectl.identity: {BUS_NAME} release skipped "
-                f"({e.__class__.__name__}: {e}) — the broker reclaims "
-                "the name at exit",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"voicectl.identity: {BUS_NAME} release skipped ({e.__class__.__name__}: {e}) — the broker reclaims the name at exit\n"
             )
         else:
             if released != ReleaseNameReply.RELEASED:
-                print(
-                    f"voicectl.identity: releasing {BUS_NAME} returned {released}", file=sys.stderr
-                )
+                sys.stderr.write(f"voicectl.identity: releasing {BUS_NAME} returned {released}\n")
         try:
             bus.disconnect()
         except OSError as e:  # already-dead connection: nothing left to do
-            print(f"voicectl.identity: disconnect ({e.__class__.__name__}: {e})", file=sys.stderr)
+            sys.stderr.write(f"voicectl.identity: disconnect ({e.__class__.__name__}: {e})\n")
 
     def _on_message(self, msg: Message) -> None:
         # A KWin (re)start invalidates the pushed identity, and the fresh KWin
@@ -397,9 +390,8 @@ class Service:
         try:
             on_restart()
         except Exception as e:  # a failed re-check must not kill the watcher
-            print(
-                f"voicectl.identity: KWin-restart handler failed ({e.__class__.__name__}: {e})",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"voicectl.identity: KWin-restart handler failed ({e.__class__.__name__}: {e})\n"
             )
 
 

@@ -112,11 +112,10 @@ class Tray:
         self._thread = None
         self._stopped = False
         self.live, why = self._probe_appindicator()
-        print(
-            f"[tray] backend: {'appindicator (live)' if self.live else 'fallback (stderr, live=False)'} — {why}",
-            file=sys.stderr,
-            flush=True,
+        sys.stderr.write(
+            f"[tray] backend: {('appindicator (live)' if self.live else 'fallback (stderr, live=False)')} — {why}\n"
         )
+        sys.stderr.flush()
 
     def _probe_appindicator(self) -> tuple[bool, str]:
 
@@ -183,11 +182,8 @@ class Tray:
             raise ValueError(f"unknown tray state {state!r} (use {'|'.join(_STATES)})")
         with self._lock:
             if self._stopped:
-                print(
-                    f"[tray] set_state({state!r}) ignored: tray stopped",
-                    file=sys.stderr,
-                    flush=True,
-                )
+                sys.stderr.write(f"[tray] set_state({state!r}) ignored: tray stopped\n")
+                sys.stderr.flush()
                 return
             self._state = state
             if self.live:
@@ -196,7 +192,8 @@ class Tray:
                 self._icon.icon = _state_image(state)
                 self._icon.title = _tooltip(state, self._mode)
             else:
-                print(f"[tray] state -> {state}", file=sys.stderr, flush=True)
+                sys.stderr.write(f"[tray] state -> {state}\n")
+                sys.stderr.flush()
 
     def set_router_mode(self, name: str) -> None:
         """The only way the mode suffix changes: the daemon calls
@@ -208,11 +205,8 @@ class Tray:
             raise ValueError(f"unknown router mode {name!r} (use {'|'.join(_MODES)})")
         with self._lock:
             if self._stopped:
-                print(
-                    f"[tray] set_router_mode({name!r}) ignored: tray stopped",
-                    file=sys.stderr,
-                    flush=True,
-                )
+                sys.stderr.write(f"[tray] set_router_mode({name!r}) ignored: tray stopped\n")
+                sys.stderr.flush()
                 return
             self._mode = name
             if self.live:
@@ -220,7 +214,8 @@ class Tray:
                 assert self._icon is not None
                 self._icon.title = _tooltip(self._state, name)
             else:
-                print(f"[tray] router mode -> {name}", file=sys.stderr, flush=True)
+                sys.stderr.write(f"[tray] router mode -> {name}\n")
+                sys.stderr.flush()
 
     def stop(self) -> None:
         with self._lock:
@@ -248,23 +243,18 @@ class Tray:
         try:
             result = self._on_toggle()
         except Exception as e:
-            print(
-                f"[tray] toggle raised {type(e).__name__}: {e}; tray kept up",
-                file=sys.stderr,
-                flush=True,
-            )
+            sys.stderr.write(f"[tray] toggle raised {type(e).__name__}: {e}; tray kept up\n")
+            sys.stderr.flush()
             return
-        print(f"[tray] toggle: {result}", file=sys.stderr, flush=True)
+        sys.stderr.write(f"[tray] toggle: {result}\n")
+        sys.stderr.flush()
 
     def _fire_kill(self) -> None:
         try:
             self._on_kill()
         except Exception as e:
-            print(
-                f"[tray] on_kill raised {type(e).__name__}: {e}; tray kept up",
-                file=sys.stderr,
-                flush=True,
-            )
+            sys.stderr.write(f"[tray] on_kill raised {type(e).__name__}: {e}; tray kept up\n")
+            sys.stderr.flush()
             return
         self.stop()
 
@@ -295,11 +285,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     def on_kill() -> None:
-        print(
-            "[tray] KILL FIRED (demo only — the daemon wires wpctl mute + shutdown here)",
-            file=sys.stderr,
-            flush=True,
+        sys.stderr.write(
+            ("[tray] KILL FIRED (demo only — the daemon wires wpctl mute + shutdown here)") + "\n"
         )
+        sys.stderr.flush()
 
     tray = Tray("voicectl", on_kill)
     tray.start()
@@ -313,12 +302,13 @@ def main(argv: list[str] | None = None) -> int:
         # toggle brain to inject: with no on_toggle there is no menu item
         # either — the visible line says so instead of a traceback.
         if tray._on_toggle is None:
-            print(
-                "[tray] TOGGLE not wired — the demo tray has no daemon to "
-                "toggle; the daemon injects the shared brain",
-                file=sys.stderr,
-                flush=True,
+            sys.stderr.write(
+                (
+                    "[tray] TOGGLE not wired — the demo tray has no daemon to toggle; the daemon injects the shared brain"
+                )
+                + "\n"
             )
+            sys.stderr.flush()
         else:
             tray._fire_toggle()
     elif args.hold > 0:

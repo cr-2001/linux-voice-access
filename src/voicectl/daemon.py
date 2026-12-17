@@ -266,7 +266,13 @@ class LiveSession:
                 preroll_s=preroll_s,
             )
         )
-        self._log = log or (lambda msg: print(f"voicectl.daemon: {msg}", file=sys.stderr))
+        if log is None:
+
+            def _default_log(msg: str) -> None:
+                sys.stderr.write(f"voicectl.daemon: {msg}\n")
+
+            log = _default_log
+        self._log = log
         # Screen echo of a mic failure, throttled gate-side. It rides the
         # existing failure lanes only and detects nothing of its own.
         self._mic_failure = mic_failure
@@ -1261,12 +1267,10 @@ def emit_transcript(text: str) -> None:
     goes to a real TTY only; under the unit a pointer is logged, never
     bytes."""
     if sys.stdout.isatty():
-        print(text)
+        print(text)  # noqa: T201 - transcripts reach a real TTY only (privacy: never journalled)
     else:
-        print(
-            f"voicectl.daemon: transcript suppressed ({len(text)} chars) — "
-            "stdout is not a TTY (journal); fix the paste path or run in a terminal",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"voicectl.daemon: transcript suppressed ({len(text)} chars) — stdout is not a TTY (journal); fix the paste path or run in a terminal\n"
         )
 
 
@@ -1654,10 +1658,8 @@ def make_deliver(
                 app=app,
                 error=f"{e.__class__.__name__}: {e}",
             )
-            print(
-                f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} "
-                f"FAILED: {e.__class__.__name__}: {e}",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} FAILED: {e.__class__.__name__}: {e}\n"
             )
             return
         if trace is not None:
@@ -1665,10 +1667,12 @@ def make_deliver(
         dbg.event(
             "deliver", route="command", cmd=cmd.raw, action=cmd.action, target=target, app=app
         )
-        print(
-            f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} {target}"
-            + (f" (app {app})" if cmd.in_ else ""),
-            file=sys.stderr,
+        sys.stderr.write(
+            (
+                f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} {target}"
+                + (f" (app {app})" if cmd.in_ else "")
+            )
+            + "\n"
         )
 
     def run_paste(text: str, app: str | None) -> None:
@@ -1693,9 +1697,8 @@ def make_deliver(
                 keyboard=keyboard,
             )
         dbg.event("deliver", route="paste", app=app, overview=text_probe_status())
-        print(
-            f"voicectl.daemon: pasted {len(text)} chars (clipboard restored after {restore_ms} ms)",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"voicectl.daemon: pasted {len(text)} chars (clipboard restored after {restore_ms} ms)\n"
         )
 
     def arm_command(cmd: Command, app: str | None, arg: str | None) -> None:
@@ -1812,9 +1815,8 @@ def make_deliver(
                     poll=lock_gate.is_locked(),
                     wm_class=app,
                 )
-            print(
-                f"voicectl.daemon: utterance NOT sent — screen locked ({locked_reason})",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"voicectl.daemon: utterance NOT sent — screen locked ({locked_reason})\n"
             )
             # Fail closed: an arm the speaker cannot confirm in person — or
             # a surface behind the locker — is no arm.
@@ -1839,10 +1841,8 @@ def make_deliver(
                     target=name,
                     error=f"unknown mode {name!r}",
                 )
-                print(
-                    f"voicectl.daemon: mode switch to {name!r} FAILED — "
-                    "not a router mode (command|default|dictation)",
-                    file=sys.stderr,
+                sys.stderr.write(
+                    f"voicectl.daemon: mode switch to {name!r} FAILED — not a router mode (command|default|dictation)\n"
                 )
                 return
             if confirm_gate is not None:
@@ -1853,7 +1853,7 @@ def make_deliver(
             if on_mode is not None:
                 on_mode(name)
             dbg.event("deliver", route="router_mode", cmd=cmd.raw, action="mode", target=name)
-            print(f"voicectl.daemon: router mode -> {name}", file=sys.stderr)
+            sys.stderr.write(f"voicectl.daemon: router mode -> {name}\n")
             return
         if decision.demoted is not None:
             # Dictation mode: the router is off — even a reviewed map phrase
@@ -1877,11 +1877,8 @@ def make_deliver(
                 target=decision.declined.target,
                 overview=text_probe_status(),
             )
-            print(
-                f"voicectl.daemon: overview open — command "
-                f"{decision.declined.raw!r} declined, dictated to the "
-                "search field instead",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"voicectl.daemon: overview open — command {decision.declined.raw!r} declined, dictated to the search field instead\n"
             )
         if decision.hint_dismiss:
             # A number must never fire an element the screen no longer
@@ -1895,9 +1892,8 @@ def make_deliver(
             if not focus_read:
                 app = focused_window_class()
             dbg.event("deliver", route="dictate_refused", app=app, reason=decision.reason)
-            print(
-                "voicectl.daemon: utterance NOT dictated — command mode (miss logged only)",
-                file=sys.stderr,
+            sys.stderr.write(
+                ("voicectl.daemon: utterance NOT dictated — command mode (miss logged only)") + "\n"
             )
             return
         cmd = decision.command
@@ -1926,9 +1922,9 @@ def make_deliver(
                         overview=text_probe_status(),
                         error="pure punctuation — nothing to search",
                     )
-                    print(
-                        "voicectl.daemon: overview dictation was pure punctuation — nothing typed",
-                        file=sys.stderr,
+                    sys.stderr.write(
+                        ("voicectl.daemon: overview dictation was pure punctuation — nothing typed")
+                        + "\n"
                     )
                     return
                 if search != text:
@@ -1946,10 +1942,8 @@ def make_deliver(
                     )
                     raise
                 dbg.event("deliver", route="type", app=app, overview=text_probe_status())
-                print(
-                    f"voicectl.daemon: typed {len(text)} chars into the open "
-                    "overview (kwin effect detected)",
-                    file=sys.stderr,
+                sys.stderr.write(
+                    f"voicectl.daemon: typed {len(text)} chars into the open overview (kwin effect detected)\n"
                 )
                 return
             # Paste gate ([exec] paste_gate = on): the dictation paste
@@ -1975,9 +1969,8 @@ def make_deliver(
                         arm_paste(text, app, gate_why)
                         return
                     dbg.event("deliver", route="paste_refused", app=app, reason=gate_why)
-                    print(
-                        f"voicectl.daemon: dictation NOT pasted — paste gate: {gate_why}",
-                        file=sys.stderr,
+                    sys.stderr.write(
+                        f"voicectl.daemon: dictation NOT pasted — paste gate: {gate_why}\n"
                     )
                     return
             run_paste(text, app)
@@ -2014,7 +2007,7 @@ def mute_capture(alias: str = DEFAULT_AUDIO_SOURCE) -> None:
     try:
         subprocess.run(["wpctl", "set-mute", alias, "1"], check=False)
     except OSError as e:  # wpctl absent (a container without pipewire)
-        print(f"voicectl.daemon: could not run wpctl to mute capture: {e}", file=sys.stderr)
+        sys.stderr.write(f"voicectl.daemon: could not run wpctl to mute capture: {e}\n")
 
 
 def read_default_capture_source_name() -> str:
@@ -2049,19 +2042,16 @@ def _start_tray(name: str, on_kill, on_toggle=None):
         tray = Tray(name, on_kill, on_toggle)
         tray.start()
     except Exception as e:  # missing module, no D-Bus, bad icon theme — degrade once
-        print(
-            f"voicectl.daemon: no tray indicator "
-            f"({e.__class__.__name__}: "
-            f"{_flatten_message_to_one_line(e)}) — "
-            "capture state prints to stderr instead",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"voicectl.daemon: no tray indicator ({e.__class__.__name__}: {_flatten_message_to_one_line(e)}) — capture state prints to stderr instead\n"
         )
         return None
     if not getattr(tray, "live", True):
-        print(
-            "voicectl.daemon: tray has no session bus, it is a stderr-only backend — "
-            "capture state is on stderr",
-            file=sys.stderr,
+        sys.stderr.write(
+            (
+                "voicectl.daemon: tray has no session bus, it is a stderr-only backend — capture state is on stderr"
+            )
+            + "\n"
         )
     return tray
 
@@ -2070,13 +2060,13 @@ def print_startup_diagnostics() -> None:
     """Print which interpreter is running and what the engines can load
     here — one line per engine, ready or unavailable with the fix named.
     Metadata only: no audio, no transcripts."""
-    print(f"voicectl.daemon: interpreter {sys.executable} (prefix {sys.prefix})", file=sys.stderr)
+    sys.stderr.write(f"voicectl.daemon: interpreter {sys.executable} (prefix {sys.prefix})\n")
     for name in sorted(ENGINES):
         why = ENGINES[name].missing_reason()
         if why is None:
-            print(f"voicectl.daemon: engine {name}: ready", file=sys.stderr)
+            sys.stderr.write(f"voicectl.daemon: engine {name}: ready\n")
         else:
-            print(f"voicectl.daemon: engine {name}: unavailable ({why})", file=sys.stderr)
+            sys.stderr.write(f"voicectl.daemon: engine {name}: unavailable ({why})\n")
 
 
 def make_command_gate(profile, cmap: CommandMap) -> CommandGate | None:
@@ -2095,14 +2085,12 @@ def make_command_gate(profile, cmap: CommandMap) -> CommandGate | None:
     try:
         phrases = cmap.phrases()
         gate = CommandGate(get_engine("vosk", profile), phrases)
-        print(
-            f"voicectl.daemon: vosk command gate armed "
-            f"({len(phrases)}-phrase grammar, +context slice)",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"voicectl.daemon: vosk command gate armed ({len(phrases)}-phrase grammar, +context slice)\n"
         )
         return gate
     except Exception as e:  # model/module missing, native lib failure
-        print(f"voicectl.daemon: command gate unavailable ({e}) — router-only", file=sys.stderr)
+        sys.stderr.write(f"voicectl.daemon: command gate unavailable ({e}) — router-only\n")
         return None
 
 
@@ -2192,11 +2180,8 @@ def run(args) -> int:
     if dbg.enabled:
         run_log = dbg.start_run_log()
         note = f"; everything printed here is recorded to {run_log}" if run_log is not None else ""
-        print(
-            f"voicectl.daemon: DEBUG capture ON — every session writes full "
-            f"audio + an event log under {dbg.root} until deleted by hand "
-            f"(README: debug mode){note}",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"voicectl.daemon: DEBUG capture ON — every session writes full audio + an event log under {dbg.root} until deleted by hand (README: debug mode){note}\n"
         )
     restore_ms = args.restore_ms if args.restore_ms is not None else exec_restore_ms(args.config)
     # main() validates these at startup; getattr keeps hand-built
@@ -2217,14 +2202,12 @@ def run(args) -> int:
         try:
             keyboard = VirtualKeyboard()
         except RuntimeError as e:
-            print(f"voicectl.daemon: {e}", file=sys.stderr)
+            sys.stderr.write(f"voicectl.daemon: {e}\n")
             return 1
         # This line is the acceptance proof that the keys lane runs on the
         # virtual keyboard.
-        print(
-            f"voicectl.daemon: keys backend uinput: virtual keyboard "
-            f"'{keyboard.name}' created on /dev/uinput",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"voicectl.daemon: keys backend uinput: virtual keyboard '{keyboard.name}' created on /dev/uinput\n"
         )
     # Clipboard backend: the tool is session-specific — xclip on X11,
     # wl-copy >= 2.2 on Wayland. One decision at startup, one log line, and
@@ -2243,9 +2226,9 @@ def run(args) -> int:
             wl_version = None  # no wl-copy to ask: old by definition, gate decides
     clipboard, clip_note = clipboard_tool(session_type, wl_version)
     if clip_note:
-        print(f"voicectl.daemon: clipboard: {clipboard} — {clip_note}", file=sys.stderr)
+        sys.stderr.write(f"voicectl.daemon: clipboard: {clipboard} — {clip_note}\n")
     else:
-        print(f"voicectl.daemon: clipboard: {clipboard} ({session_type})", file=sys.stderr)
+        sys.stderr.write(f"voicectl.daemon: clipboard: {clipboard} ({session_type})\n")
 
     # App identity: every per-app key table resolves against the focused
     # window's identity, which the voicectl-identity KWin script pushes
@@ -2265,9 +2248,8 @@ def run(args) -> int:
         if paste_gate is not None:
             paste_gate.clear()
         status = kwinscript.ensure_loaded()
-        print(
-            f"voicectl.daemon: identity: KWin (re)started — cache cleared, kwinscript {status}",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"voicectl.daemon: identity: KWin (re)started — cache cleared, kwinscript {status}\n"
         )
 
     # Paste gate: [exec] paste_gate = on puts the dictation paste behind a
@@ -2284,26 +2266,27 @@ def run(args) -> int:
         paste_gate = focusgate.FocusGate(allow_apps=allow_apps)
         paste_gate_err = paste_gate.start()
         if paste_gate_err:
-            print(
-                f"voicectl.daemon: paste gate: on, listener down "
-                f"({paste_gate_err}) — dictation will NOT paste until "
-                "the gate reads a focused editable field",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"voicectl.daemon: paste gate: on, listener down ({paste_gate_err}) — dictation will NOT paste until the gate reads a focused editable field\n"
             )
         else:
-            print(
-                "voicectl.daemon: paste gate: on — dictation pastes "
-                "only into a focused editable text field"
-                + (f" (paste_gate_allow: {', '.join(sorted(allow_apps))})" if allow_apps else ""),
-                file=sys.stderr,
+            sys.stderr.write(
+                (
+                    "voicectl.daemon: paste gate: on — dictation pastes only into a focused editable text field"
+                    + (
+                        f" (paste_gate_allow: {', '.join(sorted(allow_apps))})"
+                        if allow_apps
+                        else ""
+                    )
+                )
+                + "\n"
             )
     else:
-        print(
-            "voicectl.daemon: paste gate: off — dictation pastes "
-            "directly, the focus gate is never consulted (a paste aimed "
-            "at an unwritable or unknown focus lands wherever the keys "
-            "go — owner-accepted risk, 2026-12-12)",
-            file=sys.stderr,
+        sys.stderr.write(
+            (
+                "voicectl.daemon: paste gate: off — dictation pastes directly, the focus gate is never consulted (a paste aimed at an unwritable or unknown focus lands wherever the keys go — owner-accepted risk, 2026-12-12)"
+            )
+            + "\n"
         )
 
     # Confirmation lane: one gate for the whole daemon, armed by a
@@ -2347,19 +2330,15 @@ def run(args) -> int:
             # no log=: the gate's own default is stderr print, the exact
             # sink used here
         )
-        print(
-            f"voicectl.daemon: confirm: on — a destructive action arms on "
-            f'screen for {confirm_timeout_s:g}s and fires only on "yes" or '
-            "the shown phrase (no per-app opt-outs; the never-permit catalog "
-            "stays refused)",
-            file=sys.stderr,
+        sys.stderr.write(
+            f'voicectl.daemon: confirm: on — a destructive action arms on screen for {confirm_timeout_s:g}s and fires only on "yes" or the shown phrase (no per-app opt-outs; the never-permit catalog stays refused)\n'
         )
     else:
-        print(
-            "voicectl.daemon: confirm: OFF — a blocklisted element name and "
-            "a confirm=true command fire on first contact (the "
-            "never-permit catalog still refuses)",
-            file=sys.stderr,
+        sys.stderr.write(
+            (
+                "voicectl.daemon: confirm: OFF — a blocklisted element name and a confirm=true command fire on first contact (the never-permit catalog still refuses)"
+            )
+            + "\n"
         )
 
     # Mode-state toast: the router mode, the mic arm state, the startup card
@@ -2376,10 +2355,13 @@ def run(args) -> int:
         helper = executors.get_overlay()
         return helper.alive() and helper.hide_toast()
 
+    def _mode_toast_log(message: str) -> None:
+        sys.stderr.write((message) + "\n")
+
     mode_toast = toast.ModeToast(
         show=_show_mode_toast_card,
         hide=_hide_mode_toast_card,
-        log=lambda message: print(message, file=sys.stderr),
+        log=_mode_toast_log,
     )
 
     # A hint session is drawn against the window it walked. The identity
@@ -2399,19 +2381,17 @@ def run(args) -> int:
     ident_svc = identity.Service(on_kwin_restart=on_kwin_restart)
     ident_err = ident_svc.start()
     if ident_err:
-        print(f"voicectl.daemon: identity: {ident_err}", file=sys.stderr)
+        sys.stderr.write(f"voicectl.daemon: identity: {ident_err}\n")
         ident_svc = None
     ident_status = kwinscript.ensure_loaded()
     if ident_status.startswith("disabled"):
-        print(
-            f"voicectl.daemon: identity: {ident_status} — per-app keys "
-            "unavailable, default chords until KWin is reachable",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"voicectl.daemon: identity: {ident_status} — per-app keys unavailable, default chords until KWin is reachable\n"
         )
     else:
         # The load's push of the current window already primed the cache —
         # a daemon restart needs no separate refresh step.
-        print(f"voicectl.daemon: identity: kwinscript {ident_status}", file=sys.stderr)
+        sys.stderr.write(f"voicectl.daemon: identity: kwinscript {ident_status}\n")
     # Named activation: one stateless AtspiHub for the process, installed
     # as the singleton the `atspi` executor reads. Startup does two things:
     # write org.a11y.Status IsEnabled=true once (nothing else on this box
@@ -2436,19 +2416,17 @@ def run(args) -> int:
     try:
         atspi_hub.ensure_enabled()
     except Exception as e:  # the hub guards this itself; belt-and-braces
-        print(
-            f"voicectl.daemon: atspi: enablement raised "
-            f"({e.__class__.__name__}: {e}) — named activation will report "
-            "this per command",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"voicectl.daemon: atspi: enablement raised ({e.__class__.__name__}: {e}) — named activation will report this per command\n"
         )
     atspi_ok, atspi_why = executors.available("atspi")
-    print(
-        "voicectl.daemon: atspi: named activation ready (click / focus on / "
-        "what can I click / show numbers / show names / hide numbers)"
-        if atspi_ok
-        else f"voicectl.daemon: atspi: unavailable — {atspi_why}",
-        file=sys.stderr,
+    sys.stderr.write(
+        (
+            "voicectl.daemon: atspi: named activation ready (click / focus on / what can I click / show numbers / show names / hide numbers)"
+            if atspi_ok
+            else f"voicectl.daemon: atspi: unavailable — {atspi_why}"
+        )
+        + "\n"
     )
     dbg_cfg: dict[str, object] = {
         "engine": profile.engine,
@@ -2490,12 +2468,10 @@ def run(args) -> int:
                     return
                 except Exception as e:
                     parts["tray_mode_ok"] = False
-                    print(
-                        f"voicectl.daemon: tray set_router_mode({name!r}) "
-                        f"failed ({e}) — router mode on stderr only",
-                        file=sys.stderr,
+                    sys.stderr.write(
+                        f"voicectl.daemon: tray set_router_mode({name!r}) failed ({e}) — router mode on stderr only\n"
                     )
-        print(f"voicectl.daemon: router mode: {name}", file=sys.stderr)
+        sys.stderr.write(f"voicectl.daemon: router mode: {name}\n")
 
     def rearm_on_unlock() -> None:
         """The lock guard's confirmed locked→unlocked edge hands off to the
@@ -2542,17 +2518,16 @@ def run(args) -> int:
     try:  # warm now, not on the first utterance
         eng = get_engine(profile.engine, profile)
     except Exception as e:
-        print(f"voicectl.daemon: cannot start engine {profile.engine!r}: {e}", file=sys.stderr)
-        print(
-            "voicectl.daemon: models live under $VOICECTL_OFFLOAD; if missing, "
-            "run scripts/fetch_models.sh",
-            file=sys.stderr,
+        sys.stderr.write(f"voicectl.daemon: cannot start engine {profile.engine!r}: {e}\n")
+        sys.stderr.write(
+            (
+                "voicectl.daemon: models live under $VOICECTL_OFFLOAD; if missing, run scripts/fetch_models.sh"
+            )
+            + "\n"
         )
         return 1
-    print(
-        f"voicectl.daemon: engine {eng.name} warm, rss={rss_mib():.0f} MiB, "
-        f"{profile.threads} threads",
-        file=sys.stderr,
+    sys.stderr.write(
+        f"voicectl.daemon: engine {eng.name} warm, rss={rss_mib():.0f} MiB, {profile.threads} threads\n"
     )
 
     # vad.py loads the silero model in the constructor (lazy sherpa
@@ -2571,21 +2546,19 @@ def run(args) -> int:
             preroll_s=getattr(args, "preroll_s", DEFAULT_PREROLL_S),
         )
     except (RuntimeError, ValueError, ImportError) as e:
-        print(f"voicectl.daemon: {e}", file=sys.stderr)
-        print(
-            "voicectl.daemon: the VAD needs the sherpa-onnx package and the "
-            "silero model in the interpreter above — re-run scripts/setup_env.sh "
-            "and scripts/fetch_models.sh",
-            file=sys.stderr,
+        sys.stderr.write(f"voicectl.daemon: {e}\n")
+        sys.stderr.write(
+            (
+                "voicectl.daemon: the VAD needs the sherpa-onnx package and the silero model in the interpreter above — re-run scripts/setup_env.sh and scripts/fetch_models.sh"
+            )
+            + "\n"
         )
         return 1
 
     can_paste, why = paste_available(clipboard)  # the ONE startup decision
     if not can_paste:
-        print(
-            f"voicectl.daemon: cannot paste ({why}) — transcripts will print to stdout "
-            "instead of landing in the focused app",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"voicectl.daemon: cannot paste ({why}) — transcripts will print to stdout instead of landing in the focused app\n"
         )
 
     lock.start()  # start the poller only once the pieces that can deliver
@@ -2605,12 +2578,10 @@ def run(args) -> int:
                     return
                 except Exception as e:
                     parts["tray_state_ok"] = False
-                    print(
-                        f"voicectl.daemon: tray set_state({state!r}) failed ({e}) — "
-                        "using stderr for capture state",
-                        file=sys.stderr,
+                    sys.stderr.write(
+                        f"voicectl.daemon: tray set_state({state!r}) failed ({e}) — using stderr for capture state\n"
                     )
-        print(f"state: {state}", file=sys.stderr)
+        sys.stderr.write(f"state: {state}\n")
 
     def on_kill() -> None:
         """The tray kill switch. Runs on the tray thread: mute first, then
@@ -2622,10 +2593,8 @@ def run(args) -> int:
             # The kill switch outranks a live arm: nothing fires after the
             # owner muted the mic, and the panel comes down with it.
             confirm_gate.cancel("kill switch")
-        print(
-            "voicectl.daemon: KILLED — capture muted, listener stopped; unmute with "
-            f"`wpctl set-mute {DEFAULT_AUDIO_SOURCE} 0`",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"voicectl.daemon: KILLED — capture muted, listener stopped; unmute with `wpctl set-mute {DEFAULT_AUDIO_SOURCE} 0`\n"
         )
         ptt = parts.get("ptt")
         if ptt is not None:
@@ -2703,7 +2672,7 @@ def run(args) -> int:
         rolls itself back on False, so a refused press must report the
         refusal."""
         if parts.get("killed"):  # kill switch raced this press (or raced startup)
-            print("voicectl.daemon: capture refused — kill switch is active", file=sys.stderr)
+            sys.stderr.write(("voicectl.daemon: capture refused — kill switch is active") + "\n")
             return False
         # The "Listening" card rides the transition into an open session,
         # not every press: auto-repeats roll back and a no-op re-shows
@@ -2753,14 +2722,11 @@ def run(args) -> int:
     act_svc = activation.Service(on_toggle=sync_toggle)
     act_err = act_svc.start()
     if act_err:
-        print(f"voicectl.daemon: activation: {act_err}", file=sys.stderr)
+        sys.stderr.write(f"voicectl.daemon: activation: {act_err}\n")
         act_svc = None
     else:
-        print(
-            f"voicectl.daemon: activation: Toggle ready — "
-            f"`{activation.QDBUS_COMMAND}` (Fedora binary qdbus-qt6) or "
-            "`python -m voicectl.daemon toggle` arms or disarms",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"voicectl.daemon: activation: Toggle ready — `{activation.QDBUS_COMMAND}` (Fedora binary qdbus-qt6) or `python -m voicectl.daemon toggle` arms or disarms\n"
         )
     # The trigger: [ptt].source "shortcut" builds no listener at all, so
     # one desktop key press is exactly one Toggle and can never flip
@@ -2771,25 +2737,16 @@ def run(args) -> int:
         try:
             ptt.start()
         except Exception as e:  # bad key name, or no X display (headless dev box)
-            print(
-                f"voicectl.daemon: no PTT listener "
-                f"({e.__class__.__name__}: "
-                f"{_flatten_message_to_one_line(e)}) — "
-                "running with no trigger; the key needs the X11 session",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"voicectl.daemon: no PTT listener ({e.__class__.__name__}: {_flatten_message_to_one_line(e)}) — running with no trigger; the key needs the X11 session\n"
             )
         else:
-            print(
-                f"voicectl.daemon: press {args.key} to start live dictation — "
-                "each utterance pastes when you stop speaking, press again "
-                "to end; tray kill switch mutes the mic; Ctrl-C quits",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"voicectl.daemon: press {args.key} to start live dictation — each utterance pastes when you stop speaking, press again to end; tray kill switch mutes the mic; Ctrl-C quits\n"
             )
     else:
-        print(
-            "voicectl.daemon: trigger: [ptt].source = shortcut — no key "
-            f"listener; arm/disarm via the desktop shortcut (`{activation.QDBUS_COMMAND}`)",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"voicectl.daemon: trigger: [ptt].source = shortcut — no key listener; arm/disarm via the desktop shortcut (`{activation.QDBUS_COMMAND}`)\n"
         )
     if parts.get("killed"):  # the kill button beat the listener to it
         if ptt is not None:
@@ -2816,7 +2773,7 @@ def run(args) -> int:
         if keyboard is not None:  # the uinput device goes with the daemon
             keyboard.close()
         eng = None  # last reference; the process exits next and frees the model
-        print("voicectl.daemon: stopped", file=sys.stderr)
+        sys.stderr.write(("voicectl.daemon: stopped") + "\n")
         dbg.stop_run_log()  # last: the line above belongs in the log too
     return 0
 
@@ -2829,14 +2786,14 @@ def kwinscript_cli(command: str) -> int:
     loaded/unloaded, 1 when disabled."""
     if command == "install-kwin-script":
         status = kwinscript.ensure_loaded()
-        print(
+        print(  # noqa: T201 - subcommand answer is the CLI product output
             f"voicectl.daemon: kwinscript {status} — loaded from "
             f"{kwinscript.ASSETS_DIR / 'main.js'}; nothing is installed "
             "on disk"
         )
     else:
         status = kwinscript.uninstall()
-        print(f"voicectl.daemon: kwinscript {status}")
+        print(f"voicectl.daemon: kwinscript {status}")  # noqa: T201 - subcommand answer
     return 1 if status.startswith("disabled") else 0
 
 
@@ -2856,33 +2813,34 @@ def identity_probe_cli() -> int:
     svc = identity.Service(on_probe=on_probe)
     err = svc.start()
     if err:
-        print(f"voicectl.daemon: identity-probe: {err}", file=sys.stderr)
+        sys.stderr.write(f"voicectl.daemon: identity-probe: {err}\n")
         if "already owned" in err:
-            print(
-                "voicectl.daemon: identity-probe: a voicectl daemon is "
-                "running — identity-probe needs the bus name; stop the "
-                "daemon or probe from its logs",
-                file=sys.stderr,
+            sys.stderr.write(
+                (
+                    "voicectl.daemon: identity-probe: a voicectl daemon is running — identity-probe needs the bus name; stop the daemon or probe from its logs"
+                )
+                + "\n"
             )
         return 2
     status = kwinscript.refresh_push(probe=True)
     svc.stop()
     if status.startswith("disabled"):
-        print(f"voicectl.daemon: identity-probe: {status}", file=sys.stderr)
+        sys.stderr.write(f"voicectl.daemon: identity-probe: {status}\n")
         return 1
     if not got.wait(1.0):
-        print(
-            "voicectl.daemon: identity-probe: no push received "
-            "(script load/run failed or KWin absent)",
-            file=sys.stderr,
+        sys.stderr.write(
+            (
+                "voicectl.daemon: identity-probe: no push received (script load/run failed or KWin absent)"
+            )
+            + "\n"
         )
         return 1
     payload = identity.probe_result() or ""
     uuid, _, ident = payload.partition("\t")
     if not ident:
-        print("voicectl.daemon: probe: no active window", file=sys.stderr)
+        sys.stderr.write(("voicectl.daemon: probe: no active window") + "\n")
     else:
-        print(f"voicectl.daemon: probe: uuid={uuid} identity={ident}", file=sys.stderr)
+        sys.stderr.write(f"voicectl.daemon: probe: uuid={uuid} identity={ident}\n")
     return 0
 
 
@@ -2894,9 +2852,9 @@ def toggle_cli() -> int:
     This path never loads a model."""
     code, line = activation.client_toggle()
     if code == 0:
-        print(f"toggle: {line}")
+        print(f"toggle: {line}")  # noqa: T201 - client answer on stdout (scriptable)
     else:
-        print(f"voicectl.daemon: toggle: {line}", file=sys.stderr)
+        sys.stderr.write(f"voicectl.daemon: toggle: {line}\n")
     return code
 
 
@@ -3017,12 +2975,12 @@ def main(argv: list[str] | None = None) -> int:
         # a [ptt]/[exec] typo, a map failing schema/audit, or the config
         # file itself: an explicit/$VOICECTL_CONFIG path that does not
         # exist fails in the first reader now (config.load_table rule)
-        print(f"voicectl.daemon: {e}", file=sys.stderr)
+        sys.stderr.write(f"voicectl.daemon: {e}\n")
         return 2
     try:
         return run(args)
     except FileNotFoundError as e:  # run()'s own load_profile + late reads
-        print(f"voicectl.daemon: {e}", file=sys.stderr)
+        sys.stderr.write(f"voicectl.daemon: {e}\n")
         return 2
 
 
