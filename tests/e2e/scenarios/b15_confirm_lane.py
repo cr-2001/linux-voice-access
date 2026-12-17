@@ -253,7 +253,7 @@ def changed_band(before: Path, after: Path) -> tuple[str, bool]:
         ]
         if not xs:
             continue
-        min_x, max_x = min(min_x, min(xs)), max(max_x, max(xs))
+        min_x, max_x = min(min_x, *xs), max(max_x, *xs)
         min_y, max_y = min(min_y, y), max(max_y, y)
     if max_x < 0:
         return f"band y={top}-{bottom}: no-pixels-changed", False
