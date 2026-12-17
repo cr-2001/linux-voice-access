@@ -127,9 +127,8 @@ def is_unknown_verdict(reason: str) -> bool:
 
 
 try:  # module import must not need a bus (identity.py's rule, same reason)
-    from dbus_fast import BusType, Message, MessageType, Variant
+    from dbus_fast import BusType, Message, MessageType
     from dbus_fast.aio import MessageBus
-    from dbus_fast.errors import DBusError
 
     _DBUS_IMPORT_ERROR: str | None = None
 except ImportError as e:  # pragma: no cover - dev box without the dep

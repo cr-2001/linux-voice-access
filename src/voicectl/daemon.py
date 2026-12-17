@@ -786,7 +786,6 @@ class LiveSession:
         pending: RescueCandidate | None = None
         pending_samples = 0
         pending_speech = False
-        pending_close_pos = 0  # audio position (samples) at the close frame
         pending_veto = False  # an offer check was vetoed in-utterance
         audio_pos = 0  # samples fed — the clock the hold is
         # measured on (identical audio to
@@ -873,7 +872,6 @@ class LiveSession:
                         # The rescue_burst contract (debuglog.EVENTS) pins
                         # the event fields, so the close position itself
                         # stays loop-local — held_s spans [here, the offer].
-                        pending_close_pos = audio_pos
                         pending_veto = False
                     elif pending is not None:
                         # Count only real audio: a zero-length frame must

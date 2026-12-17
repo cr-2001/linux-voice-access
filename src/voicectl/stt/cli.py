@@ -12,7 +12,7 @@ import sys
 import wave
 from pathlib import Path
 
-from .engines import ENGINES, Profile, get_engine, load_profile, pin_threads, rss_mib, wav_seconds
+from .engines import ENGINES, get_engine, load_profile, pin_threads, rss_mib, wav_seconds
 
 
 def parse_pin(spec: str) -> set[int]:

@@ -254,7 +254,9 @@ def _make_interface(on_toggle=None) -> "ServiceInterface":
         def __init__(self) -> None:
             super().__init__(INTERFACE)
 
-    def Toggle(self) -> "s":  # noqa: N802 - the member name
+    def Toggle(self) -> "s":  # noqa: N802,F821 - the annotation is the
+        # D-Bus signature 's' (dbus-fast reads __annotations__, see the
+        # re-assignment below), not a Python type name.
         if on_toggle is None:
             return ERROR_PREFIX + "no toggle handler wired"
         try:
