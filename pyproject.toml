@@ -18,6 +18,11 @@ dependencies = ["dbus-fast>=5.2"]
 
 packages = ["src/voicectl"]
 
+[dependency-groups]
+# Gate tooling: pip install --group dev (pip >= 25.1). Pinned so every machine
+# formats and lints identically (docs/DESIGN.md changelog records bumps).
+dev = ["ruff==0.17.7"]
+
 [tool.ruff]
 # Formatting first (VS-110): line-length only; lint rule families arrive in the
 # follow-up commits. `ruff format` never changes semantics - whitespace, quotes,
