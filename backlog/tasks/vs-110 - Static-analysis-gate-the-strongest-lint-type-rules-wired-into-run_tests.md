@@ -4,6 +4,7 @@ title: 'Static analysis gate: the strongest lint + type rules, wired into run_te
 status: To Do
 assignee: []
 created_date: '2026-12-16T23:29:00Z'
+updated_date: '2026-12-17T01:59:00Z'
 labels: []
 milestone: m-12
 dependencies: []
@@ -35,3 +36,9 @@ As the owner, I want a committed static-analysis gate covering correctness and c
 - [ ] #5 unit tests pass (pytest); deterministic, no live-host dependency
 - [ ] #6 no behavior changes: any rule that would change code semantics is waived and reported, not auto-fixed
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+INHERITED 2026-12-17 from VS-107 closure: AC3 residual = N3 type-tag suffixes in src (~39 *_list/*_dict/*_str-style + 7 clipped suffixes like _cfg/_buf) untriaged; consider a mechanical rule or grep gate for WRITING.md N1-N3 inside this card's scope so naming policy stops being hand-enforced.
+<!-- SECTION:NOTES:END -->

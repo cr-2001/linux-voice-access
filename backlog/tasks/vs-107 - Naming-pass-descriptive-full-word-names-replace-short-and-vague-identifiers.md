@@ -1,10 +1,10 @@
 ---
 id: VS-107
 title: 'Naming pass: descriptive full-word names replace short and vague identifiers'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-15T16:02:00Z'
-updated_date: '2026-12-16T23:55:00Z'
+updated_date: '2026-12-17T01:59:00Z'
 labels: []
 milestone: m-12
 dependencies: []
@@ -43,3 +43,9 @@ PROGRESS 2026-12-16: test side DONE - 8a4fa84 renamed every test to a true-or-fa
 
 AC1 SWEEP LANDED 2026-12-16 (4 naming agents by file cluster, uncommitted pending owner word). AC5 REPORT - renames per module (distinct old->new): atspi ~75 (406 occ, per-scope AST table, never global substitution); denoise 17+24 kept formula; vad ~20 (SegmentBounds.lo/.hi -> padded_start/padded_end incl __slots__); hints ~25; executors ~25 (Tag rect_x/y/w/h follows hints); daemon 22; missed_speech_audit ~25; capture 8; uinput 9; debuglog 11; ptt 6; focusgate 5 (Verdict.at->arrival_time incl __slots__); stt/* 26; text 9; rawring/kwinscript/grammar/rescue/overlay_helper/decide/commandgate/activation/confirm/config/identity/tray ~30 combined. 10 largest diffs (changed lines): atspi 854, daemon 211, missed_speech_audit 199, vad 151, executors 148, hints 118, denoise 112, debuglog 86, uinput 73, text 68. Total 40 files +1385/-1213. Wire keys preserved everywhere (g/ev/ok/x/y JSON fields, getattr 'id' string). VERIFICATION: run_tests.sh --bench ALL GREEN (560 pass/1 skip, manifest 85/85, bench ACCEPT 0 regressions); pyright per-file diagnostic profiles identical to HEAD in all 4 agent reports (zero new); AST re-scan: remaining <=2-char bindings are ONLY the recorded N2 exceptions (denoise formula symbols 40, atspi short loops 12, throwaway _ 7, db). AC3 (N3 type-suffix waivers) still open - card stays In Progress. Bug noticed by agent, NOT fixed: stt/engines.py restricted_grammar_json docstring claims punctuation collapse; function only collapses whitespace (docs drift, needs a small card or fold into VS-110 era work).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+AC1 sweep complete in cf91a4fd9c: ~420 renames / 1085 sites across all 31 src files plus the test/bench references; N2 keeps recorded per file:line on this card. Verified: run_tests.sh --bench ALL GREEN (560 passed / 1 skipped), bench gate ACCEPT 0 regressions, pyright diagnostic profiles identical to HEAD per file, AST re-scan shows only documented exceptions. Wire keys and JSON fields held. AC3 (N3 type-tag suffix waiver list) was NOT completed before closure - owner directed closing 2026-12-17 with the remainder folded toward VS-110, where naming/style rules can enforce N3 mechanically; ~46 candidate sites measured in src.
+<!-- SECTION:FINAL_SUMMARY:END -->
