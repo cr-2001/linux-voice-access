@@ -105,7 +105,7 @@ def _problem(what: str) -> str:
     return _answer(ok=False, error=what)
 
 
-def _clean_chips(raw: Any) -> tuple[list[dict], str]:
+def _clean_chips(raw: Any) -> tuple[list[dict[str, object]], str]:
     """Validate the chip payload: (chips, "") or ([], named problem).
 
     Shapes are checked, values are not: a chip off-screen is the compositor's
@@ -127,7 +127,7 @@ def _clean_chips(raw: Any) -> tuple[list[dict], str]:
     return raw, ""
 
 
-def _clean_confirm(raw: Any) -> tuple[dict | None, str]:
+def _clean_confirm(raw: Any) -> tuple[dict[str, object] | None, str]:
     """Validate the confirmation panel payload: (panel, "") or (None, named
     problem). `null` means "take the panel down" and is a valid request, not a
     problem. Names the field and never the value — the panel's strings are the
@@ -146,7 +146,7 @@ def _clean_confirm(raw: Any) -> tuple[dict | None, str]:
     return raw, ""
 
 
-def _clean_toast(raw: Any) -> tuple[dict | None, str]:
+def _clean_toast(raw: Any) -> tuple[dict[str, object] | None, str]:
     """Validate the toast card: (card, "") or (None, named problem).
     `null` means "take the card down" and is a valid request, not a problem.
     Like `_clean_confirm`, an error names the field and never the value —
@@ -260,19 +260,19 @@ class QtEngine:
         self.quit_requested = False
         self._tick = 0
 
-    def _paint(self, chips: list[dict]) -> None:
+    def _paint(self, chips: list[dict[str, object]]) -> None:
         self._context.setContextProperty("chips", chips)
         self._tick += 1
         for window in self.windows:
             window.setProperty("repaintTick", self._tick)
 
-    def show(self, chips: list[dict]) -> None:
+    def show(self, chips: list[dict[str, object]]) -> None:
         self._paint(chips)
 
     def hide(self) -> None:
         self._paint([])
 
-    def confirm(self, panel: dict | None) -> None:
+    def confirm(self, panel: dict[str, object] | None) -> None:
         """Draw (or, with None, take down) the confirmation panel. Same
         discipline as the chips: the context property is written, then every
         window's `repaintTick` bumps so a software-GL stack cannot ghost the
@@ -283,7 +283,7 @@ class QtEngine:
         for window in self.windows:
             window.setProperty("repaintTick", self._tick)
 
-    def toast(self, card: dict | None) -> None:
+    def toast(self, card: dict[str, object] | None) -> None:
         """Draw (or, with None, take down) the mode-state card. Same
         discipline as `confirm`: the context property is written, then every
         window's `repaintTick` bumps so a software-GL stack cannot ghost the

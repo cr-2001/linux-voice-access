@@ -44,7 +44,9 @@ import asyncio
 import contextlib
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING, ClassVar
 
 from .config import load_table
 
@@ -79,9 +81,19 @@ DEFAULT_SOURCE = "listener"
 SOURCES = ("listener", "shortcut")
 
 
-def _ptt_table(config_path: Path | None = None) -> dict:
+def _ptt_table(config_path: Path | None = None) -> dict[str, object]:
     return load_table("ptt", config_path)
 
+
+# The names below bind only when the try succeeds; typing them from the
+# TYPE_CHECKING branch keeps every use type-checked, and the functions that
+# touch them (`Service._serve`, `_make_interface`, `_toggle_once`) are
+# reachable only behind the `_DBUS_IMPORT_ERROR is not None` guards in
+# their callers.
+if TYPE_CHECKING:
+    from dbus_fast import BusType, Message, MessageType, ReleaseNameReply, RequestNameReply
+    from dbus_fast.aio import MessageBus
+    from dbus_fast.service import ServiceInterface, method
 
 try:  # lazy-but-module-level: importing voicectl.activation never needs a bus
     from dbus_fast import BusType, Message, MessageType, ReleaseNameReply, RequestNameReply
@@ -252,6 +264,11 @@ def _make_interface(on_toggle=None) -> ServiceInterface:
     # __annotations__ carries the D-Bus signature past future annotations.
 
     class VoicectlActivation(ServiceInterface):
+        # Declared here (as the class-level attribute the assignment below
+        # really is) only so that assignment type-checks; the value is
+        # attached after the Toggle function is built and annotated.
+        Toggle: ClassVar[Callable[..., object]]
+
         def __init__(self) -> None:
             super().__init__(INTERFACE)
 

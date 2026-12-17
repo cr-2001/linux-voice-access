@@ -19,6 +19,7 @@ Rulings this encodes:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TypedDict
 
 #: Chip box the overlay draws; the anchor and the de-overlap chain both use it.
 CHIP_W = 36
@@ -127,7 +128,7 @@ class Tag:
     leave (None = unbounded, a tag built without a box)."""
 
     label: str
-    num: int | None
+    num: int
     rect_x: int
     rect_y: int
     rect_w: int
@@ -136,7 +137,18 @@ class Tag:
     bottom: int | None = None
 
 
-def _rect_contains_rect(outer: tuple, inner: tuple) -> bool:
+class HintRow(TypedDict):
+    """One walk row handed to `build_tags`: the `atspi_host` handle (`id`),
+    the element's `role` and `name`, and the (x, y, w, h) extents `rect` the
+    chip anchors to (None for an element the walk could not place)."""
+
+    id: int
+    role: str
+    name: str
+    rect: list[int] | None
+
+
+def _rect_contains_rect(outer: tuple[int, int, int, int], inner: tuple[int, int, int, int]) -> bool:
     outer_x, outer_y, outer_w, outer_h = outer
     inner_x, inner_y, inner_w, inner_h = inner
     return (
@@ -165,7 +177,7 @@ def _first_free_chip_position(
 
 
 def build_tags(
-    rows: list[dict],
+    rows: list[HintRow],
     *,
     mode: str = "numbers",
     cap: int = 40,
@@ -255,7 +267,7 @@ def chip_positions(tags: list[Tag]) -> list[tuple[int, int] | None]:
     return out
 
 
-def chips(tags: list[Tag]) -> list[dict]:
+def chips(tags: list[Tag]) -> list[dict[str, object]]:
     """The overlay payload: {"num","label","x","y"} per chip, walk order.
     `num` travels with the label so the overlay (and a test) can pair what
     was drawn with the tag the daemon will activate."""

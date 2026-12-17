@@ -58,10 +58,10 @@ ACTIONS = ("keys", "kde", "launch", "atspi", "move_window", "geometry", "mode")
 # signature is the router's contract and every existing caller (and test)
 # passes only the keys/kde/launch parameters. Tests inject hub= per call
 # instead.
-_HUB: object | None = None
+_HUB: atspi.AtspiHub | None = None
 
 
-def set_hub(hub) -> None:
+def set_hub(hub: atspi.AtspiHub | None) -> None:
     """Install the process-wide AtspiHub (src/voicectl/atspi.py). The daemon
     calls this once at startup; the hub is stateless between utterances, so
     there is nothing to tear down."""
@@ -553,8 +553,8 @@ def run(
     backend: str = "xdotool",
     keyboard=None,
     arg: str | None = None,
-    hub=None,
-    trace: dict | None = None,
+    hub: atspi.AtspiHub | None = None,
+    trace: dict[str, object] | None = None,
     focus=None,
 ) -> None:
     """Execute one routed command against the focused app's WM_CLASS class
@@ -736,9 +736,12 @@ _DISAMBIG_REFUSE = "refuse"  # no dialogue: today's ambiguity refusal
 
 
 class _HintSession:
+    mode: str
+    nodes: dict[int, atspi.UINode]
+
     __slots__ = ("mode", "nodes")
 
-    def __init__(self, mode: str, nodes: dict[int, object]) -> None:
+    def __init__(self, mode: str, nodes: dict[int, atspi.UINode]) -> None:
         self.mode = mode
         self.nodes = nodes
 
@@ -778,7 +781,9 @@ def set_confirm_enabled(enabled: bool) -> None:
     _CONFIRM_ON = bool(enabled)
 
 
-def fire_confirmed(node, *, keyboard=None, trace: dict | None = None) -> str:
+def fire_confirmed(
+    node: atspi.UINode, *, keyboard=None, trace: dict[str, object] | None = None
+) -> str:
     """Fire the STORED element a confirmation was raised for: the same
     element the panel named, never a fresh match for the same words.
 
@@ -809,7 +814,7 @@ def fire_confirmed(node, *, keyboard=None, trace: dict | None = None) -> str:
     return fired
 
 
-def set_overlay(helper) -> None:
+def set_overlay(helper: OverlayHelper | None) -> None:
     """Install the process-wide OverlayHelper (daemon configuration, test
     seam); None restores the lazy default instance."""
     global _OVERLAY
@@ -849,9 +854,10 @@ def dismiss_hint_session(reason: str) -> bool:
     return True
 
 
-def _all_frames_reported_no_window_match(trace: dict | None) -> bool:
+def _all_frames_reported_no_window_match(trace: dict[str, object] | None) -> bool:
 
-    rows = (trace or {}).get("frames") or []
+    raw_frames = (trace or {}).get("frames")
+    rows = raw_frames if isinstance(raw_frames, list) else []
     return bool(rows) and all(
         frame_row.get("reason") == "no-window-match" and not frame_row.get("walked")
         for frame_row in rows
@@ -859,11 +865,11 @@ def _all_frames_reported_no_window_match(trace: dict | None) -> bool:
 
 
 def _run_atspi(
-    hub,
+    hub: atspi.AtspiHub | None,
     sub: str,
     app_class: str | None,
     arg: str | None,
-    trace: dict | None = None,
+    trace: dict[str, object] | None = None,
     *,
     keyboard=None,
 ) -> None:
@@ -987,6 +993,8 @@ def _run_atspi(
         if outcome == _DISAMBIG_DIALOGUE:
             return
         if outcome == _DISAMBIG_FIRE:
+            # _DISAMBIG_FIRE is returned only with the single fresh candidate.
+            assert fresh is not None
             matches = [fresh]  # the tree settled: today's single-match path
         elif outcome == _DISAMBIG_NONE:
             _record_trace_fields(
@@ -1072,12 +1080,16 @@ def _run_atspi(
 
 
 def _disambiguate_spoken_element_name(
-    hub, app_class: str | None, app: str, arg: str | None, trace: dict | None
-) -> tuple[str, object | None]:
+    hub: atspi.AtspiHub,
+    app_class: str | None,
+    app: str,
+    arg: str,
+    trace: dict[str, object] | None,
+) -> tuple[str, atspi.UINode | None]:
     # Built on a SECOND walk, deliberately: the AT-SPI child keys its node
     # handles to its LAST walk, so handles from the first walk cannot be
     # activated (same reason `click <number>` decodes before any walk).
-    frames: list[dict] = []
+    frames: list[atspi.FrameRow] = []
     fresh = hub.interactive(
         app_class,
         trace=trace,
@@ -1123,23 +1135,28 @@ def _disambiguate_spoken_element_name(
 
 
 def _hint_rect_delta(
-    frames: list[dict], client: tuple[float, float, float, float] | None
-) -> tuple[tuple[float, float], dict]:
+    frames: list[atspi.FrameRow], client: tuple[float, float, float, float] | None
+) -> tuple[tuple[float, float], dict[str, object]]:
     # delta = KWin's client-area origin − the walked frame's AT-SPI box  # noqa: RUF003
     # origin (prose minus, deliberate); (0,0) whenever either side is unknown.
     # `where` carries both rectangles so a capture can tell "no shift needed"
     # from "no geometry received".
     box = next((frame["box"] for frame in frames if frame.get("walked") and frame.get("box")), None)
-    where = {"frame_box": list(box) if box else None, "client": list(client) if client else None}
+    where: dict[str, object] = {
+        "frame_box": list(box) if box else None,
+        "client": list(client) if client else None,
+    }
     if box is None or client is None:
         return (0, 0), where
     return ((client[0] - box[0], client[1] - box[1]), where)
 
 
-def _show_hints(hub, mode: str, app_class: str | None, trace: dict | None) -> None:
+def _show_hints(
+    hub: atspi.AtspiHub, mode: str, app_class: str | None, trace: dict[str, object] | None
+) -> None:
 
     app = app_class or "<no focused app>"
-    frames: list[dict] = []
+    frames: list[atspi.FrameRow] = []
     nodes = hub.interactive(
         app_class,
         trace=trace,
@@ -1163,7 +1180,12 @@ def _show_hints(hub, mode: str, app_class: str | None, trace: dict | None) -> No
 
 
 def _draw_hints(
-    mode: str, label: str, app: str, nodes: list, frames: list[dict], trace: dict | None
+    mode: str,
+    label: str,
+    app: str,
+    nodes: list[atspi.UINode],
+    frames: list[atspi.FrameRow],
+    trace: dict[str, object] | None,
 ) -> _HintSession:
     # Rows are keyed by the tag number the speaker says, so `click <number>`
     # fires the exact element its chip covered; `frames` must come from the
@@ -1196,17 +1218,17 @@ def _draw_hints(
     # compared in one space. No box → nothing is dropped: an unjudged axis
     # is not an axis.
     picked_row = next((frame for frame in frames if frame.get("picked")), None)
-    raw_box = picked_row["box"] if picked_row is not None else None
-    visible_box = None
-    if raw_box is not None:
+    visible_box: tuple[int, int, int, int] | None = None
+    if picked_row is not None and picked_row["box"] is not None:
+        raw_box = picked_row["box"]
         # Rounded with the same rule as the shifted rects: box and rects
         # are compared against each other, so they travel in one space.
-        visible_box = [
+        visible_box = (
             round(raw_box[0] + delta[0]),
             round(raw_box[1] + delta[1]),
             raw_box[2],
             raw_box[3],
-        ]
+        )
         print(f"{_PREFIX}{label}: visible-box: {picked_row['name']}", file=sys.stderr)
     else:
         print(
@@ -1214,13 +1236,12 @@ def _draw_hints(
             "(the walk did not single out a frame with a readable box)",
             file=sys.stderr,
         )
-    rows: list[dict] = []
-    by_key: dict[int, object] = {}
+    rows: list[hints.HintRow] = []
+    by_key: dict[int, atspi.UINode] = {}
     for node_index, node in enumerate(nodes):
-        try:
-            key = int(node.node)  # remote: the child's wire handle
-        except TypeError, ValueError:
-            key = node_index  # in-process: live handles are not ids
+        handle = node.node
+        # remote: the child's wire handle is an int; in-process: live handles are not ids
+        key = handle if isinstance(handle, int) else node_index
         by_key[key] = node
         rect = list(node.rect) if node.rect else None
         if rect is not None and delta != (0, 0):
@@ -1240,7 +1261,7 @@ def _draw_hints(
         # 8 px of the rect overlap it (hints.build_tags clamp-and-drop).
         box_x, box_y, box_w, box_h = visible_box
 
-        def _rect_is_sliver(candidate_rect: list) -> bool:
+        def _rect_is_sliver(candidate_rect: list[int]) -> bool:
             return (
                 min(candidate_rect[0] + candidate_rect[2], box_x + box_w)
                 - max(candidate_rect[0], box_x)
@@ -1257,7 +1278,7 @@ def _draw_hints(
             "requested": len(nodes),
             "with": sum(1 for row in rows if row["rect"]),
             "outside": outside,
-            "visible_box": visible_box,
+            "visible_box": list(visible_box) if visible_box is not None else None,
         },
     )
     tags = hints.build_tags(rows, mode=mode, cap=_HINT_CAP, visible_box=visible_box)
@@ -1300,7 +1321,9 @@ def _draw_hints(
     return _SESSION
 
 
-def _activate_hint(hub, num: int, node, trace: dict | None, keyboard) -> None:
+def _activate_hint(
+    hub: atspi.AtspiHub, num: int, node: atspi.UINode, trace: dict[str, object] | None, keyboard
+) -> None:
     # Same tier decision as the named path — no second heuristic. The chips
     # come down BEFORE a confirmation arm: the panel replaces them, and the
     # stored handle fires exactly once.
@@ -1348,7 +1371,9 @@ def _activate_hint(hub, num: int, node, trace: dict | None, keyboard) -> None:
     print(line, file=sys.stderr)
 
 
-def _press_return_to_open_row(hub, node, trace: dict | None, keyboard) -> str:
+def _press_return_to_open_row(
+    hub: atspi.AtspiHub, node: atspi.UINode, trace: dict[str, object] | None, keyboard
+) -> str:
     # Return is pressed ONLY on certainty that exactly one item is selected,
     # read back from the parent list: selectChild ADDs, so an uncleared or
     # foreign multi-selection must block the key. An unreadable count (null)
@@ -1373,19 +1398,19 @@ def _press_return_to_open_row(hub, node, trace: dict | None, keyboard) -> str:
     return "; opened with Return"
 
 
-def _open_skipped_log_suffix(trace: dict | None, reason: str) -> str:
+def _open_skipped_log_suffix(trace: dict[str, object] | None, reason: str) -> str:
 
     _record_trace_fields(trace, key=None, open_note=reason)
     return f"; open skipped: {reason}"
 
 
-def _record_trace_fields(trace: dict | None, **fields) -> None:
+def _record_trace_fields(trace: dict[str, object] | None, **fields: object) -> None:
 
     if trace is not None:
         trace.update(fields)
 
 
-def _fired_action_index(node, fired: str) -> int | None:
+def _fired_action_index(node: atspi.UINode, fired: str) -> int | None:
 
     for action_index, name in enumerate(node.actions):
         if name.lower() == (fired or "").lower():

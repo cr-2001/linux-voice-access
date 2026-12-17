@@ -35,6 +35,10 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from pystray._appindicator import Icon as _PystrayIcon
 
 # state -> (icon-theme name hint, tooltip, rgb)
 # Tooltips are claims about the mic; keep them matched to what the daemon
@@ -103,7 +107,8 @@ class Tray:
         self._state = "idle"
         self._mode = "default"  # the daemon's startup mode, so
         # set_state() titles correctly before the first set_router_mode()
-        self._icon = None  # pystray.Icon, set only on the appindicator backend
+        # pystray.Icon, set only when _probe_appindicator() returns True
+        self._icon: _PystrayIcon | None = None
         self._thread = None
         self._stopped = False
         self.live, why = self._probe_appindicator()
@@ -131,11 +136,17 @@ class Tray:
             items.append(
                 MenuItem("Stop voicectl (kill switch)", self._kill_menu_action, default=True)
             )
-            self._icon = pystray.Icon(
-                self._name,
-                icon=_state_image(self._state),
-                title=_tooltip(self._state, self._mode),
-                menu=Menu(*items),
+            # pystray binds the name `Icon` from whichever backend imports,
+            # so its static type is a union of all backend classes; the
+            # __module__ check above admits only the appindicator one.
+            self._icon = cast(
+                "_PystrayIcon",
+                pystray.Icon(
+                    self._name,
+                    icon=_state_image(self._state),
+                    title=_tooltip(self._state, self._mode),
+                    menu=Menu(*items),
+                ),
             )
             return True, "pystray appindicator/SNI icon constructed"
         except Exception as e:
@@ -148,6 +159,8 @@ class Tray:
         onto it via GLib.idle_add). Fallback: nothing to run, stays a no-op."""
         if not self.live:
             return
+        # live is True only when _probe_appindicator() constructed the icon.
+        assert self._icon is not None
         current = self._state  # honor a set_state() that ran before start()
         mode = self._mode  # ...and a set_router_mode() that did
 
@@ -178,6 +191,8 @@ class Tray:
                 return
             self._state = state
             if self.live:
+                # live is True only when _probe_appindicator() built the icon.
+                assert self._icon is not None
                 self._icon.icon = _state_image(state)
                 self._icon.title = _tooltip(state, self._mode)
             else:
@@ -201,6 +216,8 @@ class Tray:
                 return
             self._mode = name
             if self.live:
+                # live is True only when _probe_appindicator() built the icon.
+                assert self._icon is not None
                 self._icon.title = _tooltip(self._state, name)
             else:
                 print(f"[tray] router mode -> {name}", file=sys.stderr, flush=True)
@@ -211,6 +228,8 @@ class Tray:
             self._stopped = True
         if not (first_stop and self.live):
             return
+        # live is True only when _probe_appindicator() built the icon.
+        assert self._icon is not None
         self._icon.stop()  # idempotent on pystray's side; quits its GLib loop
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
@@ -223,7 +242,9 @@ class Tray:
         self._fire_toggle()
 
     def _fire_toggle(self) -> None:
-
+        # The menu item that reaches this is added only when a toggle handler
+        # was given, so a None handler here is a wiring bug.
+        assert self._on_toggle is not None
         try:
             result = self._on_toggle()
         except Exception as e:

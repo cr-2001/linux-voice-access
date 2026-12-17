@@ -61,6 +61,7 @@ import sys
 import threading
 from datetime import datetime, UTC
 from pathlib import Path
+from typing import BinaryIO, Literal, TextIO
 
 from .stt.engines import SAMPLE_RATE  # lazy-engine module: stdlib-only import
 
@@ -232,11 +233,14 @@ class _WavWriter:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        self._wav_file = path.open("wb", buffering=0)
+        # close() sets None; the idempotent-close guard below reads it.
+        self._wav_file: BinaryIO | None = path.open("wb", buffering=0)
         self._wav_file.write(_HDR)
         self._bytes = 0
 
     def write(self, payload: bytes) -> None:
+        # A closed writer takes no frames: the caller rotates to a fresh one.
+        assert self._wav_file is not None
         self._wav_file.write(payload)
         self._bytes += len(payload)
 
@@ -301,21 +305,22 @@ class DebugLog:
         # these events have no session to close them. Cleared to False once a
         # write fails, so a dead filesystem costs one warning, not one per
         # press.
-        self._orphans = None
+        # None = not opened yet, False = disabled after a write failure.
+        self._orphans: TextIO | Literal[False] | None = None
         # write_text() failure already reported? One stderr line per run, the
         # same courtesy the orphan handle gives a dead filesystem.
         self._text_warned = False
         # start_run_log() state: (path, saved_stderr_fd, pipe_read_fd, file,
         # pump_thread) while the tee is live; None otherwise.
-        self._run_log: tuple | None = None
+        self._run_log: tuple[Path, int, int, BinaryIO, threading.Thread] | None = None
         # Ambient fields merged into every event before explicit fields
         # (daemon.py sets {"sid","g"} around a deliver call, the only seam
         # where the segment context is not a local). Cleared by the owner.
-        self.context: dict = {}
+        self.context: dict[str, object] = {}
 
     # --- session ----------------------------------------------------------
 
-    def open_session(self, mode: str, live: bool, cfg: dict) -> str:
+    def open_session(self, mode: str, live: bool, cfg: dict[str, object]) -> str:
         """Create the session dir + chunk-000 and write session_open. Returns
         the session id ("s1" on the first session of this run) or "" when
         disabled. A second open without a close closes the previous session
@@ -465,6 +470,8 @@ class DebugLog:
         if self._pos_in_chunk + sample_count > self._chunk_samples:
             self._chunk.close()
             self._chunk_index += 1
+            # A live chunk always comes with the session dir (open_session).
+            assert self.dir is not None
             self._chunk = _WavWriter(self.dir / self._chunk_name())
             self._pos_in_chunk = 0
         self._chunk.write(pcm)

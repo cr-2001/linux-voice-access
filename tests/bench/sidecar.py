@@ -21,7 +21,7 @@ import tomllib
 from pathlib import Path
 
 
-def _str(value: str) -> str:
+def _toml_basic_string(value: str) -> str:
     """One-line basic TOML string with the minimal escaping."""
     out = value.replace("\\", "\\\\").replace('"', '\\"')
     for ctrl, esc in (("\n", "\\n"), ("\t", "\\t"), ("\r", "\\r")):
@@ -32,13 +32,13 @@ def _str(value: str) -> str:
 def write_sidecar(path: Path, doc: dict) -> None:
     """Deterministic TOML: same dict, same bytes."""
     lines = [
-        f"audio = {_str(doc['audio'])}",
-        f"description = {_str(doc['description'])}",
-        "tags = [" + ", ".join(_str(t) for t in doc["tags"]) + "]",
-        f"script_ref = {_str(doc['script_ref'])}",
+        f"audio = {_toml_basic_string(doc['audio'])}",
+        f"description = {_toml_basic_string(doc['description'])}",
+        "tags = [" + ", ".join(_toml_basic_string(t) for t in doc["tags"]) + "]",
+        f"script_ref = {_toml_basic_string(doc['script_ref'])}",
     ]
     if doc.get("sha256"):
-        lines.append(f"sha256 = {_str(doc['sha256'])}")
+        lines.append(f"sha256 = {_toml_basic_string(doc['sha256'])}")
     script = doc.get("script") or []
     if isinstance(script, str):
         # tomllib returns a multiline block as one string; the writer wants
@@ -53,12 +53,12 @@ def write_sidecar(path: Path, doc: dict) -> None:
         lines.append("")
         lines.append("[[expected]]")
         if ent.get("text") is not None:
-            lines.append(f"text = {_str(ent['text'])}")
-        lines.append(f"result = {_str(ent['result'])}")
+            lines.append(f"text = {_toml_basic_string(ent['text'])}")
+        lines.append(f"result = {_toml_basic_string(ent['result'])}")
         if ent.get("how"):
-            lines.append(f"how = {_str(ent['how'])}")
+            lines.append(f"how = {_toml_basic_string(ent['how'])}")
         if ent.get("defect"):
-            lines.append(f"defect = {_str(ent['defect'])}")
+            lines.append(f"defect = {_toml_basic_string(ent['defect'])}")
         for key in ("start_s", "end_s"):
             if ent.get(key) is not None:
                 lines.append(f"{key} = {ent[key]!r}")

@@ -17,11 +17,14 @@ import math
 import sys
 import wave
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from .decide import is_transcription_class
 from .rawring import RawRing
 from .stt.engines import SAMPLE_RATE, Source, decode_pcm_int16_to_float, resolve_offload
+
+if TYPE_CHECKING:  # sherpa_onnx stays a lazy runtime import (see module docstring)
+    from sherpa_onnx import VoiceActivityDetector
 
 PAD_S = 0.15  # raw audio grabbed back around each segment: the VAD clips
 # word onsets/ends by roughly this much
@@ -267,7 +270,7 @@ class StreamVad:
             2 * math.ceil((self.preroll_s + PAD_S) * SAMPLE_RATE) if self._preroll_n > 0 else 0
         )
         self._cfg = (threshold, min_speech_duration, max_speech_duration)
-        self._det = None
+        self._det: VoiceActivityDetector | None = None
         self._built_end: float | None = None
         self.reset()
 
@@ -328,6 +331,7 @@ class StreamVad:
         buf = self._part + frame
         end = len(buf) - len(buf) % (WINDOW * 2)
         self._part = buf[end:]
+        assert self._det is not None  # __init__ ran reset(): the detector is built
         for i in range(0, end, WINDOW * 2):
             self._det.accept_waveform(decode_pcm_int16_to_float(buf[i : i + WINDOW * 2]))
         if not self.dynamic_end_silence:
@@ -385,6 +389,7 @@ class StreamVad:
         sherpa's flush completes — audio still in progress at release is the
         held utterance continuing, so it becomes one emission, not two. A pop
         that surfaces at flush is never held: the session is over."""
+        assert self._det is not None  # __init__ ran reset(): the detector is built
         self._det.flush()
         if not self.dynamic_end_silence:
             return [
@@ -450,7 +455,7 @@ class StreamVad:
         return b"".join(parts)
 
     def _pop_detector_segments(self) -> list[list[float]]:
-
+        assert self._det is not None  # __init__ ran reset(): the detector is built
         pad = int(PAD_S * SAMPLE_RATE)
         out: list[list[float]] = []
         while not self._det.empty():
@@ -481,6 +486,7 @@ class StreamVad:
         return out
 
     def _pop_with_dynamic_end_silence(self) -> list[list[float]]:
+        assert self._det is not None  # __init__ ran reset(): the detector is built
         # sherpa: seg.start + len(seg.samples) is the TRUE end of the speech —
         # it does NOT include the trailing silence the detector waited through
         # (verified across four end_silence values). The clock release waits

@@ -28,6 +28,8 @@ class ParakeetEn(Engine):
     name = "parakeet-unified-en-0.6b"
     dirpat = PARAKEET_DIRPAT
 
+    _recognizer: sherpa_onnx.OfflineRecognizer | None = None  # built by load()
+
     def load(self) -> None:
         model_dir = next(iter(sorted(resolve_offload().glob(self.dirpat))), None)
         if model_dir is None:
@@ -58,6 +60,7 @@ class ParakeetEn(Engine):
                     wav_reader.readframes(wav_reader.getnframes()),
                 )
             samples = decode_pcm_int16_to_float(data)
+        assert self._recognizer is not None  # get_engine() loads before handing out the engine
         stream = self._recognizer.create_stream()
         stream.accept_waveform(sample_rate, samples)
         self._recognizer.decode_stream(stream)

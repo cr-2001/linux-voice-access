@@ -132,7 +132,7 @@ class OverlayHelper:
             if line:
                 return line
 
-    def _request(self, obj: dict) -> bool:
+    def _request(self, obj: dict[str, object]) -> bool:
         proc = self.proc
         if proc is None or proc.poll() is not None:
             return False
@@ -157,7 +157,7 @@ class OverlayHelper:
             return False
         return True
 
-    def show(self, chips: list[dict]) -> bool:
+    def show(self, chips: list[dict[str, object]]) -> bool:
         """Draw these chips NOW (replaces any previous set). Counts-only log."""
         if not self._request({"op": "show", "chips": chips}):
             return False
@@ -170,7 +170,7 @@ class OverlayHelper:
             self._log("overlay hidden")
         return accepted
 
-    def confirm(self, panel: dict) -> bool:
+    def confirm(self, panel: dict[str, object]) -> bool:
         """Draw the confirmation panel NOW. Counts-only log: the panel
         carries the shown strings (an element name, a gesture) and they are
         transient by contract — the answer says whether they reached the
@@ -187,7 +187,7 @@ class OverlayHelper:
             self._log("overlay confirm hidden")
         return accepted
 
-    def show_toast(self, card: dict) -> bool:
+    def show_toast(self, card: dict[str, object]) -> bool:
         """Draw the mode-state card NOW (a new card replaces the
         current one on the surface). The log names the card's heading —
         fixed strings by contract (the daemon has no card text beyond the

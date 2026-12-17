@@ -76,7 +76,7 @@ def confirm_phrase(label: str) -> str:
     return f"{CONFIRM_VERB} {label}"
 
 
-def panel_payload(label: str, action: str, target: str, seconds: float) -> dict:
+def panel_payload(label: str, action: str, target: str, seconds: float) -> dict[str, object]:
     """The surface payload: what is being done, to what, both gestures, and
     the countdown the helper paints. Transient by contract — the only copy
     that outlives the call is the arm's, and no log line carries these
@@ -128,11 +128,11 @@ class ConfirmGate:
     def __init__(
         self,
         *,
-        show: Callable[[dict], bool],
+        show: Callable[[dict[str, object]], bool],
         hide: Callable[[], bool],
         timeout_s: float = DEFAULT_TIMEOUT_S,
         alive: Callable[[], bool] | None = None,
-        log: Callable[[str], str] | None = None,
+        log: Callable[[str], None] | None = None,
         event: Callable[[str, Arm, str | None], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
         timer_factory: Callable[[float, Callable[[], None]], Any] = threading.Timer,

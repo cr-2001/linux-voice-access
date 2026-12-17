@@ -75,7 +75,7 @@ _TIMEOUT_S = 10.0  # same guard as the kde executor: these calls return at once
 
 
 def ensure_loaded(
-    assets_dir: str | os.PathLike = ASSETS_DIR, *, finder=shutil.which, runner=subprocess.run
+    assets_dir: str | os.PathLike[str] = ASSETS_DIR, *, finder=shutil.which, runner=subprocess.run
 ) -> str:
     """Load the repo script into the running KWin, fresh — the whole
     deployment: unloadScript (reply ignored; "not loaded" -> false is the

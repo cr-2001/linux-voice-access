@@ -73,7 +73,7 @@ class FakeVad:
     def __init__(self, end_n: int) -> None:
         from voicectl.stt.engines import decode_pcm_int16_to_float  # numpy; lazy on purpose
 
-        self._pcm_float = decode_pcm_int16_to_float
+        self._pcm_as_float = decode_pcm_int16_to_float
         self.end_n = end_n
         self._open = False
         self._cur = bytearray()
@@ -104,14 +104,14 @@ class FakeVad:
         self._sil += len(frame) // 2
         if self._sil >= self.end_n:
             self._open = False
-            return [self._pcm_float(bytes(self._cur))]
+            return [self._pcm_as_float(bytes(self._cur))]
         return []
 
     def flush(self) -> list[float]:
         self.flushes += 1
         if self._open:
             self._open = False
-            return self._pcm_float(bytes(self._cur))
+            return self._pcm_as_float(bytes(self._cur))
         return []
 
     def close(self) -> None:

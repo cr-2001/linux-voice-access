@@ -259,8 +259,7 @@ def chord_tokens(spec: str) -> str:
 # accent dictates the wrong word, worse than a dropped character that shows
 # up honestly in the skip count.
 _TYPE_CHARS: dict[str, tuple[bool, str]] = {}
-for character in "abcdefghijklmnopqrstuvwxyz0123456789":
-    _TYPE_CHARS[character] = (False, character)
+_TYPE_CHARS.update({ch: (False, ch) for ch in "abcdefghijklmnopqrstuvwxyz0123456789"})
 _TYPE_CHARS.update(
     {
         " ": (False, "Space"),
@@ -327,7 +326,6 @@ _TYPE_CHARS.update(
         "~": (True, "grave"),
     }
 )
-del character
 
 
 class _InputEvent(ctypes.Structure):

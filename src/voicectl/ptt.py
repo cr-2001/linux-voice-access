@@ -33,6 +33,7 @@ import argparse
 import sys
 import time
 import wave
+from collections.abc import Callable
 from pathlib import Path
 
 from .capture import Recorder, next_wav, tmpfs_dir
@@ -142,7 +143,9 @@ class Ptt:
         mirror of disarm()."""
         self._active = True
 
-    def _press_release_callbacks(self, key: object) -> tuple:
+    def _press_release_callbacks(
+        self, key: object
+    ) -> tuple[Callable[[object], None], Callable[[object], None]]:
 
         def on_press(pressed_key: object) -> None:
             if pressed_key != key or self._down:
@@ -173,7 +176,7 @@ class Ptt:
         return on_press, on_release
 
 
-def _ptt_table(config_path: Path | None = None) -> dict:
+def _ptt_table(config_path: Path | None = None) -> dict[str, object]:
 
     return load_table("ptt", config_path)
 
@@ -387,6 +390,8 @@ def _run_ptt(vad: Vad, profile: Profile, args) -> int:
         if rec is None:
             return
         wav = rec.stop()
+        if wav is None:  # stream-mode or never-started stop: nothing to transcribe
+            return
         try:
             _transcribe(eng, vad, wav)
         finally:
@@ -415,7 +420,9 @@ def _run_ptt(vad: Vad, profile: Profile, args) -> int:
     finally:
         rec = session.pop("rec", None)
         if rec is not None:
-            rec.stop().unlink(missing_ok=True)  # exit mid-utterance: audio must not linger
+            stopped = rec.stop()
+            if stopped is not None:  # exit mid-utterance: audio must not linger
+                stopped.unlink(missing_ok=True)
         ptt.stop()
     return 0
 

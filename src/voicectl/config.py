@@ -56,7 +56,7 @@ def config_path(path: Path | None = None) -> Path:
     return Path(env) if env else REPO_ROOT / "voicectl.toml"
 
 
-def load_table(name: str, path: Path | None = None) -> dict:
+def load_table(name: str, path: Path | None = None) -> dict[str, object]:
     """One top-level TOML table (say "ptt") of the resolved profile; {}
     when the table or the optional repo-default file is absent. A missing
     explicit or $VOICECTL_CONFIG-pointed file raises FileNotFoundError —

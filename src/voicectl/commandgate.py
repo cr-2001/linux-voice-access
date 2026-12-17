@@ -40,10 +40,11 @@ stt.engines.get_engine, where the lazy import actually happens.
 from __future__ import annotations
 
 import difflib
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from typing import cast
 
 from .grammar import normalize
-from .stt.engines import SAMPLE_RATE
+from .stt.engines import SAMPLE_RATE, Engine
 
 # normalize() reduces the grammar's escape token '[unk]' to this bare word
 # (brackets are punctuation -> space). It marks "not in my vocabulary" and is
@@ -83,7 +84,7 @@ class CommandGate:
     WORD_SPEECH_MAX_S = 1.3
 
     def __init__(
-        self, engine: object, phrases: Iterable[str] = (), sample_rate: int = SAMPLE_RATE
+        self, engine: Engine | None, phrases: Iterable[str] = (), sample_rate: int = SAMPLE_RATE
     ) -> None:
         self._eng = engine
         self._sr = sample_rate
@@ -179,7 +180,11 @@ class CommandGate:
         if self._phrases and getattr(eng, "has_restricted_support", False):
             decode = getattr(eng, "decode_restricted", None)
             if callable(decode):
-                return decode(src, self._phrases)
+                # The getattr lane keeps duck-typed engines working; for one
+                # that advertises has_restricted_support the contract is
+                # exactly this signature (stt/engines.py Engine.decode_restricted).
+                restricted = cast(Callable[[tuple[int, list[float]], tuple[str, ...]], str], decode)
+                return restricted(src, self._phrases)
         if eng is None or not callable(getattr(eng, "transcribe", None)):
             raise RuntimeError(
                 "command gate: no engine wired — expected an "

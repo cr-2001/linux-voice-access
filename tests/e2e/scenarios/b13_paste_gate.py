@@ -308,8 +308,8 @@ class Cell:
         # nothing fired. The dictation phrase's own g tag separates the
         # DICT verdict from the YES side effects.
         asked = bool(phrases) and phrases[-1].strip() == YES
-        g_dict = inj.g_of(n - 1 if asked else n)
-        ev = inj.deliver(g_dict)
+        gate_verdict = inj.g_of(n - 1 if asked else n)
+        ev = inj.deliver(gate_verdict)
         route = str(ev.get("route")) if ev else ""
         reason = str(ev.get("reason") or "") if ev else ""
         self.row["route"] = route
@@ -326,7 +326,7 @@ class Cell:
             if e.get("ev") == "confirm"
             and e.get("outcome") == "ARMED"
             and e.get("kind") == "paste"
-            and e.get("g") == g_dict
+            and e.get("g") == gate_verdict
         ]
         self.row["armed"] = bool(armed)
         if self.want == "refuse":

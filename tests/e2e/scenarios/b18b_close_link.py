@@ -428,17 +428,17 @@ def run(ctx) -> int:
     if rows is None:
         return finish(1)
     legs.setdefault("census5", {})["rows"] = rows
-    n_list, role_list, exact_list = chip_named(rows, CLOSE_LIST)
+    chip_num, chip_role, chip_exact = chip_named(rows, CLOSE_LIST)
     step(
         "fixture-list-row-tagged",
         "show numbers",
         "the close-named row of the list block carries a chip "
         "(role recorded: the owner's page numbers these rows)",
-        f"chip=({n_list},{role_list},{exact_list!r})",
-        n_list is not None,
+        f"chip=({chip_num},{chip_role},{chip_exact!r})",
+        chip_num is not None,
     )
-    if n_list is not None:
-        arm_yes_leg("L", n_list, exact_list, role_list, lambda: nav_ok(ctx, TARGET))
+    if chip_num is not None:
+        arm_yes_leg("L", chip_num, chip_exact, chip_role, lambda: nav_ok(ctx, TARGET))
 
     # -- leg WIKI: the real page (egress-gated, recorded either way) ---------
     if not have_net:

@@ -71,12 +71,19 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import TypedDict, cast
 
 from .atspi import (
+    AtspiClient,
     AtspiHub,
     DestructiveActionError,
+    FrameRow,
+    HelperRequest,
+    HelperResponse,
     NO_CLIENT_REASON,
     SELECTION_ACTION,
+    UINode,
+    WireNode,
     node_to_dump_row,
     enable_accessibility,
     make_backend,
@@ -87,46 +94,59 @@ from .atspi import (
 REQUEST_BUDGET_S = 5.0
 
 
+class _HubKwargs(TypedDict, total=False):
+    """The optional `AtspiHub` constructor arguments this request loop
+    forwards: the config table to honour, and the caller's walk cap/budget
+    when the request carried them."""
+
+    config_path: Path | None
+    cap: int
+    budget_s: float
+
+
 class Server:
     """The request loop, over an in-process hub on the real client library."""
 
-    def __init__(self, config_path: Path | None = None, backend=None) -> None:
+    def __init__(self, config_path: Path | None = None, backend: AtspiClient | None = None) -> None:
         self.config_path = config_path
         self._backend = backend
-        self.refs: dict[int, object] = {}
+        self.refs: dict[int, UINode] = {}
         self._next = 0
 
     # -- the hub (in-process: the backend is already resolved here) ---------
-    def backend(self):
+    def backend(self) -> AtspiClient | None:
         if self._backend is None:
             self._backend = make_backend()
         return self._backend
 
-    def hub(self, cap=None, budget=None) -> AtspiHub | None:
+    def hub(self, cap: float | None = None, budget: float | None = None) -> AtspiHub | None:
         backend = self.backend()
         if backend is None:
             return None
-        kwargs = {"config_path": self.config_path}
+        hub_kwargs: _HubKwargs = {"config_path": self.config_path}
         if cap:
-            kwargs["cap"] = int(cap)
+            hub_kwargs["cap"] = int(cap)
         if budget:
-            kwargs["budget_s"] = float(budget)
-        return AtspiHub(backend, **kwargs)
+            hub_kwargs["budget_s"] = float(budget)
+        return AtspiHub(backend, **hub_kwargs)
 
-    def _no_client_answer(self) -> dict:
+    def _no_client_answer(self) -> HelperResponse:
         return {"ok": False, "error": f"no-client:{NO_CLIENT_REASON}"}
 
     # -- one request --------------------------------------------------------
-    def handle_request(self, req: dict) -> dict:
+    def handle_request(self, req: HelperRequest) -> HelperResponse:
         operation = req.get("op")
         if operation == "ping":
             backend = self.backend()
             if backend is None:
                 return {"ok": True, "backend": None, "reason": NO_CLIENT_REASON}
+            hub = self.hub()
+            if hub is None:  # unreachable: hub() is None only without a backend
+                return self._no_client_answer()
             return {
                 "ok": True,
                 "backend": getattr(backend, "client_name", "unknown"),
-                "reason": self.hub().reason,
+                "reason": hub.reason,
             }
         if operation == "ensure_enabled":
             enable_accessibility()
@@ -141,24 +161,28 @@ class Server:
                     "error": "unknown node id",
                     "detail": "the helper was restarted or re-walked since",
                 }
+            hub = self.hub()
+            if hub is None:  # unreachable: a stored node means a backend walked it
+                return self._no_client_answer()
             if operation == "focus":
-                return {"ok": True, "focused": bool(self.hub().focus(node))}
+                return {"ok": True, "focused": bool(hub.focus(node))}
             if operation == "selection-count":
                 # The stored node's parent list is read here, where the live
                 # handles are; an unreadable count crosses as null.
-                return {"ok": True, "count": self.hub().selection_state(node)}
+                return {"ok": True, "count": hub.selection_state(node)}
             if operation == "node-state":
                 # The confirmation's revalidation read: the live
                 # name/role of the STORED handle, so the daemon can tell
                 # "same element" from "gone or renamed" before it fires. A
                 # dead handle answers null, never a stale guess.
-                state = self.hub().node_state(node)
+                state = hub.node_state(node)
                 return {
                     "ok": True,
                     "name": state[0] if state else None,
                     "role": state[1] if state else None,
                 }
             return self._answer_activate(
+                hub,
                 node,
                 req.get("verb"),
                 bool(req.get("tab_qualified")),
@@ -166,32 +190,35 @@ class Server:
             )
         return {"ok": False, "error": f"unknown op {operation!r}"}
 
-    def _answer_interactive(self, req: dict) -> dict:
+    def _answer_interactive(self, req: HelperRequest) -> HelperResponse:
         budget = min(_as_float(req.get("budget"), REQUEST_BUDGET_S), REQUEST_BUDGET_S)
         hub = self.hub(req.get("cap"), budget)
         if hub is None:
             return self._no_client_answer()
-        trace = {} if req.get("trace") else None
+        client = self.backend()
+        if client is None:  # unreachable: hub() is None only without a backend
+            return self._no_client_answer()
+        trace: dict[str, object] | None = {} if req.get("trace") else None
         started = time.monotonic()
         # The window rows go back whether or not we are tracing: the daemon
         # reads `title: no-match` out of them to decide whether to re-read the
         # active window's title and ask for the walk again.
-        frames: list[dict] = []
+        frames: list[FrameRow] = []
         nodes = hub.interactive(
             req.get("app"), trace=trace, active_title=req.get("active_title"), frames=frames
         )
         self.refs = {}
-        rows = []
+        rows: list[WireNode] = []
         want_rect = bool(req.get("with_rect"))
         for node in nodes:
             self._next += 1
             self.refs[self._next] = node
-            row = node_to_dump_row(node)
+            row: WireNode = {**node_to_dump_row(node)}
             row["id"] = self._next
             if want_rect:
                 # one getExtents round-trip per row, only on request
                 # (the hint overlay places tags from these)
-                row["rect"] = self.backend().rect(node.node)
+                row["rect"] = client.rect(node.node)
             rows.append(row)
         if trace is not None:
             # The client's capture shows how long the child really spent, next
@@ -200,10 +227,15 @@ class Server:
         return {"ok": True, "nodes": rows, "frames": frames, "trace": trace or {}}
 
     def _answer_activate(
-        self, node, verb, tab_qualified: bool = False, bypass_name_guard: bool = False
-    ) -> dict:
+        self,
+        hub: AtspiHub,
+        node: UINode,
+        verb: str | None = None,
+        tab_qualified: bool = False,
+        bypass_name_guard: bool = False,
+    ) -> HelperResponse:
         try:
-            fired = self.hub().activate(
+            fired = hub.activate(
                 node, verb=verb, tab_qualified=tab_qualified, bypass_name_guard=bypass_name_guard
             )
         except DestructiveActionError as e:
@@ -212,11 +244,14 @@ class Server:
             return {"ok": False, "error": "RuntimeError", "detail": str(e)}
         actions = tuple(node.actions or ())
         if fired in actions:
-            index = actions.index(fired)
+            index: int | None = actions.index(fired)
         elif fired == SELECTION_ACTION:
             # The hub already selected; this only reads back which child
             # index it selected, so the wire names it.
-            index = self.backend().parent_child_index(node.node)
+            client = self.backend()
+            if client is None:  # unreachable: the activate above needed the backend
+                return self._no_client_answer()
+            index = client.parent_child_index(node.node)
         else:
             index = None
         return {"ok": True, "action": fired, "index": index}
@@ -247,12 +282,18 @@ def serve(server: Server | None = None, stdin=None, stdout=None) -> int:
         line = line.strip()
         if not line:
             continue
-        sid = None
+        sid: int | None = None
+        answer: HelperResponse
         try:
-            req = json.loads(line)
-            sid = req.get("id") if isinstance(req, dict) else None
-            if not isinstance(req, dict):
+            # The request line is the JSON object the protocol documents on
+            # this module; fields the handlers read are still validated
+            # defensively there, so a malformed payload answers, never traps.
+            req = cast("HelperRequest", json.loads(line))
+            # json.loads hands back a plain dict for a JSON object, and
+            # anything else must not reach the handlers.
+            if type(req) is not dict:
                 raise ValueError("request is not an object")
+            sid = req.get("id")
             answer = server.handle_request(req)
         except Exception as e:  # the loop outlives anything
             answer = {"ok": False, "error": f"{e.__class__.__name__}: {e}"}

@@ -51,6 +51,7 @@ import contextlib
 import sys
 import threading
 import time
+from typing import TYPE_CHECKING
 
 from . import identity
 
@@ -128,12 +129,18 @@ def is_unknown_verdict(reason: str) -> bool:
 
 
 try:  # module import must not need a bus (identity.py's rule, same reason)
+    # The TYPE_CHECKING declaration below states what the uses of these four
+    # names rely on: with _DBUS_IMPORT_ERROR unset, the try branch has bound
+    # them (start() refuses before the listener thread exists otherwise).
     from dbus_fast import BusType, Message, MessageType
     from dbus_fast.aio import MessageBus
 
     _DBUS_IMPORT_ERROR: str | None = None
 except ImportError as e:  # pragma: no cover - dev box without the dep
     _DBUS_IMPORT_ERROR = str(e)
+if TYPE_CHECKING:
+    from dbus_fast import BusType, Message, MessageType
+    from dbus_fast.aio import MessageBus
 
 
 def _state_bit_is_set(states: list[int], bit: int) -> bool:
@@ -246,7 +253,7 @@ class FocusGate:
         self._eval_seq = 0  # discard verdicts of superseded focus events
         # strong refs to in-flight verdict tasks: the loop holds them weakly,
         # so an unreferenced pending task could be garbage-collected mid-query
-        self._pending_verdicts: set[asyncio.Task] = set()
+        self._pending_verdicts: set[asyncio.Task[None]] = set()
         # self-report state: silence must name itself
         self._registered_at: float | None = None  # RegisterEvent accepted
         self._focused_seen = 0  # focused events accepted (loop thread)
@@ -360,13 +367,15 @@ class FocusGate:
         loop, bus = self._loop, self._bus
         if loop is None or bus is None:
             raise RuntimeError("focus listener is not connected")
-        fut = asyncio.run_coroutine_threadsafe(self._states_read(source), loop)
+        fut = asyncio.run_coroutine_threadsafe(self._states_read(bus, source), loop)
         return fut.result(2 * QUERY_TIMEOUT_S)
 
-    async def _states_read(self, source: str) -> list[int]:
+    async def _states_read(self, bus, source: str) -> list[int]:
+        # bus: the connection checked by _recheck_states_sync — _serve sets
+        # _bus once and never clears it, so it is the same object.
         bus_name, path = source.split(" ", 1)
         msg = _method_call_message(ACCESSIBLE_INTERFACE, "GetState", bus_name, path)
-        reply = await asyncio.wait_for(self._bus.call(msg), QUERY_TIMEOUT_S)
+        reply = await asyncio.wait_for(bus.call(msg), QUERY_TIMEOUT_S)
         return list(reply.body[0]) if reply and reply.body else []
 
     def verdict(self) -> Verdict | None:
@@ -576,8 +585,13 @@ class FocusGate:
                 if member == "GetRoleName":
                     role = str(value)
                 elif member == "GetState":
+                    # GetState/GetInterfaces always carry one value; a
+                    # bodyless reply raises here and lands in REASON_QUERY
+                    # below, exactly as list(None) did.
+                    assert value is not None
                     states = list(value)
                 else:
+                    assert value is not None  # same contract as GetState
                     interfaces = list(value)
             except Exception as e:
                 latencies[key] = (time.monotonic() - read_start) * 1000.0
@@ -602,7 +616,7 @@ def _method_call_message(
     destination: str,
     path: str,
     signature: str | None = None,
-    body: list | None = None,
+    body: list[object] | None = None,
 ):
     message_kwargs = {}
     if signature is not None:

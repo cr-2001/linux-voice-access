@@ -123,7 +123,7 @@ class Recorder:
         blocks for."""
         self.stream_mode = dest is None
         self.frame_n = max(1, round(frame_s * SAMPLE_RATE)) * 2  # s16le bytes
-        if self.stream_mode:
+        if dest is None:  # the stream_mode branch above
             self.dest = None
         else:
             dest = Path(dest)
@@ -137,7 +137,7 @@ class Recorder:
                 )
             self.dest = dest
         self.cap_s = cap_s
-        self._proc: subprocess.Popen | None = None
+        self._proc: subprocess.Popen[bytes] | None = None
         self._watchdog: threading.Timer | None = None
         self._on_cap = on_cap
         self._first_frame = True

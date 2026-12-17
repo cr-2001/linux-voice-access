@@ -27,6 +27,8 @@ class Whisper(Engine):
 
     name = "whisper-turbo-int8"
 
+    _model: WhisperModel | None = None  # built by load()
+
     def load(self) -> None:
         root = resolve_offload()
         if not (root / "cache/hf").is_dir():
@@ -49,5 +51,6 @@ class Whisper(Engine):
         else:
             self._require_16k_wav(source)
             audio = str(source)
+        assert self._model is not None  # get_engine() loads before handing out the engine
         segments, _ = self._model.transcribe(audio, vad_filter=True)
         return " ".join(segment.text for segment in segments).strip()

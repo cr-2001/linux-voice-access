@@ -30,6 +30,7 @@ from collections import deque
 from datetime import datetime
 from pathlib import Path
 from collections.abc import Callable
+from typing import TYPE_CHECKING, TypedDict, cast
 
 import numpy as np  # DenoiseStage takes int16 arrays; denoise.py imports
 # numpy anyway
@@ -93,6 +94,28 @@ from .text import (
 )
 from .uinput import VirtualKeyboard
 from .vad import PAD_S, SegmentBounds, StreamVad
+
+if TYPE_CHECKING:  # tray.py pulls pystray — stays a lazy runtime import (_start_tray)
+    from .tray import Tray
+
+# One queued live segment: (segment floats, context slice for the gate or
+# None, rescue candidate or None, raw detector bounds or None); None is the
+# worker sentinel.
+_SegmentPayload = tuple[list[float], bytes | None, RescueCandidate | None, tuple[int, int] | None]
+
+
+class _DaemonParts(TypedDict, total=False):
+    """The late-bound cross-reference bag main() fills as it constructs: a
+    callback may read a key before the line that assigns it exists, so every
+    read goes through .get and every key is optional."""
+
+    tray: Tray | None
+    ptt: Ptt | None
+    live: LiveSession
+    killed: bool
+    tray_state_ok: bool
+    tray_mode_ok: bool
+
 
 TRAY_NAME = "voicectl"
 # PipeWire alias, not a node id: the mute follows the mic across device swaps.
@@ -217,12 +240,12 @@ class LiveSession:
         lock_gate: LockGate | None = None,
         ptt_disarm: Callable[[], None] | None = None,
         ptt_engage: Callable[[], None] | None = None,
-        recorder: Callable[[], object] | None = None,
-        stream_vad: Callable[[], object] | None = None,
+        recorder: Callable[[], Recorder] | None = None,
+        stream_vad: Callable[[], StreamVad] | None = None,
         log: Callable[[str], None] | None = None,
-        mic_failure: Callable[[], None] | None = None,
+        mic_failure: Callable[[], object] | None = None,  # result ignored
         dbg: DebugLog | None = None,
-        engine_snapshot: dict | None = None,
+        engine_snapshot: dict[str, object] | None = None,
     ) -> None:
         self._set_state = set_state
         self._eng = engine
@@ -266,14 +289,16 @@ class LiveSession:
         # A segment whose speech is at least this long (seconds) is
         # transcription-class and never touches the command gate.
         self._long_after_s = float(long_after_s)
-        self._cfg_snapshot = dict(engine_snapshot or {})
+        self._cfg_snapshot: dict[str, object] = dict(engine_snapshot or {})
         self._denoise = bool(denoise)
         self._agc_target_dbfs = float(agc_target_dbfs)
-        self._segment_queue: queue.Queue = queue.Queue()
+        self._segment_queue: queue.Queue[_SegmentPayload | None] = queue.Queue()
         self._paste_fails = 0
-        self._rec = None
-        self._vad = None
-        self._stage = None  # per-session DenoiseStage, None unless [denoise]
+        # the press()-built trio: set together in press(), cleared together
+        # in release()/teardown()
+        self._rec: Recorder | None = None
+        self._vad: StreamVad | None = None
+        self._stage: DenoiseStage | None = None  # None unless [denoise]
         self._reader: threading.Thread | None = None
         self._worker: threading.Thread | None = None
         self._drain = threading.Event()
@@ -436,6 +461,7 @@ class LiveSession:
         if tail:
             flushed_bounds = getattr(vad, "bounds_out", ())
             gctx = None
+            merged: SegmentBounds | None = None
             if flushed_bounds:  # flush may pop several; the tail merges them
                 merged = SegmentBounds(
                     flushed_bounds[0].raw_start,
@@ -447,7 +473,7 @@ class LiveSession:
                 self._seg_n += 1
                 gctx = self._gate_slice(merged)
             self._segment_queue.put(
-                (tail, gctx, None, (merged.raw_start, merged.raw_end) if flushed_bounds else None)
+                (tail, gctx, None, (merged.raw_start, merged.raw_end) if merged else None)
             )
         self._segment_queue.put(None)  # worker final sentinel
         # reader is out; every slice is already enqueued
@@ -531,7 +557,7 @@ class LiveSession:
 
         if not self._dbg.enabled:
             return
-        fields: dict = {
+        fields: dict[str, object] = {
             "action": action,
             "reason": reason,
             "route": route,
@@ -740,17 +766,22 @@ class LiveSession:
                 return True
         return False
 
-    def _read_open_utterance_speech_seconds(self, vad) -> float:
+    def _read_open_utterance_speech_seconds(self, vad: StreamVad) -> float:
 
         open_speech_reader = getattr(vad, "open_speech_s", None)
         if not callable(open_speech_reader):
             return -1.0
+        # The seam's contract is StreamVad.open_speech_s() -> float; a seam
+        # that returns anything else is caught by the except below.
+        reader = cast("Callable[[], float]", open_speech_reader)
         try:
-            return max(-1.0, float(open_speech_reader()))
+            return max(-1.0, float(reader()))
         except Exception:
             return -1.0
 
-    def _candidate_utterance_is_transcription_class(self, vad, cand) -> bool:
+    def _candidate_utterance_is_transcription_class(
+        self, vad: StreamVad, cand: RescueCandidate
+    ) -> bool:
 
         open_speech_s = self._read_open_utterance_speech_seconds(vad)
         return (cand.burst_end_sample - cand.burst_start_sample) <= int(
@@ -762,6 +793,9 @@ class LiveSession:
         # attributes concurrently, and the vad must never be used after
         # release()'s flush — that flush only runs once this thread is out.
         rec, vad = self._rec, self._vad
+        # press() assigns the recorder/VAD/stage trio before arming this
+        # thread, so both are live for the whole loop.
+        assert rec is not None and vad is not None
         stage = self._stage  # None unless [denoise] is on
         frames = 0
         # With the gate unwired the raw copy is never kept at all.
@@ -1014,6 +1048,7 @@ class LiveSession:
                     self._long_after_s,
                     overlap_delivered=(
                         dur is not None
+                        and bounds is not None
                         and (
                             (
                                 dur <= CommandGate.WORD_SPEECH_MAX_S
@@ -1026,6 +1061,9 @@ class LiveSession:
                 if decision.route == "command":
                     if self._killed:
                         break  # nothing pastes after the kill
+                    # segment_route: route "command" only comes back with the
+                    # matched map phrase set.
+                    assert decision.phrase is not None
                     if self._dbg.enabled and self._sid:
                         # so deliver()'s route event carries this segment
                         self._dbg.context = {"sid": self._sid, "g": segment_id}
@@ -1042,6 +1080,9 @@ class LiveSession:
                         f"live segment {segment_id} skipped (audio already delivered as command)"
                     )
                     if self._dbg.enabled and self._sid:
+                        # "delivered" is only returned when overlap_delivered
+                        # was computed, which requires bounds.
+                        assert bounds is not None
                         self._dbg.event(
                             "segment_skip",
                             sid=self._sid,
@@ -1052,6 +1093,9 @@ class LiveSession:
                         )
                     continue
                 if decision.reason == "speech_mode":
+                    # segment_route classifies speech mode from a non-None
+                    # dur, which requires bounds.
+                    assert dur is not None and bounds is not None
                     self._log(
                         f"live segment {segment_id} gate skipped "
                         f"(speech mode, {dur:.2f} s of speech)"
@@ -1115,7 +1159,7 @@ class LiveSession:
         finally:
             self._drain.set()
 
-    def _rescue_route(self, segment_id: str, cand) -> bool:
+    def _rescue_route(self, segment_id: str, cand: RescueCandidate) -> bool:
         # Unlike a normal segment, a rescue miss never falls through to the
         # transcription engine: this is audio nobody claimed.
         if not self._command_gate_is_active():
@@ -1124,6 +1168,9 @@ class LiveSession:
             )
             self._emit_rescue_decode_debug_event(segment_id, reason="gate_off")
             return False
+        # _command_gate_is_active(): both gate seams are wired while a
+        # session runs.
+        assert self._gate is not None and self._gate_match is not None
         try:
             burst_s = (cand.burst_end_sample - cand.burst_start_sample) / SAMPLE_RATE
             gtxt = self._gate.routing_text(list(cand.samples), burst_s)
@@ -1385,14 +1432,17 @@ def commands_rescue_config(config_path: Path | None = None) -> tuple[bool, float
     )
 
 
-def _atspi_capture(dbg, trace: dict, app: str | None, error: str | None = None) -> None:
+def _atspi_capture(
+    dbg, trace: dict[str, object], app: str | None, error: str | None = None
+) -> None:
     # Two artifacts, one directory: `atspi-<sid>-<g>.jsonl` (header: what the
     # walk saw and what the resolver did, then one line per interactive
     # element in the `bench/probe_atspi.py --dump-nodes` schema, so the tree
     # replays through `bench/bench_atspi_resolve.py`) and one `atspi` event
     # line naming the file. A dump write that fails leaves `file` out of the
     # event; the line still lands.
-    nodes = trace.get("nodes") or []
+    # trace["nodes"] is the atspi walk's dump rows (atspi.py) or absent.
+    nodes = cast("list[object]", trace.get("nodes") or [])
     resolution = {
         field_name: trace[field_name]
         for field_name in ("query", "normalized", "alias", "rung", "role_filter", "matches")
@@ -1585,7 +1635,7 @@ def make_deliver(
         # app's words, not the speaker's. Only the atspi lane gets a trace
         # dict, which becomes one event plus one node dump when the command
         # ends.
-        trace: dict | None = {} if (dbg.enabled and cmd.action == "atspi") else None
+        trace: dict[str, object] | None = {} if (dbg.enabled and cmd.action == "atspi") else None
         try:
             executors.run(cmd, app, backend=backend, keyboard=keyboard, arg=arg, trace=trace)
         except atspi.ConfirmRequired:
@@ -1626,18 +1676,22 @@ def make_deliver(
         line. A raise means the paste path failed and propagates. With the
         defaults (xclip, no uinput keyboard) paste_text is reached with its
         own defaults."""
-        vs32 = (
-            {}
-            if (clipboard, keyboard) == ("xclip", None)
-            else {"clipboard": clipboard, "keyboard": keyboard}
-        )
-        paste_text(
-            text,
-            restore_ms=restore_ms,
-            paste_keys=paste_keys,
-            paste_keys_by_class=paste_keys_by_class,
-            **vs32,
-        )
+        if (clipboard, keyboard) == ("xclip", None):
+            paste_text(
+                text,
+                restore_ms=restore_ms,
+                paste_keys=paste_keys,
+                paste_keys_by_class=paste_keys_by_class,
+            )
+        else:
+            paste_text(
+                text,
+                restore_ms=restore_ms,
+                paste_keys=paste_keys,
+                paste_keys_by_class=paste_keys_by_class,
+                clipboard=clipboard,
+                keyboard=keyboard,
+            )
         dbg.event("deliver", route="paste", app=app, overview=text_probe_status())
         print(
             f"voicectl.daemon: pasted {len(text)} chars (clipboard restored after {restore_ms} ms)",
@@ -1648,6 +1702,7 @@ def make_deliver(
         """Store and show a `confirm = true` map entry. The confirmation
         re-runs this exact routed command against the app that was focused
         when the phrase was spoken."""
+        assert confirm_gate is not None  # deliver() arms only with a live gate
         target = chord_for_app(app, cmd.target, cmd.in_)
         confirm_gate.arm(
             label=cmd.say,
@@ -1663,6 +1718,8 @@ def make_deliver(
         """Store and show a resolved element the blocklist claims. The
         confirmation fires THAT element after re-reading its name and role
         through the stored handle: a confirmation never fires a substitute."""
+        assert confirm_gate is not None  # the atspi lane raises ConfirmRequired
+        # only while the confirmation lane (and so the gate) is enabled
         node = req.node
 
         def describe_shown_element_change() -> str | None:
@@ -1677,6 +1734,11 @@ def make_deliver(
                 )
             return None
 
+        def fire_shown_element() -> None:
+            # ConfirmGate.fire() ignores the returned line; the loud lane
+            # lives inside fire_confirmed itself.
+            executors.fire_confirmed(node, keyboard=keyboard)
+
         confirm_gate.arm(
             label=req.word,
             kind="click",
@@ -1685,13 +1747,14 @@ def make_deliver(
             action=f"Click {node.name!r} ({node.role})",
             target=f"{app or '<no focused app>'}",
             revalidate=describe_shown_element_change,
-            fire=lambda: executors.fire_confirmed(node, keyboard=keyboard),
+            fire=fire_shown_element,
         )
 
     def arm_paste(text: str, app: str | None, why: str) -> None:
         """Store and show a dictation paste the paste gate could not place
         (UNKNOWN caret). Counts only: the panel names the app and how many
         characters, never what they are."""
+        assert confirm_gate is not None  # deliver() arms only with a live gate
         confirm_gate.arm(
             label="paste",
             kind="paste",
@@ -1738,6 +1801,9 @@ def make_deliver(
         )
         if decision.kind == "blocked":
             if dbg.enabled:
+                # "blocked" follows from a lock-guard refusal, which needs
+                # the guard: a wired lock_gate.
+                assert lock_gate is not None
                 dbg.event(
                     "locked",
                     action="blocked",
@@ -1760,6 +1826,9 @@ def make_deliver(
             # through as text, and daemon-owned state — no executor, no
             # subprocess (executors.run refuses the action by contract).
             cmd, name = decision.command, decision.mode
+            # utterance_route: a "mode" decision always carries the matched
+            # map entry that requested the switch.
+            assert cmd is not None
             if name not in ROUTER_MODES:
                 # A typo'd map row: loud and consumed like any failed
                 # command — never a silent fall-through to the prior mode.
@@ -2250,7 +2319,7 @@ def run(args) -> int:
     confirm_gate: confirm.ConfirmGate | None = None
     if confirm_on:
 
-        def _show_confirm_panel(panel: dict) -> bool:
+        def _show_confirm_panel(panel: dict[str, object]) -> bool:
             helper = executors.get_overlay()
             return helper.start() and helper.confirm(panel)
 
@@ -2275,7 +2344,8 @@ def run(args) -> int:
             timeout_s=confirm_timeout_s,
             alive=lambda: executors.get_overlay().alive(),
             event=_emit_confirm_debug_event,
-            log=lambda message: print(message, file=sys.stderr),
+            # no log=: the gate's own default is stderr print, the exact
+            # sink used here
         )
         print(
             f"voicectl.daemon: confirm: on — a destructive action arms on "
@@ -2298,7 +2368,7 @@ def run(args) -> int:
     # every hold — the QML card only fades in — and its payloads are fixed
     # strings, so the card reports daemon state, never speech. A helper
     # that cannot draw costs the card, never the route.
-    def _show_mode_toast_card(card: dict) -> bool:
+    def _show_mode_toast_card(card: dict[str, object]) -> bool:
         helper = executors.get_overlay()
         return helper.start() and helper.show_toast(card)
 
@@ -2380,7 +2450,7 @@ def run(args) -> int:
         else f"voicectl.daemon: atspi: unavailable — {atspi_why}",
         file=sys.stderr,
     )
-    dbg_cfg = {
+    dbg_cfg: dict[str, object] = {
         "engine": profile.engine,
         "mode": "toggle",
         "end_silence_s": args.end_silence_s,
@@ -2400,7 +2470,7 @@ def run(args) -> int:
         "rescue_min_snr_db": getattr(args, "rescue_min_snr_db", DEFAULT_RESCUE_MIN_SNR_DB),
     }
     stop = threading.Event()
-    parts: dict[str, object] = {}  # tray/ptt/live cross-reference after construction
+    parts: _DaemonParts = {}  # tray/ptt/live cross-reference after construction
 
     # The one router-mode state, mutated only by the reserved switch
     # phrases in deliver; the live gate and the tray read it. Every daemon
@@ -2569,11 +2639,10 @@ def run(args) -> int:
     # the ptt callbacks below. The StreamVad built at startup is shared
     # (warm detector, reset() per press); a raising paste in degraded mode
     # routes the worker to the emit sink.
-    paste_transcript = deliver if can_paste else None
-    if paste_transcript is None:
+    def paste_refused(text: str) -> None:
+        raise RuntimeError(why)
 
-        def paste_transcript(text: str) -> None:
-            raise RuntimeError(why)
+    paste_transcript = deliver if can_paste else paste_refused
 
     # The vosk command gate is armed only when the map has commands;
     # cmap.match stays the confirmation predicate on the matched phrase.

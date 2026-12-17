@@ -65,14 +65,16 @@ FAILURE_HOLD_S = 3.0
 FAILURE_THROTTLE_S = 30.0
 
 
-def card_payload(heading: str, detail: str | None, muted: bool) -> dict:
+def card_payload(heading: str, detail: str | None, muted: bool) -> dict[str, object]:
     """The wire payload for one card. `detail: None` renders a one-line
     card; the shape is the toast op's contract
     (`{"op":"toast","card":{heading,detail,muted}}`)."""
     return {"heading": heading, "detail": detail, "muted": muted}
 
 
-def _from_event(event: tuple[str, str | None, bool, float]) -> tuple[dict, float]:
+def _from_event(
+    event: tuple[str, str | None, bool, float],
+) -> tuple[dict[str, object], float]:
     heading, detail, muted, hold_s = event
     return card_payload(heading, detail, muted), hold_s
 
@@ -95,7 +97,7 @@ class ModeToast:
     def __init__(
         self,
         *,
-        show: Callable[[dict], bool],
+        show: Callable[[dict[str, object]], bool],
         hide: Callable[[], bool],
         log: Callable[[str], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -108,7 +110,7 @@ class ModeToast:
         self._timer_factory = timer_factory
         self._lock = threading.Lock()
         self._mode = "default"  # startup RouterMode value
-        self._card: dict | None = None  # the shown payload, None = hidden
+        self._card: dict[str, object] | None = None  # the shown payload, None = hidden
         self._timer: Any = None
         self._nonce = 0
         self._miss_logged = False
@@ -116,7 +118,7 @@ class ModeToast:
 
     # -- state (probes, tests) ------------------------------------------------
     @property
-    def current(self) -> dict | None:
+    def current(self) -> dict[str, object] | None:
         """The shown payload, None when nothing is up."""
         with self._lock:
             return self._card
@@ -175,7 +177,7 @@ class ModeToast:
             )
 
     # -- the surface, one card at a time ---------------------------------------
-    def _replace_locked(self, shown: dict, hold_s: float) -> bool:
+    def _replace_locked(self, shown: dict[str, object], hold_s: float) -> bool:
 
         self._stop_timer_locked()
         self._nonce += 1

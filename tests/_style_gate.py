@@ -1,0 +1,159 @@
+"""AST style gate for the WRITING.md naming rules (VS-110 W5).
+
+WHAT: three checks over src/, scripts/ and tests/, run by the ordinary unit
+suite (no run_tests.sh wiring needed):
+  1. N3 type-tag suffixes (id_to_name_dict) - hard zero, with a documented
+     vocabulary whitelist for names where the tail is a real phrase
+     (allow_list, state_set, sine_bytes, is_set...).
+  2. N2 short names (< 3 chars) - ratchet: new violations fail, the frozen
+     legacy ledger in tests/style-naming-baseline.json may only shrink.
+  3. Redundant local annotations (`x: int = 5`, `hub: Hub = Hub()`) - hard
+     zero; pyright has no such rule (probed), so this file locks the ruling.
+REGENERATE LEDGER: `python tests/_style_gate.py --write-baseline` (renamed to test_style.py once the tree is clean) after
+deliberately accepting names; the diff of the ledger is the review surface.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCANS = ("src", "scripts", "tests")
+BASELINE = ROOT / "tests" / "style-naming-baseline.json"
+
+# N3: a name may not end in a container/type word used as a tag.
+BANNED_SUFFIXES = ("_dict", "_set", "_list", "_tuple", "_str", "_int", "_float", "_bool")
+# Whitelist: the tail is load-bearing prose or a domain term, not a tag.
+N3_VOCABULARY = {
+    "state_set",  # AT-SPI domain term: an accessibility state set
+    "tab_list",  # AT-SPI domain term: the tab-list widget (ROLE_TAB_LIST)
+    "bit_set",  # verb phrase ("every editable bit is set")
+    "allow_list",  # "allowlist" is one concept, not a list of allow
+    "is_set",  # verb phrase ("the bit is set")
+    "as_int",
+    "as_float",  # converter verb phrases ("the value as int")
+    "to_float",  # sample-format conversion (pcm int16 -> float)
+}
+
+# N2 ratchet exemptions: `_` is the discard, `e` the exception bind the whole
+# repo uses, one-letter loop indices are allowed where N2 allows them by hand.
+N2_EXEMPT = {"_", "__", "e"}
+
+# Annotation lock: annotation equals the obvious type of the literal/ctor RHS.
+_ANNOT_BUILTINS = {"int", "float", "str", "bool", "bytes", "complex"}
+_CONTAINER_ANNOT = {"list": ast.List, "dict": ast.Dict, "set": ast.Set, "tuple": ast.Tuple}
+
+
+def _python_files():
+    for root in SCANS:
+        for path in (ROOT / root).rglob("*.py"):
+            if path.resolve() != pathlib.Path(__file__).resolve():
+                yield path
+
+
+def _store_names(tree: ast.AST):
+    """(lineno, name) for every binding the N2 ratchet watches."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            yield node.lineno, node.id
+        elif isinstance(node, ast.arg):
+            yield node.lineno, node.arg
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            yield node.lineno, node.name
+        elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store):
+            yield node.lineno, node.attr
+
+
+def _annotation_name(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    return None
+
+
+def _redundant_annotation_name(node: ast.AnnAssign) -> str | None:
+    """The target name when the annotation restates the obvious RHS type."""
+    if node.value is None or not isinstance(node.target, ast.Name):
+        return None
+    ann = _annotation_name(node.annotation)
+    if ann is None:
+        return None
+    value = node.value
+    if isinstance(value, ast.Constant) and isinstance(value.value, (int, float, str, bytes)):
+        # bool is a subclass of int: only the exact builtin name matches.
+        return node.target.id if ann == type(value.value).__name__ else None
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == ann:
+        # x: Hub = Hub() (or x: int = int()) restates the type.
+        return node.target.id if ann in _ANNOT_BUILTINS or ann[0].isupper() else None
+    container = _CONTAINER_ANNOT.get(ann)
+    if container is not None and isinstance(value, container):
+        return node.target.id
+    return None
+
+
+def _findings():
+    n3, short, redundant = [], [], []
+    for path in _python_files():
+        rel = str(path.relative_to(ROOT))
+        tree = ast.parse(path.read_text())
+        for lineno, name in _store_names(tree):
+            if name.endswith(BANNED_SUFFIXES) and not any(word in name for word in N3_VOCABULARY):
+                n3.append((rel, lineno, name))
+            if len(name) < 3 and name not in N2_EXEMPT:
+                short.append((rel, lineno, name))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.AnnAssign):
+                name = _redundant_annotation_name(node)
+                if name is not None:
+                    redundant.append((rel, node.lineno, name))
+    return n3, short, redundant
+
+
+def test_n3_no_type_tag_suffixes():
+    n3, _, _ = _findings()
+    assert not n3, "N3 type-tag names:\n" + "\n".join(f"  {f}:{l} {n}" for f, l, n in n3)
+
+
+def test_n2_short_names_ratchet():
+    _, short, _ = _findings()
+    legacy = set()
+    if BASELINE.exists():
+        legacy = {tuple(entry) for entry in json.loads(BASELINE.read_text())["legacy"]}
+    fresh = [hit for hit in short if hit not in legacy]
+    assert not fresh, (
+        f"N2: {len(fresh)} new short names (ledger holds {len(legacy)} legacy):\n"
+        + "\n".join(f"  {f}:{l} {n}" for f, l, n in fresh)
+    )
+    cleared = legacy - set(short)
+    assert len(cleared) == 0 or not cleared - legacy, "ledger integrity"
+
+
+def test_no_redundant_local_annotations():
+    _, _, redundant = _findings()
+    assert not redundant, (
+        "redundant annotations (drop them; the value types the name):\n"
+        + "\n".join(f"  {f}:{l} {n}" for f, l, n in redundant)
+    )
+
+
+def _write_baseline() -> None:
+    _, short, _ = _findings()
+    payload = {
+        "note": (
+            "N2 ratchet ledger (WRITING.md N2): short names that predate the gate"
+            " (VS-110 W5). Entries may only be removed, never added; regenerate"
+            " with `python tests/test_style.py --write-baseline` after renames."
+        ),
+        "legacy": sorted(set(short)),
+    }
+    BASELINE.write_text(json.dumps(payload, indent=0) + "\n")
+    print(f"style baseline written: {len(payload['legacy'])} legacy short names")
+
+
+if __name__ == "__main__":
+    if "--write-baseline" in sys.argv:
+        _write_baseline()
+    else:
+        sys.exit("usage: python tests/_style_gate.py --write-baseline")

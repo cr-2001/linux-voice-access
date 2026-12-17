@@ -166,6 +166,9 @@ class DenoiseStage:
             self._m1 = self._smoothed_psd.copy()
         else:
             np.minimum(self._m1, self._smoothed_psd, out=self._m1)
+        assert self._m1 is not None and self._m2 is not None and self._m3 is not None
+        # the min-statistics trio is initialized together at the first hop,
+        # so _m1 non-None (above) proves _m2/_m3 too
         m = np.median(np.stack([self._m1, self._m2, self._m3]), axis=0)
         F = 1.9 * m
         G = np.maximum(
@@ -174,6 +177,7 @@ class DenoiseStage:
         G = 1.0 - self.PROP_DECREASE * (1.0 - G)
         if self._gm1 is None:  # mask history warmup
             self._gm1 = self._gm2 = G
+        assert self._gm2 is not None  # the mask history pair warms up together
         Gs = (G + self._gm1 + self._gm2) / 3.0  # 3-hop causal smooth
         self._gm2 = self._gm1
         self._gm1 = G

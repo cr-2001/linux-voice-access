@@ -234,8 +234,8 @@ def test_the_tier_ladder_arms_blocklisted_names_keeps_catalog_words_never_permit
         assert atspi.name_tier(name, danger)[0] == atspi.TIER_NEVER, (
             f"{name!r} is in both lists and stays never-permit"
         )
-    with_no_list = atspi.name_tier("Close", None)
-    assert with_no_list == (atspi.TIER_SAFE, ""), (
+    answer_without_blocklist = atspi.name_tier("Close", None)
+    assert answer_without_blocklist == (atspi.TIER_SAFE, ""), (
         "no blocklist at all answers safe (nothing to claim)"
     )
 

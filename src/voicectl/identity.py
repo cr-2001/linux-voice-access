@@ -32,6 +32,8 @@ from __future__ import annotations
 import asyncio
 import sys
 import threading
+from collections.abc import Callable
+from typing import TYPE_CHECKING, ClassVar
 
 # --- the wire contract (tests read main.js and compare against these) -----
 BUS_NAME = "org.voicectl.Identity"
@@ -58,6 +60,13 @@ try:  # lazy-but-module-level: importing voicectl.identity never needs a bus
     _DBUS_IMPORT_ERROR: str | None = None
 except ImportError as e:  # pragma: no cover - dev box without the dep
     _DBUS_IMPORT_ERROR = str(e)
+    if TYPE_CHECKING:
+        # Static fallback so the names below are bound for the type checker
+        # on both import paths; at runtime this branch is dead when the
+        # import failed, exactly as before.
+        from dbus_fast import BusType, Message, MessageType, ReleaseNameReply, RequestNameReply
+        from dbus_fast.aio import MessageBus
+        from dbus_fast.service import ServiceInterface, method
 
 _LOCK = threading.Lock()
 _cache: str | None = None  # last non-empty raw push, exactly as KWin sent it
@@ -150,10 +159,11 @@ def push_window_geometry(raw: object) -> None:
         _log_line(f'SetGeometry dropped: "{raw}" is not four comma-separated fields')
         return
     try:
-        values = tuple(float(part.strip()) for part in parts)
+        x, y, width, height = (float(part.strip()) for part in parts)
     except ValueError:
         _log_line(f'SetGeometry dropped: "{raw}" carries a non-numeric field')
         return
+    values = (x, y, width, height)
     with _LOCK:
         _geom_cache = values
     _log_line(f"SetGeometry cached {values}")
@@ -247,7 +257,7 @@ class Service:
     is no loop to join). start() never raises: every failure comes back as a
     visible error string and the daemon degrades to default chords."""
 
-    def __init__(self, on_kwin_restart=None, on_probe=None) -> None:
+    def __init__(self, on_kwin_restart: Callable[[], None] | None = None, on_probe=None) -> None:
         self._on_kwin_restart = on_kwin_restart
         self._on_probe = on_probe
         self._ready = threading.Event()
@@ -364,6 +374,7 @@ class Service:
         # A KWin (re)start invalidates the pushed identity, and the fresh KWin
         # has no script of ours at all (nothing persists on disk), so the
         # callback re-loads it.
+        on_restart = self._on_kwin_restart
         if (
             msg.member == "NameOwnerChanged"
             and msg.message_type == MessageType.SIGNAL
@@ -371,17 +382,20 @@ class Service:
             and msg.body[0] == KWIN_SERVICE
             and len(msg.body) > 2
             and msg.body[2]
-            and self._on_kwin_restart is not None
+            and on_restart is not None
         ):
             # The callback re-runs ensure_loaded (blocking subprocesses)
             # — keep it off the loop thread.
             threading.Thread(
-                target=self._safe_restart_callback, name="voicectl-kwin-restarted", daemon=True
+                target=self._safe_restart_callback,
+                args=(on_restart,),
+                name="voicectl-kwin-restarted",
+                daemon=True,
             ).start()
 
-    def _safe_restart_callback(self) -> None:
+    def _safe_restart_callback(self, on_restart: Callable[[], None]) -> None:
         try:
-            self._on_kwin_restart()
+            on_restart()
         except Exception as e:  # a failed re-check must not kill the watcher
             print(
                 f"voicectl.identity: KWin-restart handler failed ({e.__class__.__name__}: {e})",
@@ -395,6 +409,13 @@ def _make_interface(on_probe=None) -> ServiceInterface:
     # the quoted source text of the literal D-Bus signatures.
 
     class KwinIdentity(ServiceInterface):
+        # Declared here because the four members are attached below, once
+        # `method()` has wrapped the plain functions (the wire contract).
+        Set: ClassVar[Callable[..., None]]
+        SetTitle: ClassVar[Callable[..., None]]
+        SetGeometry: ClassVar[Callable[..., None]]
+        Probe: ClassVar[Callable[..., None]]
+
         def __init__(self) -> None:
             super().__init__(INTERFACE)
 

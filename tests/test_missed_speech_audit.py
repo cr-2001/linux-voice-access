@@ -228,7 +228,7 @@ def test_classify_marks_bursts_covered_only_for_nearby_vad_edges_and_late_onset_
         "onset 300 ms + 1 sample late -> late_onset"
     )
     assert classify(bursts, [])[0].nearest_onset_ms is None, "no onsets at all -> nearest None"
-    rows_int = classify(
+    mixed_rows = classify(
         [LoudBurst(40000, 50000, -12.0), LoudBurst(300000, 310000, -12.0)],
         [
             {"ev": "vad_onset", "sample": 20000},
@@ -236,10 +236,10 @@ def test_classify_marks_bursts_covered_only_for_nearby_vad_edges_and_late_onset_
             {"ev": "vad_onset", "sample": 250000},
         ],
     )
-    assert rows_int[0].classification == "COVERED", (
+    assert mixed_rows[0].classification == "COVERED", (
         "burst wholly inside closed onset-offset interval -> COVERED"
     )
-    assert rows_int[1].classification == "CANDIDATE", (
+    assert mixed_rows[1].classification == "CANDIDATE", (
         "burst after an unclosed onset stays CANDIDATE (session tail)"
     )
 

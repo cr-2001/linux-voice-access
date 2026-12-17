@@ -941,7 +941,7 @@ def test_the_show_numbers_trace_names_the_role_and_element_behind_every_chip():
 # --- the with_rect wire flag (separate popener bookkeeping) --------------------
 
 
-def test_the_with_rect_flag_crosses_the_wire_and_the_frame_rows_cross_back_into_the_callers_list():
+def test_the_with_rect_flag_crosses_the_wire_and_the_frame_rows_cross_back_into_the_callers_entries():
     global HOST_POPEN
     sys.path.insert(0, str(ROOT / "tests" / "fakepkg"))
     import pyatspi

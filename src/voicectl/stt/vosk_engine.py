@@ -30,6 +30,12 @@ class Vosk(Engine):
 
     name = "vosk-small"
 
+    # set by load(); the recognizer cache key is the (sample rate, grammar)
+    # pair of _recognizer()
+    _recognizer_class: type[vosk.KaldiRecognizer] | None = None
+    _model: vosk.Model | None = None
+    _recs: dict[tuple[int, str | None], vosk.KaldiRecognizer] | None = None
+
     def load(self) -> None:
         mdir = resolve_offload() / "models/vosk-model-small-en-us-0.15"
         if not mdir.is_dir():
@@ -37,7 +43,7 @@ class Vosk(Engine):
         vosk.SetLogLevel(-1)
         self._recognizer_class = vosk.KaldiRecognizer
         self._model = vosk.Model(str(mdir))
-        self._recs: dict = {}  # (sample rate, grammar json) -> KaldiRecognizer
+        self._recs = {}  # (sample rate, grammar json) -> KaldiRecognizer
 
     def transcribe(self, source: Source) -> str:
         """Grammar-free dictation decode (vosk's own language model): open
@@ -65,6 +71,11 @@ class Vosk(Engine):
         # (sample rate, grammar) pair and Reset() between decodes. The
         # dictation decode (grammar None) and restricted decodes never share
         # an object, so a grammar cannot reach the dictation path.
+        assert (
+            self._recognizer_class is not None
+            and self._model is not None
+            and self._recs is not None
+        )  # load() built all three before any decode runs
         key = (sample_rate, grammar)
         rec = self._recs.get(key)
         if rec is None:

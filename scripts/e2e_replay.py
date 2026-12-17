@@ -171,6 +171,7 @@ def ensure_runtime(g: Guest) -> None:
         "sudo mount -t 9p -o trans=virtio,ro voicectl-offload /mnt/offload; "
         "ls /mnt/offload/models/silero_vad.onnx > /dev/null"
     )
+    r = ""
     for _ in range(5):
         r = g.sh_try(
             "lsmod | grep -q '^uinput' || sudo modprobe uinput; "
@@ -280,8 +281,13 @@ def state_probe(g: Guest, cmd: str) -> str:
     return ""
 
 
-def deliver_seq(events_text: str) -> list[tuple]:
-    out = []
+# One deliver event as seen from the ground truth and from the guest:
+# (route, cmd, action, target), any field null when the event lacked it.
+DeliverRow = tuple[str | None, str | None, str | None, str | None]
+
+
+def deliver_seq(events_text: str) -> list[DeliverRow]:
+    out: list[DeliverRow] = []
     for line in events_text.splitlines():
         try:
             e = json.loads(line)
@@ -314,7 +320,7 @@ def main() -> int:
     log(f"toggle -> {toggle(g)}")
     log("replaying audio; waiting for the deliver sequence")
     deadline = time.monotonic() + a.timeout
-    seen: list[tuple] = []
+    seen: list[DeliverRow] = []
     probes: list[tuple[str, str]] = []
     audio_done_at: float | None = None
     last_new_at = time.monotonic()
@@ -342,6 +348,7 @@ def main() -> int:
             " n=$(ls /home/tester/e2e/audio/chunk-*.wav "
             "2>/dev/null | wc -l); echo $o $((t - 44*n))"
         ).split()
+        got_b = tot_b = 0
         try:
             got_b, tot_b = int(prog[0]), int(prog[1])
             audio_done = tot_b > 0 and got_b >= tot_b - 100000

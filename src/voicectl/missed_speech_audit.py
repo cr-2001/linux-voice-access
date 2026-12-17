@@ -78,8 +78,8 @@ class SessionData:
     """One captured session: global int16 sample view + parsed events."""
 
     path: Path
-    samples: array  # 'h', chunks concatenated in order
-    events: list[dict]
+    samples: array[int]  # 'h', chunks concatenated in order
+    events: list[dict[str, object]]
     malformed_event_lines: int
     chunk_names: list[str]  # chunk files that contributed samples
     bad_chunk_names: list[str]  # chunk files that failed to parse
@@ -116,7 +116,7 @@ def _find_data(raw: bytes) -> tuple[int, int] | None:
     return None
 
 
-def _pcm_to_samples(pcm: bytes) -> array:
+def _pcm_to_samples(pcm: bytes) -> array[int]:
 
     if len(pcm) & 1:
         pcm = pcm[:-1]
@@ -127,7 +127,7 @@ def _pcm_to_samples(pcm: bytes) -> array:
     return samples
 
 
-def _read_wav_samples(path: Path) -> array | None:
+def _read_wav_samples(path: Path) -> array[int] | None:
     # Tolerates placeholder/stale RIFF sizes (0xFFFFFFFF or declared > actual,
     # the crash-left-open case) by taking min(declared, bytes to EOF); None
     # when no 'data' chunk is findable.
@@ -139,7 +139,7 @@ def _read_wav_samples(path: Path) -> array | None:
     avail = len(raw) - body
     if declared != 0xFFFFFFFF and declared <= avail:
         try:  # sane sizes: trust the stdlib reader
-            with wave.open(path, "rb") as wav_reader:
+            with wave.open(str(path), "rb") as wav_reader:
                 return _pcm_to_samples(wav_reader.readframes(wav_reader.getnframes()))
         except Exception:
             pass  # fall through to the manual payload slice
@@ -147,10 +147,10 @@ def _read_wav_samples(path: Path) -> array | None:
     return _pcm_to_samples(raw[body : body + data_size])
 
 
-def _read_events(path: Path) -> tuple[list[dict], int]:
+def _read_events(path: Path) -> tuple[list[dict[str, object]], int]:
     # Malformed lines are skipped, never fatal: the capture side may be
     # mid-write on a crash.
-    events: list[dict] = []
+    events: list[dict[str, object]] = []
     bad = 0
     if not path.is_file():
         return events, bad
@@ -182,7 +182,7 @@ def read_session(session_dir: Path | str) -> SessionData:
     session_root = Path(session_dir)
     if not session_root.is_dir():
         raise FileNotFoundError(f"session dir not found: {session_root}")
-    loaded: list[tuple[int, array]] = []
+    loaded: list[tuple[int, array[int]]] = []
     good: list[str] = []
     bad: list[str] = []
     for chunk_file in sorted(session_root.glob("chunk-*.wav"), key=_chunk_index):
@@ -238,7 +238,7 @@ class LoudBurst:
 
 
 def audio_candidates(
-    samples: array, min_snr_db: float, min_dur_s: float
+    samples: array[int], min_snr_db: float, min_dur_s: float
 ) -> tuple[list[LoudBurst], float | None]:
     """Replay session audio through the production EnergyRescuer — the
     same class the daemon's reader feeds, recorder-shaped: one detector
@@ -329,14 +329,14 @@ class Report:
     notes: list[str]
 
 
-def _event_sample(event: dict) -> int | None:
+def _event_sample(event: dict[str, object]) -> int | None:
     value = event.get("sample")
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return int(value)
 
 
-def classify(bursts, events) -> list[BurstRow]:
+def classify(bursts: list[LoudBurst], events: list[dict[str, object]]) -> list[BurstRow]:
     """Mark each burst COVERED when any vad_onset OR vad_offset sample falls
     in [start - MARGIN_S, end + MARGIN_S) (the trailing margin lets a late
     offset still count), or when the burst sits wholly inside a CLOSED
