@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@owner'
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-13T08:37:00Z'
+updated_date: '2026-12-17T10:28:00Z'
 labels:
   - blocked-on-github-account
   - showcase
@@ -32,6 +32,7 @@ Migrated from probe HS-144 2026-11-25 (plan HS-176). Original created 2026-11-17
 - [ ] #1 #1 v0 milestone on HS-76 reached (gate)
 - [ ] #2 #2 Public repo: no secrets or machine paths, license, README that explains the PTT->VAD->ASR loop in under 90 seconds
 - [ ] #3 #3 Demo capture (gif/video) of the working loop in the README
+- [ ] #4 README carries copy-paste install steps: distro dependency packages, the install command, and autostart setup, ending in a running daemon on a fresh Fedora user session
 <!-- AC:END -->
 
 ## Definition of Done
