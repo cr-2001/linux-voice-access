@@ -83,7 +83,7 @@ def production_stream(wav: Path) -> tuple[bytearray, list]:
     if denoise_config(None)[0]:  # mirror the daemon: stage only if [denoise].enabled
         st = DenoiseStage()
     clean = bytearray()
-    bounds: list = []
+    bounds = []
     for i in range(0, len(pcm), FRAME * 2):
         frame = np.frombuffer(pcm[i : i + FRAME * 2], dtype=np.int16)
         cleaned = st.feed(frame) if st is not None else frame

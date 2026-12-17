@@ -149,7 +149,7 @@ def run_probe(g, args: list[str], timeout: int = 240) -> str:
 def probe_header(stdout: str) -> dict:
     """The probe's diagnostic banner: backend/python/apps-on-bus line, the
     env flag line, the flag-gated-processes line."""
-    out: dict = {}
+    out = {}
     for ln in str(stdout or "").splitlines():
         if ln.startswith("# probe_atspi"):
             out["banner"] = ln.strip()

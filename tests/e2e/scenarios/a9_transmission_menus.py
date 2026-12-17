@@ -265,7 +265,7 @@ def run(ctx) -> int:
     findings: list[str] = []
     notes: list[str] = []
     checks: list[dict] = []
-    result: dict = {
+    result = {
         "scenario": "a9_transmission_menus",
         "card": "VS-41",
         "stack": stack,
@@ -360,7 +360,7 @@ def run(ctx) -> int:
     events1, tag1 = deliver(["what can I click"])
     de1 = kit.event_for(events1, "i1", "deliver")
     ae1 = kit.event_for(events1, "i1", "atspi")
-    p1: dict = {}
+    p1 = {}
     result["passes"]["pass1"] = p1
     check(
         "list-route",
@@ -524,7 +524,7 @@ def run(ctx) -> int:
     ctx.fixture.focus_window(WM_RE)  # identity anchor re-checked per inject
     phrases2 = [f"click {label}", f"click {item}"]
     events2, _tag2 = deliver(phrases2)
-    p2: dict = {"phrases": phrases2}
+    p2 = {"phrases": phrases2}
     result["passes"]["pass2"] = p2
     label_ev = kit.event_for(events2, "i1", "atspi")
     item_ev = kit.event_for(events2, "i2", "atspi")
@@ -627,7 +627,7 @@ def run(ctx) -> int:
         ("uinput", [f"alt+{label[:1]}"]),
         ("uinput", ["F10", "Down"] + ["Right"] * bar_idx),
     ]
-    p3: dict = {"keyboard_attempts": []}
+    p3 = {"keyboard_attempts": []}
     result["passes"]["pass3"] = p3
     if opened_by_click:
         p3["opened_by"] = "click"

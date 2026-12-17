@@ -296,7 +296,7 @@ def tagged_env():
 def test_show_numbers_draws_one_chip_per_taggable_element_in_walk_order():
     reset()
     hub, be, popener, _ = tagged_env()
-    tr: dict = {}
+    tr = {}
     run("show_numbers", hub, trace=tr)
     show = popener.procs[0].requests
     assert len(show) == 1 and show[0]["op"] == "show", "the helper was started and shown to"
@@ -347,7 +347,7 @@ def test_show_leaves_the_walked_rects_raw_and_logs_the_missing_client_area():
     reset()
     identity.clear()
     hub, popener = shifted_env()
-    tr: dict = {}
+    tr = {}
     err = io.StringIO()
     with redirect_stderr(err):
         run("show_numbers", hub, trace=tr)
@@ -376,7 +376,7 @@ def test_show_shifts_walked_rects_by_the_client_area_origin_minus_the_frame_box_
     hub, popener = shifted_env()
     # KWin says the window's client area starts at (350,250): delta (305,205)
     identity.push_window_geometry("350,250,620,420")
-    tr: dict = {}
+    tr = {}
     err = io.StringIO()
     with redirect_stderr(err):
         run("show_numbers", hub, trace=tr)
@@ -406,7 +406,7 @@ def test_a_fractional_client_origin_shifts_the_chips_by_a_fractional_delta():
     # dropped these pushes and every class
     # of window lost its position.
     identity.push_window_geometry("350.75,250.25,620,420")
-    tr: dict = {}
+    tr = {}
     run("show_numbers", hub, trace=tr)
     chips = popener.procs[0].requests[-1]["chips"]
     assert [(c["x"], c["y"]) for c in chips] == [(406, 345), (406, 385)] and tr["rect_translation"][
@@ -466,7 +466,7 @@ def test_an_unreadable_frame_box_leaves_the_rects_raw_and_reports_delta_zero():
     )
     helper, popener = make_overlay()
     ex.set_overlay(helper)
-    tr: dict = {}
+    tr = {}
     run("show_numbers", hub, trace=tr)
     chips = popener.procs[0].requests[0]["chips"]
     assert [(c["x"], c["y"]) for c in chips] == [(100, 140)] and tr["rect_translation"][
@@ -492,7 +492,7 @@ def test_rows_outside_the_picked_frames_visible_box_are_never_tagged_and_an_unkn
     hub, be = hub_for(app(main, other))
     helper, popener = make_overlay()
     ex.set_overlay(helper)
-    tr: dict = {}
+    tr = {}
     err = io.StringIO()
     with redirect_stderr(err):
         run("show_numbers", hub, trace=tr)
@@ -610,7 +610,7 @@ def test_clicking_a_number_fires_the_tagged_node_not_the_element_named_by_that_w
     reset()
     hub, be, popener, nodes = tagged_env()
     run("show_numbers", hub)
-    tr: dict = {}
+    tr = {}
     err = io.StringIO()
     with redirect_stderr(err):
         run("click", hub, arg="two", trace=tr)
@@ -741,7 +741,7 @@ def test_an_overlay_that_refuses_or_cannot_start_raises_loudly_and_leaves_no_ses
     hub, be, _, _ = tagged_env()
     helper, popener = make_overlay(responder=lambda req: '{"ok":false,"error":"no screen"}\n')
     ex.set_overlay(helper)
-    tr: dict = {}
+    tr = {}
     msg = raises_msg(RuntimeError, run, "show_numbers", hub, trace=tr)
     assert msg is not None and "hint overlay" in msg, (
         "an ok:false helper raises with a consumed sentence"
@@ -818,7 +818,7 @@ def tier_env():
 
 def outcome(hub, arg):
     """One click through the real lane: (exception-or-None, trace)."""
-    tr: dict = {}
+    tr = {}
     try:
         with redirect_stderr(io.StringIO()):
             run("click", hub, arg=arg, trace=tr)
@@ -927,7 +927,7 @@ def test_the_show_numbers_trace_names_the_role_and_element_behind_every_chip():
     scenario resolves 'which number is my tab' from events.jsonl."""
     reset()
     hub, be, popener = tier_env()
-    tr: dict = {}
+    tr = {}
     run("show_numbers", hub, trace=tr)
     tagged = tr.get("tagged")
     assert (
@@ -963,7 +963,7 @@ def test_the_with_rect_flag_crosses_the_wire_and_the_frame_rows_cross_back_into_
         assert len(nodes) == 3 and all(n.rect is None for n in nodes), (
             "rects come back onto the nodes (fakepy answers None)"
         )
-        rows: list = []
+        rows = []
         hub.interactive("firefox", frames=rows)
         assert len(rows) >= 1 and all(
             isinstance(r, dict) and "walked" in r and "box" in r for r in rows
@@ -1027,7 +1027,7 @@ def test_an_ambiguous_click_chips_only_the_candidates_and_asks_for_a_number():
         ("OK", "push button"), ("OK", "toggle button"), ("Decoy", "push button")
     )
     rew = RewalkHub(hub)
-    tr: dict = {}
+    tr = {}
     err = io.StringIO()
     with redirect_stderr(err):
         run("click", rew, arg="ok", trace=tr)
@@ -1087,7 +1087,7 @@ def test_an_ambiguity_past_the_readability_cap_keeps_the_plain_refusal_and_spend
     )
     hub, be, popener, _, _ = pick_env(*(("OK", role) for role in roles))
     rew = RewalkHub(hub)
-    tr: dict = {}
+    tr = {}
     msg = raises_msg(RuntimeError, run, "click", rew, arg="ok", trace=tr)
     assert msg is not None and msg.startswith("atspi: that name is ambiguous (11):"), (
         "11 candidates keep today's ambiguity sentence"
@@ -1114,7 +1114,7 @@ def test_a_rewalk_that_settles_to_one_match_fires_the_fresh_handle_instead_of_nu
         frame.children.remove(ok_toggle)
 
     rew = RewalkHub(hub, before_rewalk=settled)
-    tr: dict = {}
+    tr = {}
     with redirect_stderr(io.StringIO()):
         run("click", rew, arg="ok", trace=tr)
     assert ok_button.fired == [0] and ok_toggle.fired == [] and be.fired == [("OK", 0)], (
@@ -1137,7 +1137,7 @@ def test_an_ambiguous_click_on_x11_keeps_the_pre_dialogue_refusal_without_chips_
     try:
         hub, be, popener, _, _ = pick_env(("OK", "push button"), ("OK", "toggle button"))
         rew = RewalkHub(hub)
-        tr: dict = {}
+        tr = {}
         msg = raises_msg(RuntimeError, run, "click", rew, arg="ok", trace=tr)
         assert (
             msg is not None
@@ -1198,7 +1198,7 @@ def test_a_dialogue_the_overlay_refuses_to_draw_falls_back_to_the_ambiguity_sent
     hub, be, popener, _, _ = pick_env(("OK", "push button"), ("OK", "toggle button"))
     helper, _ = make_overlay(responder=lambda req: '{"ok":false,"error":"no screen"}\n')
     ex.set_overlay(helper)
-    tr: dict = {}
+    tr = {}
     msg = raises_msg(RuntimeError, run, "click", hub, arg="ok", trace=tr)
     assert msg is not None and msg.startswith("atspi: that name is ambiguous (2):"), (
         "a refused draw keeps today's ambiguity sentence"

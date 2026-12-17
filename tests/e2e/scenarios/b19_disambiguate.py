@@ -119,7 +119,7 @@ def run(ctx) -> int:
     legs: dict[str, dict] = {}
     state = {"ff": False}
     stack = getattr(ctx, "stack", "wayland")
-    result: dict = {
+    result = {
         "scenario": "b19_disambiguate",
         "card": "VS-58",
         "stack": stack,

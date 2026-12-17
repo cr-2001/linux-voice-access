@@ -95,7 +95,7 @@ def _attempt(ctx, label: str, env_pairs: dict | None) -> dict:
     """One launch + the full evidence set. Records named failures via
     ctx.fail itself; returns the (possibly partial) attempt record."""
     art = ctx.art
-    att: dict = {
+    att = {
         "label": label,
         "flatpak_env": dict(env_pairs or {}),
         "launched": False,
@@ -251,7 +251,7 @@ def _membership(ctx, result: dict, base: dict | None, forced: dict | None) -> st
 
 def run(ctx) -> int:
     art = ctx.art
-    result: dict = {
+    result = {
         "scenario": "a4_librewolf",
         "card": "VS-62.4",
         "subject": "VS-39 LibreWolf a11y-bus membership (repro harness)",

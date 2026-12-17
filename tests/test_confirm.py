@@ -640,8 +640,8 @@ def test_a_confirm_true_command_row_arms_the_lane_and_yes_runs_the_stored_row():
         'say = "yes"\naction = "kde"\ntarget = "kwin/Overview"\n',
         'say = "page down"\naction = "keys"\ntarget = "Next"\n',
     )
-    run_calls: list = []
-    pasted: list = []
+    run_calls = []
+    pasted = []
 
     def fake_run(cmd, app, **kwargs):
         run_calls.append((cmd.say, app, kwargs.get("arg")))
@@ -740,7 +740,7 @@ def test_the_shipped_close_window_row_arms_until_yes_and_fires_directly_with_the
     shipped = Path(__file__).resolve().parents[1] / "grammar" / "commands.toml"
     with contextlib.redirect_stderr(io.StringIO()):
         cmap = load_map(shipped)
-    run_calls: list = []
+    run_calls = []
 
     def fake_run(cmd, app, **kwargs):
         run_calls.append((cmd.say, cmd.action, cmd.target, app))
@@ -815,7 +815,7 @@ def test_the_shipped_close_tab_row_arms_with_the_app_resolved_chord_and_fires_di
     shipped = Path(__file__).resolve().parents[1] / "grammar" / "commands.toml"
     with contextlib.redirect_stderr(io.StringIO()):
         cmap = load_map(shipped)
-    run_calls: list = []
+    run_calls = []
 
     def fake_run(cmd, app, **kwargs):
         run_calls.append((cmd.say, cmd.action, cmd.target, app))
@@ -881,7 +881,7 @@ def test_the_shipped_quit_row_arms_as_a_command_while_the_blocklist_still_claims
     shipped = Path(__file__).resolve().parents[1] / "grammar" / "commands.toml"
     with contextlib.redirect_stderr(io.StringIO()):
         cmap = load_map(shipped)
-    run_calls: list = []
+    run_calls = []
 
     def fake_run(cmd, app, **kwargs):
         run_calls.append((cmd.say, cmd.action, cmd.target, app))

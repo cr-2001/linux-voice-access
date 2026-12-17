@@ -122,7 +122,7 @@ def run(ctx) -> int:
     legs: dict[str, dict] = {}
     state = {"ff": False}  # firefox started? (teardown guard)
     stack = getattr(ctx, "stack", "wayland")
-    result: dict = {
+    result = {
         "scenario": "b18b_close_link",
         "card": "VS-79",
         "stack": stack,

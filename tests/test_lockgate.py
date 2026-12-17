@@ -723,7 +723,7 @@ def test_the_press_after_an_abort_and_unlock_opens_a_new_working_session():
     KEY = object()  # stands in for the pynput Key the listener compares with
 
     with Seams(app="konsole"):
-        pt_box: dict = {}
+        pt_box = {}
         # the daemon's late-bound wiring: Ptt is constructed after the
         # session, and the abort disarms it through this callable
         h = live_session(
@@ -1171,7 +1171,7 @@ def test_in_voice_detection_mode_the_press_after_an_unlock_reaches_the_daemon_an
                 set_probe(g, lambda: True)  # the screen locks mid-session
             g.poll_once()
 
-        pt_box: dict = {}
+        pt_box = {}
         h = live_session(
             g,
             frames=[b"\0\0" * 160] * 30,
@@ -1219,7 +1219,7 @@ def test_a_raising_abort_step_is_logged_and_the_remaining_abort_steps_still_run(
     disarms: list[int] = []
 
     with Seams(app="konsole"):
-        box: dict = {}  # the session, once built, for the frame hook to patch
+        box = {}  # the session, once built, for the frame hook to patch
 
         def raising_teardown() -> None:
             """The real teardown's work, then the raise: the point is the
@@ -1274,10 +1274,10 @@ def test_a_confirmed_unlock_reopens_the_aborted_session_without_another_press():
     of the re-armed session (not a second session, not a silent no-op). The
     poller runs as a thread so this is the real "within one poll interval"
     promise, not a hand-stepped one."""
-    g_box: dict = {}
+    g_box = {}
     KEY = object()
     with Seams(app="konsole"):
-        pt_box: dict = {}
+        pt_box = {}
         h = live_session(
             None,
             frames=(),
@@ -1347,7 +1347,7 @@ def test_a_refused_press_also_arms_the_rearm_that_the_next_unlock_fires_by_itsel
     it, and the owner's next real press is the normal stop."""
     g = gate(lambda: True)
     g.poll_once()
-    pt_box: dict = {}
+    pt_box = {}
     with Seams(app="konsole"):
         h = live_session(
             g, frames=(b"\0\0" * 160,), ptt_engage=lambda: pt_box["pt"].engage_session()

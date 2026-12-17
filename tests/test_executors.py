@@ -734,7 +734,7 @@ def open_lane(
     node = atspi.UINode(name, role, (), "layered pane", object())
     hub = PolicyHub(node, count=count, focus_ok=focus_ok, fire=fire)
     kb = FakeKeyboard() if keyboard is True else (None if keyboard is False else keyboard)
-    trace: dict = {}
+    trace = {}
     err = io.StringIO()
     exc = None
     with contextlib.redirect_stderr(err):
@@ -1743,7 +1743,7 @@ def test_an_unresolvable_multi_window_app_refuses_by_naming_the_missing_window_i
             return []
 
     def refuse(sub: str):
-        trace: dict = {}
+        trace = {}
         err = io.StringIO()
         exc = None
         with contextlib.redirect_stderr(err):
@@ -1791,7 +1791,7 @@ def test_an_unresolvable_multi_window_app_refuses_by_naming_the_missing_window_i
                 ]
             return []
 
-    trace: dict = {}
+    trace = {}
     err = io.StringIO()
     exc = None
     with contextlib.redirect_stderr(err):

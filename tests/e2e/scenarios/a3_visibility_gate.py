@@ -328,7 +328,7 @@ def run(ctx) -> int:
     inj += 1
     tag = f"inject-{inj}"
     shot("a3-step1.png")
-    step1: dict = {"step": "1", "phrases": phrases, "inject_tag": tag}
+    step1 = {"step": "1", "phrases": phrases, "inject_tag": tag}
     evidence.append(step1)
     ev = kit.event_for(events, tags[0], "deliver")
     at = kit.event_for(events, tags[0], "atspi")
@@ -439,7 +439,7 @@ def run(ctx) -> int:
     inj += 1
     tag = f"inject-{inj}"
     shot("a3-step2-3.png")
-    step2: dict = {"step": "2", "phrases": phrases, "inject_tag": tag}
+    step2 = {"step": "2", "phrases": phrases, "inject_tag": tag}
     evidence.append(step2)
     ev_none = kit.event_for(events, tags[0], "deliver")
     at_none = kit.event_for(events, tags[0], "atspi")
@@ -531,7 +531,7 @@ def run(ctx) -> int:
     inj += 1
     tag = f"inject-{inj}"
     shot("a3-step4.png")
-    step4: dict = {"step": "4", "phrases": phrases, "inject_tag": tag}
+    step4 = {"step": "4", "phrases": phrases, "inject_tag": tag}
     evidence.append(step4)
     at4 = kit.event_for(events, tags[0], "atspi")
     if not at4 or at4.get("verdict") != "FIRED":

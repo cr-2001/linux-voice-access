@@ -236,7 +236,7 @@ def inject_and_shots(ctx, phrases: list[str], when: list[tuple[str, str]], shots
     is taken right away, for a moment further into the same live surface.
     A marker that never appears within SHOT_WAIT_S fails the step: a shot
     of a surface that is not there is worse than no shot."""
-    box: dict = {}
+    box = {}
 
     def worker():
         try:
@@ -370,7 +370,7 @@ def run(ctx) -> int:
     steps: list[dict] = []
     notes: list[str] = []
     stack = getattr(ctx, "stack", "wayland")
-    result: dict = {
+    result = {
         "scenario": "b18_numbered_confirm",
         "card": "VS-78",
         "stack": stack,

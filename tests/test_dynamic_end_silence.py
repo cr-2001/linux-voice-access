@@ -689,7 +689,7 @@ def test_real_sherpa_keeps_an_utterance_continued_after_a_short_breath_as_one_me
     )
     sv.reset()
     fired: list[tuple[int, list[float]]] = []
-    segs_bounds: list = []
+    segs_bounds = []
     for i in range(0, len(stream), 2 * FRAME):
         segs = sv.feed(stream[i : i + 2 * FRAME])
         if segs:

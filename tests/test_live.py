@@ -347,8 +347,8 @@ def test_stream_mode_spawns_pw_record_onto_a_temp_wav_that_stop_unlinks():
     import voicectl.capture as cap
 
     real_popen = cap.subprocess.Popen
-    captured: list = []
-    seen: list = []
+    captured = []
+    seen = []
 
     class FakeProc:
         pid = -1

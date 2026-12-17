@@ -459,7 +459,7 @@ def read_field(ctx, notes: list[str]) -> dict:
     keeps the raw output as an artifact, and returns the entry-role row (or,
     when no entry role matched, the first row seen, with a note)."""
     out_path = ctx.art / "firefox-notes-field.jsonl"
-    best: dict = {"rows": 0, "text": None, "role": None, "text_api": None}
+    best = {"rows": 0, "text": None, "role": None, "text_api": None}
     for attempt in range(3):
         try:
             raw = kit.run_guest_py(

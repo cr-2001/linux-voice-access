@@ -163,7 +163,7 @@ def _aggregate(rows: list[dict]) -> dict:
 
 def run(ctx) -> int:
     art = ctx.art
-    result: dict = {
+    result = {
         "scenario": "a5_gtk3_menus",
         "card": "VS-62.5",
         "subject": "VS-41 GTK3 menu-bar Action matrix (research bench)",
@@ -228,7 +228,7 @@ def run(ctx) -> int:
     launched: list[dict] = []
     try:
         for app in APPS:
-            rec: dict = {
+            rec = {
                 "skipped": None,
                 "binary": None,
                 "deps": result["deps"].get(f"a5/deps-{app['package']}"),

@@ -708,7 +708,7 @@ def save_kate(ctx) -> None:
 def read_notes(ctx, notes: list[str]) -> dict:
     """What the fixture page's Notes field contains (b8's reader, retried
     while empty — a paste can land a beat after the chord)."""
-    field: dict = {"text": None}
+    field = {"text": None}
     for attempt in range(3):
         try:
             raw = kit3.run_guest_py(

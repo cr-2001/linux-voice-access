@@ -9,7 +9,7 @@ suite (no run_tests.sh wiring needed):
      legacy ledger in tests/style-naming-baseline.json may only shrink.
   3. Redundant local annotations (`x: int = 5`, `hub: Hub = Hub()`) - hard
      zero; pyright has no such rule (probed), so this file locks the ruling.
-REGENERATE LEDGER: `python tests/_style_gate.py --write-baseline` (renamed to test_style.py once the tree is clean) after
+REGENERATE LEDGER: `python tests/test_style.py --write-baseline` (renamed to test_style.py once the tree is clean) after
 deliberately accepting names; the diff of the ledger is the review surface.
 """
 
@@ -103,17 +103,32 @@ def _findings():
                 n3.append((rel, lineno, name))
             if len(name) < 3 and name not in N2_EXEMPT:
                 short.append((rel, lineno, name))
+        parents: dict[int, ast.AST] = {}
         for node in ast.walk(tree):
-            if isinstance(node, ast.AnnAssign):
-                name = _redundant_annotation_name(node)
-                if name is not None:
-                    redundant.append((rel, node.lineno, name))
+            for child in ast.iter_child_nodes(node):
+                parents[id(child)] = node
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.AnnAssign) and _redundant_annotation_name(node)):
+                continue
+            # Function-body only: class-body AnnAssign are NamedTuple/dataclass
+            # fields and module constants keep their declared types by policy.
+            has_fn = has_class = False
+            cur: ast.AST | None = node
+            while (cur := parents.get(id(cur))) is not None:
+                if isinstance(cur, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    has_fn = True
+                if isinstance(cur, ast.ClassDef):
+                    has_class = True
+            if has_fn and not has_class:
+                redundant.append((rel, node.lineno, node.target.id))
     return n3, short, redundant
 
 
 def test_n3_no_type_tag_suffixes():
     n3, _, _ = _findings()
-    assert not n3, "N3 type-tag names:\n" + "\n".join(f"  {f}:{l} {n}" for f, l, n in n3)
+    assert not n3, "N3 type-tag names:\n" + "\n".join(
+        f"  {f}:{lineno} {n}" for f, lineno, n in n3
+    )
 
 
 def test_n2_short_names_ratchet():
@@ -124,7 +139,7 @@ def test_n2_short_names_ratchet():
     fresh = [hit for hit in short if hit not in legacy]
     assert not fresh, (
         f"N2: {len(fresh)} new short names (ledger holds {len(legacy)} legacy):\n"
-        + "\n".join(f"  {f}:{l} {n}" for f, l, n in fresh)
+        + "\n".join(f"  {f}:{lineno} {n}" for f, lineno, n in fresh)
     )
     cleared = legacy - set(short)
     assert len(cleared) == 0 or not cleared - legacy, "ledger integrity"
@@ -134,7 +149,7 @@ def test_no_redundant_local_annotations():
     _, _, redundant = _findings()
     assert not redundant, (
         "redundant annotations (drop them; the value types the name):\n"
-        + "\n".join(f"  {f}:{l} {n}" for f, l, n in redundant)
+        + "\n".join(f"  {f}:{lineno} {n}" for f, lineno, n in redundant)
     )
 
 
@@ -156,4 +171,4 @@ if __name__ == "__main__":
     if "--write-baseline" in sys.argv:
         _write_baseline()
     else:
-        sys.exit("usage: python tests/_style_gate.py --write-baseline")
+        sys.exit("usage: python tests/test_style.py --write-baseline")

@@ -82,7 +82,7 @@ def test_overview_active_returns_true_only_when_the_effect_list_contains_overvie
         "timeout -> False, no raise"
     )
 
-    runner_calls: list = []
+    runner_calls = []
     assert (
         text.overview_active(finder=lambda n: None, runner=runner_calls.append) is False
         and not runner_calls

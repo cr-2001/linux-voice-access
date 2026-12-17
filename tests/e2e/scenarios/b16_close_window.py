@@ -209,7 +209,7 @@ def run(ctx) -> int:
     steps: list[dict] = []
     notes: list[str] = []
     stack = getattr(ctx, "stack", "wayland")
-    result: dict = {
+    result = {
         "scenario": "b16_close_window",
         "card": "VS-15",
         "stack": stack,

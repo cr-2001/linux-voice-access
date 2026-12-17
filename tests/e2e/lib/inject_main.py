@@ -195,7 +195,7 @@ def main() -> int:
     confirm_on, confirm_timeout_s = daemon.exec_confirm(config_path)
     executors.set_confirm_enabled(confirm_on)
     confirm_gate = None
-    dbg_ref: dict = {}
+    dbg_ref = {}
     if confirm_on:
 
         def _confirm_show(p: dict) -> bool:

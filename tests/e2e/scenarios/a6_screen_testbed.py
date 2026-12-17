@@ -133,7 +133,7 @@ def _build_capture(ctx, tag: str) -> tuple[dict[str, list[dict]], str]:
 
 
 def run(ctx) -> int:
-    result: dict = {
+    result = {
         "scenario": "a6_screen_testbed",
         "card": "VS-62.6",
         "subject": "A6 deterministic-screen testbed self-test (kit for VS-8.2/VS-57/VS-59)",

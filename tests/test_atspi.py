@@ -422,7 +422,7 @@ def test_a_frame_that_reports_active_excludes_every_other_frame_of_the_app_from_
         ),
         cap=8000,
     )
-    tr: dict = {}
+    tr = {}
     pool = h.interactive("konsole", trace=tr)
     assert [n.name for n in pool] == ["Save"], (
         "a background frame of the same program is not walked"
@@ -803,7 +803,7 @@ def test_state_constants_resolve_across_the_namespaces_pyatspi_uses_and_a_build_
         name="konsole",
     )
     h, _ = hub_for(drift, backend_cls=DriftBackend)
-    tr: dict = {}
+    tr = {}
     h.interactive("konsole", trace=tr)
     assert tr["states_api"] == "unknown" and h.backend().lookups == 1, (
         "a traced walk records where the constants came from"
@@ -1976,7 +1976,7 @@ def test_the_trace_records_candidates_ladder_rungs_and_verdicts_without_ever_cha
     bg = app(_win("Background window"), name="konsole")
     act = app(_win("Active window", ("active",)), name="konsole")
     h, _ = hub_for(bg, act)
-    tr: dict = {}
+    tr = {}
     nodes = h.interactive("konsole", trace=tr)
     cand = tr["candidates"]
     assert len(cand) == 2 and sum(c["picked"] for c in cand) == 1, (
@@ -2020,7 +2020,7 @@ def test_the_trace_records_candidates_ladder_rungs_and_verdicts_without_ever_cha
     )
 
     def rtrace(query, nodes=TREE, aliases=atspi.BUILTIN_ALIASES):
-        tr: dict = {}
+        tr = {}
         return tr, atspi.resolve(nodes, query, aliases, trace=tr)
 
     tr, _ = rtrace("url bar", nodes=[ui("url bar", "entry")])
@@ -2476,7 +2476,7 @@ def test_hidden_documents_and_closed_menus_are_pruned_and_a_walk_without_either_
         )
     )
     h, be = hub_for(tree)
-    tr: dict = {}
+    tr = {}
     pool = [(n.name, n.role) for n in h.interactive("konsole", trace=tr)]
     assert ("Download", "link") in pool, "a shown document is walked normally"
     assert ("Subscribe", "link") not in pool, (
@@ -2519,14 +2519,14 @@ def test_hidden_documents_and_closed_menus_are_pruned_and_a_walk_without_either_
         )
 
     hv, _ = hub_for(app(Node("F", "frame", children=[rect_tab(True)])))
-    tv: dict = {}
+    tv = {}
     got_v = [n.name for n in hv.interactive("konsole", trace=tv)]
     assert got_v == ["Inside"], "extents with an area mean visible"
     assert tv["gate"] == "rect" and tv["prune"]["docs_hidden"] == 0, (
         "and the gate reports rect as the signal"
     )
     hh, _ = hub_for(app(Node("F", "frame", children=[rect_tab(False)])))
-    th: dict = {}
+    th = {}
     assert (
         [n.name for n in hh.interactive("konsole", trace=th)] == []
         and th["gate"] == "rect"
@@ -2545,7 +2545,7 @@ def test_hidden_documents_and_closed_menus_are_pruned_and_a_walk_without_either_
         ),
         backend_cls=NoRectBackend,
     )
-    tn: dict = {}
+    tn = {}
     assert [n.name for n in hn.interactive("konsole", trace=tn)] == ["Inside"], (
         "with no states and no extents accessor the walk is unchanged"
     )
@@ -2640,7 +2640,7 @@ def test_a_zero_area_surface_is_unmapped_whatever_its_states_claim_so_its_phanto
         )
     )
     h, be = hub_for(tree)
-    tr: dict = {}
+    tr = {}
     pool = [(n.name, n.role) for n in h.interactive("konsole", trace=tr)]
     assert ("File", "menu item") not in pool and ("Print Screen...", "menu item") not in pool, (
         "a zero-area menu bar is not descended into"
@@ -2728,7 +2728,7 @@ def test_a_web_document_list_row_without_its_own_action_yields_its_slot_to_the_a
         )
     )
     h, _ = hub_for(tree)
-    tr: dict = {}
+    tr = {}
     pool = [(n.name, n.role) for n in h.interactive("konsole", trace=tr)]
     assert (
         ("\u2022 Close (TV series)", "list item") not in pool
@@ -2805,7 +2805,7 @@ def test_nodes_fully_outside_the_window_rect_are_culled_while_partials_and_unrea
         )
 
     h, _ = hub_for(boxwin((0, 0, 200, 100)), backend_cls=ThrowingRectBackend)
-    tr: dict = {}
+    tr = {}
     pool = sorted(n.name for n in h.interactive("konsole", trace=tr))
     assert pool == [
         "boom",
@@ -2832,7 +2832,7 @@ def test_nodes_fully_outside_the_window_rect_are_culled_while_partials_and_unrea
 
     for bad, why in ((None, "no component interface"), ((0, 0, 0, 0), "zero-area box")):
         h, _ = hub_for(boxwin(bad), backend_cls=ThrowingRectBackend)
-        tb: dict = {}
+        tb = {}
         got = sorted(n.name for n in h.interactive("konsole", trace=tb))
         assert len(got) == 15 and tb["prune"]["out_of_view"] == 0, (
             f"box unreadable ({why}): the walk is unchanged"
@@ -2843,7 +2843,7 @@ def test_nodes_fully_outside_the_window_rect_are_culled_while_partials_and_unrea
             and "out_of_view" not in tb["frames"][0]
         ), f"...and says so ({why})"
     h, _ = hub_for(boxwin((0, 0, 200, 100)), backend_cls=NoRectBackend)
-    tn: dict = {}
+    tn = {}
     assert len(h.interactive("konsole", trace=tn)) == 15 and tn["prune"]["boxes_unjudged"] == 1, (
         "a backend with no extents accessor at all walks unchanged"
     )
@@ -2868,7 +2868,7 @@ def test_nodes_fully_outside_the_window_rect_are_culled_while_partials_and_unrea
         )
     )
     h, _ = hub_for(x11)
-    tx: dict = {}
+    tx = {}
     got = [n.name for n in h.interactive("konsole", trace=tx)]
     assert (
         got == ["zero"] and tx["prune"]["out_of_view"] == 1 and tx["prune"]["rects_unjudged"] == 1
@@ -2936,7 +2936,7 @@ def test_an_off_screen_container_is_descended_and_only_its_clickable_children_ar
         )
     )
     h, be = hub_for(tree, backend_cls=VisitingBackend)
-    tr: dict = {}
+    tr = {}
     pool = [n.name for n in h.interactive("konsole", trace=tr)]
     # 2 = the node's own pop + ONE strip-probe read: the node is a
     # child of a scanned parent (children 2..64 pop -> the parent's first
@@ -3038,10 +3038,10 @@ def test_the_box_axis_and_the_states_axis_keep_separate_counters_and_no_node_is_
         )
 
     h, _ = hub_for(browser((0, 0, 1200, 900)))
-    on: dict = {}
+    on = {}
     pool_on = sorted((n.name, n.role) for n in h.interactive("konsole", trace=on))
     h, _ = hub_for(browser(None))
-    off: dict = {}
+    off = {}
     pool_off = sorted((n.name, n.role) for n in h.interactive("konsole", trace=off))
     assert (
         {k: on["prune"][k] for k in ("docs_hidden", "docs_unjudged", "menus_closed")}
@@ -3139,7 +3139,7 @@ def test_only_the_selected_tabs_page_is_walked_and_hidden_tab_subtrees_are_prune
     # The PRIMARY leg is the live child order: container before strip.
     # Selection answers the SECOND tab; tab A's rows must never exist.
     h, _ = hub_for(tree(sel_second))
-    tr: dict = {}
+    tr = {}
     pool = [n.name for n in h.interactive("konsole", trace=tr)]
     assert all(f"file-b-{i:03d}.txt" in pool for i in range(1, 4)), (
         "live Qt child order [container, strip]: the active tab's cells are pooled"
@@ -3174,7 +3174,7 @@ def test_only_the_selected_tabs_page_is_walked_and_hidden_tab_subtrees_are_prune
     )
 
     hg, _ = hub_for(tree(sel_second, order="gecko"))
-    tg: dict = {}
+    tg = {}
     pg = [n.name for n in hg.interactive("konsole", trace=tg)]
     assert (
         sorted(pg) == sorted(pool) and tg["prune"] == tr["prune"] and tg["pages"] == tr["pages"]
@@ -3190,7 +3190,7 @@ def test_only_the_selected_tabs_page_is_walked_and_hidden_tab_subtrees_are_prune
     # fails.
     def off(why, appnode, backend_cls=FakeBackend, reason="no-selection"):
         h, _ = hub_for(appnode, backend_cls=backend_cls)
-        t: dict = {}
+        t = {}
         got = [n.name for n in h.interactive("konsole", trace=t)]
         assert (
             any(n.startswith("file-a-") for n in got)
@@ -3236,7 +3236,7 @@ def test_only_the_selected_tabs_page_is_walked_and_hidden_tab_subtrees_are_prune
             ),
         )
     )
-    te: dict = {}
+    te = {}
     got = [n.name for n in h.interactive("konsole", trace=te)]
     assert (
         "x" not in got
@@ -3279,7 +3279,7 @@ def test_only_the_selected_tabs_page_is_walked_and_hidden_tab_subtrees_are_prune
         )
     )
     h, be = hub_for(wide, backend_cls=RoleCounter)
-    t3: dict = {}
+    t3 = {}
     h.interactive("konsole", trace=t3)
     assert be.role_reads == t3["walked"] and t3["prune"]["tabs_unjudged"] == 0, (
         "a 129-child node pops with zero strip probes: role reads equal "
@@ -3290,7 +3290,7 @@ def test_only_the_selected_tabs_page_is_walked_and_hidden_tab_subtrees_are_prune
     # and not ONE counter moves — konsole's and dolphin's single-tab
     # trees are exactly as untouched as an app with no strip at all.
     h, _ = hub_for(tree(sel_second, n_tabs=1))
-    t1: dict = {}
+    t1 = {}
     got1 = [n.name for n in h.interactive("konsole", trace=t1)]
     assert (
         any(n.startswith("file-a-") for n in got1)
@@ -3307,7 +3307,7 @@ def test_only_the_selected_tabs_page_is_walked_and_hidden_tab_subtrees_are_prune
             Node("W", "frame", states=("active",), children=[Node("ok", "push button", ("Press",))])
         )
     )
-    t2: dict = {}
+    t2 = {}
     assert (
         [n.name for n in h.interactive("konsole", trace=t2)] == ["ok"]
         and t2["prune"]["off_tabs"] == 0
@@ -3350,7 +3350,7 @@ def test_the_walk_repolls_until_the_unplaced_count_stops_moving_and_confirms_a_s
         settle_tree(Node("go", "link", ("Press",), rect=(-1, -1, -1, -1))),
         backend_cls=SettlingBackend,
     )
-    tr: dict = {}
+    tr = {}
     got = h.interactive("konsole", trace=tr, with_rect=True)
     assert (
         [n.name for n in got] == ["go"]
@@ -3367,7 +3367,7 @@ def test_the_walk_repolls_until_the_unplaced_count_stops_moving_and_confirms_a_s
         settle_tree(Node("parked", "menu item", ("click",), rect=(-1, -1, -1, -1))),
         sleeper=lambda s: waits.append(s),
     )
-    tr2: dict = {}
+    tr2 = {}
     got2 = h2.interactive("konsole", trace=tr2, with_rect=True)
     assert (
         [n.name for n in got2] == ["parked"]
@@ -3401,7 +3401,7 @@ def test_the_walk_repolls_until_the_unplaced_count_stops_moving_and_confirms_a_s
         sleeper=lambda s: waits2.append(s),
         backend_cls=MovingBackend,
     )
-    tr3: dict = {}
+    tr3 = {}
     got3 = h3.interactive("konsole", trace=tr3)
     assert (
         tr3["settle_walks"] == atspi.SETTLE_WALKS
@@ -3465,7 +3465,7 @@ def test_the_walk_reproduces_the_recorded_offview_classification_of_every_fixtur
             name=app_name,
         )
         h, _ = hub_for(tree)
-        tr: dict = {}
+        tr = {}
         pool = h.interactive(app_name, trace=tr)
         want_pool = sum(1 for r in rows if r.get("class") in ("inside", "partial", "null"))
         want_out = sum(1 for r in rows if r.get("class") == "outside")
@@ -3568,7 +3568,7 @@ def test_the_component_rect_reads_the_extents_of_both_client_shapes_and_a_missin
         def __init__(self, x, y, w, h):
             self.x, self.y, self.width, self.height = x, y, w, h
 
-    seen: list = []
+    seen = []
 
     class Comp:
         def getExtents(self, coord):
@@ -3892,7 +3892,7 @@ def test_a_walk_with_no_match_lists_the_bus_inventory_and_startup_names_the_reso
     h, _ = hub_for(
         app(_win("Page"), name="Firefox"), app(name="kate"), app(_win("W"), name="org.kde.dolphin")
     )
-    tr: dict = {}
+    tr = {}
     h.interactive("transmission", trace=tr)
     assert tr["candidates"] == [] and {(b["name"], b["children"]) for b in tr["bus_apps"]} == {
         ("Firefox", 1),

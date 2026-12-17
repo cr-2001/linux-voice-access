@@ -706,7 +706,7 @@ def scrolled_into_view(
     last: tuple | None = None
     stable = 0
     polls = 0
-    ys: tuple = ()
+    ys = ()
     while time.monotonic() < deadline:
         try:
             text = ctx.probes.atspi_dump(ctx.g, guest_path, None)

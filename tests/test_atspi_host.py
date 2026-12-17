@@ -163,7 +163,7 @@ def test_a_walk_over_the_pipe_returns_the_same_nodes_and_trace_and_activation_fi
         and len(factory.procs) == 1
         and [r["op"] for r in factory.procs[0].requests] == ["ping"]
     ), "startup readiness starts the helper and pings it"
-    tr: dict = {}
+    tr = {}
     nodes = hub.interactive("firefox", trace=tr)
     assert [n.name for n in nodes] == ["Home", "Page One", "Delete profile"], (
         "the walk crosses the pipe as plain data"
@@ -359,7 +359,7 @@ def test_a_helper_that_dies_mid_request_is_restarted_once_and_the_utterance_stil
     restarts once, and the utterance still gets its tree."""
     hub, factory, keep = hub_with(("die_on_walk", "ok"))
     assert hub.reason == "", "the ping finds a healthy child"
-    tr: dict = {}
+    tr = {}
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
         nodes = hub.interactive("firefox", trace=tr)
@@ -384,7 +384,7 @@ def test_a_hung_helper_is_killed_after_the_timeout_and_the_failure_is_reported_h
     """A helper stuck in native code is not waited on forever: the request
     times out, the child is killed, and the failure is reported honestly."""
     hub, factory, keep = hub_with(("hang", "hang"), helper_timeout_s=0.2)
-    tr: dict = {}
+    tr = {}
     assert hub.interactive("firefox", trace=tr) == [], (
         "a hung helper yields no elements, not a hung daemon"
     )
@@ -477,7 +477,7 @@ def test_a_real_helper_process_walks_activates_and_survives_being_killed():
         assert hub.reason == "" and time.monotonic() - started < 10, (
             "a real helper answers the readiness ping"
         )
-        tr: dict = {}
+        tr = {}
         nodes = hub.interactive("firefox", trace=tr)
         assert (
             [n.name for n in nodes] == ["Home", "Page One", "Delete profile"]
@@ -547,7 +547,7 @@ def test_a_caption_that_names_no_window_is_re_read_once_and_the_retry_walks_only
     pyatspi.Registry = TwoWindows
     try:
         hub, factory, keep = hub_with(title_refresher=lambda: "Cat - Wikipedia — Mozilla Firefox")
-        tr: dict = {}
+        tr = {}
         nodes = hub.interactive("firefox", trace=tr, active_title="A page that has since loaded")
         walks = [r for r in factory.procs[0].requests if r["op"] == "interactive"]
         assert [r.get("active_title") for r in walks] == [
@@ -610,7 +610,7 @@ def test_the_document_rows_the_child_reads_arrive_in_the_client_trace_with_their
     pyatspi.Registry = OneDocument
     try:
         hub, factory, keep = hub_with()
-        tr: dict = {}
+        tr = {}
         nodes = hub.interactive("firefox", trace=tr)
         assert tr["docs"] == [
             {

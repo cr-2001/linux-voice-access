@@ -487,7 +487,7 @@ def inject_and_grab(ctx, phrases: list[str], delay_s: float, shots, name: str):
     """Deliver `phrases` in a thread and take a real screenshot from this one
     `delay_s` after the run started — the only way to see a surface that lives
     for seconds. Returns (Inject|None, error|None, shot path)."""
-    box: dict = {}
+    box = {}
 
     def worker():
         try:
@@ -518,7 +518,7 @@ def inject_with_host_action(ctx, phrases: list[str], act):
     the arm is live — the action lands inside the armed window without
     guessing at a wall-clock offset. Returns (Inject|None, error|None,
     acted)."""
-    box: dict = {}
+    box = {}
 
     def worker():
         try:
@@ -566,7 +566,7 @@ def run(ctx) -> int:
     steps: list[dict] = []
     notes: list[str] = []
     stack = getattr(ctx, "stack", "wayland")
-    result: dict = {
+    result = {
         "scenario": "b15_confirm_lane",
         "card": "VS-68",
         "stack": stack,
