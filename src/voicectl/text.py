@@ -39,6 +39,7 @@ run.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -269,10 +270,10 @@ def _read_selection(selection: str) -> bytes | None:
         out, _ = proc.communicate(timeout=_CLIPBOARD_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         proc.kill()
-        try:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            # SIGKILL ignored (uninterruptible sleep): abandon the read,
+            # forget the child
             proc.communicate()
-        except subprocess.TimeoutExpired:  # SIGKILL ignored (uninterruptible sleep):
-            pass  # abandon the read, forget the child
         print(
             f"voicectl.text: reading {selection} timed out — treating it as empty", file=sys.stderr
         )
@@ -297,10 +298,9 @@ def _write_selection(selection: str, payload: bytes) -> None:
         proc.communicate(input=payload, timeout=_CLIPBOARD_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         proc.kill()
-        try:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            # unkillable child; the ownership attempt failed either way
             proc.communicate()
-        except subprocess.TimeoutExpired:
-            pass  # unkillable child; the ownership attempt failed either way
         raise RuntimeError(f"xclip did not take {selection} (no X server?)")
     if proc.returncode != 0:
         raise RuntimeError(f"xclip -i -selection {selection} exited {proc.returncode}")
@@ -340,10 +340,9 @@ def _wl_read(selection: str) -> bytes | None:
         out, _ = proc.communicate(timeout=_CLIPBOARD_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         proc.kill()
-        try:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            # SIGKILL ignored: abandon the read
             proc.communicate()
-        except subprocess.TimeoutExpired:  # SIGKILL ignored: abandon the read
-            pass
         print(
             f"voicectl.text: reading {selection} timed out — treating it as empty", file=sys.stderr
         )
@@ -365,10 +364,9 @@ def _wl_write(selection: str, payload: bytes) -> None:
         proc.communicate(input=payload, timeout=_CLIPBOARD_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         proc.kill()
-        try:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            # unkillable child; the ownership attempt failed either way
             proc.communicate()
-        except subprocess.TimeoutExpired:
-            pass  # unkillable child; the ownership attempt failed either way
         raise RuntimeError(f"wl-copy did not take {selection}")
     if proc.returncode != 0:
         raise RuntimeError(f"wl-copy -t text/plain exited {proc.returncode}")
@@ -545,7 +543,7 @@ def overview_active(finder=shutil.which, runner=subprocess.run) -> bool:
 # sentence, never to the name — strip it, trailing side only (an interior
 # apostrophe or hyphen is part of the name).
 _TRIM_TAIL = (
-    string.punctuation + string.whitespace + "…‘’“”–—"
+    string.punctuation + string.whitespace + "…‘’“”–—"  # noqa: RUF001 - marks to strip, deliberate
 )  # unicode sentence marks parakeet can emit
 
 
@@ -605,7 +603,7 @@ def type_text(
         "type",
         "--clearmodifiers",
         "--delay",
-        str(max(1, int(round(delay_s * 1000)))),
+        str(max(1, round(delay_s * 1000))),
         "--",
         text,
     ]

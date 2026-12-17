@@ -148,7 +148,7 @@ def restricted_grammar_json(phrases: Iterable[str]) -> str:
         phrase = " ".join(str(raw).split())
         if phrase and phrase not in seen:
             seen.append(phrase)
-    return json.dumps(seen + ["[unk]"])
+    return json.dumps([*seen, "[unk]"])
 
 
 class Engine:

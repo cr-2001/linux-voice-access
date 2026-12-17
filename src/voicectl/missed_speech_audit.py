@@ -369,8 +369,8 @@ def classify(bursts, events) -> list[BurstRow]:
                 open_onset = None
     onsets.sort()
     edges.sort()
-    margin = int(round(MARGIN_S * SAMPLE_RATE))
-    late_samp = int(round(LATE_ONSET_MS / 1000.0 * SAMPLE_RATE))
+    margin = round(MARGIN_S * SAMPLE_RATE)
+    late_samp = round(LATE_ONSET_MS / 1000.0 * SAMPLE_RATE)
     rows: list[BurstRow] = []
     for burst in bursts:
         cover_start = burst.start_sample - margin

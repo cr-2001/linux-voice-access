@@ -11,6 +11,7 @@ events) may keep the mic open, so a monotonic watchdog kills after it.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import signal
@@ -58,9 +59,8 @@ def _filesystem_type(path: Path) -> str:
         if len(fields) < 3:
             continue
         mount, fstype = fields[1], fields[2]
-        if text == mount or text.startswith(mount.rstrip("/") + "/"):
-            if len(mount) > best_len:
-                best_len, best_type = len(mount), fstype
+        if (text == mount or text.startswith(mount.rstrip("/") + "/")) and len(mount) > best_len:
+            best_len, best_type = len(mount), fstype
     return best_type
 
 
@@ -122,7 +122,7 @@ class Recorder:
         on_cap are file-mode-only — frame_s is the frame length frame()
         blocks for."""
         self.stream_mode = dest is None
-        self.frame_n = max(1, int(round(frame_s * SAMPLE_RATE))) * 2  # s16le bytes
+        self.frame_n = max(1, round(frame_s * SAMPLE_RATE)) * 2  # s16le bytes
         if self.stream_mode:
             self.dest = None
         else:
@@ -266,16 +266,12 @@ class Recorder:
         if self.stream_mode:
             wav_file, self._fh = self._fh, None
             if wav_file is not None:
-                try:
+                with contextlib.suppress(OSError):
                     wav_file.close()
-                except OSError:
-                    pass
             wav, self._wav = self._wav, None
             if wav is not None:
-                try:
+                with contextlib.suppress(FileNotFoundError):
                     wav.unlink()
-                except FileNotFoundError:
-                    pass
         return self.dest
 
     def _stop_pw_record_process(self, from_cap: bool = False) -> None:

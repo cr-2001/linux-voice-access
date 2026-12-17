@@ -40,6 +40,7 @@ role (app words), and character COUNTS for a paste — never the content.
 
 from __future__ import annotations
 
+import contextlib
 import sys
 import threading
 import time
@@ -86,7 +87,7 @@ def panel_payload(label: str, action: str, target: str, seconds: float) -> dict:
         "target": target,
         "gesture": f'say YES  or  "{confirm_phrase(label)}"',
         "cancel": f"say {NO_WORD.upper()} to cancel",
-        "seconds": max(1, int(round(seconds))),
+        "seconds": max(1, round(seconds)),
     }
 
 
@@ -331,18 +332,14 @@ class ConfirmGate:
         # back into the gate.
         if self._event is None:
             return
-        try:
+        with contextlib.suppress(Exception):
             self._event(outcome, arm, error)
-        except Exception:
-            pass
 
     def _stop_timer_locked(self) -> None:
         timer, self._timer = self._timer, None
         if timer is not None:
-            try:
+            with contextlib.suppress(Exception):
                 timer.cancel()
-            except Exception:
-                pass
 
     def _hide_quietly_locked(self) -> None:
 

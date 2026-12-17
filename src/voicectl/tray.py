@@ -9,7 +9,7 @@ Backend ladder, probed in the constructor (never at import time):
    is no tray), so only pystray._appindicator counts as live=True.
    Probing must be runtime: pystray's import itself fails without GObject.
 2. Pure-python StatusNotifierItem over dbus: SKIPPED. A jeepney-based SNI
-   (+dbusmenu for the right-click) is ~150–250 lines and the dev container
+   (+dbusmenu for the right-click) is ~150-250 lines and the dev container
    has no session bus to test against — that would be unproven code, not a
    fallback.
 3. Fallback: no-op backend printing "[tray] state -> <state>" to stderr on

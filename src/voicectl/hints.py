@@ -222,10 +222,7 @@ def build_tags(
         num = len(kept)
         if num > cap:
             break
-        if mode == "names":
-            label = str(row.get("name") or row.get("id", ""))[:48]
-        else:
-            label = str(num)
+        label = str(row.get("name") or row.get("id", ""))[:48] if mode == "names" else str(num)
         tags.append(
             Tag(
                 label=label,
@@ -264,6 +261,6 @@ def chips(tags: list[Tag]) -> list[dict]:
     was drawn with the tag the daemon will activate."""
     return [
         {"num": tag.num, "label": tag.label, "x": chip_x, "y": chip_y}
-        for tag, slot in zip(tags, chip_positions(tags))
+        for tag, slot in zip(tags, chip_positions(tags), strict=True)
         if slot is not None and (chip_x := slot[0]) is not None and (chip_y := slot[1]) is not None
     ]

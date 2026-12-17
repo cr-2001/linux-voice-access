@@ -53,6 +53,7 @@ would serialize the capture path for a debug feature.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import struct
@@ -415,10 +416,8 @@ class DebugLog:
             return
         _path, keep, _read_fd, _file, pump = self._run_log
         self._run_log = None
-        try:
+        with contextlib.suppress(OSError):
             os.dup2(keep, 2)
-        except OSError:
-            pass
         pump.join(timeout=2.0)
 
     @staticmethod
@@ -432,25 +431,17 @@ class DebugLog:
                     break
                 if not data:
                     break
-                try:
+                with contextlib.suppress(OSError):
                     os.write(keep, data)
-                except OSError:
-                    pass
-                try:
+                with contextlib.suppress(OSError):
                     file.write(data)
                     file.flush()
-                except OSError:
-                    pass
         finally:
             for pipe_fd in (read_fd, keep):
-                try:
+                with contextlib.suppress(OSError):
                     os.close(pipe_fd)
-                except OSError:
-                    pass
-            try:
+            with contextlib.suppress(OSError):
                 file.close()
-            except OSError:
-                pass
 
     # --- audio ------------------------------------------------------------
 

@@ -11,7 +11,7 @@ length out.
 Production port of the measured "dspfloor" candidate; the DSP math is
 identical to that measurement's reference: closed-form Butterworth
 high-pass, minimum-statistics spectral
-gate α=2.0 β=0.02 d=0.9 with 3-subwin 3 s minima and WOLA 512/128,
+gate alpha=2.0 beta=0.02 d=0.9 with 3-subwin 3 s minima and WOLA 512/128,
 ratio-preserving AGC κ=0.6 Gmax=+12 dB attack/release 0.05/0.01, 2-frame
 crossfade. Measured effect: +4...+14.5 dB noise-floor suppression, speech
 p95 untouched, gate fixtures pass — 10/10 quiet and 14/14 noisy labeled

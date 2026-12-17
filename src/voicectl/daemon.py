@@ -17,6 +17,7 @@ two session-bus names (identity, activation).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import queue
@@ -321,10 +322,8 @@ class LiveSession:
 
         if self._mic_failure is None:
             return
-        try:
+        with contextlib.suppress(Exception):
             self._mic_failure()
-        except Exception:
-            pass
 
     def press(self) -> bool:
         """Start the recorder stream and a fresh streaming VAD, and arm
@@ -732,10 +731,7 @@ class LiveSession:
     def _bounds_overlap_delivered_rescue_audio(self, bounds: tuple[int, int]) -> bool:
         # Worker-thread read: the ledger append is FIFO-ordered before the
         # shared segment is dequeued.
-        for start, stop in self._rescue_delivered:
-            if bounds[0] < stop and bounds[1] > start:
-                return True
-        return False
+        return any(bounds[0] < stop and bounds[1] > start for start, stop in self._rescue_delivered)
 
     def _bounds_contained_in_delivered_rescue_audio(self, bounds: tuple[int, int]) -> bool:
 
@@ -1967,7 +1963,7 @@ def read_default_capture_source_name() -> str:
         for line in info.stdout.splitlines():
             line = line.strip()
             if line.startswith(("node.description = ", "media.name = ")):
-                prefix, quote, rest = line.partition('"')
+                _, _, rest = line.partition('"')
                 name = rest.split('"', 1)[0]
                 if name:
                     return name
@@ -2067,9 +2063,7 @@ def make_gate_match(
             return True  # reserved switch: recognized from every mode
         if router_mode is not None and router_mode.value == "dictation":
             return False
-        if decide.opens_new_console(cmd) and overview_active():
-            return False
-        return True
+        return not (decide.opens_new_console(cmd) and overview_active())
 
     return gate_match
 
@@ -2815,7 +2809,7 @@ def identity_probe_cli() -> int:
         )
         return 1
     payload = identity.probe_result() or ""
-    uuid, tab, ident = payload.partition("\t")
+    uuid, _, ident = payload.partition("\t")
     if not ident:
         print("voicectl.daemon: probe: no active window", file=sys.stderr)
     else:

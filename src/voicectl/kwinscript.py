@@ -48,6 +48,7 @@ that the daemon logs and is never startup-fatal. It never raises.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import subprocess
@@ -224,10 +225,8 @@ def _run_one_shot_script_and_wait_for_arrival(
         # Unload first: by the time the unload reply is back KWin has
         # finished evaluating (and with it the async read of tmp).
         _run_qdbus_call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _UNLOAD, name])
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp)
-        except OSError:
-            pass
 
 
 def _push_arrived(probe: bool, before: str | None) -> bool:

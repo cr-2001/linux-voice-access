@@ -26,6 +26,7 @@ again, and no caller blocks or crashes because a courtesy surface died.
 
 from __future__ import annotations
 
+import contextlib
 import sys
 import threading
 import time
@@ -227,7 +228,5 @@ class ModeToast:
     def _stop_timer_locked(self) -> None:
         timer, self._timer = self._timer, None
         if timer is not None:
-            try:
+            with contextlib.suppress(Exception):
                 timer.cancel()
-            except Exception:
-                pass

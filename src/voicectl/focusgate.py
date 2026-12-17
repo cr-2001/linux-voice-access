@@ -47,6 +47,7 @@ focused is not acceptable; one extra 0.5 ms read is.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import sys
 import threading
 import time
@@ -243,6 +244,9 @@ class FocusGate:
         self._stop_requested: asyncio.Event | None = None
         self._bus = None  # the live a11y-bus connection (loop thread only)
         self._eval_seq = 0  # discard verdicts of superseded focus events
+        # strong refs to in-flight verdict tasks: the loop holds them weakly,
+        # so an unreferenced pending task could be garbage-collected mid-query
+        self._pending_verdicts: set[asyncio.Task] = set()
         # self-report state: silence must name itself
         self._registered_at: float | None = None  # RegisterEvent accepted
         self._focused_seen = 0  # focused events accepted (loop thread)
@@ -412,10 +416,8 @@ class FocusGate:
                 QUERY_TIMEOUT_S * 10,
             )
         finally:
-            try:
+            with contextlib.suppress(OSError):
                 sess.disconnect()
-            except OSError:
-                pass
         return reply.body[0]
 
     async def _serve(self) -> None:
@@ -504,24 +506,26 @@ class FocusGate:
         if state != "focused" or not enabled:
             return
         source = _bus_name_and_path_from_context(context)
-        if source is None:
-            # The atk/Gecko bridge sends the context variant as (i)0 — no
-            # object reference — but the signal itself carries the object on
-            # its PATH field with the app as SENDER. That pair is the gate's
-            # fallback source.
-            if (
-                isinstance(msg.sender, str)
-                and msg.sender.startswith(":")
-                and isinstance(msg.path, str)
-                and msg.path.startswith("/")
-            ):
-                source = (msg.sender, msg.path)
+        # The atk/Gecko bridge sends the context variant as (i)0 — no
+        # object reference — but the signal itself carries the object on
+        # its PATH field with the app as SENDER. That pair is the gate's
+        # fallback source.
+        if (
+            source is None
+            and isinstance(msg.sender, str)
+            and msg.sender.startswith(":")
+            and isinstance(msg.path, str)
+            and msg.path.startswith("/")
+        ):
+            source = (msg.sender, msg.path)
         if source is None:
             return
         self._focused_seen += 1  # loop thread: feeds the silence watchdog
         self._eval_seq += 1  # loop thread: the last focus event wins
         seq = self._eval_seq
-        asyncio.ensure_future(self._cache_verdict_for_source(source, seq))
+        task = asyncio.ensure_future(self._cache_verdict_for_source(source, seq))
+        self._pending_verdicts.add(task)
+        task.add_done_callback(self._pending_verdicts.discard)
 
     async def _cache_verdict_for_source(self, source: tuple[str, str], seq: int) -> None:
 
@@ -636,7 +640,7 @@ def _bus_name_and_path_from_context(context):
         and len(value) == 2
         and isinstance(value[0], str)
         and isinstance(value[1], str)
+        and (value[0].startswith(":") or value[1].startswith("/"))
     ):
-        if value[0].startswith(":") or value[1].startswith("/"):
-            return value[0], value[1]
+        return value[0], value[1]
     return None

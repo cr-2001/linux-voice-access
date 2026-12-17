@@ -26,6 +26,7 @@ on either backend.
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import fcntl
 import os
@@ -528,10 +529,9 @@ class VirtualKeyboard:
         saved_fd, self._fd = self._fd, -1
         if saved_fd < 0:
             return
-        try:
+        with contextlib.suppress(OSError):
+            # module gone / already destroyed: os.close still frees it
             fcntl.ioctl(saved_fd, UI_DEV_DESTROY)
-        except OSError:
-            pass  # module gone / already destroyed: os.close still frees it
         os.close(saved_fd)
 
     def __enter__(self) -> VirtualKeyboard:

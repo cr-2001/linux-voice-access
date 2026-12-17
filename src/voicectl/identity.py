@@ -371,13 +371,13 @@ class Service:
             and msg.body[0] == KWIN_SERVICE
             and len(msg.body) > 2
             and msg.body[2]
+            and self._on_kwin_restart is not None
         ):
-            if self._on_kwin_restart is not None:
-                # The callback re-runs ensure_loaded (blocking subprocesses)
-                # — keep it off the loop thread.
-                threading.Thread(
-                    target=self._safe_restart_callback, name="voicectl-kwin-restarted", daemon=True
-                ).start()
+            # The callback re-runs ensure_loaded (blocking subprocesses)
+            # — keep it off the loop thread.
+            threading.Thread(
+                target=self._safe_restart_callback, name="voicectl-kwin-restarted", daemon=True
+            ).start()
 
     def _safe_restart_callback(self) -> None:
         try:

@@ -27,6 +27,7 @@ visibly.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import queue
@@ -359,7 +360,7 @@ class DestructiveActionError(Exception):
         self.name = name
 
 
-class ConfirmRequired(Exception):
+class ConfirmRequired(Exception):  # noqa: N818,RUF100 - public API, owner ruling pending (VS-110)
     """The resolved element is a tier-2 destructive name: neither fired nor
     refused, it needs a confirmation first. The raise carries the RESOLVED
     node — the confirmation fires that stored element after revalidating
@@ -615,10 +616,8 @@ class PyAtspiBackend:
                 selection_interface, "clear_selection", None
             )
             if clear is not None:
-                try:
+                with contextlib.suppress(Exception):  # could not clear: the select continues
                     clear()
-                except Exception:
-                    pass  # could not clear: the select continues
             accessor = (
                 getattr(selection_interface, "selectChild", None)
                 or selection_interface.select_child
@@ -840,10 +839,8 @@ class GiBackend:
                 selection_interface, "clear_selection", None
             )
             if clear is not None:
-                try:
+                with contextlib.suppress(Exception):  # could not clear: the select continues
                     clear()
-                except Exception:
-                    pass  # could not clear: the select continues
             accessor = (
                 getattr(selection_interface, "selectChild", None)
                 or selection_interface.select_child
@@ -1622,7 +1619,7 @@ def _helper_exit_detail(return_code: int | None) -> str:
     return f"the AT-SPI helper exited with code {return_code}"
 
 
-class HelperDown(Exception):
+class HelperDown(Exception):  # noqa: N818,RUF100 - public API name, owner ruling pending (VS-110)
     """The AT-SPI child died or stopped answering — the hub restarts it once."""
 
 
@@ -1676,10 +1673,8 @@ class _HelperChannel:
             proc.terminate()
             proc.wait(timeout=1.0)
         except Exception:
-            try:
+            with contextlib.suppress(Exception):  # child already reaped: nothing left to kill
                 proc.kill()
-            except Exception:
-                pass
 
     def _pump_helper_stdout(self) -> None:
 
@@ -2569,10 +2564,14 @@ class AtspiHub:
             # two role-filtered tabs is not a tabbed window: no witness, no
             # count; a strip the surface gate pruned was never mapped, so
             # its tabs are not tabs the speaker sees.
-            if role == PAGE_TAB_LIST_ROLE and src is not None and not pruned:
-                if len(_page_tab_children(backend, node)) >= 2:
-                    # (Held pair: the key is the parent's id.)
-                    tab_witness[id(src[0])] = (src[0], node)
+            if (
+                role == PAGE_TAB_LIST_ROLE
+                and src is not None
+                and not pruned
+                and len(_page_tab_children(backend, node)) >= 2
+            ):
+                # (Held pair: the key is the parent's id.)
+                tab_witness[id(src[0])] = (src[0], node)
             if role in INTERACTIVE_ROLES:
                 actions = tuple(action for action in (backend.actions(node) or ()) if action)
                 name = (backend.name(node) or "").strip()
@@ -2773,17 +2772,17 @@ class AtspiHub:
                             row["out_of_view"] = 0
                 # Active windows first; inside each group, child-index order.
                 order = sorted(chosen, key=lambda row: not (row["states"] & ACTIVE_STATES))
-                for window_entry in reversed(order):
-                    stack.append(
-                        (
-                            window_entry["window"],
-                            here,
-                            window_entry["descriptor"],
-                            window_entry.get("row"),
-                            window_entry.get("box"),
-                            window_entry["src"],
-                        )
+                stack.extend(
+                    (
+                        window_entry["window"],
+                        here,
+                        window_entry["descriptor"],
+                        window_entry.get("row"),
+                        window_entry.get("box"),
+                        window_entry["src"],
                     )
+                    for window_entry in reversed(order)
+                )
                 continue
             # Tab gate, self-served by a stacked container at its OWN pop.
             # DFS visits siblings in child-index order, and the live dump
@@ -2923,9 +2922,8 @@ class AtspiHub:
             raise DestructiveActionError(node.name or "<unnamed>")
         names = [action for action in node.actions if action.strip()]
         if not names:
-            if node.role in SELACTABLE_ROLES:
-                if backend.select_via_parent(node.node) is not None:
-                    return SELECTION_ACTION
+            if node.role in SELACTABLE_ROLES and backend.select_via_parent(node.node) is not None:
+                return SELECTION_ACTION
             raise RuntimeError(
                 f"atspi: {node.name!r} ({node.role}) exposes "
                 "no action to fire and cannot be selected "

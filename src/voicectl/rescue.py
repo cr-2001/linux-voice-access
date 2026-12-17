@@ -134,7 +134,7 @@ class EnergyRescuer:
         self._close_frames = max(1, math.ceil(self._close_ms / frame_ms))
         self._warm_frames = max(1, math.ceil(float(warmup_s) * self._sr / self._frame))
         self._cap_samples = float(cap_s) * self._sr
-        self._window_frames = max(2, int(round(float(window_s) * self._sr / self._frame)))
+        self._window_frames = max(2, round(float(window_s) * self._sr / self._frame))
         self._ctx_samples = int(float(context_s) * self._sr)
         # speech-mode latch: 0.0/None disables it (in_speech_mode is then
         # always False); the daemon wires the toggle session's long_after_s

@@ -41,6 +41,7 @@ imports pynput or voicectl.ptt at all — a test pins both facts.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import sys
 import threading
 from pathlib import Path
@@ -254,9 +255,10 @@ def _make_interface(on_toggle=None) -> ServiceInterface:
         def __init__(self) -> None:
             super().__init__(INTERFACE)
 
-    def Toggle(self) -> s:  # noqa: N802,F821 - the annotation is the
-        # D-Bus signature 's' (dbus-fast reads __annotations__, see the
-        # re-assignment below), not a Python type name.
+    def Toggle(self):  # noqa: N802 - Toggle is the D-Bus member name, not a Python name
+        # The D-Bus signature 's' travels in __annotations__ (dbus-fast reads
+        # it, see the re-assignment below); an annotation here would have to
+        # name a pseudo-type existing only as that signature string.
         if on_toggle is None:
             return ERROR_PREFIX + "no toggle handler wired"
         try:
@@ -285,10 +287,8 @@ async def _toggle_once() -> tuple[int, str]:
         )
         reply = await bus.call(msg)
     finally:
-        try:
+        with contextlib.suppress(OSError):  # one-shot CLI: the process is leaving anyway
             bus.disconnect()
-        except OSError:  # one-shot CLI: the process is leaving anyway
-            pass
     if reply.message_type != MessageType.METHOD_RETURN:
         why = reply.error_name or "unknown D-Bus error"
         detail = reply.body[0] if reply.body and isinstance(reply.body[0], str) else ""

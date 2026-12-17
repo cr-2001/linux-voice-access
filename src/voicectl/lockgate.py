@@ -32,6 +32,7 @@ drive ``poll_once()`` directly; only ``start()`` spawns the poller.
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 import sys
 import threading
@@ -188,9 +189,11 @@ class LockGate:
                 unlocked = self._last_confirmed is True and bool(value) is False
                 self._last_confirmed = self._value = bool(value)
                 self._confirmed_at = time.monotonic()
-            elif self._value is not None:
-                if time.monotonic() - self._confirmed_at > self._unknown_after_s:
-                    expired, self._value = self._value, None
+            elif (
+                self._value is not None
+                and time.monotonic() - self._confirmed_at > self._unknown_after_s
+            ):
+                expired, self._value = self._value, None
             new_value = self._value
         if unlocked and self._on_unlock is not None:
             # Outside the lock: is_locked() already answers unlocked (the
@@ -230,10 +233,8 @@ class LockGate:
 
     def _run(self) -> None:
         while True:
-            try:
+            with contextlib.suppress(BaseException):  # poll_once guards itself; belt-and-braces
                 self.poll_once()
-            except BaseException:  # poll_once guards itself; belt-and-braces
-                pass
             if self._stop.wait(self._poll_interval_s):
                 return
 

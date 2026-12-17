@@ -333,7 +333,9 @@ def main() -> int:
     # registers QQuickWindow's Python wrapper when this module is imported, and
     # without it `rootObjects()` hands back plain QWindow wrappers, which have
     # no `grabWindow` for the `grab` op below.
-    from PySide6.QtQuick import QQuickWindow  # noqa: F401
+    # RUF100 joined in: the F401 suppression is live only under the repo's
+    # full rule set, where F is selected; the wave rule set sees a stale noqa.
+    from PySide6.QtQuick import QQuickWindow  # noqa: F401,RUF100 - side-effect import
 
     # Chip fill is translucent; without an alpha buffer the compositor hands
     # back an opaque surface (the spike's fix, kept for the same reason).
@@ -410,7 +412,7 @@ def main() -> int:
     # The QML windows are created hidden: Qt honours Window.screen only for a
     # window that has not been shown yet, so each output is assigned here and
     # the window is shown right after.
-    for window, screen in zip(windows, screens):
+    for window, screen in zip(windows, screens, strict=False):  # create() can fail: fewer windows
         window.setProperty("screen", screen)
         window.setProperty("visible", True)
 

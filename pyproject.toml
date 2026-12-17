@@ -35,12 +35,13 @@ line-length = 100
 # debt with its payment wave named.
 select = ["E4", "E7", "E9", "F", "B", "UP", "SIM", "C90", "N", "PERF", "C4", "RET", "RUF"]
 ignore = [
-    # Unfixed W2 findings parked until W3 pays them off, code by code:
-    "SIM102", "SIM103", "SIM105", "SIM108", "SIM110", "SIM115",
-    "RUF001", "RUF002", "RUF003", "RUF005", "RUF006", "RUF046", "RUF059",
-    "B904", "B905", "PERF401", "UP007",
-    "N818",  # W3: ConfirmRequired/HelperDown - rename or exempt with reason
-    "C901",  # W3: 24 complex functions, mechanical decomposition only
+    # Codes the test suite still trips - parked until W7 brings tests/ into the
+    # gate scope and pays them off there:
+    "RUF059", "B904", "B905", "UP007",
+    "N818",  # owner ruling pending: ConfirmRequired/HelperDown rename or exemption
+    # Kept by ruling: state-machine density (run/deliver/resolve loops) is
+    # deliberate; extraction is a feature-card refactor, not a lint edit.
+    "C901",
     "TRY",   # owner ruling pending (discussion wave)
     "PL",    # owner ruling pending (discussion wave)
     "T20",   # owner ruling pending (discussion wave)
@@ -50,6 +51,11 @@ ignore = [
 # WRITING.md N2 formula symbols stay capital by ruling (Direct-Form-I /
 # minima-statistics transcriptions); see tests/bench/README.md + VS-107 notes.
 "src/voicectl/denoise.py" = ["N806"]
+# Stream mode keeps the wav handle open across calls (start->next_frame->stop)
+# on purpose: it tails a growing file, so `with` would close it before a read.
+"src/voicectl/capture.py" = ["SIM115"]
+
+
 
 [tool.pytest.ini_options]
 # Single unit-suite command: `pytest` from the repo root. `tests` stays on the

@@ -1125,9 +1125,10 @@ def _disambiguate_spoken_element_name(
 def _hint_rect_delta(
     frames: list[dict], client: tuple[float, float, float, float] | None
 ) -> tuple[tuple[float, float], dict]:
-    # delta = KWin's client-area origin − the walked frame's AT-SPI box origin;
-    # (0,0) whenever either side is unknown. `where` carries both rectangles so
-    # a capture can tell "no shift needed" from "no geometry received".
+    # delta = KWin's client-area origin − the walked frame's AT-SPI box  # noqa: RUF003
+    # origin (prose minus, deliberate); (0,0) whenever either side is unknown.
+    # `where` carries both rectangles so a capture can tell "no shift needed"
+    # from "no geometry received".
     box = next((frame["box"] for frame in frames if frame.get("walked") and frame.get("box")), None)
     where = {"frame_box": list(box) if box else None, "client": list(client) if client else None}
     if box is None or client is None:

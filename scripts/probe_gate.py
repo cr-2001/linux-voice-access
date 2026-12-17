@@ -16,8 +16,8 @@ from voicectl.commandgate import CommandGate
 from voicectl.grammar import load_map
 from voicectl.stt.engines import Profile, get_engine
 
-w = wave.open(sys.argv[1])
-samples = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype("float32") / 32768.0
+with wave.open(sys.argv[1]) as w:
+    samples = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype("float32") / 32768.0
 cmap = load_map(Path("grammar/commands.toml"))
 gate = CommandGate(get_engine("vosk", Profile()), cmap.phrases())
 print(repr(gate.routing_text(samples.tolist())))
