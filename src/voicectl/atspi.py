@@ -1,3 +1,6 @@
+# gi (AT-SPI/Atk) is host-only runtime bindings; the dev container has no
+# GObject introspection to resolve.
+# pyright: reportMissingImports=false
 """atspi.py — named activation on the AT-SPI accessibility bus.
 
 `click ok`, `focus on url bar` and `what can I click` are answered here.

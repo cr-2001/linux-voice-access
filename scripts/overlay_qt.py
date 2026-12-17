@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# PySide6 is host-only (KDE overlay); the dev container has no Qt bindings.
+# pyright: reportMissingImports=false
 """Hint overlay helper: numbered chips on a Wayland layer-shell surface.
 
 Production version of the spike: the same full-output,

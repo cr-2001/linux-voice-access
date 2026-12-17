@@ -26,6 +26,15 @@ else
   echo "FAIL ruff gate (pip install --group dev)"
 fi
 
+# Gate 0b (VS-110 W4): typecheck ratchet - basedpyright (pyright-strict error
+# surface) over src/ + scripts/, fails on growth vs tests/typecheck-baseline.json.
+if "$PY" scripts/pyright_ratchet.py; then
+  : # prints its own ACCEPT line
+else
+  fail=1
+  echo "FAIL typecheck ratchet (see scripts/pyright_ratchet.py --help)"
+fi
+
 if "$PY" -m pytest -q -ra; then
   echo "unit files: all green"
 else

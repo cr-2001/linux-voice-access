@@ -21,7 +21,7 @@ packages = ["src/voicectl"]
 [dependency-groups]
 # Gate tooling: pip install --group dev (pip >= 25.1). Pinned so every machine
 # formats and lints identically (docs/DESIGN.md changelog records bumps).
-dev = ["ruff==0.17.7"]
+dev = ["ruff==0.17.7", "basedpyright==1.40.2"]
 
 [tool.ruff]
 # Formatting first (VS-110): line-length only; lint rule families arrive in the
@@ -56,6 +56,21 @@ ignore = [
 "src/voicectl/capture.py" = ["SIM115"]
 
 
+
+[tool.basedpyright]
+# VS-110 W4: pyright-full-strict error surface over production (owner ruling).
+# "recommended" = every pyright-strict rule as error; basedpyright's extra
+# implicit-Any rules (reportUnknown*) land as warnings, ungated, as the later
+# tightening list. The error ledger lives in tests/typecheck-baseline.json;
+# scripts/pyright_ratchet.py fails the gate on growth. Redundant-annotation
+# locking is tests/test_style.py (pyright has no such rule - probed).
+typeCheckingMode = "recommended"
+include = ["src", "scripts"]
+pythonVersion = "3.14"
+venvPath = "."
+venv = ".venv"
+# A noqa-style stale type: ignore is itself a finding (RUF100 for annotations).
+reportUnnecessaryTypeIgnoreComment = "error"
 
 [tool.pytest.ini_options]
 # Single unit-suite command: `pytest` from the repo root. `tests` stays on the
