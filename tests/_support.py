@@ -4,6 +4,7 @@ Import with `from _support import wait_until, loud, FakeRec, FakeVad`; nothing
 here pulls the numpy-backed engine registry at import time. Assertions live in
 the test functions themselves under pytest.
 """
+
 from __future__ import annotations
 
 import array
@@ -71,6 +72,7 @@ class FakeVad:
 
     def __init__(self, end_n: int) -> None:
         from voicectl.stt.engines import decode_pcm_int16_to_float  # numpy; lazy on purpose
+
         self._pcm_float = decode_pcm_int16_to_float
         self.end_n = end_n
         self._open = False

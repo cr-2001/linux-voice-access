@@ -23,6 +23,7 @@ linux/uinput.h (uinput_setup, UI_* ioctl numbers). Keysym names are
 xdotool-compatible, so one grammar target string resolves to the same key
 on either backend.
 """
+
 from __future__ import annotations
 
 import ctypes
@@ -41,16 +42,16 @@ import time
 # length is not its CURRENT sizeof, and that struct grew with ABS_CNT.
 _EV_SYN, _EV_KEY = 0x00, 0x01
 _SYN_REPORT = 0x00
-_BUS_VIRTUAL = 0x06           # BUS_VIRTUAL
+_BUS_VIRTUAL = 0x06  # BUS_VIRTUAL
 UI_SET_EVBIT = 0x40045564
 UI_SET_KEYBIT = 0x40045565
 UI_DEV_SETUP = 0x405C5503
 UI_DEV_CREATE = 0x00005501
 UI_DEV_DESTROY = 0x00005502
-_NAME_MAX = 80                # UINPUT_MAX_NAME_SIZE
+_NAME_MAX = 80  # UINPUT_MAX_NAME_SIZE
 
-_SETTLE_S = 0.15              # UI_DEV_CREATE -> evdev node visible to readers
-_WRITE_GAP_S = 0.001          # pacing between events, like `xdotool key`
+_SETTLE_S = 0.15  # UI_DEV_CREATE -> evdev node visible to readers
+_WRITE_GAP_S = 0.001  # pacing between events, like `xdotool key`
 
 # Key event codes, linux/input-event-codes.h values. Names are the
 # xdotool keysyms the grammar uses: capitalized navigation names, the
@@ -61,36 +62,100 @@ _WRITE_GAP_S = 0.001          # pacing between events, like `xdotool key`
 KEYCODES: dict[str, int] = {
     # Modifiers — LEFT variants only: applications read the left keys for
     # chords (KEY_LEFTCTRL 29, LEFTSHIFT 42, LEFTALT 56, LEFTMETA 125).
-    "ctrl": 29, "Ctrl": 29,
-    "shift": 42, "Shift": 42,
-    "alt": 56, "Alt": 56,
-    "super": 125, "Super": 125,
+    "ctrl": 29,
+    "Ctrl": 29,
+    "shift": 42,
+    "Shift": 42,
+    "alt": 56,
+    "Alt": 56,
+    "super": 125,
+    "Super": 125,
     # Navigation — xdotool's Next/Prior are the page keys.
-    "Escape": 1, "Return": 28, "Tab": 15, "Space": 57,
-    "BackSpace": 14, "Delete": 111, "Insert": 110,
-    "Home": 102, "End": 107, "Prior": 104, "Next": 109,
-    "Page_Up": 104, "Page_Down": 109,
-    "Left": 105, "Right": 106, "Up": 103, "Down": 108,
+    "Escape": 1,
+    "Return": 28,
+    "Tab": 15,
+    "Space": 57,
+    "BackSpace": 14,
+    "Delete": 111,
+    "Insert": 110,
+    "Home": 102,
+    "End": 107,
+    "Prior": 104,
+    "Next": 109,
+    "Page_Up": 104,
+    "Page_Down": 109,
+    "Left": 105,
+    "Right": 106,
+    "Up": 103,
+    "Down": 108,
     # Letters (KEY_A 30 .. KEY_M 50 scan order) and the top-row digits.
-    "a": 30, "b": 48, "c": 46, "d": 32, "e": 18, "f": 33, "g": 34,
-    "h": 35, "i": 23, "j": 36, "k": 37, "l": 38, "m": 50, "n": 49,
-    "o": 24, "p": 25, "q": 16, "r": 19, "s": 31, "t": 20, "u": 22,
-    "v": 47, "w": 17, "x": 45, "y": 21, "z": 44,
-    "1": 2, "2": 3, "3": 4, "4": 5, "5": 6, "6": 7, "7": 8, "8": 9,
-    "9": 10, "0": 11,
+    "a": 30,
+    "b": 48,
+    "c": 46,
+    "d": 32,
+    "e": 18,
+    "f": 33,
+    "g": 34,
+    "h": 35,
+    "i": 23,
+    "j": 36,
+    "k": 37,
+    "l": 38,
+    "m": 50,
+    "n": 49,
+    "o": 24,
+    "p": 25,
+    "q": 16,
+    "r": 19,
+    "s": 31,
+    "t": 20,
+    "u": 22,
+    "v": 47,
+    "w": 17,
+    "x": 45,
+    "y": 21,
+    "z": 44,
+    "1": 2,
+    "2": 3,
+    "3": 4,
+    "4": 5,
+    "5": 6,
+    "6": 7,
+    "7": 8,
+    "8": 9,
+    "9": 10,
+    "0": 11,
     # Function keys: F1..F10 = 59..68, F11/F12 = 87/88 (KEY_F11, KEY_F12).
-    "F1": 59, "F2": 60, "F3": 61, "F4": 62, "F5": 63, "F6": 64,
-    "F7": 65, "F8": 66, "F9": 67, "F10": 68, "F11": 87, "F12": 88,
+    "F1": 59,
+    "F2": 60,
+    "F3": 61,
+    "F4": 62,
+    "F5": 63,
+    "F6": 64,
+    "F7": 65,
+    "F8": 66,
+    "F9": 67,
+    "F10": 68,
+    "F11": 87,
+    "F12": 88,
     # Printable punctuation (US layout positions).
-    "minus": 12, "equal": 13, "bracketleft": 26, "bracketright": 27,
-    "backslash": 43, "semicolon": 39, "apostrophe": 40, "grave": 41,
-    "comma": 51, "period": 52, "slash": 53,
+    "minus": 12,
+    "equal": 13,
+    "bracketleft": 26,
+    "bracketright": 27,
+    "backslash": 43,
+    "semicolon": 39,
+    "apostrophe": 40,
+    "grave": 41,
+    "comma": 51,
+    "period": 52,
+    "slash": 53,
     # Consumer/AC keys — same xdotool names as the map's media targets.
-    "XF86AudioPlay": 164,       # KEY_PLAYPAUSE
-    "XF86AudioStop": 168,       # KEY_STOP
-    "XF86AudioNext": 163,       # KEY_NEXTSONG
-    "XF86AudioPrev": 165,       # KEY_PREVIOUSSONG
-    "XF86AudioMute": 113,       # KEY_MUTE
+    "XF86AudioPlay": 164,  # KEY_PLAYPAUSE
+    "XF86AudioStop": 168,  # KEY_STOP
+    "XF86AudioNext": 163,  # KEY_NEXTSONG
+    "XF86AudioPrev": 165,  # KEY_PREVIOUSSONG
+    "XF86AudioMute": 113,  # KEY_MUTE
     "XF86AudioRaiseVolume": 115,  # KEY_VOLUMEUP
     "XF86AudioLowerVolume": 114,  # KEY_VOLUMEDOWN
 }
@@ -102,20 +167,19 @@ def event_codes_for_chord(target: str) -> list[int]:
     guessing a code for a name we do not ship is how a chord silently
     delivers the wrong keystroke."""
     if not target:
-        raise ValueError(f"empty keys target {target!r} — expected 'Key' "
-                         "or 'Mod+Key'")
+        raise ValueError(f"empty keys target {target!r} — expected 'Key' or 'Mod+Key'")
     codes: list[int] = []
     for token in str(target).split("+"):
         if not token:
-            raise ValueError(f"empty keysym token in {target!r} — expected "
-                             "'Key' or 'Mod+Key'")
+            raise ValueError(f"empty keysym token in {target!r} — expected 'Key' or 'Mod+Key'")
         try:
             codes.append(KEYCODES[token])
         except KeyError:
             raise ValueError(
                 f"unknown keysym {token!r} in {target!r} — not in "
                 "uinput.KEYCODES (add its exact xdotool-compatible name "
-                "there)") from None
+                "there)"
+            ) from None
     return codes
 
 
@@ -125,19 +189,37 @@ def event_codes_for_chord(target: str) -> list[int]:
 # and tokenizes on its own; the two parsers accept the same vocabulary.
 # The modifier aliases match text._MOD_ALIASES; meta means the super key
 # (KEY_LEFTMETA 125), because that is the uinput spelling of the same key.
-_CHORD_MODS = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift",
-               "alt": "alt", "option": "alt",
-               "meta": "super", "super": "super", "win": "super",
-               "cmd": "super"}
+_CHORD_MODS = {
+    "ctrl": "ctrl",
+    "control": "ctrl",
+    "shift": "shift",
+    "alt": "alt",
+    "option": "alt",
+    "meta": "super",
+    "super": "super",
+    "win": "super",
+    "cmd": "super",
+}
 # Named key tokens in lower-case chord spelling -> KEYCODES names. Single
 # characters pass through: KEYCODES already spells digits and lowercase
 # letters as themselves, and an unknown token stays event_codes_for_chord' ValueError —
 # neither parser guesses a keystroke it does not ship.
-_CHORD_KEYS = {"insert": "Insert", "delete": "Delete", "home": "Home",
-               "end": "End", "page_up": "Page_Up", "page_down": "Page_Down",
-               "down": "Down", "left": "Left", "right": "Right", "up": "Up",
-               "tab": "Tab", "escape": "Escape", "return": "Return",
-               "enter": "Return"}
+_CHORD_KEYS = {
+    "insert": "Insert",
+    "delete": "Delete",
+    "home": "Home",
+    "end": "End",
+    "page_up": "Page_Up",
+    "page_down": "Page_Down",
+    "down": "Down",
+    "left": "Left",
+    "right": "Right",
+    "up": "Up",
+    "tab": "Tab",
+    "escape": "Escape",
+    "return": "Return",
+    "enter": "Return",
+}
 
 
 def chord_tokens(spec: str) -> str:
@@ -148,15 +230,16 @@ def chord_tokens(spec: str) -> str:
     folded; a modifier-only or empty chord raises ValueError."""
     parts = [token.strip().lower() for token in spec.split("+")]
     if not spec.strip() or any(token == "" for token in parts):
-        raise ValueError(f"chord {spec!r}: empty token (expected e.g. "
-                         "'ctrl+shift+v')")
+        raise ValueError(f"chord {spec!r}: empty token (expected e.g. 'ctrl+shift+v')")
     *mods, key = parts
     tokens: list[str] = []
     for mod in mods:
         canonical_mod = _CHORD_MODS.get(mod)
         if canonical_mod is None:
-            raise ValueError(f"chord {spec!r}: unknown modifier {mod!r} "
-                             "(known: ctrl, shift, alt, meta/super/win)")
+            raise ValueError(
+                f"chord {spec!r}: unknown modifier {mod!r} "
+                "(known: ctrl, shift, alt, meta/super/win)"
+            )
         if canonical_mod not in tokens:
             tokens.append(canonical_mod)
     if key in _CHORD_MODS:
@@ -177,47 +260,99 @@ def chord_tokens(spec: str) -> str:
 _TYPE_CHARS: dict[str, tuple[bool, str]] = {}
 for character in "abcdefghijklmnopqrstuvwxyz0123456789":
     _TYPE_CHARS[character] = (False, character)
-_TYPE_CHARS.update({
-    " ": (False, "Space"), "\n": (False, "Return"), "\t": (False, "Tab"),
-    "-": (False, "minus"), "=": (False, "equal"), "[": (False, "bracketleft"),
-    "]": (False, "bracketright"), "\\": (False, "backslash"),
-    ";": (False, "semicolon"), "'": (False, "apostrophe"), "`": (False, "grave"),
-    ",": (False, "comma"), ".": (False, "period"), "/": (False, "slash"),
-    # Shift layer, US layout: shifted char -> the key held with Shift.
-    "A": (True, "a"), "B": (True, "b"), "C": (True, "c"), "D": (True, "d"),
-    "E": (True, "e"), "F": (True, "f"), "G": (True, "g"), "H": (True, "h"),
-    "I": (True, "i"), "J": (True, "j"), "K": (True, "k"), "L": (True, "l"),
-    "M": (True, "m"), "N": (True, "n"), "O": (True, "o"), "P": (True, "p"),
-    "Q": (True, "q"), "R": (True, "r"), "S": (True, "s"), "T": (True, "t"),
-    "U": (True, "u"), "V": (True, "v"), "W": (True, "w"), "X": (True, "x"),
-    "Y": (True, "y"), "Z": (True, "z"),
-    "!": (True, "1"), "@": (True, "2"), "#": (True, "3"), "$": (True, "4"),
-    "%": (True, "5"), "^": (True, "6"), "&": (True, "7"), "*": (True, "8"),
-    "(": (True, "9"), ")": (True, "0"), "_": (True, "minus"),
-    "+": (True, "equal"), "{": (True, "bracketleft"), "}": (True, "bracketright"),
-    "|": (True, "backslash"), ":": (True, "semicolon"), '"': (True, "apostrophe"),
-    "<": (True, "comma"), ">": (True, "period"), "?": (True, "slash"),
-    "~": (True, "grave"),
-})
+_TYPE_CHARS.update(
+    {
+        " ": (False, "Space"),
+        "\n": (False, "Return"),
+        "\t": (False, "Tab"),
+        "-": (False, "minus"),
+        "=": (False, "equal"),
+        "[": (False, "bracketleft"),
+        "]": (False, "bracketright"),
+        "\\": (False, "backslash"),
+        ";": (False, "semicolon"),
+        "'": (False, "apostrophe"),
+        "`": (False, "grave"),
+        ",": (False, "comma"),
+        ".": (False, "period"),
+        "/": (False, "slash"),
+        # Shift layer, US layout: shifted char -> the key held with Shift.
+        "A": (True, "a"),
+        "B": (True, "b"),
+        "C": (True, "c"),
+        "D": (True, "d"),
+        "E": (True, "e"),
+        "F": (True, "f"),
+        "G": (True, "g"),
+        "H": (True, "h"),
+        "I": (True, "i"),
+        "J": (True, "j"),
+        "K": (True, "k"),
+        "L": (True, "l"),
+        "M": (True, "m"),
+        "N": (True, "n"),
+        "O": (True, "o"),
+        "P": (True, "p"),
+        "Q": (True, "q"),
+        "R": (True, "r"),
+        "S": (True, "s"),
+        "T": (True, "t"),
+        "U": (True, "u"),
+        "V": (True, "v"),
+        "W": (True, "w"),
+        "X": (True, "x"),
+        "Y": (True, "y"),
+        "Z": (True, "z"),
+        "!": (True, "1"),
+        "@": (True, "2"),
+        "#": (True, "3"),
+        "$": (True, "4"),
+        "%": (True, "5"),
+        "^": (True, "6"),
+        "&": (True, "7"),
+        "*": (True, "8"),
+        "(": (True, "9"),
+        ")": (True, "0"),
+        "_": (True, "minus"),
+        "+": (True, "equal"),
+        "{": (True, "bracketleft"),
+        "}": (True, "bracketright"),
+        "|": (True, "backslash"),
+        ":": (True, "semicolon"),
+        '"': (True, "apostrophe"),
+        "<": (True, "comma"),
+        ">": (True, "period"),
+        "?": (True, "slash"),
+        "~": (True, "grave"),
+    }
+)
 del character
 
 
 class _InputEvent(ctypes.Structure):
     # struct input_event (linux/input-event-codes.h): the kernel stamps the
     # real timeval itself, so callers write zeros (24 bytes on x86_64).
-    _fields_ = [("tv_sec", ctypes.c_long), ("tv_usec", ctypes.c_long),
-                ("type", ctypes.c_uint16), ("code", ctypes.c_uint16),
-                ("value", ctypes.c_int32)]
+    _fields_ = [
+        ("tv_sec", ctypes.c_long),
+        ("tv_usec", ctypes.c_long),
+        ("type", ctypes.c_uint16),
+        ("code", ctypes.c_uint16),
+        ("value", ctypes.c_int32),
+    ]
 
 
 class _UinputSetup(ctypes.Structure):
     # struct uinput_setup (linux/uinput.h), payload of UI_DEV_SETUP: id + name
     # + ff_effects_max only — no abs arrays, so the record stays 92 bytes
     # across kernel releases.
-    _fields_ = [("bustype", ctypes.c_uint16), ("vendor", ctypes.c_uint16),
-                ("product", ctypes.c_uint16), ("version", ctypes.c_uint16),
-                ("name", ctypes.c_char * 80),
-                ("ff_effects_max", ctypes.c_uint32)]
+    _fields_ = [
+        ("bustype", ctypes.c_uint16),
+        ("vendor", ctypes.c_uint16),
+        ("product", ctypes.c_uint16),
+        ("version", ctypes.c_uint16),
+        ("name", ctypes.c_char * 80),
+        ("ff_effects_max", ctypes.c_uint32),
+    ]
 
 
 class VirtualKeyboard:
@@ -227,8 +362,7 @@ class VirtualKeyboard:
     it once at startup as the startup probe; the deliver closure is the
     only sender (daemon.py serializes deliveries), so no locking."""
 
-    def __init__(self, name: str = "voicectl-virtual-keyboard",
-                 dev_path: str = "/dev/uinput"):
+    def __init__(self, name: str = "voicectl-virtual-keyboard", dev_path: str = "/dev/uinput"):
         self.name = name
         try:
             self._fd = os.open(dev_path, os.O_WRONLY | os.O_NONBLOCK)
@@ -236,21 +370,25 @@ class VirtualKeyboard:
             raise RuntimeError(
                 f"cannot open {dev_path} — the uinput module is not loaded: "
                 "run 'sudo modprobe uinput', or scripts/install-uinput-rule.sh "
-                "once, which loads it and installs the uaccess rule") from None
+                "once, which loads it and installs the uaccess rule"
+            ) from None
         except PermissionError:
             raise RuntimeError(
                 f"{dev_path} is not writable — run scripts/install-uinput-rule.sh "
                 "once (owner, sudo): its uaccess tag grants the active local "
-                "session write access") from None
+                "session write access"
+            ) from None
         # One phase per step: the kernel answers both an unrecognized ioctl
         # and a refused setup with the same EINVAL, so the message must say
         # WHICH command failed and with what errno.
         try:
             self._register()
         except OSError as error:
-            self._raise_setup_failure(dev_path,
-                       f"UI_SET_EVBIT/UI_SET_KEYBIT (0x{UI_SET_EVBIT:08x}/"
-                       f"0x{UI_SET_KEYBIT:08x})", error)
+            self._raise_setup_failure(
+                dev_path,
+                f"UI_SET_EVBIT/UI_SET_KEYBIT (0x{UI_SET_EVBIT:08x}/0x{UI_SET_KEYBIT:08x})",
+                error,
+            )
         try:
             self._send_device_setup()
         except OSError as error:
@@ -263,8 +401,7 @@ class VirtualKeyboard:
         # before that races device registration and can drop the chord.
         time.sleep(_SETTLE_S)
 
-    def _raise_setup_failure(self, dev_path: str, step: str,
-                             error: OSError) -> None:
+    def _raise_setup_failure(self, dev_path: str, step: str, error: OSError) -> None:
 
         os.close(self._fd)
         self._fd = -1
@@ -273,11 +410,11 @@ class VirtualKeyboard:
             f"[Errno {error.errno}] {error.strerror}. If /dev/uinput is missing or "
             "unwritable, run scripts/install-uinput-rule.sh once (sudo); "
             "otherwise this kernel rejected a documented uinput command "
-            "(file a report: the ioctl numbers are cited in uinput.py)")
+            "(file a report: the ioctl numbers are cited in uinput.py)"
+        )
 
     @classmethod
-    def for_fd(cls, device_fd: int,
-               name: str = "voicectl-virtual-keyboard") -> VirtualKeyboard:
+    def for_fd(cls, device_fd: int, name: str = "voicectl-virtual-keyboard") -> VirtualKeyboard:
         """Adopt an already-open writable fd (tests hand a pipe; a log file
         works) and skip the uinput setup entirely: send() then writes
         exactly the event bytes it would write to the kernel, which is
@@ -296,7 +433,7 @@ class VirtualKeyboard:
     def _send_device_setup(self) -> None:
         setup = _UinputSetup()
         setup.bustype = _BUS_VIRTUAL
-        setup.name = self.name.encode("utf-8")[:_NAME_MAX - 1]
+        setup.name = self.name.encode("utf-8")[: _NAME_MAX - 1]
         fcntl.ioctl(self._fd, UI_DEV_SETUP, setup)
 
     def _create_uinput_device(self) -> None:
@@ -310,8 +447,9 @@ class VirtualKeyboard:
         dispatches on SYN_REPORT."""
         codes = event_codes_for_chord(target)
         if self._fd < 0:
-            raise RuntimeError(f"uinput keyboard closed — cannot send "
-                               f"{target!r}: the device was destroyed")
+            raise RuntimeError(
+                f"uinput keyboard closed — cannot send {target!r}: the device was destroyed"
+            )
         mods, key = codes[:-1], codes[-1]
         for code in mods:
             self._write_key(code, 1)
@@ -340,8 +478,7 @@ class VirtualKeyboard:
         Returns (typed, skipped); the caller turns a non-zero skip count
         into one honest log line (text.type_text does exactly that)."""
         if self._fd < 0:
-            raise RuntimeError("uinput keyboard closed — cannot type: the "
-                               "device was destroyed")
+            raise RuntimeError("uinput keyboard closed — cannot type: the device was destroyed")
         shift_code = KEYCODES["shift"]
         typed = skipped = 0
         for character in text:
@@ -352,8 +489,9 @@ class VirtualKeyboard:
             use_shift, keysym = entry
             code = KEYCODES.get(keysym)
             if code is None:  # table/map drift is a bug, and it must name the char
-                raise RuntimeError(f"uinput type_text: table maps "
-                                   f"{character!r} to unknown keysym {keysym!r}")
+                raise RuntimeError(
+                    f"uinput type_text: table maps {character!r} to unknown keysym {keysym!r}"
+                )
             if use_shift:
                 self._write_key(shift_code, 1)
             self._write_key(code, 1)
@@ -379,7 +517,8 @@ class VirtualKeyboard:
             # is gone. Either way the keyboard is dead — say so honestly.
             raise RuntimeError(
                 f"uinput write failed ({error.__class__.__name__}: {error}) — the "
-                "virtual keyboard is gone; restart the daemon to rebuild it") from error
+                "virtual keyboard is gone; restart the daemon to rebuild it"
+            ) from error
         time.sleep(_WRITE_GAP_S)
 
     def close(self) -> None:

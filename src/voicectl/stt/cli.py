@@ -4,6 +4,7 @@ Loads ONE engine from the profile, keeps it resident, transcribes every file, an
 prints one line per wav: NAME <file> <seconds> <text>. This is the B2 test surface
 for the stt boundary; it is not part of the daemon.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -32,15 +33,26 @@ def parse_pin(spec: str) -> set[int]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m voicectl.stt",
-                                     description="Transcribe wav files through the voicectl STT boundary.")
-    parser.add_argument("--engine", choices=sorted(ENGINES),
-                        help="engine override (default: profile engine)")
-    parser.add_argument("--config", type=Path,
-                        help="profile TOML (default: $VOICECTL_CONFIG, else repo voicectl.toml, else built-in)")
-    parser.add_argument("--pin", metavar="CPUS",
-                        help='pin process to these CPU ids, e.g. "0-3,8-11" (keep Strata cores free)')
-    parser.add_argument("--threads", type=int, metavar="N", help="intra-op threads (default: profile value)")
+    parser = argparse.ArgumentParser(
+        prog="python -m voicectl.stt",
+        description="Transcribe wav files through the voicectl STT boundary.",
+    )
+    parser.add_argument(
+        "--engine", choices=sorted(ENGINES), help="engine override (default: profile engine)"
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        help="profile TOML (default: $VOICECTL_CONFIG, else repo voicectl.toml, else built-in)",
+    )
+    parser.add_argument(
+        "--pin",
+        metavar="CPUS",
+        help='pin process to these CPU ids, e.g. "0-3,8-11" (keep Strata cores free)',
+    )
+    parser.add_argument(
+        "--threads", type=int, metavar="N", help="intra-op threads (default: profile value)"
+    )
     parser.add_argument("--rss", action="store_true", help="append peak RSS (MiB) after each file")
     parser.add_argument("wavs", nargs="+", metavar="FILE.wav")
     args = parser.parse_args(argv)
@@ -61,8 +73,10 @@ def main(argv: list[str] | None = None) -> int:
         eng = get_engine(profile.engine, profile)
     except Exception as error:
         print(f"voicectl.stt: cannot start engine {profile.engine!r}: {error}", file=sys.stderr)
-        print("voicectl.stt: models live under $VOICECTL_OFFLOAD; if missing, run scripts/fetch_models.sh",
-              file=sys.stderr)
+        print(
+            "voicectl.stt: models live under $VOICECTL_OFFLOAD; if missing, run scripts/fetch_models.sh",
+            file=sys.stderr,
+        )
         return 1
 
     exit_code = 0

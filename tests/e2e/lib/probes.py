@@ -11,6 +11,7 @@ Design rules the scenario agents may rely on:
 - nothing here changes guest state — if a function sets something it is
   named "set_" and documented as such (probes.set_desktop is the one).
 """
+
 from __future__ import annotations
 
 import json
@@ -76,13 +77,12 @@ def set_desktop(g, n: int) -> str:
             except ProbeError:
                 pass
             time.sleep(0.5)
-        raise ProbeError(f"set_desktop({n}) via {tool}: current never "
-                         f"became {n} within 8 s")
-    raise ProbeError("no tool could set the current desktop "
-                     "(kdotool/xdotool both refused)")
+        raise ProbeError(f"set_desktop({n}) via {tool}: current never became {n} within 8 s")
+    raise ProbeError("no tool could set the current desktop (kdotool/xdotool both refused)")
 
 
 # -- windows ------------------------------------------------------------------
+
 
 def active_window(g) -> str:
     """Name of the focused window (kdotool getactivewindow getwindowname)."""
@@ -101,11 +101,13 @@ def windows(g) -> dict:
     to `wmctrl -lp` only if kdotool yields nothing (X11 oddities)."""
     # Wrapped in sh -c: _run prefixes `VAR=val ...` assignments, and a bare
     # assignment sequence cannot prefix a `for` loop in bash (syntax error).
-    loop = ('sh -c \'for w in $(kdotool search --name ".*" 2>/dev/null); '
-            'do printf "%s\\t%s\\t%s\\t%s\\n" "$w" '
-            '"$(kdotool get_desktop_for_window "$w" 2>/dev/null)" '
-            '"$(kdotool getwindowpid "$w" 2>/dev/null)" '
-            '"$(kdotool getwindowname "$w" 2>/dev/null)"; done\'')
+    loop = (
+        'sh -c \'for w in $(kdotool search --name ".*" 2>/dev/null); '
+        'do printf "%s\\t%s\\t%s\\t%s\\n" "$w" '
+        '"$(kdotool get_desktop_for_window "$w" 2>/dev/null)" '
+        '"$(kdotool getwindowpid "$w" 2>/dev/null)" '
+        '"$(kdotool getwindowname "$w" 2>/dev/null)"; done\''
+    )
     result: dict[str, dict] = {}
 
     def parse(out: str) -> None:
@@ -115,8 +117,11 @@ def windows(g) -> dict:
                 continue
             wid, desktop_s, pid, title = parts
             if wid.strip():
-                result[wid.strip()] = {"desktop": desktop_s.strip(),
-                                       "pid": pid.strip(), "title": title}
+                result[wid.strip()] = {
+                    "desktop": desktop_s.strip(),
+                    "pid": pid.strip(),
+                    "title": title,
+                }
 
     if not g.sh_try("command -v kdotool").startswith("ERR"):
         # An EMPTY kdotool list means KWin's D-Bus name is not up yet —
@@ -130,8 +135,9 @@ def windows(g) -> dict:
             if time.monotonic() >= deadline:
                 break
             time.sleep(1.0)
-        raise ProbeError("kdotool is installed but the KWin window list "
-                         "stayed empty for 20 s — is kwin running?")
+        raise ProbeError(
+            "kdotool is installed but the KWin window list stayed empty for 20 s — is kwin running?"
+        )
     out = _run(g, "wmctrl -lp")  # X11 stack without kdotool
     for ln in out.splitlines():
         parts = ln.split(None, 4)
@@ -156,14 +162,15 @@ def effects(g) -> str:
     # that path is the contract's observation route (iface+member as
     # separate arguments; the space form `qdbus svc path iface member`
     # is dead syntax).
-    cmd = (f"{g.env_pre} {tool} org.kde.KWin /Effects "
-           "org.freedesktop.DBus.Properties.Get "
-           "org.kde.kwin.Effects activeEffects")
+    cmd = (
+        f"{g.env_pre} {tool} org.kde.KWin /Effects "
+        "org.freedesktop.DBus.Properties.Get "
+        "org.kde.kwin.Effects activeEffects"
+    )
     last = g.sh_try(cmd)
     if last.startswith("ERR"):
         dump = g.sh_try(f"{g.env_pre} {tool} org.kde.KWin /Effects")
-        raise ProbeError(f"activeEffects unreadable: {last[:200]}; "
-                         f"/Effects dump: {dump[:400]}")
+        raise ProbeError(f"activeEffects unreadable: {last[:200]}; /Effects dump: {dump[:400]}")
     # QStringList arrives as quoted tokens (or bare lines) — normalize.
     return " ".join(t.strip().strip('"') for t in last.split())
 
@@ -183,9 +190,11 @@ def volume_sink(g) -> str:
 
 def locked(g) -> str:
     """'yes'/'no' — loginctl LockedHint of the seat0 session."""
-    cmd = ("sid=$(loginctl list-sessions --no-legend | "
-           "awk '$4==\"seat0\"{print $1}'); "
-           "loginctl show-session $sid -p LockedHint --value")
+    cmd = (
+        "sid=$(loginctl list-sessions --no-legend | "
+        "awk '$4==\"seat0\"{print $1}'); "
+        "loginctl show-session $sid -p LockedHint --value"
+    )
     out = _run(g, cmd)
     if out not in ("yes", "no"):
         raise ProbeError(f"unexpected LockedHint value: {out[:80]!r}")
@@ -197,15 +206,19 @@ def mpris_status(g) -> str:
     qdbus needs its qt6 name on the guest (bare `qdbus` is absent), and
     Properties.Get answers `variant string "Playing"` — the quoted value
     is what scenarios compare against."""
-    out = _run(g, f"{_find_kde_tool(g)} org.mpris.MediaPlayer2.mpv "
-                  "/org/mpris/MediaPlayer2 "
-                  "org.freedesktop.DBus.Properties.Get "
-                  "org.mpris.MediaPlayer2.Player PlaybackStatus")
+    out = _run(
+        g,
+        f"{_find_kde_tool(g)} org.mpris.MediaPlayer2.mpv "
+        "/org/mpris/MediaPlayer2 "
+        "org.freedesktop.DBus.Properties.Get "
+        "org.mpris.MediaPlayer2.Player PlaybackStatus",
+    )
     m = re.search(r'"([^"]+)"', out)
     return m.group(1) if m else out.strip()
 
 
 # -- a11y / screenshots ---------------------------------------------------------
+
 
 def atspi_dump(g, remote_path: str, local_path: Path | None = None) -> str:
     """Run tests/bench/probe_atspi.py --dump-nodes <remote_path> in the guest and
@@ -218,7 +231,9 @@ def atspi_dump(g, remote_path: str, local_path: Path | None = None) -> str:
     g.put(REPO / "tests" / "bench" / "probe_atspi.py", "~/voicectl/tests/bench/")
     out = g.sh_try(
         f"{g.env_pre} cd ~/voicectl && python3 tests/bench/probe_atspi.py "
-        f"--dump-nodes {shlex.quote(remote_path)}", timeout=180)
+        f"--dump-nodes {shlex.quote(remote_path)}",
+        timeout=180,
+    )
     if out.startswith("ERR"):
         raise ProbeError(f"atspi_dump failed: {out[:300]}")
     try:
@@ -258,21 +273,20 @@ def _qmp_shot(g, path: Path, head: int | None = None) -> str | None:
         return None
     tmp = Path(tempfile.mkdtemp(prefix="voicectl-shot-")) / "dump.ppm"
     if head is None:
-        argv = [sys.executable, str(REPO / "vm" / "qmp.py"), str(sock), "hmp",
-                f"screendump {tmp}"]
+        argv = [sys.executable, str(REPO / "vm" / "qmp.py"), str(sock), "hmp", f"screendump {tmp}"]
     else:
         device = "main" if head == 0 else f"sec{head + 1}"
-        argv = [sys.executable, str(REPO / "vm" / "qmp.py"), str(sock),
-                "shot", str(tmp), device]
+        argv = [sys.executable, str(REPO / "vm" / "qmp.py"), str(sock), "shot", str(tmp), device]
     r = subprocess.run(argv, capture_output=True, text=True, timeout=120)
     if r.returncode != 0 or not tmp.is_file() or tmp.stat().st_size < 1000:
         shutil.rmtree(tmp.parent, ignore_errors=True)
         return None
     try:
         from PIL import Image
+
         path.parent.mkdir(parents=True, exist_ok=True)
         Image.open(tmp).convert("RGB").save(path)
-    except Exception:                                   # noqa: BLE001
+    except Exception:  # noqa: BLE001
         shutil.rmtree(tmp.parent, ignore_errors=True)
         return None
     shutil.rmtree(tmp.parent, ignore_errors=True)
@@ -299,29 +313,32 @@ def screenshot(g, path: Path, head: int | None = None) -> str:
     if shot:
         return shot
     if head is not None:
-        raise ProbeError(f"screenshot(head={head}): the QMP dump failed — "
-                         "per-console grabs have no in-guest fallback")
+        raise ProbeError(
+            f"screenshot(head={head}): the QMP dump failed — "
+            "per-console grabs have no in-guest fallback"
+        )
     remote = f"/tmp/e2e-shot-{int(time.time())}.png"
     spec = f"{g.env_pre} spectacle -b -n -o {shlex.quote(remote)}"
-    r = g.sh_try(f"{g.env_pre} grim {shlex.quote(remote)};"
-                 f" test -s {shlex.quote(remote)}")
+    r = g.sh_try(f"{g.env_pre} grim {shlex.quote(remote)}; test -s {shlex.quote(remote)}")
     if r.startswith("ERR"):
         if getattr(g, "stack", "wayland") != "x11":
             raise ProbeError(
                 f"screenshot: no QMP dump and no capture protocol ({r[:120]}); "
-                "spectacle is banned on the Wayland stack")
+                "spectacle is banned on the Wayland stack"
+            )
         # On the X11 stack grim exits 1 (no WAYLAND_DISPLAY) even though it
         # is installed, so presence of a NON-EMPTY file — not the exit code
         # — is the success test: spectacle activates over D-Bus and can
         # return 0 a moment before the PNG lands.
         g.sh_try(spec)
-        r2 = g.sh_try(f"test -s {shlex.quote(remote)} || "
-                      f"{{ sleep 3; test -s {shlex.quote(remote)} || "
-                      f"{{ {spec}; sleep 3; }} }};"
-                      f" test -s {shlex.quote(remote)}")
+        r2 = g.sh_try(
+            f"test -s {shlex.quote(remote)} || "
+            f"{{ sleep 3; test -s {shlex.quote(remote)} || "
+            f"{{ {spec}; sleep 3; }} }};"
+            f" test -s {shlex.quote(remote)}"
+        )
         if r2.startswith("ERR"):
-            raise ProbeError(f"screenshot: grim and spectacle both failed: "
-                             f"{r[:120]} / {r2[:120]}")
+            raise ProbeError(f"screenshot: grim and spectacle both failed: {r[:120]} / {r2[:120]}")
     try:
         g.get(remote, Path(path))
     except subprocess.CalledProcessError as e:
@@ -332,12 +349,16 @@ def screenshot(g, path: Path, head: int | None = None) -> str:
 
 # -- pure diff over node dumps ---------------------------------------------------
 
+
 def _load_dump(a) -> list[dict]:
     """Dump rows from a JSONL string, a list of dicts, or a file path."""
     if isinstance(a, list):
         return a
-    text = Path(a).read_text(encoding="utf-8") if isinstance(a, (str, Path)) \
-        and Path(str(a)).is_file() else str(a)
+    text = (
+        Path(a).read_text(encoding="utf-8")
+        if isinstance(a, (str, Path)) and Path(str(a)).is_file()
+        else str(a)
+    )
     return [json.loads(ln) for ln in text.splitlines() if ln.strip()]
 
 
@@ -347,9 +368,9 @@ def diff_nodes(a, b) -> dict:
     states differ, with the two states lists.
     Returns {"added": [...], "removed": [...], "changed": [{row, before,
     after}]}. Rows missing name/role still diff by whatever they carry."""
+
     def key(row: dict) -> tuple:
-        return tuple(str(row.get(f, ""))
-                     for f in ("app", "name", "role", "path"))
+        return tuple(str(row.get(f, "")) for f in ("app", "name", "role", "path"))
 
     rows_a = {key(r): r for r in _load_dump(a)}
     rows_b = {key(r): r for r in _load_dump(b)}
@@ -357,11 +378,16 @@ def diff_nodes(a, b) -> dict:
     removed = [rows_a[k] for k in rows_a if k not in rows_b]
     changed = []
     for k in rows_a:
-        if k in rows_b and sorted(rows_a[k].get("states", [])) != \
-                sorted(rows_b[k].get("states", [])):
-            changed.append({"row": rows_b[k],
-                            "before": rows_a[k].get("states", []),
-                            "after": rows_b[k].get("states", [])})
+        if k in rows_b and sorted(rows_a[k].get("states", [])) != sorted(
+            rows_b[k].get("states", [])
+        ):
+            changed.append(
+                {
+                    "row": rows_b[k],
+                    "before": rows_a[k].get("states", []),
+                    "after": rows_b[k].get("states", []),
+                }
+            )
     return {"added": added, "removed": removed, "changed": changed}
 
 
@@ -373,12 +399,12 @@ def rect_diff(a, b, tol: int = 2) -> dict:
     "within_tol": n, "outside": [ {key, rect_a, rect_b, dx, dy, dw, dh} ]}.
     Two None rects match; a None vs a rect counts as outside with
     rect None passed through."""
+
     def index(rows):
         seen: dict[tuple, int] = {}
         out: dict[tuple, dict] = {}
         for r in _load_dump(rows):
-            k = tuple(str(r.get(f, ""))
-                      for f in ("app", "name", "role", "path"))
+            k = tuple(str(r.get(f, "")) for f in ("app", "name", "role", "path"))
             seen[k] = seen.get(k, 0) + 1
             out[(k[0], k[1], k[2], k[3], seen[k])] = r
         return out
@@ -394,14 +420,38 @@ def rect_diff(a, b, tol: int = 2) -> dict:
             exact += 1
             continue
         if ra is None or rb is None or len(ra) != 4 or len(rb) != 4:
-            outside.append({"key": list(k), "rect_a": ra, "rect_b": rb,
-                            "dx": None, "dy": None, "dw": None, "dh": None})
+            outside.append(
+                {
+                    "key": list(k),
+                    "rect_a": ra,
+                    "rect_b": rb,
+                    "dx": None,
+                    "dy": None,
+                    "dw": None,
+                    "dh": None,
+                }
+            )
             continue
         d = [abs(x - y) for x, y in zip(ra, rb)]
         if all(x <= tol for x in d):
             within += 1
         else:
-            outside.append({"key": list(k), "rect_a": ra, "rect_b": rb,
-                            "dx": d[0], "dy": d[1], "dw": d[2], "dh": d[3]})
-    return {"only_a": only_a, "only_b": only_b, "matched": len(keys),
-            "exact": exact, "within_tol": within, "outside": outside}
+            outside.append(
+                {
+                    "key": list(k),
+                    "rect_a": ra,
+                    "rect_b": rb,
+                    "dx": d[0],
+                    "dy": d[1],
+                    "dw": d[2],
+                    "dh": d[3],
+                }
+            )
+    return {
+        "only_a": only_a,
+        "only_b": only_b,
+        "matched": len(keys),
+        "exact": exact,
+        "within_tol": within,
+        "outside": outside,
+    }

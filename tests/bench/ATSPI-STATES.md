@@ -199,7 +199,7 @@ Checked each accessor against the pyatspi 2.58.2 alias table
 - **Exact fix for `PyAtspiBackend.states`** (`src/voicectl/atspi.py:414-421`):
 
   ```python
-  ss = n.get_state_set()          # the real name in gi + pyatspi alike
+  ss = n.get_state_set()  # the real name in gi + pyatspi alike
   if ss is None:
       return frozenset()
   ```

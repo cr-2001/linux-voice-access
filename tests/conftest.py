@@ -8,6 +8,7 @@ around each test, which is exactly the fresh-interpreter guarantee the suite
 was relying on. It touches only caches that have a documented reset:
 `identity.clear()` and the engine-registry `resolve_offload` hook.
 """
+
 from __future__ import annotations
 
 import pytest

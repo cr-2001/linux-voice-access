@@ -17,6 +17,7 @@ Scenario contract (see local://vm-harness-contract.md): the module defines
 run(ctx) -> int (0 = PASS); ctx offers .g, .fixture, .probes, .art,
 .log(msg), .inject(phrases) -> events, .fail(msg).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -28,11 +29,11 @@ import traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent  # tests/e2e
-sys.path.insert(0, str(HERE))           # so `import scenarios.<name>` works
+sys.path.insert(0, str(HERE))  # so `import scenarios.<name>` works
 
-from lib import probes                   # noqa: E402
-from lib.fixture import Fixture          # noqa: E402
-from lib import guest as guest_mod       # noqa: E402
+from lib import probes  # noqa: E402
+from lib.fixture import Fixture  # noqa: E402
+from lib import guest as guest_mod  # noqa: E402
 
 
 class Ctx:
@@ -74,12 +75,16 @@ class Ctx:
         phrases_file.write_text("\n".join(phrases) + "\n", encoding="utf-8")
         self.g.sh(f"mkdir -p {remote}/debug")
         self.g.put(phrases_file, f"{remote}/phrases.txt")
-        cmd = (f"{self.g.env_pre} ~/voicectl/.venv/bin/python "
-               f"~/voicectl/tests/e2e/lib/inject_main.py "
-               f"--phrases {remote}/phrases.txt --debug-dir {remote}/debug")
+        cmd = (
+            f"{self.g.env_pre} ~/voicectl/.venv/bin/python "
+            f"~/voicectl/tests/e2e/lib/inject_main.py "
+            f"--phrases {remote}/phrases.txt --debug-dir {remote}/debug"
+        )
         timeout = 120 + len(phrases) * 10
-        self.log(f"{tag}: delivering {len(phrases)} phrase(s), "
-                 f"~{2.5 * (len(phrases) + 1):.0f} s of pacing")
+        self.log(
+            f"{tag}: delivering {len(phrases)} phrase(s), "
+            f"~{2.5 * (len(phrases) + 1):.0f} s of pacing"
+        )
         out = self.g.sh(cmd, timeout=timeout)
         for ln in out.splitlines():
             if ln.strip():
@@ -88,8 +93,7 @@ class Ctx:
         # event rows the scenario asserts on
         self.g.get(f"{remote}/debug", self.art / tag / "debug")
         events: list[dict] = []
-        for ev_file in sorted((self.art / tag / "debug").glob(
-                "session-*/events.jsonl")):
+        for ev_file in sorted((self.art / tag / "debug").glob("session-*/events.jsonl")):
             for ln in ev_file.read_text(encoding="utf-8").splitlines():
                 try:
                     row = json.loads(ln)
@@ -106,15 +110,23 @@ class Ctx:
 def main() -> int:
     ap = argparse.ArgumentParser(
         description="Run one VS-62 feature-test scenario against the live "
-                    "guest (which must already be booted)")
-    ap.add_argument("--scenario", required=True,
-                    help="module name under tests/e2e/scenarios (no .py)")
-    ap.add_argument("--stack", default="wayland",
-                    choices=sorted(guest_mod.PORTS),
-                    help="guest stack = which SSH port (default wayland)")
-    ap.add_argument("--no-revert", action="store_true",
-                    help="accepted for orchestrator compatibility; this "
-                         "runner never reverts or touches vm.sh anyway")
+        "guest (which must already be booted)"
+    )
+    ap.add_argument(
+        "--scenario", required=True, help="module name under tests/e2e/scenarios (no .py)"
+    )
+    ap.add_argument(
+        "--stack",
+        default="wayland",
+        choices=sorted(guest_mod.PORTS),
+        help="guest stack = which SSH port (default wayland)",
+    )
+    ap.add_argument(
+        "--no-revert",
+        action="store_true",
+        help="accepted for orchestrator compatibility; this "
+        "runner never reverts or touches vm.sh anyway",
+    )
     args = ap.parse_args()
 
     stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime())
@@ -144,10 +156,15 @@ def main() -> int:
     ctx.logfile.close()
 
     ok = rc == 0 and not ctx.failed_steps
-    print(f"\nscenario {args.scenario}: "
-          f"{'PASS' if ok else 'FAIL'}"
-          + ("" if ok else " — failed steps: "
-             + "; ".join(ctx.failed_steps or [f"run() returned {rc}"])))
+    print(
+        f"\nscenario {args.scenario}: "
+        f"{'PASS' if ok else 'FAIL'}"
+        + (
+            ""
+            if ok
+            else " — failed steps: " + "; ".join(ctx.failed_steps or [f"run() returned {rc}"])
+        )
+    )
     print(f"artifacts: {art}")
     return 0 if ok else 1
 

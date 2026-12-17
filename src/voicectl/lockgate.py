@@ -29,6 +29,7 @@ Headless purity, like the rest of the package: importing and constructing costs
 nothing — no subprocess, no thread until ``start()``. Tests inject the probe and
 drive ``poll_once()`` directly; only ``start()`` spawns the poller.
 """
+
 from __future__ import annotations
 
 import subprocess
@@ -50,8 +51,8 @@ LOCKER_WM_CLASS = "kscreenlocker_greet"
 
 def _wm_class_is_lock_screen(wm_class: str | None) -> bool:
 
-    return (wm_class is not None
-            and identity.short_name(wm_class) == LOCKER_WM_CLASS)
+    return wm_class is not None and identity.short_name(wm_class) == LOCKER_WM_CLASS
+
 
 # One poll per second: the guard has to notice a lock well inside a held-press
 # dictation session, and a loginctl query is cheap enough not to matter there —
@@ -78,9 +79,8 @@ def poll_locked_hint(timeout_s: float = DEFAULT_PROBE_TIMEOUT_S) -> bool | None:
     nothing (missing loginctl, a timeout, a non-zero exit, or output that is
     neither yes nor no). Never raises."""
     try:
-        proc = subprocess.run(list(_ARGV), capture_output=True, text=True,
-                              timeout=timeout_s)
-    except (OSError, subprocess.SubprocessError):
+        proc = subprocess.run(list(_ARGV), capture_output=True, text=True, timeout=timeout_s)
+    except OSError, subprocess.SubprocessError:
         return None
     if proc.returncode != 0:
         return None
@@ -119,18 +119,19 @@ class LockGate:
     keep-last-and-expire rule in milliseconds.
     """
 
-    def __init__(self,
-                 probe: Callable[[], bool | None] | None = None,
-                 log: Callable[[str], None] | None = None,
-                 poll_interval_s: float = DEFAULT_POLL_S,
-                 unknown_after_s: float = DEFAULT_UNKNOWN_AFTER_S,
-                 timeout_s: float = DEFAULT_PROBE_TIMEOUT_S,
-                 on_unlock: Callable[[], None] | None = None) -> None:
+    def __init__(
+        self,
+        probe: Callable[[], bool | None] | None = None,
+        log: Callable[[str], None] | None = None,
+        poll_interval_s: float = DEFAULT_POLL_S,
+        unknown_after_s: float = DEFAULT_UNKNOWN_AFTER_S,
+        timeout_s: float = DEFAULT_PROBE_TIMEOUT_S,
+        on_unlock: Callable[[], None] | None = None,
+    ) -> None:
         self._probe = probe or (lambda: poll_locked_hint(timeout_s))
         # Public: delivery_allowed() reports a poll/window disagreement through
         # the same logger the owner sees, so both readings land in one stream.
-        self.log = log or (lambda msg: print(f"voicectl.lockgate: {msg}",
-                                             file=sys.stderr))
+        self.log = log or (lambda msg: print(f"voicectl.lockgate: {msg}", file=sys.stderr))
         self._poll_interval_s = float(poll_interval_s)
         self._unknown_after_s = float(unknown_after_s)
         self._lock = threading.Lock()
@@ -188,8 +189,7 @@ class LockGate:
                 self._last_confirmed = self._value = bool(value)
                 self._confirmed_at = time.monotonic()
             elif self._value is not None:
-                if (time.monotonic() - self._confirmed_at
-                        > self._unknown_after_s):
+                if time.monotonic() - self._confirmed_at > self._unknown_after_s:
                     expired, self._value = self._value, None
             new_value = self._value
         if unlocked and self._on_unlock is not None:
@@ -199,15 +199,16 @@ class LockGate:
             try:
                 self._on_unlock()
             except BaseException as e:
-                self.log(f"unlock transition handler raised "
-                         f"{e.__class__.__name__}: {e}")
+                self.log(f"unlock transition handler raised {e.__class__.__name__}: {e}")
         if expired is not None:
             # Outside the lock: the injected logger must never run under the state
             # lock, and this is the only poll path that has anything to say.
-            self.log(f"lock state unknown: no loginctl confirmation for "
-                     f"{self._unknown_after_s:.0f} s (last answer said "
-                     f"{'locked' if expired else 'unlocked'}) — dictation "
-                     "refused unless the focused window is a known app")
+            self.log(
+                f"lock state unknown: no loginctl confirmation for "
+                f"{self._unknown_after_s:.0f} s (last answer said "
+                f"{'locked' if expired else 'unlocked'}) — dictation "
+                "refused unless the focused window is a known app"
+            )
         return new_value
 
     def start(self) -> None:
@@ -216,8 +217,7 @@ class LockGate:
         if self._thread is not None:
             return
         self._stop.clear()
-        self._thread = threading.Thread(target=self._run,
-                                        name="voicectl-lockgate", daemon=True)
+        self._thread = threading.Thread(target=self._run, name="voicectl-lockgate", daemon=True)
         self._thread.start()
 
     def stop(self, join_timeout_s: float = 2.0) -> None:
@@ -238,8 +238,7 @@ class LockGate:
                 return
 
 
-def delivery_allowed(gate: LockGate,
-                     wm_class: str | None) -> tuple[bool, str]:
+def delivery_allowed(gate: LockGate, wm_class: str | None) -> tuple[bool, str]:
     """(allowed, reason) for one delivery against the screen-lock state.
 
     Locked is either reading; unlocked needs the poll's word:
@@ -257,17 +256,21 @@ def delivery_allowed(gate: LockGate,
     could not be determined); this helper makes no queries of its own, so the
     delivery path pays at most one X round-trip per utterance."""
     poll = gate.is_locked()
-    concrete_other = (wm_class is not None and not _wm_class_is_lock_screen(wm_class))
+    concrete_other = wm_class is not None and not _wm_class_is_lock_screen(wm_class)
     if poll is True and concrete_other:
-        gate.log(f"lock guard disagrees: loginctl says locked, focused window "
-                 f"class is {wm_class!r} — refusing (poll=True, "
-                 f"wm_class={wm_class!r})")
+        gate.log(
+            f"lock guard disagrees: loginctl says locked, focused window "
+            f"class is {wm_class!r} — refusing (poll=True, "
+            f"wm_class={wm_class!r})"
+        )
         return False, "locked-disagree"
     if poll is False and _wm_class_is_lock_screen(wm_class):
-        gate.log(f"lock guard disagrees: loginctl says unlocked, focused window "
-                 f"class is {LOCKER_WM_CLASS!r} (the locker) — refusing "
-                 "(poll=False, "
-                 f"wm_class={LOCKER_WM_CLASS!r})")
+        gate.log(
+            f"lock guard disagrees: loginctl says unlocked, focused window "
+            f"class is {LOCKER_WM_CLASS!r} (the locker) — refusing "
+            "(poll=False, "
+            f"wm_class={LOCKER_WM_CLASS!r})"
+        )
         return False, "locked-disagree"
     if poll is True:
         return False, "locked-poll"

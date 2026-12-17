@@ -37,6 +37,7 @@ Exit codes: 0 = at least one match, 2 = walked but no name matched,
 3 = no AT-SPI client / no app matched, 4 = the walk hit its node or time cap
 (and may therefore be incomplete).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -46,20 +47,29 @@ import sys
 import time
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[4]   # .../voicectl
+REPO = Path(__file__).resolve().parents[4]  # .../voicectl
 sys.path.insert(0, str(REPO / "src"))
 
-try:                                    # the harness's own normalizer
+try:  # the harness's own normalizer
     from voicectl.atspi import enable_accessibility, make_backend
     from voicectl.grammar import normalize
-except Exception as e:                  # pragma: no cover - guest-only
-    print(json.dumps({"error": "cannot import voicectl from "
-                               f"{REPO / 'src'}: {e.__class__.__name__}: {e}"}))
+except Exception as e:  # pragma: no cover - guest-only
+    print(
+        json.dumps(
+            {"error": f"cannot import voicectl from {REPO / 'src'}: {e.__class__.__name__}: {e}"}
+        )
+    )
     sys.exit(3)
 
 #: accessor spellings that can answer "give me the characters", tried in order
-TEXT_METHODS = ("getContents", "getText", "get_text", "getTextInRange",
-                "get_text_range", "get_text_at_offset")
+TEXT_METHODS = (
+    "getContents",
+    "getText",
+    "get_text",
+    "getTextInRange",
+    "get_text_range",
+    "get_text_at_offset",
+)
 TEXT_COUNTS = ("characterCount", "getCharacterCount", "get_character_count")
 #: roles that hold user text — when any match has one of these, the caller
 #: should prefer it over a label/section node that shares the name
@@ -90,8 +100,7 @@ def _effective_name(node, backend) -> tuple[str, str]:
     if not label:
         try:  # gi spelling (Atspi.Relation), used by voicectl's GiBackend
             for rel in node.get_relation_set() or []:
-                if str(rel.get_relation_type()) not in (
-                        "RelationType.LABELLED_BY", "labelled by"):
+                if str(rel.get_relation_type()) not in ("RelationType.LABELLED_BY", "labelled by"):
                     continue
                 acc = rel.get_index(0)
                 if acc is not None:
@@ -124,8 +133,12 @@ def read_text(node) -> dict:
     failure. Never raises: a node that answers nothing is a data point."""
     iface = _text_iface(node)
     if iface is None:
-        return {"chars": None, "text": None, "text_api": None,
-                "text_error": "node exposes no Text interface"}
+        return {
+            "chars": None,
+            "text": None,
+            "text_api": None,
+            "text_error": "node exposes no Text interface",
+        }
     chars = None
     for name in TEXT_COUNTS:
         attr = getattr(iface, name, None)
@@ -147,20 +160,24 @@ def read_text(node) -> dict:
                 got = fn(*args)
             except Exception:
                 continue
-            if isinstance(got, tuple):        # gi out-arg style
+            if isinstance(got, tuple):  # gi out-arg style
                 got = got[-1]
             if isinstance(got, str):
                 return {"chars": chars, "text": got, "text_api": name}
-    for name in ("text",):                   # pyatspi exposes .text directly
+    for name in ("text",):  # pyatspi exposes .text directly
         try:
             got = getattr(iface, name)
         except Exception:
             continue
         if isinstance(got, str):
             return {"chars": chars, "text": got, "text_api": name}
-    return {"chars": chars, "text": None, "text_api": None,
-            "text_error": "no Text accessor answered",
-            "text_tried": tried}
+    return {
+        "chars": chars,
+        "text": None,
+        "text_api": None,
+        "text_error": "no Text accessor answered",
+        "text_tried": tried,
+    }
 
 
 def states_of(node, backend) -> list[str]:
@@ -170,8 +187,9 @@ def states_of(node, backend) -> list[str]:
         return []
 
 
-def walk(root, backend, app_name, frame_name, base_path, want_name,
-         contains, cap, deadline, out, counter) -> None:
+def walk(
+    root, backend, app_name, frame_name, base_path, want_name, contains, cap, deadline, out, counter
+) -> None:
     """Depth-first over one app/frame subtree, appending a row per match.
     `counter[0]` counts nodes walked; the cap and the deadline stop the walk
     so a dead app cannot hold the guest ssh session open."""
@@ -188,10 +206,15 @@ def walk(root, backend, app_name, frame_name, base_path, want_name,
         key = normalize(probe)
         hit = (want_name in key) if contains else (key == want_name)
         if hit:
-            row = {"app": app_name, "frame": frame_name, "name": name,
-                   "role": role, "path": base_path,
-                   "states": states_of(root, backend),
-                   "labeled_by": label}
+            row = {
+                "app": app_name,
+                "frame": frame_name,
+                "name": name,
+                "role": role,
+                "path": base_path,
+                "states": states_of(root, backend),
+                "labeled_by": label,
+            }
             row.update(read_text(root))
             out.append(row)
     try:
@@ -206,42 +229,51 @@ def walk(root, backend, app_name, frame_name, base_path, want_name,
         if child is None:
             continue
         child_frame = frame_name
-        if not frame_name:            # the app's direct children are frames:
-            try:                      # their names are the window captions
+        if not frame_name:  # the app's direct children are frames:
+            try:  # their names are the window captions
                 child_frame = backend.name(child) or ""
             except Exception:
                 child_frame = ""
-        walk(child, backend, app_name, child_frame, f"{base_path}.{i}",
-             want_name, contains, cap, deadline, out, counter)
+        walk(
+            child,
+            backend,
+            app_name,
+            child_frame,
+            f"{base_path}.{i}",
+            want_name,
+            contains,
+            cap,
+            deadline,
+            out,
+            counter,
+        )
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(
-        description="Read the Text contents of a named AT-SPI widget")
+    ap = argparse.ArgumentParser(description="Read the Text contents of a named AT-SPI widget")
     ap.add_argument("--app", default=".", help="regex for the AT-SPI app name")
-    ap.add_argument("--name", required=True,
-                    help="widget name to match (normalized exact; --contains "
-                         "for substring)")
-    ap.add_argument("--role", default=None,
-                    help="keep only rows with this role name")
+    ap.add_argument(
+        "--name",
+        required=True,
+        help="widget name to match (normalized exact; --contains for substring)",
+    )
+    ap.add_argument("--role", default=None, help="keep only rows with this role name")
     ap.add_argument("--contains", action="store_true")
-    ap.add_argument("--cap", type=int, default=6000,
-                    help="max nodes walked (default 6000)")
-    ap.add_argument("--budget", type=float, default=75.0,
-                    help="wall-clock seconds for the walk (default 75)")
+    ap.add_argument("--cap", type=int, default=6000, help="max nodes walked (default 6000)")
+    ap.add_argument(
+        "--budget", type=float, default=75.0, help="wall-clock seconds for the walk (default 75)"
+    )
     args = ap.parse_args()
 
     backend = make_backend()
     if backend is None:
-        print(json.dumps({"error": "no AT-SPI client importable — "
-                                   "dnf install python3-pyatspi"}))
+        print(json.dumps({"error": "no AT-SPI client importable — dnf install python3-pyatspi"}))
         return 3
     enable_accessibility()
     try:
         desktop = backend.desktop()
     except Exception as e:
-        print(json.dumps({"error": f"no accessibility desktop: "
-                                   f"{e.__class__.__name__}: {e}"}))
+        print(json.dumps({"error": f"no accessibility desktop: {e.__class__.__name__}: {e}"}))
         return 3
 
     want_app = re.compile(args.app, re.I)
@@ -254,7 +286,7 @@ def main() -> int:
     apps_seen: list[str] = []
     apps_matched = 0
     truncated = False
-    walked = [0]                           # nodes touched, across all apps
+    walked = [0]  # nodes touched, across all apps
     try:
         n_apps = backend.child_count(desktop)
     except Exception:
@@ -270,8 +302,19 @@ def main() -> int:
             continue
         apps_matched += 1
         out: list[dict] = []
-        walk(app, backend, app_name, "", str(ai), want_name,
-             contains, args.cap, deadline, out, walked)
+        walk(
+            app,
+            backend,
+            app_name,
+            "",
+            str(ai),
+            want_name,
+            contains,
+            args.cap,
+            deadline,
+            out,
+            walked,
+        )
         truncated = truncated or walked[0] >= args.cap
         rows += out
 
@@ -284,10 +327,19 @@ def main() -> int:
     # The summary line is always last and always on stdout, so the artifact
     # holds what the walk saw (which apps were on the bus at all) even when
     # nothing matched — a caller filters rows on the absence of "kind".
-    print(json.dumps({"kind": "summary", "apps_seen": apps_seen,
-                      "apps_matched": apps_matched, "walked": walked[0],
-                      "truncated": truncated, "name": args.name,
-                      "normalized": want_name}))
+    print(
+        json.dumps(
+            {
+                "kind": "summary",
+                "apps_seen": apps_seen,
+                "apps_matched": apps_matched,
+                "walked": walked[0],
+                "truncated": truncated,
+                "name": args.name,
+                "normalized": want_name,
+            }
+        )
+    )
     return 0 if rows else (2 if apps_matched else 3)
 
 

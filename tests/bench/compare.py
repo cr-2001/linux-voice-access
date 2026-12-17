@@ -13,6 +13,7 @@ seconds added to the baseline's max onset error).
     .venv/bin/python tests/bench/compare.py BASELINE.json CANDIDATE.json \
         [--timing-bound 0.25]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -34,9 +35,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("baseline", type=Path)
     ap.add_argument("candidate", type=Path)
-    ap.add_argument("--timing-bound", type=float, default=None,
-                    help="seconds the candidate's max onset error may exceed"
-                         " the baseline's before it counts as a regression")
+    ap.add_argument(
+        "--timing-bound",
+        type=float,
+        default=None,
+        help="seconds the candidate's max onset error may exceed"
+        " the baseline's before it counts as a regression",
+    )
     a = ap.parse_args()
 
     base, cand = board(a.baseline), board(a.candidate)
@@ -61,27 +66,35 @@ def main() -> int:
                 detail = ""
                 if i < len(c.get("entries", [])):
                     detail = f" (got {c['entries'][i].get('got')!r})"
-                regressions.append(f"{take} #{i}: {want[0]!r} now fails"
-                                   f"{detail}")
+                regressions.append(f"{take} #{i}: {want[0]!r} now fails{detail}")
             elif not want[1] and got[1]:
                 improvements.append(f"{take} #{i}: {want[0]!r} now passes")
         bt, ct = b.get("timing"), c.get("timing")
         if a.timing_bound is not None and bt and ct:
             if ct["max_abs"] > bt["max_abs"] + a.timing_bound:
-                regressions.append(f"{take}: onset max error grew "
-                                   f"{bt['max_abs']} s -> {ct['max_abs']} s"
-                                   f" (bound +{a.timing_bound} s)")
-        if bt and ct and any(bt.get(k) != ct.get(k) for k in
-                             ("mean", "close_mean", "rescue_bursts",
-                              "rescue_fires", "vad_opens")):
+                regressions.append(
+                    f"{take}: onset max error grew "
+                    f"{bt['max_abs']} s -> {ct['max_abs']} s"
+                    f" (bound +{a.timing_bound} s)"
+                )
+        if (
+            bt
+            and ct
+            and any(
+                bt.get(k) != ct.get(k)
+                for k in ("mean", "close_mean", "rescue_bursts", "rescue_fires", "vad_opens")
+            )
+        ):
             f = lambda t, k: t.get(k, "—")
-            print(f"[compare] {take} latency: onset mean {f(bt, 'mean')} -> "
-                  f"{f(ct, 'mean')} s | close mean {f(bt, 'close_mean')} -> "
-                  f"{f(ct, 'close_mean')} s | vad opens {f(bt, 'vad_opens')} "
-                  f"-> {f(ct, 'vad_opens')} | rescue bursts "
-                  f"{f(bt, 'rescue_bursts')} -> {f(ct, 'rescue_bursts')} | "
-                  f"rescue fires {f(bt, 'rescue_fires')} -> "
-                  f"{f(ct, 'rescue_fires')}")
+            print(
+                f"[compare] {take} latency: onset mean {f(bt, 'mean')} -> "
+                f"{f(ct, 'mean')} s | close mean {f(bt, 'close_mean')} -> "
+                f"{f(ct, 'close_mean')} s | vad opens {f(bt, 'vad_opens')} "
+                f"-> {f(ct, 'vad_opens')} | rescue bursts "
+                f"{f(bt, 'rescue_bursts')} -> {f(ct, 'rescue_bursts')} | "
+                f"rescue fires {f(bt, 'rescue_fires')} -> "
+                f"{f(ct, 'rescue_fires')}"
+            )
 
     n_b = sum(len(t.get("entries", [])) for t in base.values())
     n_c = sum(len(t.get("entries", [])) for t in cand.values())
@@ -92,8 +105,10 @@ def main() -> int:
     for i in improvements:
         print(f"[compare] improvement {i}")
     if regressions:
-        print(f"[compare] REJECT: {len(regressions)} entry-level regression(s)"
-              " - no trades accepted (VS-98 owner ruling)")
+        print(
+            f"[compare] REJECT: {len(regressions)} entry-level regression(s)"
+            " - no trades accepted (VS-98 owner ruling)"
+        )
         return 1
     print(f"[compare] ACCEPT: 0 regressions, {len(improvements)} improvement(s)")
     return 0

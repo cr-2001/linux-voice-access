@@ -10,6 +10,7 @@ Two shapes: Vad.trim() is the batch trim (one clip -> concatenated speech),
 StreamVad is the live segmenter (frames in -> completed segments out). They
 share the detector builder and the PAD_S rule.
 """
+
 from __future__ import annotations
 
 import math
@@ -22,19 +23,19 @@ from .decide import is_transcription_class
 from .rawring import RawRing
 from .stt.engines import SAMPLE_RATE, Source, decode_pcm_int16_to_float, resolve_offload
 
-PAD_S = 0.15   # raw audio grabbed back around each segment: the VAD clips
-               # word onsets/ends by roughly this much
-WINDOW = 512   # samples — the silero frame size at 16 kHz
+PAD_S = 0.15  # raw audio grabbed back around each segment: the VAD clips
+# word onsets/ends by roughly this much
+WINDOW = 512  # samples — the silero frame size at 16 kHz
 DETECT_LAG = int(0.42 * 16000)  # samples — a segment's final seg.start is
-               # back-filled to the TRUE onset, but the detector only
-               # surfaces that onset (current_segment / any pop) ~0.354 s
-               # later (min_speech_duration confirmation + window
-               # quantization). The dynamic hold's release waits one
-               # DETECT_LAG past its deadline so a continuation whose onset
-               # is inside the merge window is always visible before the
-               # decision; cost: a long utterance's emission lands ~0.4 s
-               # after the long window closes, a short one is unaffected
-               # (drain-side emit).
+# back-filled to the TRUE onset, but the detector only
+# surfaces that onset (current_segment / any pop) ~0.354 s
+# later (min_speech_duration confirmation + window
+# quantization). The dynamic hold's release waits one
+# DETECT_LAG past its deadline so a continuation whose onset
+# is inside the merge window is always visible before the
+# decision; cost: a long utterance's emission lands ~0.4 s
+# after the long window closes, a short one is unaffected
+# (drain-side emit).
 
 
 class SegmentBounds(NamedTuple):
@@ -52,6 +53,7 @@ class SegmentBounds(NamedTuple):
     pre-preroll semantics. A trailing defaulted field so every existing
     consumer keeps constructing and reading bounds by the original four
     positions unchanged."""
+
     raw_start: int
     raw_end: int
     padded_start: int
@@ -60,14 +62,17 @@ class SegmentBounds(NamedTuple):
 
 
 class _Pending(NamedTuple):
-
     raw_start: int
     true_end: int
     flush_at: int
 
 
-def _build_silero_detector(threshold: float, min_silence_duration: float,
-                    min_speech_duration: float, max_speech_duration: float):
+def _build_silero_detector(
+    threshold: float,
+    min_silence_duration: float,
+    min_speech_duration: float,
+    max_speech_duration: float,
+):
     # The silero model bakes its timings into the detector, so StreamVad
     # rebuilds on every end_silence_s change; a load costs tens of ms.
     model = resolve_offload() / "models/silero_vad.onnx"
@@ -78,17 +83,22 @@ def _build_silero_detector(threshold: float, min_silence_duration: float,
     except ImportError as e:
         # RuntimeError, not ImportError: the daemon's press/startup gates
         # catch this shape, and the line must name the fix.
-        raise RuntimeError(f"silero VAD needs the sherpa-onnx package ({e}) — "
-                           "pip install sherpa-onnx into the venv the daemon runs "
-                           "in, or re-run scripts/setup_env.sh") from e
+        raise RuntimeError(
+            f"silero VAD needs the sherpa-onnx package ({e}) — "
+            "pip install sherpa-onnx into the venv the daemon runs "
+            "in, or re-run scripts/setup_env.sh"
+        ) from e
     cfg = sherpa_onnx.VadModelConfig(
         silero_vad=sherpa_onnx.SileroVadModelConfig(
-            str(model), threshold=threshold,
+            str(model),
+            threshold=threshold,
             min_silence_duration=min_silence_duration,
             min_speech_duration=min_speech_duration,
             window_size=WINDOW,
-            max_speech_duration=max_speech_duration),
-        sample_rate=SAMPLE_RATE)
+            max_speech_duration=max_speech_duration,
+        ),
+        sample_rate=SAMPLE_RATE,
+    )
     # buffer_size_in_seconds is the detector's internal ring; segments queue
     # there until we drain, and a live session force-ends a segment at
     # max_speech_duration, so nothing queues long — 60 s of headroom can
@@ -100,10 +110,16 @@ class Vad:
     """One resident silero detector; trim() is the only hot API, reusable across
     sessions (model load once, state reset per call)."""
 
-    def __init__(self, threshold: float = 0.5, min_silence_duration: float = 0.35,
-                 min_speech_duration: float = 0.25, max_speech_duration: float = 15.0) -> None:
-        self._vad = _build_silero_detector(threshold, min_silence_duration,
-                                    min_speech_duration, max_speech_duration)
+    def __init__(
+        self,
+        threshold: float = 0.5,
+        min_silence_duration: float = 0.35,
+        min_speech_duration: float = 0.25,
+        max_speech_duration: float = 15.0,
+    ) -> None:
+        self._vad = _build_silero_detector(
+            threshold, min_silence_duration, min_speech_duration, max_speech_duration
+        )
         self._warned_no_speech = False
 
     def trim(self, source: Source) -> list[float]:
@@ -117,15 +133,17 @@ class Vad:
         if isinstance(source, tuple):
             sample_rate, samples = source
             if sample_rate != SAMPLE_RATE:
-                raise ValueError(f"raw pcm: {sample_rate} Hz; the vad and the stt boundary "
-                                 "are both 16 kHz — resample first")
+                raise ValueError(
+                    f"raw pcm: {sample_rate} Hz; the vad and the stt boundary "
+                    "are both 16 kHz — resample first"
+                )
         else:
             samples = self._read_wav(source)
         self._vad.reset()
         # sherpa_onnx 2.0.1: accept_waveform(samples) takes no sample_rate — the
         # rate lives in VadModelConfig above. Older docs examples pass sr; do not.
         for i in range(0, len(samples), WINDOW):
-            self._vad.accept_waveform(samples[i:i + WINDOW])
+            self._vad.accept_waveform(samples[i : i + WINDOW])
         self._vad.flush()
         pad = int(PAD_S * SAMPLE_RATE)
         out: list[float] = []
@@ -140,8 +158,10 @@ class Vad:
             self._vad.pop()
         if not out:
             if not self._warned_no_speech:
-                print("voicectl.vad: no speech detected — passing the full capture through",
-                      file=sys.stderr)
+                print(
+                    "voicectl.vad: no speech detected — passing the full capture through",
+                    file=sys.stderr,
+                )
                 self._warned_no_speech = True
             return list(samples)
         return out
@@ -151,13 +171,20 @@ class Vad:
         wav_path = Path(path)
         with wave.open(str(wav_path), "rb") as wav_file:
             sample_rate, nch, sample_width_bytes, data = (
-                wav_file.getframerate(), wav_file.getnchannels(),
-                wav_file.getsampwidth(), wav_file.readframes(wav_file.getnframes()))
+                wav_file.getframerate(),
+                wav_file.getnchannels(),
+                wav_file.getsampwidth(),
+                wav_file.readframes(wav_file.getnframes()),
+            )
         if sample_rate != SAMPLE_RATE:
-            raise ValueError(f"{wav_path}: {sample_rate} Hz; the vad and the stt boundary are both "
-                             "16 kHz — resample first")
+            raise ValueError(
+                f"{wav_path}: {sample_rate} Hz; the vad and the stt boundary are both "
+                "16 kHz — resample first"
+            )
         if nch != 1 or sample_width_bytes != 2:
-            raise ValueError(f"{wav_path}: {nch} ch / {sample_width_bytes * 8} bit; capture is 16 kHz mono s16le")
+            raise ValueError(
+                f"{wav_path}: {nch} ch / {sample_width_bytes * 8} bit; capture is 16 kHz mono s16le"
+            )
         return decode_pcm_int16_to_float(data)
 
 
@@ -215,14 +242,18 @@ class StreamVad:
     chunk count, same [raw_start, raw_end) bounds within sherpa's boundary
     jitter; only the emit moment may be earlier for short chunks."""
 
-    def __init__(self, end_silence_s: float, threshold: float = 0.5,
-                 min_speech_duration: float = 0.25,
-                 max_speech_duration: float = 15.0,
-                 dynamic_end_silence: bool = False,
-                 end_silence_short_s: float = 0.5,
-                 end_silence_long_s: float = 1.5,
-                 long_after_s: float = 2.0,
-                 preroll_s: float = 1.0) -> None:
+    def __init__(
+        self,
+        end_silence_s: float,
+        threshold: float = 0.5,
+        min_speech_duration: float = 0.25,
+        max_speech_duration: float = 15.0,
+        dynamic_end_silence: bool = False,
+        end_silence_short_s: float = 0.5,
+        end_silence_long_s: float = 1.5,
+        long_after_s: float = 2.0,
+        preroll_s: float = 1.0,
+    ) -> None:
         self.end_silence_s = end_silence_s
         self.dynamic_end_silence = bool(dynamic_end_silence)
         self.end_silence_short_s = end_silence_short_s
@@ -232,8 +263,9 @@ class StreamVad:
         self._preroll_n = int(self.preroll_s * SAMPLE_RATE)
         # ring capacity in BYTES; a zero-floor preroll means no ring at all —
         # feed() then never touches it and the slicing stays at PAD_S
-        self._ring_cap = (2 * math.ceil((self.preroll_s + PAD_S) * SAMPLE_RATE)
-                          if self._preroll_n > 0 else 0)
+        self._ring_cap = (
+            2 * math.ceil((self.preroll_s + PAD_S) * SAMPLE_RATE) if self._preroll_n > 0 else 0
+        )
         self._cfg = (threshold, min_speech_duration, max_speech_duration)
         self._det = None
         self._built_end: float | None = None
@@ -249,20 +281,18 @@ class StreamVad:
         between sessions). In dynamic mode the detector is built at
         end_silence_short_s: the LONG window is this class's hold machine,
         never a sherpa construction parameter."""
-        det_silence = (self.end_silence_short_s if self.dynamic_end_silence
-                       else self.end_silence_s)
+        det_silence = self.end_silence_short_s if self.dynamic_end_silence else self.end_silence_s
         if self._det is None or self._built_end != det_silence:
             threshold, min_speech, max_speech = self._cfg
-            self._det = _build_silero_detector(threshold, det_silence,
-                                        min_speech, max_speech)
+            self._det = _build_silero_detector(threshold, det_silence, min_speech, max_speech)
             self._built_end = det_silence
         else:
             self._det.reset()
         self._raw = bytearray()  # samples no popped segment has claimed
-        self._consumed = 0       # absolute sample index of _raw[0]; also the
-                                 # padded_end of the last EMITTED segment (the
-                                 # duplication guard _first_sample_of_slice floors at)
-        self._part = b""         # trailing bytes that did not fill a WINDOW
+        self._consumed = 0  # absolute sample index of _raw[0]; also the
+        # padded_end of the last EMITTED segment (the
+        # duplication guard _first_sample_of_slice floors at)
+        self._part = b""  # trailing bytes that did not fill a WINDOW
         self._ring = bytearray()  # preroll ring: the last
         # _ring_cap bytes feed() received; _ring_start its absolute sample
         # index, _fed the samples feed() has taken this session.
@@ -299,7 +329,7 @@ class StreamVad:
         end = len(buf) - len(buf) % (WINDOW * 2)
         self._part = buf[end:]
         for i in range(0, end, WINDOW * 2):
-            self._det.accept_waveform(decode_pcm_int16_to_float(buf[i:i + WINDOW * 2]))
+            self._det.accept_waveform(decode_pcm_int16_to_float(buf[i : i + WINDOW * 2]))
         if not self.dynamic_end_silence:
             return self._pop_detector_segments()
         return self._pop_with_dynamic_end_silence()
@@ -312,8 +342,7 @@ class StreamVad:
         while a >= 2 s held sentence waits until +1.5 s to emit). Used by
         the rescue offer gate: no rescue candidate may be offered while an
         emission covering it could still arrive."""
-        return (self._det is not None and self._det.is_speech_detected()
-                or self._pending is not None)
+        return self._det is not None and self._det.is_speech_detected() or self._pending is not None
 
     def open_speech_s(self) -> float:
         """Seconds the LIVE DETECTOR has been inside the utterance it is
@@ -356,7 +385,9 @@ class StreamVad:
         that surfaces at flush is never held: the session is over."""
         self._det.flush()
         if not self.dynamic_end_silence:
-            return [chunk for seg in self._pop_detector_segments() for chunk in seg]  # straight concat, trim() rule
+            return [
+                chunk for seg in self._pop_detector_segments() for chunk in seg
+            ]  # straight concat, trim() rule
         segs: list[list[float]] = []
         pending = self._pending
         self._pending = None
@@ -365,8 +396,7 @@ class StreamVad:
             self._det.pop()
             start, end = int(seg.start), int(seg.start) + len(seg.samples)
             if pending is not None:
-                pending = _Pending(min(pending.raw_start, start),
-                                   max(pending.true_end, end), 0)
+                pending = _Pending(min(pending.raw_start, start), max(pending.true_end, end), 0)
             else:
                 segs.extend(self._emit_segment_for_raw_range(start, end))
         if pending is not None:
@@ -395,8 +425,7 @@ class StreamVad:
         # floor (oldest retained sample) bounds the preroll back-fill.
         if self._preroll_n == 0:
             return max(self._consumed, raw_start - int(PAD_S * SAMPLE_RATE), 0)
-        floor = (min(self._consumed, self._ring_start) if self._ring
-                 else self._consumed)
+        floor = min(self._consumed, self._ring_start) if self._ring else self._consumed
         return max(self._consumed, floor, raw_start - self._preroll_n, 0)
 
     @staticmethod
@@ -408,14 +437,14 @@ class StreamVad:
 
         parts = []
         if padded_start < self._consumed and self._ring:
-            chunk = RawRing(self._ring, self._ring_cap // 2,
-                            self._ring_start).slice(padded_start,
-                                                    min(padded_end, self._consumed))
+            chunk = RawRing(self._ring, self._ring_cap // 2, self._ring_start).slice(
+                padded_start, min(padded_end, self._consumed)
+            )
             if chunk:
                 parts.append(chunk)
         if padded_end > self._consumed:
             byte_start = (max(padded_start, self._consumed) - self._consumed) * 2
-            parts.append(bytes(self._raw[byte_start:(padded_end - self._consumed) * 2]))
+            parts.append(bytes(self._raw[byte_start : (padded_end - self._consumed) * 2]))
         return b"".join(parts)
 
     def _pop_detector_segments(self) -> list[list[float]]:
@@ -434,8 +463,14 @@ class StreamVad:
             if data:
                 out.append(decode_pcm_int16_to_float(data))
                 self.bounds_out.append(
-                    SegmentBounds(raw_start, raw_end, padded_start, padded_end,
-                                  self._preroll_applied_sample_count(legacy_lo, padded_start)))
+                    SegmentBounds(
+                        raw_start,
+                        raw_end,
+                        padded_start,
+                        padded_end,
+                        self._preroll_applied_sample_count(legacy_lo, padded_start),
+                    )
+                )
             consumed_bytes = (padded_end - self._consumed) * 2
             if consumed_bytes > 0:
                 del self._raw[:consumed_bytes]
@@ -466,8 +501,9 @@ class StreamVad:
                     out.extend(self._emit_segment_for_raw_range(merged.raw_start, merged.true_end))
                     self._pending = None
                 else:
-                    self._pending = _Pending(merged.raw_start, merged.true_end,
-                                             merged.true_end + long_n)
+                    self._pending = _Pending(
+                        merged.raw_start, merged.true_end, merged.true_end + long_n
+                    )
                 continue
             if pending is not None:
                 out.extend(self._emit_segment_for_raw_range(pending.raw_start, pending.true_end))
@@ -495,8 +531,15 @@ class StreamVad:
         seg = self._read_retained_audio(padded_start, padded_end)
         if not seg:
             return []
-        self.bounds_out.append(SegmentBounds(raw_start, raw_end, padded_start, padded_end,
-                                             self._preroll_applied_sample_count(legacy_lo, padded_start)))
+        self.bounds_out.append(
+            SegmentBounds(
+                raw_start,
+                raw_end,
+                padded_start,
+                padded_end,
+                self._preroll_applied_sample_count(legacy_lo, padded_start),
+            )
+        )
         consumed_bytes = (padded_end - self._consumed) * 2
         if consumed_bytes > 0:
             del self._raw[:consumed_bytes]

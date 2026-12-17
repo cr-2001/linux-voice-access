@@ -41,6 +41,7 @@ compositor call) is reported dead by `alive()`; the client never blocks past
 Privacy: chips carry element text (names mode) across the pipe, so logging
 here is COUNTS ONLY — never labels.
 """
+
 from __future__ import annotations
 
 import json
@@ -51,16 +52,22 @@ import time
 from pathlib import Path
 from typing import Any
 
-DEFAULT_SCRIPT = str(Path(__file__).resolve().parents[2]
-                     / "scripts" / "overlay_qt.py")
+DEFAULT_SCRIPT = str(Path(__file__).resolve().parents[2] / "scripts" / "overlay_qt.py")
 
 
 class OverlayHelper:
     """One helper process, one request in flight (the daemon is single-
     threaded around the hint session — same shape as AtspiHub)."""
 
-    def __init__(self, *, python: str | None = None, script: str | None = None,
-                 popener=None, log=None, timeout: float = 2.0) -> None:
+    def __init__(
+        self,
+        *,
+        python: str | None = None,
+        script: str | None = None,
+        popener=None,
+        log=None,
+        timeout: float = 2.0,
+    ) -> None:
         self.python = python or sys.executable
         self.script = script or DEFAULT_SCRIPT
         # popener injects a fake subprocess.Popen in tests; production never
@@ -78,8 +85,11 @@ class OverlayHelper:
         try:
             self.proc = self._popener(
                 [self.python, self.script],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                text=True, bufsize=1)
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                text=True,
+                bufsize=1,
+            )
         except OSError as error:
             self._log(f"overlay helper start failed: {error.__class__.__name__}")
             self.proc = None
@@ -95,7 +105,7 @@ class OverlayHelper:
         deadline = time.monotonic() + self.timeout
         try:
             stream_fd = stream.fileno()
-        except (AttributeError, OSError, ValueError):
+        except AttributeError, OSError, ValueError:
             stream_fd = None
         while True:
             if stream_fd is not None:
@@ -105,14 +115,14 @@ class OverlayHelper:
                     return None
                 try:
                     ready, _, _ = select.select([stream_fd], [], [], remaining)
-                except (OSError, ValueError):
+                except OSError, ValueError:
                     return None
                 if not ready:
                     self._log("overlay helper no answer")
                     return None
             try:
                 line = stream.readline()
-            except (OSError, ValueError):
+            except OSError, ValueError:
                 self._log("overlay helper read failed")
                 return None
             if not line:
@@ -129,7 +139,7 @@ class OverlayHelper:
         try:
             proc.stdin.write(json.dumps(obj, separators=(",", ":")) + "\n")
             proc.stdin.flush()
-        except (OSError, ValueError):
+        except OSError, ValueError:
             # pipe closed under us — the helper died between poll and write.
             self._log("overlay helper pipe closed")
             return False

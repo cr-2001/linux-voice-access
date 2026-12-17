@@ -16,6 +16,7 @@ What lives here and why the lib does not cover it:
   * DepsLog: every install/ensure command and its outcome appended to
     <art>/deps.log as it happens (acceptance: installs are auditable).
 """
+
 from __future__ import annotations
 
 import ast
@@ -31,11 +32,11 @@ PROBE = "tests/bench/probe_atspi.py"
 
 # -- artifacts ----------------------------------------------------------------
 
+
 def write_result(art, payload: dict) -> Path:
     """Write <art>/result.json (the summary every scenario owes)."""
     path = Path(art) / "result.json"
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
-                    encoding="utf-8")
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return path
 
 
@@ -73,16 +74,17 @@ class DepsLog:
         self.path.write_text("", encoding="utf-8")
 
     def log(self, label: str, cmd: str, outcome: str) -> str:
-        line = (f"[{time.strftime('%H:%M:%S')}] {label}: {cmd}\n"
-                f"    -> {' '.join(str(outcome).split())[:300]}\n")
+        line = (
+            f"[{time.strftime('%H:%M:%S')}] {label}: {cmd}\n"
+            f"    -> {' '.join(str(outcome).split())[:300]}\n"
+        )
         with self.path.open("a", encoding="utf-8") as f:
             f.write(line)
             f.flush()
         return line.strip()
 
 
-def ensure_dep(ctx, dlog: DepsLog, label: str, check: str, install: str,
-               timeout: int) -> str:
+def ensure_dep(ctx, dlog: DepsLog, label: str, check: str, install: str, timeout: int) -> str:
     """Idempotent guest dep step (a4/a5): `check` exit 0 means already
     satisfied (fast no-op path); otherwise run `install` (long timeout,
     allowed to fail — the outcome string tells the caller), re-check, and
@@ -94,9 +96,11 @@ def ensure_dep(ctx, dlog: DepsLog, label: str, check: str, install: str,
         return "present"
     ctx.log(f"{label}: not present — running install (timeout {timeout} s)")
     out = g.sh_try(install, timeout=timeout)
-    dlog.log(label, install,
-             out if out.startswith("ERR") else "install ran: "
-             + (out.strip() or "(no output)"))
+    dlog.log(
+        label,
+        install,
+        out if out.startswith("ERR") else "install ran: " + (out.strip() or "(no output)"),
+    )
     recheck = g.sh_try(check, timeout=120)
     if recheck.startswith("ERR"):
         dlog.log(label, check, recheck)
@@ -106,13 +110,13 @@ def ensure_dep(ctx, dlog: DepsLog, label: str, check: str, install: str,
 
 # -- in-guest probe_atspi runs --------------------------------------------------
 
+
 def list_apps(g, timeout: int = 120) -> str:
     """Raw probe_atspi --list-apps output: one
     "'<app node name>'  children=N" line per app on the a11y bus.
     Returns the guest's "ERR ..." string on failure (caller names the
     step); never raises."""
-    return g.sh_try(f"{g.env_pre} cd {GUEST_REPO} && "
-                    f"python3 {PROBE} --list-apps", timeout=timeout)
+    return g.sh_try(f"{g.env_pre} cd {GUEST_REPO} && python3 {PROBE} --list-apps", timeout=timeout)
 
 
 def parse_bus_apps(text: str) -> list[dict]:
@@ -127,7 +131,7 @@ def parse_bus_apps(text: str) -> list[dict]:
             continue
         try:
             name = ast.literal_eval(m.group(1))
-        except (ValueError, SyntaxError):
+        except ValueError, SyntaxError:
             name = m.group(1).strip().strip("'\"")
         rows.append({"name": str(name), "children": int(m.group(2))})
     return rows
@@ -139,8 +143,7 @@ def run_probe(g, args: list[str], timeout: int = 240) -> str:
     back as an 'ERR ...' string, so a probe that exits nonzero (e.g. "no
     bus apps matched") still yields its stdout for parsing."""
     joined = " ".join(shlex.quote(a) for a in args)
-    return g.sh_try(f"{g.env_pre} cd {GUEST_REPO} && "
-                    f"python3 {PROBE} {joined}", timeout=timeout)
+    return g.sh_try(f"{g.env_pre} cd {GUEST_REPO} && python3 {PROBE} {joined}", timeout=timeout)
 
 
 def probe_header(stdout: str) -> dict:
@@ -166,8 +169,7 @@ def probe_app_sections(stdout: str) -> dict[str, dict]:
     for ln in str(stdout or "").splitlines():
         m = re.match(r"^=== (.+) ===$", ln)
         if m:
-            cur = {"windows": None, "window_roles": "", "menu_bar": "",
-                   "warn": []}
+            cur = {"windows": None, "window_roles": "", "menu_bar": "", "warn": []}
             apps[m.group(1)] = cur
             continue
         if cur is None:
@@ -184,15 +186,16 @@ def probe_app_sections(stdout: str) -> dict[str, dict]:
 
 # -- process / window teardown ---------------------------------------------------
 
-def wait_pgrep(g, pattern: str, want_gone: bool = True, timeout: int = 20,
-               interval: float = 2.0) -> bool:
+
+def wait_pgrep(
+    g, pattern: str, want_gone: bool = True, timeout: int = 20, interval: float = 2.0
+) -> bool:
     """Poll `pgrep -f <pattern>` until the match set flips the wanted way.
     pattern MUST use the bracket trick (transmissio[n], libre[wW]olf) so the
     ssh shell running pgrep does not match itself."""
     deadline = time.monotonic() + timeout
     while True:
-        alive = not g.sh_try(f"pgrep -f {shlex.quote(pattern)}",
-                             timeout=30).startswith("ERR")
+        alive = not g.sh_try(f"pgrep -f {shlex.quote(pattern)}", timeout=30).startswith("ERR")
         if alive != want_gone:
             return True
         if time.monotonic() >= deadline:
@@ -200,23 +203,21 @@ def wait_pgrep(g, pattern: str, want_gone: bool = True, timeout: int = 20,
         time.sleep(interval)
 
 
-def wait_no_window(g, title_regex: str, timeout: int = 15,
-                   interval: float = 2.0) -> bool:
+def wait_no_window(g, title_regex: str, timeout: int = 15, interval: float = 2.0) -> bool:
     """True once no window title matches title_regex (probes.windows —
     kdotool/KWin, both stacks; wmctrl is X11-only, breaker fix)."""
     from lib import probes
+
     deadline = time.monotonic() + timeout
     while True:
-        if not any(re.search(title_regex, w["title"])
-                   for w in probes.windows(g).values()):
+        if not any(re.search(title_regex, w["title"]) for w in probes.windows(g).values()):
             return True
         if time.monotonic() >= deadline:
             return False
         time.sleep(interval)
 
 
-def kill_and_wait(g, proc_pattern: str, title_regex: str,
-                  timeout: int = 25) -> dict:
+def kill_and_wait(g, proc_pattern: str, title_regex: str, timeout: int = 25) -> dict:
     """pkill -f (SIGTERM, then SIGKILL if needed) + both gates: process
     gone and matching window gone. Returns the evidence dict; the caller
     decides whether a False is a failure or a finding."""
@@ -227,10 +228,11 @@ def kill_and_wait(g, proc_pattern: str, title_regex: str,
         gone = wait_pgrep(g, proc_pattern, True, 10)
     win_gone = wait_no_window(g, title_regex, timeout=15)
     from lib import probes
-    leftover = [w["title"] for w in probes.windows(g).values()
-                if re.search(title_regex, w["title"])]
-    return {"process_gone": gone, "window_gone": win_gone,
-            "leftover_windows": leftover}
+
+    leftover = [
+        w["title"] for w in probes.windows(g).values() if re.search(title_regex, w["title"])
+    ]
+    return {"process_gone": gone, "window_gone": win_gone, "leftover_windows": leftover}
 
 
 def filtered_environ(g, proc_pattern: str, key_re: str) -> list[str] | None:
@@ -239,15 +241,15 @@ def filtered_environ(g, proc_pattern: str, key_re: str) -> list[str] | None:
     a flatpak sandbox (vs. only on the host command line). None when the
     process or its environ is unreadable."""
     out = g.sh_try(
-        f"tr '\\0' '\\n' < /proc/$(pgrep -f {shlex.quote(proc_pattern)} | "
-        "head -1)/environ", timeout=30)
+        f"tr '\\0' '\\n' < /proc/$(pgrep -f {shlex.quote(proc_pattern)} | head -1)/environ",
+        timeout=30,
+    )
     if out.startswith("ERR"):
         return None
     return sorted(ln for ln in out.splitlines() if re.search(key_re, ln))
 
 
-def node_rects(g, app_re: str, label: str, tag: str,
-               timeout: int = 150) -> tuple[list[dict], str]:
+def node_rects(g, app_re: str, label: str, tag: str, timeout: int = 150) -> tuple[list[dict], str]:
     """Run the in-guest AT-SPI rect emitter (s4_helpers/node_rects.py) for
     one app; returns (rows, helper stdout). The A6 kit primitive: every
     frame/interactive node of the app with its absolute on-screen
@@ -257,7 +259,9 @@ def node_rects(g, app_re: str, label: str, tag: str,
     out = g.sh_try(
         f"{g.env_pre} python3 {script} --app {shlex.quote(app_re)} "
         f"--label {shlex.quote(label)} --out {shlex.quote(remote)} "
-        "--settle 30", timeout=timeout)
+        "--settle 30",
+        timeout=timeout,
+    )
     if out.startswith("ERR"):
         return [], out
     text = g.sh_try(f"cat {shlex.quote(remote)}", timeout=30)

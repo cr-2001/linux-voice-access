@@ -15,6 +15,7 @@ launches of the same layout can be compared row-for-row.
 Run inside the guest (needs the a11y bus):
     node_rects.py --app '(?i)konsole' --out /tmp/rects.jsonl
 """
+
 import json
 import re
 import sys
@@ -31,10 +32,26 @@ SETTLE_INTERVAL = 2.0
 
 #: roles a tag could ever sit on, plus the window frames themselves
 INTEREST = {
-    "frame", "dialog", "menu bar", "menu item", "push button",
-    "toggle button", "check box", "radio button", "combo box", "entry",
-    "password text", "text", "slider", "spin button", "list item",
-    "table cell", "tab", "page tab", "header", "column header",
+    "frame",
+    "dialog",
+    "menu bar",
+    "menu item",
+    "push button",
+    "toggle button",
+    "check box",
+    "radio button",
+    "combo box",
+    "entry",
+    "password text",
+    "text",
+    "slider",
+    "spin button",
+    "list item",
+    "table cell",
+    "tab",
+    "page tab",
+    "header",
+    "column header",
 }
 
 
@@ -84,8 +101,7 @@ def wait_for_apps(be, pat, settle):
     deadline = time.monotonic() + settle
     out = []
     while True:
-        out = [a for a in desktop_apps(be)
-               if pat.search(safe_name(be, a))]
+        out = [a for a in desktop_apps(be) if pat.search(safe_name(be, a))]
         if out or time.monotonic() > deadline:
             return out
         time.sleep(SETTLE_INTERVAL)
@@ -120,16 +136,22 @@ def walk_app(be, app, label, out):
             fs = ",".join(states_of(be, node))
             frame = f"{title}|{fs}" if title or fs else role
         if role in INTEREST:
-            out.write(json.dumps({
-                "app": label,
-                "bus_name": bus_name,
-                "window": frame,
-                "name": (safe_name(be, node) or "").strip()[:80],
-                "role": role,
-                "path": "/".join(f"{path}/{role}"[-120:].split("/")[-4:]),
-                "states": states_of(be, node),
-                "rect": rect(be, node),
-            }, ensure_ascii=False) + "\n")
+            out.write(
+                json.dumps(
+                    {
+                        "app": label,
+                        "bus_name": bus_name,
+                        "window": frame,
+                        "name": (safe_name(be, node) or "").strip()[:80],
+                        "role": role,
+                        "path": "/".join(f"{path}/{role}"[-120:].split("/")[-4:]),
+                        "states": states_of(be, node),
+                        "rect": rect(be, node),
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
             written += 1
         try:
             cc = be.child_count(node)
@@ -146,15 +168,16 @@ def walk_app(be, app, label, out):
 
 def main():
     import argparse
+
     ap = argparse.ArgumentParser(description="AT-SPI absolute-rect emitter")
-    ap.add_argument("--app", required=True,
-                    help="regex matching AT-SPI app node names "
-                         "(case-insensitive)")
-    ap.add_argument("--label", default=None,
-                    help="scenario label recorded in every row")
+    ap.add_argument(
+        "--app", required=True, help="regex matching AT-SPI app node names (case-insensitive)"
+    )
+    ap.add_argument("--label", default=None, help="scenario label recorded in every row")
     ap.add_argument("--out", required=True, help="JSONL output path")
-    ap.add_argument("--settle", type=float, default=30.0,
-                    help="max seconds to wait for the app on the bus")
+    ap.add_argument(
+        "--settle", type=float, default=30.0, help="max seconds to wait for the app on the bus"
+    )
     args = ap.parse_args()
     label = args.label or args.app
 
@@ -168,8 +191,7 @@ def main():
     apps = wait_for_apps(be, pat, args.settle)
     if not apps:
         seen = [safe_name(be, a) for a in desktop_apps(be)]
-        print(f"NO-MATCH app={label} "
-              f"seen={json.dumps(seen, ensure_ascii=False)}")
+        print(f"NO-MATCH app={label} seen={json.dumps(seen, ensure_ascii=False)}")
         Path(args.out).write_text("", encoding="utf-8")
         return 0
 
@@ -178,8 +200,10 @@ def main():
         for app in apps:
             written, walked = walk_app(be, app, label, out)
             total += written
-            print(f"MATCHED app={label} bus_name={safe_name(be, app)!r} "
-                  f"rows={written} walked={walked}")
+            print(
+                f"MATCHED app={label} bus_name={safe_name(be, app)!r} "
+                f"rows={written} walked={walked}"
+            )
     print(f"DONE app={label} total_rows={total} out={args.out}")
     return 0
 

@@ -3,6 +3,7 @@
 
 Run: python tests/test_config_single_source.py (temp dirs only).
 """
+
 from __future__ import annotations
 
 import inspect
@@ -21,12 +22,17 @@ from voicectl.stt import engines as E  # noqa: E402
 
 def test_live_session_parameter_defaults_equal_the_config_shipped_defaults():
     params = inspect.signature(daemon.LiveSession.__init__).parameters
-    assert (params["min_speech_duration"].default
-          == config.DEFAULT_MIN_SPEECH_DURATION == 0.10), ("LiveSession min_speech_duration default == config's shipped 0.10")
-    assert (params["preroll_s"].default == config.DEFAULT_PREROLL_S == 1.0), ("LiveSession preroll_s default == config's shipped 1.0")
-    assert (params["long_after_s"].default == config.DEFAULT_LONG_AFTER_S == 2.0), ("LiveSession long_after_s default == config's shipped 2.0")
+    assert params["min_speech_duration"].default == config.DEFAULT_MIN_SPEECH_DURATION == 0.10, (
+        "LiveSession min_speech_duration default == config's shipped 0.10"
+    )
+    assert params["preroll_s"].default == config.DEFAULT_PREROLL_S == 1.0, (
+        "LiveSession preroll_s default == config's shipped 1.0"
+    )
+    assert params["long_after_s"].default == config.DEFAULT_LONG_AFTER_S == 2.0, (
+        "LiveSession long_after_s default == config's shipped 2.0"
+    )
     daemon_src = pathlib.Path(daemon.__file__).read_text(encoding="utf-8")
-    assert ("0.25" not in daemon_src), ("daemon.py carries no 0.25 literal anymore")
+    assert "0.25" not in daemon_src, "daemon.py carries no 0.25 literal anymore"
     # The [^#] lets a trailing comment name sherpa's 0.25 while still
     # catching default literals like `min_speech_duration: float = 0.25`.
     pat = re.compile(r"min_speech_duration[^#]*0\.25")
@@ -36,13 +42,13 @@ def test_live_session_parameter_defaults_equal_the_config_shipped_defaults():
         # resolved floor explicitly.
         if path.name == "vad.py":
             continue
-        for no, line in enumerate(
-                path.read_text(encoding="utf-8").splitlines(), 1):
+        for no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if pat.search(line):
                 offenders.append(f"{path.name}:{no}: {line.strip()}")
-    assert (not offenders), ("no min_speech_duration 0.25 default literal in src (vad.py excluded)")
+    assert not offenders, "no min_speech_duration 0.25 default literal in src (vad.py excluded)"
     for off in offenders:
         print(f"  {off}")
+
 
 def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_files_and_falls_back_for_the_repo_default():
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="vs103-"))
@@ -50,59 +56,67 @@ def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_fi
     old_root = config.REPO_ROOT
     try:
         missing = tmp / "absent.toml"
-        for name, fn in (("config.load_table",
-                          lambda: config.load_table("ptt", missing)),
-                         ("engines.load_profile",
-                          lambda: E.load_profile(missing))):
+        for name, fn in (
+            ("config.load_table", lambda: config.load_table("ptt", missing)),
+            ("engines.load_profile", lambda: E.load_profile(missing)),
+        ):
             try:
                 fn()
-                assert (False), (f"{name}: explicit missing raises FileNotFoundError")
+                assert False, f"{name}: explicit missing raises FileNotFoundError"
             except FileNotFoundError as e:
-                assert (str(missing) in str(e)), (f"{name}: explicit missing raises FileNotFoundError")
+                assert str(missing) in str(e), f"{name}: explicit missing raises FileNotFoundError"
 
         cfg = tmp / "env.toml"
-        cfg.write_text('[stt]\nengine = "vosk"\nthreads = 2\n'
-                       '[ptt]\nkey = "f13"\n', encoding="utf-8")
+        cfg.write_text(
+            '[stt]\nengine = "vosk"\nthreads = 2\n[ptt]\nkey = "f13"\n', encoding="utf-8"
+        )
         os.environ["VOICECTL_CONFIG"] = str(cfg)
-        assert (config.load_table("ptt").get("key") == "f13"), ("config.load_table honors $VOICECTL_CONFIG")
+        assert config.load_table("ptt").get("key") == "f13", (
+            "config.load_table honors $VOICECTL_CONFIG"
+        )
         prof = E.load_profile()
-        assert (prof.engine == "vosk" and prof.threads == 2), ("load_profile honors $VOICECTL_CONFIG")
+        assert prof.engine == "vosk" and prof.threads == 2, "load_profile honors $VOICECTL_CONFIG"
         os.environ["VOICECTL_CONFIG"] = str(tmp / "nope.toml")
         try:
             E.load_profile()
-            assert (False), ("env-pointed missing file raises FileNotFoundError")
+            assert False, "env-pointed missing file raises FileNotFoundError"
         except FileNotFoundError:
-            assert (True), ("env-pointed missing file raises FileNotFoundError")
+            assert True, "env-pointed missing file raises FileNotFoundError"
         del os.environ["VOICECTL_CONFIG"]
 
         empty_repo = tmp / "emptyrepo"
         empty_repo.mkdir()
         config.REPO_ROOT = empty_repo
-        assert (config.load_table("ptt") == {}), ("config.load_table: missing repo default -> {}")
+        assert config.load_table("ptt") == {}, "config.load_table: missing repo default -> {}"
         prof = E.load_profile()
-        assert (prof.engine == "parakeet" and prof.threads == 4
-              and prof.cpus is None), ("load_profile: missing repo default -> built-in profile")
+        assert prof.engine == "parakeet" and prof.threads == 4 and prof.cpus is None, (
+            "load_profile: missing repo default -> built-in profile"
+        )
     finally:
         config.REPO_ROOT = old_root
         os.environ.pop("VOICECTL_CONFIG", None)
         if old_env is not None:
             os.environ["VOICECTL_CONFIG"] = old_env
 
+
 def test_importing_voicectl_activation_in_a_fresh_interpreter_keeps_pynput_out_of_sys_modules():
-    code = ("import sys; import voicectl.activation; "
-            "print(sorted(m for m in sys.modules "
-            "if m == 'pynput' or m.startswith('pynput.')))")
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("DISPLAY", "WAYLAND_DISPLAY",
-                        "DBUS_SESSION_BUS_ADDRESS", "PYTHONPATH")}
+    code = (
+        "import sys; import voicectl.activation; "
+        "print(sorted(m for m in sys.modules "
+        "if m == 'pynput' or m.startswith('pynput.')))"
+    )
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "PYTHONPATH")
+    }
     env["PYTHONPATH"] = str(SRC)
-    proc = subprocess.run([sys.executable, "-c", code],
-                          capture_output=True, text=True, timeout=60, env=env)
+    proc = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env=env
+    )
     ok = proc.returncode == 0 and proc.stdout.strip() == "[]"
-    assert (ok), ("fresh interpreter: import voicectl.activation keeps pynput out "
-          "of sys.modules")
+    assert ok, "fresh interpreter: import voicectl.activation keeps pynput out of sys.modules"
     if not ok:
-        print(f"  rc={proc.returncode} out={proc.stdout.strip()!r} "
-              f"err={proc.stderr.strip()[:300]!r}")
-
-
+        print(
+            f"  rc={proc.returncode} out={proc.stdout.strip()!r} err={proc.stderr.strip()[:300]!r}"
+        )

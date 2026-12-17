@@ -16,8 +16,12 @@ STATE_FOCUSED = 2
 STATE_SHOWING = 4
 STATE_VISIBLE = 8
 
-_BY_CONST = {STATE_ACTIVE: "active", STATE_FOCUSED: "focused",
-             STATE_SHOWING: "showing", STATE_VISIBLE: "visible"}
+_BY_CONST = {
+    STATE_ACTIVE: "active",
+    STATE_FOCUSED: "focused",
+    STATE_SHOWING: "showing",
+    STATE_VISIBLE: "visible",
+}
 #: PyAtspiBackend.has_real_component_rect passes this to getExtents
 DESKTOP_COORDS = 0
 
@@ -86,8 +90,7 @@ class _Selection:
 class Accessible:
     """The bit of pyatspi's Accessible that a walk reads."""
 
-    def __init__(self, name="", role="", actions=(), states=(), children=(),
-                 selected=None):
+    def __init__(self, name="", role="", actions=(), states=(), children=(), selected=None):
         self.name = name
         self.role = role
         self.actions = list(actions)
@@ -139,16 +142,19 @@ class Accessible:
         # the host, instead of being comforted by a fake that invented it.
         return _StateSet(self.states)
 
-    getState = get_state_set          # pyatspi's legacy alias
+    getState = get_state_set  # pyatspi's legacy alias
 
 
 HOME = Accessible("Home", "push button", ("Press",))
 TAB = Accessible("Page One", "page tab", ("Press",))
 DANGER = Accessible("Delete profile", "push button", ("Press",))
 BAR = Accessible("", "tool bar", children=[HOME, TAB])
-FRAME = Accessible("Fake — Mozilla Firefox", "frame",
-                   states=("active", "showing", "visible"),
-                   children=[BAR, DANGER])
+FRAME = Accessible(
+    "Fake — Mozilla Firefox",
+    "frame",
+    states=("active", "showing", "visible"),
+    children=[BAR, DANGER],
+)
 APP = Accessible("firefox", "application", children=[FRAME])
 DESKTOP = Accessible("", "desktop", children=[APP])
 
@@ -161,12 +167,10 @@ DESKTOP = Accessible("", "desktop", children=[APP])
 ROW_PHOTO = Accessible("photo.jpg", "list item")
 ROW_NOTES = Accessible("notes.txt", "list item")
 ROW_OPEN = Accessible("open.svg", "list item")
-FILE_VIEW = Accessible("", "layered pane",
-                       children=[ROW_PHOTO, ROW_NOTES, ROW_OPEN],
-                       selected=[])
-DOLPHIN_FRAME = Accessible("Home — Dolphin", "frame",
-                           states=("active", "showing", "visible"),
-                           children=[FILE_VIEW])
+FILE_VIEW = Accessible("", "layered pane", children=[ROW_PHOTO, ROW_NOTES, ROW_OPEN], selected=[])
+DOLPHIN_FRAME = Accessible(
+    "Home — Dolphin", "frame", states=("active", "showing", "visible"), children=[FILE_VIEW]
+)
 DOLPHIN_APP = Accessible("dolphin", "application", children=[DOLPHIN_FRAME])
 DOLPHIN_DESKTOP = Accessible("", "desktop", children=[DOLPHIN_APP])
 

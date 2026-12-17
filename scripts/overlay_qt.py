@@ -53,6 +53,7 @@ frameless, input-transparent window instead (`overlay_panel.qml`) and only the
 panel is drawn there — the hint chips stay Wayland-only behind the daemon's
 stack gate.
 """
+
 from __future__ import annotations
 
 import json
@@ -74,7 +75,6 @@ CONFIRM_KEYS = ("title", "action", "target", "gesture", "cancel")
 CONFIRM_SECONDS = "seconds"
 
 
-
 def _resolve_theme() -> str:
     """'dark' or 'light' for the confirmation panel: the desktop's
     own colour-scheme hint, resolved once, before any QML loads. The panel
@@ -86,10 +86,10 @@ def _resolve_theme() -> str:
     try:
         from PySide6.QtCore import Qt
         from PySide6.QtGui import QGuiApplication
-        if QGuiApplication.styleHints().colorScheme() \
-                == Qt.ColorScheme.Light:
+
+        if QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Light:
             return "light"
-    except Exception:                                # noqa: BLE001
+    except Exception:  # noqa: BLE001
         pass
     return "dark"
 
@@ -134,13 +134,11 @@ def _clean_confirm(raw: Any) -> tuple[dict | None, str]:
         return None, ""
     if not isinstance(raw, dict):
         return None, "confirm needs a panel object or null"
-    missing = [key for key in CONFIRM_KEYS if not isinstance(raw.get(key),
-                                                             str)]
+    missing = [key for key in CONFIRM_KEYS if not isinstance(raw.get(key), str)]
     if missing:
         return None, f"panel misses string field(s): {', '.join(missing)}"
     seconds = raw.get(CONFIRM_SECONDS)
-    if not isinstance(seconds, int) or isinstance(seconds, bool) \
-            or seconds < 0:
+    if not isinstance(seconds, int) or isinstance(seconds, bool) or seconds < 0:
         return None, f"panel field {CONFIRM_SECONDS} must be an int >= 0"
     return raw, ""
 
@@ -170,8 +168,7 @@ def _clean_grab(raw: Any) -> tuple[str, str]:
     a fixture path the caller chose, not content, so naming it in an error is
     fine; it must be absolute and end in .png so a typo cannot overwrite
     something by accident."""
-    if not isinstance(raw, str) or not raw.startswith("/") \
-            or not raw.endswith(".png"):
+    if not isinstance(raw, str) or not raw.startswith("/") or not raw.endswith(".png"):
         return "", "grab needs an absolute path ending in .png"
     return raw, ""
 
@@ -228,9 +225,8 @@ def _dispatch(call: Any, *args: Any) -> str:
     allowed to take the process down with it."""
     try:
         call(*args)
-    except Exception as exc:                        # noqa: BLE001
-        return _problem(f"{getattr(call, '__name__', 'engine')} failed: "
-                        f"{exc.__class__.__name__}")
+    except Exception as exc:  # noqa: BLE001
+        return _problem(f"{getattr(call, '__name__', 'engine')} failed: {exc.__class__.__name__}")
     return _answer(ok=True)
 
 
@@ -254,8 +250,7 @@ class QtEngine:
     surface takes damage; software-GL stacks otherwise ghost stale chips.
     """
 
-    def __init__(self, context: Any, windows: list[Any],
-                 quitter: Callable[[], None]) -> None:
+    def __init__(self, context: Any, windows: list[Any], quitter: Callable[[], None]) -> None:
         self._context = context
         self.windows = windows
         self._quitter = quitter
@@ -332,11 +327,12 @@ def main() -> int:
     from PySide6.QtCore import QCoreApplication, QSocketNotifier, QUrl
     from PySide6.QtGui import QGuiApplication, QSurfaceFormat
     from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent
+
     # Imported for its effect on the type system, not for a name: PySide6
     # registers QQuickWindow's Python wrapper when this module is imported, and
     # without it `rootObjects()` hands back plain QWindow wrappers, which have
     # no `grabWindow` for the `grab` op below.
-    from PySide6.QtQuick import QQuickWindow                       # noqa: F401
+    from PySide6.QtQuick import QQuickWindow  # noqa: F401
 
     # Chip fill is translucent; without an alpha buffer the compositor hands
     # back an opaque surface (the spike's fix, kept for the same reason).
@@ -373,8 +369,10 @@ def main() -> int:
     # so off Wayland the panel is drawn by the plain input-transparent window.
     wayland = QGuiApplication.platformName() == "wayland"
     qml_path = QML_FILE if wayland else PANEL_FILE
-    print(f"overlay: surface {qml_path.name} on platform "
-          f"{QGuiApplication.platformName()}", file=sys.stderr)
+    print(
+        f"overlay: surface {qml_path.name} on platform {QGuiApplication.platformName()}",
+        file=sys.stderr,
+    )
     url = QUrl.fromLocalFile(str(qml_path))
     # A surface that never loads would otherwise look like a working overlay:
     # the wire still answers {"ok":true}. Compile the file once and print the
@@ -385,11 +383,12 @@ def main() -> int:
         for err in probe.errors():
             print(f"overlay: qml error: {err.toString()}", file=sys.stderr)
     qml_engine.load(url)
-    windows = [window for window in qml_engine.rootObjects()
-               if window is not None]
+    windows = [window for window in qml_engine.rootObjects() if window is not None]
     if not windows:
-        print(f"overlay: QML load failed for {qml_path.name} (on Wayland "
-              f"check org.kde.layershell)", file=sys.stderr)
+        print(
+            f"overlay: QML load failed for {qml_path.name} (on Wayland check org.kde.layershell)",
+            file=sys.stderr,
+        )
         return 2
 
     # One more instance of the same file per extra screen. The component
@@ -399,8 +398,7 @@ def main() -> int:
         component.createFromFile(url)
         if component.isError():
             # Surface setup only; no chip or element text can appear here.
-            print(f"overlay: extra screens skipped: {component.errorString()}",
-                  file=sys.stderr)
+            print(f"overlay: extra screens skipped: {component.errorString()}", file=sys.stderr)
         else:
             while len(windows) < len(screens):
                 extra = component.create()
@@ -424,13 +422,16 @@ def main() -> int:
     # chips use. A host whose AT-SPI rects arrive in device pixels while
     # these windows speak logical scales the whole layout by 1/dpr —
     # invisible at dpr 1 (VM, obvious on a 4K panel (owner host,
-    #). One line per output says which space this overlay
+    # ). One line per output says which space this overlay
     # actually paints in.
     for screen in screens:
         g = screen.geometry()
-        print(f"overlay: output {screen.name()} logical "
-              f"{g.width()}x{g.height()}+{g.x()}+{g.y()} "
-              f"buffer-dpr {screen.devicePixelRatio()}", file=sys.stderr)
+        print(
+            f"overlay: output {screen.name()} logical "
+            f"{g.width()}x{g.height()}+{g.x()}+{g.y()} "
+            f"buffer-dpr {screen.devicePixelRatio()}",
+            file=sys.stderr,
+        )
 
     engine = QtEngine(qml_engine.rootContext(), windows, QCoreApplication.quit)
 
@@ -441,12 +442,12 @@ def main() -> int:
     # like in any ordinary Qt app.
     def handle_input() -> None:
         line = sys.stdin.readline()
-        if not line:                       # the daemon closed the pipe
+        if not line:  # the daemon closed the pipe
             app.quit()
             return
         answer = handle_line(line, engine)
         if answer:
-            print(answer, flush=True)      # the daemon waits on this line
+            print(answer, flush=True)  # the daemon waits on this line
         if engine.quit_requested:
             app.quit()
 

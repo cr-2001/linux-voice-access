@@ -2,6 +2,7 @@
 """Engine readiness: whisper's missing_reason() probes the real import chain
 (temp dirs only; no wheel needed). Runs under pytest.
 """
+
 from __future__ import annotations
 
 import os
@@ -28,29 +29,33 @@ def test_engine_readiness_probes_the_real_import_chain():
     (tmp / "offload" / "cache" / "hf").rmdir()
     (tmp / "offload" / "cache").rmdir()
     why = E.ENGINES["whisper"].missing_reason()
-    assert (why is not None and "fetch_models.sh" in why), ("missing cache dir reports fetch_models.sh")
+    assert why is not None and "fetch_models.sh" in why, "missing cache dir reports fetch_models.sh"
     with_fake_cache(tmp)  # restore the cache for the import cases
 
     shim = tmp / "shim"
     (shim / "faster_whisper").mkdir(parents=True)
     (shim / "faster_whisper" / "__init__.py").write_text(
-        "import _vs9_missing_dep  # noqa: F401 — simulate dropped transitive dep\n")
+        "import _vs9_missing_dep  # noqa: F401 — simulate dropped transitive dep\n"
+    )
     # The probe subprocess inherits PYTHONPATH, so the shim lands in it.
     old_pp = os.environ.get("PYTHONPATH", "")
     os.environ["PYTHONPATH"] = str(shim) + (os.pathsep + old_pp if old_pp else "")
     try:
         why = E.ENGINES["whisper"].missing_reason()
-        assert (why is not None), ("broken transitive chain is NOT reported ready")
-        assert (why is not None and "_vs9_missing_dep" in why), ("the reason names the missing module")
-        assert (why is not None and "setup_env.sh" in why), ("the reason names the fix")
+        assert why is not None, "broken transitive chain is NOT reported ready"
+        assert why is not None and "_vs9_missing_dep" in why, "the reason names the missing module"
+        assert why is not None and "setup_env.sh" in why, "the reason names the fix"
     finally:
         os.environ["PYTHONPATH"] = old_pp
 
     import importlib.util as iu
+
     why = E.ENGINES["whisper"].missing_reason()
     if iu.find_spec("faster_whisper") is None:
-        assert (why is not None and "faster_whisper" in why), ("no wheel -> module-missing line")
+        assert why is not None and "faster_whisper" in why, "no wheel -> module-missing line"
     else:
-        assert (why is None), ("intact chain reports ready")
+        assert why is None, "intact chain reports ready"
 
-    assert ("faster_whisper" not in sys.modules), ("probe did not import faster_whisper into this process")
+    assert "faster_whisper" not in sys.modules, (
+        "probe did not import faster_whisper into this process"
+    )

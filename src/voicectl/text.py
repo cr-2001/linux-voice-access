@@ -36,6 +36,7 @@ VirtualKeyboard whenever the daemon has one, so they need neither X nor
 pynput; without a keyboard the X11 paths (pynput chord, xdotool type) still
 run.
 """
+
 from __future__ import annotations
 
 import os
@@ -62,15 +63,26 @@ PASTE_KEYS_BY_CLASS: dict[str, str] = {"konsole": "ctrl+shift+v"}
 # Canonical modifier order for sending (press in this order, release reversed)
 # and the names/aliases a chord spec may use for them.
 _MOD_ORDER = ("ctrl", "shift", "alt", "meta")
-_MOD_ALIASES = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift",
-                "alt": "alt", "option": "alt",
-                "meta": "meta", "super": "meta", "win": "meta", "cmd": "meta"}
+_MOD_ALIASES = {
+    "ctrl": "ctrl",
+    "control": "ctrl",
+    "shift": "shift",
+    "alt": "alt",
+    "option": "alt",
+    "meta": "meta",
+    "super": "meta",
+    "win": "meta",
+    "cmd": "meta",
+}
 # pynput Key member candidates per canonical modifier (platform-safe names:
 # XORG exposes Super/Meta as super_l/meta_l and cmd; ctrl/shift/alt are
 # universal members).
-_KEY_ALIASES = {"ctrl": ("ctrl", "ctrl_l"), "shift": ("shift", "shift_l"),
-                "alt": ("alt", "alt_l"),
-                "meta": ("cmd", "super_l", "meta_l")}
+_KEY_ALIASES = {
+    "ctrl": ("ctrl", "ctrl_l"),
+    "shift": ("shift", "shift_l"),
+    "alt": ("alt", "alt_l"),
+    "meta": ("cmd", "super_l", "meta_l"),
+}
 
 
 def parse_chord(spec: str) -> tuple[tuple[str, ...], str]:
@@ -91,22 +103,28 @@ def parse_chord(spec: str) -> tuple[tuple[str, ...], str]:
     for mod in mods:
         canonical_mod = _MOD_ALIASES.get(mod)
         if canonical_mod is None:
-            raise ValueError(f"chord {spec!r}: unknown modifier {mod!r} "
-                             "(known: ctrl, shift, alt, meta/super/win)")
+            raise ValueError(
+                f"chord {spec!r}: unknown modifier {mod!r} "
+                "(known: ctrl, shift, alt, meta/super/win)"
+            )
         if canonical_mod not in canon:
             canon.append(canonical_mod)
     if len(key) == 1:
         if not key.isprintable():
             raise ValueError(f"chord {spec!r}: key token not printable")
     elif not (key[0].isalpha() and key.replace("_", "").isalnum()):
-        raise ValueError(f"chord {spec!r}: key token {key!r} must be one character "
-                         "or one pynput Key attribute name (e.g. 'insert')")
+        raise ValueError(
+            f"chord {spec!r}: key token {key!r} must be one character "
+            "or one pynput Key attribute name (e.g. 'insert')"
+        )
     return tuple(mod for mod in _MOD_ORDER if mod in canon), key
 
 
-def chord_for_app(app_class: str | None,
-                  paste_keys: str = PASTE_KEYS,
-                  paste_keys_by_class: dict[str, str] = PASTE_KEYS_BY_CLASS) -> str:
+def chord_for_app(
+    app_class: str | None,
+    paste_keys: str = PASTE_KEYS,
+    paste_keys_by_class: dict[str, str] = PASTE_KEYS_BY_CLASS,
+) -> str:
     """The chord for the focused app: per-identity override if the focused
     app's identity (KWin's pushed id — WM_CLASS class on X11, app_id on
     Wayland) is in the table, else the global default. identity.table_entry_for_identity tries
@@ -138,11 +156,13 @@ def focused_window_class() -> str | None:
     ident = identity.active_app_id()
     if ident is None and not _focused_warned:
         _focused_warned = True
-        print("voicectl.text: no window identity from KWin (no push received — "
-              "is the voicectl-identity script installed and is the daemon "
-              "listening?) — per-app paste keys are unavailable, using the "
-              "default paste chord for every app (logged once per run)",
-              file=sys.stderr)
+        print(
+            "voicectl.text: no window identity from KWin (no push received — "
+            "is the voicectl-identity script installed and is the daemon "
+            "listening?) — per-app paste keys are unavailable, using the "
+            "default paste chord for every app (logged once per run)",
+            file=sys.stderr,
+        )
     return ident
 
 
@@ -156,14 +176,14 @@ def focused_window_class() -> str | None:
 # floor disables the paste route visibly instead of pasting unreliably.
 _WL_MIN_VERSION = (2, 2, 0)
 _WL_VERSION_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
-_CLIPBOARD_DISABLED = ("wl-copy >= 2.2.0 not found (dnf install wl-clipboard) "
-                       "— dictation paste route disabled")
+_CLIPBOARD_DISABLED = (
+    "wl-copy >= 2.2.0 not found (dnf install wl-clipboard) — dictation paste route disabled"
+)
 
 _CLIPBOARD = "xclip"  # the backend _read/_write_selection dispatch on
 
 
-def clipboard_tool(session_type: str | None,
-                   wl_version: str | None) -> tuple[str, str]:
+def clipboard_tool(session_type: str | None, wl_version: str | None) -> tuple[str, str]:
     """(tool, note) — the clipboard backend decision from the session
     environment. Pure, so the whole table is checkable headless: no probe,
     no print. tool is "xclip" | "wl-copy" | "disabled"; note is what to log
@@ -181,15 +201,13 @@ def clipboard_tool(session_type: str | None,
         if wl_version:
             version_match = _WL_VERSION_RE.search(wl_version)
             if version_match:
-                version = (int(version_match[1]), int(version_match[2]),
-                           int(version_match[3] or 0))
+                version = (int(version_match[1]), int(version_match[2]), int(version_match[3] or 0))
         if version is not None and version >= _WL_MIN_VERSION:
             return "wl-copy", ""
         return "disabled", _CLIPBOARD_DISABLED
     if session_kind == "x11":
         return "xclip", ""
-    return "xclip", (f"unknown XDG_SESSION_TYPE {session_type!r}, "
-                     "defaulting to xclip")
+    return "xclip", (f"unknown XDG_SESSION_TYPE {session_type!r}, defaulting to xclip")
 
 
 def set_clipboard(tool: str) -> None:
@@ -229,8 +247,10 @@ def clipboard_backend_available(clipboard: str = "xclip") -> tuple[bool, str]:
 def _xclip_binary() -> str:
     binary = shutil.which("xclip")
     if binary is None:
-        raise RuntimeError("xclip not found — install it (dnf install xclip); the "
-                           "text executor needs it to save, set and restore selections")
+        raise RuntimeError(
+            "xclip not found — install it (dnf install xclip); the "
+            "text executor needs it to save, set and restore selections"
+        )
     return binary
 
 
@@ -240,8 +260,11 @@ def _read_selection(selection: str) -> bytes | None:
     # restore", never as a crash. Both backends honour the same contract.
     if _CLIPBOARD == "wl-copy":
         return _wl_read(selection)
-    proc = subprocess.Popen([_xclip_binary(), "-o", "-selection", selection],
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    proc = subprocess.Popen(
+        [_xclip_binary(), "-o", "-selection", selection],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
     try:
         out, _ = proc.communicate(timeout=_CLIPBOARD_TIMEOUT_S)
     except subprocess.TimeoutExpired:
@@ -249,9 +272,10 @@ def _read_selection(selection: str) -> bytes | None:
         try:
             proc.communicate()
         except subprocess.TimeoutExpired:  # SIGKILL ignored (uninterruptible sleep):
-            pass                           # abandon the read, forget the child
-        print(f"voicectl.text: reading {selection} timed out — treating it as empty",
-              file=sys.stderr)
+            pass  # abandon the read, forget the child
+        print(
+            f"voicectl.text: reading {selection} timed out — treating it as empty", file=sys.stderr
+        )
         return None
     return out or None
 
@@ -263,9 +287,12 @@ def _write_selection(selection: str, payload: bytes) -> None:
     if _CLIPBOARD == "wl-copy":
         _wl_write(selection, payload)
         return
-    proc = subprocess.Popen([_xclip_binary(), "-i", "-selection", selection, "-r"],
-                            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL)
+    proc = subprocess.Popen(
+        [_xclip_binary(), "-i", "-selection", selection, "-r"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     try:
         proc.communicate(input=payload, timeout=_CLIPBOARD_TIMEOUT_S)
     except subprocess.TimeoutExpired:
@@ -282,9 +309,11 @@ def _write_selection(selection: str, payload: bytes) -> None:
 def _wl_binary(name: str) -> str:
     binary = shutil.which(name)
     if binary is None:
-        raise RuntimeError(f"{name} not found — install wl-clipboard "
-                           "(dnf install wl-clipboard); the Wayland clipboard "
-                           "backend needs it to save, set and restore selections")
+        raise RuntimeError(
+            f"{name} not found — install wl-clipboard "
+            "(dnf install wl-clipboard); the Wayland clipboard "
+            "backend needs it to save, set and restore selections"
+        )
     return binary
 
 
@@ -292,8 +321,11 @@ def _wl_argv(tool: str, selection: str) -> list[str]:
     # wl-copy with no selection flag sets BOTH clipboard and primary, so the
     # dictated text lands in primary mid-paste too — harmless because
     # paste_text saves primary first and restores it after the chord.
-    argv = ([_wl_binary("wl-paste"), "-n"] if tool == "wl-paste"
-            else [_wl_binary("wl-copy"), "-t", "text/plain"])
+    argv = (
+        [_wl_binary("wl-paste"), "-n"]
+        if tool == "wl-paste"
+        else [_wl_binary("wl-copy"), "-t", "text/plain"]
+    )
     if selection == "primary":
         argv.append("-p")
     return argv
@@ -301,8 +333,9 @@ def _wl_argv(tool: str, selection: str) -> list[str]:
 
 def _wl_read(selection: str) -> bytes | None:
 
-    proc = subprocess.Popen(_wl_argv("wl-paste", selection),
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    proc = subprocess.Popen(
+        _wl_argv("wl-paste", selection), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    )
     try:
         out, _ = proc.communicate(timeout=_CLIPBOARD_TIMEOUT_S)
     except subprocess.TimeoutExpired:
@@ -311,8 +344,9 @@ def _wl_read(selection: str) -> bytes | None:
             proc.communicate()
         except subprocess.TimeoutExpired:  # SIGKILL ignored: abandon the read
             pass
-        print(f"voicectl.text: reading {selection} timed out — treating it as empty",
-              file=sys.stderr)
+        print(
+            f"voicectl.text: reading {selection} timed out — treating it as empty", file=sys.stderr
+        )
         return None
     if proc.returncode != 0:
         return None
@@ -321,9 +355,12 @@ def _wl_read(selection: str) -> bytes | None:
 
 def _wl_write(selection: str, payload: bytes) -> None:
 
-    proc = subprocess.Popen(_wl_argv("wl-copy", selection),
-                            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL)
+    proc = subprocess.Popen(
+        _wl_argv("wl-copy", selection),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     try:
         proc.communicate(input=payload, timeout=_CLIPBOARD_TIMEOUT_S)
     except subprocess.TimeoutExpired:
@@ -337,15 +374,13 @@ def _wl_write(selection: str, payload: bytes) -> None:
         raise RuntimeError(f"wl-copy -t text/plain exited {proc.returncode}")
 
 
-def _send_chord(mods: tuple[str, ...], key: str, controller=None,
-                keymod=None) -> None:
+def _send_chord(mods: tuple[str, ...], key: str, controller=None, keymod=None) -> None:
 
     if controller is None:
         try:
             from pynput import keyboard  # lazy: keeps module import headless-clean
         except ImportError as error:  # no X connection / package missing
-            raise RuntimeError(
-                f"pynput unavailable for the paste chord: {error}") from error
+            raise RuntimeError(f"pynput unavailable for the paste chord: {error}") from error
         controller, keymod = keyboard.Controller(), keyboard.Key
     held = []
     try:
@@ -357,8 +392,8 @@ def _send_chord(mods: tuple[str, ...], key: str, controller=None,
                     break
             if member is None:
                 raise RuntimeError(
-                    f"pynput has no {mod!r} modifier "
-                    f"(tried {_KEY_ALIASES.get(mod, (mod,))})")
+                    f"pynput has no {mod!r} modifier (tried {_KEY_ALIASES.get(mod, (mod,))})"
+                )
             controller.press(member)
             held.append(member)
         if keymod is not None and len(key) != 1:
@@ -373,10 +408,15 @@ def _send_chord(mods: tuple[str, ...], key: str, controller=None,
             controller.release(member)
 
 
-def paste_text(text: str, restore_ms: int = RESTORE_MS,
-               paste_keys: str = PASTE_KEYS,
-               paste_keys_by_class: dict[str, str] = PASTE_KEYS_BY_CLASS,
-               *, clipboard: str = "xclip", keyboard=None) -> None:
+def paste_text(
+    text: str,
+    restore_ms: int = RESTORE_MS,
+    paste_keys: str = PASTE_KEYS,
+    paste_keys_by_class: dict[str, str] = PASTE_KEYS_BY_CLASS,
+    *,
+    clipboard: str = "xclip",
+    keyboard=None,
+) -> None:
     """Type `text` into the focused app via clipboard + paste chord.
 
     Order matters: pick the chord for the focused window's class (a terminal
@@ -400,13 +440,14 @@ def paste_text(text: str, restore_ms: int = RESTORE_MS,
     set_clipboard(clipboard)
     # xclip's readiness is judged by clipboard_backend_available(); any other tool must be
     # judged by its own checks, never by xclip's.
-    available, why = (clipboard_backend_available()
-                      if clipboard == "xclip"
-                      else clipboard_backend_available(clipboard))
+    available, why = (
+        clipboard_backend_available()
+        if clipboard == "xclip"
+        else clipboard_backend_available(clipboard)
+    )
     if not available:
         raise RuntimeError(f"cannot paste: {why}")
-    spec = chord_for_app(focused_window_class(), paste_keys,
-                         paste_keys_by_class)
+    spec = chord_for_app(focused_window_class(), paste_keys, paste_keys_by_class)
     mods, key = parse_chord(spec)
     saved_clipboard = _read_selection("clipboard")
     saved_primary = _read_selection("primary")
@@ -469,30 +510,31 @@ def overview_active(finder=shutil.which, runner=subprocess.run) -> bool:
         _probe_status = f"probe failed: {why}"
         if not _probe_warned:
             _probe_warned = True
-            print(f"voicectl.text: cannot detect the overview ({why}) — dictation "
-                  "always takes the paste route (logged once per run)",
-                  file=sys.stderr)
+            print(
+                f"voicectl.text: cannot detect the overview ({why}) — dictation "
+                "always takes the paste route (logged once per run)",
+                file=sys.stderr,
+            )
         return False
 
-    tool = next((tool_name for tool_name in _OVERVIEW_TOOLS
-                 if finder(tool_name)), None)
+    tool = next((tool_name for tool_name in _OVERVIEW_TOOLS if finder(tool_name)), None)
     if tool is None:
         return record_probe_failure("no qdbus binary found")
     try:
-        proc = runner([tool, *_OVERVIEW_CALL], capture_output=True, text=True,
-                      timeout=1.0)
+        proc = runner([tool, *_OVERVIEW_CALL], capture_output=True, text=True, timeout=1.0)
     except Exception as error:
-        return record_probe_failure(
-            f"qdbus call failed: {error.__class__.__name__}")
+        return record_probe_failure(f"qdbus call failed: {error.__class__.__name__}")
     if proc.returncode != 0:
         err = " ".join((proc.stderr or "").split())[:160]
-        return record_probe_failure(f"{tool} {_OVERVIEW_CALL[1]} {_OVERVIEW_CALL[2]} "
-                        f"exited {proc.returncode}" + (f": {err}" if err else ""))
+        return record_probe_failure(
+            f"{tool} {_OVERVIEW_CALL[1]} {_OVERVIEW_CALL[2]} "
+            f"exited {proc.returncode}" + (f": {err}" if err else "")
+        )
     active = " ".join(proc.stdout.split())[:160]
     overview_open = "overview" in proc.stdout.lower()
-    _probe_status = (f"activeEffects=[{active}]"
-                     + (" -> overview OPEN" if overview_open
-                        else " -> overview closed"))
+    _probe_status = f"activeEffects=[{active}]" + (
+        " -> overview OPEN" if overview_open else " -> overview closed"
+    )
     return overview_open
 
 
@@ -502,8 +544,9 @@ def overview_active(finder=shutil.which, runner=subprocess.run) -> bool:
 # punctuation (a dictated stop reads as a period), so the tail belongs to the
 # sentence, never to the name — strip it, trailing side only (an interior
 # apostrophe or hyphen is part of the name).
-_TRIM_TAIL = (string.punctuation + string.whitespace
-              + "…‘’“”–—")  # unicode sentence marks parakeet can emit
+_TRIM_TAIL = (
+    string.punctuation + string.whitespace + "…‘’“”–—"
+)  # unicode sentence marks parakeet can emit
 
 
 def search_text(text: str) -> str:
@@ -513,9 +556,14 @@ def search_text(text: str) -> str:
     return text.rstrip(_TRIM_TAIL)
 
 
-def type_text(text: str, delay_s: float = TYPE_DELAY_S,
-              finder=shutil.which, runner=subprocess.run,
-              *, keyboard=None) -> None:
+def type_text(
+    text: str,
+    delay_s: float = TYPE_DELAY_S,
+    finder=shutil.which,
+    runner=subprocess.run,
+    *,
+    keyboard=None,
+) -> None:
     """Type `text` into the focused window.
 
     With a uinput `keyboard` wired (the Wayland-surviving path):
@@ -542,17 +590,26 @@ def type_text(text: str, delay_s: float = TYPE_DELAY_S,
     if keyboard is not None:
         typed, skipped = keyboard.type_text(text)
         if skipped > 0:
-            print(f"voicectl.text: typed {typed} of {len(text)} chars on "
-                  f"uinput keyboard ({skipped} unsupported chars skipped)",
-                  file=sys.stderr)
+            print(
+                f"voicectl.text: typed {typed} of {len(text)} chars on "
+                f"uinput keyboard ({skipped} unsupported chars skipped)",
+                file=sys.stderr,
+            )
         return
     if finder("xdotool") is None:
-        raise RuntimeError("xdotool not found — dnf install xdotool; the "
-                           "overview typing route sends it `type`")
-    argv = ["xdotool", "type", "--clearmodifiers", "--delay",
-            str(max(1, int(round(delay_s * 1000)))), "--", text]
+        raise RuntimeError(
+            "xdotool not found — dnf install xdotool; the overview typing route sends it `type`"
+        )
+    argv = [
+        "xdotool",
+        "type",
+        "--clearmodifiers",
+        "--delay",
+        str(max(1, int(round(delay_s * 1000)))),
+        "--",
+        text,
+    ]
     proc = runner(argv, capture_output=True, text=True, timeout=60.0)
     if proc.returncode != 0:
         err = " ".join((proc.stderr or "").split())[:200]
-        raise RuntimeError(f"xdotool type exited {proc.returncode}"
-                           + (f": {err}" if err else ""))
+        raise RuntimeError(f"xdotool type exited {proc.returncode}" + (f": {err}" if err else ""))

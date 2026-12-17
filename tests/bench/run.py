@@ -23,6 +23,7 @@ router mode, then command takes, and the router-mode phrases LAST — a
 "command mode" take switches the live session and the next take's fresh
 session resets the mode at startup, like a restarted daemon.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -40,16 +41,23 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from sidecar import read_sidecar               # noqa: E402
-from voicectl import daemon, executors         # noqa: E402
-from voicectl.debuglog import DebugLog         # noqa: E402
-from voicectl.denoise import FRAME             # noqa: E402
-from voicectl.grammar import load_map          # noqa: E402
-from voicectl.ptt import (ptt_dynamic_config,  # noqa: E402
-                          ptt_end_silence_s, ptt_min_speech_duration,
-                          ptt_preroll_s, ptt_vad_threshold)
-from voicectl.stt.engines import (SAMPLE_RATE,  # noqa: E402
-                                  get_engine, load_profile)
+from sidecar import read_sidecar  # noqa: E402
+from voicectl import daemon, executors  # noqa: E402
+from voicectl.debuglog import DebugLog  # noqa: E402
+from voicectl.denoise import FRAME  # noqa: E402
+from voicectl.grammar import load_map  # noqa: E402
+from voicectl.ptt import (
+    ptt_dynamic_config,  # noqa: E402
+    ptt_end_silence_s,
+    ptt_min_speech_duration,
+    ptt_preroll_s,
+    ptt_vad_threshold,
+)
+from voicectl.stt.engines import (
+    SAMPLE_RATE,  # noqa: E402
+    get_engine,
+    load_profile,
+)
 
 RECORDINGS = REPO / "tests/audio/recordings"
 MODE_PHRASES = ("command mode", "dictation mode", "default mode")
@@ -57,17 +65,18 @@ MODE_PHRASES = ("command mode", "dictation mode", "default mode")
 
 def take_order(names: list[str]) -> list[str]:
     """ambient < text < commands < router-mode phrases."""
+
     def rank(n: str) -> tuple[int, str]:
         doc = read_sidecar(RECORDINGS / "expected" / f"{n}.toml")
         results = [str(e.get("result", "")) for e in doc["expected"]]
         if n.startswith("record-"):
             return (0, n)
-        if any(r.startswith("command") and r.split(" ", 1)[-1] in MODE_PHRASES
-               for r in results):
+        if any(r.startswith("command") and r.split(" ", 1)[-1] in MODE_PHRASES for r in results):
             return (3, n)
         if any(r.startswith("command") for r in results):
             return (2, n)
         return (1, n)
+
     return sorted(names, key=rank)
 
 
@@ -78,8 +87,7 @@ class WavMic:
     None (a closed pipe)."""
 
     def __init__(self, pcm: bytes, frame_samples: int = FRAME) -> None:
-        self._q = [pcm[i:i + frame_samples * 2]
-                   for i in range(0, len(pcm), frame_samples * 2)]
+        self._q = [pcm[i : i + frame_samples * 2] for i in range(0, len(pcm), frame_samples * 2)]
         self.stopped = False
 
     def start(self) -> None:
@@ -112,9 +120,13 @@ class Seams:
         self._saved: dict = {}
 
     def __enter__(self):
-        for mod, name in ((daemon, "paste_text"), (daemon, "focused_window_class"),
-                          (daemon, "overview_active"), (daemon, "text_probe_status"),
-                          (executors, "run")):
+        for mod, name in (
+            (daemon, "paste_text"),
+            (daemon, "focused_window_class"),
+            (daemon, "overview_active"),
+            (daemon, "text_probe_status"),
+            (executors, "run"),
+        ):
             self._saved[(mod, name)] = getattr(mod, name)
         daemon.paste_text = lambda text, **kw: self.pastes.append((text, kw))
         daemon.focused_window_class = lambda: "corpus-take"
@@ -123,6 +135,7 @@ class Seams:
 
         def run(cmd, app_class, **kw):
             self.runs.append((cmd.raw, app_class))
+
         executors.run = run
         return self
 
@@ -132,20 +145,21 @@ class Seams:
         return False
 
 
-def run_take(wav: Path, cmap, gate, eng, dbg,
-             frame_samples: int = FRAME,
-             rescue_floor_s: float | None = None) -> dict:
+def run_take(
+    wav: Path, cmap, gate, eng, dbg, frame_samples: int = FRAME, rescue_floor_s: float | None = None
+) -> dict:
     """One take through one real LiveSession: press, stream the file as
     the mic, release (which flushes the tail and waits for the worker to
     drain). Returns the take's raw daemon events."""
     before = {p.name for p in dbg.root.glob("session-*")}
     mode = daemon.RouterMode()  # fresh session: mode at daemon startup
-    deliver = daemon.make_deliver(cmap, 750, "ctrl+v",
-                                  {"konsole": "ctrl+shift+v"}, dbg,
-                                  router_mode=mode)
+    deliver = daemon.make_deliver(
+        cmap, 750, "ctrl+v", {"konsole": "ctrl+shift+v"}, dbg, router_mode=mode
+    )
     with wave.open(str(wav), "rb") as fh:
-        assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) \
-            == (SAMPLE_RATE, 1, 2), f"{wav.name} must be 16 kHz mono s16le"
+        assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) == (SAMPLE_RATE, 1, 2), (
+            f"{wav.name} must be 16 kHz mono s16le"
+        )
         pcm = fh.readframes(fh.getnframes())
     mic = WavMic(pcm, frame_samples)
     dyn, short, long_s, after = ptt_dynamic_config()
@@ -154,17 +168,29 @@ def run_take(wav: Path, cmap, gate, eng, dbg,
     offer_delay = cfg_delay if rescue_floor_s is None else rescue_floor_s
     logs: list[str] = []
     sess = daemon.LiveSession(
-        set_state=lambda s: None, engine=eng, paste=deliver,
+        set_state=lambda s: None,
+        engine=eng,
+        paste=deliver,
         emit=lambda t: logs.append(f"EMIT {t!r}"),
-        end_silence_s=ptt_end_silence_s(), vad_threshold=ptt_vad_threshold(),
-        dynamic_end_silence=dyn, end_silence_short_s=short,
-        end_silence_long_s=long_s, long_after_s=after,
-        preroll_s=ptt_preroll_s(), min_speech_duration=ptt_min_speech_duration(),
-        denoise=denoise_on, agc_target_dbfs=agc,
-        gate=gate, gate_match=daemon.make_gate_match(cmap, mode),
-        energy_rescue=rescue_on, rescue_min_snr_db=snr,
+        end_silence_s=ptt_end_silence_s(),
+        vad_threshold=ptt_vad_threshold(),
+        dynamic_end_silence=dyn,
+        end_silence_short_s=short,
+        end_silence_long_s=long_s,
+        long_after_s=after,
+        preroll_s=ptt_preroll_s(),
+        min_speech_duration=ptt_min_speech_duration(),
+        denoise=denoise_on,
+        agc_target_dbfs=agc,
+        gate=gate,
+        gate_match=daemon.make_gate_match(cmap, mode),
+        energy_rescue=rescue_on,
+        rescue_min_snr_db=snr,
         rescue_offer_delay_s=offer_delay,
-        recorder=lambda: mic, log=logs.append, dbg=dbg)
+        recorder=lambda: mic,
+        log=logs.append,
+        dbg=dbg,
+    )
     with Seams() as seams:
         if not sess.press():
             raise SystemExit(f"press refused for {wav.name}")
@@ -172,25 +198,35 @@ def run_take(wav: Path, cmap, gate, eng, dbg,
             time.sleep(0.002)  # yield the GIL to the reader thread
         sess.release()  # synchronous drain: the tail lands before return
     new = sorted({p.name for p in dbg.root.glob("session-*")} - before)
-    events = "".join((dbg.root / s / "events.jsonl").read_text()
-                     for s in new)
+    events = "".join((dbg.root / s / "events.jsonl").read_text() for s in new)
     if logs:
         for line in logs:
             print(f"       [session] {line}")
-    return {"events": events, "pastes": len(seams.pastes),
-            "runs": [r for r, _ in seams.runs],
-            # the daemon only logs a replacement to the session log, never
-            # to the event stream, so the audit counts it here
-            "rescue_replacements": sum(
-                1 for line in logs if "pending candidate replaced" in line)}
+    return {
+        "events": events,
+        "pastes": len(seams.pastes),
+        "runs": [r for r, _ in seams.runs],
+        # the daemon only logs a replacement to the session log, never
+        # to the event stream, so the audit counts it here
+        "rescue_replacements": sum(1 for line in logs if "pending candidate replaced" in line),
+    }
 
 
 def parse_events(text: str) -> dict:
     """One take's worth of daemon events, reduced to gradeable rows."""
-    rows = {"segments": [], "skips": [], "commands": [], "pastes": [],
-            "transcribes": [], "refusals": 0, "onsets": [],
-            "seg_bounds": [], "rescue_bursts": 0, "rescue_fires": 0,
-            "rescue_burst_detail": []}
+    rows = {
+        "segments": [],
+        "skips": [],
+        "commands": [],
+        "pastes": [],
+        "transcribes": [],
+        "refusals": 0,
+        "onsets": [],
+        "seg_bounds": [],
+        "rescue_bursts": 0,
+        "rescue_fires": 0,
+        "rescue_burst_detail": [],
+    }
     for line in text.splitlines():
         try:
             e = json.loads(line)
@@ -199,8 +235,9 @@ def parse_events(text: str) -> dict:
         ev = e.get("ev")
         if ev == "segment_emit":
             rows["segments"].append(e.get("g"))
-            rows["seg_bounds"].append((e.get("start_sample", 0) / SAMPLE_RATE,
-                                       e.get("end_sample", 0) / SAMPLE_RATE))
+            rows["seg_bounds"].append(
+                (e.get("start_sample", 0) / SAMPLE_RATE, e.get("end_sample", 0) / SAMPLE_RATE)
+            )
         elif ev == "segment_skip":
             rows["skips"].append(e.get("reason"))
         elif ev == "deliver" and e.get("route") in ("command", "router_mode"):
@@ -216,10 +253,13 @@ def parse_events(text: str) -> dict:
         elif ev == "rescue_burst":
             rows["rescue_bursts"] += 1
             rows["rescue_burst_detail"].append(
-                {"held_s": e.get("held_s"),
-                 "released_by": e.get("released_by"),
-                 "burst_start_s": round(e.get("start_sample", 0) / SAMPLE_RATE, 3),
-                 "burst_end_s": round(e.get("stop_sample", 0) / SAMPLE_RATE, 3)})
+                {
+                    "held_s": e.get("held_s"),
+                    "released_by": e.get("released_by"),
+                    "burst_start_s": round(e.get("start_sample", 0) / SAMPLE_RATE, 3),
+                    "burst_end_s": round(e.get("stop_sample", 0) / SAMPLE_RATE, 3),
+                }
+            )
         elif ev == "rescue_decode" and e.get("fired"):
             rows["rescue_fires"] += 1
     return rows
@@ -234,8 +274,9 @@ def grade(name: str, rows: dict) -> dict:
     if rows["commands"] != exp_cmds:
         problems.append(f"commands: got {rows['commands']} want {exp_cmds}")
     if exp_texts and not rows["transcribes"]:
-        problems.append(f"{len(exp_texts)} text entries expected, daemon "
-                        "produced no transcribe text")
+        problems.append(
+            f"{len(exp_texts)} text entries expected, daemon produced no transcribe text"
+        )
     if not exp_cmds and rows["commands"]:
         problems.append(f"nothing may fire, daemon delivered {rows['commands']}")
     timing = None
@@ -245,24 +286,29 @@ def grade(name: str, rows: dict) -> dict:
         n = min(len(starts), len(rows["onsets"]))
         if n:
             deltas = [round(o - s, 2) for o, s in zip(rows["onsets"], starts)]
-            timing = {"deltas_s": deltas,
-                      "max_abs": max(abs(d) for d in deltas),
-                      "mean": round(sum(deltas) / len(deltas), 3),
-                      "rescue_bursts": rows["rescue_bursts"],
-                      "rescue_fires": rows["rescue_fires"],
-                      "vad_opens": len(rows["onsets"])}
+            timing = {
+                "deltas_s": deltas,
+                "max_abs": max(abs(d) for d in deltas),
+                "mean": round(sum(deltas) / len(deltas), 3),
+                "rescue_bursts": rows["rescue_bursts"],
+                "rescue_fires": rows["rescue_fires"],
+                "vad_opens": len(rows["onsets"]),
+            }
         # Close-side latency: where the pipeline CLOSED the speech vs the
         # recorded end. Pairs positionally with aligned ground-truth ends;
         # entries never detected carry no ground truth, so this covers the
         # detected subset only.
         m = min(len(ends), len(rows["seg_bounds"]))
         if m:
-            closes = [round(b[1] - s, 2)
-                      for b, s in zip(rows["seg_bounds"], ends)]
+            closes = [round(b[1] - s, 2) for b, s in zip(rows["seg_bounds"], ends)]
             timing = timing or {"max_abs": 0.0}
-            timing.update({"close_deltas_s": closes,
-                           "close_mean": round(sum(closes) / len(closes), 3),
-                           "close_max": max(abs(c) for c in closes)})
+            timing.update(
+                {
+                    "close_deltas_s": closes,
+                    "close_mean": round(sum(closes) / len(closes), 3),
+                    "close_max": max(abs(c) for c in closes),
+                }
+            )
     # Per-entry verdicts (compare mode): the unit of comparison is the
     # entry, never the count.
     # Expected commands align positionally with the fired sequence, so a
@@ -271,24 +317,31 @@ def grade(name: str, rows: dict) -> dict:
     entries: list[dict] = []
     for i, want in enumerate(exp_cmds):
         got = fired[i] if i < len(fired) else None
-        entries.append({"entry": f"command {want}", "got": got,
-                        "pass": got == want})
-    for extra in fired[len(exp_cmds):]:
-        entries.append({"entry": "unexpected command", "got": extra,
-                        "pass": False})
+        entries.append({"entry": f"command {want}", "got": got, "pass": got == want})
+    for extra in fired[len(exp_cmds) :]:
+        entries.append({"entry": "unexpected command", "got": extra, "pass": False})
     if exp_texts:
-        entries.append({"entry": f"dictation x{len(exp_texts)}",
-                        "got": f"{len(rows['transcribes'])} transcribes",
-                        "pass": bool(rows["transcribes"])})
-    return {"take": name, "green": not problems, "problems": problems,
-            "entries": entries,
-            "segments": len(rows["segments"]),
-            "rescue_burst_detail": rows["rescue_burst_detail"],
-            "speech_mode_skips": rows["skips"].count("speech_mode"),
-            "refusals": rows["refusals"], "pastes": len(rows["pastes"]),
-            "defects": [e["text"] for e in doc["expected"]
-                        if e.get("defect")],
-            "transcribed": rows["transcribes"], "timing": timing}
+        entries.append(
+            {
+                "entry": f"dictation x{len(exp_texts)}",
+                "got": f"{len(rows['transcribes'])} transcribes",
+                "pass": bool(rows["transcribes"]),
+            }
+        )
+    return {
+        "take": name,
+        "green": not problems,
+        "problems": problems,
+        "entries": entries,
+        "segments": len(rows["segments"]),
+        "rescue_burst_detail": rows["rescue_burst_detail"],
+        "speech_mode_skips": rows["skips"].count("speech_mode"),
+        "refusals": rows["refusals"],
+        "pastes": len(rows["pastes"]),
+        "defects": [e["text"] for e in doc["expected"] if e.get("defect")],
+        "transcribed": rows["transcribes"],
+        "timing": timing,
+    }
 
 
 def wav_duration_s(wav: Path) -> float:
@@ -299,15 +352,27 @@ def wav_duration_s(wav: Path) -> float:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", action="append", default=[])
-    ap.add_argument("--out", type=Path, default=None,
-                    help="scoreboard path (default: stamped name in the corpus)")
-    ap.add_argument("--frame-ms", type=int, default=160,
-                    help="frame length fed to the session in ms (VS-3.22"
-                         " experiment; default 160 = capture.FRAME_S)")
-    ap.add_argument("--rescue-floor-s", type=float, default=None,
-                    help="override [commands].rescue_offer_delay_s for the"
-                         " replay (VS-3.19 audit seam; default = config, i.e."
-                         " the production default 0.5 s)")
+    ap.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="scoreboard path (default: stamped name in the corpus)",
+    )
+    ap.add_argument(
+        "--frame-ms",
+        type=int,
+        default=160,
+        help="frame length fed to the session in ms (VS-3.22"
+        " experiment; default 160 = capture.FRAME_S)",
+    )
+    ap.add_argument(
+        "--rescue-floor-s",
+        type=float,
+        default=None,
+        help="override [commands].rescue_offer_delay_s for the"
+        " replay (VS-3.19 audit seam; default = config, i.e."
+        " the production default 0.5 s)",
+    )
     a = ap.parse_args()
     if a.frame_ms < 1:
         raise SystemExit("--frame-ms must be a positive number of ms")
@@ -318,8 +383,9 @@ def main() -> int:
     # None follows config (run_take reads it per take), a flag value
     # overrides. The board records the EFFECTIVE value so it stays self-
     # describing without the flag.
-    rescue_floor = (a.rescue_floor_s if a.rescue_floor_s is not None
-                    else daemon.commands_rescue_config()[2])
+    rescue_floor = (
+        a.rescue_floor_s if a.rescue_floor_s is not None else daemon.commands_rescue_config()[2]
+    )
 
     wavs = {p.stem: p for p in sorted((RECORDINGS / "wavs").glob("*.wav"))}
     names = [n for n in (a.only or wavs) if n in wavs]
@@ -332,8 +398,10 @@ def main() -> int:
     profile = load_profile()
     gate = daemon.make_command_gate(profile, cmap)
     eng = get_engine(profile.engine, profile)
-    print(f"[run] engines warm: dictation={eng.name} "
-          f"gate={'vosk' if gate else 'none'}", file=sys.stderr)
+    print(
+        f"[run] engines warm: dictation={eng.name} gate={'vosk' if gate else 'none'}",
+        file=sys.stderr,
+    )
 
     with tempfile.TemporaryDirectory(prefix="vc-corpus-") as tmp:
         dbg = DebugLog(root=Path(tmp), enabled=True)
@@ -342,14 +410,12 @@ def main() -> int:
             t0 = time.monotonic()
             cpu0 = os.times()
             wall0 = time.perf_counter()
-            out = run_take(wavs[name], cmap, gate, eng, dbg, frame_samples,
-                           a.rescue_floor_s)
+            out = run_take(wavs[name], cmap, gate, eng, dbg, frame_samples, a.rescue_floor_s)
             cpu1 = os.times()
             # CPU accounting: process user+sys seconds (os.times
             # covers every thread, reader and worker included) for one
             # take's replay, against the take's own audio length.
-            cpu_s = round(cpu1.user + cpu1.system
-                          - cpu0.user - cpu0.system, 3)
+            cpu_s = round(cpu1.user + cpu1.system - cpu0.user - cpu0.system, 3)
             wall_s = round(time.perf_counter() - wall0, 3)
             rows = parse_events(out["events"])
             r = grade(name, rows)
@@ -361,11 +427,13 @@ def main() -> int:
             r["cpu_per_audio_s"] = round(cpu_s / audio_s, 3) if audio_s else None
             results.append(r)
             mark = "GREEN" if r["green"] else "RED  "
-            print(f"[run] {mark} {name}: {r['segments']} segments, "
-                  f"{len(rows['transcribes'])} transcribes, "
-                  f"{len(rows['pastes'])} pastes, "
-                  f"{len(rows['commands'])} commands "
-                  f"({rows['commands']}), {time.monotonic() - t0:.0f} s")
+            print(
+                f"[run] {mark} {name}: {r['segments']} segments, "
+                f"{len(rows['transcribes'])} transcribes, "
+                f"{len(rows['pastes'])} pastes, "
+                f"{len(rows['commands'])} commands "
+                f"({rows['commands']}), {time.monotonic() - t0:.0f} s"
+            )
             for p in r["problems"]:
                 print(f"       {p}")
             if r["defects"]:
@@ -375,9 +443,12 @@ def main() -> int:
     out_path = a.out or RECORDINGS / f"scoreboard-{stamp}.json"
     results.sort(key=lambda r: names.index(r["take"]))
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps({"runner": "production-session",
-                                    "rescue_floor_s": rescue_floor,
-                                    "takes": results}, indent=2))
+    out_path.write_text(
+        json.dumps(
+            {"runner": "production-session", "rescue_floor_s": rescue_floor, "takes": results},
+            indent=2,
+        )
+    )
     green = sum(1 for r in results if r["green"])
     print(f"[run] {green}/{len(results)} GREEN -> {out_path}")
     return 0 if green == len(results) else 1

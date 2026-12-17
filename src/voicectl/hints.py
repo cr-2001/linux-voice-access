@@ -15,6 +15,7 @@ Rulings this encodes:
   - a count cap is a walk budget, not a legibility ceiling — the cap that
     lands here truncates the walk order, nothing more.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -38,8 +39,10 @@ def number_to_words(number: int) -> str:
     inverse of this, so the two cannot drift apart."""
     if not 1 <= number <= 999:
         raise ValueError(f"number_to_words: {number} outside 1..999")
-    ones = ("one two three four five six seven eight nine ten eleven twelve "
-            "thirteen fourteen fifteen sixteen seventeen eighteen nineteen").split()
+    ones = (
+        "one two three four five six seven eight nine ten eleven twelve "
+        "thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
+    ).split()
     tens = ("twenty thirty forty fifty sixty seventy eighty ninety").split()
     if number < 20:
         return ones[number - 1]
@@ -47,7 +50,11 @@ def number_to_words(number: int) -> str:
         tens_digit, remainder = divmod(number, 10)
         return tens[tens_digit - 2] + ("" if remainder == 0 else " " + ones[remainder - 1])
     hundreds_digit, remainder = divmod(number, 100)
-    return ones[hundreds_digit - 1] + " hundred" + ("" if remainder == 0 else " " + number_to_words(remainder))
+    return (
+        ones[hundreds_digit - 1]
+        + " hundred"
+        + ("" if remainder == 0 else " " + number_to_words(remainder))
+    )
 
 
 #: "twenty one" -> 21 for every 1..999; built from number_to_words so the table
@@ -101,6 +108,7 @@ class Tag:
     activate on a hit,
     `bottom` the visible-box floor the chip's de-overlap descent may not
     leave (None = unbounded, a tag built without a box)."""
+
     label: str
     num: int | None
     rect_x: int
@@ -114,28 +122,38 @@ class Tag:
 def _rect_contains_rect(outer: tuple, inner: tuple) -> bool:
     outer_x, outer_y, outer_w, outer_h = outer
     inner_x, inner_y, inner_w, inner_h = inner
-    return (outer_x <= inner_x and outer_y <= inner_y
-            and outer_x + outer_w >= inner_x + inner_w
-            and outer_y + outer_h >= inner_y + inner_h)
+    return (
+        outer_x <= inner_x
+        and outer_y <= inner_y
+        and outer_x + outer_w >= inner_x + inner_w
+        and outer_y + outer_h >= inner_y + inner_h
+    )
 
 
-def _first_free_chip_position(placed: list[tuple[int, int]],
-                              start_x: int, start_y: int,
-                              bottom: int | None) -> tuple[int, int] | None:
+def _first_free_chip_position(
+    placed: list[tuple[int, int]], start_x: int, start_y: int, bottom: int | None
+) -> tuple[int, int] | None:
     # A `bottom` (visible box floor) bounds the descent: no room returns None
     # and the caller drops the row, because a phantom row would push the real
     # chips past the bottom of the screen.
     chip_x, chip_y = start_x, start_y
-    while any(abs(chip_x - placed_x) < CHIP_W and abs(chip_y - placed_y) < CHIP_H
-              for placed_x, placed_y in placed):
+    while any(
+        abs(chip_x - placed_x) < CHIP_W and abs(chip_y - placed_y) < CHIP_H
+        for placed_x, placed_y in placed
+    ):
         chip_y += CHIP_H
         if bottom is not None and chip_y + CHIP_H > bottom:
             return None
     return chip_x, chip_y
 
 
-def build_tags(rows: list[dict], *, mode: str = "numbers", cap: int = 40,
-               visible_box: tuple[int, int, int, int] | None = None) -> list[Tag]:
+def build_tags(
+    rows: list[dict],
+    *,
+    mode: str = "numbers",
+    cap: int = 40,
+    visible_box: tuple[int, int, int, int] | None = None,
+) -> list[Tag]:
     """Turn walk rows (with `rect`) into numbered, placed tags.
 
     In walk order: skip a row with no usable rect; skip a menu bar row whose y
@@ -158,8 +176,7 @@ def build_tags(rows: list[dict], *, mode: str = "numbers", cap: int = 40,
     # and a translated walk puts that origin wherever KWin placed the window
     # (visible_box top). Without a box the old screen-top rule stands.
     menu_top = visible_box[1] if visible_box is not None else 0
-    floor = (visible_box[1] + visible_box[3]
-             if visible_box is not None else None)
+    floor = visible_box[1] + visible_box[3] if visible_box is not None else None
     for row in rows:
         rect = row.get("rect")
         if not rect or len(rect) != 4:
@@ -178,8 +195,7 @@ def build_tags(rows: list[dict], *, mode: str = "numbers", cap: int = 40,
             if clamped_w < 8 or clamped_h < 8:
                 continue
             row_x, row_y, row_w, row_h = clamped_x, clamped_y, clamped_w, clamped_h
-        if any(_rect_contains_rect(kept_rect, (row_x, row_y, row_w, row_h))
-               for kept_rect in kept):
+        if any(_rect_contains_rect(kept_rect, (row_x, row_y, row_w, row_h)) for kept_rect in kept):
             continue
         slot = _first_free_chip_position(placed, row_x, row_y, floor)
         if slot is None:
@@ -193,9 +209,18 @@ def build_tags(rows: list[dict], *, mode: str = "numbers", cap: int = 40,
             label = str(row.get("name") or row.get("id", ""))[:48]
         else:
             label = str(num)
-        tags.append(Tag(label=label, num=num, rect_x=row_x, rect_y=row_y,
-                        rect_w=row_w, rect_h=row_h,
-                        node_id=int(row.get("id", 0)), bottom=floor))
+        tags.append(
+            Tag(
+                label=label,
+                num=num,
+                rect_x=row_x,
+                rect_y=row_y,
+                rect_w=row_w,
+                rect_h=row_h,
+                node_id=int(row.get("id", 0)),
+                bottom=floor,
+            )
+        )
     return tags
 
 
@@ -209,8 +234,7 @@ def chip_positions(tags: list[Tag]) -> list[tuple[int, int] | None]:
     placed: list[tuple[int, int]] = []
     out: list[tuple[int, int] | None] = []
     for tag in tags:
-        slot = _first_free_chip_position(placed, tag.rect_x, tag.rect_y,
-                                         tag.bottom)
+        slot = _first_free_chip_position(placed, tag.rect_x, tag.rect_y, tag.bottom)
         if slot is not None:
             placed.append(slot)
         out.append(slot)
@@ -221,7 +245,8 @@ def chips(tags: list[Tag]) -> list[dict]:
     """The overlay payload: {"num","label","x","y"} per chip, walk order.
     `num` travels with the label so the overlay (and a test) can pair what
     was drawn with the tag the daemon will activate."""
-    return [{"num": tag.num, "label": tag.label, "x": chip_x, "y": chip_y}
-            for tag, slot in zip(tags, chip_positions(tags))
-            if slot is not None and (chip_x := slot[0]) is not None
-            and (chip_y := slot[1]) is not None]
+    return [
+        {"num": tag.num, "label": tag.label, "x": chip_x, "y": chip_y}
+        for tag, slot in zip(tags, chip_positions(tags))
+        if slot is not None and (chip_x := slot[0]) is not None and (chip_y := slot[1]) is not None
+    ]

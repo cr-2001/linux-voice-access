@@ -91,6 +91,7 @@ probe. LibreWolf: not installed on the guests — same skip note.
 
 Exit 0 = every step held on this stack.
 """
+
 from __future__ import annotations
 
 import re
@@ -108,8 +109,8 @@ else:
     from .s3_helpers import kit as kit3
 
 DICT = "alpha bravo gate charlie"
-YES = "yes"   # voicectl.confirm.YES — answers an armed paste; otherwise an
-              # ordinary 3-char dictation the reader asserts tolerate
+YES = "yes"  # voicectl.confirm.YES — answers an armed paste; otherwise an
+# ordinary 3-char dictation the reader asserts tolerate
 NOTES_NAME = "Notes field"
 KATE_FILE = "/home/tester/e2e-b13-kate.txt"
 GUEST_CONFIG = "/home/tester/voicectl/voicectl.toml"
@@ -136,21 +137,23 @@ PAD = ["", "", "", "", ""]  # blank lines = 5 x 2.5 s of extra pacing
 # Expected direction per cell. A str
 # = same on both stacks; a dict = per-stack, citing the measured rows.
 EXPECT: dict[str, str | dict[str, str]] = {
-    "konsole-strict": "refuse",       # explicit allow=[] -> terminal refusal
-    "dolphin-fileview": "refuse",     # no focus event on activation
-    "ff-button": "refuse",            # push button: no editable evidence
+    "konsole-strict": "refuse",  # explicit allow=[] -> terminal refusal
+    "dolphin-fileview": "refuse",  # no focus event on activation
+    "ff-button": "refuse",  # push button: no editable evidence
     "transmission-window": "refuse",  # activation emits no event
-    "focus-lost": "refuse",           # focus moved away
-    "kate-editor": "paste",           # editor answers every read;
-                                      # lands via direct paste or arm -> yes
-    "dolphin-search": "paste",        # Ctrl+F 'text' + evidence
-    "ff-urlbar": "paste",             # 'combo box' + evidence (correction)
-    "ff-notes": "paste",              # Gecko 'entry' + evidence
-    "gtk-editable": {"x11": "paste",    # Tab x3 -> 'text box' + evidence
-                     "wayland": "paste"},  # ruled expectation; probe rows
-                                           # show buttons -> report the
-                                           # measured truth if it diverges
-    "konsole-default": "paste",       # allow-list default, focused object
+    "focus-lost": "refuse",  # focus moved away
+    "kate-editor": "paste",  # editor answers every read;
+    # lands via direct paste or arm -> yes
+    "dolphin-search": "paste",  # Ctrl+F 'text' + evidence
+    "ff-urlbar": "paste",  # 'combo box' + evidence (correction)
+    "ff-notes": "paste",  # Gecko 'entry' + evidence
+    "gtk-editable": {
+        "x11": "paste",  # Tab x3 -> 'text box' + evidence
+        "wayland": "paste",
+    },  # ruled expectation; probe rows
+    # show buttons -> report the
+    # measured truth if it diverges
+    "konsole-default": "paste",  # allow-list default, focused object
 }
 
 
@@ -164,8 +167,7 @@ def set_gate(ctx, allow: list[str] | None | bool = True) -> None:
         allow_line = ""
         label = "default (konsole allowed)"
     else:
-        vals = "[]" if not allow else (
-            '["' + '", "'.join(allow) + '"]')
+        vals = "[]" if not allow else ('["' + '", "'.join(allow) + '"]')
         allow_line = "paste_gate_allow = " + vals + "\n"
         label = f"paste_gate_allow = {vals}"
     head = '[exec]\npaste_gate = "on"\n' + allow_line
@@ -181,14 +183,19 @@ def set_gate(ctx, allow: list[str] | None | bool = True) -> None:
         "else:\n"
         f"    t += {tail!r}\n"
         "p.write_text(t)\n"
-        "print('GATE-CONFIG ok')\n")
+        "print('GATE-CONFIG ok')\n"
+    )
     out = ctx.g.sh("python3 - <<'B13CFG'\n" + py + "B13CFG\n")
     ctx.log(f"guest config: {out.strip()} ({label})")
 
 
-def delayed_focus(ctx, title_rx: str, keys: tuple[str, ...] = (),
-                  delay: float = FOCUS_DELAY_S,
-                  click_at: tuple[int, int] | None = None) -> None:
+def delayed_focus(
+    ctx,
+    title_rx: str,
+    keys: tuple[str, ...] = (),
+    delay: float = FOCUS_DELAY_S,
+    click_at: tuple[int, int] | None = None,
+) -> None:
     """Arm the focus move INSIDE the inject run: a detached in-guest script
     raises + focuses the target window (and types the given chords, then
     clicks at click_at) after `delay` seconds — while the gate is listening,
@@ -220,13 +227,13 @@ def delayed_focus(ctx, title_rx: str, keys: tuple[str, ...] = (),
     # (XTEST) on x11, the daemon's own uinput VirtualKeyboard on Wayland.
     if stack == "x11":
         pat = title_rx.replace("(?i)", "")
-        act = (f"wid=$(wmctrl -l | grep -iE {shlex.quote(pat)} | head -1 "
-               "| awk '{print $1}'); xdotool windowactivate $wid")
-        keys_part = "".join(f"; sleep 0.5; xdotool key {shlex.quote(k)}"
-                            for k in keys)
+        act = (
+            f"wid=$(wmctrl -l | grep -iE {shlex.quote(pat)} | head -1 "
+            "| awk '{print $1}'); xdotool windowactivate $wid"
+        )
+        keys_part = "".join(f"; sleep 0.5; xdotool key {shlex.quote(k)}" for k in keys)
         if click_at is not None:
-            keys_part += ("; sleep 0.5; xdotool mousemove "
-                          f"{click_at[0]} {click_at[1]} click 1")
+            keys_part += f"; sleep 0.5; xdotool mousemove {click_at[0]} {click_at[1]} click 1"
     else:
         # kdotool search cannot take the (?i) prefix: the pattern is shipped
         # to the KWin scripting bridge and "(?i)konsole" kills the script
@@ -236,22 +243,29 @@ def delayed_focus(ctx, title_rx: str, keys: tuple[str, ...] = (),
         # on the stripped pattern, activate the braced KWin uuid
         # directly.
         pat = title_rx.replace("(?i)", "")
-        act = ('for w in $(kdotool search --name ".*" 2>/dev/null); do '
-               'n=$(kdotool getwindowname "$w" 2>/dev/null); '
-               f'if printf "%s" "$n" | grep -qiE {shlex.quote(pat)}; then '
-               'kdotool windowactivate "$w"; break; fi; done')
-        kb = ("import sys; sys.path.insert(0, '/home/tester/voicectl/src'); "
-              "from voicectl.uinput import VirtualKeyboard; VirtualKeyboard()")
+        act = (
+            'for w in $(kdotool search --name ".*" 2>/dev/null); do '
+            'n=$(kdotool getwindowname "$w" 2>/dev/null); '
+            f'if printf "%s" "$n" | grep -qiE {shlex.quote(pat)}; then '
+            'kdotool windowactivate "$w"; break; fi; done'
+        )
+        kb = (
+            "import sys; sys.path.insert(0, '/home/tester/voicectl/src'); "
+            "from voicectl.uinput import VirtualKeyboard; VirtualKeyboard()"
+        )
         keys_part = "".join(
             f"; sleep 0.5; /home/tester/voicectl/.venv/bin/python -c "
-            f"{shlex.quote(kb + '.send_paste_chord(' + repr(k) + ')')}" for k in keys)
+            f"{shlex.quote(kb + '.send_paste_chord(' + repr(k) + ')')}"
+            for k in keys
+        )
         if click_at is not None:
-            keys_part += ("; sleep 0.5; /home/tester/voicectl/.venv/bin/python "
-                          "/home/tester/voicectl/tests/e2e/lib/guest_mouse.py "
-                          f"click {click_at[0]} {click_at[1]}")
+            keys_part += (
+                "; sleep 0.5; /home/tester/voicectl/.venv/bin/python "
+                "/home/tester/voicectl/tests/e2e/lib/guest_mouse.py "
+                f"click {click_at[0]} {click_at[1]}"
+            )
     script = f"sleep {delay}; {env} bash -c {shlex.quote(act + keys_part)}"
-    out = ctx.g.sh_try(f"setsid bash -c {shlex.quote(script)} "
-                       ">/dev/null 2>&1 & echo ARMED")
+    out = ctx.g.sh_try(f"setsid bash -c {shlex.quote(script)} >/dev/null 2>&1 & echo ARMED")
     if not out.strip().endswith("ARMED"):
         ctx.fail(f"b13/delayed-focus({title_rx!r}): could not arm: {out[:120]}")
 
@@ -277,8 +291,10 @@ class Cell:
         streams = f"{inj.stdout}\n{inj.stderr}"
         self.row["gate_wired"] = "paste gate: on" in streams
         if not self.row["gate_wired"]:
-            ctx.fail(f"b13/{self.name}: injector streams never logged "
-                     "'paste gate: on' — this run did not measure the gate")
+            ctx.fail(
+                f"b13/{self.name}: injector streams never logged "
+                "'paste gate: on' — this run did not measure the gate"
+            )
             return False
         # the injector's phrase counter skips blank pause lines
         n = sum(1 for p in phrases if p.strip())
@@ -304,11 +320,15 @@ class Cell:
         paste_lines = inj.stderr_lines(r"pasted \d+ chars")
         self.row["stderr_refuse"] = refuse_lines
         self.row["stderr_paste"] = paste_lines
-        dict_pastes = [ln for ln in paste_lines
-                       if f"{len(DICT)} chars" in ln]
-        armed = [e for e in inj.events if e.get("ev") == "confirm"
-                 and e.get("outcome") == "ARMED" and e.get("kind") == "paste"
-                 and e.get("g") == g_dict]
+        dict_pastes = [ln for ln in paste_lines if f"{len(DICT)} chars" in ln]
+        armed = [
+            e
+            for e in inj.events
+            if e.get("ev") == "confirm"
+            and e.get("outcome") == "ARMED"
+            and e.get("kind") == "paste"
+            and e.get("g") == g_dict
+        ]
         self.row["armed"] = bool(armed)
         if self.want == "refuse":
             if armed:
@@ -316,19 +336,29 @@ class Cell:
                 # still land NOWHERE — no deliver event, no paste line,
                 # and the injector's exit cancels the arm unfired.
                 self.row["flow"] = "armed-cancelled"
-                ok = (ev is None and paste_lines == []
-                      and refuse_lines == []
-                      and "CANCELLED" in streams)
+                ok = (
+                    ev is None
+                    and paste_lines == []
+                    and refuse_lines == []
+                    and "CANCELLED" in streams
+                )
             else:
                 self.row["flow"] = "refused"
-                ok = (route == "paste_refused" and bool(reason)
-                      and len(refuse_lines) == 1
-                      and reason in refuse_lines[0]
-                      and paste_lines == [])
+                ok = (
+                    route == "paste_refused"
+                    and bool(reason)
+                    and len(refuse_lines) == 1
+                    and reason in refuse_lines[0]
+                    and paste_lines == []
+                )
         else:  # paste leg — same shape for every paste cell incl. kate
-            fired = [e for e in inj.events if e.get("ev") == "confirm"
-                     and e.get("outcome") == "FIRED"
-                     and e.get("kind") == "paste"]
+            fired = [
+                e
+                for e in inj.events
+                if e.get("ev") == "confirm"
+                and e.get("outcome") == "FIRED"
+                and e.get("kind") == "paste"
+            ]
             if fired:
                 # The daemon fires the stored paste BEFORE the router,
                 # so the answering YES carries no deliver event of its
@@ -339,17 +369,16 @@ class Cell:
                 # below catches (a paste without a verified effect never
                 # passes).
                 self.row["flow"] = "armed-yes"
-                ok = (bool(armed) and len(fired) == 1
-                      and len(dict_pastes) == 1 and refuse_lines == [])
+                ok = (
+                    bool(armed) and len(fired) == 1 and len(dict_pastes) == 1 and refuse_lines == []
+                )
             else:
                 self.row["flow"] = "direct"
-                ok = (route == "paste" and len(dict_pastes) == 1)
+                ok = route == "paste" and len(dict_pastes) == 1
         # the clipboard invariant on every cell: refusals never touch it,
         # allowed pastes restore both selections to the sentinel
-        ok_clip, _ = kit3.poll(
-            lambda: kit3.clipboard_read(ctx) == sentinel, 6.0, 1.5)
-        ok_prim, _ = kit3.poll(
-            lambda: kit3.primary_read(ctx) == sentinel, 6.0, 1.5)
+        ok_clip, _ = kit3.poll(lambda: kit3.clipboard_read(ctx) == sentinel, 6.0, 1.5)
+        ok_prim, _ = kit3.poll(lambda: kit3.primary_read(ctx) == sentinel, 6.0, 1.5)
         self.row["clipboard_restored"] = ok_clip and ok_prim
         if not (ok_clip and ok_prim):
             ok = False
@@ -360,14 +389,15 @@ class Cell:
         ok, active = kit3.active_wait(self.ctx, title_rx, timeout=12.0)
         if not ok:
             self.row["active_window"] = active
-            self.ctx.fail(f"b13/{self.name}: the delayed focus move never "
-                          f"made a window matching {title_rx!r} active "
-                          f"({active!r})")
+            self.ctx.fail(
+                f"b13/{self.name}: the delayed focus move never "
+                f"made a window matching {title_rx!r} active "
+                f"({active!r})"
+            )
         return ok
 
     def observed(self) -> str:
-        return (f"route={self.row.get('route')} "
-                f"reason={self.row.get('reason')!r}")
+        return f"route={self.row.get('route')} reason={self.row.get('reason')!r}"
 
 
 def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
@@ -378,26 +408,33 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     steps: list[dict] = []
     shots = kit3.Shots(ctx)
     result = {
-        "scenario": "b13_paste_gate", "card": "VS-7", "stack": stack,
+        "scenario": "b13_paste_gate",
+        "card": "VS-7",
+        "stack": stack,
         "gate": "on (guest [exec].paste_gate, VS-82 value word); allow: "
-                "default konsole (owner ruling), explicit [] for the "
-                "strict cell",
+        "default konsole (owner ruling), explicit [] for the "
+        "strict cell",
         "ladder": "evidence: EditableText interface + EDITABLE state "
-                  "(ruling 2026-12-08); roles password text / terminal "
-                  "refuse pre-evidence; ALLOW re-verified at paste time "
-                  "with one GetState (owner ruling A)",
-        "fixture_order": ["close_all + unlock seat", "enable_a11y",
-                          "gate ON + allow=[] (strict first)",
-                          "seed sentinel",
-                          "konsole+kate+dolphin+transmission+firefox up",
-                          "focus moves armed to land INSIDE each inject run"],
+        "(ruling 2026-12-08); roles password text / terminal "
+        "refuse pre-evidence; ALLOW re-verified at paste time "
+        "with one GetState (owner ruling A)",
+        "fixture_order": [
+            "close_all + unlock seat",
+            "enable_a11y",
+            "gate ON + allow=[] (strict first)",
+            "seed sentinel",
+            "konsole+kate+dolphin+transmission+firefox up",
+            "focus moves armed to land INSIDE each inject run",
+        ],
         "expect": {k: v for k, v in EXPECT.items()},
-        "cells": steps, "notes": notes,
-        "findings": findings, "screenshots": [],
+        "cells": steps,
+        "notes": notes,
+        "findings": findings,
+        "screenshots": [],
         "skipped": {
             "electron": "no Electron app on the guest (VSCodium absent); "
-                        "Chromium/Blink measured as the adjacent in the "
-                        "bench probe (focus-gate-2026-12-08)",
+            "Chromium/Blink measured as the adjacent in the "
+            "bench probe (focus-gate-2026-12-08)",
             "librewolf": "not installed on the guest image",
         },
     }
@@ -411,12 +448,29 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
         return rc
 
     def step(c: Cell, ok: bool) -> None:
-        steps.append({"cell": c.name, "ok": bool(ok), "observed": c.observed(),
-                      **{k: v for k, v in c.row.items()
-                         if k in ("reason", "route", "notes_field",
-                                  "konsole_screen_has_dictation",
-                                  "clipboard_restored", "allow_wired",
-                                  "flow", "armed", "kate_file_text")}})
+        steps.append(
+            {
+                "cell": c.name,
+                "ok": bool(ok),
+                "observed": c.observed(),
+                **{
+                    k: v
+                    for k, v in c.row.items()
+                    if k
+                    in (
+                        "reason",
+                        "route",
+                        "notes_field",
+                        "konsole_screen_has_dictation",
+                        "clipboard_restored",
+                        "allow_wired",
+                        "flow",
+                        "armed",
+                        "kate_file_text",
+                    )
+                },
+            }
+        )
         if not ok:
             ctx.fail(f"b13/{c.name}: expected {c.want!r}, got {c.observed()}")
 
@@ -438,8 +492,10 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     kit2.unlock_seat(ctx.g, ctx.fixture.qdbus())
     try:
         if ctx.probes.locked(ctx.g) != "no":
-            ctx.fail("b13/fixture: the seat stays locked — a locked surface "
-                     "falsifies AT-SPI focus (VM playbook)")
+            ctx.fail(
+                "b13/fixture: the seat stays locked — a locked surface "
+                "falsifies AT-SPI focus (VM playbook)"
+            )
             return finish(1)
     except ctx.probes.ProbeError as e:
         ctx.fail(f"b13/fixture: locked() unreadable: {e}")
@@ -492,8 +548,7 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     # the deterministic lane is used: scroll the page bottom in, Tab twice
     # onto the subscribe button, then dictate.
     c = cells["ff-button"]
-    delayed_focus(ctx, r"(?i)Mozilla Firefox",
-                  keys=("ctrl+End", "Tab", "Tab"))
+    delayed_focus(ctx, r"(?i)Mozilla Firefox", keys=("ctrl+End", "Tab", "Tab"))
     ok = c.run([WARMUP, *PAD, DICT], sentinel)
     c.wait_active(r"(?i)Mozilla Firefox")
     step(c, ok)
@@ -601,8 +656,7 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
     set_gate(ctx)  # allow default (konsole) restored
     delayed_focus(ctx, r"(?i)konsole", click_at=(640, 400))
     ok = c.run([WARMUP, *PAD, DICT, YES], sentinel)
-    c.row["allow_wired"] = ("paste_gate_allow: " + KONSOLE_ID
-                            in f"{c.inj.stdout}\n{c.inj.stderr}")
+    c.row["allow_wired"] = "paste_gate_allow: " + KONSOLE_ID in f"{c.inj.stdout}\n{c.inj.stderr}"
     if not c.row["allow_wired"]:
         ok = False
     if c.wait_active(r"(?i)konsole"):
@@ -610,9 +664,7 @@ def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
         if not (screen and DICT in screen):
             # the AT-SPI screen text can lag the paste render; give it a
             # bounded retry before calling the landing missing
-            kit3.poll(
-                lambda: DICT in (ctx.fixture.konsole_screen_text() or ""),
-                6.0, 1.5)
+            kit3.poll(lambda: DICT in (ctx.fixture.konsole_screen_text() or ""), 6.0, 1.5)
             screen = ctx.fixture.konsole_screen_text()
         c.row["konsole_screen_has_dictation"] = bool(screen) and (DICT in screen)
         if not (screen and DICT in screen):
@@ -645,11 +697,12 @@ def save_kate(ctx) -> None:
     if getattr(ctx, "stack", "wayland") == "x11":
         ctx.g.sh_try(f"{ctx.g.env_pre} xdotool key ctrl+s")
     else:
-        kb = ("import sys; sys.path.insert(0, '/home/tester/voicectl/src'); "
-              "from voicectl.uinput import VirtualKeyboard; "
-              "VirtualKeyboard().send_paste_chord('ctrl+s')")
-        ctx.g.sh_try(f"/home/tester/voicectl/.venv/bin/python -c "
-                     f"{shlex.quote(kb)}")
+        kb = (
+            "import sys; sys.path.insert(0, '/home/tester/voicectl/src'); "
+            "from voicectl.uinput import VirtualKeyboard; "
+            "VirtualKeyboard().send_paste_chord('ctrl+s')"
+        )
+        ctx.g.sh_try(f"/home/tester/voicectl/.venv/bin/python -c {shlex.quote(kb)}")
     time.sleep(1.5)  # the save write lands before the cat
 
 
@@ -659,10 +712,12 @@ def read_notes(ctx, notes: list[str]) -> dict:
     field: dict = {"text": None}
     for attempt in range(3):
         try:
-            raw = kit3.run_guest_py(ctx, "field_text.py",
-                                    ("--app", "firefox", "--name",
-                                     NOTES_NAME, "--cap", "5000",
-                                     "--budget", "45"), timeout=150)
+            raw = kit3.run_guest_py(
+                ctx,
+                "field_text.py",
+                ("--app", "firefox", "--name", NOTES_NAME, "--cap", "5000", "--budget", "45"),
+                timeout=150,
+            )
         except kit3.KitError as e:
             notes.append(f"field_text read attempt {attempt + 1}: {e}")
             continue
@@ -676,5 +731,4 @@ def read_notes(ctx, notes: list[str]) -> dict:
 
 
 if __name__ == "__main__":  # never run this way against a guest
-    raise SystemExit("run through tests/e2e/run_scenario.py --scenario "
-                     "b13_paste_gate")
+    raise SystemExit("run through tests/e2e/run_scenario.py --scenario b13_paste_gate")

@@ -37,6 +37,7 @@ machine a key press never reaches. Headless import purity like
 identity.py: the dbus-fast imports are wrapped, and this module never
 imports pynput or voicectl.ptt at all — a test pins both facts.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -58,7 +59,7 @@ METHOD = "Toggle"  # Toggle(), no args -> one string (see the state lines)
 # redirections and "&&" in a shortcut never work. qdbus-qt6 is the Fedora
 # binary name (the qt6-qttools package ships it as qdbus-qt6); on other
 # distros the same tool is plain `qdbus`.
-QDBUS_COMMAND = (f"qdbus {BUS_NAME} {OBJECT_PATH} {INTERFACE}.{METHOD}")
+QDBUS_COMMAND = f"qdbus {BUS_NAME} {OBJECT_PATH} {INTERFACE}.{METHOD}"
 
 # The three reply lines (contract): the two states plus the one refusal a
 # press() can report (press() returning False means its lockgate refused;
@@ -82,8 +83,7 @@ def _ptt_table(config_path: Path | None = None) -> dict:
 
 
 try:  # lazy-but-module-level: importing voicectl.activation never needs a bus
-    from dbus_fast import (BusType, Message, MessageType, ReleaseNameReply,
-                           RequestNameReply)
+    from dbus_fast import BusType, Message, MessageType, ReleaseNameReply, RequestNameReply
     from dbus_fast.aio import MessageBus
     from dbus_fast.service import ServiceInterface, method
 
@@ -106,7 +106,8 @@ def ptt_source(config_path: Path | None = None) -> str:
             f"{' or '.join(repr(source_name) for source_name in SOURCES)} — "
             "'listener' runs the "
             "pynput key listener, 'shortcut' arms only via "
-            f"{BUS_NAME} (a KDE global shortcut)")
+            f"{BUS_NAME} (a KDE global shortcut)"
+        )
     return source
 
 
@@ -133,6 +134,7 @@ def make_toggle(on_press, on_release, session_open):
     error: line; the next Toggle simply re-reads reality — every self-end
     path (capture cap, lock abort, release) clears the predicate's source,
     so the reply converges on the truth."""
+
     def toggle() -> str:
         if session_open():
             on_release()
@@ -163,10 +165,8 @@ class Service:
         """Connect, own the name. None on success, else the one-line reason
         (caller logs it; nothing here crash-loops)."""
         if _DBUS_IMPORT_ERROR is not None:
-            return (f"dbus-fast not importable ({_DBUS_IMPORT_ERROR}) — "
-                    "bound activation disabled")
-        self._thread = threading.Thread(target=self._run,
-                                        name="voicectl-activation", daemon=True)
+            return f"dbus-fast not importable ({_DBUS_IMPORT_ERROR}) — bound activation disabled"
+        self._thread = threading.Thread(target=self._run, name="voicectl-activation", daemon=True)
         self._thread.start()
         if not self._ready.wait(10.0):
             return "activation service did not reach the bus within 10 s"
@@ -192,8 +192,11 @@ class Service:
             if not self._ready.is_set():
                 self._error = f"activation service failed: {e.__class__.__name__}: {e}"
             else:
-                print(f"voicectl.activation: service died ({e.__class__.__name__}: {e}) "
-                      "— bound activation stopped", file=sys.stderr)
+                print(
+                    f"voicectl.activation: service died ({e.__class__.__name__}: {e}) "
+                    "— bound activation stopped",
+                    file=sys.stderr,
+                )
         finally:
             self._ready.set()
             loop.close()
@@ -202,16 +205,17 @@ class Service:
         try:
             bus = await MessageBus(bus_type=BusType.SESSION).connect()
         except Exception as e:
-            self._error = (f"no session bus ({e.__class__.__name__}) — bound "
-                           "activation disabled")
+            self._error = f"no session bus ({e.__class__.__name__}) — bound activation disabled"
             self._ready.set()
             return
         bus.export(OBJECT_PATH, _make_interface(self._on_toggle))
         reply = await bus.request_name(BUS_NAME)
         if reply != RequestNameReply.PRIMARY_OWNER:
             bus.disconnect()
-            self._error = (f"{BUS_NAME} is already owned — a second voicectl "
-                           "daemon? This instance will not answer Toggle()")
+            self._error = (
+                f"{BUS_NAME} is already owned — a second voicectl "
+                "daemon? This instance will not answer Toggle()"
+            )
             self._ready.set()
             return
         self._stop_requested = asyncio.Event()
@@ -223,18 +227,22 @@ class Service:
         try:
             released = await bus.release_name(BUS_NAME)
         except OSError as e:
-            print(f"voicectl.activation: {BUS_NAME} release skipped "
-                  f"({e.__class__.__name__}: {e}) — the broker reclaims "
-                  "the name at exit", file=sys.stderr)
+            print(
+                f"voicectl.activation: {BUS_NAME} release skipped "
+                f"({e.__class__.__name__}: {e}) — the broker reclaims "
+                "the name at exit",
+                file=sys.stderr,
+            )
         else:
             if released != ReleaseNameReply.RELEASED:
-                print(f"voicectl.activation: releasing {BUS_NAME} returned "
-                      f"{released}", file=sys.stderr)
+                print(
+                    f"voicectl.activation: releasing {BUS_NAME} returned {released}",
+                    file=sys.stderr,
+                )
         try:
             bus.disconnect()
         except OSError as e:  # already-dead connection: nothing left to do
-            print(f"voicectl.activation: disconnect ({e.__class__.__name__}: "
-                  f"{e})", file=sys.stderr)
+            print(f"voicectl.activation: disconnect ({e.__class__.__name__}: {e})", file=sys.stderr)
 
 
 def _make_interface(on_toggle=None) -> "ServiceInterface":
@@ -252,8 +260,10 @@ def _make_interface(on_toggle=None) -> "ServiceInterface":
         try:
             return str(on_toggle())
         except Exception as e:
-            print(f"voicectl.activation: Toggle handler failed "
-                  f"({e.__class__.__name__}: {e})", file=sys.stderr)
+            print(
+                f"voicectl.activation: Toggle handler failed ({e.__class__.__name__}: {e})",
+                file=sys.stderr,
+            )
             return ERROR_PREFIX + f"{e.__class__.__name__}: {e}"
 
     Toggle.__annotations__ = {"return": "s"}
@@ -264,9 +274,13 @@ def _make_interface(on_toggle=None) -> "ServiceInterface":
 async def _toggle_once() -> tuple[int, str]:
     bus = await MessageBus(bus_type=BusType.SESSION).connect()
     try:
-        msg = Message(message_type=MessageType.METHOD_CALL,
-                      destination=BUS_NAME, path=OBJECT_PATH,
-                      interface=INTERFACE, member=METHOD)
+        msg = Message(
+            message_type=MessageType.METHOD_CALL,
+            destination=BUS_NAME,
+            path=OBJECT_PATH,
+            interface=INTERFACE,
+            member=METHOD,
+        )
         reply = await bus.call(msg)
     finally:
         try:
@@ -276,9 +290,11 @@ async def _toggle_once() -> tuple[int, str]:
     if reply.message_type != MessageType.METHOD_RETURN:
         why = reply.error_name or "unknown D-Bus error"
         detail = reply.body[0] if reply.body and isinstance(reply.body[0], str) else ""
-        return 2, (f"{BUS_NAME} is not answering ({why}"
-                   f"{': ' + detail if detail else ''}) — is the voicectl "
-                   "daemon running?")
+        return 2, (
+            f"{BUS_NAME} is not answering ({why}"
+            f"{': ' + detail if detail else ''}) — is the voicectl "
+            "daemon running?"
+        )
     return 0, str(reply.body[0])
 
 
@@ -294,8 +310,6 @@ def client_toggle(timeout_s: float = 60.0) -> tuple[int, str]:
     try:
         return asyncio.run(asyncio.wait_for(_toggle_once(), timeout_s))
     except asyncio.TimeoutError:
-        return 2, (f"{BUS_NAME}.{METHOD} did not answer within "
-                   f"{timeout_s:.0f} s")
+        return 2, (f"{BUS_NAME}.{METHOD} did not answer within {timeout_s:.0f} s")
     except Exception as e:  # no session bus, or the broker refused us
-        return 2, (f"no session bus or {BUS_NAME} unreachable "
-                   f"({e.__class__.__name__}: {e})")
+        return 2, (f"no session bus or {BUS_NAME} unreachable ({e.__class__.__name__}: {e})")

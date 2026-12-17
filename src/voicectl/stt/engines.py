@@ -17,6 +17,7 @@ retired), vosk the lightweight command-grammar option.
 moonshine and tdt-v3-multilingual were benchmarked and rejected — no profiles
 for them. KWS is out of scope here.
 """
+
 from __future__ import annotations
 
 import importlib
@@ -52,8 +53,11 @@ Source = Union[str, Path, tuple[int, list[float]]]
 def resolve_offload() -> Path:
     """Root holding models/ and cache/: the host path lives under
     agent-models/; the container bind exposes the same subvol as /offload/voicectl."""
-    default = ("/run/media/<user>/offload/agent-models/voicectl" if Path("/run/media/<user>/offload").exists()
-               else "/offload/voicectl")
+    default = (
+        "/run/media/<user>/offload/agent-models/voicectl"
+        if Path("/run/media/<user>/offload").exists()
+        else "/offload/voicectl"
+    )
     return Path(os.environ.get("VOICECTL_OFFLOAD", default))
 
 
@@ -78,13 +82,13 @@ def encode_float_to_pcm_int16(samples: list[float]) -> bytes:
 
 def _reject_unsupported_sample_rate(sample_rate: int, what: str) -> None:
     if sample_rate != SAMPLE_RATE:
-        raise ValueError(f"{what}: {sample_rate} Hz; the stt boundary is "
-                         "16 kHz — resample first")
+        raise ValueError(f"{what}: {sample_rate} Hz; the stt boundary is 16 kHz — resample first")
 
 
 @dataclass
 class Profile:
     """The [stt] table of voicectl.toml; the defaults below are the built-in profile."""
+
     engine: str = "parakeet"
     threads: int = 4
     cpus: list[int] | None = None
@@ -121,10 +125,12 @@ def rss_mib() -> float:
     """Whole-process peak RSS in MiB (ru_maxrss is KiB on Linux), the
     instrument of the B2 RAM budget."""
     import resource
+
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
 
 
 # ---------------- contract (shared by every adapter) ----------------
+
 
 def restricted_grammar_json(phrases: Iterable[str]) -> str:
     """The grammar json a restricted decode needs: one allowed utterance per
@@ -147,6 +153,7 @@ def restricted_grammar_json(phrases: Iterable[str]) -> str:
 
 class Engine:
     """Base: load() constructs the resident model; transcribe() is the only hot API."""
+
     name = "engine"
     # A grammar-forced decode (decode_restricted) is optional: the command gate
     # (commandgate.py) uses it when True and falls back to transcribe() when not.
@@ -175,6 +182,7 @@ class Engine:
     def _require_16k_wav(path: str | Path) -> Path:
 
         import wave
+
         clip_path = Path(path)
         with wave.open(str(clip_path), "rb") as wav_reader:
             sample_rate = wav_reader.getframerate()
@@ -191,16 +199,17 @@ PARAKEET_DIRPAT = "models/sherpa-onnx-nemo-parakeet-unified-en*"
 
 def _vosk_model_missing_reason(root: Path) -> str | None:
     if not (root / "models/vosk-model-small-en-us-0.15").is_dir():
-        return ("model missing: "
-                f"{root / 'models/vosk-model-small-en-us-0.15'} "
-                "— run scripts/fetch_models.sh")
+        return (
+            "model missing: "
+            f"{root / 'models/vosk-model-small-en-us-0.15'} "
+            "— run scripts/fetch_models.sh"
+        )
     return None
 
 
 def _whisper_hf_cache_missing_reason(root: Path) -> str | None:
     if not (root / "cache/hf").is_dir():
-        return (f"whisper HF cache missing: {root / 'cache/hf'} "
-                "— run scripts/fetch_models.sh")
+        return f"whisper HF cache missing: {root / 'cache/hf'} — run scripts/fetch_models.sh"
     return None
 
 
@@ -215,8 +224,12 @@ def _whisper_import_chain_failure_reason() -> str | None:
     # select parakeet. A failing chain names itself in the last stderr
     # line.
     try:
-        probe = subprocess.run([sys.executable, "-c", "import faster_whisper"],
-                               capture_output=True, text=True, timeout=120)
+        probe = subprocess.run(
+            [sys.executable, "-c", "import faster_whisper"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
     except subprocess.TimeoutExpired:
         return "faster_whisper import probe timed out (120 s) — engine unhealthy"
     if probe.returncode != 0:
@@ -227,8 +240,7 @@ def _whisper_import_chain_failure_reason() -> str | None:
 
 def _parakeet_model_missing_reason(root: Path) -> str | None:
     if next(iter(sorted(root.glob(PARAKEET_DIRPAT))), None) is None:
-        return (f"model dir missing ({root / PARAKEET_DIRPAT}) "
-                "— run scripts/fetch_models.sh")
+        return f"model dir missing ({root / PARAKEET_DIRPAT}) — run scripts/fetch_models.sh"
     return None
 
 
@@ -245,10 +257,11 @@ class EngineSpec:
     vosk/faster_whisper/sherpa_onnx into the
     daemon process. build() is the whole boundary's single conditional
     import: it pulls in exactly the handler module of the engine chosen."""
-    module: str                              # handler module in this package
-    cls: str                                 # adapter class in the handler module
-    pip_package: str                         # find_spec target for the wheel
-    model: Callable[[Path], str | None]      # model-presence probe -> reason
+
+    module: str  # handler module in this package
+    cls: str  # adapter class in the handler module
+    pip_package: str  # find_spec target for the wheel
+    model: Callable[[Path], str | None]  # model-presence probe -> reason
     chain: Callable[[], str | None] | None = None  # import-chain probe
     # Same attribute name commandgate reads off the instance: build() copies
     # the row value onto the adapter, so the registry claim and the routing
@@ -263,8 +276,7 @@ class EngineSpec:
         if reason:
             return reason
         if importlib.util.find_spec(self.pip_package) is None:
-            return (f"python module '{self.pip_package}' missing — "
-                    "re-run scripts/setup_env.sh")
+            return f"python module '{self.pip_package}' missing — re-run scripts/setup_env.sh"
         if self.chain is not None:
             return self.chain()
         return None
@@ -288,12 +300,19 @@ ENGINES: dict[str, EngineSpec] = {
     # closed phrase list — 11x faster than the default language model on the
     # gate's short windows, and it cannot say anything the command map does
     # not contain. has_restricted_support=True is what commandgate routes on.
-    "parakeet": EngineSpec(".parakeet_engine", "ParakeetEn", "sherpa_onnx",
-                           _parakeet_model_missing_reason),
-    "whisper": EngineSpec(".whisper_engine", "Whisper", "faster_whisper",
-                          _whisper_hf_cache_missing_reason, _whisper_import_chain_failure_reason),
-    "vosk": EngineSpec(".vosk_engine", "Vosk", "vosk", _vosk_model_missing_reason,
-                       has_restricted_support=True),
+    "parakeet": EngineSpec(
+        ".parakeet_engine", "ParakeetEn", "sherpa_onnx", _parakeet_model_missing_reason
+    ),
+    "whisper": EngineSpec(
+        ".whisper_engine",
+        "Whisper",
+        "faster_whisper",
+        _whisper_hf_cache_missing_reason,
+        _whisper_import_chain_failure_reason,
+    ),
+    "vosk": EngineSpec(
+        ".vosk_engine", "Vosk", "vosk", _vosk_model_missing_reason, has_restricted_support=True
+    ),
 }
 
 _RESIDENT: dict[str, Engine] = {}

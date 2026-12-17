@@ -78,6 +78,7 @@ Legs (one injector run each, fresh fixture window per leg):
 
 Exit 0 = every leg asserted. Any failed step exits 1.
 """
+
 from __future__ import annotations
 
 import json
@@ -89,12 +90,10 @@ from pathlib import Path
 if __package__ in (None, ""):  # direct-run fallback (not how run_scenario
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # imports us
     from s3_helpers import kit
-    from b15_confirm_lane import changed_band, inject_and_grab, \
-        pyside_installed
+    from b15_confirm_lane import changed_band, inject_and_grab, pyside_installed
 else:
     from .s3_helpers import kit
-    from .b15_confirm_lane import (changed_band, inject_and_grab,
-                                   pyside_installed)
+    from .b15_confirm_lane import changed_band, inject_and_grab, pyside_installed
 
 TAB_PHRASE = "close tab"
 QUIT_PHRASE = "quit"
@@ -118,6 +117,7 @@ PANEL_SHOT_DELAY_S = 6.0
 
 # -- the oracles --------------------------------------------------------------
 
+
 def fixture_windows(ctx) -> list[dict]:
     """The fixture windows from the KWin window list (kdotool via
     probes.windows — both stacks). Each dict carries the window's own pid."""
@@ -140,9 +140,12 @@ def tab_rows(ctx) -> list[tuple[str, str]]:
     session-bus D-Bus. System python3 runs the probe (pyatspi is a system
     package — same contract as probes.atspi_dump, which also ENABLES the
     a11y bus at startup); --app konsole keeps the walk to the fixture."""
-    out = ctx.g.sh_try(f"{ctx.g.env_pre} cd ~/voicectl && python3 "
-                       f"tests/bench/probe_atspi.py --dump-nodes {ORACLE_DUMP} "
-                       "--app konsole", timeout=240)
+    out = ctx.g.sh_try(
+        f"{ctx.g.env_pre} cd ~/voicectl && python3 "
+        f"tests/bench/probe_atspi.py --dump-nodes {ORACLE_DUMP} "
+        "--app konsole",
+        timeout=240,
+    )
     if out.startswith("ERR"):
         raise kit.KitError(f"tab oracle dump failed: {out[:200]}")
     text = ctx.g.sh(f"cat {ORACLE_DUMP}", timeout=60)
@@ -156,8 +159,7 @@ def tab_rows(ctx) -> list[tuple[str, str]]:
         except json.JSONDecodeError:
             continue
         if row.get("role") == "page tab":
-            rows.append((str(row.get("name", "")),
-                         str(row.get("frame", "")).split("|", 1)[0]))
+            rows.append((str(row.get("name", "")), str(row.get("frame", "")).split("|", 1)[0]))
     return rows
 
 
@@ -165,8 +167,9 @@ def tab_count(ctx) -> int:
     """Fixture tabs only: the marker-titled rows of the marker-titled
     window. konsole's constant corner rows ("Command"/"Warnings") and any
     untitled foreign tab can never inflate this count."""
-    return sum(1 for name, frame in tab_rows(ctx)
-               if TITLE in name.upper() and TITLE in frame.upper())
+    return sum(
+        1 for name, frame in tab_rows(ctx) if TITLE in name.upper() and TITLE in frame.upper()
+    )
 
 
 def kill_fixture_windows(ctx) -> bool:
@@ -174,8 +177,9 @@ def kill_fixture_windows(ctx) -> bool:
     ssh shell's own command line carries the word, self-kill proven live,
     docs/VM-PLAYBOOK.md), gate on the window list being empty again."""
     ctx.g.sh_try("pkill konsole; sleep 1.5; pkill -9 konsole; true")
-    ok, _ = kit.poll(lambda: not fixture_windows(ctx)
-                     and not kit.proc_pids(ctx, "konsole"), 15.0, 1.0)
+    ok, _ = kit.poll(
+        lambda: not fixture_windows(ctx) and not kit.proc_pids(ctx, "konsole"), 15.0, 1.0
+    )
     return ok
 
 
@@ -186,16 +190,17 @@ def key_send(ctx, spec: str) -> None:
     konsole's new-tab chord Ctrl+Shift+T. Raises naming the helper on any
     failure: a key that never reached the keyboard must not read as a tab
     that never opened."""
-    py = ("import sys\n"
-          "sys.path.insert(0, '/home/tester/voicectl/src')\n"
-          "from voicectl import uinput\n"
-          "kb = uinput.VirtualKeyboard()\n"
-          f"kb.send_paste_chord({spec!r})\nprint('KEYSENT ' + {spec!r})\n")
+    py = (
+        "import sys\n"
+        "sys.path.insert(0, '/home/tester/voicectl/src')\n"
+        "from voicectl import uinput\n"
+        "kb = uinput.VirtualKeyboard()\n"
+        f"kb.send_paste_chord({spec!r})\nprint('KEYSENT ' + {spec!r})\n"
+    )
     out = ctx.g.sh("python3 - <<'B17KEY'\n" + py + "B17KEY\n")
     ctx.log(f"raw chord: {out.strip().splitlines()[-1]}")
     if "KEYSENT" not in out:
-        raise kit.KitError(f"raw chord {spec!r} never reached uinput: "
-                           f"{out[:200]}")
+        raise kit.KitError(f"raw chord {spec!r} never reached uinput: {out[:200]}")
 
 
 def set_confirm(ctx, mode: str, timeout_s: int) -> None:
@@ -210,17 +215,20 @@ def set_confirm(ctx, mode: str, timeout_s: int) -> None:
         "t = '\\n'.join(ln for ln in t.splitlines()\n"
         "               if not ln.strip().startswith(('confirm', "
         "'command_map')))\n"
-        f"block = f\"[exec]\\nconfirm = {mode!r}\\n\"\n"
-        f"block += f\"confirm_timeout_s = {timeout_s}\\n\"\n"
+        f'block = f"[exec]\\nconfirm = {mode!r}\\n"\n'
+        f'block += f"confirm_timeout_s = {timeout_s}\\n"\n'
         "if '[exec]' in t:\n"
         "    t = t.replace('[exec]', block, 1)\n"
         "else:\n"
         "    t += '\\n' + block\n"
         "p.write_text(t)\n"
-        "print('CONFIRM-CONFIG ok')\n")
+        "print('CONFIRM-CONFIG ok')\n"
+    )
     out = ctx.g.sh("python3 - <<'B17CFG'\n" + py + "B17CFG\n")
-    ctx.log(f"guest config: {out.strip()} (confirm = {mode!r}, "
-            f"confirm_timeout_s = {timeout_s}, map = shipped default)")
+    ctx.log(
+        f"guest config: {out.strip()} (confirm = {mode!r}, "
+        f"confirm_timeout_s = {timeout_s}, map = shipped default)"
+    )
     if "CONFIRM-CONFIG ok" not in out:
         raise RuntimeError(f"guest config rewrite failed: {out[:200]}")
 
@@ -228,16 +236,19 @@ def set_confirm(ctx, mode: str, timeout_s: int) -> None:
 def outcomes(inj) -> list[str]:
     """The lane's transitions for this run, in order (b15's rule: filter on
     the event, never per-phrase)."""
-    return [str(e.get("outcome")) for e in inj.events
-            if e.get("ev") == "confirm"]
+    return [str(e.get("outcome")) for e in inj.events if e.get("ev") == "confirm"]
 
 
 def report(inj, pattern: str) -> list[str]:
     """The injector's self-report and gate log lines — printed to stdout, so
     search both streams (b15 fact)."""
     rx = re.compile(pattern)
-    return [ln.strip() for stream in (inj.stdout, inj.stderr)
-            for ln in stream.splitlines() if rx.search(ln)]
+    return [
+        ln.strip()
+        for stream in (inj.stdout, inj.stderr)
+        for ln in stream.splitlines()
+        if rx.search(ln)
+    ]
 
 
 def run(ctx) -> int:
@@ -245,8 +256,13 @@ def run(ctx) -> int:
     notes: list[str] = []
     stack = getattr(ctx, "stack", "wayland")
     result: dict = {
-        "scenario": "b17_close_tab_quit", "card": "VS-3.21", "stack": stack,
-        "phrases": [], "steps": steps, "notes": notes, "screenshots": [],
+        "scenario": "b17_close_tab_quit",
+        "card": "VS-3.21",
+        "stack": stack,
+        "phrases": [],
+        "steps": steps,
+        "notes": notes,
+        "screenshots": [],
     }
 
     def finish(rc: int) -> int:
@@ -256,8 +272,7 @@ def run(ctx) -> int:
         ctx.log(f"result.json written: {path}")
         return rc
 
-    def step(name: str, phrase: str, expect: str, observed: str,
-             ok: bool) -> bool:
+    def step(name: str, phrase: str, expect: str, observed: str, ok: bool) -> bool:
         if not kit.record(steps, name, phrase, expect, observed, ok):
             ctx.fail(f"b17/{name}: expected {expect}, got {observed}")
             return False
@@ -266,9 +281,11 @@ def run(ctx) -> int:
     def present(pid: str) -> str:
         """The two-oracle presence string for the fixture window."""
         wins = fixture_windows(ctx)
-        return (f"kwin-list={len(wins)}x{wins[0]['title'] if wins else '-'} "
-                f"proc={'alive' if proc_alive(ctx, pid) else 'gone'}(pid "
-                f"{pid})")
+        return (
+            f"kwin-list={len(wins)}x{wins[0]['title'] if wins else '-'} "
+            f"proc={'alive' if proc_alive(ctx, pid) else 'gone'}(pid "
+            f"{pid})"
+        )
 
     def tabs_state() -> str:
         return f"tabs={tab_count(ctx)} rows={tab_rows(ctx)}"
@@ -285,22 +302,31 @@ def run(ctx) -> int:
     try:
         first = tab_rows(ctx)
     except kit.KitError as e:
-        step("tab-oracle-available", "(fixture)",
-             "the AT-SPI page-tab oracle runs on this stack (probe_atspi "
-             "--app konsole answers; the dump also enables the a11y bus)",
-             f"error: {e}", False)
+        step(
+            "tab-oracle-available",
+            "(fixture)",
+            "the AT-SPI page-tab oracle runs on this stack (probe_atspi "
+            "--app konsole answers; the dump also enables the a11y bus)",
+            f"error: {e}",
+            False,
+        )
         return finish(1)
     ctx.log(f"tab oracle up: {len(first)} page-tab row(s) before any fixture")
-    if not step("pyside6-present", "(fixture)",
-                "python3-pyside6 installed in the guest (idempotent guard)",
-                "see the 'guest PySide6' log line", pyside_installed(ctx)):
+    if not step(
+        "pyside6-present",
+        "(fixture)",
+        "python3-pyside6 installed in the guest (idempotent guard)",
+        "see the 'guest PySide6' log line",
+        pyside_installed(ctx),
+    ):
         return finish(1)
     kwin_key = ctx.g.sh_try(
-        "kreadconfig6 --file kglobalshortcutsrc --group kwin "
-        "--key 'Window Close'")
+        "kreadconfig6 --file kglobalshortcutsrc --group kwin --key 'Window Close'"
+    )
     result["kwin_close_action"] = kwin_key.strip()
-    result["app_versions"] = ctx.g.sh_try(
-        "rpm -q konsole firefox 2>&1").strip().replace("\n", " | ")
+    result["app_versions"] = (
+        ctx.g.sh_try("rpm -q konsole firefox 2>&1").strip().replace("\n", " | ")
+    )
 
     def inject_checked(tag: str, phrases: list[str]):
         result["phrases"].append(phrases)
@@ -315,13 +341,11 @@ def run(ctx) -> int:
         create the extra tab(s) by injected Ctrl+Shift+T, and gate it all:
         the tab count, the marker title, and the two pids agreeing."""
         if not kill_fixture_windows(ctx):
-            ctx.fail(f"b17/{tag}: leftover fixture windows never left the "
-                     "KWin list")
+            ctx.fail(f"b17/{tag}: leftover fixture windows never left the KWin list")
             return None
         before = kit.proc_pids(ctx, "konsole")
         ctx.fixture.launch("konsole", "--nofork")
-        ok, _ = kit.poll(lambda: kit.proc_pids(ctx, "konsole") - before,
-                         30.0, 2.0)
+        ok, _ = kit.poll(lambda: kit.proc_pids(ctx, "konsole") - before, 30.0, 2.0)
         if not ok:
             ctx.fail(f"b17/{tag}: konsole --nofork never started")
             return None
@@ -329,9 +353,11 @@ def run(ctx) -> int:
         svc = f"org.kde.konsole-{pid}"
 
         def titled(n: int) -> bool:
-            out = ctx.g.sh_try(f"{ctx.g.env_pre} {qbus} {svc} /Sessions/{n} "
-                               "org.kde.konsole.Session.setTitle 1 "
-                               f"{TITLE}{n}")
+            out = ctx.g.sh_try(
+                f"{ctx.g.env_pre} {qbus} {svc} /Sessions/{n} "
+                "org.kde.konsole.Session.setTitle 1 "
+                f"{TITLE}{n}"
+            )
             return not out.startswith("ERR")
 
         ok, _ = kit.poll(lambda: titled(1), 30.0, 2.0)
@@ -346,8 +372,10 @@ def run(ctx) -> int:
         ctx.fixture.focus_window(rf"(?i){re.escape(TITLE)}")
         fok, fname = kit.active_wait(ctx, rf"(?i){re.escape(TITLE)}", 8.0)
         if not fok:
-            ctx.fail(f"b17/{tag}: the {TITLE} window never became the active "
-                     f"window (kdotool says {fname!r})")
+            ctx.fail(
+                f"b17/{tag}: the {TITLE} window never became the active "
+                f"window (kdotool says {fname!r})"
+            )
             return None
         for n in range(2, ntabs + 1):
             # Focus gated IMMEDIATELY before the chord: a keystroke goes to
@@ -355,29 +383,32 @@ def run(ctx) -> int:
             # never a phantom tab.
             fok, fname = kit.active_wait(ctx, rf"(?i){re.escape(TITLE)}", 8.0)
             if not fok:
-                ctx.fail(f"b17/{tag}: focus lost before the new-tab chord "
-                         f"(kdotool says {fname!r})")
+                ctx.fail(f"b17/{tag}: focus lost before the new-tab chord (kdotool says {fname!r})")
                 return None
             key_send(ctx, "ctrl+shift+t")
             ok, _ = kit.poll(lambda n=n: titled(n), 20.0, 1.5)
             if not ok:
-                ctx.fail(f"b17/{tag}: /Sessions/{n} never answered setTitle "
-                         "— the new tab did not open")
+                ctx.fail(
+                    f"b17/{tag}: /Sessions/{n} never answered setTitle — the new tab did not open"
+                )
                 return None
         want = ntabs
         ok, _ = kit.poll(lambda: tab_count(ctx) == want, 20.0, 1.5)
         if not ok:
-            ctx.fail(f"b17/{tag}: the tab oracle never reached {want} "
-                     f"fixture tab(s): {tabs_state()}")
+            ctx.fail(
+                f"b17/{tag}: the tab oracle never reached {want} fixture tab(s): {tabs_state()}"
+            )
             return None
-        if not step(f"{tag}-fixture-window", "(fixture)",
-                    f"a dedicated uniquely-titled window carries {want} "
-                    f"fixture tab(s) (AT-SPI page-tab oracle), is present "
-                    f"(KWin list + pid) and active, and its window pid IS "
-                    "the konsole pid",
-                    f"{present(pid)} {tabs_state()} wid-pid={wins[0]['pid']}",
-                    pid == str(wins[0]["pid"]) and proc_alive(ctx, pid)
-                    and tab_count(ctx) == want):
+        if not step(
+            f"{tag}-fixture-window",
+            "(fixture)",
+            f"a dedicated uniquely-titled window carries {want} "
+            f"fixture tab(s) (AT-SPI page-tab oracle), is present "
+            f"(KWin list + pid) and active, and its window pid IS "
+            "the konsole pid",
+            f"{present(pid)} {tabs_state()} wid-pid={wins[0]['pid']}",
+            pid == str(wins[0]["pid"]) and proc_alive(ctx, pid) and tab_count(ctx) == want,
+        ):
             return None
         return pid
 
@@ -389,44 +420,75 @@ def run(ctx) -> int:
     phrases_a = [TAB_PHRASE, "", "", YES]
     result["phrases"].append(phrases_a)
     baseline = shots.take(f"{stack}-panel-baseline")
-    inj, err, shot = inject_and_grab(ctx, phrases_a, PANEL_SHOT_DELAY_S,
-                                     shots, f"{stack}-panel-armed")
+    inj, err, shot = inject_and_grab(
+        ctx, phrases_a, PANEL_SHOT_DELAY_S, shots, f"{stack}-panel-armed"
+    )
     if err or inj is None:
         ctx.fail(f"b17/panel-leg: run={err} shot={shot}")
         return finish(1)
-    armed_lines = report(inj, r"ARMED command 'close tab' -> keys "
-                              r"Ctrl\+Shift\+w")
-    step("arm-log-names-the-resolved-chord", TAB_PHRASE,
-         "the daemon's own log line: ARMED command 'close tab' -> keys "
-         "Ctrl+Shift+w (the konsole override resolved for the focused app)",
-         f"{armed_lines[:1]}", bool(armed_lines))
+    armed_lines = report(
+        inj,
+        r"ARMED command 'close tab' -> keys "
+        r"Ctrl\+Shift\+w",
+    )
+    step(
+        "arm-log-names-the-resolved-chord",
+        TAB_PHRASE,
+        "the daemon's own log line: ARMED command 'close tab' -> keys "
+        "Ctrl+Shift+w (the konsole override resolved for the focused app)",
+        f"{armed_lines[:1]}",
+        bool(armed_lines),
+    )
     shape, band_ok = changed_band(Path(baseline), Path(shot))
-    step("panel-on-screen", TAB_PHRASE,
-         "the pixels that changed inside the panel band form a box "
-         ">= 20 % of the screen width and >= 40 px tall (the panel's own "
-         "geometry: 430 px, screen-centered)",
-         f"baseline={Path(baseline).name} armed={Path(shot).name} {shape}",
-         band_ok)
-    step("panel-armed-then-confirmed", TAB_PHRASE,
-         "the arm was live across the whole grab and 'yes' confirmed it "
-         "(events [ARMED, FIRED])",
-         f"outcomes={outcomes(inj)}", outcomes(inj) == ["ARMED", "FIRED"])
-    fired_lines = report(inj, r"FIRED command 'close tab' -> keys "
-                              r"Ctrl\+Shift\+w")
-    step("fire-log-names-the-resolved-chord", YES,
-         "the daemon's FIRED line repeats the same action identity",
-         f"{fired_lines[:1]}", bool(fired_lines))
+    step(
+        "panel-on-screen",
+        TAB_PHRASE,
+        "the pixels that changed inside the panel band form a box "
+        ">= 20 % of the screen width and >= 40 px tall (the panel's own "
+        "geometry: 430 px, screen-centered)",
+        f"baseline={Path(baseline).name} armed={Path(shot).name} {shape}",
+        band_ok,
+    )
+    step(
+        "panel-armed-then-confirmed",
+        TAB_PHRASE,
+        "the arm was live across the whole grab and 'yes' confirmed it (events [ARMED, FIRED])",
+        f"outcomes={outcomes(inj)}",
+        outcomes(inj) == ["ARMED", "FIRED"],
+    )
+    fired_lines = report(
+        inj,
+        r"FIRED command 'close tab' -> keys "
+        r"Ctrl\+Shift\+w",
+    )
+    step(
+        "fire-log-names-the-resolved-chord",
+        YES,
+        "the daemon's FIRED line repeats the same action identity",
+        f"{fired_lines[:1]}",
+        bool(fired_lines),
+    )
     gone_ok, _ = kit.poll(lambda: tab_count(ctx) == 1, 10.0, 1.0)
-    step("yes-closed-one-tab", YES,
-         "the tab count went 2 -> 1 within 10 s of the confirmation "
-         "(AT-SPI page-tab oracle)", tabs_state(), gone_ok)
-    step("window-survived-the-tab-close", YES,
-         "closing a tab is not closing a window: the window AND its "
-         "process are still present (KWin list AND ps)",
-         present(pid), bool(fixture_windows(ctx)) and proc_alive(ctx, pid))
-    notes.append(f"panel evidence: {Path(baseline).name} (no arm) vs "
-                 f"{Path(shot).name} (armed, {PANEL_SHOT_DELAY_S:.0f} s in); "
-                 f"changed-pixel shape: {shape}")
+    step(
+        "yes-closed-one-tab",
+        YES,
+        "the tab count went 2 -> 1 within 10 s of the confirmation (AT-SPI page-tab oracle)",
+        tabs_state(),
+        gone_ok,
+    )
+    step(
+        "window-survived-the-tab-close",
+        YES,
+        "closing a tab is not closing a window: the window AND its "
+        "process are still present (KWin list AND ps)",
+        present(pid),
+        bool(fixture_windows(ctx)) and proc_alive(ctx, pid),
+    )
+    notes.append(
+        f"panel evidence: {Path(baseline).name} (no arm) vs "
+        f"{Path(shot).name} (armed, {PANEL_SHOT_DELAY_S:.0f} s in); "
+        f"changed-pixel shape: {shape}"
+    )
 
     # -- legs B..E run on the short window ------------------------------------
     set_confirm(ctx, "on", CONFIRM_S)
@@ -438,14 +500,20 @@ def run(ctx) -> int:
     inj, rc = inject_checked("no", [TAB_PHRASE, NO])
     if inj is None:
         return rc
-    step("no-cancels", NO, "ARMED then CANCELLED",
-         f"outcomes={outcomes(inj)}",
-         outcomes(inj) == ["ARMED", "CANCELLED"])
-    step("no-tabs-still-present", NO, "both tabs survived the cancel "
-         "(oracle count 2) and the window AND its process are present",
-         f"{present(pid)} tabs={tab_count(ctx)}",
-         tab_count(ctx) == 2 and bool(fixture_windows(ctx))
-         and proc_alive(ctx, pid))
+    step(
+        "no-cancels",
+        NO,
+        "ARMED then CANCELLED",
+        f"outcomes={outcomes(inj)}",
+        outcomes(inj) == ["ARMED", "CANCELLED"],
+    )
+    step(
+        "no-tabs-still-present",
+        NO,
+        "both tabs survived the cancel (oracle count 2) and the window AND its process are present",
+        f"{present(pid)} tabs={tab_count(ctx)}",
+        tab_count(ctx) == 2 and bool(fixture_windows(ctx)) and proc_alive(ctx, pid),
+    )
 
     # leg C: "yes" quits — the dedicated window AND its process go
     pid = fresh_window("c", ntabs=1)
@@ -454,24 +522,40 @@ def run(ctx) -> int:
     inj, rc = inject_checked("quit-yes", [QUIT_PHRASE, YES])
     if inj is None:
         return rc
-    step("quit-armed-fired", YES, "ARMED then FIRED",
-         f"outcomes={outcomes(inj)}", outcomes(inj) == ["ARMED", "FIRED"])
+    step(
+        "quit-armed-fired",
+        YES,
+        "ARMED then FIRED",
+        f"outcomes={outcomes(inj)}",
+        outcomes(inj) == ["ARMED", "FIRED"],
+    )
     quit_armed = report(inj, r"ARMED command 'quit' -> kde kwin/Window Close")
-    step("quit-arm-log-names-the-close-target", QUIT_PHRASE,
-         "the daemon's own log line: ARMED command 'quit' -> kde kwin/Window "
-         "Close (the guest-measured close-everything path)",
-         f"{quit_armed[:1]}", bool(quit_armed))
-    gone, _ = kit.poll(lambda: not fixture_windows(ctx)
-                       and not proc_alive(ctx, pid), 10.0, 1.0)
-    step("quit-window-and-pid-gone", YES,
-         "the window is GONE from the KWin list AND the dedicated konsole "
-         "process is dead within 10 s of the confirmation (both oracles)",
-         present(pid), gone)
+    step(
+        "quit-arm-log-names-the-close-target",
+        QUIT_PHRASE,
+        "the daemon's own log line: ARMED command 'quit' -> kde kwin/Window "
+        "Close (the guest-measured close-everything path)",
+        f"{quit_armed[:1]}",
+        bool(quit_armed),
+    )
+    gone, _ = kit.poll(lambda: not fixture_windows(ctx) and not proc_alive(ctx, pid), 10.0, 1.0)
+    step(
+        "quit-window-and-pid-gone",
+        YES,
+        "the window is GONE from the KWin list AND the dedicated konsole "
+        "process is dead within 10 s of the confirmation (both oracles)",
+        present(pid),
+        gone,
+    )
     after = Path(shots.take(f"{stack}-after-quit"))
-    step("after-quit-screenshot", YES, "the after-quit screenshot is a real "
-         "full-screen grab (> 2 KB, the desktop itself fills it)",
-         f"{after.name} {after.stat().st_size if after.is_file() else 0} "
-         "bytes", after.is_file() and after.stat().st_size > 2000)
+    step(
+        "after-quit-screenshot",
+        YES,
+        "the after-quit screenshot is a real "
+        "full-screen grab (> 2 KB, the desktop itself fills it)",
+        f"{after.name} {after.stat().st_size if after.is_file() else 0} bytes",
+        after.is_file() and after.stat().st_size > 2000,
+    )
 
     # leg D: silence expires the arm — nothing quits
     pid = fresh_window("d", ntabs=1)
@@ -480,13 +564,20 @@ def run(ctx) -> int:
     inj, rc = inject_checked("quit-expire", [QUIT_PHRASE, "", "", "", "", ""])
     if inj is None:
         return rc
-    step("quit-expire-armed-then-expired", QUIT_PHRASE,
-         "an unanswered arm ends in EXPIRED (five 2.5 s pauses overshoot the "
-         "8 s window)", f"outcomes={outcomes(inj)}",
-         outcomes(inj) == ["ARMED", "EXPIRED"])
-    step("quit-expire-window-still-present", QUIT_PHRASE,
-         "the window survived the whole armed window (KWin list AND process)",
-         present(pid), bool(fixture_windows(ctx)) and proc_alive(ctx, pid))
+    step(
+        "quit-expire-armed-then-expired",
+        QUIT_PHRASE,
+        "an unanswered arm ends in EXPIRED (five 2.5 s pauses overshoot the 8 s window)",
+        f"outcomes={outcomes(inj)}",
+        outcomes(inj) == ["ARMED", "EXPIRED"],
+    )
+    step(
+        "quit-expire-window-still-present",
+        QUIT_PHRASE,
+        "the window survived the whole armed window (KWin list AND process)",
+        present(pid),
+        bool(fixture_windows(ctx)) and proc_alive(ctx, pid),
+    )
 
     # leg E: confirm = off — the shipped row fires on first contact
     set_confirm(ctx, "off", CONFIRM_S)
@@ -496,34 +587,52 @@ def run(ctx) -> int:
     inj, rc = inject_checked("off", [TAB_PHRASE])
     if inj is None:
         return rc
-    step("off-arms-nothing", TAB_PHRASE, "no confirm event at all with "
-         "confirm = off", f"outcomes={outcomes(inj)}", outcomes(inj) == [])
-    step("off-says-so-at-startup", TAB_PHRASE,
-         "the injector's self-report names the off mode",
-         f"{report(inj, 'confirm: OFF')[:1]}", bool(report(inj,
-                                                           "confirm: OFF")))
+    step(
+        "off-arms-nothing",
+        TAB_PHRASE,
+        "no confirm event at all with confirm = off",
+        f"outcomes={outcomes(inj)}",
+        outcomes(inj) == [],
+    )
+    step(
+        "off-says-so-at-startup",
+        TAB_PHRASE,
+        "the injector's self-report names the off mode",
+        f"{report(inj, 'confirm: OFF')[:1]}",
+        bool(report(inj, "confirm: OFF")),
+    )
     fired_ok, _ = kit.poll(lambda: tab_count(ctx) == 1, 10.0, 1.0)
-    step("off-closes-a-tab-on-first-contact", TAB_PHRASE,
-         "the FIRST utterance closes the active tab (oracle count 2 -> 1) "
-         "while the window AND its process stay present",
-         f"{present(pid)} tabs={tab_count(ctx)}", fired_ok
-         and bool(fixture_windows(ctx)) and proc_alive(ctx, pid))
+    step(
+        "off-closes-a-tab-on-first-contact",
+        TAB_PHRASE,
+        "the FIRST utterance closes the active tab (oracle count 2 -> 1) "
+        "while the window AND its process stay present",
+        f"{present(pid)} tabs={tab_count(ctx)}",
+        fired_ok and bool(fixture_windows(ctx)) and proc_alive(ctx, pid),
+    )
 
-    notes.append(f"tab oracle: AT-SPI page-tab rows via tests/bench/probe_atspi.py "
-                 f"--app konsole; konsole 26 carries constant extra rows "
-                 f"'Command'/'Warnings' (measured both stacks 2026-12-11: "
-                 f"1 tab -> 3 rows, 2 tabs -> 4) — only VS321TAB<n>-titled "
-                 f"rows count")
-    notes.append(f"kwin close action (kglobalshortcutsrc [kwin] 'Window "
-                 f"Close'): {kwin_key.strip()!r}")
+    notes.append(
+        f"tab oracle: AT-SPI page-tab rows via tests/bench/probe_atspi.py "
+        f"--app konsole; konsole 26 carries constant extra rows "
+        f"'Command'/'Warnings' (measured both stacks 2026-12-11: "
+        f"1 tab -> 3 rows, 2 tabs -> 4) — only VS321TAB<n>-titled "
+        f"rows count"
+    )
+    notes.append(
+        f"kwin close action (kglobalshortcutsrc [kwin] 'Window Close'): {kwin_key.strip()!r}"
+    )
     notes.append(f"app versions: {result['app_versions']}")
-    notes.append(f"fixture seam: konsole --nofork + org.kde.konsole.Session."
-                 f"setTitle(n, {TITLE!r}+n) + injected Ctrl+Shift+T for the "
-                 f"second tab; presence = probes.windows (kdotool) AND "
-                 f"ps -p <pid>")
+    notes.append(
+        f"fixture seam: konsole --nofork + org.kde.konsole.Session."
+        f"setTitle(n, {TITLE!r}+n) + injected Ctrl+Shift+T for the "
+        f"second tab; presence = probes.windows (kdotool) AND "
+        f"ps -p <pid>"
+    )
     notes.append(f"PySide6: {ctx.g.sh_try('rpm -q python3-pyside6').strip()}")
-    notes.append(f"confirm_timeout_s: panel leg {PANEL_CONFIRM_S}, legs B-E "
-                 f"{CONFIRM_S}; map = shipped grammar/commands.toml")
+    notes.append(
+        f"confirm_timeout_s: panel leg {PANEL_CONFIRM_S}, legs B-E "
+        f"{CONFIRM_S}; map = shipped grammar/commands.toml"
+    )
     if not kill_fixture_windows(ctx):
         ctx.log("note: fixture window teardown did not clear the window list")
     result["screenshots"] = list(shots.paths)
@@ -531,5 +640,4 @@ def run(ctx) -> int:
 
 
 if __name__ == "__main__":  # never run this way against a guest
-    raise SystemExit("run through tests/e2e/run_scenario.py --scenario "
-                     "b17_close_tab_quit")
+    raise SystemExit("run through tests/e2e/run_scenario.py --scenario b17_close_tab_quit")

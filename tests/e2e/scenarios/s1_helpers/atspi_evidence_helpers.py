@@ -11,6 +11,7 @@ and renders/formats evidence rows for result.json.
 
 No function here touches the guest; scenarios call ctx.probes/ctx.fixture.
 """
+
 from __future__ import annotations
 
 import json
@@ -27,7 +28,8 @@ from pathlib import Path
 # then a genuine divergence, not a scenario bug).
 DANGEROUS = re.compile(
     r"(?i)\b(delete|remove|empty trash|trash|quit|close|force|kill|format|"
-    r"shutdown|restart|log ?out|erase|clear|discard|revert|cancel|empty)\b")
+    r"shutdown|restart|log ?out|erase|clear|discard|revert|cancel|empty)\b"
+)
 
 #: lowercase action spellings that activate something (atspi.ACTION_PREFERENCE
 #: minus showmenu, plus Gecko's jump — a node offering none of these is not a
@@ -37,13 +39,13 @@ FIRE_ACTIONS = ("click", "press", "open", "select", "toggle", "jump", "check")
 
 # -- normalization (mirrors src/voicectl/grammar.py:normalize) ---------------
 
+
 def norm(text: str) -> str:
     """Utterance or element name -> match key: NFKC, casefold, punctuation
     -> space, whitespace collapsed. Byte-for-byte the daemon's normalize, so
     a scenario that predicts a resolver match predicts the real one."""
     folded = unicodedata.normalize("NFKC", str(text or "")).casefold()
-    spaced = [" " if unicodedata.category(c).startswith("P") else c
-              for c in folded]
+    spaced = [" " if unicodedata.category(c).startswith("P") else c for c in folded]
     return " ".join("".join(spaced).split())
 
 
@@ -65,6 +67,7 @@ def frame_title(frame_field: str) -> str:
 
 # -- dump parsing ------------------------------------------------------------
 
+
 def parse_dump(text: str) -> list[dict]:
     """probe_atspi --dump-nodes JSONL -> list of row dicts
     ({app,frame,name,role,actions,states,path}); bad lines are skipped."""
@@ -82,9 +85,13 @@ def parse_dump(text: str) -> list[dict]:
     return rows
 
 
-def rows_for(rows: list[dict], app_re: str | None = None,
-             frame_re: str | None = None, role: str | None = None,
-             name: str | None = None) -> list[dict]:
+def rows_for(
+    rows: list[dict],
+    app_re: str | None = None,
+    frame_re: str | None = None,
+    role: str | None = None,
+    name: str | None = None,
+) -> list[dict]:
     """Dump rows filtered by app regex (against row["app"]), frame-title
     regex (against the frame field's title part), exact role, exact name.
     name is compared EXACT first, then normalized — the dump keeps the
@@ -93,13 +100,11 @@ def rows_for(rows: list[dict], app_re: str | None = None,
     for r in rows:
         if app_re and not re.search(app_re, str(r.get("app", "")), re.I):
             continue
-        if frame_re and not re.search(frame_re,
-                                      frame_title(r.get("frame", "")), re.I):
+        if frame_re and not re.search(frame_re, frame_title(r.get("frame", "")), re.I):
             continue
         if role and r.get("role") != role:
             continue
-        if name is not None and r.get("name") != name \
-                and norm(r.get("name", "")) != norm(name):
+        if name is not None and r.get("name") != name and norm(r.get("name", "")) != norm(name):
             continue
         out.append(r)
     return out
@@ -117,20 +122,18 @@ def has_fire_action(row: dict) -> bool:
     return any(a.lower() in FIRE_ACTIONS for a in row_actions(row))
 
 
-def count_page_tabs(rows: list[dict],
-                    frame_title_re: str | None = None) -> int:
+def count_page_tabs(rows: list[dict], frame_title_re: str | None = None) -> int:
     """`page tab` rows in `rows` (optionally limited to one window by a
     regex over the frame field's title) — the KWin-agnostic Firefox tab
     count used as the multi-tab readiness gate."""
     tabs = [r for r in rows if r.get("role") == "page tab"]
     if frame_title_re:
-        tabs = [r for r in tabs
-                if re.search(frame_title_re, frame_title(r.get("frame", "")),
-                             re.I)]
+        tabs = [r for r in tabs if re.search(frame_title_re, frame_title(r.get("frame", "")), re.I)]
     return len(tabs)
 
 
 # -- page facts (host copies of tests/e2e/pages/*.html) ----------------------
+
 
 class _LinkCollector(HTMLParser):
     """(text, href) for every non-empty <a>, in document order."""
@@ -167,14 +170,16 @@ def page_links(html_path: Path) -> list[dict]:
 
 def page_title(html_path: Path) -> str:
     """The <title> of a fixture page (same read lib/fixture.py does)."""
-    m = re.search(r"<title[^>]*>(.*?)</title>",
-                  Path(html_path).read_text(encoding="utf-8"), re.S | re.I)
+    m = re.search(
+        r"<title[^>]*>(.*?)</title>", Path(html_path).read_text(encoding="utf-8"), re.S | re.I
+    )
     if not m:
         raise ValueError(f"{html_path} carries no <title>")
     return " ".join(m.group(1).split())
 
 
 # -- inject phrase -> g correlation ------------------------------------------
+
 
 def deliver_tags(phrases: list[str]) -> list[str | None]:
     """Per input phrase, the debug `g` tag it will carry: "i<N>", 1-based
@@ -222,8 +227,7 @@ def sidecar(art, inject_tag: str, event: dict):
     path = Path(art) / inject_tag / "debug" / session / str(fname)
     if not path.is_file():
         return None, None, None
-    lines = [ln for ln in path.read_text(encoding="utf-8").splitlines()
-             if ln.strip()]
+    lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     if not lines:
         return None, None, None
     try:
@@ -249,6 +253,7 @@ def docs_of(header: dict) -> list[dict]:
 
 # -- evidence rendering ------------------------------------------------------
 
+
 def table_text(headers: list[str], rows: list[list]) -> str:
     """Fixed-width text table for result.json — the human-readable evidence
     table the acceptance artifact is made of."""
@@ -266,8 +271,7 @@ def table_text(headers: list[str], rows: list[list]) -> str:
 def write_result(art, payload: dict) -> Path:
     """Write <art>/result.json (summary every scenario owes) and return it."""
     path = Path(art) / "result.json"
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
-                    encoding="utf-8")
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return path
 
 

@@ -45,6 +45,7 @@ stderr — the scenario parses these lines, not rc):
     MATCHED app=... items=N walked=M   one per matched app node
     DONE app=... total_items=N out=...
 """
+
 import argparse
 import json
 import re
@@ -88,8 +89,7 @@ def wait_for_apps(be, pat, settle):
     intervals) or the settle budget is spent; returns the matching apps."""
     deadline = time.monotonic() + settle
     while True:
-        apps = [a for a in desktop_apps(be)
-                if pat.search(safe_name(be, a))]
+        apps = [a for a in desktop_apps(be) if pat.search(safe_name(be, a))]
         if apps or time.monotonic() >= deadline:
             return apps
         time.sleep(SETTLE_INTERVAL)
@@ -150,19 +150,24 @@ def walk_app(be, app, label, out):
                 except Exception:
                     continue
                 has, count, names = action_info(be, item)
-                out.write(json.dumps({
-                    "app": label,
-                    "bus_name": bus_name,
-                    "window": frame,
-                    "name": (be.name(item) or "").strip(),
-                    "role": item_role,
-                    "states": states_of(be, item),
-                    "has_action": has,
-                    "action_count": count,
-                    "action_names": names,
-                    "path": "/".join(
-                        (f"{path}/menu bar[{i}]").split("/")[-3:]),
-                }, ensure_ascii=False) + "\n")
+                out.write(
+                    json.dumps(
+                        {
+                            "app": label,
+                            "bus_name": bus_name,
+                            "window": frame,
+                            "name": (be.name(item) or "").strip(),
+                            "role": item_role,
+                            "states": states_of(be, item),
+                            "has_action": has,
+                            "action_count": count,
+                            "action_names": names,
+                            "path": "/".join((f"{path}/menu bar[{i}]").split("/")[-3:]),
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n"
+                )
                 written += 1
             # submenu contents would need the menu open — not recorded.
             continue
@@ -182,16 +187,21 @@ def walk_app(be, app, label, out):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[1][:400])
-    ap.add_argument("--app", required=True,
-                    help="regex matching AT-SPI app node names "
-                         "(case-insensitive)")
-    ap.add_argument("--label", default=None,
-                    help="scenario label recorded in every row "
-                         "(default: the --app regex)")
+    ap.add_argument(
+        "--app", required=True, help="regex matching AT-SPI app node names (case-insensitive)"
+    )
+    ap.add_argument(
+        "--label",
+        default=None,
+        help="scenario label recorded in every row (default: the --app regex)",
+    )
     ap.add_argument("--out", required=True, help="JSONL output path")
-    ap.add_argument("--settle", type=float, default=30.0,
-                    help="max seconds to wait for the app to appear on "
-                         "the a11y bus (2 s intervals)")
+    ap.add_argument(
+        "--settle",
+        type=float,
+        default=30.0,
+        help="max seconds to wait for the app to appear on the a11y bus (2 s intervals)",
+    )
     args = ap.parse_args()
     label = args.label or args.app
 
@@ -205,8 +215,7 @@ def main():
     apps = wait_for_apps(be, pat, args.settle)
     if not apps:
         seen = [safe_name(be, a) for a in desktop_apps(be)]
-        print(f"NO-MATCH app={label} "
-              f"seen={json.dumps(seen, ensure_ascii=False)}")
+        print(f"NO-MATCH app={label} seen={json.dumps(seen, ensure_ascii=False)}")
         Path(args.out).write_text("", encoding="utf-8")
         return 0
 
@@ -215,9 +224,11 @@ def main():
         for app in apps:
             written, walked = walk_app(be, app, label, out)
             total += written
-            print(f"MATCHED app={label} bus_name="
-                  f"{safe_name(be, app)!r} "
-                  f"items={written} walked={walked}")
+            print(
+                f"MATCHED app={label} bus_name="
+                f"{safe_name(be, app)!r} "
+                f"items={written} walked={walked}"
+            )
     print(f"DONE app={label} total_items={total} out={args.out}")
     return 0
 

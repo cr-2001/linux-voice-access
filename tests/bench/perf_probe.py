@@ -30,6 +30,7 @@ denies it, so launch the whole probe under `unshare -Ur` (see the run README).
     taskset -c 8-15 unshare -Ur .venv/bin/python tests/bench/perf_probe.py \
         --passes 4 --denoise on --out .../on
 """
+
 from __future__ import annotations
 
 import argparse
@@ -52,19 +53,26 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from run import Seams                          # noqa: E402  (bench runner seam reuse)
+from run import Seams  # noqa: E402  (bench runner seam reuse)
 from voicectl import daemon, decide, executors  # noqa: E402
-from voicectl.commandgate import CommandGate   # noqa: E402
-from voicectl.debuglog import DebugLog         # noqa: E402
+from voicectl.commandgate import CommandGate  # noqa: E402
+from voicectl.debuglog import DebugLog  # noqa: E402
 from voicectl.denoise import DenoiseStage, FRAME  # noqa: E402
-from voicectl.grammar import load_map          # noqa: E402
-from voicectl.ptt import (ptt_dynamic_config,  # noqa: E402
-                          ptt_end_silence_s, ptt_min_speech_duration,
-                          ptt_preroll_s, ptt_vad_threshold)
-from voicectl.rescue import EnergyRescuer      # noqa: E402
-from voicectl.stt.engines import (SAMPLE_RATE,  # noqa: E402
-                                  get_engine, load_profile)
-from voicectl.vad import StreamVad             # noqa: E402
+from voicectl.grammar import load_map  # noqa: E402
+from voicectl.ptt import (
+    ptt_dynamic_config,  # noqa: E402
+    ptt_end_silence_s,
+    ptt_min_speech_duration,
+    ptt_preroll_s,
+    ptt_vad_threshold,
+)
+from voicectl.rescue import EnergyRescuer  # noqa: E402
+from voicectl.stt.engines import (
+    SAMPLE_RATE,  # noqa: E402
+    get_engine,
+    load_profile,
+)
+from voicectl.vad import StreamVad  # noqa: E402
 
 CORPUS = REPO / "tests/audio/corpus"
 PYSPY = REPO / ".venv/bin/py-spy"
@@ -83,8 +91,16 @@ class StageAcc:
     def record(self, name: str, cpu_s: float, wall_s: float, exc: bool) -> None:
         with self._lock:
             row = self.rows.setdefault(
-                name, {"calls": 0, "cpu_s": 0.0, "wall_s": 0.0,
-                       "max_wall_s": 0.0, "errors": 0, "threads": set()})
+                name,
+                {
+                    "calls": 0,
+                    "cpu_s": 0.0,
+                    "wall_s": 0.0,
+                    "max_wall_s": 0.0,
+                    "errors": 0,
+                    "threads": set(),
+                },
+            )
             row["calls"] += 1
             row["cpu_s"] += cpu_s
             row["wall_s"] += wall_s
@@ -100,12 +116,11 @@ class StageAcc:
             try:
                 out = fn(*a, **kw)
             except BaseException:
-                self.record(name, time.thread_time() - c0,
-                            time.monotonic() - w0, True)
+                self.record(name, time.thread_time() - c0, time.monotonic() - w0, True)
                 raise
-            self.record(name, time.thread_time() - c0,
-                        time.monotonic() - w0, False)
+            self.record(name, time.thread_time() - c0, time.monotonic() - w0, False)
             return out
+
         return inner
 
 
@@ -151,8 +166,7 @@ class Watchdog:
             for ident, frame in sys._current_frames().items():
                 name = self.names.get(ident)
                 if name is None:  # refresh thread names occasionally
-                    name = next((t.name for t in threading.enumerate()
-                                 if t.ident == ident), None)
+                    name = next((t.name for t in threading.enumerate() if t.ident == ident), None)
                     self.names[ident] = name or "?"
                 if not (name or "").startswith(("voicectl-live", "perf-watchdog")):
                     continue
@@ -160,35 +174,46 @@ class Watchdog:
                 fr: object | None = frame
                 while fr is not None:
                     code = fr.f_code
-                    stack.append(f"{code.co_name} "
-                                 f"({Path(code.co_filename).name}:"
-                                 f"{fr.f_lineno})")
+                    stack.append(f"{code.co_name} ({Path(code.co_filename).name}:{fr.f_lineno})")
                     fr = fr.f_back
                 self.samples.append((ts, ident, tuple(stack)))
 
     def stacks_in(self, lo: float, hi: float) -> list[tuple[float, str, tuple]]:
-        return [(ts - lo, self.names.get(ident, "?"), stack)
-                for ts, ident, stack in self.samples if lo < ts <= hi]
+        return [
+            (ts - lo, self.names.get(ident, "?"), stack)
+            for ts, ident, stack in self.samples
+            if lo < ts <= hi
+        ]
 
-    def report_miss(self, take: int, frame_idx: int, proc_s: float,
-                    lo: float, hi: float, frame_s: float) -> None:
-        self.misses.append({"take": take, "frame": frame_idx,
-                            "proc_s": round(proc_s, 4),
-                            "budget_s": frame_s, "at_wall": now_iso()})
+    def report_miss(
+        self, take: int, frame_idx: int, proc_s: float, lo: float, hi: float, frame_s: float
+    ) -> None:
+        self.misses.append(
+            {
+                "take": take,
+                "frame": frame_idx,
+                "proc_s": round(proc_s, 4),
+                "budget_s": frame_s,
+                "at_wall": now_iso(),
+            }
+        )
         with self.log_path.open("a") as fh:
-            fh.write(f"MISS take={take} frame={frame_idx} "
-                     f"proc={proc_s * 1000:.0f}ms budget={frame_s * 1000:.0f}ms "
-                     f"at={now_iso()} elapsed={hi - T0:.1f}s\n")
+            fh.write(
+                f"MISS take={take} frame={frame_idx} "
+                f"proc={proc_s * 1000:.0f}ms budget={frame_s * 1000:.0f}ms "
+                f"at={now_iso()} elapsed={hi - T0:.1f}s\n"
+            )
             for off, name, stack in self.stacks_in(lo, hi):
                 if name == "perf-watchdog":
                     continue
-                fh.write(f"  +{off * 1000:6.0f}ms [{name}] "
-                         + " <- ".join(stack) + "\n")
+                fh.write(f"  +{off * 1000:6.0f}ms [{name}] " + " <- ".join(stack) + "\n")
 
     def write_summary(self, variant: str) -> None:
         with self.log_path.open("a") as fh:
-            fh.write(f"\nSUMMARY variant={variant} misses={len(self.misses)} "
-                     f"(threshold: processing time > frame budget)\n")
+            fh.write(
+                f"\nSUMMARY variant={variant} misses={len(self.misses)} "
+                f"(threshold: processing time > frame budget)\n"
+            )
 
 
 class PacedMic:
@@ -202,10 +227,10 @@ class PacedMic:
     gap = entry - prev_return > budget means the reader fell behind the
     capture deadline by that much."""
 
-    def __init__(self, pcm: bytes, frame_samples: int, frame_s: float,
-                 take: int, watchdog: Watchdog) -> None:
-        self._q = [pcm[i:i + frame_samples * 2]
-                   for i in range(0, len(pcm), frame_samples * 2)]
+    def __init__(
+        self, pcm: bytes, frame_samples: int, frame_s: float, take: int, watchdog: Watchdog
+    ) -> None:
+        self._q = [pcm[i : i + frame_samples * 2] for i in range(0, len(pcm), frame_samples * 2)]
         self._frame_s = frame_s
         self._take = take
         self._wd = watchdog
@@ -224,8 +249,9 @@ class PacedMic:
         if self._prev_return is not None and self._frame_s > 0:
             gap = entry - self._prev_return
             if gap > self._frame_s:
-                self._wd.report_miss(self._take, self._idx, gap,
-                                     self._prev_return, entry, self._frame_s)
+                self._wd.report_miss(
+                    self._take, self._idx, gap, self._prev_return, entry, self._frame_s
+                )
         if self._q:
             if self._frame_s > 0:
                 due = self._t0 + (self._idx + 1) * self._frame_s
@@ -296,8 +322,10 @@ class RssSampler(threading.Thread):
 def tracemalloc_snapshot(label: str, fh, prev):
     snap = tracemalloc.take_snapshot()
     total = sum(st.size for st in snap.statistics("filename"))
-    fh.write(f"\n===== tracemalloc @{label} (elapsed {time.monotonic() - T0:.0f} s, "
-             f"python heap total {total / 1e6:.1f} MiB) — top-10 by size =====\n")
+    fh.write(
+        f"\n===== tracemalloc @{label} (elapsed {time.monotonic() - T0:.0f} s, "
+        f"python heap total {total / 1e6:.1f} MiB) — top-10 by size =====\n"
+    )
     for st in snap.statistics("lineno")[:10]:
         fh.write(f"{st}\n")
     if prev is not None:
@@ -312,25 +340,31 @@ class PySpy:
     single format per process). Must run inside the same user namespace as
     the probe (unshare -Ur) or the kernel's ptrace policy denies the attach."""
 
-    def __init__(self, tag: str, out_dir: Path, interval: str,
-                 duration_s: float) -> None:
+    def __init__(self, tag: str, out_dir: Path, interval: str, duration_s: float) -> None:
         self.tag = tag
         self.svg = out_dir / f"flame-{tag}.svg"
         self.speed = out_dir / f"flame-{tag}.speed"
-        base = [str(PYSPY), "record", "-p", str(os.getpid()),
-                "-i", interval, "-d", str(int(duration_s)), "--subprocesses"]
+        base = [
+            str(PYSPY),
+            "record",
+            "-p",
+            str(os.getpid()),
+            "-i",
+            interval,
+            "-d",
+            str(int(duration_s)),
+            "--subprocesses",
+        ]
         self.procs = []
         if not PYSPY.is_file():
-            print(f"[probe] py-spy missing at {PYSPY}: flamegraphs skipped",
-                  flush=True)
+            print(f"[probe] py-spy missing at {PYSPY}: flamegraphs skipped", flush=True)
             return
         for fmt, path in (("svg", self.svg), ("speedscope", self.speed)):
             log = (out_dir / f"py-spy-{tag}-{fmt}.log").open("w")
             args = base + ["-o", str(path)]
             if fmt != "svg":
                 args += ["--format", fmt]
-            self.procs.append(subprocess.Popen(args, stdout=log,
-                                               stderr=subprocess.STDOUT))
+            self.procs.append(subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT))
 
     def stop(self) -> None:
         for p in self.procs:
@@ -345,37 +379,50 @@ class PySpy:
             self.speed.unlink()  # keep the SVG, drop an oversized speed file
 
 
-def run_paced_take(wav: Path, seq: int, cmap, gate, eng, dbg, watchdog,
-                   frame_samples: int, frame_s: float) -> dict:
+def run_paced_take(
+    wav: Path, seq: int, cmap, gate, eng, dbg, watchdog, frame_samples: int, frame_s: float
+) -> dict:
     """One corpus take through one real LiveSession, paced (see run.py's
     run_take for the production machinery each argument wires)."""
     mode = daemon.RouterMode()
-    deliver = daemon.make_deliver(cmap, 750, "ctrl+v",
-                                  {"konsole": "ctrl+shift+v"}, dbg,
-                                  router_mode=mode)
+    deliver = daemon.make_deliver(
+        cmap, 750, "ctrl+v", {"konsole": "ctrl+shift+v"}, dbg, router_mode=mode
+    )
     deliver = ACC.wrap("router.deliver", deliver)
-    gate_match = ACC.wrap("router.gate_match",
-                          daemon.make_gate_match(cmap, mode))
+    gate_match = ACC.wrap("router.gate_match", daemon.make_gate_match(cmap, mode))
     with wave.open(str(wav), "rb") as fh:
-        assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) \
-            == (SAMPLE_RATE, 1, 2), f"{wav.name} must be 16 kHz mono s16le"
+        assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) == (SAMPLE_RATE, 1, 2), (
+            f"{wav.name} must be 16 kHz mono s16le"
+        )
         pcm = fh.readframes(fh.getnframes())
     mic = PacedMic(pcm, frame_samples, frame_s, seq, watchdog)
     dyn, short, long_s, after = ptt_dynamic_config()
     denoise_on, agc = daemon.denoise_config()
     rescue_on, snr, offer_delay = daemon.commands_rescue_config()
     sess = daemon.LiveSession(
-        set_state=lambda s: None, engine=eng, paste=deliver,
+        set_state=lambda s: None,
+        engine=eng,
+        paste=deliver,
         emit=lambda t: None,
-        end_silence_s=ptt_end_silence_s(), vad_threshold=ptt_vad_threshold(),
-        dynamic_end_silence=dyn, end_silence_short_s=short,
-        end_silence_long_s=long_s, long_after_s=after,
-        preroll_s=ptt_preroll_s(), min_speech_duration=ptt_min_speech_duration(),
-        denoise=denoise_on, agc_target_dbfs=agc,
-        gate=gate, gate_match=gate_match,
-        energy_rescue=rescue_on, rescue_min_snr_db=snr,
+        end_silence_s=ptt_end_silence_s(),
+        vad_threshold=ptt_vad_threshold(),
+        dynamic_end_silence=dyn,
+        end_silence_short_s=short,
+        end_silence_long_s=long_s,
+        long_after_s=after,
+        preroll_s=ptt_preroll_s(),
+        min_speech_duration=ptt_min_speech_duration(),
+        denoise=denoise_on,
+        agc_target_dbfs=agc,
+        gate=gate,
+        gate_match=gate_match,
+        energy_rescue=rescue_on,
+        rescue_min_snr_db=snr,
         rescue_offer_delay_s=offer_delay,
-        recorder=lambda: mic, log=lambda t: None, dbg=dbg)
+        recorder=lambda: mic,
+        log=lambda t: None,
+        dbg=dbg,
+    )
     with PerfSeams():
         if not sess.press():
             raise SystemExit(f"press refused for {wav.name}")
@@ -410,17 +457,28 @@ def patch_stages(eng) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--passes", type=int, default=6,
-                    help="full-corpus passes, real-time paced (VS-96 final "
-                         "protocol: OFF 6, ON 4)")
-    ap.add_argument("--denoise", choices=["off", "on"], default="off",
-                    help="off = repo config with [denoise].enabled flipped "
-                         "to false; on = repo config as shipped (decision-30)")
+    ap.add_argument(
+        "--passes",
+        type=int,
+        default=6,
+        help="full-corpus passes, real-time paced (VS-96 final protocol: OFF 6, ON 4)",
+    )
+    ap.add_argument(
+        "--denoise",
+        choices=["off", "on"],
+        default="off",
+        help="off = repo config with [denoise].enabled flipped "
+        "to false; on = repo config as shipped (decision-30)",
+    )
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--frame-ms", type=int, default=160)
-    ap.add_argument("--focus-after-transcribes", type=int, default=25,
-                    help="start the 1 ms focus flamegraph once this many "
-                         "ASR calls have completed (guarantees a busy window)")
+    ap.add_argument(
+        "--focus-after-transcribes",
+        type=int,
+        default=25,
+        help="start the 1 ms focus flamegraph once this many "
+        "ASR calls have completed (guarantees a busy window)",
+    )
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     frame_s = a.frame_ms / 1000.0
@@ -448,8 +506,10 @@ def main() -> int:
     denoise_on, agc = daemon.denoise_config()
     rescue_on, snr, offer_delay = daemon.commands_rescue_config()
     if denoise_on != (a.denoise == "on"):
-        raise SystemExit(f"--denoise {a.denoise} but effective config says "
-                         f"{denoise_on} via {os.environ['VOICECTL_CONFIG']}")
+        raise SystemExit(
+            f"--denoise {a.denoise} but effective config says "
+            f"{denoise_on} via {os.environ['VOICECTL_CONFIG']}"
+        )
 
     wavs = [p for p in sorted(CORPUS.glob("*.wav"))]
     assert wavs, f"no corpus wavs in {CORPUS}"
@@ -459,10 +519,13 @@ def main() -> int:
     gate = daemon.make_command_gate(profile, cmap)
     eng = get_engine(profile.engine, profile)
     patch_stages(eng)
-    print(f"[probe] engine={eng.name} gate={'on' if gate else 'none'} "
-          f"denoise={denoise_on} rescue={rescue_on} "
-          f"cores={len(os.sched_getaffinity(0))} "
-          f"OMP_NUM_THREADS={os.environ.get('OMP_NUM_THREADS')}", flush=True)
+    print(
+        f"[probe] engine={eng.name} gate={'on' if gate else 'none'} "
+        f"denoise={denoise_on} rescue={rescue_on} "
+        f"cores={len(os.sched_getaffinity(0))} "
+        f"OMP_NUM_THREADS={os.environ.get('OMP_NUM_THREADS')}",
+        flush=True,
+    )
 
     dbg_dir = Path(f"/tmp/vc-perf-dbg-{os.getpid()}")
     dbg = DebugLog(root=dbg_dir, enabled=True)  # the scoreboard path's tee
@@ -489,10 +552,8 @@ def main() -> int:
         out = raw(sr_samples)
         transcribe_marks.append(time.monotonic() - T0)
         tallies["transcribes"] += 1
-        if (focus_slot[0] is None
-                and len(transcribe_marks) == a.focus_after_transcribes):
-            print("[probe] focus flamegraph window: ASR is busy, starting "
-                  "60 s @1 ms", flush=True)
+        if focus_slot[0] is None and len(transcribe_marks) == a.focus_after_transcribes:
+            print("[probe] focus flamegraph window: ASR is busy, starting 60 s @1 ms", flush=True)
             focus_slot[0] = PySpy("focus-window", a.out, "1ms", 60)
         return out
 
@@ -503,19 +564,19 @@ def main() -> int:
     while seq < total_takes:
         wav = wavs[seq % len(wavs)]
         t0 = time.monotonic()
-        run_paced_take(wav, seq, cmap, gate, eng, dbg, watchdog,
-                       frame_samples, frame_s)
+        run_paced_take(wav, seq, cmap, gate, eng, dbg, watchdog, frame_samples, frame_s)
         take_durs.append(time.monotonic() - t0)
         seq += 1
         if seq % len(wavs) == 0:
             done_pass = seq // len(wavs)
             pass_ends.append(time.monotonic() - session_t0)
-            print(f"[probe] pass {done_pass}/{passes_total} done at "
-                  f"{pass_ends[-1]:.0f}s, rss {rss_kb() // 1024} MiB",
-                  flush=True)
+            print(
+                f"[probe] pass {done_pass}/{passes_total} done at "
+                f"{pass_ends[-1]:.0f}s, rss {rss_kb() // 1024} MiB",
+                flush=True,
+            )
             if done_pass in (1, passes_total // 2, passes_total):
-                prev = tracemalloc_snapshot(f"pass{done_pass}-end",
-                                            tm_log, prev)
+                prev = tracemalloc_snapshot(f"pass{done_pass}-end", tm_log, prev)
                 mid_done = True
     wall_s = time.monotonic() - session_t0
 
@@ -534,17 +595,20 @@ def main() -> int:
     stage_rows = []
     for stage in sorted(ACC.rows):
         r = ACC.rows[stage]
-        stage_rows.append({
-            "variant": a.denoise, "stage": stage,
-            "threads": "+".join(sorted(r["threads"])),
-            "calls": r["calls"],
-            "cpu_s": round(r["cpu_s"], 3),
-            "cpu_s_per_pass": round(r["cpu_s"] / passes_total, 4),
-            "wall_s": round(r["wall_s"], 3),
-            "max_wall_s": round(r["max_wall_s"], 4),
-            "errors": r["errors"],
-            "cpu_per_wall_s": round(r["cpu_s"] / wall_s, 6),
-        })
+        stage_rows.append(
+            {
+                "variant": a.denoise,
+                "stage": stage,
+                "threads": "+".join(sorted(r["threads"])),
+                "calls": r["calls"],
+                "cpu_s": round(r["cpu_s"], 3),
+                "cpu_s_per_pass": round(r["cpu_s"] / passes_total, 4),
+                "wall_s": round(r["wall_s"], 3),
+                "max_wall_s": round(r["max_wall_s"], 4),
+                "errors": r["errors"],
+                "cpu_per_wall_s": round(r["cpu_s"] / wall_s, 6),
+            }
+        )
     with (a.out / "stage_cpu.csv").open("w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=list(stage_rows[0]))
         w.writeheader()
@@ -553,32 +617,43 @@ def main() -> int:
     stats = {
         "variant": a.denoise,
         "python": sys.version,
-        "env": {"OMP_NUM_THREADS": os.environ.get("OMP_NUM_THREADS"),
-                "VOICECTL_CONFIG": os.environ.get("VOICECTL_CONFIG"),
-                "affinity_cores": sorted(os.sched_getaffinity(0))},
+        "env": {
+            "OMP_NUM_THREADS": os.environ.get("OMP_NUM_THREADS"),
+            "VOICECTL_CONFIG": os.environ.get("VOICECTL_CONFIG"),
+            "affinity_cores": sorted(os.sched_getaffinity(0)),
+        },
         "denoise": {"enabled": denoise_on, "agc_target_dbfs": agc},
-        "rescue": {"enabled": rescue_on, "min_snr_db": snr,
-                   "offer_delay_s": offer_delay},
+        "rescue": {"enabled": rescue_on, "min_snr_db": snr, "offer_delay_s": offer_delay},
         "engine": eng.name,
-        "pacing": {"frame_ms": a.frame_ms, "paced": True,
-                   "passes": passes_total, "pass_ends_s": [round(p, 1) for p in pass_ends],
-                   "wall_s": round(wall_s, 1),
-                   "takes": seq, "audio_files": len(wavs),
-                   "per_take_wall_s_mean": round(sum(take_durs) / len(take_durs), 3)},
-        "totals": {"asr_calls": tallies["transcribes"],
-                   "frame_misses": len(watchdog.misses),
-                   "first_misses": watchdog.misses[:20]},
-        "focus_window_first_transcribe_elapsed_s":
-            transcribe_marks[:a.focus_after_transcribes][-1]
-            if len(transcribe_marks) >= a.focus_after_transcribes else None,
+        "pacing": {
+            "frame_ms": a.frame_ms,
+            "paced": True,
+            "passes": passes_total,
+            "pass_ends_s": [round(p, 1) for p in pass_ends],
+            "wall_s": round(wall_s, 1),
+            "takes": seq,
+            "audio_files": len(wavs),
+            "per_take_wall_s_mean": round(sum(take_durs) / len(take_durs), 3),
+        },
+        "totals": {
+            "asr_calls": tallies["transcribes"],
+            "frame_misses": len(watchdog.misses),
+            "first_misses": watchdog.misses[:20],
+        },
+        "focus_window_first_transcribe_elapsed_s": transcribe_marks[: a.focus_after_transcribes][-1]
+        if len(transcribe_marks) >= a.focus_after_transcribes
+        else None,
         "process_cpu_s_self_only": _proc_cpu_s(),
         "wall_total_s": round(wall_total, 1),
         "rss_end_kb": rss_kb(),
     }
     (a.out / "stats.json").write_text(json.dumps(stats, indent=2))
-    print(f"[probe] done: {seq} takes in {wall_s:.0f}s wall, "
-          f"{tallies['transcribes']} ASR calls, "
-          f"{len(watchdog.misses)} frame misses -> {a.out}", flush=True)
+    print(
+        f"[probe] done: {seq} takes in {wall_s:.0f}s wall, "
+        f"{tallies['transcribes']} ASR calls, "
+        f"{len(watchdog.misses)} frame misses -> {a.out}",
+        flush=True,
+    )
     return 0
 
 

@@ -22,6 +22,7 @@ Env:
 SIGINT/SIGTERM exit 0 like the real tool. Unknown pw-record flags are
 ignored; the single positional argument is the destination wav.
 """
+
 import os
 import signal
 import struct
@@ -36,11 +37,12 @@ def pcm_frames(audio_dir: Path) -> bytes:
     for w in sorted(audio_dir.glob("chunk-*.wav")):
         with wopen(str(w), "rb") as f:
             params = f.getparams()
-            if params.framerate != 16000 or params.nchannels != 1 \
-                    or params.sampwidth != 2:
-                raise SystemExit(f"e2e shim: {w} is not 16k mono s16le: "
-                                 f"{params.framerate}Hz {params.nchannels}ch "
-                                 f"{params.sampwidth}B")
+            if params.framerate != 16000 or params.nchannels != 1 or params.sampwidth != 2:
+                raise SystemExit(
+                    f"e2e shim: {w} is not 16k mono s16le: "
+                    f"{params.framerate}Hz {params.nchannels}ch "
+                    f"{params.sampwidth}B"
+                )
             out += f.readframes(params.nframes)
     if not out:
         raise SystemExit(f"e2e shim: no audio in {audio_dir}")
@@ -60,15 +62,13 @@ def main() -> None:
     data = pcm_frames(Path(audio_dir))
     pace = float(os.environ.get("E2E_PACE_S", "0.16"))
     step = int(16000 * pace) * 2
-    off_path = Path(os.environ.get("E2E_OFFSET")
-                    or Path(audio_dir).parent / "offset")
+    off_path = Path(os.environ.get("E2E_OFFSET") or Path(audio_dir).parent / "offset")
     start = 0
     if off_path.exists():
         start = int(off_path.read_text().strip() or 0)
     if start >= len(data):
         (Path(str(off_path) + ".done")).touch()
-        print("e2e shim: stream already exhausted, holding open",
-              file=sys.stderr)
+        print("e2e shim: stream already exhausted, holding open", file=sys.stderr)
         data = b""
 
     signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
@@ -77,14 +77,26 @@ def main() -> None:
     n = len(data)
     hdr = struct.pack(
         "<4sI4s4sIHHIIHH4sI",
-        b"RIFF", 36 + n, b"WAVE", b"fmt ", 16, 1, 1, 16000, 32000, 2, 16,
-        b"data", n)
+        b"RIFF",
+        36 + n,
+        b"WAVE",
+        b"fmt ",
+        16,
+        1,
+        1,
+        16000,
+        32000,
+        2,
+        16,
+        b"data",
+        n,
+    )
     pos = start  # absolute offset into the full concatenated stream
     with open(dest, "wb", buffering=0) as f:
         f.write(hdr)
         deadline = time.monotonic()
         for off in range(0, n, step):
-            chunk = data[off:off + step]
+            chunk = data[off : off + step]
             f.write(chunk)
             pos = start + off + len(chunk)
             off_path.write_text(str(pos))

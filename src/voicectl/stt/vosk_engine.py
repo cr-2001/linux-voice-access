@@ -4,6 +4,7 @@ Importing this module imports vosk (native Kaldi) — the registry imports it
 only when the vosk engine is selected, never for availability probing.
 OMP_NUM_THREADS must already be set (engines.pin_threads) before this first
 import: native thread env is read at import time."""
+
 from __future__ import annotations
 
 import json
@@ -12,13 +13,21 @@ from collections.abc import Iterable
 
 import vosk
 
-from .engines import (SAMPLE_RATE, Engine, Source, _reject_unsupported_sample_rate, encode_float_to_pcm_int16,
-                      restricted_grammar_json, resolve_offload)
+from .engines import (
+    SAMPLE_RATE,
+    Engine,
+    Source,
+    _reject_unsupported_sample_rate,
+    encode_float_to_pcm_int16,
+    restricted_grammar_json,
+    resolve_offload,
+)
 
 
 class Vosk(Engine):
     """vosk-model-small-en-us-0.15: lightweight, offline, no threads knob of its own
     (threading comes from process env — pin_threads sets OMP_NUM_THREADS before load)."""
+
     name = "vosk-small"
 
     def load(self) -> None:
@@ -28,7 +37,7 @@ class Vosk(Engine):
         vosk.SetLogLevel(-1)
         self._recognizer_class = vosk.KaldiRecognizer
         self._model = vosk.Model(str(mdir))
-        self._recs: dict = {}   # (sample rate, grammar json) -> KaldiRecognizer
+        self._recs: dict = {}  # (sample rate, grammar json) -> KaldiRecognizer
 
     def transcribe(self, source: Source) -> str:
         """Grammar-free dictation decode (vosk's own language model): open
@@ -59,10 +68,11 @@ class Vosk(Engine):
         key = (sample_rate, grammar)
         rec = self._recs.get(key)
         if rec is None:
-            rec = (self._recognizer_class(self._model, sample_rate)
-                   if grammar is None
-                   else self._recognizer_class(self._model, sample_rate,
-                                               grammar))
+            rec = (
+                self._recognizer_class(self._model, sample_rate)
+                if grammar is None
+                else self._recognizer_class(self._model, sample_rate, grammar)
+            )
             self._recs[key] = rec
         else:
             rec.Reset()

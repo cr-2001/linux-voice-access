@@ -50,6 +50,7 @@ thread (or the worker, but in practice one at a time) calls ``event()`` and
 flush per line), which is all the contract needs — no lock, because adding one
 would serialize the capture path for a debug feature.
 """
+
 from __future__ import annotations
 
 import json
@@ -88,22 +89,30 @@ EVENTS: dict[str, tuple[str, ...]] = {
     "session_open": ("sid", "mode", "live", "cfg"),
     "vad_onset": ("sid", "g", "sample"),
     "vad_offset": ("sid", "g", "sample", "emitted", "why"),
-    "segment_emit": ("sid", "g", "start_sample", "end_sample", "pad_applied",
-                     "file"),
+    "segment_emit": ("sid", "g", "start_sample", "end_sample", "pad_applied", "file"),
     "recorder_eof": ("sid", "frames", "zero_frames"),
     # dead_input: the recorder delivered frames but every sample sat at
     # digital silence — a muted or mis-routed default source, diagnosable
     # after the fact. Counts, duration, peak and the source name only — no
     # audio, no text.
-    "dead_input": ("sid", "frames", "samples", "peak", "duration_s",
-                   "device"),
+    "dead_input": ("sid", "frames", "samples", "peak", "duration_s", "device"),
     "transcribe": ("sid", "g", "ms", "chars", "text"),
     # overview: the probe outcome on dictation routes (focused class + the
     # kwin activeEffects list or the probe failure) — no audio, no transcript
     # reason: the paste-gate refusal line's named reason, present only
     # on route=paste_refused — which object verdict stopped the paste
-    "deliver": ("sid", "g", "route", "cmd", "action", "target", "app", "error",
-                "overview", "reason"),
+    "deliver": (
+        "sid",
+        "g",
+        "route",
+        "cmd",
+        "action",
+        "target",
+        "app",
+        "error",
+        "overview",
+        "reason",
+    ),
     # named activation: the window choice and the name resolution must be
     # checkable from events.jsonl alone. app is the focused identity as
     # deliver read it; query is the normalized argument phrase the resolver
@@ -119,9 +128,22 @@ EVENTS: dict[str, tuple[str, ...]] = {
     # element names. The open lane adds, only when it ran: selection_count
     # (post-selection readback, null = unreadable), key ("Return" or null),
     # open_note (skip reason or null).
-    "atspi": ("sid", "g", "app", "query", "verdict", "nodes", "walked",
-              "ms", "truncated", "file", "detail",
-              "selection_count", "key", "open_note"),
+    "atspi": (
+        "sid",
+        "g",
+        "app",
+        "query",
+        "verdict",
+        "nodes",
+        "walked",
+        "ms",
+        "truncated",
+        "file",
+        "detail",
+        "selection_count",
+        "key",
+        "open_note",
+    ),
     # confirmation lane: one line per outcome of the one live arm — ARMED /
     # FIRED / FAILED / CANCELLED / CLEARED / EXPIRED / NOT_ARMED — so an
     # action that never happened (or happened late) is explainable from
@@ -131,8 +153,7 @@ EVENTS: dict[str, tuple[str, ...]] = {
     # speaker's), `app` the focused identity, `chars` the paste length,
     # `error` the surface or revalidation failure. The panel's shown
     # strings are transient and never reach this file.
-    "confirm": ("sid", "g", "outcome", "kind", "label", "app", "chars",
-                "error"),
+    "confirm": ("sid", "g", "outcome", "kind", "label", "app", "chars", "error"),
     # screen-lock guard: one line per refusal, so a vanished utterance is
     # explainable from events.jsonl alone. action: "refuse" (a press that
     # never opened a session), "abort" (a live session torn down
@@ -154,8 +175,7 @@ EVENTS: dict[str, tuple[str, ...]] = {
     "worker_died": ("sid", "error"),
     # energy rescue: positions and the matched MAP PHRASE only — command
     # text or null, never audio, never user-decoded text
-    "rescue_burst": ("sid", "start_sample", "stop_sample", "held_s",
-                     "released_by"),
+    "rescue_burst": ("sid", "start_sample", "stop_sample", "held_s", "released_by"),
     # reason: "vad_overlap" (an emitted segment claimed the burst) or
     # "speech_mode" (toggle-mode dictation)
     "rescue_suppress": ("sid", "burst_start", "burst_end", "reason"),
@@ -171,11 +191,20 @@ EVENTS: dict[str, tuple[str, ...]] = {
 # RIFF header with placeholder sizes: RIFF size, then the data chunk size, both
 # 0xFFFFFFFF until close() patches them. 44 bytes, PCM s16le mono at SAMPLE_RATE.
 _HDR = struct.pack(
-    "<4sI4s" "4sI" "HHIIHH" "4sI",
-    b"RIFF", 0xFFFFFFFF, b"WAVE",
-    b"fmt ", 16,
-    1, 1, SAMPLE_RATE, SAMPLE_RATE * 2, 2, 16,
-    b"data", 0xFFFFFFFF,
+    "<4sI4s4sIHHIIHH4sI",
+    b"RIFF",
+    0xFFFFFFFF,
+    b"WAVE",
+    b"fmt ",
+    16,
+    1,
+    1,
+    SAMPLE_RATE,
+    SAMPLE_RATE * 2,
+    2,
+    16,
+    b"data",
+    0xFFFFFFFF,
 )
 
 
@@ -220,7 +249,7 @@ class _WavWriter:
         self._wav_file.seek(4)
         self._wav_file.write(struct.pack("<I", 36 + self._bytes))  # RIFF chunk size
         self._wav_file.seek(40)
-        self._wav_file.write(struct.pack("<I", self._bytes))       # data chunk size
+        self._wav_file.write(struct.pack("<I", self._bytes))  # data chunk size
         self._wav_file.close()
         self._wav_file = None
 
@@ -249,18 +278,19 @@ class DebugLog:
     is the key listener thread.
     """
 
-    def __init__(self, root: Path | None = None, enabled: bool = False,
-                 chunk_s: int = DEFAULT_CHUNK_S) -> None:
+    def __init__(
+        self, root: Path | None = None, enabled: bool = False, chunk_s: int = DEFAULT_CHUNK_S
+    ) -> None:
         self.enabled = enabled
         self.root = Path(root) if root is not None else resolve_root()
         self._chunk_samples = max(1, int(chunk_s)) * SAMPLE_RATE
         # Session state (all reset by close_session):
         self.sid: str | None = None
         self.dir: Path | None = None
-        self.frames = 0            # frames delivered this session
-        self.samples_written = 0   # global sample position this session
-        self.segments = 0          # segment files written this session
-        self._sid_seq = 0          # per-run counter behind sid ("s1", "s2", ...)
+        self.frames = 0  # frames delivered this session
+        self.samples_written = 0  # global sample position this session
+        self.segments = 0  # segment files written this session
+        self._sid_seq = 0  # per-run counter behind sid ("s1", "s2", ...)
         self._pos_in_chunk = 0
         self._chunk_index = 0
         self._chunk: _WavWriter | None = None
@@ -330,8 +360,7 @@ class DebugLog:
         base = f"session-{stamp}"
         attempt = 1
         while True:
-            candidate_dir = self.root / (base if attempt == 1
-                                         else f"{base}-{attempt}")
+            candidate_dir = self.root / (base if attempt == 1 else f"{base}-{attempt}")
             if not candidate_dir.exists():
                 return candidate_dir
             attempt += 1
@@ -366,12 +395,14 @@ class DebugLog:
             os.dup2(write_fd, 2)
             os.close(write_fd)
         except OSError as error:
-            print(f"voicectl.debuglog: run log NOT started "
-                  f"({error.__class__.__name__}: "
-                  f"{error}) — capture files only this run", file=sys.stderr)
+            print(
+                f"voicectl.debuglog: run log NOT started "
+                f"({error.__class__.__name__}: "
+                f"{error}) — capture files only this run",
+                file=sys.stderr,
+            )
             return None
-        pump = threading.Thread(target=self._pump_run_log,
-                                args=(read_fd, keep, file), daemon=True)
+        pump = threading.Thread(target=self._pump_run_log, args=(read_fd, keep, file), daemon=True)
         self._run_log = (path, keep, read_fd, file, pump)
         pump.start()
         return path
@@ -435,8 +466,10 @@ class DebugLog:
         if not self.enabled or self._chunk is None:
             return
         if len(pcm) % 2:
-            raise ValueError(f"frame is {len(pcm)} bytes, not a whole number of "
-                             f"s16le samples (debug log would desync the grid)")
+            raise ValueError(
+                f"frame is {len(pcm)} bytes, not a whole number of "
+                f"s16le samples (debug log would desync the grid)"
+            )
         sample_count = len(pcm) // 2
         if self._pos_in_chunk + sample_count > self._chunk_samples:
             self._chunk.close()
@@ -481,10 +514,13 @@ class DebugLog:
         except OSError as error:
             if not self._text_warned:
                 self._text_warned = True
-                print(f"voicectl.debuglog: cannot write {name} to "
-                      f"{self.dir / name} ({error.__class__.__name__}: "
-                      f"{error}) "
-                      "— capture files skipped", file=sys.stderr)
+                print(
+                    f"voicectl.debuglog: cannot write {name} to "
+                    f"{self.dir / name} ({error.__class__.__name__}: "
+                    f"{error}) "
+                    "— capture files skipped",
+                    file=sys.stderr,
+                )
             return None
         return name
 
@@ -500,23 +536,27 @@ class DebugLog:
         there is a stale call from a finished session and is dropped."""
         contract = EVENTS.get(event_name)
         if contract is None:
-            raise ValueError(f"unknown debug event {event_name!r}, contract is: "
-                             + ", ".join(sorted(EVENTS)))
+            raise ValueError(
+                f"unknown debug event {event_name!r}, contract is: " + ", ".join(sorted(EVENTS))
+            )
         extra = sorted(set(fields) - set(contract))
         if extra:
-            raise ValueError(f"debug event {event_name!r} carries field(s) "
-                             + ", ".join(extra)
-                             + f", contract is: {', '.join(contract)}")
+            raise ValueError(
+                f"debug event {event_name!r} carries field(s) "
+                + ", ".join(extra)
+                + f", contract is: {', '.join(contract)}"
+            )
         if not self.enabled:
             return
         # Ambient fields join only where the contract allows them — the
         # worker's {"sid","g"} context must not poison a field-less event.
-        merged = {field_name: field_value
-                  for field_name, field_value in self.context.items()
-                  if field_name in contract}
+        merged = {
+            field_name: field_value
+            for field_name, field_value in self.context.items()
+            if field_name in contract
+        }
         merged.update(fields)
-        line = json.dumps({"ts": _now_iso_ms(), "ev": event_name, **merged},
-                          default=str) + "\n"
+        line = json.dumps({"ts": _now_iso_ms(), "ev": event_name, **merged}, default=str) + "\n"
         if self._events is None:
             # No session open. The press-time guard events still get written
             # (``SESSIONLESS``); anything else is a stale call, dropped as
@@ -538,13 +578,15 @@ class DebugLog:
         try:
             if self._orphans is None:
                 self.root.mkdir(parents=True, exist_ok=True)
-                self._orphans = (self.root / ORPHAN_EVENTS).open("a",
-                                                                 encoding="utf-8")
+                self._orphans = (self.root / ORPHAN_EVENTS).open("a", encoding="utf-8")
             self._orphans.write(line)
             self._orphans.flush()
         except OSError as error:
             self._orphans = False
-            print(f"voicectl.debuglog: cannot append to "
-                  f"{self.root / ORPHAN_EVENTS} ({error.__class__.__name__}: "
-                  f"{error}) "
-                  "— sessionless debug events dropped", file=sys.stderr)
+            print(
+                f"voicectl.debuglog: cannot append to "
+                f"{self.root / ORPHAN_EVENTS} ({error.__class__.__name__}: "
+                f"{error}) "
+                "— sessionless debug events dropped",
+                file=sys.stderr,
+            )

@@ -7,6 +7,7 @@ vad's consumed-pointer duplication guard, the daemon's raw-lock
 discipline, the rescuer's candidate-window clamps and None contract.
 Feeds are whole s16le frames, so every offset stays sample-aligned.
 """
+
 from __future__ import annotations
 
 
@@ -22,11 +23,10 @@ class RawRing:
     layers its own "no truthful slice" decision on top.
     """
 
-    def __init__(self, buf: bytearray, capacity_samples: int,
-                 start: int = 0) -> None:
+    def __init__(self, buf: bytearray, capacity_samples: int, start: int = 0) -> None:
         self.buf = buf
         self.capacity = capacity_samples  # samples; the drop-oldest bound
-        self.start = start                # absolute index of buf[0:2]
+        self.start = start  # absolute index of buf[0:2]
         self.fed = start + len(buf) // 2  # absolute index of the newest
 
     @property
@@ -48,4 +48,4 @@ class RawRing:
         clamped_to = min(to_sample, self.end)
         if clamped_from >= clamped_to:
             return b""
-        return bytes(self.buf[(clamped_from - self.start) * 2:(clamped_to - self.start) * 2])
+        return bytes(self.buf[(clamped_from - self.start) * 2 : (clamped_to - self.start) * 2])

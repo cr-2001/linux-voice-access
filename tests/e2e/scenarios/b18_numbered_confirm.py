@@ -57,6 +57,7 @@ Fixture:
 
 Exit 0 = every leg asserted. Any failed step exits 1.
 """
+
 from __future__ import annotations
 
 import json
@@ -85,12 +86,12 @@ NO = "no"
 # the active-tab oracle, and konsole's constant corner rows ("Command"/
 # "Warnings") never carry the marker.
 TAB = "VS78TAB"
-DANGER_TAB = f"{TAB}2 close account"     # tier 2: word 'close'
-CATALOG_TAB = f"{TAB}3 format disk"      # catalog: word 'format'
+DANGER_TAB = f"{TAB}2 close account"  # tier 2: word 'close'
+CATALOG_TAB = f"{TAB}3 format disk"  # catalog: word 'format'
 PAGE_A = "VS78PAGE A"
 PAGE_B = "VS78PAGE B"
 GUEST_CONFIG = "/home/tester/voicectl/voicectl.toml"
-PAGES = kit.GUEST_PAGES                  # ~/voicctl/tests/e2e/pages
+PAGES = kit.GUEST_PAGES  # ~/voicctl/tests/e2e/pages
 URL_A = f"file://{PAGES}/vs78a.html"
 URL_B = f"file://{PAGES}/vs78b.html"
 # Behavioural legs: 8 s — five injector pauses (2.5 s each) overshoot it
@@ -117,6 +118,7 @@ PANEL_SHOWN = r"overlay confirm shown"
 
 # -- the oracles --------------------------------------------------------------
 
+
 def fixture_windows(ctx) -> list[dict]:
     """The fixture konsole from the KWin window list (kdotool via
     probes.windows — both stacks). Its title names the ACTIVE tab."""
@@ -134,8 +136,7 @@ def ff_title(ctx) -> str:
         wins = ctx.probes.windows(ctx.g)
     except ctx.probes.ProbeError:
         return ""
-    return next((w["title"] for w in wins.values()
-                 if "Firefox" in w["title"]), "")
+    return next((w["title"] for w in wins.values() if "Firefox" in w["title"]), "")
 
 
 def proc_alive(ctx, pid: str) -> bool:
@@ -146,8 +147,9 @@ def proc_alive(ctx, pid: str) -> bool:
 def kill_fixture_windows(ctx) -> bool:
     """Per-run teardown BY NAME (never -f — docs/VM-PLAYBOOK.md)."""
     ctx.g.sh_try("pkill konsole; sleep 1.5; pkill -9 konsole; true")
-    ok, _ = kit.poll(lambda: not fixture_windows(ctx)
-                     and not kit.proc_pids(ctx, "konsole"), 15.0, 1.0)
+    ok, _ = kit.poll(
+        lambda: not fixture_windows(ctx) and not kit.proc_pids(ctx, "konsole"), 15.0, 1.0
+    )
     return ok
 
 
@@ -161,30 +163,33 @@ def set_confirm(ctx, mode: str, timeout_s: int) -> None:
         "t = '\\n'.join(ln for ln in t.splitlines()\n"
         "               if not ln.strip().startswith(('confirm', "
         "'command_map')))\n"
-        f"block = f\"[exec]\\nconfirm = {mode!r}\\n\"\n"
-        f"block += f\"confirm_timeout_s = {timeout_s}\\n\"\n"
+        f'block = f"[exec]\\nconfirm = {mode!r}\\n"\n'
+        f'block += f"confirm_timeout_s = {timeout_s}\\n"\n'
         "if '[exec]' in t:\n"
         "    t = t.replace('[exec]', block, 1)\n"
         "else:\n"
         "    t += '\\n' + block\n"
         "p.write_text(t)\n"
-        "print('CONFIRM-CONFIG ok')\n")
+        "print('CONFIRM-CONFIG ok')\n"
+    )
     out = ctx.g.sh("python3 - <<'B18CFG'\n" + py + "B18CFG\n")
-    ctx.log(f"guest config: {out.strip()} (confirm = {mode!r}, "
-            f"confirm_timeout_s = {timeout_s})")
+    ctx.log(f"guest config: {out.strip()} (confirm = {mode!r}, confirm_timeout_s = {timeout_s})")
     if "CONFIRM-CONFIG ok" not in out:
         raise RuntimeError(f"guest config rewrite failed: {out[:200]}")
 
 
 def outcomes(inj) -> list[str]:
-    return [str(e.get("outcome")) for e in inj.events
-            if e.get("ev") == "confirm"]
+    return [str(e.get("outcome")) for e in inj.events if e.get("ev") == "confirm"]
 
 
 def report(inj, pattern: str) -> list[str]:
     rx = re.compile(pattern)
-    return [ln.strip() for stream in (inj.stdout, inj.stderr)
-            for ln in stream.splitlines() if rx.search(ln)]
+    return [
+        ln.strip()
+        for stream in (inj.stdout, inj.stderr)
+        for ln in stream.splitlines()
+        if rx.search(ln)
+    ]
 
 
 def tagged(inj) -> list[dict] | None:
@@ -196,8 +201,7 @@ def tagged(inj) -> list[dict] | None:
     wins: a fresh Gecko page can answer the first walk short (lazy a11y
     tree), so scenarios warm the tree with a throwaway show/hide and
     census on the second, settled show."""
-    for sidecar in sorted(inj.art_dir.glob("debug/session-*/atspi-*.jsonl"),
-                          reverse=True):
+    for sidecar in sorted(inj.art_dir.glob("debug/session-*/atspi-*.jsonl"), reverse=True):
         first = sidecar.read_text(encoding="utf-8").split("\n", 1)[0]
         try:
             head = json.loads(first)
@@ -223,8 +227,7 @@ def say_num(num: int) -> str:
     return "click " + hints.number_to_words(num)
 
 
-def inject_and_shots(ctx, phrases: list[str],
-                     when: list[tuple[str, str]], shots):
+def inject_and_shots(ctx, phrases: list[str], when: list[tuple[str, str]], shots):
     """Deliver phrases in a thread and take a real desktop grab for each
     (marker_regex, name) entry once the marker proves the surface is up
     (the grab waits for the daemon's proof line in the
@@ -238,14 +241,13 @@ def inject_and_shots(ctx, phrases: list[str],
     def worker():
         try:
             box["inj"] = kit.inject(ctx, phrases)
-        except BaseException as exc:                      # noqa: BLE001
+        except BaseException as exc:  # noqa: BLE001
             box["err"] = exc
 
     # kit.inject names its guest stderr file from ctx._inject_seq + 1
     # before the thread can bump it; the path is known up front.
     seq = ctx._inject_seq + 1
-    remote = (f"{kit.GUEST_HOME}/e2e-inject/{ctx.art.name}/"
-              f"inject-{seq}/stderr.txt")
+    remote = f"{kit.GUEST_HOME}/e2e-inject/{ctx.art.name}/inject-{seq}/stderr.txt"
 
     thread = threading.Thread(target=worker, daemon=True)
     thread.start()
@@ -258,17 +260,18 @@ def inject_and_shots(ctx, phrases: list[str],
             while time.monotonic() < deadline:
                 if not thread.is_alive():
                     break
-                text = ctx.g.sh_try(
-                    f"tail -c 262144 {remote} 2>/dev/null || true")
+                text = ctx.g.sh_try(f"tail -c 262144 {remote} 2>/dev/null || true")
                 if any(rx.search(ln) for ln in text.splitlines()):
                     proven.add(pattern)
                     break
                 time.sleep(0.5)
             if pattern not in proven:
                 if thread.is_alive():
-                    ctx.fail(f"b18/shot: {pattern!r} never appeared in the "
-                             f"live injector stderr within {SHOT_WAIT_S:g}s "
-                             f"— refusing to shoot {name} blind")
+                    ctx.fail(
+                        f"b18/shot: {pattern!r} never appeared in the "
+                        f"live injector stderr within {SHOT_WAIT_S:g}s "
+                        f"— refusing to shoot {name} blind"
+                    )
                 else:
                     ctx.log(f"shot {name}: the run ended before the marker")
                 continue
@@ -287,14 +290,14 @@ def inject_and_shots(ctx, phrases: list[str],
 
 # -- the konsole fixture (b17 recipe, three tabs by D-Bus) --------------------
 
+
 def fresh_konsole(ctx, step):
     """Kill leftovers, spawn the dedicated konsole, create sessions 2/3
     through org.kde.konsole.Window.newSession, title every session, and
     gate: the marker window, the tab count, the window pid == konsole
     pid. Returns the pid or None (a failed step is already recorded)."""
     if not kill_fixture_windows(ctx):
-        ctx.fail("b18/fixture: leftover fixture windows never left the "
-                 "KWin list")
+        ctx.fail("b18/fixture: leftover fixture windows never left the KWin list")
         return None
     before = kit.proc_pids(ctx, "konsole")
     ctx.fixture.launch("konsole", "--nofork")
@@ -307,13 +310,16 @@ def fresh_konsole(ctx, step):
     qbus = ctx.fixture.qdbus()
 
     def titled(n: int, name: str) -> bool:
-        out = ctx.g.sh_try(f"{ctx.g.env_pre} {qbus} {svc} /Sessions/{n} "
-                           f"org.kde.konsole.Session.setTitle 1 {name!r}")
+        out = ctx.g.sh_try(
+            f"{ctx.g.env_pre} {qbus} {svc} /Sessions/{n} "
+            f"org.kde.konsole.Session.setTitle 1 {name!r}"
+        )
         return not out.startswith("ERR")
 
     def new_session() -> bool:
-        out = ctx.g.sh_try(f"{ctx.g.env_pre} {qbus} {svc} /Windows/1 "
-                           "org.kde.konsole.Window.newSession")
+        out = ctx.g.sh_try(
+            f"{ctx.g.env_pre} {qbus} {svc} /Windows/1 org.kde.konsole.Window.newSession"
+        )
         return not out.startswith("ERR")
 
     ok, _ = kit.poll(lambda: titled(1, f"{TAB}1"), 30.0, 2.0)
@@ -329,36 +335,49 @@ def fresh_konsole(ctx, step):
         # leg (K5) fires its chip, so the name must be set before the leg
         # P census maps numbers to tabs
         name = CATALOG_TAB if want == 3 else f"{TAB}{want}"
-        ok, _ = kit.poll(lambda: new_session() and titled(want, name),
-                         20.0, 1.5)
+        ok, _ = kit.poll(lambda: new_session() and titled(want, name), 20.0, 1.5)
         if not ok:
             ctx.fail(f"b18/fixture: session {want} never opened and titled")
             return None
-    ok, _ = kit.poll(lambda: len(fixture_windows(ctx)) == 1
-                     and TAB in fixture_windows(ctx)[0]["title"], 15.0, 1.0)
+    ok, _ = kit.poll(
+        lambda: len(fixture_windows(ctx)) == 1 and TAB in fixture_windows(ctx)[0]["title"],
+        15.0,
+        1.0,
+    )
     if not ok:
-        ctx.fail("b18/fixture: the marker window never became the active "
-                 f"window ({[w['title'] for w in fixture_windows(ctx)]})")
+        ctx.fail(
+            "b18/fixture: the marker window never became the active "
+            f"window ({[w['title'] for w in fixture_windows(ctx)]})"
+        )
         return None
     wins = fixture_windows(ctx)
-    step("konsole-fixture", "(fixture)",
-         "a dedicated konsole --nofork carries three marker tabs (D-Bus "
-         "newSession + setTitle), is the active window (KWin list) and its "
-         "window pid IS the konsole pid",
-         f"title={wins[0]['title']!r} pid={pid} wid-pid={wins[0]['pid']}",
-         pid == str(wins[0]["pid"]) and proc_alive(ctx, pid))
+    step(
+        "konsole-fixture",
+        "(fixture)",
+        "a dedicated konsole --nofork carries three marker tabs (D-Bus "
+        "newSession + setTitle), is the active window (KWin list) and its "
+        "window pid IS the konsole pid",
+        f"title={wins[0]['title']!r} pid={pid} wid-pid={wins[0]['pid']}",
+        pid == str(wins[0]["pid"]) and proc_alive(ctx, pid),
+    )
     return pid
 
 
 # -- the legs ------------------------------------------------------------------
+
 
 def run(ctx) -> int:
     steps: list[dict] = []
     notes: list[str] = []
     stack = getattr(ctx, "stack", "wayland")
     result: dict = {
-        "scenario": "b18_numbered_confirm", "card": "VS-78", "stack": stack,
-        "phrases": [], "steps": steps, "notes": notes, "screenshots": [],
+        "scenario": "b18_numbered_confirm",
+        "card": "VS-78",
+        "stack": stack,
+        "phrases": [],
+        "steps": steps,
+        "notes": notes,
+        "screenshots": [],
     }
 
     def finish(rc: int) -> int:
@@ -368,8 +387,7 @@ def run(ctx) -> int:
         ctx.log(f"result.json written: {path}")
         return rc
 
-    def step(name: str, phrase: str, expect: str, observed: str,
-             ok: bool) -> bool:
+    def step(name: str, phrase: str, expect: str, observed: str, ok: bool) -> bool:
         if not kit.record(steps, name, phrase, expect, observed, ok):
             ctx.fail(f"b18/{name}: expected {expect}, got {observed}")
             return False
@@ -388,12 +406,17 @@ def run(ctx) -> int:
     shots = kit.Shots(ctx)
 
     ctx.fixture.close_all()
-    if not step("pyside6-present", "(fixture)",
-                "python3-pyside6 installed in the guest (idempotent guard)",
-                "see the 'guest PySide6' log line", pyside_installed(ctx)):
+    if not step(
+        "pyside6-present",
+        "(fixture)",
+        "python3-pyside6 installed in the guest (idempotent guard)",
+        "see the 'guest PySide6' log line",
+        pyside_installed(ctx),
+    ):
         return finish(1)
-    result["app_versions"] = ctx.g.sh_try(
-        "rpm -q konsole firefox 2>&1").strip().replace("\n", " | ")
+    result["app_versions"] = (
+        ctx.g.sh_try("rpm -q konsole firefox 2>&1").strip().replace("\n", " | ")
+    )
     pid = fresh_konsole(ctx, step)
     if pid is None:
         return finish(1)
@@ -406,147 +429,192 @@ def run(ctx) -> int:
         if inj is None:
             return rc
         rows = tagged(inj)
-        step("tagged-oracle-ships", "show numbers",
-             "the atspi capture names every chip's num/role/name (the VS-78 "
-             "tagged rows) and the marker tabs are in it",
-             f"tagged={json.dumps(rows)[:220]}",
-             rows is not None
-             and all(chip_of(rows, role="page tab", name=n) is not None
-                     for n in (f"{TAB}1", f"{TAB}2", CATALOG_TAB)))
+        step(
+            "tagged-oracle-ships",
+            "show numbers",
+            "the atspi capture names every chip's num/role/name (the VS-78 "
+            "tagged rows) and the marker tabs are in it",
+            f"tagged={json.dumps(rows)[:220]}",
+            rows is not None
+            and all(
+                chip_of(rows, role="page tab", name=n) is not None
+                for n in (f"{TAB}1", f"{TAB}2", CATALOG_TAB)
+            ),
+        )
         if ctx.failed_steps:
             return finish(1)
-        nums = {n: chip_of(rows, role="page tab", name=n)
-                for n in (f"{TAB}1", f"{TAB}2", CATALOG_TAB)}
+        nums = {
+            n: chip_of(rows, role="page tab", name=n) for n in (f"{TAB}1", f"{TAB}2", CATALOG_TAB)
+        }
         if any(v is None for v in nums.values()):
-            ctx.fail(f"b18/leg P: a marker tab is missing from the "
-                     f"numbered set ({nums})")
+            ctx.fail(f"b18/leg P: a marker tab is missing from the numbered set ({nums})")
             return finish(1)
 
         # -- leg K1: chips on tabs + safe numbered select ----------------
         baseline = shots.take(f"{stack}-k-baseline")
         inj, err, ph = inject_and_shots(
-            ctx, ["show numbers", "", say_num(nums[f"{TAB}1"])],
-            [(CHIP_DRAWN, f"{stack}-k-chips")], shots)
-        result["phrases"].append(["show numbers", "",
-                                  say_num(nums[f"{TAB}1"])])
+            ctx,
+            ["show numbers", "", say_num(nums[f"{TAB}1"])],
+            [(CHIP_DRAWN, f"{stack}-k-chips")],
+            shots,
+        )
+        result["phrases"].append(["show numbers", "", say_num(nums[f"{TAB}1"])])
         if err:
             return finish(1)
         rows2 = tagged(inj)
         tab1_num = chip_of(rows2, role="page tab", name=f"{TAB}1")
-        step("chip-number-stable", say_num(nums[f"{TAB}1"]),
-             "the fresh show numbers tags the same tab at the same number "
-             "(the probe's address is honest)",
-             f"tagged tab1={tab1_num}",
-             tab1_num == nums[f"{TAB}1"])
-        clicks = report(inj, rf"clicked {nums[f'{TAB}1']} '{TAB}1' "
-                             r"\(page tab\)")
-        step("numbered-tab-click-fired", say_num(nums[f"{TAB}1"]),
-             "the executor line: clicked <num> 'VS78TAB1' (page tab) via "
-             "the tab's own action (measured: Press on konsole tabs, "
-             "switch on Firefox tabs) — no arm for a safe tab",
-             f"{clicks[:1]} outcomes={outcomes(inj)}",
-             bool(clicks) and outcomes(inj) == [])
-        ok_sel, _el = kit.poll(
-            lambda: f"{TAB}1" in ff0(ctx), 10.0, 1.0)
-        step("numbered-click-selected-tab-1", say_num(nums[f"{TAB}1"]),
-             "the active tab is VS78TAB1 after the numbered click — the "
-             "frame title names the active tab (before: it named TAB3, the "
-             "newest session)", f"frame title={ff0(ctx)!r}", ok_sel)
+        step(
+            "chip-number-stable",
+            say_num(nums[f"{TAB}1"]),
+            "the fresh show numbers tags the same tab at the same number "
+            "(the probe's address is honest)",
+            f"tagged tab1={tab1_num}",
+            tab1_num == nums[f"{TAB}1"],
+        )
+        clicks = report(
+            inj,
+            rf"clicked {nums[f'{TAB}1']} '{TAB}1' "
+            r"\(page tab\)",
+        )
+        step(
+            "numbered-tab-click-fired",
+            say_num(nums[f"{TAB}1"]),
+            "the executor line: clicked <num> 'VS78TAB1' (page tab) via "
+            "the tab's own action (measured: Press on konsole tabs, "
+            "switch on Firefox tabs) — no arm for a safe tab",
+            f"{clicks[:1]} outcomes={outcomes(inj)}",
+            bool(clicks) and outcomes(inj) == [],
+        )
+        ok_sel, _el = kit.poll(lambda: f"{TAB}1" in ff0(ctx), 10.0, 1.0)
+        step(
+            "numbered-click-selected-tab-1",
+            say_num(nums[f"{TAB}1"]),
+            "the active tab is VS78TAB1 after the numbered click — the "
+            "frame title names the active tab (before: it named TAB3, the "
+            "newest session)",
+            f"frame title={ff0(ctx)!r}",
+            ok_sel,
+        )
         chip = Path(ph.get(f"{stack}-k-chips", ""))
-        step("konsole-chip-desktop-shot", "(owner reads)",
-             "a real desktop grab mid-run: one numbered chip sits on each "
-             "marker tab (owner reads the picture)",
-             f"{chip.name if chip.is_file() else 'MISSING'} "
-             f"{chip.stat().st_size if chip.is_file() else 0} bytes",
-             chip.is_file() and chip.stat().st_size > 2000)
-        notes.append(f"konsole chips shot: {chip.name} (baseline "
-                     f"{Path(baseline).name})")
+        step(
+            "konsole-chip-desktop-shot",
+            "(owner reads)",
+            "a real desktop grab mid-run: one numbered chip sits on each "
+            "marker tab (owner reads the picture)",
+            f"{chip.name if chip.is_file() else 'MISSING'} "
+            f"{chip.stat().st_size if chip.is_file() else 0} bytes",
+            chip.is_file() and chip.stat().st_size > 2000,
+        )
+        notes.append(f"konsole chips shot: {chip.name} (baseline {Path(baseline).name})")
 
         # -- leg K2: dangerous-NAMED tab arms; yes selects it -------------
         qbus = ctx.fixture.qdbus()
         svc = f"org.kde.konsole-{pid}"
-        out = ctx.g.sh_try(f"{ctx.g.env_pre} {qbus} {svc} /Sessions/2 "
-                           f"org.kde.konsole.Session.setTitle 1 {DANGER_TAB!r}")
+        out = ctx.g.sh_try(
+            f"{ctx.g.env_pre} {qbus} {svc} /Sessions/2 "
+            f"org.kde.konsole.Session.setTitle 1 {DANGER_TAB!r}"
+        )
         if out.startswith("ERR"):
             ctx.fail(f"b18/leg K2: renaming tab 2 failed: {out[:200]}")
             return finish(1)
         ctx.log(f"tab 2 renamed to {DANGER_TAB!r}")
         base2 = shots.take(f"{stack}-arm-baseline")
-        phrases = ["show numbers", "", "", say_num(nums[f"{TAB}2"]), "", "",
-                   YES]
+        phrases = ["show numbers", "", "", say_num(nums[f"{TAB}2"]), "", "", YES]
         result["phrases"].append(phrases)
         inj, err, ph = inject_and_shots(
-            ctx, phrases, [(CHIP_DRAWN, f"{stack}-k-chips-danger-tab"),
-                           (PANEL_SHOWN, f"{stack}-k-panel-armed")], shots)
+            ctx,
+            phrases,
+            [(CHIP_DRAWN, f"{stack}-k-chips-danger-tab"), (PANEL_SHOWN, f"{stack}-k-panel-armed")],
+            shots,
+        )
         if err:
             return finish(1)
         rows3 = tagged(inj)
-        row_at = json.dumps([r for r in (rows3 or [])
-                             if int(r.get("num", -1)) == nums[f"{TAB}2"]])
-        step("chip-still-on-renamed-tab", say_num(nums[f"{TAB}2"]),
-             f"the number addresses the renamed tab: tagged row "
-             f"{nums[f'{TAB}2']} is the page tab now named {DANGER_TAB!r}",
-             f"tagged={row_at[:160]}",
-             chip_of(rows3, role="page tab", name=DANGER_TAB)
-             == nums[f"{TAB}2"])
+        row_at = json.dumps([r for r in (rows3 or []) if int(r.get("num", -1)) == nums[f"{TAB}2"]])
+        step(
+            "chip-still-on-renamed-tab",
+            say_num(nums[f"{TAB}2"]),
+            f"the number addresses the renamed tab: tagged row "
+            f"{nums[f'{TAB}2']} is the page tab now named {DANGER_TAB!r}",
+            f"tagged={row_at[:160]}",
+            chip_of(rows3, role="page tab", name=DANGER_TAB) == nums[f"{TAB}2"],
+        )
         armed = report(inj, rf"ARMED '{re.escape(DANGER_TAB)}' \(page tab\)")
-        step("numbered-arm-names-the-real-tab", say_num(nums[f"{TAB}2"]),
-             "the gate's own line: ARMED 'VS78TAB2 close account' (page tab) "
-             "[path] — the panel names the real element with its role",
-             f"{armed[:1]}", bool(armed))
+        step(
+            "numbered-arm-names-the-real-tab",
+            say_num(nums[f"{TAB}2"]),
+            "the gate's own line: ARMED 'VS78TAB2 close account' (page tab) "
+            "[path] — the panel names the real element with its role",
+            f"{armed[:1]}",
+            bool(armed),
+        )
         panel = Path(ph.get(f"{stack}-k-panel-armed", ""))
         if panel.is_file():
             shape, band_ok = changed_band(Path(base2), panel)
         else:
             shape, band_ok = "no panel grab (marker never seen)", False
-        step("panel-on-screen-numbered-arm", say_num(nums[f"{TAB}2"]),
-             "the pixels that changed inside the panel band form a box "
-             ">= 20 % of the screen width and >= 40 px tall",
-             f"baseline={Path(base2).name} armed={panel.name} {shape}",
-             band_ok)
-        step("yes-fired-the-stored-tab", YES,
-             "events [ARMED, FIRED] and the active tab became VS78TAB2 — "
-             "the numbered confirmation keeps the element's own action "
-             "(tab = select), fired once",
-             f"outcomes={outcomes(inj)}",
-             outcomes(inj) == ["ARMED", "FIRED"])
-        ok_sel, _el = kit.poll(
-            lambda: f"{TAB}2" in ff0(ctx), 10.0, 1.0)
-        step("armed-yes-selected-tab-2", YES,
-             "the frame title names VS78TAB2 after the confirmation (the "
-             "tab is selected, NOT closed: the window survives)",
-             f"title={ff0(ctx)!r}", ok_sel)
+        step(
+            "panel-on-screen-numbered-arm",
+            say_num(nums[f"{TAB}2"]),
+            "the pixels that changed inside the panel band form a box "
+            ">= 20 % of the screen width and >= 40 px tall",
+            f"baseline={Path(base2).name} armed={panel.name} {shape}",
+            band_ok,
+        )
+        step(
+            "yes-fired-the-stored-tab",
+            YES,
+            "events [ARMED, FIRED] and the active tab became VS78TAB2 — "
+            "the numbered confirmation keeps the element's own action "
+            "(tab = select), fired once",
+            f"outcomes={outcomes(inj)}",
+            outcomes(inj) == ["ARMED", "FIRED"],
+        )
+        ok_sel, _el = kit.poll(lambda: f"{TAB}2" in ff0(ctx), 10.0, 1.0)
+        step(
+            "armed-yes-selected-tab-2",
+            YES,
+            "the frame title names VS78TAB2 after the confirmation (the "
+            "tab is selected, NOT closed: the window survives)",
+            f"title={ff0(ctx)!r}",
+            ok_sel,
+        )
         alive = bool(fixture_windows(ctx)) and proc_alive(ctx, pid)
-        step("window-survived-the-dangerous-tab", YES,
-             "closing nothing: the window AND its process are still present",
-             f"windows={len(fixture_windows(ctx))} proc={proc_alive(ctx, pid)}",
-             alive)
+        step(
+            "window-survived-the-dangerous-tab",
+            YES,
+            "closing nothing: the window AND its process are still present",
+            f"windows={len(fixture_windows(ctx))} proc={proc_alive(ctx, pid)}",
+            alive,
+        )
 
         # -- leg K3: 'no' cancels, nothing moves ---------------------------
         phrases = ["show numbers", "", say_num(nums[f"{TAB}2"]), NO]
         inj, rc = inject_checked("k3", phrases)
         if inj is None:
             return rc
-        step("no-cancels-numbered-arm", NO,
-             "ARMED then CANCELLED, and the active tab did not move "
-             "(still VS78TAB2 from leg K2)",
-             f"outcomes={outcomes(inj)} title={ff0(ctx)!r}",
-             outcomes(inj) == ["ARMED", "CANCELLED"]
-             and f"{TAB}2" in ff0(ctx))
+        step(
+            "no-cancels-numbered-arm",
+            NO,
+            "ARMED then CANCELLED, and the active tab did not move (still VS78TAB2 from leg K2)",
+            f"outcomes={outcomes(inj)} title={ff0(ctx)!r}",
+            outcomes(inj) == ["ARMED", "CANCELLED"] and f"{TAB}2" in ff0(ctx),
+        )
 
         # -- leg K4: silence expires the arm -------------------------------
         set_confirm(ctx, "on", CONFIRM_S)
-        phrases = (["show numbers", "", say_num(nums[f"{TAB}2"])]
-                   + [""] * 5)
+        phrases = ["show numbers", "", say_num(nums[f"{TAB}2"])] + [""] * 5
         inj, rc = inject_checked("k4", phrases)
         if inj is None:
             return rc
-        step("silence-expires-numbered-arm", say_num(nums[f"{TAB}2"]),
-             "an unanswered arm ends in EXPIRED (five 2.5 s pauses overshoot "
-             "the 8 s window) and nothing moved",
-             f"outcomes={outcomes(inj)} title={ff0(ctx)!r}",
-             outcomes(inj) == ["ARMED", "EXPIRED"]
-             and f"{TAB}2" in ff0(ctx))
+        step(
+            "silence-expires-numbered-arm",
+            say_num(nums[f"{TAB}2"]),
+            "an unanswered arm ends in EXPIRED (five 2.5 s pauses overshoot "
+            "the 8 s window) and nothing moved",
+            f"outcomes={outcomes(inj)} title={ff0(ctx)!r}",
+            outcomes(inj) == ["ARMED", "EXPIRED"] and f"{TAB}2" in ff0(ctx),
+        )
 
         # -- leg K5: the catalog name stays REFUSED numbered ---------------
         phrases = ["show numbers", "", say_num(nums[CATALOG_TAB])]
@@ -554,13 +622,14 @@ def run(ctx) -> int:
         if inj is None:
             return rc
         refused = report(inj, r"never-permit word '(?i:format)'")
-        step("catalog-numbered-refused", say_num(nums[CATALOG_TAB]),
-             "no confirm event at all, the loud line names the catalog word, "
-             "and the active tab did not move",
-             f"outcomes={outcomes(inj)} refused-lines={refused[:1]} "
-             f"title={ff0(ctx)!r}",
-             outcomes(inj) == [] and bool(refused)
-             and f"{TAB}2" in ff0(ctx))
+        step(
+            "catalog-numbered-refused",
+            say_num(nums[CATALOG_TAB]),
+            "no confirm event at all, the loud line names the catalog word, "
+            "and the active tab did not move",
+            f"outcomes={outcomes(inj)} refused-lines={refused[:1]} title={ff0(ctx)!r}",
+            outcomes(inj) == [] and bool(refused) and f"{TAB}2" in ff0(ctx),
+        )
 
         # -- firefox legs ---------------------------------------------------
         # Measured fact: every firefox_page opens a NEW tab and the newest
@@ -571,8 +640,7 @@ def run(ctx) -> int:
         ctx.fixture.firefox_page(URL_B)
         ok, _el = kit.poll(lambda: PAGE_B in ff_title(ctx), 30.0, 1.0)
         if not ok:
-            ctx.fail(f"b18/fixture: firefox never showed {PAGE_B} active "
-                     f"(title={ff_title(ctx)!r})")
+            ctx.fail(f"b18/fixture: firefox never showed {PAGE_B} active (title={ff_title(ctx)!r})")
             return finish(1)
         inj, rc = inject_checked("fcensus", ["show numbers", "hide numbers"])
         if inj is None:
@@ -582,25 +650,29 @@ def run(ctx) -> int:
             "tabA": chip_of(rows, role="page tab", name=PAGE_A),
             "tabB": chip_of(rows, role="page tab", name=PAGE_B),
         }
-        step("firefox-tabs-tagged", "show numbers",
-             "Firefox's page tabs carry chips on the numbered set too "
-             "(both fixture tabs are tagged)",
-             f"tagged={json.dumps(rows)[:280]}",
-             all(v is not None for v in fnums.values()))
+        step(
+            "firefox-tabs-tagged",
+            "show numbers",
+            "Firefox's page tabs carry chips on the numbered set too "
+            "(both fixture tabs are tagged)",
+            f"tagged={json.dumps(rows)[:280]}",
+            all(v is not None for v in fnums.values()),
+        )
         if ctx.failed_steps:
             return finish(1)
 
         # -- leg F1a: numbered select onto tab A (active was B) ------------
-        inj, rc = inject_checked("f1a", ["show numbers", "",
-                                         say_num(fnums["tabA"])])
+        inj, rc = inject_checked("f1a", ["show numbers", "", say_num(fnums["tabA"])])
         if inj is None:
             return rc
         ok_sel, _el = kit.poll(lambda: PAGE_A in ff_title(ctx), 10.0, 1.0)
-        step("numbered-click-selected-firefox-tab", say_num(fnums["tabA"]),
-             f"the active Firefox tab became {PAGE_A} (frame title), no arm "
-             "for a safe tab", f"title={ff_title(ctx)!r} "
-             f"outcomes={outcomes(inj)}",
-             ok_sel and outcomes(inj) == [])
+        step(
+            "numbered-click-selected-firefox-tab",
+            say_num(fnums["tabA"]),
+            f"the active Firefox tab became {PAGE_A} (frame title), no arm for a safe tab",
+            f"title={ff_title(ctx)!r} outcomes={outcomes(inj)}",
+            ok_sel and outcomes(inj) == [],
+        )
 
         # link census: only the ACTIVE page's document is walked, so the
         # fixture links can only be tagged now that page A shows. The run
@@ -608,89 +680,108 @@ def run(ctx) -> int:
         # (measured: a fresh page can answer short — the first content
         # link missing), the second is the census, and tagged() reads the
         # last capture's sidecar.
-        inj, rc = inject_checked("fcensus2", ["show numbers", "hide numbers",
-                                              "show numbers", "hide numbers"])
+        inj, rc = inject_checked(
+            "fcensus2", ["show numbers", "hide numbers", "show numbers", "hide numbers"]
+        )
         if inj is None:
             return rc
         rows = tagged(inj)
-        fnums.update({
-            "danger": chip_of(rows, role="link", name="Cancel account"),
-            "catalog": chip_of(rows, role="link", name="Format drive"),
-        })
-        step("firefox-links-tagged", "show numbers",
-             "the fixture's named links carry chips on the active page",
-             f"tagged={json.dumps(rows)[:280]}",
-             all(fnums[k] is not None for k in ("danger", "catalog")))
+        fnums.update(
+            {
+                "danger": chip_of(rows, role="link", name="Cancel account"),
+                "catalog": chip_of(rows, role="link", name="Format drive"),
+            }
+        )
+        step(
+            "firefox-links-tagged",
+            "show numbers",
+            "the fixture's named links carry chips on the active page",
+            f"tagged={json.dumps(rows)[:280]}",
+            all(fnums[k] is not None for k in ("danger", "catalog")),
+        )
         if ctx.failed_steps:
             return finish(1)
 
         # -- leg F1b: select back onto B, chip shot mid-run -----------------
         phrases = ["show numbers", "", say_num(fnums["tabB"])]
         result["phrases"].append(phrases)
-        inj, err, ph = inject_and_shots(
-            ctx, phrases,
-            [(CHIP_DRAWN, f"{stack}-f-chips")], shots)
+        inj, err, ph = inject_and_shots(ctx, phrases, [(CHIP_DRAWN, f"{stack}-f-chips")], shots)
         if err:
             return finish(1)
         ok_sel, _el = kit.poll(lambda: PAGE_B in ff_title(ctx), 10.0, 1.0)
-        step("numbered-click-selected-back", say_num(fnums["tabB"]),
-             f"the numbered select works both ways: {PAGE_B} is active "
-             "again, no arm", f"title={ff_title(ctx)!r} "
-             f"outcomes={outcomes(inj)}",
-             ok_sel and outcomes(inj) == [])
+        step(
+            "numbered-click-selected-back",
+            say_num(fnums["tabB"]),
+            f"the numbered select works both ways: {PAGE_B} is active again, no arm",
+            f"title={ff_title(ctx)!r} outcomes={outcomes(inj)}",
+            ok_sel and outcomes(inj) == [],
+        )
         chipf = Path(ph.get(f"{stack}-f-chips", ""))
-        step("firefox-chip-desktop-shot", "(owner reads)",
-             "a desktop grab with one chip on each Firefox tab (owner "
-             "reads the picture)",
-             f"{chipf.name if chipf.is_file() else 'MISSING'} "
-             f"{chipf.stat().st_size if chipf.is_file() else 0} bytes",
-             chipf.is_file() and chipf.stat().st_size > 2000)
+        step(
+            "firefox-chip-desktop-shot",
+            "(owner reads)",
+            "a desktop grab with one chip on each Firefox tab (owner reads the picture)",
+            f"{chipf.name if chipf.is_file() else 'MISSING'} "
+            f"{chipf.stat().st_size if chipf.is_file() else 0} bytes",
+            chipf.is_file() and chipf.stat().st_size > 2000,
+        )
 
         # back onto tab A for the link legs (numbers proved stable in leg K1,
         # and the tab strip re-tags identically)
-        inj, rc = inject_checked("fb2a", ["show numbers", "",
-                                          say_num(fnums["tabA"])])
+        inj, rc = inject_checked("fb2a", ["show numbers", "", say_num(fnums["tabA"])])
         if inj is None:
             return rc
         ok, _el = kit.poll(lambda: PAGE_A in ff_title(ctx), 10.0, 1.0)
         if not ok:
-            ctx.fail(f"b18/leg F1b: tab A never became active again "
-                     f"(title={ff_title(ctx)!r})")
+            ctx.fail(f"b18/leg F1b: tab A never became active again (title={ff_title(ctx)!r})")
             return finish(1)
 
         # -- leg F2: numbered dangerous LINK arms; yes fires (navigates) ---
         set_confirm(ctx, "on", PANEL_CONFIRM_S)
         base3 = shots.take(f"{stack}-f-arm-baseline")
-        phrases = ["show numbers", "", "", say_num(fnums["danger"]), "", "",
-                   YES]
+        phrases = ["show numbers", "", "", say_num(fnums["danger"]), "", "", YES]
         inj, err, ph = inject_and_shots(
-            ctx, phrases, [(PANEL_SHOWN, f"{stack}-f-panel-armed")], shots)
+            ctx, phrases, [(PANEL_SHOWN, f"{stack}-f-panel-armed")], shots
+        )
         if err:
             return finish(1)
         armed = report(inj, r"ARMED 'Cancel account' \(link\)")
-        step("numbered-arm-names-the-link", say_num(fnums["danger"]),
-             "the gate's line: ARMED 'Cancel account' (link) — the panel "
-             "names the real link (the false-positive escape the owner "
-             "asked for)", f"{armed[:1]}", bool(armed))
+        step(
+            "numbered-arm-names-the-link",
+            say_num(fnums["danger"]),
+            "the gate's line: ARMED 'Cancel account' (link) — the panel "
+            "names the real link (the false-positive escape the owner "
+            "asked for)",
+            f"{armed[:1]}",
+            bool(armed),
+        )
         panel = Path(ph.get(f"{stack}-f-panel-armed", ""))
         if panel.is_file():
             shape, band_ok = changed_band(Path(base3), panel)
         else:
             shape, band_ok = "no panel grab (marker never seen)", False
-        step("panel-on-screen-numbered-link", say_num(fnums["danger"]),
-             "the panel band painted between baseline and armed",
-             f"baseline={Path(base3).name} armed={panel.name} {shape}",
-             band_ok)
-        step("yes-fired-the-stored-link", YES,
-             "events [ARMED, FIRED] and the tab navigated to "
-             f"{PAGE_B} (the link's own jump action)",
-             f"outcomes={outcomes(inj)} title={ff_title(ctx)!r}",
-             outcomes(inj) == ["ARMED", "FIRED"])
+        step(
+            "panel-on-screen-numbered-link",
+            say_num(fnums["danger"]),
+            "the panel band painted between baseline and armed",
+            f"baseline={Path(base3).name} armed={panel.name} {shape}",
+            band_ok,
+        )
+        step(
+            "yes-fired-the-stored-link",
+            YES,
+            f"events [ARMED, FIRED] and the tab navigated to {PAGE_B} (the link's own jump action)",
+            f"outcomes={outcomes(inj)} title={ff_title(ctx)!r}",
+            outcomes(inj) == ["ARMED", "FIRED"],
+        )
         ok_nav, _el = kit.poll(lambda: PAGE_B in ff_title(ctx), 10.0, 1.0)
-        step("armed-yes-navigated", YES,
-             f"the active tab now shows {PAGE_B} (the confirmed click "
-             "followed the link once)",
-             f"title={ff_title(ctx)!r}", ok_nav)
+        step(
+            "armed-yes-navigated",
+            YES,
+            f"the active tab now shows {PAGE_B} (the confirmed click followed the link once)",
+            f"title={ff_title(ctx)!r}",
+            ok_nav,
+        )
 
         # -- leg F3: 'no' keeps the page, leg F4: catalog refused ----------
         # the confirmed click navigated tab A away; re-open page A (a third
@@ -700,39 +791,43 @@ def run(ctx) -> int:
         if not ok:
             ctx.fail("b18/leg F3: page A never came back")
             return finish(1)
-        inj, rc = inject_checked("f3census", ["show numbers", "hide numbers",
-                                              "show numbers", "hide numbers"])
+        inj, rc = inject_checked(
+            "f3census", ["show numbers", "hide numbers", "show numbers", "hide numbers"]
+        )
         if inj is None:
             return rc
         rows = tagged(inj)
         dnum = chip_of(rows, role="link", name="Cancel account")
         cnum = chip_of(rows, role="link", name="Format drive")
         if dnum is None or cnum is None:
-            ctx.fail(f"b18/leg F3: fixture links missing from the census "
-                     f"({json.dumps(rows)[:200]})")
+            ctx.fail(
+                f"b18/leg F3: fixture links missing from the census ({json.dumps(rows)[:200]})"
+            )
             return finish(1)
         phrases = ["show numbers", "", say_num(dnum), NO]
         inj, rc = inject_checked("f3", phrases)
         if inj is None:
             return rc
-        step("no-cancels-numbered-link", NO,
-             "ARMED then CANCELLED, the link never followed (the active tab "
-             f"still shows {PAGE_A})",
-             f"outcomes={outcomes(inj)} title={ff_title(ctx)!r}",
-             outcomes(inj) == ["ARMED", "CANCELLED"]
-             and PAGE_A in ff_title(ctx))
+        step(
+            "no-cancels-numbered-link",
+            NO,
+            f"ARMED then CANCELLED, the link never followed (the active tab still shows {PAGE_A})",
+            f"outcomes={outcomes(inj)} title={ff_title(ctx)!r}",
+            outcomes(inj) == ["ARMED", "CANCELLED"] and PAGE_A in ff_title(ctx),
+        )
         phrases = ["show numbers", "", say_num(cnum)]
         inj, rc = inject_checked("f4", phrases)
         if inj is None:
             return rc
         refused = report(inj, r"never-permit word '(?i:format)'")
-        step("catalog-link-numbered-refused", say_num(cnum),
-             "the catalog-named link stays REFUSED on the numbered path: no "
-             "confirm event, the loud line names the word, no navigation",
-             f"outcomes={outcomes(inj)} refused-lines={refused[:1]} "
-             f"title={ff_title(ctx)!r}",
-             outcomes(inj) == [] and bool(refused)
-             and PAGE_A in ff_title(ctx))
+        step(
+            "catalog-link-numbered-refused",
+            say_num(cnum),
+            "the catalog-named link stays REFUSED on the numbered path: no "
+            "confirm event, the loud line names the word, no navigation",
+            f"outcomes={outcomes(inj)} refused-lines={refused[:1]} title={ff_title(ctx)!r}",
+            outcomes(inj) == [] and bool(refused) and PAGE_A in ff_title(ctx),
+        )
     else:
         # -- X11: the gate refuses the overlay; the lane is the named path
         set_confirm(ctx, "on", PANEL_CONFIRM_S)
@@ -740,19 +835,24 @@ def run(ctx) -> int:
         if inj is None:
             return rc
         refused = report(inj, "hint overlay is not available on X11 yet")
-        step("x11-hint-lane-refusal-unchanged", "show numbers",
-             "the stack gate stays: the loud, self-reported refusal at the "
-             "same deliver seam (decision-21; chips are Wayland-only), no "
-             "confirm event, nothing armed",
-             f"lines={refused[:1]} outcomes={outcomes(inj)}",
-             bool(refused) and outcomes(inj) == [])
+        step(
+            "x11-hint-lane-refusal-unchanged",
+            "show numbers",
+            "the stack gate stays: the loud, self-reported refusal at the "
+            "same deliver seam (decision-21; chips are Wayland-only), no "
+            "confirm event, nothing armed",
+            f"lines={refused[:1]} outcomes={outcomes(inj)}",
+            bool(refused) and outcomes(inj) == [],
+        )
 
         # the same tier decision, on the path X11 can reach: named clicks
         qbus = ctx.fixture.qdbus()
         svc = f"org.kde.konsole-{pid}"
         for n, name in ((2, DANGER_TAB), (3, CATALOG_TAB)):
-            out = ctx.g.sh_try(f"{ctx.g.env_pre} {qbus} {svc} /Sessions/{n} "
-                               f"org.kde.konsole.Session.setTitle 1 {name!r}")
+            out = ctx.g.sh_try(
+                f"{ctx.g.env_pre} {qbus} {svc} /Sessions/{n} "
+                f"org.kde.konsole.Session.setTitle 1 {name!r}"
+            )
             if out.startswith("ERR"):
                 ctx.fail(f"b18/x11: renaming tab {n} failed: {out[:200]}")
                 return finish(1)
@@ -764,56 +864,66 @@ def run(ctx) -> int:
         if inj is None:
             return rc
         armed = report(inj, rf"ARMED '{re.escape(DANGER_TAB)}' \(page tab\)")
-        step("named-arm-identical-on-x11", "click " + DANGER_TAB.lower(),
-             "the named path arms the same element on X11 (the decision is "
-             "stack-agnostic atspi-path work): ARMED names it with its role, "
-             f"'{NO}' cancels, the tab did not move",
-             f"armed={armed[:1]} outcomes={outcomes(inj)} "
-             f"title={ff0(ctx)!r}",
-             bool(armed) and outcomes(inj) == ["ARMED", "CANCELLED"]
-             and ff0(ctx) == title_before)
+        step(
+            "named-arm-identical-on-x11",
+            "click " + DANGER_TAB.lower(),
+            "the named path arms the same element on X11 (the decision is "
+            "stack-agnostic atspi-path work): ARMED names it with its role, "
+            f"'{NO}' cancels, the tab did not move",
+            f"armed={armed[:1]} outcomes={outcomes(inj)} title={ff0(ctx)!r}",
+            bool(armed) and outcomes(inj) == ["ARMED", "CANCELLED"] and ff0(ctx) == title_before,
+        )
         phrases = ["click " + CATALOG_TAB.lower()]
         inj, rc = inject_checked("x11-catalog", phrases)
         if inj is None:
             return rc
         refused = report(inj, r"never-permit word '(?i:format)'")
-        step("catalog-named-refused-on-x11", "click " + CATALOG_TAB.lower(),
-             "the catalog name stays REFUSED on X11 too: no confirm event, "
-             "the loud line names the word, the tab did not move",
-             f"outcomes={outcomes(inj)} refused-lines={refused[:1]} "
-             f"title={ff0(ctx)!r}",
-             outcomes(inj) == [] and bool(refused)
-             and ff0(ctx) == title_before)
+        step(
+            "catalog-named-refused-on-x11",
+            "click " + CATALOG_TAB.lower(),
+            "the catalog name stays REFUSED on X11 too: no confirm event, "
+            "the loud line names the word, the tab did not move",
+            f"outcomes={outcomes(inj)} refused-lines={refused[:1]} title={ff0(ctx)!r}",
+            outcomes(inj) == [] and bool(refused) and ff0(ctx) == title_before,
+        )
         phrases = ["click " + f"{TAB}1"]
         inj, rc = inject_checked("x11-safe", phrases)
         if inj is None:
             return rc
         fired = report(inj, rf"clicked '{TAB}1' \(page tab\)")
         ok_sel, _el = kit.poll(lambda: f"{TAB}1" in ff0(ctx), 10.0, 1.0)
-        step("safe-named-click-unaffected-on-x11", "click vs78tab1",
-             "a safe named click fires directly (map rows and safe targets "
-             "unaffected by the change)",
-             f"lines={fired[:1]} outcomes={outcomes(inj)} "
-             f"title={ff0(ctx)!r}",
-             bool(fired) and outcomes(inj) == [] and ok_sel)
+        step(
+            "safe-named-click-unaffected-on-x11",
+            "click vs78tab1",
+            "a safe named click fires directly (map rows and safe targets "
+            "unaffected by the change)",
+            f"lines={fired[:1]} outcomes={outcomes(inj)} title={ff0(ctx)!r}",
+            bool(fired) and outcomes(inj) == [] and ok_sel,
+        )
 
     # -- teardown -----------------------------------------------------------
     ctx.g.sh_try("pkill firefox; true")
     if not kill_fixture_windows(ctx):
         ctx.log("note: fixture window teardown did not clear the window list")
     notes.append(f"app versions: {result['app_versions']}")
-    notes.append("active-tab oracle: the AT-SPI/KWin frame title names the "
-                 "active tab on konsole and Firefox (both stacks)")
-    notes.append("numbered legs run on wayland only (hint overlay is "
-                 "Wayland-only behind the stack gate, decision-21; the card "
-                 "AC#1 wording was narrowed by the owner 2026-12-11); x11 "
-                 "pins the refusal + the named-path tier decision; the full "
-                 "role x path x tier matrix is pinned at unit level "
-                 "(tests/test_hint_session.py)")
+    notes.append(
+        "active-tab oracle: the AT-SPI/KWin frame title names the "
+        "active tab on konsole and Firefox (both stacks)"
+    )
+    notes.append(
+        "numbered legs run on wayland only (hint overlay is "
+        "Wayland-only behind the stack gate, decision-21; the card "
+        "AC#1 wording was narrowed by the owner 2026-12-11); x11 "
+        "pins the refusal + the named-path tier decision; the full "
+        "role x path x tier matrix is pinned at unit level "
+        "(tests/test_hint_session.py)"
+    )
     if stack == "wayland":
-        notes.append("NOT built (owner ruling): close semantics on numbered "
-                     "clicks (tab = select), the chip-on-tab-x idea (parked), "
-                     "no new phrases — the shipped map is untouched")
+        notes.append(
+            "NOT built (owner ruling): close semantics on numbered "
+            "clicks (tab = select), the chip-on-tab-x idea (parked), "
+            "no new phrases — the shipped map is untouched"
+        )
     result["screenshots"] = list(shots.paths)
     return finish(0 if not ctx.failed_steps else 1)
 
@@ -826,5 +936,4 @@ def ff0(ctx) -> str:
 
 
 if __name__ == "__main__":  # never run this way against a guest
-    raise SystemExit("run through tests/e2e/run_scenario.py --scenario "
-                     "b18_numbered_confirm")
+    raise SystemExit("run through tests/e2e/run_scenario.py --scenario b18_numbered_confirm")

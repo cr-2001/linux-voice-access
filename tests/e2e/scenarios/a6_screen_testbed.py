@@ -23,6 +23,7 @@ NO PHRASES ARE DELIVERED: kit self-test, no commands involved.
 Apps are the clean-image fixtures (konsole, dolphin, transmission-gtk);
 no installs. Serial layout, no overlap — stacking order is irrelevant.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -42,17 +43,29 @@ else:
 DIR_PATH = "/home/tester/e2e-a6-dir"  # Dolphin's fixed folder: the title
 # "e2e-a6-dir — Dolphin" is identical every launch (basename-based)
 APPS = [
-    {"label": "konsole", "proc_re": "konsole[6]?",
-     "bus_re": r"(?i)konsole", "wm_re": r"(?i)tester@|konsole",
-     "slot": (0.02, 0.07)},
-    {"label": "dolphin", "proc_re": "dolphi[n]",
-     "bus_re": r"(?i)dolphin", "wm_re": r"(?i)dolphin",
-     "slot": (0.52, 0.07)},
-    {"label": "transmission", "proc_re": "transmissio[n]-gtk",
-     "bus_re": r"(?i)transmission", "wm_re": r"(?i)transmission",
-     "slot": (0.26, 0.55)},
+    {
+        "label": "konsole",
+        "proc_re": "konsole[6]?",
+        "bus_re": r"(?i)konsole",
+        "wm_re": r"(?i)tester@|konsole",
+        "slot": (0.02, 0.07),
+    },
+    {
+        "label": "dolphin",
+        "proc_re": "dolphi[n]",
+        "bus_re": r"(?i)dolphin",
+        "wm_re": r"(?i)dolphin",
+        "slot": (0.52, 0.07),
+    },
+    {
+        "label": "transmission",
+        "proc_re": "transmissio[n]-gtk",
+        "bus_re": r"(?i)transmission",
+        "wm_re": r"(?i)transmission",
+        "slot": (0.26, 0.55),
+    },
 ]
-MIN_ROWS = 10             # a layout walk must see a real UI, not one
+MIN_ROWS = 10  # a layout walk must see a real UI, not one
 # frame; transmission-gtk's 560x360 window honestly carries ~15
 # interactive rows, konsole/dolphin clear this easily
 INTERACTIVE_MIN_PCT = 85  # of matched interactive rows reproduced in tol
@@ -100,18 +113,18 @@ def _build_capture(ctx, tag: str) -> tuple[dict[str, list[dict]], str]:
     rows: dict[str, list[dict]] = {}
     for app in APPS:
         fx, fy = app["slot"]
-        _launch_placed(ctx, app, int(w_px * fx), int(h_px * fy),
-                       win_w, win_h)
+        _launch_placed(ctx, app, int(w_px * fx), int(h_px * fy), win_w, win_h)
     png = ctx.art / f"layout-{tag}.png"
     ctx.probes.screenshot(ctx.g, png)
     for app in APPS:
         r, out = kit.node_rects(ctx.g, app["bus_re"], app["label"], tag)
-        kit.write_text(ctx.art, f"rects-{app['label']}-{tag}.jsonl",
-                       "\n".join(json.dumps(r0, ensure_ascii=False)
-                                 for r0 in r))
+        kit.write_text(
+            ctx.art,
+            f"rects-{app['label']}-{tag}.jsonl",
+            "\n".join(json.dumps(r0, ensure_ascii=False) for r0 in r),
+        )
         if not r:
-            ctx.fail(f"a6/rects-{app['label']}-{tag}: the walk saw zero "
-                     f"nodes: {out[:200]}")
+            ctx.fail(f"a6/rects-{app['label']}-{tag}: the walk saw zero nodes: {out[:200]}")
         rows[app["label"]] = r
     # tear the whole layout down; the next build must rebuild from zero
     for app in APPS:
@@ -121,18 +134,27 @@ def _build_capture(ctx, tag: str) -> tuple[dict[str, list[dict]], str]:
 
 def run(ctx) -> int:
     result: dict = {
-        "scenario": "a6_screen_testbed", "card": "VS-62.6",
-        "subject": "A6 deterministic-screen testbed self-test "
-                   "(kit for VS-8.2/VS-57/VS-59)",
-        "fixture_order": ["close_all",
-                          "build(3 apps -> slots) -> grim PNG + node_rects",
-                          "kill all", "same build again", "rect_diff"],
+        "scenario": "a6_screen_testbed",
+        "card": "VS-62.6",
+        "subject": "A6 deterministic-screen testbed self-test (kit for VS-8.2/VS-57/VS-59)",
+        "fixture_order": [
+            "close_all",
+            "build(3 apps -> slots) -> grim PNG + node_rects",
+            "kill all",
+            "same build again",
+            "rect_diff",
+        ],
         "phrases_delivered": [],
-        "captured_definition": ("two independent builds of the same "
-                                "three-window layout reproduce the same "
-                                "AT-SPI rects (frames exact, interactive "
-                                ">=85% within 2 px)"),
-        "apps": {}, "diffs": {}, "findings": [], "checks": [],
+        "captured_definition": (
+            "two independent builds of the same "
+            "three-window layout reproduce the same "
+            "AT-SPI rects (frames exact, interactive "
+            ">=85% within 2 px)"
+        ),
+        "apps": {},
+        "diffs": {},
+        "findings": [],
+        "checks": [],
     }
     checks: list[dict] = result["checks"]
 
@@ -150,8 +172,7 @@ def run(ctx) -> int:
     try:
         rows1, sha1 = _build_capture(ctx, "1")
         rows2, sha2 = _build_capture(ctx, "2")
-        result["screenshots"] = {
-            "layout-1.png": sha1, "layout-2.png": sha2}
+        result["screenshots"] = {"layout-1.png": sha1, "layout-2.png": sha2}
         # Identical PNGs across the two identical builds are DETERMINISM,
         # not staleness.
         # The liveness proof is different: capture the EMPTY desktop
@@ -161,17 +182,18 @@ def run(ctx) -> int:
         ctx.probes.screenshot(ctx.g, png3)
         sha3 = hashlib.sha256(png3.read_bytes()).hexdigest()
         result["screenshots"]["layout-3-empty.png"] = sha3
-        check("captures-live", sha3 != sha2,
-              "the empty-desktop capture hashed identically to the "
-              "layout capture — the screenshot path returns a stale "
-              "file, not the live screen")
+        check(
+            "captures-live",
+            sha3 != sha2,
+            "the empty-desktop capture hashed identically to the "
+            "layout capture — the screenshot path returns a stale "
+            "file, not the live screen",
+        )
 
         frame_total = frame_ok = 0
         live_total = live_ok = 0
-        frames1 = [r for rs in rows1.values() for r in rs
-                   if r.get("role") in ("frame", "dialog")]
-        frames2 = [r for rs in rows2.values() for r in rs
-                   if r.get("role") in ("frame", "dialog")]
+        frames1 = [r for rs in rows1.values() for r in rs if r.get("role") in ("frame", "dialog")]
+        frames2 = [r for rs in rows2.values() for r in rs if r.get("role") in ("frame", "dialog")]
         fd = ctx.probes.rect_diff(frames1, frames2, tol=2)
         frame_total = fd["matched"] + len(fd["outside"])
         frame_ok = fd["exact"] + fd["within_tol"]
@@ -183,34 +205,44 @@ def run(ctx) -> int:
             matched = d["matched"]
             live_total += matched
             live_ok += d["exact"] + d["within_tol"]
-            check(f"rows-{lab}", matched >= MIN_ROWS,
-                  f"only {matched} matched interactive rows "
-                  f"(>= {MIN_ROWS} required); only_a={d['only_a']} "
-                  f"only_b={d['only_b']}")
-            pct = 100.0 * (d["exact"] + d["within_tol"]) / matched \
-                if matched else 0.0
-            result["apps"][lab] = {"matched": matched, "exact": d["exact"],
-                                   "within_tol": d["within_tol"],
-                                   "outside": len(d["outside"]),
-                                   "pct_reproduced": round(pct, 1)}
+            check(
+                f"rows-{lab}",
+                matched >= MIN_ROWS,
+                f"only {matched} matched interactive rows "
+                f"(>= {MIN_ROWS} required); only_a={d['only_a']} "
+                f"only_b={d['only_b']}",
+            )
+            pct = 100.0 * (d["exact"] + d["within_tol"]) / matched if matched else 0.0
+            result["apps"][lab] = {
+                "matched": matched,
+                "exact": d["exact"],
+                "within_tol": d["within_tol"],
+                "outside": len(d["outside"]),
+                "pct_reproduced": round(pct, 1),
+            }
             if d["outside"]:
                 result["findings"].append(
                     f"{lab}: {len(d['outside'])} row(s) moved between the "
                     f"two builds, worst: "
-                    f"{json.dumps(d['outside'][0])[:220]}")
-        check("frames-stable", frame_total > 0 and frame_ok == frame_total,
-              f"{frame_ok}/{frame_total} frame rects reproduced within "
-              f"2 px (need all {frame_total}); "
-              f"only_a={fd['only_a']} only_b={fd['only_b']}")
+                    f"{json.dumps(d['outside'][0])[:220]}"
+                )
+        check(
+            "frames-stable",
+            frame_total > 0 and frame_ok == frame_total,
+            f"{frame_ok}/{frame_total} frame rects reproduced within "
+            f"2 px (need all {frame_total}); "
+            f"only_a={fd['only_a']} only_b={fd['only_b']}",
+        )
         pct_total = 100.0 * live_ok / live_total if live_total else 0.0
-        check("layout-reproduced",
-              pct_total >= INTERACTIVE_MIN_PCT,
-              f"{live_ok}/{live_total} interactive rects ({pct_total:.1f}%) "
-              f"reproduced within 2 px across two independent builds "
-              f"(need >= {INTERACTIVE_MIN_PCT}%)")
+        check(
+            "layout-reproduced",
+            pct_total >= INTERACTIVE_MIN_PCT,
+            f"{live_ok}/{live_total} interactive rects ({pct_total:.1f}%) "
+            f"reproduced within 2 px across two independent builds "
+            f"(need >= {INTERACTIVE_MIN_PCT}%)",
+        )
     except ctx.probes.ProbeError as e:
         ctx.fail(f"a6/gate: {e}")
     except Exception:
-        ctx.fail("a6/apps: scenario crashed mid-run:\n"
-                 + traceback.format_exc()[-1200:])
+        ctx.fail("a6/apps: scenario crashed mid-run:\n" + traceback.format_exc()[-1200:])
     return finish(1 if ctx.failed_steps else 0)

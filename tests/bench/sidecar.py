@@ -14,6 +14,7 @@ Schema (fixed field order, written deterministically):
   trips preserve it; make_scripts.py does not regenerate a sidecar that
   carries measured times.
 """
+
 from __future__ import annotations
 
 import tomllib
@@ -30,10 +31,12 @@ def _str(value: str) -> str:
 
 def write_sidecar(path: Path, doc: dict) -> None:
     """Deterministic TOML: same dict, same bytes."""
-    lines = [f"audio = {_str(doc['audio'])}",
-             f"description = {_str(doc['description'])}",
-             "tags = [" + ", ".join(_str(t) for t in doc["tags"]) + "]",
-             f"script_ref = {_str(doc['script_ref'])}"]
+    lines = [
+        f"audio = {_str(doc['audio'])}",
+        f"description = {_str(doc['description'])}",
+        "tags = [" + ", ".join(_str(t) for t in doc["tags"]) + "]",
+        f"script_ref = {_str(doc['script_ref'])}",
+    ]
     if doc.get("sha256"):
         lines.append(f"sha256 = {_str(doc['sha256'])}")
     script = doc.get("script") or []

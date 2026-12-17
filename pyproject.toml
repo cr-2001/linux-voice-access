@@ -18,6 +18,12 @@ dependencies = ["dbus-fast>=5.2"]
 
 packages = ["src/voicectl"]
 
+[tool.ruff]
+# Formatting first (VS-110): line-length only; lint rule families arrive in the
+# follow-up commits. `ruff format` never changes semantics - whitespace, quotes,
+# line breaks only.
+line-length = 100
+
 [tool.pytest.ini_options]
 # Single unit-suite command: `pytest` from the repo root. `tests` stays on the
 # path so `from _support import ...` resolves; `src` puts voicectl importable.

@@ -20,6 +20,7 @@ offer and this scenario set needs:
 
 No third-party imports: stdlib only, per the harness contract.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -29,7 +30,7 @@ import shlex
 import time
 from pathlib import Path
 
-GUEST_HOME = "/home/tester"          # lib/guest.py pins USER=tester
+GUEST_HOME = "/home/tester"  # lib/guest.py pins USER=tester
 GUEST_REPO = f"{GUEST_HOME}/voicectl"
 GUEST_HELPERS = f"{GUEST_REPO}/tests/e2e/scenarios/s3_helpers"
 GUEST_PAGES = f"{GUEST_REPO}/tests/e2e/pages"
@@ -46,8 +47,9 @@ class KitError(RuntimeError):
 def page_title(html_path: Path) -> str:
     """The <title> of a repo page, read from the HOST copy (the guest copy is
     synced byte-identical, and lib/fixture.py gates on the same value)."""
-    m = re.search(r"<title[^>]*>(.*?)</title>",
-                  Path(html_path).read_text(encoding="utf-8"), re.S | re.I)
+    m = re.search(
+        r"<title[^>]*>(.*?)</title>", Path(html_path).read_text(encoding="utf-8"), re.S | re.I
+    )
     if not m:
         raise KitError(f"no <title> in {html_path}")
     return m.group(1).strip()
@@ -61,8 +63,15 @@ class Inject:
     """One finished injector run: its phrase list, the parsed deliver/atspi
     event rows, and both streams of the injector process."""
 
-    def __init__(self, tag: str, phrases: list[str], events: list[dict],
-                 stdout: str, stderr: str, art_dir: Path) -> None:
+    def __init__(
+        self,
+        tag: str,
+        phrases: list[str],
+        events: list[dict],
+        stdout: str,
+        stderr: str,
+        art_dir: Path,
+    ) -> None:
         self.tag = tag
         self.phrases = phrases
         self.events = events
@@ -103,10 +112,13 @@ class Inject:
 
     def summary(self) -> dict:
         """The machine-readable shape that goes into result.json."""
-        return {"tag": self.tag, "phrases": list(self.phrases),
-                "events": self.events,
-                "stderr_tail": self.stderr.strip().splitlines()[-12:],
-                "stdout_tail": self.stdout.strip().splitlines()[-8:]}
+        return {
+            "tag": self.tag,
+            "phrases": list(self.phrases),
+            "events": self.events,
+            "stderr_tail": self.stderr.strip().splitlines()[-12:],
+            "stdout_tail": self.stdout.strip().splitlines()[-8:],
+        }
 
 
 def inject(ctx, phrases: list[str], timeout_extra_s: int = 0) -> Inject:
@@ -115,7 +127,7 @@ def inject(ctx, phrases: list[str], timeout_extra_s: int = 0) -> Inject:
     the additions are `2> stderr.txt` in the guest, `<art>/<tag>/stderr.txt`
     on the host, and a KitError that quotes stderr when inject_main exits
     non-zero instead of a bare RuntimeError with nothing in it."""
-    ctx._inject_seq += 1                      # keep runner numbering coherent
+    ctx._inject_seq += 1  # keep runner numbering coherent
     tag = f"inject-{ctx._inject_seq}"
     # run-id namespacing: tag names recycle across runs, and a bare
     # inject-<n> debug dir would re-pull older runs' sessions into this
@@ -126,13 +138,16 @@ def inject(ctx, phrases: list[str], timeout_extra_s: int = 0) -> Inject:
     phrases_file.write_text("\n".join(phrases) + "\n", encoding="utf-8")
     ctx.g.sh(f"mkdir -p {remote}/debug")
     ctx.g.put(phrases_file, f"{remote}/phrases.txt")
-    cmd = (f"{ctx.g.env_pre} {GUEST_REPO}/.venv/bin/python "
-           f"{GUEST_REPO}/tests/e2e/lib/inject_main.py "
-           f"--phrases {remote}/phrases.txt --debug-dir {remote}/debug "
-           f"2> {remote}/stderr.txt")
+    cmd = (
+        f"{ctx.g.env_pre} {GUEST_REPO}/.venv/bin/python "
+        f"{GUEST_REPO}/tests/e2e/lib/inject_main.py "
+        f"--phrases {remote}/phrases.txt --debug-dir {remote}/debug "
+        f"2> {remote}/stderr.txt"
+    )
     timeout = 120 + len(phrases) * 10 + timeout_extra_s
-    ctx.log(f"{tag}: delivering {len(phrases)} phrase(s), "
-            f"~{2.5 * (len(phrases) + 1):.0f} s of pacing")
+    ctx.log(
+        f"{tag}: delivering {len(phrases)} phrase(s), ~{2.5 * (len(phrases) + 1):.0f} s of pacing"
+    )
     failed: str | None = None
     try:
         out = ctx.g.sh(cmd, timeout=timeout)
@@ -143,8 +158,7 @@ def inject(ctx, phrases: list[str], timeout_extra_s: int = 0) -> Inject:
         out = ""
     ctx.g.get(f"{remote}/debug", art_dir / "debug")
     ctx.g.get(f"{remote}/stderr.txt", art_dir / "stderr.txt")
-    stderr = (art_dir / "stderr.txt").read_text(encoding="utf-8",
-                                                errors="replace")
+    stderr = (art_dir / "stderr.txt").read_text(encoding="utf-8", errors="replace")
     (art_dir / "stdout.txt").write_text(out, encoding="utf-8")
     for ln in out.splitlines():
         if ln.strip():
@@ -154,8 +168,9 @@ def inject(ctx, phrases: list[str], timeout_extra_s: int = 0) -> Inject:
             ctx.log(f"{tag}! {ln.strip()}")
     if failed is not None:
         tail = " | ".join(stderr.strip().splitlines()[-4:])
-        raise KitError(f"{tag}: inject_main exited non-zero "
-                       f"({failed[:160]}) — stderr tail: {tail[:400]}")
+        raise KitError(
+            f"{tag}: inject_main exited non-zero ({failed[:160]}) — stderr tail: {tail[:400]}"
+        )
     events: list[dict] = []
     for ev_file in sorted((art_dir / "debug").glob("session-*/events.jsonl")):
         for ln in ev_file.read_text(encoding="utf-8").splitlines():
@@ -198,18 +213,17 @@ class Shots:
 
 def write_result(art: Path, result: dict) -> Path:
     path = Path(art) / "result.json"
-    path.write_text(json.dumps(result, indent=2, sort_keys=False) + "\n",
-                    encoding="utf-8")
+    path.write_text(json.dumps(result, indent=2, sort_keys=False) + "\n", encoding="utf-8")
     return path
 
 
-def record(rows: list[dict], step: str, phrase: str, expect: str,
-           observed: str, ok: bool) -> bool:
+def record(rows: list[dict], step: str, phrase: str, expect: str, observed: str, ok: bool) -> bool:
     """Append one row to the scenario's step table and echo it. Rows are the
     phrase -> expected event -> expected OS effect table the contract asks
     scenarios to keep next to the phrase list."""
-    rows.append({"step": step, "phrase": phrase, "expected": expect,
-                 "observed": observed, "pass": bool(ok)})
+    rows.append(
+        {"step": step, "phrase": phrase, "expected": expect, "observed": observed, "pass": bool(ok)}
+    )
     return bool(ok)
 
 
@@ -226,8 +240,7 @@ def poll(pred, timeout: float, interval: float = 1.0) -> tuple[bool, float]:
         time.sleep(min(2.0, interval))
 
 
-def active_wait(ctx, title_regex: str, timeout: float = 8.0
-                ) -> tuple[bool, str]:
+def active_wait(ctx, title_regex: str, timeout: float = 8.0) -> tuple[bool, str]:
     """Wait until the focused window's name matches; returns (matched, last
     observed name) so a failure can quote what the desktop actually said."""
     last = [""]
@@ -250,12 +263,15 @@ def windows_snapshot(ctx) -> list[str]:
         wins = ctx.probes.windows(ctx.g)
     except ctx.probes.ProbeError:
         return []
-    return [f"{wid} d={w['desktop']} pid={w['pid']} {w['title']}"
-            for wid, w in sorted(wins.items(), key=lambda kv: kv[1]["title"])]
+    return [
+        f"{wid} d={w['desktop']} pid={w['pid']} {w['title']}"
+        for wid, w in sorted(wins.items(), key=lambda kv: kv[1]["title"])
+    ]
 
 
-def window_count_matching(ctx, title_regex: str, pids: set[str] | None = None
-                          ) -> tuple[int, list[str]]:
+def window_count_matching(
+    ctx, title_regex: str, pids: set[str] | None = None
+) -> tuple[int, list[str]]:
     """Windows whose title matches (and, when `pids` is given, whose pid is
     in it — the pid set is the robust half for apps whose title does not
     carry their name). Returns (count, matching titles)."""
@@ -300,8 +316,7 @@ def primary_read(ctx) -> str | None:
     """PRIMARY selection text (probes has no primary probe; paste_text
     restores PRIMARY as well as CLIPBOARD, so B8 checks both)."""
     if getattr(ctx, "stack", "wayland") == "x11":
-        out = ctx.g.sh_try(f"{ctx.g.env_pre} timeout 5 "
-                           "xclip -o -selection primary")
+        out = ctx.g.sh_try(f"{ctx.g.env_pre} timeout 5 xclip -o -selection primary")
     else:
         out = ctx.g.sh_try(f"{ctx.g.env_pre} wl-paste -n -p")
     if out.startswith("ERR"):
@@ -326,16 +341,13 @@ def seed_selections(ctx, text: str) -> None:
     # the same way, so the /dev/null rule carries over.
     if getattr(ctx, "stack", "wayland") == "x11":
         for sel, label in (("clipboard", "clipboard"), ("primary", "primary")):
-            inner = (f"printf %s {shlex.quote(text)} | xclip -selection {sel} "
-                     "-i >/dev/null 2>&1")
+            inner = f"printf %s {shlex.quote(text)} | xclip -selection {sel} -i >/dev/null 2>&1"
             out = ctx.g.sh_try(f"{ctx.g.env_pre} sh -c {shlex.quote(inner)}")
             if out.startswith("ERR"):
-                raise KitError(f"could not seed the {label} selection: "
-                               f"{out[:160]}")
+                raise KitError(f"could not seed the {label} selection: {out[:160]}")
         return
     for flag, label in (("", "clipboard"), ("-p", "primary")):
-        inner = (f"printf %s {shlex.quote(text)} | wl-copy {flag} "
-                 ">/dev/null 2>&1")
+        inner = f"printf %s {shlex.quote(text)} | wl-copy {flag} >/dev/null 2>&1"
         out = ctx.g.sh_try(f"{ctx.g.env_pre} sh -c {shlex.quote(inner)}")
         if out.startswith("ERR"):
             raise KitError(f"could not seed the {label} selection: {out[:160]}")
@@ -351,16 +363,16 @@ def digest(path: Path) -> dict:
     if not p.is_file():
         return {"path": str(p), "error": "missing"}
     data = p.read_bytes()
-    return {"path": p.name, "bytes": len(data),
-            "sha256": hashlib.sha256(data).hexdigest()[:16]}
+    return {"path": p.name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()[:16]}
 
 
 # ---------------------------------------------------------------------------
 # in-guest helpers (system python3 — pyatspi/qdbus live there)
 
 
-def run_guest_py(ctx, script: str, args: tuple = (), timeout: int = 180,
-                 ignore_status: bool = False) -> str:
+def run_guest_py(
+    ctx, script: str, args: tuple = (), timeout: int = 180, ignore_status: bool = False
+) -> str:
     """Run one shipped script of this package in the guest with SYSTEM
     python3 (the venv is --system-site-packages, but pyatspi is a system
     package: lib/probes.py's atspi_dump runs it the same way). The repo sync
@@ -393,8 +405,9 @@ def enable_a11y(ctx) -> str:
     too, but only when the first named-activation command runs, which is
     after firefox has already built (or not built) its tree. This is the same
     single busctl call voicectl's own `enable_accessibility()` makes."""
-    out = ctx.g.sh_try("busctl --user set-property org.a11y.Bus "
-                       "/org/a11y/bus org.a11y.Status IsEnabled b true")
+    out = ctx.g.sh_try(
+        "busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true"
+    )
     note = "already-enabled/ok" if not out.startswith("ERR") else out[:120]
     ctx.log(f"a11y gate: {note}")
     return note
@@ -415,16 +428,17 @@ def bus_names_matching(ctx, pattern: str) -> list[str]:
     return [ln.strip() for ln in out.splitlines() if rx.match(ln.strip())]
 
 
-def start_guest_watcher(ctx, script: str, args: tuple, timeout: int = 240
-                        ) -> str:
+def start_guest_watcher(ctx, script: str, args: tuple, timeout: int = 240) -> str:
     """Detached long-running guest script (the MPRIS timeline recorder).
     Same detached-spawn shape as Fixture.launch — setsid plus all three fds
     off the sshd pipes, or ssh hangs until the watcher dies."""
     argv = " ".join(shlex.quote(str(a)) for a in args)
-    out = ctx.g.sh_try(f"{ctx.g.env_pre} setsid python3 "
-                       f"{GUEST_HELPERS}/{script} {argv} "
-                       f"< /dev/null > /dev/null 2>&1 & echo WATCHING",
-                       timeout=30)
+    out = ctx.g.sh_try(
+        f"{ctx.g.env_pre} setsid python3 "
+        f"{GUEST_HELPERS}/{script} {argv} "
+        f"< /dev/null > /dev/null 2>&1 & echo WATCHING",
+        timeout=30,
+    )
     if "WATCHING" not in out:
         raise KitError(f"could not start {script}: {out[:200]}")
     return f"{script} {' '.join(str(a) for a in args)}"

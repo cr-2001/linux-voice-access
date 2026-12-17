@@ -45,6 +45,7 @@ Protocol details pinned from KWin v6.5.0 source:
 ensure_loaded returns "loaded" or "disabled: <why>" — a visible warning
 that the daemon logs and is never startup-fatal. It never raises.
 """
+
 from __future__ import annotations
 
 import os
@@ -67,15 +68,14 @@ _UNLOAD = f"{_SCRIPTING_IFACE}.unloadScript"
 _LOAD = f"{_SCRIPTING_IFACE}.loadScript"
 _SCRIPT_IFACE = "org.kde.kwin.Script"
 _RUN = f"{_SCRIPT_IFACE}.run"
-_LIST_NAMES = ("org.freedesktop.DBus", "/org/freedesktop/DBus",
-               "org.freedesktop.DBus.ListNames")
+_LIST_NAMES = ("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.ListNames")
 
 _TIMEOUT_S = 10.0  # same guard as the kde executor: these calls return at once
 
 
-def ensure_loaded(assets_dir: str | os.PathLike = ASSETS_DIR, *,
-                  finder=shutil.which,
-                  runner=subprocess.run) -> str:
+def ensure_loaded(
+    assets_dir: str | os.PathLike = ASSETS_DIR, *, finder=shutil.which, runner=subprocess.run
+) -> str:
     """Load the repo script into the running KWin, fresh — the whole
     deployment: unloadScript (reply ignored; "not loaded" -> false is the
     normal case) -> loadScript <abs repo main.js> -> Script<N> run.
@@ -88,30 +88,32 @@ def ensure_loaded(assets_dir: str | os.PathLike = ASSETS_DIR, *,
     gets one unload+load retry after a beat. Never raises."""
     tool = _find_kde_tool(finder)
     if tool is None:
-        return ("disabled: none of " + ", ".join(_KDE_TOOLS)
-                + " found — dnf install qdbus-qt6 (KWin cannot be reached)")
+        return (
+            "disabled: none of "
+            + ", ".join(_KDE_TOOLS)
+            + " found — dnf install qdbus-qt6 (KWin cannot be reached)"
+        )
     names = _run_qdbus_call(runner, [tool, *_LIST_NAMES])
-    if (names is None or names.returncode != 0
-            or KWIN_SERVICE not in names.stdout.split()):
+    if names is None or names.returncode != 0 or KWIN_SERVICE not in names.stdout.split():
         return "disabled: KWin is not on the session bus"
 
     script = str(Path(assets_dir) / "main.js")
     _run_qdbus_call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _UNLOAD, SCRIPT_ID])
-    proc = _run_qdbus_call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _LOAD,
-                          script, SCRIPT_ID])
+    proc = _run_qdbus_call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _LOAD, script, SCRIPT_ID])
     sid = _parse_script_id(proc)
     if sid == -1:  # name still loaded (deleteLater settling): unload again
         time.sleep(0.3)
-        _run_qdbus_call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _UNLOAD,
-                       SCRIPT_ID])
-        sid = _parse_script_id(_run_qdbus_call(
-            runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _LOAD,
-                     script, SCRIPT_ID]))
+        _run_qdbus_call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _UNLOAD, SCRIPT_ID])
+        sid = _parse_script_id(
+            _run_qdbus_call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _LOAD, script, SCRIPT_ID])
+        )
     if sid < 0:
-        return ("disabled: script name busy" if sid == -1
-                else f"disabled: {KWIN_SERVICE} loadScript failed")
-    run = _run_qdbus_call(runner, [tool, KWIN_SERVICE,
-                         f"{_SCRIPTING_PATH}/Script{sid}", _RUN])
+        return (
+            "disabled: script name busy"
+            if sid == -1
+            else f"disabled: {KWIN_SERVICE} loadScript failed"
+        )
+    run = _run_qdbus_call(runner, [tool, KWIN_SERVICE, f"{_SCRIPTING_PATH}/Script{sid}", _RUN])
     if run is None or run.returncode != 0:
         return f"disabled: {KWIN_SERVICE} /Scripting/Script{sid} run failed"
     return "loaded"
@@ -124,12 +126,14 @@ def uninstall(*, finder=shutil.which, runner=subprocess.run) -> str:
     loaded is normal). Never raises."""
     tool = _find_kde_tool(finder)
     if tool is None:
-        return ("disabled: none of " + ", ".join(_KDE_TOOLS)
-                + " found — KWin was not told (a KWin restart drops the "
-                "script by itself)")
+        return (
+            "disabled: none of "
+            + ", ".join(_KDE_TOOLS)
+            + " found — KWin was not told (a KWin restart drops the "
+            "script by itself)"
+        )
     _run_qdbus_call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _UNLOAD, SCRIPT_ID])
-    return ("unloaded from the running KWin "
-            "(voicectl installs nothing on disk)")
+    return "unloaded from the running KWin (voicectl installs nothing on disk)"
 
 
 def one_shot_push_script_source(probe: bool) -> str:
@@ -149,61 +153,64 @@ def one_shot_push_script_source(probe: bool) -> str:
     id_expr = '(w ? (w.desktopFileName || w.resourceClass || "") : "")'
     title_expr = '(w ? (w.caption || w.title || "") : "")'
     base = (
-        'var w = workspace.activeWindow;\n'
-        f'var id = {id_expr};\n'
+        "var w = workspace.activeWindow;\n"
+        f"var id = {id_expr};\n"
         f'callDBus("{identity.BUS_NAME}", "{identity.OBJECT_PATH}", '
         f'"{identity.INTERFACE}", "{identity.METHOD}", id);\n'
         f'callDBus("{identity.BUS_NAME}", "{identity.OBJECT_PATH}", '
         f'"{identity.INTERFACE}", "{identity.TITLE_METHOD}", '
-        f'{title_expr});\n')
+        f"{title_expr});\n"
+    )
     if not probe:
         return base
     return base + (
-        'function uuid4() {\n'
+        "function uuid4() {\n"
         '    var h = "0123456789abcdef";\n'
         '    var s = "";\n'
-        '    for (var i = 0; i < 36; i++) {\n'
+        "    for (var i = 0; i < 36; i++) {\n"
         '        s += (i === 8 || i === 13 || i === 18 || i === 23) ? "-"\n'
         '             : (i === 14) ? "4"\n'
-        '             : h.charAt(Math.floor(Math.random() * 16));\n'
-        '    }\n'
-        '    return s;\n'
-        '}\n'
+        "             : h.charAt(Math.floor(Math.random() * 16));\n"
+        "    }\n"
+        "    return s;\n"
+        "}\n"
         f'callDBus("{identity.BUS_NAME}", "{identity.OBJECT_PATH}", '
-        f'"{identity.INTERFACE}", "Probe", uuid4() + "\\t" + id);\n')
+        f'"{identity.INTERFACE}", "Probe", uuid4() + "\\t" + id);\n'
+    )
 
 
-def _run_one_shot_script_and_wait_for_arrival(source: str, timeout_s: float, arrived, *, finder,
-              runner=subprocess.run) -> bool | str:
+def _run_one_shot_script_and_wait_for_arrival(
+    source: str, timeout_s: float, arrived, *, finder, runner=subprocess.run
+) -> bool | str:
     # Never raises: returns True/False (did the expected arrival land) or a
     # "disabled:" string naming why KWin could not be told. DBus-loaded
     # scripts are memory-only; KWin is never reconfigured.
     name = f"{SCRIPT_ID}-refresh-{time.time_ns()}"
     tool = _find_kde_tool(finder)
     if tool is None:
-        return ("disabled: none of " + ", ".join(_KDE_TOOLS)
-                + " found — dnf install qdbus-qt6 (KWin cannot be reached)")
+        return (
+            "disabled: none of "
+            + ", ".join(_KDE_TOOLS)
+            + " found — dnf install qdbus-qt6 (KWin cannot be reached)"
+        )
     names = _run_qdbus_call(runner, [tool, *_LIST_NAMES])
-    if (names is None or names.returncode != 0
-            or KWIN_SERVICE not in names.stdout.split()):
+    if names is None or names.returncode != 0 or KWIN_SERVICE not in names.stdout.split():
         return "disabled: KWin is not on the session bus"
 
     temp_fd, tmp = tempfile.mkstemp(prefix=name + "-", suffix=".js", text=True)
     try:
         with os.fdopen(temp_fd, "w", encoding="utf-8") as script_file:
             script_file.write(source)
-        proc = _run_qdbus_call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _LOAD,
-                              tmp, name])
+        proc = _run_qdbus_call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _LOAD, tmp, name])
         sid = _parse_script_id(proc)
         if sid == -1:  # never expected: the name embeds time_ns
             time.sleep(0.3)
-            sid = _parse_script_id(_run_qdbus_call(
-                runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _LOAD,
-                         tmp, name]))
+            sid = _parse_script_id(
+                _run_qdbus_call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _LOAD, tmp, name])
+            )
         if sid < 0:
             return "disabled: script name busy"
-        run = _run_qdbus_call(runner, [tool, KWIN_SERVICE,
-                             f"{_SCRIPTING_PATH}/Script{sid}", _RUN])
+        run = _run_qdbus_call(runner, [tool, KWIN_SERVICE, f"{_SCRIPTING_PATH}/Script{sid}", _RUN])
         if run is None or run.returncode != 0:
             return f"disabled: {KWIN_SERVICE} /Scripting/Script{sid} run failed"
 
@@ -230,9 +237,9 @@ def _push_arrived(probe: bool, before: str | None) -> bool:
     return identity.active_app_id() != before
 
 
-def refresh_push(timeout_s: float = 5.0, *, probe: bool = False,
-                 finder=shutil.which,
-                 runner=subprocess.run) -> str:
+def refresh_push(
+    timeout_s: float = 5.0, *, probe: bool = False, finder=shutil.which, runner=subprocess.run
+) -> str:
     """One-shot re-push of the CURRENT active window's identity (and caption)
     — used only by identity-probe (the daemon's own start needs no refresh:
     ensure_loaded re-runs the resident script, whose load-time push
@@ -245,16 +252,21 @@ def refresh_push(timeout_s: float = 5.0, *, probe: bool = False,
     is silently dropped. Never raises."""
     identity.clear_probe()
     before = identity.active_app_id()
-    result = _run_one_shot_script_and_wait_for_arrival(one_shot_push_script_source(probe), timeout_s,
-                       lambda: _push_arrived(probe, before),
-                       finder=finder, runner=runner)
+    result = _run_one_shot_script_and_wait_for_arrival(
+        one_shot_push_script_source(probe),
+        timeout_s,
+        lambda: _push_arrived(probe, before),
+        finder=finder,
+        runner=runner,
+    )
     if isinstance(result, str):
         return result
     return "pushed" if result else "no active window"
 
 
-def refresh_title(timeout_s: float = 1.0, *, finder=shutil.which,
-                  runner=subprocess.run) -> str | None:
+def refresh_title(
+    timeout_s: float = 1.0, *, finder=shutil.which, runner=subprocess.run
+) -> str | None:
     """Re-read the ACTIVE window's caption from KWin once and return it; None
     when nothing arrived or KWin could not be reached. Never raises.
 
@@ -263,9 +275,13 @@ def refresh_title(timeout_s: float = 1.0, *, finder=shutil.which,
     that renamed itself — a page load — stays invisible to the cache until the
     next activation or until here."""
     before = identity.title_push_count()
-    result = _run_one_shot_script_and_wait_for_arrival(one_shot_push_script_source(False), timeout_s,
-                       lambda: identity.title_push_count() > before,
-                       finder=finder, runner=runner)
+    result = _run_one_shot_script_and_wait_for_arrival(
+        one_shot_push_script_source(False),
+        timeout_s,
+        lambda: identity.title_push_count() > before,
+        finder=finder,
+        runner=runner,
+    )
     return identity.active_window_title() if result is True else None
 
 
@@ -282,13 +298,12 @@ def _parse_script_id(proc) -> int:
 
 def _find_kde_tool(finder):
 
-    return next((tool_name for tool_name in _KDE_TOOLS
-                 if finder(tool_name)), None)
+    return next((tool_name for tool_name in _KDE_TOOLS if finder(tool_name)), None)
 
 
 def _run_qdbus_call(runner, argv: list[str]):
 
     try:
         return runner(argv, capture_output=True, text=True, timeout=_TIMEOUT_S)
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError, subprocess.TimeoutExpired:
         return None

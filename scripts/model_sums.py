@@ -29,6 +29,7 @@ Library + CLI. CLI:
 
 Stdlib only: the fetcher runs this before any venv exists.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -56,13 +57,14 @@ def parse_pin(text: str) -> dict[str, str]:
         if not stripped or stripped.startswith("#"):
             continue
         parts = stripped.split()
-        well_formed = (len(parts) == 2
-                       and len(parts[0]) == 64
-                       and set(parts[0]) <= HEX_DIGITS
-                       and bool(parts[1].strip("*")))
+        well_formed = (
+            len(parts) == 2
+            and len(parts[0]) == 64
+            and set(parts[0]) <= HEX_DIGITS
+            and bool(parts[1].strip("*"))
+        )
         if not well_formed:
-            raise ValueError(f"malformed pin line {number}: {stripped!r} "
-                             f"(want '<64hex>  <name>')")
+            raise ValueError(f"malformed pin line {number}: {stripped!r} (want '<64hex>  <name>')")
         pins[parts[1].lstrip("*")] = parts[0].lower()
     return pins
 
@@ -86,7 +88,7 @@ def pin_name(path: Path) -> str:
     suffix. scripts/fetch_models.sh hashes `$dest.part` and publishes it as
     `$dest`, and the pin file lists the published name."""
     name = path.name
-    return name[:-len(".part")] if name.endswith(".part") else name
+    return name[: -len(".part")] if name.endswith(".part") else name
 
 
 def verify(path: Path, pin: dict[str, str]) -> str:
@@ -100,14 +102,18 @@ def verify(path: Path, pin: dict[str, str]) -> str:
     name = pin_name(path)
     expected = pin.get(name)
     if expected is None:
-        raise ValueError(f"unpinned: model {name} has no line in the pin "
-                         f"file; bless it with {BLESS} after a trusted fetch")
+        raise ValueError(
+            f"unpinned: model {name} has no line in the pin "
+            f"file; bless it with {BLESS} after a trusted fetch"
+        )
     actual = sha256_file(path)
     if actual != expected:
-        raise ValueError(f"checksum mismatch: model {name} is sha256 "
-                         f"{short(actual)} but the pin file says "
-                         f"{short(expected)}; refetch it, or re-bless with "
-                         f"{BLESS} only if the new bytes are reviewed")
+        raise ValueError(
+            f"checksum mismatch: model {name} is sha256 "
+            f"{short(actual)} but the pin file says "
+            f"{short(expected)}; refetch it, or re-bless with "
+            f"{BLESS} only if the new bytes are reviewed"
+        )
     return actual
 
 

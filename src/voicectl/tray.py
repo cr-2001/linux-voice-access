@@ -27,6 +27,7 @@ Icons: pystray's GTK-family backends save PIL images (theme-name strings are
 not supported there); the theme names below are tooltips + hints for future
 native-SNI work only.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -88,8 +89,9 @@ class Tray:
     visible line, never a dead tray.
     """
 
-    def __init__(self, name: str, on_kill: Callable[[], None],
-                 on_toggle: Callable[[], object] | None = None) -> None:
+    def __init__(
+        self, name: str, on_kill: Callable[[], None], on_toggle: Callable[[], object] | None = None
+    ) -> None:
         if not callable(on_kill):
             raise TypeError("on_kill must be callable")
         if on_toggle is not None and not callable(on_toggle):
@@ -105,24 +107,30 @@ class Tray:
         self._thread = None
         self._stopped = False
         self.live, why = self._probe_appindicator()
-        print(f"[tray] backend: {'appindicator (live)' if self.live else 'fallback (stderr, live=False)'} — {why}",
-              file=sys.stderr, flush=True)
+        print(
+            f"[tray] backend: {'appindicator (live)' if self.live else 'fallback (stderr, live=False)'} — {why}",
+            file=sys.stderr,
+            flush=True,
+        )
 
     def _probe_appindicator(self) -> tuple[bool, str]:
 
         try:
             import pystray
             from pystray import Menu, MenuItem
+
             if pystray.Icon.__module__ != "pystray._appindicator":
-                return False, (f"pystray picked {pystray.Icon.__module__}; "
-                               "Plasma 6 renders only appindicator (SNI)")
+                return False, (
+                    f"pystray picked {pystray.Icon.__module__}; "
+                    "Plasma 6 renders only appindicator (SNI)"
+                )
             items = []
             if self._on_toggle is not None:
                 # The mouse activation door, above the kill switch.
-                items.append(MenuItem("Toggle voice input",
-                                      self._toggle_menu_action))
-            items.append(MenuItem("Stop voicectl (kill switch)",
-                                  self._kill_menu_action, default=True))
+                items.append(MenuItem("Toggle voice input", self._toggle_menu_action))
+            items.append(
+                MenuItem("Stop voicectl (kill switch)", self._kill_menu_action, default=True)
+            )
             self._icon = pystray.Icon(
                 self._name,
                 icon=_state_image(self._state),
@@ -148,8 +156,9 @@ class Tray:
             icon.title = _tooltip(current, mode)
             icon.visible = True
 
-        self._thread = threading.Thread(target=self._icon.run, args=(_setup,),
-                                        name=f"{self._name}-tray", daemon=True)
+        self._thread = threading.Thread(
+            target=self._icon.run, args=(_setup,), name=f"{self._name}-tray", daemon=True
+        )
         self._thread.start()
 
     def set_state(self, state: str) -> None:
@@ -161,8 +170,11 @@ class Tray:
             raise ValueError(f"unknown tray state {state!r} (use {'|'.join(_STATES)})")
         with self._lock:
             if self._stopped:
-                print(f"[tray] set_state({state!r}) ignored: tray stopped",
-                      file=sys.stderr, flush=True)
+                print(
+                    f"[tray] set_state({state!r}) ignored: tray stopped",
+                    file=sys.stderr,
+                    flush=True,
+                )
                 return
             self._state = state
             if self.live:
@@ -181,15 +193,17 @@ class Tray:
             raise ValueError(f"unknown router mode {name!r} (use {'|'.join(_MODES)})")
         with self._lock:
             if self._stopped:
-                print(f"[tray] set_router_mode({name!r}) ignored: tray stopped",
-                      file=sys.stderr, flush=True)
+                print(
+                    f"[tray] set_router_mode({name!r}) ignored: tray stopped",
+                    file=sys.stderr,
+                    flush=True,
+                )
                 return
             self._mode = name
             if self.live:
                 self._icon.title = _tooltip(self._state, name)
             else:
-                print(f"[tray] router mode -> {name}",
-                      file=sys.stderr, flush=True)
+                print(f"[tray] router mode -> {name}", file=sys.stderr, flush=True)
 
     def stop(self) -> None:
         with self._lock:
@@ -213,8 +227,11 @@ class Tray:
         try:
             result = self._on_toggle()
         except Exception as e:
-            print(f"[tray] toggle raised {type(e).__name__}: {e}; tray kept up",
-                  file=sys.stderr, flush=True)
+            print(
+                f"[tray] toggle raised {type(e).__name__}: {e}; tray kept up",
+                file=sys.stderr,
+                flush=True,
+            )
             return
         print(f"[tray] toggle: {result}", file=sys.stderr, flush=True)
 
@@ -222,8 +239,11 @@ class Tray:
         try:
             self._on_kill()
         except Exception as e:
-            print(f"[tray] on_kill raised {type(e).__name__}: {e}; tray kept up",
-                  file=sys.stderr, flush=True)
+            print(
+                f"[tray] on_kill raised {type(e).__name__}: {e}; tray kept up",
+                file=sys.stderr,
+                flush=True,
+            )
             return
         self.stop()
 
@@ -232,20 +252,33 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m voicectl.tray",
         description="tray demo: cycles idle->rec->think->idle (fallback "
-                    "backend prints the states to stderr; on the host the "
-                    "icon should do the same visibly)")
-    parser.add_argument("--test-kill", action="store_true",
-                    help="fire the kill path once, as a menu click would")
-    parser.add_argument("--test-toggle", action="store_true",
-                    help="fire the toggle path once, as a menu click would")
-    parser.add_argument("--hold", type=float, default=0.0, metavar="SEC",
-                    help="keep the tray up SEC seconds after the cycle "
-                         "(host acceptance: watch the panel, right-click)")
+        "backend prints the states to stderr; on the host the "
+        "icon should do the same visibly)",
+    )
+    parser.add_argument(
+        "--test-kill", action="store_true", help="fire the kill path once, as a menu click would"
+    )
+    parser.add_argument(
+        "--test-toggle",
+        action="store_true",
+        help="fire the toggle path once, as a menu click would",
+    )
+    parser.add_argument(
+        "--hold",
+        type=float,
+        default=0.0,
+        metavar="SEC",
+        help="keep the tray up SEC seconds after the cycle "
+        "(host acceptance: watch the panel, right-click)",
+    )
     args = parser.parse_args(argv)
 
     def on_kill() -> None:
-        print("[tray] KILL FIRED (demo only — the daemon wires wpctl mute "
-              "+ shutdown here)", file=sys.stderr, flush=True)
+        print(
+            "[tray] KILL FIRED (demo only — the daemon wires wpctl mute + shutdown here)",
+            file=sys.stderr,
+            flush=True,
+        )
 
     tray = Tray("voicectl", on_kill)
     tray.start()
@@ -259,9 +292,12 @@ def main(argv: list[str] | None = None) -> int:
         # toggle brain to inject: with no on_toggle there is no menu item
         # either — the visible line says so instead of a traceback.
         if tray._on_toggle is None:
-            print("[tray] TOGGLE not wired — the demo tray has no daemon to "
-                  "toggle; the daemon injects the shared brain",
-                  file=sys.stderr, flush=True)
+            print(
+                "[tray] TOGGLE not wired — the demo tray has no daemon to "
+                "toggle; the daemon injects the shared brain",
+                file=sys.stderr,
+                flush=True,
+            )
         else:
             tray._fire_toggle()
     elif args.hold > 0:

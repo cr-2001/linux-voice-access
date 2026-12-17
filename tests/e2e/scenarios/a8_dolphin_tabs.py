@@ -147,6 +147,7 @@ close every Dolphin-titled AND opener-titled (Kate) window still on
 the desktop. An opener the polled cleanup could not close is already
 named by its gate, and the next scenario's close_all pkills it.
 """
+
 from __future__ import annotations
 
 import json
@@ -168,19 +169,19 @@ else:
 # keeps the corpus at that scale AND pushes the 1500-node WALK_CAP
 # interaction into the measured evidence.
 FILES_PER_TAB = 500
-DIR_A = "/home/tester/e2e-tabA-dir"   # the HIDDEN first tab
-DIR_B = "/home/tester/e2e-tabB-dir"   # the ACTIVE second tab
+DIR_A = "/home/tester/e2e-tabA-dir"  # the HIDDEN first tab
+DIR_B = "/home/tester/e2e-tabB-dir"  # the ACTIVE second tab
 A_BASE = "e2e-tabA-dir"
 B_BASE = "e2e-tabB-dir"
 A_PREFIX = "file-a-"
 B_PREFIX = "file-b-"
-FILE_A = f"{A_PREFIX}001.txt"         # name present ONLY in the hidden tab
-FILE_B = f"{B_PREFIX}001.txt"         # name present ONLY in the active tab
-FILE_B_FOLD = f"{B_PREFIX}500.txt"    # active-tab name PAST the fold
-FILE_B_2 = f"{B_PREFIX}002.txt"       # single-selection leg, first click
-FILE_B_3 = f"{B_PREFIX}003.txt"       # single-selection leg, opening click
-SUB_BASE = "e2e-sub-open"             # folder inside BOTH tab dirs; its
-                                      # Return must navigate (open-folder leg)
+FILE_A = f"{A_PREFIX}001.txt"  # name present ONLY in the hidden tab
+FILE_B = f"{B_PREFIX}001.txt"  # name present ONLY in the active tab
+FILE_B_FOLD = f"{B_PREFIX}500.txt"  # active-tab name PAST the fold
+FILE_B_2 = f"{B_PREFIX}002.txt"  # single-selection leg, first click
+FILE_B_3 = f"{B_PREFIX}003.txt"  # single-selection leg, opening click
+SUB_BASE = "e2e-sub-open"  # folder inside BOTH tab dirs; its
+# Return must navigate (open-folder leg)
 #: keys the daemon adds to the list-row atspi events (daemon.py
 # forwards them where action/verdict are copied). Missing keys = the
 # pre-field event shape: THIS SCENARIO PASSES ONLY WITH THAT DAEMON
@@ -193,13 +194,13 @@ OPEN_FIELDS = ("selection_count", "key", "open_note")
 # pre/post window snapshot diff. Today the opener is Kate; extend the
 # title words + process names together when the guest's default handler
 # changes and nothing else.
-OPEN_WINDOW_TITLE_MATCH = ("kate",)   #: case-insensitive substring of
-                                      # the opener's window title
-OPEN_WINDOW_PROCESSES = ("kate",)     # blunt-close targets (pkill -x)
-OPEN_CLEAN_S = 5.0                    # poll budget per cleanup pass
-OPEN_POLL_S = 0.7                     # pause between window listings
-GUEST_TMP = "/home/tester/e2e-a8"     # absolute: probes shlex-quotes the
-                                      # remote path, "~/" would not expand
+OPEN_WINDOW_TITLE_MATCH = ("kate",)  #: case-insensitive substring of
+# the opener's window title
+OPEN_WINDOW_PROCESSES = ("kate",)  # blunt-close targets (pkill -x)
+OPEN_CLEAN_S = 5.0  # poll budget per cleanup pass
+OPEN_POLL_S = 0.7  # pause between window listings
+GUEST_TMP = "/home/tester/e2e-a8"  # absolute: probes shlex-quotes the
+# remote path, "~/" would not expand
 DOLPHIN_WM = r"(?i)dolphin"
 #: Sanity only: the box gate legitimately
 # culls the off-fold cells of BOTH tabs (out_of_view ~956),
@@ -244,17 +245,21 @@ def _make_fixture_dirs(ctx) -> bool:
     never skew them. Returns False (after a named ctx.fail) when the
     counts never read back."""
     n = FILES_PER_TAB
-    cmd = (f"bash -c 'set -e; rm -rf {DIR_A} {DIR_B}; mkdir -p {DIR_A} "
-           f"{DIR_B} {DIR_A}/{SUB_BASE} {DIR_B}/{SUB_BASE}; "
-           f"touch {DIR_A}/{A_PREFIX}{{001..{n}}}.txt "
-           f"{DIR_B}/{B_PREFIX}{{001..{n}}}.txt; "
-           f"echo $(find {DIR_A} -maxdepth 1 -type f | wc -l) "
-           f"$(find {DIR_B} -maxdepth 1 -type f | wc -l)'")
+    cmd = (
+        f"bash -c 'set -e; rm -rf {DIR_A} {DIR_B}; mkdir -p {DIR_A} "
+        f"{DIR_B} {DIR_A}/{SUB_BASE} {DIR_B}/{SUB_BASE}; "
+        f"touch {DIR_A}/{A_PREFIX}{{001..{n}}}.txt "
+        f"{DIR_B}/{B_PREFIX}{{001..{n}}}.txt; "
+        f"echo $(find {DIR_A} -maxdepth 1 -type f | wc -l) "
+        f"$(find {DIR_B} -maxdepth 1 -type f | wc -l)'"
+    )
     out = ctx.g.sh_try(cmd, timeout=180)
     want = f"{n} {n}"
     if want not in out:
-        ctx.fail(f"a8/fixture-dirs: the single brace-expansion create did "
-                 f"not echo {want!r}, got {out.strip()[:120]!r}")
+        ctx.fail(
+            f"a8/fixture-dirs: the single brace-expansion create did "
+            f"not echo {want!r}, got {out.strip()[:120]!r}"
+        )
         return False
     ctx.log(f"a8: {n}+{n} fixture files created in one command")
     return True
@@ -262,14 +267,16 @@ def _make_fixture_dirs(ctx) -> bool:
 
 def _dolphin_windows(ctx) -> list[tuple[str, str]]:
     """(wid, title) for every managed window whose title says Dolphin."""
-    return [(wid, w["title"]) for wid, w in ctx.probes.windows(ctx.g).items()
-            if "dolphin" in w["title"].lower()]
+    return [
+        (wid, w["title"])
+        for wid, w in ctx.probes.windows(ctx.g).items()
+        if "dolphin" in w["title"].lower()
+    ]
 
 
 def _count_prefix(rows: list[dict], prefix: str) -> int:
     """Rows whose element name starts with the greppable file prefix."""
-    return sum(1 for r in rows
-               if str(r.get("name") or "").lower().startswith(prefix))
+    return sum(1 for r in rows if str(r.get("name") or "").lower().startswith(prefix))
 
 
 def _in_box(rect: object, box: object) -> bool:
@@ -277,17 +284,20 @@ def _in_box(rect: object, box: object) -> bool:
     Same AABB semantics as the product's box gate: "in box" is simply
     NOT fully outside (edge-tangent counts outside there, so a positive
     overlap is required here too)."""
-    if not (isinstance(rect, list) and isinstance(box, list)
-            and len(rect) == 4 and len(box) == 4
-            and all(isinstance(v, (int, float)) for v in rect + box)):
+    if not (
+        isinstance(rect, list)
+        and isinstance(box, list)
+        and len(rect) == 4
+        and len(box) == 4
+        and all(isinstance(v, (int, float)) for v in rect + box)
+    ):
         return False
     x, y, w, h = rect
     bx, by, bw, bh = box
     return x < bx + bw and y < by + bh and x + w > bx and y + h > by
 
 
-def _lie_tally(pool_rows: list[dict], prefix: str, info: dict,
-               box: object) -> dict:
+def _lie_tally(pool_rows: list[dict], prefix: str, info: dict, box: object) -> dict:
     """AC #2's 'hidden cells lie' tally for one name class of the
     POOL (the rows the daemon actually offers as clickable): row count,
     how many report states superset {showing, visible} — the states the
@@ -295,8 +305,7 @@ def _lie_tally(pool_rows: list[dict], prefix: str, info: dict,
     walked window's box, the join to the node_rects pass by element
     name. A pool row with an unjoined name counts rect_unknown, never
     as a cull: absence of evidence is not evidence of gating."""
-    rows = [r for r in pool_rows
-            if str(r.get("name") or "").lower().startswith(prefix)]
+    rows = [r for r in pool_rows if str(r.get("name") or "").lower().startswith(prefix)]
     shown = 0
     joined = 0
     inb = 0
@@ -313,9 +322,13 @@ def _lie_tally(pool_rows: list[dict], prefix: str, info: dict,
             joined += 1
             if _in_box(rect, box):
                 inb += 1
-    return {"rows": len(rows), "states_superset_showing_visible": shown,
-            "rect_joined": joined, "rect_in_window_box": inb,
-            "rect_unknown": len(rows) - joined}
+    return {
+        "rows": len(rows),
+        "states_superset_showing_visible": shown,
+        "rect_joined": joined,
+        "rect_in_window_box": inb,
+        "rect_unknown": len(rows) - joined,
+    }
 
 
 def _close_windows(ctx, wids: list[str]) -> list[str]:
@@ -344,12 +357,15 @@ def _open_fields_ok(check, label: str, ae: dict) -> bool:
     to pass only post-code — silently skipping the new gates would let a
     stale build read green."""
     missing = [k for k in OPEN_FIELDS if k not in ae]
-    return check(f"open-fields-{label}", not missing,
-                 f"the {label} atspi event carries no "
-                 f"{', '.join(missing)!r} — old event shape (pre VS-25.1 "
-                 "code); the selection-open gates below need the "
-                 "forwarded fields, and this scenario passes only with "
-                 "the new build")
+    return check(
+        f"open-fields-{label}",
+        not missing,
+        f"the {label} atspi event carries no "
+        f"{', '.join(missing)!r} — old event shape (pre VS-25.1 "
+        "code); the selection-open gates below need the "
+        "forwarded fields, and this scenario passes only with "
+        "the new build",
+    )
 
 
 def _open_key_note(check, label: str, ae: dict) -> bool:
@@ -361,23 +377,34 @@ def _open_key_note(check, label: str, ae: dict) -> bool:
     key = ae.get("key")
     note = ae.get("open_note")
     if key is not None and key != "Return":
-        return check(f"open-return-{label}", False,
-                     f"key field reads {key!r} — the only key the lane "
-                     "can press is 'Return'")
+        return check(
+            f"open-return-{label}",
+            False,
+            f"key field reads {key!r} — the only key the lane can press is 'Return'",
+        )
     if key == "Return" and note is not None:
-        return check(f"open-return-{label}", False,
-                     f"key=='Return' but open_note also reads "
-                     f"{note!r} — fired and skipped at once; the pair "
-                     "lies")
+        return check(
+            f"open-return-{label}",
+            False,
+            f"key=='Return' but open_note also reads "
+            f"{note!r} — fired and skipped at once; the pair "
+            "lies",
+        )
     if key is None:
         ok = isinstance(note, str) and bool(note.strip())
-        return check(f"open-skip-note-{label}", ok,
-                     f"key is null so open_note must record the skip "
-                     f"reason, got {note!r} — a null key with a null/blank "
-                     "note is an unreported skip")
-    return check(f"open-return-{label}", True,
-                 "key=='Return' with open_note null — the lane pressed "
-                 "the key after a certain single selection")
+        return check(
+            f"open-skip-note-{label}",
+            ok,
+            f"key is null so open_note must record the skip "
+            f"reason, got {note!r} — a null key with a null/blank "
+            "note is an unreported skip",
+        )
+    return check(
+        f"open-return-{label}",
+        True,
+        "key=='Return' with open_note null — the lane pressed "
+        "the key after a certain single selection",
+    )
 
 
 def _is_opener(title: str) -> bool:
@@ -407,29 +434,38 @@ def _clean_opener(ctx, reason: str) -> dict:
     closed: dict[str, str] = {}
     deadline = time.monotonic() + OPEN_CLEAN_S
     while True:
-        found = {wid: w["title"] for wid, w in
-                 ctx.probes.windows(ctx.g).items()
-                 if _is_opener(w["title"]) and wid not in closed}
+        found = {
+            wid: w["title"]
+            for wid, w in ctx.probes.windows(ctx.g).items()
+            if _is_opener(w["title"]) and wid not in closed
+        }
         if found:
             left = _close_windows(ctx, list(found))
-            closed.update({wid: t for wid, t in found.items()
-                           if wid not in left})
+            closed.update({wid: t for wid, t in found.items() if wid not in left})
         if time.monotonic() >= deadline:
             break
         time.sleep(OPEN_POLL_S)
     for proc in OPEN_WINDOW_PROCESSES:
         ctx.g.sh_try(f"pkill -x {proc}; true")
     time.sleep(0.4)
-    late = {wid: w["title"] for wid, w in ctx.probes.windows(ctx.g).items()
-            if _is_opener(w["title"]) and wid not in closed}
+    late = {
+        wid: w["title"]
+        for wid, w in ctx.probes.windows(ctx.g).items()
+        if _is_opener(w["title"]) and wid not in closed
+    }
     if late:
         left = _close_windows(ctx, list(late))
         closed.update({wid: t for wid, t in late.items() if wid not in left})
-    survivors = [(wid, str(w["title"])) for wid, w in
-                 ctx.probes.windows(ctx.g).items() if _is_opener(w["title"])]
+    survivors = [
+        (wid, str(w["title"]))
+        for wid, w in ctx.probes.windows(ctx.g).items()
+        if _is_opener(w["title"])
+    ]
     if closed:
-        ctx.log(f"a8: opener cleanup ({reason}): closed {len(closed)} "
-                f"window(s) {kit.truncate(closed, 160)}")
+        ctx.log(
+            f"a8: opener cleanup ({reason}): closed {len(closed)} "
+            f"window(s) {kit.truncate(closed, 160)}"
+        )
     focus_err = ""
     try:
         ctx.fixture.focus_window(r"Dolphin")
@@ -441,10 +477,11 @@ def _clean_opener(ctx, reason: str) -> dict:
         act = f"<probe error: {e}>"
     focused = not focus_err and "dolphin" in act.lower()
     if not focused:
-        ctx.log(f"a8: opener cleanup ({reason}): focus did NOT land on "
-                f"Dolphin (active={act!r}, error={focus_err!r})")
-    return {"closed": closed, "survivors": survivors, "active": act,
-            "focused": focused}
+        ctx.log(
+            f"a8: opener cleanup ({reason}): focus did NOT land on "
+            f"Dolphin (active={act!r}, error={focus_err!r})"
+        )
+    return {"closed": closed, "survivors": survivors, "active": act, "focused": focused}
 
 
 def _teardown(ctx) -> None:
@@ -457,13 +494,17 @@ def _teardown(ctx) -> None:
     written at this point, so a teardown miss logs an honest TEARDOWN
     line, never mutates the verdict."""
     try:
-        wids = [wid for wid, w in ctx.probes.windows(ctx.g).items()
-                if re.search(DOLPHIN_WM, w["title"])
-                or _is_opener(w["title"])]
+        wids = [
+            wid
+            for wid, w in ctx.probes.windows(ctx.g).items()
+            if re.search(DOLPHIN_WM, w["title"]) or _is_opener(w["title"])
+        ]
         left = _close_windows(ctx, wids)
         if left:
-            ctx.log(f"a8: TEARDOWN — window(s) {left} survived the "
-                    "close (the next scenario's close_all pkills them)")
+            ctx.log(
+                f"a8: TEARDOWN — window(s) {left} survived the "
+                "close (the next scenario's close_all pkills them)"
+            )
     except Exception as e:  # noqa: BLE001 — teardown never raises
         ctx.log(f"a8: TEARDOWN close-window raised {e!r}")
 
@@ -474,55 +515,64 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
     findings: list[str] = []
     notes: list[str] = []
     checks: list[dict] = []
-    result = {"scenario": "a8_dolphin_tabs", "card": "VS-67",
-              "stack": stack,
-              "leg": "regression-leg (flipped 2026-11-30 after the "
-                     "tab-structure fix + VS-25 Selection fire lane)",
-              "subject": "hidden-tab content must NOT pool as clickable; "
-                         "active-tab clicks fire; tab clicks switch tabs",
-              "pass_semantics": ("PASS = every post-fix gate green; the "
-                                 "old repro reading (file-a rows pooled) "
-                                 "is now a named failure"),
-              "fixture_order": ["close_all",
-                                "create 2 dirs x FILES_PER_TAB files + "
-                                "e2e-sub-open each (one bash command)",
-                                "dolphin DIR_A DIR_B (tabs of one window)",
-                                "exactly-one-window + active-tab title",
-                                "raw dump gate (page tabs, file-b present)",
-                                "node_rects read-only pass",
-                                "inject: what can I click (pool must hold "
-                                "only tab B, prune/pages counters)",
-                                "inject: click file-a-001 (refused); "
-                                "click file-b-500 (fold-refused); click "
-                                "file-b-001 (FIRED, LAST — refusals "
-                                "before the opener steals focus) + "
-                                "opener cleanup -> selected.png",
-                                "inject X1: click file-b-002 (FIRED; its "
-                                "Return opens the default app ASYNC, so "
-                                "the polled opener cleanup closes it and "
-                                "re-focuses Dolphin)",
-                                "inject X2: click file-b-003 (FIRED, "
-                                "selection_count 1 ACROSS the clicks) + "
-                                "same cleanup -> openfiles.png",
-                                "inject: click e2e-tabA-dir (switch) + "
-                                "title names tab A FIRST",
-                                "inject: click file-a-001 (FIRED) + "
-                                "opener cleanup -> switched.png",
-                                "inject: folder-leg opener cleanup, then "
-                                "click e2e-sub-open (Return navigates; "
-                                "title names e2e-sub-open within 8 s) -> "
-                                "openfolder.png",
-                                "teardown: close dolphin+opener windows "
-                                "(finally)"],
-              "phrases_delivered": [
-                  "what can I click",
-                  f"click {FILE_A}", f"click {FILE_B_FOLD}",
-                  f"click {FILE_B}",
-                  f"click {FILE_B_2}", f"click {FILE_B_3}",
-                  f"click {A_BASE}", f"click {FILE_A}",
-                  f"click {SUB_BASE}"],
-              "checks": checks, "findings": findings, "notes": notes,
-              "metrics": {}, "repro": None}
+    result = {
+        "scenario": "a8_dolphin_tabs",
+        "card": "VS-67",
+        "stack": stack,
+        "leg": "regression-leg (flipped 2026-11-30 after the "
+        "tab-structure fix + VS-25 Selection fire lane)",
+        "subject": "hidden-tab content must NOT pool as clickable; "
+        "active-tab clicks fire; tab clicks switch tabs",
+        "pass_semantics": (
+            "PASS = every post-fix gate green; the "
+            "old repro reading (file-a rows pooled) "
+            "is now a named failure"
+        ),
+        "fixture_order": [
+            "close_all",
+            "create 2 dirs x FILES_PER_TAB files + e2e-sub-open each (one bash command)",
+            "dolphin DIR_A DIR_B (tabs of one window)",
+            "exactly-one-window + active-tab title",
+            "raw dump gate (page tabs, file-b present)",
+            "node_rects read-only pass",
+            "inject: what can I click (pool must hold only tab B, prune/pages counters)",
+            "inject: click file-a-001 (refused); "
+            "click file-b-500 (fold-refused); click "
+            "file-b-001 (FIRED, LAST — refusals "
+            "before the opener steals focus) + "
+            "opener cleanup -> selected.png",
+            "inject X1: click file-b-002 (FIRED; its "
+            "Return opens the default app ASYNC, so "
+            "the polled opener cleanup closes it and "
+            "re-focuses Dolphin)",
+            "inject X2: click file-b-003 (FIRED, "
+            "selection_count 1 ACROSS the clicks) + "
+            "same cleanup -> openfiles.png",
+            "inject: click e2e-tabA-dir (switch) + title names tab A FIRST",
+            "inject: click file-a-001 (FIRED) + opener cleanup -> switched.png",
+            "inject: folder-leg opener cleanup, then "
+            "click e2e-sub-open (Return navigates; "
+            "title names e2e-sub-open within 8 s) -> "
+            "openfolder.png",
+            "teardown: close dolphin+opener windows (finally)",
+        ],
+        "phrases_delivered": [
+            "what can I click",
+            f"click {FILE_A}",
+            f"click {FILE_B_FOLD}",
+            f"click {FILE_B}",
+            f"click {FILE_B_2}",
+            f"click {FILE_B_3}",
+            f"click {A_BASE}",
+            f"click {FILE_A}",
+            f"click {SUB_BASE}",
+        ],
+        "checks": checks,
+        "findings": findings,
+        "notes": notes,
+        "metrics": {},
+        "repro": None,
+    }
     metrics: dict = result["metrics"]
 
     def check(name: str, ok: bool, detail: str) -> bool:
@@ -552,8 +602,9 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         # true, and a restored pre-run tab would move both the window
         # gate and the tree. dolphinrc (never kwinrc), before
         # the launch, like ensure_runtime writes the locker knobs.
-        ctx.g.sh_try("kwriteconfig6 --file dolphinrc --group General "
-                     "--key RememberOpenedTabs false")
+        ctx.g.sh_try(
+            "kwriteconfig6 --file dolphinrc --group General --key RememberOpenedTabs false"
+        )
 
         # -- 3. open BOTH dirs as tabs of ONE window ----------------------
         # The mechanism, verified against Dolphin's source (no VM needed):
@@ -567,8 +618,7 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         try:
             ctx.fixture.wait_window(DOLPHIN_WM, timeout=30)
         except ctx.probes.ProbeError as e:
-            ctx.fail(f"a8/dolphin-window: no Dolphin window formed after "
-                     f"{attempt!r}: {e}")
+            ctx.fail(f"a8/dolphin-window: no Dolphin window formed after {attempt!r}: {e}")
             return finish(1)
         wins = _dolphin_windows(ctx)
         titles = [t for _wid, t in wins]
@@ -576,29 +626,39 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         for line in titles:
             ctx.log(f"a8: dolphin window: {line}")
         if len(wins) != 1:
-            ctx.fail(f"a8/tab-mechanism: {attempt!r} produced {len(wins)} "
-                     f"Dolphin window(s) {titles} — KF6 did not open them "
-                     "as tabs of one window; the tab mechanism needs the "
-                     "fallback (kdotool Ctrl+T + type location)")
+            ctx.fail(
+                f"a8/tab-mechanism: {attempt!r} produced {len(wins)} "
+                f"Dolphin window(s) {titles} — KF6 did not open them "
+                "as tabs of one window; the tab mechanism needs the "
+                "fallback (kdotool Ctrl+T + type location)"
+            )
             return finish(1)
         _wid1, title1 = wins[0]
 
         # -- 4. the ACTIVE tab is dirB (basename title) -------------------
         metrics["active_window_title"] = title1
-        check("active-tab-is-b", B_BASE in title1 and A_BASE not in title1,
-              f"the single Dolphin window is titled {title1!r} — expected "
-              f"the active tab to name {B_BASE!r} and never {A_BASE!r} "
-              "(a title naming dirA would mean dirA is not a hidden tab)")
+        check(
+            "active-tab-is-b",
+            B_BASE in title1 and A_BASE not in title1,
+            f"the single Dolphin window is titled {title1!r} — expected "
+            f"the active tab to name {B_BASE!r} and never {A_BASE!r} "
+            "(a title naming dirA would mean dirA is not a hidden tab)",
+        )
 
         # Falsification guard FIRST (playbook): a blanked/locked session
         # strips SHOWING everywhere and every count below would honestly
         # measure chrome — fail loudly, never measure a fake.
-        saver = ctx.g.sh_try(f"{ctx.g.env_pre} busctl --user call "
-                             "org.freedesktop.ScreenSaver /ScreenSaver "
-                             "org.freedesktop.ScreenSaver GetActive 2>&1")
-        check("saver-off", "false" in saver,
-              f"screensaver engaged ({saver.strip()[:60]!r}) — unlock the "
-              "guest or revert; a locked session fakes the pool counts")
+        saver = ctx.g.sh_try(
+            f"{ctx.g.env_pre} busctl --user call "
+            "org.freedesktop.ScreenSaver /ScreenSaver "
+            "org.freedesktop.ScreenSaver GetActive 2>&1"
+        )
+        check(
+            "saver-off",
+            "false" in saver,
+            f"screensaver engaged ({saver.strip()[:60]!r}) — unlock the "
+            "guest or revert; a locked session fakes the pool counts",
+        )
 
         # -- 5. raw-tree content gate before any command ------------------
         # Gated: >=2 page tabs for Dolphin and the ACTIVE view's
@@ -611,34 +671,40 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         for attempt_n in range(1, TREE_ATTEMPTS + 1):
             try:
                 page_text = ctx.probes.atspi_dump(
-                    ctx.g, f"{GUEST_TMP}-tabs.jsonl",
-                    art / "dump-a8-tabs.jsonl")
+                    ctx.g, f"{GUEST_TMP}-tabs.jsonl", art / "dump-a8-tabs.jsonl"
+                )
             except ctx.probes.ProbeError as e:
                 ctx.fail(f"a8/dump-tabs: {e}")
                 return finish(1)
-            raw_rows = kit.rows_for(kit.parse_dump(page_text),
-                                    app_re=DOLPHIN_WM)
+            raw_rows = kit.rows_for(kit.parse_dump(page_text), app_re=DOLPHIN_WM)
             raw_names = {kit.norm(str(r.get("name", ""))) for r in raw_rows}
             tab_rows = [r for r in raw_rows if r.get("role") == "page tab"]
             if len(tab_rows) >= 2 and wanted_raw in raw_names:
                 break
-            ctx.log(f"a8: raw tree not settled (attempt {attempt_n}: "
-                    f"tabs={len(tab_rows)}, file-b present="
-                    f"{wanted_raw in raw_names}) — waiting {TREE_WAIT_S}s")
+            ctx.log(
+                f"a8: raw tree not settled (attempt {attempt_n}: "
+                f"tabs={len(tab_rows)}, file-b present="
+                f"{wanted_raw in raw_names}) — waiting {TREE_WAIT_S}s"
+            )
             time.sleep(TREE_WAIT_S)
         tab_rows = [r for r in raw_rows if r.get("role") == "page tab"]
-        metrics["page_tab_names"] = [str(r.get("name", ""))
-                                     for r in tab_rows]
-        check("two-page-tabs", len(tab_rows) >= 2,
-              f"the raw dump shows {len(tab_rows)} page tab row(s) for "
-              "Dolphin — one window with two tabs must carry two (the "
-              "window gate said one window; tabs missing from the tree is "
-              "a harness breakage, not a non-repro)")
+        metrics["page_tab_names"] = [str(r.get("name", "")) for r in tab_rows]
+        check(
+            "two-page-tabs",
+            len(tab_rows) >= 2,
+            f"the raw dump shows {len(tab_rows)} page tab row(s) for "
+            "Dolphin — one window with two tabs must carry two (the "
+            "window gate said one window; tabs missing from the tree is "
+            "a harness breakage, not a non-repro)",
+        )
         raw_names = {kit.norm(str(r.get("name", ""))) for r in raw_rows}
-        check("active-view-enumerated", wanted_raw in raw_names,
-              f"{FILE_B!r} is not in the raw dump of the ACTIVE view — "
-              "the file list never entered the accessibility tree, so no "
-              "pool count below would mean anything")
+        check(
+            "active-view-enumerated",
+            wanted_raw in raw_names,
+            f"{FILE_B!r} is not in the raw dump of the ACTIVE view — "
+            "the file list never entered the accessibility tree, so no "
+            "pool count below would mean anything",
+        )
         metrics["raw_dump_file_a_rows"] = _count_prefix(raw_rows, A_PREFIX)
         metrics["raw_dump_file_b_rows"] = _count_prefix(raw_rows, B_PREFIX)
         result["raw_dump"] = str(art / "dump-a8-tabs.jsonl")
@@ -649,60 +715,78 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         # inside the window box (QStackedLayout keeps hidden pages
         # laid out). Recorded, never gated — a6 owns the rect kit.
         rect_rows, rout = rectkit.node_rects(ctx.g, DOLPHIN_WM, "tabs", "a8")
-        rectkit.write_text(art, "rects-dolphin-tabs.jsonl",
-                           "\n".join(json.dumps(r, ensure_ascii=False)
-                                     for r in rect_rows))
-        ra = [r for r in rect_rows
-              if str(r.get("name") or "").lower().startswith(A_PREFIX)]
+        rectkit.write_text(
+            art,
+            "rects-dolphin-tabs.jsonl",
+            "\n".join(json.dumps(r, ensure_ascii=False) for r in rect_rows),
+        )
+        ra = [r for r in rect_rows if str(r.get("name") or "").lower().startswith(A_PREFIX)]
         metrics["rects_rows"] = len(rect_rows)
         metrics["rects_file_a_rows"] = len(ra)
         metrics["rects_file_a_null"] = sum(
-            1 for r in ra if r.get("rect") in (None, [0, 0, 0, 0],
-                                               (0, 0, 0, 0)))
+            1 for r in ra if r.get("rect") in (None, [0, 0, 0, 0], (0, 0, 0, 0))
+        )
         if rout.startswith("ERR") or not rect_rows:
-            notes.append(f"node_rects pass thin ({len(rect_rows)} rows) — "
-                         "rect evidence incomplete, pool evidence stands "
-                         "alone")
+            notes.append(
+                f"node_rects pass thin ({len(rect_rows)} rows) — "
+                "rect evidence incomplete, pool evidence stands "
+                "alone"
+            )
 
         # -- 7. evidence pass A: the production listing -------------------
         # "Dolphin" verbatim: focus_window's search runs in GUEST tool
         # regex dialect (kdotool), where the (?i) Python spelling is not
         # promised; the window title always carries the exact word.
         ctx.fixture.focus_window(r"Dolphin")  # the walk targets the focused
-                                              # app; make that Dolphin
+        # app; make that Dolphin
         events1 = ctx.inject(["what can I click"])
         de1 = kit.event_for(events1, "i1", "deliver")
         ae1 = kit.event_for(events1, "i1", "atspi")
-        check("list-route",
-              de1 is not None and de1.get("route") == "command"
-              and de1.get("action") == "atspi" and de1.get("target")
-              == "list" and not de1.get("error"),
-              f"expected deliver route=command action=atspi target=list "
-              f"with no error, got {de1!r}")
+        check(
+            "list-route",
+            de1 is not None
+            and de1.get("route") == "command"
+            and de1.get("action") == "atspi"
+            and de1.get("target") == "list"
+            and not de1.get("error"),
+            f"expected deliver route=command action=atspi target=list with no error, got {de1!r}",
+        )
         if ae1 is None:
-            ctx.fail("a8/atspi-event-list: the listing wrote no atspi "
-                     "event — the debug capture lost the walk")
+            ctx.fail(
+                "a8/atspi-event-list: the listing wrote no atspi "
+                "event — the debug capture lost the walk"
+            )
             return finish(1)
-        check("list-app-dolphin",
-              "dolphin" in str(ae1.get("app") or "").lower(),
-              f"the walk answered for app {ae1.get('app')!r} — expected "
-              "Dolphin to be the focused identity")
-        check("list-answered", ae1.get("verdict") == "ONE",
-              f"listing verdict {ae1.get('verdict')!r} "
-              f"(detail: {kit.truncate(ae1.get('detail'))}) — an empty or "
-              "errored listing means nothing was pooled")
+        check(
+            "list-app-dolphin",
+            "dolphin" in str(ae1.get("app") or "").lower(),
+            f"the walk answered for app {ae1.get('app')!r} — expected "
+            "Dolphin to be the focused identity",
+        )
+        check(
+            "list-answered",
+            ae1.get("verdict") == "ONE",
+            f"listing verdict {ae1.get('verdict')!r} "
+            f"(detail: {kit.truncate(ae1.get('detail'))}) — an empty or "
+            "errored listing means nothing was pooled",
+        )
         pool1 = ae1.get("nodes") or 0
-        check("pool-sane", pool1 >= POOL_SANE,
-              f"pool={pool1} < {POOL_SANE} — the walk answered nothing "
-              "worth the name: the box gate legitimately thins the pool "
-              f"to tens at this corpus (~62 measured, out_of_view ~956), "
-              "but not to zero — that is falsification, not a fixed gate")
+        check(
+            "pool-sane",
+            pool1 >= POOL_SANE,
+            f"pool={pool1} < {POOL_SANE} — the walk answered nothing "
+            "worth the name: the box gate legitimately thins the pool "
+            f"to tens at this corpus (~62 measured, out_of_view ~956), "
+            "but not to zero — that is falsification, not a fixed gate",
+        )
 
         header1, pool_rows1, path1 = kit.sidecar(art, "inject-1", ae1)
         if header1 is None:
-            ctx.fail(f"a8/sidecar-listing: the atspi event names dump "
-                     f"{ae1.get('file')!r} but the pulled debug dir has "
-                     "no such file — the node dump IS the deliverable")
+            ctx.fail(
+                f"a8/sidecar-listing: the atspi event names dump "
+                f"{ae1.get('file')!r} but the pulled debug dir has "
+                "no such file — the node dump IS the deliverable"
+            )
             return finish(1)
         pool_rows1 = pool_rows1 or []
         a_in_pool = _count_prefix(pool_rows1, A_PREFIX)
@@ -718,9 +802,12 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         listing_total = int(m1.group(2) or m1.group(1)) if m1 else None
         frames1 = kit.frames_of(header1)
         walked_frames = [f for f in frames1 if f.get("walked")]
-        check("one-walked-frame", len(walked_frames) == 1,
-              f"frames rows {kit.truncate(frames1)!r} — exactly one walked "
-              "frame (one window, its active tab)")
+        check(
+            "one-walked-frame",
+            len(walked_frames) == 1,
+            f"frames rows {kit.truncate(frames1)!r} — exactly one walked "
+            "frame (one window, its active tab)",
+        )
         # The atspi event row is {ts, ev, sid, g, app, query, verdict,
         # nodes, walked, ms, truncated, detail, file}: pool size = nodes,
         # budget exhaustion = truncated.
@@ -738,11 +825,13 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         metrics["gate"] = header1.get("gate")
         result["sidecar_listing"] = str(path1)
         if metrics["truncated"]:
-            notes.append(f"walk truncated (pool={pool1}, walked="
-                         f"{metrics['walked']}, 1.5 s budget at this "
-                         "corpus, measured 1103-1225) — "
-                         "hidden_tab_rows_in_pool is a LOWER bound, a "
-                         "positive count still proves the bug")
+            notes.append(
+                f"walk truncated (pool={pool1}, walked="
+                f"{metrics['walked']}, 1.5 s budget at this "
+                "corpus, measured 1103-1225) — "
+                "hidden_tab_rows_in_pool is a LOWER bound, a "
+                "positive count still proves the bug"
+            )
 
         # -- the "hidden cells lie" tally -------------------------------------
         # Per name class over the POOL rows: how many still report the
@@ -754,61 +843,75 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         # the walked frame's own box key. The rect pass is CAP-limited
         # (measured: 381 rows, tab A only), so the full-coverage raw
         # probe dump backfills the names it never reached.
-        box = next((f.get("box") for f in walked_frames
-                    if isinstance(f.get("box"), list)), None)
+        box = next((f.get("box") for f in walked_frames if isinstance(f.get("box"), list)), None)
         info_by_name: dict[str, dict] = {}
         for r in list(rect_rows) + raw_rows:
             nm = str(r.get("name") or "").lower()
             if nm and nm not in info_by_name:
-                info_by_name[nm] = {"rect": r.get("rect"),
-                                    "states": r.get("states") or []}
+                info_by_name[nm] = {"rect": r.get("rect"), "states": r.get("states") or []}
         if box is None:
-            notes.append("no walked-frame box in the sidecar — "
-                         "ac2_hidden_cells_lie rect columns read "
-                         "in-box=False for every row")
+            notes.append(
+                "no walked-frame box in the sidecar — "
+                "ac2_hidden_cells_lie rect columns read "
+                "in-box=False for every row"
+            )
         metrics["ac2_hidden_cells_lie"] = {
             "window_box": box,
-            "file_a_hidden_tab": _lie_tally(pool_rows1, A_PREFIX,
-                                            info_by_name, box),
-            "file_b_active_tab": _lie_tally(pool_rows1, B_PREFIX,
-                                            info_by_name, box)}
+            "file_a_hidden_tab": _lie_tally(pool_rows1, A_PREFIX, info_by_name, box),
+            "file_b_active_tab": _lie_tally(pool_rows1, B_PREFIX, info_by_name, box),
+        }
 
         # -- post-fix regression gates on the listing sidecar -------------
         # THE flipped gate: the old repro reading (hidden-tab rows in
         # the pool) is now the failure.
-        check("no-hidden-tab-pooling", a_in_pool == 0,
-              f"{a_in_pool} file-a-* row(s) sit in the pool while tab B "
-              "is active — the tab-structure gate (Selection over the "
-              "stacked pages) must prune every off-tab row before the "
-              "pool is built")
-        check("active-tab-still-pooled", b_in_pool > 0,
-              f"zero file-b-* rows in the pool — the gate must prune "
-              "hidden pages, not the selected tab's content "
-              f"(pool={pool1}, walked={ae1.get('walked')}, "
-              "truncated="
-              f"{ae1.get('truncated')})")
+        check(
+            "no-hidden-tab-pooling",
+            a_in_pool == 0,
+            f"{a_in_pool} file-a-* row(s) sit in the pool while tab B "
+            "is active — the tab-structure gate (Selection over the "
+            "stacked pages) must prune every off-tab row before the "
+            "pool is built",
+        )
+        check(
+            "active-tab-still-pooled",
+            b_in_pool > 0,
+            f"zero file-b-* rows in the pool — the gate must prune "
+            "hidden pages, not the selected tab's content "
+            f"(pool={pool1}, walked={ae1.get('walked')}, "
+            "truncated="
+            f"{ae1.get('truncated')})",
+        )
         prune1 = header1.get("prune") or {}
-        check("tab-counters", prune1.get("off_tabs") == 1
-              and prune1.get("tabs_unjudged") == 0,
-              f"prune={prune1!r} — with one hidden tab the walked "
-              "window must show off_tabs==1 and tabs_unjudged==0 "
-              "(a 0 means the axis never judged, an N>1 or unjudged>0 "
-              "means it judged wrong or not at all)")
+        check(
+            "tab-counters",
+            prune1.get("off_tabs") == 1 and prune1.get("tabs_unjudged") == 0,
+            f"prune={prune1!r} — with one hidden tab the walked "
+            "window must show off_tabs==1 and tabs_unjudged==0 "
+            "(a 0 means the axis never judged, an N>1 or unjudged>0 "
+            "means it judged wrong or not at all)",
+        )
         pages1 = header1.get("pages") or []
         sel = [p for p in pages1 if p.get("reason") == "selected-tab"]
         off = [p for p in pages1 if p.get("reason") == "off-tab"]
-        check("pages-structure", len(sel) == 1 and sel[0].get("walked")
-              and len(off) >= 1 and not any(p.get("walked") for p in off),
-              f"pages rows {kit.truncate(pages1, 400)!r} — the fresh "
-              "session must carry exactly one walked selected-tab row "
-              "and >=1 walked=False off-tab row (axis-off leg rows like "
-              "no-container/ambiguous-container mean the gate was off)")
+        check(
+            "pages-structure",
+            len(sel) == 1
+            and sel[0].get("walked")
+            and len(off) >= 1
+            and not any(p.get("walked") for p in off),
+            f"pages rows {kit.truncate(pages1, 400)!r} — the fresh "
+            "session must carry exactly one walked selected-tab row "
+            "and >=1 walked=False off-tab row (axis-off leg rows like "
+            "no-container/ambiguous-container mean the gate was off)",
+        )
         pages_names = " ".join(str(p.get("name") or "") for p in pages1)
-        check("pages-tab-names", B_BASE in pages_names
-              and A_BASE in pages_names,
-              f"pages rows {kit.truncate(pages1, 400)!r} — the capture "
-              f"must name BOTH tabs ({A_BASE!r}, {B_BASE!r}); this is "
-              "what the off_tabs counter is asserting about")
+        check(
+            "pages-tab-names",
+            B_BASE in pages_names and A_BASE in pages_names,
+            f"pages rows {kit.truncate(pages1, 400)!r} — the capture "
+            f"must name BOTH tabs ({A_BASE!r}, {B_BASE!r}); this is "
+            "what the off_tabs counter is asserting about",
+        )
 
         # -- 8. evidence pass B: named clicks (tab B active) --------------
         # click-b must FIRE (Selection.selectChild lane); click-a
@@ -828,78 +931,89 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         # trio has asserted everything. Each gate keys off the event
         # carrying ITS OWN phrase's delivery tag (kit.deliver_tags over
         # this list), so reordering cannot cross-wire the assertions.
-        phrases_b = [f"click {FILE_A}", f"click {FILE_B_FOLD}",
-                     f"click {FILE_B}"]
+        phrases_b = [f"click {FILE_A}", f"click {FILE_B_FOLD}", f"click {FILE_B}"]
         tags_b = kit.deliver_tags(phrases_b)
         events2 = ctx.inject(phrases_b)
         click_rows: dict[str, dict] = {}
         missing = []
-        for label, tag in (("click_a", tags_b[0]),
-                           ("click_fold", tags_b[1]),
-                           ("click_b", tags_b[2])):
+        for label, tag in (
+            ("click_a", tags_b[0]),
+            ("click_fold", tags_b[1]),
+            ("click_b", tags_b[2]),
+        ):
             ae = kit.event_for(events2, tag, "atspi")
             de = kit.event_for(events2, tag, "deliver")
             if ae is None:
                 missing.append(f"{label} (g={tag})")
                 continue
-            row = {"phrase": phrases_b[int(tag[1:]) - 1],
-                   "verdict": str(ae.get("verdict") or ""),
-                   "error": kit.truncate(ae.get("detail")
-                                         or (de or {}).get("error") or ""),
-                   "deliver_error": bool(de and de.get("error"))}
+            row = {
+                "phrase": phrases_b[int(tag[1:]) - 1],
+                "verdict": str(ae.get("verdict") or ""),
+                "error": kit.truncate(ae.get("detail") or (de or {}).get("error") or ""),
+                "deliver_error": bool(de and de.get("error")),
+            }
             header_x, pool_x, _path = kit.sidecar(art, "inject-2", ae)
             if header_x is None:
-                notes.append(f"{label} sidecar missing "
-                             f"({ae.get('file')!r}) — lane/rung not "
-                             "recordable")
+                notes.append(
+                    f"{label} sidecar missing ({ae.get('file')!r}) — lane/rung not recordable"
+                )
             else:
                 res = header_x.get("resolution") or {}
                 row["lane"] = str(header_x.get("action") or "")
                 row["rung"] = res.get("rung")
-                row["candidates"] = [m.get("name")
-                                     for m in (res.get("matches") or [])[:3]]
+                row["candidates"] = [m.get("name") for m in (res.get("matches") or [])[:3]]
                 row["sidecar_pool_rows"] = len(pool_x or [])
-                row["file_a_rows_in_pool"] = _count_prefix(pool_x or [],
-                                                           A_PREFIX)
+                row["file_a_rows_in_pool"] = _count_prefix(pool_x or [], A_PREFIX)
             click_rows[label] = row
         if missing:
-            ctx.fail(f"a8/atspi-events-clicks: the click capture lost "
-                     f"{', '.join(missing)} — the verdicts are "
-                     "unmeasurable")
+            ctx.fail(
+                f"a8/atspi-events-clicks: the click capture lost "
+                f"{', '.join(missing)} — the verdicts are "
+                "unmeasurable"
+            )
             return finish(1)
         metrics.update(click_rows)
-        check("active-click-fires",
-              click_rows["click_b"]["verdict"] == "FIRED"
-              and not click_rows["click_b"]["deliver_error"],
-              f"click-b verdict {click_rows['click_b']['verdict']!r}, "
-              f"deliver error={click_rows['click_b']['deliver_error']} — "
-              "the active tab's own name must fire (Selection.selectChild "
-              "lane); recorded: "
-              f"{kit.truncate(click_rows['click_b'])}")
-        check("hidden-click-refused",
-              click_rows["click_a"]["verdict"] in ("NONE", "AMBIG"),
-              f"click-a (hidden-tab name) verdict "
-              f"{click_rows['click_a']['verdict']!r} — must refuse, "
-              "never fire (recorded: "
-              f"{kit.truncate(click_rows['click_a'])})")
-        check("fold-click-refused",
-              click_rows["click_fold"]["verdict"] in ("NONE", "AMBIG"),
-              f"click on the past-fold name {FILE_B_FOLD!r} verdict "
-              f"{click_rows['click_fold']['verdict']!r} — decision-15 "
-              "cull must keep it refused while unscrolled (recorded: "
-              f"{kit.truncate(click_rows['click_fold'])})")
-        for label, strict in (("click_a", "hidden-tab click refused"),
-                              ("click_fold", "fold click refused")):
+        check(
+            "active-click-fires",
+            click_rows["click_b"]["verdict"] == "FIRED"
+            and not click_rows["click_b"]["deliver_error"],
+            f"click-b verdict {click_rows['click_b']['verdict']!r}, "
+            f"deliver error={click_rows['click_b']['deliver_error']} — "
+            "the active tab's own name must fire (Selection.selectChild "
+            "lane); recorded: "
+            f"{kit.truncate(click_rows['click_b'])}",
+        )
+        check(
+            "hidden-click-refused",
+            click_rows["click_a"]["verdict"] in ("NONE", "AMBIG"),
+            f"click-a (hidden-tab name) verdict "
+            f"{click_rows['click_a']['verdict']!r} — must refuse, "
+            "never fire (recorded: "
+            f"{kit.truncate(click_rows['click_a'])})",
+        )
+        check(
+            "fold-click-refused",
+            click_rows["click_fold"]["verdict"] in ("NONE", "AMBIG"),
+            f"click on the past-fold name {FILE_B_FOLD!r} verdict "
+            f"{click_rows['click_fold']['verdict']!r} — decision-15 "
+            "cull must keep it refused while unscrolled (recorded: "
+            f"{kit.truncate(click_rows['click_fold'])})",
+        )
+        for label, strict in (
+            ("click_a", "hidden-tab click refused"),
+            ("click_fold", "fold click refused"),
+        ):
             verdict = click_rows[label]["verdict"]
             if verdict == "NONE":
-                notes.append(f"{strict} as clean NONE (rung="
-                             f"{click_rows[label].get('rung')})")
+                notes.append(f"{strict} as clean NONE (rung={click_rows[label].get('rung')})")
             elif verdict == "AMBIG":
-                notes.append(f"{strict} as AMBIG ambiguity report "
-                             f"(rung={click_rows[label].get('rung')}, "
-                             f"candidates="
-                             f"{click_rows[label].get('candidates')}) — "
-                             "rung-5 near-sibling effect, still refused")
+                notes.append(
+                    f"{strict} as AMBIG ambiguity report "
+                    f"(rung={click_rows[label].get('rung')}, "
+                    f"candidates="
+                    f"{click_rows[label].get('candidates')}) — "
+                    "rung-5 near-sibling effect, still refused"
+                )
 
         # Pass B is NOT opener-free (live run 204312: click-b's FIRED
         # selection + Return mapped a Kate window late). The polled
@@ -908,14 +1022,18 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         # open leg must resolve against the Dolphin tree, not Kate's.
         clean_b = _clean_opener(ctx, "pass B")
         metrics["opener_cleanup_passB"] = {
-            "closed": clean_b["closed"], "survivors": clean_b["survivors"]}
-        check("opener-cleanup-passB",
-              not clean_b["survivors"] and clean_b["focused"],
-              f"after pass B: opener survivors {clean_b['survivors']!r}, "
-              f"active window {clean_b['active']!r} — click-b's Return "
-              "opens the default app ASYNC (run 204312); selected.png "
-              "and the whole open leg below need a clean, "
-              "Dolphin-focused desktop")
+            "closed": clean_b["closed"],
+            "survivors": clean_b["survivors"],
+        }
+        check(
+            "opener-cleanup-passB",
+            not clean_b["survivors"] and clean_b["focused"],
+            f"after pass B: opener survivors {clean_b['survivors']!r}, "
+            f"active window {clean_b['active']!r} — click-b's Return "
+            "opens the default app ASYNC (run 204312); selected.png "
+            "and the whole open leg below need a clean, "
+            "Dolphin-focused desktop",
+        )
 
         # Vision artifact after the click leg: tab B active, file-b-001
         # selected, no file-a row selected anywhere (probes.screenshot:
@@ -923,9 +1041,11 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         def _shot(name: str) -> None:
             try:
                 ctx.probes.screenshot(ctx.g, art / name)
-                check(f"vision-{name}", (art / name).stat().st_size > 0,
-                      f"{name} is empty — no visual evidence for the "
-                      "vision pass")
+                check(
+                    f"vision-{name}",
+                    (art / name).stat().st_size > 0,
+                    f"{name} is empty — no visual evidence for the vision pass",
+                )
             except (ctx.probes.ProbeError, OSError) as e:
                 ctx.fail(f"a8/vision-{name}: {kit.truncate(e)}")
 
@@ -958,35 +1078,42 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
             ae_o = kit.event_for(evs, tag, "atspi")
             de_o = kit.event_for(evs, tag, "deliver")
             if ae_o is None:
-                ctx.fail(f"a8/atspi-event-{label}: the opening-click "
-                         f"capture lost {phrase!r} (g={tag}) — the open "
-                         "gates are unmeasurable")
+                ctx.fail(
+                    f"a8/atspi-event-{label}: the opening-click "
+                    f"capture lost {phrase!r} (g={tag}) — the open "
+                    "gates are unmeasurable"
+                )
                 return False
-            row = {"phrase": phrase,
-                   "verdict": str(ae_o.get("verdict") or ""),
-                   "selection_count": ae_o.get("selection_count"),
-                   "key": ae_o.get("key"),
-                   "open_note": ae_o.get("open_note"),
-                   "deliver_error": bool(de_o and de_o.get("error"))}
+            row = {
+                "phrase": phrase,
+                "verdict": str(ae_o.get("verdict") or ""),
+                "selection_count": ae_o.get("selection_count"),
+                "key": ae_o.get("key"),
+                "open_note": ae_o.get("open_note"),
+                "deliver_error": bool(de_o and de_o.get("error")),
+            }
             metrics[label] = row
-            fired = check(f"{label}-fires",
-                          row["verdict"] == "FIRED"
-                          and not row["deliver_error"],
-                          f"{label} ({phrase!r}) verdict "
-                          f"{row['verdict']!r}, deliver error="
-                          f"{row['deliver_error']} — recorded: "
-                          f"{kit.truncate(row)}")
+            fired = check(
+                f"{label}-fires",
+                row["verdict"] == "FIRED" and not row["deliver_error"],
+                f"{label} ({phrase!r}) verdict "
+                f"{row['verdict']!r}, deliver error="
+                f"{row['deliver_error']} — recorded: "
+                f"{kit.truncate(row)}",
+            )
             if fired and _open_fields_ok(check, label, ae_o):
-                check(f"single-selection-{label}",
-                      ae_o.get("selection_count") == 1,
-                      f"selection_count reads "
-                      f"{ae_o.get('selection_count')!r} after "
-                      f"{phrase!r} — the owner gate: the lane clears the "
-                      "parent selection before selecting, so every "
-                      "fresh click lands on exactly one item (X1 proves "
-                      "it against pass B's selection, X2 across the "
-                      "clicks; null = the count was unreadable, which "
-                      "also blocks the key)")
+                check(
+                    f"single-selection-{label}",
+                    ae_o.get("selection_count") == 1,
+                    f"selection_count reads "
+                    f"{ae_o.get('selection_count')!r} after "
+                    f"{phrase!r} — the owner gate: the lane clears the "
+                    "parent selection before selecting, so every "
+                    "fresh click lands on exactly one item (X1 proves "
+                    "it against pass B's selection, X2 across the "
+                    "clicks; null = the count was unreadable, which "
+                    "also blocks the key)",
+                )
                 _open_key_note(check, label, ae_o)
             # The Return opened the file with the desktop's default app
             # (Kate on the live guest) — and mapped it 1-3 s LATE (run
@@ -996,13 +1123,15 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
             # Dolphin tree, never Kate's.
             clean = _clean_opener(ctx, label)
             metrics[f"{label}_spawned_windows"] = clean["closed"]
-            check(f"{label}-windows-closed",
-                  not clean["survivors"] and clean["focused"],
-                  f"{label}: opener windows closed={clean['closed']!r}, "
-                  f"survivors={clean['survivors']!r}, active="
-                  f"{clean['active']!r} — a surviving opener (or focus "
-                  "left on it) makes the next click and the openfiles "
-                  "shot measure Kate, not the file list")
+            check(
+                f"{label}-windows-closed",
+                not clean["survivors"] and clean["focused"],
+                f"{label}: opener windows closed={clean['closed']!r}, "
+                f"survivors={clean['survivors']!r}, active="
+                f"{clean['active']!r} — a surviving opener (or focus "
+                "left on it) makes the next click and the openfiles "
+                "shot measure Kate, not the file list",
+            )
             return True
 
         if not _open_click("click_b2", f"click {FILE_B_2}"):
@@ -1029,14 +1158,17 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         ae_sw = kit.event_for(events_sw, tags_sw[0], "atspi")
         de_sw = kit.event_for(events_sw, tags_sw[0], "deliver")
         if ae_sw is None:
-            ctx.fail("a8/atspi-event-switch: the tab-click capture lost "
-                     "its atspi event — the chain is unmeasurable")
+            ctx.fail(
+                "a8/atspi-event-switch: the tab-click capture lost "
+                "its atspi event — the chain is unmeasurable"
+            )
             return finish(1)
-        sw_row = {"phrase": phrases_sw[0],
-                  "verdict": str(ae_sw.get("verdict") or ""),
-                  "error": kit.truncate(ae_sw.get("detail")
-                                        or (de_sw or {}).get("error") or ""),
-                  "deliver_error": bool(de_sw and de_sw.get("error"))}
+        sw_row = {
+            "phrase": phrases_sw[0],
+            "verdict": str(ae_sw.get("verdict") or ""),
+            "error": kit.truncate(ae_sw.get("detail") or (de_sw or {}).get("error") or ""),
+            "deliver_error": bool(de_sw and de_sw.get("error")),
+        }
         # Runner dirs are inject-<call number>: 1 listing (pass A), 2
         # click trio (pass B), 3 open click X1 (file-b-002), 4 open click
         # X2 (file-b-003), 5 this tab click, 6 the post-switch file
@@ -1046,12 +1178,14 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         if header_sw is not None:
             sw_row["lane"] = str(header_sw.get("action") or "")
         metrics["tab_switch"] = sw_row
-        check("tab-switch-fires",
-              sw_row["verdict"] == "FIRED" and not sw_row["deliver_error"],
-              f"clicking the page tab {A_BASE!r} read "
-              f"{sw_row['verdict']!r} (deliver error="
-              f"{sw_row['deliver_error']}) — the Selection lane must "
-              "switch tabs")
+        check(
+            "tab-switch-fires",
+            sw_row["verdict"] == "FIRED" and not sw_row["deliver_error"],
+            f"clicking the page tab {A_BASE!r} read "
+            f"{sw_row['verdict']!r} (deliver error="
+            f"{sw_row['deliver_error']}) — the Selection lane must "
+            "switch tabs",
+        )
 
         # Title truth BEFORE any file click (pinned env, kdotool
         # getactivewindow getwindowname — probes.active_window). The
@@ -1068,9 +1202,12 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
                 break
             time.sleep(1)
         metrics["title_after_switch"] = title_now
-        check("title-follows-tab", A_BASE in title_now,
-              f"the active window title reads {title_now!r} after "
-              f"switching tabs — it must name {A_BASE!r}")
+        check(
+            "title-follows-tab",
+            A_BASE in title_now,
+            f"the active window title reads {title_now!r} after "
+            f"switching tabs — it must name {A_BASE!r}",
+        )
 
         phrases_ca = [f"click {FILE_A}"]
         tags_ca = kit.deliver_tags(phrases_ca)
@@ -1078,37 +1215,45 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         ae_ca = kit.event_for(events_ca, tags_ca[0], "atspi")
         de_ca = kit.event_for(events_ca, tags_ca[0], "deliver")
         if ae_ca is None:
-            ctx.fail("a8/atspi-event-click-a: the post-switch file-click "
-                     "capture lost its atspi event — the chain is "
-                     "unmeasurable")
+            ctx.fail(
+                "a8/atspi-event-click-a: the post-switch file-click "
+                "capture lost its atspi event — the chain is "
+                "unmeasurable"
+            )
             return finish(1)
-        ca_row = {"phrase": phrases_ca[0],
-                  "verdict": str(ae_ca.get("verdict") or ""),
-                  "error": kit.truncate(ae_ca.get("detail")
-                                        or (de_ca or {}).get("error") or ""),
-                  "deliver_error": bool(de_ca and de_ca.get("error"))}
+        ca_row = {
+            "phrase": phrases_ca[0],
+            "verdict": str(ae_ca.get("verdict") or ""),
+            "error": kit.truncate(ae_ca.get("detail") or (de_ca or {}).get("error") or ""),
+            "deliver_error": bool(de_ca and de_ca.get("error")),
+        }
         header_ca, pool_ca, _ = kit.sidecar(art, "inject-6", ae_ca)
         if header_ca is not None:
-            ca_row["file_a_rows_in_pool"] = _count_prefix(pool_ca or [],
-                                                          A_PREFIX)
+            ca_row["file_a_rows_in_pool"] = _count_prefix(pool_ca or [], A_PREFIX)
         metrics["click_a_after_switch"] = ca_row
-        check("hidden-name-fires-after-switch",
-              ca_row["verdict"] == "FIRED" and not ca_row["deliver_error"],
-              f"after the switch, click {FILE_A!r} read "
-              f"{ca_row['verdict']!r} — the gate must follow the user: "
-              "the former hidden tab is now the selected one and its "
-              "names fire")
+        check(
+            "hidden-name-fires-after-switch",
+            ca_row["verdict"] == "FIRED" and not ca_row["deliver_error"],
+            f"after the switch, click {FILE_A!r} read "
+            f"{ca_row['verdict']!r} — the gate must follow the user: "
+            "the former hidden tab is now the selected one and its "
+            "names fire",
+        )
         clean_sw = _clean_opener(ctx, "switch file click")
         metrics["opener_cleanup_switch"] = {
-            "closed": clean_sw["closed"], "survivors": clean_sw["survivors"]}
-        check("opener-cleanup-switch",
-              not clean_sw["survivors"] and clean_sw["focused"],
-              f"after the post-switch file click: opener survivors "
-              f"{clean_sw['survivors']!r}, active window "
-              f"{clean_sw['active']!r} — the Return opened the default "
-              "app async (run 204312 stole the title check here once); "
-              "switched.png below needs file-a-001 selected under a "
-              "focused Dolphin")
+            "closed": clean_sw["closed"],
+            "survivors": clean_sw["survivors"],
+        }
+        check(
+            "opener-cleanup-switch",
+            not clean_sw["survivors"] and clean_sw["focused"],
+            f"after the post-switch file click: opener survivors "
+            f"{clean_sw['survivors']!r}, active window "
+            f"{clean_sw['active']!r} — the Return opened the default "
+            "app async (run 204312 stole the title check here once); "
+            "switched.png below needs file-a-001 selected under a "
+            "focused Dolphin",
+        )
         _shot("switched.png")
 
         # -- 9b. OPEN-FOLDER leg, LAST (tab A is now active) --------------
@@ -1125,22 +1270,28 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         # a no-opener desktop; then the click, then the title poll.
         clean_f = _clean_opener(ctx, "folder leg")
         metrics["folder_leg_opener_cleanup"] = {
-            "closed": clean_f["closed"], "survivors": clean_f["survivors"]}
-        check("folder-leg-extra-windows-closed",
-              not clean_f["survivors"] and clean_f["focused"],
-              f"at the folder leg's start: opener survivors "
-              f"{clean_f['survivors']!r}, active window "
-              f"{clean_f['active']!r} — a surviving opener (or focus "
-              "left on it) means the folder click and openfolder.png "
-              "below land in / measure the wrong window")
+            "closed": clean_f["closed"],
+            "survivors": clean_f["survivors"],
+        }
+        check(
+            "folder-leg-extra-windows-closed",
+            not clean_f["survivors"] and clean_f["focused"],
+            f"at the folder leg's start: opener survivors "
+            f"{clean_f['survivors']!r}, active window "
+            f"{clean_f['active']!r} — a surviving opener (or focus "
+            "left on it) means the folder click and openfolder.png "
+            "below land in / measure the wrong window",
+        )
         phrases_f = [f"click {SUB_BASE}"]
         tags_f = kit.deliver_tags(phrases_f)
         events_f = ctx.inject(phrases_f)
         ae_f = kit.event_for(events_f, tags_f[0], "atspi")
         de_f = kit.event_for(events_f, tags_f[0], "deliver")
         if ae_f is None:
-            ctx.fail("a8/atspi-event-folder: the open-folder capture "
-                     "wrote no atspi event — the leg is unmeasurable")
+            ctx.fail(
+                "a8/atspi-event-folder: the open-folder capture "
+                "wrote no atspi event — the leg is unmeasurable"
+            )
             return finish(1)
         folder_row = {
             "phrase": phrases_f[0],
@@ -1148,22 +1299,26 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
             "selection_count": ae_f.get("selection_count"),
             "key": ae_f.get("key"),
             "open_note": ae_f.get("open_note"),
-            "deliver_error": bool(de_f and de_f.get("error"))}
+            "deliver_error": bool(de_f and de_f.get("error")),
+        }
         metrics["folder_open"] = folder_row
-        fired_f = check("folder-click-fires",
-                        folder_row["verdict"] == "FIRED"
-                        and not folder_row["deliver_error"],
-                        f"clicking the folder row read "
-                        f"{folder_row['verdict']!r} (deliver error="
-                        f"{folder_row['deliver_error']}) — recorded: "
-                        f"{kit.truncate(folder_row)}")
+        fired_f = check(
+            "folder-click-fires",
+            folder_row["verdict"] == "FIRED" and not folder_row["deliver_error"],
+            f"clicking the folder row read "
+            f"{folder_row['verdict']!r} (deliver error="
+            f"{folder_row['deliver_error']}) — recorded: "
+            f"{kit.truncate(folder_row)}",
+        )
         if fired_f and _open_fields_ok(check, "folder", ae_f):
-            check("single-selection-folder",
-                  ae_f.get("selection_count") == 1,
-                  f"selection_count reads "
-                  f"{ae_f.get('selection_count')!r} after the folder "
-                  "click — the owner gate: exactly one item must be "
-                  "certain before the key lane may press Return")
+            check(
+                "single-selection-folder",
+                ae_f.get("selection_count") == 1,
+                f"selection_count reads "
+                f"{ae_f.get('selection_count')!r} after the folder "
+                "click — the owner gate: exactly one item must be "
+                "certain before the key lane may press Return",
+            )
             _open_key_note(check, "folder", ae_f)
         # The navigation proof (same pinned kdotool probe as the switch
         # leg): the active title follows the tab into e2e-sub-open. The
@@ -1179,10 +1334,13 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
                 break
             time.sleep(1)
         metrics["title_after_folder_open"] = title_nav
-        check("title-follows-folder", SUB_BASE in title_nav,
-              f"the active window title reads {title_nav!r} after the "
-              f"folder click — the Return lane must NAVIGATE the tab "
-              f"into {SUB_BASE!r} (event: {kit.truncate(folder_row)})")
+        check(
+            "title-follows-folder",
+            SUB_BASE in title_nav,
+            f"the active window title reads {title_nav!r} after the "
+            f"folder click — the Return lane must NAVIGATE the tab "
+            f"into {SUB_BASE!r} (event: {kit.truncate(folder_row)})",
+        )
         _shot("openfolder.png")
 
         # -- bug-signature reading (recorded; the gate above enforces) ---
@@ -1190,23 +1348,29 @@ def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
         result["repro"] = repro
         metrics["repro_bug_signature"] = {
             "hidden_rows_pooled_while_tab_b_active": repro,
-            "expected_post_fix": False}
+            "expected_post_fix": False,
+        }
         if repro:
-            ctx.log(f"a8: BUG SIGNATURE STILL PRESENT — file-a rows in "
-                    f"pool={a_in_pool} (named above; clicks recorded: "
-                    f"a={click_rows['click_a']['verdict']}, "
-                    f"b={click_rows['click_b']['verdict']}, "
-                    f"fold={click_rows['click_fold']['verdict']})")
+            ctx.log(
+                f"a8: BUG SIGNATURE STILL PRESENT — file-a rows in "
+                f"pool={a_in_pool} (named above; clicks recorded: "
+                f"a={click_rows['click_a']['verdict']}, "
+                f"b={click_rows['click_b']['verdict']}, "
+                f"fold={click_rows['click_fold']['verdict']})"
+            )
 
         headers = ["check", "pass", "detail"]
         result["checks_table"] = kit.table_text(
-            headers, [[c["check"], "PASS" if c["pass"] else "FAIL",
-                       kit.truncate(c["detail"], 90)] for c in checks])
+            headers,
+            [
+                [c["check"], "PASS" if c["pass"] else "FAIL", kit.truncate(c["detail"], 90)]
+                for c in checks
+            ],
+        )
         ctx.log("checks:\n" + result["checks_table"])
         return finish(0 if not ctx.failed_steps else 1)
     except Exception:
-        ctx.fail("a8/raised: scenario crashed:\n"
-                 + traceback.format_exc()[-1200:])
+        ctx.fail("a8/raised: scenario crashed:\n" + traceback.format_exc()[-1200:])
         return finish(1)
     finally:
         # (e): early exits still land here — close every Dolphin window

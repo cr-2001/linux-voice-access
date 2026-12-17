@@ -20,6 +20,7 @@ discovers its route at runtime, in this order:
 Every function is read-only. The returned dicts carry `method` and
 `detail` so result.json records which route answered.
 """
+
 from __future__ import annotations
 
 import re
@@ -45,8 +46,7 @@ def _members(g, tool: str) -> list[str]:
         return []
     names = []
     for ln in out.splitlines():
-        m = re.match(r"(?:method|signal|property)\s+\S+\s+([\w.]+)\s*\(",
-                     ln.strip())
+        m = re.match(r"(?:method|signal|property)\s+\S+\s+([\w.]+)\s*\(", ln.strip())
         if m:
             names.append(m.group(1).rsplit(".", 1)[-1])
     return names
@@ -55,27 +55,25 @@ def _members(g, tool: str) -> list[str]:
 def _unquote_qdbus(text: str) -> str:
     """qdbus prints a QString with its inner quotes backslash-escaped;
     undo that once so plain JSON regexes apply."""
-    return text.replace('\\\\', "\x00").replace('\\"', '"').replace(
-        "\x00", "\\")
+    return text.replace("\\\\", "\x00").replace('\\"', '"').replace("\x00", "\\")
 
 
 def _via_getwindowinfo(g, tool: str, rx: re.Pattern) -> list[dict] | None:
     members = _members(g, tool)
     if "windowList" not in members:
         return None
-    info_member = next((m for m in members
-                        if re.fullmatch(r"get[Ww]indowInfo", m)), None)
+    info_member = next((m for m in members if re.fullmatch(r"get[Ww]indowInfo", m)), None)
     if info_member is None:
         return None
-    out = g.sh_try(f"{g.env_pre} {tool} org.kde.KWin /KWin "
-                   f"org.kde.KWin.{info_member}")
+    out = g.sh_try(f"{g.env_pre} {tool} org.kde.KWin /KWin org.kde.KWin.{info_member}")
     if out.startswith("ERR"):
         return None
     refs = [ln.strip() for ln in out.splitlines() if ln.strip().isdigit()]
     hits: list[dict] = []
     for ref in refs:
-        raw = g.sh_try(f"{g.env_pre} {tool} org.kde.KWin /KWin "
-                       f"org.kde.KWin.{info_member} {shlex.quote(ref)}")
+        raw = g.sh_try(
+            f"{g.env_pre} {tool} org.kde.KWin /KWin org.kde.KWin.{info_member} {shlex.quote(ref)}"
+        )
         if raw.startswith("ERR"):
             continue
         txt = _unquote_qdbus(raw)
@@ -83,36 +81,49 @@ def _via_getwindowinfo(g, tool: str, rx: re.Pattern) -> list[dict] | None:
         if not m_cap or not rx.search(m_cap.group(1)):
             continue
         desktops = re.findall(r'"(\w*[dD]esktop\w*)"\s*:\s*(-?\d+)', txt)
-        desktops = [(k, int(v)) for k, v in desktops
-                    if not re.search(r"all|sticky", k, re.I)]
+        desktops = [(k, int(v)) for k, v in desktops if not re.search(r"all|sticky", k, re.I)]
         if not desktops:
             continue
         key, value = desktops[0]
-        hits.append({"caption": m_cap.group(1), "desktop": value,
-                     "ref": ref, "method": _METHOD_GETWINDOWINFO,
-                     "detail": f"json key {key!r}"})
+        hits.append(
+            {
+                "caption": m_cap.group(1),
+                "desktop": value,
+                "ref": ref,
+                "method": _METHOD_GETWINDOWINFO,
+                "detail": f"json key {key!r}",
+            }
+        )
     return hits or None
 
 
 def _via_kdotool(g, rx: re.Pattern) -> list[dict] | None:
-    out = g.sh_try(f"{g.env_pre} kdotool search --name "
-                   f"{shlex.quote(rx.pattern)}")
+    out = g.sh_try(f"{g.env_pre} kdotool search --name {shlex.quote(rx.pattern)}")
     if out.startswith("ERR"):
         return None
     # Wayland kdotool ids are KWin UUID strings "{...}"; X11 prints
     # decimals. Both are opaque here — only the verb's ANSWER must be a
     # number (get_desktop_for_window "{uuid}" -> 1 on kwin_wayland).
-    ids = [ln.strip() for ln in out.splitlines()
-           if ln.strip() and re.fullmatch(r"[0-9a-fA-Fx{}-]+", ln.strip())]
+    ids = [
+        ln.strip()
+        for ln in out.splitlines()
+        if ln.strip() and re.fullmatch(r"[0-9a-fA-Fx{}-]+", ln.strip())
+    ]
     hits: list[dict] = []
     for wid in ids:
-        val = g.sh_try(f"{g.env_pre} kdotool get_desktop_for_window "
-                       f"{shlex.quote(wid)}")
+        val = g.sh_try(f"{g.env_pre} kdotool get_desktop_for_window {shlex.quote(wid)}")
         val = val.strip()
         if val.startswith("ERR") or not re.fullmatch(r"-?\d+", val or "x"):
             return None  # the verb itself is absent on this build
-        hits.append({"caption": "", "desktop": int(val), "ref": wid,
-                     "method": _METHOD_KDTOOL, "detail": f"window id {wid}"})
+        hits.append(
+            {
+                "caption": "",
+                "desktop": int(val),
+                "ref": wid,
+                "method": _METHOD_KDTOOL,
+                "detail": f"window id {wid}",
+            }
+        )
     return hits or None
 
 
@@ -127,9 +138,15 @@ def _via_wmctrl(g, rx: re.Pattern) -> list[dict] | None:
             continue
         if not re.fullmatch(r"-?\d+", parts[0]):
             continue  # 0xFFFFFFFF = sticky: no single desktop to report
-        hits.append({"caption": parts[4], "desktop": int(parts[0]),
-                     "ref": parts[0], "method": _METHOD_WMCTRL,
-                     "detail": f"window {parts[0]} pid {parts[2]}"})
+        hits.append(
+            {
+                "caption": parts[4],
+                "desktop": int(parts[0]),
+                "ref": parts[0],
+                "method": _METHOD_WMCTRL,
+                "detail": f"window {parts[0]} pid {parts[2]}",
+            }
+        )
     return hits or None
 
 
@@ -170,6 +187,8 @@ def window_desktops(g, title_regex: str) -> dict:
         tried[-1] += f" ({e.__class__.__name__})"
     if hits:
         return {"hits": hits, "methods_tried": tried, "error": ""}
-    return {"hits": [], "methods_tried": tried,
-            "error": "no KWin desktop read answered (introspection, "
-                     "kdotool, wmctrl all failed)"}
+    return {
+        "hits": [],
+        "methods_tried": tried,
+        "error": "no KWin desktop read answered (introspection, kdotool, wmctrl all failed)",
+    }

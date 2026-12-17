@@ -8,6 +8,7 @@ finalizes (and for stream mode unlinks).
 cap_s is a hard wall-clock limit — a lost keyup (X11 focus change eats keyup
 events) may keep the mic open, so a monotonic watchdog kills after it.
 """
+
 from __future__ import annotations
 
 import os
@@ -25,8 +26,8 @@ from .stt.engines import SAMPLE_RATE
 _GRACE_S = 2.0  # SIGINT -> wait -> SIGKILL grace for a stubborn pw-record
 FRAME_S = 0.16  # live-mode frame: 160 ms = 2560 samples s16le = 5120 bytes
 _POLL_S = 0.02  # stream frame(): wait-for-file-growth poll step; bounds the
-                # latency added on top of pw-record's own write-flush cadence
-                # (bench/verify_capture.py measures that cadence on the host)
+# latency added on top of pw-record's own write-flush cadence
+# (bench/verify_capture.py measures that cadence on the host)
 
 
 def _drain_wav_header(wav_file) -> bytes:
@@ -79,11 +80,14 @@ def tmpfs_dir() -> Path:
             voicectl_dir = base / "voicectl"
             voicectl_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             return voicectl_dir
-    tried = ", ".join(f"{candidate} ({_filesystem_type(candidate) or 'not mounted'})"
-                      for candidate in candidates)
-    raise RuntimeError(f"no tmpfs capture dir among {tried} — on the host "
-                       "$XDG_RUNTIME_DIR is tmpfs; in a container mount one, "
-                       "e.g. a tmpfs at $XDG_RUNTIME_DIR")
+    tried = ", ".join(
+        f"{candidate} ({_filesystem_type(candidate) or 'not mounted'})" for candidate in candidates
+    )
+    raise RuntimeError(
+        f"no tmpfs capture dir among {tried} — on the host "
+        "$XDG_RUNTIME_DIR is tmpfs; in a container mount one, "
+        "e.g. a tmpfs at $XDG_RUNTIME_DIR"
+    )
 
 
 def next_wav(directory: Path) -> Path:
@@ -108,8 +112,9 @@ class Recorder:
     No cap watchdog in stream mode (session length is unbounded; per-segment
     force-end is the VAD's max_speech_duration)."""
 
-    def __init__(self, dest: Path | None = None, cap_s: float = 15.0, on_cap=None,
-                 frame_s: float = FRAME_S) -> None:
+    def __init__(
+        self, dest: Path | None = None, cap_s: float = 15.0, on_cap=None, frame_s: float = FRAME_S
+    ) -> None:
         """on_cap(dest): called on the watchdog thread the moment the hard cap
         ends the capture (the cap is the end of the session — callers should
         process the wav like a release). Never called by stop().
@@ -124,10 +129,12 @@ class Recorder:
             dest = Path(dest)
             filesystem_type = _filesystem_type(dest)
             if filesystem_type != "tmpfs":
-                raise ValueError(f"capture dest {dest} is on filesystem "
-                                 f"{filesystem_type or 'unknown'!r}, "
-                                 "not tmpfs (/proc/mounts tmpfs check — captured audio "
-                                 "must never hit disk)")
+                raise ValueError(
+                    f"capture dest {dest} is on filesystem "
+                    f"{filesystem_type or 'unknown'!r}, "
+                    "not tmpfs (/proc/mounts tmpfs check — captured audio "
+                    "must never hit disk)"
+                )
             self.dest = dest
         self.cap_s = cap_s
         self._proc: subprocess.Popen | None = None
@@ -135,8 +142,8 @@ class Recorder:
         self._on_cap = on_cap
         self._first_frame = True
         self._odd = b""
-        self._wav: Path | None = None   # stream mode: live temp wav being tailed
-        self._fh = None                 # stream mode: read handle on _wav
+        self._wav: Path | None = None  # stream mode: live temp wav being tailed
+        self._fh = None  # stream mode: read handle on _wav
         self.stopped = False
         self.capped = False
 
@@ -151,8 +158,9 @@ class Recorder:
         if self._proc is not None:
             raise RuntimeError(f"already recording to {self.dest or 'stdout pipe'}")
         if shutil.which("pw-record") is None:
-            raise RuntimeError("pw-record not found — install pipewire-utils "
-                               "(PipeWire is the host sound server)")
+            raise RuntimeError(
+                "pw-record not found — install pipewire-utils (PipeWire is the host sound server)"
+            )
         if self.stream_mode:
             # Live capture = a plain temp .wav, written by the very pw-record
             # file-mode call that has worked on the host since B1 (libsndfile
@@ -169,7 +177,9 @@ class Recorder:
             try:
                 self._proc = subprocess.Popen(
                     ["pw-record", f"--rate={SAMPLE_RATE}", "--channels=1", name],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
                 self._fh = open(self._wav, "rb")
             except OSError:
                 self._wav.unlink(missing_ok=True)
@@ -178,10 +188,14 @@ class Recorder:
             return
         self._proc = subprocess.Popen(
             ["pw-record", f"--rate={SAMPLE_RATE}", "--channels=1", str(self.dest)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         # threading.Timer sleeps on time.monotonic: wall-clock jumps can't skip
         # the cap. The callback is idempotent, so racing stop() is harmless.
-        self._watchdog = threading.Timer(self.cap_s, self._stop_pw_record_process, kwargs={"from_cap": True})
+        self._watchdog = threading.Timer(
+            self.cap_s, self._stop_pw_record_process, kwargs={"from_cap": True}
+        )
         self._watchdog.daemon = True
         self._watchdog.start()
 
@@ -198,7 +212,7 @@ class Recorder:
         and the remainder drained; a short final chunk is returned before that."""
         if not self.stream_mode:
             raise RuntimeError("frame() is stream-mode only")
-        wav_file = self._fh    # locals: stop() may clear the attributes mid-frame
+        wav_file = self._fh  # locals: stop() may clear the attributes mid-frame
         proc = self._proc
         if wav_file is None or proc is None:
             return None
@@ -206,21 +220,21 @@ class Recorder:
             avail = self._unread_bytes(wav_file)  # B for s16le mono) lands in one buffered
             if avail >= 44 or proc.poll() is not None:  # write; drain only a
                 self._odd = _drain_wav_header(wav_file)  # complete header, never
-                self._first_frame = False               # a half-seen RIFF magic
+                self._first_frame = False  # a half-seen RIFF magic
             else:
                 time.sleep(_POLL_S)
         while len(self._odd) < self.frame_n:
             try:
                 chunk = wav_file.read(self.frame_n - len(self._odd))
-            except (OSError, ValueError):  # stop() closed the handle mid-read
+            except OSError, ValueError:  # stop() closed the handle mid-read
                 chunk = b""
             if chunk:
                 self._odd += chunk
                 continue
             if proc.poll() is not None:
                 tail = wav_file.read(self.frame_n - len(self._odd))  # one final read
-                if tail:                     # after exit everything it wrote is
-                    self._odd += tail        # visible; then the stream ends
+                if tail:  # after exit everything it wrote is
+                    self._odd += tail  # visible; then the stream ends
                     continue
                 break
             time.sleep(_POLL_S)
@@ -270,7 +284,7 @@ class Recorder:
             self._watchdog = None
         proc = self._proc
         if proc is None or proc.poll() is not None:
-            if from_cap and self._on_cap:      # stop() raced us: file still final
+            if from_cap and self._on_cap:  # stop() raced us: file still final
                 self._fire_cap_callback()
             return
         try:

@@ -17,6 +17,7 @@ Runs host-side, drives the guest over ssh. Assertions are two-layer:
 usage: scripts/e2e_replay.py [--session debug-captures/session-...]
                              [--stack wayland] [--timeout 900] [--skip-setup]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -33,15 +34,28 @@ KEY = VM_DIR / "keys" / "id_vm_ed25519"
 KNOWN = VM_DIR / "known_hosts"
 PORTS = {"wayland": 2202, "x11": 2201}
 GUEST = "tester@127.0.0.1"
-GUEST_ENV = ("XDG_RUNTIME_DIR=/run/user/1000 "
-             "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "
-             "WAYLAND_DISPLAY=wayland-0 XDG_SESSION_TYPE=wayland")
+GUEST_ENV = (
+    "XDG_RUNTIME_DIR=/run/user/1000 "
+    "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "
+    "WAYLAND_DISPLAY=wayland-0 XDG_SESSION_TYPE=wayland"
+)
 
 
 def ssh_opts(port: int) -> list[str]:
-    return ["-p", str(port), "-i", str(KEY), "-o", "BatchMode=yes",
-            "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=accept-new",
-            "-o", f"UserKnownHostsFile={KNOWN}"]
+    return [
+        "-p",
+        str(port),
+        "-i",
+        str(KEY),
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=5",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        f"UserKnownHostsFile={KNOWN}",
+    ]
 
 
 class Guest:
@@ -49,11 +63,16 @@ class Guest:
         self.port = port
 
     def sh(self, cmd: str, timeout: int = 120) -> str:
-        r = subprocess.run(["ssh", *ssh_opts(self.port), GUEST, cmd],
-                           capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(
+            ["ssh", *ssh_opts(self.port), GUEST, cmd],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
         if r.returncode != 0:
-            raise RuntimeError(f"guest cmd failed ({r.returncode}): {cmd[:120]}"
-                               f"\n{r.stderr.strip()[:400]}")
+            raise RuntimeError(
+                f"guest cmd failed ({r.returncode}): {cmd[:120]}\n{r.stderr.strip()[:400]}"
+            )
         return r.stdout
 
     def sh_try(self, cmd: str, timeout: int = 120) -> str:
@@ -63,11 +82,25 @@ class Guest:
             return f"ERR {e}"
 
     def put(self, local: Path, remote: str) -> None:
-        subprocess.run(["scp", "-P", str(self.port), "-i", str(KEY),
-                        "-o", "BatchMode=yes", "-o",
-                        f"UserKnownHostsFile={KNOWN}", "-q", "-r",
-                        str(local), f"{GUEST}:{remote}"], check=True,
-                       timeout=300)
+        subprocess.run(
+            [
+                "scp",
+                "-P",
+                str(self.port),
+                "-i",
+                str(KEY),
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                f"UserKnownHostsFile={KNOWN}",
+                "-q",
+                "-r",
+                str(local),
+                f"{GUEST}:{remote}",
+            ],
+            check=True,
+            timeout=300,
+        )
 
 
 def log(msg: str) -> None:
@@ -76,27 +109,49 @@ def log(msg: str) -> None:
 
 def setup(g: Guest, session: Path) -> None:
     log("guest setup: 9p models mount, repo sync, venv pins, grim, shim")
-    g.sh("sudo mkdir -p /mnt/offload; mountpoint -q /mnt/offload || "
-         "sudo mount -t 9p -o trans=virtio,ro voicectl-offload /mnt/offload")
-    g.sh("ls /mnt/offload/models/silero_vad.onnx > /dev/null && echo "
-         "models-visible")
+    g.sh(
+        "sudo mkdir -p /mnt/offload; mountpoint -q /mnt/offload || "
+        "sudo mount -t 9p -o trans=virtio,ro voicectl-offload /mnt/offload"
+    )
+    g.sh("ls /mnt/offload/models/silero_vad.onnx > /dev/null && echo models-visible")
     tar = subprocess.Popen(
-        ["tar", "czf", "-", "--exclude", ".venv", "--exclude", ".venv*",
-         "--exclude", ".git", "--exclude", "debug-captures",
-         "--exclude", "__pycache__", "--exclude", ".pytest_cache", "."],
-        cwd=REPO, stdout=subprocess.PIPE)
+        [
+            "tar",
+            "czf",
+            "-",
+            "--exclude",
+            ".venv",
+            "--exclude",
+            ".venv*",
+            "--exclude",
+            ".git",
+            "--exclude",
+            "debug-captures",
+            "--exclude",
+            "__pycache__",
+            "--exclude",
+            ".pytest_cache",
+            ".",
+        ],
+        cwd=REPO,
+        stdout=subprocess.PIPE,
+    )
     ssh = subprocess.Popen(
-        ["ssh", *ssh_opts(g.port), GUEST,
-         "mkdir -p ~/voicectl && tar xzf - -C ~/voicectl"],
-        stdin=tar.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ["ssh", *ssh_opts(g.port), GUEST, "mkdir -p ~/voicectl && tar xzf - -C ~/voicectl"],
+        stdin=tar.stdout,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     if tar.stdout:
         tar.stdout.close()
     if tar.wait() != 0 or ssh.wait() != 0:
         raise RuntimeError("repo sync to guest failed")
-    g.sh("python3 -m venv --system-site-packages ~/voicectl/.venv 2>/dev/null;"
-         " ~/voicectl/.venv/bin/pip -q install 'dbus-fast>=5.2' 'numpy==2.5.4'"
-         " 'pystray==0.19.5' 'onnxruntime==1.31.1' 'vosk==0.3.45'"
-         " 'sherpa_onnx==2.0.1' > /dev/null")
+    g.sh(
+        "python3 -m venv --system-site-packages ~/voicectl/.venv 2>/dev/null;"
+        " ~/voicectl/.venv/bin/pip -q install 'dbus-fast>=5.2' 'numpy==2.5.4'"
+        " 'pystray==0.19.5' 'onnxruntime==1.31.1' 'vosk==0.3.45'"
+        " 'sherpa_onnx==2.0.1' > /dev/null"
+    )
     g.sh("command -v grim >/dev/null || sudo dnf -y install grim > /dev/null")
     g.sh("mkdir -p ~/e2e/bin ~/e2e/audio")
     g.put(REPO / "scripts" / "e2e" / "fake_pw_record.py", "~/e2e/bin/pw-record")
@@ -111,15 +166,19 @@ def ensure_runtime(g: Guest) -> None:
     """Runtime-only state a reboot wipes: the 9p models mount and the uinput
     module+ACL (rule/module files persist, the loaded module + logind ACL do
     not — a fresh boot needs one 'change' trigger)."""
-    g.sh("sudo mkdir -p /mnt/offload; mountpoint -q /mnt/offload || "
-         "sudo mount -t 9p -o trans=virtio,ro voicectl-offload /mnt/offload; "
-         "ls /mnt/offload/models/silero_vad.onnx > /dev/null")
+    g.sh(
+        "sudo mkdir -p /mnt/offload; mountpoint -q /mnt/offload || "
+        "sudo mount -t 9p -o trans=virtio,ro voicectl-offload /mnt/offload; "
+        "ls /mnt/offload/models/silero_vad.onnx > /dev/null"
+    )
     for _ in range(5):
-        r = g.sh_try("lsmod | grep -q '^uinput' || sudo modprobe uinput; "
-                     "sudo udevadm trigger --action=change "
-                     "--sysname-match=uinput; sleep 1; "
-                     "getfacl -p /dev/uinput | grep -q user:tester "
-                     "&& echo ACL-OK || echo ACL-PENDING")
+        r = g.sh_try(
+            "lsmod | grep -q '^uinput' || sudo modprobe uinput; "
+            "sudo udevadm trigger --action=change "
+            "--sysname-match=uinput; sleep 1; "
+            "getfacl -p /dev/uinput | grep -q user:tester "
+            "&& echo ACL-OK || echo ACL-PENDING"
+        )
         if "ACL-OK" in r:
             return
     raise RuntimeError(f"uinput ACL never appeared: {r}")
@@ -134,22 +193,28 @@ def start_daemon(g: Guest) -> None:
     g.sh_try("pkill -f voicectl.daemon; systemctl --user stop vc-e2e; true")
     # fresh log: a stale "ready" line from a previous run must not pass the
     # readiness poll
-    g.sh("rm -f /home/tester/e2e/daemon.log /home/tester/e2e/offset"
-         " /home/tester/e2e/offset.done; rm -rf /home/tester/e2e/debug;"
-         " mkdir -p /home/tester/e2e/debug")
-    env = ["--setenv=PATH=/home/tester/e2e/bin:/usr/bin:/bin",
-           "--setenv=XDG_RUNTIME_DIR=/run/user/1000",
-           "--setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
-           "--setenv=WAYLAND_DISPLAY=wayland-0",
-           "--setenv=XDG_SESSION_TYPE=wayland",
-           "--setenv=HOME=/home/tester",
-           "--setenv=VOICECTL_DEBUG_DIR=/home/tester/e2e/debug",
-           "--setenv=VOICECTL_OFFLOAD=/mnt/offload",
-           "--setenv=E2E_AUDIO_DIR=/home/tester/e2e/audio"]
-    g.sh("systemd-run --user --unit=vc-e2e --collect "
-         + " ".join(env)
-         + " --working-directory=/home/tester/voicectl"
-         " /bin/sh -c 'exec ./run-debug >> /home/tester/e2e/daemon.log 2>&1'")
+    g.sh(
+        "rm -f /home/tester/e2e/daemon.log /home/tester/e2e/offset"
+        " /home/tester/e2e/offset.done; rm -rf /home/tester/e2e/debug;"
+        " mkdir -p /home/tester/e2e/debug"
+    )
+    env = [
+        "--setenv=PATH=/home/tester/e2e/bin:/usr/bin:/bin",
+        "--setenv=XDG_RUNTIME_DIR=/run/user/1000",
+        "--setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
+        "--setenv=WAYLAND_DISPLAY=wayland-0",
+        "--setenv=XDG_SESSION_TYPE=wayland",
+        "--setenv=HOME=/home/tester",
+        "--setenv=VOICECTL_DEBUG_DIR=/home/tester/e2e/debug",
+        "--setenv=VOICECTL_OFFLOAD=/mnt/offload",
+        "--setenv=E2E_AUDIO_DIR=/home/tester/e2e/audio",
+    ]
+    g.sh(
+        "systemd-run --user --unit=vc-e2e --collect "
+        + " ".join(env)
+        + " --working-directory=/home/tester/voicectl"
+        " /bin/sh -c 'exec ./run-debug >> /home/tester/e2e/daemon.log 2>&1'"
+    )
     deadline = time.monotonic() + 240
     while time.monotonic() < deadline:
         out = g.sh_try("tail -c 6000 ~/e2e/daemon.log 2>/dev/null")
@@ -166,14 +231,17 @@ def unlock_boot_session(g: Guest) -> None:
     """An autologin VM session can carry LockedHint=yes with no locker
     visible — the daemon's Toggle then refuses to arm.
     Unlocking the seat0 session is idempotent."""
-    g.sh_try("sid=$(loginctl list-sessions --no-legend | "
-             "awk '$4==\"seat0\"{print $1}'); "
-             "sudo loginctl unlock-session $sid; true")
+    g.sh_try(
+        "sid=$(loginctl list-sessions --no-legend | "
+        "awk '$4==\"seat0\"{print $1}'); "
+        "sudo loginctl unlock-session $sid; true"
+    )
 
 
 def toggle(g: Guest) -> str:
-    return g.sh(GUEST_ENV + " qdbus-qt6 org.voicectl.Activation /Activation "
-                "org.voicectl.Activation.Toggle").strip()
+    return g.sh(
+        GUEST_ENV + " qdbus-qt6 org.voicectl.Activation /Activation org.voicectl.Activation.Toggle"
+    ).strip()
 
 
 def unlock(g: Guest) -> None:
@@ -182,23 +250,31 @@ def unlock(g: Guest) -> None:
     log("lock fired — unlocking session")
     # resolve the seat0 session explicitly: "auto" from an ssh call would
     # name the REMOTE ssh session, not the graphical one
-    g.sh_try("sid=$(loginctl list-sessions --no-legend | "
-             "awk '$4==\"seat0\"{print $1}'); "
-             "sudo loginctl unlock-session $sid")
-    g.sh_try(GUEST_ENV + " qdbus-qt6 org.kde.ksmserver /ScreenSaver "
-             "org.kde.KScreensaverAdaptor.Screensaver.SetLock false")
+    g.sh_try(
+        "sid=$(loginctl list-sessions --no-legend | "
+        "awk '$4==\"seat0\"{print $1}'); "
+        "sudo loginctl unlock-session $sid"
+    )
+    g.sh_try(
+        GUEST_ENV + " qdbus-qt6 org.kde.ksmserver /ScreenSaver "
+        "org.kde.KScreensaverAdaptor.Screensaver.SetLock false"
+    )
     g.sh_try("pkill -f kscreenlocker_greet; true")
-    g.sh_try("sid=$(loginctl list-sessions --no-legend | "
-             "awk '$4==\"seat0\"{print $1}'); "
-             "sudo loginctl show-session $sid -p LockedHint --value")
+    g.sh_try(
+        "sid=$(loginctl list-sessions --no-legend | "
+        "awk '$4==\"seat0\"{print $1}'); "
+        "sudo loginctl show-session $sid -p LockedHint --value"
+    )
 
 
 def state_probe(g: Guest, cmd: str) -> str:
-    if "Switch to Desktop" in cmd or "Next Desktop" in cmd \
-            or "Previous Desktop" in cmd:
-        return "desktop=" + g.sh_try(
-            GUEST_ENV + " qdbus-qt6 org.kde.KWin /KWin "
-            "org.kde.KWin.currentDesktop").strip()
+    if "Switch to Desktop" in cmd or "Next Desktop" in cmd or "Previous Desktop" in cmd:
+        return (
+            "desktop="
+            + g.sh_try(
+                GUEST_ENV + " qdbus-qt6 org.kde.KWin /KWin org.kde.KWin.currentDesktop"
+            ).strip()
+        )
     if cmd in ("volume up", "volume down", "mute"):
         return g.sh_try("wpctl get-volume @DEFAULT_AUDIO_SINK@").strip()
     return ""
@@ -212,15 +288,13 @@ def deliver_seq(events_text: str) -> list[tuple]:
         except json.JSONDecodeError:
             continue
         if e.get("ev") == "deliver":
-            out.append((e.get("route"), e.get("cmd"), e.get("action"),
-                        e.get("target")))
+            out.append((e.get("route"), e.get("cmd"), e.get("action"), e.get("target")))
     return out
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--session", type=Path,
-                    default=REPO / "debug-captures/session-20261125T043737")
+    ap.add_argument("--session", type=Path, default=REPO / "debug-captures/session-20261125T043737")
     ap.add_argument("--stack", default="wayland", choices=sorted(PORTS))
     ap.add_argument("--timeout", type=int, default=900)
     ap.add_argument("--skip-setup", action="store_true")
@@ -261,20 +335,21 @@ def main() -> int:
         # End signal = the shim's byte offset reaches 100% of the audio,
         # then quiet. (A .done marker file false-positived once; progress is
         # the only continuous, honest signal.)
-        prog = g.sh_try("o=$(cat /home/tester/e2e/offset 2>/dev/null || echo 0);"
-                        " t=$(stat -c%s /home/tester/e2e/audio/chunk-*.wav "
-                        "2>/dev/null | paste -sd+ | bc);"
-                        " n=$(ls /home/tester/e2e/audio/chunk-*.wav "
-                        "2>/dev/null | wc -l); echo $o $((t - 44*n))").split()
+        prog = g.sh_try(
+            "o=$(cat /home/tester/e2e/offset 2>/dev/null || echo 0);"
+            " t=$(stat -c%s /home/tester/e2e/audio/chunk-*.wav "
+            "2>/dev/null | paste -sd+ | bc);"
+            " n=$(ls /home/tester/e2e/audio/chunk-*.wav "
+            "2>/dev/null | wc -l); echo $o $((t - 44*n))"
+        ).split()
         try:
             got_b, tot_b = int(prog[0]), int(prog[1])
             audio_done = tot_b > 0 and got_b >= tot_b - 100000
-        except (ValueError, IndexError):
+        except ValueError, IndexError:
             audio_done = False
         if audio_done and audio_done_at is None:
             audio_done_at = time.monotonic()
-            log(f"audio stream exhausted ({got_b}/{tot_b} B); "
-                "waiting for decode tail")
+            log(f"audio stream exhausted ({got_b}/{tot_b} B); waiting for decode tail")
         if len(seen) >= len(expected):
             break
         if audio_done_at and time.monotonic() - last_new_at > 90:
@@ -289,8 +364,9 @@ def main() -> int:
         time.sleep(3)
     log("draining")
     time.sleep(8)
-    g.sh_try("systemctl --user stop vc-e2e; pkill -f voicectl.daemon;"
-             " pkill -f fake_pw_record; true")
+    g.sh_try(
+        "systemctl --user stop vc-e2e; pkill -f voicectl.daemon; pkill -f fake_pw_record; true"
+    )
 
     stamp = time.strftime("%Y%m%dT%H%M%S")
     outdir = VM_DIR / f"e2e-{stamp}"
@@ -298,16 +374,41 @@ def main() -> int:
     guest_ev = g.sh_try("cat ~/e2e/debug/session-*/events.jsonl 2>/dev/null")
     (outdir / "guest-events.jsonl").write_text(guest_ev)
     (outdir / "daemon.log").write_text(g.sh_try("cat ~/e2e/daemon.log"))
-    g.sh_try(GUEST_ENV + " timeout 12 spectacle -b -n -o $HOME/e2e/end.png;"
-             " true")
-    subprocess.run(["scp", "-P", str(g.port), "-i", str(KEY), "-o",
-                    "BatchMode=yes", "-o", f"UserKnownHostsFile={KNOWN}", "-q",
-                    f"{GUEST}:~/e2e/end.png", str(outdir / "end.png")],
-                   timeout=120)
-    subprocess.run(["scp", "-P", str(g.port), "-i", str(KEY), "-o",
-                    "BatchMode=yes", "-o", f"UserKnownHostsFile={KNOWN}", "-q",
-                    f"{GUEST}:~/e2e/daemon.log", str(outdir / "daemon.log")],
-                   timeout=120)
+    g.sh_try(GUEST_ENV + " timeout 12 spectacle -b -n -o $HOME/e2e/end.png; true")
+    subprocess.run(
+        [
+            "scp",
+            "-P",
+            str(g.port),
+            "-i",
+            str(KEY),
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            f"UserKnownHostsFile={KNOWN}",
+            "-q",
+            f"{GUEST}:~/e2e/end.png",
+            str(outdir / "end.png"),
+        ],
+        timeout=120,
+    )
+    subprocess.run(
+        [
+            "scp",
+            "-P",
+            str(g.port),
+            "-i",
+            str(KEY),
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            f"UserKnownHostsFile={KNOWN}",
+            "-q",
+            f"{GUEST}:~/e2e/daemon.log",
+            str(outdir / "daemon.log"),
+        ],
+        timeout=120,
+    )
 
     got = deliver_seq(guest_ev)
     log("probes: " + "; ".join(f"{c}:{p}" for c, p in probes if p))
@@ -319,8 +420,9 @@ def main() -> int:
             continue
         print(f"{tag:8} expected[{i1}:{i2}]={expected[i1:i2]}")
         print(f"{'':8} got     [{j1}:{j2}]={got[j1:j2]}")
-    print(f"\nguest delivered {len(got)} of {len(expected)} expected: "
-          f"{'PASS' if equal else 'FAIL'}")
+    print(
+        f"\nguest delivered {len(got)} of {len(expected)} expected: {'PASS' if equal else 'FAIL'}"
+    )
     print(f"artifacts: {outdir}")
     return 0 if equal else 1
 

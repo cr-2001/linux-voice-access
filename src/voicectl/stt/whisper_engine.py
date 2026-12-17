@@ -4,6 +4,7 @@ Importing this module imports the faster_whisper stack (ctranslate2 natives,
 hundreds of MB) — the registry imports it only when the whisper engine is
 selected, never for availability probing (EngineSpec.missing_reason
 probes the chain in a throwaway interpreter instead)."""
+
 from __future__ import annotations
 
 import os
@@ -23,17 +24,22 @@ class Whisper(Engine):
     the glossary `initial_prompt` lane is off — corpus-level WER tied
     parakeet at 32x the cost, and the prompt can echo back as fake dictation
     (openai/whisper#1150)."""
+
     name = "whisper-turbo-int8"
 
     def load(self) -> None:
         root = resolve_offload()
         if not (root / "cache/hf").is_dir():
-            raise FileNotFoundError(f"whisper HF cache missing: {root / 'cache/hf'} "
-                                    "— run scripts/fetch_models.sh")
-        self._model = WhisperModel("mobiuslabsgmbh/faster-whisper-large-v3-turbo",
-                                   device="cpu", compute_type="int8",
-                                   cpu_threads=self.profile.threads,
-                                   local_files_only=True)  # pre-staged cache; never fetch mid-run
+            raise FileNotFoundError(
+                f"whisper HF cache missing: {root / 'cache/hf'} — run scripts/fetch_models.sh"
+            )
+        self._model = WhisperModel(
+            "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+            device="cpu",
+            compute_type="int8",
+            cpu_threads=self.profile.threads,
+            local_files_only=True,
+        )  # pre-staged cache; never fetch mid-run
 
     def transcribe(self, source: Source) -> str:
         if isinstance(source, tuple):

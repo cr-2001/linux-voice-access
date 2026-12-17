@@ -11,6 +11,7 @@ shipped defaults.
 Stdlib-only (pathlib, tomllib, os): importing this module — and through
 it voicectl.activation — never pulls in pynput or any GUI stack.
 """
+
 from __future__ import annotations
 
 import os
@@ -27,21 +28,21 @@ DEFAULT_KEY = "pause"
 # Voice detection (toggle) is the ONLY trigger mode;
 # ptt_mode() rejects any other [ptt].mode value.
 DEFAULT_MODE = "toggle"
-DEFAULT_LIVE = True         # segment-wise live dictation is the default
+DEFAULT_LIVE = True  # segment-wise live dictation is the default
 DEFAULT_END_SILENCE_S = 1.5  # a segment ends after this much trailing silence
 END_SILENCE_RANGE = (0.8, 3.0)  # clamp bounds, see ptt_end_silence_s
-DEFAULT_VAD_THRESHOLD = 0.5     # StreamVad's own speech-probability default
+DEFAULT_VAD_THRESHOLD = 0.5  # StreamVad's own speech-probability default
 VAD_THRESHOLD_RANGE = (0.1, 0.9)  # clamp bounds, see ptt_vad_threshold
 DEFAULT_DYNAMIC_END_SILENCE = False  # off = the static end_silence_s path
-DEFAULT_END_SILENCE_SHORT_S = 0.5    # short utterances close this after end-of-speech
+DEFAULT_END_SILENCE_SHORT_S = 0.5  # short utterances close this after end-of-speech
 END_SILENCE_SHORT_RANGE = (0.3, 1.5)  # clamp bounds, see ptt_dynamic_config
-DEFAULT_END_SILENCE_LONG_S = 1.5     # long utterances keep this window (== DEFAULT_END_SILENCE_S)
-END_SILENCE_LONG_RANGE = (1.0, 3.0)   # clamp bounds, see ptt_dynamic_config
-DEFAULT_LONG_AFTER_S = 2.0            # speech this long counts as an utterance, not a command
-LONG_AFTER_RANGE = (0.5, 5.0)         # clamp bounds, see ptt_dynamic_config
-DEFAULT_PREROLL_S = 1.0               # raw audio kept before each segment onset
-PREROLL_RANGE = (0.5, 2.0)            # clamp bounds, see ptt_preroll_s
-DEFAULT_MIN_SPEECH_DURATION = 0.10    # speech confirmation floor (sherpa's own default is 0.25)
+DEFAULT_END_SILENCE_LONG_S = 1.5  # long utterances keep this window (== DEFAULT_END_SILENCE_S)
+END_SILENCE_LONG_RANGE = (1.0, 3.0)  # clamp bounds, see ptt_dynamic_config
+DEFAULT_LONG_AFTER_S = 2.0  # speech this long counts as an utterance, not a command
+LONG_AFTER_RANGE = (0.5, 5.0)  # clamp bounds, see ptt_dynamic_config
+DEFAULT_PREROLL_S = 1.0  # raw audio kept before each segment onset
+PREROLL_RANGE = (0.5, 2.0)  # clamp bounds, see ptt_preroll_s
+DEFAULT_MIN_SPEECH_DURATION = 0.10  # speech confirmation floor (sherpa's own default is 0.25)
 MIN_SPEECH_DURATION_RANGE = (0.05, 0.5)  # clamp bounds, see ptt_min_speech_duration
 
 

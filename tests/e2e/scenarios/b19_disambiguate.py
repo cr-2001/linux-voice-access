@@ -57,6 +57,7 @@ which would fire instead of asking.
 
 Exit 0 = every leg asserted. Any failed step exits 1.
 """
+
 from __future__ import annotations
 
 import json
@@ -77,13 +78,13 @@ else:
 sys.path.insert(0, str(HERE.parents[3] / "src"))  # voicectl.hints (host)
 from voicectl import hints  # noqa: E402
 
-PICK = "VS58 Open report"        # the marker: one name, two element kinds
-DECOY = "VS58 Decoy page"        # same shape, never a candidate
-OTHER = "note the chips"         # an unmapped sentence (the dictation route)
+PICK = "VS58 Open report"  # the marker: one name, two element kinds
+DECOY = "VS58 Decoy page"  # same shape, never a candidate
+OTHER = "note the chips"  # an unmapped sentence (the dictation route)
 CLICK = f"click {PICK.lower()}"  # the phrase that opens the dialogue
 PAGES = kit.GUEST_PAGES
 URL_58 = f"file://{PAGES}/vs58a.html"
-PICK_TITLE = "VS58PAGE PICK"     # fixture <title> (it appends its own name)
+PICK_TITLE = "VS58PAGE PICK"  # fixture <title> (it appends its own name)
 TARGET_TITLE = "VS58TARGET ARRIVED"
 # The daemon prints the prompt line only after the chips drew, and the
 # dismiss line only after the overlay hid them — both are proof, not intent.
@@ -100,13 +101,11 @@ def candidate_rows(rows) -> list[dict]:
 
 
 def dismiss_reasons(inj) -> list[str]:
-    return [m.group(1) for ln in report(inj, DISMISSED)
-            for m in [re.search(DISMISSED, ln)] if m]
+    return [m.group(1) for ln in report(inj, DISMISSED) for m in [re.search(DISMISSED, ln)] if m]
 
 
 def fired_events(inj) -> list[dict]:
-    return [e for e in inj.events if e.get("ev") == "atspi"
-            and e.get("verdict") == "FIRED"]
+    return [e for e in inj.events if e.get("ev") == "atspi" and e.get("verdict") == "FIRED"]
 
 
 def nav_ok(ctx, want: str, timeout: float = 15.0) -> bool:
@@ -121,8 +120,12 @@ def run(ctx) -> int:
     state = {"ff": False}
     stack = getattr(ctx, "stack", "wayland")
     result: dict = {
-        "scenario": "b19_disambiguate", "card": "VS-58", "stack": stack,
-        "legs": legs, "steps": steps, "notes": notes,
+        "scenario": "b19_disambiguate",
+        "card": "VS-58",
+        "stack": stack,
+        "legs": legs,
+        "steps": steps,
+        "notes": notes,
     }
 
     def finish(rc: int) -> int:
@@ -135,8 +138,7 @@ def run(ctx) -> int:
         ctx.log(f"result.json written: {path}")
         return rc
 
-    def step(name: str, phrase: str, expect: str, observed: str,
-             ok: bool) -> bool:
+    def step(name: str, phrase: str, expect: str, observed: str, ok: bool) -> bool:
         if not kit.record(steps, name, phrase, expect, observed, ok):
             ctx.fail(f"b19/{name}: expected {expect}, got {observed}")
             return False
@@ -164,9 +166,9 @@ def run(ctx) -> int:
         the prediction is checked, not trusted. Records the capture, the
         prompt line, the dismiss reasons and the page effect; a red leg is
         recorded, never skipped."""
-        inj, rc = inject_checked(f"{name}-leg",
-                                 ["show numbers", "hide numbers", "", CLICK,
-                                  "", answer])
+        inj, rc = inject_checked(
+            f"{name}-leg", ["show numbers", "hide numbers", "", CLICK, "", answer]
+        )
         if inj is None:
             return
         leg = legs.setdefault(name, {})
@@ -178,83 +180,110 @@ def run(ctx) -> int:
         leg["candidate_rows"] = rows
         leg["dismissed"] = dismiss_reasons(inj)
         prompt = report(inj, PROMPT_LINE)
-        step(f"{name}-dialogue", CLICK,
-             "the atspi capture is AMBIG with 'session up', and its tagged "
-             "rows are exactly the two marker candidates (link + check box), "
-             "decoy untagged",
-             f"verdict={at_open.get('verdict')!r} "
-             f"detail={at_open.get('detail')!r} rows={rows}",
-             at_open.get("verdict") == "AMBIG"
-             and "session up" in str(at_open.get("detail"))
-             and len(rows) == 2
-             and {str(r.get("role")) for r in rows} == {"link", "check box"})
-        step(f"{name}-prompt-line", CLICK,
-             "the daemon's own line asks for a number (the chips are the "
-             "prompt, and the line names the elements, not the speaker)",
-             f"{prompt[:2]}", bool(prompt))
+        step(
+            f"{name}-dialogue",
+            CLICK,
+            "the atspi capture is AMBIG with 'session up', and its tagged "
+            "rows are exactly the two marker candidates (link + check box), "
+            "decoy untagged",
+            f"verdict={at_open.get('verdict')!r} detail={at_open.get('detail')!r} rows={rows}",
+            at_open.get("verdict") == "AMBIG"
+            and "session up" in str(at_open.get("detail"))
+            and len(rows) == 2
+            and {str(r.get("role")) for r in rows} == {"link", "check box"},
+        )
+        step(
+            f"{name}-prompt-line",
+            CLICK,
+            "the daemon's own line asks for a number (the chips are the "
+            "prompt, and the line names the elements, not the speaker)",
+            f"{prompt[:2]}",
+            bool(prompt),
+        )
         opened = inj.deliver(g_open) or {}
         # Fired-event proof is group-scoped: the title CANNOT be read here
         # (evaluation runs after the whole batch, and a correct pick has
         # already navigated away by then — the first draft of this oracle
         # false-failed exactly that way).
         early = [e for e in fired_events(inj) if e.get("g") != g_answer]
-        step(f"{name}-nothing-fired", CLICK,
-             "the click phrase fired nothing itself — no FIRED event outside "
-             "the answer group — and its deliver carries no error",
-             f"deliver={ {k: opened.get(k) for k in ('route', 'error')} } "
-             f"early_fired={len(early)}",
-             "error" not in opened and early == [])
+        step(
+            f"{name}-nothing-fired",
+            CLICK,
+            "the click phrase fired nothing itself — no FIRED event outside "
+            "the answer group — and its deliver carries no error",
+            f"deliver={ {k: opened.get(k) for k in ('route', 'error')} } early_fired={len(early)}",
+            "error" not in opened and early == [],
+        )
         if expect_fire:
             said = hints.spoken_number(answer)
-            link_num = next((r.get("num") for r in rows
-                             if str(r.get("role")) == "link"), None)
+            link_num = next((r.get("num") for r in rows if str(r.get("role")) == "link"), None)
             leg["dialogue_link_num"] = link_num
-            step(f"{name}-number-predicted", answer,
-                 "the dialogue numbered the marker link exactly where the "
-                 "census said the answer word points",
-                 f"answer={answer!r} -> {said!r}, dialogue gave the link "
-                 f"number {link_num!r}", said == link_num)
+            step(
+                f"{name}-number-predicted",
+                answer,
+                "the dialogue numbered the marker link exactly where the "
+                "census said the answer word points",
+                f"answer={answer!r} -> {said!r}, dialogue gave the link number {link_num!r}",
+                said == link_num,
+            )
         at_answer = inj.atspi(g_answer) or {}
         if expect_fire:
-            step(f"{name}-number-fired", answer,
-                 "the whole-utterance number word fired ONE element and the "
-                 "capture names it as the link",
-                 f"verdict={at_answer.get('verdict')!r} "
-                 f"detail={at_answer.get('detail')!r}",
-                 at_answer.get("verdict") == "FIRED"
-                 and "link" in str(at_answer.get("detail"))
-                 and len(fired_events(inj)) == 1)
-            step(f"{name}-chips-down", answer,
-                 "the pick took the chips down with reason 'activated'",
-                 f"dismissed={leg['dismissed']}",
-                 "activated" in leg["dismissed"])
+            step(
+                f"{name}-number-fired",
+                answer,
+                "the whole-utterance number word fired ONE element and the "
+                "capture names it as the link",
+                f"verdict={at_answer.get('verdict')!r} detail={at_answer.get('detail')!r}",
+                at_answer.get("verdict") == "FIRED"
+                and "link" in str(at_answer.get("detail"))
+                and len(fired_events(inj)) == 1,
+            )
+            step(
+                f"{name}-chips-down",
+                answer,
+                "the pick took the chips down with reason 'activated'",
+                f"dismissed={leg['dismissed']}",
+                "activated" in leg["dismissed"],
+            )
             ok_nav = nav_ok(ctx, TARGET_TITLE)
-            step(f"{name}-navigated", answer,
-                 f"the tab shows {TARGET_TITLE} (only the marker LINK leads "
-                 "there, so the number fired the candidate it numbered)",
-                 f"title={ff_title(ctx)!r}", ok_nav)
+            step(
+                f"{name}-navigated",
+                answer,
+                f"the tab shows {TARGET_TITLE} (only the marker LINK leads "
+                "there, so the number fired the candidate it numbered)",
+                f"title={ff_title(ctx)!r}",
+                ok_nav,
+            )
         else:
-            step(f"{name}-dismissed", answer,
-                 "the unrelated utterance took the chips down with reason "
-                 "'another utterance' and nothing fired",
-                 f"dismissed={leg['dismissed']} fired={len(fired_events(inj))}",
-                 "another utterance" in leg["dismissed"]
-                 and fired_events(inj) == [])
+            step(
+                f"{name}-dismissed",
+                answer,
+                "the unrelated utterance took the chips down with reason "
+                "'another utterance' and nothing fired",
+                f"dismissed={leg['dismissed']} fired={len(fired_events(inj))}",
+                "another utterance" in leg["dismissed"] and fired_events(inj) == [],
+            )
             routed = inj.deliver(g_answer) or {}
-            step(f"{name}-routed-normally", answer,
-                 "the utterance then took its ordinary dictation route",
-                 f"deliver={ {k: routed.get(k) for k in ('route', 'cmd')} }",
-                 routed.get("route") == "paste")
-            step(f"{name}-page-untouched", answer,
-                 f"the fixture is still the shown page (no candidate fired)",
-                 f"title={ff_title(ctx)!r}", PICK_TITLE in ff_title(ctx))
+            step(
+                f"{name}-routed-normally",
+                answer,
+                "the utterance then took its ordinary dictation route",
+                f"deliver={ {k: routed.get(k) for k in ('route', 'cmd')} }",
+                routed.get("route") == "paste",
+            )
+            step(
+                f"{name}-page-untouched",
+                answer,
+                f"the fixture is still the shown page (no candidate fired)",
+                f"title={ff_title(ctx)!r}",
+                PICK_TITLE in ff_title(ctx),
+            )
 
     def x11_leg() -> int:
         """X11 (AGENTS.md #7): the overlay is refused by the stack gate, so
         an ambiguous name must behave exactly as it did before — the
         refusal, nothing else."""
-        inj, rc = inject_checked("x11-leg", ["what can i click", "",
-                                             "what can i click", "", CLICK])
+        inj, rc = inject_checked("x11-leg", ["what can i click", "", "what can i click", "", CLICK])
         if inj is None:
             return rc
         leg = legs.setdefault("X11", {})
@@ -263,35 +292,45 @@ def run(ctx) -> int:
         refused = report(inj, REFUSED)
         leg["atspi"] = at
         leg["refused_lines"] = refused[:2]
-        step("X11-refusal", CLICK,
-             "the daemon's FAILED line quotes 'that name is ambiguous' "
-             "(today's sentence, unchanged)",
-             f"verdict={at.get('verdict')!r} lines={refused[:1]}",
-             at.get("verdict") == "AMBIG" and bool(refused))
-        step("X11-no-dialogue", CLICK,
-             "no prompt line, no dismissed line, no chips anywhere",
-             f"prompt={bool(report(inj, PROMPT_LINE))} "
-             f"dismissed={dismiss_reasons(inj)} tagged={tagged(inj) is not None}",
-             not report(inj, PROMPT_LINE)
-             and not dismiss_reasons(inj) and tagged(inj) is None)
-        step("X11-nothing-fired", CLICK,
-             f"nothing fired and the page still shows {PICK_TITLE}",
-             f"fired={len(fired_events(inj))} title={ff_title(ctx)!r}",
-             fired_events(inj) == [] and PICK_TITLE in ff_title(ctx))
+        step(
+            "X11-refusal",
+            CLICK,
+            "the daemon's FAILED line quotes 'that name is ambiguous' "
+            "(today's sentence, unchanged)",
+            f"verdict={at.get('verdict')!r} lines={refused[:1]}",
+            at.get("verdict") == "AMBIG" and bool(refused),
+        )
+        step(
+            "X11-no-dialogue",
+            CLICK,
+            "no prompt line, no dismissed line, no chips anywhere",
+            f"prompt={bool(report(inj, PROMPT_LINE))} "
+            f"dismissed={dismiss_reasons(inj)} tagged={tagged(inj) is not None}",
+            not report(inj, PROMPT_LINE) and not dismiss_reasons(inj) and tagged(inj) is None,
+        )
+        step(
+            "X11-nothing-fired",
+            CLICK,
+            f"nothing fired and the page still shows {PICK_TITLE}",
+            f"fired={len(fired_events(inj))} title={ff_title(ctx)!r}",
+            fired_events(inj) == [] and PICK_TITLE in ff_title(ctx),
+        )
         return finish(0 if not ctx.failed_steps else 1)
 
     # -- setup ---------------------------------------------------------------
     ctx.fixture.close_all()
-    if not step("pyside6-present", "(fixture)",
-                "python3-pyside6 installed in the guest (the overlay's "
-                "guard, idempotent)", "see the 'guest PySide6' log line",
-                pyside_installed(ctx)):
+    if not step(
+        "pyside6-present",
+        "(fixture)",
+        "python3-pyside6 installed in the guest (the overlay's guard, idempotent)",
+        "see the 'guest PySide6' log line",
+        pyside_installed(ctx),
+    ):
         return finish(1)
     result["app_versions"] = ctx.g.sh_try("rpm -q firefox 2>&1").strip()
     state["ff"] = True
     if not open_fixture():
-        ctx.fail(f"b19/fixture: firefox never showed {PICK_TITLE} "
-                 f"(title={ff_title(ctx)!r})")
+        ctx.fail(f"b19/fixture: firefox never showed {PICK_TITLE} (title={ff_title(ctx)!r})")
         return finish(1)
 
     if stack != "wayland":
@@ -312,36 +351,42 @@ def run(ctx) -> int:
     # visible in the artifact.
     rows = pool = None
     for attempt in range(1, 6):
-        inj, rc = inject_checked(f"census-{attempt}",
-                                 ["show numbers", "hide numbers"])
+        inj, rc = inject_checked(f"census-{attempt}", ["show numbers", "hide numbers"])
         if inj is None:
             return rc
         pool = tagged(inj)
         rows = candidate_rows(pool)
         if len(rows) == 2:
             break
-        ctx.log(f"census: walk {attempt} pooled {len(pool or [])} rows, "
-                f"{len(rows or [])} of the two candidates — layout still "
-                "settling, re-walking")
-    step("fixture-candidates-pooled", "show numbers",
-         "the marker is pooled on two different roles (so the resolver has "
-         "two candidates), and the decoy is pooled too",
-         f"marker rows={json.dumps(rows)} decoy pooled="
-         f"{any(str(r.get('name')) == DECOY for r in pool or [])} "
-         f"(walks used: {attempt})",
-         len(rows) == 2 and {str(r.get("role")) for r in rows}
-         == {"link", "check box"})
+        ctx.log(
+            f"census: walk {attempt} pooled {len(pool or [])} rows, "
+            f"{len(rows or [])} of the two candidates — layout still "
+            "settling, re-walking"
+        )
+    step(
+        "fixture-candidates-pooled",
+        "show numbers",
+        "the marker is pooled on two different roles (so the resolver has "
+        "two candidates), and the decoy is pooled too",
+        f"marker rows={json.dumps(rows)} decoy pooled="
+        f"{any(str(r.get('name')) == DECOY for r in pool or [])} "
+        f"(walks used: {attempt})",
+        len(rows) == 2 and {str(r.get("role")) for r in rows} == {"link", "check box"},
+    )
     if ctx.failed_steps:
-        notes.append("pool census failed: the dialogue cannot be reached on "
-                     f"this build's Gecko roles — recorded rows: "
-                     f"{json.dumps(pool)[:600]}")
+        notes.append(
+            "pool census failed: the dialogue cannot be reached on "
+            f"this build's Gecko roles — recorded rows: "
+            f"{json.dumps(pool)[:600]}"
+        )
         return finish(1)
     # The dialogue renumbers its candidates in walk order (position + 1);
     # the census pool carries the same walk order, so the link's position
     # among the marker rows predicts its dialogue number. The leg asserts
     # the prediction against the dialogue's own chips.
-    n_link = next((i + 1 for i, r in enumerate(candidate_rows(pool))
-                   if str(r.get("role")) == "link"), None)
+    n_link = next(
+        (i + 1 for i, r in enumerate(candidate_rows(pool)) if str(r.get("role")) == "link"), None
+    )
     notes.append(f"the marker link should answer as dialogue number {n_link}")
     if n_link is None:
         ctx.fail("b19/predict: no link among the marker candidates")
@@ -360,5 +405,4 @@ def run(ctx) -> int:
 
 
 if __name__ == "__main__":  # never run this way against a guest
-    raise SystemExit("run through tests/e2e/run_scenario.py --scenario "
-                     "b19_disambiguate")
+    raise SystemExit("run through tests/e2e/run_scenario.py --scenario b19_disambiguate")

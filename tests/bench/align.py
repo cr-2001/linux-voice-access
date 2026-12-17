@@ -20,6 +20,7 @@ around by trusting segment counts.
 Grading (does each segment fire the expected command? is the dictation
 text right?) stays the runner's job.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -36,8 +37,8 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sidecar import read_sidecar, write_sidecar  # noqa: E402
-from voicectl.grammar import normalize          # noqa: E402
-from voicectl.stt.engines import SAMPLE_RATE    # noqa: E402
+from voicectl.grammar import normalize  # noqa: E402
+from voicectl.stt.engines import SAMPLE_RATE  # noqa: E402
 
 
 def production_stream(wav: Path) -> tuple[bytearray, list]:
@@ -51,31 +52,40 @@ def production_stream(wav: Path) -> tuple[bytearray, list]:
     decoders, in samples of the cleaned stream."""
     import numpy as np
     from voicectl.denoise import FRAME, DenoiseStage
-    from voicectl.ptt import (ptt_dynamic_config, ptt_end_silence_s,
-                              ptt_min_speech_duration, ptt_preroll_s,
-                              ptt_vad_threshold)
+    from voicectl.ptt import (
+        ptt_dynamic_config,
+        ptt_end_silence_s,
+        ptt_min_speech_duration,
+        ptt_preroll_s,
+        ptt_vad_threshold,
+    )
     from voicectl.vad import StreamVad
+
     with wave.open(str(wav), "rb") as fh:
-        assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) \
-            == (SAMPLE_RATE, 1, 2), f"{wav.name} must be 16 kHz mono s16le"
+        assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) == (SAMPLE_RATE, 1, 2), (
+            f"{wav.name} must be 16 kHz mono s16le"
+        )
         pcm = fh.readframes(fh.getnframes())
     dyn, short, long_s, after = ptt_dynamic_config()
-    vad = StreamVad(ptt_end_silence_s(),
-                    threshold=ptt_vad_threshold(),
-                    min_speech_duration=ptt_min_speech_duration(),
-                    dynamic_end_silence=dyn,
-                    end_silence_short_s=short,
-                    end_silence_long_s=long_s,
-                    long_after_s=after,
-                    preroll_s=ptt_preroll_s())
+    vad = StreamVad(
+        ptt_end_silence_s(),
+        threshold=ptt_vad_threshold(),
+        min_speech_duration=ptt_min_speech_duration(),
+        dynamic_end_silence=dyn,
+        end_silence_short_s=short,
+        end_silence_long_s=long_s,
+        long_after_s=after,
+        preroll_s=ptt_preroll_s(),
+    )
     st = None
     from voicectl.daemon import denoise_config
+
     if denoise_config(None)[0]:  # mirror the daemon: stage only if [denoise].enabled
         st = DenoiseStage()
     clean = bytearray()
     bounds: list = []
     for i in range(0, len(pcm), FRAME * 2):
-        frame = np.frombuffer(pcm[i:i + FRAME * 2], dtype=np.int16)
+        frame = np.frombuffer(pcm[i : i + FRAME * 2], dtype=np.int16)
         cleaned = st.feed(frame) if st is not None else frame
         chunk = np.asarray(cleaned, dtype=np.int16).astype("<i2").tobytes()
         clean.extend(chunk)
@@ -90,9 +100,14 @@ def production_segments(wav: Path) -> list[tuple[float, float, bytes]]:
     """(start_s, end_s, int16 bytes) per emission of the daemon's live
     pipeline (production_stream), in seconds of the cleaned stream."""
     clean, bounds = production_stream(wav)
-    return [(b.padded_start / SAMPLE_RATE, b.padded_end / SAMPLE_RATE,
-             bytes(clean[b.padded_start * 2:b.padded_end * 2]))
-            for b in bounds]
+    return [
+        (
+            b.padded_start / SAMPLE_RATE,
+            b.padded_end / SAMPLE_RATE,
+            bytes(clean[b.padded_start * 2 : b.padded_end * 2]),
+        )
+        for b in bounds
+    ]
 
 
 def dictation_spans(entries: list[dict], texts: list[str]) -> list[tuple[int, int] | None]:
@@ -107,8 +122,26 @@ def dictation_spans(entries: list[dict], texts: list[str]) -> list[tuple[int, in
     that also occurs mid-paragraph ("low over the field" ... "over the
     trees") cannot cut the span short, because the span may grow to the
     next entry's start."""
-    STOP = {"the", "a", "an", "and", "or", "of", "to", "in", "on", "at",
-            "for", "with", "my", "it", "is", "was", "so", "by"}
+    STOP = {
+        "the",
+        "a",
+        "an",
+        "and",
+        "or",
+        "of",
+        "to",
+        "in",
+        "on",
+        "at",
+        "for",
+        "with",
+        "my",
+        "it",
+        "is",
+        "was",
+        "so",
+        "by",
+    }
 
     def words(text: str) -> list[str]:
         return normalize(text).split()
@@ -122,8 +155,9 @@ def dictation_spans(entries: list[dict], texts: list[str]) -> list[tuple[int, in
     for ent in entries:
         want = words(ent["text"] or "")
         head = anchors(want, slice(0, 4))
-        start = next((wi for wi in range(cur, len(texts))
-                      if want and head & set(words(texts[wi]))), None)
+        start = next(
+            (wi for wi in range(cur, len(texts)) if want and head & set(words(texts[wi]))), None
+        )
         starts.append(start)
         if start is not None:
             cur = start + 1
@@ -133,7 +167,7 @@ def dictation_spans(entries: list[dict], texts: list[str]) -> list[tuple[int, in
         if start is None:
             spans.append(None)
             continue
-        nxt = next((s for s in starts[i + 1:] if s is not None), None)
+        nxt = next((s for s in starts[i + 1 :] if s is not None), None)
         window_end = (nxt - 1) if nxt is not None else len(texts) - 1
         tail = anchors(words(ent["text"] or ""), slice(-4, None))
         end = start
@@ -145,8 +179,7 @@ def dictation_spans(entries: list[dict], texts: list[str]) -> list[tuple[int, in
 
 
 def find_wav(sidecar: Path, audio_name: str) -> Path:
-    for cand in (sidecar.parent.parent / "wavs" / audio_name,
-                 sidecar.parent / audio_name):
+    for cand in (sidecar.parent.parent / "wavs" / audio_name, sidecar.parent / audio_name):
         if cand.is_file():
             return cand
     raise SystemExit(f"no wav found for {audio_name} (checked wavs/ beside {sidecar})")
@@ -159,14 +192,13 @@ def rescue_fired(gate, wav: Path):
     survive on."""
     import wave
     from voicectl.rescue import FRAME_SAMPLES, EnergyRescuer
+
     with wave.open(str(wav), "rb") as fh:
         data = fh.readframes(fh.getnframes())
     n = FRAME_SAMPLES * 2
     r = EnergyRescuer()
     fired = None
-    frames = ([bytes(n)] * 16
-              + [data[i:i + n] for i in range(0, len(data), n)]
-              + [bytes(n)] * 4)
+    frames = [bytes(n)] * 16 + [data[i : i + n] for i in range(0, len(data), n)] + [bytes(n)] * 4
     for f in frames:
         c = r.feed(f)
         if c is not None:
@@ -187,16 +219,18 @@ def score_manifest(manifest: Path) -> int:
     from voicectl import daemon
     from voicectl.grammar import load_map
     from voicectl.stt.engines import load_profile, decode_pcm_int16_to_float
+
     rows = [json.loads(l) for l in manifest.read_text().splitlines() if l]
-    gate = (daemon.make_command_gate(
-                load_profile(),
-                load_map(daemon.exec_command_map_path(None)))
-            if any(r["lane"] in ("gate", "none", "rescue") for r in rows)
-            else None)
-    if gate is None and any(r["lane"] in ("gate", "none", "rescue")
-                            for r in rows):
-        print("[manifest] SKIP gate/none/rescue rows: no command gate here "
-              "(missing map or vosk model)")
+    gate = (
+        daemon.make_command_gate(load_profile(), load_map(daemon.exec_command_map_path(None)))
+        if any(r["lane"] in ("gate", "none", "rescue") for r in rows)
+        else None
+    )
+    if gate is None and any(r["lane"] in ("gate", "none", "rescue") for r in rows):
+        print(
+            "[manifest] SKIP gate/none/rescue rows: no command gate here "
+            "(missing map or vosk model)"
+        )
     fails = skipped = 0
     for r in rows:
         side = read_sidecar(REPO / r["expected"])
@@ -205,8 +239,7 @@ def score_manifest(manifest: Path) -> int:
             if gate is None:
                 skipped += 1
                 continue
-            want = None if r["lane"] == "none" \
-                else str(r["expect"]).removeprefix("command ")
+            want = None if r["lane"] == "none" else str(r["expect"]).removeprefix("command ")
             if r["lane"] == "rescue":
                 fired = rescue_fired(gate, wav)
             else:
@@ -217,48 +250,55 @@ def score_manifest(manifest: Path) -> int:
             gap = r.get("known_gap")
             if gap and not ok:
                 ok = True
-                label = (f"{r['path']}: KNOWN GAP - {gap} "
-                         f"(stays off)")
+                label = f"{r['path']}: KNOWN GAP - {gap} (stays off)"
             elif gap and ok:
-                label = (f"{r['path']}: fired {fired!r} - known gap now "
-                         "PASSES, drop the marker")
+                label = f"{r['path']}: fired {fired!r} - known gap now PASSES, drop the marker"
             elif fired:
                 label = f"{r['path']}: fired {fired!r}"
             else:
                 label = f"{r['path']}: stays off"
         elif r["lane"] == "timing":
-            missing = [i + 1 for i, e in enumerate(side["expected"])
-                       if e.get("start_s") is None or e.get("end_s") is None]
+            missing = [
+                i + 1
+                for i, e in enumerate(side["expected"])
+                if e.get("start_s") is None or e.get("end_s") is None
+            ]
             ok = not missing
-            label = (f"{r['path']}: timings complete" if ok else
-                     f"{r['path']}: entries without timings {missing}")
+            label = (
+                f"{r['path']}: timings complete"
+                if ok
+                else f"{r['path']}: entries without timings {missing}"
+            )
         else:  # take: wav lives outside git (size rule); report presence
             want_sha = side.get("sha256")
             if not wav.is_file():
                 ok = True
                 label = f"{r['path']}: wav absent (untracked take)"
-            elif want_sha and (got := hashlib.sha256(wav.read_bytes())
-                               .hexdigest()) != want_sha:
+            elif want_sha and (got := hashlib.sha256(wav.read_bytes()).hexdigest()) != want_sha:
                 ok, label = False, f"{r['path']}: sha drift {got[:12]} != {str(want_sha)[:12]}"
             else:
                 ok, label = True, f"{r['path']}: wav present, sha ok"
         print(f"{'PASS' if ok else 'FAIL'}: {label}")
         if not ok:
             fails += 1
-    print(f"[manifest] {len(rows)} rows, {len(rows) - fails - skipped} pass, "
-          f"{fails} fail, {skipped} skip")
+    print(
+        f"[manifest] {len(rows)} rows, {len(rows) - fails - skipped} pass, "
+        f"{fails} fail, {skipped} skip"
+    )
     return 1 if fails else 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(
         description="Fill start_s/end_s and sha256 in a paired expectation "
-                    "file, or score the whole tracked-clip manifest.")
-    ap.add_argument("sidecar", type=Path, nargs="?",
-                    help="paired expectation .toml to fill")
-    ap.add_argument("--manifest", type=Path,
-                    help="score every row of tests/audio/recordings/"
-                         "manifest.jsonl instead of filling one file")
+        "file, or score the whole tracked-clip manifest."
+    )
+    ap.add_argument("sidecar", type=Path, nargs="?", help="paired expectation .toml to fill")
+    ap.add_argument(
+        "--manifest",
+        type=Path,
+        help="score every row of tests/audio/recordings/manifest.jsonl instead of filling one file",
+    )
     args = ap.parse_args()
     if args.manifest is not None:
         return score_manifest(args.manifest)
@@ -274,6 +314,7 @@ def main() -> int:
 
     segs = production_segments(wav)
     from voicectl.stt.engines import get_engine, decode_pcm_int16_to_float
+
     eng = get_engine("vosk")
     texts = [eng.transcribe((SAMPLE_RATE, decode_pcm_int16_to_float(buf))) for _, _, buf in segs]
     spans = dictation_spans(expected, texts)
@@ -281,8 +322,7 @@ def main() -> int:
         if span:
             ent["start_s"] = round(segs[span[0]][0], 3)
             ent["end_s"] = round(segs[span[1]][1], 3)
-    untimed = [i + 1 for i, ent in enumerate(expected)
-               if ent["start_s"] is None]
+    untimed = [i + 1 for i, ent in enumerate(expected) if ent["start_s"] is None]
     print(f"{wav.name}: {len(segs)} segments, {len(expected)} entries")
     for k, t in enumerate(texts, 1):
         print(f"  segment {k}: {t}")

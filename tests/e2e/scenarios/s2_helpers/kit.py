@@ -16,6 +16,7 @@ What lives here, and why it is not in lib/:
 
 Stdlib only; every guest touch goes through the passed Guest handle.
 """
+
 from __future__ import annotations
 
 import json
@@ -29,12 +30,12 @@ REPO = Path(__file__).resolve().parents[4]  # s2_helpers -> scenarios -> e2e -> 
 
 # -- normalization + event rows ----------------------------------------------
 
+
 def norm(text: object) -> str:
     """Same match space as grammar.normalize: NFKC, casefold, punctuation
     -> space, whitespace collapsed."""
     folded = unicodedata.normalize("NFKC", str(text or "")).casefold()
-    spaced = [" " if unicodedata.category(c).startswith("P") else c
-              for c in folded]
+    spaced = [" " if unicodedata.category(c).startswith("P") else c for c in folded]
     return " ".join("".join(spaced).split())
 
 
@@ -75,8 +76,7 @@ def sidecar(art, inject_tag: str, event: dict):
     path = Path(art) / inject_tag / "debug" / session / str(fname)
     if not path.is_file():
         return None, None, None
-    lines = [ln for ln in path.read_text(encoding="utf-8").splitlines()
-             if ln.strip()]
+    lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     if not lines:
         return None, None, None
     try:
@@ -97,18 +97,30 @@ def frame_rows(header: dict) -> list[dict]:
     (name/walked/reason/title/document) so result.json stays readable."""
     out = []
     for r in header.get("frames") or []:
-        out.append({"name": r.get("name"), "walked": r.get("walked"),
-                    "reason": r.get("reason"), "title": r.get("title"),
-                    "document": r.get("document"),
-                    "states": r.get("states")})
+        out.append(
+            {
+                "name": r.get("name"),
+                "walked": r.get("walked"),
+                "reason": r.get("reason"),
+                "title": r.get("title"),
+                "document": r.get("document"),
+                "states": r.get("states"),
+            }
+        )
     return out
 
 
 # -- AT-SPI dumps with a raised cap (lib/probes.py is frozen at 3000) --------
 
-def firefox_dump(g, remote_path: str, local_path: Path,
-                 app_re: str = "firefox", cap: int = 20000,
-                 budget: float = 90.0) -> list[dict]:
+
+def firefox_dump(
+    g,
+    remote_path: str,
+    local_path: Path,
+    app_re: str = "firefox",
+    cap: int = 20000,
+    budget: float = 90.0,
+) -> list[dict]:
     """tests/bench/probe_atspi.py --dump-nodes in the guest (system python3 —
     pyatspi lives there, same rule as lib/probes.py's atspi_dump), with
     --app/--cap/--budget set so a 4-tab Firefox tree is dumped WHOLE:
@@ -118,11 +130,13 @@ def firefox_dump(g, remote_path: str, local_path: Path,
     local_path. Raises RuntimeError naming the failing step."""
     g.put(REPO / "tests" / "bench" / "probe_atspi.py", "~/voicectl/tests/bench/")
     remote = shlex.quote(remote_path)
-    out = g.sh_try(f"{g.env_pre} cd ~/voicectl && python3 "
-                   f"tests/bench/probe_atspi.py --dump-nodes {remote} "
-                   f"--app {shlex.quote(app_re)} --cap {int(cap)} "
-                   f"--budget {float(budget)}",
-                   timeout=int(budget) + 120)
+    out = g.sh_try(
+        f"{g.env_pre} cd ~/voicectl && python3 "
+        f"tests/bench/probe_atspi.py --dump-nodes {remote} "
+        f"--app {shlex.quote(app_re)} --cap {int(cap)} "
+        f"--budget {float(budget)}",
+        timeout=int(budget) + 120,
+    )
     if out.startswith("ERR"):
         raise RuntimeError(f"probe_atspi dump failed: {out[:300]}")
     text = g.sh(f"cat {remote}", timeout=60)
@@ -138,14 +152,13 @@ def firefox_dump(g, remote_path: str, local_path: Path,
             except json.JSONDecodeError:
                 continue
     if not rows:
-        raise RuntimeError("probe_atspi dump wrote no rows "
-                           "(accessibility tree absent or --app matched "
-                           "nothing)")
+        raise RuntimeError(
+            "probe_atspi dump wrote no rows (accessibility tree absent or --app matched nothing)"
+        )
     return rows
 
 
-def count_rows(rows: list[dict], role: str, name: str,
-               frame_part: str = "") -> int:
+def count_rows(rows: list[dict], role: str, name: str, frame_part: str = "") -> int:
     """Dump rows with this exact role + name; frame_part (normalized
     substring, optional) filters the frame descriptor — one tab's tree is
     counted apart from another's by the window title in its frame field."""
@@ -164,11 +177,13 @@ def count_page_tabs(rows: list[dict], name_prefix: str) -> int:
     """Firefox tab count as AT-SPI truth: `page tab` rows whose name starts
     with the page title (one per tab showing that page)."""
     want = norm(name_prefix)
-    return sum(1 for r in rows if r.get("role") == "page tab"
-               and norm(r.get("name", "")).startswith(want))
+    return sum(
+        1 for r in rows if r.get("role") == "page tab" and norm(r.get("name", "")).startswith(want)
+    )
 
 
 # -- window activation by id (title regex cannot separate same titles) -------
+
 
 def window_ids(g) -> dict[str, dict]:
     """{window_id: row} from probes.windows (kdotool/KWin — both stacks;
@@ -176,14 +191,14 @@ def window_ids(g) -> dict[str, dict]:
     2026-11-29). Ids are KWin UUID strings on Wayland, hex on X11 — callers
     treat them as opaque and only compare against getactivewindow output."""
     from lib import probes
+
     result: dict[str, dict] = {}
     for wid, w in probes.windows(g).items():
         try:
             pid = int(w["pid"])
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             pid = -1
-        result[wid] = {"desktop": w["desktop"], "pid": pid,
-                       "title": w["title"]}
+        result[wid] = {"desktop": w["desktop"], "pid": pid, "title": w["title"]}
     return result
 
 
@@ -210,8 +225,7 @@ def activate_wid(g, wid: str, timeout_s: float = 10.0) -> bool:
 
 # -- the seat0 lock dance (pattern copied from scripts/e2e_replay.py) --------
 
-_SEAT_SID = ("sid=$(loginctl list-sessions --no-legend | "
-             "awk '$4==\"seat0\"{print $1}')")
+_SEAT_SID = "sid=$(loginctl list-sessions --no-legend | awk '$4==\"seat0\"{print $1}')"
 
 
 def unlock_seat(g, qdbus_tool: str = "qdbus-qt6") -> None:
@@ -220,8 +234,10 @@ def unlock_seat(g, qdbus_tool: str = "qdbus-qt6") -> None:
     e2e_replay.unlock pattern; `auto` would name the SSH session, so the
     seat0 sid is resolved explicitly)."""
     g.sh_try(f"{_SEAT_SID}; sudo loginctl unlock-session $sid; true")
-    g.sh_try(f"{g.env_pre} {qdbus_tool} org.kde.ksmserver /ScreenSaver "
-             "org.kde.KScreensaverAdaptor.Screensaver.SetLock false; true")
+    g.sh_try(
+        f"{g.env_pre} {qdbus_tool} org.kde.ksmserver /ScreenSaver "
+        "org.kde.KScreensaverAdaptor.Screensaver.SetLock false; true"
+    )
 
 
 def lock_seat(g) -> None:
@@ -232,10 +248,10 @@ def lock_seat(g) -> None:
 
 # -- result.json ------------------------------------------------------------
 
+
 def write_result(art, payload: dict) -> Path:
     path = Path(art) / "result.json"
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
-                    encoding="utf-8")
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return path
 
 

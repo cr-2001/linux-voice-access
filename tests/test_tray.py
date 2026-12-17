@@ -3,6 +3,7 @@
 
 Run: python tests/test_tray.py (headless: no session bus needed).
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -18,15 +19,18 @@ import voicectl.tray as tray_mod
 
 # --- the injected fake pystray ----------------------------------------------
 
+
 class FakeMenuItem:
     def __init__(self, text, action=None, default=False, **kw):
         self.text = text
         self.action = action
         self.default = default
 
+
 class FakeMenu:
     def __init__(self, *items, **kw):
         self.items = list(items)
+
 
 class FakeIcon:
     """Records the constructor kwargs (the menu is what the tests read).
@@ -48,9 +52,11 @@ class FakeIcon:
     def stop(self):
         self.stopped = True
 
+
 # tray's backend probe accepts only the appindicator backend, which pystray
 # selects by module, so the fake Icon claims that module.
 FakeIcon.__module__ = "pystray._appindicator"
+
 
 def install_fake_pystray() -> None:
     mod = types.ModuleType("pystray")
@@ -59,18 +65,22 @@ def install_fake_pystray() -> None:
     mod.MenuItem = FakeMenuItem
     sys.modules["pystray"] = mod
 
+
 def install_broken_pystray() -> None:
     """None in sys.modules makes `import pystray` raise ImportError, forcing
     the fallback backend on any box."""
     sys.modules["pystray"] = None
 
+
 def remove_pystray() -> None:
     sys.modules.pop("pystray", None)
+
 
 def click(tray, index: int) -> None:
     """What the tray toolkit's click callback does: invoke the menu item's
     action with the Icon instance."""
     tray._icon.menu.items[index].action(tray._icon)
+
 
 def capture(fn) -> str:
     err = io.StringIO()
@@ -78,42 +88,52 @@ def capture(fn) -> str:
         fn()
     return err.getvalue()
 
+
 def test_the_tray_menu_lists_toggle_before_kill_and_keeps_kill_as_the_default_item():
     install_fake_pystray()
     try:
-        tray = tray_mod.Tray("voicectl-test", lambda: None,
-                             on_toggle=lambda: "armed")
-        assert (tray.live), ("fake appindicator probe -> live tray")
+        tray = tray_mod.Tray("voicectl-test", lambda: None, on_toggle=lambda: "armed")
+        assert tray.live, "fake appindicator probe -> live tray"
         items = tray._icon.menu.items
-        assert ([i.text for i in items]
-              == ["Toggle voice input", "Stop voicectl (kill switch)"]), ("menu carries BOTH items, 'Toggle voice input' BEFORE the kill")
-        assert (items[1].default is True and items[0].default is False), ("kill item stays default=True, the toggle item does not steal it")
+        assert [i.text for i in items] == ["Toggle voice input", "Stop voicectl (kill switch)"], (
+            "menu carries BOTH items, 'Toggle voice input' BEFORE the kill"
+        )
+        assert items[1].default is True and items[0].default is False, (
+            "kill item stays default=True, the toggle item does not steal it"
+        )
     finally:
         remove_pystray()
+
 
 def test_a_tray_toggle_click_runs_on_toggle_once_and_a_raising_handler_keeps_the_tray_up():
     install_fake_pystray()
     try:
         calls: list[int] = []
-        tray = tray_mod.Tray("voicectl-test", lambda: None,
-                             on_toggle=lambda: (calls.append(1), "armed")[1])
+        tray = tray_mod.Tray(
+            "voicectl-test", lambda: None, on_toggle=lambda: (calls.append(1), "armed")[1]
+        )
         out = capture(lambda: click(tray, 0))
-        assert (calls == [1]), ("toggle click runs on_toggle exactly once")
-        assert ("[tray] toggle: armed" in out), ("one '[tray] toggle: <result>' line on stderr")
+        assert calls == [1], "toggle click runs on_toggle exactly once"
+        assert "[tray] toggle: armed" in out, "one '[tray] toggle: <result>' line on stderr"
+
         def boom() -> str:
             calls.append(2)
             raise RuntimeError("gate exploded")
 
         tray2 = tray_mod.Tray("voicectl-test2", lambda: None, boom)
         out2 = capture(lambda: click(tray2, 0))
-        assert ("[tray] toggle raised RuntimeError: gate exploded; tray kept up"
-              in out2), ("raising on_toggle -> one visible raised line, no propagation")
-        assert (calls == [1, 2]), ("on_toggle fired exactly once even when it raised")
-        assert (not tray2._stopped and tray2.live), ("tray kept up: not stopped, still live")
+        assert "[tray] toggle raised RuntimeError: gate exploded; tray kept up" in out2, (
+            "raising on_toggle -> one visible raised line, no propagation"
+        )
+        assert calls == [1, 2], "on_toggle fired exactly once even when it raised"
+        assert not tray2._stopped and tray2.live, "tray kept up: not stopped, still live"
         capture(lambda: click(tray2, 1))
-        assert (tray2._stopped and tray2._icon.stopped), ("the kill switch still works after a raising toggle")
+        assert tray2._stopped and tray2._icon.stopped, (
+            "the kill switch still works after a raising toggle"
+        )
     finally:
         remove_pystray()
+
 
 def test_a_tray_without_on_toggle_shows_the_kill_item_only_and_the_kill_stops_the_tray():
     install_fake_pystray()
@@ -121,17 +141,19 @@ def test_a_tray_without_on_toggle_shows_the_kill_item_only_and_the_kill_stops_th
         kills: list[int] = []
         tray = tray_mod.Tray("voicectl-test3", lambda: kills.append(1))
         items = tray._icon.menu.items
-        assert ([i.text for i in items] == ["Stop voicectl (kill switch)"]
-              and items[0].default is True), ("no on_toggle -> kill-only menu, still default")
+        assert [i.text for i in items] == ["Stop voicectl (kill switch)"] and items[
+            0
+        ].default is True, "no on_toggle -> kill-only menu, still default"
         capture(tray._fire_kill)
-        assert (kills == [1] and tray._stopped), ("kill switch fires and stops the tray")
+        assert kills == [1] and tray._stopped, "kill switch fires and stops the tray"
         try:
             tray_mod.Tray("voicectl-test4", lambda: None, on_toggle="nope")
-            assert (False), ("non-callable on_toggle -> TypeError")
+            assert False, "non-callable on_toggle -> TypeError"
         except TypeError:
-            assert (True), ("non-callable on_toggle -> TypeError")
+            assert True, "non-callable on_toggle -> TypeError"
     finally:
         remove_pystray()
+
 
 def test_the_test_toggle_flag_exits_zero_on_the_fallback_backend_and_prints_the_not_wired_line():
     install_broken_pystray()
@@ -140,36 +162,47 @@ def test_the_test_toggle_flag_exits_zero_on_the_fallback_backend_and_prints_the_
         with contextlib.redirect_stderr(err):
             rc = tray_mod.main(["--test-toggle"])
         out = err.getvalue()
-        assert ("[tray] state ->" in out), ("fallback backend reached (state lines printed)")
-        assert (rc == 0 and "TOGGLE not wired" in out and "Traceback" not in out), ("--test-toggle: rc 0, visible not-wired line, no traceback")
+        assert "[tray] state ->" in out, "fallback backend reached (state lines printed)"
+        assert rc == 0 and "TOGGLE not wired" in out and "Traceback" not in out, (
+            "--test-toggle: rc 0, visible not-wired line, no traceback"
+        )
     finally:
         remove_pystray()
+
 
 def test_set_router_mode_retitles_the_tray_and_later_set_state_keeps_the_mode_suffix():
     install_fake_pystray()
     try:
         tray = tray_mod.Tray("voicectl-test5", lambda: None)
-        assert (tray._mode == "default"), ("constructor starts in the daemon's default mode")
+        assert tray._mode == "default", "constructor starts in the daemon's default mode"
         tray.set_state("idle")
-        assert ("voicectl: idle — not recording" in tray._icon.title
-              and "default mode" in tray._icon.title), ("idle tooltip keeps its base text AND names 'default mode'")
+        assert (
+            "voicectl: idle — not recording" in tray._icon.title
+            and "default mode" in tray._icon.title
+        ), "idle tooltip keeps its base text AND names 'default mode'"
         tray.set_router_mode("command")
-        assert ("command mode" in tray._icon.title
-              and "voicectl: idle — not recording" in tray._icon.title), ("set_router_mode re-titles: names 'command mode', state text kept")
+        assert (
+            "command mode" in tray._icon.title
+            and "voicectl: idle — not recording" in tray._icon.title
+        ), "set_router_mode re-titles: names 'command mode', state text kept"
         tray.set_state("rec")
-        assert ("command mode" in tray._icon.title
-              and "voicectl: RECORDING — mic live" in tray._icon.title), ("a later set_state keeps the mode suffix on the new state text")
+        assert (
+            "command mode" in tray._icon.title
+            and "voicectl: RECORDING — mic live" in tray._icon.title
+        ), "a later set_state keeps the mode suffix on the new state text"
         try:
             tray.set_router_mode("shout")
-            assert (False), ("unknown router mode -> ValueError")
+            assert False, "unknown router mode -> ValueError"
         except ValueError:
-            assert (True), ("unknown router mode -> ValueError")
+            assert True, "unknown router mode -> ValueError"
     finally:
         remove_pystray()
     install_broken_pystray()
     try:
         tray = tray_mod.Tray("voicectl-test6", lambda: None)
         out = capture(lambda: tray.set_router_mode("dictation"))
-        assert ("[tray] router mode -> dictation" in out), ("fallback backend prints the router-mode line")
+        assert "[tray] router mode -> dictation" in out, (
+            "fallback backend prints the router-mode line"
+        )
     finally:
         remove_pystray()

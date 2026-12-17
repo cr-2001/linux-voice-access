@@ -26,6 +26,7 @@ Headless import purity: the dbus-fast imports are wrapped, so importing this
 module (text.py does, for table_entry_for_identity()/active_app_id()) never needs a bus; only
 Service.start() requires dbus-fast at runtime (pyproject dependency).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -50,8 +51,7 @@ GEOM_METHOD = "SetGeometry"  # SetGeometry(s "x,y,w,h"), client-area global
 KWIN_SERVICE = "org.kde.KWin"  # watched for NameOwnerChanged (restart)
 
 try:  # lazy-but-module-level: importing voicectl.identity never needs a bus
-    from dbus_fast import (BusType, Message, MessageType, ReleaseNameReply,
-                           RequestNameReply)
+    from dbus_fast import BusType, Message, MessageType, ReleaseNameReply, RequestNameReply
     from dbus_fast.aio import MessageBus
     from dbus_fast.service import ServiceInterface, method
 
@@ -67,8 +67,8 @@ _title_cache: str | None = None  # last non-empty raw title push
 _geom_cache: tuple[float, float, float, float] | None = None
 _title_arrivals = 0  # title pushes since the daemon started
 _arrivals = 0  # Set() identity pushes since the daemon started — the
-               # paste gate's freshness anchor: a focus cache older than
-               # the last activation push is UNKNOWN
+# paste gate's freshness anchor: a focus cache older than
+# the last activation push is UNKNOWN
 
 
 def push_identity(raw: object) -> None:
@@ -143,13 +143,11 @@ def push_window_geometry(raw: object) -> None:
     AT-SPI, the overlay) must be comparable from the capture alone."""
     global _geom_cache
     if not isinstance(raw, str):
-        _log_line(f"SetGeometry dropped: payload is {type(raw).__name__}, "
-              "not a string")
+        _log_line(f"SetGeometry dropped: payload is {type(raw).__name__}, not a string")
         return
     parts = raw.split(",")
     if len(parts) != 4:
-        _log_line(f'SetGeometry dropped: "{raw}" is not four comma-separated '
-              "fields")
+        _log_line(f'SetGeometry dropped: "{raw}" is not four comma-separated fields')
         return
     try:
         values = tuple(float(part.strip()) for part in parts)
@@ -220,8 +218,9 @@ def short_name(identity_id: str) -> str:
     return normalized_identity.split(".")[-1]
 
 
-def table_entry_for_identity(table: dict[str, str],
-          app: str | None = None) -> tuple[str, str] | None:
+def table_entry_for_identity(
+    table: dict[str, str], app: str | None = None
+) -> tuple[str, str] | None:
     """Resolve an identity (default: the cached push) against a lower-cased
     per-app table. Tries the exact lower-cased id first (`konsole` hits
     `konsole` directly) — then the reverse-DNS short name, so the Wayland
@@ -261,10 +260,8 @@ class Service:
         """Connect, own the name, watch KWin. None on success, else the
         one-line reason (caller logs it; nothing here crash-loops)."""
         if _DBUS_IMPORT_ERROR is not None:
-            return (f"dbus-fast not importable ({_DBUS_IMPORT_ERROR}) — "
-                    "identity pushes disabled")
-        self._thread = threading.Thread(target=self._run,
-                                        name="voicectl-identity", daemon=True)
+            return f"dbus-fast not importable ({_DBUS_IMPORT_ERROR}) — identity pushes disabled"
+        self._thread = threading.Thread(target=self._run, name="voicectl-identity", daemon=True)
         self._thread.start()
         if not self._ready.wait(10.0):
             return "identity service did not reach the bus within 10 s"
@@ -290,8 +287,11 @@ class Service:
             if not self._ready.is_set():
                 self._error = f"identity service failed: {e.__class__.__name__}: {e}"
             else:
-                print(f"voicectl.identity: service died ({e.__class__.__name__}: {e}) "
-                      "— identity pushes stopped", file=sys.stderr)
+                print(
+                    f"voicectl.identity: service died ({e.__class__.__name__}: {e}) "
+                    "— identity pushes stopped",
+                    file=sys.stderr,
+                )
         finally:
             self._ready.set()
             loop.close()
@@ -300,8 +300,9 @@ class Service:
         try:
             bus = await MessageBus(bus_type=BusType.SESSION).connect()
         except Exception as e:
-            self._error = (f"no session bus ({e.__class__.__name__}) — window "
-                           "identity pushes disabled")
+            self._error = (
+                f"no session bus ({e.__class__.__name__}) — window identity pushes disabled"
+            )
             self._ready.set()
             return
         bus.export(OBJECT_PATH, _make_interface(self._on_probe))
@@ -311,18 +312,25 @@ class Service:
         # the KWin restart watcher below actually sees anything.
         add_match = Message(
             message_type=MessageType.METHOD_CALL,
-            destination="org.freedesktop.DBus", path="/org/freedesktop/DBus",
-            interface="org.freedesktop.DBus", member="AddMatch",
+            destination="org.freedesktop.DBus",
+            path="/org/freedesktop/DBus",
+            interface="org.freedesktop.DBus",
+            member="AddMatch",
             signature="s",
-            body=["type='signal',sender='org.freedesktop.DBus',"
-                  "interface='org.freedesktop.DBus',path='/org/freedesktop/DBus',"
-                  "member='NameOwnerChanged'"])
+            body=[
+                "type='signal',sender='org.freedesktop.DBus',"
+                "interface='org.freedesktop.DBus',path='/org/freedesktop/DBus',"
+                "member='NameOwnerChanged'"
+            ],
+        )
         await bus.call(add_match)
         reply = await bus.request_name(BUS_NAME)
         if reply != RequestNameReply.PRIMARY_OWNER:
             bus.disconnect()
-            self._error = (f"{BUS_NAME} is already owned — a second voicectl "
-                           "daemon? This instance will not receive identity pushes")
+            self._error = (
+                f"{BUS_NAME} is already owned — a second voicectl "
+                "daemon? This instance will not receive identity pushes"
+            )
             self._ready.set()
             return
         self._stop_requested = asyncio.Event()
@@ -336,40 +344,49 @@ class Service:
         try:
             released = await bus.release_name(BUS_NAME)
         except OSError as e:
-            print(f"voicectl.identity: {BUS_NAME} release skipped "
-                  f"({e.__class__.__name__}: {e}) — the broker reclaims "
-                  "the name at exit", file=sys.stderr)
+            print(
+                f"voicectl.identity: {BUS_NAME} release skipped "
+                f"({e.__class__.__name__}: {e}) — the broker reclaims "
+                "the name at exit",
+                file=sys.stderr,
+            )
         else:
             if released != ReleaseNameReply.RELEASED:
-                print(f"voicectl.identity: releasing {BUS_NAME} returned "
-                      f"{released}", file=sys.stderr)
+                print(
+                    f"voicectl.identity: releasing {BUS_NAME} returned {released}", file=sys.stderr
+                )
         try:
             bus.disconnect()
         except OSError as e:  # already-dead connection: nothing left to do
-            print(f"voicectl.identity: disconnect ({e.__class__.__name__}: "
-                  f"{e})", file=sys.stderr)
+            print(f"voicectl.identity: disconnect ({e.__class__.__name__}: {e})", file=sys.stderr)
 
     def _on_message(self, msg: Message) -> None:
         # A KWin (re)start invalidates the pushed identity, and the fresh KWin
         # has no script of ours at all (nothing persists on disk), so the
         # callback re-loads it.
-        if (msg.member == "NameOwnerChanged"
-                and msg.message_type == MessageType.SIGNAL
-                and msg.body and msg.body[0] == KWIN_SERVICE
-                and len(msg.body) > 2 and msg.body[2]):
+        if (
+            msg.member == "NameOwnerChanged"
+            and msg.message_type == MessageType.SIGNAL
+            and msg.body
+            and msg.body[0] == KWIN_SERVICE
+            and len(msg.body) > 2
+            and msg.body[2]
+        ):
             if self._on_kwin_restart is not None:
                 # The callback re-runs ensure_loaded (blocking subprocesses)
                 # — keep it off the loop thread.
-                threading.Thread(target=self._safe_restart_callback,
-                                 name="voicectl-kwin-restarted",
-                                 daemon=True).start()
+                threading.Thread(
+                    target=self._safe_restart_callback, name="voicectl-kwin-restarted", daemon=True
+                ).start()
 
     def _safe_restart_callback(self) -> None:
         try:
             self._on_kwin_restart()
         except Exception as e:  # a failed re-check must not kill the watcher
-            print(f"voicectl.identity: KWin-restart handler failed "
-                  f"({e.__class__.__name__}: {e})", file=sys.stderr)
+            print(
+                f"voicectl.identity: KWin-restart handler failed ({e.__class__.__name__}: {e})",
+                file=sys.stderr,
+            )
 
 
 def _make_interface(on_probe=None) -> "ServiceInterface":

@@ -35,6 +35,7 @@ must pass inside the dev container: a missing /dev/uinput or wl-copy
 degrades to keyboard=None / a printed clipboard note, never a crash, and no
 pyatspi/gi import happens (those are child-process-only in voicectl).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -53,16 +54,21 @@ def log(msg: str) -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(
-        description="VS-62 in-guest injector — see module docstring")
-    ap.add_argument("--phrases", metavar="F",
-                    help="phrase file: one phrase per line, '#' comments, "
-                         "empty line = extra pause (required unless --dry-run)")
-    ap.add_argument("--debug-dir", metavar="D",
-                    help="DebugLog root (one session dir is created under it)")
-    ap.add_argument("--dry-run", action="store_true",
-                    help="wire check only: steps 1-4+7, print WIRING OK, "
-                         "never touch the desktop")
+    ap = argparse.ArgumentParser(description="VS-62 in-guest injector — see module docstring")
+    ap.add_argument(
+        "--phrases",
+        metavar="F",
+        help="phrase file: one phrase per line, '#' comments, "
+        "empty line = extra pause (required unless --dry-run)",
+    )
+    ap.add_argument(
+        "--debug-dir", metavar="D", help="DebugLog root (one session dir is created under it)"
+    )
+    ap.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="wire check only: steps 1-4+7, print WIRING OK, never touch the desktop",
+    )
     args = ap.parse_args()
     if not args.dry_run and not args.phrases:
         ap.error("--phrases is required unless --dry-run")
@@ -74,11 +80,21 @@ def main() -> int:
     # no editable voicectl install — without src on PYTHONPATH the helper
     # dies "No module named voicectl.atspi_host".
     os.environ["PYTHONPATH"] = os.pathsep.join(
-        [str(REPO / "src")] + ([os.environ["PYTHONPATH"]]
-                               if os.environ.get("PYTHONPATH") else []))
-    from voicectl import (atspi, config, confirm, daemon, executors,
-                          focusgate, grammar, identity, kwinscript, text,
-                          uinput)
+        [str(REPO / "src")] + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else [])
+    )
+    from voicectl import (
+        atspi,
+        config,
+        confirm,
+        daemon,
+        executors,
+        focusgate,
+        grammar,
+        identity,
+        kwinscript,
+        text,
+        uinput,
+    )
     from voicectl.debuglog import DebugLog
     from voicectl.stt import load_profile
 
@@ -92,17 +108,18 @@ def main() -> int:
     # 2. command map, audit ON (a tampered map must kill the injector)
     map_path = daemon.exec_command_map_path(config_path)
     cmap = grammar.load_map(map_path)
-    log(f"command map {map_path} sha256={cmap.sha256[:12] or 'empty'} "
-        f"commands={len(cmap.commands)}")
+    log(
+        f"command map {map_path} sha256={cmap.sha256[:12] or 'empty'} commands={len(cmap.commands)}"
+    )
 
     # 3. clipboard backend: same one startup decision the daemon makes
     session_type = os.environ.get("XDG_SESSION_TYPE")
     wl_version = None
     if (session_type or "").strip().lower() == "wayland":
         try:
-            wl_version = subprocess.run(["wl-copy", "--version"],
-                                        capture_output=True, text=True,
-                                        timeout=2.0).stdout
+            wl_version = subprocess.run(
+                ["wl-copy", "--version"], capture_output=True, text=True, timeout=2.0
+            ).stdout
         except Exception:
             wl_version = None  # no wl-copy to ask: old by definition
     clipboard, clip_note = text.clipboard_tool(session_type, wl_version)
@@ -113,14 +130,12 @@ def main() -> int:
     # instead of firing a shortcut KWin does not know (invokeShortcut on
     # an unknown name is a silent exit-0 no-op) — the injector must
     # measure what the real daemon would do on this stack.
-    executors.set_wayland_only_allowed(
-        (session_type or "").strip().lower() == "wayland")
+    executors.set_wayland_only_allowed((session_type or "").strip().lower() == "wayland")
     # 3c. hint-lane stack gate, daemon parity (daemon.py): the hint
     # overlay is Wayland-only, so on X11 the injector must
     # measure the same loud refusal the production daemon raises for
     # show_numbers/show_names — and hide_numbers the same silent no-op.
-    executors.set_overlay_allowed(
-        (session_type or "").strip().lower() == "wayland")
+    executors.set_overlay_allowed((session_type or "").strip().lower() == "wayland")
 
     # 4. key delivery backend (degrades, never crashes, for --dry-run)
     backend = daemon.delivery_backend(config_path)
@@ -137,14 +152,15 @@ def main() -> int:
     # 6b. AT-SPI hub, mirroring daemon.py startup: set_hub must run before
     # any deliver can hit an atspi action — without it 'focus' raises
     # "no hub wired".
-    atspi_hub = atspi.AtspiHub(config_path=config_path,
-                               title_refresher=kwinscript.refresh_title)
+    atspi_hub = atspi.AtspiHub(config_path=config_path, title_refresher=kwinscript.refresh_title)
     executors.set_hub(atspi_hub)
     try:
         atspi_hub.ensure_enabled()
     except Exception as e:  # the hub guards this itself; daemon parity
-        log(f"WARNING: atspi enablement raised ({e.__class__.__name__}: "
-            f"{e}) — atspi commands will report it per call")
+        log(
+            f"WARNING: atspi enablement raised ({e.__class__.__name__}: "
+            f"{e}) — atspi commands will report it per call"
+        )
 
     # 7. (before 5/6 so --dry-run shares this exact code) the deliver seam
     restore_ms = daemon.exec_restore_ms(config_path)
@@ -159,11 +175,19 @@ def main() -> int:
         allow_apps = daemon.exec_paste_gate_allow(config_path)
         paste_gate = focusgate.FocusGate(allow_apps=allow_apps, log=log)
         gate_err = paste_gate.start()
-        log("paste gate: on"
-            + (f" — WARNING listener down ({gate_err}), pastes will refuse"
-               if gate_err else " (focused-editable verdict required)")
-            + (f" (paste_gate_allow: {', '.join(sorted(allow_apps))})"
-               if allow_apps else " (paste_gate_allow: [])"))
+        log(
+            "paste gate: on"
+            + (
+                f" — WARNING listener down ({gate_err}), pastes will refuse"
+                if gate_err
+                else " (focused-editable verdict required)"
+            )
+            + (
+                f" (paste_gate_allow: {', '.join(sorted(allow_apps))})"
+                if allow_apps
+                else " (paste_gate_allow: [])"
+            )
+        )
     # Confirmation lane: the SAME ConfirmGate the daemon wires, from the
     # same [exec] table, drawing through the same overlay helper accessor. The
     # arm lives in this process, so a phrase file can spend its armed window on
@@ -173,6 +197,7 @@ def main() -> int:
     confirm_gate = None
     dbg_ref: dict = {}
     if confirm_on:
+
         def _confirm_show(p: dict) -> bool:
             helper = executors.get_overlay()
             return helper.start() and helper.confirm(p)
@@ -188,17 +213,28 @@ def main() -> int:
         def _confirm_event(outcome: str, arm, error) -> None:
             d = dbg_ref.get("dbg")
             if d is not None:
-                d.event("confirm", outcome=outcome, kind=arm.kind,
-                        label=arm.label, app=arm.app or None,
-                        chars=arm.chars, error=error)
+                d.event(
+                    "confirm",
+                    outcome=outcome,
+                    kind=arm.kind,
+                    label=arm.label,
+                    app=arm.app or None,
+                    chars=arm.chars,
+                    error=error,
+                )
 
         confirm_gate = confirm.ConfirmGate(
-            show=_confirm_show, hide=_confirm_hide,
+            show=_confirm_show,
+            hide=_confirm_hide,
             timeout_s=confirm_timeout_s,
             alive=lambda: executors.get_overlay().alive(),
-            log=log, event=_confirm_event)
-        log(f"confirm: on — armed window {confirm_timeout_s:g}s "
-            "(overlay helper, yes / shown phrase / no)")
+            log=log,
+            event=_confirm_event,
+        )
+        log(
+            f"confirm: on — armed window {confirm_timeout_s:g}s "
+            "(overlay helper, yes / shown phrase / no)"
+        )
     else:
         log("confirm: OFF — tier-2 destructive actions fire on first contact")
     # The router-mode holder lives at this seam too — the reserved
@@ -213,11 +249,21 @@ def main() -> int:
 
     dbg = DebugLog(enabled=False)  # replaced below for a live run
     if args.dry_run:
-        daemon.make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class,
-                            dbg, lock_gate=None, backend=backend,
-                            keyboard=keyboard, clipboard=clipboard,
-                            paste_gate=paste_gate, confirm_gate=confirm_gate,
-                            router_mode=router_mode, on_mode=set_router_mode)
+        daemon.make_deliver(
+            cmap,
+            restore_ms,
+            paste_keys,
+            paste_keys_by_class,
+            dbg,
+            lock_gate=None,
+            backend=backend,
+            keyboard=keyboard,
+            clipboard=clipboard,
+            paste_gate=paste_gate,
+            confirm_gate=confirm_gate,
+            router_mode=router_mode,
+            on_mode=set_router_mode,
+        )
         print("WIRING OK", flush=True)
         return 0
 
@@ -241,25 +287,42 @@ def main() -> int:
     while time.monotonic() < deadline and identity.active_app_id() is None:
         time.sleep(0.2)  # first push arrives at script load; poll, no blind sleep
     if identity.active_app_id() is None:
-        log("WARNING: no identity push within 10 s — per-app paste keys "
-            "will fall back to the default chord")
+        log(
+            "WARNING: no identity push within 10 s — per-app paste keys "
+            "will fall back to the default chord"
+        )
 
     # 6. debug capture into one session (deliver lines need a session open)
     root = Path(args.debug_dir) if args.debug_dir else REPO / "debug-captures"
     root.mkdir(parents=True, exist_ok=True)
     dbg = DebugLog(enabled=True, root=root)
     dbg_ref["dbg"] = dbg
-    sid = dbg.open_session("inject", live=True,
-                           cfg={"engine": profile.engine, "mode": "inject",
-                                "backend": backend, "clipboard": clipboard,
-                                "map_sha256": cmap.sha256})
-    deliver = daemon.make_deliver(cmap, restore_ms, paste_keys,
-                                  paste_keys_by_class, dbg, lock_gate=None,
-                                  backend=backend, keyboard=keyboard,
-                                  clipboard=clipboard, paste_gate=paste_gate,
-                                  confirm_gate=confirm_gate,
-                                  router_mode=router_mode,
-                                  on_mode=set_router_mode)
+    sid = dbg.open_session(
+        "inject",
+        live=True,
+        cfg={
+            "engine": profile.engine,
+            "mode": "inject",
+            "backend": backend,
+            "clipboard": clipboard,
+            "map_sha256": cmap.sha256,
+        },
+    )
+    deliver = daemon.make_deliver(
+        cmap,
+        restore_ms,
+        paste_keys,
+        paste_keys_by_class,
+        dbg,
+        lock_gate=None,
+        backend=backend,
+        keyboard=keyboard,
+        clipboard=clipboard,
+        paste_gate=paste_gate,
+        confirm_gate=confirm_gate,
+        router_mode=router_mode,
+        on_mode=set_router_mode,
+    )
 
     # 8. the phrase loop
     lines = Path(args.phrases).read_text(encoding="utf-8").splitlines()

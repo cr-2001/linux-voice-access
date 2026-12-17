@@ -39,6 +39,7 @@ The returned candidate carries the RAW samples (floats, the pre-denoise
 stream — the whole point) plus session-absolute burst/window positions so
 the caller can suppress it against VAD emissions and log positions only.
 """
+
 from __future__ import annotations
 
 import math
@@ -57,23 +58,23 @@ FRAME_SAMPLES = 2560
 # Timing/level defaults, documented in the module docstring; the [commands]
 # config block carries min_snr_db (daemon.commands_rescue_config).
 DEFAULT_MIN_SNR_DB = 8.0
-MIN_SNR_RANGE = (4.0, 16.0)      # clamp bounds, see __init__
-DEFAULT_CLOSE_MS = 250.0         # sub-floor time that closes a burst
+MIN_SNR_RANGE = (4.0, 16.0)  # clamp bounds, see __init__
+DEFAULT_CLOSE_MS = 250.0  # sub-floor time that closes a burst
 CLOSE_MS_RANGE = (150.0, 500.0)  # clamp bounds, see __init__
-DEFAULT_WARMUP_S = 2.0           # floor-seeding only; no decision before
-DEFAULT_CAP_S = 2.5              # longer burst audio -> dictation, no candidate
-CONTEXT_S = 0.5                  # raw context kept on both sides of a burst
-                                 # (the gate's proven window, GATE_CTX_S)
-WINDOW_S = 30.0                  # rolling floor window
-FLOOR_PERCENTILE = 0.20          # p20 = the room's own noise floor
+DEFAULT_WARMUP_S = 2.0  # floor-seeding only; no decision before
+DEFAULT_CAP_S = 2.5  # longer burst audio -> dictation, no candidate
+CONTEXT_S = 0.5  # raw context kept on both sides of a burst
+# (the gate's proven window, GATE_CTX_S)
+WINDOW_S = 30.0  # rolling floor window
+FLOOR_PERCENTILE = 0.20  # p20 = the room's own noise floor
 
 # Speech-mode latch ("speech mode kills command
 # detection"): loud frames (the burst threshold, floor + min_snr_db) merged
 # across gaps shorter than SPEECH_GAP_S form a speech run; a run spanning
 # >= speech_mode_s is transcription-length speech, so the command lane
 # stands down until SPEECH_MODE_END_S of continuous quiet ends the mode.
-SPEECH_GAP_S = 0.4               # gap shorter than this merges into the run
-SPEECH_MODE_END_S = 1.0          # continuous quiet that ends speech mode
+SPEECH_GAP_S = 0.4  # gap shorter than this merges into the run
+SPEECH_MODE_END_S = 1.0  # continuous quiet that ends speech mode
 
 
 @dataclass(frozen=True)
@@ -109,41 +110,39 @@ class EnergyRescuer:
     Level math is numpy RMS per frame in dBFS (rms + 1e-12 inside the log,
     so a digital zero frame is just very quiet, never -inf)."""
 
-    def __init__(self, *, min_snr_db: float = DEFAULT_MIN_SNR_DB,
-                 close_ms: float = DEFAULT_CLOSE_MS,
-                 warmup_s: float = DEFAULT_WARMUP_S,
-                 cap_s: float = DEFAULT_CAP_S,
-                 context_s: float = CONTEXT_S,
-                 window_s: float = WINDOW_S,
-                 sample_rate: int = 16000,
-                 frame_samples: int = FRAME_SAMPLES,
-                 speech_mode_s: float = 2.0) -> None:
+    def __init__(
+        self,
+        *,
+        min_snr_db: float = DEFAULT_MIN_SNR_DB,
+        close_ms: float = DEFAULT_CLOSE_MS,
+        warmup_s: float = DEFAULT_WARMUP_S,
+        cap_s: float = DEFAULT_CAP_S,
+        context_s: float = CONTEXT_S,
+        window_s: float = WINDOW_S,
+        sample_rate: int = 16000,
+        frame_samples: int = FRAME_SAMPLES,
+        speech_mode_s: float = 2.0,
+    ) -> None:
         # Clamps are the config contract (README [commands]); values outside
         # them were measured to be useless or harmful, so a caller that
         # bypasses the loader still cannot configure a deaf or twitchy catcher.
-        self._min_snr_db = float(min(max(float(min_snr_db), MIN_SNR_RANGE[0]),
-                                     MIN_SNR_RANGE[1]))
-        self._close_ms = float(min(max(float(close_ms), CLOSE_MS_RANGE[0]),
-                                   CLOSE_MS_RANGE[1]))
+        self._min_snr_db = float(min(max(float(min_snr_db), MIN_SNR_RANGE[0]), MIN_SNR_RANGE[1]))
+        self._close_ms = float(min(max(float(close_ms), CLOSE_MS_RANGE[0]), CLOSE_MS_RANGE[1]))
         self._sr = int(sample_rate)
         self._frame = max(1, int(frame_samples))
         frame_ms = 1000.0 * self._frame / self._sr
         self._close_frames = max(1, math.ceil(self._close_ms / frame_ms))
-        self._warm_frames = max(1, math.ceil(float(warmup_s) * self._sr
-                                             / self._frame))
+        self._warm_frames = max(1, math.ceil(float(warmup_s) * self._sr / self._frame))
         self._cap_samples = float(cap_s) * self._sr
-        self._window_frames = max(2, int(round(float(window_s) * self._sr
-                                               / self._frame)))
+        self._window_frames = max(2, int(round(float(window_s) * self._sr / self._frame)))
         self._ctx_samples = int(float(context_s) * self._sr)
         # speech-mode latch: 0.0/None disables it (in_speech_mode is then
         # always False); the daemon wires the toggle session's long_after_s
         # so the latch boundary matches the end-silence machine's own
         # transcription-class cutoff.
         self._speech_mode_samples = float(speech_mode_s or 0.0) * self._sr
-        self._sm_gap_frames = max(1, math.ceil(SPEECH_GAP_S * self._sr
-                                               / self._frame))
-        self._sm_end_frames = max(1, math.ceil(SPEECH_MODE_END_S * self._sr
-                                               / self._frame))
+        self._sm_gap_frames = max(1, math.ceil(SPEECH_GAP_S * self._sr / self._frame))
+        self._sm_end_frames = max(1, math.ceil(SPEECH_MODE_END_S * self._sr / self._frame))
         # Bounded raw ring: the longest a burst can occupy (the cap plus the
         # close hangover, rounded to the contract's 3 s) plus context both
         # sides. Audio older than that can never be part of a candidate.
@@ -173,50 +172,48 @@ class EnergyRescuer:
         followed — a loud frame resets that timer and re-latches. False
         when the latch is disabled (speech_mode_s 0.0/None), during warmup,
         and after reset()."""
-        return (self.warm and self._speech_mode_samples > 0.0
-                and self._in_speech_mode)
+        return self.warm and self._speech_mode_samples > 0.0 and self._in_speech_mode
 
     def reset(self) -> None:
         """Full state clear — the per-session reset, and the privacy clear:
         no audio and no burst history survives it."""
         self._db_window: deque[float] = deque(maxlen=self._window_frames)
         self._ring = bytearray()
-        self._ring_base = 0          # absolute sample index of _ring[0:2]
-        self._pos = 0                # absolute sample index fed so far
-        self._fed = 0                # frames seen (warmup counter)
+        self._ring_base = 0  # absolute sample index of _ring[0:2]
+        self._pos = 0  # absolute sample index fed so far
+        self._fed = 0  # frames seen (warmup counter)
         self._floor: float | None = None
         self._open = False
-        self._burst_start = 0        # absolute sample of the first loud frame
-        self._burst_end = 0          # end of the last loud frame
-        self._silence = 0            # consecutive sub-floor frames
-        self._carry = bytearray()    # sub-frame remainder between feed() calls
+        self._burst_start = 0  # absolute sample of the first loud frame
+        self._burst_end = 0  # end of the last loud frame
+        self._silence = 0  # consecutive sub-floor frames
+        self._carry = bytearray()  # sub-frame remainder between feed() calls
         self._capped = 0
         # speech-mode latch state (see in_speech_mode): the merged loud run
         # and the continuous-quiet counter that ends the mode
         self._in_speech_mode = False
         self._speech_run_start: int | None = None  # first loud frame's start
-        self._speech_run_end = 0                   # last loud frame's end
-        self._speech_quiet = 0                     # consecutive quiet frames
+        self._speech_run_end = 0  # last loud frame's end
+        self._speech_quiet = 0  # consecutive quiet frames
 
-    close = reset                # alias: the session-end call is a reset
+    close = reset  # alias: the session-end call is a reset
 
     def feed(self, frame: bytes) -> RescueCandidate | None:
         """One raw frame in; a completed candidate out when this frame closed
         a burst, else None. Bytes are buffered to whole detector frames, so
         any chunk size works as long as sizes stay sample-aligned."""
         if len(frame) % 2:
-            raise ValueError("EnergyRescuer.feed: odd byte count — s16le "
-                             "frames only")
+            raise ValueError("EnergyRescuer.feed: odd byte count — s16le frames only")
         if self._carry:
             frame = bytes(self._carry) + frame
             self._carry.clear()
         sample_count = len(frame) // 2
         whole = sample_count - sample_count % self._frame
         if whole < sample_count:
-            self._carry.extend(frame[whole * 2:])
+            self._carry.extend(frame[whole * 2 :])
         out: RescueCandidate | None = None
         for off in range(0, whole, self._frame):
-            chunk = frame[off * 2:(off + self._frame) * 2]
+            chunk = frame[off * 2 : (off + self._frame) * 2]
             cand = self._process_detector_frame(chunk)
             if cand is not None:
                 out = cand  # recorder-shaped feeds close <= 1 burst per call
@@ -260,13 +257,11 @@ class EnergyRescuer:
         if self._speech_mode_samples <= 0.0:
             return  # latch disabled (speech_mode_s 0.0/None): never latches
         if loud:
-            if (self._speech_run_start is None
-                    or self._speech_quiet >= self._sm_gap_frames):
+            if self._speech_run_start is None or self._speech_quiet >= self._sm_gap_frames:
                 self._speech_run_start = start  # gap too long: new run
             self._speech_run_end = self._pos
             self._speech_quiet = 0
-            if (self._speech_run_end - self._speech_run_start
-                    >= self._speech_mode_samples):
+            if self._speech_run_end - self._speech_run_start >= self._speech_mode_samples:
                 self._in_speech_mode = True
             return
         self._speech_quiet += 1
@@ -284,16 +279,17 @@ class EnergyRescuer:
         slice_stop = min(self._burst_end + self._ctx_samples, ring.end)
         if slice_start >= slice_stop:
             return None  # ring already rolled past the burst (cannot happen
-                         # within the cap; never slice a lying window)
+            # within the cap; never slice a lying window)
         raw = ring.slice(slice_start, slice_stop)
         return RescueCandidate(
             samples=decode_pcm_int16_to_float(raw),
-            start_sample=slice_start, stop_sample=slice_stop,
+            start_sample=slice_start,
+            stop_sample=slice_stop,
             burst_start_sample=self._burst_start,
-            burst_end_sample=self._burst_end)
+            burst_end_sample=self._burst_end,
+        )
 
     def _noise_floor_db(self) -> float:
 
         window_levels = sorted(self._db_window)
-        return window_levels[round(FLOOR_PERCENTILE
-                                   * (len(window_levels) - 1))]
+        return window_levels[round(FLOOR_PERCENTILE * (len(window_levels) - 1))]

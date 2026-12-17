@@ -3,6 +3,7 @@
 
 Run: python tests/test_overlay_helper.py (fake process; no PySide6 needed).
 """
+
 from __future__ import annotations
 
 import json
@@ -24,13 +25,13 @@ class FakeProc:
     def __init__(self, responder=None):
         self.requests: list[dict] = []
         # canned answers for the next request (responder=None path)
-        self.responses: list[str] = ["{\"ok\":true}\n"]
+        self.responses: list[str] = ['{"ok":true}\n']
         self.dead = False
         self.waited = False
         self.killed = False
         self._out: list[str] = []
         self._responder = responder
-        self.stdin: Any = None   # replaced by _Stdin/_Stdout in make()
+        self.stdin: Any = None  # replaced by _Stdin/_Stdout in make()
         self.stdout: Any = None
 
     def poll(self):
@@ -42,6 +43,7 @@ class FakeProc:
 
     def kill(self):
         self.killed = True
+
 
 class _Stdin:
     def __init__(self, owner: FakeProc):
@@ -59,12 +61,13 @@ class _Stdin:
                 # drain the canned queue — a test may stage blank lines
                 # before the real answer; an empty queue answers ok.
                 if not self.owner.responses:
-                    self.owner.responses.append("{\"ok\":true}\n")
+                    self.owner.responses.append('{"ok":true}\n')
                 while self.owner.responses:
                     self.owner._out.append(self.owner.responses.pop(0))
 
     def flush(self) -> None:
         pass
+
 
 class _Stdout:
     def __init__(self, owner: FakeProc):
@@ -73,106 +76,137 @@ class _Stdout:
     def readline(self):
         return self.owner._out.pop(0) if self.owner._out else ""
 
+
 def make(**kw) -> tuple[OverlayHelper, FakeProc, list[str]]:
     logs: list[str] = []
     responder = kw.pop("responder", None)
     proc = FakeProc(responder=responder)
-    helper = OverlayHelper(python="py", script="s.py",
-                           popener=lambda argv, **k: proc,
-                           log=logs.append, timeout=0.2, **kw)
+    helper = OverlayHelper(
+        python="py",
+        script="s.py",
+        popener=lambda argv, **k: proc,
+        log=logs.append,
+        timeout=0.2,
+        **kw,
+    )
     helper.start()
     proc.stdin = _Stdin(proc)
     proc.stdout = _Stdout(proc)
     return helper, proc, logs
 
+
 CHIPS = [{"num": 1, "label": "Save", "x": 10, "y": 20}]
 
-TOAST_CARD = {"heading": "Command mode",
-              "detail": "Voice commands only - dictation is off",
-              "muted": False}
+TOAST_CARD = {
+    "heading": "Command mode",
+    "detail": "Voice commands only - dictation is off",
+    "muted": False,
+}
+
 
 def test_show_hide_and_quit_return_ok_and_put_their_op_on_the_wire_with_quit_waiting_for_the_process_to_exit():
     h, p, logs = make()
-    assert (h.show(CHIPS) is True), ("show answers ok")
-    assert (p.requests[0] == {"op": "show", "chips": CHIPS}), ("show op+chips on the wire")
-    assert (h.hide() is True), ("hide answers ok")
-    assert (p.requests[1] == {"op": "hide"}), ("hide op on the wire")
-    assert (h.alive() is True), ("alive before quit")
+    assert h.show(CHIPS) is True, "show answers ok"
+    assert p.requests[0] == {"op": "show", "chips": CHIPS}, "show op+chips on the wire"
+    assert h.hide() is True, "hide answers ok"
+    assert p.requests[1] == {"op": "hide"}, "hide op on the wire"
+    assert h.alive() is True, "alive before quit"
     h.quit()
-    assert (p.requests[2] == {"op": "quit"}), ("quit op on the wire")
-    assert (p.waited), ("quit waited for exit")
-    assert (h.alive() is False), ("not alive after quit")
+    assert p.requests[2] == {"op": "quit"}, "quit op on the wire"
+    assert p.waited, "quit waited for exit"
+    assert h.alive() is False, "not alive after quit"
+
 
 def test_the_confirm_panel_crosses_the_wire_unchanged_while_the_log_keeps_fixed_words_and_refusals_name_themselves():
     """The wire carries the panel dict unchanged; the log keeps fixed words."""
-    panel = {"title": "Confirm", "action": "Click 'Empty Trash' (push button)",
-             "target": "org.kde.dolphin", "gesture": 'say YES  or  say "empty trash"',
-             "cancel": 'or any other words cancel it', "seconds": 10}
+    panel = {
+        "title": "Confirm",
+        "action": "Click 'Empty Trash' (push button)",
+        "target": "org.kde.dolphin",
+        "gesture": 'say YES  or  say "empty trash"',
+        "cancel": "or any other words cancel it",
+        "seconds": 10,
+    }
     h, p, logs = make()
-    assert (h.confirm(panel) is True), ("confirm answers ok")
-    assert (p.requests[0] == {"op": "confirm", "panel": panel}), ("confirm op+panel on the wire")
-    assert (h.confirm_off() is True), ("confirm_off sends a null panel")
-    assert (p.requests[1] == {"op": "confirm", "panel": None}), ("the down request is on the wire")
+    assert h.confirm(panel) is True, "confirm answers ok"
+    assert p.requests[0] == {"op": "confirm", "panel": panel}, "confirm op+panel on the wire"
+    assert h.confirm_off() is True, "confirm_off sends a null panel"
+    assert p.requests[1] == {"op": "confirm", "panel": None}, "the down request is on the wire"
     joined = " | ".join(logs)
-    assert ("Trash" not in joined and "YES" not in joined), ("the panel's strings never reach the log")
-    assert (any("overlay confirm shown" in m for m in logs)
-          and any("overlay confirm hidden" in m for m in logs)), ("the confirm log lines are fixed words")
-    dead = make(responder=lambda req: "{\"ok\":false,\"error\":\"no screen\"}\n")
+    assert "Trash" not in joined and "YES" not in joined, "the panel's strings never reach the log"
+    assert any("overlay confirm shown" in m for m in logs) and any(
+        "overlay confirm hidden" in m for m in logs
+    ), "the confirm log lines are fixed words"
+    dead = make(responder=lambda req: '{"ok":false,"error":"no screen"}\n')
     h2, _p2, logs2 = dead
-    assert (h2.confirm(panel) is False), ("a refused panel is False")
-    assert (any("no screen" in m for m in logs2)), ("the refusal is named")
-    assert (not any("overlay confirm shown" in m for m in logs2)), ("a refused panel logs no shown line")
+    assert h2.confirm(panel) is False, "a refused panel is False"
+    assert any("no screen" in m for m in logs2), "the refusal is named"
+    assert not any("overlay confirm shown" in m for m in logs2), (
+        "a refused panel logs no shown line"
+    )
+
 
 def test_the_toast_card_crosses_the_wire_unchanged_while_the_log_names_it_by_heading():
     """The wire carries the card dict unchanged; a null card takes it down."""
     h, p, logs = make()
-    assert (h.show_toast(TOAST_CARD) is True), ("show_toast answers ok")
-    assert (p.requests[0] == {"op": "toast", "card": TOAST_CARD}), ("toast op+card on the wire")
-    assert (h.hide_toast() is True), ("hide_toast sends a null card")
-    assert (p.requests[1] == {"op": "toast", "card": None}), ("the down request is on the wire")
+    assert h.show_toast(TOAST_CARD) is True, "show_toast answers ok"
+    assert p.requests[0] == {"op": "toast", "card": TOAST_CARD}, "toast op+card on the wire"
+    assert h.hide_toast() is True, "hide_toast sends a null card"
+    assert p.requests[1] == {"op": "toast", "card": None}, "the down request is on the wire"
     one_line = {"heading": "Microphone off", "detail": None, "muted": True}
-    assert (h.show_toast(one_line) is True), ("a null-detail card answers ok")
-    assert (p.requests[2]["card"]["detail"] is None), ("the null detail survives the wire")
+    assert h.show_toast(one_line) is True, "a null-detail card answers ok"
+    assert p.requests[2]["card"]["detail"] is None, "the null detail survives the wire"
     joined = " | ".join(logs)
-    assert (any("overlay toast shown: Command mode" in m for m in logs)), ("the shown line names the card heading (static strings only)")
-    assert (not any("Voice commands only" in m for m in logs)), ("the card body stays off the log (heading names the card, "
-          "the detail never echoes)")
-    assert (any("overlay toast hidden" in m for m in logs)), ("the toast log lines are fixed words")
+    assert any("overlay toast shown: Command mode" in m for m in logs), (
+        "the shown line names the card heading (static strings only)"
+    )
+    assert not any("Voice commands only" in m for m in logs), (
+        "the card body stays off the log (heading names the card, the detail never echoes)"
+    )
+    assert any("overlay toast hidden" in m for m in logs), "the toast log lines are fixed words"
+
 
 def test_a_refused_toast_returns_false_and_the_log_names_the_refusal_reason():
-    h2, _p2, logs2 = make(
-        responder=lambda req: "{\"ok\":false,\"error\":\"no screen\"}\n")
-    assert (h2.show_toast(TOAST_CARD) is False), ("a refused card is False")
-    assert (any("no screen" in m for m in logs2)), ("the refusal is named")
-    assert (not any("overlay toast shown" in m for m in logs2)), ("a refused card logs no shown line")
+    h2, _p2, logs2 = make(responder=lambda req: '{"ok":false,"error":"no screen"}\n')
+    assert h2.show_toast(TOAST_CARD) is False, "a refused card is False"
+    assert any("no screen" in m for m in logs2), "the refusal is named"
+    assert not any("overlay toast shown" in m for m in logs2), "a refused card logs no shown line"
+
 
 def test_a_hung_helper_times_the_toast_out_to_false_and_the_log_names_the_timeout():
     h3, _p3, logs3 = make(responder=lambda req: "")  # a hung helper
-    assert (h3.show_toast(TOAST_CARD) is False), ("a silent helper times the toast out to False")
-    assert (any("stopped answering" in m for m in logs3)), ("the timeout names itself")
+    assert h3.show_toast(TOAST_CARD) is False, "a silent helper times the toast out to False"
+    assert any("stopped answering" in m for m in logs3), "the timeout names itself"
+
 
 def test_show_toast_on_a_helper_that_died_before_the_request_returns_false_without_writing_to_stdin():
     h4, p4, _logs4 = make()
     p4.dead = True
-    assert (h4.show_toast(TOAST_CARD) is False and p4.requests == []), ("a dead helper answers False with no request")
+    assert h4.show_toast(TOAST_CARD) is False and p4.requests == [], (
+        "a dead helper answers False with no request"
+    )
+
 
 def test_the_log_counts_chips_and_never_carries_their_labels():
     h, p, logs = make()
     h.show(CHIPS)
     text = " | ".join(logs)
-    assert ("Save" not in text), ("label never logged")
-    assert ("1 chips" in text), ("count logged")
+    assert "Save" not in text, "label never logged"
+    assert "1 chips" in text, "count logged"
+
 
 def test_a_refused_request_returns_false_and_the_log_names_the_refusal_reason():
-    h, p, logs = make(responder=lambda req: "{\"ok\":false,\"error\":\"no screen\"}\n")
-    assert (h.show(CHIPS) is False), ("refusal is False")
-    assert (any("no screen" in m for m in logs)), ("refusal names itself")
+    h, p, logs = make(responder=lambda req: '{"ok":false,"error":"no screen"}\n')
+    assert h.show(CHIPS) is False, "refusal is False"
+    assert any("no screen" in m for m in logs), "refusal names itself"
+
 
 def test_show_on_a_helper_that_died_before_the_request_returns_false_without_writing_to_stdin():
     h, p, logs = make()
     p.dead = True
-    assert (h.show(CHIPS) is False), ("dead helper: show False")
-    assert (p.requests == []), ("dead helper logged nothing fake")
+    assert h.show(CHIPS) is False, "dead helper: show False"
+    assert p.requests == [], "dead helper logged nothing fake"
+
 
 def test_show_returns_false_and_logs_pipe_closed_when_stdin_raises_on_a_closed_pipe():
     h, p, logs = make()
@@ -182,23 +216,27 @@ def test_show_returns_false_and_logs_pipe_closed_when_stdin_raises_on_a_closed_p
             raise ValueError("I/O operation on closed file")
 
     p.stdin = Closed(p)
-    assert (h.show(CHIPS) is False), ("closed pipe is False")
-    assert (any("pipe closed" in m for m in logs)), ("closed pipe logged")
+    assert h.show(CHIPS) is False, "closed pipe is False"
+    assert any("pipe closed" in m for m in logs), "closed pipe logged"
+
 
 def test_a_helper_that_never_answers_times_out_to_false_and_the_log_names_the_timeout():
     h, p, logs = make(responder=lambda req: "")  # answers nothing
-    assert (h.show(CHIPS) is False), ("silence times out to False")
-    assert (any("stopped answering" in m for m in logs)), ("silence names itself")
+    assert h.show(CHIPS) is False, "silence times out to False"
+    assert any("stopped answering" in m for m in logs), "silence names itself"
+
 
 def test_a_non_json_answer_is_treated_as_failure_and_named_in_the_log():
     h, p, logs = make(responder=lambda req: "hello\n")
-    assert (h.show(CHIPS) is False), ("non-JSON is False")
-    assert (any("non-JSON" in m for m in logs)), ("non-JSON names itself")
+    assert h.show(CHIPS) is False, "non-JSON is False"
+    assert any("non-JSON" in m for m in logs), "non-JSON names itself"
+
 
 def test_a_blank_line_before_the_answer_is_skipped_and_the_answer_is_kept():
     h, p, logs = make()
-    p.responses = ["\n", "{\"ok\":true}\n"]
-    assert (h.show(CHIPS) is True), ("blank line skipped, answer kept")
+    p.responses = ["\n", '{"ok":true}\n']
+    assert h.show(CHIPS) is True, "blank line skipped, answer kept"
+
 
 def test_a_spawn_failure_makes_start_return_false_names_the_exception_in_the_log_and_leaves_show_returning_false():
     logs: list[str] = []
@@ -206,13 +244,14 @@ def test_a_spawn_failure_makes_start_return_false_names_the_exception_in_the_log
     def boom(argv, **k):
         raise OSError("no such python")
 
-    h = OverlayHelper(python="py", script="s.py", popener=boom,
-                      log=logs.append)
-    assert (h.start() is False), ("start False on spawn failure")
-    assert (any("OSError" in m for m in logs)), ("failure names OSError")
-    assert (h.show(CHIPS) is False), ("show on never-started is False")
+    h = OverlayHelper(python="py", script="s.py", popener=boom, log=logs.append)
+    assert h.start() is False, "start False on spawn failure"
+    assert any("OSError" in m for m in logs), "failure names OSError"
+    assert h.show(CHIPS) is False, "show on never-started is False"
+
 
 def test_the_default_overlay_helper_script_path_is_the_shipped_scripts_overlay_qt_file():
     h = OverlayHelper()
-    assert (h.script.endswith("scripts/overlay_qt.py")
-          and Path(h.script).name == "overlay_qt.py"), ("default helper is scripts/overlay_qt.py")
+    assert h.script.endswith("scripts/overlay_qt.py") and Path(h.script).name == "overlay_qt.py", (
+        "default helper is scripts/overlay_qt.py"
+    )

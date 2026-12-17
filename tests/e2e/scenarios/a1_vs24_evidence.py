@@ -36,6 +36,7 @@ assembled by the main session from this file's output).
 
 Exit 0 = every phrase did what the expected table said.
 """
+
 from __future__ import annotations
 
 import re
@@ -53,7 +54,7 @@ PAGES = Path(__file__).resolve().parents[1] / "pages"
 GUEST_PAGES = "/home/tester/voicectl/tests/e2e/pages"
 LONG_URL = f"file://{GUEST_PAGES}/long-article.html"
 GUEST_TMP = "/home/tester/e2e-a1"  # absolute: probes.atspi_dump shlex-quotes
-                                    # the remote path, so "~/" would not expand
+# the remote path, so "~/" would not expand
 
 #: the names the fixture page guarantees (tests/e2e/pages/long-article.html);
 #: every OTHER name this scenario speaks is read from the before-dump
@@ -65,11 +66,21 @@ def run(ctx) -> int:  # noqa: C901,C001 — linear evidence script, by design
     findings: list[str] = []
     notes: list[str] = []
     evidence: list[dict] = []
-    result = {"scenario": "a1_vs24_evidence",
-              "fixture_order": ["close_all", "firefox_page(long-article)",
-                                "konsole_tabs(2)", "transmission()"],
-              "groups": [], "evidence": evidence, "findings": findings,
-              "notes": notes, "dumps": {}, "screenshots": []}
+    result = {
+        "scenario": "a1_vs24_evidence",
+        "fixture_order": [
+            "close_all",
+            "firefox_page(long-article)",
+            "konsole_tabs(2)",
+            "transmission()",
+        ],
+        "groups": [],
+        "evidence": evidence,
+        "findings": findings,
+        "notes": notes,
+        "dumps": {},
+        "screenshots": [],
+    }
 
     def finish(rc: int) -> int:
         result["verdict"] = "PASS" if rc == 0 else "FAIL"
@@ -106,16 +117,19 @@ def run(ctx) -> int:  # noqa: C901,C001 — linear evidence script, by design
     tx_base = win_with(r"(?i)transmission")
     ks_base = win_with(r"(?i)konsole")
     if not fx_base or not tx_base or not ks_base:
-        ctx.fail(f"a1/baseline-windows: expected firefox({alpha_title!r}), "
-                 f"transmission and konsole windows, got "
-                 f"{sorted(w['title'] for w in base_windows.values())}")
+        ctx.fail(
+            f"a1/baseline-windows: expected firefox({alpha_title!r}), "
+            f"transmission and konsole windows, got "
+            f"{sorted(w['title'] for w in base_windows.values())}"
+        )
         return finish(1)
     fx_wid = fx_base[0]
 
     # -- BEFORE dump -----------------------------------------------------------
     try:
         before_text = ctx.probes.atspi_dump(
-            ctx.g, f"{GUEST_TMP}-before.jsonl", art / "dump-before.jsonl")
+            ctx.g, f"{GUEST_TMP}-before.jsonl", art / "dump-before.jsonl"
+        )
     except ctx.probes.ProbeError as e:
         ctx.fail(f"a1/dump-before: before-state node dump failed: {e}")
         return finish(1)
@@ -125,15 +139,16 @@ def run(ctx) -> int:  # noqa: C901,C001 — linear evidence script, by design
 
     # -- expected table, built from the dump -----------------------------------
     fx_frame = re.escape(kit.norm(alpha_title))
-    fx_rows = kit.rows_for(before_rows, app_re=r"firefox",
-                           frame_re=fx_frame)
+    fx_rows = kit.rows_for(before_rows, app_re=r"firefox", frame_re=fx_frame)
     if not fx_rows:
-        ctx.fail("a1/select: the before-dump shows no interactive nodes on "
-                 f"the {alpha_title!r} window — the accessibility tree for "
-                 "Firefox never formed (relaunch note: bench/ATSPI-PROBE.md §1)")
+        ctx.fail(
+            "a1/select: the before-dump shows no interactive nodes on "
+            f"the {alpha_title!r} window — the accessibility tree for "
+            "Firefox never formed (relaunch note: bench/ATSPI-PROBE.md §1)"
+        )
         return finish(1)
 
-    groups: list[dict] = []   # per inject call: tag, app, phrases, rows
+    groups: list[dict] = []  # per inject call: tag, app, phrases, rows
 
     # Firefox group: page links (data-driven from the page HTML), the one
     # entry on the page, the guaranteed button, the list verb, and — last —
@@ -142,8 +157,15 @@ def run(ctx) -> int:  # noqa: C901,C001 — linear evidence script, by design
     fx_expect: list[dict] = []
     skipped: list[str] = []
 
-    def pick(name: str, role: str, verb: str, phrase: str, effect: dict,
-             target: str = "click", cmd_raw: str = "click") -> bool:
+    def pick(
+        name: str,
+        role: str,
+        verb: str,
+        phrase: str,
+        effect: dict,
+        target: str = "click",
+        cmd_raw: str = "click",
+    ) -> bool:
         """Select one element by exact role+name on the Alpha frame: unique
         (or duplicated only in name+role, which resolve() de-duplicates) and
         not blocklisted. False = not selectable; caller already logged why."""
@@ -153,24 +175,31 @@ def run(ctx) -> int:  # noqa: C901,C001 — linear evidence script, by design
             return False
         if kit.DANGEROUS.search(name):
             findings.append(
-                f"selection refused {name!r}: destructive blocklist name "
-                "(never phrased as a click)")
+                f"selection refused {name!r}: destructive blocklist name (never phrased as a click)"
+            )
             return False
         if verb == "click" and not all(kit.has_fire_action(r) for r in rows):
             skipped.append(f"click {name!r}: rows expose no fireable action")
             return False
         roles = {r.get("role") for r in rows}
         if len(roles) > 1:
-            skipped.append(f"{verb} {name!r}: {len(roles)} roles share the "
-                           f"name ({sorted(roles)}) — ambiguous by design")
+            skipped.append(
+                f"{verb} {name!r}: {len(roles)} roles share the "
+                f"name ({sorted(roles)}) — ambiguous by design"
+            )
             return False
         fx_phrases.append(phrase)
-        fx_expect.append({"phrase": phrase, "expect_verdict":
-                          {"click": "FIRED", "focus": "ONE",
-                           "list": "ONE"}[verb],
-                          "target": target, "cmd_raw": cmd_raw,
-                          "effect": effect, "dump_rows": len(rows),
-                          "dump_path": kit.truncate(rows[0].get("path", ""))})
+        fx_expect.append(
+            {
+                "phrase": phrase,
+                "expect_verdict": {"click": "FIRED", "focus": "ONE", "list": "ONE"}[verb],
+                "target": target,
+                "cmd_raw": cmd_raw,
+                "effect": effect,
+                "dump_rows": len(rows),
+                "dump_path": kit.truncate(rows[0].get("path", "")),
+            }
+        )
         return True
 
     links = kit.page_links(PAGES / "long-article.html")
@@ -178,10 +207,17 @@ def run(ctx) -> int:  # noqa: C901,C001 — linear evidence script, by design
     for link in links:
         name, href = link["text"], link["href"]
         if href.startswith("#"):
-            pick(name, "link", "click", f"click {name}",
-                 {"kind": "fired_noop",
-                  "why": "in-page anchor: no title change expected; FIRED "
-                         "verdict + surviving tree is the effect"})
+            pick(
+                name,
+                "link",
+                "click",
+                f"click {name}",
+                {
+                    "kind": "fired_noop",
+                    "why": "in-page anchor: no title change expected; FIRED "
+                    "verdict + surviving tree is the effect",
+                },
+            )
         else:
             rows = kit.rows_for(fx_rows, role="link", name=name)
             if rows:
@@ -192,43 +228,77 @@ def run(ctx) -> int:  # noqa: C901,C001 — linear evidence script, by design
     if len(entry_rows) == 1:
         entry_name = str(entry_rows[0].get("name", "")).strip()
         if entry_name and not kit.DANGEROUS.search(entry_name):
-            pick(entry_name, "entry", "focus", f"focus on {entry_name}",
-                 {"kind": "focus_state"}, "focus", "focus on")
+            pick(
+                entry_name,
+                "entry",
+                "focus",
+                f"focus on {entry_name}",
+                {"kind": "focus_state"},
+                "focus",
+                "focus on",
+            )
         else:
-            findings.append(f"selection refused entry {entry_name!r}: "
-                            "destructive blocklist name")
+            findings.append(f"selection refused entry {entry_name!r}: destructive blocklist name")
     elif not entry_rows:
         skipped.append("focus on <entry>: no entry node in the dump")
     else:
         names = sorted({r.get("name", "") for r in entry_rows})
-        skipped.append(f"focus on <entry>: {len(entry_rows)} entry nodes "
-                       f"({names}) — not unique, not spoken")
-    pick(BUTTON_NAME, "push button", "click", f"click {BUTTON_NAME}",
-         {"kind": "fired_noop",
-          "why": "button has no handler: no state change expected; FIRED "
-                 "verdict + surviving tree is the effect"})
+        skipped.append(
+            f"focus on <entry>: {len(entry_rows)} entry nodes ({names}) — not unique, not spoken"
+        )
+    pick(
+        BUTTON_NAME,
+        "push button",
+        "click",
+        f"click {BUTTON_NAME}",
+        {
+            "kind": "fired_noop",
+            "why": "button has no handler: no state change expected; FIRED "
+            "verdict + surviving tree is the effect",
+        },
+    )
     fx_phrases.append("what can I click")
-    fx_expect.append({"phrase": "what can I click", "expect_verdict": "ONE",
-                      "target": "list", "cmd_raw": "what can I click",
-                      "effect": {"kind": "listing"},
-                      "dump_path": "n/a"})
+    fx_expect.append(
+        {
+            "phrase": "what can I click",
+            "expect_verdict": "ONE",
+            "target": "list",
+            "cmd_raw": "what can I click",
+            "effect": {"kind": "listing"},
+            "dump_path": "n/a",
+        }
+    )
     if nav_candidates:
-        nav_name = nav_candidates[-1][0]   # document order; last one clicked
-        pick(nav_name, "link", "click", f"click {nav_name}",
-             {"kind": "title_change", "to": beta_title, "wid": fx_wid})
+        nav_name = nav_candidates[-1][0]  # document order; last one clicked
+        pick(
+            nav_name,
+            "link",
+            "click",
+            f"click {nav_name}",
+            {"kind": "title_change", "to": beta_title, "wid": fx_wid},
+        )
         for other, _href in nav_candidates[:-1]:
-            skipped.append(f"click {other!r}: not delivered — it would also "
-                           "navigate and unseat the page the earlier "
-                           "phrases are asserted against")
+            skipped.append(
+                f"click {other!r}: not delivered — it would also "
+                "navigate and unseat the page the earlier "
+                "phrases are asserted against"
+            )
     else:
-        findings.append("no navigating page link was present in the dump — "
-                        "the title-change link effect cannot be evidenced")
-    groups.append({"app": "firefox", "phrases": fx_phrases,
-                   "expect": fx_expect, "expected_app_hint": "firefox",
-                   "titles": (alpha_title, beta_title)})
+        findings.append(
+            "no navigating page link was present in the dump — "
+            "the title-change link effect cannot be evidenced"
+        )
+    groups.append(
+        {
+            "app": "firefox",
+            "phrases": fx_phrases,
+            "expect": fx_expect,
+            "expected_app_hint": "firefox",
+            "titles": (alpha_title, beta_title),
+        }
+    )
     notes.extend(skipped)
-    ctx.log(f"firefox group: {len(fx_phrases)} phrase(s); "
-            f"skipped: {skipped or 'none'}")
+    ctx.log(f"firefox group: {len(fx_phrases)} phrase(s); skipped: {skipped or 'none'}")
 
     # Transmission group (GTK): one dump-selected toolbar toggle + the list verb.
     tx_rows = kit.rows_for(before_rows, app_re=r"transmission")
@@ -239,63 +309,106 @@ def run(ctx) -> int:  # noqa: C901,C001 — linear evidence script, by design
     for r in tx_rows:
         if r.get("role") == "toggle button" and str(r.get("name", "")).strip():
             by_name.setdefault(r["name"], []).append(r)
-    safe = {n: rs for n, rs in by_name.items()
-            if not kit.DANGEROUS.search(n) and all(kit.has_fire_action(x)
-                                                   for x in rs)}
+    safe = {
+        n: rs
+        for n, rs in by_name.items()
+        if not kit.DANGEROUS.search(n) and all(kit.has_fire_action(x) for x in rs)
+    }
     if safe:
         # deterministic pick among unique-named toggles: first by name
-        tx_click_name = sorted(n for n, rs in safe.items() if len(rs) == 1)[0] \
-            if any(len(rs) == 1 for rs in safe.values()) else None
+        tx_click_name = (
+            sorted(n for n, rs in safe.items() if len(rs) == 1)[0]
+            if any(len(rs) == 1 for rs in safe.values())
+            else None
+        )
         if tx_click_name is None:
-            findings.append("transmission toggle buttons exist but no name "
-                            f"is unique: {sorted(safe)} — nothing clicked")
+            findings.append(
+                "transmission toggle buttons exist but no name "
+                f"is unique: {sorted(safe)} — nothing clicked"
+            )
     else:
-        findings.append("the before-dump shows no fireable 'toggle button' "
-                        "for transmission — GTK press evidence limited to "
-                        "the listing row")
+        findings.append(
+            "the before-dump shows no fireable 'toggle button' "
+            "for transmission — GTK press evidence limited to "
+            "the listing row"
+        )
     if tx_click_name:
         tx_phrases.append(f"click {tx_click_name}")
-        tx_expect.append({"phrase": f"click {tx_click_name}",
-                          "expect_verdict": "FIRED", "target": "click",
-                          "cmd_raw": "click",
-                          "effect": {"kind": "toggle_state",
-                                     "name": tx_click_name,
-                                     "why": "the dump records only "
-                                            "active/focused/showing/visible, "
-                                            "so a pressed flip may be "
-                                            "invisible; changed-row diff or "
-                                            "no-crash is the effect"},
-                          "dump_path": kit.truncate(
-                              safe[tx_click_name][0].get("path", ""))})
+        tx_expect.append(
+            {
+                "phrase": f"click {tx_click_name}",
+                "expect_verdict": "FIRED",
+                "target": "click",
+                "cmd_raw": "click",
+                "effect": {
+                    "kind": "toggle_state",
+                    "name": tx_click_name,
+                    "why": "the dump records only "
+                    "active/focused/showing/visible, "
+                    "so a pressed flip may be "
+                    "invisible; changed-row diff or "
+                    "no-crash is the effect",
+                },
+                "dump_path": kit.truncate(safe[tx_click_name][0].get("path", "")),
+            }
+        )
     tx_phrases.append("what can I click")
-    tx_expect.append({"phrase": "what can I click", "expect_verdict": "ONE",
-                      "target": "list", "cmd_raw": "what can I click",
-                      "effect": {"kind": "listing"}, "dump_path": "n/a"})
-    groups.append({"app": "transmission", "phrases": tx_phrases,
-                   "expect": tx_expect, "expected_app_hint": "transmission",
-                   "titles": (tx_base[1],)})
+    tx_expect.append(
+        {
+            "phrase": "what can I click",
+            "expect_verdict": "ONE",
+            "target": "list",
+            "cmd_raw": "what can I click",
+            "effect": {"kind": "listing"},
+            "dump_path": "n/a",
+        }
+    )
+    groups.append(
+        {
+            "app": "transmission",
+            "phrases": tx_phrases,
+            "expect": tx_expect,
+            "expected_app_hint": "transmission",
+            "titles": (tx_base[1],),
+        }
+    )
 
     # Konsole group (Qt): the list verb — a Qt tree answered by name.
-    groups.append({"app": "konsole", "phrases": ["what can I click"],
-                   "expect": [{"phrase": "what can I click",
-                               "expect_verdict": "ONE", "target": "list",
-                               "cmd_raw": "what can I click",
-                               "effect": {"kind": "listing"},
-                               "dump_path": "n/a"}],
-                   "expected_app_hint": "konsole", "titles": (ks_base[1],)})
+    groups.append(
+        {
+            "app": "konsole",
+            "phrases": ["what can I click"],
+            "expect": [
+                {
+                    "phrase": "what can I click",
+                    "expect_verdict": "ONE",
+                    "target": "list",
+                    "cmd_raw": "what can I click",
+                    "effect": {"kind": "listing"},
+                    "dump_path": "n/a",
+                }
+            ],
+            "expected_app_hint": "konsole",
+            "titles": (ks_base[1],),
+        }
+    )
 
     # -- deliver (one inject per app; focus first, inject blocks) -------------
-    focus_patterns = {"firefox": re.escape(alpha_title),
-                      "transmission": r"(?i)transmission",
-                      "konsole": r"(?i)konsole"}
+    focus_patterns = {
+        "firefox": re.escape(alpha_title),
+        "transmission": r"(?i)transmission",
+        "konsole": r"(?i)konsole",
+    }
     inject_seq = 0
     deliverable = [g for g in groups if g["phrases"]]
     for grp in deliverable:
         try:
             ctx.fixture.focus_window(focus_patterns[grp["app"]])
         except ctx.probes.ProbeError as e:
-            ctx.fail(f"a1/focus-{grp['app']}: could not focus the "
-                     f"{grp['app']} window before injecting: {e}")
+            ctx.fail(
+                f"a1/focus-{grp['app']}: could not focus the "
+                f"{grp['app']} window before injecting: {e}"
+            )
             continue
         inject_seq += 1
         tag = f"inject-{inject_seq}"
@@ -306,8 +419,7 @@ def run(ctx) -> int:  # noqa: C901,C001 — linear evidence script, by design
             ctx.probes.screenshot(ctx.g, shot)
             result["screenshots"].append(str(shot))
         except ctx.probes.ProbeError as e:
-            findings.append(f"screenshot after {tag} failed: "
-                            f"{kit.truncate(e)}")
+            findings.append(f"screenshot after {tag} failed: {kit.truncate(e)}")
 
     # -- AFTER state -----------------------------------------------------------
     # Poll for the navigating click's page load (the click landed inside the
@@ -331,12 +443,15 @@ def run(ctx) -> int:  # noqa: C901,C001 — linear evidence script, by design
     after_rows: list[dict] = []
     try:
         after_text = ctx.probes.atspi_dump(
-            ctx.g, f"{GUEST_TMP}-after.jsonl", art / "dump-after.jsonl")
+            ctx.g, f"{GUEST_TMP}-after.jsonl", art / "dump-after.jsonl"
+        )
         after_rows = kit.parse_dump(after_text)
         result["dumps"]["after"] = str(art / "dump-after.jsonl")
     except ctx.probes.ProbeError as e:
-        findings.append(f"after-state dump failed ({kit.truncate(e)}); "
-                        "state-change effects fall back to window evidence")
+        findings.append(
+            f"after-state dump failed ({kit.truncate(e)}); "
+            "state-change effects fall back to window evidence"
+        )
     diff = None
     if after_text:
         try:
@@ -351,8 +466,7 @@ def run(ctx) -> int:  # noqa: C901,C001 — linear evidence script, by design
             continue
         tags = kit.deliver_tags(grp["phrases"])
         for row, gtag in zip(grp["expect"], tags):
-            ev = _judge(ctx, grp, row, gtag, findings, after_windows,
-                        after_rows, diff, seen_apps)
+            ev = _judge(ctx, grp, row, gtag, findings, after_windows, after_rows, diff, seen_apps)
             evidence.append(ev)
 
     # identity groups must name distinct apps (a shared app string across two
@@ -366,35 +480,77 @@ def run(ctx) -> int:  # noqa: C901,C001 — linear evidence script, by design
         dupes.setdefault(val.lower(), []).append(app)
     for val, apps in dupes.items():
         if len(apps) > 1:
-            msg = (f"wrong-window risk FINDING: the atspi events for "
-                   f"{' and '.join(apps)} report the same focused app "
-                   f"{val!r} — one of those fires cannot have walked its own "
-                   "window")
+            msg = (
+                f"wrong-window risk FINDING: the atspi events for "
+                f"{' and '.join(apps)} report the same focused app "
+                f"{val!r} — one of those fires cannot have walked its own "
+                "window"
+            )
             findings.append(msg)
             ctx.fail(f"a1/identity-collision: {msg}")
 
     # -- evidence table + result -------------------------------------------------
-    headers = ["g", "app", "phrase", "route", "verdict", "expect",
-               "walked", "nodes", "ms", "trunc", "effect", "status"]
-    rows = [[e["g"], e["app"], kit.truncate(e["phrase"], 40), e["route"],
-             e["atspi_verdict"], e["expect_verdict"], e.get("walked"),
-             e.get("nodes"), e.get("ms"), e.get("truncated"),
-             kit.truncate(e["effect_result"], 60), e["status"]]
-            for e in evidence]
+    headers = [
+        "g",
+        "app",
+        "phrase",
+        "route",
+        "verdict",
+        "expect",
+        "walked",
+        "nodes",
+        "ms",
+        "trunc",
+        "effect",
+        "status",
+    ]
+    rows = [
+        [
+            e["g"],
+            e["app"],
+            kit.truncate(e["phrase"], 40),
+            e["route"],
+            e["atspi_verdict"],
+            e["expect_verdict"],
+            e.get("walked"),
+            e.get("nodes"),
+            e.get("ms"),
+            e.get("truncated"),
+            kit.truncate(e["effect_result"], 60),
+            e["status"],
+        ]
+        for e in evidence
+    ]
     result["evidence_table"] = kit.table_text(headers, rows)
     ctx.log("evidence table:\n" + result["evidence_table"])
     rc = 0 if not ctx.failed_steps else 1
     return finish(rc)
 
 
-def _judge(ctx, grp: dict, row: dict, gtag: str | None, findings: list[str],
-           after_windows: dict, after_rows: list, diff, seen_apps: dict) -> dict:
+def _judge(
+    ctx,
+    grp: dict,
+    row: dict,
+    gtag: str | None,
+    findings: list[str],
+    after_windows: dict,
+    after_rows: list,
+    diff,
+    seen_apps: dict,
+) -> dict:
     """One phrase: assert deliver routing, atspi verdict, app identity,
     picked window and the OS effect; return the evidence row."""
-    ev = {"g": gtag, "app": grp["app"], "phrase": row["phrase"],
-          "expect_verdict": row["expect_verdict"], "target": row["target"],
-          "status": "PASS", "effect_result": "", "route": None,
-          "atspi_verdict": None}
+    ev = {
+        "g": gtag,
+        "app": grp["app"],
+        "phrase": row["phrase"],
+        "expect_verdict": row["expect_verdict"],
+        "target": row["target"],
+        "status": "PASS",
+        "effect_result": "",
+        "route": None,
+        "atspi_verdict": None,
+    }
     problems: list[str] = []
     events = grp["events"]
 
@@ -414,8 +570,7 @@ def _judge(ctx, grp: dict, row: dict, gtag: str | None, findings: list[str],
         if de.get("action") != "atspi":
             fail(f"expected action=atspi, got {de.get('action')!r}")
         if de.get("target") != row["target"]:
-            fail(f"expected target={row['target']!r}, got "
-                 f"{de.get('target')!r}")
+            fail(f"expected target={row['target']!r}, got {de.get('target')!r}")
         if de.get("cmd") != row["cmd_raw"]:
             fail(f"expected cmd={row['cmd_raw']!r}, got {de.get('cmd')!r}")
         if de.get("error"):
@@ -432,16 +587,22 @@ def _judge(ctx, grp: dict, row: dict, gtag: str | None, findings: list[str],
         ev["file"] = ae.get("file")
         if ae.get("verdict") != row["expect_verdict"]:
             if ae.get("verdict") == "REFUSED":
-                msg = (f"REFUSED on selected name {row['phrase']!r}: the "
-                       "blocklist refused a name the scenario vetted — "
-                       "divergence, not a pass")
+                msg = (
+                    f"REFUSED on selected name {row['phrase']!r}: the "
+                    "blocklist refused a name the scenario vetted — "
+                    "divergence, not a pass"
+                )
                 findings.append(msg)
-            fail(f"expected verdict {row['expect_verdict']}, got "
-                 f"{ae.get('verdict')!r} (detail: {kit.truncate(ae.get('detail'))})")
+            fail(
+                f"expected verdict {row['expect_verdict']}, got "
+                f"{ae.get('verdict')!r} (detail: {kit.truncate(ae.get('detail'))})"
+            )
         if ae.get("truncated"):
-            findings.append(f"{grp['app']}/{row['phrase']!r}: walk was "
-                            "truncated (node cap or budget cut it) — the "
-                            "click still answered, but the tree was partial")
+            findings.append(
+                f"{grp['app']}/{row['phrase']!r}: walk was "
+                "truncated (node cap or budget cut it) — the "
+                "click still answered, but the tree was partial"
+            )
         app_val = str(ae.get("app") or "")
         if not app_val:
             fail("atspi event carries no focused app identity")
@@ -454,22 +615,27 @@ def _judge(ctx, grp: dict, row: dict, gtag: str | None, findings: list[str],
             if row["effect"]["to"] in title:
                 ev["effect_result"] = f"window title now {title!r}"
             else:
-                fail(f"title_change: expected the firefox window to show "
-                     f"{row['effect']['to']!r} after the navigating click, "
-                     f"got {title!r}")
+                fail(
+                    f"title_change: expected the firefox window to show "
+                    f"{row['effect']['to']!r} after the navigating click, "
+                    f"got {title!r}"
+                )
         elif kind == "listing":
             m = re.search(r"listed (\d+)", str(ae.get("detail") or ""))
             if m and int(m.group(1)) > 0:
-                ev["effect_result"] = (f"candidate list logged: "
-                                       f"{kit.truncate(ae.get('detail'))}")
+                ev["effect_result"] = f"candidate list logged: {kit.truncate(ae.get('detail'))}"
             else:
-                fail(f"listing: expected 'listed N' with N>0, got "
-                     f"{kit.truncate(ae.get('detail'))!r}")
+                fail(
+                    f"listing: expected 'listed N' with N>0, got {kit.truncate(ae.get('detail'))!r}"
+                )
         elif kind == "focus_state":
             name = row["phrase"].removeprefix("focus on ").strip()
-            hits = [r for r in after_rows
-                    if r.get("app", "").lower() == grp["app"]
-                    and kit.norm(r.get("name", "")) == kit.norm(name)]
+            hits = [
+                r
+                for r in after_rows
+                if r.get("app", "").lower() == grp["app"]
+                and kit.norm(r.get("name", "")) == kit.norm(name)
+            ]
             focused = [r for r in hits if "focused" in kit.row_states(r)]
             if focused:
                 ev["effect_result"] = f"{name!r} rows carry focused in states"
@@ -478,64 +644,74 @@ def _judge(ctx, grp: dict, row: dict, gtag: str | None, findings: list[str],
                     f"focus on {name!r}: verdict was {ae.get('verdict')!r} "
                     "but the after-dump shows no focused state on the entry "
                     "(no-crash evidence kept; toolkit may not expose FOCUSED "
-                    "here)")
+                    "here)"
+                )
                 ev["effect_result"] = "no focused state in dump (finding)"
             else:
-                findings.append(f"focus on {name!r}: entry absent from the "
-                                "after-dump entirely")
+                findings.append(f"focus on {name!r}: entry absent from the after-dump entirely")
                 ev["effect_result"] = "entry missing from after-dump"
         elif kind == "toggle_state":
             moved = []
             if diff:
-                moved = [c for c in diff.get("changed", [])
-                         if kit.norm((c.get("row") or {}).get("name", ""))
-                         == kit.norm(row["effect"]["name"])]
+                moved = [
+                    c
+                    for c in diff.get("changed", [])
+                    if kit.norm((c.get("row") or {}).get("name", ""))
+                    == kit.norm(row["effect"]["name"])
+                ]
             if moved:
-                ev["effect_result"] = (f"state diff: "
-                                       f"{kit.truncate(moved[0])}")
+                ev["effect_result"] = f"state diff: {kit.truncate(moved[0])}"
             else:
-                ev["effect_result"] = ("no state diff (recorded states are "
-                                       "active/focused/showing/visible only)")
+                ev["effect_result"] = (
+                    "no state diff (recorded states are active/focused/showing/visible only)"
+                )
         else:  # fired_noop
-            win = any(grp["app"] in str(w.get("title", "")).lower()
-                      for w in after_windows.values())
-            alive = any(str(r.get("app", "")).lower() == grp["app"]
-                        for r in after_rows)
+            win = any(grp["app"] in str(w.get("title", "")).lower() for w in after_windows.values())
+            alive = any(str(r.get("app", "")).lower() == grp["app"] for r in after_rows)
             if not win and after_windows:
                 ev["effect_result"] = "window missing after — crash?"
-                fail(f"after {row['phrase']!r} the {grp['app']} window is "
-                     "gone from wmctrl (crash or close side effect)")
+                fail(
+                    f"after {row['phrase']!r} the {grp['app']} window is "
+                    "gone from wmctrl (crash or close side effect)"
+                )
             elif after_rows and not alive:
                 ev["effect_result"] = "tree missing after — crash?"
-                fail(f"after {row['phrase']!r} the {grp['app']} app exposes "
-                     "no nodes on the accessibility bus (crash?)")
+                fail(
+                    f"after {row['phrase']!r} the {grp['app']} app exposes "
+                    "no nodes on the accessibility bus (crash?)"
+                )
             elif alive and win:
                 ev["effect_result"] = "fired, app + window intact after"
             else:  # after-dump never landed: window-only evidence
                 ev["effect_result"] = "fired; after-dump unavailable"
-                findings.append(f"{grp['app']}/{row['phrase']!r}: no-crash "
-                                "evidence limited to the window list (the "
-                                "after-dump failed)")
+                findings.append(
+                    f"{grp['app']}/{row['phrase']!r}: no-crash "
+                    "evidence limited to the window list (the "
+                    "after-dump failed)"
+                )
         # picked-window check on fired clicks (rule read from the sidecar)
         if ae.get("verdict") == "FIRED" and ae.get("file"):
             header, _rows, _p = kit.sidecar(ctx.art, grp["tag"], ae)
             if header is None:
-                findings.append(f"{row['phrase']!r}: sidecar "
-                                f"{ae.get('file')!r} not found in the pulled "
-                                "debug dir")
+                findings.append(
+                    f"{row['phrase']!r}: sidecar "
+                    f"{ae.get('file')!r} not found in the pulled "
+                    "debug dir"
+                )
             else:
                 picked = str(header.get("picked_frame") or "")
                 if picked:
                     titles = grp.get("titles") or ()
                     if not any(kit.title_matches(picked, t) for t in titles):
-                        msg = (f"wrong-window FINDING: {row['phrase']!r} "
-                               f"fired with picked_frame {picked!r}, which "
-                               f"names none of {list(titles)}")
+                        msg = (
+                            f"wrong-window FINDING: {row['phrase']!r} "
+                            f"fired with picked_frame {picked!r}, which "
+                            f"names none of {list(titles)}"
+                        )
                         findings.append(msg)
                         fail(msg)
                     else:
-                        ev["effect_result"] += (
-                            f" | picked_frame {kit.truncate(picked, 48)}")
+                        ev["effect_result"] += f" | picked_frame {kit.truncate(picked, 48)}"
     if problems:
         for p in problems:
             ctx.fail(f"a1/{grp['app']}/{row['phrase']}: {p}")

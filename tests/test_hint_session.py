@@ -16,6 +16,7 @@ tests/test_overlay_helper.py — no PySide6, no display. What this file owns
 is the session state in executors.py: its building, its click lane, its
 dismiss paths, and the X11 stack gate (AGENTS.md #7).
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -47,17 +48,24 @@ def raises_msg(exc: type, fn, *a, **kw) -> str | None:
         return str(e)
     return None
 
+
 # --- the fake tree (same shape as tests/test_atspi.py, minus the lanes
 #     this file does not exercise) ---------------------------------------------
+
 
 class Node:
     """One node of the fake tree: name/role/actions/children plus the
     component rect the hint lane reads."""
 
-    def __init__(self, name: str = "", role: str = "filler",
-                 actions: tuple[str, ...] = (), children: list = (),
-                 states: tuple[str, ...] = (),
-                 rect: tuple[int, int, int, int] | None = None):
+    def __init__(
+        self,
+        name: str = "",
+        role: str = "filler",
+        actions: tuple[str, ...] = (),
+        children: list = (),
+        states: tuple[str, ...] = (),
+        rect: tuple[int, int, int, int] | None = None,
+    ):
         self.name = name
         self.role = role
         self.actions = list(actions)
@@ -65,6 +73,7 @@ class Node:
         self.states = frozenset(states)
         self.rect = rect
         self.fired: list[int] = []
+
 
 class FakeBackend:
     """The duck-typed backend over the dict tree — the hub cannot tell the
@@ -119,20 +128,24 @@ class FakeBackend:
     def grab_focus(self, n) -> bool:
         return True
 
+
 def app(*wins, name: str = "konsole") -> Node:
     return Node(name, "application", children=list(wins))
+
 
 def button(label: str, rect=None) -> Node:
     return Node(label, "push button", ("Press",), rect=rect)
 
+
 def hub_for(*apps: Node) -> tuple[atspi.AtspiHub, FakeBackend]:
     be = FakeBackend(list(apps))
-    hub = atspi.AtspiHub(be, sleeper=lambda s: None, budget_s=10.0,
-                         runner=lambda *a, **k: None)
+    hub = atspi.AtspiHub(be, sleeper=lambda s: None, budget_s=10.0, runner=lambda *a, **k: None)
     return hub, be
+
 
 # --- the fake overlay child (the fake-popener trick from
 #     tests/test_overlay_helper.py, with one proc per start) -------------------
+
 
 class FakeProc:
     """Records stdin lines; answers each request with one canned response.
@@ -161,7 +174,8 @@ class FakeProc:
         if self._responder:
             self._out.append(self._responder(req))
         else:
-            self._out.append("{\"ok\":true}\n")
+            self._out.append('{"ok":true}\n')
+
 
 class _Stdin:
     def __init__(self, owner: FakeProc):
@@ -175,12 +189,14 @@ class _Stdin:
     def flush(self) -> None:
         pass
 
+
 class _Stdout:
     def __init__(self, owner: FakeProc):
         self.owner = owner
 
     def readline(self):
         return self.owner._out.pop(0) if self.owner._out else ""
+
 
 class Popener:
     """The subprocess.Popen seam: a fresh FakeProc per spawn, so a dead
@@ -196,11 +212,12 @@ class Popener:
         self.procs.append(proc)
         return proc
 
+
 def make_overlay(responder=None) -> tuple[OverlayHelper, Popener]:
     popener = Popener(responder)
-    helper = OverlayHelper(python="py", script="s.py", popener=popener,
-                           timeout=0.2)
+    helper = OverlayHelper(python="py", script="s.py", popener=popener, timeout=0.2)
     return helper, popener
+
 
 class Cmd:
     """Duck-typed routed command, exactly the shape grammar.py hands run()."""
@@ -210,6 +227,7 @@ class Cmd:
         self.target = target
         self.in_ = {}
 
+
 def reset() -> None:
     """Module state to zero between tests (the session, the overlay and the
     hub are process singletons, like in the daemon)."""
@@ -218,9 +236,11 @@ def reset() -> None:
     ex.set_overlay_allowed(True)
     ex.set_hub(None)
 
+
 def run(sub: str, hub, arg=None, trace=None):
     """One routed atspi command through the real executors.run."""
     ex.run(Cmd("atspi", sub), "konsole", arg=arg, hub=hub, trace=trace)
+
 
 def shifted_env():
     """Hub + fake overlay over a frame whose AT-SPI box lies: the frame box
@@ -230,20 +250,28 @@ def shifted_env():
     alpha = button("alpha", (100, 180, 80, 24))
     save = button("save", (100, 140, 80, 24))
     menus = Node("File", "menu", ("Click",), rect=(45, 45, 35, 25))
-    frame = Node("Only window", "frame", states=("active",),
-                 rect=(45, 45, 620, 420), children=[menus, save, alpha])
+    frame = Node(
+        "Only window",
+        "frame",
+        states=("active",),
+        rect=(45, 45, 620, 420),
+        children=[menus, save, alpha],
+    )
     hub, _backend = hub_for(app(frame))
     helper, popener = make_overlay()
     ex.set_overlay(helper)
     return hub, popener
 
+
 def load_production_overlay():
     """The shipped scripts/overlay_qt.py module, loaded from source."""
     spec = importlib.util.spec_from_file_location(
-        "overlay_qt_prod", ROOT / "scripts" / "overlay_qt.py")
+        "overlay_qt_prod", ROOT / "scripts" / "overlay_qt.py"
+    )
     overlay_qt_prod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(overlay_qt_prod)
     return overlay_qt_prod
+
 
 def tagged_env():
     """Hub over a four-button window (the fourth has no component, so it is
@@ -255,15 +283,15 @@ def tagged_env():
     two = button("two", (100, 100, 80, 24))
     save = button("save", (100, 140, 80, 24))
     ghost = button("ghost")
-    frame = Node("Only window", "frame", states=("active",),
-                 children=[two, save, alpha, ghost])
+    frame = Node("Only window", "frame", states=("active",), children=[two, save, alpha, ghost])
     hub, be = hub_for(app(frame))
     helper, popener = make_overlay()
     ex.set_overlay(helper)
-    return hub, be, popener, {"alpha": alpha, "two": two, "save": save,
-                              "ghost": ghost}
+    return hub, be, popener, {"alpha": alpha, "two": two, "save": save, "ghost": ghost}
+
 
 # --- 1. show_numbers draws chips for the walk ---------------------------------
+
 
 def test_show_numbers_draws_one_chip_per_taggable_element_in_walk_order():
     reset()
@@ -271,38 +299,49 @@ def test_show_numbers_draws_one_chip_per_taggable_element_in_walk_order():
     tr: dict = {}
     run("show_numbers", hub, trace=tr)
     show = popener.procs[0].requests
-    assert (len(show) == 1 and show[0]["op"] == "show"), ("the helper was started and shown to")
+    assert len(show) == 1 and show[0]["op"] == "show", "the helper was started and shown to"
     got = show[0]["chips"]
-    assert ([c["num"] for c in got] == [1, 2, 3]), ("one chip per taggable element, numbered in walk order")
-    assert (all(set(c) == {"num", "label", "x", "y"} for c in got)), ("a chip carries label/x/y only")
-    assert ([(c["x"], c["y"]) for c in got] == [(100, 100), (100, 140),
-                                              (100, 180)]
-          and all(c["label"] == str(c["num"]) for c in got)), ("chips sit ON their element's top-left (VS-78 owner design)")
-    assert (tr["verdict"] == "ONE" and tr["detail"] == "tagged 3 of 4"), ("trace says tagged, counts only")
+    assert [c["num"] for c in got] == [1, 2, 3], (
+        "one chip per taggable element, numbered in walk order"
+    )
+    assert all(set(c) == {"num", "label", "x", "y"} for c in got), "a chip carries label/x/y only"
+    assert [(c["x"], c["y"]) for c in got] == [(100, 100), (100, 140), (100, 180)] and all(
+        c["label"] == str(c["num"]) for c in got
+    ), "chips sit ON their element's top-left (VS-78 owner design)"
+    assert tr["verdict"] == "ONE" and tr["detail"] == "tagged 3 of 4", (
+        "trace says tagged, counts only"
+    )
+
 
 def test_show_names_labels_each_chip_with_the_element_name_and_one_hide_phrase_dismisses_it():
     reset()
     hub, be, popener, _ = tagged_env()
     run("show_names", hub)
     got = popener.procs[0].requests[0]["chips"]
-    assert ([(c["num"], c["label"]) for c in got]
-          == [(1, "two"), (2, "save"), (3, "alpha")]), ("names mode labels the chips with the element names")
+    assert [(c["num"], c["label"]) for c in got] == [(1, "two"), (2, "save"), (3, "alpha")], (
+        "names mode labels the chips with the element names"
+    )
     run("hide_numbers", hub)
-    assert (popener.procs[0].requests[-1] == {"op": "hide"}
-          and ex.hint_session() is None), ("one hide phrase dismisses the names session too")
+    assert popener.procs[0].requests[-1] == {"op": "hide"} and ex.hint_session() is None, (
+        "one hide phrase dismisses the names session too"
+    )
+
 
 def test_the_in_process_walk_fills_rects_only_when_with_rect_is_asked():
     """Step 1 (in-process leg): the walk fills rects through the backend's
     rect() accessor exactly when asked, never otherwise."""
-    hub, _ = hub_for(app(Node("W", "frame", states=("active",),
-                              children=[button("alpha", (1, 2, 3, 4))])))
+    hub, _ = hub_for(
+        app(Node("W", "frame", states=("active",), children=[button("alpha", (1, 2, 3, 4))]))
+    )
     plain = hub.interactive("konsole")
     asked = hub.interactive("konsole", with_rect=True)
-    assert (plain[0].rect is None), ("a plain walk carries no rect")
-    assert (asked[0].rect == (1, 2, 3, 4)), ("with_rect fills the node's rect in-process")
-    noref = hub_for(app(Node("W", "frame", states=("active",),
-                             children=[button("alpha")])))
-    assert (noref[0].interactive("konsole", with_rect=True)[0].rect is None), ("a node with no component stays rect None when asked")
+    assert plain[0].rect is None, "a plain walk carries no rect"
+    assert asked[0].rect == (1, 2, 3, 4), "with_rect fills the node's rect in-process"
+    noref = hub_for(app(Node("W", "frame", states=("active",), children=[button("alpha")])))
+    assert noref[0].interactive("konsole", with_rect=True)[0].rect is None, (
+        "a node with no component stays rect None when asked"
+    )
+
 
 def test_show_leaves_the_walked_rects_raw_and_logs_the_missing_client_area():
     reset()
@@ -313,14 +352,17 @@ def test_show_leaves_the_walked_rects_raw_and_logs_the_missing_client_area():
     with redirect_stderr(err):
         run("show_numbers", hub, trace=tr)
     chips = popener.procs[0].requests[0]["chips"]
-    assert ([(c["x"], c["y"]) for c in chips] == [(100, 140), (100, 180)]
-          and tr["rect_translation"] == {"delta": [0, 0],
-                                         "frame_box": [45, 45, 620, 420],
-                                         "client": None}), ("no geometry pushed: chips travel raw, no translation, "
-          "and the box-gated menu rule still drops the ghost at the "
-          "window origin")
-    assert ("client UNSET (no SetGeometry received) -> delta (0, 0)"
-          in err.getvalue()), ("the log names the missing geometry, never hides delta 0")
+    assert [(c["x"], c["y"]) for c in chips] == [(100, 140), (100, 180)] and tr[
+        "rect_translation"
+    ] == {"delta": [0, 0], "frame_box": [45, 45, 620, 420], "client": None}, (
+        "no geometry pushed: chips travel raw, no translation, "
+        "and the box-gated menu rule still drops the ghost at the "
+        "window origin"
+    )
+    assert "client UNSET (no SetGeometry received) -> delta (0, 0)" in err.getvalue(), (
+        "the log names the missing geometry, never hides delta 0"
+    )
+
 
 def test_show_shifts_walked_rects_by_the_client_area_origin_minus_the_frame_box_origin():
     """Wayland Gecko reports element rects against a STALE constant window
@@ -339,14 +381,20 @@ def test_show_shifts_walked_rects_by_the_client_area_origin_minus_the_frame_box_
     with redirect_stderr(err):
         run("show_numbers", hub, trace=tr)
     chips = popener.procs[0].requests[-1]["chips"]
-    assert ([(c["x"], c["y"]) for c in chips] == [(405, 345), (405, 385)]), ("walked rects shift by KWin origin minus frame box origin")
-    assert (tr["rect_translation"] == {"frame_box": [45, 45, 620, 420],
-                                     "client": [350, 250, 620, 420],
-                                     "delta": [305, 205]}), ("the trace records the shift's sources")
-    assert ("rects frame-box [45, 45, 620, 420] "
-          "client [350.0, 250.0, 620.0, 420.0] -> delta (305.0, 205.0)"
-          in err.getvalue()), ("the log prints both origins with the shift")
+    assert [(c["x"], c["y"]) for c in chips] == [(405, 345), (405, 385)], (
+        "walked rects shift by KWin origin minus frame box origin"
+    )
+    assert tr["rect_translation"] == {
+        "frame_box": [45, 45, 620, 420],
+        "client": [350, 250, 620, 420],
+        "delta": [305, 205],
+    }, "the trace records the shift's sources"
+    assert (
+        "rects frame-box [45, 45, 620, 420] "
+        "client [350.0, 250.0, 620.0, 420.0] -> delta (305.0, 205.0)" in err.getvalue()
+    ), "the log prints both origins with the shift"
     identity.clear()
+
 
 def test_a_fractional_client_origin_shifts_the_chips_by_a_fractional_delta():
     reset()
@@ -361,9 +409,11 @@ def test_a_fractional_client_origin_shifts_the_chips_by_a_fractional_delta():
     tr: dict = {}
     run("show_numbers", hub, trace=tr)
     chips = popener.procs[0].requests[-1]["chips"]
-    assert ([(c["x"], c["y"]) for c in chips] == [(406, 345), (406, 385)]
-          and tr["rect_translation"]["delta"] == [305.75, 205.25]), ("fractional client origin shifts chips by fractional delta")
+    assert [(c["x"], c["y"]) for c in chips] == [(406, 345), (406, 385)] and tr["rect_translation"][
+        "delta"
+    ] == [305.75, 205.25], "fractional client origin shifts chips by fractional delta"
     identity.clear()
+
 
 def test_the_real_overlay_validator_draws_the_shifted_chip_payload():
     reset()
@@ -392,26 +442,38 @@ def test_the_real_overlay_validator_draws_the_shifted_chip_payload():
             pass
 
     rec = _Recorder()
-    ans = json.loads(overlay_qt_prod.handle_line(
-        json.dumps(popener.procs[0].requests[-1]), rec))
-    assert (ans.get("ok") is True and rec.shown == chips), ("the real overlay validator draws the shifted chips")
+    ans = json.loads(overlay_qt_prod.handle_line(json.dumps(popener.procs[0].requests[-1]), rec))
+    assert ans.get("ok") is True and rec.shown == chips, (
+        "the real overlay validator draws the shifted chips"
+    )
     identity.clear()
+
 
 def test_an_unreadable_frame_box_leaves_the_rects_raw_and_reports_delta_zero():
     reset()
     identity.clear()
     # a frame whose own box is unreadable: nothing anchors the shift, raw
     identity.push_window_geometry("350,250,620,420")
-    hub, _ = hub_for(app(Node("Only window", "frame", states=("active",),
-                              children=[button("save", (100, 140, 80, 24))])))
+    hub, _ = hub_for(
+        app(
+            Node(
+                "Only window",
+                "frame",
+                states=("active",),
+                children=[button("save", (100, 140, 80, 24))],
+            )
+        )
+    )
     helper, popener = make_overlay()
     ex.set_overlay(helper)
     tr: dict = {}
     run("show_numbers", hub, trace=tr)
     chips = popener.procs[0].requests[0]["chips"]
-    assert ([(c["x"], c["y"]) for c in chips] == [(100, 140)]
-          and tr["rect_translation"]["delta"] == [0, 0]), ("frame box unreadable: rects raw, trace says delta 0")
+    assert [(c["x"], c["y"]) for c in chips] == [(100, 140)] and tr["rect_translation"][
+        "delta"
+    ] == [0, 0], "frame box unreadable: rects raw, trace says delta 0"
     identity.clear()
+
 
 def test_rows_outside_the_picked_frames_visible_box_are_never_tagged_and_an_unknown_box_culls_nothing():
     """: elements of another window of the same app must not steal the
@@ -426,8 +488,7 @@ def test_rows_outside_the_picked_frames_visible_box_are_never_tagged_and_an_unkn
     # two windows share the caption: the title axis walks BOTH    # ambiguity), and the picked frame — the first the caption names — is
     # what the box must tell apart
     main = Node("Main", "frame", rect=(0, 0, 400, 300), children=[here])
-    other = Node("Main", "frame", rect=(900, 100, 400, 300),
-                 children=[far])
+    other = Node("Main", "frame", rect=(900, 100, 400, 300), children=[far])
     hub, be = hub_for(app(main, other))
     helper, popener = make_overlay()
     ex.set_overlay(helper)
@@ -436,19 +497,25 @@ def test_rows_outside_the_picked_frames_visible_box_are_never_tagged_and_an_unkn
     with redirect_stderr(err):
         run("show_numbers", hub, trace=tr)
     log = err.getvalue()
-    assert ("visible-box: Main" in log
-          and sum(1 for f in tr["frames"] if f.get("picked")) == 1
-          and tr["frames"][0]["name"] == "Main"
-          and tr["frames"][0]["picked"] is True), ("the caption names the picked frame and the log says so")
+    assert (
+        "visible-box: Main" in log
+        and sum(1 for f in tr["frames"] if f.get("picked")) == 1
+        and tr["frames"][0]["name"] == "Main"
+        and tr["frames"][0]["picked"] is True
+    ), "the caption names the picked frame and the log says so"
     chips = popener.procs[0].requests[0]["chips"]
-    assert ([c["label"] for c in chips] == ["1"]
-          and (chips[0]["x"], chips[0]["y"]) == (50, 60)), ("rows of the other window are never tagged")
-    assert (tr["rects"] == {"requested": 2, "with": 2, "outside": 1,
-                          "visible_box": [0, 0, 400, 300]}), ("the trace counts what the box culled")
+    assert [c["label"] for c in chips] == ["1"] and (chips[0]["x"], chips[0]["y"]) == (50, 60), (
+        "rows of the other window are never tagged"
+    )
+    assert tr["rects"] == {
+        "requested": 2,
+        "with": 2,
+        "outside": 1,
+        "visible_box": [0, 0, 400, 300],
+    }, "the trace counts what the box culled"
     run("hide_numbers", hub)
     # a picked frame with no readable box: every row stays eligible
-    one = Node("Main", "frame",
-               children=[button("here", (50, 60, 80, 24)), far])
+    one = Node("Main", "frame", children=[button("here", (50, 60, 80, 24)), far])
     hub2, _ = hub_for(app(one))
     helper2, popener2 = make_overlay()
     ex.set_overlay(helper2)
@@ -456,14 +523,18 @@ def test_rows_outside_the_picked_frames_visible_box_are_never_tagged_and_an_unkn
     err = io.StringIO()
     with redirect_stderr(err):
         run("show_numbers", hub2, trace=tr)
-    assert ("visible-box: unknown" in err.getvalue()
-          and len(popener2.procs[0].requests[0]["chips"]) == 2
-          and tr["rects"]["visible_box"] is None
-          and tr["rects"]["outside"] == 0), ("no box: the log says unknown and nothing is culled")
+    assert (
+        "visible-box: unknown" in err.getvalue()
+        and len(popener2.procs[0].requests[0]["chips"]) == 2
+        and tr["rects"]["visible_box"] is None
+        and tr["rects"]["outside"] == 0
+    ), "no box: the log says unknown and nothing is culled"
     run("hide_numbers", hub2)
     identity.clear()
 
+
 # --- the remote child harness (from tests/test_atspi_host.py) -----------------
+
 
 class _HostProc:
     def __init__(self, server):
@@ -497,6 +568,7 @@ class _HostProc:
         answer["id"] = req.get("id")
         self.out.put(json.dumps(answer) + "\n")
 
+
 class _HostStdin:
     def __init__(self, proc):
         self._proc = proc
@@ -506,6 +578,7 @@ class _HostStdin:
 
     def flush(self):
         pass
+
 
 class _HostStdout:
     def __init__(self, proc):
@@ -518,6 +591,7 @@ class _HostStdout:
                 return
             yield line
 
+
 class _HostPopen:
     def __init__(self, server):
         self.server = server
@@ -526,9 +600,11 @@ class _HostPopen:
     def __call__(self, argv, **kwargs):
         return _HostProc(self.server)
 
+
 HOST_POPEN = None  # bound by the wire check below
 
 # --- 2. click <number> fires the tagged node, not the name --------------------
+
 
 def test_clicking_a_number_fires_the_tagged_node_not_the_element_named_by_that_word():
     reset()
@@ -538,13 +614,20 @@ def test_clicking_a_number_fires_the_tagged_node_not_the_element_named_by_that_w
     err = io.StringIO()
     with redirect_stderr(err):
         run("click", hub, arg="two", trace=tr)
-    assert (be.fired == [("save", 0)] and nodes["two"].fired == []), ("the number addressed the TAG, not the element named 'two'")
-    assert (tr["verdict"] == "FIRED" and tr["action"] == "Press"), ("verdict FIRED with the action named")
-    assert ("clicked 2 'save'" in err.getvalue()), ("the report line references the number")
-    assert (popener.procs[0].requests[-1] == {"op": "hide"}
-          and ex.hint_session() is None), ("the chips came down with the session")
+    assert be.fired == [("save", 0)] and nodes["two"].fired == [], (
+        "the number addressed the TAG, not the element named 'two'"
+    )
+    assert tr["verdict"] == "FIRED" and tr["action"] == "Press", (
+        "verdict FIRED with the action named"
+    )
+    assert "clicked 2 'save'" in err.getvalue(), "the report line references the number"
+    assert popener.procs[0].requests[-1] == {"op": "hide"} and ex.hint_session() is None, (
+        "the chips came down with the session"
+    )
+
 
 # --- 3./4. everything else keeps today's name path ----------------------------
+
 
 def test_without_a_hint_session_a_number_resolves_as_an_element_name():
     reset()
@@ -552,27 +635,38 @@ def test_without_a_hint_session_a_number_resolves_as_an_element_name():
     err = io.StringIO()
     with redirect_stderr(err):
         run("click", hub, arg="two")
-    assert (be.fired == [("two", 0)] and nodes["two"].fired), ("no session: 'two' resolves as a NAME, as today")
-    assert (popener.procs == []), ("no overlay traffic")
+    assert be.fired == [("two", 0)] and nodes["two"].fired, (
+        "no session: 'two' resolves as a NAME, as today"
+    )
+    assert popener.procs == [], "no overlay traffic"
     reset()
-    hub2, be2 = hub_for(app(Node("W", "frame", states=("active",),
-                                 children=[button("alpha")])))
+    hub2, be2 = hub_for(app(Node("W", "frame", states=("active",), children=[button("alpha")])))
     msg = raises_msg(RuntimeError, run, "click", hub2, arg="two")
-    assert (msg is not None and "matches that name" in msg and be2.fired == []), ("no session and no such name: today's no-match sentence")
+    assert msg is not None and "matches that name" in msg and be2.fired == [], (
+        "no session and no such name: today's no-match sentence"
+    )
+
 
 def test_an_unreadable_click_argument_falls_through_to_the_name_path_and_takes_the_tags_down():
     reset()
     hub, be, _, nodes = tagged_env()
     run("show_numbers", hub)
     msg = raises_msg(RuntimeError, run, "click", hub, arg="blue")
-    assert (msg is not None
-          and msg == 'atspi: nothing clickable in konsole matches that '
-                     'name — say "what can I click"'), ("a refused decode falls through to name resolution")
-    assert (be.fired == [] and ex.hint_session() is None), ("nothing fired; the miss and its walk took the tags down")
+    assert (
+        msg is not None
+        and msg == 'atspi: nothing clickable in konsole matches that name — say "what can I click"'
+    ), "a refused decode falls through to name resolution"
+    assert be.fired == [] and ex.hint_session() is None, (
+        "nothing fired; the miss and its walk took the tags down"
+    )
     msg = raises_msg(RuntimeError, run, "click", hub, arg="99")
-    assert (msg is not None and "matches that name" in msg and be.fired == []), ("a number past the tags takes the name path too")
+    assert msg is not None and "matches that name" in msg and be.fired == [], (
+        "a number past the tags takes the name path too"
+    )
+
 
 # --- 5. focus change dismisses -----------------------------------------------
+
 
 def test_a_focus_change_hides_the_chips_and_stale_numbers_then_refuse_via_the_name_path():
     reset()
@@ -581,28 +675,38 @@ def test_a_focus_change_hides_the_chips_and_stale_numbers_then_refuse_via_the_na
     err = io.StringIO()
     with redirect_stderr(err):
         ex.dismiss_hint_session("focus change")
-    assert (popener.procs[0].requests[-1] == {"op": "hide"}), ("the chips were hidden")
-    assert (ex.hint_session() is None
-          and "hint session dismissed (focus change)" in err.getvalue()), ("the session is gone and the line names the reason")
+    assert popener.procs[0].requests[-1] == {"op": "hide"}, "the chips were hidden"
+    assert (
+        ex.hint_session() is None and "hint session dismissed (focus change)" in err.getvalue()
+    ), "the session is gone and the line names the reason"
     msg = raises_msg(RuntimeError, run, "click", hub, arg="one")
-    assert (msg is not None and "matches that name" in msg and be.fired == []), ("after the dismiss, 'click one' refuses via the name path "
-          "(the stale tag 1 'two' stays unfired)")
+    assert msg is not None and "matches that name" in msg and be.fired == [], (
+        "after the dismiss, 'click one' refuses via the name path "
+        "(the stale tag 1 'two' stays unfired)"
+    )
+
 
 # --- 5b. any other walk invalidates the live tags ------------------------------
+
 
 def test_a_new_walk_takes_the_live_tags_down_so_the_next_click_never_uses_a_stale_handle():
     reset()
     hub, be, popener, nodes = tagged_env()
     run("show_numbers", hub)
     run("list", hub)  # another walk re-keys the child's node handles
-    assert (ex.hint_session() is None
-          and popener.procs[0].requests[-1] == {"op": "hide"}), ("the live tags came down with the new walk")
+    assert ex.hint_session() is None and popener.procs[0].requests[-1] == {"op": "hide"}, (
+        "the live tags came down with the new walk"
+    )
     err = io.StringIO()
     with redirect_stderr(err):
         run("click", hub, arg="two")
-    assert (be.fired == [("two", 0)] and nodes["save"].fired == []), ("the word now resolves as today's name path, never the stale tag")
+    assert be.fired == [("two", 0)] and nodes["save"].fired == [], (
+        "the word now resolves as today's name path, never the stale tag"
+    )
+
 
 # --- 6. the X11 stack gate -----------------------------------------------------
+
 
 def test_the_hint_phrases_refuse_on_x11_while_hide_stays_a_no_op_and_click_behaves_normally():
     reset()
@@ -610,41 +714,52 @@ def test_the_hint_phrases_refuse_on_x11_while_hide_stays_a_no_op_and_click_behav
     try:
         hub, be, popener, _ = tagged_env()
         msg = raises_msg(RuntimeError, run, "show_numbers", hub)
-        assert (msg == "hint overlay is not available on X11 yet"), ("show_numbers names the stack refusal")
+        assert msg == "hint overlay is not available on X11 yet", (
+            "show_numbers names the stack refusal"
+        )
         msg = raises_msg(RuntimeError, run, "show_names", hub)
-        assert (msg == "hint overlay is not available on X11 yet"), ("show_names refuses with the same sentence")
+        assert msg == "hint overlay is not available on X11 yet", (
+            "show_names refuses with the same sentence"
+        )
         run("hide_numbers", hub)
-        assert (popener.procs == []), ("hide_numbers is a silent no-op on X11")
+        assert popener.procs == [], "hide_numbers is a silent no-op on X11"
         err = io.StringIO()
         with redirect_stderr(err):
             run("click", hub, arg="alpha")
-        assert (be.fired == [("alpha", 0)]), ("the click path is untouched on X11: name resolution fires")
+        assert be.fired == [("alpha", 0)], (
+            "the click path is untouched on X11: name resolution fires"
+        )
     finally:
         ex.set_overlay_allowed(True)
 
+
 # --- 7. a failing overlay is loud and leaves no session ------------------------
+
 
 def test_an_overlay_that_refuses_or_cannot_start_raises_loudly_and_leaves_no_session():
     reset()
     hub, be, _, _ = tagged_env()
-    helper, popener = make_overlay(
-        responder=lambda req: '{"ok":false,"error":"no screen"}\n')
+    helper, popener = make_overlay(responder=lambda req: '{"ok":false,"error":"no screen"}\n')
     ex.set_overlay(helper)
     tr: dict = {}
     msg = raises_msg(RuntimeError, run, "show_numbers", hub, trace=tr)
-    assert (msg is not None and "hint overlay" in msg), ("an ok:false helper raises with a consumed sentence")
-    assert (ex.hint_session() is None), ("the session stayed None")
-    assert (tr["verdict"] == "ERROR" and "overlay" in tr["detail"]), ("trace records the overlay error")
+    assert msg is not None and "hint overlay" in msg, (
+        "an ok:false helper raises with a consumed sentence"
+    )
+    assert ex.hint_session() is None, "the session stayed None"
+    assert tr["verdict"] == "ERROR" and "overlay" in tr["detail"], "trace records the overlay error"
     reset()
-    dead = OverlayHelper(python="py", script="s.py", popener=_boom,
-                         timeout=0.2)
+    dead = OverlayHelper(python="py", script="s.py", popener=_boom, timeout=0.2)
     ex.set_overlay(dead)
     msg = raises_msg(RuntimeError, run, "show_numbers", hub)
-    assert (msg is not None and "did not start" in msg
-          and ex.hint_session() is None), ("a helper that cannot start raises too, no session")
+    assert msg is not None and "did not start" in msg and ex.hint_session() is None, (
+        "a helper that cannot start raises too, no session"
+    )
+
 
 def _boom(argv, **kwargs):
     raise OSError("no python for the overlay")
+
 
 def test_the_next_show_replaces_a_dead_overlay_helper_with_a_fresh_spawn():
     reset()
@@ -652,11 +767,14 @@ def test_the_next_show_replaces_a_dead_overlay_helper_with_a_fresh_spawn():
     run("show_numbers", hub)
     popener.procs[0].dead = True
     run("show_numbers", hub)
-    assert (len(popener.procs) == 2
-          and popener.procs[1].requests[-1]["op"] == "show"
-          and ex.hint_session() is not None), ("a dead helper is replaced by a fresh spawn")
+    assert (
+        len(popener.procs) == 2
+        and popener.procs[1].requests[-1]["op"] == "show"
+        and ex.hint_session() is not None
+    ), "a dead helper is replaced by a fresh spawn"
     run("hide_numbers", hub)
-    assert (popener.procs[1].requests[-1] == {"op": "hide"}), ("hide goes to the live proc")
+    assert popener.procs[1].requests[-1] == {"op": "hide"}, "hide goes to the live proc"
+
 
 # --- 8.: the numbered path shares the named path's tier decision --------
 
@@ -677,19 +795,26 @@ TIER_MATRIX = [
     ("erase disk", "link", atspi.TIER_NEVER, "erase"),
 ]
 
+
 def tier_env():
     """One window carrying every tier matrix row as a rect-carrying element
     (button, menu item, page tab, link) + a fake overlay."""
-    actions = {"push button": ("Press",), "menu item": ("Click",),
-               "link": ("jump",), "page tab": ()}
-    kids = [Node(name, role, actions[role], rect=(40, 40 + 30 * i, 120, 20))
-            for i, (name, role, _tier, _word) in enumerate(TIER_MATRIX)]
-    frame = Node("Only window", "frame", states=("active",),
-                 rect=(0, 0, 400, 500), children=kids)
+    actions = {
+        "push button": ("Press",),
+        "menu item": ("Click",),
+        "link": ("jump",),
+        "page tab": (),
+    }
+    kids = [
+        Node(name, role, actions[role], rect=(40, 40 + 30 * i, 120, 20))
+        for i, (name, role, _tier, _word) in enumerate(TIER_MATRIX)
+    ]
+    frame = Node("Only window", "frame", states=("active",), rect=(0, 0, 400, 500), children=kids)
     hub, be = hub_for(app(frame))
     helper, popener = make_overlay()
     ex.set_overlay(helper)
     return hub, be, popener
+
 
 def outcome(hub, arg):
     """One click through the real lane: (exception-or-None, trace)."""
@@ -698,28 +823,40 @@ def outcome(hub, arg):
         with redirect_stderr(io.StringIO()):
             run("click", hub, arg=arg, trace=tr)
         return None, tr
-    except Exception as e:                        # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
         return e, tr
+
 
 def expect_verdict(tag, hub, be, exc, tr, name, tier, word):
     """The one verdict a tier demands, on either click path, with the
     Selection lane answering for actionless tabs."""
     is_tab = "tab" in name
     if tier == atspi.TIER_SAFE:
-        fired_ok = ((be.selected == [name] and tr.get("action")
-                     == atspi.SELECTION_ACTION) if is_tab
-                    else be.fired == [(name, 0)])
-        assert (exc is None and fired_ok), (f"{tag} {name!r}: the safe target fires")
+        fired_ok = (
+            (be.selected == [name] and tr.get("action") == atspi.SELECTION_ACTION)
+            if is_tab
+            else be.fired == [(name, 0)]
+        )
+        assert exc is None and fired_ok, f"{tag} {name!r}: the safe target fires"
     elif tier == atspi.TIER_ARM:
-        assert (isinstance(exc, atspi.ConfirmRequired)
-              and exc.word == word and exc.node.name == name
-              and tr.get("verdict") == "ARMED"
-              and not be.fired and not be.selected), (f"{tag} {name!r}: the dangerous name arms, nothing fires")
+        assert (
+            isinstance(exc, atspi.ConfirmRequired)
+            and exc.word == word
+            and exc.node.name == name
+            and tr.get("verdict") == "ARMED"
+            and not be.fired
+            and not be.selected
+        ), f"{tag} {name!r}: the dangerous name arms, nothing fires"
     else:
-        assert (isinstance(exc, atspi.DestructiveActionError)
-              and "never-permit word" in str(exc) and word in str(exc)
-              and tr.get("verdict") == "REFUSED"
-              and not be.fired and not be.selected), (f"{tag} {name!r}: the catalog name stays refused")
+        assert (
+            isinstance(exc, atspi.DestructiveActionError)
+            and "never-permit word" in str(exc)
+            and word in str(exc)
+            and tr.get("verdict") == "REFUSED"
+            and not be.fired
+            and not be.selected
+        ), f"{tag} {name!r}: the catalog name stays refused"
+
 
 def test_a_numbered_click_makes_the_same_tier_decision_as_the_named_click_for_every_role():
     """AC#2/#3/#4: role x click path x tier. Every path that
@@ -734,8 +871,7 @@ def test_a_numbered_click_makes_the_same_tier_decision_as_the_named_click_for_ev
             hub, be, popener = tier_env()
             if path == "numbered":
                 run("show_numbers", hub)
-                num = next(k for k, n in ex.hint_session().nodes.items()
-                           if n.name == name)
+                num = next(k for k, n in ex.hint_session().nodes.items() if n.name == name)
                 exc, tr = outcome(hub, hints.number_to_words(num))
             else:
                 exc, tr = outcome(hub, name)
@@ -744,18 +880,25 @@ def test_a_numbered_click_makes_the_same_tier_decision_as_the_named_click_for_ev
                 # a refusal keeps the chips up (a safer number may follow);
                 # an arm takes them down — the panel replaced them and the
                 # stored handle fires exactly once
-                assert ((ex.hint_session() is not None)
-                      == (tier == atspi.TIER_NEVER)), (f"numbered {name!r}: session "
-                      + ("stays up after the refusal"
-                         if tier == atspi.TIER_NEVER
-                         else "is gone once the arm is up"))
+                assert (ex.hint_session() is not None) == (tier == atspi.TIER_NEVER), (
+                    f"numbered {name!r}: session "
+                    + (
+                        "stays up after the refusal"
+                        if tier == atspi.TIER_NEVER
+                        else "is gone once the arm is up"
+                    )
+                )
     # enumeration pins: the numbered set reaches every role, tabs included
     reset()
     hub, be, popener = tier_env()
-    assert ("page tab" in atspi.INTERACTIVE_ROLES), ("the walk pools page tabs at all (INTERACTIVE_ROLES)")
+    assert "page tab" in atspi.INTERACTIVE_ROLES, (
+        "the walk pools page tabs at all (INTERACTIVE_ROLES)"
+    )
     run("show_numbers", hub)
     names = {n.name for n in ex.hint_session().nodes.values()}
-    assert (names >= {n for n, _r, _t, _w in TIER_MATRIX}), ("buttons, menu items, page tabs and links all get chips")
+    assert names >= {n for n, _r, _t, _w in TIER_MATRIX}, (
+        "buttons, menu items, page tabs and links all get chips"
+    )
     # confirm = off: an armable number fires on first contact
     # the catalog still refuses
     reset()
@@ -763,19 +906,20 @@ def test_a_numbered_click_makes_the_same_tier_decision_as_the_named_click_for_ev
     ex.set_confirm_enabled(False)
     try:
         run("show_numbers", hub)
-        num = next(k for k, n in ex.hint_session().nodes.items()
-                   if n.name == "close account")
+        num = next(k for k, n in ex.hint_session().nodes.items() if n.name == "close account")
         exc, tr = outcome(hub, hints.number_to_words(num))
-        assert (exc is None and be.fired == [("close account", 0)]
-              and tr.get("verdict") == "FIRED"), ("confirm = off: the numbered armable fires directly")
+        assert (
+            exc is None and be.fired == [("close account", 0)] and tr.get("verdict") == "FIRED"
+        ), "confirm = off: the numbered armable fires directly"
         run("show_numbers", hub)
-        num = next(k for k, n in ex.hint_session().nodes.items()
-                   if n.name == "format drive")
+        num = next(k for k, n in ex.hint_session().nodes.items() if n.name == "format drive")
         exc, tr = outcome(hub, hints.number_to_words(num))
-        assert (isinstance(exc, atspi.DestructiveActionError)), ("confirm = off never buys back the catalog on the numbered "
-              "path")
+        assert isinstance(exc, atspi.DestructiveActionError), (
+            "confirm = off never buys back the catalog on the numbered path"
+        )
     finally:
         ex.set_confirm_enabled(True)
+
 
 def test_the_show_numbers_trace_names_the_role_and_element_behind_every_chip():
     """: the capture names what each chip numbers (role + name — the
@@ -786,42 +930,52 @@ def test_the_show_numbers_trace_names_the_role_and_element_behind_every_chip():
     tr: dict = {}
     run("show_numbers", hub, trace=tr)
     tagged = tr.get("tagged")
-    assert (tagged is not None
-          and [t["num"] for t in tagged] == list(range(1, 13))
-          and {t["name"] for t in tagged}
-          >= {"vs78tab1", "vs78tab2 close window", "read more"}
-          and next(t for t in tagged if t["name"] == "vs78tab1")["role"]
-          == "page tab"), ("the trace carries one {num, role, name} per chip, chip order")
+    assert (
+        tagged is not None
+        and [t["num"] for t in tagged] == list(range(1, 13))
+        and {t["name"] for t in tagged} >= {"vs78tab1", "vs78tab2 close window", "read more"}
+        and next(t for t in tagged if t["name"] == "vs78tab1")["role"] == "page tab"
+    ), "the trace carries one {num, role, name} per chip, chip order"
+
 
 # --- the with_rect wire flag (separate popener bookkeeping) --------------------
+
 
 def test_the_with_rect_flag_crosses_the_wire_and_the_frame_rows_cross_back_into_the_callers_list():
     global HOST_POPEN
     sys.path.insert(0, str(ROOT / "tests" / "fakepkg"))
     import pyatspi  # noqa: F401 — fakepy stands in for the client library
+
     with tempfile.TemporaryDirectory() as d:
         cfg = Path(d) / "config.toml"
         cfg.write_text("[atspi]\nenabled = true\n", encoding="utf-8")
-        server = atspi_host.Server(config_path=cfg,
-                                   backend=atspi.PyAtspiBackend(pyatspi))
+        server = atspi_host.Server(config_path=cfg, backend=atspi.PyAtspiBackend(pyatspi))
         HOST_POPEN = _HostPopen(server)
         hub = atspi.AtspiHub(config_path=cfg, popen=HOST_POPEN)
-        assert (hub.reason == "" and len(HOST_POPEN.requests) == 1), ("remote readiness starts the child")
+        assert hub.reason == "" and len(HOST_POPEN.requests) == 1, (
+            "remote readiness starts the child"
+        )
         hub.interactive("firefox")
         nodes = hub.interactive("firefox", with_rect=True)
         reqs = [r for r in HOST_POPEN.requests if r["op"] == "interactive"]
-        assert (len(reqs) == 2 and "with_rect" not in reqs[0]), ("a plain walk asks for no rects")
-        assert (reqs[1].get("with_rect") is True), ("with_rect crosses the wire as True")
-        assert (len(nodes) == 3 and all(n.rect is None for n in nodes)), ("rects come back onto the nodes (fakepy answers None)")
+        assert len(reqs) == 2 and "with_rect" not in reqs[0], "a plain walk asks for no rects"
+        assert reqs[1].get("with_rect") is True, "with_rect crosses the wire as True"
+        assert len(nodes) == 3 and all(n.rect is None for n in nodes), (
+            "rects come back onto the nodes (fakepy answers None)"
+        )
         rows: list = []
         hub.interactive("firefox", frames=rows)
-        assert (len(rows) >= 1 and all(
-                  isinstance(r, dict) and "walked" in r and "box" in r
-                  for r in rows)), ("the walked frame rows cross the wire into the caller's list "
-              "(VS-8: the frame box is the translation's anchor)")
+        assert len(rows) >= 1 and all(
+            isinstance(r, dict) and "walked" in r and "box" in r for r in rows
+        ), (
+            "the walked frame rows cross the wire into the caller's list "
+            "(VS-8: the frame box is the translation's anchor)"
+        )
         HOST_POPEN = None
 
+
 # --- 9.: a multi-match click becomes a number dialogue ------------------
+
 
 def pick_env(*specs: tuple[str, str]):
     """Hub over one window holding the given (name, role) specs, stacked
@@ -833,13 +987,16 @@ def pick_env(*specs: tuple[str, str]):
     two different kinds of element — "OK" as a push button and as a toggle
     button, exactly the shape the named path already refuses.
     Returns hub, backend, popener, frame, nodes (walk order)."""
-    nodes = [Node(name, role, ("Press",), rect=(100, 100 + 60 * i, 80, 24))
-             for i, (name, role) in enumerate(specs)]
+    nodes = [
+        Node(name, role, ("Press",), rect=(100, 100 + 60 * i, 80, 24))
+        for i, (name, role) in enumerate(specs)
+    ]
     frame = Node("Only window", "frame", states=("active",), children=nodes)
     hub, be = hub_for(app(frame))
     helper, popener = make_overlay()
     ex.set_overlay(helper)
     return hub, be, popener, frame, nodes
+
 
 class RewalkHub:
     """Wraps a hub to record every `interactive` walk the lane pays for, to
@@ -861,13 +1018,14 @@ class RewalkHub:
         self.walks.append(kw)
         return self.hub.interactive(app_name, **kw)
 
+
 def test_an_ambiguous_click_chips_only_the_candidates_and_asks_for_a_number():
     """AC#1: 2..10 candidates get chips on THE CANDIDATES ONLY and a
     prompt for a number; nothing fires and the dialogue is a pick session."""
     reset()
     hub, be, popener, _, (ok_button, ok_toggle, decoy) = pick_env(
-        ("OK", "push button"), ("OK", "toggle button"),
-        ("Decoy", "push button"))
+        ("OK", "push button"), ("OK", "toggle button"), ("Decoy", "push button")
+    )
     rew = RewalkHub(hub)
     tr: dict = {}
     err = io.StringIO()
@@ -875,40 +1033,72 @@ def test_an_ambiguous_click_chips_only_the_candidates_and_asks_for_a_number():
         run("click", rew, arg="ok", trace=tr)
     reqs = popener.procs[0].requests
     chips = reqs[0]["chips"]
-    assert (len(reqs) == 1 and reqs[0]["op"] == "show" and len(chips) == 2), ("the ambiguous click drew chips instead of refusing")
-    assert ([(c["num"], c["label"], c["x"], c["y"]) for c in chips]
-          == [(1, "1", 100, 100), (2, "2", 100, 160)]
-          and decoy.rect == (100, 220, 80, 24)
-          and all(c["y"] != decoy.rect[1] for c in chips)), ("exactly the candidates are numbered, on their own rects")
-    assert (be.fired == [] and ok_button.fired == [] and ok_toggle.fired == []
-          and {k: n.node for k, n in ex.hint_session().nodes.items()}
-          == {1: ok_button, 2: ok_toggle}), ("nothing fired and the chips carry the candidate nodes")
-    assert (ex.hint_session().mode == ex.PICK_MODE), ("the session is a pick session (a bare number may answer it)")
-    assert (len(rew.walks) == 2 and rew.walks[0].get("with_rect") is None
-          and rew.walks[1].get("with_rect") is True), ("the dialogue re-walked once, asking for rects")
-    assert (tr["verdict"] == "AMBIG" and "2 candidates" in tr["detail"]
-          and "session up" in tr["detail"]), ("the trace says AMBIG with the count and the session state")
-    assert ([(t["num"], t["name"], t["role"]) for t in tr["tagged"]]
-          == [(1, "OK", "push button"), (2, "OK", "toggle button")]), ("the capture names what each chip numbers")
-    assert ("say a number" in err.getvalue() and "1 OK (push button)"
-          in err.getvalue()), ("the report line prompts for a number in the app's words")
+    assert len(reqs) == 1 and reqs[0]["op"] == "show" and len(chips) == 2, (
+        "the ambiguous click drew chips instead of refusing"
+    )
+    assert (
+        [(c["num"], c["label"], c["x"], c["y"]) for c in chips]
+        == [(1, "1", 100, 100), (2, "2", 100, 160)]
+        and decoy.rect == (100, 220, 80, 24)
+        and all(c["y"] != decoy.rect[1] for c in chips)
+    ), "exactly the candidates are numbered, on their own rects"
+    assert (
+        be.fired == []
+        and ok_button.fired == []
+        and ok_toggle.fired == []
+        and {k: n.node for k, n in ex.hint_session().nodes.items()} == {1: ok_button, 2: ok_toggle}
+    ), "nothing fired and the chips carry the candidate nodes"
+    assert ex.hint_session().mode == ex.PICK_MODE, (
+        "the session is a pick session (a bare number may answer it)"
+    )
+    assert (
+        len(rew.walks) == 2
+        and rew.walks[0].get("with_rect") is None
+        and rew.walks[1].get("with_rect") is True
+    ), "the dialogue re-walked once, asking for rects"
+    assert (
+        tr["verdict"] == "AMBIG" and "2 candidates" in tr["detail"] and "session up" in tr["detail"]
+    ), "the trace says AMBIG with the count and the session state"
+    assert [(t["num"], t["name"], t["role"]) for t in tr["tagged"]] == [
+        (1, "OK", "push button"),
+        (2, "OK", "toggle button"),
+    ], "the capture names what each chip numbers"
+    assert "say a number" in err.getvalue() and "1 OK (push button)" in err.getvalue(), (
+        "the report line prompts for a number in the app's words"
+    )
+
 
 def test_an_ambiguity_past_the_readability_cap_keeps_the_plain_refusal_and_spends_no_second_walk():
     """More candidates than a speaker can read (ten)
     keeps today's refusal: no chips, no session, no second walk."""
     reset()
-    roles = ("push button", "toggle button", "check box", "radio button",
-             "menu item", "link", "list item", "page tab", "combo box",
-             "slider", "entry")
+    roles = (
+        "push button",
+        "toggle button",
+        "check box",
+        "radio button",
+        "menu item",
+        "link",
+        "list item",
+        "page tab",
+        "combo box",
+        "slider",
+        "entry",
+    )
     hub, be, popener, _, _ = pick_env(*(("OK", role) for role in roles))
     rew = RewalkHub(hub)
     tr: dict = {}
     msg = raises_msg(RuntimeError, run, "click", rew, arg="ok", trace=tr)
-    assert (msg is not None and msg.startswith("atspi: that name is ambiguous "
-                                             "(11):")), ("11 candidates keep today's ambiguity sentence")
-    assert (popener.procs == [] and ex.hint_session() is None
-          and len(rew.walks) == 1 and be.fired == []), ("no chips, no session, and no walk spent on a dialogue")
-    assert (tr["verdict"] == "AMBIG" and tr["detail"] == "11 candidates"), ("the refusal still records AMBIG with the count")
+    assert msg is not None and msg.startswith("atspi: that name is ambiguous (11):"), (
+        "11 candidates keep today's ambiguity sentence"
+    )
+    assert (
+        popener.procs == [] and ex.hint_session() is None and len(rew.walks) == 1 and be.fired == []
+    ), "no chips, no session, and no walk spent on a dialogue"
+    assert tr["verdict"] == "AMBIG" and tr["detail"] == "11 candidates", (
+        "the refusal still records AMBIG with the count"
+    )
+
 
 def test_a_rewalk_that_settles_to_one_match_fires_the_fresh_handle_instead_of_numbering():
     """The two walks can disagree (the tree changed under the first one).
@@ -917,7 +1107,8 @@ def test_a_rewalk_that_settles_to_one_match_fires_the_fresh_handle_instead_of_nu
     and never numbered."""
     reset()
     hub, be, popener, frame, (ok_button, ok_toggle) = pick_env(
-        ("OK", "push button"), ("OK", "toggle button"))
+        ("OK", "push button"), ("OK", "toggle button")
+    )
 
     def settled():
         frame.children.remove(ok_toggle)
@@ -926,10 +1117,16 @@ def test_a_rewalk_that_settles_to_one_match_fires_the_fresh_handle_instead_of_nu
     tr: dict = {}
     with redirect_stderr(io.StringIO()):
         run("click", rew, arg="ok", trace=tr)
-    assert (ok_button.fired == [0] and ok_toggle.fired == []
-          and be.fired == [("OK", 0)]), ("the fresh single match fired, once, and the stale one did not")
-    assert (popener.procs == [] and ex.hint_session() is None), ("no chips and no session for a name that stopped being ambiguous")
-    assert (tr["verdict"] == "FIRED" and tr["action"] == "Press"), ("the verdict is the ordinary fired one")
+    assert ok_button.fired == [0] and ok_toggle.fired == [] and be.fired == [("OK", 0)], (
+        "the fresh single match fired, once, and the stale one did not"
+    )
+    assert popener.procs == [] and ex.hint_session() is None, (
+        "no chips and no session for a name that stopped being ambiguous"
+    )
+    assert tr["verdict"] == "FIRED" and tr["action"] == "Press", (
+        "the verdict is the ordinary fired one"
+    )
+
 
 def test_an_ambiguous_click_on_x11_keeps_the_pre_dialogue_refusal_without_chips_or_a_second_walk():
     """The stack gate (AGENTS.md #7) is a per-stack implementation, not a
@@ -938,21 +1135,28 @@ def test_an_ambiguous_click_on_x11_keeps_the_pre_dialogue_refusal_without_chips_
     reset()
     ex.set_overlay_allowed(False)
     try:
-        hub, be, popener, _, _ = pick_env(("OK", "push button"),
-                                          ("OK", "toggle button"))
+        hub, be, popener, _, _ = pick_env(("OK", "push button"), ("OK", "toggle button"))
         rew = RewalkHub(hub)
         tr: dict = {}
         msg = raises_msg(RuntimeError, run, "click", rew, arg="ok", trace=tr)
-        assert (msg is not None
-              and msg.startswith("atspi: that name is ambiguous (2): "
-                                 "OK (push button @ ")
-              and "OK (toggle button @ " in msg
-              and msg.endswith("— name it more precisely")), ("X11 keeps today's ambiguity sentence unchanged")
-        assert (popener.procs == [] and ex.hint_session() is None
-              and len(rew.walks) == 1 and be.fired == []), ("X11 spends no second walk, no chips and no session")
-        assert (tr["verdict"] == "AMBIG" and tr["detail"] == "2 candidates"), ("the refusal records AMBIG with the count")
+        assert (
+            msg is not None
+            and msg.startswith("atspi: that name is ambiguous (2): OK (push button @ ")
+            and "OK (toggle button @ " in msg
+            and msg.endswith("— name it more precisely")
+        ), "X11 keeps today's ambiguity sentence unchanged"
+        assert (
+            popener.procs == []
+            and ex.hint_session() is None
+            and len(rew.walks) == 1
+            and be.fired == []
+        ), "X11 spends no second walk, no chips and no session"
+        assert tr["verdict"] == "AMBIG" and tr["detail"] == "2 candidates", (
+            "the refusal records AMBIG with the count"
+        )
     finally:
         ex.set_overlay_allowed(True)
+
 
 def test_a_refused_dialogue_candidate_keeps_the_chips_up_so_a_safer_number_can_follow():
     """The safety ladder is the named click's, on the number path too: a
@@ -960,22 +1164,30 @@ def test_a_refused_dialogue_candidate_keeps_the_chips_up_so_a_safer_number_can_f
     up, so the safer number can still be said afterwards."""
     reset()
     hub, be, popener, _, (fmt, backup) = pick_env(
-        ("format drive", "push button"), ("backup drive", "menu item"))
+        ("format drive", "push button"), ("backup drive", "menu item")
+    )
     run("click", hub, arg="drive")
-    assert (ex.hint_session().mode == ex.PICK_MODE
-          and {k: n.node for k, n in ex.hint_session().nodes.items()}
-          == {1: fmt, 2: backup}), ("the two candidates are up as 1 and 2")
+    assert ex.hint_session().mode == ex.PICK_MODE and {
+        k: n.node for k, n in ex.hint_session().nodes.items()
+    } == {1: fmt, 2: backup}, "the two candidates are up as 1 and 2"
     exc, tr = outcome(hub, "one")
-    assert (isinstance(exc, atspi.DestructiveActionError)
-          and "never-permit word 'format'" in str(exc)
-          and tr["verdict"] == "REFUSED" and be.fired == []), ("the catalog candidate by number is refused, nothing fires")
-    assert (ex.hint_session() is not None
-          and popener.procs[0].requests[-1]["op"] == "show"), ("the chips stayed up for the safer number")
+    assert (
+        isinstance(exc, atspi.DestructiveActionError)
+        and "never-permit word 'format'" in str(exc)
+        and tr["verdict"] == "REFUSED"
+        and be.fired == []
+    ), "the catalog candidate by number is refused, nothing fires"
+    assert ex.hint_session() is not None and popener.procs[0].requests[-1]["op"] == "show", (
+        "the chips stayed up for the safer number"
+    )
     exc, tr = outcome(hub, "two")
-    assert (exc is None and backup.fired == [0] and fmt.fired == []
-          and tr["verdict"] == "FIRED"), ("the safe number then fires exactly its candidate")
-    assert (ex.hint_session() is None
-          and popener.procs[0].requests[-1] == {"op": "hide"}), ("the pick took the chips down as activated")
+    assert exc is None and backup.fired == [0] and fmt.fired == [] and tr["verdict"] == "FIRED", (
+        "the safe number then fires exactly its candidate"
+    )
+    assert ex.hint_session() is None and popener.procs[0].requests[-1] == {"op": "hide"}, (
+        "the pick took the chips down as activated"
+    )
+
 
 def test_a_dialogue_the_overlay_refuses_to_draw_falls_back_to_the_ambiguity_sentence():
     """A chip-less dialogue is worse than the refusal: when the overlay
@@ -983,19 +1195,21 @@ def test_a_dialogue_the_overlay_refuses_to_draw_falls_back_to_the_ambiguity_sent
     session stays down, and the trace says both what was counted and why
     there are no chips."""
     reset()
-    hub, be, popener, _, _ = pick_env(("OK", "push button"),
-                                      ("OK", "toggle button"))
-    helper, _ = make_overlay(responder=lambda req: '{"ok":false,'
-                                                    '"error":"no screen"}\n')
+    hub, be, popener, _, _ = pick_env(("OK", "push button"), ("OK", "toggle button"))
+    helper, _ = make_overlay(responder=lambda req: '{"ok":false,"error":"no screen"}\n')
     ex.set_overlay(helper)
     tr: dict = {}
     msg = raises_msg(RuntimeError, run, "click", hub, arg="ok", trace=tr)
-    assert (msg is not None and msg.startswith("atspi: that name is ambiguous "
-                                             "(2):")), ("a refused draw keeps today's ambiguity sentence")
-    assert (ex.hint_session() is None
-          and be.fired == []), ("no session, nothing fired")
-    assert (tr["verdict"] == "AMBIG" and tr["detail"] == "2 candidates"
-          and "overlay" in tr.get("chips_error", "")), ("the trace keeps the refusal's count and names the chips failure")
+    assert msg is not None and msg.startswith("atspi: that name is ambiguous (2):"), (
+        "a refused draw keeps today's ambiguity sentence"
+    )
+    assert ex.hint_session() is None and be.fired == [], "no session, nothing fired"
+    assert (
+        tr["verdict"] == "AMBIG"
+        and tr["detail"] == "2 candidates"
+        and "overlay" in tr.get("chips_error", "")
+    ), "the trace keeps the refusal's count and names the chips failure"
+
 
 def test_a_blocklisted_dialogue_candidate_answered_by_number_arms_the_panel_and_takes_the_chips_down():
     """A blocklist-tier candidate answered by number raises ConfirmRequired
@@ -1003,27 +1217,36 @@ def test_a_blocklisted_dialogue_candidate_answered_by_number_arms_the_panel_and_
     panel replaces them and fires the stored handle exactly once."""
     reset()
     hub, be, popener, _, (dangerous, safe) = pick_env(
-        ("close account", "push button"), ("closed issues", "menu item"))
+        ("close account", "push button"), ("closed issues", "menu item")
+    )
     run("click", hub, arg="close")
-    num = next(k for k, n in ex.hint_session().nodes.items()
-               if n.name == "close account")
+    num = next(k for k, n in ex.hint_session().nodes.items() if n.name == "close account")
     exc, tr = outcome(hub, hints.number_to_words(num))
-    assert (isinstance(exc, atspi.ConfirmRequired) and exc.word == "close"
-          and exc.node.name == "close account" and exc.node.node is dangerous
-          and tr["verdict"] == "ARMED" and be.fired == []), ("the armable candidate arms with its own node")
-    assert (ex.hint_session() is None
-          and popener.procs[0].requests[-1] == {"op": "hide"}), ("the chips came down for the panel, with the reason")
+    assert (
+        isinstance(exc, atspi.ConfirmRequired)
+        and exc.word == "close"
+        and exc.node.name == "close account"
+        and exc.node.node is dangerous
+        and tr["verdict"] == "ARMED"
+        and be.fired == []
+    ), "the armable candidate arms with its own node"
+    assert ex.hint_session() is None and popener.procs[0].requests[-1] == {"op": "hide"}, (
+        "the chips came down for the panel, with the reason"
+    )
     reset()
     hub, be, popener, _, (dangerous, safe) = pick_env(
-        ("close account", "push button"), ("closed issues", "menu item"))
+        ("close account", "push button"), ("closed issues", "menu item")
+    )
     ex.set_confirm_enabled(False)
     try:
         run("click", hub, arg="close")
         exc, tr = outcome(hub, "one")
-        assert (exc is None and dangerous.fired == [0]
-              and tr["verdict"] == "FIRED"), ("confirm = off: the armable candidate fires on first contact")
+        assert exc is None and dangerous.fired == [0] and tr["verdict"] == "FIRED", (
+            "confirm = off: the armable candidate fires on first contact"
+        )
     finally:
         ex.set_confirm_enabled(True)
+
 
 # --- the daemon route for the dialogue (bare numbers, other utterances) ------
 
@@ -1047,6 +1270,7 @@ action = "atspi"
 target = "hide_numbers"
 """
 
+
 def loaded_map(body: str = MAP):
     """The map loaded for real, audit file included (load_map refuses bytes
     it cannot match, so the reviewed-row route is what gets tested)."""
@@ -1054,9 +1278,10 @@ def loaded_map(body: str = MAP):
     path = d / "commands.toml"
     path.write_text(body, encoding="utf-8")
     (d / "SHA256SUMS").write_text(
-        f"{hashlib.sha256(path.read_bytes()).hexdigest()}  commands.toml\n",
-        encoding="utf-8")
+        f"{hashlib.sha256(path.read_bytes()).hexdigest()}  commands.toml\n", encoding="utf-8"
+    )
     return load_map(path)
+
 
 class StubConfirm:
     """The gate surface deliver uses: no arm is ever live, and every
@@ -1070,6 +1295,7 @@ class StubConfirm:
 
     def arm(self, **kwargs):
         self.armed.append(kwargs)
+
 
 @contextlib.contextmanager
 def patched(**attrs):
@@ -1086,31 +1312,38 @@ def patched(**attrs):
         for (obj, attr), value in saved.items():
             setattr(obj, attr, value)
 
+
 def dialogue_env(*specs: tuple[str, str], confirm_gate=None):
     """The whole route for one utterance: a pick-capable tree, the fake
     overlay, and the daemon's deliver() on the REAL executors lane (the hub
     is the module singleton, as in the daemon). Returns deliver, popener,
     backend, nodes, and the logged lines / pasted text of `say()`."""
-    hub, be, popener, _, nodes = pick_env(*specs or [("OK", "push button"),
-                                                     ("OK", "toggle button")])
+    hub, be, popener, _, nodes = pick_env(
+        *specs or [("OK", "push button"), ("OK", "toggle button")]
+    )
     ex.set_hub(hub)
     gate = StubConfirm() if confirm_gate else None
-    deliver = daemon.make_deliver(loaded_map(), 750, "ctrl+v", {},
-                                 confirm_gate=gate)
+    deliver = daemon.make_deliver(loaded_map(), 750, "ctrl+v", {}, confirm_gate=gate)
     log: list[str] = []
     pasted: list[str] = []
 
     def say(*phrases: str) -> None:
         err = io.StringIO()
-        with patched(**{"voicectl.daemon.paste_text":
-                        lambda text, **kw: pasted.append(text),
-                        "voicectl.daemon.focused_window_class":
-                        lambda: "konsole"}), redirect_stderr(err):
+        with (
+            patched(
+                **{
+                    "voicectl.daemon.paste_text": lambda text, **kw: pasted.append(text),
+                    "voicectl.daemon.focused_window_class": lambda: "konsole",
+                }
+            ),
+            redirect_stderr(err),
+        ):
             for phrase in phrases:
                 deliver(phrase)
         log.append(err.getvalue())
 
     return deliver, popener, be, nodes, say, log, pasted, gate
+
 
 def test_a_bare_number_word_fires_the_dialogue_candidate_under_that_chip_once():
     """AC#2 through the router: the utterance is exactly the word "two", the
@@ -1118,38 +1351,53 @@ def test_a_bare_number_word_fires_the_dialogue_candidate_under_that_chip_once():
     is the map's own `click` row (so the tier ladder and the reporting are
     the named click's)."""
     reset()
-    deliver, popener, be, (ok_button, ok_toggle), say, log, pasted, _ = \
-        dialogue_env()
+    deliver, popener, be, (ok_button, ok_toggle), say, log, pasted, _ = dialogue_env()
     say("click ok")
-    assert (ex.hint_session() is not None
-          and len(popener.procs[0].requests[0]["chips"]) == 2), ("the dialogue is up before the answer")
+    assert ex.hint_session() is not None and len(popener.procs[0].requests[0]["chips"]) == 2, (
+        "the dialogue is up before the answer"
+    )
     say("two")
-    assert (be.fired == [("OK", 0)] and ok_toggle.fired == [0]
-          and ok_button.fired == []), ("the number word fired exactly its candidate, once")
-    assert (ex.hint_session() is None
-          and popener.procs[0].requests[-1] == {"op": "hide"}), ("the chips came down with the pick")
-    assert ("command 'click' -> atspi click" in log[-1] and pasted == []), ("the answer routed as the map's click command and was not pasted")
-    assert ("clicked 2 'OK' (toggle button)" in log[-1]), ("the report line is the click's own, naming the element")
+    assert be.fired == [("OK", 0)] and ok_toggle.fired == [0] and ok_button.fired == [], (
+        "the number word fired exactly its candidate, once"
+    )
+    assert ex.hint_session() is None and popener.procs[0].requests[-1] == {"op": "hide"}, (
+        "the chips came down with the pick"
+    )
+    assert "command 'click' -> atspi click" in log[-1] and pasted == [], (
+        "the answer routed as the map's click command and was not pasted"
+    )
+    assert "clicked 2 'OK' (toggle button)" in log[-1], (
+        "the report line is the click's own, naming the element"
+    )
+
 
 def test_a_dialogue_number_arms_the_confirm_panel_with_the_stored_element():
     """The dialogue hands a blocklist candidate to the lane through the
     router, not just the executor: the number arms the panel with THAT
     element, and the stored handle is what the confirmation fires."""
     reset()
-    deliver, popener, be, (dangerous, safe), say, log, pasted, gate = \
-        dialogue_env(("close account", "push button"),
-                     ("closed issues", "menu item"), confirm_gate=True)
+    deliver, popener, be, (dangerous, safe), say, log, pasted, gate = dialogue_env(
+        ("close account", "push button"), ("closed issues", "menu item"), confirm_gate=True
+    )
     say("click close")
-    assert (len(popener.procs) == 1
-          and ex.hint_session().mode == ex.PICK_MODE), ("both candidates are up")
+    assert len(popener.procs) == 1 and ex.hint_session().mode == ex.PICK_MODE, (
+        "both candidates are up"
+    )
     say("one")
-    assert (len(gate.armed) == 1 and gate.armed[0]["kind"] == "click"
-          and gate.armed[0]["label"] == "close" and be.fired == []), ("the armable candidate armed the panel, nothing fired")
-    assert (ex.hint_session() is None
-          and popener.procs[0].requests[-1] == {"op": "hide"}), ("the chips came down for the panel")
+    assert (
+        len(gate.armed) == 1
+        and gate.armed[0]["kind"] == "click"
+        and gate.armed[0]["label"] == "close"
+        and be.fired == []
+    ), "the armable candidate armed the panel, nothing fired"
+    assert ex.hint_session() is None and popener.procs[0].requests[-1] == {"op": "hide"}, (
+        "the chips came down for the panel"
+    )
     gate.armed[0]["fire"]()
-    assert (dangerous.fired == [0] and safe.fired == []
-          and be.fired == [("close account", 0)]), ("the confirmation fires the stored element exactly once")
+    assert dangerous.fired == [0] and safe.fired == [] and be.fired == [("close account", 0)], (
+        "the confirmation fires the stored element exactly once"
+    )
+
 
 def test_any_other_utterance_dismisses_the_dialogue_before_it_takes_its_ordinary_route():
     """AC#3: anything that is not a number ends the dialogue — the chips come
@@ -1158,13 +1406,20 @@ def test_any_other_utterance_dismisses_the_dialogue_before_it_takes_its_ordinary
     reset()
     deliver, popener, be, _, say, log, pasted, _ = dialogue_env()
     say("click ok")
-    assert (ex.hint_session() is not None), ("dialogue up")
+    assert ex.hint_session() is not None, "dialogue up"
     say("open the pod bay doors")
-    assert (ex.hint_session() is None
-          and popener.procs[0].requests[-1] == {"op": "hide"}
-          and "hint session dismissed (another utterance)" in log[-1]), ("the chips came down before the utterance routed")
-    assert (pasted == ["open the pod bay doors"] and be.fired == []), ("the utterance then took the dictation route as usual")
-    assert ("pod bay" not in log[-1].split("dismissed")[0]), ("nothing in the log repeats the utterance")
+    assert (
+        ex.hint_session() is None
+        and popener.procs[0].requests[-1] == {"op": "hide"}
+        and "hint session dismissed (another utterance)" in log[-1]
+    ), "the chips came down before the utterance routed"
+    assert pasted == ["open the pod bay doors"] and be.fired == [], (
+        "the utterance then took the dictation route as usual"
+    )
+    assert "pod bay" not in log[-1].split("dismissed")[0], (
+        "nothing in the log repeats the utterance"
+    )
+
 
 def test_a_show_numbers_session_treats_a_bare_number_as_prose_and_only_click_addresses_it():
     """Only the dialogue accepts a bare number. A `show numbers` session
@@ -1173,10 +1428,14 @@ def test_a_show_numbers_session_treats_a_bare_number_as_prose_and_only_click_add
     reset()
     deliver, popener, be, _, say, log, pasted, _ = dialogue_env()
     say("show numbers")
-    assert (ex.hint_session() is not None
-          and ex.hint_session().mode == "numbers"), ("a show session is up, and it is not a pick session")
+    assert ex.hint_session() is not None and ex.hint_session().mode == "numbers", (
+        "a show session is up, and it is not a pick session"
+    )
     say("two")
-    assert (pasted == ["two"] and ex.hint_session() is not None
-          and be.fired == []), ("the bare number stayed prose, the session and chips stayed up")
+    assert pasted == ["two"] and ex.hint_session() is not None and be.fired == [], (
+        "the bare number stayed prose, the session and chips stayed up"
+    )
     say("click two")
-    assert (be.fired == [("OK", 0)] and ex.hint_session() is None), ("the addressed form still fires it")
+    assert be.fired == [("OK", 0)] and ex.hint_session() is None, (
+        "the addressed form still fires it"
+    )

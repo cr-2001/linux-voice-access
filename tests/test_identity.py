@@ -4,6 +4,7 @@
 Run: python tests/test_identity.py (fake runners; transport under
 dbus-run-session).
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -29,105 +30,147 @@ ASSETS = SRC / "voicectl" / "kwin_script"
 
 # --- 1. cache: process + get, keep-last -------------------------------------
 
+
 def test_the_app_id_cache_lower_cases_the_first_push_and_keeps_the_last_value_against_blank_and_non_string_pushes():
     identity.clear()
-    assert (identity.active_app_id() is None), ("empty cache -> get None")
+    assert identity.active_app_id() is None, "empty cache -> get None"
     identity.push_identity("Konsole")
-    assert (identity.active_app_id() == "konsole"), ("get lower-cases")
+    assert identity.active_app_id() == "konsole", "get lower-cases"
     identity.push_identity("org.kde.konsole")
-    assert (identity.active_app_id() == "org.kde.konsole"), ("last non-empty push wins")
+    assert identity.active_app_id() == "org.kde.konsole", "last non-empty push wins"
     identity.push_identity("")
-    assert (identity.active_app_id() == "org.kde.konsole"), ("Set('') never clears (keep-last)")
+    assert identity.active_app_id() == "org.kde.konsole", "Set('') never clears (keep-last)"
     identity.push_identity("   ")
-    assert (identity.active_app_id() == "org.kde.konsole"), ("whitespace push never clears")
+    assert identity.active_app_id() == "org.kde.konsole", "whitespace push never clears"
     identity.push_identity(None)
     identity.push_identity(7)
-    assert (identity.active_app_id() == "org.kde.konsole"), ("non-string pushes ignored")
+    assert identity.active_app_id() == "org.kde.konsole", "non-string pushes ignored"
+
 
 def test_clear_empties_the_cached_app_id():
     identity.push_identity("org.kde.konsole")
     identity.clear()
-    assert (identity.active_app_id() is None), ("clear() empties")
+    assert identity.active_app_id() is None, "clear() empties"
+
 
 def test_the_window_title_cache_lower_cases_the_caption_and_keeps_it_against_blank_and_non_string_pushes():
     # The caption cache follows the app-id rules, on its own counter.
     identity.clear()
     identity.push_window_title("Probe Item - Wikipedia — Mozilla Firefox")
-    assert (identity.active_window_title() == "probe item - wikipedia — mozilla firefox"), ("title(): the pushed caption, lower-cased")
+    assert identity.active_window_title() == "probe item - wikipedia — mozilla firefox", (
+        "title(): the pushed caption, lower-cased"
+    )
     identity.push_window_title("")
     identity.push_window_title("   ")
     identity.push_window_title(None)
-    assert (identity.active_window_title() == "probe item - wikipedia — mozilla firefox"), ("title keep-last: blank and non-string pushes never clear it")
+    assert identity.active_window_title() == "probe item - wikipedia — mozilla firefox", (
+        "title keep-last: blank and non-string pushes never clear it"
+    )
+
 
 def test_an_accepted_caption_push_advances_the_title_push_counter_by_one():
     arrivals = identity.title_push_count()
     identity.push_window_title("Probe Item - Wikipedia — Mozilla Firefox")
-    assert (identity.title_push_count() == arrivals + 1), ("every accepted push is counted, so a refresh can wait for one")
+    assert identity.title_push_count() == arrivals + 1, (
+        "every accepted push is counted, so a refresh can wait for one"
+    )
+
 
 def test_clear_drops_the_cached_caption_because_a_restarted_kwin_pushed_nothing():
     identity.push_window_title("Probe Item - Wikipedia — Mozilla Firefox")
     identity.clear()
-    assert (identity.active_window_title() is None), ("clear() drops the caption too (a restarted KWin pushed nothing)")
+    assert identity.active_window_title() is None, (
+        "clear() drops the caption too (a restarted KWin pushed nothing)"
+    )
+
 
 def test_the_geometry_cache_reads_none_before_the_first_push_and_returns_the_pushed_rect():
     identity.clear()
-    assert (identity.active_window_geometry() is None), ("empty geometry cache -> geom() None")
+    assert identity.active_window_geometry() is None, "empty geometry cache -> geom() None"
     identity.push_window_geometry("100,200,640,480")
-    assert (identity.active_window_geometry() ==
-          (100, 200, 640, 480)), ("geom(): the pushed (x, y, w, h)")
+    assert identity.active_window_geometry() == (100, 200, 640, 480), (
+        "geom(): the pushed (x, y, w, h)"
+    )
+
 
 def test_the_geometry_cache_accepts_the_fractional_fields_a_scaled_kwin_pushes():
     # KWin scripting sends QRect values snapped to the device-pixel grid,
     # so a 125%-scaled output legitimately sends fractional fields; the
     # cache accepts them.
     identity.push_window_geometry("508.75,10,2002.5,1627.5")
-    assert (identity.active_window_geometry() == (508.75, 10.0, 2002.5, 1627.5)), ("geom(): fractional-scale fields parse (KWin QRectF)")
+    assert identity.active_window_geometry() == (508.75, 10.0, 2002.5, 1627.5), (
+        "geom(): fractional-scale fields parse (KWin QRectF)"
+    )
+
 
 def test_the_geometry_cache_parses_signed_and_space_padded_fields():
     identity.push_window_geometry(" -12 , 34 , 500 , 260 ")
-    assert (identity.active_window_geometry() == (-12, 34, 500, 260)), ("geom(): signed and spaced fields parse")
+    assert identity.active_window_geometry() == (-12, 34, 500, 260), (
+        "geom(): signed and spaced fields parse"
+    )
+
 
 def test_the_geometry_cache_keeps_the_last_rect_against_malformed_and_non_string_pushes():
     # A malformed push must be dropped rather than guessed: a wrong
     # geometry moves every hint chip off the element it labels.
     identity.push_window_geometry(" -12 , 34 , 500 , 260 ")
-    for junk in ("", "1,2,3", "1,2,3,4,5", "x,y,w,h", "1,2,3,4x",
-                 None, 7, ["1,2,3,4"]):
+    for junk in ("", "1,2,3", "1,2,3,4,5", "x,y,w,h", "1,2,3,4x", None, 7, ["1,2,3,4"]):
         identity.push_window_geometry(junk)
-    assert (identity.active_window_geometry() == (-12, 34, 500, 260)), ("geom(): malformed and non-string pushes never clear (keep-last)")
+    assert identity.active_window_geometry() == (-12, 34, 500, 260), (
+        "geom(): malformed and non-string pushes never clear (keep-last)"
+    )
+
 
 def test_clear_drops_the_cached_window_geometry_too():
     identity.push_window_geometry("100,200,640,480")
     identity.clear()
-    assert (identity.active_window_geometry() is None), ("clear() drops the geometry too")
+    assert identity.active_window_geometry() is None, "clear() drops the geometry too"
+
 
 # --- 2. short_name -----------------------------------------------------------
 
+
 def test_short_name_takes_the_final_component_of_any_app_id_form_and_lower_cases_it():
-    assert (identity.short_name("org.kde.konsole") == "konsole"), ("org.kde.konsole -> konsole")
-    assert (identity.short_name("org.mozilla.firefox") == "firefox"), ("org.mozilla.firefox -> firefox")
-    assert (identity.short_name("konsole") == "konsole"), ("konsole unchanged")
-    assert (identity.short_name("org.kde.konsole.desktop") == "konsole"), ("X11 desktop-file suffix stripped")
-    assert (identity.short_name("_gtk:org.kde.konsole:a:b") == "b"), ("_gtk colon form takes the final component")
-    assert (identity.short_name("_gtk:org.gnome.Calculator") == "calculator"), ("_gtk with app id only")
-    assert (identity.short_name("ORG.KDE.Konsole") == "konsole"), ("case-insensitive")
+    assert identity.short_name("org.kde.konsole") == "konsole", "org.kde.konsole -> konsole"
+    assert identity.short_name("org.mozilla.firefox") == "firefox", "org.mozilla.firefox -> firefox"
+    assert identity.short_name("konsole") == "konsole", "konsole unchanged"
+    assert identity.short_name("org.kde.konsole.desktop") == "konsole", (
+        "X11 desktop-file suffix stripped"
+    )
+    assert identity.short_name("_gtk:org.kde.konsole:a:b") == "b", (
+        "_gtk colon form takes the final component"
+    )
+    assert identity.short_name("_gtk:org.gnome.Calculator") == "calculator", "_gtk with app id only"
+    assert identity.short_name("ORG.KDE.Konsole") == "konsole", "case-insensitive"
+
 
 # --- 3. match: exact, then short, then None ----------------------------------
 
+
 def test_table_entry_for_identity_matches_the_exact_id_first_then_the_short_name_and_returns_none_on_a_miss():
     table = {"konsole": "ctrl+shift+v", "firefox": "ctrl+v"}
-    assert (identity.table_entry_for_identity(table, "konsole") == ("ctrl+shift+v", "konsole")), ("exact lower hit with matched key")
-    assert (identity.table_entry_for_identity(table, "Konsole") == ("ctrl+shift+v", "konsole")), ("exact match is case-insensitive on the id")
-    assert (identity.table_entry_for_identity(table, "org.kde.konsole") == ("ctrl+shift+v",
-                                                       "konsole")), ("wayland id resolves via short name")
-    assert (identity.table_entry_for_identity(table, "gimp") is None), ("short miss -> None (no guess)")
+    assert identity.table_entry_for_identity(table, "konsole") == ("ctrl+shift+v", "konsole"), (
+        "exact lower hit with matched key"
+    )
+    assert identity.table_entry_for_identity(table, "Konsole") == ("ctrl+shift+v", "konsole"), (
+        "exact match is case-insensitive on the id"
+    )
+    assert identity.table_entry_for_identity(table, "org.kde.konsole") == (
+        "ctrl+shift+v",
+        "konsole",
+    ), "wayland id resolves via short name"
+    assert identity.table_entry_for_identity(table, "gimp") is None, "short miss -> None (no guess)"
     identity.clear()
-    assert (identity.table_entry_for_identity(table) is None), ("no cache + no app arg -> None")
+    assert identity.table_entry_for_identity(table) is None, "no cache + no app arg -> None"
     identity.push_identity("org.mozilla.Firefox")
-    assert (identity.table_entry_for_identity(table) == ("ctrl+v", "firefox")), ("match() without app arg resolves the cache")
+    assert identity.table_entry_for_identity(table) == ("ctrl+v", "firefox"), (
+        "match() without app arg resolves the cache"
+    )
     identity.clear()
 
+
 # --- 4. the paste route resolves a wayland-style identity --------------------
+
 
 def test_the_paste_route_resolves_a_wayland_app_id_through_the_short_name_and_notes_once_when_no_identity_exists():
     # Fake identity: the cache holds the wayland app_id; the Konsole
@@ -137,11 +180,13 @@ def test_the_paste_route_resolves_a_wayland_app_id_through_the_short_name_and_no
     with contextlib.redirect_stderr(err):
         app = text.focused_window_class()
         chord = text.chord_for_app(app)
-    assert (app == "org.kde.konsole"), ("focused_window_class returns the cached push")
-    assert (err.getvalue() == ""), ("no degradation note while an identity exists")
-    assert (chord == "ctrl+shift+v"), ("konsole chord resolves via short-name")
+    assert app == "org.kde.konsole", "focused_window_class returns the cached push"
+    assert err.getvalue() == "", "no degradation note while an identity exists"
+    assert chord == "ctrl+shift+v", "konsole chord resolves via short-name"
     custom = {"konsole": "shift+insert", "kitty": "ctrl+shift+v"}
-    assert (text.chord_for_app(app, "ctrl+v", custom) == "shift+insert"), ("custom table: wayland id finds the short key")
+    assert text.chord_for_app(app, "ctrl+v", custom) == "shift+insert", (
+        "custom table: wayland id finds the short key"
+    )
     identity.clear()
     text._focused_warned = False
     err = io.StringIO()
@@ -149,23 +194,28 @@ def test_the_paste_route_resolves_a_wayland_app_id_through_the_short_name_and_no
         first = text.focused_window_class()
         second = text.focused_window_class()
     text._focused_warned = False
-    assert (first is None and second is None), ("no identity -> None, never raises")
+    assert first is None and second is None, "no identity -> None, never raises"
     note = err.getvalue()
-    assert (note.count("voicectl.text:") == 1
-          and "default paste chord" in note
-          and "per-app paste keys are unavailable" in note), ("one latched note naming per-app keys + default chord")
+    assert (
+        note.count("voicectl.text:") == 1
+        and "default paste chord" in note
+        and "per-app paste keys are unavailable" in note
+    ), "one latched note naming per-app keys + default chord"
+
 
 # --- 5. the JS asset cannot drift from the Python contract -------------------
 
-CALL_DBUS_RE = re.compile(
-    r'callDBus\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"')
+CALL_DBUS_RE = re.compile(r'callDBus\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"')
+
 
 def read_main_js() -> str:
     return (ASSETS / "main.js").read_text(encoding="utf-8")
 
+
 def js_calls() -> list[tuple[str, str, str, str]]:
     """Every callDBus(...) literal block in main.js, in source order."""
     return [m.groups() for m in CALL_DBUS_RE.finditer(read_main_js())]
+
 
 def js_literals() -> tuple[str, str, str, str]:
     """The identity push's literals — the call whose member is METHOD. The
@@ -177,32 +227,50 @@ def js_literals() -> tuple[str, str, str, str]:
             return svc, path, iface, member
     raise AssertionError(f"main.js never calls {identity.METHOD}")
 
+
 def test_main_js_pushes_identity_caption_and_geometry_under_the_exact_dbus_names_identity_declares():
     svc, path, iface, member = js_literals()
-    assert (svc == identity.BUS_NAME), ("main.js service literal == identity.BUS_NAME")
-    assert (path == identity.OBJECT_PATH), ("main.js path literal == identity.OBJECT_PATH")
-    assert (iface == identity.INTERFACE), ("main.js interface literal == identity.INTERFACE")
-    assert (member == identity.METHOD), ("main.js member literal == identity.METHOD")
+    assert svc == identity.BUS_NAME, "main.js service literal == identity.BUS_NAME"
+    assert path == identity.OBJECT_PATH, "main.js path literal == identity.OBJECT_PATH"
+    assert iface == identity.INTERFACE, "main.js interface literal == identity.INTERFACE"
+    assert member == identity.METHOD, "main.js member literal == identity.METHOD"
     js = read_main_js()
-    assert ("if (!w)" in js), ("script null-checks the window (keep-last)")
-    assert ("w.desktopFileName || w.resourceClass" in js), ("script prefers desktopFileName over resourceClass")
-    assert ("pushIdentity(workspace.activeWindow);" in js), ("load-time push fires at body top level (the run primes the cache)")
-    assert ("workspace.windowActivated.connect(pushIdentity)" in js), ("every activation re-pushes through the same function")
-    assert ((kwinscript.ASSETS_DIR / "main.js").is_file()), ("the repo main.js kwinscript loadScripts exists")
+    assert "if (!w)" in js, "script null-checks the window (keep-last)"
+    assert "w.desktopFileName || w.resourceClass" in js, (
+        "script prefers desktopFileName over resourceClass"
+    )
+    assert "pushIdentity(workspace.activeWindow);" in js, (
+        "load-time push fires at body top level (the run primes the cache)"
+    )
+    assert "workspace.windowActivated.connect(pushIdentity)" in js, (
+        "every activation re-pushes through the same function"
+    )
+    assert (kwinscript.ASSETS_DIR / "main.js").is_file(), (
+        "the repo main.js kwinscript loadScripts exists"
+    )
     # The caption push, on the same service under its own member.
     calls = js_calls()
-    assert (sorted(m for *_x, m in calls) == sorted(
-              [identity.METHOD, identity.TITLE_METHOD, identity.GEOM_METHOD])), ("main.js pushes exactly three things: identity, caption, geometry")
-    assert ({(s, p, i) for s, p, i, _m in calls}
-          == {(identity.BUS_NAME, identity.OBJECT_PATH, identity.INTERFACE)}), ("all pushes name the same service, path and interface")
-    assert ("w.caption || w.title" in js), ("the caption push reads the window caption (KWin window.h:394)")
-    assert ("pushTitle(w);" in js), ("the caption rides the activation push, not its own signal")
+    assert sorted(m for *_x, m in calls) == sorted(
+        [identity.METHOD, identity.TITLE_METHOD, identity.GEOM_METHOD]
+    ), "main.js pushes exactly three things: identity, caption, geometry"
+    assert {(s, p, i) for s, p, i, _m in calls} == {
+        (identity.BUS_NAME, identity.OBJECT_PATH, identity.INTERFACE)
+    }, "all pushes name the same service, path and interface"
+    assert "w.caption || w.title" in js, (
+        "the caption push reads the window caption (KWin window.h:394)"
+    )
+    assert "pushTitle(w);" in js, "the caption rides the activation push, not its own signal"
     # The client-geometry push, same service, its own member.
-    assert ("w.clientGeometry" in js and "w.geometry" not in js), ("the geometry push reads clientGeometry, not the frame geometry")
-    assert ("g.x + \",\" + g.y + \",\" + g.width + \",\" + g.height" in js), ("the geometry goes over as x,y,w,h")
-    assert ("hookGeometry(w);" in js), ("the geometry rides the activation push")
-    assert ("w.clientGeometryChanged.connect" in js), ("moves of the active window re-push it")
-    assert ("lastGeometryHook" in js), ("one signal hook per window id, never stacked")
+    assert "w.clientGeometry" in js and "w.geometry" not in js, (
+        "the geometry push reads clientGeometry, not the frame geometry"
+    )
+    assert 'g.x + "," + g.y + "," + g.width + "," + g.height' in js, (
+        "the geometry goes over as x,y,w,h"
+    )
+    assert "hookGeometry(w);" in js, "the geometry rides the activation push"
+    assert "w.clientGeometryChanged.connect" in js, "moves of the active window re-push it"
+    assert "lastGeometryHook" in js, "one signal hook per window id, never stacked"
+
 
 # --- 6. kwinscript ensure_loaded / uninstall (fake runner) -------------------
 #
@@ -211,16 +279,17 @@ def test_main_js_pushes_identity_caption_and_geometry_under_the_exact_dbus_names
 # returning an int id, then Script<id> run. No staging, no kwinrc, no
 # kreadconfig6/kwriteconfig6, no reconfigure, no /Compositor.
 
+
 def fake_finder(name: str):
     return name if name in ("qdbus-qt6",) else None
+
 
 class FakeRunner:
     """Records argv; answers the v3 conversation: ListNames (KWin present
     unless told otherwise), unloadScript -> 'false' (the honest not-loaded
     reply), loadScript (replies from load_ids, then empty), else ''."""
 
-    def __init__(self, kwin_on_bus: bool = True,
-                 load_ids: tuple[str, ...] = ("7",)) -> None:
+    def __init__(self, kwin_on_bus: bool = True, load_ids: tuple[str, ...] = ("7",)) -> None:
         self.calls: list[list[str]] = []
         self.kwin_on_bus = kwin_on_bus
         self.load_ids = list(load_ids)
@@ -231,7 +300,7 @@ class FakeRunner:
         joined = " ".join(argv)
         stdout = ""
         if argv[-1] == "org.freedesktop.DBus.ListNames":
-            stdout = ("org.kde.KWin\n:1.42\n" if self.kwin_on_bus else ":1.42\n")
+            stdout = "org.kde.KWin\n:1.42\n" if self.kwin_on_bus else ":1.42\n"
         elif "unloadScript" in joined:
             stdout = "false\n"
         elif "Scripting.loadScript" in joined:
@@ -241,13 +310,14 @@ class FakeRunner:
     def index(self, needle: str) -> int | None:
         # Substring match: use the dotted member names; plain "loadScript"
         # is also a substring of "unloadScript".
-        return next((i for i, a in enumerate(self.calls)
-                     if needle in " ".join(a)), None)
+        return next((i for i, a in enumerate(self.calls) if needle in " ".join(a)), None)
 
     def all(self, needle: str) -> list[list[str]]:
         return [a for a in self.calls if needle in " ".join(a)]
 
+
 RUNNERS: list[FakeRunner] = []  # every built fake, for the forbidden sweep
+
 
 def check_no_forbidden_calls() -> None:
     """The point of v3: no subprocess in ANY conversation may name
@@ -256,13 +326,15 @@ def check_no_forbidden_calls() -> None:
     docs/research/kwin-finegrained-load.md) — nor kwriteconfig/
     kreadconfig: nothing may persist on disk."""
     forbidden = ("reconfigure", "/Compositor", "kwriteconfig", "kreadconfig")
-    bad = [a for r in RUNNERS for a in r.calls
-           if any(f in " ".join(a) for f in forbidden)]
+    bad = [a for r in RUNNERS for a in r.calls if any(f in " ".join(a) for f in forbidden)]
     total = sum(len(r.calls) for r in RUNNERS)
-    assert (not bad), (f"zero reconfigure / Compositor / k*write*config calls across all "
-          f"{len(RUNNERS)} conversations ({total} subprocess calls)")
+    assert not bad, (
+        f"zero reconfigure / Compositor / k*write*config calls across all "
+        f"{len(RUNNERS)} conversations ({total} subprocess calls)"
+    )
     for a in bad:
         print(f"      offending: {' '.join(a)}")
+
 
 def fresh_load_conversation() -> tuple[FakeRunner, str]:
     """One ensure_loaded over a fake bus: KWin present, loadScript answers
@@ -270,104 +342,154 @@ def fresh_load_conversation() -> tuple[FakeRunner, str]:
     runner = FakeRunner()
     return runner, kwinscript.ensure_loaded(finder=fake_finder, runner=runner)
 
+
 def test_kwinscript_points_at_the_repo_kwin_script_asset_dir():
-    assert (str(kwinscript.ASSETS_DIR) == str(ASSETS)), ("kwinscript loads the repo asset dir this test reads")
+    assert str(kwinscript.ASSETS_DIR) == str(ASSETS), (
+        "kwinscript loads the repo asset dir this test reads"
+    )
+
 
 def test_a_fresh_load_conversation_is_listnames_unload_load_run_and_reports_loaded():
     r, status = fresh_load_conversation()
-    assert (status == "loaded"), ("fresh load -> loaded")
-    assert (r.index("org.freedesktop.DBus.ListNames") == 0), ("KWin presence checked first via ListNames")
+    assert status == "loaded", "fresh load -> loaded"
+    assert r.index("org.freedesktop.DBus.ListNames") == 0, (
+        "KWin presence checked first via ListNames"
+    )
     unload_call = r.index("Scripting.unloadScript")
     load_call = r.index("Scripting.loadScript")
     run_call = r.index("org.kde.kwin.Script.run")
-    assert (unload_call is not None and load_call is not None
-          and run_call is not None and 0 < unload_call < load_call < run_call
-          and kwinscript.SCRIPT_ID in r.calls[unload_call]), ("order: ListNames, unloadScript (reply false ignored), loadScript, run")
+    assert (
+        unload_call is not None
+        and load_call is not None
+        and run_call is not None
+        and 0 < unload_call < load_call < run_call
+        and kwinscript.SCRIPT_ID in r.calls[unload_call]
+    ), "order: ListNames, unloadScript (reply false ignored), loadScript, run"
+
 
 def test_loadscript_is_handed_the_absolute_repo_script_and_the_script_id():
     repo_js = str(ASSETS / "main.js")
     r, _status = fresh_load_conversation()
     load_call = r.index("Scripting.loadScript")
-    assert (repo_js in " ".join(r.calls[load_call])
-          and kwinscript.SCRIPT_ID in r.calls[load_call]), ("loadScript gets the ABS REPO main.js + the script id")
+    assert repo_js in " ".join(r.calls[load_call]) and kwinscript.SCRIPT_ID in r.calls[load_call], (
+        "loadScript gets the ABS REPO main.js + the script id"
+    )
+
 
 def test_the_loadscript_reply_id_selects_the_script_path_that_runs():
     r, _status = fresh_load_conversation()
     run_call = r.index("org.kde.kwin.Script.run")
-    assert (f"{kwinscript._SCRIPTING_PATH}/Script7" in " ".join(r.calls[run_call])), ("load reply 7 -> /Scripting/Script7 run")
+    assert f"{kwinscript._SCRIPTING_PATH}/Script7" in " ".join(r.calls[run_call]), (
+        "load reply 7 -> /Scripting/Script7 run"
+    )
+
 
 def test_a_fresh_load_unloads_the_previous_instance_exactly_once():
     r, _status = fresh_load_conversation()
-    assert (len(r.all("Scripting.unloadScript")) == 1), ("one fresh load unloads exactly once before loading")
+    assert len(r.all("Scripting.unloadScript")) == 1, (
+        "one fresh load unloads exactly once before loading"
+    )
+
 
 def test_a_busy_loadscript_reply_is_unloaded_and_reloaded_once_more():
     # loadScript -1 (name still busy): unload again + one retry
     retry = FakeRunner(load_ids=("-1", "5"))
     status = kwinscript.ensure_loaded(finder=fake_finder, runner=retry)
-    assert (status == "loaded"), ("loadScript -1 -> unload+load retry -> loaded")
-    assert (len(retry.all("Scripting.loadScript")) == 2
-          and len(retry.all("Scripting.unloadScript")) == 2
-          and retry.index("/Scripting/Script5") is not None), ("retried once (2 loads, 2 unloads) and ran id 5")
+    assert status == "loaded", "loadScript -1 -> unload+load retry -> loaded"
+    assert (
+        len(retry.all("Scripting.loadScript")) == 2
+        and len(retry.all("Scripting.unloadScript")) == 2
+        and retry.index("/Scripting/Script5") is not None
+    ), "retried once (2 loads, 2 unloads) and ran id 5"
+
 
 def test_two_busy_loadscript_replies_report_the_busy_name_and_run_nothing():
     # loadScript -1 twice: visible status, no run
     busy_twice = FakeRunner(load_ids=("-1", "-1"))
     status = kwinscript.ensure_loaded(finder=fake_finder, runner=busy_twice)
-    assert (status == "disabled: script name busy"
-          and busy_twice.index("org.kde.kwin.Script.run") is None), ("loadScript busy twice -> disabled: script name busy")
+    assert (
+        status == "disabled: script name busy"
+        and busy_twice.index("org.kde.kwin.Script.run") is None
+    ), "loadScript busy twice -> disabled: script name busy"
+
 
 def test_ensure_loaded_reports_disabled_when_kwin_is_not_on_the_bus():
     # KWin absent: visible disabled status and NOTHING else poked
     no_kwin = FakeRunner(kwin_on_bus=False)
     status = kwinscript.ensure_loaded(finder=fake_finder, runner=no_kwin)
-    assert (status.startswith("disabled") and "KWin" in status), ("KWin not on the bus -> disabled status")
-    assert (len(no_kwin.calls) == 1 and no_kwin.index("Scripting") is None), ("no KWin -> ListNames only, no load/unload")
+    assert status.startswith("disabled") and "KWin" in status, (
+        "KWin not on the bus -> disabled status"
+    )
+    assert len(no_kwin.calls) == 1 and no_kwin.index("Scripting") is None, (
+        "no KWin -> ListNames only, no load/unload"
+    )
+
 
 def test_ensure_loaded_names_qdbus_qt6_as_disabled_when_no_finder_returns_a_binary():
     status = kwinscript.ensure_loaded(finder=lambda n: None, runner=FakeRunner())
-    assert (status.startswith("disabled") and "qdbus" in status), ("no qdbus -> disabled naming qdbus-qt6, never raises")
+    assert status.startswith("disabled") and "qdbus" in status, (
+        "no qdbus -> disabled naming qdbus-qt6, never raises"
+    )
+
 
 def test_uninstall_sends_one_unloadscript_and_says_it_installs_nothing_on_disk():
     # uninstall = unloadScript ONLY (nothing exists on disk to remove)
     unloaded = FakeRunner()
     status = kwinscript.uninstall(finder=fake_finder, runner=unloaded)
-    assert (status.startswith("unloaded from the running KWin")
-          and "installs nothing on disk" in status), ("uninstall -> unloaded, message says nothing is installed")
-    assert (len(unloaded.calls) == 1
-          and unloaded.index("Scripting.unloadScript") == 0), ("uninstall poked exactly one unloadScript and nothing else")
+    assert (
+        status.startswith("unloaded from the running KWin") and "installs nothing on disk" in status
+    ), "uninstall -> unloaded, message says nothing is installed"
+    assert len(unloaded.calls) == 1 and unloaded.index("Scripting.unloadScript") == 0, (
+        "uninstall poked exactly one unloadScript and nothing else"
+    )
+
 
 def test_no_kwinscript_conversation_names_reconfigure_the_compositor_or_kconfig():
     check_no_forbidden_calls()
 
+
 # --- 6b. refresh_push's one-shot script: contract literals + payload shape ---
+
 
 def test_the_one_shot_push_script_carries_the_identity_dbus_literals_and_probes_only_when_asked():
     src = kwinscript.one_shot_push_script_source(True)
-    for lit in (identity.BUS_NAME, identity.OBJECT_PATH, identity.INTERFACE,
-                identity.METHOD, identity.TITLE_METHOD):
-        assert (f'"{lit}"' in src), (f"refresh script carries the identity.py literal {lit}")
-    assert ("workspace.activeWindow" in src
-          and "w ? (w.desktopFileName || w.resourceClass || \"\") : \"\"" in src), ("refresh script reads workspace.activeWindow (null-safe)")
-    assert ('"Set", id)' in src), ("refresh script pushes Set(id)")
-    assert (f'"{identity.TITLE_METHOD}", (w ? (w.caption || w.title || "") : ""))'
-          in src), ("refresh script pushes the caption too (one injection, both caches)")
-    assert ('"Probe", uuid4() + "\\t" + id' in src), ("probe script adds Probe(uuid + tab + id)")
+    for lit in (
+        identity.BUS_NAME,
+        identity.OBJECT_PATH,
+        identity.INTERFACE,
+        identity.METHOD,
+        identity.TITLE_METHOD,
+    ):
+        assert f'"{lit}"' in src, f"refresh script carries the identity.py literal {lit}"
+    assert (
+        "workspace.activeWindow" in src
+        and 'w ? (w.desktopFileName || w.resourceClass || "") : ""' in src
+    ), "refresh script reads workspace.activeWindow (null-safe)"
+    assert '"Set", id)' in src, "refresh script pushes Set(id)"
+    assert f'"{identity.TITLE_METHOD}", (w ? (w.caption || w.title || "") : ""))' in src, (
+        "refresh script pushes the caption too (one injection, both caches)"
+    )
+    assert '"Probe", uuid4() + "\\t" + id' in src, "probe script adds Probe(uuid + tab + id)"
     plain = kwinscript.one_shot_push_script_source(False)
-    assert ('"Set", id)' in plain and "Probe" not in plain), ("non-probe script: Set only, never Probe")
+    assert '"Set", id)' in plain and "Probe" not in plain, "non-probe script: Set only, never Probe"
     # module-level cache pair (what refresh_push/identity-probe read)
     identity.clear_probe()
-    assert (identity.probe_result() is None), ("probe_result starts None")
+    assert identity.probe_result() is None, "probe_result starts None"
     if identity._DBUS_IMPORT_ERROR is None:
         fired: list[str] = []
         iface = identity._make_interface(fired.append)
         iface.Probe("ab12-4000-8000\tkonsole")  # the member refresh calls
-        assert (identity.probe_result() == "ab12-4000-8000\tkonsole"
-              and fired == ["ab12-4000-8000\tkonsole"]), ("Probe stores payload + fires on_probe callback")
+        assert identity.probe_result() == "ab12-4000-8000\tkonsole" and fired == [
+            "ab12-4000-8000\tkonsole"
+        ], "Probe stores payload + fires on_probe callback"
         identity.clear_probe()
-        assert (identity.probe_result() is None), ("clear_probe resets")
+        assert identity.probe_result() is None, "clear_probe resets"
         iface.SetTitle("Cat - Wikipedia — Mozilla Firefox")  # main.js's member
-        assert (identity.active_window_title() == "cat - wikipedia — mozilla firefox"), ("SetTitle stores the caption in the title cache")
+        assert identity.active_window_title() == "cat - wikipedia — mozilla firefox", (
+            "SetTitle stores the caption in the title cache"
+        )
         identity.clear()
+
 
 class PushingRunner(FakeRunner):
     """The v3 conversation plus the EFFECT of the injected script: when KWin
@@ -381,29 +503,39 @@ class PushingRunner(FakeRunner):
             identity.push_window_title("Probe Item - Wikipedia — Mozilla Firefox")
         return out
 
+
 def test_refresh_title_injects_the_one_shot_and_returns_a_fresh_caption_or_none_never_the_stale_value():
     """refresh_title: the hub's one way to re-read a caption KWin never
     pushed; KWin pushes on activation only."""
     identity.clear()
     runner = PushingRunner()
     got = kwinscript.refresh_title(finder=fake_finder, runner=runner)
-    assert (got == "probe item - wikipedia — mozilla firefox"
-          and identity.active_window_title() == got), ("refresh_title injects the one-shot and returns the fresh caption")
-    assert (runner.calls[0][-1] == "org.freedesktop.DBus.ListNames"
-          and runner.index("Scripting.loadScript") is not None
-          and runner.index("/Scripting/Script") is not None
-          and runner.all("Scripting.unloadScript")), ("over the same v3 conversation: ListNames, loadScript, run, unload")
-    assert ((path := runner.all("Scripting.loadScript")[0][-2]).endswith(".js")
-          and kwinscript.SCRIPT_ID in path), ("the one-shot it injects is a temp .js named after the script id")
+    assert (
+        got == "probe item - wikipedia — mozilla firefox" and identity.active_window_title() == got
+    ), "refresh_title injects the one-shot and returns the fresh caption"
+    assert (
+        runner.calls[0][-1] == "org.freedesktop.DBus.ListNames"
+        and runner.index("Scripting.loadScript") is not None
+        and runner.index("/Scripting/Script") is not None
+        and runner.all("Scripting.unloadScript")
+    ), "over the same v3 conversation: ListNames, loadScript, run, unload"
+    assert (path := runner.all("Scripting.loadScript")[0][-2]).endswith(
+        ".js"
+    ) and kwinscript.SCRIPT_ID in path, (
+        "the one-shot it injects is a temp .js named after the script id"
+    )
     identity.clear()
     quiet = FakeRunner()
-    assert (kwinscript.refresh_title(timeout_s=0.05, finder=fake_finder,
-                                   runner=quiet) is None
-          and identity.active_window_title() is None), ("a caption that never arrives is None — never the stale value")
+    assert (
+        kwinscript.refresh_title(timeout_s=0.05, finder=fake_finder, runner=quiet) is None
+        and identity.active_window_title() is None
+    ), "a caption that never arrives is None — never the stale value"
     no_kwin = FakeRunner(kwin_on_bus=False)
-    assert (kwinscript.refresh_title(timeout_s=0.05, finder=fake_finder,
-                                   runner=no_kwin) is None
-          and no_kwin.index("loadScript") is None), ("no KWin on the bus is a named 'disabled', not a hang")
+    assert (
+        kwinscript.refresh_title(timeout_s=0.05, finder=fake_finder, runner=no_kwin) is None
+        and no_kwin.index("loadScript") is None
+    ), "no KWin on the bus is a named 'disabled', not a hang"
+
 
 # --- 7. transport under dbus-run-session: the JS call, served by the real
 #        python service, with keep-last over the wire ---------------------------
@@ -524,25 +656,48 @@ def main():
 sys.exit(main())
 '''
 
+
 def test_the_identity_service_serves_the_main_js_call_over_a_real_bus_and_clears_the_cache_on_a_kwin_restart():
     dbus_run_session = shutil.which("dbus-run-session")
     if not dbus_run_session:
-        assert (False), ("dbus-run-session available (/usr/bin/dbus-run-session)")
+        assert False, "dbus-run-session available (/usr/bin/dbus-run-session)"
         return
     svc, path, iface, member = js_literals()
     probe_payload = "5f0e5f00-4a1b-4c2d-8e3f-9a8b7c6d5e4f\torg.kde.konsole"
     peer = Path(tempfile.mkdtemp()) / "identity_peer.py"
     peer.write_text(PEER, encoding="utf-8")
-    env = {k: v for k, v in os.environ.items()
-           if k != "DBUS_SESSION_BUS_ADDRESS"}
+    env = {k: v for k, v in os.environ.items() if k != "DBUS_SESSION_BUS_ADDRESS"}
     proc = subprocess.run(
-        [dbus_run_session, "--", sys.executable, str(peer), str(SRC),
-         svc, path, iface, member, "org.kde.konsole", probe_payload],
-        capture_output=True, text=True, timeout=60, env=env)
+        [
+            dbus_run_session,
+            "--",
+            sys.executable,
+            str(peer),
+            str(SRC),
+            svc,
+            path,
+            iface,
+            member,
+            "org.kde.konsole",
+            probe_payload,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=env,
+    )
     out = proc.stdout + proc.stderr
     print(out, end="" if out.endswith("\n") else "\n")
-    assert (proc.returncode == 0 and "PEER OK" in out), (f"peer served the main.js call over dbus-run-session (rc {proc.returncode})")
-    assert ("PEER cache_after_sets='org.kde.konsole'" in out), ("wire keep-last: Set + Set('') cache the lower-cased id")
-    assert (f"PEER probe_result={probe_payload!r}" in out), ("Probe(uuid\\tid) round-trips and lands in probe_result()")
-    assert ("PEER cache_after_push='org.kde.konsole' kept=True" in out), ("KWin (re)start NameOwnerChanged clears the cache")
+    assert proc.returncode == 0 and "PEER OK" in out, (
+        f"peer served the main.js call over dbus-run-session (rc {proc.returncode})"
+    )
+    assert "PEER cache_after_sets='org.kde.konsole'" in out, (
+        "wire keep-last: Set + Set('') cache the lower-cased id"
+    )
+    assert f"PEER probe_result={probe_payload!r}" in out, (
+        "Probe(uuid\\tid) round-trips and lands in probe_result()"
+    )
+    assert "PEER cache_after_push='org.kde.konsole' kept=True" in out, (
+        "KWin (re)start NameOwnerChanged clears the cache"
+    )
     peer.unlink(missing_ok=True)

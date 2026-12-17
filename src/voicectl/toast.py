@@ -23,6 +23,7 @@ Dead-helper rule: fire-and-forget. A show that cannot draw costs the card,
 never the route — the miss logs one fixed-word line until some draw lands
 again, and no caller blocks or crashes because a courtesy surface died.
 """
+
 from __future__ import annotations
 
 import sys
@@ -40,12 +41,9 @@ from typing import Any
 #: voice-detection default); `ready` and `failure` are the shapes the daemon
 #: resolves at call time (mode name, armed state) or the constants below.
 MODE_EVENTS: dict[str, tuple[str, str | None, bool, float]] = {
-    "command": ("Command mode",
-                "Voice commands only - dictation is off", False, 2.0),
-    "default": ("Default mode",
-                "Voice commands and dictation", False, 2.0),
-    "dictation": ("Dictation mode",
-                  "Everything you say is typed as text", False, 2.0),
+    "command": ("Command mode", "Voice commands only - dictation is off", False, 2.0),
+    "default": ("Default mode", "Voice commands and dictation", False, 2.0),
+    "dictation": ("Dictation mode", "Everything you say is typed as text", False, 2.0),
 }
 MIC_EVENTS: dict[str, tuple[str, str | None, bool, float]] = {
     "armed": ("Listening", "Press again to stop", False, 1.2),
@@ -93,19 +91,22 @@ class ModeToast:
     them ever raise: the callers are the route, the reader thread and the
     trigger thread, and a courtesy screen must not cost any of them."""
 
-    def __init__(self, *, show: Callable[[dict], bool],
-                 hide: Callable[[], bool],
-                 log: Callable[[str], None] | None = None,
-                 clock: Callable[[], float] = time.monotonic,
-                 timer_factory: Callable[[float, Callable[[], None]],
-                                         Any] = threading.Timer) -> None:
+    def __init__(
+        self,
+        *,
+        show: Callable[[dict], bool],
+        hide: Callable[[], bool],
+        log: Callable[[str], None] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        timer_factory: Callable[[float, Callable[[], None]], Any] = threading.Timer,
+    ) -> None:
         self._show = show
         self._hide = hide
         self._log = log or (lambda msg: print(msg, file=sys.stderr))
         self._clock = clock
         self._timer_factory = timer_factory
         self._lock = threading.Lock()
-        self._mode = "default"          # startup RouterMode value
+        self._mode = "default"  # startup RouterMode value
         self._card: dict | None = None  # the shown payload, None = hidden
         self._timer: Any = None
         self._nonce = 0
@@ -142,8 +143,7 @@ class ModeToast:
     def show_mic_state(self, *, armed: bool) -> bool:
         """The mic armed (a press opened a session) or disarmed (the next
         press closed it)."""
-        shown, hold_s = _from_event(MIC_EVENTS["armed" if armed
-                                               else "disarmed"])
+        shown, hold_s = _from_event(MIC_EVENTS["armed" if armed else "disarmed"])
         with self._lock:
             return self._replace_locked(shown, hold_s)
 
@@ -163,13 +163,15 @@ class ModeToast:
         detection of its own, only the throttled screen echo."""
         with self._lock:
             now = self._clock()
-            if (self._last_failure_shown is not None
-                    and now - self._last_failure_shown < FAILURE_THROTTLE_S):
+            if (
+                self._last_failure_shown is not None
+                and now - self._last_failure_shown < FAILURE_THROTTLE_S
+            ):
                 return False
             self._last_failure_shown = now
             return self._replace_locked(
-                card_payload(FAILURE_HEADING, FAILURE_DETAIL, FAILURE_MUTED),
-                FAILURE_HOLD_S)
+                card_payload(FAILURE_HEADING, FAILURE_DETAIL, FAILURE_MUTED), FAILURE_HOLD_S
+            )
 
     # -- the surface, one card at a time ---------------------------------------
     def _replace_locked(self, shown: dict, hold_s: float) -> bool:
@@ -179,8 +181,7 @@ class ModeToast:
         try:
             drawn = bool(self._show(shown))
         except Exception as e:
-            self._miss_locked(f"the overlay helper raised "
-                              f"{e.__class__.__name__} on a toast")
+            self._miss_locked(f"the overlay helper raised {e.__class__.__name__} on a toast")
             drawn = False
         if not drawn:
             self._card = None
@@ -210,19 +211,18 @@ class ModeToast:
 
         try:
             if not self._hide():
-                self._miss_locked("the overlay helper did not answer the "
-                                  "card clear")
+                self._miss_locked("the overlay helper did not answer the card clear")
         except Exception as e:
-            self._miss_locked(f"the overlay helper raised "
-                              f"{e.__class__.__name__} on the card clear")
+            self._miss_locked(f"the overlay helper raised {e.__class__.__name__} on the card clear")
 
     def _miss_locked(self, why: str) -> None:
 
         if self._miss_logged:
             return
         self._miss_logged = True
-        self._log(f"voicectl.toast: {why} — card skipped (further misses "
-                  "stay quiet until a draw lands)")
+        self._log(
+            f"voicectl.toast: {why} — card skipped (further misses stay quiet until a draw lands)"
+        )
 
     def _stop_timer_locked(self) -> None:
         timer, self._timer = self._timer, None

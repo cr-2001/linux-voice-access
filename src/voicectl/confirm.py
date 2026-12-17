@@ -37,6 +37,7 @@ debug event. What gets logged is the fixed verbs (ARMED / FIRED / CANCELLED /
 EXPIRED), the label the blocklist matched (an app word), the element name and
 role (app words), and character COUNTS for a paste — never the content.
 """
+
 from __future__ import annotations
 
 import sys
@@ -79,10 +80,14 @@ def panel_payload(label: str, action: str, target: str, seconds: float) -> dict:
     the countdown the helper paints. Transient by contract — the only copy
     that outlives the call is the arm's, and no log line carries these
     strings."""
-    return {"title": "Confirm", "action": action, "target": target,
-            "gesture": f'say YES  or  "{confirm_phrase(label)}"',
-            "cancel": f'say {NO_WORD.upper()} to cancel',
-            "seconds": max(1, int(round(seconds)))}
+    return {
+        "title": "Confirm",
+        "action": action,
+        "target": target,
+        "gesture": f'say YES  or  "{confirm_phrase(label)}"',
+        "cancel": f"say {NO_WORD.upper()} to cancel",
+        "seconds": max(1, int(round(seconds))),
+    }
 
 
 @dataclass(slots=True)
@@ -95,6 +100,7 @@ class Arm:
     record that reaches a log line. `kind`/`app`/`chars` are the structured
     half of the same facts, for the debug event (counts, app id, length —
     never the shown text)."""
+
     label: str
     log_line: str
     fire: Callable[[], None]
@@ -118,15 +124,18 @@ class ConfirmGate:
     One arm at a time: arming while armed replaces the arm (the newer phrase
     outranks the older one, and the replaced arm never fires)."""
 
-    def __init__(self, *, show: Callable[[dict], bool],
-                 hide: Callable[[], bool],
-                 timeout_s: float = DEFAULT_TIMEOUT_S,
-                 alive: Callable[[], bool] | None = None,
-                 log: Callable[[str], str] | None = None,
-                 event: Callable[[str, Arm, str | None], None] | None = None,
-                 clock: Callable[[], float] = time.monotonic,
-                 timer_factory: Callable[[float, Callable[[], None]],
-                                         Any] = threading.Timer) -> None:
+    def __init__(
+        self,
+        *,
+        show: Callable[[dict], bool],
+        hide: Callable[[], bool],
+        timeout_s: float = DEFAULT_TIMEOUT_S,
+        alive: Callable[[], bool] | None = None,
+        log: Callable[[str], str] | None = None,
+        event: Callable[[str, Arm, str | None], None] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        timer_factory: Callable[[float, Callable[[], None]], Any] = threading.Timer,
+    ) -> None:
         self._show = show
         self._hide = hide
         self._alive = alive
@@ -154,10 +163,19 @@ class ConfirmGate:
             return max(0.0, self._arm.deadline - self._clock())
 
     # -- arming --------------------------------------------------------------
-    def arm(self, *, label: str, log_line: str, fire: Callable[[], None],
-            action: str, target: str, kind: str = "click", app: str = "",
-            chars: int | None = None,
-            revalidate: Callable[[], str | None] | None = None) -> bool:
+    def arm(
+        self,
+        *,
+        label: str,
+        log_line: str,
+        fire: Callable[[], None],
+        action: str,
+        target: str,
+        kind: str = "click",
+        app: str = "",
+        chars: int | None = None,
+        revalidate: Callable[[], str | None] | None = None,
+    ) -> bool:
         """Store this action and show it. False — with a loud line and no arm
         left behind — when the surface cannot draw it: an action nobody was
         shown never fires (fail closed), and the utterance is still consumed
@@ -166,11 +184,18 @@ class ConfirmGate:
             self._stop_timer_locked()
             self._arm = None
             self._nonce += 1
-            arm = Arm(label=label, log_line=log_line, fire=fire, kind=kind,
-                      app=app, chars=chars, revalidate=revalidate,
-                      nonce=self._nonce,
-                      deadline=self._clock() + self.timeout_s,
-                      panel=panel_payload(label, action, target, self.timeout_s))
+            arm = Arm(
+                label=label,
+                log_line=log_line,
+                fire=fire,
+                kind=kind,
+                app=app,
+                chars=chars,
+                revalidate=revalidate,
+                nonce=self._nonce,
+                deadline=self._clock() + self.timeout_s,
+                panel=panel_payload(label, action, target, self.timeout_s),
+            )
             problem = None
             # NOTE: no `_alive()` veto here. The surface comes up lazily — the
             # show callable is what starts the helper process (daemon and
@@ -183,15 +208,16 @@ class ConfirmGate:
             if not self._show(arm.panel):
                 problem = "the confirmation surface could not be shown"
             if problem is not None:
-                self._log(f"voicectl.confirm: NOT ARMED — {problem}; "
-                          f"{log_line} did not fire")
+                self._log(f"voicectl.confirm: NOT ARMED — {problem}; {log_line} did not fire")
                 self._record_arm_outcome("NOT_ARMED", arm, problem)
                 return False
             self._arm = arm
             self._timer = self._start_timer_locked(arm)
-        self._log(f"voicectl.confirm: ARMED {log_line} — say {YES.upper()} or "
-                  f"\"{confirm_phrase(label)}\" within "
-                  f"{self.timeout_s:g}s, or {NO_WORD.upper()} to cancel")
+        self._log(
+            f"voicectl.confirm: ARMED {log_line} — say {YES.upper()} or "
+            f'"{confirm_phrase(label)}" within '
+            f"{self.timeout_s:g}s, or {NO_WORD.upper()} to cancel"
+        )
         self._record_arm_outcome("ARMED", arm, None)
         return True
 
@@ -229,44 +255,47 @@ class ConfirmGate:
             # makes the panel show a phrase nobody can answer (an unnormalized
             # label 'Close' would clear every `confirm close`).
             shown = normalize(confirm_phrase(arm.label))
-            decision = ("fire" if key in (YES, shown)
-                        else "cancel" if key == NO_WORD else CLEARED)
+            decision = "fire" if key in (YES, shown) else "cancel" if key == NO_WORD else CLEARED
             # The nonce is spent here, once, whatever happens next: no second
             # utterance can reach this arm again.
             self._arm = None
             self._stop_timer_locked()
             if decision == CLEARED:
                 self._hide_quietly_locked()
-                self._log(f"voicectl.confirm: CANCELLED — the utterance was "
-                          f"neither {YES.upper()} nor {NO_WORD.upper()} nor the "
-                          f"shown phrase; {arm.log_line} did not fire")
+                self._log(
+                    f"voicectl.confirm: CANCELLED — the utterance was "
+                    f"neither {YES.upper()} nor {NO_WORD.upper()} nor the "
+                    f"shown phrase; {arm.log_line} did not fire"
+                )
                 self._record_arm_outcome("CLEARED", arm, "another utterance")
                 return CLEARED
             self._hide_quietly_locked()
             if decision == "cancel":
-                self._log(f"voicectl.confirm: CANCELLED — said {NO_WORD.upper()}; "
-                          f"{arm.log_line} did not fire")
+                self._log(
+                    f"voicectl.confirm: CANCELLED — said {NO_WORD.upper()}; "
+                    f"{arm.log_line} did not fire"
+                )
                 self._record_arm_outcome("CANCELLED", arm, f"said {NO_WORD.upper()}")
                 return CANCEL
         if self._alive is not None and not self._alive():
             why = "the confirmation surface died"
-            self._log(f"voicectl.confirm: EXPIRED — {why}; "
-                      f"{arm.log_line} did not fire")
+            self._log(f"voicectl.confirm: EXPIRED — {why}; {arm.log_line} did not fire")
             self._record_arm_outcome("EXPIRED", arm, why)
             return FIRE
         if arm.revalidate is not None:
             why = arm.revalidate()
             if why:
-                self._log(f"voicectl.confirm: EXPIRED — {why}; nothing fired "
-                          f"(a confirmation never fires a substitute)")
+                self._log(
+                    f"voicectl.confirm: EXPIRED — {why}; nothing fired "
+                    f"(a confirmation never fires a substitute)"
+                )
                 self._record_arm_outcome("EXPIRED", arm, why)
                 return FIRE
         try:
             arm.fire()
         except Exception as e:
             detail = f"{e.__class__.__name__}: {e}"
-            self._log(f"voicectl.confirm: FIRE FAILED — {arm.log_line}: "
-                      f"{detail}")
+            self._log(f"voicectl.confirm: FIRE FAILED — {arm.log_line}: {detail}")
             self._record_arm_outcome("FAILED", arm, detail)
             return FIRE
         self._log(f"voicectl.confirm: FIRED {arm.log_line}")
@@ -275,8 +304,7 @@ class ConfirmGate:
 
     # -- the timer -----------------------------------------------------------
     def _start_timer_locked(self, arm: Arm):
-        timer = self._timer_factory(self.timeout_s,
-                                    lambda: self._timed_out(arm.nonce))
+        timer = self._timer_factory(self.timeout_s, lambda: self._timed_out(arm.nonce))
         timer.daemon = True
         timer.start()
         return timer
@@ -292,8 +320,10 @@ class ConfirmGate:
         self._arm = None
         self._stop_timer_locked()
         self._hide_quietly_locked()
-        self._log(f"voicectl.confirm: EXPIRED after {self.timeout_s:g}s with "
-                  f"no answer; {arm.log_line} did not fire")
+        self._log(
+            f"voicectl.confirm: EXPIRED after {self.timeout_s:g}s with "
+            f"no answer; {arm.log_line} did not fire"
+        )
         self._record_arm_outcome("EXPIRED", arm, "no answer in time")
 
     def _record_arm_outcome(self, outcome: str, arm: Arm, error: str | None) -> None:
@@ -318,8 +348,12 @@ class ConfirmGate:
 
         try:
             if not self._hide():
-                self._log("voicectl.confirm: the confirmation surface did not "
-                          "answer the clear — it may have died")
+                self._log(
+                    "voicectl.confirm: the confirmation surface did not "
+                    "answer the clear — it may have died"
+                )
         except Exception as e:
-            self._log(f"voicectl.confirm: the confirmation surface raised on "
-                      f"the clear ({e.__class__.__name__})")
+            self._log(
+                f"voicectl.confirm: the confirmation surface raised on "
+                f"the clear ({e.__class__.__name__})"
+            )

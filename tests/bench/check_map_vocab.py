@@ -13,6 +13,7 @@ Exit 0 always (informational): the map is audited config, the fix decision —
 rephrase (say a word the model knows) or accept the dead command — is the
 owner's. Run after every map change.
 """
+
 import json
 import os
 import re
@@ -49,22 +50,22 @@ def main() -> int:
     path = Path(sys.argv[1] if len(sys.argv) > 1 else "grammar/commands.toml")
     cmap = load_map(path)
     from vosk import KaldiRecognizer, Model  # bench may import the library
+
     model = Model(str(MODEL))
     dead = 0
     phrases = cmap.phrases()
     for phrase in phrases:
         grammar = json.dumps([phrase, "[unk]"])
-        _, err = build_capturing_kaldi_errors(
-            lambda g=grammar: KaldiRecognizer(model, 16000, g))
+        _, err = build_capturing_kaldi_errors(lambda g=grammar: KaldiRecognizer(model, 16000, g))
         oov = sorted(set(OOV.findall(err)))
         if oov:
             dead += 1
-            print(f"DEAD  {phrase!r}: vosk drops {oov} — this phrase "
-                  "cannot fire through the gate")
+            print(f"DEAD  {phrase!r}: vosk drops {oov} — this phrase cannot fire through the gate")
         else:
             print(f"ok    {phrase!r}")
-    print(f"\n{len(phrases) - dead}/{len(phrases)} phrases fully "
-          f"in vocabulary (model: {MODEL.name}).")
+    print(
+        f"\n{len(phrases) - dead}/{len(phrases)} phrases fully in vocabulary (model: {MODEL.name})."
+    )
     return 0
 
 

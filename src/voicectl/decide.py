@@ -9,6 +9,7 @@ where it was designed to be. The daemon calls these functions and performs
 the effects; a test or the corpus runner calls the same functions and reads
 the verdict. The rules live here once.
 """
+
 from __future__ import annotations
 
 from typing import Callable, NamedTuple
@@ -33,9 +34,14 @@ def click_verb(cmap: CommandMap) -> Command | None:
     the reviewed row — same action, target, tier ladder — never a hand-built
     command. None when the map has no click verb, which is also the case
     that made the dialogue impossible to open."""
-    return next((command for command in cmap.commands
-                 if command.action == "atspi" and command.target == "click"
-                 and command.args), None)
+    return next(
+        (
+            command
+            for command in cmap.commands
+            if command.action == "atspi" and command.target == "click" and command.args
+        ),
+        None,
+    )
 
 
 def is_transcription_class(speech: float, long_after: float) -> bool:
@@ -52,19 +58,22 @@ def is_transcription_class(speech: float, long_after: float) -> bool:
 
 class SegmentDecision(NamedTuple):
     """One live segment from the worker loop: what the command lane makes of it."""
-    route: str                 # "command" | "transcribe" | "skip"
+
+    route: str  # "command" | "transcribe" | "skip"
     phrase: str | None = None  # the map phrase to deliver when route == "command"
-    reason: str = ""           # "delivered" | "gate_wired_off" | "speech_mode"
-                               # | "gate_disabled" | "gate_miss"
-    error: str = ""            # the raising exception's text when gate_disabled
+    reason: str = ""  # "delivered" | "gate_wired_off" | "speech_mode"
+    # | "gate_disabled" | "gate_miss"
+    error: str = ""  # the raising exception's text when gate_disabled
 
 
-def segment_route(gate: CommandGate | None,
-                  gate_match: Callable[[str], bool] | None,
-                  gctx_bytes: bytes | None,
-                  dur_s: float | None,
-                  long_after_s: float,
-                  overlap_delivered: bool = False) -> SegmentDecision:
+def segment_route(
+    gate: CommandGate | None,
+    gate_match: Callable[[str], bool] | None,
+    gctx_bytes: bytes | None,
+    dur_s: float | None,
+    long_after_s: float,
+    overlap_delivered: bool = False,
+) -> SegmentDecision:
     """The live-segment rules, in order:
 
     1. One utterance, one command: a rescue already delivered this exact
@@ -87,12 +96,13 @@ def segment_route(gate: CommandGate | None,
     if dur_s is not None and is_transcription_class(dur_s, long_after_s):
         return SegmentDecision("transcribe", reason="speech_mode")
     from .stt.engines import decode_pcm_int16_to_float
+
     try:
         gtxt = gate.routing_text(decode_pcm_int16_to_float(gctx_bytes), dur_s)
     except (RuntimeError, ValueError) as e:
         return SegmentDecision(
-            "transcribe", reason="gate_disabled",
-            error=f"{e.__class__.__name__}: {e}")
+            "transcribe", reason="gate_disabled", error=f"{e.__class__.__name__}: {e}"
+        )
     if gate_match(gtxt):
         return SegmentDecision("command", phrase=gtxt)
     return SegmentDecision("transcribe", reason="gate_miss")
@@ -100,27 +110,28 @@ def segment_route(gate: CommandGate | None,
 
 class UtteranceDecision(NamedTuple):
     """One finished transcript: how the router answers it."""
-    kind: str                    # "blocked" | "mode" | "command" | "refuse"
-                                 # | "dictate"
+
+    kind: str  # "blocked" | "mode" | "command" | "refuse"
+    # | "dictate"
     command: Command | None = None
-    arg: str | None = None       # argument of an `args = true` verb entry
-    mode: str | None = None      # switch target when kind == "mode"
-    demoted: Command | None = None    # phrase demoted by dictation mode
-    declined: Command | None = None   # console entry declined by open overview
-    hint_dismiss: bool = False   # dialogue chips were up and must come down
+    arg: str | None = None  # argument of an `args = true` verb entry
+    mode: str | None = None  # switch target when kind == "mode"
+    demoted: Command | None = None  # phrase demoted by dictation mode
+    declined: Command | None = None  # console entry declined by open overview
+    hint_dismiss: bool = False  # dialogue chips were up and must come down
     overview_open: bool | None = None  # deferred probe outcome (None: not
-                                       # probed — dictation may still need it)
+    # probed — dictation may still need it)
     reason: str = ""
 
 
 def utterance_route(
-        text: str,
-        cmap: CommandMap,
-        router_mode: str | None,
-        *,
-        locked: bool = False,
-        overview_open: Callable[[], bool] = lambda: False,
-        hint_dialogue_open: Callable[[], bool] = lambda: False,
+    text: str,
+    cmap: CommandMap,
+    router_mode: str | None,
+    *,
+    locked: bool = False,
+    overview_open: Callable[[], bool] = lambda: False,
+    hint_dialogue_open: Callable[[], bool] = lambda: False,
 ) -> UtteranceDecision:
     """The router rules for a transcript, in order:
 
@@ -168,9 +179,13 @@ def utterance_route(
             cmd, arg = prefixed
     hint_dismiss = False
     if hint_dialogue_open():
-        answered = (cmd is not None and cmd.action == "atspi"
-                    and cmd.target == "click" and arg is not None
-                    and hints.spoken_number(arg) is not None)
+        answered = (
+            cmd is not None
+            and cmd.action == "atspi"
+            and cmd.target == "click"
+            and arg is not None
+            and hints.spoken_number(arg) is not None
+        )
         if not answered:
             num = hints.spoken_number(normalize(text))
             verb = click_verb(cmap) if num is not None else None
@@ -181,14 +196,26 @@ def utterance_route(
     if cmd is None:
         if router_mode == "command":
             return UtteranceDecision(
-                "refuse", demoted=demoted, declined=declined,
+                "refuse",
+                demoted=demoted,
+                declined=declined,
                 hint_dismiss=hint_dismiss,
-                overview_open=overview_is_open, reason="command mode")
-        return UtteranceDecision("dictate", demoted=demoted,
-                                 declined=declined,
-                                 hint_dismiss=hint_dismiss,
-                                 overview_open=overview_is_open)
-    return UtteranceDecision("command", command=cmd, arg=arg,
-                             demoted=demoted, declined=declined,
-                             hint_dismiss=hint_dismiss,
-                             overview_open=overview_is_open)
+                overview_open=overview_is_open,
+                reason="command mode",
+            )
+        return UtteranceDecision(
+            "dictate",
+            demoted=demoted,
+            declined=declined,
+            hint_dismiss=hint_dismiss,
+            overview_open=overview_is_open,
+        )
+    return UtteranceDecision(
+        "command",
+        command=cmd,
+        arg=arg,
+        demoted=demoted,
+        declined=declined,
+        hint_dismiss=hint_dismiss,
+        overview_open=overview_is_open,
+    )

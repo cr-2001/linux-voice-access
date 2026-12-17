@@ -11,6 +11,7 @@ installed on disk. Desktop knobs use: kwriteconfig6 (+ KWin's KConfigWatcher
 hot-reload), qdbus introspection discovered at RUNTIME (never a guessed
 signature), and one-shot /Scripting JS as the last resort.
 """
+
 from __future__ import annotations
 
 import re
@@ -50,15 +51,13 @@ def _page_title(url: str) -> str | None:
     """Title of a file:// URL that points into tests/e2e/pages/ — read from
     the HOST copy of the page (synced byte-identical to the guest), so
     firefox_page can gate on the exact <title> the contract pins."""
-    m = re.match(r"file://(/home/tester/voicectl/tests/e2e/pages/[^?#]+)",
-                 url)
+    m = re.match(r"file://(/home/tester/voicectl/tests/e2e/pages/[^?#]+)", url)
     if not m:
         return None
     local = PAGES_DIR / Path(m.group(1)).name
     if not local.is_file():
         return None
-    t = re.search(r"<title[^>]*>(.*?)</title>",
-                  local.read_text(encoding="utf-8"), re.S | re.I)
+    t = re.search(r"<title[^>]*>(.*?)</title>", local.read_text(encoding="utf-8"), re.S | re.I)
     return t.group(1).strip() if t else None
 
 
@@ -77,11 +76,11 @@ class Fixture:
         dies. env defaults to the desktop environment."""
         pre = self.g.env_pre if env is None else env
         cmd = shlex.join([app, *argv])
-        self.g.sh(f"{pre} setsid {cmd} < /dev/null > /dev/null 2>&1 & "
-                  "echo LAUNCHED")
+        self.g.sh(f"{pre} setsid {cmd} < /dev/null > /dev/null 2>&1 & echo LAUNCHED")
 
-    def firefox_page(self, url: str, new_window: bool = False,
-                     profile: str = "/tmp/e2e-ff") -> None:
+    def firefox_page(
+        self, url: str, new_window: bool = False, profile: str = "/tmp/e2e-ff"
+    ) -> None:
         """Open url in Firefox (own profile, --no-remote so an existing
         window never swallows the request). Gate: the page's <title> shows up
         in wmctrl within 30 s; a non-repo url gates on any Firefox window."""
@@ -102,11 +101,13 @@ class Fixture:
         alive = not self.g.sh_try("pgrep firefox").startswith("ERR")
         if not alive:
             p = shlex.quote(profile)
-            self.g.sh(f"rm -rf {p} && mkdir -p {p} && printf "
-                      "'user_pref(\"browser.startup.page\", 0);\\n"
-                      "user_pref(\"datareporting.policy.dataSubmissionPolicyAccepted\", true);\\n"
-                      "user_pref(\"datareporting.policy.dataSubmissionPolicyBypassNotification\", true);\\n' "
-                      f"> {p}/user.js")
+            self.g.sh(
+                f"rm -rf {p} && mkdir -p {p} && printf "
+                '\'user_pref("browser.startup.page", 0);\\n'
+                'user_pref("datareporting.policy.dataSubmissionPolicyAccepted", true);\\n'
+                'user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);\\n\' '
+                f"> {p}/user.js"
+            )
         else:
             self.g.sh(f"mkdir -p {shlex.quote(profile)}")
         self.launch("firefox", *argv)
@@ -124,8 +125,9 @@ class Fixture:
         finds it; without it the tabs exist but keep default titles (a
         printed note, not a failure — scenarios match tabs by position)."""
         self.launch("konsole")
-        _wait(lambda: self._konsole_service() is not None, 30,
-              "konsole appeared on the session bus")
+        _wait(
+            lambda: self._konsole_service() is not None, 30, "konsole appeared on the session bus"
+        )
         svc = self._konsole_service()
         for want in range(2, n + 1):
             if len(self._konsole_sessions()) < want:
@@ -134,27 +136,34 @@ class Fixture:
                 # nothing) — create tabs on the live instance via D-Bus:
                 # org.kde.konsole.Window.newSession on /Windows/1 returns
                 # the new session id and grows /Sessions.
-                self.g.sh(f"{self.g.env_pre} {self.qdbus()} "
-                          f"{shlex.quote(svc)} /Windows/1 "
-                          "org.kde.konsole.Window.newSession")
-            _wait(lambda w=want: len(self._konsole_sessions()) >= w, 15,
-                  f"konsole reached {want} tab(s)")
-        sessions = sorted(self._konsole_sessions(),
-                          key=lambda o: int(o.rsplit("/", 1)[-1]))
+                self.g.sh(
+                    f"{self.g.env_pre} {self.qdbus()} "
+                    f"{shlex.quote(svc)} /Windows/1 "
+                    "org.kde.konsole.Window.newSession"
+                )
+            _wait(
+                lambda w=want: len(self._konsole_sessions()) >= w,
+                15,
+                f"konsole reached {want} tab(s)",
+            )
+        sessions = sorted(self._konsole_sessions(), key=lambda o: int(o.rsplit("/", 1)[-1]))
         titled = False
         for i, obj in enumerate(sessions[:n], 1):
-            if "setTabTitle" in self._dbus_members(svc, obj,
-                                                   "org.kde.konsole.Session"):
+            if "setTabTitle" in self._dbus_members(svc, obj, "org.kde.konsole.Session"):
                 # dot member syntax + env_pre: the spaces form is dead
                 # and a bare qdbus call has no session-bus address
                 out = self.g.sh_try(
                     f"{self.g.env_pre} {self.qdbus()} {shlex.quote(svc)} "
                     f"{obj} org.kde.konsole.Session.setTabTitle "
-                    f"{shlex.quote(f'{tab_title} {i}')}")
+                    f"{shlex.quote(f'{tab_title} {i}')}"
+                )
                 titled = "ERR" not in out
         if not titled:
-            print(f"[fixture] note: konsole setTabTitle unavailable on this "
-                  f"build — tabs keep default titles", flush=True)
+            print(
+                f"[fixture] note: konsole setTabTitle unavailable on this "
+                f"build — tabs keep default titles",
+                flush=True,
+            )
         self.wait_window(r"(?i)konsole", timeout=30)
 
     def dolphin(self, path: str) -> None:
@@ -163,8 +172,7 @@ class Fixture:
         folder name), 30 s."""
         self.launch("dolphin", path)
         base = Path(path).name or path
-        self.wait_window(rf"(?i){re.escape(base)}.*Dolphin|Dolphin",
-                         timeout=30)
+        self.wait_window(rf"(?i){re.escape(base)}.*Dolphin|Dolphin", timeout=30)
 
     def mpv_idle(self, media: str = "", pause: bool = False) -> None:
         """mpv with a window, registered on MPRIS (gate: the bus name,
@@ -180,27 +188,28 @@ class Fixture:
             raise ProbeError("mpv is not installed on the guest")
         argv = ["--force-window"]
         if media:
-            argv += ["--loop-file=inf", *(["--pause"] if pause else []),
-                     media]
+            argv += ["--loop-file=inf", *(["--pause"] if pause else []), media]
         else:
             argv += ["--idle", "--no-audio"]
         self.launch("mpv", *argv)
-        _wait(lambda: any("mpris" in ln and ".mpv" in ln
-                          for ln in self.g.sh_try(
-                              f"{self.g.env_pre} {self.qdbus()}").splitlines()),
-              30, "mpv registered org.mpris.MediaPlayer2.mpv")
+        _wait(
+            lambda: any(
+                "mpris" in ln and ".mpv" in ln
+                for ln in self.g.sh_try(f"{self.g.env_pre} {self.qdbus()}").splitlines()
+            ),
+            30,
+            "mpv registered org.mpris.MediaPlayer2.mpv",
+        )
 
     def transmission(self) -> None:
         """Transmission-Qt GUI — the Fedora binary is `transmission-gtk`;
         missing fails loud like mpv_idle."""
         if self.g.sh_try("command -v transmission-gtk").startswith("ERR"):
-            raise ProbeError("transmission-gtk is not installed on the "
-                             "guest")
+            raise ProbeError("transmission-gtk is not installed on the guest")
         self.launch("transmission-gtk")
         self.wait_window(r"(?i)transmission", timeout=30)
 
-    def chromium_page(self, url: str,
-                      profile: str = "/tmp/e2e-chrome") -> None:
+    def chromium_page(self, url: str, profile: str = "/tmp/e2e-chrome") -> None:
         """Open url in Chromium. Own --user-data-dir (Chromium's profile
         LOCK, unlike Firefox's --no-remote, is what makes a second launch
         join the first window instead of opening the page), plus
@@ -208,8 +217,7 @@ class Fixture:
         the window. Gate: the page's <title> in the KWin window list
         within 30 s — the same primitive firefox_page uses for a pinned
         fixture page; a non-repo url gates on any Chromium window."""
-        argv = [f"--user-data-dir={profile}", "--no-first-run",
-                "--no-default-browser-check"]
+        argv = [f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check"]
         # --ozone-platform-hint=auto: Fedora's chromium defaults to XWayland
         # without it, and rect work needs the real Wayland surface
         # (native class, decorations, a11y tree). Neither ctx nor Guest
@@ -246,13 +254,13 @@ class Fixture:
         soon as the app is up, so callers drive it through the bus."""
 
         def registered() -> bool:
-            return any("mpris" in ln and ".clementine" in ln
-                       for ln in self.g.sh_try(
-                           f"{self.g.env_pre} {self.qdbus()}").splitlines())
+            return any(
+                "mpris" in ln and ".clementine" in ln
+                for ln in self.g.sh_try(f"{self.g.env_pre} {self.qdbus()}").splitlines()
+            )
 
         self.launch(self._bin("clementine"))
-        _wait(registered, 30,
-              "clementine registered org.mpris.MediaPlayer2.clementine")
+        _wait(registered, 30, "clementine registered org.mpris.MediaPlayer2.clementine")
 
     # -- windows ------------------------------------------------------------
 
@@ -269,8 +277,7 @@ class Fixture:
                     return True
             return False
 
-        _wait(pred, timeout, f"window matching {title_regex!r} in the "
-                             f"KWin window list")
+        _wait(pred, timeout, f"window matching {title_regex!r} in the KWin window list")
         return hit[-1]
 
     def focus_window(self, title_regex: str) -> str:
@@ -280,45 +287,44 @@ class Fixture:
         X11 stack). Returns the window id used."""
         wid = self._search_id(title_regex)
         for tool in ("kdotool", "xdotool"):
-            verb = (f"windowactivate {_wid_arg(tool, wid)}"
-                    if tool == "kdotool"
-                    else f"windowactivate --sync {wid}")
+            verb = (
+                f"windowactivate {_wid_arg(tool, wid)}"
+                if tool == "kdotool"
+                else f"windowactivate --sync {wid}"
+            )
             out = self.g.sh_try(f"{self.g.env_pre} {tool} {verb}")
             if "ERR" in out:
                 continue
             want = _wid_arg(tool, wid)
 
             def activated(want=want) -> bool:
-                g = self.g.sh_try(
-                    f"{self.g.env_pre} {tool} getactivewindow").strip()
+                g = self.g.sh_try(f"{self.g.env_pre} {tool} getactivewindow").strip()
                 return g == want or g.strip("{}") == str(wid).strip("{}")
 
             try:
-                _wait(activated, 8, f"activation of {wid} to land "
-                                    f"(getactivewindow == {want})",
-                      interval_s=0.5)
+                _wait(
+                    activated,
+                    8,
+                    f"activation of {wid} to land (getactivewindow == {want})",
+                    interval_s=0.5,
+                )
             except ProbeError:
                 continue
             return wid
-        raise ProbeError(f"focus_window: no tool could activate {wid} "
-                         f"matching {title_regex!r}")
+        raise ProbeError(f"focus_window: no tool could activate {wid} matching {title_regex!r}")
 
-    def move_window(self, title_regex: str, x: int, y: int,
-                    w: int, h: int) -> str:
+    def move_window(self, title_regex: str, x: int, y: int, w: int, h: int) -> str:
         """Move+size the first matching window (kdotool windowmove/
         windowsize per contract, braced ids; xdotool fallback for the
         X11 stack)."""
         wid = self._search_id(title_regex)
         for tool in ("kdotool", "xdotool"):
             wa = _wid_arg(tool, wid)
-            r1 = self.g.sh_try(f"{self.g.env_pre} {tool} windowmove {wa} "
-                               f"{x} {y}")
-            r2 = self.g.sh_try(f"{self.g.env_pre} {tool} windowsize {wa} "
-                               f"{w} {h}")
+            r1 = self.g.sh_try(f"{self.g.env_pre} {tool} windowmove {wa} {x} {y}")
+            r2 = self.g.sh_try(f"{self.g.env_pre} {tool} windowsize {wa} {w} {h}")
             if "ERR" not in r1 and "ERR" not in r2:
                 return wid
-        raise ProbeError(f"move_window: no tool could move {wid} "
-                         f"matching {title_regex!r}")
+        raise ProbeError(f"move_window: no tool could move {wid} matching {title_regex!r}")
 
     def close_all(self) -> None:
         """pkill the fixture apps; gate: the KWin window list
@@ -334,20 +340,25 @@ class Fixture:
         a KILL pass runs 2 s after TERM, before the window gate starts.
         Title patterns are word-boundary anchored: 'kate' is a substring
         of ordinary window titles."""
-        self.g.sh_try("pkill firefox; pkill konsole; pkill dolphin; "
-                      "pkill -x mpv; pkill transmission; "
-                      "pkill chromium; pkill kate; pkill clementine; true")
+        self.g.sh_try(
+            "pkill firefox; pkill konsole; pkill dolphin; "
+            "pkill -x mpv; pkill transmission; "
+            "pkill chromium; pkill kate; pkill clementine; true"
+        )
         time.sleep(2)
-        self.g.sh_try("pkill -9 firefox; pkill -9 konsole; "
-                      "pkill -9 dolphin; pkill -9 -x mpv; "
-                      "pkill -9 transmission; pkill -9 chromium; "
-                      "pkill -9 kate; pkill -9 clementine; true")
-        pat = re.compile(r"(?i)firefox|konsole|dolphin|mpv|transmission"
-                         r"|\bchromium\b|\bkate\b|\bclementine\b")
+        self.g.sh_try(
+            "pkill -9 firefox; pkill -9 konsole; "
+            "pkill -9 dolphin; pkill -9 -x mpv; "
+            "pkill -9 transmission; pkill -9 chromium; "
+            "pkill -9 kate; pkill -9 clementine; true"
+        )
+        pat = re.compile(
+            r"(?i)firefox|konsole|dolphin|mpv|transmission"
+            r"|\bchromium\b|\bkate\b|\bclementine\b"
+        )
 
         def gone() -> bool:
-            return not any(pat.search(w["title"])
-                           for w in windows(self.g).values())
+            return not any(pat.search(w["title"]) for w in windows(self.g).values())
 
         _wait(gone, 15, "fixture windows gone from the KWin window list")
 
@@ -368,10 +379,12 @@ class Fixture:
             if count == n:
                 return
             if count < n:
-                self.g.sh(f"{self.g.env_pre} {self.qdbus()} org.kde.KWin "
-                          "/VirtualDesktopManager "
-                          "org.kde.KWin.VirtualDesktopManager.createDesktop "
-                          f"{count + 1} ''")
+                self.g.sh(
+                    f"{self.g.env_pre} {self.qdbus()} org.kde.KWin "
+                    "/VirtualDesktopManager "
+                    "org.kde.KWin.VirtualDesktopManager.createDesktop "
+                    f"{count + 1} ''"
+                )
             else:
                 # remove the LAST desktop: ids come from the `desktops`
                 # property rows "id number name"; highest number last.
@@ -380,25 +393,33 @@ class Fixture:
                 out = self.g.sh(
                     f"{self.g.env_pre} {self.qdbus()} --literal org.kde.KWin "
                     "/VirtualDesktopManager "
-                    "org.kde.KWin.VirtualDesktopManager.desktops")
+                    "org.kde.KWin.VirtualDesktopManager.desktops"
+                )
                 rows = [ln.split() for ln in out.splitlines() if ln.strip()]
-                rows.sort(key=lambda r: int(r[1]) if len(r) > 1 and
-                         r[1].lstrip("-").isdigit() else 0)
+                rows.sort(
+                    key=lambda r: int(r[1]) if len(r) > 1 and r[1].lstrip("-").isdigit() else 0
+                )
                 victim = rows[-1][0] if rows and rows[-1] else ""
                 if not victim:
-                    raise ProbeError(f"cannot shrink desktops: no id in "
-                                     f"desktops property: {out[:200]}")
-                self.g.sh(f"{self.g.env_pre} {self.qdbus()} org.kde.KWin "
-                          "/VirtualDesktopManager "
-                          "org.kde.KWin.VirtualDesktopManager.removeDesktop "
-                          f"{victim}")
+                    raise ProbeError(
+                        f"cannot shrink desktops: no id in desktops property: {out[:200]}"
+                    )
+                self.g.sh(
+                    f"{self.g.env_pre} {self.qdbus()} org.kde.KWin "
+                    "/VirtualDesktopManager "
+                    "org.kde.KWin.VirtualDesktopManager.removeDesktop "
+                    f"{victim}"
+                )
             # each call moves the count by exactly one — wait for the
             # DELTA, never for the final n (a fixed step cap and a
             # wait-for-n both deadlock)
-            _wait(lambda prev=count: self._desktop_count() != prev, 10,
-                  f"desktop count to move from {count}", interval_s=0.5)
-        raise ProbeError(f"desktop count stuck at {self._desktop_count()}, "
-                         f"wanted {n}")
+            _wait(
+                lambda prev=count: self._desktop_count() != prev,
+                10,
+                f"desktop count to move from {count}",
+                interval_s=0.5,
+            )
+        raise ProbeError(f"desktop count stuck at {self._desktop_count()}, wanted {n}")
 
     def desktop_count(self) -> int:
         return self._desktop_count()
@@ -425,8 +446,7 @@ class Fixture:
         for name in names:
             if "ERR" not in self.g.sh_try(f"command -v {name}"):
                 return name
-        raise ProbeError(f"none of {', '.join(names)} is installed on the "
-                         f"guest")
+        raise ProbeError(f"none of {', '.join(names)} is installed on the guest")
 
     def _stack(self) -> str | None:
         """'wayland' / 'x11' for this handle, None for a port the harness
@@ -447,8 +467,7 @@ class Fixture:
           property readwrite QString org.kde.KWin.X.current
         — properties carry an access token and NO parens. Unparseable
         output yields [] — locators FAIL LOUD instead of guessing."""
-        out = self.g.sh_try(f"{self.g.env_pre} {self.qdbus()} "
-                            f"{service} {path}")
+        out = self.g.sh_try(f"{self.g.env_pre} {self.qdbus()} {service} {path}")
         if out.startswith("ERR"):
             return []
         names = []
@@ -456,9 +475,11 @@ class Fixture:
             ln = ln.strip()
             if iface not in ln:
                 continue
-            m = (re.match(r"(?:method|signal)\s+\S+\s+([\w.]+)\s*\(", ln)
-                 or re.match(r"property\s+(?:read|readwrite|write)\s+\S+\s+"
-                             r"([\w.]+)\s*$", ln))
+            m = re.match(r"(?:method|signal)\s+\S+\s+([\w.]+)\s*\(", ln) or re.match(
+                r"property\s+(?:read|readwrite|write)\s+\S+\s+"
+                r"([\w.]+)\s*$",
+                ln,
+            )
             if m and m.group(1).startswith(iface + "."):
                 names.append(m.group(1).rsplit(".", 1)[-1])
         return names
@@ -468,14 +489,20 @@ class Fixture:
         org.kde.KWin /VirtualDesktopManager (KWin 6.5's surface; the
         older /VirtualDesktops object does not exist on this build).
         Checked against introspection, never guessed."""
-        svc, path, iface = ("org.kde.KWin", "/VirtualDesktopManager",
-                            "org.kde.KWin.VirtualDesktopManager")
-        if not any(re.search(r"count|numberOfDesktops", m, re.I)
-                   for m in self._dbus_members(svc, path, iface)):
-            raise ProbeError("no KWin virtual-desktops object exposes a "
-                             "desktop count member (introspected: none)")
-        out = self.g.sh_try(f"{self.g.env_pre} {self.qdbus()} {svc} {path} "
-                            f"{iface}.count")
+        svc, path, iface = (
+            "org.kde.KWin",
+            "/VirtualDesktopManager",
+            "org.kde.KWin.VirtualDesktopManager",
+        )
+        if not any(
+            re.search(r"count|numberOfDesktops", m, re.I)
+            for m in self._dbus_members(svc, path, iface)
+        ):
+            raise ProbeError(
+                "no KWin virtual-desktops object exposes a "
+                "desktop count member (introspected: none)"
+            )
+        out = self.g.sh_try(f"{self.g.env_pre} {self.qdbus()} {svc} {path} {iface}.count")
         out = out.strip()
         if out.startswith("ERR"):
             raise ProbeError(f"desktop count read failed: {out[:200]}")
@@ -498,10 +525,8 @@ class Fixture:
         svc = self._konsole_service()
         if svc is None:
             return []
-        out = self.g.sh_try(f"{self.g.env_pre} {self.qdbus()} "
-                            f"{shlex.quote(svc)}")
-        return [ln.strip() for ln in out.splitlines()
-                if re.fullmatch(r"/Sessions/\d+", ln.strip())]
+        out = self.g.sh_try(f"{self.g.env_pre} {self.qdbus()} {shlex.quote(svc)}")
+        return [ln.strip() for ln in out.splitlines() if re.fullmatch(r"/Sessions/\d+", ln.strip())]
 
     def konsole_screen_text(self) -> str | None:
         """Visible text of the FIRST Konsole tab via D-Bus
@@ -513,13 +538,14 @@ class Fixture:
         svc = self._konsole_service()
         if svc is None:
             return None
-        sessions = sorted(self._konsole_sessions(), key=lambda s: int(
-            s.rsplit("/", 1)[-1]))
+        sessions = sorted(self._konsole_sessions(), key=lambda s: int(s.rsplit("/", 1)[-1]))
         if not sessions:
             return None
-        out = self.g.sh_try(f"{self.g.env_pre} {self.qdbus()} {svc} "
-                            f"{sessions[0]} org.kde.konsole.Session."
-                            "getAllDisplayedText")
+        out = self.g.sh_try(
+            f"{self.g.env_pre} {self.qdbus()} {svc} "
+            f"{sessions[0]} org.kde.konsole.Session."
+            "getAllDisplayedText"
+        )
         if out.startswith("ERR"):
             return None
         return out
@@ -528,13 +554,15 @@ class Fixture:
         """Window id for title_regex via kdotool/xdotool search, falling back
         to the wmctrl hex id (usable by xdotool on the X11 stack)."""
         for tool in ("kdotool", "xdotool"):
-            out = self.g.sh_try(f"{self.g.env_pre} {tool} search "
-                                f"{shlex.quote(title_regex)}")
+            out = self.g.sh_try(f"{self.g.env_pre} {tool} search {shlex.quote(title_regex)}")
             # kdotool answers {uuid} ids, xdotool digits — accept both
             # (digit-only parsing silently dead-ends every Wayland
             # _search_id on the wmctrl fallback)
-            ids = [ln.strip() for ln in out.splitlines()
-                   if ln.strip().isdigit() or ln.strip().startswith("{")]
+            ids = [
+                ln.strip()
+                for ln in out.splitlines()
+                if ln.strip().isdigit() or ln.strip().startswith("{")
+            ]
             if ids:
                 return ids[0]
         for wid, w in windows(self.g).items():

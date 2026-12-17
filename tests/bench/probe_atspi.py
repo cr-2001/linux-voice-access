@@ -37,6 +37,7 @@ tests/bench/bench_atspi_resolve.py, which replays VS-24's name resolver offline.
 Findings writeup + the enablement experiments (IsEnabled A/B, lazy Qt bridge,
 Chromium wake sequence) live in tests/bench/ATSPI-PROBE.md.
 """
+
 import argparse
 import json
 import os
@@ -47,27 +48,50 @@ import time
 from collections import Counter
 
 INTERACTIVE_ROLES = {
-    "push button", "toggle button", "check box", "radio button",
-    "menu", "menu item", "check menu item", "radio menu item",
-    "entry", "password text", "combo box", "list item", "table cell",
-    "link", "slider", "spin button", "page tab",
-    "column header", "row header",
+    "push button",
+    "toggle button",
+    "check box",
+    "radio button",
+    "menu",
+    "menu item",
+    "check menu item",
+    "radio menu item",
+    "entry",
+    "password text",
+    "combo box",
+    "list item",
+    "table cell",
+    "link",
+    "slider",
+    "spin button",
+    "page tab",
+    "column header",
+    "row header",
 }
 # --fire refuses these verbs outright (repo invariant: no destructive actions).
 DANGEROUS = re.compile(
     r"(?i)\b(delete|remove|empty trash|trash|quit|close|force|kill|format|"
-    r"shutdown|restart|log ?out|erase|clear|discard|revert|cancel)\b")
+    r"shutdown|restart|log ?out|erase|clear|discard|revert|cancel)\b"
+)
 # Processes whose AT-SPI tree is flag-gated (Chromium family / Electron).
 FLAGGED_PROC = re.compile(
     r"(?i)^(chrome|chromium|chromium-browser|google-chrome|code|codium|"
-    r"electron|slack|spotify|vivaldi|opera|brave-browser|teams|discord)$")
+    r"electron|slack|spotify|vivaldi|opera|brave-browser|teams|discord)$"
+)
 FIRE_ACTIONS = ("click", "press", "open", "select")
 #: the state names the dump records, in the spelling STATE_<UPPER> uses
 _STATE_LABELS = ("active", "focused", "showing", "visible")
 #: --inspect-node reads these: the dump's four plus the selection/focus
 #: states that decide whether a focus-then-read name path is viable (VS-41)
-_WIDE_STATE_LABELS = ("active", "focused", "selected", "showing", "visible",
-                      "expandable", "expanded")
+_WIDE_STATE_LABELS = (
+    "active",
+    "focused",
+    "selected",
+    "showing",
+    "visible",
+    "expandable",
+    "expanded",
+)
 
 
 def _try_accessors(obj, names):
@@ -97,6 +121,7 @@ class PyAtspiBackend:
 
     def __init__(self):
         import pyatspi  # noqa: F401
+
         self._p = pyatspi
         self._consts: dict | None = None
         self._wconsts: dict | None = None
@@ -246,8 +271,7 @@ class PyAtspiBackend:
         except Exception:
             return "ERR:no-Text"
         try:
-            count = int(getattr(it, "characterCount", 0)
-                        or it.getCharacterCount())
+            count = int(getattr(it, "characterCount", 0) or it.getCharacterCount())
         except Exception:
             count = -1
         if count == 0:
@@ -291,8 +315,7 @@ class PyAtspiBackend:
             return []
         if ss is None:
             return []
-        return sorted(lab for lab, const in consts.items()
-                      if ss.contains(const))
+        return sorted(lab for lab, const in consts.items() if ss.contains(const))
 
     def _state_consts(self):
         """The four STATE_* constants, resolved ONCE per client across the
@@ -306,26 +329,28 @@ class PyAtspiBackend:
             for ns in (self._p, getattr(self._p, "state", None)):
                 if ns is None:
                     continue
-                got = {lab: getattr(ns, f"STATE_{lab.upper()}", None)
-                       for lab in _STATE_LABELS}
+                got = {lab: getattr(ns, f"STATE_{lab.upper()}", None) for lab in _STATE_LABELS}
                 if all(v is not None for v in got.values()):
                     consts, api = got, getattr(ns, "__name__", "pyatspi")
                     break
             if not consts:
                 try:
                     import gi
+
                     gi.require_version("Atspi", "2.0")
                     from gi.repository import Atspi
-                    consts = {lab: getattr(Atspi.StateType, lab.upper())
-                              for lab in _STATE_LABELS}
+
+                    consts = {lab: getattr(Atspi.StateType, lab.upper()) for lab in _STATE_LABELS}
                     api = "Atspi.StateType"
                 except Exception:
                     pass
             self._consts, self.states_api = consts, api or "unknown"
             if not consts:
-                print("probe: state constants not found (pyatspi API drift) — "
-                      "the dumped states for EVERY node are meaningless",
-                      file=sys.stderr)
+                print(
+                    "probe: state constants not found (pyatspi API drift) — "
+                    "the dumped states for EVERY node are meaningless",
+                    file=sys.stderr,
+                )
         return self._consts
 
     def states(self, n):
@@ -352,8 +377,10 @@ class GiBackend:
 
     def __init__(self):
         import gi
+
         gi.require_version("Atspi", "2.0")
         from gi.repository import Atspi
+
         Atspi.init()
         self._a = Atspi
 
@@ -387,7 +414,7 @@ class GiBackend:
         if ic is None:
             raise NotImplementedError("no Component interface")
         r = ic.get_extents(self._a.CoordType.SCREEN)
-        if isinstance(r, tuple):      # GI out-arg style: (bool, Rect)
+        if isinstance(r, tuple):  # GI out-arg style: (bool, Rect)
             r = r[-1]
         return int(r.x), int(r.y), int(r.width), int(r.height)
 
@@ -446,8 +473,7 @@ class GiBackend:
                 for j in range(rel.get_n_targets()):
                     try:
                         t = rel.get_target(j)
-                        out.append(f"{t.get_role_name()}:"
-                                   f"{(t.get_name() or '').strip()}")
+                        out.append(f"{t.get_role_name()}:{(t.get_name() or '').strip()}")
                     except Exception as e:
                         out.append(f"ERR:{e.__class__.__name__}")
         except Exception as e:
@@ -484,10 +510,13 @@ class GiBackend:
             if ss is None:
                 return []
             t = self._a.StateType
-            return sorted(lab for lab, const in
-                          ((lab, getattr(t, lab.upper(), None))
-                           for lab in _WIDE_STATE_LABELS)
-                          if const is not None and ss.contains(const))
+            return sorted(
+                lab
+                for lab, const in (
+                    (lab, getattr(t, lab.upper(), None)) for lab in _WIDE_STATE_LABELS
+                )
+                if const is not None and ss.contains(const)
+            )
         except Exception:
             return []
 
@@ -498,10 +527,16 @@ class GiBackend:
             if ss is None:
                 return []
             t = self._a.StateType
-            return [label for label, const in
-                    (("active", t.ACTIVE), ("focused", t.FOCUSED),
-                     ("showing", t.SHOWING), ("visible", t.VISIBLE))
-                    if ss.contains(const)]
+            return [
+                label
+                for label, const in (
+                    ("active", t.ACTIVE),
+                    ("focused", t.FOCUSED),
+                    ("showing", t.SHOWING),
+                    ("visible", t.VISIBLE),
+                )
+                if ss.contains(const)
+            ]
         except Exception:
             return []
 
@@ -519,15 +554,25 @@ def make_backend(choice):
             return cls()
         except Exception as e:
             errs.append(f"{cls.__name__}: {e}")
-    sys.exit("no AT-SPI client importable — install one:\n  dnf install python3-pyatspi\n"
-             "or\n  dnf install python3-gobject\n" + "\n".join(errs))
+    sys.exit(
+        "no AT-SPI client importable — install one:\n  dnf install python3-pyatspi\n"
+        "or\n  dnf install python3-gobject\n" + "\n".join(errs)
+    )
 
 
 def walk_app(be, app, cap, budget):
     """Iterative walk; returns per-app measurement dict. Read-only."""
     t0 = time.monotonic()
-    stats = dict(walked=0, interactive=0, named=0, with_action=0, rect_ok=0,
-                 rect_seen=0, text_nodes=0, errors=0)
+    stats = dict(
+        walked=0,
+        interactive=0,
+        named=0,
+        with_action=0,
+        rect_ok=0,
+        rect_seen=0,
+        text_nodes=0,
+        errors=0,
+    )
     menu_names = []
     window_roles = []
     vocab = Counter()
@@ -604,8 +649,8 @@ def walk_app(be, app, cap, budget):
                 stats["errors"] += 1
     try:
         nwin = min(be.child_count(app), 40)  # windows = app's children
-    except Exception:                        # app vanished mid-run (GError:
-        stats["errors"] += 1                 # "application no longer exists")
+    except Exception:  # app vanished mid-run (GError:
+        stats["errors"] += 1  # "application no longer exists")
         nwin = 0
     for i in range(nwin):
         try:
@@ -630,9 +675,12 @@ def _dump_states(be, n) -> list:
     except Exception as e:
         if not _DUMP_STATE_WARNED:
             _DUMP_STATE_WARNED.append("x")
-            print(f"WARNING: state read raised ({e.__class__.__name__}: {e}) "
-                  "- states dumped from here on are empty; the accessor name "
-                  "may have drifted (bench/ATSPI-STATES.md)", file=sys.stderr)
+            print(
+                f"WARNING: state read raised ({e.__class__.__name__}: {e}) "
+                "- states dumped from here on are empty; the accessor name "
+                "may have drifted (bench/ATSPI-STATES.md)",
+                file=sys.stderr,
+            )
         return []
 
 
@@ -676,20 +724,26 @@ def dump_nodes(be, app, cap, budget, out, all_roles=False):
             except Exception:
                 acts = []
             rect = be.rect(n)
-            if rect == (0, 0, 0, 0):    # all-zero is some toolkits' way of
-                rect = None             # answering "no rect" (VS-66)
+            if rect == (0, 0, 0, 0):  # all-zero is some toolkits' way of
+                rect = None  # answering "no rect" (VS-66)
             if rect is None:
                 no_rect += 1
-            out.write(json.dumps({
-                "app": be.name(app) or "",
-                "frame": frame,
-                "name": (be.name(n) or "").strip(),
-                "role": role,
-                "actions": acts,
-                "states": _dump_states(be, n),
-                "path": "/".join(here.split("/")[-3:]),
-                "rect": list(rect) if rect is not None else None,
-            }, ensure_ascii=False) + "\n")
+            out.write(
+                json.dumps(
+                    {
+                        "app": be.name(app) or "",
+                        "frame": frame,
+                        "name": (be.name(n) or "").strip(),
+                        "role": role,
+                        "actions": acts,
+                        "states": _dump_states(be, n),
+                        "path": "/".join(here.split("/")[-3:]),
+                        "rect": list(rect) if rect is not None else None,
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
             written += 1
         try:
             cc = be.child_count(n)
@@ -725,8 +779,7 @@ def inspect_nodes(be, app, pat, cap, budget):
     stack = [(app, [(be.name(app) or "<app>")])]
     while stack:
         if walked >= cap or time.monotonic() - t0 > budget:
-            print(f"inspect: cap/budget hit after {emitted} records",
-                  file=sys.stderr)
+            print(f"inspect: cap/budget hit after {emitted} records", file=sys.stderr)
             break
         n, segs = stack.pop()
         try:
@@ -754,34 +807,45 @@ def inspect_nodes(be, app, pat, cap, budget):
         if role == "application" or not (pat.search(role) or pat.search(path)):
             continue
         if emitted >= _INSPECT_MAX:
-            print(f"inspect: {_INSPECT_MAX}-record cap reached — "
-                  "narrow the regex", file=sys.stderr)
+            print(f"inspect: {_INSPECT_MAX}-record cap reached — narrow the regex", file=sys.stderr)
             break
         try:
             kids = []
             for i in range(min(cc, _INSPECT_CHILD_CAP)):
                 try:
                     c = be.child(n, i)
-                    kids.append({"role": be.role(c),
-                                 "name": (be.name(c) or "").strip(),
-                                 "visible": be.visible_name(c),
-                                 "localized": be.localized_name(c),
-                                 "text": be.text(c)})
+                    kids.append(
+                        {
+                            "role": be.role(c),
+                            "name": (be.name(c) or "").strip(),
+                            "visible": be.visible_name(c),
+                            "localized": be.localized_name(c),
+                            "text": be.text(c),
+                        }
+                    )
                 except Exception as e:
                     kids.append({"ERR": e.__class__.__name__})
-            rec = {"app": be.name(app) or "", "path": path, "role": role,
-                   "states": be.wide_states(n),
-                   "name": (be.name(n) or "").strip(),
-                   "visible": be.visible_name(n),
-                   "localized": be.localized_name(n),
-                   "text": be.text(n),
-                   "text_chars": be.text_chars(n),
-                   "description": be.description(n),
-                   "labelled_by": be.labelled_by_names(n),
-                   "children": kids}
-        except Exception as e:      # node died between the two passes
-            rec = {"app": be.name(app) or "", "path": path, "role": role,
-                   "ERR": f"{e.__class__.__name__}: {e}"}
+            rec = {
+                "app": be.name(app) or "",
+                "path": path,
+                "role": role,
+                "states": be.wide_states(n),
+                "name": (be.name(n) or "").strip(),
+                "visible": be.visible_name(n),
+                "localized": be.localized_name(n),
+                "text": be.text(n),
+                "text_chars": be.text_chars(n),
+                "description": be.description(n),
+                "labelled_by": be.labelled_by_names(n),
+                "children": kids,
+            }
+        except Exception as e:  # node died between the two passes
+            rec = {
+                "app": be.name(app) or "",
+                "path": path,
+                "role": role,
+                "ERR": f"{e.__class__.__name__}: {e}",
+            }
         print("INSPECT " + json.dumps(rec, ensure_ascii=False))
         emitted += 1
     return emitted
@@ -806,9 +870,14 @@ def proc_flags():
                 continue
             exe = os.path.basename(argv[0])
             if FLAGGED_PROC.match(exe):
-                out.append(dict(pid=int(pid), exe=exe,
-                                flag=any("force-renderer-accessibility" in a for a in argv),
-                                exe_path=argv[0]))
+                out.append(
+                    dict(
+                        pid=int(pid),
+                        exe=exe,
+                        flag=any("force-renderer-accessibility" in a for a in argv),
+                        exe_path=argv[0],
+                    )
+                )
         except OSError:
             continue
     return out
@@ -863,8 +932,17 @@ def fire(be, app_root, app_pat, name_pat):
 # else flips IsEnabled on KDE, so a fresh guest session measures an empty bus
 # while the desktop is healthy. Same argv, same one-line-on-failure rule.
 _BUSCTL_TIMEOUT_S = 5.0
-_ENABLE_ARGV = ("busctl", "--user", "set-property", "org.a11y.Bus",
-                "/org/a11y/bus", "org.a11y.Status", "IsEnabled", "b", "true")
+_ENABLE_ARGV = (
+    "busctl",
+    "--user",
+    "set-property",
+    "org.a11y.Bus",
+    "/org/a11y/bus",
+    "org.a11y.Status",
+    "IsEnabled",
+    "b",
+    "true",
+)
 
 
 def enable_accessibility():
@@ -873,48 +951,66 @@ def enable_accessibility():
     bus, a timeout — is ONE stderr line, never a crash, because the probe is
     still worth running against whatever bus there is."""
     try:
-        proc = subprocess.run(_ENABLE_ARGV, timeout=_BUSCTL_TIMEOUT_S,
-                              capture_output=True)
+        proc = subprocess.run(_ENABLE_ARGV, timeout=_BUSCTL_TIMEOUT_S, capture_output=True)
     except Exception as e:
-        print(f"probe: IsEnabled write failed "
-              f"({e.__class__.__name__}: {e})", file=sys.stderr)
+        print(f"probe: IsEnabled write failed ({e.__class__.__name__}: {e})", file=sys.stderr)
         return
     if proc.returncode != 0:
         detail = (proc.stderr or b"").decode("utf-8", "replace").strip()
-        print(f"probe: IsEnabled write failed (busctl exited "
-              f"{proc.returncode}" + (f": {detail[:160]}" if detail else "")
-              + ")", file=sys.stderr)
+        print(
+            f"probe: IsEnabled write failed (busctl exited "
+            f"{proc.returncode}" + (f": {detail[:160]}" if detail else "") + ")",
+            file=sys.stderr,
+        )
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[1][:600])
-    ap.add_argument("--app", default=r"dolphin|konsole|kate|firefox|chromium|code|electron|plasmashell",
-                    help="regex matching AT-SPI app node names (case-insensitive)")
+    ap.add_argument(
+        "--app",
+        default=r"dolphin|konsole|kate|firefox|chromium|code|electron|plasmashell",
+        help="regex matching AT-SPI app node names (case-insensitive)",
+    )
     ap.add_argument("--list-apps", action="store_true", help="print every app on the bus and exit")
     ap.add_argument("--cap", type=int, default=3000, help="max nodes per app (default 3000)")
-    ap.add_argument("--budget", type=float, default=20.0, help="max wall seconds per app (default 20)")
+    ap.add_argument(
+        "--budget", type=float, default=20.0, help="max wall seconds per app (default 20)"
+    )
     ap.add_argument("--json", metavar="PATH", help="write the full matrix as JSON here")
-    ap.add_argument("--dump-nodes", metavar="PATH",
-                    help="ALSO write one JSONL line per interactive node "
-                         "({app,frame,name,role,actions,states,path,rect}) "
-                         "for the apps walked below — the input of "
-                         "bench/bench_atspi_resolve.py; rect is [x,y,w,h] "
-                         "or null when unreadable")
-    ap.add_argument("--dump-all", action="store_true",
-                    help="with --dump-nodes: write EVERY node, not just "
-                         "INTERACTIVE_ROLES — the full role vocabulary "
-                         "including label children (VS-41)")
-    ap.add_argument("--inspect-node", metavar="RE",
-                    help="extra read-only pass: one `INSPECT {json}` "
-                         "stdout line per node whose full role-path or "
-                         "role matches RE, with every name path measured "
-                         "at once (name/visible/localized/description/"
-                         "Text/labelled_by/children) plus the wide state "
-                         "set (focused, selected included)")
+    ap.add_argument(
+        "--dump-nodes",
+        metavar="PATH",
+        help="ALSO write one JSONL line per interactive node "
+        "({app,frame,name,role,actions,states,path,rect}) "
+        "for the apps walked below — the input of "
+        "bench/bench_atspi_resolve.py; rect is [x,y,w,h] "
+        "or null when unreadable",
+    )
+    ap.add_argument(
+        "--dump-all",
+        action="store_true",
+        help="with --dump-nodes: write EVERY node, not just "
+        "INTERACTIVE_ROLES — the full role vocabulary "
+        "including label children (VS-41)",
+    )
+    ap.add_argument(
+        "--inspect-node",
+        metavar="RE",
+        help="extra read-only pass: one `INSPECT {json}` "
+        "stdout line per node whose full role-path or "
+        "role matches RE, with every name path measured "
+        "at once (name/visible/localized/description/"
+        "Text/labelled_by/children) plus the wide state "
+        "set (focused, selected included)",
+    )
     ap.add_argument("--backend", choices=["auto", "pyatspi", "gi"], default="auto")
-    ap.add_argument("--fire", nargs=2, metavar=("APP_RE", "NAME"),
-                    help="EXPLICIT ACTION TEST: fire doAction on the single unique "
-                         "menu/menu-item named NAME under APP_RE (safety rules in header)")
+    ap.add_argument(
+        "--fire",
+        nargs=2,
+        metavar=("APP_RE", "NAME"),
+        help="EXPLICIT ACTION TEST: fire doAction on the single unique "
+        "menu/menu-item named NAME under APP_RE (safety rules in header)",
+    )
     args = ap.parse_args()
 
     # Once, before any walk or --list-apps read: the walk itself registers no
@@ -935,8 +1031,10 @@ def main():
             apps.append(a)
         i += 1
     if not apps:
-        sys.exit("AT-SPI desktop is EMPTY — is the a11y bus up? "
-                 "(check: busctl --user list | grep a11y ; see ATSPI-PROBE.md §1)")
+        sys.exit(
+            "AT-SPI desktop is EMPTY — is the a11y bus up? "
+            "(check: busctl --user list | grep a11y ; see ATSPI-PROBE.md §1)"
+        )
 
     pat = re.compile(args.app, re.I)
     if args.list_apps:
@@ -956,17 +1054,30 @@ def main():
         return
 
     rows = []
-    print(f"# probe_atspi — backend={be.id}  python={sys.version.split()[0]}  "
-          f"apps on bus={len(apps)}  time={time.strftime('%F %T')}")
-    env_flags = {k: os.environ.get(k) for k in
-                 ("QT_ACCESSIBILITY", "QT_LINUX_ACCESSIBILITY_ALWAYS_ON",
-                  "NO_AT_BRIDGE", "GTK_MODULES", "ACCESSIBILITY_ENABLED")}
+    print(
+        f"# probe_atspi — backend={be.id}  python={sys.version.split()[0]}  "
+        f"apps on bus={len(apps)}  time={time.strftime('%F %T')}"
+    )
+    env_flags = {
+        k: os.environ.get(k)
+        for k in (
+            "QT_ACCESSIBILITY",
+            "QT_LINUX_ACCESSIBILITY_ALWAYS_ON",
+            "NO_AT_BRIDGE",
+            "GTK_MODULES",
+            "ACCESSIBILITY_ENABLED",
+        )
+    }
     print("env:", {k: v for k, v in env_flags.items() if v})
     flagged = proc_flags()
     if flagged:
-        print("flag-gated processes:", ", ".join(
-            f"{p['exe']}({p['pid']}){' +force-renderer-accessibility' if p['flag'] else ' NO-FLAG'}"
-            for p in flagged))
+        print(
+            "flag-gated processes:",
+            ", ".join(
+                f"{p['exe']}({p['pid']}){' +force-renderer-accessibility' if p['flag'] else ' NO-FLAG'}"
+                for p in flagged
+            ),
+        )
 
     dump = open(args.dump_nodes, "w", encoding="utf-8") if args.dump_nodes else None
     dump_written = dump_no_rect = 0
@@ -977,20 +1088,25 @@ def main():
         try:
             stats, menu_names, window_roles, vocab = walk_app(be, a, args.cap, args.budget)
             if dump is not None:
-                written, _, no_rect = dump_nodes(be, a, args.cap, args.budget,
-                                                 dump, all_roles=args.dump_all)
+                written, _, no_rect = dump_nodes(
+                    be, a, args.cap, args.budget, dump, all_roles=args.dump_all
+                )
                 dump_written += written
                 dump_no_rect += no_rect
-                print(f" dumped: {written} "
-                      f"{'all' if args.dump_all else 'interactive'} nodes "
-                      f"({no_rect} rect=null) -> {args.dump_nodes}")
-        except Exception as e:      # app died mid-sweep (windowless reused
+                print(
+                    f" dumped: {written} "
+                    f"{'all' if args.dump_all else 'interactive'} nodes "
+                    f"({no_rect} rect=null) -> {args.dump_nodes}"
+                )
+        except Exception as e:  # app died mid-sweep (windowless reused
             print(f"\n=== {aname} === app vanished mid-run: {e} — continuing")
-            continue                # processes like kate's can exit under us)
+            continue  # processes like kate's can exit under us)
         warn = []
         if stats["interactive"] == 0:
-            warn.append("ZERO actionable nodes — IsEnabled gate? (ATSPI-PROBE.md §1/§2) "
-                        "or Chromium registration at launch (§4)")
+            warn.append(
+                "ZERO actionable nodes — IsEnabled gate? (ATSPI-PROBE.md §1/§2) "
+                "or Chromium registration at launch (§4)"
+            )
         if stats["truncated"]:
             warn.append("tree truncated")
         rp = pct(stats["rect_ok"], stats["rect_seen"])
@@ -999,19 +1115,31 @@ def main():
             warn.append("rects unreliable — overlay risk")
         if stats["interactive"] and np_ is not None and np_ < 50:
             warn.append("name coverage low — prefer numbers over names")
-        row = dict(app=aname, windows=window_roles, menuBar=menu_names,
-                   stats=stats, namedPct=np_,
-                   actionPct=pct(stats["with_action"], stats["interactive"]),
-                   rectPct=rp, vocab=dict(vocab.most_common(8)), warn=warn)
+        row = dict(
+            app=aname,
+            windows=window_roles,
+            menuBar=menu_names,
+            stats=stats,
+            namedPct=np_,
+            actionPct=pct(stats["with_action"], stats["interactive"]),
+            rectPct=rp,
+            vocab=dict(vocab.most_common(8)),
+            warn=warn,
+        )
         rows.append(row)
         print(f"\n=== {aname} ===")
-        print(f" windows: {len(window_roles)} ({', '.join(sorted(set(window_roles))) or '-'})"
-              f"   menu bar: {', '.join(m for m in menu_names if m) or 'NOT FOUND'}")
-        print(f" nodes: {stats['walked']} in {stats['ms']} ms"
-              f"   interactive: {stats['interactive']}")
-        print(f" named: {stats['named']} ({np_}%)   action: {stats['with_action']}"
-              f" ({pct(stats['with_action'], stats['interactive'])}%)"
-              f"   rect-ok: {stats['rect_ok']}/{stats['rect_seen']} ({rp}%)")
+        print(
+            f" windows: {len(window_roles)} ({', '.join(sorted(set(window_roles))) or '-'})"
+            f"   menu bar: {', '.join(m for m in menu_names if m) or 'NOT FOUND'}"
+        )
+        print(
+            f" nodes: {stats['walked']} in {stats['ms']} ms   interactive: {stats['interactive']}"
+        )
+        print(
+            f" named: {stats['named']} ({np_}%)   action: {stats['with_action']}"
+            f" ({pct(stats['with_action'], stats['interactive'])}%)"
+            f"   rect-ok: {stats['rect_ok']}/{stats['rect_seen']} ({rp}%)"
+        )
         print(f" text nodes: {stats['text_nodes']}   vocab: {dict(vocab.most_common(6))}")
         if stats["errors"]:
             print(f" node errors: {stats['errors']}")
@@ -1022,7 +1150,7 @@ def main():
         # Second read-only pass, after the stdout matrix so the INSPECT
         # lines land contiguously at the end of the run (grep "INSPECT ").
         if dump is not None:
-            dump.flush()    # the dump file is complete from here on
+            dump.flush()  # the dump file is complete from here on
         ipat = re.compile(args.inspect_node, re.I)
         for a in apps:
             aname = be.name(a) or "<no name>"
@@ -1032,32 +1160,45 @@ def main():
                 n_insp = inspect_nodes(be, a, ipat, args.cap, args.budget)
                 print(f"inspect {aname}: {n_insp} record(s)")
             except Exception as e:
-                print(f"inspect {aname}: app vanished mid-walk: {e}",
-                      file=sys.stderr)
+                print(f"inspect {aname}: app vanished mid-walk: {e}", file=sys.stderr)
 
     if dump is not None:
         dump.close()
-        print(f"\nwrote {dump_written} dumped nodes to {args.dump_nodes} — "
-              f"{dump_no_rect} with rect=null (unreadable or (0,0,0,0))")
+        print(
+            f"\nwrote {dump_written} dumped nodes to {args.dump_nodes} — "
+            f"{dump_no_rect} with rect=null (unreadable or (0,0,0,0))"
+        )
 
     if not rows:
         print(f"\nno bus apps matched /{args.app}/ — try --list-apps")
-        print(" WARNING: IsEnabled write may have failed (or apps predate the "
-              "bus - relaunch)")
+        print(" WARNING: IsEnabled write may have failed (or apps predate the bus - relaunch)")
         return
-    print("\n| app | windows | menu bar | nodes | ms | interactive | named% | action% | rect% | text |")
+    print(
+        "\n| app | windows | menu bar | nodes | ms | interactive | named% | action% | rect% | text |"
+    )
     print("|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         s = r["stats"]
-        print(f"| {r['app']} | {len(r['windows'])} | "
-              f"{'yes' if r['menuBar'] else 'NO'} | {s['walked']} | {s['ms']} | "
-              f"{s['interactive']} | {r['namedPct']} | {r['actionPct']} | {r['rectPct']} | "
-              f"{s['text_nodes']} |")
+        print(
+            f"| {r['app']} | {len(r['windows'])} | "
+            f"{'yes' if r['menuBar'] else 'NO'} | {s['walked']} | {s['ms']} | "
+            f"{s['interactive']} | {r['namedPct']} | {r['actionPct']} | {r['rectPct']} | "
+            f"{s['text_nodes']} |"
+        )
     if args.json:
         with open(args.json, "w") as f:
-            json.dump(dict(time=time.strftime("%F %T"), backend=be.id,
-                           python=sys.version.split()[0], env=env_flags,
-                           procs=flagged, apps=rows), f, indent=1)
+            json.dump(
+                dict(
+                    time=time.strftime("%F %T"),
+                    backend=be.id,
+                    python=sys.version.split()[0],
+                    env=env_flags,
+                    procs=flagged,
+                    apps=rows,
+                ),
+                f,
+                indent=1,
+            )
         print(f"\nwrote {args.json}")
 
 

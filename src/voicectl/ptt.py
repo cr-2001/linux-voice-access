@@ -26,6 +26,7 @@ Owner demo:
                                            # press again to stop
     python -m voicectl.ptt --file x.wav    # vad+transcribe, no X
 """
+
 from __future__ import annotations
 
 import argparse
@@ -35,18 +36,39 @@ import wave
 from pathlib import Path
 
 from .capture import Recorder, next_wav, tmpfs_dir
+
 # The shipped [ptt] defaults and clamp bounds live in config.py;
 # this module keeps the readers' validation and clamping.
-from .config import (DEFAULT_DYNAMIC_END_SILENCE, DEFAULT_END_SILENCE_LONG_S,
-                     DEFAULT_END_SILENCE_S, DEFAULT_END_SILENCE_SHORT_S,
-                     DEFAULT_KEY, DEFAULT_LIVE, DEFAULT_LONG_AFTER_S,
-                     DEFAULT_MIN_SPEECH_DURATION, DEFAULT_MODE,
-                     DEFAULT_PREROLL_S, DEFAULT_VAD_THRESHOLD,
-                     END_SILENCE_LONG_RANGE, END_SILENCE_RANGE,
-                     END_SILENCE_SHORT_RANGE, LONG_AFTER_RANGE,
-                     MIN_SPEECH_DURATION_RANGE, PREROLL_RANGE,
-                     VAD_THRESHOLD_RANGE, load_table)
-from .stt.engines import ENGINES, SAMPLE_RATE, Profile, get_engine, load_profile, pin_threads, wav_seconds
+from .config import (
+    DEFAULT_DYNAMIC_END_SILENCE,
+    DEFAULT_END_SILENCE_LONG_S,
+    DEFAULT_END_SILENCE_S,
+    DEFAULT_END_SILENCE_SHORT_S,
+    DEFAULT_KEY,
+    DEFAULT_LIVE,
+    DEFAULT_LONG_AFTER_S,
+    DEFAULT_MIN_SPEECH_DURATION,
+    DEFAULT_MODE,
+    DEFAULT_PREROLL_S,
+    DEFAULT_VAD_THRESHOLD,
+    END_SILENCE_LONG_RANGE,
+    END_SILENCE_RANGE,
+    END_SILENCE_SHORT_RANGE,
+    LONG_AFTER_RANGE,
+    MIN_SPEECH_DURATION_RANGE,
+    PREROLL_RANGE,
+    VAD_THRESHOLD_RANGE,
+    load_table,
+)
+from .stt.engines import (
+    ENGINES,
+    SAMPLE_RATE,
+    Profile,
+    get_engine,
+    load_profile,
+    pin_threads,
+    wav_seconds,
+)
 from .vad import PAD_S, Vad
 
 
@@ -74,7 +96,7 @@ class Ptt:
         self._on_press = on_press
         self._on_release = on_release
         self._listener = None
-        self._down = False    # repeat gate (X logical key state)
+        self._down = False  # repeat gate (X logical key state)
         self._active = False  # session open between presses
 
     def start(self) -> None:
@@ -84,11 +106,14 @@ class Ptt:
         if key is None and len(self.key_name) == 1:
             key = keyboard.KeyCode.from_char(self.key_name)
         if key is None:
-            raise ValueError(f"not a pynput key name: {self.key_name!r} "
-                             "(try 'pause', 'ctrl_r', 'f13'; single char = printable key)")
+            raise ValueError(
+                f"not a pynput key name: {self.key_name!r} "
+                "(try 'pause', 'ctrl_r', 'f13'; single char = printable key)"
+            )
         on_press, on_release = self._press_release_callbacks(key)
-        self._listener = keyboard.Listener(on_press=on_press, on_release=on_release,
-                                           suppress=False)  # passive: never swallow keys
+        self._listener = keyboard.Listener(
+            on_press=on_press, on_release=on_release, suppress=False
+        )  # passive: never swallow keys
         self._listener.start()
 
     def stop(self) -> None:
@@ -164,9 +189,11 @@ def ptt_mode(config_path: Path | None = None) -> str:
     safety behaviour the owner should have to write down correctly."""
     mode = str(_ptt_table(config_path).get("mode", DEFAULT_MODE))
     if mode != DEFAULT_MODE:
-        raise ValueError(f"[ptt].mode {mode!r} is not supported: \"toggle\" "
-                         "(voice detection) is the only mode — push-to-talk "
-                         "was retired by decision-7")
+        raise ValueError(
+            f'[ptt].mode {mode!r} is not supported: "toggle" '
+            "(voice detection) is the only mode — push-to-talk "
+            "was retired by decision-7"
+        )
     return mode
 
 
@@ -182,10 +209,12 @@ def ptt_live(config_path: Path | None = None) -> bool:
     if not isinstance(val, bool):
         raise ValueError(f"[ptt].live {val!r} is not a boolean")
     if not val:
-        raise ValueError(f"[ptt].live {val!r} is not supported: \"live\" "
-                         "dictation is the only capture path — batch "
-                         "transcription (one clip per session) was retired "
-                         "on 2026-12-15")
+        raise ValueError(
+            f'[ptt].live {val!r} is not supported: "live" '
+            "dictation is the only capture path — batch "
+            "transcription (one clip per session) was retired "
+            "on 2026-12-15"
+        )
     return val
 
 
@@ -213,8 +242,7 @@ def ptt_vad_threshold(config_path: Path | None = None) -> float:
     val = _ptt_table(config_path).get("vad_threshold", DEFAULT_VAD_THRESHOLD)
     if isinstance(val, bool) or not isinstance(val, (int, float)):
         raise ValueError(f"[ptt].vad_threshold {val!r} is not a number")
-    return float(min(max(float(val), VAD_THRESHOLD_RANGE[0]),
-                     VAD_THRESHOLD_RANGE[1]))
+    return float(min(max(float(val), VAD_THRESHOLD_RANGE[0]), VAD_THRESHOLD_RANGE[1]))
 
 
 def ptt_preroll_s(config_path: Path | None = None) -> float:
@@ -248,16 +276,13 @@ def ptt_min_speech_duration(config_path: Path | None = None) -> float:
     tails and desk noise start opening segments, above 0.5 s the very
     commands this exists to save are dropped again. A non-numeric value
     raises rather than guessing."""
-    val = _ptt_table(config_path).get("min_speech_duration",
-                                      DEFAULT_MIN_SPEECH_DURATION)
+    val = _ptt_table(config_path).get("min_speech_duration", DEFAULT_MIN_SPEECH_DURATION)
     if isinstance(val, bool) or not isinstance(val, (int, float)):
         raise ValueError(f"[ptt].min_speech_duration {val!r} is not a number")
-    return float(min(max(float(val), MIN_SPEECH_DURATION_RANGE[0]),
-                     MIN_SPEECH_DURATION_RANGE[1]))
+    return float(min(max(float(val), MIN_SPEECH_DURATION_RANGE[0]), MIN_SPEECH_DURATION_RANGE[1]))
 
 
-def ptt_dynamic_config(config_path: Path | None = None
-                       ) -> tuple[bool, float, float, float]:
+def ptt_dynamic_config(config_path: Path | None = None) -> tuple[bool, float, float, float]:
     """[ptt] dynamic end-silence as one tuple:
     (dynamic_end_silence, end_silence_short_s, end_silence_long_s, long_after_s).
 
@@ -286,21 +311,19 @@ def ptt_dynamic_config(config_path: Path | None = None
     if not isinstance(dyn, bool):
         raise ValueError(f"[ptt].dynamic_end_silence {dyn!r} is not a boolean")
 
-    def num(key: str, default: float, min_allowed: float,
-            max_allowed: float) -> float:
+    def num(key: str, default: float, min_allowed: float, max_allowed: float) -> float:
         val = table.get(key, default)
         if isinstance(val, bool) or not isinstance(val, (int, float)):
             raise ValueError(f"[ptt].{key} {val!r} is not a number")
         return float(min(max(float(val), min_allowed), max_allowed))
 
-    short = num("end_silence_short_s", DEFAULT_END_SILENCE_SHORT_S,
-                *END_SILENCE_SHORT_RANGE)
-    long_s = num("end_silence_long_s", DEFAULT_END_SILENCE_LONG_S,
-                 *END_SILENCE_LONG_RANGE)
+    short = num("end_silence_short_s", DEFAULT_END_SILENCE_SHORT_S, *END_SILENCE_SHORT_RANGE)
+    long_s = num("end_silence_long_s", DEFAULT_END_SILENCE_LONG_S, *END_SILENCE_LONG_RANGE)
     after = num("long_after_s", DEFAULT_LONG_AFTER_S, *LONG_AFTER_RANGE)
     if short >= long_s:
-        raise ValueError(f"[ptt].end_silence_short_s {short} must stay below "
-                         f"[ptt].end_silence_long_s {long_s}")
+        raise ValueError(
+            f"[ptt].end_silence_short_s {short} must stay below [ptt].end_silence_long_s {long_s}"
+        )
     return dyn, short, long_s, after
 
 
@@ -309,8 +332,11 @@ def _load_engines(profile: Profile):
         return get_engine(profile.engine, profile)
     except Exception as e:
         print(f"voicectl.ptt: cannot start engine {profile.engine!r}: {e}", file=sys.stderr)
-        print("voicectl.ptt: models live under $VOICECTL_OFFLOAD; if missing, "
-              "run scripts/fetch_models.sh", file=sys.stderr)
+        print(
+            "voicectl.ptt: models live under $VOICECTL_OFFLOAD; if missing, "
+            "run scripts/fetch_models.sh",
+            file=sys.stderr,
+        )
         return None
 
 
@@ -333,8 +359,10 @@ def _run_file(vad: Vad, profile: Profile, args) -> int:
         print(f"voicectl.ptt: {args.file}: {e}", file=sys.stderr)
         return 1
     if args.stats:
-        print(f"voicectl.ptt: {args.file} raw {secs:.2f} s (vad: pad ±{PAD_S * 1000:.0f} ms)",
-              file=sys.stderr)
+        print(
+            f"voicectl.ptt: {args.file} raw {secs:.2f} s (vad: pad ±{PAD_S * 1000:.0f} ms)",
+            file=sys.stderr,
+        )
     return 0
 
 
@@ -369,11 +397,16 @@ def _run_ptt(vad: Vad, profile: Profile, args) -> int:
         ptt.start()
     except Exception as e:  # bad key name / no X display
         print(f"voicectl.ptt: cannot start passive listener: {e}", file=sys.stderr)
-        print("voicectl.ptt: PTT needs an X11 session; headless test: --file SOME.wav",
-              file=sys.stderr)
+        print(
+            "voicectl.ptt: PTT needs an X11 session; headless test: --file SOME.wav",
+            file=sys.stderr,
+        )
         return 1
-    print(f"ptt: press {args.key} to start, press again to stop (Ctrl-C quits); "
-          "passive listener, keys never swallowed", file=sys.stderr)
+    print(
+        f"ptt: press {args.key} to start, press again to stop (Ctrl-C quits); "
+        "passive listener, keys never swallowed",
+        file=sys.stderr,
+    )
     try:
         while True:
             time.sleep(0.2)
@@ -391,19 +424,28 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m voicectl.ptt",
         description="Voice dictation: capture -> silero VAD trim -> transcribe. "
-                    "Output: ENGINE RAW_S SPEECH_S TEXT.")
-    parser.add_argument("--key",
-                    help="trigger key: any pynput Key attribute name. Default "
-                         "[ptt].key from the profile TOML, else 'pause' — the Pause "
-                         "key has no solo action in Plasma/Firefox/Konsole (a held "
-                         "Super/Cmd triggers the KDE overview, so it cannot be a hold "
-                         "key). Documented alternates: 'ctrl_r', and F13-F24 on "
-                         "keyboards/pedals that can emit them (the B5 hardware lanes).")
-    parser.add_argument("--engine", choices=sorted(ENGINES), help="engine override (default: profile engine)")
-    parser.add_argument("--config", type=Path, help="profile TOML (default: $VOICECTL_CONFIG, "
-                                                "else repo voicectl.toml, else built-in)")
-    parser.add_argument("--file", type=Path, metavar="FILE.wav",
-                    help="headless: skip PTT, vad+transcribe this wav")
+        "Output: ENGINE RAW_S SPEECH_S TEXT.",
+    )
+    parser.add_argument(
+        "--key",
+        help="trigger key: any pynput Key attribute name. Default "
+        "[ptt].key from the profile TOML, else 'pause' — the Pause "
+        "key has no solo action in Plasma/Firefox/Konsole (a held "
+        "Super/Cmd triggers the KDE overview, so it cannot be a hold "
+        "key). Documented alternates: 'ctrl_r', and F13-F24 on "
+        "keyboards/pedals that can emit them (the B5 hardware lanes).",
+    )
+    parser.add_argument(
+        "--engine", choices=sorted(ENGINES), help="engine override (default: profile engine)"
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        help="profile TOML (default: $VOICECTL_CONFIG, else repo voicectl.toml, else built-in)",
+    )
+    parser.add_argument(
+        "--file", type=Path, metavar="FILE.wav", help="headless: skip PTT, vad+transcribe this wav"
+    )
     parser.add_argument("--stats", action="store_true", help="append raw duration + vad settings")
     args = parser.parse_args(argv)
 

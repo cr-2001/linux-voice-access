@@ -13,6 +13,7 @@ says so once at startup and prints transcripts to stdout (degraded, not a
 crash). SIGINT/SIGTERM stop the recorder, listener, tray, lock poller and the
 two session-bus names (identity, activation).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -30,35 +31,65 @@ from pathlib import Path
 from typing import Callable
 
 import numpy as np  # DenoiseStage takes int16 arrays; denoise.py imports
-                    # numpy anyway
+# numpy anyway
 
 from . import executors
-from . import (activation, atspi, confirm, decide, focusgate, identity,
-               kwinscript, toast)
+from . import activation, atspi, confirm, decide, focusgate, identity, kwinscript, toast
 from .capture import Recorder
 from .commandgate import UNK, CommandGate
-from .config import (REPO_ROOT, DEFAULT_DYNAMIC_END_SILENCE,
-                     DEFAULT_END_SILENCE_LONG_S, DEFAULT_END_SILENCE_S,
-                     DEFAULT_END_SILENCE_SHORT_S, DEFAULT_LONG_AFTER_S,
-                     DEFAULT_MIN_SPEECH_DURATION, DEFAULT_PREROLL_S,
-                     DEFAULT_VAD_THRESHOLD, load_table)
+from .config import (
+    REPO_ROOT,
+    DEFAULT_DYNAMIC_END_SILENCE,
+    DEFAULT_END_SILENCE_LONG_S,
+    DEFAULT_END_SILENCE_S,
+    DEFAULT_END_SILENCE_SHORT_S,
+    DEFAULT_LONG_AFTER_S,
+    DEFAULT_MIN_SPEECH_DURATION,
+    DEFAULT_PREROLL_S,
+    DEFAULT_VAD_THRESHOLD,
+    load_table,
+)
 from .debuglog import DebugLog
 from .denoise import DenoiseStage
 from .grammar import Command, CommandMap, load_map, normalize
 from .lockgate import LockGate, delivery_allowed
 from .rawring import RawRing
 from .rescue import EnergyRescuer, RescueCandidate
-from .ptt import (Ptt, ptt_dynamic_config, ptt_end_silence_s, ptt_key,
-                  ptt_live, ptt_min_speech_duration, ptt_mode, ptt_preroll_s,
-                  ptt_vad_threshold)
-from .stt.engines import (ENGINES, SAMPLE_RATE, get_engine, load_profile,
-                          encode_float_to_pcm_int16, pin_threads, rss_mib)
-from .text import (PASTE_KEYS, PASTE_KEYS_BY_CLASS, RESTORE_MS,
-                   clipboard_backend_available as paste_available, chord_for_app,
-                   clipboard_tool,
-                   focused_window_class,
-                   overview_active, parse_chord, paste_text,
-                   probe_status as text_probe_status, search_text, type_text)
+from .ptt import (
+    Ptt,
+    ptt_dynamic_config,
+    ptt_end_silence_s,
+    ptt_key,
+    ptt_live,
+    ptt_min_speech_duration,
+    ptt_mode,
+    ptt_preroll_s,
+    ptt_vad_threshold,
+)
+from .stt.engines import (
+    ENGINES,
+    SAMPLE_RATE,
+    get_engine,
+    load_profile,
+    encode_float_to_pcm_int16,
+    pin_threads,
+    rss_mib,
+)
+from .text import (
+    PASTE_KEYS,
+    PASTE_KEYS_BY_CLASS,
+    RESTORE_MS,
+    clipboard_backend_available as paste_available,
+    chord_for_app,
+    clipboard_tool,
+    focused_window_class,
+    overview_active,
+    parse_chord,
+    paste_text,
+    probe_status as text_probe_status,
+    search_text,
+    type_text,
+)
 from .uinput import VirtualKeyboard
 from .vad import PAD_S, SegmentBounds, StreamVad
 
@@ -140,53 +171,58 @@ class LiveSession:
     """
 
     DRAIN_TIMEOUT_S = 20.0  # release() waits this long for the queue to
-                            # empty, so pastes finish before the tray flips
-                            # idle and the listener thread never wedges
-    GATE_CTX_S = 0.50       # continuous audio added around a segment's
-                            # engine span, in seconds; real audio, never
-                            # zero padding
-    GATE_RAW_CAP_S = 8.0    # rolling audio-copy cap (~256 KB at 16 kHz).
-                            # The slice's left edge clamps to the ring
-                            # start, so the full ±ctx window survives while
-                            # segment + end_silence + ctx <= cap: at 8.0 s
-                            # with the shipped 1.5 s end silence that covers
-                            # segments up to 6.0 s. Longer audio is
-                            # dictation prose, where the gate cannot fire
-                            # anyway (match() rejects multi-phrase input).
-    RESCUE_SUPPRESS_PRE_S = 0.15   # double-fire guard: a rescue candidate
-                                   # is dropped when an emitted segment's
-                                   # [start-0.15 s, end+0.30 s] window
-                                   # overlaps its burst
+    # empty, so pastes finish before the tray flips
+    # idle and the listener thread never wedges
+    GATE_CTX_S = 0.50  # continuous audio added around a segment's
+    # engine span, in seconds; real audio, never
+    # zero padding
+    GATE_RAW_CAP_S = 8.0  # rolling audio-copy cap (~256 KB at 16 kHz).
+    # The slice's left edge clamps to the ring
+    # start, so the full ±ctx window survives while
+    # segment + end_silence + ctx <= cap: at 8.0 s
+    # with the shipped 1.5 s end silence that covers
+    # segments up to 6.0 s. Longer audio is
+    # dictation prose, where the gate cannot fire
+    # anyway (match() rejects multi-phrase input).
+    RESCUE_SUPPRESS_PRE_S = 0.15  # double-fire guard: a rescue candidate
+    # is dropped when an emitted segment's
+    # [start-0.15 s, end+0.30 s] window
+    # overlaps its burst
     RESCUE_SUPPRESS_POST_S = 0.30
-    RESCUE_EMITTED_RING = 16       # recent VAD emission bounds per session
+    RESCUE_EMITTED_RING = 16  # recent VAD emission bounds per session
 
-    def __init__(self, *, set_state: Callable[[str], None],
-                 engine, paste: Callable[[str], None],
-                 emit: Callable[[str], None],
-                 end_silence_s: float = DEFAULT_END_SILENCE_S,
-                 vad_threshold: float = DEFAULT_VAD_THRESHOLD,
-                 dynamic_end_silence: bool = DEFAULT_DYNAMIC_END_SILENCE,
-                 end_silence_short_s: float = DEFAULT_END_SILENCE_SHORT_S,
-                 end_silence_long_s: float = DEFAULT_END_SILENCE_LONG_S,
-                 long_after_s: float = DEFAULT_LONG_AFTER_S,
-                 preroll_s: float = DEFAULT_PREROLL_S,
-                 min_speech_duration: float = DEFAULT_MIN_SPEECH_DURATION,
-                 denoise: bool = False,
-                 agc_target_dbfs: float = DEFAULT_AGC_TARGET_DBFS,
-                 gate: CommandGate | None = None,
-                 gate_match: Callable[[str], bool] | None = None,
-                 energy_rescue: bool = False,
-                 rescue_min_snr_db: float = DEFAULT_RESCUE_MIN_SNR_DB,
-                 rescue_offer_delay_s: float = DEFAULT_RESCUE_OFFER_DELAY_S,
-                 lock_gate: LockGate | None = None,
-                 ptt_disarm: Callable[[], None] | None = None,
-                 ptt_engage: Callable[[], None] | None = None,
-                 recorder: Callable[[], object] | None = None,
-                 stream_vad: Callable[[], object] | None = None,
-                 log: Callable[[str], None] | None = None,
-                 mic_failure: Callable[[], None] | None = None,
-                 dbg: DebugLog | None = None,
-                 engine_snapshot: dict | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        set_state: Callable[[str], None],
+        engine,
+        paste: Callable[[str], None],
+        emit: Callable[[str], None],
+        end_silence_s: float = DEFAULT_END_SILENCE_S,
+        vad_threshold: float = DEFAULT_VAD_THRESHOLD,
+        dynamic_end_silence: bool = DEFAULT_DYNAMIC_END_SILENCE,
+        end_silence_short_s: float = DEFAULT_END_SILENCE_SHORT_S,
+        end_silence_long_s: float = DEFAULT_END_SILENCE_LONG_S,
+        long_after_s: float = DEFAULT_LONG_AFTER_S,
+        preroll_s: float = DEFAULT_PREROLL_S,
+        min_speech_duration: float = DEFAULT_MIN_SPEECH_DURATION,
+        denoise: bool = False,
+        agc_target_dbfs: float = DEFAULT_AGC_TARGET_DBFS,
+        gate: CommandGate | None = None,
+        gate_match: Callable[[str], bool] | None = None,
+        energy_rescue: bool = False,
+        rescue_min_snr_db: float = DEFAULT_RESCUE_MIN_SNR_DB,
+        rescue_offer_delay_s: float = DEFAULT_RESCUE_OFFER_DELAY_S,
+        lock_gate: LockGate | None = None,
+        ptt_disarm: Callable[[], None] | None = None,
+        ptt_engage: Callable[[], None] | None = None,
+        recorder: Callable[[], object] | None = None,
+        stream_vad: Callable[[], object] | None = None,
+        log: Callable[[str], None] | None = None,
+        mic_failure: Callable[[], None] | None = None,
+        dbg: DebugLog | None = None,
+        engine_snapshot: dict | None = None,
+    ) -> None:
         self._set_state = set_state
         self._eng = engine
         self._paste = paste
@@ -194,16 +230,19 @@ class LiveSession:
         self._gate = gate
         self._gate_match = gate_match
         self._make_recorder = recorder or (lambda: Recorder.stream())
-        self._make_vad = stream_vad or (lambda: StreamVad(
-            end_silence_s, threshold=vad_threshold,
-            min_speech_duration=min_speech_duration,
-            dynamic_end_silence=dynamic_end_silence,
-            end_silence_short_s=end_silence_short_s,
-            end_silence_long_s=end_silence_long_s,
-            long_after_s=long_after_s,
-            preroll_s=preroll_s))
-        self._log = log or (lambda msg: print(f"voicectl.daemon: {msg}",
-                                              file=sys.stderr))
+        self._make_vad = stream_vad or (
+            lambda: StreamVad(
+                end_silence_s,
+                threshold=vad_threshold,
+                min_speech_duration=min_speech_duration,
+                dynamic_end_silence=dynamic_end_silence,
+                end_silence_short_s=end_silence_short_s,
+                end_silence_long_s=end_silence_long_s,
+                long_after_s=long_after_s,
+                preroll_s=preroll_s,
+            )
+        )
+        self._log = log or (lambda msg: print(f"voicectl.daemon: {msg}", file=sys.stderr))
         # Screen echo of a mic failure, throttled gate-side. It rides the
         # existing failure lanes only and detects nothing of its own.
         self._mic_failure = mic_failure
@@ -258,18 +297,15 @@ class LiveSession:
         self._rescue_min_snr_db = float(rescue_min_snr_db)
         self._rescue_offer_delay_s = float(rescue_offer_delay_s)
         self._rescuer: EnergyRescuer | None = None
-        self._rescue_emitted: deque[tuple[int, int]] = deque(
-            maxlen=self.RESCUE_EMITTED_RING)
+        self._rescue_emitted: deque[tuple[int, int]] = deque(maxlen=self.RESCUE_EMITTED_RING)
         # The delivered-audio ledger: sample ranges of audio a rescue command
         # already consumed. A rescue fires ~0.5 s before the same utterance's
         # segment closes, so the worker drops a word-length segment whose
         # audio was already delivered as a command.
-        self._rescue_delivered: deque[tuple[int, int]] = deque(
-            maxlen=self.RESCUE_EMITTED_RING)
+        self._rescue_delivered: deque[tuple[int, int]] = deque(maxlen=self.RESCUE_EMITTED_RING)
         # The fired-phrase ledger: (window, phrase) of every fired rescue, so
         # two bursts of one spoken command do not fire it twice.
-        self._rescue_fired: deque[tuple[int, int, str]] = deque(
-            maxlen=self.RESCUE_EMITTED_RING)
+        self._rescue_fired: deque[tuple[int, int, str]] = deque(maxlen=self.RESCUE_EMITTED_RING)
         # Debug session state: sid from open_session and the two segment
         # counters (reader emits, worker consumes, same order).
         self._sid = ""
@@ -310,12 +346,16 @@ class LiveSession:
             allowed, reason = delivery_allowed(self._lock_gate, app)
             # A refused press has no session dir, so its line lands in
             # orphan-events.jsonl.
-            self._dbg.event("press", poll=self._lock_gate.is_locked(),
-                            wm_class=app, allowed=allowed, reason=reason)
+            self._dbg.event(
+                "press",
+                poll=self._lock_gate.is_locked(),
+                wm_class=app,
+                allowed=allowed,
+                reason=reason,
+            )
             if not allowed:
                 self._log(f"live capture refused — screen locked ({reason})")
-                self._emit_locked_debug_event("refuse", reason, "press",
-                                              wm_class=app)
+                self._emit_locked_debug_event("refuse", reason, "press", wm_class=app)
                 # The daemon re-presses on the unlock edge; the owner should
                 # not have to remember to.
                 self._rearm = True
@@ -325,11 +365,10 @@ class LiveSession:
             rec = self._make_recorder()
             rec.start()
             vad = self._make_vad()  # daemon shares one warm StreamVad instance
-            vad.reset()            # ... so per-session state starts here
+            vad.reset()  # ... so per-session state starts here
             # A fresh DenoiseStage per session: its constructor is the
             # per-session reset.
-            stage = (DenoiseStage(self._agc_target_dbfs)
-                     if self._denoise else None)
+            stage = DenoiseStage(self._agc_target_dbfs) if self._denoise else None
         except (RuntimeError, ValueError, ImportError) as e:
             # ImportError too: a venv that lost sherpa/numpy must refuse
             # this session in the log, not die on the listener thread.
@@ -355,11 +394,13 @@ class LiveSession:
         self._rescue_emitted.clear()
         self._rescue_delivered.clear()
         self._rescue_fired.clear()
-        self._worker = threading.Thread(target=self._gate_transcribe_and_paste, name="voicectl-live-worker",
-                                        daemon=True)
+        self._worker = threading.Thread(
+            target=self._gate_transcribe_and_paste, name="voicectl-live-worker", daemon=True
+        )
         self._worker.start()
-        self._reader = threading.Thread(target=self._read_frames_and_queue_segments, name="voicectl-live-reader",
-                                        daemon=True)
+        self._reader = threading.Thread(
+            target=self._read_frames_and_queue_segments, name="voicectl-live-reader", daemon=True
+        )
         self._reader.start()
         self._rearm = False  # a session is open: the armed state exists
         self._set_state("rec")
@@ -398,16 +439,17 @@ class LiveSession:
             gctx = None
             if flushed_bounds:  # flush may pop several; the tail merges them
                 merged = SegmentBounds(
-                    flushed_bounds[0].raw_start, flushed_bounds[-1].raw_end,
+                    flushed_bounds[0].raw_start,
+                    flushed_bounds[-1].raw_end,
                     flushed_bounds[0].padded_start,
-                    flushed_bounds[-1].padded_end)
+                    flushed_bounds[-1].padded_end,
+                )
                 self._emit_segment(f"g{self._seg_n}", tail, merged, why="flush")
                 self._seg_n += 1
                 gctx = self._gate_slice(merged)
             self._segment_queue.put(
-                (tail, gctx, None,
-                 (merged.raw_start, merged.raw_end) if flushed_bounds
-                 else None))
+                (tail, gctx, None, (merged.raw_start, merged.raw_end) if flushed_bounds else None)
+            )
         self._segment_queue.put(None)  # worker final sentinel
         # reader is out; every slice is already enqueued
         self._discard_raw_audio_copy()
@@ -428,8 +470,10 @@ class LiveSession:
         if not drained:
             # Order is still FIFO — a later release or teardown finishes it.
             # Count only: the queue holds audio, never text.
-            self._log(f"live drain timeout ({self.DRAIN_TIMEOUT_S:.0f} s), "
-                      f"{self._segment_queue.qsize()} segment(s) still queued")
+            self._log(
+                f"live drain timeout ({self.DRAIN_TIMEOUT_S:.0f} s), "
+                f"{self._segment_queue.qsize()} segment(s) still queued"
+            )
         if self._paste_fails:
             self._log(f"live session: {self._paste_fails} paste failure(s)")
         if vad is not None and (reader is None or not reader.is_alive()):
@@ -482,15 +526,18 @@ class LiveSession:
             self._dbg.close_session()
             self._sid = ""
 
-    def _emit_locked_debug_event(self, action: str, reason: str, route: str,
-                                 wm_class: object = _WM_NOT_READ) -> None:
+    def _emit_locked_debug_event(
+        self, action: str, reason: str, route: str, wm_class: object = _WM_NOT_READ
+    ) -> None:
 
         if not self._dbg.enabled:
             return
         fields: dict = {
-            "action": action, "reason": reason, "route": route,
-            "poll": (self._lock_gate.is_locked()
-                     if self._lock_gate is not None else None)}
+            "action": action,
+            "reason": reason,
+            "route": route,
+            "poll": (self._lock_gate.is_locked() if self._lock_gate is not None else None),
+        }
         if wm_class is not _WM_NOT_READ:
             fields["wm_class"] = wm_class
         self._dbg.event("locked", **fields)
@@ -508,8 +555,10 @@ class LiveSession:
         # cleared here because press() treats a non-None reader as "session
         # open". Every step runs even if an earlier one raises: a raise
         # mid-abort used to leave the reader set and the key gate armed.
-        self._log("live session aborted — the screen locked mid-session "
-                  f"({reason}); captured audio discarded, nothing transcribed")
+        self._log(
+            "live session aborted — the screen locked mid-session "
+            f"({reason}); captured audio discarded, nothing transcribed"
+        )
         self._emit_locked_debug_event("abort", reason, "live")
 
         def stop_recorder() -> None:
@@ -535,18 +584,22 @@ class LiveSession:
         def set_state_idle() -> None:
             self._set_state("idle")
 
-        for label, step in (("recorder stop", stop_recorder),
-                            ("teardown", self.teardown),
-                            ("reader handle", clear_reader_handle),
-                            ("released flag", mark_session_released),
-                            ("ptt disarm", disarm_ptt),
-                            ("state idle", set_state_idle)):
+        for label, step in (
+            ("recorder stop", stop_recorder),
+            ("teardown", self.teardown),
+            ("reader handle", clear_reader_handle),
+            ("released flag", mark_session_released),
+            ("ptt disarm", disarm_ptt),
+            ("state idle", set_state_idle),
+        ):
             try:
                 step()
             except Exception as e:
-                self._log(f"lock abort: {label} failed "
-                          f"({e.__class__.__name__}: {e}) — continuing with "
-                          "the rest of the teardown")
+                self._log(
+                    f"lock abort: {label} failed "
+                    f"({e.__class__.__name__}: {e}) — continuing with "
+                    "the rest of the teardown"
+                )
         # Arm the rearm intent after the step loop, because the teardown
         # step itself clears it.
         self._rearm = True
@@ -564,9 +617,11 @@ class LiveSession:
         if not self._rearm:
             return
         if self.press():
-            self._log("live capture re-armed — the screen unlocked; voice "
-                      "detection is working again (press "
-                      "once more to stop)")
+            self._log(
+                "live capture re-armed — the screen unlocked; voice "
+                "detection is working again (press "
+                "once more to stop)"
+            )
             # Left disarmed, the owner's next press would start a second
             # session.
             if self._ptt_engage is not None:
@@ -578,9 +633,12 @@ class LiveSession:
         # orphan-events.jsonl like every other sessionless "locked" line.
         if not self._dbg.enabled:
             return
-        self._dbg.event("locked", action="rearm", route="unlock",
-                        poll=(self._lock_gate.is_locked()
-                              if self._lock_gate is not None else None))
+        self._dbg.event(
+            "locked",
+            action="rearm",
+            route="unlock",
+            poll=(self._lock_gate.is_locked() if self._lock_gate is not None else None),
+        )
 
     def _discard_queued_segments(self) -> None:
 
@@ -626,11 +684,9 @@ class LiveSession:
 
     def _command_gate_is_active(self) -> bool:
 
-        return (self._gate is not None and self._gate_match is not None
-                and not self._gate_off)
+        return self._gate is not None and self._gate_match is not None and not self._gate_off
 
-    def _offer_rescue(self, cand, speech_mode: bool, held_samples: int,
-                      vetoed: bool) -> None:
+    def _offer_rescue(self, cand, speech_mode: bool, held_samples: int, vetoed: bool) -> None:
         # speech_mode is the rescuer's latch state frozen at the burst's
         # close: the offer-delay hold always outlives the quiet that
         # unlatches, so reading the live property would resurrect every
@@ -638,37 +694,42 @@ class LiveSession:
         # segment's [start-0.15 s, end+0.30 s] window overlaps its burst:
         # the VAD path owns that audio.
         if self._dbg.enabled and self._sid:
-            self._dbg.event("rescue_burst", sid=self._sid,
-                            start_sample=cand.start_sample,
-                            stop_sample=cand.stop_sample,
-                            held_s=round(held_samples / SAMPLE_RATE, 2),
-                            released_by="utterance" if vetoed else "floor")
+            self._dbg.event(
+                "rescue_burst",
+                sid=self._sid,
+                start_sample=cand.start_sample,
+                stop_sample=cand.stop_sample,
+                held_s=round(held_samples / SAMPLE_RATE, 2),
+                released_by="utterance" if vetoed else "floor",
+            )
         if speech_mode:
-            burst_s = ((cand.burst_end_sample - cand.burst_start_sample)
-                       / SAMPLE_RATE)
-            self._log(f"live rescue: dropped ({burst_s:.1f} s burst) "
-                      "— speech mode")
+            burst_s = (cand.burst_end_sample - cand.burst_start_sample) / SAMPLE_RATE
+            self._log(f"live rescue: dropped ({burst_s:.1f} s burst) — speech mode")
             if self._dbg.enabled and self._sid:
-                self._dbg.event("rescue_suppress", sid=self._sid,
-                                burst_start=cand.burst_start_sample,
-                                burst_end=cand.burst_end_sample,
-                                reason="speech_mode")
+                self._dbg.event(
+                    "rescue_suppress",
+                    sid=self._sid,
+                    burst_start=cand.burst_start_sample,
+                    burst_end=cand.burst_end_sample,
+                    reason="speech_mode",
+                )
             return
         pre = int(self.RESCUE_SUPPRESS_PRE_S * SAMPLE_RATE)
         post = int(self.RESCUE_SUPPRESS_POST_S * SAMPLE_RATE)
         for raw_start, raw_end in self._rescue_emitted:
-            if (cand.burst_start_sample < raw_end + post
-                    and cand.burst_end_sample > raw_start - pre):
+            if cand.burst_start_sample < raw_end + post and cand.burst_end_sample > raw_start - pre:
                 if self._dbg.enabled and self._sid:
-                    self._dbg.event("rescue_suppress", sid=self._sid,
-                                    burst_start=cand.burst_start_sample,
-                                    burst_end=cand.burst_end_sample,
-                                    reason="vad_overlap")
+                    self._dbg.event(
+                        "rescue_suppress",
+                        sid=self._sid,
+                        burst_start=cand.burst_start_sample,
+                        burst_end=cand.burst_end_sample,
+                        reason="vad_overlap",
+                    )
                 return
         self._segment_queue.put((cand.samples, None, cand, None))
 
-    def _bounds_overlap_delivered_rescue_audio(
-            self, bounds: tuple[int, int]) -> bool:
+    def _bounds_overlap_delivered_rescue_audio(self, bounds: tuple[int, int]) -> bool:
         # Worker-thread read: the ledger append is FIFO-ordered before the
         # shared segment is dequeued.
         for start, stop in self._rescue_delivered:
@@ -676,8 +737,7 @@ class LiveSession:
                 return True
         return False
 
-    def _bounds_contained_in_delivered_rescue_audio(
-            self, bounds: tuple[int, int]) -> bool:
+    def _bounds_contained_in_delivered_rescue_audio(self, bounds: tuple[int, int]) -> bool:
 
         for start, stop in self._rescue_delivered:
             if bounds[0] >= start and bounds[1] <= stop:
@@ -694,14 +754,12 @@ class LiveSession:
         except Exception:  # noqa: BLE001 - guard lane, deaf not blind here
             return -1.0
 
-    def _candidate_utterance_is_transcription_class(
-            self, vad, cand) -> bool:
+    def _candidate_utterance_is_transcription_class(self, vad, cand) -> bool:
 
         open_speech_s = self._read_open_utterance_speech_seconds(vad)
-        return ((cand.burst_end_sample - cand.burst_start_sample)
-                <= int(CommandGate.WORD_SPEECH_MAX_S * SAMPLE_RATE)
-                and decide.is_transcription_class(open_speech_s,
-                                                  self._long_after_s))
+        return (cand.burst_end_sample - cand.burst_start_sample) <= int(
+            CommandGate.WORD_SPEECH_MAX_S * SAMPLE_RATE
+        ) and decide.is_transcription_class(open_speech_s, self._long_after_s)
 
     def _read_frames_and_queue_segments(self) -> None:
         # Per-session locals are read here because release() clears the
@@ -714,10 +772,11 @@ class LiveSession:
         gate_wired = self._gate is not None and self._gate_match is not None
         # Rescue is a gate consumer (it decodes through the gate only): no
         # gate, no rescuer.
-        rescuer = (EnergyRescuer(
-                       min_snr_db=self._rescue_min_snr_db,
-                       speech_mode_s=self._long_after_s)
-                   if gate_wired and self._energy_rescue else None)
+        rescuer = (
+            EnergyRescuer(min_snr_db=self._rescue_min_snr_db, speech_mode_s=self._long_after_s)
+            if gate_wired and self._energy_rescue
+            else None
+        )
         self._rescuer = rescuer
         # Offer-delay hold: keep one closed candidate until
         # rescue_offer_delay_s of real captured audio has gone by (so any
@@ -728,12 +787,12 @@ class LiveSession:
         pending_samples = 0
         pending_speech = False
         pending_close_pos = 0  # audio position (samples) at the close frame
-        pending_veto = False   # an offer check was vetoed in-utterance
-        audio_pos = 0          # samples fed — the clock the hold is
-                               # measured on (identical audio to
-                               # pending_samples, not reset at close)
-        dead_input = True      # stays True while every frame so far sits
-        peak = 0               # at (near) digital silence
+        pending_veto = False  # an offer check was vetoed in-utterance
+        audio_pos = 0  # samples fed — the clock the hold is
+        # measured on (identical audio to
+        # pending_samples, not reset at close)
+        dead_input = True  # stays True while every frame so far sits
+        peak = 0  # at (near) digital silence
         offer_after = int(self._rescue_offer_delay_s * SAMPLE_RATE)
         # Per-frame lock cost is is_locked(): an attribute read under a
         # lock, never a subprocess or an X query. Only a confirmed lock
@@ -752,13 +811,15 @@ class LiveSession:
                 frames += 1
                 audio_pos += len(frame) // 2
                 self._dbg.frame(frame)  # no-op unless debug mode is on;
-                                        # always the RAW mic frame
+                # always the RAW mic frame
                 # Dead-input guard: RAW tap, before any cleaning could
                 # lower the evidence. Once one frame proves the source
                 # alive, the check costs one bool test.
                 if dead_input:
-                    peak = max(peak, int(np.abs(np.frombuffer(
-                        frame, np.int16).astype(np.int32)).max(initial=0)))
+                    peak = max(
+                        peak,
+                        int(np.abs(np.frombuffer(frame, np.int16).astype(np.int32)).max(initial=0)),
+                    )
                     if peak > DEAD_INPUT_PEAK_S16:
                         dead_input = False
                 # Energy rescue takes the same RAW tap as the tee: the
@@ -769,8 +830,7 @@ class LiveSession:
                     # From here on the session works on cleaned frames —
                     # same length, sample-aligned, so all the bounds and
                     # slice math is untouched.
-                    frame = stage.feed(np.frombuffer(frame,
-                                                     np.int16)).tobytes()
+                    frame = stage.feed(np.frombuffer(frame, np.int16)).tobytes()
                 if gate_wired:
                     self._append_raw(frame)
                 segs = vad.feed(frame)
@@ -778,29 +838,33 @@ class LiveSession:
                 for segment_index, seg in enumerate(segs):
                     segment_id = f"g{self._seg_n}"
                     self._seg_n += 1
-                    segment_bounds = (bounds[segment_index]
-                                      if segment_index < len(bounds) else None)
+                    segment_bounds = bounds[segment_index] if segment_index < len(bounds) else None
                     self._emit_segment(segment_id, seg, segment_bounds)
                     if rescuer is not None and segment_bounds is not None:
                         # raw_* and the rescuer's positions share one
                         # clock: stage.feed preserves frame length
                         self._rescue_emitted.append(
-                            (segment_bounds.raw_start, segment_bounds.raw_end))
+                            (segment_bounds.raw_start, segment_bounds.raw_end)
+                        )
                     # payload: (segment floats, context slice for the gate
                     # or None, rescue candidate or None, raw detector bounds
                     # or None)
                     self._segment_queue.put(
-                        (seg, self._gate_slice(segment_bounds)
-                         if gate_wired else None, None,
-                         (segment_bounds.raw_start, segment_bounds.raw_end)
-                         if segment_bounds is not None else None))
+                        (
+                            seg,
+                            self._gate_slice(segment_bounds) if gate_wired else None,
+                            None,
+                            (segment_bounds.raw_start, segment_bounds.raw_end)
+                            if segment_bounds is not None
+                            else None,
+                        )
+                    )
                 if rescuer is not None:
                     if cand is not None:
                         if pending is not None:
                             # The earlier burst is stale live audio: drop
                             # it (count only), hold the new candidate.
-                            self._log("live rescue: pending candidate "
-                                      "replaced")
+                            self._log("live rescue: pending candidate replaced")
                         pending, pending_samples = cand, 0
                         # Freeze the latch the rescuer was in at close: the
                         # hold outlives the quiet that unlatches it, so the
@@ -820,26 +884,25 @@ class LiveSession:
                     # does not emit until speech_end + ~1.5-2.5 s, past any
                     # fixed delay. Doubles without in_utterance are never
                     # in utterance.
-                    vad_utterance = (vad.in_utterance()
-                                     if callable(getattr(vad, "in_utterance",
-                                                         None))
-                                     else False)
+                    vad_utterance = (
+                        vad.in_utterance()
+                        if callable(getattr(vad, "in_utterance", None))
+                        else False
+                    )
                     # Speech-class release: once the open utterance holds
                     # at least long_after_s of speech, its emission can
                     # never reach the command gate, so no covering emission
                     # can double-route this burst. Offer now, back to back,
                     # so every command of a run-on burst train fires.
                     speech_class = (
-                        pending is not None and vad_utterance
-                        and self
-                        ._candidate_utterance_is_transcription_class(
-                            vad, pending))
+                        pending is not None
+                        and vad_utterance
+                        and self._candidate_utterance_is_transcription_class(vad, pending)
+                    )
                     if speech_class:
-                        self._offer_rescue(pending, pending_speech,
-                                           pending_samples, True)
+                        self._offer_rescue(pending, pending_speech, pending_samples, True)
                         pending = None
-                    elif (pending is not None
-                            and pending_samples >= offer_after):
+                    elif pending is not None and pending_samples >= offer_after:
                         if vad_utterance:
                             # Record the veto so the offer says which
                             # condition actually released it.
@@ -849,8 +912,9 @@ class LiveSession:
                             # ringed: an emission that closed on any frame
                             # inside the hold must suppress the candidate
                             # at offer time via the overlap ring.
-                            self._offer_rescue(pending, pending_speech,
-                                               pending_samples, pending_veto)
+                            self._offer_rescue(
+                                pending, pending_speech, pending_samples, pending_veto
+                            )
                             pending = None
         except Exception as e:  # a dead pipe must not die silently
             if not self._stop_reader.is_set():
@@ -858,56 +922,75 @@ class LiveSession:
                 self._report_mic_failure()
         if self._dbg.enabled and self._sid:
             # frames == 0 while still open is the "captured nothing" shape.
-            self._dbg.event("recorder_eof", sid=self._sid, frames=frames,
-                            zero_frames=frames == 0)
+            self._dbg.event("recorder_eof", sid=self._sid, frames=frames, zero_frames=frames == 0)
         if frames == 0 and not self._stop_reader.is_set():
             # pw-record died at startup: the session looks live but captures
             # nothing. Counts only, no audio, no text.
-            self._log("live capture: 0 audio frames — recorder exited before "
-                      "the first frame; check pw-record startup "
-                      "(`pw-record --rate=16000 --channels=1` on a file)")
+            self._log(
+                "live capture: 0 audio frames — recorder exited before "
+                "the first frame; check pw-record startup "
+                "(`pw-record --rate=16000 --channels=1` on a file)"
+            )
             self._report_mic_failure()
-        if (locked is None and dead_input and frames > 0
-                and audio_pos >= DEAD_INPUT_MIN_S * SAMPLE_RATE):
+        if (
+            locked is None
+            and dead_input
+            and frames > 0
+            and audio_pos >= DEAD_INPUT_MIN_S * SAMPLE_RATE
+        ):
             # Frames arrived but every sample sat at digital silence: a
             # muted or mis-routed default source is otherwise
             # indistinguishable from "the owner said nothing". One line,
             # counts and device only.
             device = read_default_capture_source_name()
             secs = round(audio_pos / SAMPLE_RATE, 1)
-            self._log(f"live capture: DEAD INPUT — {frames} frames over "
-                      f"{secs} s, peak {peak}/32767: the source delivered "
-                      f"no audio at all"
-                      + (f" (device: {device})" if device else "")
-                      + "; check `wpctl status` and the tray mute state")
+            self._log(
+                f"live capture: DEAD INPUT — {frames} frames over "
+                f"{secs} s, peak {peak}/32767: the source delivered "
+                f"no audio at all"
+                + (f" (device: {device})" if device else "")
+                + "; check `wpctl status` and the tray mute state"
+            )
             self._report_mic_failure()
             if self._dbg.enabled and self._sid:
-                self._dbg.event("dead_input", sid=self._sid, frames=frames,
-                                samples=audio_pos, peak=peak,
-                                duration_s=secs, device=device)
+                self._dbg.event(
+                    "dead_input",
+                    sid=self._sid,
+                    frames=frames,
+                    samples=audio_pos,
+                    peak=peak,
+                    duration_s=secs,
+                    device=device,
+                )
         if locked is not None:
             # The loop ended because the desktop locked: finish the
             # kill-switch-shaped teardown now that this thread is out of the
             # frame loop.
             self._abort_session_after_screen_lock(locked)
 
-    def _emit_segment(self, segment_id: str, samples: list[float],
-                      bounds: SegmentBounds | None,
-                      why: str = "end_silence") -> None:
+    def _emit_segment(
+        self,
+        segment_id: str,
+        samples: list[float],
+        bounds: SegmentBounds | None,
+        why: str = "end_silence",
+    ) -> None:
 
         if not (self._dbg.enabled and self._sid) or bounds is None:
             return
-        self._dbg.event("vad_onset", sid=self._sid, g=segment_id,
-                        sample=bounds.raw_start)
-        self._dbg.event("vad_offset", sid=self._sid, g=segment_id,
-                        sample=bounds.raw_end,
-                        emitted=True, why=why)
-        self._dbg.event("segment_emit", sid=self._sid, g=segment_id,
-                        start_sample=bounds.padded_start,
-                        end_sample=bounds.padded_end,
-                        pad_applied=int(PAD_S * SAMPLE_RATE),
-                        file=self._dbg.segment_file(
-                            segment_id, encode_float_to_pcm_int16(samples)))
+        self._dbg.event("vad_onset", sid=self._sid, g=segment_id, sample=bounds.raw_start)
+        self._dbg.event(
+            "vad_offset", sid=self._sid, g=segment_id, sample=bounds.raw_end, emitted=True, why=why
+        )
+        self._dbg.event(
+            "segment_emit",
+            sid=self._sid,
+            g=segment_id,
+            start_sample=bounds.padded_start,
+            end_sample=bounds.padded_end,
+            pad_applied=int(PAD_S * SAMPLE_RATE),
+            file=self._dbg.segment_file(segment_id, encode_float_to_pcm_int16(samples)),
+        )
 
     def _gate_transcribe_and_paste(self) -> None:
         # Only gate text the predicate matched is ever pasted; a gate engine
@@ -928,19 +1011,24 @@ class LiveSession:
                     if self._rescue_route(segment_id, cand):
                         break  # kill switch stopped a routed rescue paste
                     continue
-                dur = ((bounds[1] - bounds[0]) / SAMPLE_RATE
-                       if bounds is not None else None)
+                dur = (bounds[1] - bounds[0]) / SAMPLE_RATE if bounds is not None else None
                 decision = decide.segment_route(
                     self._gate if self._command_gate_is_active() else None,
-                    self._gate_match, gctx, dur, self._long_after_s,
+                    self._gate_match,
+                    gctx,
+                    dur,
+                    self._long_after_s,
                     overlap_delivered=(
                         dur is not None
-                        and ((dur <= CommandGate.WORD_SPEECH_MAX_S
-                              and self
-                              ._bounds_overlap_delivered_rescue_audio(bounds))
-                             or self
-                             ._bounds_contained_in_delivered_rescue_audio(
-                                 bounds))))
+                        and (
+                            (
+                                dur <= CommandGate.WORD_SPEECH_MAX_S
+                                and self._bounds_overlap_delivered_rescue_audio(bounds)
+                            )
+                            or self._bounds_contained_in_delivered_rescue_audio(bounds)
+                        )
+                    ),
+                )
                 if decision.route == "command":
                     if self._killed:
                         break  # nothing pastes after the kill
@@ -956,23 +1044,33 @@ class LiveSession:
                         self._emit(decision.phrase)
                     continue  # routed: never reaches the engine
                 if decision.reason == "delivered":
-                    self._log(f"live segment {segment_id} skipped "
-                              f"(audio already delivered as command)")
+                    self._log(
+                        f"live segment {segment_id} skipped (audio already delivered as command)"
+                    )
                     if self._dbg.enabled and self._sid:
-                        self._dbg.event("segment_skip", sid=self._sid,
-                                        g=segment_id,
-                                        reason="delivered",
-                                        start_sample=bounds[0],
-                                        end_sample=bounds[1])
+                        self._dbg.event(
+                            "segment_skip",
+                            sid=self._sid,
+                            g=segment_id,
+                            reason="delivered",
+                            start_sample=bounds[0],
+                            end_sample=bounds[1],
+                        )
                     continue
                 if decision.reason == "speech_mode":
-                    self._log(f"live segment {segment_id} gate skipped "
-                              f"(speech mode, {dur:.2f} s of speech)")
+                    self._log(
+                        f"live segment {segment_id} gate skipped "
+                        f"(speech mode, {dur:.2f} s of speech)"
+                    )
                     if self._dbg.enabled and self._sid:
-                        self._dbg.event("segment_skip", sid=self._sid,
-                                        g=segment_id, reason="speech_mode",
-                                        start_sample=bounds[0],
-                                        end_sample=bounds[1])
+                        self._dbg.event(
+                            "segment_skip",
+                            sid=self._sid,
+                            g=segment_id,
+                            reason="speech_mode",
+                            start_sample=bounds[0],
+                            end_sample=bounds[1],
+                        )
                 elif decision.reason == "gate_disabled":
                     self._gate_off = True
                     self._log(f"command gate disabled ({decision.error})")
@@ -986,15 +1084,23 @@ class LiveSession:
                     self._log(f"live transcribe failed: {e}")
                 elapsed_ms = round((time.monotonic() - transcribe_start) * 1000)
                 if self._dbg.enabled and self._sid:
-                    self._dbg.event("transcribe", sid=self._sid, g=segment_id,
-                                    ms=elapsed_ms, chars=len(text), text=text)
+                    self._dbg.event(
+                        "transcribe",
+                        sid=self._sid,
+                        g=segment_id,
+                        ms=elapsed_ms,
+                        chars=len(text),
+                        text=text,
+                    )
                 if not text:
                     if not failed:
                         # Make "heard nothing" visible: an utterance
                         # vanishing silently is the worst failure shape.
                         # Counts and ms only — no audio, no text.
-                        self._log(f"live segment: engine heard nothing "
-                                  f"({len(samples)} samples, {elapsed_ms} ms)")
+                        self._log(
+                            f"live segment: engine heard nothing "
+                            f"({len(samples)} samples, {elapsed_ms} ms)"
+                        )
                     continue  # the engine heard nothing in this segment
                 if self._killed:
                     break  # kill switch: even a finished transcript is dropped
@@ -1019,28 +1125,26 @@ class LiveSession:
         # Unlike a normal segment, a rescue miss never falls through to the
         # transcription engine: this is audio nobody claimed.
         if not self._command_gate_is_active():
-            self._log(f"live rescue: dropped ({len(cand.samples)} samples) "
-                      "— command gate unavailable")
+            self._log(
+                f"live rescue: dropped ({len(cand.samples)} samples) — command gate unavailable"
+            )
             self._emit_rescue_decode_debug_event(segment_id, reason="gate_off")
             return False
         try:
-            burst_s = ((cand.burst_end_sample - cand.burst_start_sample)
-                       / SAMPLE_RATE)
+            burst_s = (cand.burst_end_sample - cand.burst_start_sample) / SAMPLE_RATE
             gtxt = self._gate.routing_text(list(cand.samples), burst_s)
         except (RuntimeError, ValueError) as e:
             self._gate_off = True  # permanent per session, like the gate hit
-            self._log(f"command gate disabled "
-                      f"({e.__class__.__name__}: {e})")
+            self._log(f"command gate disabled ({e.__class__.__name__}: {e})")
             self._emit_rescue_decode_debug_event(segment_id, reason="gate_error")
             return False
         if not self._gate_match(gtxt):
             stripped = normalize(str(gtxt)).strip()
             key = " ".join(word for word in stripped.split() if word != UNK)
-            self._log(f"live rescue: no command match "
-                      f"({len(cand.samples)} samples)")
+            self._log(f"live rescue: no command match ({len(cand.samples)} samples)")
             self._emit_rescue_decode_debug_event(
-                segment_id, reason="empty" if not stripped
-                else ("unk" if not key else "no_match"))
+                segment_id, reason="empty" if not stripped else ("unk" if not key else "no_match")
+            )
             return False
         if self._killed:
             self._emit_rescue_decode_debug_event(segment_id, reason="killed")
@@ -1051,11 +1155,14 @@ class LiveSession:
         # audio whose same phrase already delivered is a repeat, not a new
         # command.
         for fired_start, fired_stop, fired_phrase in self._rescue_fired:
-            if (fired_phrase == gtxt
-                    and cand.start_sample < fired_stop
-                    and cand.stop_sample > fired_start):
-                self._log("live rescue: dropped (same phrase already "
-                          "delivered from overlapping audio)")
+            if (
+                fired_phrase == gtxt
+                and cand.start_sample < fired_stop
+                and cand.stop_sample > fired_start
+            ):
+                self._log(
+                    "live rescue: dropped (same phrase already delivered from overlapping audio)"
+                )
                 self._emit_rescue_decode_debug_event(segment_id, reason="dup_phrase")
                 return False
         if self._lock_gate is not None:
@@ -1065,13 +1172,10 @@ class LiveSession:
             app = focused_window_class()
             allowed, reason = delivery_allowed(self._lock_gate, app)
             if not allowed:
-                self._log(f"live rescue: command not sent — screen locked "
-                          f"({reason})")
-                self._emit_locked_debug_event("blocked", reason, "rescue",
-                                              wm_class=app)
+                self._log(f"live rescue: command not sent — screen locked ({reason})")
+                self._emit_locked_debug_event("blocked", reason, "rescue", wm_class=app)
                 return False
-        self._emit_rescue_decode_debug_event(segment_id, fired=True,
-                                             phrase=gtxt)
+        self._emit_rescue_decode_debug_event(segment_id, fired=True, phrase=gtxt)
         # The window this command consumed (burst plus its ±0.5 s context)
         # is now owned by the command lane: the VAD's segment for the same
         # word arrives next and gets skipped in _gate_transcribe_and_paste
@@ -1090,14 +1194,24 @@ class LiveSession:
             self._emit(gtxt)
         return False
 
-    def _emit_rescue_decode_debug_event(self, segment_id: str, *,
-                                        fired: bool = False,
-                                        reason: str | None = None,
-                                        phrase: str | None = None) -> None:
+    def _emit_rescue_decode_debug_event(
+        self,
+        segment_id: str,
+        *,
+        fired: bool = False,
+        reason: str | None = None,
+        phrase: str | None = None,
+    ) -> None:
 
         if self._dbg.enabled and self._sid:
-            self._dbg.event("rescue_decode", sid=self._sid, g=segment_id,
-                            fired=fired, reason=reason, phrase=phrase)
+            self._dbg.event(
+                "rescue_decode",
+                sid=self._sid,
+                g=segment_id,
+                fired=fired,
+                reason=reason,
+                phrase=phrase,
+            )
 
 
 def emit_transcript(text: str) -> None:
@@ -1108,9 +1222,11 @@ def emit_transcript(text: str) -> None:
     if sys.stdout.isatty():
         print(text)
     else:
-        print(f"voicectl.daemon: transcript suppressed ({len(text)} chars) — "
-              "stdout is not a TTY (journal); fix the paste path or run in a terminal",
-              file=sys.stderr)
+        print(
+            f"voicectl.daemon: transcript suppressed ({len(text)} chars) — "
+            "stdout is not a TTY (journal); fix the paste path or run in a terminal",
+            file=sys.stderr,
+        )
 
 
 def exec_restore_ms(config_path: Path | None = None) -> int:
@@ -1131,8 +1247,7 @@ def exec_paste_keys(config_path: Path | None = None) -> tuple[str, dict[str, str
     chord = str(table.get("paste_keys", PASTE_KEYS))
     user = table.get("paste_keys_by_class", {})
     if not isinstance(user, dict):
-        raise ValueError("[exec].paste_keys_by_class must be a table of "
-                         'class = "chord" entries')
+        raise ValueError('[exec].paste_keys_by_class must be a table of class = "chord" entries')
     overrides = dict(PASTE_KEYS_BY_CLASS)
     for cls, spec in user.items():
         overrides[str(cls).lower()] = str(spec)
@@ -1160,8 +1275,7 @@ def exec_paste_gate(config_path: Path | None = None) -> str:
     if value == "block":  # older configs shipped "block" for "on"
         value = "on"
     if value not in ("off", "on"):
-        raise ValueError("[exec].paste_gate must be \"on\" or \"off\" "
-                         f"(got {value!r})")
+        raise ValueError(f'[exec].paste_gate must be "on" or "off" (got {value!r})')
     return value
 
 
@@ -1174,15 +1288,14 @@ def exec_paste_gate_allow(config_path: Path | None = None) -> frozenset[str]:
     paste-chord tables resolve. Default (key absent): ["org.kde.konsole"].
     A non-list or a non-string entry raises ValueError at startup."""
     table = load_table("exec", config_path)
-    raw = table.get("paste_gate_allow",
-                    sorted(focusgate.DEFAULT_ALLOW_APPS))
+    raw = table.get("paste_gate_allow", sorted(focusgate.DEFAULT_ALLOW_APPS))
     if not isinstance(raw, (list, tuple)):
-        raise ValueError("[exec].paste_gate_allow must be a list of app-id "
-                         f"strings (got {raw!r})")
+        raise ValueError(f"[exec].paste_gate_allow must be a list of app-id strings (got {raw!r})")
     for item in raw:
         if not isinstance(item, str) or not item.strip():
-            raise ValueError("[exec].paste_gate_allow must hold only "
-                             f"non-empty strings (got {item!r})")
+            raise ValueError(
+                f"[exec].paste_gate_allow must hold only non-empty strings (got {item!r})"
+            )
     return frozenset(item.strip() for item in raw)
 
 
@@ -1198,12 +1311,10 @@ def exec_confirm(config_path: Path | None = None) -> tuple[bool, float]:
     table = load_table("exec", config_path)
     value = str(table.get("confirm", "on")).strip().lower()
     if value not in ("on", "off"):
-        raise ValueError("[exec].confirm must be \"on\" or \"off\" "
-                         f"(got {value!r})")
+        raise ValueError(f'[exec].confirm must be "on" or "off" (got {value!r})')
     raw = table.get("confirm_timeout_s", confirm.DEFAULT_TIMEOUT_S)
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        raise ValueError("[exec].confirm_timeout_s must be a number of seconds "
-                         f"(got {raw!r})")
+        raise ValueError(f"[exec].confirm_timeout_s must be a number of seconds (got {raw!r})")
     return value == "on", max(confirm.MIN_TIMEOUT_S, float(raw))
 
 
@@ -1213,8 +1324,7 @@ def delivery_backend(config_path: Path | None = None) -> str:
     under Wayland, see uinput.py). An unknown value raises ValueError at
     startup."""
     table = load_table("delivery", config_path)
-    return executors.validated_delivery_backend(
-        str(table.get("backend", "xdotool")))
+    return executors.validated_delivery_backend(str(table.get("backend", "xdotool")))
 
 
 def exec_command_map_path(config_path: Path | None = None) -> Path:
@@ -1250,13 +1360,13 @@ def denoise_config(config_path: Path | None = None) -> tuple[bool, float]:
     target = table.get("agc_target_dbfs", DEFAULT_AGC_TARGET_DBFS)
     if isinstance(target, bool) or not isinstance(target, (int, float)):
         raise ValueError("[denoise].agc_target_dbfs must be a number (dBFS)")
-    return (bool(table.get("enabled", False)),
-            float(min(max(float(target), AGC_TARGET_RANGE[0]),
-                      AGC_TARGET_RANGE[1])))
+    return (
+        bool(table.get("enabled", False)),
+        float(min(max(float(target), AGC_TARGET_RANGE[0]), AGC_TARGET_RANGE[1])),
+    )
 
 
-def commands_rescue_config(
-        config_path: Path | None = None) -> tuple[bool, float, float]:
+def commands_rescue_config(config_path: Path | None = None) -> tuple[bool, float, float]:
     """[commands].energy_rescue + rescue_min_snr_db + rescue_offer_delay_s:
     the energy rescue lane (rescue.py), default ON. rescue_min_snr_db is the
     burst threshold above the rolling p20 noise floor, clamped into
@@ -1274,15 +1384,14 @@ def commands_rescue_config(
     delay = table.get("rescue_offer_delay_s", DEFAULT_RESCUE_OFFER_DELAY_S)
     if isinstance(delay, bool) or not isinstance(delay, (int, float)):
         raise ValueError("[commands].rescue_offer_delay_s must be a number (s)")
-    return (bool(energy_rescue_on),
-            float(min(max(float(snr), RESCUE_MIN_SNR_RANGE[0]),
-                      RESCUE_MIN_SNR_RANGE[1])),
-            float(min(max(float(delay), RESCUE_OFFER_DELAY_RANGE[0]),
-                      RESCUE_OFFER_DELAY_RANGE[1])))
+    return (
+        bool(energy_rescue_on),
+        float(min(max(float(snr), RESCUE_MIN_SNR_RANGE[0]), RESCUE_MIN_SNR_RANGE[1])),
+        float(min(max(float(delay), RESCUE_OFFER_DELAY_RANGE[0]), RESCUE_OFFER_DELAY_RANGE[1])),
+    )
 
 
-def _atspi_capture(dbg, trace: dict, app: str | None,
-                   error: str | None = None) -> None:
+def _atspi_capture(dbg, trace: dict, app: str | None, error: str | None = None) -> None:
     # Two artifacts, one directory: `atspi-<sid>-<g>.jsonl` (header: what the
     # walk saw and what the resolver did, then one line per interactive
     # element in the `bench/probe_atspi.py --dump-nodes` schema, so the tree
@@ -1290,63 +1399,86 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
     # line naming the file. A dump write that fails leaves `file` out of the
     # event; the line still lands.
     nodes = trace.get("nodes") or []
-    resolution = {field_name: trace[field_name]
-                  for field_name in ("query", "normalized", "alias", "rung",
-                                     "role_filter", "matches")
-                  if field_name in trace}
+    resolution = {
+        field_name: trace[field_name]
+        for field_name in ("query", "normalized", "alias", "rung", "role_filter", "matches")
+        if field_name in trace
+    }
     verdict = trace.get("verdict") or "ERROR"
     detail = trace.get("detail") or (error or "no outcome recorded")
     sid = dbg.context.get("sid") or dbg.sid or "s0"
     segment_id = dbg.context.get("g", "-")
-    header = {"kind": "atspi-dump",
-              # ISO-8601 local with offset: the sidecar must be datable on
-              # its own across utterances.
-              "ts": datetime.now().astimezone().isoformat(timespec="seconds"),
-              "identity": trace.get("identity"),
-              "app": app, "candidates": trace.get("candidates", []),
-              "picked_frame": trace.get("picked_frame", ""),
-              "frames": trace.get("frames", []),
-              "pages": trace.get("pages", []),
-              "docs": trace.get("docs", []),
-              # prune counts what the visibility gate dropped; gate names
-              # the signal that judged the walk ("unavailable" with
-              # non-zero counts is a bug report, not a clean run).
-              "prune": trace.get("prune", {}), "gate": trace.get("gate", ""),
-              # Which namespace answered the state-constant lookup: without
-              # it a capture full of `no-states-fallback` cannot say whether
-              # the resolver found nothing or was never asked.
-              "states_api": trace.get("states_api", ""),
-              "helper_restarts": trace.get("helper_restarts", 0),
-              "walked": trace.get("walked", 0), "nodes": len(nodes),
-              "truncated": trace.get("truncated", False),
-              "ms": trace.get("ms", 0), "resolution": resolution,
-              "verdict": verdict, "detail": detail}
+    header = {
+        "kind": "atspi-dump",
+        # ISO-8601 local with offset: the sidecar must be datable on
+        # its own across utterances.
+        "ts": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "identity": trace.get("identity"),
+        "app": app,
+        "candidates": trace.get("candidates", []),
+        "picked_frame": trace.get("picked_frame", ""),
+        "frames": trace.get("frames", []),
+        "pages": trace.get("pages", []),
+        "docs": trace.get("docs", []),
+        # prune counts what the visibility gate dropped; gate names
+        # the signal that judged the walk ("unavailable" with
+        # non-zero counts is a bug report, not a clean run).
+        "prune": trace.get("prune", {}),
+        "gate": trace.get("gate", ""),
+        # Which namespace answered the state-constant lookup: without
+        # it a capture full of `no-states-fallback` cannot say whether
+        # the resolver found nothing or was never asked.
+        "states_api": trace.get("states_api", ""),
+        "helper_restarts": trace.get("helper_restarts", 0),
+        "walked": trace.get("walked", 0),
+        "nodes": len(nodes),
+        "truncated": trace.get("truncated", False),
+        "ms": trace.get("ms", 0),
+        "resolution": resolution,
+        "verdict": verdict,
+        "detail": detail,
+    }
     # Each key is conditional so a plain walk's header stays minimal.
-    for key in ("action", "action_index", "helper_error", "chips_error",
-                "title_refreshed", "bus_apps", "bus_apps_total",
-                "role_read_errors",
-                # the selection-open lane: which count gated Return, whether
-                # the key went, and if not, why
-                "selection_count", "key", "open_note",
-                # which nodes carried rects, and what shift moved them into
-                # screen space
-                "rects", "rect_translation",
-                # the placed chip payload (num,label,x,y per chip)
-                "chips",
-                # what each chip numbers (num/role/name per chip)
-                "tagged"):
+    for key in (
+        "action",
+        "action_index",
+        "helper_error",
+        "chips_error",
+        "title_refreshed",
+        "bus_apps",
+        "bus_apps_total",
+        "role_read_errors",
+        # the selection-open lane: which count gated Return, whether
+        # the key went, and if not, why
+        "selection_count",
+        "key",
+        "open_note",
+        # which nodes carried rects, and what shift moved them into
+        # screen space
+        "rects",
+        "rect_translation",
+        # the placed chip payload (num,label,x,y per chip)
+        "chips",
+        # what each chip numbers (num/role/name per chip)
+        "tagged",
+    ):
         if key in trace:
             header[key] = trace[key]
     if error:
         header["error"] = error
     lines = [json.dumps(header, default=str)]
     lines += [json.dumps(node, default=str) for node in nodes]
-    name = dbg.write_text(f"atspi-{sid}-{segment_id}.jsonl",
-                          "\n".join(lines) + "\n")
-    fields = {"app": app, "query": resolution.get("normalized"),
-              "verdict": verdict, "nodes": len(nodes),
-              "walked": trace.get("walked", 0), "ms": trace.get("ms", 0),
-              "truncated": trace.get("truncated", False), "detail": detail}
+    name = dbg.write_text(f"atspi-{sid}-{segment_id}.jsonl", "\n".join(lines) + "\n")
+    fields = {
+        "app": app,
+        "query": resolution.get("normalized"),
+        "verdict": verdict,
+        "nodes": len(nodes),
+        "walked": trace.get("walked", 0),
+        "ms": trace.get("ms", 0),
+        "truncated": trace.get("truncated", False),
+        "detail": detail,
+    }
     # The event line alone must answer whether a selection click opened its
     # row: selection_count is the readback, key the pressed key or null,
     # open_note the skip reason or null.
@@ -1377,18 +1509,21 @@ class RouterMode:
         self.value = value
 
 
-def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
-                 paste_keys_by_class: dict[str, str],
-                 dbg: DebugLog | None = None,
-                 lock_gate: LockGate | None = None,
-                 backend: str = "xdotool",
-                 keyboard: VirtualKeyboard | None = None,
-                 clipboard: str = "xclip",
-                 paste_gate: focusgate.FocusGate | None = None,
-                 confirm_gate: confirm.ConfirmGate | None = None,
-                 router_mode: RouterMode | None = None,
-                 on_mode: Callable[[str], None] | None = None
-                 ) -> Callable[[str], None]:
+def make_deliver(
+    cmap: CommandMap,
+    restore_ms: int,
+    paste_keys: str,
+    paste_keys_by_class: dict[str, str],
+    dbg: DebugLog | None = None,
+    lock_gate: LockGate | None = None,
+    backend: str = "xdotool",
+    keyboard: VirtualKeyboard | None = None,
+    clipboard: str = "xclip",
+    paste_gate: focusgate.FocusGate | None = None,
+    confirm_gate: confirm.ConfirmGate | None = None,
+    router_mode: RouterMode | None = None,
+    on_mode: Callable[[str], None] | None = None,
+) -> Callable[[str], None]:
     """Route one finished utterance: a mapped phrase fires its action,
     anything else is dictation — pasted as usual, or typed character by
     character while kwin's overview effect is open (its search field takes
@@ -1456,57 +1591,79 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
         # app's words, not the speaker's. Only the atspi lane gets a trace
         # dict, which becomes one event plus one node dump when the command
         # ends.
-        trace: dict | None = {} if (dbg.enabled
-                                    and cmd.action == "atspi") else None
+        trace: dict | None = {} if (dbg.enabled and cmd.action == "atspi") else None
         try:
-            executors.run(cmd, app, backend=backend, keyboard=keyboard,
-                          arg=arg, trace=trace)
+            executors.run(cmd, app, backend=backend, keyboard=keyboard, arg=arg, trace=trace)
         except atspi.ConfirmRequired:
             if trace is not None:
                 _atspi_capture(dbg, trace, app)
             raise
         except Exception as e:  # RuntimeError/ValueError from the executors
             if trace is not None:
-                _atspi_capture(dbg, trace, app,
-                               error=f"{e.__class__.__name__}: {e}")
-            dbg.event("deliver", route="command", cmd=cmd.raw,
-                      action=cmd.action, target=target, app=app,
-                      error=f"{e.__class__.__name__}: {e}")
-            print(f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} "
-                  f"FAILED: {e.__class__.__name__}: {e}", file=sys.stderr)
+                _atspi_capture(dbg, trace, app, error=f"{e.__class__.__name__}: {e}")
+            dbg.event(
+                "deliver",
+                route="command",
+                cmd=cmd.raw,
+                action=cmd.action,
+                target=target,
+                app=app,
+                error=f"{e.__class__.__name__}: {e}",
+            )
+            print(
+                f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} "
+                f"FAILED: {e.__class__.__name__}: {e}",
+                file=sys.stderr,
+            )
             return
         if trace is not None:
             _atspi_capture(dbg, trace, app)
-        dbg.event("deliver", route="command", cmd=cmd.raw, action=cmd.action,
-                  target=target, app=app)
-        print(f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} {target}"
-              + (f" (app {app})" if cmd.in_ else ""), file=sys.stderr)
+        dbg.event(
+            "deliver", route="command", cmd=cmd.raw, action=cmd.action, target=target, app=app
+        )
+        print(
+            f"voicectl.daemon: command {cmd.raw!r} -> {cmd.action} {target}"
+            + (f" (app {app})" if cmd.in_ else ""),
+            file=sys.stderr,
+        )
 
     def run_paste(text: str, app: str | None) -> None:
         """The dictation paste: clipboard write, chord, restore, event,
         line. A raise means the paste path failed and propagates. With the
         defaults (xclip, no uinput keyboard) paste_text is reached with its
         own defaults."""
-        vs32 = {} if (clipboard, keyboard) == ("xclip", None) else {
-            "clipboard": clipboard, "keyboard": keyboard}
-        paste_text(text, restore_ms=restore_ms, paste_keys=paste_keys,
-                   paste_keys_by_class=paste_keys_by_class, **vs32)
-        dbg.event("deliver", route="paste", app=app,
-                  overview=text_probe_status())
-        print(f"voicectl.daemon: pasted {len(text)} chars "
-              f"(clipboard restored after {restore_ms} ms)", file=sys.stderr)
+        vs32 = (
+            {}
+            if (clipboard, keyboard) == ("xclip", None)
+            else {"clipboard": clipboard, "keyboard": keyboard}
+        )
+        paste_text(
+            text,
+            restore_ms=restore_ms,
+            paste_keys=paste_keys,
+            paste_keys_by_class=paste_keys_by_class,
+            **vs32,
+        )
+        dbg.event("deliver", route="paste", app=app, overview=text_probe_status())
+        print(
+            f"voicectl.daemon: pasted {len(text)} chars (clipboard restored after {restore_ms} ms)",
+            file=sys.stderr,
+        )
 
     def arm_command(cmd: Command, app: str | None, arg: str | None) -> None:
         """Store and show a `confirm = true` map entry. The confirmation
         re-runs this exact routed command against the app that was focused
         when the phrase was spoken."""
         target = chord_for_app(app, cmd.target, cmd.in_)
-        confirm_gate.arm(label=cmd.say, kind="command", app=app or "",
-                 log_line=f"command {cmd.raw!r} -> {cmd.action} {target}",
-                 action=f"Run {cmd.raw!r}",
-                 target=f"{app or '<no focused app>'} — {cmd.action} "
-                        f"{target}",
-                 fire=lambda: run_command(cmd, app, arg))
+        confirm_gate.arm(
+            label=cmd.say,
+            kind="command",
+            app=app or "",
+            log_line=f"command {cmd.raw!r} -> {cmd.action} {target}",
+            action=f"Run {cmd.raw!r}",
+            target=f"{app or '<no focused app>'} — {cmd.action} {target}",
+            fire=lambda: run_command(cmd, app, arg),
+        )
 
     def arm_click(req: atspi.ConfirmRequired, app: str | None) -> None:
         """Store and show a resolved element the blocklist claims. The
@@ -1518,33 +1675,39 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
             hub = executors.get_hub()
             state = hub.node_state(node) if hub is not None else None
             if state is None:
-                return (f"the element shown ({node.name!r}) is gone or "
-                        "unreadable")
+                return f"the element shown ({node.name!r}) is gone or unreadable"
             name, role = state
             if (name, role) != (node.name, node.role):
-                return (f"the element shown is now {name!r} ({role}), was "
-                        f"{node.name!r} ({node.role})")
+                return (
+                    f"the element shown is now {name!r} ({role}), was {node.name!r} ({node.role})"
+                )
             return None
 
-        confirm_gate.arm(label=req.word, kind="click", app=app or "",
-                 log_line=f"{node.name!r} ({node.role}) [{node.path}]",
-                 action=f"Click {node.name!r} ({node.role})",
-                 target=f"{app or '<no focused app>'}",
-                 revalidate=describe_shown_element_change,
-                 fire=lambda: executors.fire_confirmed(node,
-                                                       keyboard=keyboard))
+        confirm_gate.arm(
+            label=req.word,
+            kind="click",
+            app=app or "",
+            log_line=f"{node.name!r} ({node.role}) [{node.path}]",
+            action=f"Click {node.name!r} ({node.role})",
+            target=f"{app or '<no focused app>'}",
+            revalidate=describe_shown_element_change,
+            fire=lambda: executors.fire_confirmed(node, keyboard=keyboard),
+        )
 
     def arm_paste(text: str, app: str | None, why: str) -> None:
         """Store and show a dictation paste the paste gate could not place
         (UNKNOWN caret). Counts only: the panel names the app and how many
         characters, never what they are."""
-        confirm_gate.arm(label="paste", kind="paste", app=app or "",
-                 chars=len(text),
-                 log_line=f"paste {len(text)} chars into "
-                          f"{app or '<no focused app>'} (caret unknown)",
-                 action=f"Paste {len(text)} characters",
-                 target=f"{app or '<no focused app>'} — {why}",
-                 fire=lambda: run_paste(text, app))
+        confirm_gate.arm(
+            label="paste",
+            kind="paste",
+            app=app or "",
+            chars=len(text),
+            log_line=f"paste {len(text)} chars into {app or '<no focused app>'} (caret unknown)",
+            action=f"Paste {len(text)} characters",
+            target=f"{app or '<no focused app>'} — {why}",
+            fire=lambda: run_paste(text, app),
+        )
 
     def deliver(text: str) -> None:
         app: str | None = None
@@ -1569,21 +1732,30 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
         # function the corpus runner imports to grade recorded audio.
         # Everything below is effect: report, state, paste, execute.
         decision = decide.utterance_route(
-            text, cmap,
+            text,
+            cmap,
             router_mode.value if router_mode is not None else None,
             locked=locked_reason is not None,
             overview_open=overview_active,
             hint_dialogue_open=lambda: (
                 (current_hint_session := executors.hint_session()) is not None
-                and current_hint_session.mode == executors.PICK_MODE))
+                and current_hint_session.mode == executors.PICK_MODE
+            ),
+        )
         if decision.kind == "blocked":
             if dbg.enabled:
-                dbg.event("locked", action="blocked", reason=locked_reason,
-                          route="command" if cmap.match_command(text) is not None
-                          else "dictation",
-                          poll=lock_gate.is_locked(), wm_class=app)
-            print(f"voicectl.daemon: utterance NOT sent — screen locked "
-                  f"({locked_reason})", file=sys.stderr)
+                dbg.event(
+                    "locked",
+                    action="blocked",
+                    reason=locked_reason,
+                    route="command" if cmap.match_command(text) is not None else "dictation",
+                    poll=lock_gate.is_locked(),
+                    wm_class=app,
+                )
+            print(
+                f"voicectl.daemon: utterance NOT sent — screen locked ({locked_reason})",
+                file=sys.stderr,
+            )
             # Fail closed: an arm the speaker cannot confirm in person — or
             # a surface behind the locker — is no arm.
             if confirm_gate is not None:
@@ -1597,11 +1769,18 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
             if name not in ROUTER_MODES:
                 # A typo'd map row: loud and consumed like any failed
                 # command — never a silent fall-through to the prior mode.
-                dbg.event("deliver", route="router_mode", cmd=cmd.raw,
-                          target=name, error=f"unknown mode {name!r}")
-                print(f"voicectl.daemon: mode switch to {name!r} FAILED — "
-                      "not a router mode (command|default|dictation)",
-                      file=sys.stderr)
+                dbg.event(
+                    "deliver",
+                    route="router_mode",
+                    cmd=cmd.raw,
+                    target=name,
+                    error=f"unknown mode {name!r}",
+                )
+                print(
+                    f"voicectl.daemon: mode switch to {name!r} FAILED — "
+                    "not a router mode (command|default|dictation)",
+                    file=sys.stderr,
+                )
                 return
             if confirm_gate is not None:
                 # The mode switch clears an armed destructive command.
@@ -1610,29 +1789,37 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                 router_mode.value = name
             if on_mode is not None:
                 on_mode(name)
-            dbg.event("deliver", route="router_mode", cmd=cmd.raw,
-                      action="mode", target=name)
+            dbg.event("deliver", route="router_mode", cmd=cmd.raw, action="mode", target=name)
             print(f"voicectl.daemon: router mode -> {name}", file=sys.stderr)
             return
         if decision.demoted is not None:
             # Dictation mode: the router is off — even a reviewed map phrase
             # is words now ("scroll down" types its letters).
-            dbg.event("deliver", route="router_off",
-                      cmd=decision.demoted.raw,
-                      action=decision.demoted.action,
-                      target=decision.demoted.target)
+            dbg.event(
+                "deliver",
+                route="router_off",
+                cmd=decision.demoted.raw,
+                action=decision.demoted.action,
+                target=decision.demoted.target,
+            )
         if decision.declined is not None:
             # A new Konsole must never open on top of the open overview:
             # decline the match and let the dictation route type the
             # utterance into the overview's search field.
-            dbg.event("deliver", route="command_declined",
-                      cmd=decision.declined.raw,
-                      action=decision.declined.action,
-                      target=decision.declined.target,
-                      overview=text_probe_status())
-            print(f"voicectl.daemon: overview open — command "
-                  f"{decision.declined.raw!r} declined, dictated to the "
-                  "search field instead", file=sys.stderr)
+            dbg.event(
+                "deliver",
+                route="command_declined",
+                cmd=decision.declined.raw,
+                action=decision.declined.action,
+                target=decision.declined.target,
+                overview=text_probe_status(),
+            )
+            print(
+                f"voicectl.daemon: overview open — command "
+                f"{decision.declined.raw!r} declined, dictated to the "
+                "search field instead",
+                file=sys.stderr,
+            )
         if decision.hint_dismiss:
             # A number must never fire an element the screen no longer
             # shows: the dialogue's chips come down before anything else
@@ -1644,13 +1831,14 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
             # no path to any app. No line or event carries the words said.
             if not focus_read:
                 app = focused_window_class()
-            dbg.event("deliver", route="dictate_refused", app=app,
-                      reason=decision.reason)
-            print("voicectl.daemon: utterance NOT dictated — command "
-                  "mode (miss logged only)", file=sys.stderr)
+            dbg.event("deliver", route="dictate_refused", app=app, reason=decision.reason)
+            print(
+                "voicectl.daemon: utterance NOT dictated — command mode (miss logged only)",
+                file=sys.stderr,
+            )
             return
         cmd = decision.command
-        arg = decision.arg    # the argument of an `args = true` command
+        arg = decision.arg  # the argument of an `args = true` command
         overview_is_open = decision.overview_open
         if cmd is None:
             # One overview probe per dictation (the console decline above
@@ -1668,11 +1856,17 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                 # window title out.
                 search = search_text(text)
                 if not search:
-                    dbg.event("deliver", route="type", app=app,
-                              overview=text_probe_status(),
-                              error="pure punctuation — nothing to search")
-                    print("voicectl.daemon: overview dictation was pure "
-                          "punctuation — nothing typed", file=sys.stderr)
+                    dbg.event(
+                        "deliver",
+                        route="type",
+                        app=app,
+                        overview=text_probe_status(),
+                        error="pure punctuation — nothing to search",
+                    )
+                    print(
+                        "voicectl.daemon: overview dictation was pure punctuation — nothing typed",
+                        file=sys.stderr,
+                    )
                     return
                 if search != text:
                     dbg.event("deliver", route="type_trimmed")
@@ -1680,14 +1874,20 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                 try:
                     type_text(text, keyboard=keyboard)
                 except Exception as e:
-                    dbg.event("deliver", route="type", app=app,
-                              overview=text_probe_status(),
-                              error=f"{e.__class__.__name__}: {e}")
+                    dbg.event(
+                        "deliver",
+                        route="type",
+                        app=app,
+                        overview=text_probe_status(),
+                        error=f"{e.__class__.__name__}: {e}",
+                    )
                     raise
-                dbg.event("deliver", route="type", app=app,
-                          overview=text_probe_status())
-                print(f"voicectl.daemon: typed {len(text)} chars into the open "
-                      "overview (kwin effect detected)", file=sys.stderr)
+                dbg.event("deliver", route="type", app=app, overview=text_probe_status())
+                print(
+                    f"voicectl.daemon: typed {len(text)} chars into the open "
+                    "overview (kwin effect detected)",
+                    file=sys.stderr,
+                )
                 return
             # Paste gate ([exec] paste_gate = on): the dictation paste
             # needs a positive focused-editable verdict — a keep-last cache
@@ -1708,14 +1908,14 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
                     # content. A definite verdict (not editable, password)
                     # stays a plain refusal: confirming does not change
                     # what the focused object is.
-                    if (confirm_gate is not None
-                            and focusgate.is_unknown_verdict(gate_why)):
+                    if confirm_gate is not None and focusgate.is_unknown_verdict(gate_why):
                         arm_paste(text, app, gate_why)
                         return
-                    dbg.event("deliver", route="paste_refused", app=app,
-                              reason=gate_why)
-                    print(f"voicectl.daemon: dictation NOT pasted — paste "
-                          f"gate: {gate_why}", file=sys.stderr)
+                    dbg.event("deliver", route="paste_refused", app=app, reason=gate_why)
+                    print(
+                        f"voicectl.daemon: dictation NOT pasted — paste gate: {gate_why}",
+                        file=sys.stderr,
+                    )
                     return
             run_paste(text, app)
             return
@@ -1759,13 +1959,13 @@ def read_default_capture_source_name() -> str:
     log; "" on any failure. Only called on the dead path, so the two wpctl
     round trips cost a normal session nothing."""
     try:
-        got = subprocess.run(["wpctl", "get-default", "audio.source"],
-                             capture_output=True, text=True, timeout=1.0)
+        got = subprocess.run(
+            ["wpctl", "get-default", "audio.source"], capture_output=True, text=True, timeout=1.0
+        )
         node = got.stdout.strip().split(":", 1)[0].strip()
         if not node:
             return ""
-        info = subprocess.run(["wpctl", "info", node], capture_output=True,
-                              text=True, timeout=1.0)
+        info = subprocess.run(["wpctl", "info", node], capture_output=True, text=True, timeout=1.0)
         for line in info.stdout.splitlines():
             line = line.strip()
             if line.startswith(("node.description = ", "media.name = ")):
@@ -1774,7 +1974,7 @@ def read_default_capture_source_name() -> str:
                 if name:
                     return name
         return node  # a numbered id still beats naming nothing
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError, subprocess.TimeoutExpired:
         return ""
 
 
@@ -1782,17 +1982,24 @@ def _start_tray(name: str, on_kill, on_toggle=None):
 
     try:
         from .tray import Tray
+
         tray = Tray(name, on_kill, on_toggle)
         tray.start()
     except Exception as e:  # missing module, no D-Bus, bad icon theme — degrade once
-        print(f"voicectl.daemon: no tray indicator "
-              f"({e.__class__.__name__}: "
-              f"{_flatten_message_to_one_line(e)}) — "
-              "capture state prints to stderr instead", file=sys.stderr)
+        print(
+            f"voicectl.daemon: no tray indicator "
+            f"({e.__class__.__name__}: "
+            f"{_flatten_message_to_one_line(e)}) — "
+            "capture state prints to stderr instead",
+            file=sys.stderr,
+        )
         return None
     if not getattr(tray, "live", True):
-        print("voicectl.daemon: tray has no session bus, it is a stderr-only backend — "
-              "capture state is on stderr", file=sys.stderr)
+        print(
+            "voicectl.daemon: tray has no session bus, it is a stderr-only backend — "
+            "capture state is on stderr",
+            file=sys.stderr,
+        )
     return tray
 
 
@@ -1800,15 +2007,13 @@ def print_startup_diagnostics() -> None:
     """Print which interpreter is running and what the engines can load
     here — one line per engine, ready or unavailable with the fix named.
     Metadata only: no audio, no transcripts."""
-    print(f"voicectl.daemon: interpreter {sys.executable} (prefix {sys.prefix})",
-          file=sys.stderr)
+    print(f"voicectl.daemon: interpreter {sys.executable} (prefix {sys.prefix})", file=sys.stderr)
     for name in sorted(ENGINES):
         why = ENGINES[name].missing_reason()
         if why is None:
             print(f"voicectl.daemon: engine {name}: ready", file=sys.stderr)
         else:
-            print(f"voicectl.daemon: engine {name}: unavailable ({why})",
-                  file=sys.stderr)
+            print(f"voicectl.daemon: engine {name}: unavailable ({why})", file=sys.stderr)
 
 
 def make_command_gate(profile, cmap: CommandMap) -> CommandGate | None:
@@ -1827,19 +2032,20 @@ def make_command_gate(profile, cmap: CommandMap) -> CommandGate | None:
     try:
         phrases = cmap.phrases()
         gate = CommandGate(get_engine("vosk", profile), phrases)
-        print(f"voicectl.daemon: vosk command gate armed "
-              f"({len(phrases)}-phrase grammar, +context slice)",
-              file=sys.stderr)
+        print(
+            f"voicectl.daemon: vosk command gate armed "
+            f"({len(phrases)}-phrase grammar, +context slice)",
+            file=sys.stderr,
+        )
         return gate
     except Exception as e:  # model/module missing, native lib failure
-        print(f"voicectl.daemon: command gate unavailable ({e}) — "
-              "router-only", file=sys.stderr)
+        print(f"voicectl.daemon: command gate unavailable ({e}) — router-only", file=sys.stderr)
         return None
 
 
-def make_gate_match(cmap: CommandMap,
-                    router_mode: RouterMode | None = None
-                    ) -> Callable[[str], bool]:
+def make_gate_match(
+    cmap: CommandMap, router_mode: RouterMode | None = None
+) -> Callable[[str], bool]:
     """The worker's command-lane predicate (LiveSession.gate_match): True
     when the gate's text is a map phrase, which the worker then delivers.
 
@@ -1854,6 +2060,7 @@ def make_gate_match(cmap: CommandMap,
     everything else to the engine keeps the words as heard. Command mode
     needs no change here — the gate only ever routes hits, and the miss
     refusal lives in deliver."""
+
     def gate_match(text: str) -> bool:
         cmd = cmap.match_command(text)
         if cmd is None:
@@ -1865,6 +2072,7 @@ def make_gate_match(cmap: CommandMap,
         if decide.opens_new_console(cmd) and overview_active():
             return False
         return True
+
     return gate_match
 
 
@@ -1891,6 +2099,7 @@ def build_synced_toggle(toggle, get_ptt):
     a raising toggle() propagates to each door's own catcher, and with no
     definite result there is nothing to sync. get_ptt() -> Ptt | None is
     the parts["ptt"] read: None under [ptt].source "shortcut"."""
+
     def toggle_and_sync_ptt_gate() -> str:
         result = toggle()
         ptt = get_ptt()
@@ -1916,15 +2125,18 @@ def run(args) -> int:
     # directory is created. Built here, before any child process or native
     # warning can print: with --debug the whole run's stderr — daemon lines
     # and helper children's — is also recorded to a run log.
-    dbg = DebugLog(enabled=getattr(args, "debug", False),
-                   chunk_s=getattr(args, "debug_chunk_s", 300))
+    dbg = DebugLog(
+        enabled=getattr(args, "debug", False), chunk_s=getattr(args, "debug_chunk_s", 300)
+    )
     if dbg.enabled:
         run_log = dbg.start_run_log()
-        note = (f"; everything printed here is recorded to {run_log}"
-                if run_log is not None else "")
-        print(f"voicectl.daemon: DEBUG capture ON — every session writes full "
-              f"audio + an event log under {dbg.root} until deleted by hand "
-              f"(README: debug mode){note}", file=sys.stderr)
+        note = f"; everything printed here is recorded to {run_log}" if run_log is not None else ""
+        print(
+            f"voicectl.daemon: DEBUG capture ON — every session writes full "
+            f"audio + an event log under {dbg.root} until deleted by hand "
+            f"(README: debug mode){note}",
+            file=sys.stderr,
+        )
     restore_ms = args.restore_ms if args.restore_ms is not None else exec_restore_ms(args.config)
     # main() validates these at startup; getattr keeps hand-built
     # Namespaces (probes, tools) working with the executor's own defaults.
@@ -1948,8 +2160,11 @@ def run(args) -> int:
             return 1
         # This line is the acceptance proof that the keys lane runs on the
         # virtual keyboard.
-        print(f"voicectl.daemon: keys backend uinput: virtual keyboard "
-              f"'{keyboard.name}' created on /dev/uinput", file=sys.stderr)
+        print(
+            f"voicectl.daemon: keys backend uinput: virtual keyboard "
+            f"'{keyboard.name}' created on /dev/uinput",
+            file=sys.stderr,
+        )
     # Clipboard backend: the tool is session-specific — xclip on X11,
     # wl-copy >= 2.2 on Wayland. One decision at startup, one log line, and
     # the same choice threads into paste_text and the availability warning
@@ -1960,18 +2175,17 @@ def run(args) -> int:
     wl_version = None
     if (session_type or "").strip().lower() == "wayland":
         try:
-            wl_version = subprocess.run(["wl-copy", "--version"],
-                                        capture_output=True, text=True,
-                                        timeout=2.0).stdout
+            wl_version = subprocess.run(
+                ["wl-copy", "--version"], capture_output=True, text=True, timeout=2.0
+            ).stdout
         except Exception:
             wl_version = None  # no wl-copy to ask: old by definition, gate decides
     clipboard, clip_note = clipboard_tool(session_type, wl_version)
     if clip_note:
-        print(f"voicectl.daemon: clipboard: {clipboard} — {clip_note}",
-              file=sys.stderr)
+        print(f"voicectl.daemon: clipboard: {clipboard} — {clip_note}", file=sys.stderr)
     else:
-        print(f"voicectl.daemon: clipboard: {clipboard} ({session_type})",
-              file=sys.stderr)
+        print(f"voicectl.daemon: clipboard: {clipboard} ({session_type})", file=sys.stderr)
+
     # App identity: every per-app key table resolves against the focused
     # window's identity, which the voicectl-identity KWin script pushes
     # over the session bus at load time and on every activation — one
@@ -1990,8 +2204,10 @@ def run(args) -> int:
         if paste_gate is not None:
             paste_gate.clear()
         status = kwinscript.ensure_loaded()
-        print(f"voicectl.daemon: identity: KWin (re)started — cache "
-              f"cleared, kwinscript {status}", file=sys.stderr)
+        print(
+            f"voicectl.daemon: identity: KWin (re)started — cache cleared, kwinscript {status}",
+            file=sys.stderr,
+        )
 
     # Paste gate: [exec] paste_gate = on puts the dictation paste behind a
     # focused-editable verdict; off (the default) never consults it. The
@@ -2007,19 +2223,27 @@ def run(args) -> int:
         paste_gate = focusgate.FocusGate(allow_apps=allow_apps)
         paste_gate_err = paste_gate.start()
         if paste_gate_err:
-            print(f"voicectl.daemon: paste gate: on, listener down "
-                  f"({paste_gate_err}) — dictation will NOT paste until "
-                  "the gate reads a focused editable field", file=sys.stderr)
+            print(
+                f"voicectl.daemon: paste gate: on, listener down "
+                f"({paste_gate_err}) — dictation will NOT paste until "
+                "the gate reads a focused editable field",
+                file=sys.stderr,
+            )
         else:
-            print("voicectl.daemon: paste gate: on — dictation pastes "
-                  "only into a focused editable text field"
-                  + (f" (paste_gate_allow: {', '.join(sorted(allow_apps))})"
-                     if allow_apps else ""), file=sys.stderr)
+            print(
+                "voicectl.daemon: paste gate: on — dictation pastes "
+                "only into a focused editable text field"
+                + (f" (paste_gate_allow: {', '.join(sorted(allow_apps))})" if allow_apps else ""),
+                file=sys.stderr,
+            )
     else:
-        print("voicectl.daemon: paste gate: off — dictation pastes "
-              "directly, the focus gate is never consulted (a paste aimed "
-              "at an unwritable or unknown focus lands wherever the keys "
-              "go — owner-accepted risk, 2026-12-12)", file=sys.stderr)
+        print(
+            "voicectl.daemon: paste gate: off — dictation pastes "
+            "directly, the focus gate is never consulted (a paste aimed "
+            "at an unwritable or unknown focus lands wherever the keys "
+            "go — owner-accepted risk, 2026-12-12)",
+            file=sys.stderr,
+        )
 
     # Confirmation lane: one gate for the whole daemon, armed by a
     # blocklisted element name, a map entry flagged `confirm = true`, or a
@@ -2029,11 +2253,11 @@ def run(args) -> int:
     # the arm, never an unshown action. `[exec] confirm = off` builds no
     # gate: the tier-2 names fire on first contact, and the never-permit
     # catalog still refuses.
-    confirm_on, confirm_timeout_s = getattr(args, "confirm", (True,
-                                                             confirm.DEFAULT_TIMEOUT_S))
+    confirm_on, confirm_timeout_s = getattr(args, "confirm", (True, confirm.DEFAULT_TIMEOUT_S))
     executors.set_confirm_enabled(confirm_on)
     confirm_gate: confirm.ConfirmGate | None = None
     if confirm_on:
+
         def _show_confirm_panel(panel: dict) -> bool:
             helper = executors.get_overlay()
             return helper.start() and helper.confirm(panel)
@@ -2042,26 +2266,39 @@ def run(args) -> int:
             helper = executors.get_overlay()
             return helper.alive() and helper.confirm_off()
 
-        def _emit_confirm_debug_event(outcome: str, arm: confirm.Arm,
-                                      error: str | None) -> None:
-            dbg.event("confirm", outcome=outcome, kind=arm.kind,
-                      label=arm.label, app=arm.app or None,
-                      chars=arm.chars, error=error)
+        def _emit_confirm_debug_event(outcome: str, arm: confirm.Arm, error: str | None) -> None:
+            dbg.event(
+                "confirm",
+                outcome=outcome,
+                kind=arm.kind,
+                label=arm.label,
+                app=arm.app or None,
+                chars=arm.chars,
+                error=error,
+            )
 
         confirm_gate = confirm.ConfirmGate(
-            show=_show_confirm_panel, hide=_hide_confirm_panel,
+            show=_show_confirm_panel,
+            hide=_hide_confirm_panel,
             timeout_s=confirm_timeout_s,
             alive=lambda: executors.get_overlay().alive(),
             event=_emit_confirm_debug_event,
-            log=lambda message: print(message, file=sys.stderr))
-        print(f"voicectl.daemon: confirm: on — a destructive action arms on "
-              f"screen for {confirm_timeout_s:g}s and fires only on \"yes\" or "
-              "the shown phrase (no per-app opt-outs; the never-permit catalog "
-              "stays refused)", file=sys.stderr)
+            log=lambda message: print(message, file=sys.stderr),
+        )
+        print(
+            f"voicectl.daemon: confirm: on — a destructive action arms on "
+            f'screen for {confirm_timeout_s:g}s and fires only on "yes" or '
+            "the shown phrase (no per-app opt-outs; the never-permit catalog "
+            "stays refused)",
+            file=sys.stderr,
+        )
     else:
-        print("voicectl.daemon: confirm: OFF — a blocklisted element name and "
-              "a confirm=true command fire on first contact (the "
-              "never-permit catalog still refuses)", file=sys.stderr)
+        print(
+            "voicectl.daemon: confirm: OFF — a blocklisted element name and "
+            "a confirm=true command fire on first contact (the "
+            "never-permit catalog still refuses)",
+            file=sys.stderr,
+        )
 
     # Mode-state toast: the router mode, the mic arm state, the startup card
     # and the microphone-failure lanes name themselves on screen through
@@ -2078,8 +2315,10 @@ def run(args) -> int:
         return helper.alive() and helper.hide_toast()
 
     mode_toast = toast.ModeToast(
-        show=_show_mode_toast_card, hide=_hide_mode_toast_card,
-        log=lambda message: print(message, file=sys.stderr))
+        show=_show_mode_toast_card,
+        hide=_hide_mode_toast_card,
+        log=lambda message: print(message, file=sys.stderr),
+    )
 
     # A hint session is drawn against the window it walked. The identity
     # push landing in identity.push_identity IS the daemon's active-window-change
@@ -2102,14 +2341,15 @@ def run(args) -> int:
         ident_svc = None
     ident_status = kwinscript.ensure_loaded()
     if ident_status.startswith("disabled"):
-        print(f"voicectl.daemon: identity: {ident_status} — per-app keys "
-              "unavailable, default chords until KWin is reachable",
-              file=sys.stderr)
+        print(
+            f"voicectl.daemon: identity: {ident_status} — per-app keys "
+            "unavailable, default chords until KWin is reachable",
+            file=sys.stderr,
+        )
     else:
         # The load's push of the current window already primed the cache —
         # a daemon restart needs no separate refresh step.
-        print(f"voicectl.daemon: identity: kwinscript {ident_status}",
-              file=sys.stderr)
+        print(f"voicectl.daemon: identity: kwinscript {ident_status}", file=sys.stderr)
     # Named activation: one stateless AtspiHub for the process, installed
     # as the singleton the `atspi` executor reads. Startup does two things:
     # write org.a11y.Status IsEnabled=true once (nothing else on this box
@@ -2119,54 +2359,54 @@ def run(args) -> int:
     # process (voicectl/atspi_host.py), which owns pyatspi: libatspi
     # aborts, so it lives somewhere the daemon can lose and restart.
     # Constructing the hub imports no AT-SPI library and never raises.
-    atspi_hub = atspi.AtspiHub(config_path=args.config,
-                               title_refresher=kwinscript.refresh_title)
+    atspi_hub = atspi.AtspiHub(config_path=args.config, title_refresher=kwinscript.refresh_title)
     executors.set_hub(atspi_hub)
     # Stack gate: the hint overlay maps a Wayland layer-shell surface, so
     # on X11 `show numbers`/`show names` raise the not-available sentence
     # and `hide_numbers` stays a silent no-op. Same XDG_SESSION_TYPE read
     # as the clipboard decision above.
-    executors.set_overlay_allowed(
-        (session_type or "").strip().lower() == "wayland")
+    executors.set_overlay_allowed((session_type or "").strip().lower() == "wayland")
     # Stack gate: KWin's "Window Restore" action is kwin_wayland-only, and
     # on X11 the live invokeShortcut is a silent exit-0 no-op. On X11 the
     # `restore` phrase must name the refusal, never fire a shortcut KWin
     # does not know.
-    executors.set_wayland_only_allowed(
-        (session_type or "").strip().lower() == "wayland")
+    executors.set_wayland_only_allowed((session_type or "").strip().lower() == "wayland")
     try:
         atspi_hub.ensure_enabled()
     except Exception as e:  # the hub guards this itself; belt-and-braces
-        print(f"voicectl.daemon: atspi: enablement raised "
-              f"({e.__class__.__name__}: {e}) — named activation will report "
-              "this per command", file=sys.stderr)
+        print(
+            f"voicectl.daemon: atspi: enablement raised "
+            f"({e.__class__.__name__}: {e}) — named activation will report "
+            "this per command",
+            file=sys.stderr,
+        )
     atspi_ok, atspi_why = executors.available("atspi")
-    print("voicectl.daemon: atspi: named activation ready (click / focus on / "
-          "what can I click / show numbers / show names / hide numbers)"
-          if atspi_ok
-          else f"voicectl.daemon: atspi: unavailable — {atspi_why}",
-          file=sys.stderr)
-    dbg_cfg = {"engine": profile.engine, "mode": "toggle",
-               "end_silence_s": args.end_silence_s, "threads": profile.threads,
-               # A debug session is unreadable without knowing which
-               # end-silence policy produced it; getattr keeps hand-built
-               # Namespaces on the shipped defaults.
-               "dynamic_end_silence": getattr(
-                   args, "dynamic_end_silence", DEFAULT_DYNAMIC_END_SILENCE),
-               "end_silence_short_s": getattr(
-                   args, "end_silence_short_s", DEFAULT_END_SILENCE_SHORT_S),
-               "end_silence_long_s": getattr(
-                   args, "end_silence_long_s", DEFAULT_END_SILENCE_LONG_S),
-               "long_after_s": getattr(args, "long_after_s",
-                                       DEFAULT_LONG_AFTER_S),
-               # preroll + confirmation floor shape every segment slice
-               "preroll_s": getattr(args, "preroll_s", DEFAULT_PREROLL_S),
-               "min_speech_duration": getattr(
-                   args, "min_speech_duration", DEFAULT_MIN_SPEECH_DURATION),
-               # which rescue policy produced this capture
-               "energy_rescue": getattr(args, "energy_rescue", True),
-               "rescue_min_snr_db": getattr(args, "rescue_min_snr_db",
-                                            DEFAULT_RESCUE_MIN_SNR_DB)}
+    print(
+        "voicectl.daemon: atspi: named activation ready (click / focus on / "
+        "what can I click / show numbers / show names / hide numbers)"
+        if atspi_ok
+        else f"voicectl.daemon: atspi: unavailable — {atspi_why}",
+        file=sys.stderr,
+    )
+    dbg_cfg = {
+        "engine": profile.engine,
+        "mode": "toggle",
+        "end_silence_s": args.end_silence_s,
+        "threads": profile.threads,
+        # A debug session is unreadable without knowing which
+        # end-silence policy produced it; getattr keeps hand-built
+        # Namespaces on the shipped defaults.
+        "dynamic_end_silence": getattr(args, "dynamic_end_silence", DEFAULT_DYNAMIC_END_SILENCE),
+        "end_silence_short_s": getattr(args, "end_silence_short_s", DEFAULT_END_SILENCE_SHORT_S),
+        "end_silence_long_s": getattr(args, "end_silence_long_s", DEFAULT_END_SILENCE_LONG_S),
+        "long_after_s": getattr(args, "long_after_s", DEFAULT_LONG_AFTER_S),
+        # preroll + confirmation floor shape every segment slice
+        "preroll_s": getattr(args, "preroll_s", DEFAULT_PREROLL_S),
+        "min_speech_duration": getattr(args, "min_speech_duration", DEFAULT_MIN_SPEECH_DURATION),
+        # which rescue policy produced this capture
+        "energy_rescue": getattr(args, "energy_rescue", True),
+        "rescue_min_snr_db": getattr(args, "rescue_min_snr_db", DEFAULT_RESCUE_MIN_SNR_DB),
+    }
     stop = threading.Event()
     parts: dict[str, object] = {}  # tray/ptt/live cross-reference after construction
 
@@ -2188,9 +2428,11 @@ def run(args) -> int:
                     return
                 except Exception as e:
                     parts["tray_mode_ok"] = False
-                    print(f"voicectl.daemon: tray set_router_mode({name!r}) "
-                          f"failed ({e}) — router mode on stderr only",
-                          file=sys.stderr)
+                    print(
+                        f"voicectl.daemon: tray set_router_mode({name!r}) "
+                        f"failed ({e}) — router mode on stderr only",
+                        file=sys.stderr,
+                    )
         print(f"voicectl.daemon: router mode: {name}", file=sys.stderr)
 
     def rearm_on_unlock() -> None:
@@ -2219,60 +2461,73 @@ def run(args) -> int:
         set_router_mode(name)
         mode_toast.show_mode_switch(name)
 
-    deliver = make_deliver(cmap, restore_ms, paste_keys, paste_keys_by_class,
-                           dbg, lock_gate=lock, backend=backend,
-                           keyboard=keyboard, clipboard=clipboard,
-                           paste_gate=paste_gate, confirm_gate=confirm_gate,
-                           router_mode=router_mode, on_mode=on_mode)
+    deliver = make_deliver(
+        cmap,
+        restore_ms,
+        paste_keys,
+        paste_keys_by_class,
+        dbg,
+        lock_gate=lock,
+        backend=backend,
+        keyboard=keyboard,
+        clipboard=clipboard,
+        paste_gate=paste_gate,
+        confirm_gate=confirm_gate,
+        router_mode=router_mode,
+        on_mode=on_mode,
+    )
 
     try:  # warm now, not on the first utterance
         eng = get_engine(profile.engine, profile)
     except Exception as e:
         print(f"voicectl.daemon: cannot start engine {profile.engine!r}: {e}", file=sys.stderr)
-        print("voicectl.daemon: models live under $VOICECTL_OFFLOAD; if missing, "
-              "run scripts/fetch_models.sh", file=sys.stderr)
+        print(
+            "voicectl.daemon: models live under $VOICECTL_OFFLOAD; if missing, "
+            "run scripts/fetch_models.sh",
+            file=sys.stderr,
+        )
         return 1
-    print(f"voicectl.daemon: engine {eng.name} warm, rss={rss_mib():.0f} MiB, "
-          f"{profile.threads} threads", file=sys.stderr)
+    print(
+        f"voicectl.daemon: engine {eng.name} warm, rss={rss_mib():.0f} MiB, "
+        f"{profile.threads} threads",
+        file=sys.stderr,
+    )
 
     # vad.py loads the silero model in the constructor (lazy sherpa
     # import), so the streaming segmenter must be built here, before any
     # press. The getattrs keep hand-built Namespaces (probes, tools) on the
     # shipped defaults.
     try:
-        stream_vad = StreamVad(args.end_silence_s,
-                               threshold=getattr(args, "vad_threshold",
-                                                 DEFAULT_VAD_THRESHOLD),
-                               min_speech_duration=getattr(
-                                   args, "min_speech_duration",
-                                   DEFAULT_MIN_SPEECH_DURATION),
-                               dynamic_end_silence=getattr(
-                                   args, "dynamic_end_silence",
-                                   DEFAULT_DYNAMIC_END_SILENCE),
-                               end_silence_short_s=getattr(
-                                   args, "end_silence_short_s",
-                                   DEFAULT_END_SILENCE_SHORT_S),
-                               end_silence_long_s=getattr(
-                                   args, "end_silence_long_s",
-                                   DEFAULT_END_SILENCE_LONG_S),
-                               long_after_s=getattr(args, "long_after_s",
-                                                    DEFAULT_LONG_AFTER_S),
-                               preroll_s=getattr(args, "preroll_s",
-                                                 DEFAULT_PREROLL_S))
+        stream_vad = StreamVad(
+            args.end_silence_s,
+            threshold=getattr(args, "vad_threshold", DEFAULT_VAD_THRESHOLD),
+            min_speech_duration=getattr(args, "min_speech_duration", DEFAULT_MIN_SPEECH_DURATION),
+            dynamic_end_silence=getattr(args, "dynamic_end_silence", DEFAULT_DYNAMIC_END_SILENCE),
+            end_silence_short_s=getattr(args, "end_silence_short_s", DEFAULT_END_SILENCE_SHORT_S),
+            end_silence_long_s=getattr(args, "end_silence_long_s", DEFAULT_END_SILENCE_LONG_S),
+            long_after_s=getattr(args, "long_after_s", DEFAULT_LONG_AFTER_S),
+            preroll_s=getattr(args, "preroll_s", DEFAULT_PREROLL_S),
+        )
     except (RuntimeError, ValueError, ImportError) as e:
         print(f"voicectl.daemon: {e}", file=sys.stderr)
-        print("voicectl.daemon: the VAD needs the sherpa-onnx package and the "
-              "silero model in the interpreter above — re-run scripts/setup_env.sh "
-              "and scripts/fetch_models.sh", file=sys.stderr)
+        print(
+            "voicectl.daemon: the VAD needs the sherpa-onnx package and the "
+            "silero model in the interpreter above — re-run scripts/setup_env.sh "
+            "and scripts/fetch_models.sh",
+            file=sys.stderr,
+        )
         return 1
 
     can_paste, why = paste_available(clipboard)  # the ONE startup decision
     if not can_paste:
-        print(f"voicectl.daemon: cannot paste ({why}) — transcripts will print to stdout "
-              "instead of landing in the focused app", file=sys.stderr)
+        print(
+            f"voicectl.daemon: cannot paste ({why}) — transcripts will print to stdout "
+            "instead of landing in the focused app",
+            file=sys.stderr,
+        )
 
     lock.start()  # start the poller only once the pieces that can deliver
-                  # exist, so no early return above leaves a thread behind
+    # exist, so no early return above leaves a thread behind
     for sig in (signal.SIGINT, signal.SIGTERM):  # main thread, before the threads start
         signal.signal(sig, lambda *_: stop.set())
 
@@ -2288,8 +2543,11 @@ def run(args) -> int:
                     return
                 except Exception as e:
                     parts["tray_state_ok"] = False
-                    print(f"voicectl.daemon: tray set_state({state!r}) failed ({e}) — "
-                          "using stderr for capture state", file=sys.stderr)
+                    print(
+                        f"voicectl.daemon: tray set_state({state!r}) failed ({e}) — "
+                        "using stderr for capture state",
+                        file=sys.stderr,
+                    )
         print(f"state: {state}", file=sys.stderr)
 
     def on_kill() -> None:
@@ -2302,8 +2560,11 @@ def run(args) -> int:
             # The kill switch outranks a live arm: nothing fires after the
             # owner muted the mic, and the panel comes down with it.
             confirm_gate.cancel("kill switch")
-        print("voicectl.daemon: KILLED — capture muted, listener stopped; unmute with "
-              f"`wpctl set-mute {DEFAULT_AUDIO_SOURCE} 0`", file=sys.stderr)
+        print(
+            "voicectl.daemon: KILLED — capture muted, listener stopped; unmute with "
+            f"`wpctl set-mute {DEFAULT_AUDIO_SOURCE} 0`",
+            file=sys.stderr,
+        )
         ptt = parts.get("ptt")
         if ptt is not None:
             ptt.stop()
@@ -2318,8 +2579,10 @@ def run(args) -> int:
     # routes the worker to the emit sink.
     paste_transcript = deliver if can_paste else None
     if paste_transcript is None:
+
         def paste_transcript(text: str) -> None:
             raise RuntimeError(why)
+
     # The vosk command gate is armed only when the map has commands;
     # cmap.match stays the confirmation predicate on the matched phrase.
     gate = None
@@ -2328,59 +2591,51 @@ def run(args) -> int:
         gate = make_command_gate(profile, cmap)
         if gate is not None:
             gate_match = make_gate_match(cmap, router_mode)
-    live = LiveSession(set_state=set_state, engine=eng, paste=paste_transcript,
-                       emit=emit_transcript, end_silence_s=args.end_silence_s,
-                       vad_threshold=getattr(args, "vad_threshold",
-                                             DEFAULT_VAD_THRESHOLD),
-                       dynamic_end_silence=getattr(
-                           args, "dynamic_end_silence",
-                           DEFAULT_DYNAMIC_END_SILENCE),
-                       end_silence_short_s=getattr(
-                           args, "end_silence_short_s",
-                           DEFAULT_END_SILENCE_SHORT_S),
-                       end_silence_long_s=getattr(
-                           args, "end_silence_long_s",
-                           DEFAULT_END_SILENCE_LONG_S),
-                       long_after_s=getattr(args, "long_after_s",
-                                            DEFAULT_LONG_AFTER_S),
-                       preroll_s=getattr(args, "preroll_s",
-                                         DEFAULT_PREROLL_S),
-                       min_speech_duration=getattr(
-                           args, "min_speech_duration",
-                           DEFAULT_MIN_SPEECH_DURATION),
-                       denoise=getattr(args, "denoise_enabled", False),
-                       agc_target_dbfs=getattr(args, "denoise_agc_dbfs",
-                                               DEFAULT_AGC_TARGET_DBFS),
-                       gate=gate, gate_match=gate_match,
-                       # Rescue arms with the gate (it decodes through it);
-                       # getattr defaults keep hand-built Namespaces on the
-                       # shipped config.
-                       energy_rescue=getattr(args, "energy_rescue", True),
-                       rescue_min_snr_db=getattr(args, "rescue_min_snr_db",
-                                                 DEFAULT_RESCUE_MIN_SNR_DB),
-                       rescue_offer_delay_s=getattr(
-                           args, "rescue_offer_delay_s",
-                           DEFAULT_RESCUE_OFFER_DELAY_S),
-                       # The same gate object deliver() has: press, the
-                       # live frame loop and the rescue lane all read one
-                       # cached screen-lock state.
-                       lock_gate=lock,
-                       # The microphone-failure lanes echo onto the toast
-                       # surface too; the log lines stay where they were.
-                       mic_failure=mode_toast.show_mic_failure,
-                       # The mid-session abort releases the PTT
-                       # auto-repeat gate (the aborted session's keyup may
-                       # never reach the listener). parts["ptt"] is None
-                       # under [ptt].source "shortcut" — the seams no-op.
-                       ptt_disarm=lambda: (ptt := parts.get("ptt")) and ptt.disarm(),
-                       # Auto-resume mirror seam: after the unlock edge
-                       # re-opens the session, the gate must know it is
-                       # open so the next press is the normal stop.
-                       ptt_engage=lambda: (ptt := parts.get("ptt")) and ptt.engage_session(),
-                       stream_vad=lambda: stream_vad,
-                       dbg=dbg, engine_snapshot=dbg_cfg)
+    live = LiveSession(
+        set_state=set_state,
+        engine=eng,
+        paste=paste_transcript,
+        emit=emit_transcript,
+        end_silence_s=args.end_silence_s,
+        vad_threshold=getattr(args, "vad_threshold", DEFAULT_VAD_THRESHOLD),
+        dynamic_end_silence=getattr(args, "dynamic_end_silence", DEFAULT_DYNAMIC_END_SILENCE),
+        end_silence_short_s=getattr(args, "end_silence_short_s", DEFAULT_END_SILENCE_SHORT_S),
+        end_silence_long_s=getattr(args, "end_silence_long_s", DEFAULT_END_SILENCE_LONG_S),
+        long_after_s=getattr(args, "long_after_s", DEFAULT_LONG_AFTER_S),
+        preroll_s=getattr(args, "preroll_s", DEFAULT_PREROLL_S),
+        min_speech_duration=getattr(args, "min_speech_duration", DEFAULT_MIN_SPEECH_DURATION),
+        denoise=getattr(args, "denoise_enabled", False),
+        agc_target_dbfs=getattr(args, "denoise_agc_dbfs", DEFAULT_AGC_TARGET_DBFS),
+        gate=gate,
+        gate_match=gate_match,
+        # Rescue arms with the gate (it decodes through it);
+        # getattr defaults keep hand-built Namespaces on the
+        # shipped config.
+        energy_rescue=getattr(args, "energy_rescue", True),
+        rescue_min_snr_db=getattr(args, "rescue_min_snr_db", DEFAULT_RESCUE_MIN_SNR_DB),
+        rescue_offer_delay_s=getattr(args, "rescue_offer_delay_s", DEFAULT_RESCUE_OFFER_DELAY_S),
+        # The same gate object deliver() has: press, the
+        # live frame loop and the rescue lane all read one
+        # cached screen-lock state.
+        lock_gate=lock,
+        # The microphone-failure lanes echo onto the toast
+        # surface too; the log lines stay where they were.
+        mic_failure=mode_toast.show_mic_failure,
+        # The mid-session abort releases the PTT
+        # auto-repeat gate (the aborted session's keyup may
+        # never reach the listener). parts["ptt"] is None
+        # under [ptt].source "shortcut" — the seams no-op.
+        ptt_disarm=lambda: (ptt := parts.get("ptt")) and ptt.disarm(),
+        # Auto-resume mirror seam: after the unlock edge
+        # re-opens the session, the gate must know it is
+        # open so the next press is the normal stop.
+        ptt_engage=lambda: (ptt := parts.get("ptt")) and ptt.engage_session(),
+        stream_vad=lambda: stream_vad,
+        dbg=dbg,
+        engine_snapshot=dbg_cfg,
+    )
     parts["live"] = live  # auto-resume late-binding: a rearm edge before
-                          # this line reads None and stays silent
+    # this line reads None and stays silent
 
     def press() -> bool:
         """Returns whether a session is open afterwards: the Ptt gate
@@ -2440,10 +2695,12 @@ def run(args) -> int:
         print(f"voicectl.daemon: activation: {act_err}", file=sys.stderr)
         act_svc = None
     else:
-        print(f"voicectl.daemon: activation: Toggle ready — "
-              f"`{activation.QDBUS_COMMAND}` (Fedora binary qdbus-qt6) or "
-              "`python -m voicectl.daemon toggle` arms or disarms",
-              file=sys.stderr)
+        print(
+            f"voicectl.daemon: activation: Toggle ready — "
+            f"`{activation.QDBUS_COMMAND}` (Fedora binary qdbus-qt6) or "
+            "`python -m voicectl.daemon toggle` arms or disarms",
+            file=sys.stderr,
+        )
     # The trigger: [ptt].source "shortcut" builds no listener at all, so
     # one desktop key press is exactly one Toggle and can never flip
     # twice; "listener" keeps the pynput path.
@@ -2453,19 +2710,26 @@ def run(args) -> int:
         try:
             ptt.start()
         except Exception as e:  # bad key name, or no X display (headless dev box)
-            print(f"voicectl.daemon: no PTT listener "
-                  f"({e.__class__.__name__}: "
-                  f"{_flatten_message_to_one_line(e)}) — "
-                  "running with no trigger; the key needs the X11 session", file=sys.stderr)
+            print(
+                f"voicectl.daemon: no PTT listener "
+                f"({e.__class__.__name__}: "
+                f"{_flatten_message_to_one_line(e)}) — "
+                "running with no trigger; the key needs the X11 session",
+                file=sys.stderr,
+            )
         else:
-            print(f"voicectl.daemon: press {args.key} to start live dictation — "
-                  "each utterance pastes when you stop speaking, press again "
-                  "to end; tray kill switch mutes the mic; Ctrl-C quits",
-                  file=sys.stderr)
+            print(
+                f"voicectl.daemon: press {args.key} to start live dictation — "
+                "each utterance pastes when you stop speaking, press again "
+                "to end; tray kill switch mutes the mic; Ctrl-C quits",
+                file=sys.stderr,
+            )
     else:
-        print("voicectl.daemon: trigger: [ptt].source = shortcut — no key "
-              f"listener; arm/disarm via the desktop shortcut (`{activation.QDBUS_COMMAND}`)",
-              file=sys.stderr)
+        print(
+            "voicectl.daemon: trigger: [ptt].source = shortcut — no key "
+            f"listener; arm/disarm via the desktop shortcut (`{activation.QDBUS_COMMAND}`)",
+            file=sys.stderr,
+        )
     if parts.get("killed"):  # the kill button beat the listener to it
         if ptt is not None:
             ptt.stop()
@@ -2476,14 +2740,14 @@ def run(args) -> int:
             pass
     finally:  # graceful in every exit path: no orphaned recorder, listener or icon
         live.teardown()  # open session at exit/kill: mic off, threads joined,
-                         # queued audio and pastes discarded
+        # queued audio and pastes discarded
         if ptt is not None:  # "shortcut" source has no listener
             ptt.stop()
         if tray is not None:
             tray.stop()
         lock.stop()  # the lock poller is a resident piece like the rest
         if ident_svc is not None:  # the bus name goes back cleanly, so the
-            ident_svc.stop()       # next daemon instance can own it
+            ident_svc.stop()  # next daemon instance can own it
         if paste_gate is not None:  # the a11y-bus listener thread
             paste_gate.stop()
         if act_svc is not None:  # same for the activation name
@@ -2504,9 +2768,11 @@ def kwinscript_cli(command: str) -> int:
     loaded/unloaded, 1 when disabled."""
     if command == "install-kwin-script":
         status = kwinscript.ensure_loaded()
-        print(f"voicectl.daemon: kwinscript {status} — loaded from "
-              f"{kwinscript.ASSETS_DIR / 'main.js'}; nothing is installed "
-              "on disk")
+        print(
+            f"voicectl.daemon: kwinscript {status} — loaded from "
+            f"{kwinscript.ASSETS_DIR / 'main.js'}; nothing is installed "
+            "on disk"
+        )
     else:
         status = kwinscript.uninstall()
         print(f"voicectl.daemon: kwinscript {status}")
@@ -2531,9 +2797,12 @@ def identity_probe_cli() -> int:
     if err:
         print(f"voicectl.daemon: identity-probe: {err}", file=sys.stderr)
         if "already owned" in err:
-            print("voicectl.daemon: identity-probe: a voicectl daemon is "
-                  "running — identity-probe needs the bus name; stop the "
-                  "daemon or probe from its logs", file=sys.stderr)
+            print(
+                "voicectl.daemon: identity-probe: a voicectl daemon is "
+                "running — identity-probe needs the bus name; stop the "
+                "daemon or probe from its logs",
+                file=sys.stderr,
+            )
         return 2
     status = kwinscript.refresh_push(probe=True)
     svc.stop()
@@ -2541,16 +2810,18 @@ def identity_probe_cli() -> int:
         print(f"voicectl.daemon: identity-probe: {status}", file=sys.stderr)
         return 1
     if not got.wait(1.0):
-        print("voicectl.daemon: identity-probe: no push received "
-              "(script load/run failed or KWin absent)", file=sys.stderr)
+        print(
+            "voicectl.daemon: identity-probe: no push received "
+            "(script load/run failed or KWin absent)",
+            file=sys.stderr,
+        )
         return 1
     payload = identity.probe_result() or ""
     uuid, tab, ident = payload.partition("\t")
     if not ident:
         print("voicectl.daemon: probe: no active window", file=sys.stderr)
     else:
-        print(f"voicectl.daemon: probe: uuid={uuid} identity={ident}",
-              file=sys.stderr)
+        print(f"voicectl.daemon: probe: uuid={uuid} identity={ident}", file=sys.stderr)
     return 0
 
 
@@ -2572,51 +2843,73 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m voicectl.daemon",
         description="voicectl daemon (B2): key-triggered capture -> VAD -> ASR -> "
-                    "paste into the focused app, with a tray indicator and kill "
-                    "switch. Each utterance is pasted the moment you stop "
-                    "speaking (HS-76.5).")
-    parser.add_argument("--config", type=Path, help="profile TOML (default: $VOICECTL_CONFIG, "
-                                                "else repo voicectl.toml, else built-in)")
-    parser.add_argument("--key", help="trigger key: any pynput Key attribute name "
-                                  "(default: [ptt].key, else 'pause')")
-    parser.add_argument("--engine", choices=sorted(ENGINES),
-                    help="engine override (default: profile engine)")
-    parser.add_argument("--restore-ms", type=int, metavar="MS",
-                    help=f"clipboard restore delay after the paste chord "
-                         f"(default: [exec].restore_ms, else {RESTORE_MS})")
-    parser.add_argument("--debug", action="store_true",
-                    help="debug capture (HS-76.8): every session writes full "
-                         "session audio + a timestamped event log under "
-                         "debug-captures/ until deleted by hand "
-                         "(default: [debug].enabled, root overridable via "
-                         "VOICECTL_DEBUG_DIR)")
+        "paste into the focused app, with a tray indicator and kill "
+        "switch. Each utterance is pasted the moment you stop "
+        "speaking (HS-76.5).",
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        help="profile TOML (default: $VOICECTL_CONFIG, else repo voicectl.toml, else built-in)",
+    )
+    parser.add_argument(
+        "--key",
+        help="trigger key: any pynput Key attribute name (default: [ptt].key, else 'pause')",
+    )
+    parser.add_argument(
+        "--engine", choices=sorted(ENGINES), help="engine override (default: profile engine)"
+    )
+    parser.add_argument(
+        "--restore-ms",
+        type=int,
+        metavar="MS",
+        help=f"clipboard restore delay after the paste chord "
+        f"(default: [exec].restore_ms, else {RESTORE_MS})",
+    )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="debug capture (HS-76.8): every session writes full "
+        "session audio + a timestamped event log under "
+        "debug-captures/ until deleted by hand "
+        "(default: [debug].enabled, root overridable via "
+        "VOICECTL_DEBUG_DIR)",
+    )
     # Identity-script maintenance: the daemon loads the voicectl-identity
     # KWin script fresh from the repo at every startup and installs nothing
     # on disk, so install-kwin-script is a manual re-load,
     # uninstall-kwin-script an unload, and identity-probe the end-to-end
     # check of the push path.
     sub = parser.add_subparsers(dest="command")
-    sub.add_parser("install-kwin-script",
-                   help="load the voicectl-identity KWin script from the "
-                        "repo into the running KWin (the daemon runs this "
-                        "itself at startup; nothing is installed on disk)")
-    sub.add_parser("uninstall-kwin-script",
-                   help="unload the voicectl-identity KWin script from the "
-                        "running KWin (voicectl installs nothing on disk)")
-    sub.add_parser("identity-probe",
-                   help="one-shot identity check: inject a push of the "
-                        "current window through the loaded script and print "
-                        "what KWin reports (needs the bus name: stop the "
-                        "daemon first)")
+    sub.add_parser(
+        "install-kwin-script",
+        help="load the voicectl-identity KWin script from the "
+        "repo into the running KWin (the daemon runs this "
+        "itself at startup; nothing is installed on disk)",
+    )
+    sub.add_parser(
+        "uninstall-kwin-script",
+        help="unload the voicectl-identity KWin script from the "
+        "running KWin (voicectl installs nothing on disk)",
+    )
+    sub.add_parser(
+        "identity-probe",
+        help="one-shot identity check: inject a push of the "
+        "current window through the loaded script and print "
+        "what KWin reports (needs the bus name: stop the "
+        "daemon first)",
+    )
     # Bound activation: the client half of org.voicectl.Activation. The
     # KDE global shortcut stores the raw qdbus line; this subcommand is the
     # same call with a human line, for scripts and the test suite.
-    sub.add_parser("toggle",
-                   help="ask the running daemon to arm/disarm: one "
-                        "org.voicectl.Activation.Toggle() call, prints "
-                        "'toggle: armed' / 'toggle: disarmed' / "
-                        "'toggle: refused: screen locked' (exit 2 with a "
-                        "visible line when no daemon answers)")
+    sub.add_parser(
+        "toggle",
+        help="ask the running daemon to arm/disarm: one "
+        "org.voicectl.Activation.Toggle() call, prints "
+        "'toggle: armed' / 'toggle: disarmed' / "
+        "'toggle: refused: screen locked' (exit 2 with a "
+        "visible line when no daemon answers)",
+    )
     args = parser.parse_args(argv)
 
     if args.command in ("install-kwin-script", "uninstall-kwin-script"):
@@ -2638,11 +2931,16 @@ def main(argv: list[str] | None = None) -> int:
         args.vad_threshold = ptt_vad_threshold(args.config)
         args.preroll_s = ptt_preroll_s(args.config)
         args.min_speech_duration = ptt_min_speech_duration(args.config)
-        (args.dynamic_end_silence, args.end_silence_short_s,
-         args.end_silence_long_s, args.long_after_s) = ptt_dynamic_config(args.config)
+        (
+            args.dynamic_end_silence,
+            args.end_silence_short_s,
+            args.end_silence_long_s,
+            args.long_after_s,
+        ) = ptt_dynamic_config(args.config)
         args.denoise_enabled, args.denoise_agc_dbfs = denoise_config(args.config)
-        args.energy_rescue, args.rescue_min_snr_db, args.rescue_offer_delay_s = \
+        args.energy_rescue, args.rescue_min_snr_db, args.rescue_offer_delay_s = (
             commands_rescue_config(args.config)
+        )
         args.paste_keys, args.paste_keys_by_class = exec_paste_keys(args.config)
         args.paste_gate = exec_paste_gate(args.config)
         args.paste_gate_allow = exec_paste_gate_allow(args.config)

@@ -36,6 +36,7 @@ importing this module stays safe on a venv without the native stack. The engine
 object arrives pre-built — daemon.run() constructs it through
 stt.engines.get_engine, where the lazy import actually happens.
 """
+
 from __future__ import annotations
 
 import difflib
@@ -81,8 +82,9 @@ class CommandGate:
     # own word count ("down" strict, a hypothetical "go back" fuzzy).
     WORD_SPEECH_MAX_S = 1.3
 
-    def __init__(self, engine: object, phrases: Iterable[str] = (),
-                 sample_rate: int = SAMPLE_RATE) -> None:
+    def __init__(
+        self, engine: object, phrases: Iterable[str] = (), sample_rate: int = SAMPLE_RATE
+    ) -> None:
         self._eng = engine
         self._sr = sample_rate
         self._phrases: tuple[str, ...] = ()
@@ -122,8 +124,7 @@ class CommandGate:
         decoded = self._decode(slice)
         return self.matched_map_phrase(decoded, speech_s) or decoded
 
-    def matched_map_phrase(self, decoded: str,
-              speech_s: float | None = None) -> str | None:
+    def matched_map_phrase(self, decoded: str, speech_s: float | None = None) -> str | None:
         """The map phrase this decode means, or None: not a command.
 
         Multi-word phrases: exact equality after normalize() is the
@@ -160,8 +161,7 @@ class CommandGate:
                 # tokens verbatim is sound.
                 if tokens != [phrase]:
                     continue
-                if (speech_s is not None
-                        and speech_s > self.WORD_SPEECH_MAX_S):
+                if speech_s is not None and speech_s > self.WORD_SPEECH_MAX_S:
                     continue
                 ratio = 1.0
             elif word_key:
@@ -181,7 +181,9 @@ class CommandGate:
             if callable(decode):
                 return decode(src, self._phrases)
         if eng is None or not callable(getattr(eng, "transcribe", None)):
-            raise RuntimeError("command gate: no engine wired — expected an "
-                               "object with transcribe((sr, samples)) -> str "
-                               "from voicectl.stt.engines.get_engine")
+            raise RuntimeError(
+                "command gate: no engine wired — expected an "
+                "object with transcribe((sr, samples)) -> str "
+                "from voicectl.stt.engines.get_engine"
+            )
         return eng.transcribe(src)

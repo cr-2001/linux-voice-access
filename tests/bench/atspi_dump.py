@@ -32,6 +32,7 @@ phrases. Extend it from the field log whenever a name gets missed — that is
 what this bench is for. Read-only: it never fires an action, and a missing
 dump is an error, never a synthetic stand-in.
 """
+
 import argparse
 import json
 import re
@@ -40,8 +41,12 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from voicectl.atspi import (BUILTIN_ALIASES, UINode, atspi_config,  # noqa: E402
-                            resolve)
+from voicectl.atspi import (
+    BUILTIN_ALIASES,
+    UINode,
+    atspi_config,  # noqa: E402
+    resolve,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -51,14 +56,31 @@ SHARED = ["file menu", "settings", "help", "new tab", "reload", "address bar"]
 #: App-specific names, from the menu bars and vocab this box actually
 #: exposed (tests/bench/results/atspi-2026-11-27.json).
 QUERIES = {
-    "konsole": ["edit current profile", "split view", "bookmark current session",
-                "environment profiles", "searchable text", "clear contents"],
-    "kate": ["open file", "save all", "find in files", "show preferences",
-             "lsp client menu", "split view left"],
-    "dolphin": ["home", "new folder", "split view", "terminal",
-                "list view", "detailed details view"],
-    "firefox": ["url bar", "reload", "bookmarks menu", "library",
-                "private window", "page zoom"],
+    "konsole": [
+        "edit current profile",
+        "split view",
+        "bookmark current session",
+        "environment profiles",
+        "searchable text",
+        "clear contents",
+    ],
+    "kate": [
+        "open file",
+        "save all",
+        "find in files",
+        "show preferences",
+        "lsp client menu",
+        "split view left",
+    ],
+    "dolphin": [
+        "home",
+        "new folder",
+        "split view",
+        "terminal",
+        "list view",
+        "detailed details view",
+    ],
+    "firefox": ["url bar", "reload", "bookmarks menu", "library", "private window", "page zoom"],
 }
 
 
@@ -69,20 +91,22 @@ def load_dump(path: Path) -> dict[str, list[UINode]]:
     A daemon capture opens with one `"kind": "atspi-dump"` header line — that
     is the decision the capture recorded, not an element, so it is skipped."""
     apps: dict[str, list[UINode]] = {}
-    for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(),
-                                  1):
+    for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
         try:
             rec = json.loads(line)
             if rec.get("kind") == "atspi-dump":
                 continue
-            apps.setdefault(str(rec.get("app") or "").strip().lower(),
-                            []).append(UINode(
-                                name=str(rec.get("name") or ""),
-                                role=str(rec.get("role") or ""),
-                                actions=tuple(rec.get("actions") or ()),
-                                path=str(rec.get("path") or ""), node=None))
+            apps.setdefault(str(rec.get("app") or "").strip().lower(), []).append(
+                UINode(
+                    name=str(rec.get("name") or ""),
+                    role=str(rec.get("role") or ""),
+                    actions=tuple(rec.get("actions") or ()),
+                    path=str(rec.get("path") or ""),
+                    node=None,
+                )
+            )
         except (json.JSONDecodeError, AttributeError, TypeError) as e:
             raise SystemExit(f"{path}:{lineno}: not a dump line: {e}") from e
     return apps
@@ -113,25 +137,32 @@ def verdict(matches: list[UINode]) -> tuple[str, str]:
 def main() -> int:
     ap = argparse.ArgumentParser(
         description="Replay VS-24's name resolver over a host AT-SPI node "
-                    "dump and report how many spoken names answer exactly "
-                    "one element.")
-    ap.add_argument("dump", nargs="?",
-                    help="JSONL from tests/bench/probe_atspi.py --dump-nodes")
-    ap.add_argument("--out", type=Path,
-                    help="result file (default tests/bench/results/"
-                         "atspi-resolve-<date>.txt)")
-    ap.add_argument("--config", type=Path, default=None,
-                    help="voicectl.toml whose [atspi].aliases to use "
-                         "(default: the usual search order)")
+        "dump and report how many spoken names answer exactly "
+        "one element."
+    )
+    ap.add_argument("dump", nargs="?", help="JSONL from tests/bench/probe_atspi.py --dump-nodes")
+    ap.add_argument(
+        "--out",
+        type=Path,
+        help="result file (default tests/bench/results/atspi-resolve-<date>.txt)",
+    )
+    ap.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help="voicectl.toml whose [atspi].aliases to use (default: the usual search order)",
+    )
     args = ap.parse_args()
 
     if not args.dump:
-        print("no dump given — VS-24 resolve is measured against a real tree, "
-              "never a synthetic one.\n"
-              "capture it on the host:\n"
-              "  python3 tests/bench/probe_atspi.py --dump-nodes /tmp/"
-              "atspi-nodes.jsonl\n"
-              "then re-run: bench/bench_atspi_resolve.py /tmp/atspi-nodes.jsonl")
+        print(
+            "no dump given — VS-24 resolve is measured against a real tree, "
+            "never a synthetic one.\n"
+            "capture it on the host:\n"
+            "  python3 tests/bench/probe_atspi.py --dump-nodes /tmp/"
+            "atspi-nodes.jsonl\n"
+            "then re-run: bench/bench_atspi_resolve.py /tmp/atspi-nodes.jsonl"
+        )
         return 2
     path = Path(args.dump)
     if not path.is_file():
@@ -162,8 +193,9 @@ def main() -> int:
     for pattern, queries in QUERIES.items():
         matched, nodes = nodes_for(apps, pattern)
         if not nodes:
-            lines.append(f"| {pattern} | (no app in the dump) | - | dump has: "
-                         f"{', '.join(sorted(apps))} |")
+            lines.append(
+                f"| {pattern} | (no app in the dump) | - | dump has: {', '.join(sorted(apps))} |"
+            )
             continue
         tally = counts.setdefault(pattern, {"ONE": 0, "AMBIG": 0, "NONE": 0})
         for query in SHARED + queries:
@@ -172,12 +204,15 @@ def main() -> int:
             tally["ONE" if kind == "ONE" else kind.split("(")[0]] += 1
             lines.append(f"| {pattern} | {query} | {kind} | {what} |")
         total = sum(tally.values())
-        lines.append(f"| **{pattern}** | {total} phrases | "
-                     f"ONE {tally['ONE']} / AMBIG {tally['AMBIG']} / NONE "
-                     f"{tally['NONE']} | one answer = a clickable name |")
+        lines.append(
+            f"| **{pattern}** | {total} phrases | "
+            f"ONE {tally['ONE']} / AMBIG {tally['AMBIG']} / NONE "
+            f"{tally['NONE']} | one answer = a clickable name |"
+        )
 
-    out = args.out or (REPO / "tests" / "bench" / "results"
-                       / f"atspi-resolve-{time.strftime('%F')}.txt")
+    out = args.out or (
+        REPO / "tests" / "bench" / "results" / f"atspi-resolve-{time.strftime('%F')}.txt"
+    )
     text = "\n".join(lines) + "\n"
     print(text)
     out.parent.mkdir(parents=True, exist_ok=True)

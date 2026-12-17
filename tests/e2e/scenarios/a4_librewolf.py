@@ -49,6 +49,7 @@ result.json: deps outcomes, both attempt records, the membership
 finding, cleanup evidence. Exit 0 = pipeline completed (membership is a
 FINDING unless E2E_REQUIRE_BUS).
 """
+
 from __future__ import annotations
 
 import os
@@ -69,8 +70,8 @@ APP_ID = "io.gitlab.librewolf-community"  # the ONLY id on Flathub —
 # still librewolf either way
 FLATHUB_URL = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 GUEST_TMP = "/home/tester/e2e-a4"  # absolute: the probe shell needs it
-WM_RE = r"(?i)libre ?wolf"         # window title may vary — name-match any
-PROC_PATTERN = "libre[wW]olf"      # bracket trick: never match our own pgrep
+WM_RE = r"(?i)libre ?wolf"  # window title may vary — name-match any
+PROC_PATTERN = "libre[wW]olf"  # bracket trick: never match our own pgrep
 LIBRE_RE = re.compile(r"(?i)libre ?wolf")
 
 #: the accessibility env override attempted in the second launch (the
@@ -85,22 +86,31 @@ A11Y_ENV = {
 }
 
 #: hard-assert membership in the forced attempt (card's post-fix gate)
-REQUIRE_BUS = (
-    "--require-bus" in sys.argv
-    or os.environ.get("E2E_REQUIRE_BUS", "").strip().lower()
-    in ("1", "true", "yes"))
+REQUIRE_BUS = "--require-bus" in sys.argv or os.environ.get(
+    "E2E_REQUIRE_BUS", ""
+).strip().lower() in ("1", "true", "yes")
 
 
 def _attempt(ctx, label: str, env_pairs: dict | None) -> dict:
     """One launch + the full evidence set. Records named failures via
     ctx.fail itself; returns the (possibly partial) attempt record."""
     art = ctx.art
-    att: dict = {"label": label, "flatpak_env": dict(env_pairs or {}),
-                 "launched": False, "window": None, "window_count": None,
-                 "proc_env": None, "bus_presence": None, "bus_row": None,
-                 "bus_apps_all": None, "probe_windows": None,
-                 "probe_sections": None, "probe_header": None,
-                 "dump_rows_librewolf": None, "dump_total_rows": None}
+    att: dict = {
+        "label": label,
+        "flatpak_env": dict(env_pairs or {}),
+        "launched": False,
+        "window": None,
+        "window_count": None,
+        "proc_env": None,
+        "bus_presence": None,
+        "bus_row": None,
+        "bus_apps_all": None,
+        "probe_windows": None,
+        "probe_sections": None,
+        "probe_header": None,
+        "dump_rows_librewolf": None,
+        "dump_total_rows": None,
+    }
     argv = ["run"]
     for k, v in (env_pairs or {}).items():
         argv.append(f"--env={k}={v}")
@@ -114,20 +124,21 @@ def _attempt(ctx, label: str, env_pairs: dict | None) -> dict:
     try:
         att["window"] = ctx.fixture.wait_window(WM_RE, timeout=120)
     except ctx.probes.ProbeError as e:
-        ctx.fail(f"a4/window-{label}: flatpak run {APP_ID} showed no "
-                 f"LibreWolf window within 120 s: {e}")
+        ctx.fail(
+            f"a4/window-{label}: flatpak run {APP_ID} showed no LibreWolf window within 120 s: {e}"
+        )
         return att
 
     # proof the --env pairs crossed into the sandbox (None = unreadable)
     att["proc_env"] = kit.filtered_environ(
-        ctx.g, PROC_PATTERN, r"GTK_MODULES|NO_AT_BRIDGE|QT_ACCESSI|ACCESSIB")
+        ctx.g, PROC_PATTERN, r"GTK_MODULES|NO_AT_BRIDGE|QT_ACCESSI|ACCESSIB"
+    )
 
     # bus inventory — the bus_apps-style rows the card names
     inv = kit.list_apps(ctx.g)
     kit.write_text(art, f"busapps-{label}.txt", inv)
     if inv.startswith("ERR"):
-        ctx.fail(f"a4/bus-inventory-{label}: probe_atspi --list-apps "
-                 f"failed: {inv[:250]}")
+        ctx.fail(f"a4/bus-inventory-{label}: probe_atspi --list-apps failed: {inv[:250]}")
     else:
         rows = kit.parse_bus_apps(inv)
         att["bus_apps_all"] = sorted(r["name"] for r in rows)
@@ -139,32 +150,40 @@ def _attempt(ctx, label: str, env_pairs: dict | None) -> dict:
 
     # targeted probe run: frame count + walk stats for THIS app only
     dump_remote = f"{GUEST_TMP}-{label}.jsonl"
-    out = kit.run_probe(ctx.g, [
-        "--app", r"(?i)libre ?wolf", "--cap", "5000", "--budget", "30",
-        "--dump-nodes", dump_remote], timeout=200)
+    out = kit.run_probe(
+        ctx.g,
+        [
+            "--app",
+            r"(?i)libre ?wolf",
+            "--cap",
+            "5000",
+            "--budget",
+            "30",
+            "--dump-nodes",
+            dump_remote,
+        ],
+        timeout=200,
+    )
     kit.write_text(art, f"probe-{label}.txt", out)
     att["probe_header"] = kit.probe_header(out)
     secs = kit.probe_app_sections(out)
     att["probe_sections"] = secs
     if out.startswith("ERR"):
-        ctx.fail(f"a4/probe-{label}: targeted probe_atspi run failed: "
-                 f"{out[:250]}")
+        ctx.fail(f"a4/probe-{label}: targeted probe_atspi run failed: {out[:250]}")
     elif not secs:
-        ctx.log(f"probe-{label}: no LibreWolf app block — "
-                f"'no bus apps matched' output recorded")
+        ctx.log(f"probe-{label}: no LibreWolf app block — 'no bus apps matched' output recorded")
     else:
-        att["probe_windows"] = {name: sec["windows"]
-                                for name, sec in secs.items()}
+        att["probe_windows"] = {name: sec["windows"] for name, sec in secs.items()}
 
     # full-desktop interactive-node dump for the record (default app set +
     # whatever matches; the targeted dump above holds LibreWolf's own rows)
     try:
-        text = ctx.probes.atspi_dump(ctx.g, f"{GUEST_TMP}-all-{label}.jsonl",
-                                     art / f"dump-{label}.jsonl")
+        text = ctx.probes.atspi_dump(
+            ctx.g, f"{GUEST_TMP}-all-{label}.jsonl", art / f"dump-{label}.jsonl"
+        )
         rows = kit.parse_jsonl(text)
         att["dump_total_rows"] = len(rows)
-        att["dump_rows_librewolf"] = sum(
-            1 for r in rows if LIBRE_RE.search(str(r.get("app", ""))))
+        att["dump_rows_librewolf"] = sum(1 for r in rows if LIBRE_RE.search(str(r.get("app", ""))))
     except ctx.probes.ProbeError as e:
         ctx.fail(f"a4/dump-{label}: probes.atspi_dump failed: {e}")
     return att
@@ -178,56 +197,71 @@ def _cleanup(ctx, result: dict, tag: str) -> None:
         ctx.fail(f"a4/cleanup-{tag}: LibreWolf instance not gone: {ev}")
 
 
-def _membership(ctx, result: dict, base: dict | None,
-                forced: dict | None) -> str:
+def _membership(ctx, result: dict, base: dict | None, forced: dict | None) -> str:
     """Turn the two attempt records into the finding (and, when
     E2E_REQUIRE_BUS is set, the hard assert on the forced attempt)."""
     pres_b = bool(base and base.get("bus_presence"))
     pres_f = bool(forced and forced.get("bus_presence"))
     if pres_b and pres_f:
         outcome = "present-both"
-        finding = ("LibreWolf node PRESENT on the a11y bus in both the "
-                   "baseline and the forced-a11y launch (window alive). "
-                   "VS-39 does not reproduce on this snapshot.")
+        finding = (
+            "LibreWolf node PRESENT on the a11y bus in both the "
+            "baseline and the forced-a11y launch (window alive). "
+            "VS-39 does not reproduce on this snapshot."
+        )
     elif pres_f and not pres_b:
         outcome = "absent-baseline-present-forced"
-        finding = ("env override CHANGED bus membership: ABSENT at "
-                   "baseline, PRESENT with the forced accessibility env "
-                   f"vars ({', '.join(A11Y_ENV)}). This is the VS-39 "
-                   "config fix — record which vars matter next run.")
+        finding = (
+            "env override CHANGED bus membership: ABSENT at "
+            "baseline, PRESENT with the forced accessibility env "
+            f"vars ({', '.join(A11Y_ENV)}). This is the VS-39 "
+            "config fix — record which vars matter next run."
+        )
     elif pres_b and not pres_f:
         outcome = "present-baseline-absent-forced"
-        finding = ("node PRESENT at baseline but ABSENT with the forced "
-                   "env — the override broke registration; inspect "
-                   "proc_env of both attempts.")
+        finding = (
+            "node PRESENT at baseline but ABSENT with the forced "
+            "env — the override broke registration; inspect "
+            "proc_env of both attempts."
+        )
     else:
         outcome = "absent-both"
-        finding = ("REPRO (VS-39): window provably alive in both "
-                   "launches, LibreWolf node ABSENT from the a11y bus "
-                   "even with the accessibility env vars forced inside "
-                   "the sandbox. This scenario is the harness.")
-    result["bus_membership"] = {"outcome": outcome,
-                                "baseline_present": pres_b,
-                                "forced_present": pres_f,
-                                "require_bus": REQUIRE_BUS}
+        finding = (
+            "REPRO (VS-39): window provably alive in both "
+            "launches, LibreWolf node ABSENT from the a11y bus "
+            "even with the accessibility env vars forced inside "
+            "the sandbox. This scenario is the harness."
+        )
+    result["bus_membership"] = {
+        "outcome": outcome,
+        "baseline_present": pres_b,
+        "forced_present": pres_f,
+        "require_bus": REQUIRE_BUS,
+    }
     ctx.log(f"bus membership: {outcome}")
     if REQUIRE_BUS and not pres_f:
-        ctx.fail(f"a4/require-bus: E2E_REQUIRE_BUS set but the forced-"
-                 f"a11y launch still has no LibreWolf node on the bus "
-                 f"(its window was alive: "
-                 f"{bool(forced and forced.get('window'))})")
+        ctx.fail(
+            f"a4/require-bus: E2E_REQUIRE_BUS set but the forced-"
+            f"a11y launch still has no LibreWolf node on the bus "
+            f"(its window was alive: "
+            f"{bool(forced and forced.get('window'))})"
+        )
     return finding
 
 
 def run(ctx) -> int:
     art = ctx.art
     result: dict = {
-        "scenario": "a4_librewolf", "card": "VS-62.4",
+        "scenario": "a4_librewolf",
+        "card": "VS-62.4",
         "subject": "VS-39 LibreWolf a11y-bus membership (repro harness)",
         "fixture_order": ["close_all"],
         "phrases_delivered": [],
-        "deps": {}, "attempts": [], "cleanups": [],
-        "require_bus": REQUIRE_BUS, "env_override": A11Y_ENV,
+        "deps": {},
+        "attempts": [],
+        "cleanups": [],
+        "require_bus": REQUIRE_BUS,
+        "env_override": A11Y_ENV,
     }
 
     def finish(rc: int) -> int:
@@ -248,22 +282,25 @@ def run(ctx) -> int:
     dlog = kit.DepsLog(art)
     result["deps_log"] = str(dlog.path)
     deps = [
-        ("a4/deps-flatpak",
-         "command -v flatpak",
-         "sudo dnf -y install flatpak", 900),
-        ("a4/deps-atspi-client",
-         'python3 -c "import pyatspi" 2>/dev/null || '
-         'python3 -c "import gi"',
-         "sudo dnf -y install python3-pyatspi python3-gobject", 900),
-        ("a4/deps-flathub",
-         "flatpak remotes --user | grep -qw flathub",
-         f"flatpak remote-add --if-not-exists --user flathub {FLATHUB_URL}",
-         300),
-        ("a4/deps-librewolf",
-         f"flatpak list --app --user --columns=application "
-         f"| grep -qx {APP_ID}",
-         f"flatpak install -y --noninteractive --user flathub {APP_ID}",
-         1800),
+        ("a4/deps-flatpak", "command -v flatpak", "sudo dnf -y install flatpak", 900),
+        (
+            "a4/deps-atspi-client",
+            'python3 -c "import pyatspi" 2>/dev/null || python3 -c "import gi"',
+            "sudo dnf -y install python3-pyatspi python3-gobject",
+            900,
+        ),
+        (
+            "a4/deps-flathub",
+            "flatpak remotes --user | grep -qw flathub",
+            f"flatpak remote-add --if-not-exists --user flathub {FLATHUB_URL}",
+            300,
+        ),
+        (
+            "a4/deps-librewolf",
+            f"flatpak list --app --user --columns=application | grep -qx {APP_ID}",
+            f"flatpak install -y --noninteractive --user flathub {APP_ID}",
+            1800,
+        ),
     ]
     for label, check, install, timeout in deps:
         outcome = kit.ensure_dep(ctx, dlog, label, check, install, timeout)
@@ -282,8 +319,7 @@ def run(ctx) -> int:
         forced = _attempt(ctx, "forced-a11y", A11Y_ENV)
         result["attempts"].append(forced)
     except Exception:
-        ctx.fail(f"a4/attempts: scenario crashed mid-run:\n"
-                 f"{traceback.format_exc()}")
+        ctx.fail(f"a4/attempts: scenario crashed mid-run:\n{traceback.format_exc()}")
     finally:
         _cleanup(ctx, result, "final")
 

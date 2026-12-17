@@ -62,6 +62,7 @@ id, and keeps the walked nodes itself for the `activate` / `focus` that follow
 in the same utterance. That map is replaced by the next walk: it holds
 references to accessibility objects, so it must not accumulate.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -71,9 +72,15 @@ import sys
 import time
 from pathlib import Path
 
-from .atspi import (AtspiHub, DestructiveActionError, NO_CLIENT_REASON,
-                    SELECTION_ACTION, node_to_dump_row, enable_accessibility,
-                    make_backend)
+from .atspi import (
+    AtspiHub,
+    DestructiveActionError,
+    NO_CLIENT_REASON,
+    SELECTION_ACTION,
+    node_to_dump_row,
+    enable_accessibility,
+    make_backend,
+)
 
 #: one request's own walk budget, clamped so it cannot outlive the client's
 #: read timeout; the timeout is what ends a request stuck in native code
@@ -116,9 +123,11 @@ class Server:
             backend = self.backend()
             if backend is None:
                 return {"ok": True, "backend": None, "reason": NO_CLIENT_REASON}
-            return {"ok": True,
-                    "backend": getattr(backend, "client_name", "unknown"),
-                    "reason": self.hub().reason}
+            return {
+                "ok": True,
+                "backend": getattr(backend, "client_name", "unknown"),
+                "reason": self.hub().reason,
+            }
         if operation == "ensure_enabled":
             enable_accessibility()
             return {"ok": True}
@@ -127,8 +136,11 @@ class Server:
         if operation in ("activate", "focus", "selection-count", "node-state"):
             node = self.refs.get(_as_int(req.get("node")))
             if node is None:
-                return {"ok": False, "error": "unknown node id",
-                        "detail": "the helper was restarted or re-walked since"}
+                return {
+                    "ok": False,
+                    "error": "unknown node id",
+                    "detail": "the helper was restarted or re-walked since",
+                }
             if operation == "focus":
                 return {"ok": True, "focused": bool(self.hub().focus(node))}
             if operation == "selection-count":
@@ -141,17 +153,21 @@ class Server:
                 # "same element" from "gone or renamed" before it fires. A
                 # dead handle answers null, never a stale guess.
                 state = self.hub().node_state(node)
-                return {"ok": True,
-                        "name": state[0] if state else None,
-                        "role": state[1] if state else None}
-            return self._answer_activate(node, req.get("verb"),
-                                  bool(req.get("tab_qualified")),
-                                  bool(req.get("bypass_name_guard")))
+                return {
+                    "ok": True,
+                    "name": state[0] if state else None,
+                    "role": state[1] if state else None,
+                }
+            return self._answer_activate(
+                node,
+                req.get("verb"),
+                bool(req.get("tab_qualified")),
+                bool(req.get("bypass_name_guard")),
+            )
         return {"ok": False, "error": f"unknown op {operation!r}"}
 
     def _answer_interactive(self, req: dict) -> dict:
-        budget = min(_as_float(req.get("budget"), REQUEST_BUDGET_S),
-                     REQUEST_BUDGET_S)
+        budget = min(_as_float(req.get("budget"), REQUEST_BUDGET_S), REQUEST_BUDGET_S)
         hub = self.hub(req.get("cap"), budget)
         if hub is None:
             return self._no_client_answer()
@@ -161,9 +177,9 @@ class Server:
         # reads `title: no-match` out of them to decide whether to re-read the
         # active window's title and ask for the walk again.
         frames: list[dict] = []
-        nodes = hub.interactive(req.get("app"), trace=trace,
-                                active_title=req.get("active_title"),
-                                frames=frames)
+        nodes = hub.interactive(
+            req.get("app"), trace=trace, active_title=req.get("active_title"), frames=frames
+        )
         self.refs = {}
         rows = []
         want_rect = bool(req.get("with_rect"))
@@ -183,15 +199,15 @@ class Server:
             trace["helper_ms"] = int((time.monotonic() - started) * 1000)
         return {"ok": True, "nodes": rows, "frames": frames, "trace": trace or {}}
 
-    def _answer_activate(self, node, verb, tab_qualified: bool = False,
-                  bypass_name_guard: bool = False) -> dict:
+    def _answer_activate(
+        self, node, verb, tab_qualified: bool = False, bypass_name_guard: bool = False
+    ) -> dict:
         try:
-            fired = self.hub().activate(node, verb=verb,
-                                        tab_qualified=tab_qualified,
-                                        bypass_name_guard=bypass_name_guard)
+            fired = self.hub().activate(
+                node, verb=verb, tab_qualified=tab_qualified, bypass_name_guard=bypass_name_guard
+            )
         except DestructiveActionError as e:
-            return {"ok": False, "error": f"DestructiveActionError:{e.name}",
-                    "detail": str(e)}
+            return {"ok": False, "error": f"DestructiveActionError:{e.name}", "detail": str(e)}
         except (RuntimeError, ValueError) as e:
             return {"ok": False, "error": "RuntimeError", "detail": str(e)}
         actions = tuple(node.actions or ())
@@ -209,14 +225,14 @@ class Server:
 def _as_int(value) -> int:
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return -1
 
 
 def _as_float(value, default: float) -> float:
     try:
         got = float(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return default
     return got if got > 0 else default
 
@@ -238,26 +254,29 @@ def serve(server: Server | None = None, stdin=None, stdout=None) -> int:
             if not isinstance(req, dict):
                 raise ValueError("request is not an object")
             answer = server.handle_request(req)
-        except Exception as e:                      # the loop outlives anything
-            answer = {"ok": False,
-                      "error": f"{e.__class__.__name__}: {e}"}
+        except Exception as e:  # the loop outlives anything
+            answer = {"ok": False, "error": f"{e.__class__.__name__}: {e}"}
         answer["id"] = sid
         try:
             stdout.write(json.dumps(answer) + "\n")
             stdout.flush()
-        except (BrokenPipeError, ValueError):
-            return 0                                # the daemon went away first
+        except BrokenPipeError, ValueError:
+            return 0  # the daemon went away first
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="voicectl.atspi_host",
-                                     description="voicectl's AT-SPI child process")
-    parser.add_argument("--config", type=Path, default=None,
-                        help="[atspi] table to honour (same file as the daemon)")
+    parser = argparse.ArgumentParser(
+        prog="voicectl.atspi_host", description="voicectl's AT-SPI child process"
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help="[atspi] table to honour (same file as the daemon)",
+    )
     args = parser.parse_args(argv)
-    print(f"voicectl.atspi_host: started (pid {os.getpid()})",
-          file=sys.stderr)
+    print(f"voicectl.atspi_host: started (pid {os.getpid()})", file=sys.stderr)
     return serve(Server(config_path=args.config))
 
 

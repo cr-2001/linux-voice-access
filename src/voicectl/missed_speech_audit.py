@@ -47,6 +47,7 @@ floor_db) for external tooling. Exit codes: 2 on bad args / missing
 session dir, 0 otherwise (a session with zero bursts is a fine, boring
 session).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -60,27 +61,28 @@ from pathlib import Path
 from .rescue import DEFAULT_MIN_SNR_DB, FRAME_SAMPLES, EnergyRescuer
 
 SAMPLE_RATE = 16000
-MARGIN_S = 0.2            # coverage slack around a burst (trailing detection)
-LATE_ONSET_MS = 300.0     # onset this far after burst start -> late_onset
+MARGIN_S = 0.2  # coverage slack around a burst (trailing detection)
+LATE_ONSET_MS = 300.0  # onset this far after burst start -> late_onset
 DEFAULT_MIN_DUR_S = 0.15  # shorter bursts are blips, not missed speech
-SILENCE_TAIL_FRAMES = 4   # zero frames fed at EOF to close a held burst
-                          # (covers the widest close clamp, 500 ms @ 160 ms)
+SILENCE_TAIL_FRAMES = 4  # zero frames fed at EOF to close a held burst
+# (covers the widest close clamp, 500 ms @ 160 ms)
 WARMUP_FRAMES = -(-2 * SAMPLE_RATE // FRAME_SAMPLES)  # ceil(2 s / 160 ms) = 13
-                          # must mirror EnergyRescuer's default warmup_s=2.0
+# must mirror EnergyRescuer's default warmup_s=2.0
 
 
 # --- session loading ---------------------------------------------------------
+
 
 @dataclass
 class SessionData:
     """One captured session: global int16 sample view + parsed events."""
 
     path: Path
-    samples: array                      # 'h', chunks concatenated in order
+    samples: array  # 'h', chunks concatenated in order
     events: list[dict]
     malformed_event_lines: int
-    chunk_names: list[str]              # chunk files that contributed samples
-    bad_chunk_names: list[str]          # chunk files that failed to parse
+    chunk_names: list[str]  # chunk files that contributed samples
+    bad_chunk_names: list[str]  # chunk files that failed to parse
 
     @property
     def frames(self) -> int:
@@ -92,7 +94,7 @@ def _chunk_index(path: Path) -> int:
 
     try:
         return int(path.stem.split("-", 1)[1])
-    except (IndexError, ValueError):
+    except IndexError, ValueError:
         return 1 << 60
 
 
@@ -101,15 +103,16 @@ def _find_data(raw: bytes) -> tuple[int, int] | None:
     if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
         offset = 12
         while offset + 8 <= len(raw):
-            size = int.from_bytes(raw[offset + 4:offset + 8], "little")
-            if raw[offset:offset + 4] == b"data":
+            size = int.from_bytes(raw[offset + 4 : offset + 8], "little")
+            if raw[offset : offset + 4] == b"data":
                 return offset + 8, size
             offset += 8 + size + (size & 1)
         # stale size on a pre-data chunk broke the walk: last-resort scan
         marker_offset = raw.find(b"data")
         if marker_offset != -1 and marker_offset + 8 <= len(raw):
             return marker_offset + 8, int.from_bytes(
-                raw[marker_offset + 4:marker_offset + 8], "little")
+                raw[marker_offset + 4 : marker_offset + 8], "little"
+            )
     return None
 
 
@@ -137,12 +140,11 @@ def _read_wav_samples(path: Path) -> array | None:
     if declared != 0xFFFFFFFF and declared <= avail:
         try:  # sane sizes: trust the stdlib reader
             with wave.open(path, "rb") as wav_reader:
-                return _pcm_to_samples(wav_reader.readframes(
-                    wav_reader.getnframes()))
+                return _pcm_to_samples(wav_reader.readframes(wav_reader.getnframes()))
         except Exception:
             pass  # fall through to the manual payload slice
     data_size = avail if declared == 0xFFFFFFFF else min(declared, avail)
-    return _pcm_to_samples(raw[body:body + data_size])
+    return _pcm_to_samples(raw[body : body + data_size])
 
 
 def _read_events(path: Path) -> tuple[list[dict], int]:
@@ -183,16 +185,14 @@ def read_session(session_dir: Path | str) -> SessionData:
     loaded: list[tuple[int, array]] = []
     good: list[str] = []
     bad: list[str] = []
-    for chunk_file in sorted(session_root.glob("chunk-*.wav"),
-                             key=_chunk_index):
+    for chunk_file in sorted(session_root.glob("chunk-*.wav"), key=_chunk_index):
         arr = _read_wav_samples(chunk_file)
         if arr is None:
             bad.append(chunk_file.name)
             continue
         loaded.append((_chunk_index(chunk_file), arr))
         good.append(chunk_file.name)
-    est = next((len(chunk_samples) for _, chunk_samples in loaded
-                if len(chunk_samples)), 0)
+    est = next((len(chunk_samples) for _, chunk_samples in loaded if len(chunk_samples)), 0)
     samples = array("h")
     expected = 0
     for idx, arr in loaded:
@@ -201,12 +201,18 @@ def read_session(session_dir: Path | str) -> SessionData:
         samples.extend(arr)
         expected = idx + 1
     events, malformed = _read_events(session_root / "events.jsonl")
-    return SessionData(path=session_root, samples=samples, events=events,
-                       malformed_event_lines=malformed,
-                       chunk_names=good, bad_chunk_names=bad)
+    return SessionData(
+        path=session_root,
+        samples=samples,
+        events=events,
+        malformed_event_lines=malformed,
+        chunk_names=good,
+        bad_chunk_names=bad,
+    )
 
 
 # --- production detector replay ----------------------------------------------
+
 
 @dataclass(frozen=True)
 class LoudBurst:
@@ -231,8 +237,9 @@ class LoudBurst:
         return (self.end_sample - self.start_sample) / SAMPLE_RATE
 
 
-def audio_candidates(samples: array, min_snr_db: float,
-                     min_dur_s: float) -> tuple[list[LoudBurst], float | None]:
+def audio_candidates(
+    samples: array, min_snr_db: float, min_dur_s: float
+) -> tuple[list[LoudBurst], float | None]:
     """Replay session audio through the production EnergyRescuer — the
     same class the daemon's reader feeds, recorder-shaped: one detector
     frame per feed() call, because feed() returns at most one candidate
@@ -265,9 +272,11 @@ def audio_candidates(samples: array, min_snr_db: float,
         if candidate is None:
             return
         floor = rescuer.floor_db
-        burst = LoudBurst(candidate.burst_start_sample - shift,
-                          candidate.burst_end_sample - shift,
-                          float(floor) if floor is not None else 0.0)
+        burst = LoudBurst(
+            candidate.burst_start_sample - shift,
+            candidate.burst_end_sample - shift,
+            float(floor) if floor is not None else 0.0,
+        )
         if burst.dur_s + 1e-9 >= min_dur_s:
             bursts.append(burst)
 
@@ -277,13 +286,14 @@ def audio_candidates(samples: array, min_snr_db: float,
         rescuer.feed(raw[:primer_n])
     shift = primer_n // 2  # burst coordinates are samples, primer is bytes
     for off in range(0, len(raw), frame_bytes):
-        collect(rescuer.feed(raw[off:off + frame_bytes]), shift)
+        collect(rescuer.feed(raw[off : off + frame_bytes]), shift)
     for _ in range(SILENCE_TAIL_FRAMES):
         collect(rescuer.feed(b"\x00" * frame_bytes), shift)
     return bursts, rescuer.floor_db
 
 
 # --- classification -----------------------------------------------------------
+
 
 @dataclass
 class BurstRow:
@@ -295,8 +305,8 @@ class BurstRow:
     floor_db: float
     start_sample: int
     end_sample: int
-    classification: str          # "COVERED" | "CANDIDATE"
-    late_onset: bool             # onset > LATE_ONSET_MS after burst start
+    classification: str  # "COVERED" | "CANDIDATE"
+    late_onset: bool  # onset > LATE_ONSET_MS after burst start
     nearest_onset_ms: float | None  # signed, relative to burst start
 
 
@@ -365,33 +375,41 @@ def classify(bursts, events) -> list[BurstRow]:
     for burst in bursts:
         cover_start = burst.start_sample - margin
         cover_end = burst.end_sample + margin
-        covered = (any(cover_start <= edge < cover_end for edge in edges)
-                   or any(interval_start - margin <= burst.start_sample
-                          and burst.end_sample <= interval_end + margin
-                          for interval_start, interval_end in intervals))
+        covered = any(cover_start <= edge < cover_end for edge in edges) or any(
+            interval_start - margin <= burst.start_sample
+            and burst.end_sample <= interval_end + margin
+            for interval_start, interval_end in intervals
+        )
         late = covered and any(
-            cover_start <= onset < cover_end
-            and onset - burst.start_sample > late_samp
-            for onset in onsets)
+            cover_start <= onset < cover_end and onset - burst.start_sample > late_samp
+            for onset in onsets
+        )
         near_ms: float | None = None
         if onsets:
-            nearest_onset = min(onsets,
-                                key=lambda onset: abs(onset
-                                                      - burst.start_sample))
+            nearest_onset = min(onsets, key=lambda onset: abs(onset - burst.start_sample))
             near_ms = (nearest_onset - burst.start_sample) * 1000.0 / SAMPLE_RATE
-        rows.append(BurstRow(
-            start_s=burst.start_s, end_s=burst.end_s, dur_s=burst.dur_s,
-            floor_db=burst.floor_db, start_sample=burst.start_sample,
-            end_sample=burst.end_sample,
-            classification="COVERED" if covered else "CANDIDATE",
-            late_onset=late, nearest_onset_ms=near_ms))
+        rows.append(
+            BurstRow(
+                start_s=burst.start_s,
+                end_s=burst.end_s,
+                dur_s=burst.dur_s,
+                floor_db=burst.floor_db,
+                start_sample=burst.start_sample,
+                end_sample=burst.end_sample,
+                classification="COVERED" if covered else "CANDIDATE",
+                late_onset=late,
+                nearest_onset_ms=near_ms,
+            )
+        )
     return rows
 
 
 # --- reporting ----------------------------------------------------------------
 
-def build_report(session: SessionData, rows: list[BurstRow],
-                 notes: list[str] | None = None) -> Report:
+
+def build_report(
+    session: SessionData, rows: list[BurstRow], notes: list[str] | None = None
+) -> Report:
     covered = sum(1 for row in rows if row.classification == "COVERED")
     totals = Totals(
         frames=session.frames,
@@ -404,15 +422,15 @@ def build_report(session: SessionData, rows: list[BurstRow],
     )
     notes = notes or []
     if session.bad_chunk_names:
-        notes.append("unparseable chunk files skipped: "
-                     + ", ".join(session.bad_chunk_names))
-    return Report(session=session.path, totals=totals, rows=rows,
-                  notes=list(notes))
+        notes.append("unparseable chunk files skipped: " + ", ".join(session.bad_chunk_names))
+    return Report(session=session.path, totals=totals, rows=rows, notes=list(notes))
 
 
-def analyze(session_dir: Path | str,
-            min_snr_db: float = DEFAULT_MIN_SNR_DB,
-            min_dur_s: float = DEFAULT_MIN_DUR_S) -> tuple[SessionData, Report]:
+def analyze(
+    session_dir: Path | str,
+    min_snr_db: float = DEFAULT_MIN_SNR_DB,
+    min_dur_s: float = DEFAULT_MIN_DUR_S,
+) -> tuple[SessionData, Report]:
     """One-shot pipeline: read -> production-detector replay -> classify
     against the events -> report. The events join is this tool's own
     logic; the loudness decision belongs to voicectl.rescue alone."""
@@ -424,9 +442,11 @@ def analyze(session_dir: Path | str,
     if not session.samples:
         notes.append("no audio samples found in any chunk file")
     elif len(session.samples) < WARMUP_FRAMES * FRAME_SAMPLES:
-        notes.append("session audio shorter than the detector warmup "
-                     f"({WARMUP_FRAMES} x {FRAME_SAMPLES} samples): "
-                     "floor seeding only, no burst possible")
+        notes.append(
+            "session audio shorter than the detector warmup "
+            f"({WARMUP_FRAMES} x {FRAME_SAMPLES} samples): "
+            "floor seeding only, no burst possible"
+        )
     bursts, floor = audio_candidates(session.samples, min_snr_db, min_dur_s)
     if floor is not None:
         notes.append(f"final tracked noise floor: {floor:.1f} dBFS")
@@ -441,27 +461,33 @@ def print_report(report: Report, out=None) -> None:
     out = sys.stdout if out is None else out  # late-bind, redirect-safe
     totals = report.totals
     print(f"session: {report.session}", file=out)
-    print(f"frames={totals.frames} chunks={totals.chunks} "
-          f"bursts={totals.bursts} "
-          f"covered={totals.covered} candidates={totals.candidates} "
-          f"late_onsets={totals.late_onsets} malformed_event_lines="
-          f"{totals.malformed_event_lines}", file=out)
+    print(
+        f"frames={totals.frames} chunks={totals.chunks} "
+        f"bursts={totals.bursts} "
+        f"covered={totals.covered} candidates={totals.candidates} "
+        f"late_onsets={totals.late_onsets} malformed_event_lines="
+        f"{totals.malformed_event_lines}",
+        file=out,
+    )
     for note in report.notes:
         print(f"note: {note}", file=out)
-    print(f"{'class':>10} {'late':>4} {'start_s':>9} {'end_s':>9} "
-          f"{'dur_s':>6} {'floor_db':>8} {'onset_ms':>9} "
-          f"{'start_sample':>13} {'end_sample':>11}", file=out)
-    ordered = sorted(report.rows,
-                     key=lambda row: (row.classification != "CANDIDATE",
-                                      -row.dur_s))
+    print(
+        f"{'class':>10} {'late':>4} {'start_s':>9} {'end_s':>9} "
+        f"{'dur_s':>6} {'floor_db':>8} {'onset_ms':>9} "
+        f"{'start_sample':>13} {'end_sample':>11}",
+        file=out,
+    )
+    ordered = sorted(report.rows, key=lambda row: (row.classification != "CANDIDATE", -row.dur_s))
     for row in ordered:
-        onset = (f"{row.nearest_onset_ms:+.0f}"
-                 if row.nearest_onset_ms is not None else "-")
-        print(f"{row.classification:>10} "
-              f"{'late' if row.late_onset else '-':>4} "
-              f"{row.start_s:>9.2f} {row.end_s:>9.2f} {row.dur_s:>6.2f} "
-              f"{row.floor_db:>8.1f} {onset:>9} "
-              f"{row.start_sample:>13d} {row.end_sample:>11d}", file=out)
+        onset = f"{row.nearest_onset_ms:+.0f}" if row.nearest_onset_ms is not None else "-"
+        print(
+            f"{row.classification:>10} "
+            f"{'late' if row.late_onset else '-':>4} "
+            f"{row.start_s:>9.2f} {row.end_s:>9.2f} {row.dur_s:>6.2f} "
+            f"{row.floor_db:>8.1f} {onset:>9} "
+            f"{row.start_sample:>13d} {row.end_sample:>11d}",
+            file=out,
+        )
     if not ordered:
         print("(no detector bursts: nothing to listen to)", file=out)
 
@@ -471,31 +497,43 @@ def write_csv(report: Report, path: Path | str) -> None:
     with open(path, "w", encoding="utf-8", newline="\n") as csv_file:
         csv_file.write("classification,start_sample,end_sample,floor_db\n")
         for row in report.rows:
-            csv_file.write(f"{row.classification},{row.start_sample},"
-                           f"{row.end_sample},{row.floor_db:.2f}\n")
+            csv_file.write(
+                f"{row.classification},{row.start_sample},{row.end_sample},{row.floor_db:.2f}\n"
+            )
 
 
 # --- CLI -----------------------------------------------------------------------
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m voicectl.missed_speech_audit",
         description="Audit one debug-capture session: loud bursts the "
-                    "production EnergyRescuer finds that no VAD event "
-                    "covers, as candidate missed-speech clues (bursts are "
-                    "clues, not verdicts).")
+        "production EnergyRescuer finds that no VAD event "
+        "covers, as candidate missed-speech clues (bursts are "
+        "clues, not verdicts).",
+    )
     parser.add_argument("session_dir", help="session-YYYYMMDDTHHMMSS directory")
-    parser.add_argument("--snr-db", type=float, default=DEFAULT_MIN_SNR_DB,
-                        help="burst threshold in dB above the rolling p20 "
-                             "noise floor (production default %(default)s; "
-                             "the detector clamps 4..16)")
-    parser.add_argument("--min-dur", type=float, default=DEFAULT_MIN_DUR_S,
-                        help="minimum burst duration in seconds "
-                             "(default %(default)s)")
-    parser.add_argument("--csv", metavar="PATH", default=None,
-                        help="also write per-burst rows "
-                             "(classification,start_sample,end_sample,floor_db) "
-                             "here")
+    parser.add_argument(
+        "--snr-db",
+        type=float,
+        default=DEFAULT_MIN_SNR_DB,
+        help="burst threshold in dB above the rolling p20 "
+        "noise floor (production default %(default)s; "
+        "the detector clamps 4..16)",
+    )
+    parser.add_argument(
+        "--min-dur",
+        type=float,
+        default=DEFAULT_MIN_DUR_S,
+        help="minimum burst duration in seconds (default %(default)s)",
+    )
+    parser.add_argument(
+        "--csv",
+        metavar="PATH",
+        default=None,
+        help="also write per-burst rows (classification,start_sample,end_sample,floor_db) here",
+    )
     args = parser.parse_args(argv)  # bad args -> argparse exits 2
     session_dir = Path(args.session_dir)
     if not session_dir.is_dir():

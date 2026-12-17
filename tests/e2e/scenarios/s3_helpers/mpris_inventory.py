@@ -26,6 +26,7 @@ column qdbus has no equivalent of); properties from qdbus, one Properties.Get
 each. Every failure is collected into "warnings" instead of raising: a partial
 inventory is still inventory.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -40,8 +41,7 @@ TOOLS = ("qdbus-qt6", "qdbus6", "qdbus")
 
 def run(argv: list[str], timeout: float = 5.0) -> tuple[int, str, str]:
     try:
-        proc = subprocess.run(argv, capture_output=True, text=True,
-                              timeout=timeout)
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
     except Exception as e:
         return 124, "", f"{e.__class__.__name__}: {e}"
     return proc.returncode, proc.stdout or "", proc.stderr or ""
@@ -54,8 +54,7 @@ def qdbus_tool() -> str | None:
     return None
 
 
-def bus_names_and_pids(warn: list[str], prefix: str = PREFIX
-                       ) -> dict[str, str]:
+def bus_names_and_pids(warn: list[str], prefix: str = PREFIX) -> dict[str, str]:
     """{bus_name: pid} for every org.mpris.MediaPlayer2.* name.
 
     `busctl --user list` is asked for the WHOLE bus and filtered here: this
@@ -65,8 +64,7 @@ def bus_names_and_pids(warn: list[str], prefix: str = PREFIX
     the busctl build, and only one column is ever a number."""
     rc, out, err = run(["busctl", "--user", "list"])
     if rc != 0:
-        warn.append(f"busctl list failed: "
-                    f"{' '.join((err or out).split())[:160]}")
+        warn.append(f"busctl list failed: {' '.join((err or out).split())[:160]}")
         return {}
     found: dict[str, str] = {}
     for ln in out.splitlines():
@@ -78,13 +76,19 @@ def bus_names_and_pids(warn: list[str], prefix: str = PREFIX
     return found
 
 
-def prop(tool: str, bus_name: str, iface: str, member: str,
-         warn: list[str]) -> str:
-    rc, out, err = run([tool, bus_name, "/org/mpris/MediaPlayer2",
-                        "org.freedesktop.DBus.Properties.Get", iface, member])
+def prop(tool: str, bus_name: str, iface: str, member: str, warn: list[str]) -> str:
+    rc, out, err = run(
+        [
+            tool,
+            bus_name,
+            "/org/mpris/MediaPlayer2",
+            "org.freedesktop.DBus.Properties.Get",
+            iface,
+            member,
+        ]
+    )
     if rc != 0:
-        warn.append(f"{bus_name} {member}: "
-                    f"{' '.join((err or out).split())[:120]}")
+        warn.append(f"{bus_name} {member}: {' '.join((err or out).split())[:120]}")
         return ""
     return out.strip()
 
@@ -101,10 +105,10 @@ def cmdline(pid: str) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(
-        description="Inventory the MPRIS players on the session bus")
-    ap.add_argument("--match", default=PREFIX,
-                    help="bus-name prefix to inventory (default the MPRIS one)")
+    ap = argparse.ArgumentParser(description="Inventory the MPRIS players on the session bus")
+    ap.add_argument(
+        "--match", default=PREFIX, help="bus-name prefix to inventory (default the MPRIS one)"
+    )
     args = ap.parse_args()
 
     warn: list[str] = []
@@ -113,33 +117,41 @@ def main() -> int:
         warn.append("no qdbus binary — properties unreadable")
     owners = bus_names_and_pids(warn, args.match)
     if not owners and tool:
-        rc, out, _ = run([tool])          # qdbus still knows the names
+        rc, out, _ = run([tool])  # qdbus still knows the names
         if rc == 0:
-            owners = {ln.strip(): "" for ln in out.splitlines()
-                      if ln.strip().startswith(args.match)}
-            warn.append("pids unavailable (busctl gave nothing); names from "
-                        "qdbus only")
+            owners = {
+                ln.strip(): "" for ln in out.splitlines() if ln.strip().startswith(args.match)
+            }
+            warn.append("pids unavailable (busctl gave nothing); names from qdbus only")
 
     players = []
     for bus_name in sorted(owners):
-        row = {"bus_name": bus_name,
-               "player_name": bus_name.rsplit(".", 1)[-1],
-               "pid": owners.get(bus_name, ""),
-               "cmdline": cmdline(owners.get(bus_name, ""))}
+        row = {
+            "bus_name": bus_name,
+            "player_name": bus_name.rsplit(".", 1)[-1],
+            "pid": owners.get(bus_name, ""),
+            "cmdline": cmdline(owners.get(bus_name, "")),
+        }
         if tool:
-            row["identity"] = prop(tool, bus_name, "org.mpris.MediaPlayer2",
-                                   "Identity", warn)
-            row["playback_status"] = prop(tool, bus_name,
-                                          "org.mpris.MediaPlayer2.Player",
-                                          "PlaybackStatus", warn)
-            row["can_play"] = prop(tool, bus_name,
-                                   "org.mpris.MediaPlayer2.Player", "CanPlay",
-                                   warn)
+            row["identity"] = prop(tool, bus_name, "org.mpris.MediaPlayer2", "Identity", warn)
+            row["playback_status"] = prop(
+                tool, bus_name, "org.mpris.MediaPlayer2.Player", "PlaybackStatus", warn
+            )
+            row["can_play"] = prop(tool, bus_name, "org.mpris.MediaPlayer2.Player", "CanPlay", warn)
         players.append(row)
 
-    print(json.dumps({"kind": "mpris-inventory", "prefix": args.match,
-                      "count": len(players), "players": players,
-                      "warnings": warn}, ensure_ascii=False))
+    print(
+        json.dumps(
+            {
+                "kind": "mpris-inventory",
+                "prefix": args.match,
+                "count": len(players),
+                "players": players,
+                "warnings": warn,
+            },
+            ensure_ascii=False,
+        )
+    )
     return 0 if players else 1
 
 
