@@ -241,7 +241,7 @@ def inject_and_shots(ctx, phrases: list[str], when: list[tuple[str, str]], shots
     def worker():
         try:
             box["inj"] = kit.inject(ctx, phrases)
-        except BaseException as exc:  # noqa: BLE001
+        except BaseException as exc:
             box["err"] = exc
 
     # kit.inject names its guest stderr file from ctx._inject_seq + 1

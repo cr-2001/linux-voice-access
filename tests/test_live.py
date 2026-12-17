@@ -43,7 +43,7 @@ from voicectl.stt.engines import (
 )
 from voicectl.vad import PAD_S, WINDOW, StreamVad, Vad
 
-from _support import FakeRec, FakeVad, wait_until  # noqa: E402
+from _support import FakeRec, FakeVad, wait_until
 
 # ----------------------------------------------------------- synthetic audio
 

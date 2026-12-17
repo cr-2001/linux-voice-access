@@ -274,7 +274,7 @@ def run(ctx) -> int:
             step(
                 f"{name}-page-untouched",
                 answer,
-                f"the fixture is still the shown page (no candidate fired)",
+                "the fixture is still the shown page (no candidate fired)",
                 f"title={ff_title(ctx)!r}",
                 PICK_TITLE in ff_title(ctx),
             )

@@ -12,7 +12,8 @@ the verdict. The rules live here once.
 
 from __future__ import annotations
 
-from typing import Callable, NamedTuple
+from typing import NamedTuple
+from collections.abc import Callable
 
 from . import hints
 from .commandgate import CommandGate

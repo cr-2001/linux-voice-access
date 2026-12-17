@@ -77,7 +77,7 @@ EXTRA_ARG = f"--player-name={EXTRA_PLAYER_NAME}"
 EXTRA_TITLE = "E2E Player Beta"
 
 
-def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
+def run(ctx) -> int:
     stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime())
     art = ctx.art
     steps: list[dict] = []

@@ -259,7 +259,7 @@ def _click_row(verdict: str | None, detail: object) -> dict:
 # -- scenario ------------------------------------------------------------------
 
 
-def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
+def run(ctx) -> int:
     art = ctx.art
     stack = getattr(ctx, "stack", "wayland")
     findings: list[str] = []

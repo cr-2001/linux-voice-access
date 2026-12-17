@@ -11,13 +11,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import voicectl.toast as toast  # noqa: E402
+import voicectl.toast as toast
 
 
 class FakeTimer:
     """The timer seam: no thread, and the test decides when the hold ends."""
 
-    created: list["FakeTimer"] = []
+    created: list[FakeTimer] = []
 
     def __init__(self, interval, action) -> None:
         self.interval = interval

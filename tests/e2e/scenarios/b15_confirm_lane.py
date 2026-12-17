@@ -492,7 +492,7 @@ def inject_and_grab(ctx, phrases: list[str], delay_s: float, shots, name: str):
     def worker():
         try:
             box["inj"] = kit.inject(ctx, phrases)
-        except BaseException as exc:  # noqa: BLE001
+        except BaseException as exc:
             box["err"] = exc
 
     thread = threading.Thread(target=worker, daemon=True)
@@ -523,7 +523,7 @@ def inject_with_host_action(ctx, phrases: list[str], act):
     def worker():
         try:
             box["inj"] = kit.inject(ctx, phrases)
-        except BaseException as exc:  # noqa: BLE001
+        except BaseException as exc:
             box["err"] = exc
 
     thread = threading.Thread(target=worker, daemon=True)

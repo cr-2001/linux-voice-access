@@ -28,7 +28,7 @@ import time
 from collections import deque
 from datetime import datetime
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
 import numpy as np  # DenoiseStage takes int16 arrays; denoise.py imports
 # numpy anyway
@@ -323,7 +323,7 @@ class LiveSession:
             return
         try:
             self._mic_failure()
-        except Exception:  # noqa: BLE001 - courtesy surface, see above
+        except Exception:
             pass
 
     def press(self) -> bool:
@@ -751,7 +751,7 @@ class LiveSession:
             return -1.0
         try:
             return max(-1.0, float(open_speech_reader()))
-        except Exception:  # noqa: BLE001 - guard lane, deaf not blind here
+        except Exception:
             return -1.0
 
     def _candidate_utterance_is_transcription_class(self, vad, cand) -> bool:

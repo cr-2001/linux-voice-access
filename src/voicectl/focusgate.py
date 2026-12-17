@@ -180,15 +180,15 @@ class Verdict:
     or unknown read keeps `editable=False` with the reason naming which."""
 
     __slots__ = (
+        "arrival_time",
         "editable",
+        "interfaces",
+        "latencies",
         "reason",
         "role",
-        "states",
-        "interfaces",
-        "source",
         "seq",
-        "arrival_time",
-        "latencies",
+        "source",
+        "states",
     )
 
     def __init__(

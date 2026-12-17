@@ -94,7 +94,6 @@ Exit 0 = every step held on this stack.
 
 from __future__ import annotations
 
-import re
 import shlex
 import sys
 import time
@@ -157,7 +156,7 @@ EXPECT: dict[str, str | dict[str, str]] = {
 }
 
 
-def set_gate(ctx, allow: list[str] | None | bool = True) -> None:
+def set_gate(ctx, allow: list[str] | bool | None = True) -> None:
     """Idempotent [exec] rewrite of the guest config.
     allow=True  -> write no paste_gate_allow line (shipped default: konsole)
     allow=None  -> explicit empty list (strict: konsole refuses again)
@@ -400,7 +399,7 @@ class Cell:
         return f"route={self.row.get('route')} reason={self.row.get('reason')!r}"
 
 
-def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
+def run(ctx) -> int:
     art = ctx.art
     stack = getattr(ctx, "stack", "wayland")
     notes: list[str] = []

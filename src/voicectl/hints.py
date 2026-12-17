@@ -39,11 +39,28 @@ def number_to_words(number: int) -> str:
     inverse of this, so the two cannot drift apart."""
     if not 1 <= number <= 999:
         raise ValueError(f"number_to_words: {number} outside 1..999")
-    ones = (
-        "one two three four five six seven eight nine ten eleven twelve "
-        "thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
-    ).split()
-    tens = ("twenty thirty forty fifty sixty seventy eighty ninety").split()
+    ones = [
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+    ]
+    tens = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
     if number < 20:
         return ones[number - 1]
     if number < 100:

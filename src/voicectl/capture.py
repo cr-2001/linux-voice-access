@@ -148,7 +148,7 @@ class Recorder:
         self.capped = False
 
     @classmethod
-    def stream(cls, frame_s: float = FRAME_S) -> "Recorder":
+    def stream(cls, frame_s: float = FRAME_S) -> Recorder:
         """Live session recorder: pw-record -> temp .wav (default temp dir,
         honoring TMPDIR) -> frame() tails it. Read with frame() on
         one dedicated thread; end with stop() — stop() unlinks the wav."""

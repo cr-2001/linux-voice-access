@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from voicectl.stt import engines as E  # noqa: E402
+from voicectl.stt import engines as E
 
 
 def with_fake_cache(tmp: pathlib.Path):

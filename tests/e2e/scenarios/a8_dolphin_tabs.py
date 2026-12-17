@@ -505,11 +505,11 @@ def _teardown(ctx) -> None:
                 f"a8: TEARDOWN — window(s) {left} survived the "
                 "close (the next scenario's close_all pkills them)"
             )
-    except Exception as e:  # noqa: BLE001 — teardown never raises
+    except Exception as e:
         ctx.log(f"a8: TEARDOWN close-window raised {e!r}")
 
 
-def run(ctx) -> int:  # noqa: C901 — linear repro script, by design
+def run(ctx) -> int:
     art = ctx.art
     stack = getattr(ctx, "stack", "wayland")
     findings: list[str] = []

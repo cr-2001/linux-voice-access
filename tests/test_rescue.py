@@ -61,7 +61,7 @@ from voicectl.rescue import EnergyRescuer, FRAME_SAMPLES
 from voicectl.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float
 from voicectl.vad import SegmentBounds
 
-from _support import FakeRec, wait_until  # noqa: E402
+from _support import FakeRec, wait_until
 
 SR = SAMPLE_RATE
 FIXDIR = Path(__file__).resolve().parent / "audio" / "short-words"

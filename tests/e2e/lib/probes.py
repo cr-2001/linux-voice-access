@@ -286,7 +286,7 @@ def _qmp_shot(g, path: Path, head: int | None = None) -> str | None:
 
         path.parent.mkdir(parents=True, exist_ok=True)
         Image.open(tmp).convert("RGB").save(path)
-    except Exception:  # noqa: BLE001
+    except Exception:
         shutil.rmtree(tmp.parent, ignore_errors=True)
         return None
     shutil.rmtree(tmp.parent, ignore_errors=True)

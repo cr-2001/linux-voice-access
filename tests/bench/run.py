@@ -47,14 +47,14 @@ from voicectl.debuglog import DebugLog  # noqa: E402
 from voicectl.denoise import FRAME  # noqa: E402
 from voicectl.grammar import load_map  # noqa: E402
 from voicectl.ptt import (
-    ptt_dynamic_config,  # noqa: E402
+    ptt_dynamic_config,
     ptt_end_silence_s,
     ptt_min_speech_duration,
     ptt_preroll_s,
     ptt_vad_threshold,
 )
 from voicectl.stt.engines import (
-    SAMPLE_RATE,  # noqa: E402
+    SAMPLE_RATE,
     get_engine,
     load_profile,
 )

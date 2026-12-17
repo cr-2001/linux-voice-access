@@ -61,7 +61,7 @@ GUEST_TMP = "/home/tester/e2e-a1"  # absolute: probes.atspi_dump shlex-quotes
 BUTTON_NAME = "Subscribe Newsletter"
 
 
-def run(ctx) -> int:  # noqa: C901,C001 — linear evidence script, by design
+def run(ctx) -> int:
     art = ctx.art
     findings: list[str] = []
     notes: list[str] = []

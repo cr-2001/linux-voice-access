@@ -51,7 +51,6 @@ into view.
 from __future__ import annotations
 
 import re
-import shlex
 import sys
 import time
 from pathlib import Path
@@ -93,7 +92,7 @@ POOL_CEILING = 60
 OUT_OF_VIEW_FLOOR = 2
 
 
-def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
+def run(ctx) -> int:
     art = ctx.art
     findings: list[str] = []
     notes: list[str] = []
@@ -104,7 +103,7 @@ def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
             "close_all",
             "firefox_page(long-article)",
             "firefox_page(article2, new_window)",
-            f"open_firefox_tabs(>=3 on window 1)",
+            "open_firefox_tabs(>=3 on window 1)",
             "focus_window(window 1)",
         ],
         "checks": checks,

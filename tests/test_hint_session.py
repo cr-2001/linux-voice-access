@@ -823,7 +823,7 @@ def outcome(hub, arg):
         with redirect_stderr(io.StringIO()):
             run("click", hub, arg=arg, trace=tr)
         return None, tr
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return e, tr
 
 
@@ -944,7 +944,7 @@ def test_the_show_numbers_trace_names_the_role_and_element_behind_every_chip():
 def test_the_with_rect_flag_crosses_the_wire_and_the_frame_rows_cross_back_into_the_callers_list():
     global HOST_POPEN
     sys.path.insert(0, str(ROOT / "tests" / "fakepkg"))
-    import pyatspi  # noqa: F401 — fakepy stands in for the client library
+    import pyatspi
 
     with tempfile.TemporaryDirectory() as d:
         cfg = Path(d) / "config.toml"

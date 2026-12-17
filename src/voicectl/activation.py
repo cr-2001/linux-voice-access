@@ -245,7 +245,7 @@ class Service:
             print(f"voicectl.activation: disconnect ({e.__class__.__name__}: {e})", file=sys.stderr)
 
 
-def _make_interface(on_toggle=None) -> "ServiceInterface":
+def _make_interface(on_toggle=None) -> ServiceInterface:
     # A raising handler must not kill the loop thread: it answers error:.
     # Defined on call so the module imports cleanly without dbus-fast;
     # __annotations__ carries the D-Bus signature past future annotations.
@@ -254,7 +254,7 @@ def _make_interface(on_toggle=None) -> "ServiceInterface":
         def __init__(self) -> None:
             super().__init__(INTERFACE)
 
-    def Toggle(self) -> "s":  # noqa: N802,F821 - the annotation is the
+    def Toggle(self) -> s:  # noqa: N802,F821 - the annotation is the
         # D-Bus signature 's' (dbus-fast reads __annotations__, see the
         # re-assignment below), not a Python type name.
         if on_toggle is None:
@@ -311,7 +311,7 @@ def client_toggle(timeout_s: float = 60.0) -> tuple[int, str]:
         return 2, f"dbus-fast not importable ({_DBUS_IMPORT_ERROR})"
     try:
         return asyncio.run(asyncio.wait_for(_toggle_once(), timeout_s))
-    except asyncio.TimeoutError:
+    except TimeoutError:
         return 2, (f"{BUS_NAME}.{METHOD} did not answer within {timeout_s:.0f} s")
     except Exception as e:  # no session bus, or the broker refused us
         return 2, (f"no session bus or {BUS_NAME} unreachable ({e.__class__.__name__}: {e})")

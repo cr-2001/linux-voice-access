@@ -32,7 +32,7 @@ sys.path.insert(0, str(REPO / "src"))
 from voicectl.uinput import (
     _BUS_VIRTUAL,
     _SETTLE_S,
-    _WRITE_GAP_S,  # noqa: E402
+    _WRITE_GAP_S,
     _InputEvent,
     _UinputSetup,
     UI_DEV_CREATE,

@@ -342,7 +342,9 @@ class StreamVad:
         while a >= 2 s held sentence waits until +1.5 s to emit). Used by
         the rescue offer gate: no rescue candidate may be offered while an
         emission covering it could still arrive."""
-        return self._det is not None and self._det.is_speech_detected() or self._pending is not None
+        return (
+            self._det is not None and self._det.is_speech_detected()
+        ) or self._pending is not None
 
     def open_speech_s(self) -> float:
         """Seconds the LIVE DETECTOR has been inside the utterance it is

@@ -9,7 +9,6 @@ import json
 import math
 import sys
 import tempfile
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -20,9 +19,9 @@ from voicectl import daemon
 from voicectl.daemon import DebugLog, LiveSession, debug_config, make_deliver
 from voicectl.missed_speech_audit import analyze
 from voicectl.grammar import load_map
-from voicectl.stt.engines import SAMPLE_RATE, encode_float_to_pcm_int16
+from voicectl.stt.engines import SAMPLE_RATE
 
-from _support import FakeRec, FakeVad, wait_until  # noqa: E402
+from _support import FakeRec, FakeVad, wait_until
 
 # ----------------------------------------------------------- synthetic audio
 

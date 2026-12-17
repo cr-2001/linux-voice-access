@@ -77,14 +77,14 @@ class Node:
         name: str = "",
         role: str = "filler",
         actions: tuple[str, ...] = (),
-        children: list["Node"] = (),
-        grow_on_poke: list["Node"] | None = None,
+        children: list[Node] = (),
+        grow_on_poke: list[Node] | None = None,
         focusable: bool = True,
         raise_on_fire: bool = False,
         states: tuple[str, ...] = (),
         attrs: dict | None = None,
         rect: tuple[int, int, int, int] | None = None,
-        selected_children: tuple["Node", ...] | None = (),
+        selected_children: tuple[Node, ...] | None = (),
     ):
         self.name = name
         self.role = role
@@ -2316,7 +2316,7 @@ def bench_load(path: Path) -> bool:
     walked tree, which in this fixture is a synthetic one — so the check is
     that the header was skipped and the element came back."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests" / "bench"))
-    from atspi_dump import load_dump  # noqa: E402 - seam test
+    from atspi_dump import load_dump
 
     apps = load_dump(path)
     return sum(len(v) for v in apps.values()) == 1 and any(

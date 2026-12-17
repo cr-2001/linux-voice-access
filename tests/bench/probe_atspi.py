@@ -120,7 +120,7 @@ class PyAtspiBackend:
     id = "pyatspi"
 
     def __init__(self):
-        import pyatspi  # noqa: F401
+        import pyatspi
 
         self._p = pyatspi
         self._consts: dict | None = None
@@ -905,7 +905,7 @@ def fire(be, app_root, app_pat, name_pat):
     if not matches:
         sys.exit(f"fire: no menu/menu-item under {app_pat!r} matching {name_pat!r}")
     if len(matches) > 1:
-        sys.exit("fire: ambiguous — narrow the name ({} matches)".format(len(matches)))
+        sys.exit(f"fire: ambiguous — narrow the name ({len(matches)} matches)")
     n = matches[0]
     name = be.name(n)
     role = be.role(n)

@@ -58,7 +58,7 @@ import os
 import struct
 import sys
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 from .stt.engines import SAMPLE_RATE  # lazy-engine module: stdlib-only import
@@ -220,7 +220,7 @@ def resolve_root() -> Path:
 def _now_iso_ms() -> str:
     """UTC ISO-8601 with milliseconds, e.g. 2026-11-23T12:00:00.482Z. Timestamps
     are informational; sample positions are the truth."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return f"{now:%Y-%m-%dT%H:%M:%S}.{now.microsecond // 1000:03d}Z"
 
 
@@ -356,7 +356,7 @@ class DebugLog:
 
     def _session_dir(self) -> Path:
 
-        stamp = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}"
+        stamp = f"{datetime.now(UTC):%Y%m%dT%H%M%S}"
         base = f"session-{stamp}"
         attempt = 1
         while True:
@@ -385,7 +385,7 @@ class DebugLog:
         unwritable."""
         if not self.enabled or self._run_log is not None:
             return None
-        stamp = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}"
+        stamp = f"{datetime.now(UTC):%Y%m%dT%H%M%S}"
         path = self.root / f"run-{stamp}.log"
         try:
             self.root.mkdir(parents=True, exist_ok=True)

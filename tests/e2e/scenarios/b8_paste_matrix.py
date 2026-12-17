@@ -91,7 +91,7 @@ def short_ident(app: str) -> str:
     return app.strip().lower().rsplit(".", 1)[-1]
 
 
-def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
+def run(ctx) -> int:
     art = ctx.art
     steps: list[dict] = []
     findings: list[str] = []

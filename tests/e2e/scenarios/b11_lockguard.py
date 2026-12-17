@@ -146,7 +146,7 @@ def _events_with(rows: list[dict], ev: str, **fields) -> list[dict]:
     return hit
 
 
-def run(ctx) -> int:  # noqa: C901 — linear drill script, by design
+def run(ctx) -> int:
     art = ctx.art
     findings: list[str] = []
     toggles: list[dict] = []
@@ -262,7 +262,7 @@ def run(ctx) -> int:  # noqa: C901 — linear drill script, by design
             "print('WAV-OK', n)\n"
             "B11WAV\n"
         )
-        ctx.g.put(kit.REPO / "scripts" / "e2e" / "fake_pw_record.py", f"~/e2e-b11/bin/pw-record")
+        ctx.g.put(kit.REPO / "scripts" / "e2e" / "fake_pw_record.py", "~/e2e-b11/bin/pw-record")
         ctx.g.sh(f"chmod +x {B11_HOME}/bin/pw-record")
         ctx.g.sh_try(f"systemctl --user stop {UNIT} 2>/dev/null; true")
         env = [

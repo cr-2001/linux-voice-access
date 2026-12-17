@@ -135,7 +135,7 @@ def _log_has(ctx, needle: str, timeout_s: float, since: int = 0) -> bool:
     return False
 
 
-def run(ctx) -> int:  # noqa: C901 — linear drill script, by design
+def run(ctx) -> int:
     art = ctx.art
     shots = kit.Shots(ctx)
     notes: list[str] = []

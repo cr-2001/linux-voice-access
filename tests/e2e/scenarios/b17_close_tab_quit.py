@@ -84,7 +84,6 @@ from __future__ import annotations
 import json
 import re
 import sys
-import time
 from pathlib import Path
 
 if __package__ in (None, ""):  # direct-run fallback (not how run_scenario
@@ -612,11 +611,11 @@ def run(ctx) -> int:
     )
 
     notes.append(
-        f"tab oracle: AT-SPI page-tab rows via tests/bench/probe_atspi.py "
-        f"--app konsole; konsole 26 carries constant extra rows "
-        f"'Command'/'Warnings' (measured both stacks 2026-12-11: "
-        f"1 tab -> 3 rows, 2 tabs -> 4) — only VS321TAB<n>-titled "
-        f"rows count"
+        "tab oracle: AT-SPI page-tab rows via tests/bench/probe_atspi.py "
+        "--app konsole; konsole 26 carries constant extra rows "
+        "'Command'/'Warnings' (measured both stacks 2026-12-11: "
+        "1 tab -> 3 rows, 2 tabs -> 4) — only VS321TAB<n>-titled "
+        "rows count"
     )
     notes.append(
         f"kwin close action (kglobalshortcutsrc [kwin] 'Window Close'): {kwin_key.strip()!r}"

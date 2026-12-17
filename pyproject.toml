@@ -30,9 +30,26 @@ dev = ["ruff==0.17.7"]
 line-length = 100
 
 [tool.ruff.lint]
-# Wave rollout (VS-110): W1 = ruff defaults. Later waves extend this list
-# (B,UP,SIM,C90,N,PERF,C4,RET,RUF, then the discussed TRY/PL/T20 decisions).
-select = ["E4", "E7", "E9", "F"]
+# Wave rollout (VS-110): W1 = ruff defaults; W2 adds the uncontested families.
+# TRY/PL/T20 wait for the owner's per-rule ruling; every entry in `ignore` is
+# debt with its payment wave named.
+select = ["E4", "E7", "E9", "F", "B", "UP", "SIM", "C90", "N", "PERF", "C4", "RET", "RUF"]
+ignore = [
+    # Unfixed W2 findings parked until W3 pays them off, code by code:
+    "SIM102", "SIM103", "SIM105", "SIM108", "SIM110", "SIM115",
+    "RUF001", "RUF002", "RUF003", "RUF005", "RUF006", "RUF046", "RUF059",
+    "B904", "B905", "PERF401", "UP007",
+    "N818",  # W3: ConfirmRequired/HelperDown - rename or exempt with reason
+    "C901",  # W3: 24 complex functions, mechanical decomposition only
+    "TRY",   # owner ruling pending (discussion wave)
+    "PL",    # owner ruling pending (discussion wave)
+    "T20",   # owner ruling pending (discussion wave)
+]
+
+[tool.ruff.lint.per-file-ignores]
+# WRITING.md N2 formula symbols stay capital by ruling (Direct-Form-I /
+# minima-statistics transcriptions); see tests/bench/README.md + VS-107 notes.
+"src/voicectl/denoise.py" = ["N806"]
 
 [tool.pytest.ini_options]
 # Single unit-suite command: `pytest` from the repo root. `tests` stays on the

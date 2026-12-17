@@ -115,7 +115,7 @@ WARM_WAIT_S = 20
 OOV_DRIFT_TOL = 60
 
 
-def run(ctx) -> int:  # noqa: C901 — linear regression script, by design
+def run(ctx) -> int:
     art = ctx.art
     stack = getattr(ctx, "stack", "wayland")
     findings: list[str] = []

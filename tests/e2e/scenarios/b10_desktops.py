@@ -94,7 +94,7 @@ def _view(ctx) -> int | None:
         return None
 
 
-def run(ctx) -> int:  # noqa: C901 — linear evidence script, by design
+def run(ctx) -> int:
     art = ctx.art
     findings: list[str] = []
     result = {

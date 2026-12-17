@@ -59,7 +59,8 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 #: The surface contract lives next to this file, one window instantiated per
 #: screen: the layer-shell file on Wayland, the plain window where layer-shell
@@ -89,7 +90,7 @@ def _resolve_theme() -> str:
 
         if QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Light:
             return "light"
-    except Exception:  # noqa: BLE001
+    except Exception:
         pass
     return "dark"
 
@@ -225,7 +226,7 @@ def _dispatch(call: Any, *args: Any) -> str:
     allowed to take the process down with it."""
     try:
         call(*args)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return _problem(f"{getattr(call, '__name__', 'engine')} failed: {exc.__class__.__name__}")
     return _answer(ok=True)
 

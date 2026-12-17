@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 import wave
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -428,8 +428,7 @@ def test_events_jsonl_carries_one_contract_line_per_call_from_session_open_throu
         "every field name is inside its event's contract"
     )
     assert all(
-        e["ts"].endswith("Z") and datetime.fromisoformat(e["ts"]).tzinfo == timezone.utc
-        for e in evs
+        e["ts"].endswith("Z") and datetime.fromisoformat(e["ts"]).tzinfo == UTC for e in evs
     ), "ts parses as UTC ISO-8601 with milliseconds"
     first = evs[0]
     assert (
@@ -496,7 +495,7 @@ def test_an_unknown_event_or_field_name_raises_value_error_naming_the_offender_w
     )
     assert raises(dlog.event, "vad_onsetts"), "a misspelled contract name raises"
     assert all(
-        no_raise(dlog.event, ev, **{f: 1 for f in fields}) for ev, fields in EVENTS.items()
+        no_raise(dlog.event, ev, **dict.fromkeys(fields, 1)) for ev, fields in EVENTS.items()
     ), "every contract name and field is accepted"
     dlog.close_session()
 
@@ -537,7 +536,7 @@ def test_close_writes_session_close_silences_later_calls_and_reopening_starts_a_
         (datetime,),
         {
             "now": classmethod(
-                lambda cls, tz=None: datetime(2026, 11, 23, 12, 0, 0, 123456, tzinfo=timezone.utc)
+                lambda cls, tz=None: datetime(2026, 11, 23, 12, 0, 0, 123456, tzinfo=UTC)
             )
         },
     )

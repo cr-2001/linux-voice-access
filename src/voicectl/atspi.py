@@ -369,7 +369,7 @@ class ConfirmRequired(Exception):
     gate (`voicectl/confirm.py`); it is not a failure, so the
     loud-and-consumed error route in `deliver` must not report it as one."""
 
-    def __init__(self, node: "UINode", word: str) -> None:
+    def __init__(self, node: UINode, word: str) -> None:
         super().__init__(
             f"{node.name!r} ({node.role}) is a destructive name ({word!r}) — armed for confirmation"
         )
@@ -409,10 +409,10 @@ def _resolve_state_constants(pyatspi_module) -> tuple[dict[str, object], str]:
         if got:
             return got, f"{name}.state"
     try:
-        import gi  # noqa: N813 - host module, inside the function on purpose
+        import gi
 
         gi.require_version("Atspi", "2.0")
-        from gi.repository import Atspi  # noqa: N813 - same
+        from gi.repository import Atspi
 
         state_type = Atspi.StateType
         return (
@@ -1385,7 +1385,7 @@ def _on_screen_visibility_and_signal(backend, node) -> tuple[bool | None, str]:
 
     shown = _read_states_with_tally(backend, node)
     if shown:
-        return SHOWN_STATES <= shown, "states"
+        return shown >= SHOWN_STATES, "states"
     read_rect = getattr(backend, "rect", None)
     if read_rect is None:
         return None, ""
@@ -2450,7 +2450,7 @@ class AtspiHub:
         active_title: str = "",
         docs: list | None = None,
         pages: list | None = None,
-        gate: "_GateCount | None" = None,
+        gate: _GateCount | None = None,
     ) -> tuple[list[UINode], int, bool, str, int]:
 
         nodes: list[UINode] = []

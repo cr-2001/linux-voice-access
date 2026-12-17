@@ -389,7 +389,7 @@ class Service:
             )
 
 
-def _make_interface(on_probe=None) -> "ServiceInterface":
+def _make_interface(on_probe=None) -> ServiceInterface:
     # Defined at call time so the module imports without dbus-fast. The
     # __annotations__ rewrite is needed because PEP 563 would hand dbus-fast
     # the quoted source text of the literal D-Bus signatures.

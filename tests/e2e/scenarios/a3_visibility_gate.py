@@ -131,7 +131,7 @@ STEP_TABLE = [
 ]
 
 
-def run(ctx) -> int:  # noqa: C901 — linear evidence script, by design
+def run(ctx) -> int:
     art = ctx.art
     findings: list[str] = []
     evidence: list[dict] = []
@@ -143,7 +143,7 @@ def run(ctx) -> int:  # noqa: C901 — linear evidence script, by design
             f"firefox_page({ALPHA}) [window 1 tab 1]",
             "firefox --new-tab long-article.html x3 [tabs 2-4, same "
             "file, remote call — fixture forces --no-remote]",
-            f"article2 in window 2 (new-window; remote fallback)",
+            "article2 in window 2 (new-window; remote fallback)",
             "activate window 1 BY ID; tab count gated to 4 via raised-cap page-tab dump",
         ],
         "step_table": STEP_TABLE,

@@ -61,7 +61,7 @@ def raises(exc, call, *args, **kwargs) -> bool:
 class FakeTimer:
     """The timer seam: no thread, and the test decides when the window closes."""
 
-    created: list["FakeTimer"] = []
+    created: list[FakeTimer] = []
 
     def __init__(self, interval, action) -> None:
         self.interval = interval

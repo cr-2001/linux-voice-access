@@ -125,7 +125,7 @@ for v in variants:
         f"max_stage={max(core.items(), key=lambda kv: kv[1])}"
     )
     print(
-        f"   per-pass CPU top: "
+        "   per-pass CPU top: "
         + ", ".join(
             f"{s}={by[v][s]['cpu_s_per_pass']}s"
             for s in sorted(by[v], key=lambda s: -float(by[v][s]["cpu_s_per_pass"]))[:4]

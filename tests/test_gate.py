@@ -28,7 +28,7 @@ from voicectl.ptt import DEFAULT_END_SILENCE_S
 from voicectl.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, restricted_grammar_json
 from voicectl.vad import SegmentBounds
 
-from _support import FakeRec, FakeVad, loud, wait_until  # noqa: E402
+from _support import FakeRec, FakeVad, loud, wait_until
 
 FIXTURES = Path(__file__).resolve().parent / "audio" / "pagedown"
 # The owner-confirmed noisy session, kept as the RAW mic clips only. The

@@ -15,7 +15,7 @@ from .engines import Engine, Source, _reject_unsupported_sample_rate, resolve_of
 
 os.environ.setdefault("HF_HOME", str(resolve_offload() / "cache/hf"))
 
-from faster_whisper import WhisperModel  # noqa: E402  after HF_HOME: the cache
+from faster_whisper import WhisperModel
 # location is read by the huggingface stack at import, hence this import order.
 
 

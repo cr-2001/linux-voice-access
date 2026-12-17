@@ -432,8 +432,8 @@ def run(ctx) -> int:
     step(
         "fixture-list-row-tagged",
         "show numbers",
-        f"the close-named row of the list block carries a chip "
-        f"(role recorded: the owner's page numbers these rows)",
+        "the close-named row of the list block carries a chip "
+        "(role recorded: the owner's page numbers these rows)",
         f"chip=({n_list},{role_list},{exact_list!r})",
         n_list is not None,
     )

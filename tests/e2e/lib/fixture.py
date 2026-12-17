@@ -160,8 +160,8 @@ class Fixture:
                 titled = "ERR" not in out
         if not titled:
             print(
-                f"[fixture] note: konsole setTabTitle unavailable on this "
-                f"build — tabs keep default titles",
+                "[fixture] note: konsole setTabTitle unavailable on this "
+                "build — tabs keep default titles",
                 flush=True,
             )
         self.wait_window(r"(?i)konsole", timeout=30)

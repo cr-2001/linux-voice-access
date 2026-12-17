@@ -100,7 +100,7 @@ from voicectl.lockgate import (
 )
 from voicectl.ptt import Ptt
 
-from _support import FakeRec, wait_until  # noqa: E402
+from _support import FakeRec, wait_until
 
 # Spellings that are part of the capture contract, spelled out here rather than
 # imported: a rename in the shipped code must fail a check, not the import.

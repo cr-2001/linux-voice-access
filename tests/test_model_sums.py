@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-import model_sums  # noqa: E402 - bench module, not a package
+import model_sums
 
 REPO = Path(__file__).resolve().parents[1]
 CHECKER = REPO / "scripts" / "model_sums.py"

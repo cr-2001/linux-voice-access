@@ -78,7 +78,7 @@ FILTER_TRAILING = "E2E Article Alpha."
 KONSOLE_RE = r"(?i)konsole"
 
 
-def run(ctx) -> int:  # noqa: C901 — a linear evidence script, by design
+def run(ctx) -> int:
     art = ctx.art
     steps: list[dict] = []
     findings: list[str] = []
