@@ -228,6 +228,7 @@ def _whisper_import_chain_failure_reason() -> str | None:
             capture_output=True,
             text=True,
             timeout=120,
+            check=False,  # the probe reports through returncode + stderr
         )
     except subprocess.TimeoutExpired:
         return "faster_whisper import probe timed out (120 s) — engine unhealthy"

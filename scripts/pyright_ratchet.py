@@ -30,6 +30,7 @@ def run_typecheck() -> dict[tuple[str, str], int]:
         capture_output=True,
         text=True,
         cwd=ROOT,
+        check=False,  # exit 1 = type errors exist; the ledger parse decides
     )
     # exit 1 = type errors exist (normal); anything above is a crash.
     if proc.returncode > 1:

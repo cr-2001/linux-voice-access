@@ -2016,12 +2016,22 @@ def read_default_capture_source_name() -> str:
     round trips cost a normal session nothing."""
     try:
         got = subprocess.run(
-            ["wpctl", "get-default", "audio.source"], capture_output=True, text=True, timeout=1.0
+            ["wpctl", "get-default", "audio.source"],
+            capture_output=True,
+            text=True,
+            timeout=1.0,
+            check=False,  # probe on the dead-input path: any failure yields ""
         )
         node = got.stdout.strip().split(":", 1)[0].strip()
         if not node:
             return ""
-        info = subprocess.run(["wpctl", "info", node], capture_output=True, text=True, timeout=1.0)
+        info = subprocess.run(
+            ["wpctl", "info", node],
+            capture_output=True,
+            text=True,
+            timeout=1.0,
+            check=False,  # same probe lane: a failed read just names nothing
+        )
         for line in info.stdout.splitlines():
             line = line.strip()
             if line.startswith(("node.description = ", "media.name = ")):
@@ -2220,7 +2230,11 @@ def run(args) -> int:
     if (session_type or "").strip().lower() == "wayland":
         try:
             wl_version = subprocess.run(
-                ["wl-copy", "--version"], capture_output=True, text=True, timeout=2.0
+                ["wl-copy", "--version"],
+                capture_output=True,
+                text=True,
+                timeout=2.0,
+                check=False,  # missing/old wl-copy answers non-zero by design
             ).stdout
         except Exception:
             wl_version = None  # no wl-copy to ask: old by definition, gate decides

@@ -80,7 +80,9 @@ def poll_locked_hint(timeout_s: float = DEFAULT_PROBE_TIMEOUT_S) -> bool | None:
     nothing (missing loginctl, a timeout, a non-zero exit, or output that is
     neither yes nor no). Never raises."""
     try:
-        proc = subprocess.run(list(_ARGV), capture_output=True, text=True, timeout=timeout_s)
+        proc = subprocess.run(
+            list(_ARGV), capture_output=True, text=True, timeout=timeout_s, check=False
+        )  # non-zero is one of the None answers by contract
     except OSError, subprocess.SubprocessError:
         return None
     if proc.returncode != 0:

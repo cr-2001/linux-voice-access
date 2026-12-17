@@ -216,17 +216,25 @@ skip silently.
 
 ruff (pinned `ruff==0.17.7`, `pip install --group dev`): formatter first,
 `line-length = 100`, then lint families E4/E7/E9/F (defaults), B (bugbear), UP
-(pyupgrade), SIM, C90, N (pep8-naming), PERF, C4, RET, RUF. Deliberate
-exemptions, each with its reason in `pyproject.toml`: `C901` complexity (the
-daemon/resolver state machines are dense by design; splitting them is a
-feature-card refactor, not a lint edit; owner confirmed it off 2026-12-17),
-and TRY/PL/T20 (per-rule adoption is an open owner decision, data gathered
-2026-12-17). The `N818` exception-naming check is ON: the two classes it
+(pyupgrade), SIM, C90, N (pep8-naming), PERF, C4, RET, RUF, plus the individually
+adopted VS-112 rules `T201` (no bare print in production; the daemon logs via
+`sys.stderr.write`), `PLR2004` (named values over magic comparisons), `PLW1510`
+(every `subprocess.run` declares whether a non-zero exit matters), and the
+mechanical `PLR0402`/`PLC0207`/`PLC0206`/`PLW3301`. Deliberate exemptions, each
+with its reason in `pyproject.toml`: `C901` complexity (the daemon/resolver
+state machines are dense by design; owner confirmed it off 2026-12-17) and the
+never-selected rejects — `TRY003` (raise-site messages are the K1 boundary
+doctrine), `TRY004` (config validation raises ValueError: bad input, not a
+caller bug), `PLW0603` (module globals are the documented test seams),
+`PLC0415` (lazy imports keep optional host bindings off module load), `PLR09xx`
+(the C901 ruling). The `N818` exception-naming check is ON: the two classes it
 flagged took the `Error` suffix (`ConfirmRequiredError`, `HelperDownError`)
 by owner ruling 2026-12-17. Per-file: `denoise.py` N806 (WRITING.md N2 math symbols),
 `capture.py` SIM115 (the stream-mode wav handle outlives the open call by
 design), `tests/fakepkg/pyatspi.py` naming rules (the fake must speak the real
-camelCase AT-SPI API).
+camelCase AT-SPI API), `tests/**` + `scripts/**` + `stt/cli.py` print/
+magic-value/subprocess waivers (CLI output and harness inspection are their
+product).
 
 Type checker: `basedpyright==1.40.2`, mode `recommended` — that is the full
 pyright-strict error surface; basedpyright's extra implicit-Any rules

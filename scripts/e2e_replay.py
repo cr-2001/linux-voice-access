@@ -69,6 +69,7 @@ class Guest:
             capture_output=True,
             text=True,
             timeout=timeout,
+            check=False,  # the RuntimeError below carries rc + stderr
         )
         if r.returncode != 0:
             raise RuntimeError(
@@ -399,6 +400,7 @@ def main() -> int:
             str(outdir / "end.png"),
         ],
         timeout=120,
+        check=False,  # artifact grab: a missing screenshot is reported by the file check
     )
     subprocess.run(
         [
@@ -416,6 +418,7 @@ def main() -> int:
             str(outdir / "daemon.log"),
         ],
         timeout=120,
+        check=False,  # artifact grab: a missing log shows up as an empty artifact
     )
 
     got = deliver_seq(guest_ev)

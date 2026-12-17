@@ -3,9 +3,10 @@ id: VS-112
 title: >-
   Adopt the deferred lint rule families: TRY/PL/T20 per-rule rulings, then
   implement
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-17T23:03:00Z'
+updated_date: '2026-12-17T23:45:00Z'
 labels: []
 milestone: m-12
 dependencies:
