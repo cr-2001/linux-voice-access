@@ -17,9 +17,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import voicectl.daemon as daemon
-import voicectl.identity as identity
-import voicectl.text as text
+from voicectl import daemon
+from voicectl import identity
+from voicectl import text
 from voicectl import focusgate as fg
 from voicectl import executors
 from voicectl.debuglog import DebugLog

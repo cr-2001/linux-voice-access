@@ -41,8 +41,8 @@ from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import voicectl.daemon as daemon
-import voicectl.executors as executors
+from voicectl import daemon
+from voicectl import executors
 from voicectl import atspi, confirm, focusgate
 from voicectl.debuglog import DebugLog
 from voicectl.grammar import load_map

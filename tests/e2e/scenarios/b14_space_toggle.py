@@ -116,7 +116,9 @@ def run(ctx) -> int:
     )
     ctx.fixture.launch("mpv", "--force-window", f"--title={MPV_TITLE}", "--loop-file=inf", WAV)
     kit.poll(
-        lambda: MPV_DEFAULT.split(".")[-1] in ctx.g.sh_try(f"{ctx.g.env_pre} {qbus}"), 30.0, 2.0
+        lambda: MPV_DEFAULT.rsplit(".", maxsplit=1)[-1] in ctx.g.sh_try(f"{ctx.g.env_pre} {qbus}"),
+        30.0,
+        2.0,
     )
     ctx.fixture.clementine_ready()
     ctx.g.sh_try(
@@ -227,8 +229,8 @@ def run(ctx) -> int:
     ctx.fixture.close_all()
     gone, _ = kit.poll(
         lambda: (
-            MPV_DEFAULT.split(".")[-1] not in ctx.g.sh_try(f"{ctx.g.env_pre} {qbus}")
-            and CLEM.split(".")[-1] not in ctx.g.sh_try(f"{ctx.g.env_pre} {qbus}")
+            MPV_DEFAULT.rsplit(".", maxsplit=1)[-1] not in ctx.g.sh_try(f"{ctx.g.env_pre} {qbus}")
+            and CLEM.rsplit(".", maxsplit=1)[-1] not in ctx.g.sh_try(f"{ctx.g.env_pre} {qbus}")
         ),
         30.0,
         2.0,

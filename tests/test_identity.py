@@ -20,9 +20,9 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import voicectl.identity as identity
-import voicectl.kwinscript as kwinscript
-import voicectl.text as text
+from voicectl import identity
+from voicectl import kwinscript
+from voicectl import text
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 ASSETS = SRC / "voicectl" / "kwin_script"

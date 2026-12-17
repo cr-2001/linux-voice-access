@@ -33,7 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-import voicectl.daemon as daemon  # noqa: E402
+from voicectl import daemon  # noqa: E402
 import voicectl.executors as ex  # noqa: E402
 from voicectl import atspi, hints, atspi_host, identity  # noqa: E402
 from voicectl.grammar import load_map  # noqa: E402

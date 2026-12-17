@@ -85,9 +85,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import voicectl.daemon as daemon
-import voicectl.executors as executors
-import voicectl.lockgate as lockgate
+from voicectl import daemon
+from voicectl import executors
+from voicectl import lockgate
 from voicectl.daemon import LiveSession, make_deliver
 from voicectl.debuglog import EVENTS, DebugLog
 from voicectl.grammar import Command, CommandMap

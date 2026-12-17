@@ -18,8 +18,8 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import voicectl.activation as activation
-import voicectl.daemon as daemon
+from voicectl import activation
+from voicectl import daemon
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 DAEMON_PY = SRC / "voicectl" / "daemon.py"

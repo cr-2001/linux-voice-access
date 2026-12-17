@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import voicectl.text as text
+from voicectl import text
 from voicectl.daemon import exec_paste_keys
 
 

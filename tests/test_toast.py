@@ -12,7 +12,7 @@ from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import voicectl.toast as toast
+from voicectl import toast
 
 
 class FakeTimer:
