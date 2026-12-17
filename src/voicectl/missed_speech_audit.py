@@ -61,6 +61,8 @@ from pathlib import Path
 from .rescue import DEFAULT_MIN_SNR_DB, FRAME_SAMPLES, EnergyRescuer
 
 SAMPLE_RATE = 16000
+_RIFF_PREAMBLE = 12  # "RIFF" <size> "WAVE" - the chunk walk starts after it
+_RIFF_SIZE_UNKNOWN = 0xFFFFFFFF  # RIFF sentinel: streamed/undetermined size
 MARGIN_S = 0.2  # coverage slack around a burst (trailing detection)
 LATE_ONSET_MS = 300.0  # onset this far after burst start -> late_onset
 DEFAULT_MIN_DUR_S = 0.15  # shorter bursts are blips, not missed speech
@@ -100,8 +102,8 @@ def _chunk_index(path: Path) -> int:
 
 def _find_data(raw: bytes) -> tuple[int, int] | None:
 
-    if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
-        offset = 12
+    if len(raw) >= _RIFF_PREAMBLE and raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
+        offset = _RIFF_PREAMBLE
         while offset + 8 <= len(raw):
             size = int.from_bytes(raw[offset + 4 : offset + 8], "little")
             if raw[offset : offset + 4] == b"data":
@@ -137,13 +139,13 @@ def _read_wav_samples(path: Path) -> array[int] | None:
         return None
     body, declared = loc
     avail = len(raw) - body
-    if declared != 0xFFFFFFFF and declared <= avail:
+    if declared != _RIFF_SIZE_UNKNOWN and declared <= avail:
         try:  # sane sizes: trust the stdlib reader
             with wave.open(str(path), "rb") as wav_reader:
                 return _pcm_to_samples(wav_reader.readframes(wav_reader.getnframes()))
         except Exception:
             pass  # fall through to the manual payload slice
-    data_size = avail if declared == 0xFFFFFFFF else min(declared, avail)
+    data_size = avail if declared == _RIFF_SIZE_UNKNOWN else min(declared, avail)
     return _pcm_to_samples(raw[body : body + data_size])
 
 

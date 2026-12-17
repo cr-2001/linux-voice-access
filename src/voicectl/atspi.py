@@ -122,6 +122,16 @@ ACTION_PREFERENCE = ("press", "click", "jump", "select", "toggle", "check", "sho
 WALK_CAP = 1500
 WALK_BUDGET_S = 1.5
 
+# busctl answers a variant with three tokens: type, length, value.
+_BUSCTL_VARIANT_WORDS = 3
+# X reports off-screen windows with huge negative coordinates; anything past
+# this magnitude is not a usable rect.
+_SANITY_COORD_LIMIT = 32768
+# An AT-SPI attribute entry is a (key, value) pair.
+_ATTR_PAIR_LEN = 2
+# Helper request policy: one try, one restart, then give up.
+_HELPER_ATTEMPTS = (1, 2)
+
 # A browser window is different: the document is thousands of nodes and the
 # chrome the speaker aims at (tab strip, nav bar) is a small branch. A
 # Firefox walk spent its whole 1500-node budget on web content and never
@@ -271,7 +281,7 @@ def enable_accessibility(runner=subprocess.run) -> None:
         got = runner(list(_ADDRESS_ARGV), timeout=_BUSCTL_TIMEOUT_S, capture_output=True)
         # busctl prints the returned variant as `s <len> "<address>"`.
         words = (got.stdout or b"").decode("utf-8", "replace").split()
-        if got.returncode == 0 and len(words) >= 3 and words[0] == "s":
+        if got.returncode == 0 and len(words) >= _BUSCTL_VARIANT_WORDS and words[0] == "s":
             _log(f"accessibility bus address (org.a11y.Bus): {words[2].strip(chr(34))}")
     except Exception as e:
         _log(f"accessibility bus address unreadable ({e.__class__.__name__}: {e})")
@@ -738,7 +748,12 @@ class PyAtspiBackend:
             return None
         except Exception:
             return False
-        return width > 0 and height > 0 and abs(left) < 32768 and abs(top) < 32768
+        return (
+            width > 0
+            and height > 0
+            and abs(left) < _SANITY_COORD_LIMIT
+            and abs(top) < _SANITY_COORD_LIMIT
+        )
 
     def rect(self, node) -> tuple[int, int, int, int] | None:
         """(x, y, w, h) for the visibility gate, or None when the node is not
@@ -957,7 +972,12 @@ class GiBackend:
             return None
         except Exception:
             return False
-        return width > 0 and height > 0 and abs(left) < 32768 and abs(top) < 32768
+        return (
+            width > 0
+            and height > 0
+            and abs(left) < _SANITY_COORD_LIMIT
+            and abs(top) < _SANITY_COORD_LIMIT
+        )
 
     def rect(self, node) -> tuple[int, int, int, int] | None:
         """See PyAtspiBackend.rect: the visibility gate's fallback signal."""
@@ -1466,7 +1486,7 @@ def _attribute_value(attrs: object, key: str) -> str:
     except Exception:
         return ""
     for pair in pairs:
-        attr_key, attr_value = pair if len(pair) == 2 else (pair[0], "")
+        attr_key, attr_value = pair if len(pair) == _ATTR_PAIR_LEN else (pair[0], "")
         if str(attr_key).strip().lower() == want:
             return str(attr_value).strip()
     return ""
@@ -1557,6 +1577,8 @@ _STRIP_SCAN = 4
 #: not a tab page — a 500-row list would pay the strip probe for nothing
 #: on every pop.
 _MAX_TAB_PAGES = 64
+#: a page-tab strip needs at least two tabs to be a stack at all
+_MIN_TAB_COUNT = 2
 
 
 def _page_trace_row(backend, node, walked: bool, reason: str, named_by=None) -> PageRow:
@@ -2030,7 +2052,7 @@ class AtspiHub:
         # on this box and the SIGABRT is not catchable from Python, so one
         # restart happens on death or timeout; _helper_restarts counts them.
         argv = helper_argv(self._config_path)
-        for attempt in (1, 2):
+        for attempt in _HELPER_ATTEMPTS:
             if self._helper is None:
                 self._helper = _HelperChannel(
                     popen=self._popen, timeout_s=self._helper_timeout_s, argv=argv
@@ -2039,7 +2061,7 @@ class AtspiHub:
                 answer = self._helper.request(operation, **fields)
             except HelperDownError as e:
                 self._helper_failure = str(e)
-                _log(f"{e}" + ("" if attempt == 2 else " — restarting it"))
+                _log(f"{e}" + ("" if attempt == _HELPER_ATTEMPTS[-1] else " — restarting it"))
                 self._helper.stop()
                 self._helper = None
                 if attempt == 1:
@@ -2772,7 +2794,7 @@ class AtspiHub:
                 role == PAGE_TAB_LIST_ROLE
                 and src is not None
                 and not pruned
-                and len(_page_tab_children(backend, node)) >= 2
+                and len(_page_tab_children(backend, node)) >= _MIN_TAB_COUNT
             ):
                 # (Held pair: the key is the parent's id.)
                 tab_witness[id(src[0])] = (src[0], node)
@@ -2999,7 +3021,7 @@ class AtspiHub:
             # the skip set goes straight into the push loop below. A child
             # count beyond _MAX_TAB_PAGES is not a tab stack and pays no
             # probe.
-            if src is not None and 2 <= children <= _MAX_TAB_PAGES:
+            if src is not None and _MIN_TAB_COUNT <= children <= _MAX_TAB_PAGES:
                 parent, container_child_index = src
                 strip = _page_tab_list_index_and_child(backend, parent, tab_strips)
                 if (
@@ -3008,7 +3030,7 @@ class AtspiHub:
                     and id(parent) not in tab_evaluated
                 ):
                     tabs = _page_tab_children(backend, strip[1])
-                    if len(tabs) >= 2 and children == len(tabs):
+                    if len(tabs) >= _MIN_TAB_COUNT and children == len(tabs):
                         # Hold the parent: the evaluated key is its id.
                         tab_evaluated[id(parent)] = parent
                         why, skip = _pages_to_skip_by_selected_tab(

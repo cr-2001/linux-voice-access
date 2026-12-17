@@ -29,18 +29,23 @@ FRAME_S = 0.16  # live-mode frame: 160 ms = 2560 samples s16le = 5120 bytes
 _POLL_S = 0.02  # stream frame(): wait-for-file-growth poll step; bounds the
 # latency added on top of pw-record's own write-flush cadence
 # (bench/verify_capture.py measures that cadence on the host)
+_RIFF_PREAMBLE = 12  # "RIFF" <size> "WAVE" - the chunk walk starts after it
+_CHUNK_WALK_LIMIT = 8  # real files: one fmt + one data chunk; cap the walk
+_CHUNK_HEADER_LEN = 8  # a wav chunk starts with a 4-byte id + 4-byte size
+_MOUNT_FIELDS = 3  # /proc/mounts line: device, mountpoint, type (+options)
+_WAV_HEADER_BYTES = 44  # pw-record's container header (s16le mono)
 
 
 def _drain_wav_header(wav_file) -> bytes:
     # The 44-byte container header is absorbed here instead of reaching the
     # ASR as a click; a stream that starts with raw PCM passes through
     # untouched.
-    head = wav_file.read(12)
-    if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+    head = wav_file.read(_RIFF_PREAMBLE)
+    if len(head) < _RIFF_PREAMBLE or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
         return head
-    for _attempt in range(8):  # real files: one fmt + one data chunk; cap the walk
-        chunk = wav_file.read(8)
-        if len(chunk) < 8:
+    for _attempt in range(_CHUNK_WALK_LIMIT):
+        chunk = wav_file.read(_CHUNK_HEADER_LEN)
+        if len(chunk) < _CHUNK_HEADER_LEN:
             return b""
         size = int.from_bytes(chunk[4:8], "little")
         if chunk[:4] == b"data":
@@ -56,7 +61,7 @@ def _filesystem_type(path: Path) -> str:
     best_len, best_type = -1, ""
     for line in Path("/proc/mounts").read_text().splitlines():
         fields = line.split()
-        if len(fields) < 3:
+        if len(fields) < _MOUNT_FIELDS:
             continue
         mount, fstype = fields[1], fields[2]
         if (text == mount or text.startswith(mount.rstrip("/") + "/")) and len(mount) > best_len:
@@ -218,7 +223,7 @@ class Recorder:
             return None
         while self._first_frame:  # pw-record's wav header (RIFF/fmt/data, 44
             avail = self._unread_bytes(wav_file)  # B for s16le mono) lands in one buffered
-            if avail >= 44 or proc.poll() is not None:  # write; drain only a
+            if avail >= _WAV_HEADER_BYTES or proc.poll() is not None:  # write; drain only a
                 self._odd = _drain_wav_header(wav_file)  # complete header, never
                 self._first_frame = False  # a half-seen RIFF magic
             else:

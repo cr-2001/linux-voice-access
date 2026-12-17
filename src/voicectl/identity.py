@@ -51,6 +51,8 @@ GEOM_METHOD = "SetGeometry"  # SetGeometry(s "x,y,w,h"), client-area global
 # so the parser reads floats — int() would drop every push there.
 
 KWIN_SERVICE = "org.kde.KWin"  # watched for NameOwnerChanged (restart)
+_RESTART_NEW_OWNER_ARG = 2  # NameOwnerChanged(s,s,s): field 2 is the new owner
+_GEOMETRY_FIELDS = 4  # SetGeometry payload: "x,y,w,h"
 
 try:  # lazy-but-module-level: importing voicectl.identity never needs a bus
     from dbus_fast import BusType, Message, MessageType, ReleaseNameReply, RequestNameReply
@@ -155,7 +157,7 @@ def push_window_geometry(raw: object) -> None:
         _log_line(f"SetGeometry dropped: payload is {type(raw).__name__}, not a string")
         return
     parts = raw.split(",")
-    if len(parts) != 4:
+    if len(parts) != _GEOMETRY_FIELDS:
         _log_line(f'SetGeometry dropped: "{raw}" is not four comma-separated fields')
         return
     try:
@@ -373,7 +375,7 @@ class Service:
             and msg.message_type == MessageType.SIGNAL
             and msg.body
             and msg.body[0] == KWIN_SERVICE
-            and len(msg.body) > 2
+            and len(msg.body) > _RESTART_NEW_OWNER_ARG
             and msg.body[2]
             and on_restart is not None
         ):

@@ -29,6 +29,7 @@ if TYPE_CHECKING:  # sherpa_onnx stays a lazy runtime import (see module docstri
 PAD_S = 0.15  # raw audio grabbed back around each segment: the VAD clips
 # word onsets/ends by roughly this much
 WINDOW = 512  # samples — the silero frame size at 16 kHz
+_S16LE_WIDTH = 2  # bytes per sample; capture is mono s16le end to end
 DETECT_LAG = int(0.42 * 16000)  # samples — a segment's final seg.start is
 # back-filled to the TRUE onset, but the detector only
 # surfaces that onset (current_segment / any pop) ~0.354 s
@@ -183,7 +184,7 @@ class Vad:
                 f"{wav_path}: {sample_rate} Hz; the vad and the stt boundary are both "
                 "16 kHz — resample first"
             )
-        if nch != 1 or sample_width_bytes != 2:
+        if nch != 1 or sample_width_bytes != _S16LE_WIDTH:
             raise ValueError(
                 f"{wav_path}: {nch} ch / {sample_width_bytes * 8} bit; capture is 16 kHz mono s16le"
             )

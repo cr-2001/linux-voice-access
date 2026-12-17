@@ -31,6 +31,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 VM_DIR = Path("/project/voicectl-vm")
 KEY = VM_DIR / "keys" / "id_vm_ed25519"
+_AUDIO_STALL_TIMEOUT_S = 90  # replayed audio ran dry; this long for the decode tail
 KNOWN = VM_DIR / "known_hosts"
 PORTS = {"wayland": 2202, "x11": 2201}
 GUEST = "tester@127.0.0.1"
@@ -359,7 +360,7 @@ def main() -> int:
             log(f"audio stream exhausted ({got_b}/{tot_b} B); waiting for decode tail")
         if len(seen) >= len(expected):
             break
-        if audio_done_at and time.monotonic() - last_new_at > 90:
+        if audio_done_at and time.monotonic() - last_new_at > _AUDIO_STALL_TIMEOUT_S:
             break
         time.sleep(2)
     for _ in range(3):

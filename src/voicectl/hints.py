@@ -24,6 +24,9 @@ from typing import TypedDict
 #: Chip box the overlay draws; the anchor and the de-overlap chain both use it.
 CHIP_W = 36
 CHIP_H = 24
+_RECT_FIELDS = 4  # a row rect is (x, y, w, h)
+_MIN_VISIBLE_PX = 8  # on-screen sliver thinner than this counts as off-screen
+_TWO_DIGIT_CEILING = 100  # number_to_words: tens arithmetic below this
 
 #: The largest hint number the spoken-number table knows. A walk cap above
 #: this only means some numbers were never tagged — it never breaks decoding.
@@ -38,7 +41,7 @@ def number_to_words(number: int) -> str:
     """Canonical words for 1..999: "one hundred two" — no commas, no "and",
     a single space between words. The words_to_number table is the exact
     inverse of this, so the two cannot drift apart."""
-    if not 1 <= number <= 999:
+    if not 1 <= number <= MAX_NUMBER:
         raise ValueError(f"number_to_words: {number} outside 1..999")
     ones = [
         "one",
@@ -62,9 +65,9 @@ def number_to_words(number: int) -> str:
         "nineteen",
     ]
     tens = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
-    if number < 20:
+    if number <= len(ones):  # the ones table spells one..nineteen
         return ones[number - 1]
-    if number < 100:
+    if number < _TWO_DIGIT_CEILING:
         tens_digit, remainder = divmod(number, 10)
         return tens[tens_digit - 2] + ("" if remainder == 0 else " " + ones[remainder - 1])
     hundreds_digit, remainder = divmod(number, 100)
@@ -208,7 +211,7 @@ def build_tags(
     floor = visible_box[1] + visible_box[3] if visible_box is not None else None
     for row in rows:
         rect = row.get("rect")
-        if not rect or len(rect) != 4:
+        if not rect or len(rect) != _RECT_FIELDS:
             continue
         row_x, row_y, row_w, row_h = rect
         if row_w <= 0 or row_h <= 0:
@@ -221,7 +224,7 @@ def build_tags(
             clamped_y = max(row_y, box_y)
             clamped_w = min(row_x + row_w, box_x + box_w) - clamped_x
             clamped_h = min(row_y + row_h, box_y + box_h) - clamped_y
-            if clamped_w < 8 or clamped_h < 8:
+            if clamped_w < _MIN_VISIBLE_PX or clamped_h < _MIN_VISIBLE_PX:
                 continue
             row_x, row_y, row_w, row_h = clamped_x, clamped_y, clamped_w, clamped_h
         if any(_rect_contains_rect(kept_rect, (row_x, row_y, row_w, row_h)) for kept_rect in kept):

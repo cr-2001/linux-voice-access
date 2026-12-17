@@ -46,6 +46,11 @@ from .text import chord_for_app
 # is broken — fail loudly at the timeout rather than wedge the daemon.
 _RUN_TIMEOUT_S = 10.0
 
+# Window frame axes: (x, y, w, h) - move touches (0, 1), resize (2, 3).
+_WIDTH_AXIS = 2
+# Rect overlap thinner than this in either axis is a sliver, not an intersection.
+_MIN_INTERSECTION_PX = 8
+
 # The seven executors of the command-map contract; grammar.py validates
 # against this set, run() re-checks as belt-and-braces. `mode` is the
 # exception: daemon-owned router state, intercepted by deliver() before
@@ -449,7 +454,7 @@ def _verify_placement(
         return
     if 0 in axes and not _all_axes_within_tolerance(got, want, (0, 1)):
         _move_window(runner, window_id, target, want)
-    if 2 in axes and not _all_axes_within_tolerance(got, want, (2, 3)):
+    if _WIDTH_AXIS in axes and not _all_axes_within_tolerance(got, want, (2, 3)):
         _resize_window(runner, window_id, target, want)
     got = _read_window_frame_until_settled(runner, window_id, target, want, axes)
     if not _all_axes_within_tolerance(got, want, axes):
@@ -1262,10 +1267,10 @@ def _draw_hints(
             return (
                 min(candidate_rect[0] + candidate_rect[2], box_x + box_w)
                 - max(candidate_rect[0], box_x)
-                < 8
+                < _MIN_INTERSECTION_PX
                 or min(candidate_rect[1] + candidate_rect[3], box_y + box_h)
                 - max(candidate_rect[1], box_y)
-                < 8
+                < _MIN_INTERSECTION_PX
             )
 
         outside = sum(1 for row in rows if row["rect"] is not None and _rect_is_sliver(row["rect"]))

@@ -39,6 +39,9 @@ from pathlib import Path
 CHUNK = 1024 * 1024  # targets are multi-GB: hash in chunks, never read whole
 PREFIX = 12  # digest length shown in messages — enough to spot the difference
 HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
+_PIN_FIELDS = 2  # pin line: "<64hex>  <name>"
+_SHA256_HEX_LEN = 64
+_MIN_ARGS = 2  # pinfile + at least one target
 
 BLESS = "VOICECTL_BLESS_SUMS=1 ./scripts/fetch_models.sh"
 
@@ -58,8 +61,8 @@ def parse_pin(text: str) -> dict[str, str]:
             continue
         parts = stripped.split()
         well_formed = (
-            len(parts) == 2
-            and len(parts[0]) == 64
+            len(parts) == _PIN_FIELDS
+            and len(parts[0]) == _SHA256_HEX_LEN
             and set(parts[0]) <= HEX_DIGITS
             and bool(parts[1].strip("*"))
         )
@@ -121,7 +124,7 @@ def main(argv: list[str]) -> int:
     """One line per target; exit 0 verified, 1 mismatch, 2 broken check,
     3 unpinned (1 wins over 3)."""
     prog = Path(sys.argv[0]).name
-    if len(argv) < 2:
+    if len(argv) < _MIN_ARGS:
         print(f"usage: {prog} PINFILE TARGET [TARGET...]", file=sys.stderr)
         return 2
     pin_path, targets = Path(argv[0]), argv[1:]

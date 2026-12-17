@@ -31,13 +31,20 @@ import time
 from pathlib import Path
 from wave import open as wopen
 
+SAMPLE_RATE_HZ = 16000  # the e2e audio contract: 16 kHz mono s16le
+S16LE_BYTES = 2
+
 
 def pcm_frames(audio_dir: Path) -> bytes:
     out = bytearray()
     for w in sorted(audio_dir.glob("chunk-*.wav")):
         with wopen(str(w), "rb") as f:
             params = f.getparams()
-            if params.framerate != 16000 or params.nchannels != 1 or params.sampwidth != 2:
+            if (
+                params.framerate != SAMPLE_RATE_HZ
+                or params.nchannels != 1
+                or params.sampwidth != S16LE_BYTES
+            ):
                 raise SystemExit(
                     f"e2e shim: {w} is not 16k mono s16le: "
                     f"{params.framerate}Hz {params.nchannels}ch "

@@ -348,13 +348,17 @@ def _reject_duplicates(path: Path, commands: tuple[Command, ...]) -> None:
             seen[phrase] = command_number
 
 
+# One SHA256SUMS line: "<digest>  <filename>" (binary "*" marker allowed).
+_SUMS_LINE_FIELDS = 2
+
+
 def _reject_map_hash_mismatch(sums: Path, path: Path, digest: str) -> None:
 
     lines = sums.read_text(encoding="utf-8").splitlines()
     reaudit = f"sha256sum {path.name} > {sums.name} (run in {path.parent})"
     for line in lines:
         parts = line.split()
-        if len(parts) >= 2 and parts[1].lstrip("*") == path.name:
+        if len(parts) >= _SUMS_LINE_FIELDS and parts[1].lstrip("*") == path.name:
             if parts[0] == digest:
                 return
             raise ValueError(

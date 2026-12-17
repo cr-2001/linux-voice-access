@@ -65,6 +65,8 @@ REGISTRY_INTERFACE = "org.a11y.atspi.Registry"
 EVENT_INTERFACE = "org.a11y.atspi.Event.Object"  # StateChanged signals in
 ACCESSIBLE_INTERFACE = "org.a11y.atspi.Accessible"  # the three verdict reads
 FOCUS_EVENT = "object:state-changed:focused"
+_EVENT_BODY_FIELDS = 4  # StateChanged body: detail, state, on, context at [3]
+_NAMED_PAIR_LEN = 2  # a (bus-name, object-path) pair unwrapped from a Variant
 
 #: the roles that refuse BEFORE the evidence check: password = the
 #: no-credential-entry invariant; terminal = pending a better terminal
@@ -504,7 +506,7 @@ class FocusGate:
             or msg.member != "StateChanged"
             or msg.interface != EVENT_INTERFACE
             or not msg.body
-            or len(msg.body) < 4
+            or len(msg.body) < _EVENT_BODY_FIELDS
         ):
             return
         state, enabled, context = None, False, msg.body[3]
@@ -651,7 +653,7 @@ def _bus_name_and_path_from_context(context):
     value = getattr(context, "value", context)  # dbus_fast Variant unwrap
     if (
         isinstance(value, tuple)
-        and len(value) == 2
+        and len(value) == _NAMED_PAIR_LEN
         and isinstance(value[0], str)
         and isinstance(value[1], str)
         and (value[0].startswith(":") or value[1].startswith("/"))
