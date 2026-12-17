@@ -1,10 +1,10 @@
 ---
 id: VS-110
 title: 'Static analysis gate: the strongest lint + type rules, wired into run_tests'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-16T23:29:00Z'
-updated_date: '2026-12-17T07:44:00Z'
+updated_date: '2026-12-17T23:58:00Z'
 labels: []
 milestone: m-12
 dependencies: []
@@ -69,6 +69,14 @@ created: 2026-12-17T07:44:00Z
 ---
 
 W6 RULINGS 2026-12-17 (owner): N818 = rename, not exempt -> ConfirmRequired -> ConfirmRequiredError (atspi.py:433), HelperDown -> HelperDownError (atspi.py:1737), all sites+tests renamed, noqa removed, N818 now enforced (ignore list down to C901+TRY/PL/T20). C901 = confirmed off. Both in fe0186d, gate ALL GREEN (563 unit + manifest 85/85, ruff/format/pyright). Remaining open owner decisions: per-rule TRY/PL/T20 adoption (owner: defer to another story), card the 17 constant reassignments?, card the 3 pre-existing pytest warnings (thread-exception tests from d1b6f1d; tuple-return from 701522f2).
+
+---
+
+created: 2026-12-17T23:58:00Z
+
+---
+
+CLOSING 2026-12-18: the held-open owner decisions are resolved - N818 rename and C901 confirm landed in fe0186d; TRY/PL/T20 adoption moved to and completed on VS-112 (decision-35, commits 2dae43a..e0eade3). Gate now enforces the final rule set; no work remains on this card.
 
 ---
 <!-- COMMENTS:END -->
