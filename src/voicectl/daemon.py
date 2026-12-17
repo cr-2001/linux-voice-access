@@ -1607,7 +1607,7 @@ def make_deliver(
     and is then routed normally. Outside an armed window the gate answers
     None for everything. A tier-2 action is stored and shown instead of
     executed: a map entry flagged `confirm = true`, an atspi name the
-    blocklist claims (`executors` raises `atspi.ConfirmRequired`), and a
+    blocklist claims (`executors` raises `atspi.ConfirmRequiredError`), and a
     dictation paste on an unknown caret verdict.
 
     Disambiguation dialogue: after the router resolves, a live PICK-mode
@@ -1622,7 +1622,7 @@ def make_deliver(
     # stored actions, so the direct and the confirmed path cannot drift.
     def run_command(cmd: Command, app: str | None, arg: str | None) -> None:
         """Execute one routed command: the executors call, the atspi debug
-        capture, the loud line. `atspi.ConfirmRequired` passes through — it
+        capture, the loud line. `atspi.ConfirmRequiredError` passes through — it
         is the confirmation lane's signal, not a failure. Every other raise
         is reported here and consumed (no paste fallback)."""
         # The target in the loud line comes from text.chord_for_app — the
@@ -1638,7 +1638,7 @@ def make_deliver(
         trace: dict[str, object] | None = {} if (dbg.enabled and cmd.action == "atspi") else None
         try:
             executors.run(cmd, app, backend=backend, keyboard=keyboard, arg=arg, trace=trace)
-        except atspi.ConfirmRequired:
+        except atspi.ConfirmRequiredError:
             if trace is not None:
                 _atspi_capture(dbg, trace, app)
             raise
@@ -1714,11 +1714,11 @@ def make_deliver(
             fire=lambda: run_command(cmd, app, arg),
         )
 
-    def arm_click(req: atspi.ConfirmRequired, app: str | None) -> None:
+    def arm_click(req: atspi.ConfirmRequiredError, app: str | None) -> None:
         """Store and show a resolved element the blocklist claims. The
         confirmation fires THAT element after re-reading its name and role
         through the stored handle: a confirmation never fires a substitute."""
-        assert confirm_gate is not None  # the atspi lane raises ConfirmRequired
+        assert confirm_gate is not None  # the atspi lane raises ConfirmRequiredError
         # only while the confirmation lane (and so the gate) is enabled
         node = req.node
 
@@ -1993,7 +1993,7 @@ def make_deliver(
             return
         try:
             run_command(cmd, app, arg)
-        except atspi.ConfirmRequired as req:
+        except atspi.ConfirmRequiredError as req:
             # Tier 2 by name: the atspi lane resolved the spoken name to
             # one element the blocklist claims and handed it over un-fired.
             arm_click(req, app)

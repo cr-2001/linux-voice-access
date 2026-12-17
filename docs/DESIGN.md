@@ -219,10 +219,11 @@ ruff (pinned `ruff==0.17.7`, `pip install --group dev`): formatter first,
 (pyupgrade), SIM, C90, N (pep8-naming), PERF, C4, RET, RUF. Deliberate
 exemptions, each with its reason in `pyproject.toml`: `C901` complexity (the
 daemon/resolver state machines are dense by design; splitting them is a
-feature-card refactor, not a lint edit), `N818` on `ConfirmRequired`/
-`HelperDown` (rename is a public-API decision, owner ruling pending), and
-TRY/PL/T20 (per-rule adoption is an open owner decision, data gathered
-2026-12-17). Per-file: `denoise.py` N806 (WRITING.md N2 math symbols),
+feature-card refactor, not a lint edit; owner confirmed it off 2026-12-17),
+and TRY/PL/T20 (per-rule adoption is an open owner decision, data gathered
+2026-12-17). The `N818` exception-naming check is ON: the two classes it
+flagged took the `Error` suffix (`ConfirmRequiredError`, `HelperDownError`)
+by owner ruling 2026-12-17. Per-file: `denoise.py` N806 (WRITING.md N2 math symbols),
 `capture.py` SIM115 (the stream-mode wav handle outlives the open call by
 design), `tests/fakepkg/pyatspi.py` naming rules (the fake must speak the real
 camelCase AT-SPI API).

@@ -35,9 +35,9 @@ line-length = 100
 # debt with its payment wave named.
 select = ["E4", "E7", "E9", "F", "B", "UP", "SIM", "C90", "N", "PERF", "C4", "RET", "RUF"]
 ignore = [
-    "N818",  # owner ruling pending: ConfirmRequired/HelperDown rename or exemption
-    # Kept by ruling: state-machine density (run/deliver/resolve loops) is
-    # deliberate; extraction is a feature-card refactor, not a lint edit.
+    # Kept by owner ruling 2026-12-17: state-machine density (run/deliver/
+    # resolve loops) is deliberate; extraction is a feature-card refactor,
+    # not a lint edit.
     "C901",
     "TRY",   # owner ruling pending (discussion wave)
     "PL",    # owner ruling pending (discussion wave)

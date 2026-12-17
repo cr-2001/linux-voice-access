@@ -873,7 +873,7 @@ def test_the_word_tab_in_a_click_argument_qualifies_the_hub_call_and_a_bare_bloc
         try:
             with contextlib.redirect_stderr(io.StringIO()):
                 ex.run(Cmd("atspi", "click"), "firefox", hub=hub, arg=arg, trace={})
-        except atspi.ConfirmRequired:
+        except atspi.ConfirmRequiredError:
             return "armed"
         finally:
             ex.set_confirm_enabled(True)

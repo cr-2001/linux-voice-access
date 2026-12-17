@@ -840,7 +840,7 @@ def expect_verdict(tag, hub, be, exc, tr, name, tier, word):
         assert exc is None and fired_ok, f"{tag} {name!r}: the safe target fires"
     elif tier == atspi.TIER_ARM:
         assert (
-            isinstance(exc, atspi.ConfirmRequired)
+            isinstance(exc, atspi.ConfirmRequiredError)
             and exc.word == word
             and exc.node.name == name
             and tr.get("verdict") == "ARMED"
@@ -1212,7 +1212,7 @@ def test_a_dialogue_the_overlay_refuses_to_draw_falls_back_to_the_ambiguity_sent
 
 
 def test_a_blocklisted_dialogue_candidate_answered_by_number_arms_the_panel_and_takes_the_chips_down():
-    """A blocklist-tier candidate answered by number raises ConfirmRequired
+    """A blocklist-tier candidate answered by number raises ConfirmRequiredError
     with THAT element and takes the chips down first ("armed") — the
     panel replaces them and fires the stored handle exactly once."""
     reset()
@@ -1223,7 +1223,7 @@ def test_a_blocklisted_dialogue_candidate_answered_by_number_arms_the_panel_and_
     num = next(k for k, n in ex.hint_session().nodes.items() if n.name == "close account")
     exc, tr = outcome(hub, hints.number_to_words(num))
     assert (
-        isinstance(exc, atspi.ConfirmRequired)
+        isinstance(exc, atspi.ConfirmRequiredError)
         and exc.word == "close"
         and exc.node.name == "close account"
         and exc.node.node is dangerous

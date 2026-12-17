@@ -766,7 +766,7 @@ def set_overlay_allowed(allowed: bool) -> None:
 
 
 # Stack-independent safety gate: `[exec] confirm`. True (the default) makes
-# a tier-2 destructive action raise `atspi.ConfirmRequired` instead of
+# a tier-2 destructive action raise `atspi.ConfirmRequiredError` instead of
 # firing — the daemon's confirmation gate shows it and the spoken
 # confirmation re-fires the stored element. False is the owner's opt-out:
 # tier 2 fires on first contact, which is exactly why the value is read from
@@ -1044,7 +1044,7 @@ def _run_atspi(
             verdict="ARMED",
             detail=f"blocklist word {word!r} on {node.name!r} ({node.role} @ {node.path})",
         )
-        raise atspi.ConfirmRequired(node, word)
+        raise atspi.ConfirmRequiredError(node, word)
     try:
         fired = hub.activate(
             node,
@@ -1340,7 +1340,7 @@ def _activate_hint(
             verdict="ARMED",
             detail=f"blocklist word {word!r} on {node.name!r} ({node.role} @ {node.path})",
         )
-        raise atspi.ConfirmRequired(node, word)
+        raise atspi.ConfirmRequiredError(node, word)
     try:
         fired = hub.activate(
             node, verb="click", tab_qualified=False, bypass_name_guard=(tier == atspi.TIER_ARM)

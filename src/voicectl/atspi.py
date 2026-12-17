@@ -430,7 +430,7 @@ class DestructiveActionError(Exception):
         self.name = name
 
 
-class ConfirmRequired(Exception):  # noqa: N818,RUF100 - public API, owner ruling pending (VS-110)
+class ConfirmRequiredError(Exception):
     """The resolved element is a tier-2 destructive name: neither fired nor
     refused, it needs a confirmation first. The raise carries the RESOLVED
     node — the confirmation fires that stored element after revalidating
@@ -1734,7 +1734,7 @@ def _helper_exit_detail(return_code: int | None) -> str:
     return f"the AT-SPI helper exited with code {return_code}"
 
 
-class HelperDown(Exception):  # noqa: N818,RUF100 - public API name, owner ruling pending (VS-110)
+class HelperDownError(Exception):
     """The AT-SPI child died or stopped answering — the hub restarts it once."""
 
 
@@ -1827,7 +1827,7 @@ class _HelperChannel:
                 bufsize=1,
             )
         except OSError as e:
-            raise HelperDown(
+            raise HelperDownError(
                 f"could not start the AT-SPI helper ({e.__class__.__name__}: {e})"
             ) from e
         threading.Thread(
@@ -1874,13 +1874,13 @@ class _HelperChannel:
         if self._proc is None:
             self.start()
             proc = self._proc
-            assert proc is not None  # start() sets it, or raises HelperDown
+            assert proc is not None  # start() sets it, or raises HelperDownError
         else:
             proc = self._proc
             if proc.poll() is not None:
                 # Spotted before the write: same story as losing it mid-request,
                 # so it is reported the same way and the caller restarts once.
-                raise HelperDown(_helper_exit_detail(proc.poll()))
+                raise HelperDownError(_helper_exit_detail(proc.poll()))
         self._seq += 1
         sid = self._seq
         stdin = proc.stdin
@@ -1889,12 +1889,14 @@ class _HelperChannel:
             stdin.write(json.dumps({"id": sid, "op": operation, **fields}) + "\n")
             stdin.flush()
         except (OSError, ValueError) as e:
-            raise HelperDown(f"the AT-SPI helper closed its input ({e.__class__.__name__})") from e
+            raise HelperDownError(
+                f"the AT-SPI helper closed its input ({e.__class__.__name__})"
+            ) from e
         deadline = time.monotonic() + self._timeout_s
         while True:
             left = deadline - time.monotonic()
             if left <= 0:
-                raise HelperDown(
+                raise HelperDownError(
                     f"{_helper_exit_detail(proc.poll())} "
                     f"before answering {operation!r} within "
                     f"{self._timeout_s:g} s"
@@ -1902,13 +1904,13 @@ class _HelperChannel:
             try:
                 answer = self._answers.get(timeout=left)
             except queue.Empty:
-                raise HelperDown(
+                raise HelperDownError(
                     f"{_helper_exit_detail(proc.poll())} "
                     f"before answering {operation!r} within "
                     f"{self._timeout_s:g} s"
                 ) from None
             if answer is None:
-                raise HelperDown(_helper_exit_detail(proc.poll()))
+                raise HelperDownError(_helper_exit_detail(proc.poll()))
             if answer.get("id") == sid:
                 return answer
             # An answer to an earlier request: this child outlived that caller's
@@ -2035,7 +2037,7 @@ class AtspiHub:
                 )
             try:
                 answer = self._helper.request(operation, **fields)
-            except HelperDown as e:
+            except HelperDownError as e:
                 self._helper_failure = str(e)
                 _log(f"{e}" + ("" if attempt == 2 else " — restarting it"))
                 self._helper.stop()
