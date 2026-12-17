@@ -105,7 +105,7 @@ TOAST_CARD = {
 
 
 def test_show_hide_and_quit_return_ok_and_put_their_op_on_the_wire_with_quit_waiting_for_the_process_to_exit():
-    h, p, logs = make()
+    h, p, _logs = make()
     assert h.show(CHIPS) is True, "show answers ok"
     assert p.requests[0] == {"op": "show", "chips": CHIPS}, "show op+chips on the wire"
     assert h.hide() is True, "hide answers ok"
@@ -156,7 +156,6 @@ def test_the_toast_card_crosses_the_wire_unchanged_while_the_log_names_it_by_hea
     one_line = {"heading": "Microphone off", "detail": None, "muted": True}
     assert h.show_toast(one_line) is True, "a null-detail card answers ok"
     assert p.requests[2]["card"]["detail"] is None, "the null detail survives the wire"
-    joined = " | ".join(logs)
     assert any("overlay toast shown: Command mode" in m for m in logs), (
         "the shown line names the card heading (static strings only)"
     )
@@ -188,7 +187,7 @@ def test_show_toast_on_a_helper_that_died_before_the_request_returns_false_witho
 
 
 def test_the_log_counts_chips_and_never_carries_their_labels():
-    h, p, logs = make()
+    h, _proc, logs = make()
     h.show(CHIPS)
     text = " | ".join(logs)
     assert "Save" not in text, "label never logged"
@@ -196,13 +195,13 @@ def test_the_log_counts_chips_and_never_carries_their_labels():
 
 
 def test_a_refused_request_returns_false_and_the_log_names_the_refusal_reason():
-    h, p, logs = make(responder=lambda req: '{"ok":false,"error":"no screen"}\n')
+    h, _proc, logs = make(responder=lambda req: '{"ok":false,"error":"no screen"}\n')
     assert h.show(CHIPS) is False, "refusal is False"
     assert any("no screen" in m for m in logs), "refusal names itself"
 
 
 def test_show_on_a_helper_that_died_before_the_request_returns_false_without_writing_to_stdin():
-    h, p, logs = make()
+    h, p, _logs = make()
     p.dead = True
     assert h.show(CHIPS) is False, "dead helper: show False"
     assert p.requests == [], "dead helper logged nothing fake"
@@ -221,19 +220,19 @@ def test_show_returns_false_and_logs_pipe_closed_when_stdin_raises_on_a_closed_p
 
 
 def test_a_helper_that_never_answers_times_out_to_false_and_the_log_names_the_timeout():
-    h, p, logs = make(responder=lambda req: "")  # answers nothing
+    h, _proc, logs = make(responder=lambda req: "")  # answers nothing
     assert h.show(CHIPS) is False, "silence times out to False"
     assert any("stopped answering" in m for m in logs), "silence names itself"
 
 
 def test_a_non_json_answer_is_treated_as_failure_and_named_in_the_log():
-    h, p, logs = make(responder=lambda req: "hello\n")
+    h, _proc, logs = make(responder=lambda req: "hello\n")
     assert h.show(CHIPS) is False, "non-JSON is False"
     assert any("non-JSON" in m for m in logs), "non-JSON names itself"
 
 
 def test_a_blank_line_before_the_answer_is_skipped_and_the_answer_is_kept():
-    h, p, logs = make()
+    h, p, _logs = make()
     p.responses = ["\n", '{"ok":true}\n']
     assert h.show(CHIPS) is True, "blank line skipped, answer kept"
 

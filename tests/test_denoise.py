@@ -75,9 +75,9 @@ def rms_db(x: np.ndarray) -> float:
 
 def band_db(x_f: np.ndarray, lo: float, hi: float) -> float:
     """Mean FFT-bin power in [lo, hi] Hz of a float block, dB."""
-    P = np.abs(np.fft.rfft(x_f)) ** 2
+    power = np.abs(np.fft.rfft(x_f)) ** 2
     f = np.fft.rfftfreq(len(x_f), 1.0 / SR)
-    band = P[(f >= lo) & (f <= hi)]
+    band = power[(f >= lo) & (f <= hi)]
     return 10.0 * math.log10(max(float(np.mean(band)), 1e-24))
 
 

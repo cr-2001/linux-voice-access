@@ -186,7 +186,7 @@ def _png_rows(path: Path):
         kind = data[pos + 4 : pos + 8]
         chunk = data[pos + 8 : pos + 8 + size]
         if kind == b"IHDR":
-            w, h, depth, color, comp, filt, inter = struct.unpack(">IIBBBBB", chunk[:13])
+            w, h, depth, color, _comp, _filt, inter = struct.unpack(">IIBBBBB", chunk[:13])
             if depth != 8 or color not in (2, 6) or inter != 0:
                 return None
             meta = (w, h, 3 if color == 2 else 4)

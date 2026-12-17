@@ -376,18 +376,16 @@ def diff_nodes(a, b) -> dict:
     rows_b = {key(r): r for r in _load_dump(b)}
     added = [rows_b[k] for k in rows_b if k not in rows_a]
     removed = [rows_a[k] for k in rows_a if k not in rows_b]
-    changed = []
-    for k in rows_a:
-        if k in rows_b and sorted(rows_a[k].get("states", [])) != sorted(
-            rows_b[k].get("states", [])
-        ):
-            changed.append(
-                {
-                    "row": rows_b[k],
-                    "before": rows_a[k].get("states", []),
-                    "after": rows_b[k].get("states", []),
-                }
-            )
+    changed = [
+        {
+            "row": rows_b[k],
+            "before": rows_a[k].get("states", []),
+            "after": rows_b[k].get("states", []),
+        }
+        for k in rows_a
+        if k in rows_b
+        and sorted(rows_a[k].get("states", [])) != sorted(rows_b[k].get("states", []))
+    ]
     return {"added": added, "removed": removed, "changed": changed}
 
 
@@ -432,7 +430,9 @@ def rect_diff(a, b, tol: int = 2) -> dict:
                 }
             )
             continue
-        d = [abs(x - y) for x, y in zip(ra, rb)]
+        # The guard above leaves only 4-field rects here, so the two
+        # sequences are the same length by construction.
+        d = [abs(x - y) for x, y in zip(ra, rb, strict=True)]
         if all(x <= tol for x in d):
             within += 1
         else:

@@ -193,7 +193,9 @@ def mk_verdict(
 
 #: paste-time re-verification seam: the scripted second GetState answer
 #: for headless gates (no loop thread to ask).
-FOCUS_OK = lambda source: EDITABLE_FOCUSED
+def focus_ok(source):
+    return EDITABLE_FOCUSED
+
 
 # --- 1. the pure ladder -----------------------------------------------------
 
@@ -267,7 +269,7 @@ def test_a_defunct_stale_or_unfocused_object_answers_unknown_with_its_own_reason
 
 
 def test_paste_allowed_reports_the_seeded_verdict_and_refuses_a_no_event_reason_for_an_empty_cache():
-    g = fg.FocusGate(arrivals=Arrivals(0), recheck=FOCUS_OK)
+    g = fg.FocusGate(arrivals=Arrivals(0), recheck=focus_ok)
     allowed, why = g.paste_allowed()
     assert not allowed and why == fg.REASON_NO_EVENT, "empty cache refuses with the no-event reason"
     g.seed_verdict(mk_verdict(True, seq=0))
@@ -279,7 +281,7 @@ def test_paste_allowed_reports_the_seeded_verdict_and_refuses_a_no_event_reason_
 
 def test_a_verdict_older_than_the_last_window_change_is_refused_as_stale():
     arr = Arrivals(3)
-    g = fg.FocusGate(arrivals=arr, recheck=FOCUS_OK)
+    g = fg.FocusGate(arrivals=arr, recheck=focus_ok)
     g.seed_verdict(mk_verdict(True, seq=3))
     assert g.paste_allowed()[0], "verdict stamped at the current push count is fresh"
     arr.value = 4  # a window activation pushed after the focus event
@@ -296,7 +298,7 @@ def test_a_verdict_older_than_the_last_window_change_is_refused_as_stale():
 
 def test_a_real_window_identity_push_makes_the_cached_verdict_stale():
     base = identity.identity_push_count()
-    g = fg.FocusGate(recheck=FOCUS_OK)
+    g = fg.FocusGate(recheck=focus_ok)
     g.seed_verdict(mk_verdict(True, seq=base))
     assert g.paste_allowed()[0], "gate reads the real identity counter"
     identity.push_identity("org.kde.konsole")  # one activation push
@@ -435,9 +437,9 @@ def test_exec_paste_gate_defaults_to_off_and_refuses_an_unknown_value_at_startup
         p.write_text('[exec]\npaste_gate = "ask"\n', encoding="utf-8")
         try:
             daemon.exec_paste_gate(p)
-            ok, why = False, "no ValueError"
+            ok, _why = False, "no ValueError"
         except ValueError as e:
-            ok, why = "paste_gate" in str(e), str(e)
+            ok, _why = "paste_gate" in str(e), str(e)
         assert ok, "unknown value raises at startup naming the key"
         p.write_text('[exec]\npaste_gate = "block"\n', encoding="utf-8")
         assert daemon.exec_paste_gate(p) == "on", (
@@ -493,11 +495,11 @@ def focused_terminal_verdict() -> fg.Verdict:
 
 
 def gate_with_allow_list(allow_apps) -> fg.FocusGate:
-    return fg.FocusGate(arrivals=Arrivals(0), allow_apps=allow_apps, recheck=FOCUS_OK)
+    return fg.FocusGate(arrivals=Arrivals(0), allow_apps=allow_apps, recheck=focus_ok)
 
 
 def gate_with_the_shipped_default_allow_list() -> fg.FocusGate:
-    return fg.FocusGate(arrivals=Arrivals(0), recheck=FOCUS_OK)
+    return fg.FocusGate(arrivals=Arrivals(0), recheck=focus_ok)
 
 
 def seeded_gate(gate: fg.FocusGate, verdict: fg.Verdict) -> fg.FocusGate:
@@ -673,7 +675,7 @@ def test_a_command_delivery_never_consults_the_paste_gate():
 
 def test_typing_into_the_overview_is_not_the_paste_route_and_never_meets_the_gate():
     g = FakeGate(False, "any reason")
-    s, err = deliver_for(g, overview=True, app="plasmashell")
+    s, _stderr = deliver_for(g, overview=True, app="plasmashell")
     assert s.types == [DICT] and g.calls == 0, "overview typing is not the paste route: no refusal"
 
 

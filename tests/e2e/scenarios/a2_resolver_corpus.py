@@ -350,10 +350,10 @@ def run(ctx) -> int:
             "measured 3); the "
             "hidden-tab documents count under docs_hidden, never here",
         )
-        for k in ("rects_unjudged", "boxes_unjudged"):
-            notes.append(
-                f"refused-walk prune.{k}={prune1.get(k)!r} (unjudged: kept + counted — VS-66 AC #3)"
-            )
+        notes.extend(
+            f"refused-walk prune.{k}={prune1.get(k)!r} (unjudged: kept + counted — VS-66 AC #3)"
+            for k in ("rects_unjudged", "boxes_unjudged")
+        )
         walked_frames = [f for f in kit.frames_of(header1) if f.get("walked")]
         hunt_ok = bool(walked_frames) and all(f.get("document") is True for f in walked_frames)
         if not hunt_ok:

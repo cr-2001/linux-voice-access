@@ -42,7 +42,7 @@ def test_ptt_source_defaults_to_listener_and_refuses_illegal_values_naming_the_k
     missing = Path(tempfile.mkdtemp()) / "absent.toml"
     try:
         activation.ptt_source(missing)
-        assert False, "explicit missing config file raises FileNotFoundError"
+        raise AssertionError("explicit missing config file raises FileNotFoundError")
     except FileNotFoundError:
         assert True, "explicit missing config file raises FileNotFoundError"
     assert activation.ptt_source(write_toml("[stt]\nengine = 'x'\n")) == "listener", (
@@ -56,7 +56,7 @@ def test_ptt_source_defaults_to_listener_and_refuses_illegal_values_naming_the_k
     )
     try:
         activation.ptt_source(write_toml('[ptt]\nsource = "hold"\n'))
-        assert False, "invalid source raises"
+        raise AssertionError("invalid source raises")
     except ValueError as e:
         msg = str(e)
         assert (
@@ -64,7 +64,7 @@ def test_ptt_source_defaults_to_listener_and_refuses_illegal_values_naming_the_k
         ), "invalid source raises naming key + legal values"
     try:
         activation.ptt_source(write_toml("[ptt]\nsource = 7\n"))
-        assert False, "non-string source raises too"
+        raise AssertionError("non-string source raises too")
     except ValueError:
         assert True, "non-string source raises too"
     cfg = write_toml('[ptt]\nsource = "shortcut"\n')
@@ -151,7 +151,7 @@ def test_the_toggle_brain_presses_and_releases_by_reading_reality_so_every_door_
     d.boom_next = True
     try:
         toggle()
-        assert False, "raising release propagates to the Service wrapper"
+        raise AssertionError("raising release propagates to the Service wrapper")
     except RuntimeError:
         pass
     assert (d.press_calls, d.release_calls) == (3, 3) and toggle() == "armed", (
@@ -187,8 +187,7 @@ def test_the_toggle_brain_presses_and_releases_by_reading_reality_so_every_door_
 
 def test_every_raise_inside_the_toggle_handler_becomes_an_error_reply_instead_of_a_crash():
     if activation._DBUS_IMPORT_ERROR is not None:  # pragma: no cover
-        assert False, "dbus-fast importable"
-        return
+        raise AssertionError("dbus-fast importable")
 
     def boom() -> str:
         raise RuntimeError("handler exploded")
@@ -292,7 +291,7 @@ def test_the_synced_toggle_engages_the_physical_gate_on_armed_and_disarms_it_on_
     st3 = daemon.build_synced_toggle(boom_toggle, lambda: ptt2)
     try:
         st3()
-        assert False, "raising toggle propagates instead of syncing a guess"
+        raise AssertionError("raising toggle propagates instead of syncing a guess")
     except RuntimeError:
         pass
     assert ptt2.calls == [], "raising toggle: no gate call, no swallowed crash"
@@ -302,8 +301,6 @@ def test_the_synced_toggle_engages_the_physical_gate_on_armed_and_disarms_it_on_
 
 
 def test_build_trigger_returns_no_physical_key_for_the_shortcut_source_and_a_ptt_for_the_listener_source():
-    d = FakeDaemon()
-
     def noop() -> bool:
         return True
 
@@ -343,7 +340,7 @@ def test_importing_activation_without_display_or_bus_never_touches_pynput():
             sys.executable,
             "-c",
             "import sys; from pathlib import Path; "
-            "sys.path.insert(0, %r); import voicectl.activation" % str(SRC),
+            f"sys.path.insert(0, {str(SRC)!r}); import voicectl.activation",
         ],
         capture_output=True,
         text=True,
@@ -465,8 +462,7 @@ def session_bus_env() -> dict[str, str]:
 def test_the_service_answers_the_stored_qdbus_call_over_a_live_bus_and_survives_every_raise():
     dbus_run_session = shutil.which("dbus-run-session")
     if not dbus_run_session:
-        assert False, "dbus-run-session available (/usr/bin/dbus-run-session)"
-        return
+        raise AssertionError("dbus-run-session available (/usr/bin/dbus-run-session)")
     peer = Path(tempfile.mkdtemp()) / "activation_peer.py"
     peer.write_text(PEER, encoding="utf-8")
     proc = subprocess.run(

@@ -97,7 +97,8 @@ def cmdline(pid: str) -> str:
     if not pid.isdigit():
         return ""
     try:
-        raw = open(f"/proc/{pid}/cmdline", "rb").read()
+        with open(f"/proc/{pid}/cmdline", "rb") as handle:
+            raw = handle.read()
     except OSError:
         return ""
     parts = [p.decode("utf-8", "replace") for p in raw.split(b"\0") if p]

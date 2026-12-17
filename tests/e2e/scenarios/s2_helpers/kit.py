@@ -95,19 +95,17 @@ def sidecar(art, inject_tag: str, event: dict):
 def frame_rows(header: dict) -> list[dict]:
     """The trace's per-window rows, kept to the fields a3 asserts on
     (name/walked/reason/title/document) so result.json stays readable."""
-    out = []
-    for r in header.get("frames") or []:
-        out.append(
-            {
-                "name": r.get("name"),
-                "walked": r.get("walked"),
-                "reason": r.get("reason"),
-                "title": r.get("title"),
-                "document": r.get("document"),
-                "states": r.get("states"),
-            }
-        )
-    return out
+    return [
+        {
+            "name": r.get("name"),
+            "walked": r.get("walked"),
+            "reason": r.get("reason"),
+            "title": r.get("title"),
+            "document": r.get("document"),
+            "states": r.get("states"),
+        }
+        for r in header.get("frames") or []
+    ]
 
 
 # -- AT-SPI dumps with a raised cap (lib/probes.py is frozen at 3000) --------

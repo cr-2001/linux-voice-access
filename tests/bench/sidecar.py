@@ -59,9 +59,9 @@ def write_sidecar(path: Path, doc: dict) -> None:
             lines.append(f"how = {_toml_basic_string(ent['how'])}")
         if ent.get("defect"):
             lines.append(f"defect = {_toml_basic_string(ent['defect'])}")
-        for key in ("start_s", "end_s"):
-            if ent.get(key) is not None:
-                lines.append(f"{key} = {ent[key]!r}")
+        lines.extend(
+            f"{key} = {ent[key]!r}" for key in ("start_s", "end_s") if ent.get(key) is not None
+        )
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n")
 

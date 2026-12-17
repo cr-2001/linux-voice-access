@@ -7,18 +7,21 @@ suite (no run_tests.sh wiring needed):
      (allow_list, state_set, sine_bytes, is_set...).
   2. N2 short names (< 3 chars) - ratchet: new violations fail, the frozen
      legacy ledger in tests/style-naming-baseline.json may only shrink.
+     Ledger keys are (file, name) with an occurrence count, so editing a
+     file above a ledger entry never re-anchors anything.
   3. Redundant local annotations (`x: int = 5`, `hub: Hub = Hub()`) - hard
      zero; pyright has no such rule (probed), so this file locks the ruling.
-REGENERATE LEDGER: `python tests/test_style.py --write-baseline` (renamed to test_style.py once the tree is clean) after
+REGENERATE LEDGER: `python tests/test_style.py --write-baseline` after
 deliberately accepting names; the diff of the ledger is the review surface.
 """
 
 from __future__ import annotations
 
+import argparse
 import ast
+import collections
 import json
 import pathlib
-import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCANS = ("src", "scripts", "tests")
@@ -126,23 +129,25 @@ def _findings():
 
 def test_n3_no_type_tag_suffixes():
     n3, _, _ = _findings()
-    assert not n3, "N3 type-tag names:\n" + "\n".join(
-        f"  {f}:{lineno} {n}" for f, lineno, n in n3
-    )
+    assert not n3, "N3 type-tag names:\n" + "\n".join(f"  {f}:{lineno} {n}" for f, lineno, n in n3)
 
 
 def test_n2_short_names_ratchet():
     _, short, _ = _findings()
-    legacy = set()
+    legacy: dict[str, int] = {}
     if BASELINE.exists():
-        legacy = {tuple(entry) for entry in json.loads(BASELINE.read_text())["legacy"]}
-    fresh = [hit for hit in short if hit not in legacy]
-    assert not fresh, (
-        f"N2: {len(fresh)} new short names (ledger holds {len(legacy)} legacy):\n"
-        + "\n".join(f"  {f}:{lineno} {n}" for f, lineno, n in fresh)
+        legacy = json.loads(BASELINE.read_text())["entries"]
+    counts = collections.Counter((rel, name) for rel, _, name in short)
+    grew = [
+        f"  {rel}::{name} x{got} (ledger {legacy.get(f'{rel}::{name}', 0)}) at "
+        + ",".join(str(lineno) for rel2, lineno, name2 in short if (rel2, name2) == (rel, name))
+        for (rel, name), got in sorted(counts.items())
+        if got > legacy.get(f"{rel}::{name}", 0)
+    ]
+    assert not grew, (
+        f"N2: {len(grew)} short-name sites above the ledger (ledger holds "
+        f"{sum(legacy.values())} in {len(legacy)} keys):\n" + "\n".join(grew)
     )
-    cleared = legacy - set(short)
-    assert len(cleared) == 0 or not cleared - legacy, "ledger integrity"
 
 
 def test_no_redundant_local_annotations():
@@ -155,20 +160,28 @@ def test_no_redundant_local_annotations():
 
 def _write_baseline() -> None:
     _, short, _ = _findings()
+    counts = collections.Counter(f"{rel}::{name}" for rel, _, name in short)
     payload = {
         "note": (
-            "N2 ratchet ledger (WRITING.md N2): short names that predate the gate"
-            " (VS-110 W5). Entries may only be removed, never added; regenerate"
+            "N2 ratchet ledger (WRITING.md N2): short-name occurrences that"
+            " predate the gate (VS-110 W5), keyed file::name -> count; line"
+            " moves never re-anchor it. Counts may only shrink; regenerate"
             " with `python tests/test_style.py --write-baseline` after renames."
         ),
-        "legacy": sorted(set(short)),
+        "entries": dict(sorted(counts.items())),
+        "total": sum(counts.values()),
     }
     BASELINE.write_text(json.dumps(payload, indent=0) + "\n")
-    print(f"style baseline written: {len(payload['legacy'])} legacy short names")
+    print(
+        f"style baseline written: {payload['total']} short-name occurrences in {len(counts)} keys"
+    )
 
 
 if __name__ == "__main__":
-    if "--write-baseline" in sys.argv:
+    parser = argparse.ArgumentParser(description="AST style gate ledger (VS-110 W5)")
+    parser.add_argument("--write-baseline", action="store_true")
+    args = parser.parse_args()
+    if args.write_baseline:
         _write_baseline()
     else:
-        sys.exit("usage: python tests/test_style.py --write-baseline")
+        raise SystemExit("usage: python tests/test_style.py --write-baseline")

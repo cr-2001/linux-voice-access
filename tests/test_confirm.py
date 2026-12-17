@@ -37,6 +37,7 @@ import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -61,7 +62,7 @@ def raises(exc, call, *args, **kwargs) -> bool:
 class FakeTimer:
     """The timer seam: no thread, and the test decides when the window closes."""
 
-    created: list[FakeTimer] = []
+    created: ClassVar[list[FakeTimer]] = []
 
     def __init__(self, interval, action) -> None:
         self.interval = interval
@@ -443,7 +444,7 @@ def test_an_unanswered_confirmation_window_expires_and_a_late_yes_never_fires():
 
 def test_rearming_replaces_the_pending_arm_so_only_the_newest_action_can_fire():
     reset_logs()
-    g, surface, _clock = gate()
+    g, _surface, _clock = gate()
     first_calls = arm_click(g, name="Close")
     old_timer = FakeTimer.created[-1]
     second_calls = arm_click(g, label="quit", name="Quit")
@@ -1190,7 +1191,6 @@ def test_the_lane_writes_count_only_outcome_events_into_the_debug_capture():
         dbg = DebugLog(enabled=True, root=Path(d))
         sid = dbg.open_session("confirm", live=True, cfg={})
         dbg_dir = dbg.dir
-        events: list[tuple] = []
         g, _s, _clock = gate(
             events=lambda outcome, arm, error: dbg.event(
                 "confirm",

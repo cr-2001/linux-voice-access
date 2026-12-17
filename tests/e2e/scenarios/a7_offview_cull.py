@@ -113,6 +113,12 @@ WARM_WAIT_S = 20
 #: hidden document is counted under docs_hidden, its rows never migrate
 #: into out_of_view (the no-double-cull proof)
 OOV_DRIFT_TOL = 60
+#: E2: the real page the bug was found on (tests/e2e/ATSPI notes, VS-66 era);
+#: NO local page reproduces its broken scrolled extents, so the regression
+#: runs against this URL, its window title and three of its link names.
+WIKI_URL = "https://en.wikipedia.org/wiki/Variable_shadowing"
+WIKI_TITLE = "Probe Item 2 - Wikipedia"
+WIKI_NAMES = ("overloading", "type polymorphism", "name binding")
 
 
 def run(ctx) -> int:
@@ -652,9 +658,6 @@ def run(ctx) -> int:
     # wrapper variants report honest rects), so the regression that matters
     # runs against the real page. Offline guest -> loud SKIP note, never a
     # silent pass; page loads but links missing -> FAIL.
-    WIKI_URL = "https://en.wikipedia.org/wiki/Variable_shadowing"
-    WIKI_TITLE = "Probe Item 2 - Wikipedia"
-    WIKI_NAMES = ("overloading", "type polymorphism", "name binding")
     try:
         ctx.fixture.firefox_page(WIKI_URL, new_window=True)
     except (ctx.probes.ProbeError, RuntimeError) as e:

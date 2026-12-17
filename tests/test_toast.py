@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -17,7 +18,7 @@ import voicectl.toast as toast
 class FakeTimer:
     """The timer seam: no thread, and the test decides when the hold ends."""
 
-    created: list[FakeTimer] = []
+    created: ClassVar[list[FakeTimer]] = []
 
     def __init__(self, interval, action) -> None:
         self.interval = interval

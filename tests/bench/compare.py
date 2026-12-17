@@ -31,6 +31,11 @@ def entry_verdicts(take: dict) -> list[tuple[str, bool]]:
     return [(e["entry"], bool(e["pass"])) for e in take.get("entries", [])]
 
 
+def dash_if_missing(table: dict, key: str):
+    """A timing field for the latency line, "—" when a board lacks it."""
+    return table.get(key, "—")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("baseline", type=Path)
@@ -70,13 +75,17 @@ def main() -> int:
             elif not want[1] and got[1]:
                 improvements.append(f"{take} #{i}: {want[0]!r} now passes")
         bt, ct = b.get("timing"), c.get("timing")
-        if a.timing_bound is not None and bt and ct:
-            if ct["max_abs"] > bt["max_abs"] + a.timing_bound:
-                regressions.append(
-                    f"{take}: onset max error grew "
-                    f"{bt['max_abs']} s -> {ct['max_abs']} s"
-                    f" (bound +{a.timing_bound} s)"
-                )
+        if (
+            a.timing_bound is not None
+            and bt
+            and ct
+            and ct["max_abs"] > bt["max_abs"] + a.timing_bound
+        ):
+            regressions.append(
+                f"{take}: onset max error grew "
+                f"{bt['max_abs']} s -> {ct['max_abs']} s"
+                f" (bound +{a.timing_bound} s)"
+            )
         if (
             bt
             and ct
@@ -85,15 +94,15 @@ def main() -> int:
                 for k in ("mean", "close_mean", "rescue_bursts", "rescue_fires", "vad_opens")
             )
         ):
-            f = lambda t, k: t.get(k, "—")
             print(
-                f"[compare] {take} latency: onset mean {f(bt, 'mean')} -> "
-                f"{f(ct, 'mean')} s | close mean {f(bt, 'close_mean')} -> "
-                f"{f(ct, 'close_mean')} s | vad opens {f(bt, 'vad_opens')} "
-                f"-> {f(ct, 'vad_opens')} | rescue bursts "
-                f"{f(bt, 'rescue_bursts')} -> {f(ct, 'rescue_bursts')} | "
-                f"rescue fires {f(bt, 'rescue_fires')} -> "
-                f"{f(ct, 'rescue_fires')}"
+                f"[compare] {take} latency: onset mean {dash_if_missing(bt, 'mean')} -> "
+                f"{dash_if_missing(ct, 'mean')} s | close mean {dash_if_missing(bt, 'close_mean')}"
+                f" -> {dash_if_missing(ct, 'close_mean')} s | vad opens "
+                f"{dash_if_missing(bt, 'vad_opens')} -> {dash_if_missing(ct, 'vad_opens')} | "
+                f"rescue bursts {dash_if_missing(bt, 'rescue_bursts')} -> "
+                f"{dash_if_missing(ct, 'rescue_bursts')} | rescue fires "
+                f"{dash_if_missing(bt, 'rescue_fires')} -> "
+                f"{dash_if_missing(ct, 'rescue_fires')}"
             )
 
     n_b = sum(len(t.get("entries", [])) for t in base.values())

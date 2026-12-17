@@ -649,7 +649,9 @@ def test_the_run_log_tees_every_stderr_writer_into_the_capture_root_while_the_or
         # Point sys.stderr at fd 2 itself so a `print(..., file=sys.stderr)`
         # follows the dup2'd fd and reaches the tee; pytest's capture otherwise
         # keeps sys.stderr on its own buffer, detached from fd 2.
-        sys.stderr = open(2, "w", closefd=False, buffering=1)
+        # SIM115 stays: this file object IS sys.stderr for the whole block,
+        # closed in the finally below, so no `with` scope can own it here.
+        sys.stderr = open(2, "w", closefd=False, buffering=1)  # noqa: SIM115
         try:
             dlog = DebugLog(root=root, enabled=True)
             path = dlog.start_run_log()

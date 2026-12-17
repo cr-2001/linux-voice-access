@@ -295,7 +295,7 @@ def tagged_env():
 
 def test_show_numbers_draws_one_chip_per_taggable_element_in_walk_order():
     reset()
-    hub, be, popener, _ = tagged_env()
+    hub, _be, popener, _ = tagged_env()
     tr = {}
     run("show_numbers", hub, trace=tr)
     show = popener.procs[0].requests
@@ -315,7 +315,7 @@ def test_show_numbers_draws_one_chip_per_taggable_element_in_walk_order():
 
 def test_show_names_labels_each_chip_with_the_element_name_and_one_hide_phrase_dismisses_it():
     reset()
-    hub, be, popener, _ = tagged_env()
+    hub, _be, popener, _ = tagged_env()
     run("show_names", hub)
     got = popener.procs[0].requests[0]["chips"]
     assert [(c["num"], c["label"]) for c in got] == [(1, "two"), (2, "save"), (3, "alpha")], (
@@ -489,7 +489,7 @@ def test_rows_outside_the_picked_frames_visible_box_are_never_tagged_and_an_unkn
     # what the box must tell apart
     main = Node("Main", "frame", rect=(0, 0, 400, 300), children=[here])
     other = Node("Main", "frame", rect=(900, 100, 400, 300), children=[far])
-    hub, be = hub_for(app(main, other))
+    hub, _be = hub_for(app(main, other))
     helper, popener = make_overlay()
     ex.set_overlay(helper)
     tr = {}
@@ -649,7 +649,7 @@ def test_without_a_hint_session_a_number_resolves_as_an_element_name():
 
 def test_an_unreadable_click_argument_falls_through_to_the_name_path_and_takes_the_tags_down():
     reset()
-    hub, be, _, nodes = tagged_env()
+    hub, be, _, _nodes = tagged_env()
     run("show_numbers", hub)
     msg = raises_msg(RuntimeError, run, "click", hub, arg="blue")
     assert (
@@ -738,8 +738,8 @@ def test_the_hint_phrases_refuse_on_x11_while_hide_stays_a_no_op_and_click_behav
 
 def test_an_overlay_that_refuses_or_cannot_start_raises_loudly_and_leaves_no_session():
     reset()
-    hub, be, _, _ = tagged_env()
-    helper, popener = make_overlay(responder=lambda req: '{"ok":false,"error":"no screen"}\n')
+    hub, _be, _, _ = tagged_env()
+    helper, _popener = make_overlay(responder=lambda req: '{"ok":false,"error":"no screen"}\n')
     ex.set_overlay(helper)
     tr = {}
     msg = raises_msg(RuntimeError, run, "show_numbers", hub, trace=tr)
@@ -763,7 +763,7 @@ def _boom(argv, **kwargs):
 
 def test_the_next_show_replaces_a_dead_overlay_helper_with_a_fresh_spawn():
     reset()
-    hub, be, popener, _ = tagged_env()
+    hub, _be, popener, _ = tagged_env()
     run("show_numbers", hub)
     popener.procs[0].dead = True
     run("show_numbers", hub)
@@ -868,7 +868,7 @@ def test_a_numbered_click_makes_the_same_tier_decision_as_the_named_click_for_ev
     for path in ("named", "numbered"):
         for name, _role, tier, word in TIER_MATRIX:
             reset()
-            hub, be, popener = tier_env()
+            hub, be, _popener = tier_env()
             if path == "numbered":
                 run("show_numbers", hub)
                 num = next(k for k, n in ex.hint_session().nodes.items() if n.name == name)
@@ -890,7 +890,7 @@ def test_a_numbered_click_makes_the_same_tier_decision_as_the_named_click_for_ev
                 )
     # enumeration pins: the numbered set reaches every role, tabs included
     reset()
-    hub, be, popener = tier_env()
+    hub, be, _popener = tier_env()
     assert "page tab" in atspi.INTERACTIVE_ROLES, (
         "the walk pools page tabs at all (INTERACTIVE_ROLES)"
     )
@@ -926,7 +926,7 @@ def test_the_show_numbers_trace_names_the_role_and_element_behind_every_chip():
     app's words, the policy the node dump already follows), so a VM
     scenario resolves 'which number is my tab' from events.jsonl."""
     reset()
-    hub, be, popener = tier_env()
+    hub, _be, _popener = tier_env()
     tr = {}
     run("show_numbers", hub, trace=tr)
     tagged = tr.get("tagged")
@@ -1195,7 +1195,7 @@ def test_a_dialogue_the_overlay_refuses_to_draw_falls_back_to_the_ambiguity_sent
     session stays down, and the trace says both what was counted and why
     there are no chips."""
     reset()
-    hub, be, popener, _, _ = pick_env(("OK", "push button"), ("OK", "toggle button"))
+    hub, be, _popener, _, _ = pick_env(("OK", "push button"), ("OK", "toggle button"))
     helper, _ = make_overlay(responder=lambda req: '{"ok":false,"error":"no screen"}\n')
     ex.set_overlay(helper)
     tr = {}
@@ -1216,7 +1216,7 @@ def test_a_blocklisted_dialogue_candidate_answered_by_number_arms_the_panel_and_
     with THAT element and takes the chips down first ("armed") — the
     panel replaces them and fires the stored handle exactly once."""
     reset()
-    hub, be, popener, _, (dangerous, safe) = pick_env(
+    hub, be, popener, _, (dangerous, _safe) = pick_env(
         ("close account", "push button"), ("closed issues", "menu item")
     )
     run("click", hub, arg="close")
@@ -1234,7 +1234,7 @@ def test_a_blocklisted_dialogue_candidate_answered_by_number_arms_the_panel_and_
         "the chips came down for the panel, with the reason"
     )
     reset()
-    hub, be, popener, _, (dangerous, safe) = pick_env(
+    hub, be, popener, _, (dangerous, _safe) = pick_env(
         ("close account", "push button"), ("closed issues", "menu item")
     )
     ex.set_confirm_enabled(False)
@@ -1351,7 +1351,7 @@ def test_a_bare_number_word_fires_the_dialogue_candidate_under_that_chip_once():
     is the map's own `click` row (so the tier ladder and the reporting are
     the named click's)."""
     reset()
-    deliver, popener, be, (ok_button, ok_toggle), say, log, pasted, _ = dialogue_env()
+    _deliver, popener, be, (ok_button, ok_toggle), say, log, pasted, _ = dialogue_env()
     say("click ok")
     assert ex.hint_session() is not None and len(popener.procs[0].requests[0]["chips"]) == 2, (
         "the dialogue is up before the answer"
@@ -1376,7 +1376,7 @@ def test_a_dialogue_number_arms_the_confirm_panel_with_the_stored_element():
     router, not just the executor: the number arms the panel with THAT
     element, and the stored handle is what the confirmation fires."""
     reset()
-    deliver, popener, be, (dangerous, safe), say, log, pasted, gate = dialogue_env(
+    _deliver, popener, be, (dangerous, safe), say, _log, _pasted, gate = dialogue_env(
         ("close account", "push button"), ("closed issues", "menu item"), confirm_gate=True
     )
     say("click close")
@@ -1404,7 +1404,7 @@ def test_any_other_utterance_dismisses_the_dialogue_before_it_takes_its_ordinary
     down with the reason, and the utterance then takes its ordinary route.
     The line never carries what was said (AGENTS.md #3)."""
     reset()
-    deliver, popener, be, _, say, log, pasted, _ = dialogue_env()
+    _deliver, popener, be, _, say, log, pasted, _ = dialogue_env()
     say("click ok")
     assert ex.hint_session() is not None, "dialogue up"
     say("open the pod bay doors")
@@ -1426,7 +1426,7 @@ def test_a_show_numbers_session_treats_a_bare_number_as_prose_and_only_click_add
     keeps 's rule: the number is prose, the session stays up, and
     `click <number>` remains the only numbered address there."""
     reset()
-    deliver, popener, be, _, say, log, pasted, _ = dialogue_env()
+    _deliver, _popener, be, _, say, _log, pasted, _ = dialogue_env()
     say("show numbers")
     assert ex.hint_session() is not None and ex.hint_session().mode == "numbers", (
         "a show session is up, and it is not a pick session"

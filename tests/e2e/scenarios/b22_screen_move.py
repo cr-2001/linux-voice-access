@@ -343,7 +343,7 @@ def run(ctx) -> int:
             f"{report(inj, fired_rx)[:1]}",
             bool(report(inj, fired_rx)),
         )
-        ok, last = kit.poll(lambda: (geom(ctx, wid) or (0, 0))[0] >= SCREEN_W, 8.0, 1.0)
+        ok, _ = kit.poll(lambda: (geom(ctx, wid) or (0, 0))[0] >= SCREEN_W, 8.0, 1.0)
         moved = geom(ctx, wid)
         step(
             "moved-to-second-screen",

@@ -720,7 +720,7 @@ def test_the_press_after_an_abort_and_unlock_opens_a_new_working_session():
         vads.append(EmittingVad(3 if vads else 10**9))
         return vads[-1]
 
-    KEY = object()  # stands in for the pynput Key the listener compares with
+    hotkey = object()  # stands in for the pynput Key the listener compares with
 
     with Seams(app="konsole"):
         pt_box = {}
@@ -735,9 +735,9 @@ def test_the_press_after_an_abort_and_unlock_opens_a_new_working_session():
         )
         pt = Ptt(key="pause", on_press=h["sess"].press, on_release=h["sess"].release)
         pt_box["pt"] = pt
-        key_press, key_release = pt._press_release_callbacks(KEY)
+        key_press, key_release = pt._press_release_callbacks(hotkey)
         assert pt._down is False and pt._active is False, "the gate starts disarmed"
-        key_press(KEY)  # the owner presses to arm
+        key_press(hotkey)  # the owner presses to arm
         assert h["states"][-1:] == ["rec"], "the press reaches the daemon and opens a session"
         assert wait_until(lambda: h["states"][-1:] == ["idle"], 5.0), (
             "the session is the one that aborts"
@@ -746,7 +746,7 @@ def test_the_press_after_an_abort_and_unlock_opens_a_new_working_session():
         # only thing that could disarm the gate is gone
         set_probe(g, lambda: False)  # the owner unlocks
         g.poll_once()
-        key_press(KEY)  # the first press after unlocking
+        key_press(hotkey)  # the first press after unlocking
         assert h["states"][-1:] == ["rec"], (
             "the press after unlock is not refused and not silently dropped by the gate"
         )
@@ -763,8 +763,8 @@ def test_the_press_after_an_abort_and_unlock_opens_a_new_working_session():
         assert wait_until(lambda: h["pastes"] == ["spoken words "], 5.0), (
             "a segment reaches the deliver seam after unlock"
         )
-        key_release(KEY)  # this time the keyup does arrive, re-arming the gate
-        key_press(KEY)  # the stop press
+        key_release(hotkey)  # this time the keyup does arrive, re-arming the gate
+        key_press(hotkey)  # the stop press
         assert h["states"][-1:] == ["idle"], "the recovered session releases normally"
 
 
@@ -790,7 +790,7 @@ def run_rescue(g: LockGate, app, *, phrase="page down", matched="page down"):
 
 
 def test_a_rescue_closing_while_locked_pastes_nothing_and_logs_one_blocked_event():
-    h, s, fired = run_rescue(gate(lambda: True), LOCKER_WM_CLASS)
+    h, _seams, fired = run_rescue(gate(lambda: True), LOCKER_WM_CLASS)
     assert h["pastes"] == [], "a locked rescue does not paste"
     assert len(h["sess"]._rescue_delivered) == 0, (
         "a locked rescue leaves the delivered ledger empty"
@@ -814,7 +814,7 @@ def test_a_rescue_closing_while_locked_pastes_nothing_and_logs_one_blocked_event
 
 
 def test_an_unlocked_rescue_still_fires_exactly_once_and_emits_no_locked_event():
-    h, s, fired = run_rescue(gate(lambda: False), "konsole")
+    h, _seams, fired = run_rescue(gate(lambda: False), "konsole")
     assert h["pastes"] == ["page down"] and h["sess"]._rescue_delivered and fired is False, (
         "the unlocked rescue still fires exactly once"
     )
@@ -984,7 +984,7 @@ def orphan_lines(root: Path) -> list[dict]:
     path = root / ORPHAN_EVENTS
     if not path.is_file():
         return []
-    return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines()]
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
 def test_sessionless_events_land_in_the_orphan_file_keeping_the_events_jsonl_line_shape():
@@ -1000,7 +1000,7 @@ def test_sessionless_events_land_in_the_orphan_file_keeping_the_events_jsonl_lin
             try:
                 log.event("press", **fields)
             except (ValueError, OSError) as e:
-                assert False, f"a press event is written, not raised ({e})"
+                raise AssertionError(f"a press event is written, not raised ({e})") from e
 
         assert not root.exists(), "no capture directory before the first line"
         press_line(dbg, poll=True, wm_class="konsole", allowed=False, reason="locked-disagree")
@@ -1018,8 +1018,8 @@ def test_sessionless_events_land_in_the_orphan_file_keeping_the_events_jsonl_lin
         sid = dbg.open_session("toggle", True, {})
         dbg.event("transcribe", sid=sid, g="g0", ms=1, chars=0, text="")
         session_events = [
-            json.loads(l)
-            for l in (dbg.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+            json.loads(line)
+            for line in (dbg.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
         ]
         assert [e["ev"] for e in session_events] == ["session_open", "transcribe"] and len(
             orphan_lines(root)
@@ -1061,7 +1061,7 @@ def test_a_refused_press_reaches_disk_in_the_orphan_file_although_no_session_dir
         assert len(lines) == 2 and not any(p.name.startswith("session-") for p in root.iterdir()), (
             "the refused press is on disk although no session dir exists"
         )
-        by_ev = {l["ev"]: l for l in lines}
+        by_ev = {line["ev"]: line for line in lines}
         press = by_ev.get("press", {})
         locked = by_ev.get("locked", {})
         assert (
@@ -1097,29 +1097,29 @@ def test_a_refused_press_rolls_back_the_voice_detection_flag_but_leaves_the_auto
     the next press into a stop for a session that never existed — every second
     press silent. The auto-repeat gate (`_down`) stays armed until the keyup:
     the rollback must not open the door to X auto-repeat."""
-    KEY = object()
+    hotkey = object()
 
     # the desync the owner hit
     cb = Verdicts(False, True)
     stops: list[int] = []
     pt = Ptt(key="pause", on_press=cb, on_release=lambda: stops.append(1))
-    kp, kr = pt._press_release_callbacks(KEY)
-    kp(KEY)
+    kp, kr = pt._press_release_callbacks(hotkey)
+    kp(hotkey)
     assert cb.calls == 1 and pt._active is False, (
         "voice-detection: a refused press leaves no session flag behind"
     )
     assert pt._down is True, "voice-detection: the auto-repeat gate is untouched by the rollback"
-    kp(KEY)  # X auto-repeat, the key still physically down
+    kp(hotkey)  # X auto-repeat, the key still physically down
     assert cb.calls == 1 and stops == [], (
         "voice-detection: auto-repeat still cannot re-enter the daemon"
     )
-    kr(KEY)  # the keyup of that press arrives (the desktop is unlocked)
-    kp(KEY)  # the next press
+    kr(hotkey)  # the keyup of that press arrives (the desktop is unlocked)
+    kp(hotkey)  # the next press
     assert cb.calls == 2 and stops == [] and pt._active is True, (
         "voice-detection: the next press opens, it is not a silent stop"
     )
-    kr(KEY)  # release, then press again: the stop
-    kp(KEY)
+    kr(hotkey)  # release, then press again: the stop
+    kp(hotkey)
     assert stops == [1] and pt._active is False, (
         "voice-detection: the press after an open session stops it"
     )
@@ -1128,19 +1128,19 @@ def test_a_refused_press_rolls_back_the_voice_detection_flag_but_leaves_the_auto
     cb3 = Verdicts(None, None)
     stops3: list[int] = []
     pt3 = Ptt(key="pause", on_press=cb3, on_release=lambda: stops3.append(1))
-    kp3, kr3 = pt3._press_release_callbacks(KEY)
-    kp3(KEY)
-    kp3(KEY)  # auto-repeat while the key is still physically down
+    kp3, kr3 = pt3._press_release_callbacks(hotkey)
+    kp3(hotkey)
+    kp3(hotkey)  # auto-repeat while the key is still physically down
     assert cb3.calls == 1 and pt3._active is True, (
         "a callback returning None still means success (old callers)"
     )
-    kr3(KEY)
-    kp3(KEY)  # the next real press: voice detection reads it as the stop
+    kr3(hotkey)
+    kp3(hotkey)  # the next real press: voice detection reads it as the stop
     assert cb3.calls == 1 and stops3 == [1], (
         "the re-armed press stops the session, it is not dropped"
     )
-    kr3(KEY)
-    kp3(KEY)
+    kr3(hotkey)
+    kp3(hotkey)
     assert cb3.calls == 2, "and a press after that stop opens a session again"
 
 
@@ -1162,7 +1162,7 @@ def test_in_voice_detection_mode_the_press_after_an_unlock_reaches_the_daemon_an
     g = gate(lambda: False)
     g.poll_once()
     state = {"n": 0}
-    KEY = object()
+    hotkey = object()
     with Seams(app="konsole"):
 
         def on_frame():
@@ -1180,21 +1180,21 @@ def test_in_voice_detection_mode_the_press_after_an_unlock_reaches_the_daemon_an
         )
         pt = Ptt(key="pause", on_press=h["sess"].press, on_release=h["sess"].release)
         pt_box["pt"] = pt
-        kp, kr = pt._press_release_callbacks(KEY)
-        kp(KEY)  # press #1: open
+        kp, kr = pt._press_release_callbacks(hotkey)
+        kp(hotkey)  # press #1: open
         opened_first = h["states"][-1:] == ["rec"] and pt._active and h["recs"][0].starts == 1
         aborted = wait_until(lambda: h["states"][-1:] == ["idle"], 5.0)
         pastes_after_abort = list(h["pastes"])
-        kr(KEY)  # that press's keyup arrives late
-        kp(KEY)  # press #2, still locked: refused
+        kr(hotkey)  # that press's keyup arrives late
+        kp(hotkey)  # press #2, still locked: refused
         refused = len(h["recs"]) == 1 and pt._active is False and h["states"][-1:] == ["idle"]
-        kr(KEY)  # the reflex press's keyup
+        kr(hotkey)  # the reflex press's keyup
         set_probe(g, lambda: False)  # the owner unlocks
         g.poll_once()
-        kp(KEY)  # press #3: must open
+        kp(hotkey)  # press #3: must open
         opened_second = h["states"][-1:] == ["rec"] and len(h["recs"]) == 2 and pt._active
-        kr(KEY)  # release, then press #4: the stop
-        kp(KEY)
+        kr(hotkey)  # release, then press #4: the stop
+        kp(hotkey)
         stopped = h["states"][-1:] == ["idle"] and pt._active is False
     assert opened_first, "voice-detection: press #1 opens a session"
     assert aborted, "voice-detection: the mid-hold lock aborts it"
@@ -1246,7 +1246,7 @@ def test_a_raising_abort_step_is_logged_and_the_remaining_abort_steps_still_run(
         reader_cleared = h["sess"]._reader is None
         released = h["sess"]._released is True
         rec_stopped = h["recs"][0].stopped
-        failed = [l for l in h["logs"] if "teardown" in l and "failed" in l]
+        failed = [line for line in h["logs"] if "teardown" in line and "failed" in line]
         set_probe(g, lambda: False)  # the owner unlocks
         g.poll_once()
         opened = h["sess"].press()
@@ -1275,7 +1275,7 @@ def test_a_confirmed_unlock_reopens_the_aborted_session_without_another_press():
     poller runs as a thread so this is the real "within one poll interval"
     promise, not a hand-stepped one."""
     g_box = {}
-    KEY = object()
+    hotkey = object()
     with Seams(app="konsole"):
         pt_box = {}
         h = live_session(
@@ -1301,9 +1301,9 @@ def test_a_confirmed_unlock_reopens_the_aborted_session_without_another_press():
         # gate that owns the rearm wiring
         pt = Ptt(key="pause", on_press=h["sess"].press, on_release=h["sess"].release)
         pt_box["pt"] = pt
-        kp, kr = pt._press_release_callbacks(KEY)
-        kp(KEY)  # the owner arms voice detection
-        kr(KEY)
+        kp, kr = pt._press_release_callbacks(hotkey)
+        kp(hotkey)  # the owner arms voice detection
+        kr(hotkey)
         opened = wait_until(lambda: h["states"][-1:] == ["rec"] and len(h["recs"]) == 1, 5.0)
         set_locked(True)  # the screen locks
         aborted = wait_until(lambda: h["states"][-1:] == ["idle"], 5.0)
@@ -1315,12 +1315,12 @@ def test_a_confirmed_unlock_reopens_the_aborted_session_without_another_press():
         # snapshot BEFORE the stop press: the recorder must be live right now
         rec2 = h["recs"][1] if len(h["recs"]) > 1 else None
         rec2_live = rec2 is not None and rec2.starts == 1 and not rec2.stopped
-        kp(KEY)  # the next real press: the normal stop
+        kp(hotkey)  # the next real press: the normal stop
         stopped = wait_until(lambda: h["states"][-1:] == ["idle"], 5.0)
         no_third = True
         time.sleep(0.1)
         no_third = len(h["recs"]) == 2
-        kr(KEY)
+        kr(hotkey)
         nothing_pasted = h["pastes"] == []
         g.stop()
     assert opened, "auto-resume: press #1 opened the resting session"
@@ -1377,11 +1377,11 @@ def test_a_refused_press_also_arms_the_rearm_that_the_next_unlock_fires_by_itsel
         assert [(e["action"], e["route"], e["poll"]) for e in rearms] == [
             ("rearm", "unlock", False)
         ], "auto-resume: the rearm lands as one locked event (unlock route, unlocked poll)"
-        KEY = object()
-        kp, kr = pt._press_release_callbacks(KEY)
-        kp(KEY)  # the next real press: the normal stop
+        hotkey = object()
+        kp, kr = pt._press_release_callbacks(hotkey)
+        kp(hotkey)  # the next real press: the normal stop
         closed = wait_until(lambda: h["states"][-1:] == ["idle"], 5.0)
-        kr(KEY)
+        kr(hotkey)
     assert closed and pt._active is False and h["sess"]._rearm is False, (
         "auto-resume: the owner's next press stops the re-armed session"
     )
@@ -1546,9 +1546,9 @@ def test_a_raising_unlock_handler_is_logged_and_the_poller_keeps_polling():
     g.poll_once()
     set_probe(g, lambda: False)
     g.poll_once()
-    assert len(calls) == 1 and g.is_locked() is False and any("RuntimeError" in l for l in glog), (
-        "a raising on_unlock is logged with its exception, not raised"
-    )
+    assert (
+        len(calls) == 1 and g.is_locked() is False and any("RuntimeError" in line for line in glog)
+    ), "a raising on_unlock is logged with its exception, not raised"
 
     # the thread shape, with a handler that raises on EVERY edge and a probe
     # that flip-flops: the poller survives, keeps polling, joins on stop().
@@ -1568,7 +1568,7 @@ def test_a_raising_unlock_handler_is_logged_and_the_poller_keeps_polling():
     assert polling and alive and len(calls) >= 3, (
         "a poller whose handler raises on every transition keeps polling"
     )
-    assert joined and sum(1 for l in tlog if "RuntimeError" in l) >= 2, (
+    assert joined and sum(1 for line in tlog if "RuntimeError" in line) >= 2, (
         "stop() still joins it, and every raise was logged"
     )
 

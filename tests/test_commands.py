@@ -155,7 +155,7 @@ def test_the_shipped_commands_map_loads_audited_and_its_pause_phrase_fires_the_m
         "shipped map loads audited with commands"
     )
     with Seams(app="plasma") as s:
-        log = call_deliver(cmap, "PAUSE!!")
+        call_deliver(cmap, "PAUSE!!")
     assert bool(s.runs) and s.runs[0][0].target == "XF86AudioPlay" and not s.pastes, (
         "shipped 'pause' fires the play/pause toggle through deliver"
     )
@@ -360,7 +360,7 @@ def test_command_mode_pastes_nothing_for_a_miss_but_still_fires_command_hits():
 
 def test_dictation_mode_types_mapped_phrases_as_words_and_still_recognizes_switch_phrases():
     cmap = CommandMap(
-        path=Path("/test/modes2.toml"), sha256="x", commands=MODE_MAP.commands + (CLICK,)
+        path=Path("/test/modes2.toml"), sha256="x", commands=(*MODE_MAP.commands, CLICK)
     )
     with Seams() as s:
         call_mode(cmap, "dictation", "page down")

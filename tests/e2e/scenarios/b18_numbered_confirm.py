@@ -335,7 +335,9 @@ def fresh_konsole(ctx, step):
         # leg (K5) fires its chip, so the name must be set before the leg
         # P census maps numbers to tabs
         name = CATALOG_TAB if want == 3 else f"{TAB}{want}"
-        ok, _ = kit.poll(lambda: new_session() and titled(want, name), 20.0, 1.5)
+        ok, _ = kit.poll(
+            lambda want=want, name=name: new_session() and titled(want, name), 20.0, 1.5
+        )
         if not ok:
             ctx.fail(f"b18/fixture: session {want} never opened and titled")
             return None

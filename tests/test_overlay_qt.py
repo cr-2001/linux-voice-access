@@ -263,7 +263,7 @@ def test_a_grab_request_writes_one_png_per_mapped_window_and_reports_failures_in
     means the PNG is on disk."""
 
     class Ctx:
-        def setContextProperty(self, name, value):
+        def setContextProperty(self, name, value):  # noqa: N802 - Qt name the helper calls
             pass
 
     class Image:
@@ -272,7 +272,7 @@ def test_a_grab_request_writes_one_png_per_mapped_window_and_reports_failures_in
             self.fails = fails
             self.saved: list[str] = []
 
-        def isNull(self):
+        def isNull(self):  # noqa: N802 - Qt name the helper calls
             return self.null
 
         def save(self, path):
@@ -284,10 +284,10 @@ def test_a_grab_request_writes_one_png_per_mapped_window_and_reports_failures_in
             def __init__(self):
                 self.image = Image(null=null, fails=fails)
 
-            def isVisible(self):
+            def isVisible(self):  # noqa: N802 - Qt name the helper calls
                 return visible
 
-            def grabWindow(self):
+            def grabWindow(self):  # noqa: N802 - Qt name the helper calls
                 return self.image
 
         return W()
@@ -392,14 +392,14 @@ def test_qt_engine_paints_through_the_context():
         def __init__(self):
             self.props: dict[str, object] = {}
 
-        def setProperty(self, name: str, value: object) -> None:
+        def setProperty(self, name: str, value: object) -> None:  # noqa: N802 - Qt name the helper calls
             self.props[name] = value
 
     class FakeContext:
         def __init__(self):
             self.writes: list[tuple[str, object]] = []
 
-        def setContextProperty(self, name: str, value: object) -> None:
+        def setContextProperty(self, name: str, value: object) -> None:  # noqa: N802 - Qt name the helper calls
             self.writes.append((name, value))
 
     ctx = FakeContext()
@@ -745,9 +745,8 @@ def test_the_real_helper_process_answers_hide_with_ok_and_exits_zero_after_quit(
             text=True,
             timeout=30,
         )
-    except subprocess.TimeoutExpired:
-        assert False, "real helper answers within 30s"
-        return
+    except subprocess.TimeoutExpired as timed_out:
+        raise AssertionError("real helper answers within 30s") from timed_out
     answers = []
     for line in done.stdout.splitlines():
         if not line.strip():

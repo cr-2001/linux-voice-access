@@ -166,7 +166,7 @@ def run(ctx) -> int:
         the prediction is checked, not trusted. Records the capture, the
         prompt line, the dismiss reasons and the page effect; a red leg is
         recorded, never skipped."""
-        inj, rc = inject_checked(
+        inj, _rc = inject_checked(
             f"{name}-leg", ["show numbers", "hide numbers", "", CLICK, "", answer]
         )
         if inj is None:

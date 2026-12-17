@@ -660,8 +660,7 @@ sys.exit(main())
 def test_the_identity_service_serves_the_main_js_call_over_a_real_bus_and_clears_the_cache_on_a_kwin_restart():
     dbus_run_session = shutil.which("dbus-run-session")
     if not dbus_run_session:
-        assert False, "dbus-run-session available (/usr/bin/dbus-run-session)"
-        return
+        raise AssertionError("dbus-run-session available (/usr/bin/dbus-run-session)")
     svc, path, iface, member = js_literals()
     probe_payload = "5f0e5f00-4a1b-4c2d-8e3f-9a8b7c6d5e4f\torg.kde.konsole"
     peer = Path(tempfile.mkdtemp()) / "identity_peer.py"

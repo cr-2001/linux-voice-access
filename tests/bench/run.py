@@ -46,14 +46,14 @@ from voicectl import daemon, executors  # noqa: E402
 from voicectl.debuglog import DebugLog  # noqa: E402
 from voicectl.denoise import FRAME  # noqa: E402
 from voicectl.grammar import load_map  # noqa: E402
-from voicectl.ptt import (
+from voicectl.ptt import (  # noqa: E402 - voicectl imports need the src/ path set above
     ptt_dynamic_config,
     ptt_end_silence_s,
     ptt_min_speech_duration,
     ptt_preroll_s,
     ptt_vad_threshold,
 )
-from voicectl.stt.engines import (
+from voicectl.stt.engines import (  # noqa: E402 - voicectl imports need the src/ path set above
     SAMPLE_RATE,
     get_engine,
     load_profile,
@@ -285,7 +285,9 @@ def grade(name: str, rows: dict) -> dict:
         ends = [e["end_s"] for e in doc["expected"] if e.get("end_s")]
         n = min(len(starts), len(rows["onsets"]))
         if n:
-            deltas = [round(o - s, 2) for o, s in zip(rows["onsets"], starts)]
+            # n above already cuts the pair to the shorter side, so a length
+            # mismatch here is expected, not an error.
+            deltas = [round(o - s, 2) for o, s in zip(rows["onsets"], starts, strict=False)]
             timing = {
                 "deltas_s": deltas,
                 "max_abs": max(abs(d) for d in deltas),
@@ -300,7 +302,9 @@ def grade(name: str, rows: dict) -> dict:
         # detected subset only.
         m = min(len(ends), len(rows["seg_bounds"]))
         if m:
-            closes = [round(b[1] - s, 2) for b, s in zip(rows["seg_bounds"], ends)]
+            # m above already cuts the pair to the shorter side, so a length
+            # mismatch here is expected, not an error.
+            closes = [round(b[1] - s, 2) for b, s in zip(rows["seg_bounds"], ends, strict=False)]
             timing = timing or {"max_abs": 0.0}
             timing.update(
                 {
@@ -318,8 +322,10 @@ def grade(name: str, rows: dict) -> dict:
     for i, want in enumerate(exp_cmds):
         got = fired[i] if i < len(fired) else None
         entries.append({"entry": f"command {want}", "got": got, "pass": got == want})
-    for extra in fired[len(exp_cmds) :]:
-        entries.append({"entry": "unexpected command", "got": extra, "pass": False})
+    entries.extend(
+        {"entry": "unexpected command", "got": extra, "pass": False}
+        for extra in fired[len(exp_cmds) :]
+    )
     if exp_texts:
         entries.append(
             {

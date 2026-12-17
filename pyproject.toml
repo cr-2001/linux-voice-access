@@ -35,9 +35,6 @@ line-length = 100
 # debt with its payment wave named.
 select = ["E4", "E7", "E9", "F", "B", "UP", "SIM", "C90", "N", "PERF", "C4", "RET", "RUF"]
 ignore = [
-    # Codes the test suite still trips - parked until W7 brings tests/ into the
-    # gate scope and pays them off there:
-    "RUF059", "B904", "B905", "UP007",
     "N818",  # owner ruling pending: ConfirmRequired/HelperDown rename or exemption
     # Kept by ruling: state-machine density (run/deliver/resolve loops) is
     # deliberate; extraction is a feature-card refactor, not a lint edit.
@@ -54,6 +51,10 @@ ignore = [
 # Stream mode keeps the wav handle open across calls (start->next_frame->stop)
 # on purpose: it tails a growing file, so `with` would close it before a read.
 "src/voicectl/capture.py" = ["SIM115"]
+# tests/fakepkg/pyatspi.py mirrors the real AT-SPI (pyatspi/GI) camelCase API
+# on purpose - the fake is only useful if src code can call the same names it
+# calls on the gi object in production.
+"tests/fakepkg/pyatspi.py" = ["N802", "N815", "N803", "N818"]
 
 
 

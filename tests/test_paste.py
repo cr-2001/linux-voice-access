@@ -203,7 +203,7 @@ def test_exec_paste_keys_merges_user_overrides_into_the_built_in_table_and_raise
     # raises instead of silently falling back (test_config_single_source.py).
     try:
         exec_paste_keys(d / "absent.toml")
-        assert False, "missing explicit config raises FileNotFoundError"
+        raise AssertionError("missing explicit config raises FileNotFoundError")
     except FileNotFoundError:
         assert True, "missing explicit config raises FileNotFoundError"
 

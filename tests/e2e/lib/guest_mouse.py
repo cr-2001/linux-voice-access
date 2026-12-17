@@ -29,7 +29,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]  # tests/e2e/lib/guest_mouse.py
 sys.path.insert(0, str(REPO / "src"))
 
-from voicectl.uinput import (
+from voicectl.uinput import (  # noqa: E402 - voicectl imports need the src/ path set above
     _BUS_VIRTUAL,
     _SETTLE_S,
     _WRITE_GAP_S,

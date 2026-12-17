@@ -59,7 +59,7 @@ from voicectl.commandgate import CommandGate  # noqa: E402
 from voicectl.debuglog import DebugLog  # noqa: E402
 from voicectl.denoise import DenoiseStage  # noqa: E402
 from voicectl.grammar import load_map  # noqa: E402
-from voicectl.ptt import (
+from voicectl.ptt import (  # noqa: E402 - voicectl imports need the src/ path set above
     ptt_dynamic_config,
     ptt_end_silence_s,
     ptt_min_speech_duration,
@@ -67,7 +67,7 @@ from voicectl.ptt import (
     ptt_vad_threshold,
 )
 from voicectl.rescue import EnergyRescuer  # noqa: E402
-from voicectl.stt.engines import (
+from voicectl.stt.engines import (  # noqa: E402 - voicectl imports need the src/ path set above
     SAMPLE_RATE,
     get_engine,
     load_profile,
@@ -361,7 +361,7 @@ class PySpy:
             return
         for fmt, path in (("svg", self.svg), ("speedscope", self.speed)):
             log = (out_dir / f"py-spy-{tag}-{fmt}.log").open("w")
-            args = base + ["-o", str(path)]
+            args = [*base, "-o", str(path)]
             if fmt != "svg":
                 args += ["--format", fmt]
             self.procs.append(subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT))
@@ -511,7 +511,7 @@ def main() -> int:
             f"{denoise_on} via {os.environ['VOICECTL_CONFIG']}"
         )
 
-    wavs = [p for p in sorted(CORPUS.glob("*.wav"))]
+    wavs = sorted(CORPUS.glob("*.wav"))
     assert wavs, f"no corpus wavs in {CORPUS}"
 
     cmap = load_map(daemon.exec_command_map_path(None))
@@ -577,7 +577,6 @@ def main() -> int:
             )
             if done_pass in (1, passes_total // 2, passes_total):
                 prev = tracemalloc_snapshot(f"pass{done_pass}-end", tm_log, prev)
-                mid_done = True
     wall_s = time.monotonic() - session_t0
 
     eng.transcribe = raw

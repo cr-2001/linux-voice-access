@@ -271,7 +271,7 @@ def test_a_raising_gate_engine_disables_the_gate_with_one_log_line_and_every_seg
         frames = SPEECH_THEN_SILENCE + chunked(silence(0.8) + burst(0.4, 500) + silence(0.4))
         sess, p = make_gate_session(frames, gate, texts=["a", "b"])
         sess.press()
-        ok = wait_until(lambda: len(p["pastes"]) == 2)
+        ok = wait_until(lambda pastes=p["pastes"]: len(pastes) == 2)
         sess.release()
         disabled = [s for s in p["logs"] if "command gate disabled" in s]
         assert ok and len(disabled) == 1 and gate.calls == 1 and p["pastes"] == ["a ", "b "], (
@@ -742,7 +742,7 @@ def test_every_gate_miss_exit_still_reaches_the_dictation_engine_with_the_same_s
             SPEECH_THEN_SILENCE, gate, engine=spy, gate_match=lambda t: normalize(t) in MAP6
         )
         sess.press()
-        ok = wait_until(lambda: bool(spy.calls))
+        ok = wait_until(lambda spy=spy: bool(spy.calls))
         sess.release()
         assert (
             ok
@@ -757,7 +757,7 @@ def test_every_gate_miss_exit_still_reaches_the_dictation_engine_with_the_same_s
             SPEECH_THEN_SILENCE, gate, engine=spy, gate_match=lambda t: normalize(t) in MAP6
         )
         sess.press()
-        ok = wait_until(lambda: bool(spy.calls))
+        ok = wait_until(lambda spy=spy: bool(spy.calls))
         sess.release()
         assert (
             ok
@@ -924,7 +924,7 @@ def test_the_real_vosk_dictation_decode_never_hands_the_recognizer_a_grammar(eng
         and not ENGINES["parakeet"].has_restricted_support
         and not ENGINES["whisper"].has_restricted_support
     ), "vosk has the restricted decode, the dictation engines do not"
-    assert json.loads(restricted_grammar_json(MAP6)) == list(MAP6) + ["[unk]"], (
+    assert json.loads(restricted_grammar_json(MAP6)) == [*MAP6, "[unk]"], (
         "the grammar json is the map's phrases + the escape token"
     )
     if not (FIXTURES / "guard_u02.wav").is_file():
@@ -953,14 +953,14 @@ def test_the_real_vosk_dictation_decode_never_hands_the_recognizer_a_grammar(eng
         "dictation and each distinct grammar get their own recognizer, and "
         "the repeat dictation reused its build (3 builds for 4 decodes)"
     )
-    assert json.loads(built[2][0][2]) == list(MAP6[:2]) + ["[unk]"] and normalize(other) in (
+    assert json.loads(built[2][0][2]) == [*MAP6[:2], "[unk]"] and normalize(other) in (
         "",
         "unk",
     ), "a CHANGED grammar compiles a fresh recognizer (no stale map)"
     assert (
         len(built[0][0]) == 2
         and len(built[1][0]) == 3
-        and json.loads(built[1][0][2]) == list(MAP6) + ["[unk]"]
+        and json.loads(built[1][0][2]) == [*MAP6, "[unk]"]
     ), "only the restricted decode passed a grammar to the recognizer"
     assert (
         bool(again)

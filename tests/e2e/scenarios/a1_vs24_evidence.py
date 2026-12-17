@@ -465,7 +465,9 @@ def run(ctx) -> int:
         if "events" not in grp:
             continue
         tags = kit.deliver_tags(grp["phrases"])
-        for row, gtag in zip(grp["expect"], tags):
+        # deliver_tags returns one tag per phrase and every group appends its
+        # expect row together with its phrase, so the two are the same length.
+        for row, gtag in zip(grp["expect"], tags, strict=True):
             ev = _judge(ctx, grp, row, gtag, findings, after_windows, after_rows, diff, seen_apps)
             evidence.append(ev)
 

@@ -563,16 +563,16 @@ def make_backend(choice):
 def walk_app(be, app, cap, budget):
     """Iterative walk; returns per-app measurement dict. Read-only."""
     t0 = time.monotonic()
-    stats = dict(
-        walked=0,
-        interactive=0,
-        named=0,
-        with_action=0,
-        rect_ok=0,
-        rect_seen=0,
-        text_nodes=0,
-        errors=0,
-    )
+    stats = {
+        "walked": 0,
+        "interactive": 0,
+        "named": 0,
+        "with_action": 0,
+        "rect_ok": 0,
+        "rect_seen": 0,
+        "text_nodes": 0,
+        "errors": 0,
+    }
     menu_names = []
     window_roles = []
     vocab = Counter()
@@ -791,7 +791,7 @@ def inspect_nodes(be, app, pat, cap, budget):
         if role == "frame":
             title = (be.name(n) or "").strip()[:48]
             label = f"frame:{title}" if title else role
-        path = "/".join(segs + [label])
+        path = "/".join([*segs, label])
         try:
             cc = be.child_count(n)
         except Exception:
@@ -801,7 +801,7 @@ def inspect_nodes(be, app, pat, cap, budget):
         # see dump_nodes)
         for i in reversed(range(cc)):
             try:
-                stack.append((be.child(n, i), segs + [label]))
+                stack.append((be.child(n, i), [*segs, label]))
             except Exception:
                 continue
         if role == "application" or not (pat.search(role) or pat.search(path)):
@@ -871,12 +871,12 @@ def proc_flags():
             exe = os.path.basename(argv[0])
             if FLAGGED_PROC.match(exe):
                 out.append(
-                    dict(
-                        pid=int(pid),
-                        exe=exe,
-                        flag=any("force-renderer-accessibility" in a for a in argv),
-                        exe_path=argv[0],
-                    )
+                    {
+                        "pid": int(pid),
+                        "exe": exe,
+                        "flag": any("force-renderer-accessibility" in a for a in argv),
+                        "exe_path": argv[0],
+                    }
                 )
         except OSError:
             continue
@@ -1079,7 +1079,11 @@ def main():
             ),
         )
 
-    dump = open(args.dump_nodes, "w", encoding="utf-8") if args.dump_nodes else None
+    dump = None
+    if args.dump_nodes:
+        # The handle is written by every dump_nodes() call below and closed at
+        # the end of main, so a `with` here would close it mid-walk.
+        dump = open(args.dump_nodes, "w", encoding="utf-8")  # noqa: SIM115 - closed at main's end
     dump_written = dump_no_rect = 0
     for a in apps:
         aname = be.name(a) or "<no name>"
@@ -1115,17 +1119,17 @@ def main():
             warn.append("rects unreliable — overlay risk")
         if stats["interactive"] and np_ is not None and np_ < 50:
             warn.append("name coverage low — prefer numbers over names")
-        row = dict(
-            app=aname,
-            windows=window_roles,
-            menuBar=menu_names,
-            stats=stats,
-            namedPct=np_,
-            actionPct=pct(stats["with_action"], stats["interactive"]),
-            rectPct=rp,
-            vocab=dict(vocab.most_common(8)),
-            warn=warn,
-        )
+        row = {
+            "app": aname,
+            "windows": window_roles,
+            "menuBar": menu_names,
+            "stats": stats,
+            "namedPct": np_,
+            "actionPct": pct(stats["with_action"], stats["interactive"]),
+            "rectPct": rp,
+            "vocab": dict(vocab.most_common(8)),
+            "warn": warn,
+        }
         rows.append(row)
         print(f"\n=== {aname} ===")
         print(
@@ -1188,14 +1192,14 @@ def main():
     if args.json:
         with open(args.json, "w") as f:
             json.dump(
-                dict(
-                    time=time.strftime("%F %T"),
-                    backend=be.id,
-                    python=sys.version.split()[0],
-                    env=env_flags,
-                    procs=flagged,
-                    apps=rows,
-                ),
+                {
+                    "time": time.strftime("%F %T"),
+                    "backend": be.id,
+                    "python": sys.version.split()[0],
+                    "env": env_flags,
+                    "procs": flagged,
+                    "apps": rows,
+                },
                 f,
                 indent=1,
             )

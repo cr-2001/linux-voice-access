@@ -148,7 +148,7 @@ def test_a_tray_without_on_toggle_shows_the_kill_item_only_and_the_kill_stops_th
         assert kills == [1] and tray._stopped, "kill switch fires and stops the tray"
         try:
             tray_mod.Tray("voicectl-test4", lambda: None, on_toggle="nope")
-            assert False, "non-callable on_toggle -> TypeError"
+            raise AssertionError("non-callable on_toggle -> TypeError")
         except TypeError:
             assert True, "non-callable on_toggle -> TypeError"
     finally:
@@ -192,7 +192,7 @@ def test_set_router_mode_retitles_the_tray_and_later_set_state_keeps_the_mode_su
         ), "a later set_state keeps the mode suffix on the new state text"
         try:
             tray.set_router_mode("shout")
-            assert False, "unknown router mode -> ValueError"
+            raise AssertionError("unknown router mode -> ValueError")
         except ValueError:
             assert True, "unknown router mode -> ValueError"
     finally:

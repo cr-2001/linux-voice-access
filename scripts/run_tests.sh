@@ -17,9 +17,9 @@ PY=${PY:-.venv/bin/python}
 export PYTHONPATH=src
 fail=0
 
-# Gate 0 (VS-110 W1): ruff lint over production (src/ + scripts/); the test
-# suite joins the scope in a later wave. Missing ruff = FAIL, never a silent skip.
-if "$PY" -m ruff check src scripts; then
+# Gate 0 (VS-110 W1/W7): ruff lint over the whole repo (src, scripts, tests).
+# Missing ruff = FAIL, never a silent skip.
+if "$PY" -m ruff check src scripts tests; then
   echo "ruff gate: clean"
 else
   fail=1

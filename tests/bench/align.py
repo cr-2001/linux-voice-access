@@ -40,6 +40,29 @@ from sidecar import read_sidecar, write_sidecar  # noqa: E402
 from voicectl.grammar import normalize  # noqa: E402
 from voicectl.stt.engines import SAMPLE_RATE  # noqa: E402
 
+# Function words that cannot anchor a span: "the" as an anchor matches every
+# segment, so only content words may open or close one.
+STOP_WORDS = {
+    "the",
+    "a",
+    "an",
+    "and",
+    "or",
+    "of",
+    "to",
+    "in",
+    "on",
+    "at",
+    "for",
+    "with",
+    "my",
+    "it",
+    "is",
+    "was",
+    "so",
+    "by",
+}
+
 
 def production_stream(wav: Path) -> tuple[bytearray, list]:
     """(clean stream, SegmentBounds in it) from the daemon's live
@@ -122,32 +145,12 @@ def dictation_spans(entries: list[dict], texts: list[str]) -> list[tuple[int, in
     that also occurs mid-paragraph ("low over the field" ... "over the
     trees") cannot cut the span short, because the span may grow to the
     next entry's start."""
-    STOP = {
-        "the",
-        "a",
-        "an",
-        "and",
-        "or",
-        "of",
-        "to",
-        "in",
-        "on",
-        "at",
-        "for",
-        "with",
-        "my",
-        "it",
-        "is",
-        "was",
-        "so",
-        "by",
-    }
 
     def words(text: str) -> list[str]:
         return normalize(text).split()
 
     def anchors(want: list[str], part: slice) -> set[str]:
-        picked = {w for w in want[part] if w not in STOP}
+        picked = {w for w in want[part] if w not in STOP_WORDS}
         return picked or set(want[part][:2])
 
     starts: list[int | None] = []
@@ -163,7 +166,7 @@ def dictation_spans(entries: list[dict], texts: list[str]) -> list[tuple[int, in
             cur = start + 1
 
     spans: list[tuple[int, int] | None] = []
-    for i, (ent, start) in enumerate(zip(entries, starts)):
+    for i, (ent, start) in enumerate(zip(entries, starts, strict=True)):
         if start is None:
             spans.append(None)
             continue
@@ -220,7 +223,7 @@ def score_manifest(manifest: Path) -> int:
     from voicectl.grammar import load_map
     from voicectl.stt.engines import load_profile, decode_pcm_int16_to_float
 
-    rows = [json.loads(l) for l in manifest.read_text().splitlines() if l]
+    rows = [json.loads(line) for line in manifest.read_text().splitlines() if line]
     gate = (
         daemon.make_command_gate(load_profile(), load_map(daemon.exec_command_map_path(None)))
         if any(r["lane"] in ("gate", "none", "rescue") for r in rows)
@@ -318,7 +321,7 @@ def main() -> int:
     eng = get_engine("vosk")
     texts = [eng.transcribe((SAMPLE_RATE, decode_pcm_int16_to_float(buf))) for _, _, buf in segs]
     spans = dictation_spans(expected, texts)
-    for ent, span in zip(expected, spans):
+    for ent, span in zip(expected, spans, strict=True):
         if span:
             ent["start_s"] = round(segs[span[0]][0], 3)
             ent["end_s"] = round(segs[span[1]][1], 3)
@@ -326,7 +329,7 @@ def main() -> int:
     print(f"{wav.name}: {len(segs)} segments, {len(expected)} entries")
     for k, t in enumerate(texts, 1):
         print(f"  segment {k}: {t}")
-    for i, (ent, span) in enumerate(zip(expected, spans), 1):
+    for i, (ent, span) in enumerate(zip(expected, spans, strict=True), 1):
         where = f"segments {span[0] + 1}-{span[1] + 1}" if span else "NOT ATTRIBUTED"
         print(f"  entry {i}: {where:>16}  {ent['text']!r}")
     if untimed:

@@ -296,12 +296,12 @@ def _write_selection(selection: str, payload: bytes) -> None:
     )
     try:
         proc.communicate(input=payload, timeout=_CLIPBOARD_TIMEOUT_S)
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as exc:
         proc.kill()
         with contextlib.suppress(subprocess.TimeoutExpired):
             # unkillable child; the ownership attempt failed either way
             proc.communicate()
-        raise RuntimeError(f"xclip did not take {selection} (no X server?)")
+        raise RuntimeError(f"xclip did not take {selection} (no X server?)") from exc
     if proc.returncode != 0:
         raise RuntimeError(f"xclip -i -selection {selection} exited {proc.returncode}")
 
@@ -362,12 +362,12 @@ def _wl_write(selection: str, payload: bytes) -> None:
     )
     try:
         proc.communicate(input=payload, timeout=_CLIPBOARD_TIMEOUT_S)
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as exc:
         proc.kill()
         with contextlib.suppress(subprocess.TimeoutExpired):
             # unkillable child; the ownership attempt failed either way
             proc.communicate()
-        raise RuntimeError(f"wl-copy did not take {selection}")
+        raise RuntimeError(f"wl-copy did not take {selection}") from exc
     if proc.returncode != 0:
         raise RuntimeError(f"wl-copy -t text/plain exited {proc.returncode}")
 

@@ -131,7 +131,7 @@ def feed_frames(sv: StreamVad, stream: bytes) -> list[tuple[int, SegmentBounds, 
     out = []
     for i in range(0, len(stream) // 2, FRAME):
         segs = sv.feed(stream[2 * i : 2 * (i + FRAME)])
-        for audio, b in zip(segs, sv.bounds_out):
+        for audio, b in zip(segs, sv.bounds_out, strict=True):
             out.append((sv._session_sample_position(), b, audio))
     return out
 
@@ -176,7 +176,7 @@ def test_the_first_segment_slice_starts_preroll_audio_before_the_detected_onset(
     fired = feed_frames(sv, stream)
     assert len(fired) == 1, "preroll on: exactly one segment"
     if fired:
-        clock, b, audio = fired[0]
+        _clock, b, audio = fired[0]
         lo_exp = onset - PREROLL_N
         hi_exp = onset + dur + PAD
         assert b.padded_start == lo_exp and b.padded_end == hi_exp, (
@@ -197,7 +197,7 @@ def test_the_preroll_ring_holds_exactly_the_configured_window_and_tracks_the_fed
     """The ring holds exactly ceil((preroll_s + PAD_S)) s of the fed
     stream and its absolute start tracks the fed clock (wrap), bounded
     whatever the session length; reset()/close() clear it."""
-    sv, det = script_vad(0.5)
+    sv, _det = script_vad(0.5)
     assert sv._ring_cap == 2 * 10400, "ring capacity == ceil((preroll_s + PAD_S) s) bytes"
     fed = 0
     for k in range(30):  # 4.8 s of frames
@@ -274,11 +274,14 @@ def test_preroll_s_zero_emits_slices_byte_identical_to_plain_padding_slicing_and
         (b.padded_start, b.padded_end, b.raw_start, b.raw_end, b.preroll_applied)
         for _, b, _ in fired_off
     ] == [
-        (lo, hi, rs, re, 0) for (lo, hi), (rs, re) in zip(legacy, ((s1, s1 + d1), (s2, s2 + d2)))
+        (lo, hi, rs, re, 0)
+        for (lo, hi), (rs, re) in zip(legacy, ((s1, s1 + d1), (s2, s2 + d2)), strict=True)
     ], "off: bounds == the recomputed PAD_S slicing"
     assert all(
         a == decode_pcm_int16_to_float(stream[2 * lo : 2 * hi])
-        for (_, b, a), (lo, hi) in zip(fired_off, legacy)
+        # strict=False: the emitted segment count is the thing under test, so
+        # pairing stops at the shorter side instead of raising mid-assertion.
+        for (_, b, a), (lo, hi) in zip(fired_off, legacy, strict=False)
     ), "off: bytes == stream[lo:hi] recomputed with PAD_S math"
     assert (
         len(fired_off) == len(fired_on)
@@ -286,7 +289,7 @@ def test_preroll_s_zero_emits_slices_byte_identical_to_plain_padding_slicing_and
         == [(b.padded_end, b.raw_start, b.raw_end) for _, b, _ in fired_on]
         and all(
             b_on.padded_start <= b_off.padded_start
-            for (_, b_off, _), (_, b_on, _) in zip(fired_off, fired_on)
+            for (_, b_off, _), (_, b_on, _) in zip(fired_off, fired_on, strict=True)
         )
         and fired_on[0][1].padded_start < fired_off[0][1].padded_start
         and fired_on[1][1].padded_start == fired_off[1][1].padded_start
@@ -312,7 +315,7 @@ def test_a_held_dynamic_segment_merged_with_its_continuation_emits_one_slice_sta
     assert len(fired) == 1, "dynamic: hold+merge emits exactly one segment"
     assert sv._pending is None, "dynamic: no hold left pending after emission"
     if len(fired) == 1:
-        clock, b, a = fired[0]
+        _clock, b, a = fired[0]
         hi_exp = s2 + d2 + PAD
         assert b.padded_start == s1 - PREROLL_N and b.raw_start == s1 and b.raw_end == s2 + d2, (
             "dynamic: merged slice starts preroll before the merged onset"
@@ -480,13 +483,12 @@ def test_real_bare_words_from_the_pagedown_fixtures_open_segments_at_the_shipped
         trimmed = _trim_bare_word(body)
         if trimmed is None:
             if w.name in must:
-                assert False, f"{w.name}: bare word derivable (must)"
-            else:
-                print(
-                    f"SKIP {w.name}: local simplified rule finds no "
-                    "word gap (bench skip class; the bench's "
-                    "fallback-dip machinery is not rebuilt here)"
-                )
+                raise AssertionError(f"{w.name}: bare word derivable (must)")
+            print(
+                f"SKIP {w.name}: local simplified rule finds no "
+                "word gap (bench skip class; the bench's "
+                "fallback-dip machinery is not rebuilt here)"
+            )
             continue
         n_trimmed += 1
         stream, onset_abs = trimmed
@@ -495,7 +497,7 @@ def test_real_bare_words_from_the_pagedown_fixtures_open_segments_at_the_shipped
         sv.reset()
         for i in range(0, len(stream), 2 * FRAME):
             audios = sv.feed(stream[i : i + 2 * FRAME])
-            segs += list(zip(audios, sv.bounds_out))
+            segs += list(zip(audios, sv.bounds_out, strict=True))
         pre = len(sv.bounds_out)
         sv.flush()
         segs += [(None, b) for b in sv.bounds_out[pre:]]

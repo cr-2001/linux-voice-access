@@ -30,7 +30,6 @@ import wave
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Union
 
 import numpy as np  # base requirement, not an engine extra: pcm_* conversions below
 
@@ -47,7 +46,7 @@ def wav_seconds(path: Path) -> float:
 
 # A transcribe() source is either a wav file or raw PCM already at the mic rate:
 # (sample_rate:int, samples:list[float] normalized to [-1, 1)).
-Source = Union[str, Path, tuple[int, list[float]]]
+Source = str | Path | tuple[int, list[float]]
 
 
 def resolve_offload() -> Path:

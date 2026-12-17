@@ -158,7 +158,7 @@ def run(ctx) -> int:
         """Warm Gecko's lazy tree (a fresh page answers the first walk
         short), then take the tagged rows of the LAST capture (b18's
         measured recipe)."""
-        inj, rc = inject_checked(
+        inj, _rc = inject_checked(
             tag, ["show numbers", "hide numbers", "show numbers", "hide numbers"]
         )
         if inj is None:
@@ -170,7 +170,7 @@ def run(ctx) -> int:
         chip, YES. Records ARMED, the outcome values, every gate line, and
         the navigation proof. Never returns early: every leg is a
         measurement, red ones included."""
-        inj, rc = inject_checked(f"{name}-leg", ["show numbers", "", say_num(num), "", "", YES])
+        inj, _rc = inject_checked(f"{name}-leg", ["show numbers", "", say_num(num), "", "", YES])
         if inj is None:
             return
         leg = legs.setdefault(name, {})
@@ -212,7 +212,7 @@ def run(ctx) -> int:
         tier and gate as the numbered path, addressed by name instead of
         by a chip the stack gate refuses. Records arm, outcomes, gate
         lines and the navigation proof; red legs are kept, not skipped."""
-        inj, rc = inject_checked(f"{name}-leg", [phrase, "", YES])
+        inj, _rc = inject_checked(f"{name}-leg", [phrase, "", YES])
         if inj is None:
             return
         leg = legs.setdefault(name, {})
@@ -370,7 +370,7 @@ def run(ctx) -> int:
     if rows is None:
         return finish(1)
     legs.setdefault("census3", {})["rows"] = rows
-    n_safe, _role_safe, exact_safe = chip_named(rows, SAFE)
+    n_safe, _role_safe, _exact_safe = chip_named(rows, SAFE)
     if n_safe is None:
         step(
             "fixture-safe-link-tagged",
@@ -380,7 +380,7 @@ def run(ctx) -> int:
             False,
         )
     else:
-        inj, rc = inject_checked("S-leg", ["show numbers", "", say_num(n_safe)])
+        inj, _rc = inject_checked("S-leg", ["show numbers", "", say_num(n_safe)])
         if inj is not None:
             leg = legs.setdefault("S", {})
             leg["outcomes"] = outcomes(inj)
@@ -472,7 +472,7 @@ def run(ctx) -> int:
     # Baseline BEFORE the leg: the navigation proof compares the title
     # against what the page said when the arm went up, not after.
     base = ff_title(ctx)
-    inj, rc = inject_checked("wiki-leg", ["show numbers", "", say_num(n_wiki), "", "", YES])
+    inj, _rc = inject_checked("wiki-leg", ["show numbers", "", say_num(n_wiki), "", "", YES])
     if inj is None:
         return finish(1)
     leg = legs.setdefault("WIKI", {})

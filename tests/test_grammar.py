@@ -51,11 +51,8 @@ def load(path: Path) -> grammar.CommandMap:
 
 def stderr_of(fn, *a, **kw) -> str:
     buf = io.StringIO()
-    with contextlib.redirect_stderr(buf):
-        try:
-            fn(*a, **kw)
-        except Exception:
-            pass
+    with contextlib.redirect_stderr(buf), contextlib.suppress(Exception):
+        fn(*a, **kw)
     return buf.getvalue()
 
 

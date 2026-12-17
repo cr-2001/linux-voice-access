@@ -149,8 +149,11 @@ def test_a_burst_longer_than_the_cap_is_dropped_counted_once_and_the_rescuer_kee
     assert r.capped == 1, "capped burst counted once"
     after = [
         r.feed(f)
-        for f in (frames(40, [0], 3000)[0], frames(40, [0], 3000)[0])
-        + tuple([frames(40, [13], 3000)[0]] * 3)
+        for f in (
+            frames(40, [0], 3000)[0],
+            frames(40, [0], 3000)[0],
+            *[frames(40, [13], 3000)[0]] * 3,
+        )
     ]
     assert any(c is not None for c in after), "rescuer catches the next short burst after a cap"
 
@@ -183,8 +186,8 @@ def test_the_energy_floor_rises_with_the_room_so_a_weak_word_no_longer_clears_it
     r3 = EnergyRescuer()
     for _ in range(16):
         r3.feed(q)
-    l = frames(1000, [], 0)[0]
-    outs = [r3.feed(f) for f in (l, l, q, l, l, q, q)]
+    word = frames(1000, [], 0)[0]
+    outs = [r3.feed(f) for f in (word, word, q, word, word, q, q)]
     assert sum(c is not None for c in outs) == 1, (
         "gap shorter than close_ms merges into ONE candidate"
     )
@@ -211,13 +214,13 @@ def test_loud_frames_spanning_two_seconds_latch_speech_mode_and_continuous_quiet
     a disabled latch (0.0/None) and a reset never latch."""
     r = EnergyRescuer()
     q = frames(40, [], 0)[0]
-    l = frames(40, [0], 3000)[0]
+    loud = frames(40, [0], 3000)[0]
     assert not r.in_speech_mode, "off during warmup"
     for _ in range(14):
         r.feed(q)
     assert not r.in_speech_mode, "off while quiet"
     # ~3.4 s run: 7 loud, 0.32 s gap, 7 loud, 0.32 s gap, 7 loud
-    for f in [l] * 7 + [q] * 2 + [l] * 7 + [q] * 2 + [l] * 7:
+    for f in [loud] * 7 + [q] * 2 + [loud] * 7 + [q] * 2 + [loud] * 7:
         r.feed(f)
     assert r.in_speech_mode, "merged run >= 2.0 s latches speech mode"
     for _ in range(8):
@@ -225,13 +228,13 @@ def test_loud_frames_spanning_two_seconds_latch_speech_mode_and_continuous_quiet
     assert not r.in_speech_mode, "1.28 s of continuous quiet unlatches"
     # two 1.28 s runs separated by 0.64 s (> 0.4 s): never latches
     r2 = EnergyRescuer()
-    for f in [q] * 14 + [l] * 8 + [q] * 4 + [l] * 8:
+    for f in [q] * 14 + [loud] * 8 + [q] * 4 + [loud] * 8:
         r2.feed(f)
     assert not r2.in_speech_mode, "two short runs across a >0.4 s gap never latch"
     # feature off: 0.0 and None both mean never latches
     for off in (0.0, None):
         r3 = EnergyRescuer(speech_mode_s=off)
-        for f in [q] * 14 + [l] * 20:  # 3.2 s continuous loud
+        for f in [q] * 14 + [loud] * 20:  # 3.2 s continuous loud
             r3.feed(f)
         assert not r3.in_speech_mode, f"speech_mode_s={off!r}: never latches"
     # reset() is the full clear
@@ -809,7 +812,7 @@ def speech_mode_frames() -> list[bytes]:
     riding the still-latched run (closes on 39, must be suppressed), 8
     quiet frames 40-47 (>= 1.0 s: unlatches), an isolated burst on 48-49
     (closes on 51, must fire normally), quiet tail."""
-    return frames(40, list(range(14, 34)) + [36, 37, 48, 49], 3000)
+    return frames(40, [*range(14, 34), 36, 37, 48, 49], 3000)
 
 
 def test_a_candidate_caught_while_in_speech_mode_never_reaches_the_gate():

@@ -144,6 +144,11 @@ HEADER = [
     "",
 ]
 
+# Speak-form overrides: phrases the owner says differently from the canonical
+# `say`. Both forms fire the same command (grammar `also` aliases); the sheet
+# prints what the owner says, the expectation keeps the canonical command.
+OWNER_SPEAKS = {"switch window": "cycle", "show overview": "overview"}
+
 
 def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
     """One printed sheet = one continuous recording = one paired file whose
@@ -162,12 +167,6 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
 
     sheets: list[tuple[str, list[str]]] = []
 
-    # Speak-form overrides: phrases the owner
-    # says differently from the canonical `say`. Both forms fire the same
-    # command (grammar `also` aliases); the sheet prints what the owner
-    # says, the expectation keeps the canonical command.
-    OWNER_SPEAKS = {"switch window": "cycle", "show overview": "overview"}
-
     def cmd_entries(
         say: str, times: int, how: str | None = None, spoken: str | None = None
     ) -> list[dict]:
@@ -184,10 +183,11 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
     missing = [p for p in readthrough if p not in phrases]
     if missing:
         raise SystemExit(f"readthrough.txt not in grammar: {missing}")
-    for tk in range(1, TAKES_READTHROUGH + 1):
+    for _take in range(1, TAKES_READTHROUGH + 1):
         order = readthrough
         name = f"read-all-{len(order)}-commands-once"
-        lines = HEADER + [
+        lines = [
+            *HEADER,
             f"# Read-through: {len(order)} commands",
             "",
             "RECORD ONE CONTINUOUS WAV for this sheet",
@@ -217,7 +217,8 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
     for say in mains:
         spoken = OWNER_SPEAKS.get(say, say)
         name = f"say-{dash(spoken)}-eight-times"
-        lines = HEADER + [
+        lines = [
+            *HEADER,
             f"# Repeats: `{spoken}`",
             "",
             f"RECORD ONE CONTINUOUS WAV ({name}.wav), working",
@@ -268,7 +269,8 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
     desktop_says = [p for p in phrases if p.startswith("desktop ")]
     if len(desktop_says) != 10:
         raise SystemExit(f"expected desktop one..ten in grammar, got {desktop_says}")
-    lines = HEADER + [
+    lines = [
+        *HEADER,
         "# Desktop numbers",
         "",
         f"RECORD ONE CONTINUOUS WAV ({name}.wav).",
@@ -296,7 +298,8 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
     # Dictation: all paragraphs in one recording; each paragraph must come
     # out as its own text segment and never fire anything.
     name = "read-dictation-paragraphs"
-    lines = HEADER + [
+    lines = [
+        *HEADER,
         "# Dictation paragraphs",
         "",
         f"RECORD ONE CONTINUOUS WAV ({name}.wav). Read each",
@@ -331,7 +334,8 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
         if ln.strip() and not ln.lstrip().startswith("#")
     ][:MAX_TRAPS]
     name = f"read-{len(sentences)}-trap-sentences-none-may-fire"
-    lines = HEADER + [
+    lines = [
+        *HEADER,
         "# Trap sentences",
         "",
         f"RECORD ONE CONTINUOUS WAV ({name}.wav).",
@@ -340,9 +344,7 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
         "",
     ]
     exp = []
-    k = 0
-    for sent in sentences:
-        k += 1
+    for k, sent in enumerate(sentences, 1):
         exp.append(entry(sent, "text"))
         lines.append(f"{k:2d}. {sent}")
     lines += ["", f"    -> save as {name}.wav"]
@@ -365,7 +367,8 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
     # measure. Red at first is the accepted starting state.
     fast8 = mains[:8]
     name = f"say-{len(fast8)}-commands-as-fast-as-possible"
-    lines = HEADER + [
+    lines = [
+        *HEADER,
         "# Fast commands",
         "",
         f"RECORD ONE CONTINUOUS WAV ({name}.wav).",
@@ -395,7 +398,8 @@ def gen_generated() -> tuple[list[tuple[str, list[str]]], int]:
 
     # Silence and room noise: three separate recordings, expected empty.
     for name, secs, instr in AMBIENT:
-        lines = HEADER + [
+        lines = [
+            *HEADER,
             f"# {name}",
             "",
             f"Record {secs} s: {instr}.",

@@ -425,7 +425,7 @@ def run(ctx) -> int:
             "konsole+kate+dolphin+transmission+firefox up",
             "focus moves armed to land INSIDE each inject run",
         ],
-        "expect": {k: v for k, v in EXPECT.items()},
+        "expect": dict(EXPECT),
         "cells": steps,
         "notes": notes,
         "findings": findings,

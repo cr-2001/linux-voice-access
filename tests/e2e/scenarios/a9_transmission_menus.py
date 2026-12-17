@@ -200,9 +200,12 @@ def _sample_names(
     toolbar FIRED and poison the repro.
     """
     labels = {kit.norm(str(r.get("name") or "")): r for r in bar_rows}
-    label = next((l for l in LABEL_PRIORITY if l in labels and not kit.DANGEROUS.search(l)), None)
+    label = next(
+        (cand for cand in LABEL_PRIORITY if cand in labels and not kit.DANGEROUS.search(cand)),
+        None,
+    )
     if label is None:
-        safe = [l for l in labels if l and not kit.DANGEROUS.search(l)]
+        safe = [cand for cand in labels if cand and not kit.DANGEROUS.search(cand)]
         label = sorted(safe)[0] if safe else ""
     if not label:
         return "", "", "no named menu-bar item in any source", True
@@ -686,7 +689,7 @@ def run(ctx) -> int:
     p3["click_item"] = _click_row(
         item3_ev and item3_ev.get("verdict"), item3_ev and (item3_ev.get("detail"))
     )
-    hdr3, pool3, _ = kit.sidecar(art, tag3, item3_ev or {})
+    _hdr3, pool3, _ = kit.sidecar(art, tag3, item3_ev or {})
     if pool3:
         row3 = _find_row(pool3, item)
         p3["pool_item_actions"] = kit.row_actions(row3) if row3 else []

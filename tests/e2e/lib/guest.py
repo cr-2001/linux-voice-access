@@ -288,7 +288,7 @@ def sync_repo(g: Guest) -> None:
     # its own Inhibit, powerdevil's DPMS timer ignores it (blank engaged
     # at ~5 min WITH that inhibit held), and powerdevil6 only listens to
     # its own PolicyAgent AddInhibition.
-    INHIBIT_SRC = (
+    inhibit_src = (
         "import time, gi\n"
         "from gi.repository import Gio, GLib\n"
         "bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)\n"
@@ -315,7 +315,7 @@ def sync_repo(g: Guest) -> None:
         "time.sleep(100000)\n"
     )
     g.sh(
-        "cat > /tmp/e2e-inhibit.py <<'PYEOF'\n" + INHIBIT_SRC + "PYEOF\n"
+        "cat > /tmp/e2e-inhibit.py <<'PYEOF'\n" + inhibit_src + "PYEOF\n"
         # NOT pkill -f: the remote shell's own cmdline contains the
         # script path (the launch line below), so any -f pattern that
         # matches the daemon also matches — and kills — the session.

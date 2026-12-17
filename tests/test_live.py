@@ -330,7 +330,7 @@ def fake_stream_recorder(payload: bytes, frame_n: int) -> Recorder:
     rec.stream_mode, rec._first_frame, rec._odd = True, True, b""
     rec.frame_n, rec.stopped = frame_n, False
     rec._wav = Path(name)
-    rec._fh = open(name, "rb")
+    rec._fh = open(name, "rb")  # noqa: SIM115 - handed to the Recorder, which closes it in stop()
     Path(name).unlink()  # leave nothing behind: the open fd still reads it
     rec._proc = types.SimpleNamespace(poll=lambda: 0)
     return rec
@@ -461,7 +461,7 @@ def test_a_file_mode_recorder_refuses_next_frame():
     file_mode.stream_mode = False
     try:
         file_mode.next_frame()
-        assert False, "file-mode Recorder refuses frame()"
+        raise AssertionError("file-mode Recorder refuses frame()")
     except RuntimeError:
         assert True, "file-mode Recorder refuses frame()"
 
@@ -470,7 +470,7 @@ def test_stream_start_reaches_the_pw_record_lookup():
     # both start paths run, in order, headless (pw-record absent -> RuntimeError):
     try:
         Recorder.stream().start()
-        assert False, "stream start reaches the pw-record lookup"
+        raise AssertionError("stream start reaches the pw-record lookup")
     except RuntimeError as error:
         assert "pw-record" in str(error), "stream start reaches the pw-record lookup"
 
@@ -483,7 +483,7 @@ def test_a_tmpfs_file_destination_constructs_and_still_reaches_the_pw_record_loo
         rec = Recorder(Path(tmpfs_like[0]) / "voicectl-test-session-0001.wav")
         try:
             rec.start()
-            assert False, "file-mode start untouched (pw-record lookup runs)"
+            raise AssertionError("file-mode start untouched (pw-record lookup runs)")
         except RuntimeError as error:
             assert "pw-record" in str(error), "file-mode start untouched (pw-record lookup runs)"
 
@@ -523,7 +523,7 @@ def test_the_recorder_rereads_the_growing_wav_to_completion_and_marks_eof_when_t
     rec.stream_mode, rec._first_frame, rec._odd = True, True, b""
     rec.frame_n, rec.stopped = 512, False
     rec._wav = Path(name)
-    rec._fh = open(name, "rb")
+    rec._fh = open(name, "rb")  # noqa: SIM115 - read across the frame loop below, closed after it
     rec._proc = types.SimpleNamespace(poll=lambda: None if live["alive"] else 0)
     got: list[bytes] = []
     deadline = time.monotonic() + 10.0
@@ -714,8 +714,7 @@ def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_t
         for i in range(0, len(data), frame_n):
             fr = data[i : i + frame_n]
             fed += len(fr) // 2
-            for seg in sv.feed(fr):
-                pops.append((fed, seg))
+            pops.extend((fed, seg) for seg in sv.feed(fr))
         return pops, sv.flush()
 
     stream = u1 + gap + u2 + trail
@@ -732,14 +731,14 @@ def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_t
     u1_end = len(u1) // 2
     u2_end = (len(u1) + len(gap) + len(u2)) // 2
     lo_s, hi_s = (end_sil - 0.6) * sr, (end_sil + 0.6) * sr
-    assert all(lo_s <= p[0] - e <= hi_s for p, e in zip(pops, (u1_end, u2_end))), (
+    assert all(lo_s <= p[0] - e <= hi_s for p, e in zip(pops, (u1_end, u2_end), strict=True)), (
         "real sherpa: end-of-speech pop fires ~end_silence after the last word"
     )
     base = Vad()
     corpus = Path(__file__).resolve().parents[1] / "tests" / "audio" / "corpus"
     offs = (0, (len(u1) + len(gap)) // 2)  # each wav's stream-absolute sample 0
-    for (fed_at, seg), wav_name, wav_bytes, off in zip(
-        pops, ("u01.wav", "u02.wav"), (u1, u2), offs
+    for (_fed_at, seg), wav_name, wav_bytes, off in zip(
+        pops, ("u01.wav", "u02.wav"), (u1, u2), offs, strict=True
     ):
         trimmed = base.trim(corpus / wav_name)
         # Locate each clip's first WINDOW samples in the raw audio (float ->
@@ -865,10 +864,10 @@ def _vad_import_error_is_runtime_error() -> bool:
     """On a sherpa-less venv, StreamVad() must raise RuntimeError naming the
     remedy (the daemon's press/startup gates catch that shape); on a full
     stack the import guard is inert, so the check passes vacuously."""
-    from voicectl.vad import StreamVad as SV
+    from voicectl.vad import StreamVad
 
     try:
-        SV(end_silence_s=1.5)
+        StreamVad(end_silence_s=1.5)
     except RuntimeError:
         return True  # vad.py's own fix-naming guards (model or sherpa import)
     except ImportError:
@@ -902,7 +901,7 @@ def test_a_ptt_table_with_live_true_is_honored():
 def test_the_live_reader_raises_for_live_false_because_batch_mode_is_retired():
     try:
         ptt_live(write_live_ptt_config("[ptt]\nlive = false\n"))
-        assert False, "live = false raises (batch mode retired)"
+        raise AssertionError("live = false raises (batch mode retired)")
     except ValueError:
         assert True, "live = false raises (batch mode retired)"
 
@@ -910,7 +909,7 @@ def test_the_live_reader_raises_for_live_false_because_batch_mode_is_retired():
 def test_the_live_reader_raises_for_a_non_boolean_value():
     try:
         ptt_live(write_live_ptt_config('[ptt]\nlive = "yes"\n'))
-        assert False, "live non-boolean raises"
+        raise AssertionError("live non-boolean raises")
     except ValueError:
         assert True, "live non-boolean raises"
 
@@ -933,7 +932,7 @@ def test_an_end_silence_inside_the_documented_range_passes_unchanged():
 def test_the_end_silence_reader_raises_for_a_non_numeric_value():
     try:
         ptt_end_silence_s(write_live_ptt_config('[ptt]\nend_silence_s = "1.5"\n'))
-        assert False, "end_silence_s non-numeric raises"
+        raise AssertionError("end_silence_s non-numeric raises")
     except ValueError:
         assert True, "end_silence_s non-numeric raises"
 
@@ -960,7 +959,7 @@ def test_a_vad_threshold_outside_the_documented_range_clamps_to_the_nearest_boun
 def test_the_vad_threshold_reader_raises_for_a_non_numeric_value():
     try:
         ptt_vad_threshold(write_live_ptt_config('[ptt]\nvad_threshold = "0.3"\n'))
-        assert False, "vad_threshold non-numeric raises"
+        raise AssertionError("vad_threshold non-numeric raises")
     except ValueError:
         assert True, "vad_threshold non-numeric raises"
 
@@ -1027,7 +1026,7 @@ def test_denoise_settings_default_to_off_and_clamp_the_agc_target_into_range():
     )
     try:
         denoise_config(cfg('[denoise]\nagc_target_dbfs = "-14"\n'))
-        assert False, "agc_target_dbfs non-numeric raises"
+        raise AssertionError("agc_target_dbfs non-numeric raises")
     except ValueError:
         assert True, "agc_target_dbfs non-numeric raises"
 

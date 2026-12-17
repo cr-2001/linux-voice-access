@@ -115,7 +115,7 @@ def feeds(sv: StreamVad, total_samples: int) -> list[tuple[int, list]]:
     """Feed SAMPLE-rate-shaped 160 ms frames up to total_samples accepted;
     return [(clock_at_frame, bounds)] for every frame that emitted."""
     out = []
-    for i in range(0, total_samples, FRAME):
+    for _ in range(0, total_samples, FRAME):
         sv.feed(bytes(2 * FRAME))
         if sv.bounds_out:
             out.append((sv._session_sample_position(), list(sv.bounds_out)))
@@ -192,7 +192,7 @@ def test_long_speech_is_held_without_emission_and_emits_at_the_long_end_silence_
     det.plan(start, nsamp, pop_at=true_end + int(0.5 * SR))
     pop_frame = -(-det.script[0].at // FRAME) * FRAME  # first frame >= pop_at
     fired = []
-    for i in range(0, pop_frame + FRAME, FRAME):
+    for _ in range(0, pop_frame + FRAME, FRAME):
         sv.feed(bytes(2 * FRAME))
         if sv.bounds_out:
             fired.append((sv._session_sample_position(), list(sv.bounds_out)))
@@ -203,7 +203,7 @@ def test_long_speech_is_held_without_emission_and_emits_at_the_long_end_silence_
         and len(sv._raw) == sv._session_sample_position() * 2
         and sv._session_sample_position() >= pop_frame
     ), "long speech: the pop holds — no emission, no raw consumed"
-    for i in range(pop_frame + FRAME, int(7.5 * SR), FRAME):
+    for _ in range(pop_frame + FRAME, int(7.5 * SR), FRAME):
         sv.feed(bytes(2 * FRAME))
         if sv.bounds_out:
             fired.append((sv._session_sample_position(), list(sv.bounds_out)))
@@ -288,7 +288,7 @@ def test_the_merge_deadline_waits_for_an_in_progress_utterance_inside_the_merge_
             <= int(1.5 * SR) + DETECT_LAG + 2 * FRAME
         ), "defer: emission spans onset..late end, delay ~long+lag from the late end"
     else:
-        assert False, "defer: emission spans onset..late end, delay ~long from the late end"
+        raise AssertionError("defer: emission spans onset..late end, delay ~long from the late end")
 
 
 def test_speech_outside_the_merge_window_does_not_delay_the_pending_emission():
@@ -448,7 +448,7 @@ def test_with_dynamic_off_every_pop_emits_on_arrival_and_the_hold_machine_never_
     true_end = start + nsamp
     det.plan(start, nsamp, pop_at=true_end + int(1.5 * SR))
     fired = []
-    for i in range(0, int(7.0 * SR), FRAME):
+    for _ in range(0, int(7.0 * SR), FRAME):
         segs = sv.feed(bytes(2 * FRAME))
         if segs:
             fired.append((sv._session_sample_position(), segs))
@@ -474,7 +474,7 @@ def check_ptt_dynamic_config_raises(directory: str, name: str, body: str, needle
     except ValueError as error:
         assert needle in str(error), f"config raises on {needle}"
     else:
-        assert False, f"config raises on {needle}"
+        raise AssertionError(f"config raises on {needle}")
 
 
 def test_ptt_dynamic_config_ships_the_documented_defaults_for_an_empty_ptt_table():
@@ -731,10 +731,11 @@ def test_dynamic_and_static_emit_identical_chunks_on_identical_audio_and_only_th
     if not real_stack():
         pytest.skip("real-sherpa checks need sherpa_onnx + the silero model")
     root = Path(__file__).resolve().parents[1]
-    streams: list[tuple[str, bytes]] = []
     fix = root / "tests/audio/pagedown"
-    for wav in sorted(fix.glob("gate_g*.wav")) + sorted(fix.glob("guard_u*.wav")):
-        streams.append((wav.name, wav_body(wav)))
+    streams: list[tuple[str, bytes]] = [
+        (wav.name, wav_body(wav))
+        for wav in sorted(fix.glob("gate_g*.wav")) + sorted(fix.glob("guard_u*.wav"))
+    ]
     corpus = root / "tests/audio/corpus"
     u1, u2 = wav_body(corpus / "u01.wav"), wav_body(corpus / "u02.wav")
     streams.append(("u01.wav", u1))
@@ -755,8 +756,10 @@ def test_dynamic_and_static_emit_identical_chunks_on_identical_audio_and_only_th
             stream,
         )
         ok = len(stat) == len(dyna) and all(
+            # strict=False: the length equality above is the pairing check, so
+            # zip only walks rows that are already known to line up.
             abs(a[1][0] - b[1][0]) <= tol and abs(a[1][1] - b[1][1]) <= tol
-            for a, b in zip(stat, dyna)
+            for a, b in zip(stat, dyna, strict=False)
         )
         assert ok, (
             f"chunk-equivalence static(1.5) vs dynamic(0.5/1.5/2.0): {name} "

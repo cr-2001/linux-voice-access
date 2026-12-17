@@ -104,7 +104,7 @@ def test_with_debug_disabled_pasting_still_works_and_no_capture_directory_is_eve
         sess.release()
         assert ok and p["pastes"] == ["one "], "off: paste still lands"
         assert not (tmp / "captures").exists(), "off: NO capture root is ever created"
-        sess2, p2 = make_session(tmp, [burst(0.4, 300), silence(0.35)], ["x"], dbg_enabled=False)
+        sess2, _p2 = make_session(tmp, [burst(0.4, 300), silence(0.35)], ["x"], dbg_enabled=False)
         sess2.press()
         sess2.teardown()
         assert not (tmp / "captures").exists(), "off: teardown creates nothing either"
@@ -119,7 +119,7 @@ def test_with_debug_enabled_a_live_session_writes_one_event_stream_and_a_continu
         frames = [burst(0.4, 300), silence(0.35), burst(0.4, 500), silence(0.35)]
         sess, p = make_session(tmp, frames, ["one", "two"], dbg_enabled=True)
         sess.press()
-        ok = wait_until(lambda: len(p["pastes"]) == 2)
+        wait_until(lambda: len(p["pastes"]) == 2)
         sess.release()
         dirs = session_dirs(tmp)
         assert len(dirs) == 1 and dirs[0].name.startswith("session-"), "on: one session dir"
@@ -150,7 +150,7 @@ def test_with_debug_enabled_a_live_session_writes_one_event_stream_and_a_continu
         assert not any(e["ev"] == "dead_input" for e in evs), (
             "on: a session with real audio writes NO dead_input"
         )
-        close_ev = [e for e in evs if e["ev"] == "session_close"][0]
+        close_ev = next(e for e in evs if e["ev"] == "session_close")
         assert close_ev["frames"] >= 4 and close_ev["segments"] == 0, (
             "on: session_close counts frames and segments"
         )
@@ -423,7 +423,7 @@ def test_deliver_records_one_routed_event_per_utterance_naming_route_target_and_
         off = DebugLog(enabled=False)
         try:
             off.event("deliver", route="paste", not_a_contract_field=1)
-            assert False, "deliver: field validation active even when disabled"
+            raise AssertionError("deliver: field validation active even when disabled")
         except ValueError:
             assert True, "deliver: field validation active even when disabled"
 
@@ -455,7 +455,7 @@ def test_a_dying_paste_worker_logs_a_worker_died_event_and_release_still_complet
         names = ev_names(evs)
         assert (
             "worker_died" in names
-            and "ValueError" in [e for e in evs if e["ev"] == "worker_died"][0]["error"]
+            and "ValueError" in next(e for e in evs if e["ev"] == "worker_died")["error"]
         ), "died: worker_died event logged with the exception repr"
         assert names.index("transcribe") < names.index("worker_died"), (
             "died: transcribe happened before the death"
@@ -476,7 +476,7 @@ def test_debug_config_reads_enabled_and_chunk_s_and_rejects_a_zero_chunk_s_at_st
         bad.write_text("[debug]\nchunk_s = 0\n")
         try:
             debug_config(bad)
-            assert False, "cfg: chunk_s 0 rejected at startup"
+            raise AssertionError("cfg: chunk_s 0 rejected at startup")
         except ValueError:
             assert True, "cfg: chunk_s 0 rejected at startup"
         none = tmp / "c.toml"
@@ -487,7 +487,7 @@ def test_debug_config_reads_enabled_and_chunk_s_and_rejects_a_zero_chunk_s_at_st
         assert debug_config(empty) == (False, 300), "cfg: empty config = off"
         try:
             debug_config(tmp / "nope.toml")
-            assert False, "cfg: missing explicit file raises FileNotFoundError"
+            raise AssertionError("cfg: missing explicit file raises FileNotFoundError")
         except FileNotFoundError:
             assert True, "cfg: missing explicit file raises FileNotFoundError"
         import subprocess

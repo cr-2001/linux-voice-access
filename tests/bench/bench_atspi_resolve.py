@@ -191,7 +191,7 @@ def main() -> int:
     ]
     counts: dict[str, dict[str, int]] = {}
     for pattern, queries in QUERIES.items():
-        matched, nodes = nodes_for(apps, pattern)
+        _, nodes = nodes_for(apps, pattern)
         if not nodes:
             lines.append(
                 f"| {pattern} | (no app in the dump) | - | dump has: {', '.join(sorted(apps))} |"

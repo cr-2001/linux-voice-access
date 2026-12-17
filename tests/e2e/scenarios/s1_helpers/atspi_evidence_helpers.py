@@ -262,7 +262,10 @@ def table_text(headers: list[str], rows: list[list]) -> str:
     widths = [max(len(r[i]) for r in cells) for i in range(len(headers))]
     lines = []
     for ri, r in enumerate(cells):
-        lines.append("  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip())
+        # one width per column, and every row carries exactly one cell per
+        # header, so the two are the same length.
+        joined = "  ".join(c.ljust(w) for c, w in zip(r, widths, strict=True))
+        lines.append(joined.rstrip())
         if ri == 0:
             lines.append("  ".join("-" * w for w in widths))
     return "\n".join(lines)

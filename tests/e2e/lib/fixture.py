@@ -297,7 +297,7 @@ class Fixture:
                 continue
             want = _wid_arg(tool, wid)
 
-            def activated(want=want) -> bool:
+            def activated(want=want, tool=tool) -> bool:
                 g = self.g.sh_try(f"{self.g.env_pre} {tool} getactivewindow").strip()
                 return g == want or g.strip("{}") == str(wid).strip("{}")
 
@@ -508,8 +508,8 @@ class Fixture:
             raise ProbeError(f"desktop count read failed: {out[:200]}")
         try:
             return int(out.split()[-1])
-        except ValueError:
-            raise ProbeError(f"desktop count is not a number: {out[:200]}")
+        except ValueError as err:
+            raise ProbeError(f"desktop count is not a number: {out[:200]}") from err
 
     # -- konsole discovery ----------------------------------------------------
 

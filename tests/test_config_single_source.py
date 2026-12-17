@@ -17,7 +17,7 @@ import tempfile
 SRC = pathlib.Path(__file__).resolve().parents[1] / "src"
 sys.path.insert(0, str(SRC))
 from voicectl import config, daemon  # noqa: E402
-from voicectl.stt import engines as E  # noqa: E402
+from voicectl.stt import engines  # noqa: E402
 
 
 def test_live_session_parameter_defaults_equal_the_config_shipped_defaults():
@@ -58,11 +58,11 @@ def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_fi
         missing = tmp / "absent.toml"
         for name, fn in (
             ("config.load_table", lambda: config.load_table("ptt", missing)),
-            ("engines.load_profile", lambda: E.load_profile(missing)),
+            ("engines.load_profile", lambda: engines.load_profile(missing)),
         ):
             try:
                 fn()
-                assert False, f"{name}: explicit missing raises FileNotFoundError"
+                raise AssertionError(f"{name}: explicit missing raises FileNotFoundError")
             except FileNotFoundError as e:
                 assert str(missing) in str(e), f"{name}: explicit missing raises FileNotFoundError"
 
@@ -74,12 +74,12 @@ def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_fi
         assert config.load_table("ptt").get("key") == "f13", (
             "config.load_table honors $VOICECTL_CONFIG"
         )
-        prof = E.load_profile()
+        prof = engines.load_profile()
         assert prof.engine == "vosk" and prof.threads == 2, "load_profile honors $VOICECTL_CONFIG"
         os.environ["VOICECTL_CONFIG"] = str(tmp / "nope.toml")
         try:
-            E.load_profile()
-            assert False, "env-pointed missing file raises FileNotFoundError"
+            engines.load_profile()
+            raise AssertionError("env-pointed missing file raises FileNotFoundError")
         except FileNotFoundError:
             assert True, "env-pointed missing file raises FileNotFoundError"
         del os.environ["VOICECTL_CONFIG"]
@@ -88,7 +88,7 @@ def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_fi
         empty_repo.mkdir()
         config.REPO_ROOT = empty_repo
         assert config.load_table("ptt") == {}, "config.load_table: missing repo default -> {}"
-        prof = E.load_profile()
+        prof = engines.load_profile()
         assert prof.engine == "parakeet" and prof.threads == 4 and prof.cpus is None, (
             "load_profile: missing repo default -> built-in profile"
         )

@@ -205,3 +205,45 @@ Owner ruling 2026-12-13 rejected stock Plasma OSD
 (`org.kde.osdService.showText`): one line, global hold, fixed pill shape; its
 `showText` remains a candidate fallback channel for the failure card only, as a
 follow-up.
+
+## Static analysis toolchain (VS-110, 2026-12-17)
+
+Decision: the whole pass/fail surface runs in `scripts/run_tests.sh` — Gate 0
+`ruff check` over `src/`, `scripts/` and `tests/`; Gate 0b the typecheck
+ratchet; then the unit suite, in which `tests/test_style.py` enforces the
+WRITING.md naming rules by AST. A missing gate tool fails the run; gates never
+skip silently.
+
+ruff (pinned `ruff==0.17.7`, `pip install --group dev`): formatter first,
+`line-length = 100`, then lint families E4/E7/E9/F (defaults), B (bugbear), UP
+(pyupgrade), SIM, C90, N (pep8-naming), PERF, C4, RET, RUF. Deliberate
+exemptions, each with its reason in `pyproject.toml`: `C901` complexity (the
+daemon/resolver state machines are dense by design; splitting them is a
+feature-card refactor, not a lint edit), `N818` on `ConfirmRequired`/
+`HelperDown` (rename is a public-API decision, owner ruling pending), and
+TRY/PL/T20 (per-rule adoption is an open owner decision, data gathered
+2026-12-17). Per-file: `denoise.py` N806 (WRITING.md N2 math symbols),
+`capture.py` SIM115 (the stream-mode wav handle outlives the open call by
+design), `tests/fakepkg/pyatspi.py` naming rules (the fake must speak the real
+camelCase AT-SPI API).
+
+Type checker: `basedpyright==1.40.2`, mode `recommended` — that is the full
+pyright-strict error surface; basedpyright's extra implicit-Any rules
+(`reportUnknown*`) stay ungated warnings as the later tightening list.
+`pythonVersion = "3.14"` is load-bearing: unparenthesized multi-exception
+`except` (PEP 758) is legal here and was syntax errors under the default
+target. Host-only bindings (`gi`, PySide6) are excused by file-level pragma,
+never by weakening the rule globally. The ledger lives in
+`tests/typecheck-baseline.json` as per-(file, rule) counts;
+`scripts/pyright_ratchet.py` fails on any growth, and a clean full pass banked
+the seed at 379 down to 17 (the 17 are `reportConstantRedefinition`: uppercase
+module state whose rename ripples into tests — separate card). Plain pyright
+was rejected after probing: no rule can flag a redundant local annotation, so
+`tests/test_style.py` locks that ruling instead.
+
+`tests/test_style.py` (AST, runs inside the unit suite): N3 type-tag suffixes
+fail hard with a documented vocabulary whitelist (`state_set`, `tab_list`,
+`allow_list`, ...); N2 short names are a ratchet ledger keyed
+`file::name -> count` in `tests/style-naming-baseline.json`, so line moves
+never re-anchor it; redundant local annotations (`x: int = 5`) fail hard,
+function bodies only — class-level AnnAssign are NamedTuple/dataclass fields.

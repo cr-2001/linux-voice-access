@@ -540,7 +540,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: not a session dir: {session_dir}", file=sys.stderr)
         return 2
     try:
-        session, report = analyze(session_dir, args.snr_db, args.min_dur)
+        _session, report = analyze(session_dir, args.snr_db, args.min_dur)
     except OSError as exc:  # e.g. permission-denied during read
         print(f"error: {exc}", file=sys.stderr)
         return 2

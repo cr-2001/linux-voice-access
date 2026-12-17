@@ -11,14 +11,14 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from voicectl.stt import engines as E
+from voicectl.stt import engines
 
 
 def with_fake_cache(tmp: pathlib.Path):
     """Point resolve_offload at a temp root that has a cache/hf directory."""
     root = tmp / "offload"
     (root / "cache" / "hf").mkdir(parents=True, exist_ok=True)
-    E.resolve_offload = lambda: root
+    engines.resolve_offload = lambda: root
     return root
 
 
@@ -28,7 +28,7 @@ def test_engine_readiness_probes_the_real_import_chain():
 
     (tmp / "offload" / "cache" / "hf").rmdir()
     (tmp / "offload" / "cache").rmdir()
-    why = E.ENGINES["whisper"].missing_reason()
+    why = engines.ENGINES["whisper"].missing_reason()
     assert why is not None and "fetch_models.sh" in why, "missing cache dir reports fetch_models.sh"
     with_fake_cache(tmp)  # restore the cache for the import cases
 
@@ -41,7 +41,7 @@ def test_engine_readiness_probes_the_real_import_chain():
     old_pp = os.environ.get("PYTHONPATH", "")
     os.environ["PYTHONPATH"] = str(shim) + (os.pathsep + old_pp if old_pp else "")
     try:
-        why = E.ENGINES["whisper"].missing_reason()
+        why = engines.ENGINES["whisper"].missing_reason()
         assert why is not None, "broken transitive chain is NOT reported ready"
         assert why is not None and "_vs9_missing_dep" in why, "the reason names the missing module"
         assert why is not None and "setup_env.sh" in why, "the reason names the fix"
@@ -50,7 +50,7 @@ def test_engine_readiness_probes_the_real_import_chain():
 
     import importlib.util as iu
 
-    why = E.ENGINES["whisper"].missing_reason()
+    why = engines.ENGINES["whisper"].missing_reason()
     if iu.find_spec("faster_whisper") is None:
         assert why is not None and "faster_whisper" in why, "no wheel -> module-missing line"
     else:

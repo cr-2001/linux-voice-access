@@ -23,8 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests" / "fakepkg"))
 
-import pyatspi  # tests/fakepkg: the stand-in
-from voicectl import atspi, atspi_host
+import pyatspi  # noqa: E402 - the stand-in lives in tests/fakepkg, put on sys.path above
+from voicectl import atspi, atspi_host  # noqa: E402 - src/ is put on sys.path above
 
 
 def raises_msg(exc: type, fn, *a, **kw) -> str | None:
@@ -237,7 +237,7 @@ def test_the_with_rect_flag_adds_a_rect_key_to_every_wire_row_and_none_when_the_
 def test_a_blocklisted_activation_crosses_the_wire_as_destructive_action_error_naming_the_element():
     """The blocklist refuses in the helper, and the client still raises the
     exception executors catch — with the element's name in it."""
-    hub, factory, keep = hub_with()
+    hub, factory, _keep = hub_with()
     nodes = hub.interactive("firefox")
     danger = named(nodes, "Delete profile")
     msg = raises_msg(atspi.DestructiveActionError, hub.activate, danger, verb="click")
@@ -261,7 +261,7 @@ def test_an_actionless_file_row_fires_through_its_lists_selection_interface_and_
     real = pyatspi.Registry.getDesktop
     pyatspi.Registry.getDesktop = lambda index=0: pyatspi.DOLPHIN_DESKTOP
     try:
-        hub, factory, keep = hub_with()
+        hub, factory, _keep = hub_with()
         nodes = hub.interactive("dolphin")
         row = named(nodes, "notes.txt")
         fired = hub.activate(row, verb="click")
@@ -311,7 +311,7 @@ def test_an_actionless_file_row_fires_through_its_lists_selection_interface_and_
 def test_a_node_id_from_a_restarted_helper_is_refused_with_a_named_reason():
     """A node id from a helper that has since been restarted or re-walked is
     refused, not guessed at."""
-    hub, factory, keep = hub_with()
+    hub, factory, _keep = hub_with()
     node = named(hub.interactive("firefox"), "Home")
     factory.procs[0].server.refs.clear()
     msg = raises_msg(RuntimeError, hub.activate, node, verb="click")
@@ -327,7 +327,7 @@ def test_a_node_id_from_a_restarted_helper_is_refused_with_a_named_reason():
 def test_the_isenabled_write_runs_inside_the_child_and_disabled_in_config_starts_no_child_at_all():
     """Startup hands the IsEnabled write to the child, because the child owns
     the bus connection."""
-    hub, factory, keep = hub_with()
+    hub, factory, _keep = hub_with()
     calls: list[int] = []
     real = atspi_host.enable_accessibility
     atspi_host.enable_accessibility = lambda runner=None: calls.append(1)
@@ -338,7 +338,7 @@ def test_the_isenabled_write_runs_inside_the_child_and_disabled_in_config_starts
         )
     finally:
         atspi_host.enable_accessibility = real
-    d, cfg = temp_config()
+    _tmpdir, cfg = temp_config()
     cfg.write_text("[atspi]\nenabled = false\n", encoding="utf-8")
     calls.clear()
     off = atspi.AtspiHub(
@@ -357,7 +357,7 @@ def test_the_isenabled_write_runs_inside_the_child_and_disabled_in_config_starts
 def test_a_helper_that_dies_mid_request_is_restarted_once_and_the_utterance_still_gets_its_tree():
     """The crash case: the child aborts while answering. The hub notices,
     restarts once, and the utterance still gets its tree."""
-    hub, factory, keep = hub_with(("die_on_walk", "ok"))
+    hub, factory, _keep = hub_with(("die_on_walk", "ok"))
     assert hub.reason == "", "the ping finds a healthy child"
     tr = {}
     err = io.StringIO()
@@ -383,7 +383,7 @@ def test_a_helper_that_dies_mid_request_is_restarted_once_and_the_utterance_stil
 def test_a_hung_helper_is_killed_after_the_timeout_and_the_failure_is_reported_honestly():
     """A helper stuck in native code is not waited on forever: the request
     times out, the child is killed, and the failure is reported honestly."""
-    hub, factory, keep = hub_with(("hang", "hang"), helper_timeout_s=0.2)
+    hub, factory, _keep = hub_with(("hang", "hang"), helper_timeout_s=0.2)
     tr = {}
     assert hub.interactive("firefox", trace=tr) == [], (
         "a hung helper yields no elements, not a hung daemon"
@@ -412,7 +412,7 @@ def test_a_hung_helper_is_killed_after_the_timeout_and_the_failure_is_reported_h
 def test_the_restart_message_goes_quiet_inside_the_report_window_and_names_the_restart_again_after_it():
     """The 30 s gate is a rate, not a one-shot: after the window the restart is
     named again."""
-    hub, factory, keep = hub_with(("hang", "hang"), helper_timeout_s=0.1)
+    hub, _factory, _keep = hub_with(("hang", "hang"), helper_timeout_s=0.1)
     node = atspi.UINode(name="Home", role="push button", actions=("Press",), path="p", node=1)
     hub._helper_reported = time.monotonic()
     assert raises_msg(RuntimeError, hub.activate, node) == atspi.HELPER_UNAVAILABLE, (
@@ -528,7 +528,7 @@ def test_a_caption_that_names_no_window_is_re_read_once_and_the_retry_walks_only
 
     class TwoWindows:
         @staticmethod
-        def getDesktop(index=0):
+        def getDesktop(index=0):  # noqa: N802 - the real pyatspi Registry member name
             return pyatspi.Accessible(
                 "",
                 "desktop",
@@ -600,7 +600,7 @@ def test_the_document_rows_the_child_reads_arrive_in_the_client_trace_with_their
 
     class OneDocument:
         @staticmethod
-        def getDesktop(index=0):
+        def getDesktop(index=0):  # noqa: N802 - the real pyatspi Registry member name
             return pyatspi.Accessible(
                 "",
                 "desktop",
@@ -609,7 +609,7 @@ def test_the_document_rows_the_child_reads_arrive_in_the_client_trace_with_their
 
     pyatspi.Registry = OneDocument
     try:
-        hub, factory, keep = hub_with()
+        hub, _factory, _keep = hub_with()
         tr = {}
         nodes = hub.interactive("firefox", trace=tr)
         assert tr["docs"] == [

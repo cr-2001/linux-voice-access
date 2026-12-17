@@ -1493,7 +1493,7 @@ def test_focusing_uses_the_setfocus_action_then_grab_focus_and_reports_false_whe
     sf = Node("Filter", "entry", ("Press", "SetFocus"))
     gf = Node("Document View", "document frame", ())
     nofocus = Node("Panel", "panel", (), focusable=False)
-    h, be = hub_for(app(Node("w", "frame", children=[sf, gf, nofocus])))
+    h, _be = hub_for(app(Node("w", "frame", children=[sf, gf, nofocus])))
     node_sf = atspi.UINode(sf.name, sf.role, tuple(sf.actions), "p", sf)
     node_gf = atspi.UINode(gf.name, gf.role, tuple(gf.actions), "p", gf)
     node_no = atspi.UINode(nofocus.name, nofocus.role, (), "p", nofocus)
@@ -1736,7 +1736,7 @@ class FakeHub:
         return self.described
 
 
-def Cmd(action="atspi", target="click", in_=None):
+def cmd(action="atspi", target="click", in_=None):
     return types.SimpleNamespace(
         action=action, target=target, in_=in_ or {}, say=target, raw=target
     )
@@ -1746,7 +1746,7 @@ def run_atspi(target, arg, hub, app_class="konsole", trace: dict | None = None) 
     """One executor call, returning its stderr log."""
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
-        executors.run(Cmd(target=target), app_class, arg=arg, hub=hub, trace=trace)
+        executors.run(cmd(target=target), app_class, arg=arg, hub=hub, trace=trace)
     return err.getvalue()
 
 
@@ -2216,7 +2216,7 @@ def test_a_debug_session_writes_one_atspi_event_plus_a_replayable_dump_and_debug
 
         # A failing click lands in the same two artifacts, error included.
         dbg2 = daemon.DebugLog(root=tmp, enabled=True)
-        dbg2.context = {"sid": (sid2 := dbg2.open_session("toggle", True, {})), "g": 4}
+        dbg2.context = {"sid": dbg2.open_session("toggle", True, {}), "g": 4}
         err = io.StringIO()
         with Seams(hub, real_run=True), contextlib.redirect_stderr(err):
             daemon.make_deliver(DELIVER_MAP, 750, "ctrl+v", {}, dbg2)("click nope")
@@ -2351,7 +2351,7 @@ def test_the_state_reader_uses_the_real_get_state_set_name_and_a_missing_accesso
             return StateSet((1, 4))
 
     class Aliased:  # pyatspi's alias binding: one
-        def getState(self):  # method, two names
+        def getState(self):  # noqa: N802 - the real pyatspi alias member name
             return StateSet((2, 8))
 
         get_state_set = getState
@@ -2475,7 +2475,7 @@ def test_hidden_documents_and_closed_menus_are_pruned_and_a_walk_without_either_
             ],
         )
     )
-    h, be = hub_for(tree)
+    h, _be = hub_for(tree)
     tr = {}
     pool = [(n.name, n.role) for n in h.interactive("konsole", trace=tr)]
     assert ("Download", "link") in pool, "a shown document is walked normally"
@@ -2639,7 +2639,7 @@ def test_a_zero_area_surface_is_unmapped_whatever_its_states_claim_so_its_phanto
             ],
         )
     )
-    h, be = hub_for(tree)
+    h, _be = hub_for(tree)
     tr = {}
     pool = [(n.name, n.role) for n in h.interactive("konsole", trace=tr)]
     assert ("File", "menu item") not in pool and ("Print Screen...", "menu item") not in pool, (
@@ -3123,7 +3123,7 @@ def test_only_the_selected_tabs_page_is_walked_and_hidden_tab_subtrees_are_prune
         box = Node("Location View", "layered pane", children=box_kids)
         kids = [box, strip] if order == "qt" else [strip, box]
         if decoy is not None:
-            kids = [decoy] + kids
+            kids = [decoy, *kids]
         return app(
             Node(
                 "e2e-tabB-dir — Dolphin",
@@ -3571,7 +3571,7 @@ def test_the_component_rect_reads_the_extents_of_both_client_shapes_and_a_missin
     seen = []
 
     class Comp:
-        def getExtents(self, coord):
+        def getExtents(self, coord):  # noqa: N802 - the real gi Component member name
             seen.append(coord)
             # pyatspi hands the extents back as four values — that is the
             # shape measured at 86-98% rect-ok on the host
@@ -3579,15 +3579,15 @@ def test_the_component_rect_reads_the_extents_of_both_client_shapes_and_a_missin
             return (7, 8, 900, 600)
 
     class WithComp:
-        def queryComponent(self):
+        def queryComponent(self):  # noqa: N802 - the real pyatspi/gi member name
             return Comp()
 
     class Vanished:  # live tree: no component interface
-        def queryComponent(self):
+        def queryComponent(self):  # noqa: N802 - the real pyatspi/gi member name
             raise NotImplementedError("no component interface")
 
     class Dead:  # the app died mid-walk
-        def queryComponent(self):
+        def queryComponent(self):  # noqa: N802 - the real pyatspi/gi member name
             raise RuntimeError("D-Bus timeout")
 
     mod = types.ModuleType("pyatspi")
@@ -3670,7 +3670,7 @@ def test_the_selection_reads_count_the_page_tab_position_not_the_raw_child_and_c
             self.nSelectedChildren = len(kids)
             self._kids = kids
 
-        def getSelectedChild(self, i):
+        def getSelectedChild(self, i):  # noqa: N802 - the real pyatspi Selection member name
             return self._kids[i]
 
     def pstrip(sel):
@@ -3763,12 +3763,12 @@ def test_the_selection_reads_count_the_page_tab_position_not_the_raw_child_and_c
         landed = []
 
         class SelRaiseClear:
-            nSelectedChildren = 0
+            nSelectedChildren = 0  # noqa: N815 - the real pyatspi Selection attribute name
 
-            def clearSelection(self):
+            def clearSelection(self):  # noqa: N802 - the real pyatspi Selection member name
                 raise RuntimeError("D-Bus timeout")
 
-            def selectChild(self, i):
+            def selectChild(self, i):  # noqa: N802 - the real pyatspi Selection member name
                 landed.append(i)
                 return True
 
