@@ -81,27 +81,27 @@ def parse_chord(spec: str) -> tuple[tuple[str, ...], str]:
     behaviour. The key token is one printable character or one pynput Key
     attribute name (`insert` for an xterm-class terminal). Modifiers accept
     the aliases in _MOD_ALIASES and are de-duplicated."""
-    parts = [p.strip().lower() for p in spec.split("+")]
-    if not spec.strip() or any(p == "" for p in parts):
+    parts = [token.strip().lower() for token in spec.split("+")]
+    if not spec.strip() or any(token == "" for token in parts):
         raise ValueError(f"chord {spec!r}: empty token (expected e.g. 'ctrl+shift+v')")
     *mods, key = parts
     if key in _MOD_ALIASES:
         raise ValueError(f"chord {spec!r}: only modifiers, no key to press")
     canon: list[str] = []
-    for m in mods:
-        c = _MOD_ALIASES.get(m)
-        if c is None:
-            raise ValueError(f"chord {spec!r}: unknown modifier {m!r} "
+    for mod in mods:
+        canonical_mod = _MOD_ALIASES.get(mod)
+        if canonical_mod is None:
+            raise ValueError(f"chord {spec!r}: unknown modifier {mod!r} "
                              "(known: ctrl, shift, alt, meta/super/win)")
-        if c not in canon:
-            canon.append(c)
+        if canonical_mod not in canon:
+            canon.append(canonical_mod)
     if len(key) == 1:
         if not key.isprintable():
             raise ValueError(f"chord {spec!r}: key token not printable")
     elif not (key[0].isalpha() and key.replace("_", "").isalnum()):
         raise ValueError(f"chord {spec!r}: key token {key!r} must be one character "
                          "or one pynput Key attribute name (e.g. 'insert')")
-    return tuple(m for m in _MOD_ORDER if m in canon), key
+    return tuple(mod for mod in _MOD_ORDER if mod in canon), key
 
 
 def chord_for_app(app_class: str | None,
@@ -175,17 +175,18 @@ def clipboard_tool(session_type: str | None,
     disables the paste route with the install message. x11: xclip. Anything
     else, including unset, defaults to xclip with a warning: that is what
     the host has always run, and the warning keeps an odd session visible."""
-    st = (session_type or "").strip().lower()
-    if st == "wayland":
+    session_kind = (session_type or "").strip().lower()
+    if session_kind == "wayland":
         version = None
         if wl_version:
-            m = _WL_VERSION_RE.search(wl_version)
-            if m:
-                version = (int(m[1]), int(m[2]), int(m[3] or 0))
+            version_match = _WL_VERSION_RE.search(wl_version)
+            if version_match:
+                version = (int(version_match[1]), int(version_match[2]),
+                           int(version_match[3] or 0))
         if version is not None and version >= _WL_MIN_VERSION:
             return "wl-copy", ""
         return "disabled", _CLIPBOARD_DISABLED
-    if st == "x11":
+    if session_kind == "x11":
         return "xclip", ""
     return "xclip", (f"unknown XDG_SESSION_TYPE {session_type!r}, "
                      "defaulting to xclip")
@@ -342,20 +343,22 @@ def _send_chord(mods: tuple[str, ...], key: str, controller=None,
     if controller is None:
         try:
             from pynput import keyboard  # lazy: keeps module import headless-clean
-        except ImportError as e:  # no X connection / package missing
-            raise RuntimeError(f"pynput unavailable for the paste chord: {e}") from e
+        except ImportError as error:  # no X connection / package missing
+            raise RuntimeError(
+                f"pynput unavailable for the paste chord: {error}") from error
         controller, keymod = keyboard.Controller(), keyboard.Key
     held = []
     try:
-        for m in mods:
+        for mod in mods:
             member = None
-            for alias in _KEY_ALIASES.get(m, (m,)):
-                member = getattr(keymod, alias, None) if keymod is not None else m
+            for alias in _KEY_ALIASES.get(mod, (mod,)):
+                member = getattr(keymod, alias, None) if keymod is not None else mod
                 if member is not None:
                     break
             if member is None:
                 raise RuntimeError(
-                    f"pynput has no {m!r} modifier (tried {_KEY_ALIASES.get(m, (m,))})")
+                    f"pynput has no {mod!r} modifier "
+                    f"(tried {_KEY_ALIASES.get(mod, (mod,))})")
             controller.press(member)
             held.append(member)
         if keymod is not None and len(key) != 1:
@@ -397,8 +400,10 @@ def paste_text(text: str, restore_ms: int = RESTORE_MS,
     set_clipboard(clipboard)
     # xclip's readiness is judged by clipboard_backend_available(); any other tool must be
     # judged by its own checks, never by xclip's.
-    ok, why = clipboard_backend_available() if clipboard == "xclip" else clipboard_backend_available(clipboard)
-    if not ok:
+    available, why = (clipboard_backend_available()
+                      if clipboard == "xclip"
+                      else clipboard_backend_available(clipboard))
+    if not available:
         raise RuntimeError(f"cannot paste: {why}")
     spec = chord_for_app(focused_window_class(), paste_keys,
                          paste_keys_by_class)
@@ -469,23 +474,26 @@ def overview_active(finder=shutil.which, runner=subprocess.run) -> bool:
                   file=sys.stderr)
         return False
 
-    tool = next((t for t in _OVERVIEW_TOOLS if finder(t)), None)
+    tool = next((tool_name for tool_name in _OVERVIEW_TOOLS
+                 if finder(tool_name)), None)
     if tool is None:
         return record_probe_failure("no qdbus binary found")
     try:
         proc = runner([tool, *_OVERVIEW_CALL], capture_output=True, text=True,
                       timeout=1.0)
-    except Exception as e:
-        return record_probe_failure(f"qdbus call failed: {e.__class__.__name__}")
+    except Exception as error:
+        return record_probe_failure(
+            f"qdbus call failed: {error.__class__.__name__}")
     if proc.returncode != 0:
         err = " ".join((proc.stderr or "").split())[:160]
         return record_probe_failure(f"{tool} {_OVERVIEW_CALL[1]} {_OVERVIEW_CALL[2]} "
                         f"exited {proc.returncode}" + (f": {err}" if err else ""))
     active = " ".join(proc.stdout.split())[:160]
-    on = "overview" in proc.stdout.lower()
-    _probe_status = f"activeEffects=[{active}]" + (" -> overview OPEN" if on
-                                                   else " -> overview closed")
-    return on
+    overview_open = "overview" in proc.stdout.lower()
+    _probe_status = (f"activeEffects=[{active}]"
+                     + (" -> overview OPEN" if overview_open
+                        else " -> overview closed"))
+    return overview_open
 
 
 # Kwin's overview filters by substring: "Transmission." or "firefox " typed

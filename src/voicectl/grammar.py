@@ -92,8 +92,9 @@ def normalize(text: str) -> str:
     phrases go through this same function before being stored.
     """
     folded = unicodedata.normalize("NFKC", text).casefold()
-    spaced = [" " if unicodedata.category(c).startswith("P") else c
-              for c in folded]
+    spaced = [" " if unicodedata.category(character).startswith("P")
+              else character
+              for character in folded]
     return " ".join("".join(spaced).split())
 
 
@@ -237,8 +238,8 @@ def load_map(path: Path) -> CommandMap:
         raise ValueError(f"command map {path}: 'command' must be an array "
                          f"of [[command]] tables")
 
-    commands = tuple(_parse_entry(path, i, entry)
-                     for i, entry in enumerate(entries, 1))
+    commands = tuple(_parse_entry(path, command_number, entry)
+                     for command_number, entry in enumerate(entries, 1))
     if commands and not sums.is_file():
         raise ValueError(
             f"command map {path} has {len(commands)} command(s) but no "
@@ -318,20 +319,22 @@ def _parse_entry(path: Path, index: int, entry: object) -> Command:
 def _reject_duplicates(path: Path, commands: tuple[Command, ...]) -> None:
 
     seen: dict[str, int] = {}
-    for i, cmd in enumerate(commands, 1):
+    for command_number, cmd in enumerate(commands, 1):
         for phrase in (cmd.say, *cmd.aliases):
             first = seen.get(phrase)
             if first is not None:
-                if first == i:
+                if first == command_number:
                     raise ValueError(
-                        f"command map {path}: command #{i} (say {cmd.raw!r}) "
-                        f"lists the phrase {phrase!r} twice — 'say' and 'also' "
-                        f"are one match space, fix the map")
+                        f"command map {path}: command #{command_number} "
+                        f"(say {cmd.raw!r}) "
+                        f"lists the phrase {phrase!r} twice — 'say' and "
+                        f"'also' are one match space, fix the map")
                 raise ValueError(f"command map {path}: duplicate phrase "
-                                 f"{phrase!r} — command #{first} and #{i} both "
-                                 f"match it; the router would be ambiguous, fix "
-                                 f"the map")
-            seen[phrase] = i
+                                 f"{phrase!r} — command #{first} and "
+                                 f"#{command_number} both "
+                                 f"match it; the router would be ambiguous, "
+                                 f"fix the map")
+            seen[phrase] = command_number
 
 
 def _reject_map_hash_mismatch(sums: Path, path: Path, digest: str) -> None:

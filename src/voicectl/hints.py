@@ -32,30 +32,30 @@ MAX_NUMBER = 999
 # spoken numbers
 
 
-def number_to_words(n: int) -> str:
+def number_to_words(number: int) -> str:
     """Canonical words for 1..999: "one hundred two" — no commas, no "and",
     a single space between words. The words_to_number table is the exact
     inverse of this, so the two cannot drift apart."""
-    if not 1 <= n <= 999:
-        raise ValueError(f"number_to_words: {n} outside 1..999")
+    if not 1 <= number <= 999:
+        raise ValueError(f"number_to_words: {number} outside 1..999")
     ones = ("one two three four five six seven eight nine ten eleven twelve "
             "thirteen fourteen fifteen sixteen seventeen eighteen nineteen").split()
     tens = ("twenty thirty forty fifty sixty seventy eighty ninety").split()
-    if n < 20:
-        return ones[n - 1]
-    if n < 100:
-        t, r = divmod(n, 10)
-        return tens[t - 2] + ("" if r == 0 else " " + ones[r - 1])
-    h, r = divmod(n, 100)
-    return ones[h - 1] + " hundred" + ("" if r == 0 else " " + number_to_words(r))
+    if number < 20:
+        return ones[number - 1]
+    if number < 100:
+        tens_digit, remainder = divmod(number, 10)
+        return tens[tens_digit - 2] + ("" if remainder == 0 else " " + ones[remainder - 1])
+    hundreds_digit, remainder = divmod(number, 100)
+    return ones[hundreds_digit - 1] + " hundred" + ("" if remainder == 0 else " " + number_to_words(remainder))
 
 
 #: "twenty one" -> 21 for every 1..999; built from number_to_words so the table
 #: and the canonical spelling are one source.
 def _number_table() -> dict[str, int]:
     table = {}
-    for n in range(1, MAX_NUMBER + 1):
-        table.setdefault(number_to_words(n), n)
+    for number in range(1, MAX_NUMBER + 1):
+        table.setdefault(number_to_words(number), number)
     return table
 
 
@@ -76,14 +76,14 @@ def spoken_number(arg: str) -> int | None:
         return None
     joined = " ".join(words)
     if joined.isdigit():
-        n = int(joined)
-        return n if 1 <= n <= MAX_NUMBER else None
-    if all(w.isdigit() for w in words):
+        number = int(joined)
+        return number if 1 <= number <= MAX_NUMBER else None
+    if all(word.isdigit() for word in words):
         # "two two" style digit-by-digit transcriptions are not folded —
         # "two two" is ambiguous between 22 and two separate numbers.
         return None
-    words = ["one" if w in ("a", "an") else w for w in words]
-    words = [w for w in words if w != "and"]
+    words = ["one" if word in ("a", "an") else word for word in words]
+    words = [word for word in words if word != "and"]
     if not words:
         return None
     return WORDS_TO_NUMBER.get(" ".join(words))
@@ -96,39 +96,42 @@ def spoken_number(arg: str) -> int | None:
 @dataclass(frozen=True)
 class Tag:
     """One hint: `label` is what the chip shows (the number in numbers mode,
-    the accessible name in names mode), `x/y/w/h` the element's rect the chip
-    anchors to, `node_id` the atspi_host handle to activate on a hit,
+    the accessible name in names mode), `rect_x/rect_y/rect_w/rect_h` the
+    element's rect the chip anchors to, `node_id` the atspi_host handle to
+    activate on a hit,
     `bottom` the visible-box floor the chip's de-overlap descent may not
     leave (None = unbounded, a tag built without a box)."""
     label: str
     num: int | None
-    x: int
-    y: int
-    w: int
-    h: int
+    rect_x: int
+    rect_y: int
+    rect_w: int
+    rect_h: int
     node_id: int
     bottom: int | None = None
 
 
-def _rect_contains_rect(a: tuple, b: tuple) -> bool:
-    ax, ay, aw, ah = a
-    bx, by, bw, bh = b
-    return (ax <= bx and ay <= by
-            and ax + aw >= bx + bw and ay + ah >= by + bh)
+def _rect_contains_rect(outer: tuple, inner: tuple) -> bool:
+    outer_x, outer_y, outer_w, outer_h = outer
+    inner_x, inner_y, inner_w, inner_h = inner
+    return (outer_x <= inner_x and outer_y <= inner_y
+            and outer_x + outer_w >= inner_x + inner_w
+            and outer_y + outer_h >= inner_y + inner_h)
 
 
-def _first_free_chip_position(placed: list[tuple[int, int]], x: int, y: int,
-               bottom: int | None) -> tuple[int, int] | None:
+def _first_free_chip_position(placed: list[tuple[int, int]],
+                              start_x: int, start_y: int,
+                              bottom: int | None) -> tuple[int, int] | None:
     # A `bottom` (visible box floor) bounds the descent: no room returns None
     # and the caller drops the row, because a phantom row would push the real
     # chips past the bottom of the screen.
-    cx, cy = x, y
-    while any(abs(cx - px) < CHIP_W and abs(cy - py) < CHIP_H
-              for px, py in placed):
-        cy += CHIP_H
-        if bottom is not None and cy + CHIP_H > bottom:
+    chip_x, chip_y = start_x, start_y
+    while any(abs(chip_x - placed_x) < CHIP_W and abs(chip_y - placed_y) < CHIP_H
+              for placed_x, placed_y in placed):
+        chip_y += CHIP_H
+        if bottom is not None and chip_y + CHIP_H > bottom:
             return None
-    return cx, cy
+    return chip_x, chip_y
 
 
 def build_tags(rows: list[dict], *, mode: str = "numbers", cap: int = 40,
@@ -161,26 +164,27 @@ def build_tags(rows: list[dict], *, mode: str = "numbers", cap: int = 40,
         rect = row.get("rect")
         if not rect or len(rect) != 4:
             continue
-        x, y, w, h = rect
-        if w <= 0 or h <= 0:
+        row_x, row_y, row_w, row_h = rect
+        if row_w <= 0 or row_h <= 0:
             continue
-        if row.get("role") == "menu" and y == menu_top:
+        if row.get("role") == "menu" and row_y == menu_top:
             continue
         if visible_box is not None:
-            vx, vy, vw, vh = visible_box
-            nx = max(x, vx)
-            ny = max(y, vy)
-            nw = min(x + w, vx + vw) - nx
-            nh = min(y + h, vy + vh) - ny
-            if nw < 8 or nh < 8:
+            box_x, box_y, box_w, box_h = visible_box
+            clamped_x = max(row_x, box_x)
+            clamped_y = max(row_y, box_y)
+            clamped_w = min(row_x + row_w, box_x + box_w) - clamped_x
+            clamped_h = min(row_y + row_h, box_y + box_h) - clamped_y
+            if clamped_w < 8 or clamped_h < 8:
                 continue
-            x, y, w, h = nx, ny, nw, nh
-        if any(_rect_contains_rect(k, (x, y, w, h)) for k in kept):
+            row_x, row_y, row_w, row_h = clamped_x, clamped_y, clamped_w, clamped_h
+        if any(_rect_contains_rect(kept_rect, (row_x, row_y, row_w, row_h))
+               for kept_rect in kept):
             continue
-        slot = _first_free_chip_position(placed, x, y, floor)
+        slot = _first_free_chip_position(placed, row_x, row_y, floor)
         if slot is None:
             continue
-        kept.append((x, y, w, h))
+        kept.append((row_x, row_y, row_w, row_h))
         placed.append(slot)
         num = len(kept)
         if num > cap:
@@ -189,7 +193,8 @@ def build_tags(rows: list[dict], *, mode: str = "numbers", cap: int = 40,
             label = str(row.get("name") or row.get("id", ""))[:48]
         else:
             label = str(num)
-        tags.append(Tag(label=label, num=num, x=x, y=y, w=w, h=h,
+        tags.append(Tag(label=label, num=num, rect_x=row_x, rect_y=row_y,
+                        rect_w=row_w, rect_h=row_h,
                         node_id=int(row.get("id", 0)), bottom=floor))
     return tags
 
@@ -203,8 +208,9 @@ def chip_positions(tags: list[Tag]) -> list[tuple[int, int] | None]:
     tags are handed in directly."""
     placed: list[tuple[int, int]] = []
     out: list[tuple[int, int] | None] = []
-    for t in tags:
-        slot = _first_free_chip_position(placed, t.x, t.y, t.bottom)
+    for tag in tags:
+        slot = _first_free_chip_position(placed, tag.rect_x, tag.rect_y,
+                                         tag.bottom)
         if slot is not None:
             placed.append(slot)
         out.append(slot)
@@ -215,7 +221,7 @@ def chips(tags: list[Tag]) -> list[dict]:
     """The overlay payload: {"num","label","x","y"} per chip, walk order.
     `num` travels with the label so the overlay (and a test) can pair what
     was drawn with the tag the daemon will activate."""
-    return [{"num": t.num, "label": t.label, "x": cx, "y": cy}
-            for t, slot in zip(tags, chip_positions(tags))
-            if slot is not None and (cx := slot[0]) is not None
-            and (cy := slot[1]) is not None]
+    return [{"num": tag.num, "label": tag.label, "x": chip_x, "y": chip_y}
+            for tag, slot in zip(tags, chip_positions(tags))
+            if slot is not None and (chip_x := slot[0]) is not None
+            and (chip_y := slot[1]) is not None]

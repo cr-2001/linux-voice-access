@@ -401,16 +401,16 @@ def test_a_candidate_covered_by_a_vad_emission_never_reaches_the_gate():
     """Double-fire guard: a segment the VAD emitted with bounds covering
     the burst window means the gate NEVER runs for the candidate."""
     # burst lives on frames 14-15 = [35840, 40960); emit a VAD segment on
-    # feed 15 with bounds covering it (lo=0 keeps _gate_slice None, so a
+    # feed 15 with bounds covering it (padded_start=0 keeps _gate_slice None, so a
     # gate call can ONLY come from the rescue path)
-    b = SegmentBounds(raw_start=35000, raw_end=41500, lo=0, hi=41500)
+    b = SegmentBounds(raw_start=35000, raw_end=41500, padded_start=0, padded_end=41500)
     p = run_rescue_session(rescue_frames(), gate_texts=["up"],
                            vad_emissions={15: b})
     drive_and_release(p)
     assert (p["gate"].audio_n == []), ("VAD-overlapping candidate: gate never called")
     assert (p["pastes"] == []), ("VAD-overlapping candidate: no rescue paste")
     # control: same frames, emission far away -> NOT suppressed
-    b_far = SegmentBounds(raw_start=2560, raw_end=5120, lo=0, hi=5120)
+    b_far = SegmentBounds(raw_start=2560, raw_end=5120, padded_start=0, padded_end=5120)
     p2 = run_rescue_session(rescue_frames(), gate_texts=["up"],
                             vad_emissions={5: b_far})
     drive_and_release(p2)
@@ -426,7 +426,7 @@ def test_holding_the_candidate_for_the_offer_delay_lets_the_vad_segment_win_the_
     covering the burst, is
     ringed first and the existing overlap ring drops the candidate at
     offer time: the gate never runs, nothing pastes."""
-    b = SegmentBounds(raw_start=35000, raw_end=41500, lo=0, hi=41500)
+    b = SegmentBounds(raw_start=35000, raw_end=41500, padded_start=0, padded_end=41500)
     p = run_rescue_session(rescue_frames(), gate_texts=["up"],
                            vad_emissions={22: b})
     drive_and_release(p)
@@ -487,7 +487,7 @@ def test_the_rescue_offer_waits_until_the_pipeline_releases_a_held_utterance():
     suppressed — gate never runs. Control: the same frames with the
     pipeline never in utterance — offer at frame 24, no emission, 'up'
     fires exactly once."""
-    b = SegmentBounds(raw_start=35000, raw_end=41500, lo=0, hi=41500)
+    b = SegmentBounds(raw_start=35000, raw_end=41500, padded_start=0, padded_end=41500)
     p = run_rescue_session(rescue_frames(), gate_texts=["up"],
                            vad_emissions={26: b},
                            utterance_frames=set(range(17, 26)),
@@ -596,7 +596,7 @@ def test_the_word_segment_matching_delivered_rescue_audio_is_skipped_without_a_s
     Control: an OVERLAPPING but longer segment (> WORD_SPEECH_MAX_S — a
     sentence that merely contains the word) is NOT skipped: it transcribes
     like any other segment."""
-    b_word = SegmentBounds(raw_start=36000, raw_end=41000, lo=0, hi=41000)
+    b_word = SegmentBounds(raw_start=36000, raw_end=41000, padded_start=0, padded_end=41000)
     # emitted at frame 26, AFTER the held candidate is offered (frame 24:
     # close 17 + 1.0 s hold, frame-quantized). An emission INSIDE the hold
     # now suppresses the candidate at offer time — that is the new race
@@ -610,7 +610,7 @@ def test_the_word_segment_matching_delivered_rescue_audio_is_skipped_without_a_s
     assert (p["eng"].sizes == []), ("word segment over delivered audio: never transcribed")
     assert (any("already delivered" in s for s in p["logs"])), ("word segment over delivered audio: skipped with a log line")
     b_sentence = SegmentBounds(raw_start=27840, raw_end=49840,
-                               lo=0, hi=49840)  # 1.375 s > the word cap
+                               padded_start=0, padded_end=49840)  # 1.375 s > the word cap
     p2 = run_rescue_session(rescue_frames(), gate_texts=["up"],
                             vad_emissions={26: b_sentence})
     drive_and_release(p2)
@@ -709,7 +709,7 @@ def test_a_segment_at_least_as_long_as_the_long_floor_skips_the_worker_gate_and_
     console" decode cannot route the sentence, and the engine transcribes
     it once (the sentence survives). Normal-length segments routing through
     the gate is covered by t_rescue_candidate_pastes_command_once."""
-    b = SegmentBounds(raw_start=16000, raw_end=50000, lo=16000, hi=50000)
+    b = SegmentBounds(raw_start=16000, raw_end=50000, padded_start=16000, padded_end=50000)
     # 2.125 s span > 2.0 s long_after_s; lo-ctx >= 0 so the gate slice
     # exists — a gate call could only be skipped, never slice-starved
     p = run_rescue_session(frames(40, [], 0), gate_texts=["open console"],
@@ -784,7 +784,7 @@ def test_a_page_down_burst_already_claimed_by_the_vad_is_never_decoded_by_the_re
     rescue decodes and pastes 'page down'."""
     fr = frames(40, list(range(14, 20)), 3000)  # 6 loud frames = 0.96 s
     lo, hi = 14 * FRAME_SAMPLES, 20 * FRAME_SAMPLES
-    b = SegmentBounds(raw_start=lo - 800, raw_end=hi + 2400, lo=0, hi=hi)
+    b = SegmentBounds(raw_start=lo - 800, raw_end=hi + 2400, padded_start=0, padded_end=hi)
     p = run_rescue_session(fr, gate_texts=["page down"], vad_emissions={19: b})
     drive_and_release(p)
     assert (p["gate"].audio_n == []), ("'page down' claimed by VAD: rescue gate never called")

@@ -210,9 +210,9 @@ class EnergyRescuer:
         if self._carry:
             frame = bytes(self._carry) + frame
             self._carry.clear()
-        n = len(frame) // 2
-        whole = n - n % self._frame
-        if whole < n:
+        sample_count = len(frame) // 2
+        whole = sample_count - sample_count % self._frame
+        if whole < sample_count:
             self._carry.extend(frame[whole * 2:])
         out: RescueCandidate | None = None
         for off in range(0, whole, self._frame):
@@ -226,8 +226,8 @@ class EnergyRescuer:
 
     def _process_detector_frame(self, chunk: bytes) -> RescueCandidate | None:
 
-        x = np.frombuffer(chunk, dtype=np.int16)
-        rms = math.sqrt(float(np.mean(x.astype(np.float64) ** 2)))
+        samples = np.frombuffer(chunk, dtype=np.int16)
+        rms = math.sqrt(float(np.mean(samples.astype(np.float64) ** 2)))
         db = 20.0 * math.log10(rms / 32768.0 + 1e-12)
         ring = RawRing(self._ring, self._ring_cap_samples, self._ring_base)
         ring.append(chunk)
@@ -235,7 +235,7 @@ class EnergyRescuer:
         self._db_window.append(db)
         self._floor = self._noise_floor_db()
         start = self._pos
-        self._pos += len(x)
+        self._pos += len(samples)
         self._fed += 1
         if self._fed <= self._warm_frames:
             return None  # warmup seeds the floor only — no decision, no burst
@@ -280,19 +280,20 @@ class EnergyRescuer:
             self._capped += 1
             return None
         ring = RawRing(self._ring, self._ring_cap_samples, self._ring_base)
-        lo = max(self._burst_start - self._ctx_samples, ring.start)
-        hi = min(self._burst_end + self._ctx_samples, ring.end)
-        if lo >= hi:
+        slice_start = max(self._burst_start - self._ctx_samples, ring.start)
+        slice_stop = min(self._burst_end + self._ctx_samples, ring.end)
+        if slice_start >= slice_stop:
             return None  # ring already rolled past the burst (cannot happen
                          # within the cap; never slice a lying window)
-        raw = ring.slice(lo, hi)
+        raw = ring.slice(slice_start, slice_stop)
         return RescueCandidate(
             samples=decode_pcm_int16_to_float(raw),
-            start_sample=lo, stop_sample=hi,
+            start_sample=slice_start, stop_sample=slice_stop,
             burst_start_sample=self._burst_start,
             burst_end_sample=self._burst_end)
 
     def _noise_floor_db(self) -> float:
 
-        vals = sorted(self._db_window)
-        return vals[round(FLOOR_PERCENTILE * (len(vals) - 1))]
+        window_levels = sorted(self._db_window)
+        return window_levels[round(FLOOR_PERCENTILE
+                                   * (len(window_levels) - 1))]

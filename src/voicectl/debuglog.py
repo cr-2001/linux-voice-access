@@ -202,12 +202,12 @@ class _WavWriter:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        self._f = path.open("wb", buffering=0)
-        self._f.write(_HDR)
+        self._wav_file = path.open("wb", buffering=0)
+        self._wav_file.write(_HDR)
         self._bytes = 0
 
     def write(self, payload: bytes) -> None:
-        self._f.write(payload)
+        self._wav_file.write(payload)
         self._bytes += len(payload)
 
     @property
@@ -215,14 +215,14 @@ class _WavWriter:
         return self._bytes // 2
 
     def close(self) -> None:
-        if self._f is None:  # idempotent: rotation and close_session can both run
+        if self._wav_file is None:  # idempotent: rotation and close_session can both run
             return
-        self._f.seek(4)
-        self._f.write(struct.pack("<I", 36 + self._bytes))  # RIFF chunk size
-        self._f.seek(40)
-        self._f.write(struct.pack("<I", self._bytes))       # data chunk size
-        self._f.close()
-        self._f = None
+        self._wav_file.seek(4)
+        self._wav_file.write(struct.pack("<I", 36 + self._bytes))  # RIFF chunk size
+        self._wav_file.seek(40)
+        self._wav_file.write(struct.pack("<I", self._bytes))       # data chunk size
+        self._wav_file.close()
+        self._wav_file = None
 
 
 class DebugLog:
@@ -328,12 +328,13 @@ class DebugLog:
 
         stamp = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}"
         base = f"session-{stamp}"
-        n = 1
+        attempt = 1
         while True:
-            d = self.root / (base if n == 1 else f"{base}-{n}")
-            if not d.exists():
-                return d
-            n += 1
+            candidate_dir = self.root / (base if attempt == 1
+                                         else f"{base}-{attempt}")
+            if not candidate_dir.exists():
+                return candidate_dir
+            attempt += 1
 
     def _chunk_name(self) -> str:
         return f"chunk-{self._chunk_index:03d}.wav"
@@ -364,9 +365,10 @@ class DebugLog:
             read_fd, write_fd = os.pipe()
             os.dup2(write_fd, 2)
             os.close(write_fd)
-        except OSError as e:
-            print(f"voicectl.debuglog: run log NOT started ({e.__class__.__name__}: "
-                  f"{e}) — capture files only this run", file=sys.stderr)
+        except OSError as error:
+            print(f"voicectl.debuglog: run log NOT started "
+                  f"({error.__class__.__name__}: "
+                  f"{error}) — capture files only this run", file=sys.stderr)
             return None
         pump = threading.Thread(target=self._pump_run_log,
                                 args=(read_fd, keep, file), daemon=True)
@@ -409,9 +411,9 @@ class DebugLog:
                 except OSError:
                     pass
         finally:
-            for fd in (read_fd, keep):
+            for pipe_fd in (read_fd, keep):
                 try:
-                    os.close(fd)
+                    os.close(pipe_fd)
                 except OSError:
                     pass
             try:
@@ -435,27 +437,27 @@ class DebugLog:
         if len(pcm) % 2:
             raise ValueError(f"frame is {len(pcm)} bytes, not a whole number of "
                              f"s16le samples (debug log would desync the grid)")
-        n = len(pcm) // 2
-        if self._pos_in_chunk + n > self._chunk_samples:
+        sample_count = len(pcm) // 2
+        if self._pos_in_chunk + sample_count > self._chunk_samples:
             self._chunk.close()
             self._chunk_index += 1
             self._chunk = _WavWriter(self.dir / self._chunk_name())
             self._pos_in_chunk = 0
         self._chunk.write(pcm)
-        self._pos_in_chunk += n
-        self.samples_written += n
+        self._pos_in_chunk += sample_count
+        self.samples_written += sample_count
         self.frames += 1
 
-    def segment_file(self, g: str, pcm: bytes) -> str:
+    def segment_file(self, seg_id: str, pcm: bytes) -> str:
         """Write seg-<g>.wav with the exact samples handed to the ASR engine
         (no padding of its own — it is the engine input as it was) and return
         the filename for the segment_emit event. "" when disabled/no session."""
         if not self.enabled or self.dir is None:
             return ""
-        name = f"seg-{g}.wav"
-        w = _WavWriter(self.dir / name)
-        w.write(pcm)
-        w.close()
+        name = f"seg-{seg_id}.wav"
+        writer = _WavWriter(self.dir / name)
+        writer.write(pcm)
+        writer.close()
         self.segments += 1
         return name
 
@@ -476,18 +478,19 @@ class DebugLog:
             return None
         try:
             (self.dir / name).write_text(text, encoding="utf-8")
-        except OSError as e:
+        except OSError as error:
             if not self._text_warned:
                 self._text_warned = True
                 print(f"voicectl.debuglog: cannot write {name} to "
-                      f"{self.dir / name} ({e.__class__.__name__}: {e}) "
+                      f"{self.dir / name} ({error.__class__.__name__}: "
+                      f"{error}) "
                       "— capture files skipped", file=sys.stderr)
             return None
         return name
 
     # --- events -----------------------------------------------------------
 
-    def event(self, ev: str, **fields) -> None:
+    def event(self, event_name: str, **fields) -> None:
         """Append one line to events.jsonl (ts added here) and flush it, so a
         tail -f works and a crash loses at most the line in flight. flush() not
         fsync(): this survives a daemon death, and a per-line fsync would cost
@@ -495,28 +498,30 @@ class DebugLog:
         open, a press-time event (``SESSIONLESS``) still goes to
         <root>/orphan-events.jsonl (see ``_write_orphan``); any other event
         there is a stale call from a finished session and is dropped."""
-        contract = EVENTS.get(ev)
+        contract = EVENTS.get(event_name)
         if contract is None:
-            raise ValueError(f"unknown debug event {ev!r}, contract is: "
+            raise ValueError(f"unknown debug event {event_name!r}, contract is: "
                              + ", ".join(sorted(EVENTS)))
         extra = sorted(set(fields) - set(contract))
         if extra:
-            raise ValueError(f"debug event {ev!r} carries field(s) "
+            raise ValueError(f"debug event {event_name!r} carries field(s) "
                              + ", ".join(extra)
                              + f", contract is: {', '.join(contract)}")
         if not self.enabled:
             return
         # Ambient fields join only where the contract allows them — the
         # worker's {"sid","g"} context must not poison a field-less event.
-        merged = {k: v for k, v in self.context.items() if k in contract}
+        merged = {field_name: field_value
+                  for field_name, field_value in self.context.items()
+                  if field_name in contract}
         merged.update(fields)
-        line = json.dumps({"ts": _now_iso_ms(), "ev": ev, **merged},
+        line = json.dumps({"ts": _now_iso_ms(), "ev": event_name, **merged},
                           default=str) + "\n"
         if self._events is None:
             # No session open. The press-time guard events still get written
             # (``SESSIONLESS``); anything else is a stale call, dropped as
             # before so a finished session's leftovers stay invisible.
-            if ev in SESSIONLESS:
+            if event_name in SESSIONLESS:
                 self._write_orphan(line)
             return
         self._events.write(line)
@@ -537,8 +542,9 @@ class DebugLog:
                                                                  encoding="utf-8")
             self._orphans.write(line)
             self._orphans.flush()
-        except OSError as e:
+        except OSError as error:
             self._orphans = False
             print(f"voicectl.debuglog: cannot append to "
-                  f"{self.root / ORPHAN_EVENTS} ({e.__class__.__name__}: {e}) "
+                  f"{self.root / ORPHAN_EVENTS} ({error.__class__.__name__}: "
+                  f"{error}) "
                   "— sessionless debug events dropped", file=sys.stderr)

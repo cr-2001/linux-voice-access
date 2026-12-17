@@ -146,19 +146,19 @@ def chord_tokens(spec: str) -> str:
     unit-checkable; send_paste_chord just feeds the result to send(). Case- and
     whitespace-tolerant like text.parse_chord, with repeated modifiers
     folded; a modifier-only or empty chord raises ValueError."""
-    parts = [p.strip().lower() for p in spec.split("+")]
-    if not spec.strip() or any(p == "" for p in parts):
+    parts = [token.strip().lower() for token in spec.split("+")]
+    if not spec.strip() or any(token == "" for token in parts):
         raise ValueError(f"chord {spec!r}: empty token (expected e.g. "
                          "'ctrl+shift+v')")
     *mods, key = parts
     tokens: list[str] = []
-    for m in mods:
-        c = _CHORD_MODS.get(m)
-        if c is None:
-            raise ValueError(f"chord {spec!r}: unknown modifier {m!r} "
+    for mod in mods:
+        canonical_mod = _CHORD_MODS.get(mod)
+        if canonical_mod is None:
+            raise ValueError(f"chord {spec!r}: unknown modifier {mod!r} "
                              "(known: ctrl, shift, alt, meta/super/win)")
-        if c not in tokens:
-            tokens.append(c)
+        if canonical_mod not in tokens:
+            tokens.append(canonical_mod)
     if key in _CHORD_MODS:
         raise ValueError(f"chord {spec!r}: only modifiers, no key to press")
     tokens.append(_CHORD_KEYS.get(key, key))
@@ -175,8 +175,8 @@ def chord_tokens(spec: str) -> str:
 # accent dictates the wrong word, worse than a dropped character that shows
 # up honestly in the skip count.
 _TYPE_CHARS: dict[str, tuple[bool, str]] = {}
-for _c in "abcdefghijklmnopqrstuvwxyz0123456789":
-    _TYPE_CHARS[_c] = (False, _c)
+for character in "abcdefghijklmnopqrstuvwxyz0123456789":
+    _TYPE_CHARS[character] = (False, character)
 _TYPE_CHARS.update({
     " ": (False, "Space"), "\n": (False, "Return"), "\t": (False, "Tab"),
     "-": (False, "minus"), "=": (False, "equal"), "[": (False, "bracketleft"),
@@ -199,7 +199,7 @@ _TYPE_CHARS.update({
     "<": (True, "comma"), ">": (True, "period"), "?": (True, "slash"),
     "~": (True, "grave"),
 })
-del _c
+del character
 
 
 class _InputEvent(ctypes.Structure):
@@ -247,44 +247,45 @@ class VirtualKeyboard:
         # WHICH command failed and with what errno.
         try:
             self._register()
-        except OSError as e:
+        except OSError as error:
             self._raise_setup_failure(dev_path,
                        f"UI_SET_EVBIT/UI_SET_KEYBIT (0x{UI_SET_EVBIT:08x}/"
-                       f"0x{UI_SET_KEYBIT:08x})", e)
+                       f"0x{UI_SET_KEYBIT:08x})", error)
         try:
             self._send_device_setup()
-        except OSError as e:
-            self._raise_setup_failure(dev_path, f"UI_DEV_SETUP (0x{UI_DEV_SETUP:08x})", e)
+        except OSError as error:
+            self._raise_setup_failure(dev_path, f"UI_DEV_SETUP (0x{UI_DEV_SETUP:08x})", error)
         try:
             self._create_uinput_device()
-        except OSError as e:
-            self._raise_setup_failure(dev_path, f"UI_DEV_CREATE (0x{UI_DEV_CREATE:08x})", e)
+        except OSError as error:
+            self._raise_setup_failure(dev_path, f"UI_DEV_CREATE (0x{UI_DEV_CREATE:08x})", error)
         # The kernel needs a moment to publish the evdev node; a write
         # before that races device registration and can drop the chord.
         time.sleep(_SETTLE_S)
 
-    def _raise_setup_failure(self, dev_path: str, step: str, e: OSError) -> None:
+    def _raise_setup_failure(self, dev_path: str, step: str,
+                             error: OSError) -> None:
 
         os.close(self._fd)
         self._fd = -1
         raise RuntimeError(
             f"uinput setup on {dev_path} failed at {step}: "
-            f"[Errno {e.errno}] {e.strerror}. If /dev/uinput is missing or "
+            f"[Errno {error.errno}] {error.strerror}. If /dev/uinput is missing or "
             "unwritable, run scripts/install-uinput-rule.sh once (sudo); "
             "otherwise this kernel rejected a documented uinput command "
             "(file a report: the ioctl numbers are cited in uinput.py)")
 
     @classmethod
-    def for_fd(cls, fd: int,
+    def for_fd(cls, device_fd: int,
                name: str = "voicectl-virtual-keyboard") -> VirtualKeyboard:
         """Adopt an already-open writable fd (tests hand a pipe; a log file
         works) and skip the uinput setup entirely: send() then writes
         exactly the event bytes it would write to the kernel, which is
         what proves the byte stream headless, with no /dev/uinput."""
-        kb = cls.__new__(cls)
-        kb.name = name
-        kb._fd = fd
-        return kb
+        keyboard = cls.__new__(cls)
+        keyboard.name = name
+        keyboard._fd = device_fd
+        return keyboard
 
     def _register(self) -> None:
         # EV_SYN needs no registration: the kernel stamps SYN_REPORT itself.
@@ -343,16 +344,16 @@ class VirtualKeyboard:
                                "device was destroyed")
         shift_code = KEYCODES["shift"]
         typed = skipped = 0
-        for ch in text:
-            entry = _TYPE_CHARS.get(ch)
+        for character in text:
+            entry = _TYPE_CHARS.get(character)
             if entry is None:
                 skipped += 1
                 continue
             use_shift, keysym = entry
             code = KEYCODES.get(keysym)
             if code is None:  # table/map drift is a bug, and it must name the char
-                raise RuntimeError(f"uinput type_text: table maps {ch!r} to "
-                                   f"unknown keysym {keysym!r}")
+                raise RuntimeError(f"uinput type_text: table maps "
+                                   f"{character!r} to unknown keysym {keysym!r}")
             if use_shift:
                 self._write_key(shift_code, 1)
             self._write_key(code, 1)
@@ -373,29 +374,29 @@ class VirtualKeyboard:
     def _write_event(self, etype: int, code: int, value: int) -> None:
         try:
             os.write(self._fd, bytes(_InputEvent(0, 0, etype, code, value)))
-        except OSError as e:
+        except OSError as error:
             # ENODEV: UI_DEV_DESTROY already ran (close()); EBADF: the fd
             # is gone. Either way the keyboard is dead — say so honestly.
             raise RuntimeError(
-                f"uinput write failed ({e.__class__.__name__}: {e}) — the "
-                "virtual keyboard is gone; restart the daemon to rebuild it") from e
+                f"uinput write failed ({error.__class__.__name__}: {error}) — the "
+                "virtual keyboard is gone; restart the daemon to rebuild it") from error
         time.sleep(_WRITE_GAP_S)
 
     def close(self) -> None:
         """Destroy the device and release the fd. Idempotent: the daemon
         teardown and any probe path may both reach it, and closing the
         last fd destroys the device even if the ioctl step failed."""
-        fd, self._fd = self._fd, -1
-        if fd < 0:
+        saved_fd, self._fd = self._fd, -1
+        if saved_fd < 0:
             return
         try:
-            fcntl.ioctl(fd, UI_DEV_DESTROY)
+            fcntl.ioctl(saved_fd, UI_DEV_DESTROY)
         except OSError:
             pass  # module gone / already destroyed: os.close still frees it
-        os.close(fd)
+        os.close(saved_fd)
 
     def __enter__(self) -> VirtualKeyboard:
         return self
 
-    def __exit__(self, exc_type, exc, tb) -> None:
+    def __exit__(self, exc_type, exc, traceback) -> None:
         self.close()

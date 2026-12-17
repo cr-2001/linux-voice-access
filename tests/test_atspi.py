@@ -112,7 +112,7 @@ class FakeBackend:
     ATSPI probe history, tests/bench/ATSPI-STATES.md — a hub cannot tell
     the two apart)."""
 
-    id = "fake"
+    client_name = "fake"
 
     def __init__(self, apps: list[Node]):
         self.apps = apps
@@ -597,7 +597,7 @@ def test_state_constants_resolve_across_the_namespaces_pyatspi_uses_and_a_build_
         be = atspi.PyAtspiBackend(ns("pyatspi_cached"))
         assert (be.states_api == "" and be.state_constants()
               and be.states_api == "pyatspi_cached"), ("the winning namespace is recorded for the trace")
-        del be._p.STATE_ACTIVE          # the client object changes shape...
+        del be._pyatspi_module.STATE_ACTIVE  # the client object changes shape...
         assert (sorted(be.state_constants()) == sorted(labels)), ("and the lookup happens once, cached on the client")
 
         drift = atspi.PyAtspiBackend(ns("pyatspi_drift", count=0))

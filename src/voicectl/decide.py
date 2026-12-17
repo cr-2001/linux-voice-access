@@ -33,9 +33,9 @@ def click_verb(cmap: CommandMap) -> Command | None:
     the reviewed row — same action, target, tier ladder — never a hand-built
     command. None when the map has no click verb, which is also the case
     that made the dialogue impossible to open."""
-    return next((c for c in cmap.commands
-                 if c.action == "atspi" and c.target == "click"
-                 and c.args), None)
+    return next((command for command in cmap.commands
+                 if command.action == "atspi" and command.target == "click"
+                 and command.args), None)
 
 
 def is_transcription_class(speech: float, long_after: float) -> bool:
@@ -155,10 +155,10 @@ def utterance_route(
         demoted = cmd
         cmd = None
     declined = None
-    ov: bool | None = None
+    overview_is_open: bool | None = None
     if cmd is not None and opens_new_console(cmd):
-        ov = overview_open()
-        if ov:
+        overview_is_open = overview_open()
+        if overview_is_open:
             declined = cmd
             cmd = None
     arg: str | None = None
@@ -183,11 +183,12 @@ def utterance_route(
             return UtteranceDecision(
                 "refuse", demoted=demoted, declined=declined,
                 hint_dismiss=hint_dismiss,
-                overview_open=ov, reason="command mode")
+                overview_open=overview_is_open, reason="command mode")
         return UtteranceDecision("dictate", demoted=demoted,
                                  declined=declined,
                                  hint_dismiss=hint_dismiss,
-                                 overview_open=ov)
+                                 overview_open=overview_is_open)
     return UtteranceDecision("command", command=cmd, arg=arg,
                              demoted=demoted, declined=declined,
-                             hint_dismiss=hint_dismiss, overview_open=ov)
+                             hint_dismiss=hint_dismiss,
+                             overview_open=overview_is_open)

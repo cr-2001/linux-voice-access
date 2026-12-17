@@ -179,7 +179,7 @@ class Verdict:
     paste time. `editable` is True only for a positive verdict; a negative
     or unknown read keeps `editable=False` with the reason naming which."""
     __slots__ = ("editable", "reason", "role", "states", "interfaces",
-                 "source", "seq", "at", "latencies")
+                 "source", "seq", "arrival_time", "latencies")
 
     def __init__(self, editable: bool, reason: str, role: str,
                  states: list[int], interfaces: list[str], source: str,
@@ -191,7 +191,7 @@ class Verdict:
         self.interfaces = interfaces
         self.source = source          # "bus-name object-path" for the logs
         self.seq = seq                # identity.identity_push_count() at event time
-        self.at = time.monotonic()
+        self.arrival_time = time.monotonic()
         self.latencies: dict[str, float] = {}  # per-read ms (probe/debug)
 
 
@@ -306,8 +306,10 @@ class FocusGate:
             return False, REASON_STALE
         force = (app_id is not None
                  and verdict.role != PASSWORD_ROLE  # password refuses first
-                 and identity.table_entry_for_identity({a: a for a in self._allow_apps},
-                                    app_id) is not None
+                 and identity.table_entry_for_identity(
+                     {allowed_app: allowed_app
+                      for allowed_app in self._allow_apps},
+                     app_id) is not None
                  and _state_bit_is_set(verdict.states, STATE_FOCUSED))
         if not (verdict.editable or force):
             return False, verdict.reason
@@ -506,11 +508,11 @@ class FocusGate:
         error: str | None = None
         for member, key in (("GetRoleName", "role"), ("GetState", "state"),
                             ("GetInterfaces", "ifaces")):
-            t0 = time.monotonic()
+            read_start = time.monotonic()
             try:
                 msg = _method_call_message(ACCESSIBLE_INTERFACE, member, bus_name, path)
                 reply = await asyncio.wait_for(bus.call(msg), QUERY_TIMEOUT_S)
-                latencies[key] = (time.monotonic() - t0) * 1000.0
+                latencies[key] = (time.monotonic() - read_start) * 1000.0
                 value = reply.body[0] if reply.body else None
                 if member == "GetRoleName":
                     role = str(value)
@@ -519,7 +521,7 @@ class FocusGate:
                 else:
                     interfaces = list(value)
             except Exception as e:
-                latencies[key] = (time.monotonic() - t0) * 1000.0
+                latencies[key] = (time.monotonic() - read_start) * 1000.0
                 error = f"{e.__class__.__name__}: {e}"
                 break
         if error is not None:
@@ -537,17 +539,18 @@ class FocusGate:
 def _method_call_message(interface: str, member: str, destination: str,
                          path: str, signature: str | None = None,
                          body: list | None = None):
-    kw = {}
+    message_kwargs = {}
     if signature is not None:
-        kw["signature"], kw["body"] = signature, body or []
+        message_kwargs["signature"] = signature
+        message_kwargs["body"] = body or []
     return Message(message_type=MessageType.METHOD_CALL,
                    destination=destination, path=path,
-                   interface=interface, member=member, **kw)
+                   interface=interface, member=member, **message_kwargs)
 
 
 def _bus_error_means_app_absent(error_text: str) -> bool:
 
-    return any(t in error_text for t in
+    return any(marker in error_text for marker in
                ("ServiceUnknown", "NameHasNoOwner", "Does not exist",
                 "Disconnect", "NoReply"))
 

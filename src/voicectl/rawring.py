@@ -16,8 +16,9 @@ class RawRing:
     Built around the caller's bytearray for the length of one call, so
     each site's threads, reset paths and tests keep reaching the same
     buffer. append() extends and drops the oldest past capacity;
-    slice(lo, hi) answers in the same absolute coordinates, clamped to
-    what is retained, b"" for empty or rolled-past spans - each caller
+    slice(from_sample, to_sample) answers in the same absolute
+    coordinates, clamped to what is retained, b"" for empty or rolled-past
+    spans - each caller
     layers its own "no truthful slice" decision on top.
     """
 
@@ -43,8 +44,8 @@ class RawRing:
         self.start = self.fed - len(self.buf) // 2
 
     def slice(self, from_sample: int, to_sample: int) -> bytes:
-        lo = max(from_sample, self.start)
-        hi = min(to_sample, self.end)
-        if lo >= hi:
+        clamped_from = max(from_sample, self.start)
+        clamped_to = min(to_sample, self.end)
+        if clamped_from >= clamped_to:
             return b""
-        return bytes(self.buf[(lo - self.start) * 2:(hi - self.start) * 2])
+        return bytes(self.buf[(clamped_from - self.start) * 2:(clamped_to - self.start) * 2])

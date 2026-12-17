@@ -40,8 +40,8 @@ SAMPLE_RATE = 16000
 
 def wav_seconds(path: Path) -> float:
     """Playback duration of a wav, read from its header (frames / rate)."""
-    with wave.open(str(path), "rb") as w:
-        return w.getnframes() / w.getframerate()
+    with wave.open(str(path), "rb") as wav_reader:
+        return wav_reader.getnframes() / wav_reader.getframerate()
 
 
 # A transcribe() source is either a wav file or raw PCM already at the mic rate:
@@ -76,9 +76,10 @@ def encode_float_to_pcm_int16(samples: list[float]) -> bytes:
     return np.clip(np.rint(scaled), -32768, 32767).astype(np.int16).tobytes()
 
 
-def _reject_unsupported_sample_rate(sr: int, what: str) -> None:
-    if sr != SAMPLE_RATE:
-        raise ValueError(f"{what}: {sr} Hz; the stt boundary is 16 kHz — resample first")
+def _reject_unsupported_sample_rate(sample_rate: int, what: str) -> None:
+    if sample_rate != SAMPLE_RATE:
+        raise ValueError(f"{what}: {sample_rate} Hz; the stt boundary is "
+                         "16 kHz — resample first")
 
 
 @dataclass
@@ -101,7 +102,7 @@ def load_profile(path: Path | None = None) -> Profile:
     return Profile(
         engine=str(table.get("engine", base.engine)),
         threads=int(table.get("threads", base.threads)),
-        cpus=[int(c) for c in table["cpus"]] if table.get("cpus") else base.cpus,
+        cpus=[int(cpu) for cpu in table["cpus"]] if table.get("cpus") else base.cpus,
     )
 
 
@@ -138,9 +139,9 @@ def restricted_grammar_json(phrases: Iterable[str]) -> str:
     phrases must be words it can spell."""
     seen: list[str] = []
     for raw in phrases:
-        p = " ".join(str(raw).split())
-        if p and p not in seen:
-            seen.append(p)
+        phrase = " ".join(str(raw).split())
+        if phrase and phrase not in seen:
+            seen.append(phrase)
     return json.dumps(seen + ["[unk]"])
 
 
@@ -174,11 +175,11 @@ class Engine:
     def _require_16k_wav(path: str | Path) -> Path:
 
         import wave
-        p = Path(path)
-        with wave.open(str(p), "rb") as w:
-            sr = w.getframerate()
-        _reject_unsupported_sample_rate(sr, str(p))
-        return p
+        clip_path = Path(path)
+        with wave.open(str(clip_path), "rb") as wav_reader:
+            sample_rate = wav_reader.getframerate()
+        _reject_unsupported_sample_rate(sample_rate, str(clip_path))
+        return clip_path
 
 
 # ---------------- registry ----------------

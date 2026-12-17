@@ -51,7 +51,7 @@ from .grammar import normalize
 # --- the confirmation vocabulary --------------------------------------------
 #: the short pair: whole utterance, nothing else in it
 YES = "yes"
-NO = "no"
+NO_WORD = "no"
 #: the verb the shown phrase starts with: `confirm <label>`
 CONFIRM_VERB = "confirm"
 
@@ -81,7 +81,7 @@ def panel_payload(label: str, action: str, target: str, seconds: float) -> dict:
     strings."""
     return {"title": "Confirm", "action": action, "target": target,
             "gesture": f'say YES  or  "{confirm_phrase(label)}"',
-            "cancel": f'say {NO.upper()} to cancel',
+            "cancel": f'say {NO_WORD.upper()} to cancel',
             "seconds": max(1, int(round(seconds)))}
 
 
@@ -191,7 +191,7 @@ class ConfirmGate:
             self._timer = self._start_timer_locked(arm)
         self._log(f"voicectl.confirm: ARMED {log_line} — say {YES.upper()} or "
                   f"\"{confirm_phrase(label)}\" within "
-                  f"{self.timeout_s:g}s, or {NO.upper()} to cancel")
+                  f"{self.timeout_s:g}s, or {NO_WORD.upper()} to cancel")
         self._record_arm_outcome("ARMED", arm, None)
         return True
 
@@ -230,7 +230,7 @@ class ConfirmGate:
             # label 'Close' would clear every `confirm close`).
             shown = normalize(confirm_phrase(arm.label))
             decision = ("fire" if key in (YES, shown)
-                        else "cancel" if key == NO else CLEARED)
+                        else "cancel" if key == NO_WORD else CLEARED)
             # The nonce is spent here, once, whatever happens next: no second
             # utterance can reach this arm again.
             self._arm = None
@@ -238,15 +238,15 @@ class ConfirmGate:
             if decision == CLEARED:
                 self._hide_quietly_locked()
                 self._log(f"voicectl.confirm: CANCELLED — the utterance was "
-                          f"neither {YES.upper()} nor {NO.upper()} nor the "
+                          f"neither {YES.upper()} nor {NO_WORD.upper()} nor the "
                           f"shown phrase; {arm.log_line} did not fire")
                 self._record_arm_outcome("CLEARED", arm, "another utterance")
                 return CLEARED
             self._hide_quietly_locked()
             if decision == "cancel":
-                self._log(f"voicectl.confirm: CANCELLED — said {NO.upper()}; "
+                self._log(f"voicectl.confirm: CANCELLED — said {NO_WORD.upper()}; "
                           f"{arm.log_line} did not fire")
-                self._record_arm_outcome("CANCELLED", arm, f"said {NO.upper()}")
+                self._record_arm_outcome("CANCELLED", arm, f"said {NO_WORD.upper()}")
                 return CANCEL
         if self._alive is not None and not self._alive():
             why = "the confirmation surface died"

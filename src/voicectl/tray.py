@@ -229,19 +229,19 @@ class Tray:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(
+    parser = argparse.ArgumentParser(
         prog="python -m voicectl.tray",
         description="tray demo: cycles idle->rec->think->idle (fallback "
                     "backend prints the states to stderr; on the host the "
                     "icon should do the same visibly)")
-    ap.add_argument("--test-kill", action="store_true",
+    parser.add_argument("--test-kill", action="store_true",
                     help="fire the kill path once, as a menu click would")
-    ap.add_argument("--test-toggle", action="store_true",
+    parser.add_argument("--test-toggle", action="store_true",
                     help="fire the toggle path once, as a menu click would")
-    ap.add_argument("--hold", type=float, default=0.0, metavar="SEC",
+    parser.add_argument("--hold", type=float, default=0.0, metavar="SEC",
                     help="keep the tray up SEC seconds after the cycle "
                          "(host acceptance: watch the panel, right-click)")
-    args = ap.parse_args(argv)
+    args = parser.parse_args(argv)
 
     def on_kill() -> None:
         print("[tray] KILL FIRED (demo only — the daemon wires wpctl mute "

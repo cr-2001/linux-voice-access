@@ -67,5 +67,5 @@ def load_table(name: str, path: Path | None = None) -> dict:
         if required:
             raise FileNotFoundError(f"voicectl config not found: {cfg}")
         return {}
-    with cfg.open("rb") as fh:
-        return tomllib.load(fh).get(name, {})
+    with cfg.open("rb") as config_file:
+        return tomllib.load(config_file).get(name, {})

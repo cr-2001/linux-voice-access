@@ -146,15 +146,15 @@ _DESKTOP_MIN, _DESKTOP_MAX = 1, 10
 def _validated_desktop_number(target: str) -> int:
 
     try:
-        n = int(target)
+        number = int(target)
     except ValueError:
-        n = _DESKTOP_MIN - 1
-    if not _DESKTOP_MIN <= n <= _DESKTOP_MAX:
+        number = _DESKTOP_MIN - 1
+    if not _DESKTOP_MIN <= number <= _DESKTOP_MAX:
         raise ValueError(
             f"move_window target {target!r} must be a desktop number "
             f"{_DESKTOP_MIN}..{_DESKTOP_MAX} — map validation should have "
             "rejected it")
-    return n
+    return number
 
 
 def active_window_id(runner=subprocess.run) -> str | None:
@@ -278,18 +278,18 @@ def _logical_unit_number(value: str) -> int:
 def _window_frame_from_geometry_output(
         out: str) -> tuple[int, int, int, int]:
 
-    m = _WINDOW_GEOMETRY.search(out)
-    if not m:
+    geometry_match = _WINDOW_GEOMETRY.search(out)
+    if not geometry_match:
         raise RuntimeError("kdotool getwindowgeometry answered no "
                            f"\"Geometry: WxH\" line: {out[:200]!r}")
-    p = _WINDOW_POSITION.search(out)
-    if not p:
+    position_match = _WINDOW_POSITION.search(out)
+    if not position_match:
         raise RuntimeError("kdotool getwindowgeometry answered no "
                            f"\"Position: x,y\" line: {out[:200]!r}")
-    return (_logical_unit_number(p.group(1)),
-            _logical_unit_number(p.group(2)),
-            _logical_unit_number(m.group(1)),
-            _logical_unit_number(m.group(2)))
+    return (_logical_unit_number(position_match.group(1)),
+            _logical_unit_number(position_match.group(2)),
+            _logical_unit_number(geometry_match.group(1)),
+            _logical_unit_number(geometry_match.group(2)))
 
 
 def _enabled_screen_rect_from_output(out: str) -> tuple[int, int, int, int]:
@@ -300,12 +300,12 @@ def _enabled_screen_rect_from_output(out: str) -> tuple[int, int, int, int]:
     for block in re.split(r"(?m)^Output:", "\n" + stripped)[1:]:
         if not re.search(r"(?m)^[^\S\n]*enabled$", block):
             continue
-        m = _SCREEN_GEOMETRY.search(block)
-        if m:
-            rects.append((_logical_unit_number(m.group(1)),
-                          _logical_unit_number(m.group(2)),
-                          _logical_unit_number(m.group(3)),
-                          _logical_unit_number(m.group(4))))
+        geometry_match = _SCREEN_GEOMETRY.search(block)
+        if geometry_match:
+            rects.append((_logical_unit_number(geometry_match.group(1)),
+                          _logical_unit_number(geometry_match.group(2)),
+                          _logical_unit_number(geometry_match.group(3)),
+                          _logical_unit_number(geometry_match.group(4))))
     if len(rects) != 1:
         raise RuntimeError("the geometry verbs place against one screen — "
                            f"kscreen-doctor -o reported {len(rects)} enabled "
@@ -316,19 +316,20 @@ def _enabled_screen_rect_from_output(out: str) -> tuple[int, int, int, int]:
 def _placement_rect(target: str, screen: tuple[int, int, int, int],
                     size: tuple[int, int]) -> tuple[int, int, int, int]:
 
-    ox, oy, w_screen, h_screen = screen
+    screen_x, screen_y, w_screen, h_screen = screen
     if target == "center":
-        w, h = size
-        return (ox + (w_screen - w) // 2, oy + (h_screen - h) // 2, w, h)
+        size_w, size_h = size
+        return (screen_x + (w_screen - size_w) // 2,
+                screen_y + (h_screen - size_h) // 2, size_w, size_h)
     side, fraction = target.split("-", 1)
     num = 2 if fraction == "two-thirds" else 1
     if side in ("left", "right"):
         band = w_screen * num // 3
-        x = ox if side == "left" else ox + w_screen - band
-        return x, oy, band, h_screen
+        edge_x = screen_x if side == "left" else screen_x + w_screen - band
+        return edge_x, screen_y, band, h_screen
     band = h_screen * num // 3
-    y = oy if side == "top" else oy + h_screen - band
-    return ox, y, w_screen, band
+    edge_y = screen_y if side == "top" else screen_y + h_screen - band
+    return screen_x, edge_y, w_screen, band
 
 
 # Two kdotool window ops in a row are not one transaction: KWin re-positions
@@ -357,8 +358,8 @@ def _all_axes_within_tolerance(actual: tuple[int, int, int, int],
            want: tuple[int, int, int, int],
            axes: tuple[int, ...] = (0, 1, 2, 3)) -> bool:
 
-    return all(abs(actual[i] - want[i]) <= _GEOMETRY_TOLERANCE_PX
-               for i in axes)
+    return all(abs(actual[axis] - want[axis]) <= _GEOMETRY_TOLERANCE_PX
+               for axis in axes)
 
 
 def _read_window_frame_until_settled(runner, window_id: str, target: str,
@@ -575,7 +576,8 @@ def run(cmd, app_class: str | None,
             raise RuntimeError(_missing_binary_message("xdotool"))
         argv = ["xdotool", "key", target]
     elif action == "kde":
-        tool = next((t for t in _KDE_TOOLS if finder(t)), None)
+        tool = next((tool_name for tool_name in _KDE_TOOLS
+                     if finder(tool_name)), None)
         if tool is None:
             raise RuntimeError(_kde_tools_missing_message())
         # target contract: "<component>/<internal shortcut name>", e.g.
@@ -721,10 +723,10 @@ def set_overlay_allowed(allowed: bool) -> None:
 _CONFIRM_ON = True
 
 
-def set_confirm_enabled(on: bool) -> None:
+def set_confirm_enabled(enabled: bool) -> None:
     """Install `[exec] confirm` for the `atspi` lane."""
     global _CONFIRM_ON
-    _CONFIRM_ON = bool(on)
+    _CONFIRM_ON = bool(enabled)
 
 
 def fire_confirmed(node, *, keyboard=None, trace: dict | None = None) -> str:
@@ -769,7 +771,7 @@ def get_overlay() -> OverlayHelper:
     global _OVERLAY
     if _OVERLAY is None:
         _OVERLAY = OverlayHelper(
-            log=lambda m: print(_PREFIX + m, file=sys.stderr))
+            log=lambda message: print(_PREFIX + message, file=sys.stderr))
     return _OVERLAY
 
 
@@ -800,8 +802,9 @@ def _all_frames_reported_no_window_match(trace: dict | None) -> bool:
 
     rows = (trace or {}).get("frames") or []
     return bool(rows) and all(
-        r.get("reason") == "no-window-match" and not r.get("walked")
-        for r in rows)
+        frame_row.get("reason") == "no-window-match"
+        and not frame_row.get("walked")
+        for frame_row in rows)
 
 
 def _run_atspi(hub, sub: str, app_class: str | None,
@@ -934,8 +937,9 @@ def _run_atspi(hub, sub: str, app_class: str | None,
             raise RuntimeError(f'atspi: nothing clickable in {app} matches that '
                                'name — say "what can I click"')
     if len(matches) > 1:
-        options = "; ".join(f"{m.name or '<unnamed>'} ({m.role} @ {m.path})"
-                            for m in matches[:_AMBIGUITY_SHOWN])
+        options = "; ".join(
+            f"{match.name or '<unnamed>'} ({match.role} @ {match.path})"
+            for match in matches[:_AMBIGUITY_SHOWN])
         _record_trace_fields(trace, verdict="AMBIG",
                              detail=f"{len(matches)} candidates")
         raise RuntimeError(f"atspi: that name is ambiguous "
@@ -1021,13 +1025,13 @@ def _disambiguate_spoken_element_name(hub, app_class: str | None, app: str,
     try:
         session = _draw_hints(PICK_MODE, "disambiguate", app, cands, frames,
                               trace)
-    except RuntimeError as e:
+    except RuntimeError as error:
         # Chips that will not come up are worse than the refusal, so the
         # refusal stands and stays the refusal the capture already knows how
         # to read (verdict AMBIG, "<n> candidates"). The reason lives in its
         # own field, like `helper_error`: the overlay's sentence, never the
         # speaker's words.
-        _record_trace_fields(trace, chips_error=str(e))
+        _record_trace_fields(trace, chips_error=str(error))
         return _DISAMBIG_REFUSE, None
     _record_trace_fields(trace, verdict="AMBIG",
            detail=f"{len(cands)} candidates, {len(session.nodes)} tagged, "
@@ -1048,8 +1052,8 @@ def _hint_rect_delta(frames: list[dict],
     # delta = KWin's client-area origin − the walked frame's AT-SPI box origin;
     # (0,0) whenever either side is unknown. `where` carries both rectangles so
     # a capture can tell "no shift needed" from "no geometry received".
-    box = next((f["box"] for f in frames
-                if f.get("walked") and f.get("box")), None)
+    box = next((frame["box"] for frame in frames
+                if frame.get("walked") and frame.get("box")), None)
     where = {"frame_box": list(box) if box else None,
              "client": list(client) if client else None}
     if box is None or client is None:
@@ -1110,7 +1114,7 @@ def _draw_hints(mode: str, label: str, app: str, nodes: list,
     # into screen space exactly like the rects, so rect and box are always
     # compared in one space. No box → nothing is dropped: an unjudged axis
     # is not an axis.
-    picked_row = next((f for f in frames if f.get("picked")), None)
+    picked_row = next((frame for frame in frames if frame.get("picked")), None)
     raw_box = picked_row["box"] if picked_row is not None else None
     visible_box = None
     if raw_box is not None:
@@ -1127,13 +1131,13 @@ def _draw_hints(mode: str, label: str, app: str, nodes: list,
               file=sys.stderr)
     rows: list[dict] = []
     by_key: dict[int, object] = {}
-    for i, n in enumerate(nodes):
+    for node_index, node in enumerate(nodes):
         try:
-            key = int(n.node)          # remote: the child's wire handle
+            key = int(node.node)      # remote: the child's wire handle
         except (TypeError, ValueError):
-            key = i                    # in-process: live handles are not ids
-        by_key[key] = n
-        rect = list(n.rect) if n.rect else None
+            key = node_index          # in-process: live handles are not ids
+        by_key[key] = node
+        rect = list(node.rect) if node.rect else None
         if rect is not None and delta != (0, 0):
             # The last int boundary: a fractional-scale client origin makes
             # the shifted rect fractional, and the overlay's wire validator
@@ -1144,21 +1148,24 @@ def _draw_hints(mode: str, label: str, app: str, nodes: list,
             # rejecting garbage.
             rect[0] = round(rect[0] + delta[0])
             rect[1] = round(rect[1] + delta[1])
-        rows.append({"id": key, "role": n.role, "name": n.name,
+        rows.append({"id": key, "role": node.role, "name": node.name,
                      "rect": rect})
     outside = 0
     if visible_box is not None:
         # Same ruler build_tags uses: the box survives only where at least
         # 8 px of the rect overlap it (hints.build_tags clamp-and-drop).
-        vx, vy, vw, vh = visible_box
+        box_x, box_y, box_w, box_h = visible_box
 
-        def _rect_is_sliver(r: list) -> bool:
-            return (min(r[0] + r[2], vx + vw) - max(r[0], vx) < 8
-                    or min(r[1] + r[3], vy + vh) - max(r[1], vy) < 8)
-        outside = sum(1 for r in rows
-                      if r["rect"] is not None and _rect_is_sliver(r["rect"]))
+        def _rect_is_sliver(candidate_rect: list) -> bool:
+            return (min(candidate_rect[0] + candidate_rect[2], box_x + box_w)
+                    - max(candidate_rect[0], box_x) < 8
+                    or min(candidate_rect[1] + candidate_rect[3], box_y + box_h)
+                    - max(candidate_rect[1], box_y) < 8)
+        outside = sum(1 for row in rows
+                      if row["rect"] is not None
+                      and _rect_is_sliver(row["rect"]))
     _record_trace_fields(trace, rects={"requested": len(nodes),
-                         "with": sum(1 for r in rows if r["rect"]),
+                         "with": sum(1 for row in rows if row["rect"]),
                          "outside": outside,
                          "visible_box": visible_box})
     tags = hints.build_tags(rows, mode=mode, cap=_HINT_CAP,
@@ -1179,10 +1186,12 @@ def _draw_hints(mode: str, label: str, app: str, nodes: list,
         # the app's words — the same disclosure the node dump already makes —
         # so a capture can resolve "which number is my tab" from
         # events.jsonl alone.
-        trace["tagged"] = [{"num": t.num,
-                            "role": by_key[t.node_id].role,
-                            "name": by_key[t.node_id].name,
-                            "rect": [t.x, t.y, t.w, t.h]} for t in tags]
+        trace["tagged"] = [{"num": tag.num,
+                            "role": by_key[tag.node_id].role,
+                            "name": by_key[tag.node_id].name,
+                            "rect": [tag.rect_x, tag.rect_y,
+                                     tag.rect_w, tag.rect_h]}
+                           for tag in tags]
     overlay = get_overlay()
     if not overlay.start():
         _record_trace_fields(trace, verdict="ERROR",
@@ -1194,7 +1203,8 @@ def _draw_hints(mode: str, label: str, app: str, nodes: list,
                              detail="overlay helper refused to draw")
         raise RuntimeError("atspi: the hint overlay refused to draw — say "
                            '"hide numbers" and try again')
-    _SESSION = _HintSession(mode, {t.num: by_key[t.node_id] for t in tags})
+    _SESSION = _HintSession(mode,
+                            {tag.num: by_key[tag.node_id] for tag in tags})
     return _SESSION
 
 
@@ -1254,9 +1264,9 @@ def _press_return_to_open_row(hub, node, trace: dict | None, keyboard) -> str:
         return _open_skipped_log_suffix(trace, "no keyboard")
     try:
         keyboard.send_chord("Return")
-    except Exception as e:
+    except Exception as error:
         return _open_skipped_log_suffix(
-            trace, f"keyboard raised {e.__class__.__name__}: {e}")
+            trace, f"keyboard raised {error.__class__.__name__}: {error}")
     _record_trace_fields(trace, key="Return", open_note=None)
     return "; opened with Return"
 
@@ -1275,25 +1285,25 @@ def _record_trace_fields(trace: dict | None, **fields) -> None:
 
 def _fired_action_index(node, fired: str) -> int | None:
 
-    for i, name in enumerate(node.actions):
+    for action_index, name in enumerate(node.actions):
         if name.lower() == (fired or "").lower():
-            return i
+            return action_index
     return None
 
 
 def _matching_blocklist_word(hub, node) -> str:
 
-    fn = getattr(hub, "dangerous", None)
-    if fn is None:
+    dangerous_getter = getattr(hub, "dangerous", None)
+    if dangerous_getter is None:
         return ""
     try:
-        pattern = fn()
+        pattern = dangerous_getter()
     except Exception:
         return ""
     if pattern is None:
         return ""
     for text in (node.name or "", *node.actions):
-        m = pattern.search(text)
-        if m:
-            return m.group(0)
+        match = pattern.search(text)
+        if match:
+            return match.group(0)
     return ""

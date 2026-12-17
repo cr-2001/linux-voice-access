@@ -80,8 +80,8 @@ class OverlayHelper:
                 [self.python, self.script],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 text=True, bufsize=1)
-        except OSError as e:
-            self._log(f"overlay helper start failed: {e.__class__.__name__}")
+        except OSError as error:
+            self._log(f"overlay helper start failed: {error.__class__.__name__}")
             self.proc = None
             return False
         self._log("overlay helper started")
@@ -94,17 +94,17 @@ class OverlayHelper:
 
         deadline = time.monotonic() + self.timeout
         try:
-            fd = stream.fileno()
+            stream_fd = stream.fileno()
         except (AttributeError, OSError, ValueError):
-            fd = None
+            stream_fd = None
         while True:
-            if fd is not None:
+            if stream_fd is not None:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     self._log("overlay helper no answer")
                     return None
                 try:
-                    ready, _, _ = select.select([fd], [], [], remaining)
+                    ready, _, _ = select.select([stream_fd], [], [], remaining)
                 except (OSError, ValueError):
                     return None
                 if not ready:
@@ -155,10 +155,10 @@ class OverlayHelper:
         return True
 
     def hide(self) -> bool:
-        ok = self._request({"op": "hide"})
-        if ok:
+        accepted = self._request({"op": "hide"})
+        if accepted:
             self._log("overlay hidden")
-        return ok
+        return accepted
 
     def confirm(self, panel: dict) -> bool:
         """Draw the confirmation panel NOW. Counts-only log: the panel
@@ -172,10 +172,10 @@ class OverlayHelper:
 
     def confirm_off(self) -> bool:
         """Take the confirmation panel down (chips, if any, stay up)."""
-        ok = self._request({"op": "confirm", "panel": None})
-        if ok:
+        accepted = self._request({"op": "confirm", "panel": None})
+        if accepted:
             self._log("overlay confirm hidden")
-        return ok
+        return accepted
 
     def show_toast(self, card: dict) -> bool:
         """Draw the mode-state card NOW (a new card replaces the
@@ -191,10 +191,10 @@ class OverlayHelper:
     def hide_toast(self) -> bool:
         """Take the mode-state card down (panel and chips, if any, stay
         up)."""
-        ok = self._request({"op": "toast", "card": None})
-        if ok:
+        accepted = self._request({"op": "toast", "card": None})
+        if accepted:
             self._log("overlay toast hidden")
-        return ok
+        return accepted
 
     def quit(self) -> None:
         if self.alive():

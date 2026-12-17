@@ -96,45 +96,46 @@ class Server:
         return self._backend
 
     def hub(self, cap=None, budget=None) -> AtspiHub | None:
-        be = self.backend()
-        if be is None:
+        backend = self.backend()
+        if backend is None:
             return None
         kwargs = {"config_path": self.config_path}
         if cap:
             kwargs["cap"] = int(cap)
         if budget:
             kwargs["budget_s"] = float(budget)
-        return AtspiHub(be, **kwargs)
+        return AtspiHub(backend, **kwargs)
 
     def _no_client_answer(self) -> dict:
         return {"ok": False, "error": f"no-client:{NO_CLIENT_REASON}"}
 
     # -- one request --------------------------------------------------------
     def handle_request(self, req: dict) -> dict:
-        op = req.get("op")
-        if op == "ping":
-            be = self.backend()
-            if be is None:
+        operation = req.get("op")
+        if operation == "ping":
+            backend = self.backend()
+            if backend is None:
                 return {"ok": True, "backend": None, "reason": NO_CLIENT_REASON}
-            return {"ok": True, "backend": getattr(be, "id", "unknown"),
+            return {"ok": True,
+                    "backend": getattr(backend, "client_name", "unknown"),
                     "reason": self.hub().reason}
-        if op == "ensure_enabled":
+        if operation == "ensure_enabled":
             enable_accessibility()
             return {"ok": True}
-        if op == "interactive":
+        if operation == "interactive":
             return self._answer_interactive(req)
-        if op in ("activate", "focus", "selection-count", "node-state"):
+        if operation in ("activate", "focus", "selection-count", "node-state"):
             node = self.refs.get(_as_int(req.get("node")))
             if node is None:
                 return {"ok": False, "error": "unknown node id",
                         "detail": "the helper was restarted or re-walked since"}
-            if op == "focus":
+            if operation == "focus":
                 return {"ok": True, "focused": bool(self.hub().focus(node))}
-            if op == "selection-count":
+            if operation == "selection-count":
                 # The stored node's parent list is read here, where the live
                 # handles are; an unreadable count crosses as null.
                 return {"ok": True, "count": self.hub().selection_state(node)}
-            if op == "node-state":
+            if operation == "node-state":
                 # The confirmation's revalidation read: the live
                 # name/role of the STORED handle, so the daemon can tell
                 # "same element" from "gone or renamed" before it fires. A
@@ -146,7 +147,7 @@ class Server:
             return self._answer_activate(node, req.get("verb"),
                                   bool(req.get("tab_qualified")),
                                   bool(req.get("bypass_name_guard")))
-        return {"ok": False, "error": f"unknown op {op!r}"}
+        return {"ok": False, "error": f"unknown op {operation!r}"}
 
     def _answer_interactive(self, req: dict) -> dict:
         budget = min(_as_float(req.get("budget"), REQUEST_BUDGET_S),
@@ -250,11 +251,11 @@ def serve(server: Server | None = None, stdin=None, stdout=None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="voicectl.atspi_host",
-                                 description="voicectl's AT-SPI child process")
-    ap.add_argument("--config", type=Path, default=None,
-                    help="[atspi] table to honour (same file as the daemon)")
-    args = ap.parse_args(argv)
+    parser = argparse.ArgumentParser(prog="voicectl.atspi_host",
+                                     description="voicectl's AT-SPI child process")
+    parser.add_argument("--config", type=Path, default=None,
+                        help="[atspi] table to honour (same file as the daemon)")
+    args = parser.parse_args(argv)
     print(f"voicectl.atspi_host: started (pid {os.getpid()})",
           file=sys.stderr)
     return serve(Server(config_path=args.config))

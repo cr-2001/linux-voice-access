@@ -39,21 +39,23 @@ DETECT_LAG = int(0.42 * 16000)  # samples — a segment's final seg.start is
 
 class SegmentBounds(NamedTuple):
     """Debug-mode position for one popped segment: raw_* are sherpa's
-    speech boundaries, lo/hi the padded slice actually handed to the
-    engine — all session-absolute sample indices. Recorded per feed() so
+    speech boundaries, padded_start/padded_end the padded slice actually
+    handed to the engine — all session-absolute sample indices. Recorded
+    per feed() so
     the event log can point at byte-exact windows in the continuous capture
     without changing what feed() returns to callers.
 
-    preroll_applied counts the samples lo sits BEFORE the start the
-    pre-preroll rule would have used (max(previous hi, raw_start - PAD_S)):
+    preroll_applied counts the samples padded_start sits BEFORE the start
+    the pre-preroll rule would have used
+    (max(previous padded_end, raw_start - PAD_S)):
     the head the preroll back-fill added beyond the PAD_S head; 0 =
     pre-preroll semantics. A trailing defaulted field so every existing
     consumer keeps constructing and reading bounds by the original four
     positions unchanged."""
     raw_start: int
     raw_end: int
-    lo: int
-    hi: int
+    padded_start: int
+    padded_end: int
     preroll_applied: int = 0
 
 
@@ -113,9 +115,9 @@ class Vad:
         warning: silently feeding silence to transcribe() would look like the
         user said nothing when the threshold may simply be too high."""
         if isinstance(source, tuple):
-            sr, samples = source
-            if sr != SAMPLE_RATE:
-                raise ValueError(f"raw pcm: {sr} Hz; the vad and the stt boundary "
+            sample_rate, samples = source
+            if sample_rate != SAMPLE_RATE:
+                raise ValueError(f"raw pcm: {sample_rate} Hz; the vad and the stt boundary "
                                  "are both 16 kHz — resample first")
         else:
             samples = self._read_wav(source)
@@ -130,11 +132,11 @@ class Vad:
         keep_from = 0  # samples before this are already in out
         while not self._vad.empty():
             seg = self._vad.front
-            lo = max(0, int(seg.start) - pad, keep_from)
-            hi = min(len(samples), int(seg.start) + len(seg.samples) + pad)
-            if lo < hi:
-                out.extend(samples[lo:hi])
-                keep_from = hi
+            padded_start = max(0, int(seg.start) - pad, keep_from)
+            padded_end = min(len(samples), int(seg.start) + len(seg.samples) + pad)
+            if padded_start < padded_end:
+                out.extend(samples[padded_start:padded_end])
+                keep_from = padded_end
             self._vad.pop()
         if not out:
             if not self._warned_no_speech:
@@ -146,15 +148,16 @@ class Vad:
 
     @staticmethod
     def _read_wav(path: str | Path) -> list[float]:
-        p = Path(path)
-        with wave.open(str(p), "rb") as w:
-            sr, nch, sw, data = (w.getframerate(), w.getnchannels(),
-                                 w.getsampwidth(), w.readframes(w.getnframes()))
-        if sr != SAMPLE_RATE:
-            raise ValueError(f"{p}: {sr} Hz; the vad and the stt boundary are both "
+        wav_path = Path(path)
+        with wave.open(str(wav_path), "rb") as wav_file:
+            sample_rate, nch, sample_width_bytes, data = (
+                wav_file.getframerate(), wav_file.getnchannels(),
+                wav_file.getsampwidth(), wav_file.readframes(wav_file.getnframes()))
+        if sample_rate != SAMPLE_RATE:
+            raise ValueError(f"{wav_path}: {sample_rate} Hz; the vad and the stt boundary are both "
                              "16 kHz — resample first")
-        if nch != 1 or sw != 2:
-            raise ValueError(f"{p}: {nch} ch / {sw * 8} bit; capture is 16 kHz mono s16le")
+        if nch != 1 or sample_width_bytes != 2:
+            raise ValueError(f"{wav_path}: {nch} ch / {sample_width_bytes * 8} bit; capture is 16 kHz mono s16le")
         return decode_pcm_int16_to_float(data)
 
 
@@ -196,8 +199,9 @@ class StreamVad:
     worst case with margin and survives a future VAD swap whose onset
     reporting is worse, while PAD_S alone would clip the word head on any
     back-fill undershoot. With preroll_s > 0 every emitted slice starts at
-    raw_start - preroll_s, never before the previous emitted segment's hi
-    (the duplication guard — a held dynamic segment's hi counts only once
+    raw_start - preroll_s, never before the previous emitted segment's
+    padded_end (the duplication guard — a held dynamic segment's padded_end
+    counts only once
     the hold emits) and never before the session start; raw_start/raw_end
     keep their detector semantics so debug events stay honest, and the
     extra head lands in SegmentBounds.preroll_applied. The ring is the last
@@ -256,7 +260,7 @@ class StreamVad:
             self._det.reset()
         self._raw = bytearray()  # samples no popped segment has claimed
         self._consumed = 0       # absolute sample index of _raw[0]; also the
-                                 # hi of the last EMITTED segment (the
+                                 # padded_end of the last EMITTED segment (the
                                  # duplication guard _first_sample_of_slice floors at)
         self._part = b""         # trailing bytes that did not fill a WINDOW
         self._ring = bytearray()  # preroll ring: the last
@@ -333,8 +337,8 @@ class StreamVad:
         it without a double-fire)."""
         if self._det is None or not self._det.is_speech_detected():
             return 0.0
-        cs = self._det.current_segment
-        onset = -1 if cs is None else int(cs.start)
+        current_segment = self._det.current_segment
+        onset = -1 if current_segment is None else int(current_segment.start)
         if onset < 0:
             return -1.0
         return max(0.0, (self._session_sample_position() - onset) / SAMPLE_RATE)
@@ -352,22 +356,22 @@ class StreamVad:
         that surfaces at flush is never held: the session is over."""
         self._det.flush()
         if not self.dynamic_end_silence:
-            return [x for seg in self._pop_detector_segments() for x in seg]  # straight concat, trim() rule
+            return [chunk for seg in self._pop_detector_segments() for chunk in seg]  # straight concat, trim() rule
         segs: list[list[float]] = []
-        p = self._pending
+        pending = self._pending
         self._pending = None
         while not self._det.empty():
             seg = self._det.front
             self._det.pop()
             start, end = int(seg.start), int(seg.start) + len(seg.samples)
-            if p is not None:
-                p = _Pending(min(p.raw_start, start),
-                             max(p.true_end, end), 0)
+            if pending is not None:
+                pending = _Pending(min(pending.raw_start, start),
+                                   max(pending.true_end, end), 0)
             else:
                 segs.extend(self._emit_segment_for_raw_range(start, end))
-        if p is not None:
-            segs.extend(self._emit_segment_for_raw_range(p.raw_start, p.true_end))
-        return [x for seg in segs for x in seg]  # straight concat, trim() rule
+        if pending is not None:
+            segs.extend(self._emit_segment_for_raw_range(pending.raw_start, pending.true_end))
+        return [chunk for seg in segs for chunk in seg]  # straight concat, trim() rule
 
     def close(self) -> None:
         """Session end (release/teardown): drop this class's audio copy and
@@ -387,7 +391,7 @@ class StreamVad:
         self._pending = None
 
     def _first_sample_of_slice(self, raw_start: int) -> int:
-        # Duplication guard: _consumed IS the previous emitted hi. The ring
+        # Duplication guard: _consumed IS the previous emitted padded_end. The ring
         # floor (oldest retained sample) bounds the preroll back-fill.
         if self._preroll_n == 0:
             return max(self._consumed, raw_start - int(PAD_S * SAMPLE_RATE), 0)
@@ -396,21 +400,22 @@ class StreamVad:
         return max(self._consumed, floor, raw_start - self._preroll_n, 0)
 
     @staticmethod
-    def _preroll_applied_sample_count(legacy_lo: int, lo: int) -> int:
+    def _preroll_applied_sample_count(legacy_lo: int, padded_start: int) -> int:
 
-        return max(0, legacy_lo - lo)
+        return max(0, legacy_lo - padded_start)
 
-    def _read_retained_audio(self, lo: int, hi: int) -> bytes:
+    def _read_retained_audio(self, padded_start: int, padded_end: int) -> bytes:
 
         parts = []
-        if lo < self._consumed and self._ring:
+        if padded_start < self._consumed and self._ring:
             chunk = RawRing(self._ring, self._ring_cap // 2,
-                            self._ring_start).slice(lo, min(hi, self._consumed))
+                            self._ring_start).slice(padded_start,
+                                                    min(padded_end, self._consumed))
             if chunk:
                 parts.append(chunk)
-        if hi > self._consumed:
-            a = (max(lo, self._consumed) - self._consumed) * 2
-            parts.append(bytes(self._raw[a:(hi - self._consumed) * 2]))
+        if padded_end > self._consumed:
+            byte_start = (max(padded_start, self._consumed) - self._consumed) * 2
+            parts.append(bytes(self._raw[byte_start:(padded_end - self._consumed) * 2]))
         return b"".join(parts)
 
     def _pop_detector_segments(self) -> list[list[float]]:
@@ -423,18 +428,18 @@ class StreamVad:
             raw_start = int(seg.start)
             raw_end = raw_start + len(seg.samples)
             legacy_lo = max(self._consumed, raw_start - pad, 0)  # before
-            lo = self._first_sample_of_slice(raw_start)                       # _consumed moves
-            hi = min(total, raw_end + pad)
-            data = self._read_retained_audio(lo, hi)
+            padded_start = self._first_sample_of_slice(raw_start)  # _consumed moves
+            padded_end = min(total, raw_end + pad)
+            data = self._read_retained_audio(padded_start, padded_end)
             if data:
                 out.append(decode_pcm_int16_to_float(data))
                 self.bounds_out.append(
-                    SegmentBounds(raw_start, raw_end, lo, hi,
-                                  self._preroll_applied_sample_count(legacy_lo, lo)))
-            b = (hi - self._consumed) * 2
-            if b > 0:
-                del self._raw[:b]
-            self._consumed = hi
+                    SegmentBounds(raw_start, raw_end, padded_start, padded_end,
+                                  self._preroll_applied_sample_count(legacy_lo, padded_start)))
+            consumed_bytes = (padded_end - self._consumed) * 2
+            if consumed_bytes > 0:
+                del self._raw[:consumed_bytes]
+            self._consumed = padded_end
             self._det.pop()
         return out
 
@@ -454,9 +459,9 @@ class StreamVad:
             seg = self._det.front
             self._det.pop()
             start, end = int(seg.start), int(seg.start) + len(seg.samples)
-            p = self._pending
-            if p is not None and start < p.true_end + long_n:
-                merged = _Pending(p.raw_start, max(p.true_end, end), 0)
+            pending = self._pending
+            if pending is not None and start < pending.true_end + long_n:
+                merged = _Pending(pending.raw_start, max(pending.true_end, end), 0)
                 if merged.true_end - merged.raw_start >= cap_n:
                     out.extend(self._emit_segment_for_raw_range(merged.raw_start, merged.true_end))
                     self._pending = None
@@ -464,19 +469,19 @@ class StreamVad:
                     self._pending = _Pending(merged.raw_start, merged.true_end,
                                              merged.true_end + long_n)
                 continue
-            if p is not None:
-                out.extend(self._emit_segment_for_raw_range(p.raw_start, p.true_end))
+            if pending is not None:
+                out.extend(self._emit_segment_for_raw_range(pending.raw_start, pending.true_end))
                 self._pending = None
             if is_transcription_class(end - start, long_after_n):
                 self._pending = _Pending(start, end, end + long_n)
             else:
                 out.extend(self._emit_segment_for_raw_range(start, end))
-        p = self._pending
-        if p is not None and self._session_sample_position() >= p.flush_at + DETECT_LAG:
-            cs = self._det.current_segment
-            onset = -1 if cs is None else int(cs.start)
-            if onset < 0 or onset - 2 * WINDOW >= p.true_end + long_n:
-                out.extend(self._emit_segment_for_raw_range(p.raw_start, p.true_end))
+        pending = self._pending
+        if pending is not None and self._session_sample_position() >= pending.flush_at + DETECT_LAG:
+            current_segment = self._det.current_segment
+            onset = -1 if current_segment is None else int(current_segment.start)
+            if onset < 0 or onset - 2 * WINDOW >= pending.true_end + long_n:
+                out.extend(self._emit_segment_for_raw_range(pending.raw_start, pending.true_end))
                 self._pending = None
         return out
 
@@ -485,15 +490,15 @@ class StreamVad:
         pad = int(PAD_S * SAMPLE_RATE)
         total = self._consumed + len(self._raw) // 2
         legacy_lo = max(self._consumed, raw_start - pad, 0)  # before
-        lo = self._first_sample_of_slice(raw_start)                       # _consumed moves
-        hi = min(total, raw_end + pad)
-        seg = self._read_retained_audio(lo, hi)
+        padded_start = self._first_sample_of_slice(raw_start)  # _consumed moves
+        padded_end = min(total, raw_end + pad)
+        seg = self._read_retained_audio(padded_start, padded_end)
         if not seg:
             return []
-        self.bounds_out.append(SegmentBounds(raw_start, raw_end, lo, hi,
-                                             self._preroll_applied_sample_count(legacy_lo, lo)))
-        b = (hi - self._consumed) * 2
-        if b > 0:
-            del self._raw[:b]
-        self._consumed = hi
+        self.bounds_out.append(SegmentBounds(raw_start, raw_end, padded_start, padded_end,
+                                             self._preroll_applied_sample_count(legacy_lo, padded_start)))
+        consumed_bytes = (padded_end - self._consumed) * 2
+        if consumed_bytes > 0:
+            del self._raw[:consumed_bytes]
+        self._consumed = padded_end
         return [decode_pcm_int16_to_float(seg)]

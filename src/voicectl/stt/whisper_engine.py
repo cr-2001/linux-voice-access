@@ -30,18 +30,18 @@ class Whisper(Engine):
         if not (root / "cache/hf").is_dir():
             raise FileNotFoundError(f"whisper HF cache missing: {root / 'cache/hf'} "
                                     "— run scripts/fetch_models.sh")
-        self._m = WhisperModel("mobiuslabsgmbh/faster-whisper-large-v3-turbo",
-                               device="cpu", compute_type="int8",
-                               cpu_threads=self.profile.threads,
-                               local_files_only=True)  # pre-staged cache; never fetch mid-run
+        self._model = WhisperModel("mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+                                   device="cpu", compute_type="int8",
+                                   cpu_threads=self.profile.threads,
+                                   local_files_only=True)  # pre-staged cache; never fetch mid-run
 
     def transcribe(self, source: Source) -> str:
         if isinstance(source, tuple):
-            sr, samples = source
-            _reject_unsupported_sample_rate(sr, "raw pcm")
+            sample_rate, samples = source
+            _reject_unsupported_sample_rate(sample_rate, "raw pcm")
             audio = np.asarray(samples, dtype=np.float32)
         else:
             self._require_16k_wav(source)
             audio = str(source)
-        segs, _ = self._m.transcribe(audio, vad_filter=True)
-        return " ".join(s.text for s in segs).strip()
+        segments, _ = self._model.transcribe(audio, vad_filter=True)
+        return " ".join(segment.text for segment in segments).strip()

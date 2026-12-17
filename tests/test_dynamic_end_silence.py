@@ -569,7 +569,7 @@ def test_real_sherpa_keeps_an_utterance_continued_after_a_short_breath_as_one_me
           and abs(b.raw_start - 1.12 * SR) < int(0.35 * SR)
           and abs(b.raw_end - (len(u1) // 2 + SR + 1.07 * SR)) < int(0.35 * SR)), ("real merge: bounds span first onset .. last true end")
     assert (int(1.2 * SR) <= clock - b.raw_end <= int(2.4 * SR)), ("real merge: emitted ~long+lag after the last end (1.2..2.4 s)")
-    lo, hi = b.lo, b.hi
+    lo, hi = b.padded_start, b.padded_end
     # head = raw_start - lo: PAD_S with preroll_s=0, the full preroll
     # back-fill when on. The slice must stay ONE continuous raw span
     # across the breath however far the head reaches.

@@ -749,7 +749,7 @@ def test_the_real_vosk_dictation_decode_never_hands_the_recognizer_a_grammar(eng
     if not (FIXTURES / "guard_u02.wav").is_file():
         pytest.skip("grammar-leak check: guard_u02.wav missing")
     guard = wav_samples(FIXTURES / "guard_u02.wav")
-    real_k = eng._K            # captured now: the spy must call the real class
+    real_k = eng._recognizer_class            # captured now: the spy must call the real class
     built: list[tuple[tuple, object]] = []
 
     def spy(*args):          # stands in for vosk.KaldiRecognizer, recording args
@@ -757,7 +757,7 @@ def test_the_real_vosk_dictation_decode_never_hands_the_recognizer_a_grammar(eng
         built.append((args, rec))
         return rec
 
-    eng._K = spy
+    eng._recognizer_class = spy
     eng._recs.clear()   # earlier fixture loops cached recognizers on this
                         # resident engine; this test measures builds, so it
                         # starts from a cold cache
@@ -767,7 +767,7 @@ def test_the_real_vosk_dictation_decode_never_hands_the_recognizer_a_grammar(eng
         again = eng.transcribe((SAMPLE_RATE, guard))
         other = eng.decode_restricted((SAMPLE_RATE, guard), MAP6[:2])
     finally:
-        eng._K = real_k
+        eng._recognizer_class = real_k
     assert (len(built) == 3 and len({id(r) for _, r in built}) == 3), ("dictation and each distinct grammar get their own recognizer, and "
           "the repeat dictation reused its build (3 builds for 4 decodes)")
     assert (json.loads(built[2][0][2]) == list(MAP6[:2]) + ["[unk]"]

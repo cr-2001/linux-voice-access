@@ -103,7 +103,8 @@ def ptt_source(config_path: Path | None = None) -> str:
     if source not in SOURCES:
         raise ValueError(
             f"[ptt].source {source!r} is not supported: expected "
-            f"{' or '.join(repr(s) for s in SOURCES)} — 'listener' runs the "
+            f"{' or '.join(repr(source_name) for source_name in SOURCES)} — "
+            "'listener' runs the "
             "pynput key listener, 'shortcut' arms only via "
             f"{BUS_NAME} (a KDE global shortcut)")
     return source

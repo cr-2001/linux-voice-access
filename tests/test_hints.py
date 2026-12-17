@@ -88,7 +88,7 @@ def test_build_tags_skips_rows_without_a_usable_rect_and_numbers_the_rest_in_wal
     assert ([t.num for t in tags] == [1, 2, 3]), ("walk order numbers")
     assert ([t.node_id for t in tags] == [2, 4, 7]), ("node ids kept")
     assert ([t.label for t in tags] == ["1", "2", "3"]), ("labels are the numbers")
-    assert ((tags[-1].y, tags[-1].h) == (780, 20)), ("rect clamped to box")
+    assert ((tags[-1].rect_y, tags[-1].rect_h) == (780, 20)), ("rect clamped to box")
 
 def test_build_tags_drops_a_rect_nested_inside_another_rect_so_the_ancestor_keeps_the_tag():
     rows = [row(1, [100, 100, 200, 100]), row(2, [120, 120, 40, 40])]

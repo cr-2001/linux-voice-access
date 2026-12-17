@@ -119,8 +119,8 @@ class Ptt:
 
     def _press_release_callbacks(self, key: object) -> tuple:
 
-        def on_press(k: object) -> None:
-            if k != key or self._down:
+        def on_press(pressed_key: object) -> None:
+            if pressed_key != key or self._down:
                 return
             self._down = True
             if self._active:
@@ -141,8 +141,8 @@ class Ptt:
                     # X auto-repeat hammer the guard (and the event log) while
                     # the key is held. Its keyup re-arms the gate.
 
-        def on_release(k: object) -> None:
-            if k == key:
+        def on_release(released_key: object) -> None:
+            if released_key == key:
                 self._down = False  # arm the gate for the next real press
 
         return on_press, on_release
@@ -281,16 +281,17 @@ def ptt_dynamic_config(config_path: Path | None = None
     rule as [ptt].mode. short >= long is a contradiction (the fast close
     would fire after the long window had already expired), so it raises at
     startup instead of silently merging nothing."""
-    t = _ptt_table(config_path)
-    dyn = t.get("dynamic_end_silence", DEFAULT_DYNAMIC_END_SILENCE)
+    table = _ptt_table(config_path)
+    dyn = table.get("dynamic_end_silence", DEFAULT_DYNAMIC_END_SILENCE)
     if not isinstance(dyn, bool):
         raise ValueError(f"[ptt].dynamic_end_silence {dyn!r} is not a boolean")
 
-    def num(key: str, default: float, lo: float, hi: float) -> float:
-        val = t.get(key, default)
+    def num(key: str, default: float, min_allowed: float,
+            max_allowed: float) -> float:
+        val = table.get(key, default)
         if isinstance(val, bool) or not isinstance(val, (int, float)):
             raise ValueError(f"[ptt].{key} {val!r} is not a number")
-        return float(min(max(float(val), lo), hi))
+        return float(min(max(float(val), min_allowed), max_allowed))
 
     short = num("end_silence_short_s", DEFAULT_END_SILENCE_SHORT_S,
                 *END_SILENCE_SHORT_RANGE)
@@ -387,24 +388,24 @@ def _run_ptt(vad: Vad, profile: Profile, args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(
+    parser = argparse.ArgumentParser(
         prog="python -m voicectl.ptt",
         description="Voice dictation: capture -> silero VAD trim -> transcribe. "
                     "Output: ENGINE RAW_S SPEECH_S TEXT.")
-    ap.add_argument("--key",
+    parser.add_argument("--key",
                     help="trigger key: any pynput Key attribute name. Default "
                          "[ptt].key from the profile TOML, else 'pause' — the Pause "
                          "key has no solo action in Plasma/Firefox/Konsole (a held "
                          "Super/Cmd triggers the KDE overview, so it cannot be a hold "
                          "key). Documented alternates: 'ctrl_r', and F13-F24 on "
                          "keyboards/pedals that can emit them (the B5 hardware lanes).")
-    ap.add_argument("--engine", choices=sorted(ENGINES), help="engine override (default: profile engine)")
-    ap.add_argument("--config", type=Path, help="profile TOML (default: $VOICECTL_CONFIG, "
+    parser.add_argument("--engine", choices=sorted(ENGINES), help="engine override (default: profile engine)")
+    parser.add_argument("--config", type=Path, help="profile TOML (default: $VOICECTL_CONFIG, "
                                                 "else repo voicectl.toml, else built-in)")
-    ap.add_argument("--file", type=Path, metavar="FILE.wav",
+    parser.add_argument("--file", type=Path, metavar="FILE.wav",
                     help="headless: skip PTT, vad+transcribe this wav")
-    ap.add_argument("--stats", action="store_true", help="append raw duration + vad settings")
-    args = ap.parse_args(argv)
+    parser.add_argument("--stats", action="store_true", help="append raw duration + vad settings")
+    args = parser.parse_args(argv)
 
     profile = load_profile(args.config)
     if args.engine:

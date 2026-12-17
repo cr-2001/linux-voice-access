@@ -21,26 +21,28 @@ class ParakeetEn(Engine):
     dirpat = PARAKEET_DIRPAT
 
     def load(self) -> None:
-        d = next(iter(sorted(resolve_offload().glob(self.dirpat))), None)
-        if d is None:
+        model_dir = next(iter(sorted(resolve_offload().glob(self.dirpat))), None)
+        if model_dir is None:
             raise FileNotFoundError(f"parakeet model dir missing "
                                     f"({resolve_offload() / self.dirpat}) — run scripts/fetch_models.sh")
-        self._r = sherpa_onnx.OfflineRecognizer.from_transducer(
-            str(d / "encoder.int8.onnx"), str(d / "decoder.int8.onnx"),
-            str(d / "joiner.int8.onnx"), str(d / "tokens.txt"),
+        self._recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
+            str(model_dir / "encoder.int8.onnx"), str(model_dir / "decoder.int8.onnx"),
+            str(model_dir / "joiner.int8.onnx"), str(model_dir / "tokens.txt"),
             num_threads=self.profile.threads, provider="cpu",
             decoding_method="greedy_search", model_type="nemo_transducer")
 
     def transcribe(self, source: Source) -> str:
         if isinstance(source, tuple):
-            sr, samples = source
-            _reject_unsupported_sample_rate(sr, "raw pcm")
+            sample_rate, samples = source
+            _reject_unsupported_sample_rate(sample_rate, "raw pcm")
         else:
             self._require_16k_wav(source)
-            with wave.open(str(source), "rb") as w:
-                sr, data = w.getframerate(), w.readframes(w.getnframes())
+            with wave.open(str(source), "rb") as wav_reader:
+                sample_rate, data = (wav_reader.getframerate(),
+                                     wav_reader.readframes(
+                                         wav_reader.getnframes()))
             samples = decode_pcm_int16_to_float(data)
-        s = self._r.create_stream()
-        s.accept_waveform(sr, samples)
-        self._r.decode_stream(s)
-        return s.result.text.strip()
+        stream = self._recognizer.create_stream()
+        stream.accept_waveform(sample_rate, samples)
+        self._recognizer.decode_stream(stream)
+        return stream.result.text.strip()

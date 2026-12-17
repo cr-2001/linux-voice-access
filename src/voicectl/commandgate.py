@@ -98,9 +98,9 @@ class CommandGate:
         it is the tie-break between two phrases of equal ratio."""
         kept: list[str] = []
         for raw in phrases:
-            p = normalize(str(raw))
-            if p and p not in kept:
-                kept.append(p)
+            normalized_phrase = normalize(str(raw))
+            if normalized_phrase and normalized_phrase not in kept:
+                kept.append(normalized_phrase)
         self._phrases = tuple(kept)
 
     @property
@@ -138,7 +138,7 @@ class CommandGate:
         if not self._phrases:
             return None
         tokens = normalize(str(decoded)).split()
-        key = " ".join(w for w in tokens if w != UNK)
+        key = " ".join(word for word in tokens if word != UNK)
         if not key:
             return None
         # A decode whose [unk]-stripped key is ITSELF a single-word phrase

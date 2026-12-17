@@ -212,12 +212,12 @@ def short_name(identity_id: str) -> str:
     '_gtk:...:...' (_GTK_APPLICATION_ID form) keeps its final colon part
     first, and a trailing '.desktop' (the X11 _KDE_NET_WM_DESKTOP_FILE
     property carries the suffix) is removed before the dot split."""
-    s = identity_id.strip().lower()
-    if ":" in s:
-        s = s.split(":")[-1]
-    if s.endswith(".desktop"):
-        s = s[: -len(".desktop")]
-    return s.split(".")[-1]
+    normalized_identity = identity_id.strip().lower()
+    if ":" in normalized_identity:
+        normalized_identity = normalized_identity.split(":")[-1]
+    if normalized_identity.endswith(".desktop"):
+        normalized_identity = normalized_identity[: -len(".desktop")]
+    return normalized_identity.split(".")[-1]
 
 
 def table_entry_for_identity(table: dict[str, str],

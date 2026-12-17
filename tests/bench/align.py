@@ -45,7 +45,8 @@ def production_stream(wav: Path) -> tuple[bytearray, list]:
     pipeline: cleanup stage -> StreamVad built through the SAME config
     accessors the daemon main uses (voicectl.ptt), so threshold,
     min-speech floor, preroll and the dynamic end-silence policy all
-    carry the owner's live tuning. Bounds are SegmentBounds lo/hi - the
+    carry the owner's live tuning. Bounds are SegmentBounds
+    padded_start/padded_end - the
     padded slice positions actually handed to the gate and dictation
     decoders, in samples of the cleaned stream."""
     import numpy as np
@@ -89,8 +90,8 @@ def production_segments(wav: Path) -> list[tuple[float, float, bytes]]:
     """(start_s, end_s, int16 bytes) per emission of the daemon's live
     pipeline (production_stream), in seconds of the cleaned stream."""
     clean, bounds = production_stream(wav)
-    return [(b.lo / SAMPLE_RATE, b.hi / SAMPLE_RATE,
-             bytes(clean[b.lo * 2:b.hi * 2]))
+    return [(b.padded_start / SAMPLE_RATE, b.padded_end / SAMPLE_RATE,
+             bytes(clean[b.padded_start * 2:b.padded_end * 2]))
             for b in bounds]
 
 

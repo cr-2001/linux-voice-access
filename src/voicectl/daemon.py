@@ -229,7 +229,7 @@ class LiveSession:
         self._cfg_snapshot = dict(engine_snapshot or {})
         self._denoise = bool(denoise)
         self._agc_target_dbfs = float(agc_target_dbfs)
-        self._q: queue.Queue = queue.Queue()
+        self._segment_queue: queue.Queue = queue.Queue()
         self._paste_fails = 0
         self._rec = None
         self._vad = None
@@ -394,18 +394,21 @@ class LiveSession:
         elif vad is not None:
             self._log("live reader stuck: mid-sentence tail skipped")
         if tail:
-            fb = getattr(vad, "bounds_out", ())
+            flushed_bounds = getattr(vad, "bounds_out", ())
             gctx = None
-            if fb:  # flush may pop several; the tail merges them
-                merged = SegmentBounds(fb[0].raw_start, fb[-1].raw_end,
-                                       fb[0].lo, fb[-1].hi)
+            if flushed_bounds:  # flush may pop several; the tail merges them
+                merged = SegmentBounds(
+                    flushed_bounds[0].raw_start, flushed_bounds[-1].raw_end,
+                    flushed_bounds[0].padded_start,
+                    flushed_bounds[-1].padded_end)
                 self._emit_segment(f"g{self._seg_n}", tail, merged, why="flush")
                 self._seg_n += 1
                 gctx = self._gate_slice(merged)
-            self._q.put((tail, gctx, None,
-                         (merged.raw_start, merged.raw_end) if fb
-                         else None))
-        self._q.put(None)  # worker final sentinel
+            self._segment_queue.put(
+                (tail, gctx, None,
+                 (merged.raw_start, merged.raw_end) if flushed_bounds
+                 else None))
+        self._segment_queue.put(None)  # worker final sentinel
         # reader is out; every slice is already enqueued
         self._discard_raw_audio_copy()
         self._rescuer = None  # ... and so is every rescue candidate
@@ -426,7 +429,7 @@ class LiveSession:
             # Order is still FIFO — a later release or teardown finishes it.
             # Count only: the queue holds audio, never text.
             self._log(f"live drain timeout ({self.DRAIN_TIMEOUT_S:.0f} s), "
-                      f"{self._q.qsize()} segment(s) still queued")
+                      f"{self._segment_queue.qsize()} segment(s) still queued")
         if self._paste_fails:
             self._log(f"live session: {self._paste_fails} paste failure(s)")
         if vad is not None and (reader is None or not reader.is_alive()):
@@ -462,7 +465,7 @@ class LiveSession:
         self._discard_raw_audio_copy()  # the gate's rolling copy goes too
         self._rescuer = None  # ... and the rescue ring (raw audio) with it
         self._rescue_emitted.clear()
-        self._q.put(None)  # wake a worker parked in queue.get for its sentinel
+        self._segment_queue.put(None)  # wake a worker parked in queue.get for its sentinel
         self._drain.set()
         if self._worker is not None:
             self._worker.join(2.0)
@@ -583,7 +586,7 @@ class LiveSession:
 
         while True:
             try:
-                self._q.get_nowait()
+                self._segment_queue.get_nowait()
             except queue.Empty:
                 return
 
@@ -602,21 +605,21 @@ class LiveSession:
             ring.append(frame)
             self._raw_base = ring.start
 
-    def _gate_slice(self, b: SegmentBounds | None) -> bytes | None:
+    def _gate_slice(self, bounds: SegmentBounds | None) -> bytes | None:
         # Returns None whenever a truthful slice cannot exist: no bounds, a
         # left edge before session sample 0, or an empty span. The result is a
         # copy: the reader keeps rolling the buffer while the worker's gate
         # call is in flight.
-        if b is None:
+        if bounds is None:
             return None
         ctx = int(self.GATE_CTX_S * SAMPLE_RATE)
-        if b.lo - ctx < 0:
+        if bounds.padded_start - ctx < 0:
             return None  # context would precede the session start
         cap_samples = int(self.GATE_RAW_CAP_S * SAMPLE_RATE)
         with self._raw_lock:
             ring = RawRing(self._raw_buf, cap_samples, self._raw_base)
-            start = max(b.lo - ctx, ring.start)
-            stop = min(b.hi + ctx, ring.end)
+            start = max(bounds.padded_start - ctx, ring.start)
+            stop = min(bounds.padded_end + ctx, ring.end)
             if start >= stop:
                 return None
             return ring.slice(start, stop)
@@ -662,7 +665,7 @@ class LiveSession:
                                     burst_end=cand.burst_end_sample,
                                     reason="vad_overlap")
                 return
-        self._q.put((cand.samples, None, cand, None))
+        self._segment_queue.put((cand.samples, None, cand, None))
 
     def _bounds_overlap_delivered_rescue_audio(
             self, bounds: tuple[int, int]) -> bool:
@@ -683,11 +686,11 @@ class LiveSession:
 
     def _read_open_utterance_speech_seconds(self, vad) -> float:
 
-        fn = getattr(vad, "open_speech_s", None)
-        if not callable(fn):
+        open_speech_reader = getattr(vad, "open_speech_s", None)
+        if not callable(open_speech_reader):
             return -1.0
         try:
-            return max(-1.0, float(fn()))
+            return max(-1.0, float(open_speech_reader()))
         except Exception:  # noqa: BLE001 - guard lane, deaf not blind here
             return -1.0
 
@@ -772,22 +775,25 @@ class LiveSession:
                     self._append_raw(frame)
                 segs = vad.feed(frame)
                 bounds = getattr(vad, "bounds_out", ())
-                for i, seg in enumerate(segs):
-                    g = f"g{self._seg_n}"
+                for segment_index, seg in enumerate(segs):
+                    segment_id = f"g{self._seg_n}"
                     self._seg_n += 1
-                    b = bounds[i] if i < len(bounds) else None
-                    self._emit_segment(g, seg, b)
-                    if rescuer is not None and b is not None:
+                    segment_bounds = (bounds[segment_index]
+                                      if segment_index < len(bounds) else None)
+                    self._emit_segment(segment_id, seg, segment_bounds)
+                    if rescuer is not None and segment_bounds is not None:
                         # raw_* and the rescuer's positions share one
                         # clock: stage.feed preserves frame length
-                        self._rescue_emitted.append((b.raw_start, b.raw_end))
+                        self._rescue_emitted.append(
+                            (segment_bounds.raw_start, segment_bounds.raw_end))
                     # payload: (segment floats, context slice for the gate
                     # or None, rescue candidate or None, raw detector bounds
                     # or None)
-                    self._q.put((seg, self._gate_slice(b) if gate_wired
-                                 else None, None,
-                                 (b.raw_start, b.raw_end) if b is not None
-                                 else None))
+                    self._segment_queue.put(
+                        (seg, self._gate_slice(segment_bounds)
+                         if gate_wired else None, None,
+                         (segment_bounds.raw_start, segment_bounds.raw_end)
+                         if segment_bounds is not None else None))
                 if rescuer is not None:
                     if cand is not None:
                         if pending is not None:
@@ -885,34 +891,41 @@ class LiveSession:
             # frame loop.
             self._abort_session_after_screen_lock(locked)
 
-    def _emit_segment(self, g: str, samples: list[float],
-                      b: SegmentBounds | None, why: str = "end_silence") -> None:
+    def _emit_segment(self, segment_id: str, samples: list[float],
+                      bounds: SegmentBounds | None,
+                      why: str = "end_silence") -> None:
 
-        if not (self._dbg.enabled and self._sid) or b is None:
+        if not (self._dbg.enabled and self._sid) or bounds is None:
             return
-        self._dbg.event("vad_onset", sid=self._sid, g=g, sample=b.raw_start)
-        self._dbg.event("vad_offset", sid=self._sid, g=g, sample=b.raw_end,
+        self._dbg.event("vad_onset", sid=self._sid, g=segment_id,
+                        sample=bounds.raw_start)
+        self._dbg.event("vad_offset", sid=self._sid, g=segment_id,
+                        sample=bounds.raw_end,
                         emitted=True, why=why)
-        self._dbg.event("segment_emit", sid=self._sid, g=g,
-                        start_sample=b.lo, end_sample=b.hi,
+        self._dbg.event("segment_emit", sid=self._sid, g=segment_id,
+                        start_sample=bounds.padded_start,
+                        end_sample=bounds.padded_end,
                         pad_applied=int(PAD_S * SAMPLE_RATE),
-                        file=self._dbg.segment_file(g, encode_float_to_pcm_int16(samples)))
+                        file=self._dbg.segment_file(
+                            segment_id, encode_float_to_pcm_int16(samples)))
 
     def _gate_transcribe_and_paste(self) -> None:
         # Only gate text the predicate matched is ever pasted; a gate engine
         # raise disables the gate for the rest of the session with one line.
         try:
             while True:
-                payload = self._q.get()
+                payload = self._segment_queue.get()
                 if payload is None:
                     break
                 samples, gctx, cand, bounds = payload
-                g = f"g{self._done_n}"  # consumed in emit order: the same g
-                self._done_n += 1       # the reader assigned for these samples
+                # Consumed in emit order: the same segment_id the reader
+                # assigned for these samples.
+                segment_id = f"g{self._done_n}"
+                self._done_n += 1
                 if cand is not None:
                     # A rescue burst gets the gate decode only: every exit
                     # of _rescue_route is terminal for the candidate.
-                    if self._rescue_route(g, cand):
+                    if self._rescue_route(segment_id, cand):
                         break  # kill switch stopped a routed rescue paste
                     continue
                 dur = ((bounds[1] - bounds[0]) / SAMPLE_RATE
@@ -933,7 +946,7 @@ class LiveSession:
                         break  # nothing pastes after the kill
                     if self._dbg.enabled and self._sid:
                         # so deliver()'s route event carries this segment
-                        self._dbg.context = {"sid": self._sid, "g": g}
+                        self._dbg.context = {"sid": self._sid, "g": segment_id}
                     try:
                         self._paste(decision.phrase)  # exact command phrase
                     except (RuntimeError, OSError) as e:
@@ -943,20 +956,21 @@ class LiveSession:
                         self._emit(decision.phrase)
                     continue  # routed: never reaches the engine
                 if decision.reason == "delivered":
-                    self._log(f"live segment {g} skipped "
+                    self._log(f"live segment {segment_id} skipped "
                               f"(audio already delivered as command)")
                     if self._dbg.enabled and self._sid:
-                        self._dbg.event("segment_skip", sid=self._sid, g=g,
+                        self._dbg.event("segment_skip", sid=self._sid,
+                                        g=segment_id,
                                         reason="delivered",
                                         start_sample=bounds[0],
                                         end_sample=bounds[1])
                     continue
                 if decision.reason == "speech_mode":
-                    self._log(f"live segment {g} gate skipped "
+                    self._log(f"live segment {segment_id} gate skipped "
                               f"(speech mode, {dur:.2f} s of speech)")
                     if self._dbg.enabled and self._sid:
                         self._dbg.event("segment_skip", sid=self._sid,
-                                        g=g, reason="speech_mode",
+                                        g=segment_id, reason="speech_mode",
                                         start_sample=bounds[0],
                                         end_sample=bounds[1])
                 elif decision.reason == "gate_disabled":
@@ -964,27 +978,27 @@ class LiveSession:
                     self._log(f"command gate disabled ({decision.error})")
                 text = ""
                 failed = False
-                t0 = time.monotonic()
+                transcribe_start = time.monotonic()
                 try:
                     text = self._eng.transcribe((SAMPLE_RATE, samples))
                 except Exception as e:  # one bad segment must not end the session
                     failed = True
                     self._log(f"live transcribe failed: {e}")
-                ms = round((time.monotonic() - t0) * 1000)
+                elapsed_ms = round((time.monotonic() - transcribe_start) * 1000)
                 if self._dbg.enabled and self._sid:
-                    self._dbg.event("transcribe", sid=self._sid, g=g,
-                                    ms=ms, chars=len(text), text=text)
+                    self._dbg.event("transcribe", sid=self._sid, g=segment_id,
+                                    ms=elapsed_ms, chars=len(text), text=text)
                 if not text:
                     if not failed:
                         # Make "heard nothing" visible: an utterance
                         # vanishing silently is the worst failure shape.
                         # Counts and ms only — no audio, no text.
                         self._log(f"live segment: engine heard nothing "
-                                  f"({len(samples)} samples, {ms} ms)")
+                                  f"({len(samples)} samples, {elapsed_ms} ms)")
                     continue  # the engine heard nothing in this segment
                 if self._killed:
                     break  # kill switch: even a finished transcript is dropped
-                self._dbg.context = {"sid": self._sid, "g": g}
+                self._dbg.context = {"sid": self._sid, "g": segment_id}
                 try:
                     self._paste(text + " ")  # trailing space joins utterances
                 except (RuntimeError, OSError) as e:
@@ -1001,13 +1015,13 @@ class LiveSession:
         finally:
             self._drain.set()
 
-    def _rescue_route(self, g: str, cand) -> bool:
+    def _rescue_route(self, segment_id: str, cand) -> bool:
         # Unlike a normal segment, a rescue miss never falls through to the
         # transcription engine: this is audio nobody claimed.
         if not self._command_gate_is_active():
             self._log(f"live rescue: dropped ({len(cand.samples)} samples) "
                       "— command gate unavailable")
-            self._emit_rescue_decode_debug_event(g, reason="gate_off")
+            self._emit_rescue_decode_debug_event(segment_id, reason="gate_off")
             return False
         try:
             burst_s = ((cand.burst_end_sample - cand.burst_start_sample)
@@ -1017,19 +1031,19 @@ class LiveSession:
             self._gate_off = True  # permanent per session, like the gate hit
             self._log(f"command gate disabled "
                       f"({e.__class__.__name__}: {e})")
-            self._emit_rescue_decode_debug_event(g, reason="gate_error")
+            self._emit_rescue_decode_debug_event(segment_id, reason="gate_error")
             return False
         if not self._gate_match(gtxt):
             stripped = normalize(str(gtxt)).strip()
-            key = " ".join(w for w in stripped.split() if w != UNK)
+            key = " ".join(word for word in stripped.split() if word != UNK)
             self._log(f"live rescue: no command match "
                       f"({len(cand.samples)} samples)")
             self._emit_rescue_decode_debug_event(
-                g, reason="empty" if not stripped
+                segment_id, reason="empty" if not stripped
                 else ("unk" if not key else "no_match"))
             return False
         if self._killed:
-            self._emit_rescue_decode_debug_event(g, reason="killed")
+            self._emit_rescue_decode_debug_event(segment_id, reason="killed")
             return True  # kill switch: nothing pastes after the kill
         # One utterance, one command: the speech-class release offers
         # bursts back to back, so a multi-word command spoken as two
@@ -1042,7 +1056,7 @@ class LiveSession:
                     and cand.stop_sample > fired_start):
                 self._log("live rescue: dropped (same phrase already "
                           "delivered from overlapping audio)")
-                self._emit_rescue_decode_debug_event(g, reason="dup_phrase")
+                self._emit_rescue_decode_debug_event(segment_id, reason="dup_phrase")
                 return False
         if self._lock_gate is not None:
             # A rescued command injects keystrokes like any other route, so
@@ -1056,7 +1070,8 @@ class LiveSession:
                 self._emit_locked_debug_event("blocked", reason, "rescue",
                                               wm_class=app)
                 return False
-        self._emit_rescue_decode_debug_event(g, fired=True, phrase=gtxt)
+        self._emit_rescue_decode_debug_event(segment_id, fired=True,
+                                             phrase=gtxt)
         # The window this command consumed (burst plus its ±0.5 s context)
         # is now owned by the command lane: the VAD's segment for the same
         # word arrives next and gets skipped in _gate_transcribe_and_paste
@@ -1065,7 +1080,7 @@ class LiveSession:
         self._rescue_fired.append((cand.start_sample, cand.stop_sample, gtxt))
         if self._dbg.enabled and self._sid:
             # so deliver()'s route event carries this segment
-            self._dbg.context = {"sid": self._sid, "g": g}
+            self._dbg.context = {"sid": self._sid, "g": segment_id}
         try:
             self._paste(gtxt)  # exact command phrase
         except (RuntimeError, OSError) as e:
@@ -1075,13 +1090,13 @@ class LiveSession:
             self._emit(gtxt)
         return False
 
-    def _emit_rescue_decode_debug_event(self, g: str, *,
+    def _emit_rescue_decode_debug_event(self, segment_id: str, *,
                                         fired: bool = False,
                                         reason: str | None = None,
                                         phrase: str | None = None) -> None:
 
         if self._dbg.enabled and self._sid:
-            self._dbg.event("rescue_decode", sid=self._sid, g=g,
+            self._dbg.event("rescue_decode", sid=self._sid, g=segment_id,
                             fired=fired, reason=reason, phrase=phrase)
 
 
@@ -1208,8 +1223,10 @@ def exec_command_map_path(config_path: Path | None = None) -> Path:
     absent file is the empty map (paste-only daemon)."""
     value = load_table("exec", config_path).get("command_map")
     if value is not None:
-        p = Path(str(value)).expanduser()
-        return p if p.is_absolute() else REPO_ROOT / p
+        configured_path = Path(str(value)).expanduser()
+        if configured_path.is_absolute():
+            return configured_path
+        return REPO_ROOT / configured_path
     return REPO_ROOT / "grammar" / "commands.toml"
 
 
@@ -1248,8 +1265,8 @@ def commands_rescue_config(
     RESCUE_OFFER_DELAY_RANGE (0..2 s, default 0.5). A wrong type raises at
     startup; a boolean is not a number."""
     table = load_table("commands", config_path)
-    on = table.get("energy_rescue", True)
-    if not isinstance(on, bool):
+    energy_rescue_on = table.get("energy_rescue", True)
+    if not isinstance(energy_rescue_on, bool):
         raise ValueError("[commands].energy_rescue must be a boolean")
     snr = table.get("rescue_min_snr_db", DEFAULT_RESCUE_MIN_SNR_DB)
     if isinstance(snr, bool) or not isinstance(snr, (int, float)):
@@ -1257,7 +1274,7 @@ def commands_rescue_config(
     delay = table.get("rescue_offer_delay_s", DEFAULT_RESCUE_OFFER_DELAY_S)
     if isinstance(delay, bool) or not isinstance(delay, (int, float)):
         raise ValueError("[commands].rescue_offer_delay_s must be a number (s)")
-    return (bool(on),
+    return (bool(energy_rescue_on),
             float(min(max(float(snr), RESCUE_MIN_SNR_RANGE[0]),
                       RESCUE_MIN_SNR_RANGE[1])),
             float(min(max(float(delay), RESCUE_OFFER_DELAY_RANGE[0]),
@@ -1273,13 +1290,14 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
     # line naming the file. A dump write that fails leaves `file` out of the
     # event; the line still lands.
     nodes = trace.get("nodes") or []
-    resolution = {k: trace[k] for k in ("query", "normalized", "alias", "rung",
-                                        "role_filter", "matches")
-                  if k in trace}
+    resolution = {field_name: trace[field_name]
+                  for field_name in ("query", "normalized", "alias", "rung",
+                                     "role_filter", "matches")
+                  if field_name in trace}
     verdict = trace.get("verdict") or "ERROR"
     detail = trace.get("detail") or (error or "no outcome recorded")
     sid = dbg.context.get("sid") or dbg.sid or "s0"
-    g = dbg.context.get("g", "-")
+    segment_id = dbg.context.get("g", "-")
     header = {"kind": "atspi-dump",
               # ISO-8601 local with offset: the sidecar must be datable on
               # its own across utterances.
@@ -1322,8 +1340,9 @@ def _atspi_capture(dbg, trace: dict, app: str | None,
     if error:
         header["error"] = error
     lines = [json.dumps(header, default=str)]
-    lines += [json.dumps(n, default=str) for n in nodes]
-    name = dbg.write_text(f"atspi-{sid}-{g}.jsonl", "\n".join(lines) + "\n")
+    lines += [json.dumps(node, default=str) for node in nodes]
+    name = dbg.write_text(f"atspi-{sid}-{segment_id}.jsonl",
+                          "\n".join(lines) + "\n")
     fields = {"app": app, "query": resolution.get("normalized"),
               "verdict": verdict, "nodes": len(nodes),
               "walked": trace.get("walked", 0), "ms": trace.get("ms", 0),
@@ -1555,8 +1574,8 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
             locked=locked_reason is not None,
             overview_open=overview_active,
             hint_dialogue_open=lambda: (
-                (s := executors.hint_session()) is not None
-                and s.mode == executors.PICK_MODE))
+                (current_hint_session := executors.hint_session()) is not None
+                and current_hint_session.mode == executors.PICK_MODE))
         if decision.kind == "blocked":
             if dbg.enabled:
                 dbg.event("locked", action="blocked", reason=locked_reason,
@@ -1632,17 +1651,17 @@ def make_deliver(cmap: CommandMap, restore_ms: int, paste_keys: str,
             return
         cmd = decision.command
         arg = decision.arg    # the argument of an `args = true` command
-        ov = decision.overview_open
+        overview_is_open = decision.overview_open
         if cmd is None:
             # One overview probe per dictation (the console decline above
             # reuses its outcome); it and the focused window class land in
             # the debug event, so a field session where text vanished is
             # diagnosable from events.jsonl alone.
-            if ov is None:
-                ov = overview_active()
+            if overview_is_open is None:
+                overview_is_open = overview_active()
             if not focus_read:  # the guard above already looked, once
                 app = focused_window_class()
-            if ov:
+            if overview_is_open:
                 # The paste chord never reaches the overview's search
                 # field, keystrokes do — type instead of paste. The search
                 # box gets the NAME: trailing " ." or "," would filter every
@@ -1750,7 +1769,7 @@ def read_default_capture_source_name() -> str:
         for line in info.stdout.splitlines():
             line = line.strip()
             if line.startswith(("node.description = ", "media.name = ")):
-                _, _, rest = line.partition('"')
+                prefix, quote, rest = line.partition('"')
                 name = rest.split('"', 1)[0]
                 if name:
                     return name
@@ -2034,7 +2053,7 @@ def run(args) -> int:
             timeout_s=confirm_timeout_s,
             alive=lambda: executors.get_overlay().alive(),
             event=_emit_confirm_debug_event,
-            log=lambda m: print(m, file=sys.stderr))
+            log=lambda message: print(message, file=sys.stderr))
         print(f"voicectl.daemon: confirm: on — a destructive action arms on "
               f"screen for {confirm_timeout_s:g}s and fires only on \"yes\" or "
               "the shown phrase (no per-app opt-outs; the never-permit catalog "
@@ -2060,7 +2079,7 @@ def run(args) -> int:
 
     mode_toast = toast.ModeToast(
         show=_show_mode_toast_card, hide=_hide_mode_toast_card,
-        log=lambda m: print(m, file=sys.stderr))
+        log=lambda message: print(message, file=sys.stderr))
 
     # A hint session is drawn against the window it walked. The identity
     # push landing in identity.push_identity IS the daemon's active-window-change
@@ -2353,11 +2372,11 @@ def run(args) -> int:
                        # auto-repeat gate (the aborted session's keyup may
                        # never reach the listener). parts["ptt"] is None
                        # under [ptt].source "shortcut" — the seams no-op.
-                       ptt_disarm=lambda: (p := parts.get("ptt")) and p.disarm(),
+                       ptt_disarm=lambda: (ptt := parts.get("ptt")) and ptt.disarm(),
                        # Auto-resume mirror seam: after the unlock edge
                        # re-opens the session, the gate must know it is
                        # open so the next press is the normal stop.
-                       ptt_engage=lambda: (p := parts.get("ptt")) and p.engage_session(),
+                       ptt_engage=lambda: (ptt := parts.get("ptt")) and ptt.engage_session(),
                        stream_vad=lambda: stream_vad,
                        dbg=dbg, engine_snapshot=dbg_cfg)
     parts["live"] = live  # auto-resume late-binding: a rearm edge before
@@ -2526,7 +2545,7 @@ def identity_probe_cli() -> int:
               "(script load/run failed or KWin absent)", file=sys.stderr)
         return 1
     payload = identity.probe_result() or ""
-    uuid, _, ident = payload.partition("\t")
+    uuid, tab, ident = payload.partition("\t")
     if not ident:
         print("voicectl.daemon: probe: no active window", file=sys.stderr)
     else:
@@ -2550,22 +2569,22 @@ def toggle_cli() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(
+    parser = argparse.ArgumentParser(
         prog="python -m voicectl.daemon",
         description="voicectl daemon (B2): key-triggered capture -> VAD -> ASR -> "
                     "paste into the focused app, with a tray indicator and kill "
                     "switch. Each utterance is pasted the moment you stop "
                     "speaking (HS-76.5).")
-    ap.add_argument("--config", type=Path, help="profile TOML (default: $VOICECTL_CONFIG, "
+    parser.add_argument("--config", type=Path, help="profile TOML (default: $VOICECTL_CONFIG, "
                                                 "else repo voicectl.toml, else built-in)")
-    ap.add_argument("--key", help="trigger key: any pynput Key attribute name "
+    parser.add_argument("--key", help="trigger key: any pynput Key attribute name "
                                   "(default: [ptt].key, else 'pause')")
-    ap.add_argument("--engine", choices=sorted(ENGINES),
+    parser.add_argument("--engine", choices=sorted(ENGINES),
                     help="engine override (default: profile engine)")
-    ap.add_argument("--restore-ms", type=int, metavar="MS",
+    parser.add_argument("--restore-ms", type=int, metavar="MS",
                     help=f"clipboard restore delay after the paste chord "
                          f"(default: [exec].restore_ms, else {RESTORE_MS})")
-    ap.add_argument("--debug", action="store_true",
+    parser.add_argument("--debug", action="store_true",
                     help="debug capture (HS-76.8): every session writes full "
                          "session audio + a timestamped event log under "
                          "debug-captures/ until deleted by hand "
@@ -2576,7 +2595,7 @@ def main(argv: list[str] | None = None) -> int:
     # on disk, so install-kwin-script is a manual re-load,
     # uninstall-kwin-script an unload, and identity-probe the end-to-end
     # check of the push path.
-    sub = ap.add_subparsers(dest="command")
+    sub = parser.add_subparsers(dest="command")
     sub.add_parser("install-kwin-script",
                    help="load the voicectl-identity KWin script from the "
                         "repo into the running KWin (the daemon runs this "
@@ -2598,7 +2617,7 @@ def main(argv: list[str] | None = None) -> int:
                         "'toggle: armed' / 'toggle: disarmed' / "
                         "'toggle: refused: screen locked' (exit 2 with a "
                         "visible line when no daemon answers)")
-    args = ap.parse_args(argv)
+    args = parser.parse_args(argv)
 
     if args.command in ("install-kwin-script", "uninstall-kwin-script"):
         return kwinscript_cli(args.command)

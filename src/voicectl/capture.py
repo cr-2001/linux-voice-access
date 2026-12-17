@@ -29,21 +29,21 @@ _POLL_S = 0.02  # stream frame(): wait-for-file-growth poll step; bounds the
                 # (bench/verify_capture.py measures that cadence on the host)
 
 
-def _drain_wav_header(fh) -> bytes:
+def _drain_wav_header(wav_file) -> bytes:
     # The 44-byte container header is absorbed here instead of reaching the
     # ASR as a click; a stream that starts with raw PCM passes through
     # untouched.
-    head = fh.read(12)
+    head = wav_file.read(12)
     if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
         return head
-    for _ in range(8):  # real files: one fmt + one data chunk; cap the walk
-        chunk = fh.read(8)
+    for _attempt in range(8):  # real files: one fmt + one data chunk; cap the walk
+        chunk = wav_file.read(8)
         if len(chunk) < 8:
             return b""
         size = int.from_bytes(chunk[4:8], "little")
         if chunk[:4] == b"data":
             return b""  # everything after the data chunk header is PCM
-        fh.read(size + size % 2)  # chunks are word-padded; unknown chunk: skip
+        wav_file.read(size + size % 2)  # chunks are word-padded; unknown chunk: skip
     return b""
 
 
@@ -76,10 +76,11 @@ def tmpfs_dir() -> Path:
     candidates += [Path(f"/run/user/{os.getuid()}"), Path("/tmp")]
     for base in candidates:
         if _filesystem_type(base) == "tmpfs":
-            d = base / "voicectl"
-            d.mkdir(mode=0o700, parents=True, exist_ok=True)
-            return d
-    tried = ", ".join(f"{c} ({_filesystem_type(c) or 'not mounted'})" for c in candidates)
+            voicectl_dir = base / "voicectl"
+            voicectl_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            return voicectl_dir
+    tried = ", ".join(f"{candidate} ({_filesystem_type(candidate) or 'not mounted'})"
+                      for candidate in candidates)
     raise RuntimeError(f"no tmpfs capture dir among {tried} — on the host "
                        "$XDG_RUNTIME_DIR is tmpfs; in a container mount one, "
                        "e.g. a tmpfs at $XDG_RUNTIME_DIR")
@@ -88,12 +89,12 @@ def tmpfs_dir() -> Path:
 def next_wav(directory: Path) -> Path:
     """First unused session-NNNN.wav under directory; never overwrite an earlier
     take (pw-record would truncate it mid-VAD of the previous session)."""
-    n = 0
+    session_number = 0
     while True:
-        n += 1
-        p = directory / f"session-{n:04d}.wav"
-        if not p.exists():
-            return p
+        session_number += 1
+        wav_path = directory / f"session-{session_number:04d}.wav"
+        if not wav_path.exists():
+            return wav_path
 
 
 class Recorder:
@@ -121,9 +122,10 @@ class Recorder:
             self.dest = None
         else:
             dest = Path(dest)
-            fs = _filesystem_type(dest)
-            if fs != "tmpfs":
-                raise ValueError(f"capture dest {dest} is on filesystem {fs or 'unknown'!r}, "
+            filesystem_type = _filesystem_type(dest)
+            if filesystem_type != "tmpfs":
+                raise ValueError(f"capture dest {dest} is on filesystem "
+                                 f"{filesystem_type or 'unknown'!r}, "
                                  "not tmpfs (/proc/mounts tmpfs check — captured audio "
                                  "must never hit disk)")
             self.dest = dest
@@ -161,8 +163,8 @@ class Recorder:
             # mkstemp only fixes the name; pw-record truncates and owns the
             # write. frame() tails it; stop() unlinks. No tmpfs guard here —
             # the default temp dir is fine.
-            fd, name = tempfile.mkstemp(prefix="vc-live-", suffix=".wav")
-            os.close(fd)
+            file_descriptor, name = tempfile.mkstemp(prefix="vc-live-", suffix=".wav")
+            os.close(file_descriptor)
             self._wav = Path(name)
             try:
                 self._proc = subprocess.Popen(
@@ -196,27 +198,27 @@ class Recorder:
         and the remainder drained; a short final chunk is returned before that."""
         if not self.stream_mode:
             raise RuntimeError("frame() is stream-mode only")
-        fh = self._fh      # locals: stop() may clear the attributes mid-frame
+        wav_file = self._fh    # locals: stop() may clear the attributes mid-frame
         proc = self._proc
-        if fh is None or proc is None:
+        if wav_file is None or proc is None:
             return None
         while self._first_frame:  # pw-record's wav header (RIFF/fmt/data, 44
-            avail = self._unread_bytes(fh)  # B for s16le mono) lands in one buffered
+            avail = self._unread_bytes(wav_file)  # B for s16le mono) lands in one buffered
             if avail >= 44 or proc.poll() is not None:  # write; drain only a
-                self._odd = _drain_wav_header(fh)       # complete header, never
+                self._odd = _drain_wav_header(wav_file)  # complete header, never
                 self._first_frame = False               # a half-seen RIFF magic
             else:
                 time.sleep(_POLL_S)
         while len(self._odd) < self.frame_n:
             try:
-                chunk = fh.read(self.frame_n - len(self._odd))
+                chunk = wav_file.read(self.frame_n - len(self._odd))
             except (OSError, ValueError):  # stop() closed the handle mid-read
                 chunk = b""
             if chunk:
                 self._odd += chunk
                 continue
             if proc.poll() is not None:
-                tail = fh.read(self.frame_n - len(self._odd))  # one final read
+                tail = wav_file.read(self.frame_n - len(self._odd))  # one final read
                 if tail:                     # after exit everything it wrote is
                     self._odd += tail        # visible; then the stream ends
                     continue
@@ -231,9 +233,9 @@ class Recorder:
         return data
 
     @staticmethod
-    def _unread_bytes(fh) -> int:
+    def _unread_bytes(wav_file) -> int:
 
-        return max(0, os.fstat(fh.fileno()).st_size - fh.tell())
+        return max(0, os.fstat(wav_file.fileno()).st_size - wav_file.tell())
 
     def stop(self) -> Path | None:
         """File mode: finalize the capture and return the wav path; safe after
@@ -248,10 +250,10 @@ class Recorder:
         self._stop_pw_record_process()
         self._proc = None
         if self.stream_mode:
-            fh, self._fh = self._fh, None
-            if fh is not None:
+            wav_file, self._fh = self._fh, None
+            if wav_file is not None:
                 try:
-                    fh.close()
+                    wav_file.close()
                 except OSError:
                     pass
             wav, self._wav = self._wav, None

@@ -26,8 +26,8 @@ class Vosk(Engine):
         if not mdir.is_dir():
             raise FileNotFoundError(f"vosk model missing: {mdir} — run scripts/fetch_models.sh")
         vosk.SetLogLevel(-1)
-        self._K = vosk.KaldiRecognizer
-        self._m = vosk.Model(str(mdir))
+        self._recognizer_class = vosk.KaldiRecognizer
+        self._model = vosk.Model(str(mdir))
         self._recs: dict = {}   # (sample rate, grammar json) -> KaldiRecognizer
 
     def transcribe(self, source: Source) -> str:
@@ -51,15 +51,18 @@ class Vosk(Engine):
         can still never run on a stale grammar."""
         return self._decode(source, restricted_grammar_json(grammar_phrases))
 
-    def _recognizer(self, sr: int, grammar: str | None):
+    def _recognizer(self, sample_rate: int, grammar: str | None):
         # The grammar FST is expensive: one recognizer is cached per distinct
         # (sample rate, grammar) pair and Reset() between decodes. The
         # dictation decode (grammar None) and restricted decodes never share
         # an object, so a grammar cannot reach the dictation path.
-        key = (sr, grammar)
+        key = (sample_rate, grammar)
         rec = self._recs.get(key)
         if rec is None:
-            rec = self._K(self._m, sr) if grammar is None else self._K(self._m, sr, grammar)
+            rec = (self._recognizer_class(self._model, sample_rate)
+                   if grammar is None
+                   else self._recognizer_class(self._model, sample_rate,
+                                               grammar))
             self._recs[key] = rec
         else:
             rec.Reset()
@@ -68,14 +71,14 @@ class Vosk(Engine):
     def _decode(self, source: Source, grammar: str | None) -> str:
 
         if isinstance(source, tuple):
-            sr, samples = source
-            _reject_unsupported_sample_rate(sr, "raw pcm")
-            rec = self._recognizer(sr, grammar)
+            sample_rate, samples = source
+            _reject_unsupported_sample_rate(sample_rate, "raw pcm")
+            rec = self._recognizer(sample_rate, grammar)
             rec.AcceptWaveform(encode_float_to_pcm_int16(samples))
         else:
             self._require_16k_wav(source)
             rec = self._recognizer(SAMPLE_RATE, grammar)
-            with wave.open(str(source), "rb") as w:
-                while chunk := w.readframes(4000):
+            with wave.open(str(source), "rb") as wav_reader:
+                while chunk := wav_reader.readframes(4000):
                     rec.AcceptWaveform(chunk)
         return json.loads(rec.FinalResult())["text"]

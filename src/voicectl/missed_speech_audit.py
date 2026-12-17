@@ -99,16 +99,17 @@ def _chunk_index(path: Path) -> int:
 def _find_data(raw: bytes) -> tuple[int, int] | None:
 
     if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
-        i = 12
-        while i + 8 <= len(raw):
-            size = int.from_bytes(raw[i + 4:i + 8], "little")
-            if raw[i:i + 4] == b"data":
-                return i + 8, size
-            i += 8 + size + (size & 1)
+        offset = 12
+        while offset + 8 <= len(raw):
+            size = int.from_bytes(raw[offset + 4:offset + 8], "little")
+            if raw[offset:offset + 4] == b"data":
+                return offset + 8, size
+            offset += 8 + size + (size & 1)
         # stale size on a pre-data chunk broke the walk: last-resort scan
-        j = raw.find(b"data")
-        if j != -1 and j + 8 <= len(raw):
-            return j + 8, int.from_bytes(raw[j + 4:j + 8], "little")
+        marker_offset = raw.find(b"data")
+        if marker_offset != -1 and marker_offset + 8 <= len(raw):
+            return marker_offset + 8, int.from_bytes(
+                raw[marker_offset + 4:marker_offset + 8], "little")
     return None
 
 
@@ -116,11 +117,11 @@ def _pcm_to_samples(pcm: bytes) -> array:
 
     if len(pcm) & 1:
         pcm = pcm[:-1]
-    a = array("h")
-    a.frombytes(pcm)
+    samples = array("h")
+    samples.frombytes(pcm)
     if sys.byteorder == "big":
-        a.byteswap()
-    return a
+        samples.byteswap()
+    return samples
 
 
 def _read_wav_samples(path: Path) -> array | None:
@@ -135,12 +136,13 @@ def _read_wav_samples(path: Path) -> array | None:
     avail = len(raw) - body
     if declared != 0xFFFFFFFF and declared <= avail:
         try:  # sane sizes: trust the stdlib reader
-            with wave.open(path, "rb") as w:
-                return _pcm_to_samples(w.readframes(w.getnframes()))
+            with wave.open(path, "rb") as wav_reader:
+                return _pcm_to_samples(wav_reader.readframes(
+                    wav_reader.getnframes()))
         except Exception:
             pass  # fall through to the manual payload slice
-    n = avail if declared == 0xFFFFFFFF else min(declared, avail)
-    return _pcm_to_samples(raw[body:body + n])
+    data_size = avail if declared == 0xFFFFFFFF else min(declared, avail)
+    return _pcm_to_samples(raw[body:body + data_size])
 
 
 def _read_events(path: Path) -> tuple[list[dict], int]:
@@ -175,20 +177,22 @@ def read_session(session_dir: Path | str) -> SessionData:
     shortens the chunk it is still holding when it dies). Never crashes on
     a truncated or placeholder-size final chunk — that file is the point.
     """
-    d = Path(session_dir)
-    if not d.is_dir():
-        raise FileNotFoundError(f"session dir not found: {d}")
+    session_root = Path(session_dir)
+    if not session_root.is_dir():
+        raise FileNotFoundError(f"session dir not found: {session_root}")
     loaded: list[tuple[int, array]] = []
     good: list[str] = []
     bad: list[str] = []
-    for f in sorted(d.glob("chunk-*.wav"), key=_chunk_index):
-        arr = _read_wav_samples(f)
+    for chunk_file in sorted(session_root.glob("chunk-*.wav"),
+                             key=_chunk_index):
+        arr = _read_wav_samples(chunk_file)
         if arr is None:
-            bad.append(f.name)
+            bad.append(chunk_file.name)
             continue
-        loaded.append((_chunk_index(f), arr))
-        good.append(f.name)
-    est = next((len(a) for _, a in loaded if len(a)), 0)
+        loaded.append((_chunk_index(chunk_file), arr))
+        good.append(chunk_file.name)
+    est = next((len(chunk_samples) for _, chunk_samples in loaded
+                if len(chunk_samples)), 0)
     samples = array("h")
     expected = 0
     for idx, arr in loaded:
@@ -196,8 +200,8 @@ def read_session(session_dir: Path | str) -> SessionData:
             samples.extend(array("h", bytes((idx - expected) * est * 2)))
         samples.extend(arr)
         expected = idx + 1
-    events, malformed = _read_events(d / "events.jsonl")
-    return SessionData(path=d, samples=samples, events=events,
+    events, malformed = _read_events(session_root / "events.jsonl")
+    return SessionData(path=session_root, samples=samples, events=events,
                        malformed_event_lines=malformed,
                        chunk_names=good, bad_chunk_names=bad)
 
@@ -257,12 +261,12 @@ def audio_candidates(samples: array, min_snr_db: float,
     raw = samples.tobytes()
     bursts: list[LoudBurst] = []
 
-    def collect(cand, shift: int) -> None:
-        if cand is None:
+    def collect(candidate, shift: int) -> None:
+        if candidate is None:
             return
         floor = rescuer.floor_db
-        burst = LoudBurst(cand.burst_start_sample - shift,
-                          cand.burst_end_sample - shift,
+        burst = LoudBurst(candidate.burst_start_sample - shift,
+                          candidate.burst_end_sample - shift,
                           float(floor) if floor is not None else 0.0)
         if burst.dur_s + 1e-9 >= min_dur_s:
             bursts.append(burst)
@@ -315,11 +319,11 @@ class Report:
     notes: list[str]
 
 
-def _event_sample(ev: dict) -> int | None:
-    v = ev.get("sample")
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
+def _event_sample(event: dict) -> int | None:
+    value = event.get("sample")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return int(v)
+    return int(value)
 
 
 def classify(bursts, events) -> list[BurstRow]:
@@ -340,40 +344,45 @@ def classify(bursts, events) -> list[BurstRow]:
     edges: list[int] = []
     intervals: list[tuple[int, int]] = []
     open_onset: int | None = None
-    for ev in events:
-        s = _event_sample(ev)
-        if s is None:
+    for event in events:
+        sample = _event_sample(event)
+        if sample is None:
             continue
-        if ev["ev"] == "vad_onset":
-            onsets.append(s)
-            edges.append(s)
-            open_onset = s
-        elif ev["ev"] == "vad_offset":
-            edges.append(s)
+        if event["ev"] == "vad_onset":
+            onsets.append(sample)
+            edges.append(sample)
+            open_onset = sample
+        elif event["ev"] == "vad_offset":
+            edges.append(sample)
             if open_onset is not None:
-                intervals.append((open_onset, s))
+                intervals.append((open_onset, sample))
                 open_onset = None
     onsets.sort()
     edges.sort()
     margin = int(round(MARGIN_S * SAMPLE_RATE))
     late_samp = int(round(LATE_ONSET_MS / 1000.0 * SAMPLE_RATE))
     rows: list[BurstRow] = []
-    for p in bursts:
-        lo, hi = p.start_sample - margin, p.end_sample + margin
-        covered = (any(lo <= s < hi for s in edges)
-                   or any(a - margin <= p.start_sample
-                          and p.end_sample <= b + margin
-                          for a, b in intervals))
-        late = covered and any(lo <= s < hi and s - p.start_sample > late_samp
-                               for s in onsets)
+    for burst in bursts:
+        cover_start = burst.start_sample - margin
+        cover_end = burst.end_sample + margin
+        covered = (any(cover_start <= edge < cover_end for edge in edges)
+                   or any(interval_start - margin <= burst.start_sample
+                          and burst.end_sample <= interval_end + margin
+                          for interval_start, interval_end in intervals))
+        late = covered and any(
+            cover_start <= onset < cover_end
+            and onset - burst.start_sample > late_samp
+            for onset in onsets)
         near_ms: float | None = None
         if onsets:
-            near = min(onsets, key=lambda s: abs(s - p.start_sample))
-            near_ms = (near - p.start_sample) * 1000.0 / SAMPLE_RATE
+            nearest_onset = min(onsets,
+                                key=lambda onset: abs(onset
+                                                      - burst.start_sample))
+            near_ms = (nearest_onset - burst.start_sample) * 1000.0 / SAMPLE_RATE
         rows.append(BurstRow(
-            start_s=p.start_s, end_s=p.end_s, dur_s=p.dur_s,
-            floor_db=p.floor_db, start_sample=p.start_sample,
-            end_sample=p.end_sample,
+            start_s=burst.start_s, end_s=burst.end_s, dur_s=burst.dur_s,
+            floor_db=burst.floor_db, start_sample=burst.start_sample,
+            end_sample=burst.end_sample,
             classification="COVERED" if covered else "CANDIDATE",
             late_onset=late, nearest_onset_ms=near_ms))
     return rows
@@ -383,14 +392,14 @@ def classify(bursts, events) -> list[BurstRow]:
 
 def build_report(session: SessionData, rows: list[BurstRow],
                  notes: list[str] | None = None) -> Report:
-    covered = sum(1 for r in rows if r.classification == "COVERED")
+    covered = sum(1 for row in rows if row.classification == "COVERED")
     totals = Totals(
         frames=session.frames,
         chunks=len(session.chunk_names) + len(session.bad_chunk_names),
         bursts=len(rows),
         covered=covered,
         candidates=len(rows) - covered,
-        late_onsets=sum(1 for r in rows if r.late_onset),
+        late_onsets=sum(1 for row in rows if row.late_onset),
         malformed_event_lines=session.malformed_event_lines,
     )
     notes = notes or []
@@ -430,62 +439,64 @@ def print_report(report: Report, out=None) -> None:
     first; sample-offset columns are copy-paste slice coordinates (see the
     module docstring for the one-line slice recipe)."""
     out = sys.stdout if out is None else out  # late-bind, redirect-safe
-    t = report.totals
+    totals = report.totals
     print(f"session: {report.session}", file=out)
-    print(f"frames={t.frames} chunks={t.chunks} bursts={t.bursts} "
-          f"covered={t.covered} candidates={t.candidates} "
-          f"late_onsets={t.late_onsets} malformed_event_lines="
-          f"{t.malformed_event_lines}", file=out)
+    print(f"frames={totals.frames} chunks={totals.chunks} "
+          f"bursts={totals.bursts} "
+          f"covered={totals.covered} candidates={totals.candidates} "
+          f"late_onsets={totals.late_onsets} malformed_event_lines="
+          f"{totals.malformed_event_lines}", file=out)
     for note in report.notes:
         print(f"note: {note}", file=out)
     print(f"{'class':>10} {'late':>4} {'start_s':>9} {'end_s':>9} "
           f"{'dur_s':>6} {'floor_db':>8} {'onset_ms':>9} "
           f"{'start_sample':>13} {'end_sample':>11}", file=out)
     ordered = sorted(report.rows,
-                     key=lambda r: (r.classification != "CANDIDATE",
-                                    -r.dur_s))
-    for r in ordered:
-        onset = f"{r.nearest_onset_ms:+.0f}" if r.nearest_onset_ms is not None \
-            else "-"
-        print(f"{r.classification:>10} {'late' if r.late_onset else '-':>4} "
-              f"{r.start_s:>9.2f} {r.end_s:>9.2f} {r.dur_s:>6.2f} "
-              f"{r.floor_db:>8.1f} {onset:>9} "
-              f"{r.start_sample:>13d} {r.end_sample:>11d}", file=out)
+                     key=lambda row: (row.classification != "CANDIDATE",
+                                      -row.dur_s))
+    for row in ordered:
+        onset = (f"{row.nearest_onset_ms:+.0f}"
+                 if row.nearest_onset_ms is not None else "-")
+        print(f"{row.classification:>10} "
+              f"{'late' if row.late_onset else '-':>4} "
+              f"{row.start_s:>9.2f} {row.end_s:>9.2f} {row.dur_s:>6.2f} "
+              f"{row.floor_db:>8.1f} {onset:>9} "
+              f"{row.start_sample:>13d} {row.end_sample:>11d}", file=out)
     if not ordered:
         print("(no detector bursts: nothing to listen to)", file=out)
 
 
 def write_csv(report: Report, path: Path | str) -> None:
     """Per-burst rows for external tooling."""
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write("classification,start_sample,end_sample,floor_db\n")
-        for r in report.rows:
-            f.write(f"{r.classification},{r.start_sample},{r.end_sample},"
-                    f"{r.floor_db:.2f}\n")
+    with open(path, "w", encoding="utf-8", newline="\n") as csv_file:
+        csv_file.write("classification,start_sample,end_sample,floor_db\n")
+        for row in report.rows:
+            csv_file.write(f"{row.classification},{row.start_sample},"
+                           f"{row.end_sample},{row.floor_db:.2f}\n")
 
 
 # --- CLI -----------------------------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(
+    parser = argparse.ArgumentParser(
         prog="python -m voicectl.missed_speech_audit",
         description="Audit one debug-capture session: loud bursts the "
                     "production EnergyRescuer finds that no VAD event "
                     "covers, as candidate missed-speech clues (bursts are "
                     "clues, not verdicts).")
-    ap.add_argument("session_dir", help="session-YYYYMMDDTHHMMSS directory")
-    ap.add_argument("--snr-db", type=float, default=DEFAULT_MIN_SNR_DB,
-                    help="burst threshold in dB above the rolling p20 "
-                         "noise floor (production default %(default)s; "
-                         "the detector clamps 4..16)")
-    ap.add_argument("--min-dur", type=float, default=DEFAULT_MIN_DUR_S,
-                    help="minimum burst duration in seconds "
-                         "(default %(default)s)")
-    ap.add_argument("--csv", metavar="PATH", default=None,
-                    help="also write per-burst rows "
-                         "(classification,start_sample,end_sample,floor_db) "
-                         "here")
-    args = ap.parse_args(argv)  # bad args -> argparse exits 2
+    parser.add_argument("session_dir", help="session-YYYYMMDDTHHMMSS directory")
+    parser.add_argument("--snr-db", type=float, default=DEFAULT_MIN_SNR_DB,
+                        help="burst threshold in dB above the rolling p20 "
+                             "noise floor (production default %(default)s; "
+                             "the detector clamps 4..16)")
+    parser.add_argument("--min-dur", type=float, default=DEFAULT_MIN_DUR_S,
+                        help="minimum burst duration in seconds "
+                             "(default %(default)s)")
+    parser.add_argument("--csv", metavar="PATH", default=None,
+                        help="also write per-burst rows "
+                             "(classification,start_sample,end_sample,floor_db) "
+                             "here")
+    args = parser.parse_args(argv)  # bad args -> argparse exits 2
     session_dir = Path(args.session_dir)
     if not session_dir.is_dir():
         print(f"error: not a session dir: {session_dir}", file=sys.stderr)

@@ -166,8 +166,8 @@ def test_the_first_segment_slice_starts_preroll_audio_before_the_detected_onset(
         clock, b, audio = fired[0]
         lo_exp = onset - PREROLL_N
         hi_exp = onset + dur + PAD
-        assert (b.lo == lo_exp and b.hi == hi_exp), ("preroll on: slice starts at onset - preroll_s")
-        assert (b.raw_start - b.lo >= PREROLL_N), ("preroll on: >= preroll_s before the detected onset")
+        assert (b.padded_start == lo_exp and b.padded_end == hi_exp), ("preroll on: slice starts at onset - preroll_s")
+        assert (b.raw_start - b.padded_start >= PREROLL_N), ("preroll on: >= preroll_s before the detected onset")
         assert (audio == decode_pcm_int16_to_float(stream[2 * lo_exp:2 * hi_exp])), ("preroll on: audio bytes == stream[lo:hi]")
         assert (b.preroll_applied == PREROLL_N - PAD), ("preroll on: bounds carry preroll_applied beyond the PAD head")
 
@@ -207,9 +207,9 @@ def test_the_ring_never_re_serves_audio_the_engine_already_received_when_a_secon
     assert (len(fired) == 2), ("dup guard: two segments emitted")
     if len(fired) == 2:
         (_, b1, _), (_, b2, a2) = fired
-        assert (b1.lo == s1 - PREROLL_N), ("dup guard: first slice uses the full preroll")
-        assert (b2.lo == b1.hi and b2.lo > s2 - PREROLL_N), ("dup guard: second slice starts at the first hi, not earlier")
-        assert (a2 == decode_pcm_int16_to_float(stream[2 * b1.hi:2 * b2.hi])), ("dup guard: second audio == stream[hi1:hi2]")
+        assert (b1.padded_start == s1 - PREROLL_N), ("dup guard: first slice uses the full preroll")
+        assert (b2.padded_start == b1.padded_end and b2.padded_start > s2 - PREROLL_N), ("dup guard: second slice starts at the first hi, not earlier")
+        assert (a2 == decode_pcm_int16_to_float(stream[2 * b1.padded_end:2 * b2.padded_end])), ("dup guard: second audio == stream[hi1:hi2]")
         assert (b1.preroll_applied == PREROLL_N - PAD and b2.preroll_applied == 0), ("dup guard: only a guard-clamped slice reports applied 0")
 
 def test_preroll_s_zero_emits_slices_byte_identical_to_plain_padding_slicing_and_never_builds_the_ring():
@@ -239,19 +239,19 @@ def test_preroll_s_zero_emits_slices_byte_identical_to_plain_padding_slicing_and
         prev_hi = hi
     assert (sv_off._ring_cap == 0 and not sv_off._ring
           and sv_off._fed == 0), ("off: no ring exists")
-    assert ([(b.lo, b.hi, b.raw_start, b.raw_end, b.preroll_applied)
+    assert ([(b.padded_start, b.padded_end, b.raw_start, b.raw_end, b.preroll_applied)
            for _, b, _ in fired_off]
           == [(lo, hi, rs, re, 0) for (lo, hi), (rs, re)
               in zip(legacy, ((s1, s1 + d1), (s2, s2 + d2)))]), ("off: bounds == the recomputed PAD_S slicing")
     assert (all(a == decode_pcm_int16_to_float(stream[2 * lo:2 * hi])
               for (_, b, a), (lo, hi) in zip(fired_off, legacy))), ("off: bytes == stream[lo:hi] recomputed with PAD_S math")
     assert (len(fired_off) == len(fired_on)
-          and [(b.hi, b.raw_start, b.raw_end) for _, b, _ in fired_off]
-          == [(b.hi, b.raw_start, b.raw_end) for _, b, _ in fired_on]
-          and all(b_on.lo <= b_off.lo for (_, b_off, _), (_, b_on, _)
+          and [(b.padded_end, b.raw_start, b.raw_end) for _, b, _ in fired_off]
+          == [(b.padded_end, b.raw_start, b.raw_end) for _, b, _ in fired_on]
+          and all(b_on.padded_start <= b_off.padded_start for (_, b_off, _), (_, b_on, _)
                   in zip(fired_off, fired_on))
-          and fired_on[0][1].lo < fired_off[0][1].lo
-          and fired_on[1][1].lo == fired_off[1][1].lo), ("off vs on: only the slice START moves (hi/raw identical), and "
+          and fired_on[0][1].padded_start < fired_off[0][1].padded_start
+          and fired_on[1][1].padded_start == fired_off[1][1].padded_start), ("off vs on: only the slice START moves (hi/raw identical), and "
           "preroll never starts later (segment 2 clamps to the dup guard "
           "on both)")
 
@@ -272,9 +272,9 @@ def test_a_held_dynamic_segment_merged_with_its_continuation_emits_one_slice_sta
     if len(fired) == 1:
         clock, b, a = fired[0]
         hi_exp = s2 + d2 + PAD
-        assert (b.lo == s1 - PREROLL_N and b.raw_start == s1
+        assert (b.padded_start == s1 - PREROLL_N and b.raw_start == s1
               and b.raw_end == s2 + d2), ("dynamic: merged slice starts preroll before the merged onset")
-        assert (b.hi == hi_exp and a == decode_pcm_int16_to_float(stream[2 * b.lo:2 * b.hi])), ("dynamic: merged audio == stream[lo:hi] (continuous span)")
+        assert (b.padded_end == hi_exp and a == decode_pcm_int16_to_float(stream[2 * b.padded_start:2 * b.padded_end])), ("dynamic: merged audio == stream[lo:hi] (continuous span)")
         assert (b.preroll_applied == PREROLL_N - PAD), ("dynamic: merged bounds carry preroll_applied")
 
 def test_ptt_preroll_and_min_speech_readers_ship_defaults_and_clamp_values_into_their_ranges():
@@ -435,12 +435,12 @@ def test_real_bare_words_from_the_pagedown_fixtures_open_segments_at_the_shipped
         segs += [(None, b) for b in sv.bounds_out[pre:]]
         ok = False
         for audio, b in segs:
-            if (b.lo <= onset_abs and b.hi >= onset_abs + int(0.10 * SR)
+            if (b.padded_start <= onset_abs and b.padded_end >= onset_abs + int(0.10 * SR)
                     and abs(b.raw_start - onset_abs) <= 8 * WINDOW
-                    and b.lo <= b.raw_start - PREROLL_N + 8 * WINDOW
+                    and b.padded_start <= b.raw_start - PREROLL_N + 8 * WINDOW
                     and b.preroll_applied > 0
                     and (audio is None
-                         or len(audio) == b.hi - b.lo)):
+                         or len(audio) == b.padded_end - b.padded_start)):
                 ok = True
                 break
         if not ok and w.name not in must:

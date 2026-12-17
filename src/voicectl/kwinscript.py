@@ -188,10 +188,10 @@ def _run_one_shot_script_and_wait_for_arrival(source: str, timeout_s: float, arr
             or KWIN_SERVICE not in names.stdout.split()):
         return "disabled: KWin is not on the session bus"
 
-    fd, tmp = tempfile.mkstemp(prefix=name + "-", suffix=".js", text=True)
+    temp_fd, tmp = tempfile.mkstemp(prefix=name + "-", suffix=".js", text=True)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(source)
+        with os.fdopen(temp_fd, "w", encoding="utf-8") as script_file:
+            script_file.write(source)
         proc = _run_qdbus_call(runner, [tool, KWIN_SERVICE, _SCRIPTING_PATH, _LOAD,
                               tmp, name])
         sid = _parse_script_id(proc)
@@ -282,7 +282,8 @@ def _parse_script_id(proc) -> int:
 
 def _find_kde_tool(finder):
 
-    return next((t for t in _KDE_TOOLS if finder(t)), None)
+    return next((tool_name for tool_name in _KDE_TOOLS
+                 if finder(tool_name)), None)
 
 
 def _run_qdbus_call(runner, argv: list[str]):
