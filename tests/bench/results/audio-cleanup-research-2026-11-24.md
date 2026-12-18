@@ -29,7 +29,7 @@ gain-limited (§4.3) in the first pass.
 ## 1. Probe of the installed runtime (zero-new-dependency check)
 
 Static probe (this research ran read-only; no interpreter was launched — evidence is
-the venv contents themselves, paths under `/project/voicectl/.venv/lib/python3.14/site-packages/`):
+the venv contents themselves, paths under `/project/linux_voice_access/.venv/lib/python3.14/site-packages/`):
 
 ```text
 # installed dist-info (exact):
@@ -55,8 +55,8 @@ SileroVadModelConfig, VadModelConfig, VoiceActivityDetector, version, write_wave
 
 Interpretation:
 - Python package `sherpa_onnx==2.0.1` on **py3.14** (the extension module is literally
-  tagged `cpython-314`), already the provider of the Silero VAD used by `src/voicectl/vad.py`
-  (threshold 0.3 in `voicectl.toml:61`, 512-sample silero window in `vad.py:25`).
+  tagged `cpython-314`), already the provider of the Silero VAD used by `src/linux_voice_access/vad.py`
+  (threshold 0.3 in `linux-voice-access.toml:61`, 512-sample silero window in `vad.py:25`).
 - Both denoisers exist in the installed API. Docs: offline+online × GTCRN, DPDFNet,
   VoxLock ([C API overview](https://k2-fsa.github.io/sherpa/onnx/c-api/html/speech_enhancement.html)).
 - Online Python API
@@ -88,7 +88,7 @@ Interpretation:
 ## 2. Environment constraints (measured locally)
 
 - venv python 3.14, `numpy==2.5.4`, `onnxruntime==1.31.1`, no scipy/soundfile/torch
-  (`/project/voicectl/bench/requirements.txt` is the pin list; no scipy line).
+  (`/project/linux_voice_access/bench/requirements.txt` is the pin list; no scipy line).
 - py3.14 wheel reality (PyPI simple index probes 2026-11-24):
   - `scipy`: cp314 manylinux x86_64 wheels exist (≥1.16.1) — fine.
   - `torch`: cp314 manylinux x86_64 wheels exist (2.9.0, 2.10.0, 2.11.0) — fine.
@@ -243,7 +243,7 @@ Per frame, split into 512-sample frames, hop 128 (4× overlap), periodic Hann w[
    WOLA (Σw² = 3N/8 = 192 → divide by 192), reconstruct.
 
 ### 4.3 Ratio-preserving AGC (the loudness stage)
-Silero is energy-sensitive and `voicectl.toml:61` runs `vad_threshold = 0.3` — the quiet
+Silero is energy-sensitive and `linux-voice-access.toml:61` runs `vad_threshold = 0.3` — the quiet
 control floor is −30 dBFS, so: **linear (SNR-preserving) slow gain only**, no compressor
 before VAD in the first pass.
 1. Cleaned-frame RMS r; r_db = 20·log10(max(r, 1e-6)).
@@ -260,7 +260,7 @@ noisereduce offers no normalize (§3.2); WebRTC AGC is candidate #3's built-in (
 ## 5. What the measurer installs (exact, minimal)
 
 ```text
-# candidate 1 + 4 — already installed in /project/voicectl/.venv (sherpa_onnx 2.0.1).
+# candidate 1 + 4 — already installed in /project/linux_voice_access/.venv (sherpa_onnx 2.0.1).
 # Only model downloads (into a repo-local models dir, e.g. bench/models/):
 wget https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/gtcrn_simple.onnx        # 523 KiB
 wget https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/dpdfnet_baseline.onnx     # ~8.3 MB

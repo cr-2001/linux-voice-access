@@ -50,10 +50,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from voicectl import daemon
-from voicectl import executors
-from voicectl import atspi, identity
-from voicectl.grammar import Command, CommandMap, load_map
+from linux_voice_access import daemon
+from linux_voice_access import executors
+from linux_voice_access import atspi, identity
+from linux_voice_access.grammar import Command, CommandMap, load_map
 
 
 def raises_msg(exc: type, fn, *a, **kw) -> str | None:
@@ -1570,7 +1570,7 @@ def test_startup_writes_isenabled_through_busctl_tolerates_every_failure_and_sta
     with contextlib.redirect_stderr(err):
         h3.ensure_enabled()
     assert "FileNotFoundError" in err.getvalue(), "a missing busctl is logged and tolerated too"
-    off = Path(tempfile.mkdtemp()) / "voicectl.toml"
+    off = Path(tempfile.mkdtemp()) / "linux-voice-access.toml"
     off.write_text("[atspi]\nenabled = false\n", encoding="utf-8")
     quiet = Runner()
     h4 = atspi.AtspiHub(object(), config_path=off, runner=quiet)
@@ -1583,7 +1583,7 @@ def test_startup_writes_isenabled_through_busctl_tolerates_every_failure_and_sta
 
 def test_the_atspi_table_reads_aliases_and_dangerous_words_and_a_typo_raises_naming_the_key():
     def cfg(text: str) -> atspi.AtspiConfig:
-        path = Path(tempfile.mkdtemp()) / "voicectl.toml"
+        path = Path(tempfile.mkdtemp()) / "linux-voice-access.toml"
         path.write_text(text, encoding="utf-8")
         return atspi.atspi_config(path)
 
@@ -1611,19 +1611,19 @@ def test_the_atspi_table_reads_aliases_and_dangerous_words_and_a_typo_raises_nam
     ):
         msg = raises_msg(ValueError, cfg, bad)
         assert msg is not None and why in msg, f"{why!r} typo raises naming the key"
-    saved = os.environ.get("VOICECTL_CONFIG")
-    path = Path(tempfile.mkdtemp()) / "voicectl.toml"
+    saved = os.environ.get("LINUX_VOICE_ACCESS_CONFIG")
+    path = Path(tempfile.mkdtemp()) / "linux-voice-access.toml"
     path.write_text("[atspi]\nenabled = false\n", encoding="utf-8")
-    os.environ["VOICECTL_CONFIG"] = str(path)
+    os.environ["LINUX_VOICE_ACCESS_CONFIG"] = str(path)
     try:
         assert atspi.atspi_config().enabled is False, (
-            "$VOICECTL_CONFIG is the table's search order too"
+            "$LINUX_VOICE_ACCESS_CONFIG is the table's search order too"
         )
     finally:
         if saved is None:
-            os.environ.pop("VOICECTL_CONFIG", None)
+            os.environ.pop("LINUX_VOICE_ACCESS_CONFIG", None)
         else:
-            os.environ["VOICECTL_CONFIG"] = saved
+            os.environ["LINUX_VOICE_ACCESS_CONFIG"] = saved
 
 
 def test_readiness_names_the_missing_client_package_or_disabled_config_and_a_wired_hub_decides_availability():
@@ -1634,7 +1634,7 @@ def test_readiness_names_the_missing_client_package_or_disabled_config_and_a_wir
     assert atspi.activation_readiness(finder=lambda name: "spec") == (True, ""), (
         "a present client module is enough for readiness"
     )
-    off = Path(tempfile.mkdtemp()) / "voicectl.toml"
+    off = Path(tempfile.mkdtemp()) / "linux-voice-access.toml"
     off.write_text("[atspi]\nenabled = false\n", encoding="utf-8")
     assert atspi.activation_readiness(off, finder=lambda name: "spec") == (
         False,
@@ -2408,8 +2408,8 @@ def test_the_module_reimports_without_a_display_and_no_import_pulls_in_an_atspi_
     suites' except clauses match against)."""
     code = (
         "import sys; sys.path.insert(0, 'src');"
-        "import voicectl.grammar, voicectl.executors, voicectl.atspi;"
-        "import voicectl.atspi_host; import voicectl.daemon;"
+        "import linux_voice_access.grammar, linux_voice_access.executors, linux_voice_access.atspi;"
+        "import linux_voice_access.atspi_host; import linux_voice_access.daemon;"
         "assert not [m for m in sys.modules"
         " if m.split('.')[0] in ('gi', 'pyatspi')];"
         "print('clean')"

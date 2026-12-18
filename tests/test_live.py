@@ -24,24 +24,24 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from voicectl import daemon as daemon_mod
-from voicectl.capture import FRAME_S, Recorder, _drain_wav_header
-from voicectl.daemon import (
+from linux_voice_access import daemon as daemon_mod
+from linux_voice_access.capture import FRAME_S, Recorder, _drain_wav_header
+from linux_voice_access.daemon import (
     LiveSession,
     denoise_config,
     make_command_gate,
     print_startup_diagnostics,
 )
-from voicectl.debuglog import DebugLog
-from voicectl.denoise import DenoiseStage
-from voicectl.ptt import Ptt, ptt_end_silence_s, ptt_live, ptt_vad_threshold
-from voicectl.stt.engines import (
+from linux_voice_access.debuglog import DebugLog
+from linux_voice_access.denoise import DenoiseStage
+from linux_voice_access.ptt import Ptt, ptt_end_silence_s, ptt_live, ptt_vad_threshold
+from linux_voice_access.stt.engines import (
     ENGINES,
     SAMPLE_RATE,
     decode_pcm_int16_to_float,
     encode_float_to_pcm_int16,
 )
-from voicectl.vad import PAD_S, WINDOW, StreamVad, Vad
+from linux_voice_access.vad import PAD_S, WINDOW, StreamVad, Vad
 
 from _support import FakeRec, FakeVad, wait_until
 
@@ -214,7 +214,7 @@ def test_kill_teardown_discards_everything():
     sess.teardown()
     gate.set()  # let the parked transcribe finish — it must not paste now
     gone = wait_until(
-        lambda: not [t for t in threading.enumerate() if t.name.startswith("voicectl-live")], 3.0
+        lambda: not [t for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")], 3.0
     )
     assert gone and p["rec"].stopped and not p["pastes"] and not p["emitted"], (
         "kill switch: threads gone, recorder stopped, nothing pasted"
@@ -344,7 +344,7 @@ def test_stream_mode_spawns_pw_record_onto_a_temp_wav_that_stop_unlinks():
     spawn time, and stop() must unlink it — no session wav may outlive the
     session."""
     from pathlib import Path
-    import voicectl.capture as cap
+    import linux_voice_access.capture as cap
 
     real_popen = cap.subprocess.Popen
     captured = []
@@ -476,11 +476,11 @@ def test_stream_start_reaches_the_pw_record_lookup():
 
 
 def test_a_tmpfs_file_destination_constructs_and_still_reaches_the_pw_record_lookup():
-    from voicectl.capture import _filesystem_type
+    from linux_voice_access.capture import _filesystem_type
 
     tmpfs_like = [d for d in ("/dev/shm",) if _filesystem_type(Path(d)) == "tmpfs"]
     if tmpfs_like:  # a tmpfs dest must construct, then fail at pw-record
-        rec = Recorder(Path(tmpfs_like[0]) / "voicectl-test-session-0001.wav")
+        rec = Recorder(Path(tmpfs_like[0]) / "linux-voice-access-test-session-0001.wav")
         try:
             rec.start()
             raise AssertionError("file-mode start untouched (pw-record lookup runs)")
@@ -489,7 +489,7 @@ def test_a_tmpfs_file_destination_constructs_and_still_reaches_the_pw_record_loo
 
 
 def test_file_mode_keeps_its_tmpfs_guard_on_non_tmpfs_dests():
-    from voicectl.capture import _filesystem_type
+    from linux_voice_access.capture import _filesystem_type
 
     assert _filesystem_type(Path("/tmp")) == "tmpfs" or _raises_valueerror_on_file_dest(), (
         "file mode keeps its tmpfs guard on non-tmpfs dests"
@@ -546,7 +546,7 @@ def test_the_recorder_rereads_the_growing_wav_to_completion_and_marks_eof_when_t
 
 def _raises_valueerror_on_file_dest() -> bool:
     try:
-        Recorder(Path("/tmp/voicectl-test.wav"))
+        Recorder(Path("/tmp/linux-voice-access-test.wav"))
     except ValueError:
         return True
     return False
@@ -671,7 +671,7 @@ def real_stack() -> tuple[bytes, bytes] | None:
             "SKIP real-stack checks: sherpa_onnx not importable here (re-run scripts/setup_env.sh)"
         )
         return None
-    from voicectl.stt.engines import resolve_offload
+    from linux_voice_access.stt.engines import resolve_offload
 
     model = resolve_offload() / "models/silero_vad.onnx"
     corpus = Path(__file__).resolve().parents[1] / "tests" / "audio" / "corpus"
@@ -864,7 +864,7 @@ def _vad_import_error_is_runtime_error() -> bool:
     """On a sherpa-less venv, StreamVad() must raise RuntimeError naming the
     remedy (the daemon's press/startup gates catch that shape); on a full
     stack the import guard is inert, so the check passes vacuously."""
-    from voicectl.vad import StreamVad
+    from linux_voice_access.vad import StreamVad
 
     try:
         StreamVad(end_silence_s=1.5)
@@ -968,7 +968,7 @@ def test_the_stream_vad_hands_the_configured_threshold_to_the_detector_builder()
     # The configured value must reach the live segmenter. Stubbed builder:
     # this check owns the constructor, so no sherpa/model load is involved
     # (sherpa_onnx may already be imported by the real-stack sections).
-    import voicectl.vad as vad_mod
+    import linux_voice_access.vad as vad_mod
 
     built: list[float] = []
     real_build = vad_mod._build_silero_detector
@@ -1232,5 +1232,5 @@ def test_the_single_mode_ptt_gate_ignores_key_auto_repeat_while_logically_down()
 
 
 def test_no_live_threads_are_stranded():
-    live_threads = [t.name for t in threading.enumerate() if t.name.startswith("voicectl-live")]
-    assert not live_threads, "no voicectl-live threads stranded"
+    live_threads = [t.name for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")]
+    assert not live_threads, "no linux-voice-access-live threads stranded"

@@ -1,8 +1,8 @@
 # Missed-speech audit on the owner's page-down capture — 2026-12-14
 
-VS-11 acceptance artifact: the audit tool (`voicectl.missed_speech_audit`)
+VS-11 acceptance artifact: the audit tool (`linux_voice_access.missed_speech_audit`)
 replays the debug-capture WAV through the production
-`voicectl.rescue.EnergyRescuer` (p20 floor + SNR margin) instead of the
+`linux_voice_access.rescue.EnergyRescuer` (p20 floor + SNR margin) instead of the
 retired fixed `-45 dBFS` peak detector. Claim under test: on a mic whose
 noise floor sits near `-40 dBFS`, the fixed threshold read the whole
 capture as one covered peak; the floor-relative detector separates the
@@ -10,7 +10,7 @@ missed words.
 
 Command:
 
-    .venv/bin/python -m voicectl.missed_speech_audit debug-captures/session-20261124T203048
+    .venv/bin/python -m linux_voice_access.missed_speech_audit debug-captures/session-20261124T203048
 
 Output (2026-12-14, `--snr-db` default 8.0, `--min-dur` default 0.15):
 

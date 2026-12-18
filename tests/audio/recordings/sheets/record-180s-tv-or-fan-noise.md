@@ -1,4 +1,4 @@
-# voicectl eval recording sheet
+# linux-voice-access eval recording sheet
 
 Each sheet = ONE continuous recording: 16 kHz mono s16le, start
 ~1 s before speaking, end ~1 s after. Save it in

@@ -5,7 +5,7 @@
 
 Production version of the spike: the same full-output,
 transparent, input-invisible overlay window, but fed by JSON lines on stdin
-instead of a demo file, so `voicectl.overlay_helper` can raise and clear chips
+instead of a demo file, so `linux_voice_access.overlay_helper` can raise and clear chips
 inside a live hint session.
 
     {"op":"show","chips":[{"num":1,"label":"1","x":100,"y":176}]} -> {"ok":true}
@@ -34,7 +34,7 @@ be up at the same time.
 
 The `toast` card is the mode-state surface: a mode switch, a mic
 arm/disarm, the startup card or a microphone failure names itself here. The
-DAEMON owns every hold (`voicectl.toast.ModeToast`), so this process never
+DAEMON owns every hold (`linux_voice_access.toast.ModeToast`), so this process never
 hides a card by itself — it paints the card it was given, and only
 `card: null` takes it down.
 

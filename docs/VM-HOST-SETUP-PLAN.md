@@ -61,7 +61,7 @@ container), a host service/daemon, firewall/port changes, extra mounts, group
 | Host persistent | kvm group membership; one SELinux boolean | `gpasswd -d <user> kvm`; `setsebool -P container_use_devices 0` |
 | Container | /dev/kvm visible; qemu RPMs (already installed live, persist via run.sh's existing `podman commit` on exit) | drop the flags |
 | Only while a VM runs | qemu at the owner's uid inside the container, capped `-smp 4 -m 6144`; localhost-only listeners: SSH fwd `:2201/:2202` (guest sshd, key-auth only), VNC `:5901/:5902` (guest display, no VNC password — reachable from host desktop by design) | `vm.sh down` |
-| Disk | qcow2 set under `/project/voicectl-vm/` (~15 GB), host-visible, agent writes confined there | `rm -rf` the dir |
+| Disk | qcow2 set under `/project/linux-voice-access-vm/` (~15 GB), host-visible, agent writes confined there | `rm -rf` the dir |
 
 Blast radius if qemu were ever exploited: code at the owner's uid inside the
 container's namespaces — no host root, no host FS beyond the /project bind;

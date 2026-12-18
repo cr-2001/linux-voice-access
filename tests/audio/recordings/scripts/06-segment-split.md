@@ -1,4 +1,4 @@
-# voicectl eval recording system
+# linux-voice-access eval recording system
 
 Record ONE wav per numbered line: 16 kHz mono s16le, start ~1 s
 before speaking, end ~1 s after. Save as the printed id under

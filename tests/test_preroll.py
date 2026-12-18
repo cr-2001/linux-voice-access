@@ -21,14 +21,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import numpy as np
 
-from voicectl.ptt import (
+from linux_voice_access.ptt import (
     DEFAULT_MIN_SPEECH_DURATION,
     DEFAULT_PREROLL_S,
     ptt_min_speech_duration,
     ptt_preroll_s,
 )
-from voicectl.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, resolve_offload
-from voicectl.vad import PAD_S, SegmentBounds, StreamVad
+from linux_voice_access.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, resolve_offload
+from linux_voice_access.vad import PAD_S, SegmentBounds, StreamVad
 
 
 SR = SAMPLE_RATE

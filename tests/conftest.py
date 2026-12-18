@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import pytest
 
-from voicectl import identity
-from voicectl.stt import engines as _engines
+from linux_voice_access import identity
+from linux_voice_access.stt import engines as _engines
 
 _ORIGINAL_RESOLVE_OFFLOAD = _engines.resolve_offload
 

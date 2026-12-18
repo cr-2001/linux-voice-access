@@ -82,7 +82,7 @@ else:
     from .a2_resolver_corpus import PROFILE, open_firefox_tabs, scrolled_into_view
 
 PAGES = Path(__file__).resolve().parents[1] / "pages"
-GUEST_PAGES = "/home/tester/voicectl/tests/e2e/pages"
+GUEST_PAGES = "/home/tester/linux_voice_access/tests/e2e/pages"
 LONG_URL = f"file://{GUEST_PAGES}/long-article.html"
 GUEST_TMP = "/home/tester/e2e-a7"  # absolute: probes.atspi_dump shlex-quotes
 # the remote path, so "~/" would not expand
@@ -246,7 +246,7 @@ def run(ctx) -> int:
         "host_file": str(art / "dump-a7-page.jsonl"),
         "guest_file": f"{GUEST_TMP}-page.jsonl",
         "command": (
-            f"~/voicectl/.venv/bin/python tests/bench/bench_atspi_resolve.py {GUEST_TMP}-page.jsonl"
+            f"~/linux_voice_access/.venv/bin/python tests/bench/bench_atspi_resolve.py {GUEST_TMP}-page.jsonl"
         ),
         "note": "the RAW tree (every row, rect included) — the cull gates "
         "the daemon's pool only, never the probe's dump",

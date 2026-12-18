@@ -62,7 +62,7 @@ them into one X screen: `xrandr --setprovideroutputsource 1 0` answers
 BadValue on `RRSetProviderOutputSource` (both providers are sink-only; X
 has no path for two independent master GPUs in one screen). So the X11
 2-head boot cannot present a two-screen layout at all, and the failure is
-in the harness stack, not in voicectl: on the same 2-head x11 boot the
+in the harness stack, not in linux-voice-access: on the same 2-head x11 boot the
 preflight confirmed kwin_x11 registers both screen actions, and the
 single-head leg proves the whole daemon route on that stack. The two-head
 pixel proof exists for wayland only; the per-stack exception is recorded

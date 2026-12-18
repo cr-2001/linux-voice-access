@@ -14,7 +14,7 @@ models/*
 *.tar.gz
 .dev/null
 debug-captures/
-# VS-51 test-VM state (default lives at ../voicectl-vm; guarded in case VOICCTL_VM_DIR points here)
+# VS-51 test-VM state (default lives at ../linux-voice-access-vm; guarded in case VOICCTL_VM_DIR points here)
 vm/images/
 vm/keys/
 vm/seed/

@@ -12,7 +12,7 @@ same YES, across four target kinds on the same page —
   C  the tier-2 'cancel' link            (b18's proven-working control)
   S  a safe link, no confirmation at all (the page navigates by click)
 plus the real https://en.wikipedia.org/wiki/Close leg. Every leg records
-its confirm outcome values and the daemon's voicectl.confirm lines, so a
+its confirm outcome values and the daemon's linux_voice_access.confirm lines, so a
 non-fire distinguishes EXPIRED (revalidation refused) from FIRE FAILED
 (the fire raised) from FIRED-but-the-page-never-moved (the action no-oped).
 Navigation proof is page-side: the fixture titles itself from its own
@@ -56,7 +56,7 @@ WIKI = "https://en.wikipedia.org/wiki/Close#Music"
 # in view — the walk never sees the target). The address soft-redirects
 # to the dictionary entry; the leg records what actually loaded.
 CONFIRM_LINE = (
-    r"voicectl\.confirm: (ARMED|FIRED|EXPIRED|FIRE FAILED|FAILED|CANCELLED|CLEARED|NOT_ARMED)"
+    r"linux-voice-access\.confirm: (ARMED|FIRED|EXPIRED|FIRE FAILED|FAILED|CANCELLED|CLEARED|NOT_ARMED)"
 )
 
 

@@ -34,7 +34,7 @@ production AT-SPI lane fires the right element for the numbered selection.
 
 ## AT-SPI chain (production lane, `scripts/hint_spike.py`)
 
-`voicectl.atspi_host` over JSON lines, request
+`linux_voice_access.atspi_host` over JSON lines, request
 `{"op":"interactive","app":"firefox","cap":400,"budget":4.0,
 "with_rect":true,"active_title":<kdotool getwindowname>}`:
 
@@ -116,7 +116,7 @@ KWin's seat (libinput ACLs) — that dead end cost the most time.
 ## Reproduce
 
 ```sh
-# on the guest, repo at ~/voicectl, fixture loaded in Firefox or Dolphin
+# on the guest, repo at ~/linux-voice-access, fixture loaded in Firefox or Dolphin
 python3 scripts/hint_spike.py --app firefox --click 2 --keep-overlay
 spectacle -b -n -o /tmp/shot.png
 ```

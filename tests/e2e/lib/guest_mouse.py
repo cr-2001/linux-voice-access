@@ -11,7 +11,7 @@ synthesizes the click as a real evdev device: create an ABS_X/ABS_Y
 pointer, move, press BTN_LEFT, release, destroy.
 
 Usage (inside the guest, with uinput write access — ensure_runtime's ACL):
-    ~/voicectl/.venv/bin/python tests/e2e/lib/guest_mouse.py click 640 400 \
+    ~/linux_voice_access/.venv/bin/python tests/e2e/lib/guest_mouse.py click 640 400 \
         [--screen 1280x800]
 Exit 0 + CLICKED on success; every setup step names the ioctl that failed.
 """
@@ -29,7 +29,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]  # tests/e2e/lib/guest_mouse.py
 sys.path.insert(0, str(REPO / "src"))
 
-from voicectl.uinput import (  # noqa: E402 - voicectl imports need the src/ path set above
+from linux_voice_access.uinput import (  # noqa: E402 - linux-voice-access imports need the src/ path set above
     _BUS_VIRTUAL,
     _SETTLE_S,
     _WRITE_GAP_S,
@@ -100,7 +100,7 @@ def click(x: int, y: int, screen_w: int, screen_h: int) -> None:
                 raise RuntimeError(f"UI_ABS_SETUP (axis {code}) failed: {e}") from e
         setup = _UinputSetup()
         setup.bustype = _BUS_VIRTUAL
-        setup.name = b"voicectl-e2e-mouse"
+        setup.name = b"linux-voice-access-e2e-mouse"
         try:
             fcntl.ioctl(fd, UI_DEV_SETUP, setup)
             fcntl.ioctl(fd, UI_DEV_CREATE)

@@ -7,7 +7,7 @@ Qt evidence: `qt/qtbase` and `qt/qtdeclarative` tag `v6.9.2`.
 kdotool evidence: `github.com/jinliu/kdotool` @ `be03ce9`.
 FocusNotifier evidence: `github.com/c-massie/FocusNotifier` @ `master`.
 
-Nothing in `/project/voicectl` was modified. All work happened in `/tmp`.
+Nothing in `/project/linux-voice-access` was modified. All work happened in `/tmp`.
 
 ## 0. Executive summary
 
@@ -569,7 +569,7 @@ channels (C3/C5) can run with zero new deps by spawning `gdbus call` / `qdbus6` 
 ### C2. Daemon-injected long-lived script via `/Scripting` (kdotool transport, persistent session)  (RANK 2)
 
 * Mechanism: identical script body, but delivered by
-  `loadScript("/run/user/.../voicectl.js", "voicectl-bridge")` + `run` on
+  `loadScript("/run/user/.../linux-voice-access.js", "linux-voice-access-bridge")` + `run` on
   `/Scripting/Script<id>`, with no `stop` and no `unload`.
 * New python deps: `dbus-fast` (needs to *call* kwin and own a name; `asyncio.subprocess`
   + `gdbus call` could do the caller half, but not the callee half).
@@ -694,8 +694,8 @@ keep `internalId` (braced UUID string) as the per-window key.
 ### 5.2 Concrete shape for the recommended channel (C1)
 
 ```js
-// ~/.local/share/kwin/scripts/voicectl-bridge/contents/code/main.js
-const IFACE = "org.example.voicectl";
+// ~/.local/share/kwin/scripts/linux-voice-access-bridge/contents/code/main.js
+const IFACE = "org.example.linuxvoiceaccess";
 let last = workspace.activeWindow;      // resync-on-restart: push the current state now
 function payload(kind, w) {
     return JSON.stringify({
@@ -704,7 +704,7 @@ function payload(kind, w) {
         caption: w.caption || "", pid: w.pid });
 }
 function push(kind, w) {
-    callDBus(IFACE, "/org/example/voicectl/Kwin", IFACE + ".Kwin", "FocusChanged", payload(kind, w));
+    callDBus(IFACE, "/org/example/linux_voice_access/Kwin", IFACE + ".Kwin", "FocusChanged", payload(kind, w));
 }
 workspace.windowActivated.connect(function (w) {
     if (w) { last = w; push("focus", w); } else { push("unfocus", last); }
@@ -712,12 +712,12 @@ workspace.windowActivated.connect(function (w) {
 if (last) { push("focus", last); }
 ```
 
-Daemon side: own `org.example.voicectl`, export
-`org.example.voicectl.Kwin.FocusChanged(s)`, watch `NameOwnerChanged` on `org.kde.KWin`
+Daemon side: own `org.example.linuxvoiceaccess`, export
+`org.example.linuxvoiceaccess.Kwin.FocusChanged(s)`, watch `NameOwnerChanged` on `org.kde.KWin`
 (restart => nothing to do if C1 is installed, re-inject if C2), and on daemon start call
-`unloadScript("voicectl-bridge")` + `start()` on `org.kde.KWin /Scripting` so the fresh
+`unloadScript("linux-voice-access-bridge")` + `start()` on `org.kde.KWin /Scripting` so the fresh
 script re-pushes current state. Install: copy the package, `kwriteconfig6 --file kwinrc
---group Plugins --key "voicectl-bridgeEnabled" true`, then `start()`.
+--group Plugins --key "linux-voice-access-bridgeEnabled" true`, then `start()`.
 
 Resync caveat: `unloadScript` schedules `deleteLater()` (`scripting.cpp:789-798`,
 `scripting.cpp:123-126`), so an immediate `start()`/`loadScript` can still see the old

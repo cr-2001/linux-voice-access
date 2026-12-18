@@ -2,7 +2,7 @@
 
 Status: research deliverable for VS-48. No implementation is decided here; the owner picks
 follow-up cards from §4. Every incumbent claim cites a source that was opened while writing
-(§5); every voicectl claim cites a repo path.
+(§5); every linux-voice-access claim cites a repo path.
 
 ## 1. Requirements
 
@@ -14,15 +14,15 @@ gate (`backlog/tasks/vs-48*`). The answer a user needs has three parts:
 
 - **Which names?** The names the resolver will actually accept, not the raw a11y names: the
   ladder + `[atspi].aliases` table already make "what you see" and "what you say" diverge
-  (`src/voicectl/atspi.py:225-241` — `address bar`, `hamburger → open menu`). The list must be
+  (`src/linux_voice_access/atspi.py:225-241` — `address bar`, `hamburger → open menu`). The list must be
   speakable, i.e. generated from the same resolver path a later `click <name>` will use —
-  exactly what `describe()` already does (`src/voicectl/atspi.py:2131-2143`).
+  exactly what `describe()` already does (`src/linux_voice_access/atspi.py:2131-2143`).
 - **Where?** A name alone is not enough when it matches 37 nodes (ambiguity storm, VS-48
   evidence) or when the same name exists 40 screens away (`backlog/tasks/vs-24.1*`: "click
   Corsair" ambiguity, 8 candidates). The answer must carry position/region: which window, and
   on-screen vs scrolled-away (VS-24.1's visible-first ranking is the resolver half of this).
 - **How many?** Honest totals ("12 links, 5 buttons") beat silent truncation. Today
-  `describe()` reports `shown of total` honestly (`src/voicectl/executors.py:388-390`) but the
+  `describe()` reports `shown of total` honestly (`src/linux_voice_access/executors.py:388-390`) but the
   viewer still cannot use 481 items at once.
 
 ### 1.2 Modality constraints
@@ -45,7 +45,7 @@ gate (`backlog/tasks/vs-48*`). The answer a user needs has three parts:
 
 - Real pages are hundreds of nodes: 314+ clickable in a file-manager window, 481 in the owner
   story, a Firefox walk that died at the 1500 cap with all 577 reached nodes in web content and
-  zero chrome reached (`src/voicectl/atspi.py:99-109`, `backlog/tasks/vs-45*`).
+  zero chrome reached (`src/linux_voice_access/atspi.py:99-109`, `backlog/tasks/vs-45*`).
 - Humans act on roughly a dozen things per glance. The incumbents encode this directly: the
   macOS voice-control grid is deliberately 7×4 = 28 cells, and drilling down replaces the
   screen with 5×5 = 25 (`support.apple.com/guide/mac-help/item-number-grid-overlays-voice-control-mchl26854b08`).
@@ -59,7 +59,7 @@ gate (`backlog/tasks/vs-48*`). The answer a user needs has three parts:
   or ships per-stack behind a gate (backlog decision-9; AGENTS.md
   non-negotiable 7).
 - The only established on-screen drawing path is the repo-loaded KWin script
-  (`src/voicectl/kwinscript.py`, `src/voicectl/kwin_script/main.js`, VS-36). Today main.js only
+  (`src/linux_voice_access/kwinscript.py`, `src/linux_voice_access/kwin_script/main.js`, VS-36). Today main.js only
   *pushes* identity/title over DBus (70 lines, no drawing); an overlay is new code in that
   pattern, and the KWin script already delivers the activation-change events an overlay needs
   for invalidation (`main.js` `pushIdentity`/`pushTitle` fire on every activation).
@@ -74,10 +74,10 @@ gate (`backlog/tasks/vs-48*`). The answer a user needs has three parts:
 - No LLM in execution; transcripts never leave the machine (DESIGN.md safety invariants). A
   discoverability answer must come from the AT-SPI walk, not screen analysis.
 - Walk budget is per utterance: 1500 nodes / 1.5 s, 6000 / 3.0 s inside a document
-  (`src/voicectl/atspi.py:97-110`). A continuously-refreshing chip overlay would re-walk
+  (`src/linux_voice_access/atspi.py:97-110`). A continuously-refreshing chip overlay would re-walk
   forever; nothing here may turn the ~1.5 s one-shot walk into a busy loop. This is the single
   hardest constraint against a "live" overlay.
-- The destructive blocklist (`src/voicectl/atspi.py:711-712`) applies to every numbered surface:
+- The destructive blocklist (`src/linux_voice_access/atspi.py:711-712`) applies to every numbered surface:
   a chip that says `7` must not be a path around the blocklist — refuse at activation time by
   the same regex, not by hiding chips (a hidden Delete is still clicked by number if the
   mapping shifts).
@@ -87,7 +87,7 @@ gate (`backlog/tasks/vs-48*`). The answer a user needs has three parts:
 Names are good where trees are exposed (Qt 94-100 %, Gecko web content 99 % named,
 decision-10 / `bench/results/atspi.md`), but kcalc reads 30 % with usable rects and 36 % named
 (`backlog/tasks/vs-8.2*`), GTK3 menu items expose no Action (`backlog/tasks/vs-41*`), and
-Firefox chrome never entered the pool at all until VS-45 (`src/voicectl/atspi.py:236-240`).
+Firefox chrome never entered the pool at all until VS-45 (`src/linux_voice_access/atspi.py:236-240`).
 Any model must degrade to a name-free fallback (grid/position) exactly where names fail — the
 incumbents all ship one (macOS frames grid numbers "when an item's name isn't apparent", same
 Apple page; Windows: "If a UI item ... does not have a numbered label ... use the grid
@@ -264,7 +264,7 @@ off-screen content is unreachable by design
 **Sync with screen changes.** The honest-cheap model: "if the window's contents change of their
 own accord, the Flat Review context will not automatically be updated. You can cause a new
 context to be built by toggling Flat Review off and back on." Build-on-demand, visible-only,
-no auto-refresh, explicit rebuild — exactly the semantics a voicectl walk budget can afford
+no auto-refresh, explicit rebuild — exactly the semantics a linux-voice-access walk budget can afford
 ([flat review](https://help.gnome.org/orca/howto_flat_review.html)). Flat Review also cannot
 coexist with focus tracking: moving focus kicks you out — precedent for a *mode* boundary
 around a discoverability surface.
@@ -303,7 +303,7 @@ the viewport at activation time, the same scoping Flat Review and VS-24.1 use.
 `generateHintString(linkHintNumber++)`, then a digit selects
 ([link_hints.js](https://github.com/philc/vimium/blob/main/content_scripts/link_hints.js)).
 This "type a word, then a number" cascade is the cheapest known pattern for hundreds→one, and
-for voicectl it maps onto a *spoken* word: say "what can I click" → name a substring → a
+for linux-voice-access it maps onto a *spoken* word: say "what can I click" → name a substring → a
 Windows-style number disambiguates the survivors (§3(c)). Vimium's find mode (`/` then n/N to
 cycle matches, README) is the text-navigation twin.
 
@@ -314,7 +314,7 @@ elements as the page scrolls; scroll-into-view on activation is handled at activ
 
 ### 2.6 Comparison table
 
-| System / mode | Surface | Input cost to one click | Memory load (what you must hold) | Sync strategy vs screen change | Fit for AT-SPI + KWin-script voicectl |
+| System / mode | Surface | Input cost to one click | Memory load (what you must hold) | Sync strategy vs screen change | Fit for AT-SPI + KWin-script linux-voice-access |
 |---|---|---|---|---|---|
 | macOS Voice Control — item numbers | Numbers beside each item (transient; or persistent via setting) | 1 phrase ("Click 12") | Number seen on screen — zero | OS-live (continuous mode); transient clears after command [docs silent on refresh internals] | High: same data we walk; needs a drawing surface (KWin script); per-frame truth unsourced |
 | macOS Voice Control — grid | 7×4 numbered mesh, drill to 5×5 | 1-3 phrases (drill, then click) | Last-seen grid numbers | Pure geometry — never stale | Medium: geometry-only overlay is cheap; loses doAction (mouse click only) |
@@ -326,7 +326,7 @@ elements as the page scrolls; scroll-into-view on activation is handled at activ
 | Orca Mouse Review | Speech for object under pointer, any window | Passive (off by default — event cost) | None | Live per-pointer-move (priced too high to ship on) | Low: continuous event stream violates §1.5 |
 | Vimium hints (incl. filter-by-text) | Letter chips on visible clickables; type word → survivors renumber | 1 key + word + 1 char | Chip text or typed word | Viewport snapshot at activation; exit on click/esc | High (as semantics): viewport scoping + shuffle + text→number cascade, all implementable on our tree |
 
-## 3. Options for voicectl, scored against §1
+## 3. Options for linux-voice-access, scored against §1
 
 Scoring is coarse (fits / strains / violates) against the requirement paragraphs above.
 
@@ -437,7 +437,7 @@ change "show numbers" chip overlay as the opt-in tier (VS-8.2 promoted into its 
 Why: it is the only option that matches the incumbents where they agree (names/list first —
 macOS, Windows, Vimium filter mode; snapshot-not-live overlays — Windows dismissal, Orca
 build-on-demand; viewport/visible-only scoping — Vimium, Flat Review) and the only one that
-respects every hard voicectl constraint: no continuous analysis against the 1.5 s walk budget
+respects every hard linux-voice-access constraint: no continuous analysis against the 1.5 s walk budget
 (§1.5), both-stack safety (the voice tier is stack-free; the overlay tier is the one
 per-stack-gated piece, §1.4), the owner's on-screen bar (an answer to a question, not status,
 §1.2), and doAction reliability instead of coordinate clicks (the failure that disqualifies
@@ -509,12 +509,12 @@ Incumbent systems — every URL opened 2026-11-28:
 - Orca, Mouse Review secondary mirror consulted during search only (not relied on):
   https://gnome.pages.gitlab.gnome.org/orca/help/gl/howto_mouse_review.html
 
-voicectl ground truth (read while writing):
+linux-voice-access ground truth (read while writing):
 
-- `src/voicectl/atspi.py` (WALK_CAP/_CAP_DOCUMENT 97-110; aliases 225-241; blocklist ~711;
+- `src/linux_voice_access/atspi.py` (WALK_CAP/_CAP_DOCUMENT 97-110; aliases 225-241; blocklist ~711;
   ladder 855-935; visibility gate/_GateCount 1069-1100; interactive() 1552+; describe()
-  2131-2143), `src/voicectl/executors.py:329-410` (_LIST_LIMIT=15, _AMBIGUITY_SHOWN=3),
-  `src/voicectl/kwinscript.py` + `src/voicectl/kwin_script/main.js` (VS-36 pattern),
+  2131-2143), `src/linux_voice_access/executors.py:329-410` (_LIST_LIMIT=15, _AMBIGUITY_SHOWN=3),
+  `src/linux_voice_access/kwinscript.py` + `src/linux_voice_access/kwin_script/main.js` (VS-36 pattern),
   `docs/DESIGN.md` (grid rejection 2026-11-02; decision-9 both-stacks rule; decision-10
   coverage; safety invariants), `grammar/commands.toml:418-431`,
   `backlog/tasks/vs-48*`, `vs-8*`, `vs-8.1*`, `vs-8.2*`, `vs-24*`, `vs-24.1*`, `vs-25*`,

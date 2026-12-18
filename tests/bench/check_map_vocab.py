@@ -22,8 +22,8 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from voicectl.grammar import load_map
-from voicectl.stt.engines import resolve_offload
+from linux_voice_access.grammar import load_map
+from linux_voice_access.stt.engines import resolve_offload
 
 MODEL = resolve_offload() / "models/vosk-model-small-en-us-0.15"
 OOV = re.compile(r"Ignoring word missing in vocabulary: '([^']+)'")

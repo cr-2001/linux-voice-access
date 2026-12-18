@@ -51,7 +51,7 @@ def _page_title(url: str) -> str | None:
     """Title of a file:// URL that points into tests/e2e/pages/ — read from
     the HOST copy of the page (synced byte-identical to the guest), so
     firefox_page can gate on the exact <title> the contract pins."""
-    m = re.match(r"file://(/home/tester/voicectl/tests/e2e/pages/[^?#]+)", url)
+    m = re.match(r"file://(/home/tester/linux_voice_access/tests/e2e/pages/[^?#]+)", url)
     if not m:
         return None
     local = PAGES_DIR / Path(m.group(1)).name

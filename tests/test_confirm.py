@@ -41,11 +41,11 @@ from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from voicectl import daemon
-from voicectl import executors
-from voicectl import atspi, confirm, focusgate
-from voicectl.debuglog import DebugLog
-from voicectl.grammar import load_map
+from linux_voice_access import daemon
+from linux_voice_access import executors
+from linux_voice_access import atspi, confirm, focusgate
+from linux_voice_access.debuglog import DebugLog
+from linux_voice_access.grammar import load_map
 
 
 def raises(exc, call, *args, **kwargs) -> bool:
@@ -149,7 +149,7 @@ LOGS: list[str] = []
 
 
 def logs_of(*verbs: str) -> list[str]:
-    return [line for line in LOGS if any(f"voicectl.confirm: {verb}" in line for verb in verbs)]
+    return [line for line in LOGS if any(f"linux_voice_access.confirm: {verb}" in line for verb in verbs)]
 
 
 def reset_logs() -> None:
@@ -243,7 +243,7 @@ def test_the_tier_ladder_arms_blocklisted_names_keeps_catalog_words_never_permit
 
 def test_hub_tier_uses_config():
     with tempfile.TemporaryDirectory() as d:
-        cfg = Path(d) / "voicectl.toml"
+        cfg = Path(d) / "linux-voice-access.toml"
         cfg.write_text('[atspi]\nextra_destructive = ["nuke", "wipe disk"]\n', encoding="utf-8")
         hub = atspi.AtspiHub(object(), config_path=cfg)
         assert (
@@ -292,7 +292,7 @@ def test_dangerous_guard_still_applies_to_actions():
 def test_the_confirm_config_defaults_to_on_and_fails_at_startup_on_illegal_values():
     def read(text: str | None):
         with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "voicectl.toml"
+            path = Path(d) / "linux-voice-access.toml"
             # single search-order semantics: an explicit-but-missing
             # file raises (test_config_single_source.py); the built-in
             # defaults are proven on an empty config.
@@ -659,7 +659,7 @@ def test_a_confirm_true_command_row_arms_the_lane_and_yes_runs_the_stored_row():
     def say(*phrases):
         with (
             patched(
-                **{"voicectl.executors.run": fake_run, "voicectl.daemon.paste_text": fake_paste}
+                **{"linux_voice_access.executors.run": fake_run, "linux_voice_access.daemon.paste_text": fake_paste}
             ),
             contextlib.redirect_stderr(err),
         ):
@@ -692,7 +692,7 @@ def test_a_confirm_true_command_row_arms_the_lane_and_yes_runs_the_stored_row():
     def say_off(*phrases):
         with (
             patched(
-                **{"voicectl.executors.run": fake_run, "voicectl.daemon.paste_text": fake_paste}
+                **{"linux_voice_access.executors.run": fake_run, "linux_voice_access.daemon.paste_text": fake_paste}
             ),
             contextlib.redirect_stderr(err),
         ):
@@ -713,7 +713,7 @@ def test_a_confirm_true_command_row_arms_the_lane_and_yes_runs_the_stored_row():
     def say_armed(*phrases):
         with (
             patched(
-                **{"voicectl.executors.run": fake_run, "voicectl.daemon.paste_text": fake_paste}
+                **{"linux_voice_access.executors.run": fake_run, "linux_voice_access.daemon.paste_text": fake_paste}
             ),
             contextlib.redirect_stderr(err),
         ):
@@ -754,7 +754,7 @@ def test_the_shipped_close_window_row_arms_until_yes_and_fires_directly_with_the
     err = io.StringIO()
 
     def say(*phrases, dl=None):
-        with patched(**{"voicectl.executors.run": fake_run}), contextlib.redirect_stderr(err):
+        with patched(**{"linux_voice_access.executors.run": fake_run}), contextlib.redirect_stderr(err):
             for phrase in phrases:
                 (dl or deliver)(phrase)
 
@@ -790,7 +790,7 @@ def test_the_shipped_close_window_row_arms_until_yes_and_fires_directly_with_the
     assert run_calls == [] and g.active, "the second alias arms too"
 
     def clear_it() -> str:
-        with patched(**{"voicectl.executors.run": fake_run}), contextlib.redirect_stderr(err):
+        with patched(**{"linux_voice_access.executors.run": fake_run}), contextlib.redirect_stderr(err):
             return g.handle_utterance("anything else entirely")
 
     cleared = clear_it()
@@ -828,8 +828,8 @@ def test_the_shipped_close_tab_row_arms_with_the_app_resolved_chord_and_fires_di
     deliver = deliver_case(cmap=cmap, gate_obj=g)
     err = io.StringIO()
     seams = {
-        "voicectl.executors.run": fake_run,
-        "voicectl.daemon.focused_window_class": lambda: "konsole",
+        "linux_voice_access.executors.run": fake_run,
+        "linux_voice_access.daemon.focused_window_class": lambda: "konsole",
     }
 
     def say(*phrases, dl=None):
@@ -895,7 +895,7 @@ def test_the_shipped_quit_row_arms_as_a_command_while_the_blocklist_still_claims
     err = io.StringIO()
 
     def say(*phrases, dl=None):
-        with patched(**{"voicectl.executors.run": fake_run}), contextlib.redirect_stderr(err):
+        with patched(**{"linux_voice_access.executors.run": fake_run}), contextlib.redirect_stderr(err):
             for phrase in phrases:
                 (dl or deliver)(phrase)
 
@@ -1059,7 +1059,7 @@ def click_route(hub, *, lane_on: bool = True, with_gate: bool = True):
 
     def say(*phrases: str) -> None:
         with (
-            patched(**{"voicectl.executors.fire_confirmed": lambda n, **kw: fired.append(n.name)}),
+            patched(**{"linux_voice_access.executors.fire_confirmed": lambda n, **kw: fired.append(n.name)}),
             contextlib.redirect_stderr(err),
         ):
             for phrase in phrases:
@@ -1089,7 +1089,7 @@ def test_a_paste_the_focus_gate_cannot_judge_asks_for_confirmation_while_a_defin
         pg = StubGate(ok=False, reason=reason)
         deliver = deliver_case(gate_obj=g, paste_gate=pg)
         err = io.StringIO()
-        with patched(**{"voicectl.daemon.paste_text": fake_paste}), contextlib.redirect_stderr(err):
+        with patched(**{"linux_voice_access.daemon.paste_text": fake_paste}), contextlib.redirect_stderr(err):
             deliver(secret)
         if asks:
             assert (
@@ -1099,14 +1099,14 @@ def test_a_paste_the_focus_gate_cannot_judge_asks_for_confirmation_while_a_defin
                 and secret not in json.dumps(surface.shown[0])
             ), f"paste gate reason {reason.split(' ')[0]}… arms a confirmation and pastes nothing"
             with (
-                patched(**{"voicectl.daemon.paste_text": fake_paste}),
+                patched(**{"linux_voice_access.daemon.paste_text": fake_paste}),
                 contextlib.redirect_stderr(err),
             ):
                 deliver("yes")
             assert pasted == [secret], "YES pastes once"
             pasted.clear()
             with (
-                patched(**{"voicectl.daemon.paste_text": fake_paste}),
+                patched(**{"linux_voice_access.daemon.paste_text": fake_paste}),
                 contextlib.redirect_stderr(err),
             ):
                 deliver(secret)
@@ -1122,7 +1122,7 @@ def test_a_paste_the_focus_gate_cannot_judge_asks_for_confirmation_while_a_defin
     g, _s, _clock = gate(surface=surface)
     deliver = deliver_case(gate_obj=g, paste_gate=StubGate(ok=False, reason=focusgate.REASON_STALE))
     with (
-        patched(**{"voicectl.daemon.paste_text": fake_paste}),
+        patched(**{"linux_voice_access.daemon.paste_text": fake_paste}),
         contextlib.redirect_stderr(io.StringIO()),
     ):
         deliver(secret)
@@ -1136,7 +1136,7 @@ def test_a_paste_the_focus_gate_cannot_judge_asks_for_confirmation_while_a_defin
     g2, s2, _c = gate()
     ok_gate = deliver_case(gate_obj=g2, paste_gate=StubGate(ok=True, reason=""))
     with (
-        patched(**{"voicectl.daemon.paste_text": fake_paste}),
+        patched(**{"linux_voice_access.daemon.paste_text": fake_paste}),
         contextlib.redirect_stderr(io.StringIO()),
     ):
         ok_gate(secret)
@@ -1159,7 +1159,7 @@ def test_paste_gate_off_skips_the_lane():
     secret = "the quarterly figures for the board"
     deliver = deliver_case(gate_obj=g, paste_gate=None)
     err = io.StringIO()
-    with patched(**{"voicectl.daemon.paste_text": fake_paste}), contextlib.redirect_stderr(err):
+    with patched(**{"linux_voice_access.daemon.paste_text": fake_paste}), contextlib.redirect_stderr(err):
         deliver(secret)
     assert pasted == [secret], "gate off pastes once, directly"
     assert surface.shown == [] and not logs_of("ARMED"), (
@@ -1175,8 +1175,8 @@ def test_locked_screen_drops_the_arm():
     calls = arm_click(g)
     deliver = deliver_case(gate_obj=g, lock_gate=StubLock())
     with (
-        patched(**{"voicectl.daemon.focused_window_class": lambda: None}),
-        patched(**{"voicectl.daemon.delivery_allowed": lambda gate, app: (False, "screen locked")}),
+        patched(**{"linux_voice_access.daemon.focused_window_class": lambda: None}),
+        patched(**{"linux_voice_access.daemon.delivery_allowed": lambda gate, app: (False, "screen locked")}),
         contextlib.redirect_stderr(io.StringIO()),
     ):
         deliver("yes")

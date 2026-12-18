@@ -40,7 +40,7 @@ Window {
     width: Screen.width
     height: Screen.height
 
-    LayerShell.Window.scope: "voicectl-hint-overlay"
+    LayerShell.Window.scope: "linux-voice-access-hint-overlay"
     LayerShell.Window.layer: LayerShell.Window.LayerOverlay
     LayerShell.Window.anchors: LayerShell.Window.AnchorTop
                                | LayerShell.Window.AnchorBottom

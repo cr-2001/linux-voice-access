@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-VM_DIR = Path("/project/voicectl-vm")
+VM_DIR = Path("/project/linux-voice-access-vm")
 KEY = VM_DIR / "keys" / "id_vm_ed25519"
 _AUDIO_STALL_TIMEOUT_S = 90  # replayed audio ran dry; this long for the decode tail
 KNOWN = VM_DIR / "known_hosts"
@@ -113,7 +113,7 @@ def setup(g: Guest, session: Path) -> None:
     log("guest setup: 9p models mount, repo sync, venv pins, grim, shim")
     g.sh(
         "sudo mkdir -p /mnt/offload; mountpoint -q /mnt/offload || "
-        "sudo mount -t 9p -o trans=virtio,ro voicectl-offload /mnt/offload"
+        "sudo mount -t 9p -o trans=virtio,ro linux-voice-access-offload /mnt/offload"
     )
     g.sh("ls /mnt/offload/models/silero_vad.onnx > /dev/null && echo models-visible")
     tar = subprocess.Popen(
@@ -139,7 +139,7 @@ def setup(g: Guest, session: Path) -> None:
         stdout=subprocess.PIPE,
     )
     ssh = subprocess.Popen(
-        ["ssh", *ssh_opts(g.port), GUEST, "mkdir -p ~/voicectl && tar xzf - -C ~/voicectl"],
+        ["ssh", *ssh_opts(g.port), GUEST, "mkdir -p ~/linux-voice-access && tar xzf - -C ~/linux-voice-access"],
         stdin=tar.stdout,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -149,8 +149,8 @@ def setup(g: Guest, session: Path) -> None:
     if tar.wait() != 0 or ssh.wait() != 0:
         raise RuntimeError("repo sync to guest failed")
     g.sh(
-        "python3 -m venv --system-site-packages ~/voicectl/.venv 2>/dev/null;"
-        " ~/voicectl/.venv/bin/pip -q install 'dbus-fast>=5.2' 'numpy==2.5.4'"
+        "python3 -m venv --system-site-packages ~/linux_voice_access/.venv 2>/dev/null;"
+        " ~/linux_voice_access/.venv/bin/pip -q install 'dbus-fast>=5.2' 'numpy==2.5.4'"
         " 'pystray==0.19.5' 'onnxruntime==1.31.1' 'vosk==0.3.45'"
         " 'sherpa_onnx==2.0.1' > /dev/null"
     )
@@ -160,7 +160,7 @@ def setup(g: Guest, session: Path) -> None:
     g.sh("chmod +x ~/e2e/bin/pw-record")
     for wav in sorted(session.glob("chunk-*.wav")):
         g.put(wav, "~/e2e/audio/")
-    g.sh_try("pkill -f voicectl.daemon; true")
+    g.sh_try("pkill -f linux_voice_access.daemon; true")
     g.sh("rm -rf ~/e2e/debug; mkdir -p ~/e2e/debug")
 
 
@@ -170,7 +170,7 @@ def ensure_runtime(g: Guest) -> None:
     not — a fresh boot needs one 'change' trigger)."""
     g.sh(
         "sudo mkdir -p /mnt/offload; mountpoint -q /mnt/offload || "
-        "sudo mount -t 9p -o trans=virtio,ro voicectl-offload /mnt/offload; "
+        "sudo mount -t 9p -o trans=virtio,ro linux-voice-access-offload /mnt/offload; "
         "ls /mnt/offload/models/silero_vad.onnx > /dev/null"
     )
     r = ""
@@ -193,7 +193,7 @@ def start_daemon(g: Guest) -> None:
     # systemd-run, not nohup: the daemon spawns children (atspi_host, tray)
     # that inherit the sshd pipe, so a backgrounded launch makes ssh hang
     # until the daemon dies even though the daemon itself is healthy.
-    g.sh_try("pkill -f voicectl.daemon; systemctl --user stop vc-e2e; true")
+    g.sh_try("pkill -f linux_voice_access.daemon; systemctl --user stop vc-e2e; true")
     # fresh log: a stale "ready" line from a previous run must not pass the
     # readiness poll
     g.sh(
@@ -208,14 +208,14 @@ def start_daemon(g: Guest) -> None:
         "--setenv=WAYLAND_DISPLAY=wayland-0",
         "--setenv=XDG_SESSION_TYPE=wayland",
         "--setenv=HOME=/home/tester",
-        "--setenv=VOICECTL_DEBUG_DIR=/home/tester/e2e/debug",
-        "--setenv=VOICECTL_OFFLOAD=/mnt/offload",
+        "--setenv=LINUX_VOICE_ACCESS_DEBUG_DIR=/home/tester/e2e/debug",
+        "--setenv=LINUX_VOICE_ACCESS_OFFLOAD=/mnt/offload",
         "--setenv=E2E_AUDIO_DIR=/home/tester/e2e/audio",
     ]
     g.sh(
         "systemd-run --user --unit=vc-e2e --collect "
         + " ".join(env)
-        + " --working-directory=/home/tester/voicectl"
+        + " --working-directory=/home/tester/linux-voice-access"
         " /bin/sh -c 'exec ./run-debug >> /home/tester/e2e/daemon.log 2>&1'"
     )
     deadline = time.monotonic() + 240
@@ -243,7 +243,7 @@ def unlock_boot_session(g: Guest) -> None:
 
 def toggle(g: Guest) -> str:
     return g.sh(
-        GUEST_ENV + " qdbus-qt6 org.voicectl.Activation /Activation org.voicectl.Activation.Toggle"
+        GUEST_ENV + " qdbus-qt6 org.linuxvoiceaccess.Activation /Activation org.linuxvoiceaccess.Activation.Toggle"
     ).strip()
 
 
@@ -374,7 +374,7 @@ def main() -> int:
     log("draining")
     time.sleep(8)
     g.sh_try(
-        "systemctl --user stop vc-e2e; pkill -f voicectl.daemon; pkill -f fake_pw_record; true"
+        "systemctl --user stop vc-e2e; pkill -f linux_voice_access.daemon; pkill -f fake_pw_record; true"
     )
 
     stamp = time.strftime("%Y%m%dT%H%M%S")

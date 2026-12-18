@@ -42,18 +42,18 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sidecar import read_sidecar  # noqa: E402
-from voicectl import daemon, executors  # noqa: E402
-from voicectl.debuglog import DebugLog  # noqa: E402
-from voicectl.denoise import FRAME  # noqa: E402
-from voicectl.grammar import load_map  # noqa: E402
-from voicectl.ptt import (  # noqa: E402 - voicectl imports need the src/ path set above
+from linux_voice_access import daemon, executors  # noqa: E402
+from linux_voice_access.debuglog import DebugLog  # noqa: E402
+from linux_voice_access.denoise import FRAME  # noqa: E402
+from linux_voice_access.grammar import load_map  # noqa: E402
+from linux_voice_access.ptt import (  # noqa: E402 - linux-voice-access imports need the src/ path set above
     ptt_dynamic_config,
     ptt_end_silence_s,
     ptt_min_speech_duration,
     ptt_preroll_s,
     ptt_vad_threshold,
 )
-from voicectl.stt.engines import (  # noqa: E402 - voicectl imports need the src/ path set above
+from linux_voice_access.stt.engines import (  # noqa: E402 - linux-voice-access imports need the src/ path set above
     SAMPLE_RATE,
     get_engine,
     load_profile,

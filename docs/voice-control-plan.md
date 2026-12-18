@@ -1,6 +1,6 @@
 # Voice / STT Control Plan — Research Notes
 
-> **2026-11-02: project spun out to its own repo — `/project/voicectl/` (code, bench, normative
+> **2026-11-02: project spun out to its own repo — `/project/linux_voice_access/` (code, bench, normative
 > spec in `docs/DESIGN.md`). This document remains the research record; new design changes go
 > to the repo spec.**
 
@@ -8,7 +8,7 @@ _Last updated: 2026-11-23_
 _Status: **research record — superseded by the running daemon.**_
 
 The engine question this doc opened is closed: `parakeet-unified-en-0.6b` int8 on CPU, measured
-on the owner's own corpus (`voicectl/bench/results/DECISION.md`, decision-322). Dictation is
+on the owner's own corpus (`linux_voice_access/bench/results/DECISION.md`, decision-322). Dictation is
 live on the host — toggle and hold PTT, segment-wise live paste, tray kill switch, per-app paste
 chord — owner-verified 2026-11-23. The engine ranking and scout payloads below are the
 2026-08..10 research that led there: history, do not re-run. Open work is the `HIGH-stt` lane on

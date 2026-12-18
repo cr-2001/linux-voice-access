@@ -1,7 +1,7 @@
 # VS-97 companion audit: repo organization (code reuse, bloat, structure)
 
-Scope: all of `src/voicectl/` (~16.9k lines, 33 modules), `tests/`, `scripts/`, and the
-config surface (`voicectl.toml` + `voicectl.example.toml` + built-in defaults). This is a
+Scope: all of `src/linux_voice_access/` (~16.9k lines, 33 modules), `tests/`, `scripts/`, and the
+config surface (`linux-voice-access.toml` + `linux-voice-access.example.toml` + built-in defaults). This is a
 static-read audit: no tests were run and no file outside this report was touched. Every
 claim carries a `file:line`. Detection-stack behavior (is the VAD+rescue+preroll+gate stack
 reducible) is owned by the sibling report `docs/research/vs97-architecture-review.md`;
@@ -32,7 +32,7 @@ file has independent responsibilities that do not call each other.
 | rescue.py | energy burst catcher on raw frames | cohesive | daemon, missed_speech_audit |
 | commandgate.py | restricted-vocabulary vosk decode gate | cohesive | daemon, decide |
 | decide.py | pure words decision (map hit vs dictation) | cohesive, pure | daemon, tests/bench/perf_probe.py |
-| activation.py | `org.voicectl.Activation.Toggle` D-Bus service + reads `[ptt].source` itself (95-107) | cohesive; config copy feeds R1 | daemon |
+| activation.py | `org.linuxvoiceaccess.Activation.Toggle` D-Bus service + reads `[ptt].source` itself (95-107) | cohesive; config copy feeds R1 | daemon |
 | confirm.py | destructive-action confirmation state machine | cohesive, pure | daemon |
 | focusgate.py | AT-SPI focus listener + editable verdict | cohesive | daemon |
 | lockgate.py | screen-lock guard (loginctl poll + identity cross-check) | cohesive | daemon |
@@ -162,7 +162,7 @@ it merged keeps the `run()` dispatch in one place, so this is MED, not HIGH.
 
 **R1 (HIGH) — the config-file search order and the per-table defaults are copy-pasted five
 times, and the copies have already drifted.**
-The identical "explicit path, else `$VOICECTL_CONFIG`, else repo `voicectl.toml`" resolution
+The identical "explicit path, else `$LINUX_VOICE_ACCESS_CONFIG`, else repo `linux-voice-access.toml`" resolution
 exists in: `stt/engines.py:91-100` (`load_profile`, the original, the only one that raises
 `FileNotFoundError` on an explicit missing file), `ptt.py:178-188` (`_ptt_table`),
 `activation.py:95-107` (its own `_ptt_table`, justified at 95-101 as a pynput-free-import
@@ -174,7 +174,7 @@ stt/engines.py:42). The proof that the pattern costs more than it saves:
 fallbacks hard-code **0.25** at daemon.py:2688, 2777, 2872, and `LiveSession.__init__`'s
 own parameter default is **0.25** (daemon.py:320). A config-less caller (the e2e injector,
 tests/e2e/lib/inject_main.py, which mirrors `run()`) therefore segments speech on a different
-floor than a daemon that read the table. Fix: one `voicectl/config.py` owning path search +
+floor than a daemon that read the table. Fix: one `linux_voice_access/config.py` owning path search +
 `load_table(name)` + the default constants, imported by all five sites; the pynput-free
 argument dissolves once the readers live in a config module instead of ptt.py.
 
@@ -248,14 +248,14 @@ lone dead symbol of the scan. Fix: delete it or raise it where the listener thre
 "run bench/fetch_models.sh" prints from daemon.py:2760 and 2791 and ptt.py:343, but the top
 level `bench/` directory no longer exists (the script lives at scripts/fetch_models.sh; VS-98
 executed the move, see the 2026-12-14 entry in backlog/tasks/vs-98 ...:47). The example
-profile instructs `.venv/bin/python -m voicectl.debuganalyze ...` (voicectl.example.toml:248)
-— that module was renamed to `voicectl.missed_speech_audit` on 2026-12-14 (VS-11). Plus
+profile instructs `.venv/bin/python -m linux_voice_access.debuganalyze ...` (linux-voice-access.example.toml:248)
+— that module was renamed to `linux_voice_access.missed_speech_audit` on 2026-12-14 (VS-11). Plus
 ~15 stale docstring references to `bench/ATSPI-PROBE.md`, `bench/probe_atspi.py`,
 `bench/find_missed_utterances.py` (atspi.py:7,10,32,61,72,338,701,1100,2521,2532,2757;
 daemon.py:1707,2638; debuglog.py:123; executors.py:992; rescue.py:3,13,18) whose content now
 lives under tests/bench/ (tests/bench/ATSPI-PROBE.md exists). The two startup log strings are
 user-visible and instruct a command that cannot run. Fix: one sweep re-prefixing `bench/` →
-`tests/bench/`, `scripts/`, or `voicectl.missed_speech_audit` as appropriate.
+`tests/bench/`, `scripts/`, or `linux_voice_access.missed_speech_audit` as appropriate.
 
 **X4 (LOW) — spike residue and an empty dir in scripts/.** `scripts/overlay_spike.py`,
 `scripts/overlay_spike.qml`, `scripts/hint_spike.py` survive the closed VS-8/VS-82 spikes
@@ -306,11 +306,11 @@ debt, not a functional bug.
 **C5 (LOW) — single-value knobs were considered and are acceptable.** `[ptt].mode` accepts
 only `"toggle"` and fails startup on anything else (ptt.py:196-205, validated even when unset
 at daemon.py:3256); that is a deliberate safety guardrail (decision-7), documented at length
-in voicectl.example.toml's `[ptt]` block, not dead config. The validation pattern
+in linux-voice-access.example.toml's `[ptt]` block, not dead config. The validation pattern
 ("a wrong type raises at startup, a boolean is not a number", e.g. commands_rescue_config
 daemon.py:1682-1688) is consistent and test-covered. No change recommended.
 
-Every knob in the active `voicectl.toml` has a reader (engine/threads → engines.py:101-106;
+Every knob in the active `linux-voice-access.toml` has a reader (engine/threads → engines.py:101-106;
 mode/source/vad_threshold/dynamic_end_silence → ptt.py:196/237 (activation.py:113), 242,
 316; paste_gate → daemon.py:1510; backend → daemon.py:1595; denoise.enabled/agc_target_dbfs
 → daemon.py:1639). No orphan knobs.
@@ -332,7 +332,7 @@ The title still says "(X11)" (README.md:1) and "zero privilege on X11" (README.m
 DESIGN.md declares Wayland primary since decision-13 (docs/DESIGN.md:9-16). The engine list
 presents "Moonshine v2 streaming" and "sherpa-onnx KWS" as part of the design (README.md:23-25)
 — engines.py:17 states moonshine was benchmarked and rejected with no profile, and KWS is
-deliberately absent (voicectl.example.toml `[stt]` comment). The status line "B2 daemon
+deliberately absent (linux-voice-access.example.toml `[stt]` comment). The status line "B2 daemon
 shipped ... Command lane + hot-mic = B3" (README.md:7-8) predates the shipped command lane
 (grammar.py + executors.py + named activation). Usage steps point at `bench/results/*.md`
 (README.md:52) and `python bench_grammar_ab.py` (README.md:48), paths that no longer exist.
@@ -374,7 +374,7 @@ spawns the production overlay by absolute repo path
 `scripts/ModeToast.qml` as the shipped surface. A contributor pruning "scripts" (natural
 instinct) breaks the overlay, and the shipped cards sit two directory entries from the dead
 spikes of X4. Fix: move `overlay_qt.py` + the four production QML files into
-`src/voicectl/overlay/` (or `assets/`), leaving scripts/ to true one-offs.
+`src/linux_voice_access/overlay/` (or `assets/`), leaving scripts/ to true one-offs.
 
 **T6 (LOW) — one oversized test file mirrors D1's problem.** `tests/test_atspi.py` is 3371
 lines — larger than any src module — while its subject (atspi.py) already has four banner

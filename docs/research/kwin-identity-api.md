@@ -355,7 +355,7 @@ Two consequences for the tables: lowercase before lookup (KWin does not do it), 
   `_KDE_NET_WM_DESKTOP_FILE` on it (same raw values KWin would report, Q3).
 - Wayland stack: a KWin scripted effect is the only in-KWin source
   (`workspace.activeWindow`, `src/scripting/workspace_wrapper.h:34`; `Window` Q_PROPERTIES expose
-  `resourceClass`, `desktopFileName`, `internalId` — window.h:128, 516, 272); it must push identity to voicectl's
+  `resourceClass`, `desktopFileName`, `internalId` — window.h:128, 516, 272); it must push identity to linux-voice-access's
   own DBus service. `queryWindowInfo`'s uuid is only useful post-hoc with `getWindowInfo`.
 - Prefer direct DBus calls (pydbus/C++) over qdbus text scraping; the parse spec above is the fallback contract.
 

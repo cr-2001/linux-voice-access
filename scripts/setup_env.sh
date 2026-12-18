@@ -22,10 +22,10 @@ log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Offload root. Host path is under agent-models; the container bind shows the same
 # dir as /offload/voicectl (the bind omits the agent-models/ segment).
-OFFLOAD="${VOICECTL_OFFLOAD:-/run/media/$USER/offload/agent-models/voicectl}"
+OFFLOAD="${LINUX_VOICE_ACCESS_OFFLOAD:-/run/media/$USER/offload/agent-models/linux-voice-access}"
 [ -d /offload/voicectl ] && [ ! -d "/run/media/$USER/offload" ] && OFFLOAD=/offload/voicectl
 
-PY="${VOICECTL_PY:-$(command -v python3.14 || command -v python3)}"
+PY="${LINUX_VOICE_ACCESS_PY:-$(command -v python3.14 || command -v python3)}"
 log "python:  $PY ($($PY -V 2>&1))"
 log "offload: $OFFLOAD"
 

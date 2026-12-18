@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/install-toggle-shortcut.sh — register the KDE global
-# shortcut component for the voicectl dictation toggle
-# (org.voicectl.Activation.Toggle on the session bus), so the desktop owns
+# shortcut component for the linux-voice-access dictation toggle
+# (org.linuxvoiceaccess.Activation.Toggle on the session bus), so the desktop owns
 # the key and the daemon needs no pynput listener — the Wayland-proof
 # activation path (README "Bound shortcut activation").
 #
@@ -13,7 +13,7 @@
 # nested group name into a junk group and hand-writing the file is just
 # as fragile. Host-observed; not our business.)
 #
-# The component file: ~/.local/share/kglobalaccel/voicectl-toggle.desktop.
+# The component file: ~/.local/share/kglobalaccel/linux-voice-access-toggle.desktop.
 # kglobalacceld scans this directory at its own startup and registers
 # every *.desktop that is not NoDisplay (globalshortcutsregistry.cpp
 # loadSettings), so: no NoDisplay key, and a session re-login (or a
@@ -29,15 +29,15 @@
 #   scripts/install-toggle-shortcut.sh remove     remove our component file
 #
 # After install: log out and back in (or restart the shortcut service),
-# then System Settings -> Shortcuts -> search "voicectl" -> press Pause ->
+# then System Settings -> Shortcuts -> search "linux-voice-access" -> press Pause ->
 # Apply. One-time; the KCM stores and owns the binding from then on.
 # remove leaves any stored binding in place — unbind it in the same KCM.
 
 set -euo pipefail
 
-DESC="voicectl: toggle dictation"
+DESC="linux-voice-access: toggle dictation"
 DESKTOP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/kglobalaccel"
-DESKTOP="$DESKTOP_DIR/voicectl-toggle.desktop"
+DESKTOP="$DESKTOP_DIR/linux-voice-access-toggle.desktop"
 
 case "${1:-install}" in
   remove)
@@ -55,15 +55,15 @@ case "${1:-install}" in
 [Desktop Entry]
 Type=Application
 Name=$DESC
-Exec=$QB org.voicectl.Activation /Activation org.voicectl.Activation.Toggle
+Exec=$QB org.linuxvoiceaccess.Activation /Activation org.linuxvoiceaccess.Activation.Toggle
 StartupNotify=false
 X-KDE-GlobalAccel-CommandShortcut=true
 EOF
     echo "wrote $DESKTOP (Exec uses $QB)"
     echo "now: log out and back in, then System Settings -> Shortcuts ->" \
-         "search 'voicectl' -> press Pause -> Apply, then restart the daemon" \
+         "search 'linux-voice-access' -> press Pause -> Apply, then restart the daemon" \
          "with [ptt] source = \"shortcut\". Verify anytime:"
-    echo "  qdbus-qt6 org.kde.kglobalaccel /kglobalaccel allMainComponents | grep -i voicectl"
+    echo "  qdbus-qt6 org.kde.kglobalaccel /kglobalaccel allMainComponents | grep -i linux-voice-access"
     ;;
   *)
     echo "usage: $0 [install|remove]" >&2

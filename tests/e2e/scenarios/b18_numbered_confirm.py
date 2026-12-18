@@ -75,8 +75,8 @@ if __package__ in (None, ""):  # direct-run fallback (not how run_scenario
 else:
     from .s3_helpers import kit
     from .b15_confirm_lane import changed_band, pyside_installed
-sys.path.insert(0, str(HERE.parents[3] / "src"))  # voicectl.hints (host)
-from voicectl import hints  # noqa: E402
+sys.path.insert(0, str(HERE.parents[3] / "src"))  # linux_voice_access.hints (host)
+from linux_voice_access import hints  # noqa: E402
 
 YES = "yes"
 NO = "no"
@@ -90,7 +90,7 @@ DANGER_TAB = f"{TAB}2 close account"  # tier 2: word 'close'
 CATALOG_TAB = f"{TAB}3 format disk"  # catalog: word 'format'
 PAGE_A = "VS78PAGE A"
 PAGE_B = "VS78PAGE B"
-GUEST_CONFIG = "/home/tester/voicectl/voicectl.toml"
+GUEST_CONFIG = "/home/tester/linux_voice_access/linux-voice-access.toml"
 PAGES = kit.GUEST_PAGES  # ~/voicctl/tests/e2e/pages
 URL_A = f"file://{PAGES}/vs78a.html"
 URL_B = f"file://{PAGES}/vs78b.html"

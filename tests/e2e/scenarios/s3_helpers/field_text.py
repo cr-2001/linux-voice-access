@@ -4,13 +4,13 @@
 RUN IN THE GUEST WITH SYSTEM python3 (same interpreter rule as
 `lib/probes.py`'s atspi_dump: pyatspi is a system package):
 
-    python3 ~/voicectl/tests/e2e/scenarios/s3_helpers/field_text.py \
+    python3 ~/linux_voice_access/tests/e2e/scenarios/s3_helpers/field_text.py \
         --app firefox --name "Notes field"
 
-WHAT IT DOES: enables the accessibility gate (voicectl's own
+WHAT IT DOES: enables the accessibility gate (linux-voice-access's own
 `enable_accessibility()`), walks the AT-SPI tree of every app whose name
 matches --app, and prints one JSONL row per node whose effective name matches
---name (normalized with voicectl.grammar.normalize, i.e. EXACTLY the space the
+--name (normalized with linux_voice_access.grammar.normalize, i.e. EXACTLY the space the
 daemon's resolver compares in — pass --contains for a substring match). Each
 row carries the node in tests/bench/probe_atspi.py's dump schema plus what the Text
 interface answered:
@@ -21,7 +21,7 @@ interface answered:
      "text_api": "getText", "labeled_by": "Notes field"}
 
 WHY A SEPARATE SCRIPT: reading a widget's contents needs the AT-SPI client
-library, and voicectl keeps that library isolated in the `voicectl.atspi_host`
+library, and linux-voice-access keeps that library isolated in the `linux_voice_access.atspi_host`
 child with no read-text operation in its protocol (ops: ping, ensure_enabled,
 interactive, activate, focus). B8 needs the paste RESULT — the characters
 inside the field — so this is that reader, read-only.
@@ -47,16 +47,16 @@ import sys
 import time
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[4]  # .../voicectl
+REPO = Path(__file__).resolve().parents[4]  # .../linux-voice-access
 sys.path.insert(0, str(REPO / "src"))
 
 try:  # the harness's own normalizer
-    from voicectl.atspi import enable_accessibility, make_backend
-    from voicectl.grammar import normalize
+    from linux_voice_access.atspi import enable_accessibility, make_backend
+    from linux_voice_access.grammar import normalize
 except Exception as e:  # pragma: no cover - guest-only
     print(
         json.dumps(
-            {"error": f"cannot import voicectl from {REPO / 'src'}: {e.__class__.__name__}: {e}"}
+            {"error": f"cannot import linux_voice_access from {REPO / 'src'}: {e.__class__.__name__}: {e}"}
         )
     )
     sys.exit(3)
@@ -98,7 +98,7 @@ def _effective_name(node, backend) -> tuple[str, str]:
     except Exception:
         pass
     if not label:
-        try:  # gi spelling (Atspi.Relation), used by voicectl's GiBackend
+        try:  # gi spelling (Atspi.Relation), used by linux-voice-access's GiBackend
             for rel in node.get_relation_set() or []:
                 if str(rel.get_relation_type()) not in ("RelationType.LABELLED_BY", "labelled by"):
                     continue

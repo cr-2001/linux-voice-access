@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from voicectl.stt import engines
+from linux_voice_access.stt import engines
 
 
 def with_fake_cache(tmp: pathlib.Path):

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# b0_hostfacts.sh — B0 read-only host fact collection for voicectl.
+# b0_hostfacts.sh — B0 read-only host fact collection for linux_voice_access.
 # WHAT: one-shot read-only probe of everything B1 assumptions depend on:
 #       session type, injection tooling presence, PipeWire mic sources, AT-SPI
 #       registry, Qt a11y env, uinput state, python versions.

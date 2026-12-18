@@ -3,7 +3,7 @@
 
 Everything here is pure host Python (stdlib only): it parses the
 `probe_atspi.py --dump-nodes` JSONL rows, mirrors the resolver's own
-normalization (src/voicectl/grammar.normalize, copied because the scenario
+normalization (src/linux_voice_access/grammar.normalize, copied because the scenario
 runs on the HOST venv and must not import the daemon stack), reads the
 per-command AT-SPI sidecar the daemon writes into the debug session
 (daemon._atspi_capture), turns page HTML into the page-guaranteed name set,
@@ -20,7 +20,7 @@ import unicodedata
 from html.parser import HTMLParser
 from pathlib import Path
 
-#: the destructive-name blocklist of src/voicectl/atspi.py (_DANGEROUS_WORDS,
+#: the destructive-name blocklist of src/linux_voice_access/atspi.py (_DANGEROUS_WORDS,
 # itself ported from tests/bench/probe_atspi.py DANGEROUS). Selection code in the
 # scenarios MUST refuse to phrase a matching element as a click; the block
 # mirrors atspi.py:76-77 word-for-word, so a name this kit lets through is a
@@ -37,7 +37,7 @@ DANGEROUS = re.compile(
 FIRE_ACTIONS = ("click", "press", "open", "select", "toggle", "jump", "check")
 
 
-# -- normalization (mirrors src/voicectl/grammar.py:normalize) ---------------
+# -- normalization (mirrors src/linux_voice_access/grammar.py:normalize) ---------------
 
 
 def norm(text: str) -> str:

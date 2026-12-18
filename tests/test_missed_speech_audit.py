@@ -19,9 +19,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from voicectl.missed_speech_audit import LoudBurst, analyze, classify
-from voicectl.missed_speech_audit import _read_wav_samples, audio_candidates
-from voicectl.missed_speech_audit import main, print_report, read_session
+from linux_voice_access.missed_speech_audit import LoudBurst, analyze, classify
+from linux_voice_access.missed_speech_audit import _read_wav_samples, audio_candidates
+from linux_voice_access.missed_speech_audit import main, print_report, read_session
 
 
 SR = 16000
@@ -454,13 +454,13 @@ def test_the_module_invocation_prints_the_ranked_table_without_transcript_text(s
     root = Path(__file__).resolve().parents[1]
     envp = dict(os.environ, PYTHONPATH=str(root / "src"))
     r = subprocess.run(
-        [sys.executable, "-m", "voicectl.missed_speech_audit", str(session_a_dir)],
+        [sys.executable, "-m", "linux_voice_access.missed_speech_audit", str(session_a_dir)],
         capture_output=True,
         text=True,
         env=envp,
         cwd=str(tmp),
     )
-    assert r.returncode == 0, "python -m voicectl.missed_speech_audit exits 0"
+    assert r.returncode == 0, "python -m linux_voice_access.missed_speech_audit exits 0"
     assert "candidates=2" in r.stdout and "120320" in r.stdout and "late" in r.stdout, (
         "-m stdout carries the ranked table"
     )

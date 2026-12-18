@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
 # ============================================================
 # fetch_models.sh — pre-stage every B1 model + cache on the offload disk.
-# WHAT: stages into $ROOT (offload voicectl dir): vosk small-en-us, sherpa-onnx
+# WHAT: stages into $ROOT (offload linux-voice-access dir): vosk small-en-us, sherpa-onnx
 #       KWS (gigaspeech 3.3M), parakeet-tdt-0.6b-v3-int8 (25 European langs),
 #       parakeet-unified-en-0.6b-int8 (English), whisper large-v3-turbo (HF cache),
 #       moonshine streaming small + medium (via the moonshine-voice package),
 #       silero-vad v5 (vad.py model, DESIGN.md pipeline 1).
 # WHY:  keeps the multi-GB downloads out of the host setup step and out of the
-#       bench runs. Path note: host /run/media/<user>/offload/agent-models/voicectl is
+#       bench runs. Path note: host /run/media/<user>/offload/agent-models/linux-voice-access is
 #       what the container bind exposes as /offload/voicectl (bind omits
 #       agent-models/) — this script resolves $ROOT for either side, so it can run
 #       from the host OR the container; both land in the same place. Idempotent.
 # NETWORK: YES — github.com releases, huggingface.co, download.moonshine.ai
 #       (~3.5 GB total on first run).
 # CHANGES: $ROOT/models and $ROOT/cache only, plus models/SHA256SUMS when
-#       VOICECTL_BLESS_SUMS=1. Nothing else; no system state.
+#       LINUX_VOICE_ACCESS_BLESS_SUMS=1. Nothing else; no system state.
 # VERIFY: each download is sha256-checked against models/SHA256SUMS
 #       (scripts/model_sums.py) BEFORE the atomic rename: ok -> one "sum ok" line;
 #       mismatch -> the .part is deleted, a loud ERROR names the file and both
 #       digest prefixes, the run aborts, nothing is published; no pin line -> WARN
 #       naming the file, proceed. Re-bless a reviewed download the way the
-#       command map is re-audited: VOICECTL_BLESS_SUMS=1 ./scripts/fetch_models.sh
+#       command map is re-audited: LINUX_VOICE_ACCESS_BLESS_SUMS=1 ./scripts/fetch_models.sh
 #       (rewrites that target's line in models/SHA256SUMS). NOT pinned here: the
 #       whisper (HF hub) and moonshine loads are downloaded by their loader
 #       libraries, not by dl(), so they are out of this audit's scope.
@@ -31,8 +31,8 @@
 set -euo pipefail
 log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
 
-if [ -d "/run/media/$USER/offload" ]; then ROOT="${VOICECTL_OFFLOAD:-/run/media/$USER/offload/agent-models/voicectl}"
-else ROOT="${VOICECTL_OFFLOAD:-/offload/voicectl}"; fi
+if [ -d "/run/media/$USER/offload" ]; then ROOT="${LINUX_VOICE_ACCESS_OFFLOAD:-/run/media/$USER/offload/agent-models/linux-voice-access}"
+else ROOT="${LINUX_VOICE_ACCESS_OFFLOAD:-/offload/voicectl}"; fi
 mkdir -p "$ROOT/models" "$ROOT/cache/hf"
 export HF_HOME="$ROOT/cache/hf" XDG_CACHE_HOME="$ROOT/cache"
 log "root: $ROOT"
@@ -59,13 +59,13 @@ dl() { # dl URL DEST — idempotent curl, sha256-verified before the rename
   [ -s "$dest" ] && { log "skip (exists): $(basename "$dest")"; return 0; }
   log "download: $url"
   curl -fL --retry 3 -o "$dest.part" "$url" || return 1
-  if [ "${VOICECTL_BLESS_SUMS:-}" = 1 ]; then
+  if [ "${LINUX_VOICE_ACCESS_BLESS_SUMS:-}" = 1 ]; then
     bless "$dest.part"   # trusted fetch: record the line, no check this run
   else
     out="$("$SYSPY" "$REPO/scripts/model_sums.py" "$SUMS" "$dest.part" 2>&1)" || rc=$?
     case "$rc" in
       0) log "sum ok: $(basename "$dest")" ;;
-      3) log "WARN: $out — unverified; bless once reviewed: VOICECTL_BLESS_SUMS=1 $0" ;;
+      3) log "WARN: $out — unverified; bless once reviewed: LINUX_VOICE_ACCESS_BLESS_SUMS=1 $0" ;;
       *) rm -f "$dest.part"
          echo "ERROR: $out — $dest.part deleted, nothing published" >&2
          exit 1 ;;
@@ -125,11 +125,11 @@ for arch in (ModelArch.SMALL_STREAMING, ModelArch.MEDIUM_STREAMING):
 PY
 
 log "parakeet-ctc-1.1b-int8 (English, 1.1B) -> models dir (idempotent)"
-VOICECTL_MODELS="$M" "$PYBIN" - <<'PY' || log "WARN: parakeet-1.1b preload failed — re-run this script"
+LINUX_VOICE_ACCESS_MODELS="$M" "$PYBIN" - <<'PY' || log "WARN: parakeet-1.1b preload failed — re-run this script"
 import os
 from huggingface_hub import snapshot_download
 p = snapshot_download("runanywhere/sherpa-onnx-nemo-parakeet-ctc-1.1b-int8",
-                      local_dir=os.path.join(os.environ["VOICECTL_MODELS"],
+                      local_dir=os.path.join(os.environ["LINUX_VOICE_ACCESS_MODELS"],
                                              "sherpa-onnx-nemo-parakeet-ctc-1.1b-int8"))
 print("staged:", p)
 PY

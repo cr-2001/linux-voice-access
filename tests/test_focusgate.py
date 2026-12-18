@@ -17,13 +17,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from voicectl import daemon
-from voicectl import identity
-from voicectl import text
-from voicectl import focusgate as fg
-from voicectl import executors
-from voicectl.debuglog import DebugLog
-from voicectl.grammar import Command, CommandMap
+from linux_voice_access import daemon
+from linux_voice_access import identity
+from linux_voice_access import text
+from linux_voice_access import focusgate as fg
+from linux_voice_access import executors
+from linux_voice_access.debuglog import DebugLog
+from linux_voice_access.grammar import Command, CommandMap
 
 
 EDITABLE = 1 << fg.STATE_EDITABLE
@@ -93,7 +93,7 @@ class Seams:
 
 
 class ClipboardSpies:
-    """The real paste_text with voicectl.text's selection I/O and chord
+    """The real paste_text with linux_voice_access.text's selection I/O and chord
     replaced by recorders: a refusal must leave EVERY one of them at zero
     calls (no clipboard write, no chord — the save/restore invariant is
     intact because nothing fires)."""

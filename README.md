@@ -1,6 +1,6 @@
-# voicectl — voice control plane for KDE Plasma
+# linux-voice-access — voice control plane for KDE Plasma
 
-Local, offline, FOSS voice control for the desktop. voicectl answers exact-phrase
+Local, offline, FOSS voice control for the desktop. linux-voice-access answers exact-phrase
 commands (`page down`, `click ok`), dictates text, and activates named controls.
 The daemon runs CPU-only, needs no root and no setuid, keeps no LLM in the
 execution path, and never persists transcripts. Fedora 44 with KDE Plasma 6 on
@@ -26,7 +26,7 @@ Vosk routing gate, energy rescue), named activation (VS-24) and the confirmation
   exact-phrase router (versioned TOML, sha256-audited) → executors
   (the uinput virtual keyboard or `xdotool` / `wl-copy` or `xclip` + paste
   chord / `qdbus6`→`kglobalaccel` / `systemd-run --user`).
-- Engines (open weights required, registry in `src/voicectl/stt/engines.py`):
+- Engines (open weights required, registry in `src/linux_voice_access/stt/engines.py`):
   parakeet-unified-en 0.6B int8 (prose default), faster-whisper large-v3-turbo
   int8 (equal-accuracy second-pass swap, no prompt — decision-5), Vosk small (the
   routing-only command gate). Rejected at B1, no profile: Moonshine v2 streaming
@@ -40,7 +40,7 @@ Vosk routing gate, energy rescue), named activation (VS-24) and the confirmation
 
 | Path | Purpose |
 |---|---|
-| `src/voicectl/` | the daemon package |
+| `src/linux_voice_access/` | the daemon package |
 | `grammar/` | the command map and its `SHA256SUMS` audit |
 | `tests/` | headless proofs (plain scripts), the audio corpus, the `tests/bench/` tooling |
 | `scripts/` | host setup, installers, `run_tests.sh`, the shipped overlay UI |
@@ -49,7 +49,7 @@ Vosk routing gate, energy rescue), named activation (VS-24) and the confirmation
 ## Setup (owner runs on the host)
 
 ```bash
-cd ~/src/voicectl
+cd ~/src/linux-voice-access
 scripts/fetch_models.sh      # models + weights to the offload disk (sha256-pinned)
 scripts/setup_env.sh         # host-only: venv + pinned deps + engine import report
 ```
@@ -57,8 +57,8 @@ scripts/setup_env.sh         # host-only: venv + pinned deps + engine import rep
 ## Usage (daemon — owner runs on the host)
 
 ```bash
-cd ~/src/voicectl
-.venv/bin/python -m voicectl.daemon            # profile from voicectl.toml
+cd ~/src/linux-voice-access
+.venv/bin/python -m linux_voice_access.daemon            # profile from linux-voice-access.toml
 ```
 
 The trigger is **voice detection** (the only mode since decision-7 retired
@@ -136,7 +136,7 @@ is a stderr-only backend and there is nothing to click.
   reconfigures KWin, so `uninstall-kwin-script` only unloads it from the
   running KWin.
 - **Activation source (`[ptt] source`, VS-33):** beside the key listener the
-  daemon always serves `org.voicectl.Activation.Toggle()` on the session
+  daemon always serves `org.linuxvoiceaccess.Activation.Toggle()` on the session
   bus — the same press/release pair a physical press drives. `shortcut`
   mode builds no listener at all and arms/disarms through a KDE global
   shortcut (the Wayland-ready path; section "Bound shortcut activation
@@ -185,7 +185,7 @@ is a stderr-only backend and there is nothing to click.
   so `press enter` is still the `enter` chord and never a click on something
   called "enter". A hit runs the action instead
   of pasting: `keys` (xdotool, or the uinput virtual keyboard via
-  `[delivery].backend` — the Wayland-ready door, see `voicectl.example.toml`),
+  `[delivery].backend` — the Wayland-ready door, see `linux-voice-access.example.toml`),
   `kde` (kglobalaccel), `launch`
   (`systemd-run --user`), `atspi` (the focused app's accessibility tree —
   see the named-activation bullet), with per-app target overrides by WM_CLASS.
@@ -224,7 +224,7 @@ is a stderr-only backend and there is nothing to click.
   `list clickable`). No map file = commands off.
 - **Named activation (VS-24):** `click ok`, `focus on url bar` and
   `what can I click` work on the FOCUSED APP'S accessibility tree
-  (`src/voicectl/atspi.py`) instead of on keys: the resolver matches the name
+  (`src/linux_voice_access/atspi.py`) instead of on keys: the resolver matches the name
   against the app's interactive elements and fires that element's own action,
   so one phrase works in Qt, GTK and browser trees alike and the door is the
   same under kwin_x11 and kwin_wayland (the tree is session-bus D-Bus).
@@ -276,7 +276,7 @@ is a stderr-only backend and there is nothing to click.
   replaces refusal with confirm; the action-name guard applies to every
   request. The daemon never loads the accessibility client library itself: a
   child process runs the walk and the activation
-  (`src/voicectl/atspi_host.py`, one JSON object per line over a pipe), because
+  (`src/linux_voice_access/atspi_host.py`, one JSON object per line over a pipe), because
   libatspi 2.58.9 aborts on this box — measured as a double-free core dump in
   `_atspi_dbus_handle_event` during a walk. A child the daemon restarts turns
   that crash into one failed utterance instead of a dead session. Startup
@@ -340,7 +340,7 @@ is a stderr-only backend and there is nothing to click.
 - **Energy rescue (`[commands]`, HS-76.18, trial):** the VAD misses
   isolated 100–200 ms words ("up") entirely — no onset at any threshold —
   and audio cleanup attenuates them further, so an energy catcher
-  (`src/voicectl/rescue.py`) taps the **raw pre-denoise** mic frames (the
+  (`src/linux_voice_access/rescue.py`) taps the **raw pre-denoise** mic frames (the
   debug tee's tap point; VAD/ASR stay on the cleaned stream) and finds
   floor-relative bursts: per-frame RMS dBFS, floor = p20 of a rolling 30 s
   window, no decision during a 2 s warmup, a burst opens at floor +
@@ -376,7 +376,7 @@ is a stderr-only backend and there is nothing to click.
   0/2 fired, a rescued "page down" never decodes as the new `down`) is frozen in
   those fixtures and the reports they cite under `tests/bench/results/`.
 - **Audio cleanup (`[denoise]`, HS-76.11):** a streaming cleanup stage
-  (noise-floor gate + ratio-preserving AGC, `src/voicectl/denoise.py`)
+  (noise-floor gate + ratio-preserving AGC, `src/linux_voice_access/denoise.py`)
   between the mic frames and the live pipeline: the VAD and the command
   gate see the cleaned audio, so quiet speech opens segments and short
   commands decode better. Default **off**; `[denoise] enabled = true` +
@@ -387,7 +387,7 @@ is a stderr-only backend and there is nothing to click.
   3.9–5.6 ms CPU per 160 ms frame (`tests/bench/results/
   audio-cleanup-2026-11-24.md`).
 - **Debug mode (HS-76.8):** `--debug` or `[debug] enabled = true` captures
-  full evidence per session under `debug-captures/` (`VOICECTL_DEBUG_DIR`
+  full evidence per session under `debug-captures/` (`LINUX_VOICE_ACCESS_DEBUG_DIR`
   overrides the root): a **continuous WAV of the entire open session** —
   every frame the mic delivered, whether or not the detector ever fired —
   rotated every `[debug].chunk_s` seconds; a `run-<ts>.log` in the capture
@@ -410,7 +410,7 @@ is a stderr-only backend and there is nothing to click.
   its document scan) and the pages they show (`docs`: role, url and name of the
   first four document nodes, from a traced walk only). That
   is the corpus for "it never heard my first word":
-  `.venv/bin/python -m voicectl.missed_speech_audit debug-captures/session-<ts>`
+  `.venv/bin/python -m linux_voice_access.missed_speech_audit debug-captures/session-<ts>`
   replays the session WAV through the production energy rescuer
   (percentile-noise floor + SNR margin) and ranks the bursts that carry
   **no** VAD event as CANDIDATE missed-speech clues with exact slice
@@ -449,7 +449,7 @@ the desktop own the key: a KDE global shortcut calls the daemon over the
 session bus. The path needs no device permissions and no shell, sets nothing
 setuid, is the sanctioned Wayland path, and works on X11 too.
 
-The daemon always serves `org.voicectl.Activation` at `/Activation`,
+The daemon always serves `org.linuxvoiceaccess.Activation` at `/Activation`,
 whatever the source says. One method, `Toggle()`, replies one
 human-readable line: `armed`, `disarmed` or `refused: screen locked`.
 It drives the same press/release pair a physical key press drives, so
@@ -459,8 +459,8 @@ menu item runs the very same wrapper object (VS-38: every door runs the
 same object, so the physical gate stays in sync). Two clients, same call:
 
 ```bash
-qdbus-qt6 org.voicectl.Activation /Activation org.voicectl.Activation.Toggle
-.venv/bin/python -m voicectl.daemon toggle    # prints "toggle: armed", exit 2 if no daemon
+qdbus-qt6 org.linuxvoiceaccess.Activation /Activation org.linuxvoiceaccess.Activation.Toggle
+.venv/bin/python -m linux_voice_access.daemon toggle    # prints "toggle: armed", exit 2 if no daemon
 ```
 
 `qdbus-qt6` is Fedora's name for the Qt 6 qdbus (package `qt6-qttools`);
@@ -485,22 +485,22 @@ plain argv.
    ```
 
    It writes only the kglobalacceld component
-   `~/.local/share/kglobalaccel/voicectl-toggle.desktop`, holding
-   voicectl's own command. The `Exec` line is plain argv because the runner is
+   `~/.local/share/kglobalaccel/linux-voice-access-toggle.desktop`, holding
+   linux-voice-access's own command. The `Exec` line is plain argv because the runner is
    an argv parser, not a shell. The key itself belongs to
    `~/.config/kglobalshortcutsrc`, which is the Shortcuts KCM's property:
    bind it there in step 3 rather than scripting it (`kwriteconfig6`
    mangles the nested `[services][…]` group name — host-observed).
 
 3. Log out and back in (kglobalacceld scans that directory when it
-   starts), then System Settings → Shortcuts, search "voicectl", press
+   starts), then System Settings → Shortcuts, search "linux-voice-access", press
    Pause, Apply. One-time; the entry stays bound from then on.
-4. Set `[ptt] source = "shortcut"` in `voicectl.toml` and restart the
+4. Set `[ptt] source = "shortcut"` in `linux-voice-access.toml` and restart the
    daemon — on X11 that retires the pynput listener, so a Pause press can
    only reach the one Toggle.
 
 One Pause press arms, the next disarms; the daemon refuses arming at a
-locked screen. `docs/voicectl.kshortcutsrc` is a best-effort hand-written
+locked screen. `docs/linux-voice-access.kshortcutsrc` is a best-effort hand-written
 import for the same binding; read its header — the GUI path above is the
 documented default.
 

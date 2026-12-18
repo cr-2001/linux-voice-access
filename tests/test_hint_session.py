@@ -33,11 +33,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from voicectl import daemon  # noqa: E402
-import voicectl.executors as ex  # noqa: E402
-from voicectl import atspi, hints, atspi_host, identity  # noqa: E402
-from voicectl.grammar import load_map  # noqa: E402
-from voicectl.overlay_helper import OverlayHelper  # noqa: E402
+from linux_voice_access import daemon  # noqa: E402
+import linux_voice_access.executors as ex  # noqa: E402
+from linux_voice_access import atspi, hints, atspi_host, identity  # noqa: E402
+from linux_voice_access.grammar import load_map  # noqa: E402
+from linux_voice_access.overlay_helper import OverlayHelper  # noqa: E402
 
 
 def raises_msg(exc: type, fn, *a, **kw) -> str | None:
@@ -1332,8 +1332,8 @@ def dialogue_env(*specs: tuple[str, str], confirm_gate=None):
         with (
             patched(
                 **{
-                    "voicectl.daemon.paste_text": lambda text, **kw: pasted.append(text),
-                    "voicectl.daemon.focused_window_class": lambda: "konsole",
+                    "linux_voice_access.daemon.paste_text": lambda text, **kw: pasted.append(text),
+                    "linux_voice_access.daemon.focused_window_class": lambda: "konsole",
                 }
             ),
             redirect_stderr(err),

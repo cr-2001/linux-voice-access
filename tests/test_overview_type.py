@@ -14,9 +14,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from voicectl import daemon
-from voicectl import text
-from voicectl.grammar import Command, CommandMap
+from linux_voice_access import daemon
+from linux_voice_access import text
+from linux_voice_access.grammar import Command, CommandMap
 
 
 CMD = Command(say="page down", raw="page down", action="keys", target="Next")

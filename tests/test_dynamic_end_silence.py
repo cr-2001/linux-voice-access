@@ -18,9 +18,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from voicectl.ptt import ptt_dynamic_config
-from voicectl.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, resolve_offload
-from voicectl.vad import DETECT_LAG, PAD_S, StreamVad
+from linux_voice_access.ptt import ptt_dynamic_config
+from linux_voice_access.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, resolve_offload
+from linux_voice_access.vad import DETECT_LAG, PAD_S, StreamVad
 
 
 SR = SAMPLE_RATE
@@ -547,7 +547,7 @@ def test_ptt_dynamic_config_raises_when_short_end_silence_is_not_below_long_end_
 
 
 def test_daemon_startup_refuses_a_ptt_table_whose_short_end_silence_is_not_below_the_long():
-    from voicectl import daemon as daemon_mod
+    from linux_voice_access import daemon as daemon_mod
 
     with tempfile.TemporaryDirectory() as directory:
         config = write_ptt_toml(

@@ -201,7 +201,7 @@ Test naming rules
 
 Already satisfied by this repo (checked read-only on 2026-12-15):
 
-- Rule 18: all `src/voicectl/` modules are lowercase or lower_with_under (`activation.py`,
+- Rule 18: all `src/linux_voice_access/` modules are lowercase or lower_with_under (`activation.py`,
   `overlay_helper.py`, `missed_speech_audit.py`); tests carry no dashes.
 - Rule 19: classes are CapWords (`Service`, `AtspiHub`); error exceptions use the suffix
   (`DestructiveActionError`). `ConfirmRequired` and `HelperDown` are control-flow exceptions,

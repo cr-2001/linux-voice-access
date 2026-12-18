@@ -1,4 +1,4 @@
-# voicectl B1 utterance prompts — edit freely, keep the mix:
+# linux-voice-access B1 utterance prompts — edit freely, keep the mix:
 # 10 prose, 10 term-heavy (owner glossary), speak naturally, one sentence each.
 Quick note for later: the kitchen shelf needs a label and the invoice is due Friday.
 Reminder to call the clinic on Monday morning about the new prescription refill.

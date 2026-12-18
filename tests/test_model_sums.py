@@ -120,7 +120,7 @@ def test_verify_passes_bytes_matching_their_pin_and_names_the_file_and_remedy_wh
         and digest_of(payload + b"# sneaky edit\n")[:12] in msg
         and digest_of(payload)[:12] in msg
     ), "the refusal names the file and both digest prefixes"
-    assert "VOICECTL_BLESS_SUMS" in msg, "the refusal carries the blessing remedy"
+    assert "LINUX_VOICE_ACCESS_BLESS_SUMS" in msg, "the refusal carries the blessing remedy"
 
     unpinned = write_model(d, "vosk-model-small-en-us-0.15.zip", payload)
     msg = errmsg(model_sums.verify, unpinned, pin)
@@ -237,7 +237,7 @@ def test_shipped_sha256sums_file_parses_and_pins_only_staged_download_basenames_
     assert not any(word in name for name in pins for word in ("whisper", "turbo", "moonshine")), (
         "loader-managed models stay unpinned"
     )
-    assert "VOICECTL_BLESS_SUMS=1 ./scripts/fetch_models.sh" in text, (
+    assert "LINUX_VOICE_ACCESS_BLESS_SUMS=1 ./scripts/fetch_models.sh" in text, (
         "the pin file names the blessing command"
     )
     assert "silero_vad.onnx" in pins, "silero_vad.onnx is pinned"

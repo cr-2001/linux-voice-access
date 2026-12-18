@@ -1,2 +1,2 @@
-instance-id: voicectl-golden
-local-hostname: voicectl-vm
+instance-id: linux-voice-access-golden
+local-hostname: linux-voice-access-vm

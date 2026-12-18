@@ -40,7 +40,7 @@ Evidence chain:
   (https://gitlab.gnome.org/GNOME/at-spi2-core/-/raw/2.58.9/atspi/atspi-accessible.h:96,
   https://docs.gtk.org/atspi2/method.Accessible.get_state_set.html).
 
-Consequence for our client (`src/voicectl/atspi.py:405-431`, `states()`):
+Consequence for our client (`src/linux_voice_access/atspi.py:405-431`, `states()`):
 
 1. `n.getStates()` → `AttributeError` (name does not exist).
 2. The `except` tries `n.queryState()` → also `AttributeError` (never existed
@@ -196,7 +196,7 @@ Checked each accessor against the pyatspi 2.58.2 alias table
   and the second `except` turned that into a silent empty `frozenset` — for
   all 557 nodes, all toolkits. Orca is unaffected because it uses gi
   `Atspi.Accessible.get_state_set` + `Atspi.StateType`.
-- **Exact fix for `PyAtspiBackend.states`** (`src/voicectl/atspi.py:414-421`):
+- **Exact fix for `PyAtspiBackend.states`** (`src/linux_voice_access/atspi.py:414-421`):
 
   ```python
   ss = n.get_state_set()  # the real name in gi + pyatspi alike

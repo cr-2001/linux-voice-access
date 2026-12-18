@@ -17,7 +17,7 @@ Two parts, no audio:
     unit vc-e2e-b11, the fake pw-record shim on PATH feeding a
     generated 120 s SILENCE wav (16 kHz mono s16le, written in-guest
     with the wave module; the shim demands chunk-*.wav of exactly that
-    shape), VOICECTL_DEBUG_DIR set, ready = "activation: Toggle ready"
+    shape), LINUX_VOICE_ACCESS_DEBUG_DIR set, ready = "activation: Toggle ready"
     in the unit's log. Then:
       qdbus Toggle while loginctl lock-session -> "refused: screen
       locked" (activation.REFUSED), with the press(allowed=false) and
@@ -34,7 +34,7 @@ daemon stopped); part B starts its own unit and ALWAYS tears down in a
 finally — stop unit, pkill daemon, unlock seat — regardless of where an
 assertion failed.
 
-Debug event names are read from the code path (src/voicectl/
+Debug event names are read from the code path (src/linux_voice_access/
 daemon.py): "press" (poll, wm_class, allowed, reason — sessionless, so
 orphan-events.jsonl) and "locked" (action refuse|abort|blocked|rearm,
 reason in lockgate.REASONS, route press|live|rescue|command|unlock).
@@ -176,8 +176,8 @@ def run(ctx) -> int:
 
     def toggle(label: str, expect: str) -> None:
         out = ctx.g.sh_try(
-            f"{ctx.g.env_pre} {qdbus_tool()} org.voicectl.Activation "
-            "/Activation org.voicectl.Activation.Toggle",
+            f"{ctx.g.env_pre} {qdbus_tool()} org.linuxvoiceaccess.Activation "
+            "/Activation org.linuxvoiceaccess.Activation.Toggle",
             timeout=60,
         )
         reply = out.strip().splitlines()[-1].strip() if out.strip() else ""
@@ -191,7 +191,7 @@ def run(ctx) -> int:
         # Part A — the injector lane (daemon must be dead for it)
         # ======================================================================
         ctx.g.sh_try(f"systemctl --user stop {UNIT} 2>/dev/null; true")
-        ctx.g.sh_try("pkill -f voicectl.daemon; true")
+        ctx.g.sh_try("pkill -f linux_voice_access.daemon; true")
         try:
             ctx.fixture.close_all()
         except ctx.probes.ProbeError as e:
@@ -272,8 +272,8 @@ def run(ctx) -> int:
             "--setenv=WAYLAND_DISPLAY=wayland-0",
             "--setenv=XDG_SESSION_TYPE=wayland",
             "--setenv=HOME=/home/tester",
-            f"--setenv=VOICECTL_DEBUG_DIR={DEBUG}",
-            "--setenv=VOICECTL_OFFLOAD=/mnt/offload",
+            f"--setenv=LINUX_VOICE_ACCESS_DEBUG_DIR={DEBUG}",
+            "--setenv=LINUX_VOICE_ACCESS_OFFLOAD=/mnt/offload",
             f"--setenv=E2E_AUDIO_DIR={B11_HOME}/audio",
         ]
         ctx.g.sh(
@@ -281,7 +281,7 @@ def run(ctx) -> int:
             + UNIT
             + " --collect "
             + " ".join(env)
-            + " --working-directory=/home/tester/voicectl"
+            + " --working-directory=/home/tester/linux-voice-access"
             f" /bin/sh -c 'exec ./run-debug >> {LOG} 2>&1'"
         )
         deadline = time.monotonic() + 240
@@ -406,7 +406,7 @@ def run(ctx) -> int:
             )
     finally:
         ctx.g.sh_try(f"systemctl --user stop {UNIT} 2>/dev/null; true")
-        ctx.g.sh_try("pkill -f voicectl.daemon; true")
+        ctx.g.sh_try("pkill -f linux_voice_access.daemon; true")
         kit.unlock_seat(ctx.g, qdbus_tool())
         if _wait_locked(ctx, "no", 10):
             ctx.log("teardown: daemon stopped, seat unlocked")

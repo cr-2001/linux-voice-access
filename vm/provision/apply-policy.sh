@@ -54,7 +54,7 @@ kwc ksmserverrc General loginMode none
 
 # --- 2. quiet session ---------------------------------------------------------------
 # Notification SOUNDS off (libKF6Notifications: [Sounds] group of kdeglobals, key
-# PlayEventSounds). Popups stay ON: voicectl's own KDE notifications are the daemon
+# PlayEventSounds). Popups stay ON: linux-voice-access's own KDE notifications are the daemon
 # feedback path (third-party popups are silenced via the autostart masks below).
 kwc kdeglobals Sounds PlayEventSounds false
 # baloo file indexing off — baloo_file.desktop autostart-condition reads exactly
@@ -104,9 +104,9 @@ systemctl --user mask --now drkonqi-coredump-launcher.socket \
 # the name unstartable even if something calls it.
 systemctl --user mask org-freedesktop-problems-applet.service >/dev/null 2>&1
 # harness SSH: SLIRP idle-drops quiet connections; keepalive probes stop that.
-if ! $SUDO test -f /etc/ssh/sshd_config.d/99-voicectl-keepalive.conf; then
+if ! $SUDO test -f /etc/ssh/sshd_config.d/99-linux-voice-access-keepalive.conf; then
   printf 'ClientAliveInterval 60\nClientAliveCountMax 1000\n' |
-    $SUDO tee /etc/ssh/sshd_config.d/99-voicectl-keepalive.conf >/dev/null
+    $SUDO tee /etc/ssh/sshd_config.d/99-linux-voice-access-keepalive.conf >/dev/null
   $SUDO sshd -t && $SUDO systemctl reload sshd
 fi
 echo "vs77-policy: applied"

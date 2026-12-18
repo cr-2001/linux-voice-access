@@ -3,7 +3,7 @@
 
 RUN IN THE GUEST (system python3 is fine; it only shells out to qdbus):
 
-    python3 ~/voicectl/tests/e2e/scenarios/s3_helpers/mpris_watch.py \
+    python3 ~/linux_voice_access/tests/e2e/scenarios/s3_helpers/mpris_watch.py \
         --out /tmp/e2e-mpris-watch.jsonl --duration 120 --interval 0.4
 
 WHY IT EXISTS: `ctx.inject()` blocks for the whole phrase list, so a scenario

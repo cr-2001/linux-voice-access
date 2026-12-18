@@ -124,10 +124,10 @@ shape. Not implemented.
   informational `rescue_replacements` key drops 7 -> 2 on the fast
   take (not graded).
 
-## Final diff summary (uncommitted, src/voicectl/ only)
+## Final diff summary (uncommitted, src/linux_voice_access/ only)
 
-- src/voicectl/vad.py: +26 — StreamVad.open_speech_s().
-- src/voicectl/daemon.py: +64/-4 — _read release branch + comments;
+- src/linux_voice_access/vad.py: +26 — StreamVad.open_speech_s().
+- src/linux_voice_access/daemon.py: +64/-4 — _read release branch + comments;
   _open_speech_s duck-typed accessor; _contained_delivered + widened
   overlap_delivered computation in _work; _rescue_route dup_phrase
   guard + _rescue_fired ledger (declared in __init__, cleared in

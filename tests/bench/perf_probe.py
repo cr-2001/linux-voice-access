@@ -54,25 +54,25 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from run import Seams  # noqa: E402  (bench runner seam reuse)
-from voicectl import daemon, decide, executors  # noqa: E402
-from voicectl.commandgate import CommandGate  # noqa: E402
-from voicectl.debuglog import DebugLog  # noqa: E402
-from voicectl.denoise import DenoiseStage  # noqa: E402
-from voicectl.grammar import load_map  # noqa: E402
-from voicectl.ptt import (  # noqa: E402 - voicectl imports need the src/ path set above
+from linux_voice_access import daemon, decide, executors  # noqa: E402
+from linux_voice_access.commandgate import CommandGate  # noqa: E402
+from linux_voice_access.debuglog import DebugLog  # noqa: E402
+from linux_voice_access.denoise import DenoiseStage  # noqa: E402
+from linux_voice_access.grammar import load_map  # noqa: E402
+from linux_voice_access.ptt import (  # noqa: E402 - linux-voice-access imports need the src/ path set above
     ptt_dynamic_config,
     ptt_end_silence_s,
     ptt_min_speech_duration,
     ptt_preroll_s,
     ptt_vad_threshold,
 )
-from voicectl.rescue import EnergyRescuer  # noqa: E402
-from voicectl.stt.engines import (  # noqa: E402 - voicectl imports need the src/ path set above
+from linux_voice_access.rescue import EnergyRescuer  # noqa: E402
+from linux_voice_access.stt.engines import (  # noqa: E402 - linux-voice-access imports need the src/ path set above
     SAMPLE_RATE,
     get_engine,
     load_profile,
 )
-from voicectl.vad import StreamVad  # noqa: E402
+from linux_voice_access.vad import StreamVad  # noqa: E402
 
 CORPUS = REPO / "tests/audio/corpus"
 PYSPY = REPO / ".venv/bin/py-spy"
@@ -168,7 +168,7 @@ class Watchdog:
                 if name is None:  # refresh thread names occasionally
                     name = next((t.name for t in threading.enumerate() if t.ident == ident), None)
                     self.names[ident] = name or "?"
-                if not (name or "").startswith(("voicectl-live", "perf-watchdog")):
+                if not (name or "").startswith(("linux-voice-access-live", "perf-watchdog")):
                     continue
                 stack = []
                 fr: object | None = frame
@@ -484,15 +484,15 @@ def main() -> int:
     frame_s = a.frame_ms / 1000.0
     frame_samples = a.frame_ms * SAMPLE_RATE // 1000
 
-    # The repo voicectl.toml carries [denoise] enabled = true, so the
+    # The repo linux-voice-access.toml carries [denoise] enabled = true, so the
     # AS-IS repo config is the ON variant
     # and the OFF variant needs a copy with the table's enabled flipped to
     # false — a full rewrite would silently drop the [ptt]/[stt]/[commands]
     # tuning the scoreboard path runs on.
-    repo_cfg = REPO / "voicectl.toml"
-    if not os.environ.get("VOICECTL_CONFIG"):
+    repo_cfg = REPO / "linux-voice-access.toml"
+    if not os.environ.get("LINUX_VOICE_ACCESS_CONFIG"):
         if a.denoise == "on":
-            os.environ["VOICECTL_CONFIG"] = str(repo_cfg)
+            os.environ["LINUX_VOICE_ACCESS_CONFIG"] = str(repo_cfg)
         else:
             head, sep, tail = repo_cfg.read_text().partition("[denoise]")
             if not sep:
@@ -501,14 +501,14 @@ def main() -> int:
             body = body.replace("enabled = true", "enabled = false", 1)
             cfg = Path(f"/tmp/vc-perf-denoise-off-{os.getpid()}.toml")
             cfg.write_text(head + sep + body + ("\n[" + rest if nxt else ""))
-            os.environ["VOICECTL_CONFIG"] = str(cfg)
+            os.environ["LINUX_VOICE_ACCESS_CONFIG"] = str(cfg)
 
     denoise_on, agc = daemon.denoise_config()
     rescue_on, snr, offer_delay = daemon.commands_rescue_config()
     if denoise_on != (a.denoise == "on"):
         raise SystemExit(
             f"--denoise {a.denoise} but effective config says "
-            f"{denoise_on} via {os.environ['VOICECTL_CONFIG']}"
+            f"{denoise_on} via {os.environ['LINUX_VOICE_ACCESS_CONFIG']}"
         )
 
     wavs = sorted(CORPUS.glob("*.wav"))
@@ -618,7 +618,7 @@ def main() -> int:
         "python": sys.version,
         "env": {
             "OMP_NUM_THREADS": os.environ.get("OMP_NUM_THREADS"),
-            "VOICECTL_CONFIG": os.environ.get("VOICECTL_CONFIG"),
+            "LINUX_VOICE_ACCESS_CONFIG": os.environ.get("LINUX_VOICE_ACCESS_CONFIG"),
             "affinity_cores": sorted(os.sched_getaffinity(0)),
         },
         "denoise": {"enabled": denoise_on, "agc_target_dbfs": agc},

@@ -22,9 +22,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import voicectl.debuglog as dbg
-from voicectl.debuglog import CHUNK_SAMPLES, DebugLog, EVENTS, resolve_root
-from voicectl.stt.engines import SAMPLE_RATE
+import linux_voice_access.debuglog as dbg
+from linux_voice_access.debuglog import CHUNK_SAMPLES, DebugLog, EVENTS, resolve_root
+from linux_voice_access.stt.engines import SAMPLE_RATE
 
 
 def raises(fn, *a, **kw) -> bool:
@@ -173,11 +173,11 @@ def test_the_capture_directory_appears_only_at_open_session_with_a_placeholder_c
 
 def test_resolve_root_defaults_to_the_repo_debug_captures_dir_and_follows_the_env_override_without_creating_anything():
     tmp = Path(tempfile.mkdtemp())
-    saved = os.environ.pop("VOICECTL_DEBUG_DIR", None)
+    saved = os.environ.pop("LINUX_VOICE_ACCESS_DEBUG_DIR", None)
     try:
         r = resolve_root()
         assert (
-            r.name == "debug-captures" and (r.parent / "src" / "voicectl" / "debuglog.py").is_file()
+            r.name == "debug-captures" and (r.parent / "src" / "linux_voice_access" / "debuglog.py").is_file()
         ), "default root is <repo>/debug-captures"
         assert (r.parent / "src").is_dir(), (
             "default root is the sibling of src/, not one level higher"
@@ -187,27 +187,27 @@ def test_resolve_root_defaults_to_the_repo_debug_captures_dir_and_follows_the_en
         existed = r.exists()
         resolve_root()
         assert r.exists() == existed, "resolve_root creates nothing"
-        os.environ["VOICECTL_DEBUG_DIR"] = str(tmp / "cap" / "deeper")
-        assert resolve_root() == tmp / "cap" / "deeper", "$VOICECTL_DEBUG_DIR overrides the default"
+        os.environ["LINUX_VOICE_ACCESS_DEBUG_DIR"] = str(tmp / "cap" / "deeper")
+        assert resolve_root() == tmp / "cap" / "deeper", "$LINUX_VOICE_ACCESS_DEBUG_DIR overrides the default"
         assert not (tmp / "cap").exists(), "the override is not created by resolving"
-        os.environ["VOICECTL_DEBUG_DIR"] = "~/voicectl-dbg-probe"
-        assert resolve_root() == Path.home() / "voicectl-dbg-probe", (
-            "~ in $VOICECTL_DEBUG_DIR expands"
+        os.environ["LINUX_VOICE_ACCESS_DEBUG_DIR"] = "~/linux-voice-access-dbg-probe"
+        assert resolve_root() == Path.home() / "linux-voice-access-dbg-probe", (
+            "~ in $LINUX_VOICE_ACCESS_DEBUG_DIR expands"
         )
-        os.environ["VOICECTL_DEBUG_DIR"] = str(tmp / "cap")
+        os.environ["LINUX_VOICE_ACCESS_DEBUG_DIR"] = str(tmp / "cap")
         dlog = DebugLog(enabled=True)  # root=None -> the env value
         dlog.open_session("ptt", False, {})
         assert dlog.dir is not None and dlog.dir.parent == tmp / "cap", (
-            "DebugLog(root=None) captures under $VOICECTL_DEBUG_DIR"
+            "DebugLog(root=None) captures under $LINUX_VOICE_ACCESS_DEBUG_DIR"
         )
         assert (dlog.dir / "chunk-000.wav").is_file() and (dlog.dir / "events.jsonl").is_file(), (
             "capture files land under the env root"
         )
         dlog.close_session()
     finally:
-        os.environ.pop("VOICECTL_DEBUG_DIR", None)
+        os.environ.pop("LINUX_VOICE_ACCESS_DEBUG_DIR", None)
         if saved is not None:
-            os.environ["VOICECTL_DEBUG_DIR"] = saved
+            os.environ["LINUX_VOICE_ACCESS_DEBUG_DIR"] = saved
 
 
 # --- 4. chunk rotation -----------------------------------------------------

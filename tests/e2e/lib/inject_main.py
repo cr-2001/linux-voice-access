@@ -3,15 +3,15 @@
 deliver() seam, skipping audio/engines/tray/VAD/gate/lockgate.
 
 RUNS INSIDE THE GUEST, launched by run_scenario.py's ctx.inject() as:
-    ~/voicectl/.venv/bin/python ~/voicectl/tests/e2e/lib/inject_main.py \
+    ~/linux_voice_access/.venv/bin/python ~/linux_voice_access/tests/e2e/lib/inject_main.py \
         --phrases F [--debug-dir D] [--dry-run]
-The repo sync (lib/guest.py) guarantees ~/voicectl/src and the venv exist;
+The repo sync (lib/guest.py) guarantees ~/linux_voice_access/src and the venv exist;
 this file locates the repo from __file__, never from cwd.
 
 It mirrors daemon.run() (daemon.py) MINUS audio/engines/tray/VAD/
 gate/lockgate, in the same construction order, because the order is the
 behavior:
-  1. src/ on sys.path; load_profile (honors $VOICECTL_CONFIG)
+  1. src/ on sys.path; load_profile (honors $LINUX_VOICE_ACCESS_CONFIG)
   2. grammar.load_map (sha256 fail-closed audit stays ON)
   3. text.clipboard_tool(session_type, wl-copy version probe)
   4. daemon.delivery_backend(config) -> VirtualKeyboard() when "uinput"
@@ -33,7 +33,7 @@ returns None — every result is observed via events.jsonl + probes.
 live Plasma), prints "WIRING OK", exits 0 WITHOUT touching the desktop. It
 must pass inside the dev container: a missing /dev/uinput or wl-copy
 degrades to keyboard=None / a printed clipboard note, never a crash, and no
-pyatspi/gi import happens (those are child-process-only in voicectl).
+pyatspi/gi import happens (those are child-process-only in linux-voice-access).
 """
 
 from __future__ import annotations
@@ -73,16 +73,16 @@ def main() -> int:
     if not args.dry_run and not args.phrases:
         ap.error("--phrases is required unless --dry-run")
 
-    # 1. repo src + config (VOICECTL_CONFIG honored inside load_profile)
+    # 1. repo src + config (LINUX_VOICE_ACCESS_CONFIG honored inside load_profile)
     sys.path.insert(0, str(REPO / "src"))
-    # The AT-SPI helper child runs `sys.executable -m voicectl.atspi_host`:
+    # The AT-SPI helper child runs `sys.executable -m linux_voice_access.atspi_host`:
     # it does NOT inherit the parent's sys.path, and the guest venv has
-    # no editable voicectl install — without src on PYTHONPATH the helper
-    # dies "No module named voicectl.atspi_host".
+    # no editable linux-voice-access install — without src on PYTHONPATH the helper
+    # dies "No module named linux_voice_access.atspi_host".
     os.environ["PYTHONPATH"] = os.pathsep.join(
         [str(REPO / "src")] + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else [])
     )
-    from voicectl import (
+    from linux_voice_access import (
         atspi,
         config,
         confirm,
@@ -95,10 +95,10 @@ def main() -> int:
         text,
         uinput,
     )
-    from voicectl.debuglog import DebugLog
-    from voicectl.stt import load_profile
+    from linux_voice_access.debuglog import DebugLog
+    from linux_voice_access.stt import load_profile
 
-    # the one search order from config.py ($VOICECTL_CONFIG honored), not a
+    # the one search order from config.py ($LINUX_VOICE_ACCESS_CONFIG honored), not a
     # mirrored copy; resolved here once and passed down like daemon.run()
     # passes args.config to every accessor
     config_path = config.config_path()

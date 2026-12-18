@@ -4,7 +4,7 @@
 RUN IN THE GUEST (system python3; it only shells out to busctl/qdbus and
 reads /proc):
 
-    python3 ~/voicectl/tests/e2e/scenarios/s3_helpers/mpris_inventory.py
+    python3 ~/linux_voice_access/tests/e2e/scenarios/s3_helpers/mpris_inventory.py
 
 Prints ONE JSON object to stdout:
 

@@ -9,7 +9,7 @@
 # every release — so the versionlock below is load-bearing: a routine
 # `dnf upgrade` would otherwise remove the X11 session mid-life.
 
-hostname: voicectl-vm
+hostname: linux-voice-access-vm
 users:
   - name: tester
     groups: [wheel, input, video]
@@ -21,13 +21,13 @@ users:
 write_files:
   # sddm autologin; Session lives in the zz- file so `vm.sh stack` can swap
   # stacks by rewriting one small file. sddm merges conf.d alphabetically.
-  - path: /etc/sddm.conf.d/voicectl-autologin.conf
+  - path: /etc/sddm.conf.d/linux-voice-access-autologin.conf
     permissions: "0644"
     content: |
       [Autologin]
       User=tester
       Relogin=true
-  - path: /etc/sddm.conf.d/zz-voicectl-stack.conf
+  - path: /etc/sddm.conf.d/zz-linux-voice-access-stack.conf
     permissions: "0644"
     content: |
       [Autologin]
@@ -116,8 +116,8 @@ runcmd:
     # the clone's /dev/uinput stayed root-only (owner-only, untagged) and
     # the daemon's key lane failed on every fresh guest (2026-11-29).
     printf '%s\n' 'KERNEL=="uinput", TAG+="uaccess"' \
-      > /etc/udev/rules.d/99-voicectl-uinput.rules
-    printf '%s\n' 'uinput' > /etc/modules-load.d/voicectl-uinput.conf
+      > /etc/udev/rules.d/99-linux-voice-access-uinput.rules
+    printf '%s\n' 'uinput' > /etc/modules-load.d/linux-voice-access-uinput.conf
     modprobe uinput || true
     systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
     systemctl set-default graphical.target
@@ -129,15 +129,15 @@ runcmd:
     # keepalive) — the script rides on this seed ISO (vm.sh cmd_seed), the same
     # one `vm.sh provision` pipes later. Install it so clones ship a copy, then
     # run it as tester (its system part uses sudo -n: wheel NOPASSWD).
-    mkdir -p /usr/local/lib/voicectl
+    mkdir -p /usr/local/lib/linux-voice-access
     SEED_SCRIPT=$(find /var/lib/cloud/seed -name apply-policy.sh | head -1)
     [ -n "$SEED_SCRIPT" ] || { echo "VS77-POLICY-MISSING from seed"; exit 1; }
-    install -m 0755 "$SEED_SCRIPT" /usr/local/lib/voicectl/apply-policy.sh
-    su tester -c 'bash /usr/local/lib/voicectl/apply-policy.sh'
+    install -m 0755 "$SEED_SCRIPT" /usr/local/lib/linux_voice_access/apply-policy.sh
+    su tester -c 'bash /usr/local/lib/linux_voice_access/apply-policy.sh'
     dnf clean all
     # Build success marker = provenance record; poweroff fires only when it exists.
     rpm -q kwin kwin-x11 plasma-workspace plasma-workspace-x11 plasma-desktop \
-      > /var/log/voicectl-build.ok
+      > /var/log/linux-voice-access-build.ok
     # Success shout onto the serial console: scripts/vm.sh greps this line,
     # so a killed-or-timed-out boot can never look like a finished build.
     echo VSBUILD-OK
@@ -151,4 +151,4 @@ resize_rootfs: growpart
 power_state:
   mode: poweroff
   delay: "now"
-  condition: test -s /var/log/voicectl-build.ok
+  condition: test -s /var/log/linux-voice-access-build.ok

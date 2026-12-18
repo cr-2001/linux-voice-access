@@ -6,7 +6,7 @@ stacks. The product is the screen itself, so the legs split by what each
 oracle can honestly see:
 
   1. ready-card     the startup card is the helper's first draw: the log
-                    line names its heading (`overlay toast shown: voicectl
+                    line names its heading (`overlay toast shown: linux-voice-access
                     ready`) and the helper's surface line names the file
                     THIS stack painted (overlay_hints.qml |
                     overlay_panel.qml).
@@ -70,7 +70,7 @@ STEP_TABLE = [
     {
         "step": "ready-card",
         "phrase": "-",
-        "expected_event": "log: overlay toast shown: voicectl ready + the stack's surface line",
+        "expected_event": "log: overlay toast shown: linux-voice-access ready + the stack's surface line",
         "expected_effect": "the startup card reached the compositor",
     },
     {
@@ -118,8 +118,8 @@ STEP_TABLE = [
 
 def _toggle(ctx):
     out = ctx.g.sh_try(
-        f"{ctx.g.env_pre} {ctx.fixture.qdbus()} org.voicectl.Activation "
-        "/Activation org.voicectl.Activation.Toggle",
+        f"{ctx.g.env_pre} {ctx.fixture.qdbus()} org.linuxvoiceaccess.Activation "
+        "/Activation org.linuxvoiceaccess.Activation.Toggle",
         timeout=60,
     )
     return out.strip().splitlines()[-1].strip() if out.strip() else ""
@@ -168,7 +168,7 @@ def run(ctx) -> int:
         # fixture: clean desktop, no daemon, shim + silent wav ready
         # ------------------------------------------------------------------
         ctx.g.sh_try(f"systemctl --user stop {UNIT} 2>/dev/null; true")
-        ctx.g.sh_try("pkill -f 'voicectl[.]daemon' 2>/dev/null; true")
+        ctx.g.sh_try("pkill -f 'linux-voice-access[.]daemon' 2>/dev/null; true")
         ctx.g.sh_try("pkill -f '[f]ake_pw_record' 2>/dev/null; true")
         try:
             ctx.fixture.close_all()
@@ -186,7 +186,7 @@ def run(ctx) -> int:
         # run.
         ctx.g.sh(
             f"printf '#!/bin/sh\\nexec /usr/bin/python3 "
-            f"/home/tester/voicectl/scripts/e2e/fake_pw_record.py "
+            f"/home/tester/linux_voice_access/scripts/e2e/fake_pw_record.py "
             f'\\"$@\\" 2>>{B21_HOME}/shim.err\\n\' '
             f"> {B21_HOME}/bin/pw-record && chmod +x "
             f"{B21_HOME}/bin/pw-record"
@@ -210,7 +210,7 @@ def run(ctx) -> int:
             "--setenv=XDG_RUNTIME_DIR=/run/user/1000",
             "--setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
             "--setenv=HOME=/home/tester",
-            "--setenv=VOICECTL_OFFLOAD=/mnt/offload",
+            "--setenv=LINUX_VOICE_ACCESS_OFFLOAD=/mnt/offload",
             f"--setenv=E2E_AUDIO_DIR={B21_HOME}/audio",
         ]
         if stack == "wayland":
@@ -222,7 +222,7 @@ def run(ctx) -> int:
             + UNIT
             + " --collect "
             + " ".join(env)
-            + " --working-directory=/home/tester/voicectl"
+            + " --working-directory=/home/tester/linux-voice-access"
             f" /bin/sh -c 'exec ./run-debug >> {LOG} 2>&1'"
         )
         deadline = time.monotonic() + 240
@@ -246,7 +246,7 @@ def run(ctx) -> int:
         head = ctx.g.sh_try(f"cat {LOG} 2>/dev/null; true")
         step(
             "ready-card",
-            "overlay toast shown: voicectl ready" in head,
+            "overlay toast shown: linux-voice-access ready" in head,
             f"startup card in the log; helper lines: "
             f"{[ln for ln in head.splitlines() if 'overlay' in ln][:3]}",
         )
@@ -344,8 +344,8 @@ def run(ctx) -> int:
         ctx.g.sh(f"rm -f {remote}; cat > /tmp/b21-req.txt <<'B21REQ'\n{reqs}B21REQ\n")
         out = ctx.g.sh_try(
             f"{ctx.g.env_pre} bash -c 'cat /tmp/b21-req.txt | timeout 60 "
-            "/home/tester/voicectl/.venv/bin/python "
-            "/home/tester/voicectl/scripts/overlay_qt.py 2>&1 | tail -8'"
+            "/home/tester/linux_voice_access/.venv/bin/python "
+            "/home/tester/linux_voice_access/scripts/overlay_qt.py 2>&1 | tail -8'"
         )
         ctx.log(f"surface helper: {out.replace(chr(10), ' | ')[:300]}")
         arrived = ctx.g.sh_try(f"test -s {remote} && echo TOAST-PNG-OK")
@@ -371,7 +371,7 @@ def run(ctx) -> int:
         return finish(0 if not ctx.failed_steps else 1)
     finally:
         ctx.g.sh_try(f"systemctl --user stop {UNIT} 2>/dev/null; true")
-        ctx.g.sh_try("pkill -f 'voicectl[.]daemon' 2>/dev/null; true")
+        ctx.g.sh_try("pkill -f 'linux-voice-access[.]daemon' 2>/dev/null; true")
         ctx.g.sh_try("pkill -f '[f]ake_pw_record' 2>/dev/null; true")
         result["screenshots"] = list(shots.paths)
 

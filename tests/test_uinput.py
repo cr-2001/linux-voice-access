@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import voicectl.uinput as ui
+import linux_voice_access.uinput as ui
 
 
 def raises_msg(exc: type, fn, *a, **kw) -> str | None:

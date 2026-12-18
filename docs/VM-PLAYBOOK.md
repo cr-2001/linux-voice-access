@@ -9,7 +9,7 @@ QMP, SSH over SLIRP port-forwarding, screenshots from the hypervisor's
 framebuffer (see "Debug and evidence from inside the guest").
 
 Control plane: `scripts/vm.sh` (subcommands print their own usage). State lives in
-`../voicectl-vm/` (sibling of the repo, on the host-mounted `/project` bind — images,
+`../linux-voice-access-vm/` (sibling of the repo, on the host-mounted `/project` bind — images,
 keys, serial logs, QMP sockets all survive container restarts).
 
 ## Host prerequisites (owner, one-time)
@@ -72,7 +72,7 @@ paplay), sddm autologin as `tester`,
 lock/sleep disabled, and a `dnf versionlock` of `kwin* plasma* libplasma`. The lock is
 load-bearing: upstream deleted the X11 session at Plasma 6.8 and Fedora's single-stream
 policy would otherwise delete it from the guest with the next `dnf upgrade`.
-`power_state` powers the guest off only when `/var/log/voicectl-build.ok` exists —
+`power_state` powers the guest off only when `/var/log/linux-voice-access-build.ok` exists —
 a failed build leaves the box up and `build` times out loudly; fix, `rm golden.qcow2`,
 rebuild. The marker records the exact locked RPM versions (provenance).
 The `build` wrapper supervises the qemu process: killing the wrapper kills the build
@@ -85,7 +85,7 @@ job with no deadline; after any interrupted build, `rm golden.qcow2` before retr
 | Need | Command |
 |---|---|
 | boot a stack | `scripts/vm.sh up x11` / `up wayland` |
-| get in | `scripts/vm.sh ssh x11` (key: `../voicectl-vm/keys/id_vm_ed25519`) |
+| get in | `scripts/vm.sh ssh x11` (key: `../linux-voice-access-vm/keys/id_vm_ed25519`) |
 | what's alive | `scripts/vm.sh status` (pids, ports, snapshot list) |
 | pristine state | `scripts/vm.sh snap x11 clean` once, then `scripts/vm.sh revert x11 clean` |
 | switch stack on a disk | `scripts/vm.sh stack x11 wayland` (rewrites the sddm session file, reboots) |
@@ -94,7 +94,7 @@ job with no deadline; after any interrupted build, `rm golden.qcow2` before retr
 
 Per-stack disks are qcow2 linked clones of the golden. The playbook never boots
 the golden, so one bad run cannot poison the baseline;
-`rm ../voicectl-vm/guest-*.qcow2` is a factory reset (next `up` re-clones).
+`rm ../linux-voice-access-vm/guest-*.qcow2` is a factory reset (next `up` re-clones).
 
 Snapshots are **internal** (RAM + disk inside the clone, `savevm`-class):
 `snap <stack> <name>` while running, `revert <stack> <name>` while running (live,
@@ -105,7 +105,7 @@ process with the guest still running, so the guest takes a power loss back to
 the last saved state.
 
 `snap` on a LIVE session is a trap (live 2026-11-29): QEMU refuses `savevm`
-outright while the 9p share (`/mnt/offload`, tag `voicectl-offload`) is mounted,
+outright while the 9p share (`/mnt/offload`, tag `linux-voice-access-offload`) is mounted,
 and after `sudo umount /mnt/offload` the precopy iteration never converges on a
 running KDE. The QMP socket stops answering entirely, and you must kill the guest
 with `-9`. An interrupted savevm is safe for the data (post-mortem
@@ -133,13 +133,13 @@ killed guest.
 The golden ships the test-VM policy; no run, scenario, or probe has to remember
 steps. Single source of truth: `vm/provision/apply-policy.sh` (idempotent, runs
 as `tester`). It executes: at golden build (cloud-init runcmd installs it into
-`/usr/local/lib/voicectl/` and runs it — the script rides on the seed ISO via
+`/usr/local/lib/linux_voice_access/` and runs it — the script rides on the seed ISO via
 `cmd_seed`), at the first boot of every freshly created clone (`vm.sh up`
 detects the new disk and calls `provision`), on demand (`scripts/vm.sh
 provision <stack>` — use it after restoring a snapshot older than the bake),
 and inside every scenario (`sync_repo` re-runs the synced copy). The values below
 are MEASURED on this image (Fedora 43, Plasma 6.7.6, both stacks, 2026-12-11);
-evidence in `/project/voicectl-vm/e2e-runs/vs77-20261211T003354/`.
+evidence in `/project/linux-voice-access-vm/e2e-runs/vs77-20261211T003354/`.
 
 ### The three idle/power triggers
 
@@ -169,9 +169,9 @@ is the complete set.
 | KWin/ksmserver session restore | default restores (`ksmserverrc` absent; ksmserver restores when `loginMode` is `restorePreviousLogout`/`restoreSavedSession` — binary-measured) | `[General] loginMode=none` + `org.kde.plasma-fallback-session-restore` autostart `Hidden=true` |
 | Night Color | off by default; `nightlightsettings.kcfg`: `[NightColor] Active` default false, NO automation keys in Plasma 6.7 | explicit `Active=false` (pixel stability) |
 | Notification SOUNDS | no sound hardware at all (`-audiodev none`; 0 PCI audio devices, `/dev/snd` empty, PipeWire sink `auto_null`); sound-carrying notification probe: zero audio streams | config too: `kdeglobals [Sounds] PlayEventSounds=false` |
-| Notification POPUPS | plasmashell daemon (`org.freedesktop.Notifications`), popups work | **kept ON** (recorded verdict: voicectl's own KDE notifications are the daemon feedback path; third-party popup sources are the disabled applets above) |
+| Notification POPUPS | plasmashell daemon (`org.freedesktop.Notifications`), popups work | **kept ON** (recorded verdict: linux-voice-access's own KDE notifications are the daemon feedback path; third-party popup sources are the disabled applets above) |
 | Fedora first-login / welcome | `plasma-welcome` package installed, NO autostart entry on disk anywhere, `~/.config/plasma-welcomerc` already seeded, no firstlogin kioslave hints | nothing to disable (recorded) |
-| harness SSH idle-drops | `ClientAlive` unset | `/etc/ssh/sshd_config.d/99-voicectl-keepalive.conf`: `ClientAliveInterval 60`, `ClientAliveCountMax 1000` |
+| harness SSH idle-drops | `ClientAlive` unset | `/etc/ssh/sshd_config.d/99-linux-voice-access-keepalive.conf`: `ClientAliveInterval 60`, `ClientAliveCountMax 1000` |
 
 ### Idle proof & the snapshot trap
 
@@ -246,7 +246,7 @@ golden and retire the old tags instead of reverting into them.
     `echo '{"op":"show",...}' | overlay_qt.py` is gone long before the dump;
     hold it open with `(cat req.txt; sleep 12) | overlay_qt.py`.
   VNC (`:5901`/`:5902`) for the owner's eyeballs.
-- Serial console: `../voicectl-vm/serial-<stack>.log` catches pre-login breakage;
+- Serial console: `../linux-voice-access-vm/serial-<stack>.log` catches pre-login breakage;
   `qemu-<stack>.out` is the qemu-side error stream.
 - File findings: sidecars/dumps come back into `debug-captures/`-shaped
   artifacts; attach them to the card (`backlog task edit VS-N --append-notes`).
@@ -295,12 +295,12 @@ scripts/vm.sh up wayland                                   # owner/main session
 ```
 
 Exit 0 prints `scenario <name>: PASS`, exit 1 names the failed `ctx.fail()`
-step. Each run re-syncs the repo and the venv pins into `~/voicectl`
+step. Each run re-syncs the repo and the venv pins into `~/linux-voice-access`
 (idempotent) and runs `ensure_runtime` (9p models mount + uinput ACL, plus the
 VS-77 policy re-assert via `vm/provision/apply-policy.sh` — see "Idle & quiet
 policy").
 
-**Artifacts per run:** `/project/voicectl-vm/e2e-runs/<scenario>-<UTCts>/` —
+**Artifacts per run:** `/project/linux-voice-access-vm/e2e-runs/<scenario>-<UTCts>/` —
 `probe.log`, the uploaded phrase files, per-injection debug dirs
 (`inject-N/debug/session-*/events.jsonl` + `atspi-*.jsonl` node dumps) and
 `end.png`. Never commit anything from `e2e-runs/`; the commit carries scenario
@@ -311,7 +311,7 @@ and bench summaries.
 Only the main session boots/reverts/powers it via `scripts/vm.sh`; workers
 write harness/scenario code and never SSH. A running scenario must not
 overlap another, and while the injector runs no daemon may be up: it owns
-`org.voicectl.Identity` on the session bus, and a second owner makes the
+`org.linuxvoiceaccess.Identity` on the session bus, and a second owner makes the
 identity pushes land nowhere, which breaks the whole per-app-keys premise.
 
 ## Open work on this card
@@ -319,5 +319,5 @@ identity pushes land nowhere, which breaks the whole per-app-keys premise.
 - `tests/e2e`: desktop scenarios over SSH (inject at the STT boundary — the
   stub/fake engine profile is the planned mechanism — assert window/clipboard/a11y
   state), per-stack matrix, VS-50 orphaning repro, Wayland cutover drill as marquee.
-- voicectl inside the guest: deps (dbus-fast, pystray, silero onnx) and the repo get
+- linux-voice-access inside the guest: deps (dbus-fast, pystray, silero onnx) and the repo get
   scp'd in during the e2e phase, pinned like the bench env.

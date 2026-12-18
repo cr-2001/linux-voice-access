@@ -16,8 +16,8 @@ import tempfile
 
 SRC = pathlib.Path(__file__).resolve().parents[1] / "src"
 sys.path.insert(0, str(SRC))
-from voicectl import config, daemon  # noqa: E402
-from voicectl.stt import engines  # noqa: E402
+from linux_voice_access import config, daemon  # noqa: E402
+from linux_voice_access.stt import engines  # noqa: E402
 
 
 def test_live_session_parameter_defaults_equal_the_config_shipped_defaults():
@@ -37,7 +37,7 @@ def test_live_session_parameter_defaults_equal_the_config_shipped_defaults():
     # catching default literals like `min_speech_duration: float = 0.25`.
     pat = re.compile(r"min_speech_duration[^#]*0\.25")
     offenders = []
-    for path in sorted((SRC / "voicectl").rglob("*.py")):
+    for path in sorted((SRC / "linux_voice_access").rglob("*.py")):
         # StreamVad keeps sherpa's own default; the daemon passes the
         # resolved floor explicitly.
         if path.name == "vad.py":
@@ -52,7 +52,7 @@ def test_live_session_parameter_defaults_equal_the_config_shipped_defaults():
 
 def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_files_and_falls_back_for_the_repo_default():
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="vs103-"))
-    old_env = os.environ.pop("VOICECTL_CONFIG", None)
+    old_env = os.environ.pop("LINUX_VOICE_ACCESS_CONFIG", None)
     old_root = config.REPO_ROOT
     try:
         missing = tmp / "absent.toml"
@@ -70,19 +70,19 @@ def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_fi
         cfg.write_text(
             '[stt]\nengine = "vosk"\nthreads = 2\n[ptt]\nkey = "f13"\n', encoding="utf-8"
         )
-        os.environ["VOICECTL_CONFIG"] = str(cfg)
+        os.environ["LINUX_VOICE_ACCESS_CONFIG"] = str(cfg)
         assert config.load_table("ptt").get("key") == "f13", (
-            "config.load_table honors $VOICECTL_CONFIG"
+            "config.load_table honors $LINUX_VOICE_ACCESS_CONFIG"
         )
         prof = engines.load_profile()
-        assert prof.engine == "vosk" and prof.threads == 2, "load_profile honors $VOICECTL_CONFIG"
-        os.environ["VOICECTL_CONFIG"] = str(tmp / "nope.toml")
+        assert prof.engine == "vosk" and prof.threads == 2, "load_profile honors $LINUX_VOICE_ACCESS_CONFIG"
+        os.environ["LINUX_VOICE_ACCESS_CONFIG"] = str(tmp / "nope.toml")
         try:
             engines.load_profile()
             raise AssertionError("env-pointed missing file raises FileNotFoundError")
         except FileNotFoundError:
             assert True, "env-pointed missing file raises FileNotFoundError"
-        del os.environ["VOICECTL_CONFIG"]
+        del os.environ["LINUX_VOICE_ACCESS_CONFIG"]
 
         empty_repo = tmp / "emptyrepo"
         empty_repo.mkdir()
@@ -94,14 +94,14 @@ def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_fi
         )
     finally:
         config.REPO_ROOT = old_root
-        os.environ.pop("VOICECTL_CONFIG", None)
+        os.environ.pop("LINUX_VOICE_ACCESS_CONFIG", None)
         if old_env is not None:
-            os.environ["VOICECTL_CONFIG"] = old_env
+            os.environ["LINUX_VOICE_ACCESS_CONFIG"] = old_env
 
 
-def test_importing_voicectl_activation_in_a_fresh_interpreter_keeps_pynput_out_of_sys_modules():
+def test_importing_linux_voice_access_activation_in_a_fresh_interpreter_keeps_pynput_out_of_sys_modules():
     code = (
-        "import sys; import voicectl.activation; "
+        "import sys; import linux_voice_access.activation; "
         "print(sorted(m for m in sys.modules "
         "if m == 'pynput' or m.startswith('pynput.')))"
     )
@@ -115,7 +115,7 @@ def test_importing_voicectl_activation_in_a_fresh_interpreter_keeps_pynput_out_o
         [sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env=env
     )
     ok = proc.returncode == 0 and proc.stdout.strip() == "[]"
-    assert ok, "fresh interpreter: import voicectl.activation keeps pynput out of sys.modules"
+    assert ok, "fresh interpreter: import linux_voice_access.activation keeps pynput out of sys.modules"
     if not ok:
         print(
             f"  rc={proc.returncode} out={proc.stdout.strip()!r} err={proc.stderr.strip()[:300]!r}"

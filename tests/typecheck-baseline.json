@@ -1,9 +1,9 @@
 {
  "note": "basedpyright strict error counts per (file, rule); gate fails on growth. Regrow only by lowering debt elsewhere: scripts/pyright_ratchet.py --update",
  "entries": {
-  "src/voicectl/daemon.py::reportArgumentType": 1,
-  "src/voicectl/stt/engines.py::reportArgumentType": 1,
-  "src/voicectl/stt/engines.py::reportGeneralTypeIssues": 1
+  "src/linux_voice_access/daemon.py::reportArgumentType": 1,
+  "src/linux_voice_access/stt/engines.py::reportArgumentType": 1,
+  "src/linux_voice_access/stt/engines.py::reportGeneralTypeIssues": 1
  },
  "total": 3
 }

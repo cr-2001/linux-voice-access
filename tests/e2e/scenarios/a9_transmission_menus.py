@@ -97,7 +97,7 @@ LABEL_PRIORITY = ("file", "edit", "view", "torrent", "help")
 #: container and the items under it.
 MENU_ITEM_ROLES = ("menu item", "check menu item", "radio menu item")
 
-#: a node is ON SCREEN when its states carry either (src/voicectl/atspi.py
+#: a node is ON SCREEN when its states carry either (src/linux_voice_access/atspi.py
 #: SHOWN_STATES — the same pair the visibility gate judges).
 SHOWN_STATES = frozenset({"showing", "visible"})
 
@@ -611,7 +611,7 @@ def run(ctx) -> int:
         script = (
             "import sys; sys.path.insert(0, "
             f"'{kit4.GUEST_REPO}/src')\n"
-            "from voicectl.uinput import VirtualKeyboard\n"
+            "from linux_voice_access.uinput import VirtualKeyboard\n"
             f"with VirtualKeyboard() as k:\n"
             f"    for c in {specs!r}:\n"
             "        k.send_chord(c)\n"

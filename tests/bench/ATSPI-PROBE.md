@@ -2,12 +2,12 @@
 
 Goal: measure, app by app, whether the AT-SPI tree on THIS host is good enough for
 `click <name>` (VS-24) and a numbers overlay (VS-8.2). One host sitting, ~30 min.
-Everything runs with **system python3**, not the voicectl venv. Evidence lands in
+Everything runs with **system python3**, not the linux-voice-access venv. Evidence lands in
 `tests/bench/results/atspi.md` + the JSON artifact; the ruling is a backlog decision.
 `tests/bench/probe_atspi.py` is READ-ONLY except for the explicit `--fire` menu test.
 
 **Repo location:** this repo is a folder shared between the dev container and the
-host — container `/project/voicectl` **is** the host repo checkout.
+host — container `/project/linux-voice-access` **is** the host repo checkout.
 Agent edits appear on the host immediately; no pull/sync step is ever needed.
 
 **v3 (2026-11-27): three research passes over upstream source are folded in.**
@@ -148,7 +148,7 @@ dump settles per toolkit how much of the preference is real; replay with
 `tests/bench/bench_atspi_resolve.py`.
 
 **Dump line schema** (`--dump-nodes`; the daemon's debug captures reuse the
-same line objects — `dump_line` in `src/voicectl/atspi.py`). One JSON object
+same line objects — `dump_line` in `src/linux_voice_access/atspi.py`). One JSON object
 per interactive node, keys:
 
 | key | meaning |

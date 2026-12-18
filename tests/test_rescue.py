@@ -46,8 +46,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import numpy as np
 import pytest
 
-from voicectl.commandgate import CommandGate
-from voicectl.daemon import (
+from linux_voice_access.commandgate import CommandGate
+from linux_voice_access.daemon import (
     DEFAULT_RESCUE_MIN_SNR_DB,
     RESCUE_MIN_SNR_RANGE,
     DEFAULT_RESCUE_OFFER_DELAY_S,
@@ -55,11 +55,11 @@ from voicectl.daemon import (
     LiveSession,
     commands_rescue_config,
 )
-from voicectl.debuglog import EVENTS
-from voicectl.grammar import load_map, normalize
-from voicectl.rescue import EnergyRescuer, FRAME_SAMPLES
-from voicectl.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float
-from voicectl.vad import SegmentBounds
+from linux_voice_access.debuglog import EVENTS
+from linux_voice_access.grammar import load_map, normalize
+from linux_voice_access.rescue import EnergyRescuer, FRAME_SAMPLES
+from linux_voice_access.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float
+from linux_voice_access.vad import SegmentBounds
 
 from _support import FakeRec, wait_until
 
@@ -898,7 +898,7 @@ def test_a_segment_at_least_as_long_as_the_long_floor_skips_the_worker_gate_and_
 
 def vosk_engine():
     """The resident vosk engine, or None with the SKIP reason printed."""
-    from voicectl.stt.engines import get_engine
+    from linux_voice_access.stt.engines import get_engine
 
     try:
         return get_engine("vosk")
@@ -926,7 +926,7 @@ def test_the_real_vosk_rescuer_and_gate_fire_up_on_every_up_word_fixture(eng):
     decode_restricted on the vosk engine) -> match 'up', 4/4."""
     expected = json.loads((FIXDIR / "expected.json").read_text())
     names = sorted(n for n, want in expected.items() if want == "up")
-    from voicectl.grammar import load_map
+    from linux_voice_access.grammar import load_map
 
     cmap = load_map(REPO / "grammar" / "commands.toml")
     assert {"up", "down"} <= set(cmap.phrases()), "live map carries the HS-76.18 single words"
@@ -950,7 +950,7 @@ def test_the_real_vosk_decode_of_the_noise_floor_minute_matches_no_map_phrase(en
     """The session's own noise floor minute: whatever the rescuer makes of
     it, the gate decode ('[unk]' or '') matches NO map phrase — a quiet
     room cannot fire 'up'."""
-    from voicectl.grammar import load_map
+    from linux_voice_access.grammar import load_map
 
     cmap = load_map(REPO / "grammar" / "commands.toml")
     gate = CommandGate(eng, cmap.phrases())
@@ -984,7 +984,7 @@ def test_the_real_noisy_page_down_fixture_matches_page_down_not_the_single_word_
     through the rescuer -> gate must match 'page down', NOT the new single
     word 'down'; the ratios are printed for the record."""
     import difflib
-    from voicectl.grammar import load_map
+    from linux_voice_access.grammar import load_map
 
     cmap = load_map(REPO / "grammar" / "commands.toml")
     gate = CommandGate(eng, cmap.phrases())
@@ -1014,5 +1014,5 @@ def eng():
 
 
 def test_no_live_threads_are_stranded():
-    live_threads = [t.name for t in threading.enumerate() if t.name.startswith("voicectl-live")]
-    assert not live_threads, "no voicectl-live threads stranded"
+    live_threads = [t.name for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")]
+    assert not live_threads, "no linux-voice-access-live threads stranded"

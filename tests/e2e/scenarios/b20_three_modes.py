@@ -58,11 +58,11 @@ def save_kate(ctx) -> None:
         ctx.g.sh_try(f"{ctx.g.env_pre} xdotool key ctrl+s")
     else:
         kb = (
-            "import sys; sys.path.insert(0, '/home/tester/voicectl/src'); "
-            "from voicectl.uinput import VirtualKeyboard; "
+            "import sys; sys.path.insert(0, '/home/tester/linux_voice_access/src'); "
+            "from linux_voice_access.uinput import VirtualKeyboard; "
             "VirtualKeyboard().send_paste_chord('ctrl+s')"
         )
-        ctx.g.sh_try(f"/home/tester/voicectl/.venv/bin/python -c {shlex.quote(kb)}")
+        ctx.g.sh_try(f"/home/tester/linux_voice_access/.venv/bin/python -c {shlex.quote(kb)}")
     time.sleep(1.5)  # the save write lands before the cat
 
 

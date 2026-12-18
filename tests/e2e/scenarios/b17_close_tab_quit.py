@@ -104,7 +104,7 @@ NO = "no"
 # constant extra page-tab rows ("Command"/"Warnings", measured both
 # stacks) never do.
 TITLE = "VS321TAB"
-GUEST_CONFIG = "/home/tester/voicectl/voicectl.toml"
+GUEST_CONFIG = "/home/tester/linux_voice_access/linux-voice-access.toml"
 ORACLE_DUMP = "/home/tester/e2e-b17-tabs.jsonl"
 # Behavioural legs: 8 s — five injector pauses (2.5 s each) overshoot it, so
 # the expiry leg needs no sleep of its own (same arithmetic as b15/b16).
@@ -140,7 +140,7 @@ def tab_rows(ctx) -> list[tuple[str, str]]:
     package — same contract as probes.atspi_dump, which also ENABLES the
     a11y bus at startup); --app konsole keeps the walk to the fixture."""
     out = ctx.g.sh_try(
-        f"{ctx.g.env_pre} cd ~/voicectl && python3 "
+        f"{ctx.g.env_pre} cd ~/linux-voice-access && python3 "
         f"tests/bench/probe_atspi.py --dump-nodes {ORACLE_DUMP} "
         "--app konsole",
         timeout=240,
@@ -191,8 +191,8 @@ def key_send(ctx, spec: str) -> None:
     that never opened."""
     py = (
         "import sys\n"
-        "sys.path.insert(0, '/home/tester/voicectl/src')\n"
-        "from voicectl import uinput\n"
+        "sys.path.insert(0, '/home/tester/linux_voice_access/src')\n"
+        "from linux_voice_access import uinput\n"
         "kb = uinput.VirtualKeyboard()\n"
         f"kb.send_paste_chord({spec!r})\nprint('KEYSENT ' + {spec!r})\n"
     )

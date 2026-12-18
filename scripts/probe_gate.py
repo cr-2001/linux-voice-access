@@ -12,9 +12,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, "src")
-from voicectl.commandgate import CommandGate
-from voicectl.grammar import load_map
-from voicectl.stt.engines import Profile, get_engine
+from linux_voice_access.commandgate import CommandGate
+from linux_voice_access.grammar import load_map
+from linux_voice_access.stt.engines import Profile, get_engine
 
 with wave.open(sys.argv[1]) as w:
     samples = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype("float32") / 32768.0

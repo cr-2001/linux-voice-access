@@ -85,20 +85,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from voicectl import daemon
-from voicectl import executors
-from voicectl import lockgate
-from voicectl.daemon import LiveSession, make_deliver
-from voicectl.debuglog import EVENTS, DebugLog
-from voicectl.grammar import Command, CommandMap
-from voicectl.lockgate import (
+from linux_voice_access import daemon
+from linux_voice_access import executors
+from linux_voice_access import lockgate
+from linux_voice_access.daemon import LiveSession, make_deliver
+from linux_voice_access.debuglog import EVENTS, DebugLog
+from linux_voice_access.grammar import Command, CommandMap
+from linux_voice_access.lockgate import (
     DEFAULT_PROBE_TIMEOUT_S,
     LOCKER_WM_CLASS,
     LockGate,
     delivery_allowed,
     poll_locked_hint,
 )
-from voicectl.ptt import Ptt
+from linux_voice_access.ptt import Ptt
 
 from _support import FakeRec, wait_until
 
@@ -458,14 +458,14 @@ def test_the_poller_thread_polls_on_its_interval_and_a_raising_probe_never_kills
     assert wait_until(lambda: len(calls) >= 3, 2.0), "the poller polls on its interval"
     assert g.is_locked() is False, "the cached value is readable while polling"
     g.stop()
-    assert not any(t.name == "voicectl-lockgate" for t in threading.enumerate()), (
+    assert not any(t.name == "linux-voice-access-lockgate" for t in threading.enumerate()), (
         "stop() joins the poller"
     )
     n = len(calls)
     time.sleep(0.05)
     assert len(calls) == n, "no poll happens after stop()"
     g.stop()
-    assert not any(t.name == "voicectl-lockgate" for t in threading.enumerate()), (
+    assert not any(t.name == "linux-voice-access-lockgate" for t in threading.enumerate()), (
         "stop() is idempotent"
     )
 
@@ -479,7 +479,7 @@ def test_the_poller_thread_polls_on_its_interval_and_a_raising_probe_never_kills
     stubborn.start()
     assert (
         wait_until(lambda: len(raises) >= 3, 2.0)
-        and any(t.name == "voicectl-lockgate" for t in threading.enumerate())
+        and any(t.name == "linux-voice-access-lockgate" for t in threading.enumerate())
         and stubborn.is_unknown()
     ), "a probe that raises never kills the poll thread"
     stubborn.stop()
@@ -1562,9 +1562,9 @@ def test_a_raising_unlock_handler_is_logged_and_the_poller_keeps_polling():
     g2 = gate(flipflop, logs=tlog, on_unlock=boom, poll_interval_s=0.01)
     g2.start()
     polling = wait_until(lambda: len(seen) >= 8, 2.0)
-    alive = any(t.name == "voicectl-lockgate" for t in threading.enumerate())
+    alive = any(t.name == "linux-voice-access-lockgate" for t in threading.enumerate())
     g2.stop()
-    joined = not any(t.name == "voicectl-lockgate" for t in threading.enumerate())
+    joined = not any(t.name == "linux-voice-access-lockgate" for t in threading.enumerate())
     assert polling and alive and len(calls) >= 3, (
         "a poller whose handler raises on every transition keeps polling"
     )
@@ -1614,6 +1614,6 @@ def test_no_live_or_lockgate_threads_are_stranded():
     stranded = [
         t.name
         for t in threading.enumerate()
-        if t.name.startswith(("voicectl-live", "voicectl-lockgate"))
+        if t.name.startswith(("linux-voice-access-live", "linux-voice-access-lockgate"))
     ]
-    assert not stranded, "no voicectl-live or voicectl-lockgate threads stranded"
+    assert not stranded, "no linux-voice-access-live or linux-voice-access-lockgate threads stranded"

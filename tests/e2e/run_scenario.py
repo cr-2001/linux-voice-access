@@ -10,7 +10,7 @@ The guest must already be UP: this runner NEVER calls scripts/vm.sh
 Flow: connect -> ensure_runtime -> repo sync + venv pins (idempotent) ->
 import scenarios.<name> -> run(ctx) -> pull artifacts -> PASS/FAIL line +
 artifact dir. Exit 0 on PASS, 1 on FAIL (nonzero run() return or any
-ctx.fail() step). Artifacts: /project/voicectl-vm/e2e-runs/<name>-<UTCts>/
+ctx.fail() step). Artifacts: /project/linux-voice-access-vm/e2e-runs/<name>-<UTCts>/
 (events.jsonl, node dumps, screenshots, probe.log).
 
 Scenario contract (see local://vm-harness-contract.md): the module defines
@@ -76,8 +76,8 @@ class Ctx:
         self.g.sh(f"mkdir -p {remote}/debug")
         self.g.put(phrases_file, f"{remote}/phrases.txt")
         cmd = (
-            f"{self.g.env_pre} ~/voicectl/.venv/bin/python "
-            f"~/voicectl/tests/e2e/lib/inject_main.py "
+            f"{self.g.env_pre} ~/linux_voice_access/.venv/bin/python "
+            f"~/linux_voice_access/tests/e2e/lib/inject_main.py "
             f"--phrases {remote}/phrases.txt --debug-dir {remote}/debug"
         )
         timeout = 120 + len(phrases) * 10

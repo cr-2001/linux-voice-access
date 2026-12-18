@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The paste gate on a real desktop (both stacks).
 
-[exec] paste_gate = "on" is written into the guest's voicectl.toml (the
+[exec] paste_gate = "on" is written into the guest's linux-voice-access.toml (the
 value word since ; the shipped default is "off"), so
 every inject run wires the production FocusGate at the deliver() seam
 (inject_main.py step 7); a run whose streams never log "paste gate: on"
@@ -108,11 +108,11 @@ else:
     from .s3_helpers import kit as kit3
 
 DICT = "alpha bravo gate charlie"
-YES = "yes"  # voicectl.confirm.YES — answers an armed paste; otherwise an
+YES = "yes"  # linux_voice_access.confirm.YES — answers an armed paste; otherwise an
 # ordinary 3-char dictation the reader asserts tolerate
 NOTES_NAME = "Notes field"
 KATE_FILE = "/home/tester/e2e-b13-kate.txt"
-GUEST_CONFIG = "/home/tester/voicectl/voicectl.toml"
+GUEST_CONFIG = "/home/tester/linux_voice_access/linux-voice-access.toml"
 KONSOLE_ID = "org.kde.konsole"
 LONG_URL = kit3.LONG_URL
 # Timing contract: an unpadded two-phrase run exits at ~boot+8 s and
@@ -207,7 +207,7 @@ def delayed_focus(
     changes re-emit focus without a push; on x11 (xdotool chords) Kate
     answers F4+F4 (terminal tool view open/close returns editor focus) —
     on the wayland chord lane 'F4' does NOT resolve (no keysym in
-    voicectl.uinput.KEYCODES: chord_tokens lower-cases the token and only
+    linux_voice_access.uinput.KEYCODES: chord_tokens lower-cases the token and only
     'F4' is shipped), so the old wayland F4 re-anchor was a silent no-op
     (— the b13 kate leg no longer asks for
     keys). Konsole answers no keyboard chord at all (measured) and needs
@@ -249,18 +249,18 @@ def delayed_focus(
             'kdotool windowactivate "$w"; break; fi; done'
         )
         kb = (
-            "import sys; sys.path.insert(0, '/home/tester/voicectl/src'); "
-            "from voicectl.uinput import VirtualKeyboard; VirtualKeyboard()"
+            "import sys; sys.path.insert(0, '/home/tester/linux_voice_access/src'); "
+            "from linux_voice_access.uinput import VirtualKeyboard; VirtualKeyboard()"
         )
         keys_part = "".join(
-            f"; sleep 0.5; /home/tester/voicectl/.venv/bin/python -c "
+            f"; sleep 0.5; /home/tester/linux_voice_access/.venv/bin/python -c "
             f"{shlex.quote(kb + '.send_paste_chord(' + repr(k) + ')')}"
             for k in keys
         )
         if click_at is not None:
             keys_part += (
-                "; sleep 0.5; /home/tester/voicectl/.venv/bin/python "
-                "/home/tester/voicectl/tests/e2e/lib/guest_mouse.py "
+                "; sleep 0.5; /home/tester/linux_voice_access/.venv/bin/python "
+                "/home/tester/linux_voice_access/tests/e2e/lib/guest_mouse.py "
                 f"click {click_at[0]} {click_at[1]}"
             )
     script = f"sleep {delay}; {env} bash -c {shlex.quote(act + keys_part)}"
@@ -697,11 +697,11 @@ def save_kate(ctx) -> None:
         ctx.g.sh_try(f"{ctx.g.env_pre} xdotool key ctrl+s")
     else:
         kb = (
-            "import sys; sys.path.insert(0, '/home/tester/voicectl/src'); "
-            "from voicectl.uinput import VirtualKeyboard; "
+            "import sys; sys.path.insert(0, '/home/tester/linux_voice_access/src'); "
+            "from linux_voice_access.uinput import VirtualKeyboard; "
             "VirtualKeyboard().send_paste_chord('ctrl+s')"
         )
-        ctx.g.sh_try(f"/home/tester/voicectl/.venv/bin/python -c {shlex.quote(kb)}")
+        ctx.g.sh_try(f"/home/tester/linux_voice_access/.venv/bin/python -c {shlex.quote(kb)}")
     time.sleep(1.5)  # the save write lands before the cat
 
 

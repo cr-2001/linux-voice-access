@@ -12,7 +12,7 @@ from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from voicectl import toast
+from linux_voice_access import toast
 
 
 class FakeTimer:
@@ -145,7 +145,7 @@ def test_the_startup_ready_card_shows_the_current_mode_and_mutes_with_the_mic_st
     armed state, 2.0 s hold; it is the only card startup draws."""
     g, s, _clock = make_gate()
     assert g.show_ready(armed=False) is True, "ready answers drawn"
-    assert s.shown[-1] == {"heading": "voicectl ready", "detail": "Default mode", "muted": True}, (
+    assert s.shown[-1] == {"heading": "linux-voice-access ready", "detail": "Default mode", "muted": True}, (
         "ready shows the default-mode card"
     )
     assert len(s.shown) == 1, "one card only: the mode wiring adds nothing on startup"
@@ -153,7 +153,7 @@ def test_the_startup_ready_card_shows_the_current_mode_and_mutes_with_the_mic_st
     g.show_mode_switch("dictation")
     g.show_ready(armed=True)
     assert s.shown[-1] == {
-        "heading": "voicectl ready",
+        "heading": "linux-voice-access ready",
         "detail": "Dictation mode",
         "muted": False,
     }, "ready follows the mode and the armed state"
@@ -227,17 +227,17 @@ def test_a_surface_that_cannot_draw_returns_false_without_a_timer_and_logs_one_l
     g, _s, _clock = make_gate(surface=s)
     assert g.show_mode_switch("command") is False, "a refused card is False"
     assert FakeTimer.created == [], "a refused card arms no timer"
-    assert len([line for line in LOGS if "voicectl.toast:" in line]) == 1, (
+    assert len([line for line in LOGS if "linux_voice_access.toast:" in line]) == 1, (
         "the miss names itself once"
     )
     g.show_mic_state(armed=True)
     g.show_mic_failure()
-    assert len([line for line in LOGS if "voicectl.toast:" in line]) == 1, "later misses stay quiet"
+    assert len([line for line in LOGS if "linux_voice_access.toast:" in line]) == 1, "later misses stay quiet"
     s.draws = True
     assert g.show_mode_switch("default") is True, "a later draw succeeds"
     s.draws = False
     g.show_mode_switch("command")
-    assert len([line for line in LOGS if "voicectl.toast:" in line]) == 2, (
+    assert len([line for line in LOGS if "linux_voice_access.toast:" in line]) == 2, (
         "a fresh miss streak gets its one line again"
     )
     r = Surface()

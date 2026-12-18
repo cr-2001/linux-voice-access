@@ -17,8 +17,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from voicectl import text
-from voicectl.daemon import exec_paste_keys
+from linux_voice_access import text
+from linux_voice_access.daemon import exec_paste_keys
 
 
 class FakeController:
@@ -130,7 +130,7 @@ def test_focused_window_query_without_an_x_server_returns_none_and_notes_the_def
         text._focused_warned = False
     assert first is None and second is None, "no X -> None, never raises"
     note = err.getvalue()
-    assert note.count("voicectl.text:") == 1 and "default paste chord" in note, (
+    assert note.count("linux_voice_access.text:") == 1 and "default paste chord" in note, (
         "one latched note, not one per call"
     )
 
@@ -510,7 +510,7 @@ def test_type_text_logs_one_skip_summary_naming_the_typed_and_skipped_char_count
         text.type_text("abcxy", keyboard=keyboard)
     assert (
         err.getvalue().count(
-            "voicectl.text: typed 3 of 5 chars on uinput keyboard (2 unsupported chars skipped)"
+            "linux_voice_access.text: typed 3 of 5 chars on uinput keyboard (2 unsupported chars skipped)"
         )
         == 1
     ), "skip summary printed once per call"

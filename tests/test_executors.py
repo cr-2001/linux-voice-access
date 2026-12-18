@@ -23,8 +23,8 @@ from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import voicectl.executors as ex
-from voicectl import atspi
+import linux_voice_access.executors as ex
+from linux_voice_access import atspi
 
 
 def raises_msg(exc: type, fn, *a, **kw) -> str | None:

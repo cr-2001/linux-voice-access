@@ -16,7 +16,7 @@ Fixture order (stated explicitly; each step is a readiness gate):
      cap atspi dump (lib/probes.py's frozen 3000-node cap cannot see a
      4-tab tree whole — s2_helpers.kit.firefox_dump raises it)
 
-Expected outcomes, DERIVED FROM src/voicectl/atspi.py (not from the card) —
+Expected outcomes, DERIVED FROM src/linux_voice_access/atspi.py (not from the card) —
 the card phrases step (c) as "name in both windows -> ambiguity report";
 the shipped resolver de-duplicates identical name+role pairs (_dedupe,
 "the same toolbar in six app windows must not read as six candidates"),
@@ -71,7 +71,7 @@ else:
     from .s2_helpers import kit
     from .a2_resolver_corpus import scrolled_into_view
 
-GUEST_PAGES = "/home/tester/voicectl/tests/e2e/pages"
+GUEST_PAGES = "/home/tester/linux_voice_access/tests/e2e/pages"
 LONG_URL = f"file://{GUEST_PAGES}/long-article.html"
 ARTICLE2_URL = f"file://{GUEST_PAGES}/article2.html"
 FF_PROFILE = "/tmp/e2e-ff-a3"  # own profile: no fixture collision
@@ -495,7 +495,7 @@ def run(ctx) -> int:
             )
         findings.append(
             "card VS-62.3 expects an AMBIGUITY report for a "
-            "name present in both windows; src/voicectl/atspi."
+            "name present in both windows; src/linux_voice_access/atspi."
             "py _dedupe collapses identical name+role "
             "candidates before the executor counts them, so "
             "the shipped contract is a deterministic FIRED in "

@@ -12,7 +12,7 @@ included. Sources under debug-captures/ are read-only.
 Repro:
 
 ```
-VOICECTL_OFFLOAD=/offload/voicectl .venv/bin/python bench/chunk_equivalence.py
+LINUX_VOICE_ACCESS_OFFLOAD=/offload/voicectl .venv/bin/python bench/chunk_equivalence.py
 ```
 
 Config: static `StreamVad(end_silence_s=1.5)`; dynamic `StreamVad(1.5,

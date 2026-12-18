@@ -6,7 +6,7 @@ Read-only analysis for the owner, 2026-12-15. Scope: the live detection stack on
 sibling review, not this one. No production file was touched; no tests were run.
 
 Evidence base: direct reading of every detection module, the `LiveSession` reader/worker
-loop, the shipped `voicectl.toml`, the config readers in `ptt.py`/`daemon.py`, the test
+loop, the shipped `linux-voice-access.toml`, the config readers in `ptt.py`/`daemon.py`, the test
 docstrings and check names, the DESIGN.md changelog, the board decision files, git history
 per file, and the VS-96 perf bench notes.
 
@@ -69,11 +69,11 @@ lane — and rescue exists only to recover detection failures" (`docs/DESIGN.md:
 changelog decision-30, 2026-12-14). The preceding entry records the opposite ruling the
 same day: "DISABLED and DEPRECATED … 0 regressions, 0 improvements and an identical 7.1%
 dictation WER" (`docs/DESIGN.md:1477-1490`). The same reversal is restated in
-`voicectl.toml:101-108`. The ASR-input hazard (HS-76.17: "the denoise stage attenuates
+`linux-voice-access.toml:101-108`. The ASR-input hazard (HS-76.17: "the denoise stage attenuates
 exactly these short words", `rescue.py:6-7`) is recorded as closed by the gate's restricted
 grammar, not by this stage (`docs/DESIGN.md:1484-1487`).
 **Citation hazard:** the decision numbers 29/30 used by `docs/DESIGN.md`,
-`voicectl.toml:103` and `denoise.py:2-4` collide with different board files of the same ids
+`linux-voice-access.toml:103` and `denoise.py:2-4` collide with different board files of the same ids
 (board decision-29 = 160 ms frame, board decision-30 = rescue offer delay;
 `docs/DESIGN.md:1505` and `:1515` explicitly note the offset "decision-31 (board
 decision-30)"). See finding F-4.
@@ -87,8 +87,8 @@ unducked; limiter keeps a 0.95 burst below −1 dBFS; streaming equals whole-fil
 **Knobs.**
 | knob | default | shipped | bounds | what breaks at the bound |
 |---|---|---|---|---|
-| `[denoise].enabled` | False (`daemon.py:1658`) | **true** (`voicectl.toml:111`) | bool | off = byte-identical pre-HS-76.11 frame path (`daemon.py:183-186`) |
-| `agc_target_dbfs` | −14.0 (`denoise.py:86`, `daemon.py:128`) | −14.0 (`voicectl.toml:112`) | −24..−6 (`daemon.py:129`) | "below −24 the stage boosts a silent mic into noise, above −6 speech lands in the limiter" (`daemon.py:1645-1647`) |
+| `[denoise].enabled` | False (`daemon.py:1658`) | **true** (`linux-voice-access.toml:111`) | bool | off = byte-identical pre-HS-76.11 frame path (`daemon.py:183-186`) |
+| `agc_target_dbfs` | −14.0 (`denoise.py:86`, `daemon.py:128`) | −14.0 (`linux-voice-access.toml:112`) | −24..−6 (`daemon.py:129`) | "below −24 the stage boosts a silent mic into noise, above −6 speech lands in the limiter" (`daemon.py:1645-1647`) |
 
 Runtime cost is the largest in the detection path: `reader.denoise_feed` 27.86 s CPU per
 corpus pass = 0.21 of one core, max 62 ms/call (`tests/bench/results/perf-2026-12-14/README.md:92-104`).
@@ -122,7 +122,7 @@ end_silence …")`).
 **Knobs.**
 | knob | default | shipped | bounds | what breaks at the bound |
 |---|---|---|---|---|
-| `vad_threshold` | 0.5 (`ptt.py:50`) | **0.3** (`voicectl.toml:63`) | clamp 0.1–0.9 (`ptt.py:51`) | 0.5 "never opened ~5 quiet utterances in 260 s"; 0.3 recovered them with "zero noise-only segments" (`voicectl.toml:55-62`); toward 0.9 the quiet-utterance misses return, toward 0.1 noise segments open (same note) |
+| `vad_threshold` | 0.5 (`ptt.py:50`) | **0.3** (`linux-voice-access.toml:63`) | clamp 0.1–0.9 (`ptt.py:51`) | 0.5 "never opened ~5 quiet utterances in 260 s"; 0.3 recovered them with "zero noise-only segments" (`linux-voice-access.toml:55-62`); toward 0.9 the quiet-utterance misses return, toward 0.1 noise segments open (same note) |
 | `min_speech_duration` (confirmation floor) | 0.10 (`ptt.py:61`) | unset → 0.10 | clamp 0.05–0.5 (`ptt.py:62`) | at 0.25 (sherpa's own default) "the 0.25 floor drops every word whose above-threshold energy is shorter than a quarter second — 'down' among them", 0.10 confirms 29/32 measured words (`ptt.py:272-277`); below ~0.05 "plosive tails and desk noise start opening segments", above 0.5 the rescued commands are dropped again (`ptt.py:279-281`) |
 | `end_silence_s` (static close) | 1.5 s (`ptt.py:48`) | unset → 1.5 | clamp 0.8–3.0 (`ptt.py:49`) | static path only (dynamic is ON, see 1.5); bound rationale in `ptt.py:223-227` |
 | `max_speech_duration` | 15.0 s hard-wired (`vad.py:234`) | not a config key | — | per-segment force-end replacing the live cap (`daemon.py:107-110`) |
@@ -177,7 +177,7 @@ continuation whose onset is inside the merge window is always visible before the
 **Field failure it guards.** One fixed end-silence window serves two contradictory
 audiences: commands want to close fast, dictation must not split at a breath. Measured
 effect: "short chunks paste ~0.96 s earlier; noisy-command session chunks 9/9 identical to
-static" (`voicectl.toml:65-73`). The merge side is anchored on measured sherpa semantics
+static" (`linux-voice-access.toml:65-73`). The merge side is anchored on measured sherpa semantics
 ("seg.start + len(seg.samples) is the TRUE end of the speech, it does NOT include the
 trailing silence", `vad.py:511-515`) re-proved by a fixture probe in
 `tests/test_dynamic_end_silence.py`.
@@ -193,7 +193,7 @@ short>=long refuses with exit 2 naming both keys".
 **Knobs.**
 | knob | default | shipped | bounds | what breaks at the bound |
 |---|---|---|---|---|
-| `dynamic_end_silence` | False (`ptt.py:52`) | **true** (`voicectl.toml:73`) | bool | off = byte-identical static path (`vad.py:228-230`) |
+| `dynamic_end_silence` | False (`ptt.py:52`) | **true** (`linux-voice-access.toml:73`) | bool | off = byte-identical static path (`vad.py:228-230`) |
 | `end_silence_short_s` | 0.5 (`ptt.py:53`) | 0.5 | clamp 0.3–1.5 (`ptt.py:54`) | "below 0.3 s sherpa cannot confirm the close and room noise starts ending commands" (`ptt.py:304-306`) |
 | `end_silence_long_s` | 1.5 (`ptt.py:55`) | 1.5 | clamp 1.0–3.0 (`ptt.py:56`) | lower bound: "the owner-tuned dictation window must not be shrunk below a conversational breath"; upper: bounds the last paste of a long utterance (`ptt.py:306-308`) |
 | `long_after_s` | 2.0 (`ptt.py:57`) | 2.0 | clamp 0.5–5.0 (`ptt.py:58`) | "<0.5 s every two-word phrase counts as an 'utterance' and nothing gets the fast close; above 5 s even full sentences keep the fast close and dictation starts splitting" (`ptt.py:308-310`); cross-layer effects: finding F-1 |
@@ -238,7 +238,7 @@ meeting' (3.0 s) does not`) pin the gate's word rules through this file too.
 the class clamps directly.
 | knob | default | shipped | bounds | what breaks at the bound |
 |---|---|---|---|---|
-| `[commands].energy_rescue` | True (`daemon.py:1682`) | unset → **true** (no `[commands]` table in `voicectl.toml`) | bool | off = byte-identical pre-rescue frame path (`daemon.py:220-222`) |
+| `[commands].energy_rescue` | True (`daemon.py:1682`) | unset → **true** (no `[commands]` table in `linux-voice-access.toml`) | bool | off = byte-identical pre-rescue frame path (`daemon.py:220-222`) |
 | `rescue_min_snr_db` | 8.0 (`rescue.py:61`, `daemon.py:137`) | 8.0 | clamp 4–16 (`rescue.py:62`) | "below 4 the room's own transients open bursts, above 16 the target words stop being catchable" (`rescue.py:20-24`); the missed words measured 12–18 dB over a −41 dBFS floor |
 | `rescue_offer_delay_s` | 0.5 (`daemon.py:156`) | 0.5 | clamp 0–2 (`daemon.py:157`) | decision-30 (board): the 1.0 s floor was latency, not guard — "163/168 offers … sat out the whole timer while the `in_utterance` veto had already released the audio"; "above 2 s the hold starts eating the 0.3–0.8 s command-cadence bursts rescue exists to catch" (`daemon.py:139-155`, `docs/DESIGN.md:1505-1514`) |
 | `close_ms` | 250 (`rescue.py:63`) | not exposed | clamp 150–500 (`rescue.py:64`) | burst-close hangover, frame-quantized (`rescue.py:141-143`) |
@@ -308,7 +308,7 @@ which is a `[ptt]` key — see F-1.
 ### 1.9 `activation.py` — NOT a detection layer (naming trap)
 
 **What it does.** The Wayland-proof session trigger: a D-Bus service
-(`org.voicectl.Activation.Toggle`) answered on the daemon's session bus, adapting the
+(`org.linuxvoiceaccess.Activation.Toggle`) answered on the daemon's session bus, adapting the
 daemon's own `press()/release()` pair plus a `session_open` predicate into one stateless
 toggle (`activation.py:1-30`, `activation.py:160-185`). Lock-gate refusal, tray state and
 debug events are press()/release() internals it cannot bypass (`activation.py:10-17`).
@@ -329,7 +329,7 @@ headless-import purity (no pynput, dbus-fast wrapped) (docstring
 `tests/test_activation.py:1-21`).
 
 **Knobs.** `[ptt].source` — "listener" default, shipped "shortcut"
-(`activation.py:71-73`, `voicectl.toml:53`); an invalid value raises at startup rather than
+(`activation.py:71-73`, `linux-voice-access.toml:53`); an invalid value raises at startup rather than
 falling back, because "which key path arms the mic is a safety behaviour"
 (`activation.py:94-104`).
 
@@ -395,8 +395,8 @@ flowchart TD
 |---|---|---|---|---|
 | F-1 **HIGH** | `long_after_s` | dynamic end-silence hold classification (speech ≥ this holds for the long window) | (2) `EnergyRescuer` speech-mode latch — the daemon wires `speech_mode_s=self._long_after_s` so the command lane stands down on dictation runs; (3) `decide.segment_route` speech-mode skip — segments ≥ this never touch the gate; (4) VS-100 speech-class release threshold for rescue offers | `daemon.py:381-385`, `daemon.py:987-989`, `daemon.py:1262-1268`, `daemon.py:1141-1146`, `decide.py:75`, `vad.py:556-562`. One integer redefines the command↔dictation boundary in four places at once; no test pins all four uses together. |
 | F-2 **MED** | `min_speech_duration` (0.10, clamp 0.05–0.5) | VAD confirmation floor | `DETECT_LAG = 0.42 s` is hard-wired as "min_speech_duration confirmation + window quantization; measured identical on all 14 owner-corpus utterances" — the lag scales with the confirmation floor. Raising the floor above the shipped 0.10 lengthens onset surfacing past `DETECT_LAG`, and the dynamic hold's "watertight merge window" argument (`vad.py:35-38`, `vad.py:556-571`) silently loses its guarantee: a continuation audible but not yet visible at release could split into two emissions. [inference from the measured semantics; direction derivable, magnitude not] | `vad.py:27-38`, `vad.py:545-555`, `ptt.py:61-62` |
-| F-3 **MED** | `vad_threshold` | VAD sensitivity | Rescue traffic volume: more segments open → the `_rescue_emitted` ring suppresses more candidates → the rescue lane degrades invisibly without any rescue knob moving. The shipped 0.3 was tuned against noise-only segments (`voicectl.toml:55-63`); raising it re-creates the exact miss class rescue exists for, while the 4–16 dB SNR clamp gives no warning that the VAD lane, not rescue, is now failing. | `daemon.py:909-918`, `voicectl.toml:55-63` |
-| F-4 **MED** | decision-number drift (denoise 29/30, rescue 31/32) | documentation | Code comments cite DESIGN.md changelog numbers that collide with different board decision files: `denoise.py:2-4` says ON by "decision-30" while board decision-30 is the rescue offer delay (`backlog/decisions/decision-30 - Rescue-offer-delay…`); `voicectl.toml:103` cites "decision-30, reversing decision-29" while board decision-29 is the 160 ms frame. DESIGN itself flags the offset at 31/32 ("decision-31 (board decision-30)", `docs/DESIGN.md:1505,1515`) but not at 29/30. Provenance tracing from code hits the wrong decision file. |
+| F-3 **MED** | `vad_threshold` | VAD sensitivity | Rescue traffic volume: more segments open → the `_rescue_emitted` ring suppresses more candidates → the rescue lane degrades invisibly without any rescue knob moving. The shipped 0.3 was tuned against noise-only segments (`linux-voice-access.toml:55-63`); raising it re-creates the exact miss class rescue exists for, while the 4–16 dB SNR clamp gives no warning that the VAD lane, not rescue, is now failing. | `daemon.py:909-918`, `linux-voice-access.toml:55-63` |
+| F-4 **MED** | decision-number drift (denoise 29/30, rescue 31/32) | documentation | Code comments cite DESIGN.md changelog numbers that collide with different board decision files: `denoise.py:2-4` says ON by "decision-30" while board decision-30 is the rescue offer delay (`backlog/decisions/decision-30 - Rescue-offer-delay…`); `linux-voice-access.toml:103` cites "decision-30, reversing decision-29" while board decision-29 is the 160 ms frame. DESIGN itself flags the offset at 31/32 ("decision-31 (board decision-30)", `docs/DESIGN.md:1505,1515`) but not at 29/30. Provenance tracing from code hits the wrong decision file. |
 | F-5 **LOW** | `GATE_CTX_S` 0.5 s | gate slice around a segment | Mirrored by `rescue.CONTEXT_S` (0.5 s, `rescue.py:67-68`) and by the rescue burst cap/ring geometry ("the 3 s a burst can occupy at most", `rescue.py:11-14`). Gate re-tuning must move `CONTEXT_S` in lockstep or rescue candidates arrive under-tuned for the same matcher. |
 | F-6 **LOW** | `FRAME_S` | recorder frame tick | Rescue and denoise each hardcode 2560 samples as their own constant (`rescue.py:56-57`, `denoise.py:45`), with the coupling documented only in comments. They survive a mismatch (rescue buffers to its own frame, `rescue.py:225-231`; denoise emits fixed FRAME steps, `denoise.py:281-289`), but every timing quantization (close frames, warmup frames, AGC ramps, the VS-3.19 `held_s` contract) silently changes granularity, and `decision-29`'s measurement already shows why a change is tempting but pointless. `GATE_RAW_CAP_S`' geometry comment counts `end_silence_s` of the static path ("the shipped 1.5 s end silence … covers every segment up to 6.0 s", `daemon.py:284-297`) while the shipped config runs dynamic mode, where the detector closes at 0.5 s and the hold machine can delay an emission by up to `long + DETECT_LAG ≈ 1.9 s` instead — the cap still covers, but the stated invariant no longer matches the shipped config. |
 | F-7 **LOW** | — | naming | "activation" (D-Bus door), "activation gate" (card wording), "gate" (command gate), "paste gate" (`[exec].paste_gate`) and "offer gate" are five different doors with three words. The card's own phrasing ("activation gate", "energy VAD vs activation gate deciding the same question") pairs two modules that decide different questions: `activation.py` decides *when a session is armed*; the energy/`decide` pair decides *whether audio is speech and which lane it routes* — see §3. |
@@ -473,7 +473,7 @@ flowchart TD
   (`docs/DESIGN.md:1498-1502`). It is also the dominant CPU cost of the detection path
   (0.21 core vs ≤ 0.02 for everything else, `tests/bench/results/perf-2026-12-14/README.md:92-104`).
   Its own changelog entry says the reversal is "one take deep: if the VS-99 noisy-room take
-  or a bigger sample contradicts this, re-open the question" (`voicectl.toml:105-108`).
+  or a bigger sample contradicts this, re-open the question" (`linux-voice-access.toml:105-108`).
 
 ### 3.2 Behaviors a merged detector must preserve (the pinned list)
 
@@ -564,7 +564,7 @@ same model with a confidence-output post-processor — not "add a neural VAD".
   (`daemon.py:139-155`, `daemon.py:419-436`) — one detector removes the race.
 - **Behaviors it must reproduce:** §3.2 items 1 (word recall *at threshold 0.3 on this
   mic*, with the 0.5→0.3 margin history as the prior: "noise floor ~−30 dBFS leaves only
-  5–8 dB speech margin", `voicectl.toml:55-62`), 5 (chunk equivalence against the current
+  5–8 dB speech margin", `linux-voice-access.toml:55-62`), 5 (chunk equivalence against the current
   machine), 6 (word heads), 8 (no mid-sentence hijack — the gate skip stays regardless),
   and false-activation zero on the ambient takes (decision-29's no-trade bar).
 - **Migration risk:** the whole suppression geometry is sample-index arithmetic pinned to
@@ -572,7 +572,7 @@ same model with a confidence-output post-processor — not "add a neural VAD".
   `raw_end == true_end` anchor, and the ±0.15/0.30 suppression windows simultaneously. The
   preroll ring was explicitly sized to "survive a future VAD swap whose onset reporting is
   worse" (`vad.py:213-216`), so the swap has a designated safety margin to fall back on.
-  Host CPU must respect the Strata coexistence rule (`voicectl.toml:14-17`, OMP threads 4).
+  Host CPU must respect the Strata coexistence rule (`linux-voice-access.toml:14-17`, OMP threads 4).
 - **Measurement that settles it:** recall sweep on the exact failure set — the missed-word
   windows of `debug-captures/session-20261124T203048` plus the 32-word fixture set behind
   `vad-preroll-2026-11-24.md` — must catch at ≥ the rescue lane's 11/11 with zero noise
@@ -604,7 +604,7 @@ feeding routing instead of the duration rule.
   them at once.
 - **Measurement that settles it:** replay both machines over the corpus emitting chunk
   lists; require equivalence on boundaries (≤ 20 ms, the shipped tolerance) and the
-  latency gain of the short-chunk close (measured at −0.96 s, `voicectl.toml:68-69`)
+  latency gain of the short-chunk close (measured at −0.96 s, `linux-voice-access.toml:68-69`)
   preserved or beaten, at zero new ambient activations.
 
 ### 4.3 Donor pattern adoption (vocalinux / voxd / Dictee / neru)

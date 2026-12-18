@@ -27,7 +27,7 @@ fine-grained `/Scripting` operations.
 ## 2. What `loadScript` accepts, and when code runs
 
 - `filePath` must be a **plain JS file**
-  (`…/voicectl-identity/contents/code/main.js`), NOT the package directory:
+  (`…/linux-voice-access-identity/contents/code/main.js`), NOT the package directory:
   `Script::loadScriptFromFile` opens the literal path
   (`scripting.cpp:183-190`); a directory → null payload → `deleteLater()` +
   DBus error `org.kde.kwin.Scripting.FileError` (`:199-210`).
@@ -47,7 +47,7 @@ fine-grained `/Scripting` operations.
 ## 3. Lifetime
 
 - DBus-loaded scripts are memory-only (`:822-825`); nothing writes kwinrc.
-  (voicectl's script registers no shortcuts ⇒ no KGlobalAccel persistence.)
+  (linux-voice-access's script registers no shortcuts ⇒ no KGlobalAccel persistence.)
 - `unloadScript(name)` → `deleteLater()` (`:789-799`); destruction tears
   down the engine and auto-unregisters `/Scripting/Script<id>`.
 - DBus `stop()` IS unload — `AbstractScript::stop()` is `deleteLater()`
@@ -84,7 +84,7 @@ fine-grained `/Scripting` operations.
 - Identity = metadata `KPlugin.Id`; autoload hard-builds
   `<folder><pluginId>/contents/code/main.js` (`:737-744`) — **the directory
   name must equal the Id** or the script is silently skipped (`:742-745`).
-  Ours matches (`voicectl-identity`).
+  Ours matches (`linux-voice-access-identity`).
 - API gate: `X-Plasma-API` ∈ {javascript, declarativescript}
   (`:721-725`) — ours `javascript`.
 - Disabled + loaded → auto-unload on next start (`:728-733`).
@@ -149,20 +149,20 @@ DecorationBridge (all callee bodies read). NEVER call `/KWin reconfigure`
 or `/Compositor reinit`.
 
 Daemon start (no persistence write unless needed):
-1. `qdbus org.kde.KWin /Scripting isScriptLoaded voicectl-identity`
+1. `qdbus org.kde.KWin /Scripting isScriptLoaded linux-voice-access-identity`
    → true: done (unless content changed → reload below).
 2. `qdbus org.kde.KWin /Scripting loadScript <abs path to installed
-   contents/code/main.js> voicectl-identity` → id N (`-1` → dup/race: retry
+   contents/code/main.js> linux-voice-access-identity` → id N (`-1` → dup/race: retry
    after the other load settles).
 3. `qdbus org.kde.KWin /Scripting/Script<N> run` → handlers live +
    top-level load-time push of `workspace.activeWindow` (null-safe).
 4. Persistence when missing only: `kwriteconfig6 --file kwinrc --group
-   Plugins --key voicectl-identityEnabled true` (inert in the running
+   Plugins --key linux-voice-access-identityEnabled true` (inert in the running
    session; picked up at next KWin start).
 
-Content reload (no reconfigure): `unloadScript voicectl-identity` →
+Content reload (no reconfigure): `unloadScript linux-voice-access-identity` →
 (wait for its reply; separate round-trips suffice) → `loadScript <path>
-voicectl-identity` → `run` the fresh `<N>`.
+linux-voice-access-identity` → `run` the fresh `<N>`.
 
 Caveat: if anyone else triggers a reconfigure, `Scripting::start` re-scans
 and reloads our enabled package — harmless (loaded ids skipped, and

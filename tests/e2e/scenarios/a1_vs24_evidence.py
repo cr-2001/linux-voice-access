@@ -51,7 +51,7 @@ else:
     from .s1_helpers import atspi_evidence_helpers as kit
 
 PAGES = Path(__file__).resolve().parents[1] / "pages"
-GUEST_PAGES = "/home/tester/voicectl/tests/e2e/pages"
+GUEST_PAGES = "/home/tester/linux_voice_access/tests/e2e/pages"
 LONG_URL = f"file://{GUEST_PAGES}/long-article.html"
 GUEST_TMP = "/home/tester/e2e-a1"  # absolute: probes.atspi_dump shlex-quotes
 # the remote path, so "~/" would not expand

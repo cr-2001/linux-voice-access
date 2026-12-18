@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Start the voicectl voice server (daemon + tray + kill switch).
+# Start the linux-voice-access voice server (daemon + tray + kill switch).
 # The documented run command, kept verbatim:
-#   PYTHONPATH=src .venv/bin/python -m voicectl.daemon
+#   PYTHONPATH=src .venv/bin/python -m linux_voice_access.daemon
 # The cd just makes ./run work from any directory. Extra flags reach the
 # daemon, e.g. ./run --engine whisper.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
-PYTHONPATH=src exec .venv/bin/python -m voicectl.daemon "$@"
+PYTHONPATH=src exec .venv/bin/python -m linux_voice_access.daemon "$@"

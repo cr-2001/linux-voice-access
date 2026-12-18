@@ -34,8 +34,8 @@ client saw an app node whose self-reported bus address points at the dead socket
 
 ## Q1 — the matcher would match; the sidecars show it was never the question
 
-`_app_keys` (src/voicectl/atspi.py:2118-2130) returns the identity as-is plus
-`identity.short_name` (src/voicectl/identity.py:141-156); `_app_matches`
+`_app_keys` (src/linux_voice_access/atspi.py:2118-2130) returns the identity as-is plus
+`identity.short_name` (src/linux_voice_access/identity.py:141-156); `_app_matches`
 (atspi.py:2132-2145) accepts equality or either-way containment on
 `grammar.normalize` keys (grammar.py:69-83: NFKC, casefold, punctuation → space).
 Simulated live with `.venv/bin/python` **[CONFIRMED]**:
@@ -226,7 +226,7 @@ IsEnabled written before apps launch — ruling 1 already covers daemon ordering
 The code changes make this state loud instead of silent, in priority order:
 
 1. **Trace the whole bus when the wanted app is missing.** In
-   `AtspiHub.interactive` candidates loop (src/voicectl/atspi.py:1627-1651): when
+   `AtspiHub.interactive` candidates loop (src/linux_voice_access/atspi.py:1627-1651): when
    `wanted` is non-empty and `candidates` ends up empty, record
    `trace["bus_apps"] = [{"name", "children"} per desktop child]` — including the
    zero-child ghosts currently dropped at atspi.py:1639-1640. Turns today's
@@ -247,7 +247,7 @@ The code changes make this state loud instead of silent, in priority order:
 
 debug-captures: session-20261127T170359/174618/182722/193553/221004/221349/221723
 sidecars + events.jsonl; bench/results/apps-list.txt; bench/ATSPI-PROBE.md;
-bench/ATSPI-STATES.md §4+§deliverable; src/voicectl/identity.py, atspi.py
+bench/ATSPI-STATES.md §4+§deliverable; src/linux_voice_access/identity.py, atspi.py
 (interactive 1526-1745, _app_keys/_app_matches 2118-2145, enable_accessibility:176,
 ghost skip:1639), atspi_host.py, executors.py:308, kwinscript.py:149-292,
 kwin_script/main.js; git: c1d9cd8/9264154 diffs + `log -S` history of

@@ -25,15 +25,15 @@ records, never in the text these rules govern.
 
 ## Terminology (fixed; do not invent synonyms)
 
-- daemon — the single `voicectl.daemon` process. Not "server", not "service".
+- daemon — the single `linux_voice_access.daemon` process. Not "server", not "service".
 - command map — `grammar/commands.toml`. A map row — one phrase/action entry.
 - voice detection — the only trigger model: one press arms, VAD segments,
   second press disarms (`[ptt].mode = "toggle"`). Push-to-talk (`hold`) is
   retired; mention it only as retired.
 - segment — one VAD-delimited utterance fed to the engine.
 - utterance vs command — speech at least `long_after_s` is transcription
-  class; current values live in the `[ptt]` table of `voicectl.toml` and
-  its readers in `src/voicectl/ptt.py`.
+  class; current values live in the `[ptt]` table of `linux-voice-access.toml` and
+  its readers in `src/linux_voice_access/ptt.py`.
 - rescue lane — the energy-based re-decode of quiet tails (`rescue.py`).
 - preroll — raw audio kept before a segment onset (`preroll_s`).
 - tray state — what the tray shows about capture: idle, armed, live, degraded.
@@ -44,7 +44,7 @@ records, never in the text these rules govern.
 ## Code comments
 
 - K1. Documentation belongs on the boundary, not on internals. Surface =
-  what a reader outside Python source must honor: `python -m voicectl.*`
+  what a reader outside Python source must honor: `python -m linux_voice_access.*`
   entry points, TOML knobs and clamps, D-Bus names and event shapes, files
   written to disk, subprocess wire protocols, user-visible strings. These
   keep contract docs (units, bounds, field meanings). Everything inside the
@@ -73,7 +73,7 @@ records, never in the text these rules govern.
 - K8. Comment and docstring text wraps at 72 columns.
 - K9. Docstring first line says what the object does in one sentence.
   Mood ("Returns" vs "Return") does not matter and must not be churned.
-- K10. Script modules (`python -m voicectl.ptt`, tests, tooling) document
+- K10. Script modules (`python -m linux_voice_access.ptt`, tests, tooling) document
   usage: what it does, how to run it, what it needs.
 
 ## Naming
@@ -144,7 +144,7 @@ chain, not one thought per sentence). RIGHT:
 
 Commit message body for a code change, WRONG (as filed):
 
-> VS-103 config single source — src/voicectl/config.py now owns the profile
+> VS-103 config single source — src/linux_voice_access/config.py now owns the profile
 > search order ... the five reader copies and the daemon's 0.25 fallback
 > literals are gone (the drift class: ptt shipped 0.10 ...). Tests pin it:
 > tests/test_config_single_source.py.
@@ -152,7 +152,7 @@ Commit message body for a code change, WRONG (as filed):
 Violates W5 (em-dash pivot, slogan "config single source", "drift class"
 private coinage) and reads as narration. RIGHT:
 
-> 2026-12-15: src/voicectl/config.py holds the config file search order,
+> 2026-12-15: src/linux_voice_access/config.py holds the config file search order,
 > the TOML table reader, and the shipped [ptt] defaults. Before this, five
 > modules had their own copy of the search and the daemon's fallback for
 > min_speech_duration was 0.25 while ptt.py shipped 0.10; config-less

@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests" / "fakepkg"))
 
 import pyatspi  # noqa: E402 - the stand-in lives in tests/fakepkg, put on sys.path above
-from voicectl import atspi, atspi_host  # noqa: E402 - src/ is put on sys.path above
+from linux_voice_access import atspi, atspi_host  # noqa: E402 - src/ is put on sys.path above
 
 
 def raises_msg(exc: type, fn, *a, **kw) -> str | None:
@@ -66,7 +66,7 @@ class _Stdout:
 
 
 class FakeProc:
-    """One `python -m voicectl.atspi_host`, answering from the real Server.
+    """One `python -m linux_voice_access.atspi_host`, answering from the real Server.
 
     `mode` picks the misbehaviour: "ok" answers, "die_on_walk" aborts (signal 6)
     on anything but the ping, "hang" takes the request and never answers."""
@@ -132,7 +132,7 @@ class FakePopen:
 
 def temp_config() -> tuple[tempfile.TemporaryDirectory, Path]:
     """A [atspi] table of our own, so no repo config can change these answers."""
-    d = tempfile.TemporaryDirectory(prefix="voicectl-host-")
+    d = tempfile.TemporaryDirectory(prefix="linux-voice-access-host-")
     path = Path(d.name) / "config.toml"
     path.write_text("[atspi]\nenabled = true\n", encoding="utf-8")
     return d, path
@@ -445,13 +445,13 @@ def test_a_machine_without_an_atspi_library_asks_the_reason_once_and_stops_spawn
         d.cleanup()
 
 
-def test_the_spawned_child_is_this_interpreter_running_voicectl_atspi_host_with_the_same_config():
+def test_the_spawned_child_is_this_interpreter_running_linux_voice_access_atspi_host_with_the_same_config():
     """The spawn line is what makes the child inherit this interpreter."""
     hub, factory, keep = hub_with()
     assert hub.reason == "", "readiness is what spawns it"
     argv = factory.argvs[0]
-    assert argv[0] == sys.executable and argv[1:3] == ["-m", "voicectl.atspi_host"], (
-        "the child is this interpreter running voicectl.atspi_host"
+    assert argv[0] == sys.executable and argv[1:3] == ["-m", "linux_voice_access.atspi_host"], (
+        "the child is this interpreter running linux_voice_access.atspi_host"
     )
     assert argv[3:5] == ["--config", str(keep[1])], (
         "and it is given the same [atspi] table the daemon read"

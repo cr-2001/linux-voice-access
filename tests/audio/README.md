@@ -1,4 +1,4 @@
-# tests/audio — the audio universe of voicectl's test system
+# tests/audio — the audio universe of linux-voice-access's test system
 
 Every audio asset any test or bench reads lives here. This folder is a
 closed world: no test or bench code may read `debug-captures/` (owner ruling

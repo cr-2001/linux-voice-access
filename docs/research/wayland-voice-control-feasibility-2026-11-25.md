@@ -1,6 +1,6 @@
-# Wayland and voice control: can voicectl survive the migration, and is Windows-Voice-Access parity possible on Wayland?
+# Wayland and voice control: can linux-voice-access survive the migration, and is Windows-Voice-Access parity possible on Wayland?
 
-Researched 2026-11-25. Scope: voicectl's current stack (`local://voicectl-current-state.md`) against
+Researched 2026-11-25. Scope: linux-voice-access's current stack (`local://voicectl-current-state.md`) against
 KDE Plasma Wayland, wlroots compositors (Hyprland / Sway / niri / labwc / COSMIC) and GNOME/Mutter.
 Companion doc: `docs/research/windows-voice-access-gap-analysis-2026-11-25.md`.
 
@@ -174,7 +174,7 @@ plan survive Wayland untouched.
 
 ---
 
-## Per-component preservation, for voicectl's actual stack
+## Per-component preservation, for linux-voice-access's actual stack
 
 Legend: **as-is** = unchanged | **perms** = same code, needs the udev/group grant | **swap** = same design,
 different tool behind the seam | **portal** = needs a portal (prompt/pairing, or not applicable to a daemon)
@@ -358,7 +358,7 @@ Mutter), no universal screenshot path without a prompt. On wlroots compositors t
 9. **Test on a real Plasma Wayland session now, on purpose (one evening), and keep X11 as a fallback for one
    more release cycle.** Fedora 43 still offers the X11 session; Fedora 44 removed it. Do the drill on a spare
    user account: log in, run `--doctor`, run the 11 phrases, run dictation into Konsole/qutebrowser, run the
-   PTT swallow, and record the output in `voicectl/bench/results/`. This is the only item that can turn an
+   PTT swallow, and record the output in `linux_voice_access/bench/results/`. This is the only item that can turn an
    unexpected Fedora upgrade into an outage.
 10. **Watch libei / RemoteDesktop, do not build on it yet (no action).** It is the sanctioned end-state for
     injection without a device-group grant (portal 1.17 introduced it, 1.21.0 added session persistence,
@@ -373,7 +373,7 @@ Mutter), no universal screenshot path without a prompt. On wlroots compositors t
 
 ## Host verification checklist `[HOST VERIFY]`
 
-Read-only, run on the host as the desktop user, then paste into `voicectl/bench/results/hostfacts.md`:
+Read-only, run on the host as the desktop user, then paste into `linux_voice_access/bench/results/hostfacts.md`:
 
 ```
 echo "$XDG_SESSION_TYPE / $WAYLAND_DISPLAY"; rpm -q plasma-desktop kwin kwin-x11 2>/dev/null

@@ -3,7 +3,7 @@
 
 Drop-in stand-in for pipewire's pw-record: Recorder.stream() spawns
 `pw-record --rate=16000 --channels=1 <dest.wav>` and tails the growing file
-(src/voicectl/capture.py start()/frame()). This shim writes a correct s16le
+(src/linux_voice_access/capture.py start()/frame()). This shim writes a correct s16le
 16 kHz mono wav built by concatenating the E2E_AUDIO_DIR chunk wavs and
 streams it at real time, so the daemon sees a byte-identical mic stream to
 the recorded debug session.

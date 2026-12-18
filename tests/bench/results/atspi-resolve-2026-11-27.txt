@@ -3,9 +3,9 @@ aliases: 0 from config over 3 built-in
 
 | app | query | verdict | winner |
 |---|---|---|---|
-| konsole | file menu | ONE | File [menu item] frame:probe-dir : bash — Konsole/menu bar/menu item |
-| konsole | settings | ONE | Settings [menu item] frame:probe-dir : bash — Konsole/menu bar/menu item |
-| konsole | help | ONE | Help [menu item] frame:probe-dir : bash — Konsole/menu bar/menu item |
+| konsole | file menu | ONE | File [menu item] frame:linux-voice-access : bash — Konsole/menu bar/menu item |
+| konsole | settings | ONE | Settings [menu item] frame:linux-voice-access : bash — Konsole/menu bar/menu item |
+| konsole | help | ONE | Help [menu item] frame:linux-voice-access : bash — Konsole/menu bar/menu item |
 | konsole | new tab | AMBIG(3) | New Bookmark Folder… [menu item] menu item/popup menu/menu item  (+2 more, next: New Tab) |
 | konsole | reload | NONE | - |
 | konsole | address bar | NONE | - |

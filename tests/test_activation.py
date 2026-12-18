@@ -18,11 +18,11 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from voicectl import activation
-from voicectl import daemon
+from linux_voice_access import activation
+from linux_voice_access import daemon
 
 SRC = Path(__file__).resolve().parents[1] / "src"
-DAEMON_PY = SRC / "voicectl" / "daemon.py"
+DAEMON_PY = SRC / "linux_voice_access" / "daemon.py"
 
 
 # --- 1. [ptt].source config reader ------------------------------------------
@@ -37,8 +37,8 @@ def write_toml(body: str) -> Path:
 
 def test_ptt_source_defaults_to_listener_and_refuses_illegal_values_naming_the_key_and_legal_values():
     assert activation.DEFAULT_SOURCE == "listener", "constant default"
-    # An explicit (or $VOICECTL_CONFIG-pointed) file that does not exist
-    # is an error; only the repo voicectl.toml fallback is optional.
+    # An explicit (or $LINUX_VOICE_ACCESS_CONFIG-pointed) file that does not exist
+    # is an error; only the repo linux-voice-access.toml fallback is optional.
     missing = Path(tempfile.mkdtemp()) / "absent.toml"
     try:
         activation.ptt_source(missing)
@@ -68,17 +68,17 @@ def test_ptt_source_defaults_to_listener_and_refuses_illegal_values_naming_the_k
     except ValueError:
         assert True, "non-string source raises too"
     cfg = write_toml('[ptt]\nsource = "shortcut"\n')
-    old = os.environ.get("VOICECTL_CONFIG")
-    os.environ["VOICECTL_CONFIG"] = str(cfg)
+    old = os.environ.get("LINUX_VOICE_ACCESS_CONFIG")
+    os.environ["LINUX_VOICE_ACCESS_CONFIG"] = str(cfg)
     try:
         assert activation.ptt_source() == "shortcut", (
-            "VOICECTL_CONFIG consulted when no explicit path"
+            "LINUX_VOICE_ACCESS_CONFIG consulted when no explicit path"
         )
     finally:
         if old is None:
-            del os.environ["VOICECTL_CONFIG"]
+            del os.environ["LINUX_VOICE_ACCESS_CONFIG"]
         else:
-            os.environ["VOICECTL_CONFIG"] = old
+            os.environ["LINUX_VOICE_ACCESS_CONFIG"] = old
 
 
 # --- 2. make_toggle: the daemon's press/release pair as Toggle -------------
@@ -321,13 +321,13 @@ def test_build_trigger_returns_no_physical_key_for_the_shortcut_source_and_a_ptt
 
 # --- 5. pynput purity + headless import -------------------------------------
 
-IMPORT_RE = re.compile(r"^\s*(from|import)\s+\S*(pynput|voicectl\.ptt|\.ptt)\b", re.MULTILINE)
+IMPORT_RE = re.compile(r"^\s*(from|import)\s+\S*(pynput|linux-voice-access\.ptt|\.ptt)\b", re.MULTILINE)
 
 
 def test_importing_activation_without_display_or_bus_never_touches_pynput():
-    src = (SRC / "voicectl" / "activation.py").read_text(encoding="utf-8")
+    src = (SRC / "linux_voice_access" / "activation.py").read_text(encoding="utf-8")
     assert IMPORT_RE.search(src) is None, (
-        "activation.py imports nothing from pynput or voicectl.ptt"
+        "activation.py imports nothing from pynput or linux_voice_access.ptt"
     )
     env = {
         k: v
@@ -340,7 +340,7 @@ def test_importing_activation_without_display_or_bus_never_touches_pynput():
             sys.executable,
             "-c",
             "import sys; from pathlib import Path; "
-            f"sys.path.insert(0, {str(SRC)!r}); import voicectl.activation",
+            f"sys.path.insert(0, {str(SRC)!r}); import linux_voice_access.activation",
         ],
         capture_output=True,
         text=True,
@@ -348,7 +348,7 @@ def test_importing_activation_without_display_or_bus_never_touches_pynput():
         env=env,
     )
     assert proc.returncode == 0 and "Traceback" not in proc.stderr, (
-        f"import voicectl.activation works with no DISPLAY and no bus (rc {proc.returncode})"
+        f"import linux_voice_access.activation works with no DISPLAY and no bus (rc {proc.returncode})"
     )
 
 
@@ -360,7 +360,7 @@ import sys
 import threading
 
 sys.path.insert(0, sys.argv[1])
-import voicectl.activation as activation
+import linux_voice_access.activation as activation
 
 SVC, PATH, IFACE, MEMBER = sys.argv[2:6]
 
@@ -507,7 +507,7 @@ def test_the_toggle_cli_exits_2_with_a_visible_error_when_no_daemon_owns_the_bus
         raise RuntimeError("dbus-run-session is not installed")
     env = dict(session_bus_env(), PYTHONPATH=str(SRC))
     proc = subprocess.run(
-        [dbus_run_session, "--", sys.executable, "-m", "voicectl.daemon", "toggle"],
+        [dbus_run_session, "--", sys.executable, "-m", "linux_voice_access.daemon", "toggle"],
         capture_output=True,
         text=True,
         timeout=60,
@@ -516,6 +516,6 @@ def test_the_toggle_cli_exits_2_with_a_visible_error_when_no_daemon_owns_the_bus
     out = proc.stdout + proc.stderr
     print(out, end="" if out.endswith("\n") else "\n")
     assert proc.returncode == 2, f"toggle CLI with no daemon -> exit 2 (got {proc.returncode})"
-    assert "toggle:" in out and "org.voicectl.Activation" in out and "Traceback" not in out, (
+    assert "toggle:" in out and "org.linuxvoiceaccess.Activation" in out and "Traceback" not in out, (
         "visible one-liner naming the service and the daemon, no traceback"
     )

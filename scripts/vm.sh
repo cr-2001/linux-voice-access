@@ -8,14 +8,14 @@
 # Requires (host side, once, owner):
 #   see docs/VM-PLAYBOOK.md "Host prerequisites" — /dev/kvm into the container.
 #
-# State lives in $VM_DIR (default: <repo>/../voicectl-vm, host-persistent).
+# State lives in $VM_DIR (default: <repo>/../linux-voice-access-vm, host-persistent).
 # Never pass -snapshot or snapshot=on to anything here: savevm needs a writable
 # image (docs/VM-PLAYBOOK.md "Constraints").
 
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VM_DIR="$(realpath -m "${VOICCTL_VM_DIR:-$REPO/../voicectl-vm}")"
+VM_DIR="$(realpath -m "${VOICCTL_VM_DIR:-$REPO/../linux-voice-access-vm}")"
 KEYS="$VM_DIR/keys"
 ID="$KEYS/id_vm_ed25519"
 
@@ -35,13 +35,13 @@ MEM="${VM_MEM:-6144}"
 # mismatch), so heads>1 boots fresh and refuses a requested snapshot.
 HEADS="${VM_HEADS:-1}"
 # Read-only 9p share of the model offload root (guest: virtio-9p mount_tag
-# voicectl-offload). Empty or missing dir = no share (clones boot anyway).
+# linux-voice-access-offload). Empty or missing dir = no share (clones boot anyway).
 # Paths are resolved by the qemu process, so use the view the script runs in:
 #   container: /offload/voicectl (bind of the host offload volume)
-#   host:      /run/media/$USER/offload/agent-models/voicectl
+#   host:      /run/media/$USER/offload/agent-models/linux-voice-access
 VM_SHARE="${VM_SHARE:-}"
 if [ -z "$VM_SHARE" ]; then
-  for _cand in /offload/voicectl "/run/media/$USER/offload/agent-models/voicectl"; do
+  for _cand in /offload/voicectl "/run/media/$USER/offload/agent-models/linux-voice-access"; do
     [ -d "$_cand" ] && { VM_SHARE="$_cand"; break; }
   done
 fi
@@ -111,7 +111,7 @@ cmd_pull() {
 
 make_key() {
   mkdir -p "$KEYS"
-  [ -f "$ID" ] || ssh-keygen -t ed25519 -N '' -C 'voicectl-vm' -f "$ID" -q
+  [ -f "$ID" ] || ssh-keygen -t ed25519 -N '' -C 'linux-voice-access-vm' -f "$ID" -q
   echo "$ID"
 }
 
@@ -123,7 +123,7 @@ cmd_seed() {
   cp "$REPO/vm/cloud-init/meta-data" "$VM_DIR/seed/meta-data"
   # The NoCloud volume also carries the in-guest policy script; cloud-init
   # mirrors the seed into /var/lib/cloud/seed/, and the build runcmd installs it
-  # into /usr/local/lib/voicectl/ and runs it, so golden AND every clone ship it.
+  # into /usr/local/lib/linux_voice_access/ and runs it, so golden AND every clone ship it.
   cp "$REPO/vm/provision/apply-policy.sh" "$VM_DIR/seed/"
   local seed="$VM_DIR/seed.iso" mkiso
   mkiso="$(command -v mkisofs || command -v genisoimage || command -v xorriso)"
@@ -155,7 +155,7 @@ cmd_build() {
   echo "progress: tail -f $(serial_of build 2>/dev/null || echo "$VM_DIR/serial-build.log")"
   # Build boot: serial to a log, no display, seed attached (no snapshots taken
   # during a build boot, so the writable-CD/savevm conflict cannot fire here).
-  # cloud-init powers the guest off itself ONLY when /var/log/voicectl-build.ok
+  # cloud-init powers the guest off itself ONLY when /var/log/linux-voice-access-build.ok
   # exists; a failed build leaves the box up and the timeout below kills it.
   timeout "${VM_BUILD_TIMEOUT:-5400}" qemu-system-x86_64 \
     -enable-kvm -cpu host -smp "$SMP" -m "$MEM" \
@@ -216,7 +216,7 @@ cmd_up() {
   local fsdev=()
   if [ -n "$VM_SHARE" ] && [ -d "$VM_SHARE" ]; then
     fsdev=(-fsdev "local,id=fs0,path=$VM_SHARE,security_model=none,readonly=on"
-           -device virtio-9p-pci,fsdev=fs0,mount_tag=voicectl-offload)
+           -device virtio-9p-pci,fsdev=fs0,mount_tag=linux-voice-access-offload)
   fi
   nohup qemu-system-x86_64 \
     -enable-kvm -cpu host -smp "$SMP" -m "$MEM" \
@@ -363,9 +363,9 @@ cmd_stack() {
     session=plasma.desktop
     server=wayland
   fi
-  # The golden's cloud-init ships /etc/sddm.conf.d/zz-voicectl-stack.conf; rewriting
+  # The golden's cloud-init ships /etc/sddm.conf.d/zz-linux-voice-access-stack.conf; rewriting
   # it and bouncing sddm re-autologins into the other session on the SAME disk.
-  _ssh "$stack" sudo tee /etc/sddm.conf.d/zz-voicectl-stack.conf >/dev/null <<EOF
+  _ssh "$stack" sudo tee /etc/sddm.conf.d/zz-linux-voice-access-stack.conf >/dev/null <<EOF
 [Autologin]
 Session=$session
 EOF

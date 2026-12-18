@@ -4,13 +4,13 @@ Research card VS-12. Source studied: `peteonrails/voxtype` at the depth-1 clone 
 2026-11-27 (`/tmp/voxtype`, Rust daemon + TUI + GTK/native OSDs, ~24.5k lines in `src/`).
 voxtype is MIT licensed (`/tmp/voxtype/LICENSE`, "MIT License, Copyright (c) 2025 Peter
 Jackson"), so both its design ideas and its code snippets are usable here with
-attribution. Every voxtype claim below cites a file in that clone; every voicectl claim
+attribution. Every voxtype claim below cites a file in that clone; every linux-voice-access claim
 cites a file in this repo. Upstream self-descriptions (README marketing numbers) are
 never repeated as fact; where mentioned they are labelled as upstream claims with a path.
 
 Recommendation vocabulary in the tables: **adopt** = adopt-for-consideration as a
-voicectl work candidate; **reject** = not for voicectl, reason given; **defer** = sound
-idea, wrong stage or needs an owner ruling first. Effort is S/M/L of the voicectl-side
+linux-voice-access work candidate; **reject** = not for linux-voice-access, reason given; **defer** = sound
+idea, wrong stage or needs an owner ruling first. Effort is S/M/L of the linux-voice-access-side
 work, not voxtype's.
 
 ## 1. Engine packaging and management
@@ -32,11 +32,11 @@ voxtype parses `ldd`-style output for `libmigraphx_c.so.3 => not found` and prin
 exact distro install command instead of silently running on CPU
 (`src/setup/gpu.rs:79-138`, issue #444 cited in the comment).
 
-| voxtype mechanism (path) | voicectl current state (path) | harvest candidate | effort | risk | recommendation |
+| voxtype mechanism (path) | linux-voice-access current state (path) | harvest candidate | effort | risk | recommendation |
 |---|---|---|---|---|---|
-| Code-registry engine+model catalog (`src/model_catalog.rs:17-58`) | Engine registry with per-engine `missing_reason()` diagnostics (`src/voicectl/stt/engines.py:144,186,271,328`); parakeet/whisper/vosk + KWS (`docs/DESIGN.md:55-67`) | none — voicectl already explains *why* an engine is unusable at startup, same goal, smaller scope | – | – | reject (equivalent exists) |
-| EP fall-through chain TensorRT→CUDA→MIGraphX→CPU (`src/transcribe/onnx_ep.rs:15-17`) | CPU-only policy: `provider="cpu"`, threads pinned 4-8 for the GPU co-running LLM server (`src/voicectl/stt/engines.py:345`; `docs/DESIGN.md:68-70`) | none — GPU inference is a deliberate non-goal while Strata owns the GPU | – | dependency | reject (design) |
-| Runtime shared-library probe → exact install hint (`src/setup/gpu.rs:79-138`) | Static `missing_reason()` strings per engine (`src/voicectl/stt/engines.py:144` etc.) | when sherpa-onnx/onnxruntime wheels break (the venv-drift failure mode already logged at `src/voicectl/stt/engines.py:279`), print the concrete dnf/pip command like voxtype does | S | none | defer (packaging-stage polish) |
+| Code-registry engine+model catalog (`src/model_catalog.rs:17-58`) | Engine registry with per-engine `missing_reason()` diagnostics (`src/linux_voice_access/stt/engines.py:144,186,271,328`); parakeet/whisper/vosk + KWS (`docs/DESIGN.md:55-67`) | none — linux-voice-access already explains *why* an engine is unusable at startup, same goal, smaller scope | – | – | reject (equivalent exists) |
+| EP fall-through chain TensorRT→CUDA→MIGraphX→CPU (`src/transcribe/onnx_ep.rs:15-17`) | CPU-only policy: `provider="cpu"`, threads pinned 4-8 for the GPU co-running LLM server (`src/linux_voice_access/stt/engines.py:345`; `docs/DESIGN.md:68-70`) | none — GPU inference is a deliberate non-goal while Strata owns the GPU | – | dependency | reject (design) |
+| Runtime shared-library probe → exact install hint (`src/setup/gpu.rs:79-138`) | Static `missing_reason()` strings per engine (`src/linux_voice_access/stt/engines.py:144` etc.) | when sherpa-onnx/onnxruntime wheels break (the venv-drift failure mode already logged at `src/linux_voice_access/stt/engines.py:279`), print the concrete dnf/pip command like voxtype does | S | none | defer (packaging-stage polish) |
 | Cloud engines as config options (soniox.rs, remote.rs) | none, by invariant (`docs/DESIGN.md:119-124`) | none | – | privacy | reject (privacy + FOSS rule) |
 
 ## 2. Spoken punctuation and inverse text normalization
@@ -69,10 +69,10 @@ replacements → spoken punctuation → disfluency/restart (they need real "." t
 ML punctuation for CTC engines → sentence-break repair → ITN → replacements again
 (`src/text/mod.rs:296-380`).
 
-| voxtype mechanism (path) | voicectl current state (path) | harvest candidate | effort | risk | recommendation |
+| voxtype mechanism (path) | linux-voice-access current state (path) | harvest candidate | effort | risk | recommendation |
 |---|---|---|---|---|---|
-| Ordered spoken-punctuation table with word-boundary matching (`src/text/mod.rs:416-458`) | none: Parakeet's native punctuation is pasted as emitted; no way to dictate a line break or comma (`src/voicectl/executors.py` text route; `docs/DESIGN.md:78-93`) | a small `[dictation]` phrase→symbol table applied to the **dictation** route only, after the exact-phrase command match (grammar keeps priority); solves "new line" for terminal/chat targets where Parakeet inserts nothing | S | low (phrase collision with command map is ruled by exact-match-first) | **adopt** |
-| `smart_auto_submit` "submit" → strip + Enter (`src/text/mod.rs:180,395-412`) | none; voicectl commands come from the sha-audited map only (`src/voicectl/grammar.py:1-8`) | none now — an always-on trigger word bypasses the map audit; a map entry `say="submit"` + args route could add it audited later | – | low | defer (design: keep triggers audited) |
+| Ordered spoken-punctuation table with word-boundary matching (`src/text/mod.rs:416-458`) | none: Parakeet's native punctuation is pasted as emitted; no way to dictate a line break or comma (`src/linux_voice_access/executors.py` text route; `docs/DESIGN.md:78-93`) | a small `[dictation]` phrase→symbol table applied to the **dictation** route only, after the exact-phrase command match (grammar keeps priority); solves "new line" for terminal/chat targets where Parakeet inserts nothing | S | low (phrase collision with command map is ruled by exact-match-first) | **adopt** |
+| `smart_auto_submit` "submit" → strip + Enter (`src/text/mod.rs:180,395-412`) | none; linux-voice-access commands come from the sha-audited map only (`src/linux_voice_access/grammar.py:1-8`) | none now — an always-on trigger word bypasses the map audit; a map entry `say="submit"` + args route could add it audited later | – | low | defer (design: keep triggers audited) |
 | ITN with quantity-trigger gate + NEVER_ALONE + reconcile (`src/text/itn.rs:1-22,27-62`) | none; Parakeet normalizes numbers natively (`docs/DESIGN.md:57-60` engine choice rationale) | none now; the *gate* pattern (never trust a text converter on prose) is the lesson, not the feature | – | complexity | reject (engine covers it) / pattern noted |
 | xlm-roberta punctuation+casing classifier (`src/text/punctuation.rs:1-40`) | unnecessary: chosen engine emits punctuated, cased text (`docs/DESIGN.md:57-60`) | none | – | dependency, latency | reject (redundant) |
 
@@ -98,12 +98,12 @@ must answer with a JSON edit list and each edit is applied only if its target oc
 exactly once in the original, all spans resolved before any apply, overlaps rejected
 (`src/output/post_process.rs:536-542`, `src/config/profile.rs:50-53`).
 
-| voxtype mechanism (path) | voicectl current state (path) | harvest candidate | effort | risk | recommendation |
+| voxtype mechanism (path) | linux-voice-access current state (path) | harvest candidate | effort | risk | recommendation |
 |---|---|---|---|---|---|
 | Case-insensitive phrase replacement map, applied twice around punctuation (`src/config/text.rs:26-28`; `src/text/mod.rs:321-325,373-376`) | none: a mistranscribed term can only be fixed at the engine layer; glossary `initial_prompt` lane retired by decision-5 (`docs/DESIGN.md:61-63`) | `[dictation] replacements` TOML map on the paste route: the audited, zero-model way to fix recurring mistranscriptions after the prompt lane died | S | low (silent rewrite of user words; default-empty map) | **adopt** |
 | Filler filter w/ held-pronunciation + language collisions (`src/text/mod.rs:68-108`) | none | candidate only as opt-in; the deletion-false-positive trade-off is exactly why voxtype ships it careful | M | complexity (deletes words) | defer |
 | restart collapse / LARD model (`src/config/text.rs:9-13,39-45`) | none | none — per-segment ML stage in the live paste path, English-only (skipped when language uncertain, `src/text/mod.rs:290-296`) | – | dependency, latency | reject (design-boring) |
-| post_process LLM pipe + JSON edit-list validation (`src/output/post_process.rs:1-27,536-542`) | no LLM in the execution path (`docs/DESIGN.md:96` "No LLM in execution"; README.md:5) | none for the route; the **edit-list validation** (apply only exact-unique targets, resolve-then-apply) is a good pattern for any future model-suggested edit anywhere in voicectl | – | privacy (transcript → model), design | reject route / keep pattern note |
+| post_process LLM pipe + JSON edit-list validation (`src/output/post_process.rs:1-27,536-542`) | no LLM in the execution path (`docs/DESIGN.md:96` "No LLM in execution"; README.md:5) | none for the route; the **edit-list validation** (apply only exact-unique targets, resolve-then-apply) is a good pattern for any future model-suggested edit anywhere in linux-voice-access | – | privacy (transcript → model), design | reject route / keep pattern note |
 
 ## 4. OSD and capture-state indication
 
@@ -123,12 +123,12 @@ shares: read the lockfile, reject non-positive PIDs and PID 1 before any `kill()
 because a corrupt file reading `0`/`-1` would mass-signal the session
 (`src/daemon_status.rs:1-48`).
 
-| voxtype mechanism (path) | voicectl current state (path) | harvest candidate | effort | risk | recommendation |
+| voxtype mechanism (path) | linux-voice-access current state (path) | harvest candidate | effort | risk | recommendation |
 |---|---|---|---|---|---|
-| Waveform OSD over a 100 Hz socket, multiple frontends (`src/osd/mod.rs`, `src/osd/ipc.rs:3`) | tray icon state + `spd-say` one word (`docs/DESIGN.md:97`; `src/voicectl/tray.py:1-15`) | none — a whole rendering subsystem per compositor toolkit contradicts boring design; tray is the honest indicator by invariant | – | complexity | reject (design) |
-| `status --follow --format json` pinned contract for existing status bars (`src/status_json.rs:1-28`) | tray + stderr prints only; a Plasma panel / waybar user must poll nothing | `voicectl status --follow` on the session bus state: S work, reuses the activation bus pattern (`src/voicectl/activation.py:1-12`), gives waybar/plasmoid users capture state without a tray | S | low | **adopt** |
-| single liveness module w/ PID sanity (`src/daemon_status.rs:36-48`) | session-bus service is the liveness surface (`src/voicectl/activation.py:1-5`); no signal-by-pid path | none — voicectl never `kill()`s a pid read from disk | – | – | reject (n/a) |
-| tray menu = mirror of daemon status JSON (`src/tray.rs:1-59`) | "only set_state() ever changes the icon", unknown state raises (`src/voicectl/tray.py:2,159-164`) | none — same invariant, already the rule | – | – | reject (equivalent) |
+| Waveform OSD over a 100 Hz socket, multiple frontends (`src/osd/mod.rs`, `src/osd/ipc.rs:3`) | tray icon state + `spd-say` one word (`docs/DESIGN.md:97`; `src/linux_voice_access/tray.py:1-15`) | none — a whole rendering subsystem per compositor toolkit contradicts boring design; tray is the honest indicator by invariant | – | complexity | reject (design) |
+| `status --follow --format json` pinned contract for existing status bars (`src/status_json.rs:1-28`) | tray + stderr prints only; a Plasma panel / waybar user must poll nothing | `linux-voice-access status --follow` on the session bus state: S work, reuses the activation bus pattern (`src/linux_voice_access/activation.py:1-12`), gives waybar/plasmoid users capture state without a tray | S | low | **adopt** |
+| single liveness module w/ PID sanity (`src/daemon_status.rs:36-48`) | session-bus service is the liveness surface (`src/linux_voice_access/activation.py:1-5`); no signal-by-pid path | none — linux-voice-access never `kill()`s a pid read from disk | – | – | reject (n/a) |
+| tray menu = mirror of daemon status JSON (`src/tray.rs:1-59`) | "only set_state() ever changes the icon", unknown state raises (`src/linux_voice_access/tray.py:2,159-164`) | none — same invariant, already the rule | – | – | reject (equivalent) |
 
 ## 5. Meeting recording
 
@@ -143,7 +143,7 @@ truncates a file, `src/meeting/retained_audio.rs:1-18`), exports to Markdown/JSO
 (`src/meeting/export/`), calendar linking, a local assistant with a jail
 (`src/meeting/assistant/jail.rs`), and summaries (`src/meeting/summary/`).
 
-| voxtype mechanism (path) | voicectl current state (path) | harvest candidate | effort | risk | recommendation |
+| voxtype mechanism (path) | linux-voice-access current state (path) | harvest candidate | effort | risk | recommendation |
 |---|---|---|---|---|---|
 | whole meeting mode (persistence by design) | invariant: transcripts non-persistent, non-logged, non-networked; mic muted outside sessions (`docs/DESIGN.md:119-124`) | none | – | **privacy (direct invariant conflict)** | **reject** |
 | crash-safe ogg-chunking pattern (`src/meeting/retained_audio.rs:3-10`) | debug captures already rotate WAVs + rewrite headers; live path holds no file (`docs/DESIGN.md:29-30`) | none now | – | – | reject (n/a without persistence) |
@@ -164,10 +164,10 @@ of disk state + compiled backends feeds tray, TUI, waybar and CLI the same
 `UpgradeStatus`, declines recorded in the state file, never in `config.toml`
 (`src/model_upgrade/mod.rs:1-15`).
 
-| voxtype mechanism (path) | voicectl current state (path) | harvest candidate | effort | risk | recommendation |
+| voxtype mechanism (path) | linux-voice-access current state (path) | harvest candidate | effort | risk | recommendation |
 |---|---|---|---|---|---|
-| nfpm one-manifest deb+rpm, noreplace config + user unit (`nfpm.yaml:17-33`) | repo-run daemon, scripts/ do targeted host setup only (`scripts/install-uinput-rule.sh`, `scripts/install-toggle-shortcut.sh`) | revisit when voicectl reaches "installable"; the noreplace-config + user-service combo is the boring shape to copy | M | dependency | defer (no packaging milestone) |
-| tiered CPU/GPU binary variants + runtime pick (`src/setup/gpu.rs:4-5`) | Python daemon; engine speed rides pip wheels (`bench/setup_env.sh`) | none — variant choice is not voicectl's layer | – | – | reject (n/a) |
+| nfpm one-manifest deb+rpm, noreplace config + user unit (`nfpm.yaml:17-33`) | repo-run daemon, scripts/ do targeted host setup only (`scripts/install-uinput-rule.sh`, `scripts/install-toggle-shortcut.sh`) | revisit when linux-voice-access reaches "installable"; the noreplace-config + user-service combo is the boring shape to copy | M | dependency | defer (no packaging milestone) |
+| tiered CPU/GPU binary variants + runtime pick (`src/setup/gpu.rs:4-5`) | Python daemon; engine speed rides pip wheels (`bench/setup_env.sh`) | none — variant choice is not linux-voice-access's layer | – | – | reject (n/a) |
 | `check-update` GitHub API ping (`src/app/updates.rs:3-24`) | git-checkout install; `git pull` *is* the update flow | none — an unprompted network beacon contradicts the restraint the README claims (`README.md:5`) | – | privacy(noisy) | reject (design) |
 | UpgradeStatus pure-function offers (`src/model_upgrade/mod.rs:1-15`) | models pinned by `bench/fetch_models.sh` + `fetch_models` headers (`bench/fetch_models.sh:1-15`) | none now | – | – | defer |
 
@@ -183,10 +183,10 @@ decides where an utterance ends. Long-utterance latency is instead attacked by
 while recording continues, transcribe chunks in parallel, join in order
 (`src/eager.rs:1-16`, with a candid note on why overlapping chunks failed).
 
-| voxtype mechanism (path) | voicectl current state (path) | harvest candidate | effort | risk | recommendation |
+| voxtype mechanism (path) | linux-voice-access current state (path) | harvest candidate | effort | risk | recommendation |
 |---|---|---|---|---|---|
-| energy-vs-Silero gate, engine-aware auto pick (`src/vad/mod.rs:1-14`; `src/config/vad.rs:8-24`) | streaming Silero segmenter with dynamic end-silence (0.8–3.0 s clamp, measured DETECT_LAG) (`src/voicectl/vad.py:1-37`; `src/voicectl/ptt.py:221`) + energy rescue catcher for VAD-missed words (`src/voicectl/rescue.py:1-11`) | none — voicectl's continuous live segmentation is strictly beyond a reject-gate; energy fallback already exists in rescue form | – | – | reject (voicectl stronger) |
-| eager quiet-point chunking (`src/eager.rs:1-16`) | live mode emits per utterance through StreamVad (`docs/DESIGN.md:31-35`) | none — voicectl's segment-then-paste supersedes chunk-join | – | – | reject (superseded) |
+| energy-vs-Silero gate, engine-aware auto pick (`src/vad/mod.rs:1-14`; `src/config/vad.rs:8-24`) | streaming Silero segmenter with dynamic end-silence (0.8–3.0 s clamp, measured DETECT_LAG) (`src/linux_voice_access/vad.py:1-37`; `src/linux_voice_access/ptt.py:221`) + energy rescue catcher for VAD-missed words (`src/linux_voice_access/rescue.py:1-11`) | none — linux-voice-access's continuous live segmentation is strictly beyond a reject-gate; energy fallback already exists in rescue form | – | – | reject (linux-voice-access stronger) |
+| eager quiet-point chunking (`src/eager.rs:1-16`) | live mode emits per utterance through StreamVad (`docs/DESIGN.md:31-35`) | none — linux-voice-access's segment-then-paste supersedes chunk-join | – | – | reject (superseded) |
 
 ## 8. Hotkey and activation
 
@@ -200,12 +200,12 @@ modifier, and modifier→profile bindings (`src/config/hotkey.rs:33-67`). Out-of
 control is CLI→daemon through override sentinel files under the runtime dir plus a
 signal (`src/app/record.rs:1-6`).
 
-| voxtype mechanism (path) | voicectl current state (path) | harvest candidate | effort | risk | recommendation |
+| voxtype mechanism (path) | linux-voice-access current state (path) | harvest candidate | effort | risk | recommendation |
 |---|---|---|---|---|---|
-| evdev hotkey listener + hotplug (`src/hotkey/evdev_listener.rs`) | pynput passive X11 listener, no grab (`src/voicectl/ptt.py:7-11`), **plus** the D-Bus shortcut door that is voxtype's "recommended path" made first-class (`src/voicectl/activation.py:1-12`, `docs/DESIGN.md:24-30`) | none — voicectl deliberately holds the safer half of the trade | – | privacy/security | reject (voicectl stronger) |
+| evdev hotkey listener + hotplug (`src/hotkey/evdev_listener.rs`) | pynput passive X11 listener, no grab (`src/linux_voice_access/ptt.py:7-11`), **plus** the D-Bus shortcut door that is voxtype's "recommended path" made first-class (`src/linux_voice_access/activation.py:1-12`, `docs/DESIGN.md:24-30`) | none — linux-voice-access deliberately holds the safer half of the trade | – | privacy/security | reject (linux-voice-access stronger) |
 | modifier keys select model/profile per press (`src/config/hotkey.rs:57-67`) | one pinned engine+map per daemon (`docs/DESIGN.md:55-68,96`) | none now (single engine, one map) | – | – | defer |
 | cancel key aborts before output (`src/config/hotkey.rs:43-47`) | live mode pastes each utterance as it closes; no "drop this segment" verb (`docs/DESIGN.md:31-35`) | a discard-next-utterance key is a real live-mode gap worth a small UX card later | S | low | defer (UX design) |
-| paste-last key (`src/config/hotkey.rs:49-53`) | clipboard restore overwrites the dictation out of the clipboard (`src/voicectl/text.py:52,399`) | keep last text **in RAM only** for re-paste; needs owner ruling on retention scope (session? process lifetime?) | S | privacy-adjacent | defer (owner ruling) |
+| paste-last key (`src/config/hotkey.rs:49-53`) | clipboard restore overwrites the dictation out of the clipboard (`src/linux_voice_access/text.py:52,399`) | keep last text **in RAM only** for re-paste; needs owner ruling on retention scope (session? process lifetime?) | S | privacy-adjacent | defer (owner ruling) |
 
 ## 9. Profiles and vocabulary
 
@@ -218,14 +218,14 @@ primary+alternate codes) so "Petrone Rails" fixes "petrone rails"-class mistrans
 (`src/text/vocabulary.rs:1-24`); vocabulary correction runs *first* in the pipeline so
 later stages see canonical spellings (`src/text/mod.rs:304-308`).
 
-| voxtype mechanism (path) | voicectl current state (path) | harvest candidate | effort | risk | recommendation |
+| voxtype mechanism (path) | linux-voice-access current state (path) | harvest candidate | effort | risk | recommendation |
 |---|---|---|---|---|---|
-| phonetic vocabulary corrector (`src/text/vocabulary.rs:1-24`) | none; prompt-based glossary retired by decision-5 (`docs/DESIGN.md:61-63`) | tempting successor to the prompt lane, but fuzzy phonetic matching into paste text is the opposite of voicectl's exact-match philosophy; the replacements map (area 3) covers the common cases deterministically | M | complexity (false-positive rewrites) | defer |
-| per-profile post-processing bundles (`src/config/profile.rs`) | per-app-class tables already exist where they matter: paste keys, command targets (`src/voicectl/text.py:61,108`; `src/voicectl/grammar.py` `[command.in]`) | none — voicectl scopes config per-app, not per-"mode"; revisit if `[dictation]` tables ever fork per context | – | – | reject (premature) |
+| phonetic vocabulary corrector (`src/text/vocabulary.rs:1-24`) | none; prompt-based glossary retired by decision-5 (`docs/DESIGN.md:61-63`) | tempting successor to the prompt lane, but fuzzy phonetic matching into paste text is the opposite of linux-voice-access's exact-match philosophy; the replacements map (area 3) covers the common cases deterministically | M | complexity (false-positive rewrites) | defer |
+| per-profile post-processing bundles (`src/config/profile.rs`) | per-app-class tables already exist where they matter: paste keys, command targets (`src/linux_voice_access/text.py:61,108`; `src/linux_voice_access/grammar.py` `[command.in]`) | none — linux-voice-access scopes config per-app, not per-"mode"; revisit if `[dictation]` tables ever fork per context | – | – | reject (premature) |
 
 ## 10. Model download resilience
 
-The download path is the model of resilience voicectl should copy. Every model file is
+The download path is the model of resilience linux-voice-access should copy. Every model file is
 declared with a pinned sha256 and the upstream repo+revision it was mirrored from
 (`src/setup/model.rs:683-688,849-852`; catalog example `src/setup/model.rs:711-717`);
 downloads hit voxtype's own R2 mirror (`models.voxtype.io`, `docs/PARAKEET.md:37-40`).
@@ -235,10 +235,10 @@ resumes the `.part` from an interrupted run and keeps it on failure deliberately
 (`src/setup/model.rs:1804-1845`), and the verified part "replaces any damaged copy in
 one rename" (`src/setup/model.rs:1750`).
 
-| voxtype mechanism (path) | voicectl current state (path) | harvest candidate | effort | risk | recommendation |
+| voxtype mechanism (path) | linux-voice-access current state (path) | harvest candidate | effort | risk | recommendation |
 |---|---|---|---|---|---|
-| sha256-pinned manifest + atomic `.part` publish + resume (`src/setup/model.rs:1690-1845`) | `dl()` = curl retry 3 → `.part` → `mv` (`bench/fetch_models.sh:27-34`) — atomicity yes, verification no; a truncated-but-renamed or substituted artifact is detected only when the engine fails to load | extend the `grammar/SHA256SUMS` audit discipline (`src/voicectl/grammar.py:5-8`) to `fetch_models.sh`: a `models/SHA256SUMS` verified before `mv` | S | none | **adopt** |
-| self-hosted mirror + pinned upstream revision (`src/setup/model.rs:849-852`) | direct github/HF/moonshine.ai URLs (`bench/fetch_models.sh:13-16`) | none — voicectl is single-user off a pinned checkout; the sums file is the protection that pays at this scale | – | – | reject (scale mismatch) |
+| sha256-pinned manifest + atomic `.part` publish + resume (`src/setup/model.rs:1690-1845`) | `dl()` = curl retry 3 → `.part` → `mv` (`bench/fetch_models.sh:27-34`) — atomicity yes, verification no; a truncated-but-renamed or substituted artifact is detected only when the engine fails to load | extend the `grammar/SHA256SUMS` audit discipline (`src/linux_voice_access/grammar.py:5-8`) to `fetch_models.sh`: a `models/SHA256SUMS` verified before `mv` | S | none | **adopt** |
+| self-hosted mirror + pinned upstream revision (`src/setup/model.rs:849-852`) | direct github/HF/moonshine.ai URLs (`bench/fetch_models.sh:13-16`) | none — linux-voice-access is single-user off a pinned checkout; the sums file is the protection that pays at this scale | – | – | reject (scale mismatch) |
 
 ## 11. Paste path and clipboard restore
 
@@ -252,19 +252,19 @@ order, and wl-paste-empty-vs-broken detection, then restores the snapshot after
 (`src/output/clipboard_restore.rs:38-171`). Undeliverable text goes to a fallback file
 with 0600 (`src/output/fallback.rs`, referenced from `src/failed_recording.rs:13`).
 
-| voxtype mechanism (path) | voicectl current state (path) | harvest candidate | effort | risk | recommendation |
+| voxtype mechanism (path) | linux-voice-access current state (path) | harvest candidate | effort | risk | recommendation |
 |---|---|---|---|---|---|
-| clipboard snapshot + restore (`src/output/clipboard_restore.rs`) | save/restore of clipboard+primary with fixed 750 ms restore window and 3.0 s clip on every selection read (`src/voicectl/text.py:52-53,399`; `voicectl.example.toml` `[exec] restore_ms`) | equivalent; optional later tweak: the measured per-app restore window already exists as `restore_ms` config, so voxtype adds nothing structural | – | – | reject (equivalent) |
-| terminal-aware paste chord (`src/output/paste.rs:215-271`) | per-identity paste table fed by the pushed KWin identity, Konsole pre-seeded (`src/voicectl/text.py:56-61,108`; `docs/DESIGN.md:78-93`) | none — voicectl's is stronger (Wayland-proof identity, neutralizable built-ins) | – | – | reject (voicectl stronger) |
-| fallback file for undeliverable text (`src/output/fallback.rs`) | deliver failure is loud and consumed (`src/voicectl/executors.py:20`) | none — writing the transcript to disk to survive a failed paste crosses the persistence invariant | – | privacy | reject (privacy) |
+| clipboard snapshot + restore (`src/output/clipboard_restore.rs`) | save/restore of clipboard+primary with fixed 750 ms restore window and 3.0 s clip on every selection read (`src/linux_voice_access/text.py:52-53,399`; `linux-voice-access.example.toml` `[exec] restore_ms`) | equivalent; optional later tweak: the measured per-app restore window already exists as `restore_ms` config, so voxtype adds nothing structural | – | – | reject (equivalent) |
+| terminal-aware paste chord (`src/output/paste.rs:215-271`) | per-identity paste table fed by the pushed KWin identity, Konsole pre-seeded (`src/linux_voice_access/text.py:56-61,108`; `docs/DESIGN.md:78-93`) | none — linux-voice-access's is stronger (Wayland-proof identity, neutralizable built-ins) | – | – | reject (linux-voice-access stronger) |
+| fallback file for undeliverable text (`src/output/fallback.rs`) | deliver failure is loud and consumed (`src/linux_voice_access/executors.py:20`) | none — writing the transcript to disk to survive a failed paste crosses the persistence invariant | – | privacy | reject (privacy) |
 
 ## 12. Reliability and failure-UX extras
 
 Several small, high-polish pieces do not fit the numbered areas.
 **Dead-input guard:** after a capture opens, watch the first frames through a 150 Hz
 high-pass; if the window ends with no audible frame, verdict `Dead` and tell the user
-before transcription (`src/audio/input_guard.rs:1-22`). voicectl caps capture length
-with a watchdog but has no "opened but silent" check (`src/voicectl/capture.py:7-9`).
+before transcription (`src/audio/input_guard.rs:1-22`). linux-voice-access caps capture length
+with a watchdog but has no "opened but silent" check (`src/linux_voice_access/capture.py:7-9`).
 **MPRIS media pause:** pause playing players before recording, resume only the players
 this feature actually paused, via direct D-Bus — after `playerctl` proved unreliable in
 both directions (players hidden from `playerctl -l`, silent resume failures on fragile
@@ -275,9 +275,9 @@ config (`src/failed_recording.rs:1-18`). **Failure notice:** cleanup-pipe failur
 surface as a desktop notice naming the setting to change
 (`src/output/post_process.rs:15-16`, `src/failure_notice.rs`).
 
-| voxtype mechanism (path) | voicectl current state (path) | harvest candidate | effort | risk | recommendation |
+| voxtype mechanism (path) | linux-voice-access current state (path) | harvest candidate | effort | risk | recommendation |
 |---|---|---|---|---|---|
-| dead-input verdict before transcription (`src/audio/input_guard.rs`) | watchdog cap only (`src/voicectl/capture.py:7-9`); a silent mic yields a silent paste or VAD emptiness with no diagnosis | "capture opened but heard nothing" warning on the first live session of a boot — turns the classic wrong-device failure into one sentence | S | none | **adopt** |
+| dead-input verdict before transcription (`src/audio/input_guard.rs`) | watchdog cap only (`src/linux_voice_access/capture.py:7-9`); a silent mic yields a silent paste or VAD emptiness with no diagnosis | "capture opened but heard nothing" warning on the first live session of a boot — turns the classic wrong-device failure into one sentence | S | none | **adopt** |
 | MPRIS pause/resume, direct D-Bus, resume-only-what-we-paused (`src/audio/media.rs:1-14`) | none; music keeps playing into the mic during dictation | pause players for the session window; also an accuracy win — media bleed reaches Parakeet today | M | low (bus quirks; the header lists the two traps) | **adopt** |
 | failed-audio keep + retry command (`src/failed_recording.rs:1-18`) | failed session audio vanishes with the session dir (capture never persists; `docs/DESIGN.md:28-30`) | opt-in only, bounded, 0600 — persisting audio is an invariant boundary the owner must rule on | M | **privacy (audio persistence)** | defer (owner ruling) |
 | sound cues themes (`src/audio/feedback.rs:1-6`) | `spd-say` word + tray state (`docs/DESIGN.md:97`) | none | – | – | reject (equivalent) |
@@ -285,7 +285,7 @@ surface as a desktop notice naming the setting to change
 ## Privacy & license screen
 
 **License.** MIT (`/tmp/voxtype/LICENSE`). Design ideas and code snippets may be
-reimplemented in voicectl with attribution (e.g. "pattern from peteonrails/voxtype,
+reimplemented in linux-voice-access with attribution (e.g. "pattern from peteonrails/voxtype,
 `src/text/mod.rs`"); no copyleft complication exists.
 
 **Transcript persistence — direct conflicts.** voxtype's dictation history writes every
@@ -293,7 +293,7 @@ dictation to JSONL day files with a FTS5 search index; new installs ship
 `enabled = true` in the config template, and an existing config without the table stays
 off so upgrades never start writing ("`src/config/history.rs:3-5`",
 `src/history/mod.rs:1-6`). Its exclude-apps list and password-manager defaults
-(`src/config/history.rs:29-53`) mitigate but do not remove the conflict with voicectl's
+(`src/config/history.rs:29-53`) mitigate but do not remove the conflict with linux-voice-access's
 invariant "Transcripts: non-persistent, non-logged, non-networked"
 (`docs/DESIGN.md:119-124`). Meeting mode is the same conflict, larger: retained Opus
 audio tracks, persisted transcripts, exports (`src/meeting/retained_audio.rs`,
@@ -312,19 +312,19 @@ keeps the API key in a file and the openai backend URL operator-set), but any LL
 the dictation path still violates "No LLM in execution" (`docs/DESIGN.md:96`) and adds
 seconds of latency; rejected.
 
-**Nothing found that would put voicectl audio or text on the wire or on disk
+**Nothing found that would put linux-voice-access audio or text on the wire or on disk
 unasked-for**: every persisted artifact in voxtype (history, meetings, fallback text,
-failed audio) has an explicit voicectl invariant against it, and each rejection above
+failed audio) has an explicit linux-voice-access invariant against it, and each rejection above
 names the file it reads.
 
 ## Top 5 harvest list (value / effort order)
 
 | # | candidate | where | effort | risk | recommendation |
 |---|---|---|---|---|---|
-| 1 | Spoken punctuation table on the dictation route ("new line", "comma"), command map keeps exact-match priority | `src/text/mod.rs:416-458` → `[dictation]` config in voicectl | S | low | adopt |
+| 1 | Spoken punctuation table on the dictation route ("new line", "comma"), command map keeps exact-match priority | `src/text/mod.rs:416-458` → `[dictation]` config in linux-voice-access | S | low | adopt |
 | 2 | `replacements` phrase map as the deterministic successor to the retired glossary prompt lane | `src/config/text.rs:26-28` → `[dictation] replacements` | S | low | adopt |
 | 3 | `models/SHA256SUMS` verification before publish in `fetch_models.sh` (same audit discipline as `grammar/SHA256SUMS`) | `src/setup/model.rs:1690-1845` → `bench/fetch_models.sh:27-34` | S | none | adopt |
-| 4 | Dead-input guard: warn when a capture opens but hears nothing | `src/audio/input_guard.rs` → `src/voicectl/capture.py` | S | none | adopt |
+| 4 | Dead-input guard: warn when a capture opens but hears nothing | `src/audio/input_guard.rs` → `src/linux_voice_access/capture.py` | S | none | adopt |
 | 5 | MPRIS media pause/resume around dictation sessions (direct D-Bus, resume-only-what-we-paused) | `src/audio/media.rs:1-14` | M | low | adopt |
 
 Honourable mentions (each in its area table): `status --follow --format json` for

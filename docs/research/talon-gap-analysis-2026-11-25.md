@@ -1,7 +1,7 @@
-# Talon Voice — capability catalog and gap analysis vs voicectl (KDE Plasma)
+# Talon Voice — capability catalog and gap analysis vs linux-voice-access (KDE Plasma)
 
 Researched 2026-11-25. Baseline for every gap claim: `local://voicectl-current-state.md`
-(voicectl verified state, main @ 57d9d1a). Companion internal docs used as host-fact sources:
+(linux-voice-access verified state, main @ 57d9d1a). Companion internal docs used as host-fact sources:
 `docs/research/wayland-voice-control-feasibility-2026-11-25.md` and
 `docs/research/windows-voice-access-gap-analysis-2026-11-25.md`.
 
@@ -213,7 +213,7 @@ The same community wiki records the eye-tracker and window-rect fallout on X11:
 > (#317)
 
 Community command-set side, the part that matters most for our gap analysis: on Linux Talon's
-window actions are just synthetic keystrokes — exactly what voicectl does today.
+window actions are just synthetic keystrokes — exactly what linux-voice-access does today.
 
 ```python
 # core/windows_and_tabs/windows_and_tabs_linux.py
@@ -278,7 +278,7 @@ different designs — the gap rows below take the second reading.
 
 ## Gap analysis
 
-Only capabilities voicectl lacks appear here. The baseline (`local://voicectl-current-state.md`)
+Only capabilities linux-voice-access lacks appear here. The baseline (`local://voicectl-current-state.md`)
 covers: kernel-level PTT capture (evdev + uinput), Vosk gate lane, Parakeet dictation lane, TOML
 command map with sha256 audit and per-app `[command.in]`, 15 phrases, keystroke/paste delivery,
 energy-rescue and offer-gate timing, session fixtures. Anything in that list is not a gap.

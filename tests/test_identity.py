@@ -20,12 +20,12 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from voicectl import identity
-from voicectl import kwinscript
-from voicectl import text
+from linux_voice_access import identity
+from linux_voice_access import kwinscript
+from linux_voice_access import text
 
 SRC = Path(__file__).resolve().parents[1] / "src"
-ASSETS = SRC / "voicectl" / "kwin_script"
+ASSETS = SRC / "linux_voice_access" / "kwin_script"
 
 
 # --- 1. cache: process + get, keep-last -------------------------------------
@@ -197,7 +197,7 @@ def test_the_paste_route_resolves_a_wayland_app_id_through_the_short_name_and_no
     assert first is None and second is None, "no identity -> None, never raises"
     note = err.getvalue()
     assert (
-        note.count("voicectl.text:") == 1
+        note.count("linux_voice_access.text:") == 1
         and "default paste chord" in note
         and "per-app paste keys are unavailable" in note
     ), "one latched note naming per-app keys + default chord"
@@ -546,7 +546,7 @@ import sys
 import threading
 
 sys.path.insert(0, sys.argv[1])
-import voicectl.identity as identity
+import linux_voice_access.identity as identity
 
 SVC, PATH, IFACE, MEMBER, VALUE = sys.argv[2:7]
 PROBE_PAYLOAD = sys.argv[7]  # "uuid\tid", exactly what refresh sends Probe

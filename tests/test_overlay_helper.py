@@ -14,7 +14,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from voicectl.overlay_helper import OverlayHelper  # noqa: E402
+from linux_voice_access.overlay_helper import OverlayHelper  # noqa: E402
 
 
 class FakeProc:

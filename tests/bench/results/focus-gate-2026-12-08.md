@@ -16,7 +16,7 @@ with the human lines). Rerun:
     scripts/vm.sh ssh <stack> 'XDG_RUNTIME_DIR=/run/user/1000 \
       DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
       WAYLAND_DISPLAY=wayland-0 XDG_SESSION_TYPE=wayland HOME=/home/tester \
-      ~/voicectl/.venv/bin/python ~/voicectl/bench/probe_focus.py \
+      ~/linux_voice_access/.venv/bin/python ~/linux_voice_access/bench/probe_focus.py \
       --apps konsole,kate,dolphin,transmission,firefox,chromium \
       --jsonl /tmp/focus.jsonl'
     # x11: drop WAYLAND_DISPLAY, add DISPLAY=:0 XAUTHORITY=/home/tester/.Xauthority

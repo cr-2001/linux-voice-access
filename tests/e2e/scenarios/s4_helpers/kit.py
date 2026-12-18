@@ -26,7 +26,7 @@ import shlex
 import time
 from pathlib import Path
 
-GUEST_REPO = "/home/tester/voicectl"
+GUEST_REPO = "/home/tester/linux-voice-access"
 PROBE = "tests/bench/probe_atspi.py"
 
 

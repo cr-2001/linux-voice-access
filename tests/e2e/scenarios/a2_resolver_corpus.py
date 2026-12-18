@@ -26,7 +26,7 @@ What this proves, in order:
      error, exactly the shape a3 step 2 pins for a pruned name. The walk
      itself still reached the document: frames[] rows answer document True
      on the walked window, truncated is False at the 6000-node document
-     allowance (src/voicectl/atspi.py _CAP_DOCUMENT), and the sidecar's
+     allowance (src/linux_voice_access/atspi.py _CAP_DOCUMENT), and the sidecar's
      prune.out_of_view counts the cull — the document-allowance
      proof SURVIVES the cull because the document node itself is
      state-visible and gets descended into; only its below-the-fold rows
@@ -62,7 +62,7 @@ else:
     from .s1_helpers import atspi_evidence_helpers as kit
 
 PAGES = Path(__file__).resolve().parents[1] / "pages"
-GUEST_PAGES = "/home/tester/voicectl/tests/e2e/pages"
+GUEST_PAGES = "/home/tester/linux_voice_access/tests/e2e/pages"
 LONG_URL = f"file://{GUEST_PAGES}/long-article.html"
 ARTICLE2_URL = f"file://{GUEST_PAGES}/article2.html"
 PROFILE = "/tmp/e2e-ff"
@@ -76,7 +76,7 @@ GUEST_TMP = "/home/tester/e2e-a2"  # absolute: probes.atspi_dump shlex-quotes
 DEEP_LINK_NAME = "Deep Reference Lane"
 CLICK_PHRASE = f"click {DEEP_LINK_NAME}"
 
-#: src/voicectl/atspi.py: WALK_CAP (ordinary window) vs _CAP_DOCUMENT (a
+#: src/linux_voice_access/atspi.py: WALK_CAP (ordinary window) vs _CAP_DOCUMENT (a
 #: window whose scan found a document). walked > WALK_CAP on an untruncated
 #: walk is direct evidence the larger allowance carried the hunt.
 WALK_CAP = 1500
@@ -637,7 +637,7 @@ def run(ctx) -> int:
             "host_file": str(art / "dump-corpus-after.jsonl"),
             "guest_file": f"{GUEST_TMP}-corpus-after.jsonl",
             "command": (
-                "~/voicectl/.venv/bin/python "
+                "~/linux_voice_access/.venv/bin/python "
                 "tests/bench/bench_atspi_resolve.py "
                 f"{GUEST_TMP}-corpus-after.jsonl"
             ),

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Start the voicectl voice server in debug mode: ./run plus --debug, which
+# Start the linux-voice-access voice server in debug mode: ./run plus --debug, which
 # captures timestamped audio + transcription events per session into
-# debug-captures/ (or $VOICECTL_DEBUG_DIR) until deleted by hand. Use this
+# debug-captures/ (or $LINUX_VOICE_ACCESS_DEBUG_DIR) until deleted by hand. Use this
 # when a capture is needed to reproduce a bug. Extra flags reach the daemon.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
-PYTHONPATH=src exec .venv/bin/python -m voicectl.daemon --debug "$@"
+PYTHONPATH=src exec .venv/bin/python -m linux_voice_access.daemon --debug "$@"

@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "voicectl"
+name = "linux-voice-access"
 version = "0.0.1"
 description = "Local voice control plane for KDE Plasma (X11): commands + dictation, CPU-only, offline"
 readme = "README.md"
@@ -12,11 +12,11 @@ license = "GPL-3.0-or-later"
 # Engine/runtime deps arrive per milestone (B1: onnxruntime, sherpa-onnx, vosk; B2: pyatspi,
 # pynput). Bench pins exact engine versions in bench/requirements*.txt.
 # dbus-fast (VS-36, owner-approved): pure-Python asyncio D-Bus, used to own
-# org.voicectl.Identity and receive the focused-window identity push from the
-# voicectl-identity KWin script.
+# org.linuxvoiceaccess.Identity and receive the focused-window identity push from the
+# linux-voice-access-identity KWin script.
 dependencies = ["dbus-fast>=5.2"]
 
-packages = ["src/voicectl"]
+packages = ["src/linux_voice_access"]
 
 [dependency-groups]
 # Gate tooling: pip install --group dev (pip >= 25.1). Pinned so every machine
@@ -56,10 +56,10 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # WRITING.md N2 formula symbols stay capital by ruling (Direct-Form-I /
 # minima-statistics transcriptions); see tests/bench/README.md + VS-107 notes.
-"src/voicectl/denoise.py" = ["N806"]
+"src/linux_voice_access/denoise.py" = ["N806"]
 # Stream mode keeps the wav handle open across calls (start->next_frame->stop)
 # on purpose: it tails a growing file, so `with` would close it before a read.
-"src/voicectl/capture.py" = ["SIM115"]
+"src/linux_voice_access/capture.py" = ["SIM115"]
 # tests/fakepkg/pyatspi.py mirrors the real AT-SPI (pyatspi/GI) camelCase API
 # on purpose - the fake is only useful if src code can call the same names it
 # calls on the gi object in production.
@@ -73,7 +73,7 @@ ignore = [
 # code (often asserting non-zero); check=True would raise away the evidence.
 "tests/**" = ["T201", "PLR2004", "PLW1510"]
 "scripts/**" = ["T201"]
-"src/voicectl/stt/cli.py" = ["T201"]
+"src/linux_voice_access/stt/cli.py" = ["T201"]
 
 
 
@@ -94,7 +94,7 @@ reportUnnecessaryTypeIgnoreComment = "error"
 
 [tool.pytest.ini_options]
 # Single unit-suite command: `pytest` from the repo root. `tests` stays on the
-# path so `from _support import ...` resolves; `src` puts voicectl importable.
+# path so `from _support import ...` resolves; `src` puts linux-voice-access importable.
 # e2e/bench/fakepkg/results/audio/fixtures hold scripts and data, not unit
 # tests, so pytest must not recurse into them.
 testpaths = ["tests"]

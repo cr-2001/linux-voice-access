@@ -71,7 +71,7 @@ class FakeVad:
     fed frame is kept byte-exact in frames_in."""
 
     def __init__(self, end_n: int) -> None:
-        from voicectl.stt.engines import decode_pcm_int16_to_float  # numpy; lazy on purpose
+        from linux_voice_access.stt.engines import decode_pcm_int16_to_float  # numpy; lazy on purpose
 
         self._pcm_as_float = decode_pcm_int16_to_float
         self.end_n = end_n

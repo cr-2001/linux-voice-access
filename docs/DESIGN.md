@@ -1,4 +1,4 @@
-# voicectl — Design Spec (normative)
+# linux-voice-access — Design Spec (normative)
 
 This file states the locked design. Evidence, benchmarks, and the trimmed
 alternatives live in the research record:
@@ -27,7 +27,7 @@ measured 1 s cold, so a subprocess would add cost).
    2026-11-26; activation source switch `[ptt].source` since VS-33
    2026-11-27: `listener` = passive Xlib/pynput listener (X11 only),
    `shortcut` = the desktop's global shortcut calls the daemon's
-   org.voicectl.Activation.Toggle() on the session bus, the Wayland door,
+   org.linuxvoiceaccess.Activation.Toggle() on the session bus, the Wayland door,
    and the shortcut source builds no listener; a third door since VS-38: the
    tray icon's "Toggle voice input" menu item. Every door shares the ONE
    brain, which reads its state from the live session (session_open
@@ -49,7 +49,7 @@ measured 1 s cold, so a subprocess would add cost).
    per-segment force-end. Release only flushes the tail.
 4. **ASR server:** resident in the daemon process (warm `get_engine()` at start),
    engines behind one `transcribe(wav|raw16k) -> text` boundary
-   (`src/voicectl/stt/`, shipped 2026-11-23; profiles in `voicectl.toml`):
+   (`src/linux_voice_access/stt/`, shipped 2026-11-23; profiles in `linux-voice-access.toml`):
    - **parakeet-unified-en-0.6b int8** (ONNX/sherpa) — prose default. B1-measured:
      WER med 0.00 / mean 0.086, RTF 0.021, cold 1.05 s on the owner corpus.
      (tdt-0.6b-v3 = multilingual export, worse: mean 0.152. ctc-1.1b = older, worse
@@ -77,7 +77,7 @@ measured 1 s cold, so a subprocess would add cost).
    session-specific tool that the daemon picks once at startup and logs — xclip
    on X11, wl-copy ≥ 2.2 on Wayland — plus one synthetic paste
    chord, resolved per app by the focused window's app identity (VS-36): the
-   `voicectl-identity` KWin script pushes KWin's own id on every activation
+   `linux-voice-access-identity` KWin script pushes KWin's own id on every activation
    and at load time; the daemon loads that script from the repo at every start,
    installs nothing on disk and never reconfigures KWin (owner ruling
    2026-11-27). KWin's id is the lower-cased WM_CLASS class on X11 and the
@@ -92,7 +92,7 @@ measured 1 s cold, so a subprocess would add cost).
    `kde` (kglobalaccel `invokeShortcut` via qdbus6/qdbus,
    component+internal-name addressing), `launch` (`systemd-run --user`).
    `[delivery].backend = "xdotool" | "uinput"` switches the `keys` door:
-   uinput (`src/voicectl/uinput.py`, stdlib ctypes) injects through a virtual
+   uinput (`src/linux_voice_access/uinput.py`, stdlib ctypes) injects through a virtual
    keyboard that every compositor sees, so it is the Wayland-surviving path,
    uaccess-gated. It reaches the screen locker too, so the VS-13 lock guard
    is mandatory, not optional. `kde`/`launch` never touch the backend.

@@ -22,7 +22,7 @@ Complete caller set (repo-wide grep: only two direct `workspace()->reconfigure()
 | (c2) kdeglobals watcher → Xwayland scale only | `workspace.cpp:282-288` |
 | (c3) kwininputrc watcher (not kwinrc) | `input.cpp:2936-2938` |
 
-**Answer for voicectl:** KWin does **NOT** auto-reconfigure when an external
+**Answer for linux-voice-access:** KWin does **NOT** auto-reconfigure when an external
 process rewrites kwinrc; the watcher reacts only to `[Xwayland]`. Writing
 `[Plugins]`/`[Script-*]`/`[Keys]` produces no reaction — the explicit
 `/KWin reconfigure` was the only activation trigger (and it is debounced:
@@ -110,7 +110,7 @@ FocusChain). Reconfigure cannot cause it.
   pid was stable, so "restart" was not confirmed either; discriminating test
   = uuid probe before/after a manual `qdbus org.kde.KWin /KWin reconfigure`.
 
-## Direct answers to the voicectl questions
+## Direct answers to the linux-voice-access questions
 
 1. KWin will not pick up our `[Plugins]` key by itself; explicit `reconfigure`
    was the only trigger — which is exactly what must be avoided.

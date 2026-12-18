@@ -1,7 +1,7 @@
 # VS-3.19 — rescue offer-delay floor audit (corpus evidence)
 
 Date: 2026-12-14. Question: is `LiveSession.RESCUE_OFFER_DELAY_S = 1.0`
-(src/voicectl/daemon.py:283) dead weight (pure latency for rescued words)
+(src/linux_voice_access/daemon.py:283) dead weight (pure latency for rescued words)
 or load-bearing (does lowering it cause double-fires/hijacks)? The value is
 NOT finalized here; this card delivers the numbers and a recommendation.
 
@@ -116,7 +116,7 @@ The offer time is `max(floor expiry, pipeline release)`: once the floor
 expires the reader still refuses to offer while `StreamVad.in_utterance()`
 is true, and `in_utterance` is defined as "the segmentation pipeline still
 owns the live audio: detector mid-utterance or a popped candidate pending
-hold/emission" (src/voicectl/vad.py:329). The floor can never preempt a
+hold/emission" (src/linux_voice_access/vad.py:329). The floor can never preempt a
 veto; it only delays bursts whose audio the pipeline had already released.
 Measured: at floor 1.0 that covers 163 of 168 bursts (97% released by the
 timer at exactly 1.12 s). At floor 0.0 the veto alone reproduces a median

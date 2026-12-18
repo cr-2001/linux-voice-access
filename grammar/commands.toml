@@ -1,4 +1,4 @@
-# grammar/commands.toml — voicectl command map (DESIGN.md pipeline 5).
+# grammar/commands.toml — linux-voice-access command map (DESIGN.md pipeline 5).
 #
 # This file is the attack surface of voice control: every phrase listed
 # here is executable by voice. Review any change like an outbox script
@@ -38,7 +38,7 @@ version = 1
 #
 # The live VAD misses isolated 100-200 ms words ("up") entirely while the
 # vosk gate decodes those exact windows (probe HS-76.7), so the
-# energy rescue lane (src/voicectl/rescue.py, [commands] energy_rescue)
+# energy rescue lane (src/linux_voice_access/rescue.py, [commands] energy_rescue)
 # decodes VAD-unclaimed bursts against this map: whatever map phrase the
 # rescued word matches fires there, same target, same per-app override.
 # These two entries carry no aliases — the one words they used to borrow
@@ -683,7 +683,7 @@ target = "ksmserver/Lock Session"
 
 # Named activation (VS-24). These three rows are the AT-SPI lane: the name
 # spoken after the verb is resolved against the FOCUSED APP'S accessibility
-# tree and that element's own action is fired (src/voicectl/atspi.py) — no
+# tree and that element's own action is fired (src/linux_voice_access/atspi.py) — no
 # chord, no `[command.in]` table, and identical on kwin_x11 and
 # kwin_wayland because the tree is session-bus D-Bus (AGENTS.md cross-stack
 # rule). `args = true` makes the phrase a VERB: "click save as" routes this

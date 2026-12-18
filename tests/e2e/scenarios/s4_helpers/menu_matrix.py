@@ -4,7 +4,7 @@
 Run with SYSTEM python3 inside the guest (what owns pyatspi), same rule as
 tests/bench/probe_atspi.py's header; the a5 scenario invokes it as
 
-    python3 ~/voicectl/tests/e2e/scenarios/s4_helpers/menu_matrix.py \
+    python3 ~/linux_voice_access/tests/e2e/scenarios/s4_helpers/menu_matrix.py \
         --app '(?i)transmission' --out /tmp/e2e-a5-transmission.jsonl
 
 Backends are the already-proven ones: tests/bench/probe_atspi.py's make_backend

@@ -59,11 +59,11 @@ run). `taskset` masks: OFF = `0-7`, ON = `8-15`, recorded in each
 - `OMP_NUM_THREADS=4` — the bench convention from `tests/bench/run.py`
   (AGENTS.md host rule: stay off the Strata cores). No repo script uses
   `taskset`; the disjoint masks here are this bench's own addition.
-- Denoise OFF: copy of the repo `voicectl.toml` with `[denoise].enabled`
+- Denoise OFF: copy of the repo `linux-voice-access.toml` with `[denoise].enabled`
   flipped to `false` in `/tmp` (written by the probe; pointed at via
-  `VOICECTL_CONFIG`). The repo config ships `enabled = true` (owner ruling
+  `LINUX_VOICE_ACCESS_CONFIG`). The repo config ships `enabled = true` (owner ruling
   decision-30, 2026-12-14), so "repo default" for this date is ON.
-- Denoise ON: the repo `voicectl.toml` as shipped (`VOICECTL_CONFIG`
+- Denoise ON: the repo `linux-voice-access.toml` as shipped (`LINUX_VOICE_ACCESS_CONFIG`
   pointed at it explicitly; same file the daemon would read).
 - `[commands].energy_rescue` is ON in both variants (config default), so
   the EnergyRescuer RAW tap runs in every frame.

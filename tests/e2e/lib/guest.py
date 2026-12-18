@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]  # tests/e2e/lib/guest.py -> repo
-VM_DIR = Path("/project/voicectl-vm")
+VM_DIR = Path("/project/linux-voice-access-vm")
 KEY = VM_DIR / "keys" / "id_vm_ed25519"
 KNOWN = VM_DIR / "known_hosts"
 PORTS = {"wayland": 2202, "x11": 2201}
@@ -39,7 +39,7 @@ ENV_PRE_X11 = (
     "HOME=/home/tester"
 )
 # The guest venv pins, same set as e2e_replay.setup(): the injector runs with
-# this interpreter, so voicectl's imports (dbus-fast, numpy) must resolve.
+# this interpreter, so linux-voice-access's imports (dbus-fast, numpy) must resolve.
 PIP_PINS = (
     "'dbus-fast>=5.2' 'numpy==2.5.4' 'pystray==0.19.5' "
     "'onnxruntime==1.31.1' 'vosk==0.3.45' 'sherpa_onnx==2.0.1'"
@@ -204,7 +204,7 @@ def ensure_runtime(g: Guest) -> None:
     _disable_wallet(g)
     g.sh(
         "sudo mkdir -p /mnt/offload; mountpoint -q /mnt/offload || "
-        "sudo mount -t 9p -o trans=virtio,ro voicectl-offload /mnt/offload; "
+        "sudo mount -t 9p -o trans=virtio,ro linux-voice-access-offload /mnt/offload; "
         "ls /mnt/offload/models/silero_vad.onnx > /dev/null"
     )
     for _ in range(4):
@@ -228,7 +228,7 @@ def ensure_runtime(g: Guest) -> None:
 
 
 def sync_repo(g: Guest) -> None:
-    """Idempotent guest prep: tar-pipe the repo into ~/voicectl, build the
+    """Idempotent guest prep: tar-pipe the repo into ~/linux-voice-access, build the
     venv with the pins, make sure grim exists. Safe to run every
     scenario."""
     log("guest sync: repo tar-pipe, venv pins, grim")
@@ -255,7 +255,7 @@ def sync_repo(g: Guest) -> None:
         stdout=subprocess.PIPE,
     )
     ssh = subprocess.Popen(
-        ["ssh", *g._ssh_opts(), g.user, "mkdir -p ~/voicectl && tar xzf - -C ~/voicectl"],
+        ["ssh", *g._ssh_opts(), g.user, "mkdir -p ~/linux-voice-access && tar xzf - -C ~/linux-voice-access"],
         stdin=tar.stdout,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -268,8 +268,8 @@ def sync_repo(g: Guest) -> None:
     # twice on fresh clones): retry the resume, and give the whole step room —
     # the default 120s ssh timeout cuts a healthy install.
     g.sh(
-        "python3 -m venv --system-site-packages ~/voicectl/.venv 2>/dev/null;"
-        " ~/voicectl/.venv/bin/pip -q install"
+        "python3 -m venv --system-site-packages ~/linux_voice_access/.venv 2>/dev/null;"
+        " ~/linux_voice_access/.venv/bin/pip -q install"
         " --resume-retries 5 --timeout 60"
         f" {PIP_PINS} > /dev/null",
         timeout=900,
@@ -295,15 +295,15 @@ def sync_repo(g: Guest) -> None:
         "calls = [\n"
         "    ('org.freedesktop.ScreenSaver', '/ScreenSaver',\n"
         "     'org.freedesktop.ScreenSaver', 'Inhibit', '(ss)',\n"
-        "     ('voicectl-e2e', 'scenario')),\n"
+        "     ('linux-voice-access-e2e', 'scenario')),\n"
         "    ('org.freedesktop.PowerManagement.Inhibit',\n"
         "     '/org/freedesktop/PowerManagement/Inhibit',\n"
         "     'org.freedesktop.PowerManagement.Inhibit', 'Inhibit', '(ss)',\n"
-        "     ('voicectl-e2e', 'scenario')),\n"
+        "     ('linux-voice-access-e2e', 'scenario')),\n"
         "    ('org.kde.Solid.PowerManagement.PolicyAgent',\n"
         "     '/org/kde/Solid/PowerManagement/PolicyAgent',\n"
         "     'org.kde.Solid.PowerManagement.PolicyAgent', 'AddInhibition',\n"
-        "     '(uss)', (3, 'voicectl-e2e', 'scenario')),\n"
+        "     '(uss)', (3, 'linux-voice-access-e2e', 'scenario')),\n"
         "]\n"
         "for svc, path, iface, method, sig, args in calls:\n"
         "    try:\n"
@@ -332,7 +332,7 @@ def sync_repo(g: Guest) -> None:
     # (insurance after a snapshot restore rolled config back); on an
     # unbaked image it applies the policy outright. The repo copy is the
     # one just tar-piped.
-    g.sh("bash ~/voicectl/vm/provision/apply-policy.sh")
+    g.sh("bash ~/linux_voice_access/vm/provision/apply-policy.sh")
     # Inhibits prevent engagement but never release an engaged saver:
     # clear a blank from the previous run (the locker daemon is off in the
     # image, so there is normally no lock surface to unlock).

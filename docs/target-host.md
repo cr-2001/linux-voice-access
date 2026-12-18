@@ -1,7 +1,7 @@
-# Target host — the platform voicectl is built and verified against
+# Target host — the platform linux-voice-access is built and verified against
 
 Frozen snapshot, 2026-11-25. This is the minimal subset of host facts that change how
-voicectl is built, installed, and verified. The host-of-record for everything else
+linux-voice-access is built, installed, and verified. The host-of-record for everything else
 (storage, VPN, backups, other workloads) stays in `../probe/docs/host-profile.md`.
 Full capture-path details from the STT bench: `bench/results/hostfacts.md` (2026-11-22).
 
@@ -52,4 +52,4 @@ card VS-3.21 (`from-HS-162`, uinput executor).
 ## What is deliberately NOT here
 
 Storage layout, network/VPN, backup drives, GPU details beyond the co-tenancy rule, and
-security posture: irrelevant to building voicectl, owned by the probe docs.
+security posture: irrelevant to building linux-voice-access, owned by the probe docs.

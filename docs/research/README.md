@@ -4,12 +4,12 @@ Four deep-research reports (sub-agents; primary sources cited throughout; doc fi
 
 | Doc | Question it answers |
 |---|---|
-| [talon-gap-analysis-2026-11-25.md](talon-gap-analysis-2026-11-25.md) | Talon Voice full capability catalog (36 rows), how it's wired on Linux, gap table vs voicectl with KDE-close mechanics + costs |
-| [windows-voice-access-gap-analysis-2026-11-25.md](windows-voice-access-gap-analysis-2026-11-25.md) | Windows Voice Access command taxonomy, element-targeting mechanics, gap table vs voicectl, 29-phrase vocabulary harvest |
-| [macos-voice-control-gap-analysis-2026-11-25.md](macos-voice-control-gap-analysis-2026-11-25.md) | Apple Voice Control + Dictation catalog (31 rows) with verbatim grammar, AX API wiring and AX↔AT-SPI parity table, 19-row gap table vs voicectl, 22 unique-point verdicts, 21-phrase vocabulary harvest |
+| [talon-gap-analysis-2026-11-25.md](talon-gap-analysis-2026-11-25.md) | Talon Voice full capability catalog (36 rows), how it's wired on Linux, gap table vs linux-voice-access with KDE-close mechanics + costs |
+| [windows-voice-access-gap-analysis-2026-11-25.md](windows-voice-access-gap-analysis-2026-11-25.md) | Windows Voice Access command taxonomy, element-targeting mechanics, gap table vs linux-voice-access, 29-phrase vocabulary harvest |
+| [macos-voice-control-gap-analysis-2026-11-25.md](macos-voice-control-gap-analysis-2026-11-25.md) | Apple Voice Control + Dictation catalog (31 rows) with verbatim grammar, AX API wiring and AX↔AT-SPI parity table, 19-row gap table vs linux-voice-access, 22 unique-point verdicts, 21-phrase vocabulary harvest |
 | [wayland-voice-control-feasibility-2026-11-25.md](wayland-voice-control-feasibility-2026-11-25.md) | 21-claim Wayland breakage audit; per-component survival matrix for our stack; parity verdict per desktop |
 
-Baseline all four measured against: `voicectl main @ 57d9d1a`, 11 commands / 15 phrases, X11 session.
+Baseline all four measured against: `linux-voice-access main @ 57d9d1a`, 11 commands / 15 phrases, X11 session.
 
 ## Cross-cutting conclusions
 
@@ -32,4 +32,4 @@ Baseline all four measured against: `voicectl main @ 57d9d1a`, 11 commands / 15 
 
 ## Corrections made during research
 
-- Baseline and any doc rows implying kdotool injects keystrokes are wrong — `kdotool` README: keyboard/mouse won't support; KWin scripting has no key API. Key commands use `xdotool key` (see `src/voicectl/executors.py`). kdotool remains valid for KDE global shortcuts and WINDOW operations (close/minimize/activate/state/kwinscript).
+- Baseline and any doc rows implying kdotool injects keystrokes are wrong — `kdotool` README: keyboard/mouse won't support; KWin scripting has no key API. Key commands use `xdotool key` (see `src/linux_voice_access/executors.py`). kdotool remains valid for KDE global shortcuts and WINDOW operations (close/minimize/activate/state/kwinscript).

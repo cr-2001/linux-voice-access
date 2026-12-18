@@ -15,8 +15,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from voicectl import grammar
-from voicectl import text as voicectl_text
+from linux_voice_access import grammar
+from linux_voice_access import text as linux_voice_access_text
 
 
 def resolve(cmd, app_class):
@@ -24,7 +24,7 @@ def resolve(cmd, app_class):
     text.chord_for_app is what executors.run applies to the keystroke and
     what the daemon's loud and ARMED lines print: exact lower-cased
     identity, then the reverse-DNS short name."""
-    return voicectl_text.chord_for_app(app_class, cmd.target, cmd.in_)
+    return linux_voice_access_text.chord_for_app(app_class, cmd.target, cmd.in_)
 
 
 REPO = Path(__file__).resolve().parents[1]

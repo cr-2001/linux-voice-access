@@ -9,7 +9,7 @@ generated tone; `clementine` 1.4.1 with the same file opened over MPRIS
 `OpenUri`. Both registered as `org.mpris.MediaPlayer2.mpv` and
 `org.mpris.MediaPlayer2.clementine`. `PlaybackStatus` read by
 `qdbus-qt6 Properties.Get` before and after every press. Key sent through the
-production path: `voicectl.uinput.VirtualKeyboard` (`KEY_PLAYPAUSE`, code 164,
+production path: `linux_voice_access.uinput.VirtualKeyboard` (`KEY_PLAYPAUSE`, code 164,
 writable `/dev/uinput` via the uaccess ACL).
 
 ## Mechanism
@@ -27,7 +27,7 @@ player that starts Playing takes over; else the first Playing player; if none
 plays, keep the previous selection). The focused window, app identity and
 window focus have no role in that selection — in Plasma 6 the shortcut ships
 as bare `Qt::Key_MediaPlay` under component `mediacontrol` (the guest's
-Fedora 43 config names the same action `media_keys`). voicectl names no
+Fedora 43 config names the same action `media_keys`). linux-voice-access names no
 player.
 
 ## Pre-fix measurement (wayland guest, 2026-12-08)
@@ -80,7 +80,7 @@ Regressions after the change: `b12_media` PASS wayland
 
 Question raised by the owner: the physical keyboard never misrouted in the
 field, so is the injected key somehow different hardware-wise? Answered with
-dbus-monitor attribution (sender PID) on raw `voicectl.uinput` injections
+dbus-monitor attribution (sender PID) on raw `linux_voice_access.uinput` injections
 (media lane bypassed; `vs30-raw-keysym-probe.sh`, `vs30-caseE-flatpak.sh`,
 `vs30-replay-morning.sh` in the VM `scripts/`), plus upstream source
 research (KWin, kglobalacceld, libinput, systemd udev, plasma-workspace).

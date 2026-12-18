@@ -8,7 +8,7 @@ offer and this scenario set needs:
 * `inject()` — the same delivery as `ctx.inject()` with the injector's
   **stderr captured to the artifact**. The lib runner returns stdout only
   (`Guest.sh` drops stderr), and three of these cards assert on the loud
-  route lines voicectl prints to stderr ("pasted 28 chars", "typed 17 chars
+  route lines linux-voice-access prints to stderr ("pasted 28 chars", "typed 17 chars
   into the open overview", "command 'open console' declined"). It mirrors
   `run_scenario.Ctx.inject` — same phrase file, same `--debug-dir`, same
   `inject-<n>` artifact naming (it advances `ctx._inject_seq` so numbering
@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 
 GUEST_HOME = "/home/tester"  # lib/guest.py pins USER=tester
-GUEST_REPO = f"{GUEST_HOME}/voicectl"
+GUEST_REPO = f"{GUEST_HOME}/linux-voice-access"
 GUEST_HELPERS = f"{GUEST_REPO}/tests/e2e/scenarios/s3_helpers"
 GUEST_PAGES = f"{GUEST_REPO}/tests/e2e/pages"
 LONG_URL = f"file://{GUEST_PAGES}/long-article.html"
@@ -337,7 +337,7 @@ def seed_selections(ctx, text: str) -> None:
     # ssh never sees EOF and the call "hangs" even though the copy
     # succeeded; stdio to /dev/null. On the X11 stack the
     # wl-tools have no display there — xclip owns selections instead, the
-    # same choice src/voicectl/text.py makes at daemon start; xclip forks
+    # same choice src/linux_voice_access/text.py makes at daemon start; xclip forks
     # the same way, so the /dev/null rule carries over.
     if getattr(ctx, "stack", "wayland") == "x11":
         for sel, label in (("clipboard", "clipboard"), ("primary", "primary")):
@@ -404,7 +404,7 @@ def enable_a11y(ctx) -> str:
     session and "browsers need the gate true at LAUNCH" — the daemon sets it
     too, but only when the first named-activation command runs, which is
     after firefox has already built (or not built) its tree. This is the same
-    single busctl call voicectl's own `enable_accessibility()` makes."""
+    single busctl call linux-voice-access's own `enable_accessibility()` makes."""
     out = ctx.g.sh_try(
         "busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true"
     )

@@ -78,7 +78,7 @@ NO = "no"
 # "VS15CLOSE — Konsole" after setTitle, so the regex matches only this run's
 # dedicated window.
 TITLE = "VS15CLOSE"
-GUEST_CONFIG = "/home/tester/voicectl/voicectl.toml"
+GUEST_CONFIG = "/home/tester/linux_voice_access/linux-voice-access.toml"
 # Behavioural legs: 8 s — five injector pauses (2.5 s each) overshoot it, so
 # the expiry leg needs no sleep of its own (same arithmetic as b15).
 CONFIRM_S = 8

@@ -34,11 +34,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import pytest
 
 from _support import FakeRec, wait_until
-from voicectl.daemon import LiveSession
-from voicectl.grammar import normalize
-from voicectl.rescue import FRAME_SAMPLES, EnergyRescuer
-from voicectl.stt.engines import decode_pcm_int16_to_float
-from voicectl.vad import SegmentBounds
+from linux_voice_access.daemon import LiveSession
+from linux_voice_access.grammar import normalize
+from linux_voice_access.rescue import FRAME_SAMPLES, EnergyRescuer
+from linux_voice_access.stt.engines import decode_pcm_int16_to_float
+from linux_voice_access.vad import SegmentBounds
 
 FIXROOT = Path(__file__).resolve().parent / "audio" / "vs113-dictation-misfires"
 # The three 2026-12-18 debug runs are organic sessions (full audio plus
@@ -201,7 +201,7 @@ class DbgSpy:
         return f"seg-{segment_id}.wav"
 
     def event(self, name: str, **fields) -> None:
-        from voicectl.debuglog import EVENTS
+        from linux_voice_access.debuglog import EVENTS
 
         assert name in EVENTS, name
         assert set(fields) <= set(EVENTS[name]), (name, sorted(EVENTS[name]))

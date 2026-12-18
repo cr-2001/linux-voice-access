@@ -228,9 +228,9 @@ def atspi_dump(g, remote_path: str, local_path: Path | None = None) -> str:
     the guest copy always matches the host one. With local_path the JSONL
     is also written there (run_scenario pulls node dumps into the artifact
     dir)."""
-    g.put(REPO / "tests" / "bench" / "probe_atspi.py", "~/voicectl/tests/bench/")
+    g.put(REPO / "tests" / "bench" / "probe_atspi.py", "~/linux_voice_access/tests/bench/")
     out = g.sh_try(
-        f"{g.env_pre} cd ~/voicectl && python3 tests/bench/probe_atspi.py "
+        f"{g.env_pre} cd ~/linux-voice-access && python3 tests/bench/probe_atspi.py "
         f"--dump-nodes {shlex.quote(remote_path)}",
         timeout=180,
     )
@@ -271,7 +271,7 @@ def _qmp_shot(g, path: Path, head: int | None = None) -> str | None:
     sock = getattr(g, "qmp_sock", None)
     if not sock or not Path(sock).exists():
         return None
-    tmp = Path(tempfile.mkdtemp(prefix="voicectl-shot-")) / "dump.ppm"
+    tmp = Path(tempfile.mkdtemp(prefix="linux-voice-access-shot-")) / "dump.ppm"
     if head is None:
         argv = [sys.executable, str(REPO / "vm" / "qmp.py"), str(sock), "hmp", f"screendump {tmp}"]
     else:

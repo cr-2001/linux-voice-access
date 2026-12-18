@@ -7,7 +7,7 @@ Fixture: tests/e2e/pages/vs58a.html (marker `VS58 Open report`) carries the
 marker TWICE, on a LINK and on a CHECKBOX, plus a same-shaped decoy link with
 a different name. Two same-named elements are required, and the roles MUST
 differ: `atspi.resolve` de-duplicates identical name+role pairs on purpose
-(the same toolbar in six windows is one candidate, src/voicectl/atspi.py
+(the same toolbar in six windows is one candidate, src/linux_voice_access/atspi.py
 `_dedupe`, and a3_visibility_gate documents that shape as the shipped
 contract), so two `link` rows would be ONE candidate and fire the first
 without ever asking. A link and a checkbox is the smallest reachable
@@ -75,8 +75,8 @@ else:
     from .s3_helpers import kit
     from .b15_confirm_lane import pyside_installed
     from .b18_numbered_confirm import tagged, report, ff_title
-sys.path.insert(0, str(HERE.parents[3] / "src"))  # voicectl.hints (host)
-from voicectl import hints  # noqa: E402
+sys.path.insert(0, str(HERE.parents[3] / "src"))  # linux_voice_access.hints (host)
+from linux_voice_access import hints  # noqa: E402
 
 PICK = "VS58 Open report"  # the marker: one name, two element kinds
 DECOY = "VS58 Decoy page"  # same shape, never a candidate

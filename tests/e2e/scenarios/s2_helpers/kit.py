@@ -126,10 +126,10 @@ def firefox_dump(
     Runs the bench probe exactly as probes.atspi_dump does, plus the three
     knobs; returns the parsed rows and writes them (JSONL text as-is) to
     local_path. Raises RuntimeError naming the failing step."""
-    g.put(REPO / "tests" / "bench" / "probe_atspi.py", "~/voicectl/tests/bench/")
+    g.put(REPO / "tests" / "bench" / "probe_atspi.py", "~/linux_voice_access/tests/bench/")
     remote = shlex.quote(remote_path)
     out = g.sh_try(
-        f"{g.env_pre} cd ~/voicectl && python3 "
+        f"{g.env_pre} cd ~/linux-voice-access && python3 "
         f"tests/bench/probe_atspi.py --dump-nodes {remote} "
         f"--app {shlex.quote(app_re)} --cap {int(cap)} "
         f"--budget {float(budget)}",

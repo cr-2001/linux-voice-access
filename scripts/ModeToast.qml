@@ -13,7 +13,7 @@
 // context property called `toast` must not be shadowed. The payload carries
 // heading, detail and muted; `detail: null` renders a one-line card.
 //
-// Timing: the DAEMON owns every hold (voicectl/toast.py). This component
+// Timing: the DAEMON owns every hold (linux_voice_access/toast.py). This component
 // only fades IN, 250 ms, every time the payload changes — no Timer, no
 // self-hide. The parent window is input-transparent on both stacks (Wayland
 // KeyboardInteractivityNone, X11 WindowTransparentForInput) and nothing

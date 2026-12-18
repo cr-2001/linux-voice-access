@@ -1,4 +1,4 @@
-# Apple Voice Control (macOS) — capability catalog, unique features, and gap analysis vs voicectl (KDE Plasma)
+# Apple Voice Control (macOS) — capability catalog, unique features, and gap analysis vs linux-voice-access (KDE Plasma)
 
 Date: 2026-11-25. Baseline: `local://voicectl-current-state.md` (verified 2026-11-25, main @ 57d9d1a —
 keys delivered with `xdotool key`, KDE global shortcuts with `kdotool shortcut`, window operations through
@@ -14,7 +14,7 @@ Headline findings, all sourced below:
   idea. See §Implementation layer.
 - VC never dictates a wake word: it is **always listening** after you turn it on ("Voice Control is always
   listening for commands so there's no need to get its attention—just say a command"), and everything after
-  the one-time language download runs **on-device, offline**. Both points match what voicectl already does
+  the one-time language download runs **on-device, offline**. Both points match what linux-voice-access already does
   with a push-to-talk key; the difference is that Apple's recognition is continuous.
 - Apple publishes the *feature* but not the *grammar*: the complete command list exists only inside System
   Settings. The verbatim grammar in §Catalog therefore comes from two community dumps of that window,
@@ -258,7 +258,7 @@ Apple describes as coordinate aiming.
 | Hover-only affordances via `AXShowAlternateUI` | no standard equivalent | Skip; menus and visible buttons cover our cases |
 | App-side custom actions (`NSAccessibilityCustomAction`) | AT-SPI action names on the element | We can *consume* them now; nothing to implement on our side |
 | AT client auto-detection by providers (`AXEnhancedUserInterface`) | toolkit bridges: GTK via atk-bridge, Qt/GTK4/WebKit talk D-Bus directly ([atspiarch]) | Different failure mode: macOS auto-enables Chromium when a client shows up; on Linux the app may stay silent until the bridge is present. Our probes must say so per app |
-| VoiceOver/VC coexistence | Orca + voicectl | No OS bridge needed; both are AT-SPI clients. Orca speech remains out of scope, as in the Windows doc (G10) |
+| VoiceOver/VC coexistence | Orca + linux-voice-access | No OS bridge needed; both are AT-SPI clients. Orca speech remains out of scope, as in the Windows doc (G10) |
 
 **Parity answer.** Conceptually the two stacks are the same design — a tree of named, roled, rect-bearing
 elements with a small set of named actions — so every Apple mechanic in §Catalog that is built on tree walk +
@@ -268,7 +268,7 @@ Linux** (no platform obligation like AppKit's default tree, and Chromium/Electro
 progressive *text* overlay needs per-character extents, which AT-SPI `Text` can answer but only for apps that
 expose text at all. AT-SPI is not behind macOS here; the desktop around it is.
 
-## §Gap table vs the voicectl baseline
+## §Gap table vs the linux-voice-access baseline
 
 Baseline: 11 commands / 15 phrases; keys via `xdotool` (X11), KDE shortcuts via `kdotool`; no mouse, no element
 targeting, no window operations; raw dictation output; push-to-talk activation only.
@@ -286,7 +286,7 @@ targeting, no window operations; raw dictation output; push-to-talk activation o
 | M9 Spoken punctuation, symbols, case, spelling | the [mh40695] tables verbatim, `no space on/off`, `caps on/off`, `numeral`, `roman numeral`, `tab key`, `<phrase> emoji`, Spelling mode with the phonetic alphabet | HS-167 with Apple's table as the phrase map (and its stateful spans modelled as open/close tokens, not per-word rules); Spelling mode = a held dictation mode whose decoder path is letters + phonetic-alphabet table | S–M | None |
 | M10 Editing grammar with units and counts | "Select previous 3 words", "Delete next word", "Extend selection back 4 characters", "Move to end of line", "Undo that", "Bold that" | HS-166's chord macros **plus the counted forms**: a count is a chord repeat, so it is macro-safe. Only "Move before `<phrase>`" and literal ranges need [atspi:Text] | S–M | Low (keys move to uinput under HS-162) |
 | M11 Correction without grammar | blue-underlined ambiguous words, "Correct `<phrase>`" listing alternatives **and emoji** | Needs N-best from the dictation model; Parakeet TDT exposes a single hypothesis. Cheap partial: keep the last inserted string (HS-168's history) and offer `Correct that` as a 3-option OSD from the Vosk lattice or a small local re-rank | M–L | None |
-| M12 Custom commands | `Paste Text`, `Press Keyboard Shortcut`, `Run Shortcut`, per-app scope, collision warning, import/export | Our TOML is already stronger (sha256-audited, per-app `[command.in]`, git review). What to copy is authoring ergonomics, not the editor: phrase-collision check at load, and a `voicectl learn` capture step for `Make this speakable` | S | None |
+| M12 Custom commands | `Paste Text`, `Press Keyboard Shortcut`, `Run Shortcut`, per-app scope, collision warning, import/export | Our TOML is already stronger (sha256-audited, per-app `[command.in]`, git review). What to copy is authoring ergonomics, not the editor: phrase-collision check at load, and a `linux-voice-access learn` capture step for `Make this speakable` | S | None |
 | M13 Per-command suppression | per-command checkboxes; "Voice Control listens only for selected commands" | A `disable: [...]` list in the command map, global and per-app, so one chatty phrase can be muted in one app without deleting it | S | None |
 | M14 Repetition | "Repeat `<count>` times" | A `repeat: <n>` field on any map entry (pairs with HS-169's `steps` and `wait_ms`) | S | None |
 | M15 Near-miss feedback | `Show hints`: "Start Finder" → a list of accepted forms on screen | Fold into HS-155: when the gate misses but k candidates exist, render them (that OSD *is* the feature); pair with M16's earcon so it works with eyes elsewhere | S–M | Low (same overlay as M2) |
@@ -300,7 +300,7 @@ targeting, no window operations; raw dictation output; push-to-talk activation o
 "Unique" is judged against both siblings: Windows Voice Access (VA) and Talon. Cost is ours: S ≤ a day,
 M ≈ a week, L = multi-week, XL = platform work.
 
-| macOS mechanic (verbatim) | Exact mechanics | Unique? | Verdict for voicectl |
+| macOS mechanic (verbatim) | Exact mechanics | Unique? | Verdict for linux-voice-access |
 | --- | --- | --- | --- |
 | Names overlay: "Show names" / "Hide names", Overlay = Item Names | The accessibility label of every actionable element is drawn beside it and becomes a spoken handle | vs VA **yes** (VA labels with numbers only); vs Talon **no** (`show names` exists) | **GOOD-ADD** — same overlay as HS-154.2 rendering `getAccessibleName()`; M (inside HS-154.2's scope) |
 | Persistent overlay + "Fade overlay after inactivity" with a *Fade by* slider | Overlay survives across apps and windows; after idle it dims by a set amount instead of vanishing. iOS names the setting *Continuous Overlay* ("Display numbers, names, or a grid over screen elements"), which is the behaviour we should copy | **Yes** — VA's labels auto-dismiss on any physical input; Talon's labels are session-scoped | **GOOD-ADD** — a `[overlay] persist`, `fade_after_s`, `fade_alpha` triple in a layer-shell surface; S |
@@ -311,7 +311,7 @@ M ≈ a week, L = multi-week, XL = platform work.
 | "Repeat `<count>` times" | Repeats the previous command N times as its own utterance | Not unique (Talon `repeat that <n> times`; VA embeds counts per command) | **GOOD-ADD** — `repeat: n` in the map schema, composable with HS-169 `steps`; S |
 | Per-command checkboxes: "Voice Control listens only for selected commands" | Any built-in verb can be disabled, individually | Semi — VA toggles only user shortcuts | **GOOD-ADD** — `disable = [...]` global and per-app in the map; S |
 | Custom-command authoring rules: ≥2 words, no single syllable, no near-duplicates, **collision warning icon** | The editor refuses to let two phrases sound alike silently | Semi — VA has groups but documents no collision check | **GOOD-ADD (small)** — a load-time near-duplicate report across the whole map (our gate is exact-match, so collisions are silent today); S |
-| "Make this speakable" / "Create command" | Select an item, say the phrase, and the command sheet opens with app scope and action pre-filled | **Yes** | **NICE** — a `voicectl learn "<phrase>"` CLI/tray step that reads the focused app from the log and appends a staged map entry for review; S–M |
+| "Make this speakable" / "Create command" | Select an item, say the phrase, and the command sheet opens with app scope and action pre-filled | **Yes** | **NICE** — a `linux-voice-access learn "<phrase>"` CLI/tray step that reads the focused app from the log and appends a staged map entry for review; S–M |
 | Action primitive `Run Shortcut` (and formerly `Run Workflow`) | A spoken phrase hands off to the system automation engine, so one phrase can drive a multi-step recipe | Semi — VA covers open-url/file/app + keys; Talon reaches for Python | **NICE** — our `steps` (HS-169) covers it; the idea worth keeping is exposing D-Bus/KWin-script recipes as named actions in the map, no new engine |
 | Custom vocabulary with **recorded pronunciation** (1000 terms, per language, plain-text import/export) | You say the term once; the recognizer keeps your audio for it | Semi — VA has custom vocabulary, without per-term audio | **NICE** — we cannot bias Vosk/Parakeet; implement a per-term *sounds-like* table (phoneme/metaphone distance) fed by a spoken `add to vocabulary`; M |
 | Vocal Shortcuts: a trained word **or any sound** → an action, "Audio is processed on device", orange dot on the mic icon | User trains one utterance (repeat it a few times); the action fires whenever it is heard, with a visible always-listening state | **Yes** — Talon's `pop`/dental click are fixed, not trained; VA has no equivalent | **GOOD-ADD** — NEW card: always-on hotword micro-lane (openWakeWord-class, user-trained, local), gated so it cannot fire mid-PTT; L |
@@ -332,7 +332,7 @@ is shorter and already user-known). Keys/actions as in `commands.toml`.
 
 | Spoken phrase | Target |
 | --- | --- |
-| "start listening" / "stop listening" | mic-lane armed state (prefer these over the VA-flavoured "voicectl wake up"; both can be aliases) |
+| "start listening" / "stop listening" | mic-lane armed state (prefer these over the VA-flavoured "linux-voice-access wake up"; both can be aliases) |
 | "command mode" / "dictation mode" / "spelling mode" | mode cycle (HS-77.4) — three named targets instead of a blind cycle |
 | "show names" / "hide names" | name overlay (extends the harvested `show numbers` pair) |
 | "show text numbers" / "hide text numbers" | in-text numbering, if the `Text` interface probe passes |
@@ -351,7 +351,7 @@ is shorter and already user-known). Keys/actions as in `commands.toml`.
 | "correct that" | show the 3-candidate OSD (M11), not an app undo |
 | "send that" | the focused app's send chord (app-scoped) |
 | "zoom in" / "zoom out" | Ctrl++ / Ctrl+- (app zoom), *not* screen magnification |
-| "make this speakable" | `voicectl learn` staged entry for review |
+| "make this speakable" | `linux-voice-access learn` staged entry for review |
 | "add to vocabulary" | append the selection to the per-term sounds-like table |
 
 Format and interaction patterns worth copying beyond wording:

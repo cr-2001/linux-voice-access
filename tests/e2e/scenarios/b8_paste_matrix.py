@@ -75,7 +75,7 @@ else:
 NOTES_NAME = "Notes field"
 #: the same dictation text in both apps — identical bytes, different chord
 DICTATION = "alpha bravo charlie one nine"
-#: what src/voicectl/text.py looks the focused identity up with: PASTE_KEYS
+#: what src/linux_voice_access/text.py looks the focused identity up with: PASTE_KEYS
 #: plus the one built-in override in PASTE_KEYS_BY_CLASS. Restated here as
 #: the expectation under test, deliberately NOT imported from the code.
 CHORD_BY_IDENTITY = {"firefox": "ctrl+v", "konsole": "ctrl+shift+v"}
@@ -85,7 +85,7 @@ def short_ident(app: str) -> str:
     """Mirror of identity.short_name() (last dot component): the daemon
     logs the RAW pushed identity on the deliver line — on Wayland that is
     the app_id, 'org.mozilla.firefox'/'org.kde.konsole', documented
-    as-is in src/voicectl/identity.py — while the chord-table lookup uses
+    as-is in src/linux_voice_access/identity.py — while the chord-table lookup uses
     the short name (identity.py table fallback). Assertions and chord
     bookkeeping therefore work on the short name"""
     return app.strip().lower().rsplit(".", 1)[-1]
@@ -281,7 +281,7 @@ def run(ctx) -> int:
             "run": "firefox",
             "focused_identity": app_a,
             "chord_expected": CHORD_BY_IDENTITY.get(short_ident(app_a), "ctrl+v"),
-            "chord_source": "src/voicectl/text.py PASTE_KEYS/PASTE_KEYS_BY_CLASS",
+            "chord_source": "src/linux_voice_access/text.py PASTE_KEYS/PASTE_KEYS_BY_CLASS",
         }
     )
     ok = app_a.lower() == "org.mozilla.firefox"
@@ -380,7 +380,7 @@ def run(ctx) -> int:
             "run": "konsole",
             "focused_identity": app_b,
             "chord_expected": CHORD_BY_IDENTITY.get(short_ident(app_b), "ctrl+v"),
-            "chord_source": "src/voicectl/text.py PASTE_KEYS/PASTE_KEYS_BY_CLASS",
+            "chord_source": "src/linux_voice_access/text.py PASTE_KEYS/PASTE_KEYS_BY_CLASS",
         }
     )
     # The hard Konsole check: screen text via Konsole's own D-Bus

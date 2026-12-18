@@ -75,7 +75,7 @@ Total misses: 60 — each is a spoken number the router could not act on; the wo
 
 The command lane IS this shape: `make_command_gate` (daemon.py:1957) always arms
 `CommandGate(get_engine("vosk", profile), cmap.phrases())` — vosk restricted decode,
-regardless of the dictation engine (`engine = "parakeet"` in voicectl.toml only
+regardless of the dictation engine (`engine = "parakeet"` in linux-voice-access.toml only
 serves dictation). So this curve is the real decode every hint number goes
 through on the owner box.
 

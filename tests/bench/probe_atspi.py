@@ -200,7 +200,7 @@ class PyAtspiBackend:
     def rect(self, n):
         """(x, y, w, h) for `--dump-nodes`, or None when the node is not a
         Component or the read fails — the same contract as rect() on both
-        backends of src/voicectl/atspi.py, mirrored deliberately."""
+        backends of src/linux_voice_access/atspi.py, mirrored deliberately."""
         try:
             return self._extents(n)
         except Exception:
@@ -641,7 +641,7 @@ def walk_app(be, app, cap, budget):
         # Reverse push: the stack is LIFO, so this visits children in their
         # own index order — the order a sighted user scans a window, and the
         # only way a capped walk reaches a browser's tab strip and toolbars
-        # before the web document behind them (matches src/voicectl/atspi.py).
+        # before the web document behind them (matches src/linux_voice_access/atspi.py).
         for i in reversed(range(cc)):
             try:
                 stack.append(be.child(n, i))
@@ -927,7 +927,7 @@ def fire(be, app_root, app_pat, name_pat):
     print("fired OK — dismiss any opened menu/dialog manually (Escape)")
 
 
-# The gate the daemon writes at startup, mirrored here (src/voicectl/atspi.py
+# The gate the daemon writes at startup, mirrored here (src/linux_voice_access/atspi.py
 # ::enable_accessibility, ATSPI-PROBE.md ruling 1): on at-spi2 <= 2.58 nothing
 # else flips IsEnabled on KDE, so a fresh guest session measures an empty bus
 # while the desktop is healthy. Same argv, same one-line-on-failure rule.

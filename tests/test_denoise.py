@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import numpy as np
 
-from voicectl.denoise import DenoiseStage
+from linux_voice_access.denoise import DenoiseStage
 
 
 SR = 16000

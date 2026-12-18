@@ -1,0 +1,262 @@
+# linux-voice-access profile — copy to linux-voice-access.toml (repo root) or point LINUX_VOICE_ACCESS_CONFIG at it.
+# Every value shown is the built-in default; keys left commented stay default.
+# Read by linux_voice_access.stt.load_profile (stdlib tomllib); see src/linux_voice_access/stt/engines.py.
+
+[stt]
+# Recognition engine: parakeet | whisper | vosk.
+# parakeet = sherpa-onnx Parakeet unified-en 0.6B int8 — the B1 winner (tests/bench/results/DECISION.md).
+# whisper  = second-pass lane only (equal accuracy, ~32x slower; glossary/initial_prompt
+#            lane retired by decision-5 — corpus WER tied parakeet, prompt can echo back).
+# vosk     = lightweight command-grammar option; weak on prose.
+# KWS (keyword spotting) is deliberately not here — it is HS-76.2's lane.
+engine = "parakeet"
+
+# Intra-op threads handed to the engine. This box runs Strata (local LLM server) on the
+# GPU with host-side work too: keep this 4-8 so ASR never starves Strata (AGENTS.md #5).
+threads = 4
+
+# CPU ids to pin the process to (sched_setaffinity), e.g. cpus = [0, 1, 2, 3].
+# Leave unset to let the scheduler decide. Choose ids that do NOT overlap the cores
+# Strata uses (check lscpu / nvidia-smi on the host) — pinning is the agreed mechanism
+# to keep ASR off Strata's cores. Set before the engine loads; OMP_NUM_THREADS is also
+# set from `threads` at that point, and an already-set env value wins.
+# cpus = [0, 1, 2, 3]
+
+[ptt]
+# Trigger key for the daemon's listener (linux_voice_access.ptt.ptt_key reads this):
+# voice detection — one press arms, the next press disarms; the key is up
+# while you talk. Any pynput keyboard.Key attribute name. Default when
+# unset: "pause" — the Pause/Break key has no solo action in
+# Plasma/Firefox/Konsole, unlike Super/Cmd (held Super triggers the KDE
+# activity overview). Documented alternates: "ctrl_r" (right Ctrl, also
+# passive-safe) and "f13".."f24" for keyboards or foot pedals that can
+# emit them (the B5 hardware lanes). Wayland has no passive listener:
+# bind the key in the desktop instead and set source below (README:
+# bound shortcut activation).
+# key = "pause"
+
+# Trigger mode: "toggle" (voice detection) is the ONLY mode — push-to-talk
+# ("hold") was retired 2026-11-26 by decision-7 (toggle is the parity model
+# of Windows Voice Access / macOS Voice Control, and no Plasma 6 global
+# shortcut can carry key release).
+#   toggle — one press opens the capture, the next press closes it; the key
+#            is up while you talk. Auto-repeat while the key is held cannot
+#            flip-flop the session.
+# Read by linux_voice_access.ptt.ptt_mode. Any other value — "hold" included — fails
+# at startup: which press opens the mic is a safety behaviour, so a typo
+# (or a retired mode) is never silently ignored.
+ mode = "toggle"
+
+# Activation source (VS-33, read by linux_voice_access.activation.ptt_source): which
+# key path arms the mic.
+#   listener  (default) — the daemon's own pynput passive listener watches
+#             [ptt].key (X11 only; a Wayland session never sees the key).
+#   shortcut  — no listener is built at all: a KDE global shortcut calls
+#             org.linuxvoiceaccess.Activation.Toggle() on the session bus
+#             (Wayland-proof, zero device privileges). One press, exactly
+#             one toggle — the point of not building the listener.
+# Any other value fails at startup (same rule as mode). The Toggle service
+# starts under BOTH sources; see README "Bound shortcut activation".
+# source = "listener"
+
+# Trailing silence (seconds) that ends a live segment and sends it to be
+# transcribed and pasted. Clamped to 0.8..3.0: below ~0.8 s a thinking pause
+# inside a sentence cuts the utterance in half (conversational endpointers at
+# ~800 ms are too eager for dictation), and production cloud dictation points
+# higher — Soniox's default max-endpoint-delay is 2000 ms — so the Soniox
+# figure bounds comfortable territory while 3.0 s bounds the wait for the
+# last paste after release. Read by linux_voice_access.ptt.ptt_end_silence_s.
+# end_silence_s = 1.5
+
+# Speech-probability threshold of the live Silero segmenter (clamped
+# 0.1-0.9, default 0.5; read by linux_voice_access.ptt.ptt_vad_threshold). Lower
+# detects quieter speech, too low sends noise bursts to the engine. The
+# owner's noisy-mic host runs 0.3 (measured: 5 utterances recovered,
+# zero noise-only segments; see tests/bench/results/page-down-missed-2026-11-24.md).
+# vad_threshold = 0.5
+
+[exec]
+# Executor knobs (DESIGN.md pipeline 6). Read by linux_voice_access.daemon.
+
+# Milliseconds the `text` executor waits after the synthetic Ctrl+V before
+# putting the previous clipboard contents back. The focused app fetches the
+# clipboard inside this window: too short and the app gets the OLD clipboard,
+# too long only delays the restore. Raise it for slow targets (LibreOffice),
+# lower it for snappy ones (Konsole, Firefox). Default when unset: 750
+# (linux_voice_access.text.RESTORE_MS); override per run with `--restore-ms`.
+# restore_ms = 750
+
+# Paste chord (HS-76.6, VS-32, VS-36). The `text` executor pastes by writing
+# the text to the clipboard and synthesizing this key chord, picking per app:
+# the focused window's app identity is looked up in
+# [exec.paste_keys_by_class]; no entry -> paste_keys. The identity is KWin's
+# (lower-cased), PUSHED by the linux-voice-access-identity script the daemon loads
+# from its repo at every start — nothing is installed, KWin is never
+# reconfigured (`install-kwin-script` re-loads it into the running KWin,
+# `uninstall-kwin-script` unloads it): the X11 WM_CLASS class, or the
+# Wayland app_id's short name / exe basename — so `konsole` keeps
+# matching on both stacks, and an
+# app_id like org.kde.konsole resolves to the same entry.
+# Terminals are the reason this exists: Konsole ignores Ctrl+V (it pastes with
+# Ctrl+Shift+V; in a shell Ctrl+V is readline quoted-insert), so dictation
+# silently vanished into Konsole. Built-in defaults: paste_keys = "ctrl+v"
+# and konsole = "ctrl+shift+v" (linux_voice_access.text.PASTE_KEYS_BY_CLASS) — entries
+# here are merged over them, and an entry may also neutralize a built-in
+# (konsole = "ctrl+v"). Chord syntax: modifiers ctrl/shift/alt/meta (super,
+# win, cmd fold into meta) + one key — one character or a pynput Key name
+# (e.g. "shift+insert" for xterm-class terminals). A typo fails at startup.
+# paste_keys = "ctrl+v"
+# [exec.paste_keys_by_class]
+# konsole = "ctrl+shift+v"
+# kitty = "ctrl+shift+v"
+# xterm = "shift+insert"
+
+# Paste gate (VS-7, decision-18; VS-82 owner ruling 2026-12-12): "off"
+# (default) never consults the focus gate — dictation pastes directly.
+# "on" pastes ONLY when the AT-SPI focus listener in the daemon
+# positively identifies a focused editable text field (role entry/text,
+# EDITABLE state, EditableText interface — measured at every focus change,
+# checked from the keep-last cache at paste time). On "on", everything
+# else answers with one visible stderr line and no clipboard touch: no
+# focus event yet, cache older than the last window activation, the app
+# absent from the accessibility bus, a query that raised or timed out, a
+# non-editable focus, or a password field (never filled, invariant); an
+# UNKNOWN caret instead arms the confirmation panel (counts only) while
+# [exec] confirm = "on". Owner-accepted risk of the default: a dictation
+# aimed at an app whose focus reads unwritable or unknown pastes
+# wherever the keys land. The screen-lock guard is a separate gate and
+# this key never touches it. Commands and the overview search field are
+# untouched in both modes. "block" is accepted as a synonym of "on" (the
+# word shipped before this key's rename). An unknown value fails at startup.
+# paste_gate = "off"
+
+# Force-allow list while paste_gate = "on" (owner ruling 2026-12-08):
+# app ids that may receive a dictation paste whenever the focused object
+# reports focused — the escape hatch for roles the built-in rule refuses
+# before the editable-evidence check ("terminal"). Ids resolve like the
+# paste-chord tables (exact lower-cased id, then reverse-DNS short name,
+# so "org.kde.konsole" hits on both stacks). DEFAULT = ["org.kde.konsole"]:
+# konsole ships allowed as the stopgap until a better terminal mechanism
+# is designed — that means the caret trusts the terminal: a stray
+# transcript can land on the prompt line (no Enter is ever sent, so
+# nothing executes). Set paste_gate_allow = [] for the strict behavior
+# (Konsole refuses like any non-editable focus). Editable fields need no
+# entry here: the evidence check already pastes them. A non-list or a
+# non-string entry fails at startup.
+# paste_gate_allow = ["org.kde.konsole"]
+
+# Confirmation lane (VS-68, decision-23): a destructive action whose target
+# name matched the dangerous-name list (catalog plus [atspi].extra_destructive)
+# arms instead of firing. The overlay panel names the action, the target, both
+# spoken gestures and the countdown; `yes`, `no` or the phrase shown on the
+# panel answer it, anything else cancels and is routed as usual, and an
+# unanswered arm expires with nothing executed. Tier-3 names (shutdown,
+# restart, reboot, log out/off, format, erase, empty trash, force) never fire
+# by voice at all — this switch cannot lower that, and an `args = true` verb
+# (`close <window>`) stays type-2 because its argument is free text.
+# off = tier 2 fires on first contact, as before VS-68. `no` also cancels a
+# locked delivery. Invalid values fail at startup.
+# confirm = "on"
+
+# Armed window in seconds, floor 1 (a smaller value is raised to 1 and the
+# effective number is logged at startup). Must be long enough to say the shown
+# gesture; a non-number fails at startup.
+# confirm_timeout_s = 10
+
+# Command map (HS-76.3): TOML of exact phrases -> keys/kde/launch/atspi
+# actions. An entry may add `args = true`: the phrase becomes a verb and the
+# rest of the utterance is its argument (`click save as`), still only after
+# the exact whole-utterance match missed.
+# Default grammar/commands.toml (relative paths resolve against the repo
+# root); an absent file = commands disabled, dictation only. The daemon
+# refuses to start if the map's bytes do not match grammar/SHA256SUMS —
+# review a map edit, then bless it: (cd grammar && sha256sum commands.toml > SHA256SUMS)
+# command_map = "grammar/commands.toml"
+
+[delivery]
+# Key delivery backend for the `keys` executor (VS-14, decision-6).
+#   xdotool — X11 XTEST injection (default): works today, dead under Wayland.
+#   uinput  — virtual keyboard via /dev/uinput, seen by every compositor on
+#             either stack. One-time host setup: sudo
+#             scripts/install-uinput-rule.sh (uaccess tag + modules-load
+#             entry; the write grant follows the console seat and dies at
+#             logout — no user/group membership changes). With "uinput", a
+#             missing or unwritable /dev/uinput fails daemon startup naming
+#             that script.
+# NOTE: uinput injection reaches ANY focused client, the screen locker
+# included — the VS-13 screen-lock guard (no delivery while locked) is what
+# keeps voice from typing into the lock screen, and it matters MORE on this
+# backend, not less. An unknown value fails at startup.
+# backend = "xdotool"
+
+# Clipboard (VS-32): no config key — the daemon picks the dictation
+# clipboard tool at startup from XDG_SESSION_TYPE and logs the choice:
+# xclip on x11, wl-copy (>= 2.2.0, dnf install wl-clipboard) on Wayland;
+# an old or missing wl-copy disables the paste route VISIBLY, unknown
+# session types default to xclip with a warning. With backend = "uinput"
+# the paste chord itself rides the virtual keyboard too, so the whole
+# dictation route works on Wayland.
+
+# Named activation (VS-24): `click <name>`, `focus on <name>` and
+# `what can I click` fire ONE element of the focused app's AT-SPI tree
+# instead of a chord. Needs an AT-SPI client on the interpreter's path:
+#   dnf install python3-pyatspi        (preferred)  or  python3-gobject
+# Startup writes org.a11y.Status IsEnabled=true once (at-spi2 <= 2.58 writes
+# nothing itself — tests/bench/ATSPI-PROBE.md), and browsers must be STARTED AFTER
+# that write to register. An unusable lane is one startup line, never a
+# failing daemon. Read at startup; changing this table needs a restart.
+[atspi]
+# Master switch. false = the three commands report "atspi disabled in config"
+# and no IsEnabled write happens; everything else is untouched.
+# enabled = true
+
+# Words added to the destructive-name blocklist. The blocklist is checked
+# against the element name AND the action about to be fired, before any D-Bus
+# call: matched (word-bounded, case-insensitive) -> refused, loudly. The
+# built-in list already covers delete, remove, empty trash, trash, quit,
+# close, force, kill, format, shutdown, restart, log out, erase, clear,
+# discard, revert, cancel, empty. Entries must be valid regex words; a bad
+# one fails daemon startup rather than silently stopping the block.
+# extra_destructive = ["nuke", "wipe"]
+
+# Names people say -> names toolkits expose, merged over the built-ins
+# ("address bar" -> url bar / search and address bar / location entry /
+# address bar text, plus "url bar" and "location bar"). Keys and values are
+# normalized (casefolded, punctuation dropped), so spell freely; the resolver
+# tries the listed names in order.
+# [atspi.aliases]
+# "volume slider" = "volume"
+# "hamburger" = "application menu"
+
+# Debug capture (HS-76.8): off by default. When on (--debug or enabled),
+# every session writes under debug-captures/ (root override:
+# $LINUX_VOICE_ACCESS_DEBUG_DIR): a CONTINUOUS WAV of the whole open session audio,
+# rotated every chunk_s seconds, plus a seg-gN.wav per engine input and
+# an events.jsonl (VAD onset/offset at sample offsets, transcriptions
+# with latency, deliver routes). The startup line prints the directory.
+# Finding missed words:
+#   .venv/bin/python -m linux_voice_access.missed_speech_audit debug-captures/session-<ts>
+# lists sustained loud windows with no VAD event as candidates to listen
+# to. Nothing is ever auto-deleted (~115 MB per dictation hour):
+# promote keepers by copying them elsewhere, clean by hand.
+# [debug]
+# enabled = false
+# chunk_s = 300
+
+# Audio cleanup (HS-76.11): off by default. When enabled, a streaming
+# cleanup stage (noise-floor gate + ratio-preserving AGC, src/linux_voice_access/
+# denoise.py) sits between the mic frames and the live pipeline: the VAD
+# and the vosk command gate work on cleaned audio, which is what the
+# noisy-mic measurements were about. The debug tee keeps recording the
+# RAW mic audio either way — it stays evidence of what the mic delivered.
+# Read at startup only: changing this needs a daemon restart.
+# Measured (tests/bench/results/audio-cleanup-2026-11-24.md): ~4 dB noise-floor
+# cut and +8 dB speech level on the owner's quiet control session, speech
+# peaks untouched, 3.9-5.6 ms of CPU per 160 ms frame.
+# [denoise]
+# enabled = false
+
+# AGC loudness target in dBFS (clamped -24..-6, default -14.0; read by
+# linux_voice_access.daemon.denoise_config). Higher is louder: -6 pushes speech into
+# the limiter, below -24 only a silent mic gains anything.
+# agc_target_dbfs = -14.0

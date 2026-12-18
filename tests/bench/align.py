@@ -37,8 +37,8 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sidecar import read_sidecar, write_sidecar  # noqa: E402
-from voicectl.grammar import normalize  # noqa: E402
-from voicectl.stt.engines import SAMPLE_RATE  # noqa: E402
+from linux_voice_access.grammar import normalize  # noqa: E402
+from linux_voice_access.stt.engines import SAMPLE_RATE  # noqa: E402
 
 # Function words that cannot anchor a span: "the" as an anchor matches every
 # segment, so only content words may open or close one.
@@ -67,22 +67,22 @@ STOP_WORDS = {
 def production_stream(wav: Path) -> tuple[bytearray, list]:
     """(clean stream, SegmentBounds in it) from the daemon's live
     pipeline: cleanup stage -> StreamVad built through the SAME config
-    accessors the daemon main uses (voicectl.ptt), so threshold,
+    accessors the daemon main uses (linux_voice_access.ptt), so threshold,
     min-speech floor, preroll and the dynamic end-silence policy all
     carry the owner's live tuning. Bounds are SegmentBounds
     padded_start/padded_end - the
     padded slice positions actually handed to the gate and dictation
     decoders, in samples of the cleaned stream."""
     import numpy as np
-    from voicectl.denoise import FRAME, DenoiseStage
-    from voicectl.ptt import (
+    from linux_voice_access.denoise import FRAME, DenoiseStage
+    from linux_voice_access.ptt import (
         ptt_dynamic_config,
         ptt_end_silence_s,
         ptt_min_speech_duration,
         ptt_preroll_s,
         ptt_vad_threshold,
     )
-    from voicectl.vad import StreamVad
+    from linux_voice_access.vad import StreamVad
 
     with wave.open(str(wav), "rb") as fh:
         assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) == (SAMPLE_RATE, 1, 2), (
@@ -101,7 +101,7 @@ def production_stream(wav: Path) -> tuple[bytearray, list]:
         preroll_s=ptt_preroll_s(),
     )
     st = None
-    from voicectl.daemon import denoise_config
+    from linux_voice_access.daemon import denoise_config
 
     if denoise_config(None)[0]:  # mirror the daemon: stage only if [denoise].enabled
         st = DenoiseStage()
@@ -194,7 +194,7 @@ def rescue_fired(gate, wav: Path):
     and matched by the same production gate - the path quiet short words
     survive on."""
     import wave
-    from voicectl.rescue import FRAME_SAMPLES, EnergyRescuer
+    from linux_voice_access.rescue import FRAME_SAMPLES, EnergyRescuer
 
     with wave.open(str(wav), "rb") as fh:
         data = fh.readframes(fh.getnframes())
@@ -219,9 +219,9 @@ def score_manifest(manifest: Path) -> int:
     untracked recording's presence and sha drift. Exit 1 on any failure;
     gate/none rows SKIP (not fail) when no gate can be built here."""
     import json
-    from voicectl import daemon
-    from voicectl.grammar import load_map
-    from voicectl.stt.engines import load_profile, decode_pcm_int16_to_float
+    from linux_voice_access import daemon
+    from linux_voice_access.grammar import load_map
+    from linux_voice_access.stt.engines import load_profile, decode_pcm_int16_to_float
 
     rows = [json.loads(line) for line in manifest.read_text().splitlines() if line]
     gate = (
@@ -316,7 +316,7 @@ def main() -> int:
         ent["start_s"] = ent["end_s"] = None
 
     segs = production_segments(wav)
-    from voicectl.stt.engines import get_engine, decode_pcm_int16_to_float
+    from linux_voice_access.stt.engines import get_engine, decode_pcm_int16_to_float
 
     eng = get_engine("vosk")
     texts = [eng.transcribe((SAMPLE_RATE, decode_pcm_int16_to_float(buf))) for _, _, buf in segs]

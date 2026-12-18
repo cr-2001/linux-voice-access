@@ -16,11 +16,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from voicectl import daemon
-from voicectl.daemon import DebugLog, LiveSession, debug_config, make_deliver
-from voicectl.missed_speech_audit import analyze
-from voicectl.grammar import load_map
-from voicectl.stt.engines import SAMPLE_RATE
+from linux_voice_access import daemon
+from linux_voice_access.daemon import DebugLog, LiveSession, debug_config, make_deliver
+from linux_voice_access.missed_speech_audit import analyze
+from linux_voice_access.grammar import load_map
+from linux_voice_access.stt.engines import SAMPLE_RATE
 
 from _support import FakeRec, FakeVad, wait_until
 
@@ -243,7 +243,7 @@ def real_stack():
     except ImportError:
         print("SKIP real-stack checks: sherpa_onnx not importable here")
         return None
-    from voicectl.stt.engines import resolve_offload
+    from linux_voice_access.stt.engines import resolve_offload
 
     model = resolve_offload() / "models/silero_vad.onnx"
     wav = Path(__file__).resolve().parents[1] / "tests" / "audio" / "corpus" / "u01.wav"
@@ -270,7 +270,7 @@ def test_the_real_stream_vad_writes_bracketed_position_events_and_a_segment_wav_
         vad_holder = {}
 
         def make_vad():
-            from voicectl.vad import StreamVad
+            from linux_voice_access.vad import StreamVad
 
             v = StreamVad(end_silence_s=1.5)
             vad_holder["v"] = v
@@ -510,7 +510,7 @@ def test_debug_config_reads_enabled_and_chunk_s_and_rejects_a_zero_chunk_s_at_st
         import subprocess
 
         r = subprocess.run(
-            [sys.executable, "-m", "voicectl.daemon", "--help"],
+            [sys.executable, "-m", "linux_voice_access.daemon", "--help"],
             capture_output=True,
             text=True,
             cwd=str(Path(__file__).resolve().parents[1]),

@@ -144,7 +144,7 @@ CLOSE_WORD = "Close"
 # "VS68CONF — Konsole" after setTitle, so the regex matches only this run's
 # dedicated window.
 TITLE = "VS68CONF"
-GUEST_CONFIG = "/home/tester/voicectl/voicectl.toml"
+GUEST_CONFIG = "/home/tester/linux_voice_access/linux-voice-access.toml"
 # Behavioural legs: 8 s — five injector pauses (2.5 s each) overshoot it,
 # so the expiry leg needs no sleep of its own.
 CONFIRM_S = 8
@@ -326,8 +326,8 @@ def surface_paints(ctx, shots) -> tuple[bool, str]:
     # only after the PNG is on disk, so no wait loop is needed here.
     out = ctx.g.sh_try(
         f"{ctx.g.env_pre} bash -c 'cat /tmp/b15-req.txt | timeout 60 "
-        "/home/tester/voicectl/.venv/bin/python "
-        "/home/tester/voicectl/scripts/overlay_qt.py 2>&1 | tail -8'"
+        "/home/tester/linux_voice_access/.venv/bin/python "
+        "/home/tester/linux_voice_access/scripts/overlay_qt.py 2>&1 | tail -8'"
     )
     ctx.log(f"surface helper: {out.replace(chr(10), ' | ')[:300]}")
     arrived = ctx.g.sh_try(f"test -s {remote} && echo PANEL-PNG-OK")

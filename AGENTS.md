@@ -1,4 +1,4 @@
-# Agent Instructions — voicectl
+# Agent Instructions — linux-voice-access
 
 Project: local voice control plane for KDE Plasma on X11 (Fedora). Read
 `docs/DESIGN.md`, the research record (`docs/voice-control-plan.md`), and the

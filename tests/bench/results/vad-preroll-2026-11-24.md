@@ -3,7 +3,7 @@
 Measured with `bench/vad_preroll_measure.py` (real `StreamVad` + sherpa silero v5,
 threshold 0.3, end_silence_s 1.5, 160 ms frames; re-runnable, deterministic):
 
-    cd /project/voicectl && VOICECTL_OFFLOAD=/offload/voicectl .venv/bin/python bench/vad_preroll_measure.py
+    cd /project/linux-voice-access && LINUX_VOICE_ACCESS_OFFLOAD=/offload/voicectl .venv/bin/python bench/vad_preroll_measure.py
 
 Bare single words ("page", "down") are cut in memory out of the 24 two-word
 fixtures (`tests/fixtures/pagedown/gate_*.wav`, `tests/fixtures/pagedown-noisy-raw/n*.wav`)
@@ -15,7 +15,7 @@ unsplittable (6 gate-processed files whose noise gate smeared the word gap, and
 ## Verbatim output
 
 ```
-# vad_preroll_measure 2026-11-24 — model /offload/voicectl/models/silero_vad.onnx
+# vad_preroll_measure 2026-11-24 — model /offload/linux_voice_access/models/silero_vad.onnx
 config: threshold 0.3, end_silence_s 1.5 (static), feed 160 ms frames, floors (0.25, 0.2, 0.15, 0.1)
 trim rule: VAD span (thr 0.3 / min_speech 0.10 / end_silence 0.5) -> 10 ms RMS envelope; thr = p20_floor + 0.45*(p90_span - p20_floor), skip if spread < 6 dB; runs above thr (40 ms min, trailing/detached >200ms noise runs dropped); valley = deepest point of the largest 20..250 ms inter-run gap inside [span-60ms, span+50ms] (fallback: deepest >=2 dB dip of the longest run, skip if a word > 0.85 s); head = onset..valley; tail = valley-50ms..end
 skipped non-command fixtures: guard_u01.wav, guard_u02.wav

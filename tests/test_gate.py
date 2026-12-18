@@ -21,12 +21,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from voicectl.commandgate import CommandGate
-from voicectl.daemon import LiveSession
-from voicectl.grammar import normalize
-from voicectl.ptt import DEFAULT_END_SILENCE_S
-from voicectl.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, restricted_grammar_json
-from voicectl.vad import SegmentBounds
+from linux_voice_access.commandgate import CommandGate
+from linux_voice_access.daemon import LiveSession
+from linux_voice_access.grammar import normalize
+from linux_voice_access.ptt import DEFAULT_END_SILENCE_S
+from linux_voice_access.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, restricted_grammar_json
+from linux_voice_access.vad import SegmentBounds
 
 from _support import FakeRec, FakeVad, loud, wait_until
 
@@ -455,7 +455,7 @@ def test_a_kill_switch_during_the_gate_call_drops_the_routed_command_paste():
     sess.teardown()
     release.set()  # let the parked gate return — nothing may paste now
     gone = wait_until(
-        lambda: not [t for t in threading.enumerate() if t.name.startswith("voicectl-live")], 3.0
+        lambda: not [t for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")], 3.0
     )
     assert reached and gone and not p["pastes"], (
         "kill during the gate call: no paste after the kill"
@@ -790,7 +790,7 @@ def vosk_engine():
     """The resident vosk engine, or None with the SKIP reason printed — the
     test_live real-stack pattern."""
     try:
-        from voicectl.stt.engines import ENGINES, get_engine
+        from linux_voice_access.stt.engines import ENGINES, get_engine
     except ImportError as e:
         print(f"SKIP vosk gate regression: engines not importable ({e})")
         return None
@@ -823,7 +823,7 @@ def cleaned_samples(path: Path) -> list[float]:
     froze, now derived on every run so the cleanup stage itself is tested."""
     import numpy as np
     import wave
-    from voicectl.denoise import FRAME, DenoiseStage
+    from linux_voice_access.denoise import FRAME, DenoiseStage
 
     with wave.open(str(path), "rb") as fh:
         assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) == (SAMPLE_RATE, 1, 2), (
@@ -917,7 +917,7 @@ def test_the_real_vosk_dictation_decode_never_hands_the_recognizer_a_grammar(eng
     recognizer objects, and only the restricted one hands the recognizer a
     grammar. A guard clip is the proof against a leak: dictation still writes
     the sentence, the map grammar reduces the very same samples to '[unk]'."""
-    from voicectl.stt.engines import ENGINES
+    from linux_voice_access.stt.engines import ENGINES
 
     assert (
         ENGINES["vosk"].has_restricted_support
@@ -994,5 +994,5 @@ def eng():
 
 
 def test_no_live_threads_are_stranded():
-    live_threads = [t.name for t in threading.enumerate() if t.name.startswith("voicectl-live")]
-    assert not live_threads, "no voicectl-live threads stranded"
+    live_threads = [t.name for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")]
+    assert not live_threads, "no linux-voice-access-live threads stranded"

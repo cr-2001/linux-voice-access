@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from voicectl import hints  # noqa: E402
+from linux_voice_access import hints  # noqa: E402
 
 
 def row(i, rect, role="push button", name=""):

@@ -3,21 +3,21 @@
 # to create virtual input devices (Wayland key delivery).
 #
 # What it does (uaccess route, NOT the input group):
-#   1. /etc/udev/rules.d/99-voicectl-uinput.rules  -> KERNEL=="uinput", TAG+="uaccess"
+#   1. /etc/udev/rules.d/99-linux-voice-access-uinput.rules  -> KERNEL=="uinput", TAG+="uaccess"
 #      logind then ACLs /dev/uinput to whoever owns the active local seat.
 #      No user/group changes; SSH sessions and other users get nothing.
 #      Only the WRITE door (key injection) opens; /dev/input/event* is untouched.
-#   2. /etc/modules-load.d/voicectl-uinput.conf    -> loads the uinput module
+#   2. /etc/modules-load.d/linux-voice-access-uinput.conf    -> loads the uinput module
 #      at boot, so /dev/uinput exists before the daemon starts.
 # Idempotent: re-running just rewrites the same two files and reloads.
 #
-# Undo:  sudo rm /etc/udev/rules.d/99-voicectl-uinput.rules \
-#            /etc/modules-load.d/voicectl-uinput.conf
+# Undo:  sudo rm /etc/udev/rules.d/99-linux-voice-access-uinput.rules \
+#            /etc/modules-load.d/linux-voice-access-uinput.conf
 #        sudo udevadm control --reload-rules && sudo udevadm trigger
 set -euo pipefail
 
-RULE=/etc/udev/rules.d/99-voicectl-uinput.rules
-MODCONF=/etc/modules-load.d/voicectl-uinput.conf
+RULE=/etc/udev/rules.d/99-linux-voice-access-uinput.rules
+MODCONF=/etc/modules-load.d/linux-voice-access-uinput.conf
 
 if [[ $EUID -ne 0 ]]; then
     echo "needs root to write /etc — run: sudo $0" >&2

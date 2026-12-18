@@ -41,7 +41,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from voicectl.atspi import (
+from linux_voice_access.atspi import (
     BUILTIN_ALIASES,
     UINode,
     atspi_config,
@@ -150,7 +150,7 @@ def main() -> int:
         "--config",
         type=Path,
         default=None,
-        help="voicectl.toml whose [atspi].aliases to use (default: the usual search order)",
+        help="linux-voice-access.toml whose [atspi].aliases to use (default: the usual search order)",
     )
     args = ap.parse_args()
 

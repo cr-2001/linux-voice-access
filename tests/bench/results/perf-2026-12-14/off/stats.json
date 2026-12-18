@@ -3,7 +3,7 @@
   "python": "3.14.10 (main, Oct 26 2026, 00:00:00) [GCC 16.2.1 20260819 (Red Hat 16.2.1-2)]",
   "env": {
     "OMP_NUM_THREADS": "4",
-    "VOICECTL_CONFIG": "/tmp/vc-perf-denoise-off-904636.toml",
+    "LINUX_VOICE_ACCESS_CONFIG": "/tmp/vc-perf-denoise-off-904636.toml",
     "affinity_cores": [
       0,
       1,

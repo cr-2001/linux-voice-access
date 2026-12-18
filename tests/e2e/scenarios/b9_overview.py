@@ -15,7 +15,7 @@ Fixture order (each call is a readiness gate):
 Why the route must be the TYPE route: while the overview is open the search
 field lives in kwin's own overlay, where Ctrl+V never lands, so
 `daemon.make_deliver` types dictation with the uinput keyboard instead of
-pasting it (src/voicectl/text.py, "Overview typing route"). The event proves
+pasting it (src/linux_voice_access/text.py, "Overview typing route"). The event proves
 which half of that decision ran: route="type" (with the probe outcome in
 `overview`) versus route="paste".
 
