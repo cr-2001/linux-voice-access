@@ -105,8 +105,8 @@ process with the guest still running, so the guest takes a power loss back to
 the last saved state.
 
 `snap` on a LIVE session is a trap (live 2026-11-29): QEMU refuses `savevm`
-outright while the 9p share (`/mnt/offload`, tag `linux-voice-access-offload`) is mounted,
-and after `sudo umount /mnt/offload` the precopy iteration never converges on a
+outright while the 9p share (`/mnt/models`, tag `linux-voice-access-models`) is mounted,
+and after `sudo umount /mnt/models` the precopy iteration never converges on a
 running KDE. The QMP socket stops answering entirely, and you must kill the guest
 with `-9`. An interrupted savevm is safe for the data (post-mortem
 `qemu-img check` showed only 2 leaked clusters, existing snapshots intact), but

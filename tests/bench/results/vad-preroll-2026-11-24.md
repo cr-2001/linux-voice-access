@@ -3,7 +3,7 @@
 Measured with `bench/vad_preroll_measure.py` (real `StreamVad` + sherpa silero v5,
 threshold 0.3, end_silence_s 1.5, 160 ms frames; re-runnable, deterministic):
 
-    cd /project/linux-voice-access && LINUX_VOICE_ACCESS_OFFLOAD=/offload/voicectl .venv/bin/python bench/vad_preroll_measure.py
+    cd /project/linux-voice-access && LINUX_VOICE_ACCESS_MODELS=/offload/voicectl .venv/bin/python bench/vad_preroll_measure.py
 
 Bare single words ("page", "down") are cut in memory out of the 24 two-word
 fixtures (`tests/fixtures/pagedown/gate_*.wav`, `tests/fixtures/pagedown-noisy-raw/n*.wav`)

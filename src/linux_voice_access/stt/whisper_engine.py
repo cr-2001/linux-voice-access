@@ -11,9 +11,9 @@ import os
 
 import numpy as np
 
-from .engines import Engine, Source, _reject_unsupported_sample_rate, resolve_offload
+from .engines import Engine, Source, _reject_unsupported_sample_rate, models_dir
 
-os.environ.setdefault("HF_HOME", str(resolve_offload() / "cache/hf"))
+os.environ.setdefault("HF_HOME", str(models_dir() / "cache/hf"))
 
 from faster_whisper import WhisperModel
 # location is read by the huggingface stack at import, hence this import order.
@@ -30,7 +30,7 @@ class Whisper(Engine):
     _model: WhisperModel | None = None  # built by load()
 
     def load(self) -> None:
-        root = resolve_offload()
+        root = models_dir()
         if not (root / "cache/hf").is_dir():
             raise FileNotFoundError(
                 f"whisper HF cache missing: {root / 'cache/hf'} — run scripts/fetch_models.sh"

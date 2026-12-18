@@ -49,19 +49,25 @@ def wav_seconds(path: Path) -> float:
 Source = str | Path | tuple[int, list[float]]
 
 
-def resolve_offload() -> Path:
-    """Root holding models/ and cache/: the host path lives under
-    agent-models/ inside the per-user offload mount (/run/media/<user>/offload);
-    the container bind exposes the same subvol as /offload/linux_voice_access.
-    LINUX_VOICE_ACCESS_OFFLOAD overrides both probes."""
-    user = os.environ.get("USER") or "user"
-    host_offload = Path(f"/run/media/{user}/offload")
-    default = (
-        f"{host_offload}/agent-models/linux-voice-access"
-        if host_offload.exists()
-        else "/offload/voicectl"
-    )
-    return Path(os.environ.get("LINUX_VOICE_ACCESS_OFFLOAD", default))
+def models_dir() -> Path:
+    """Root holding models/ and cache/ — the single resolver (VS-114).
+
+    Resolution order: $LINUX_VOICE_ACCESS_MODELS if set; else, when running
+    from a git checkout, <repo>/models (the checkout is the nearest ancestor
+    of this package that carries a pyproject.toml — the package location, not
+    the cwd, decides, so the answer is stable from any working directory);
+    else the packaged-install dir $XDG_DATA_HOME/linux-voice-access/models
+    ($XDG_DATA_HOME defaulting to ~/.local/share). Read-only: resolving never
+    creates anything."""
+    env = os.environ.get("LINUX_VOICE_ACCESS_MODELS")
+    if env:
+        return Path(env)
+    for ancestor in Path(__file__).resolve().parents:
+        if (ancestor / "pyproject.toml").is_file():
+            return ancestor / "models"
+    xdg_data = os.environ.get("XDG_DATA_HOME", "")
+    base = Path(xdg_data) if os.path.isabs(xdg_data) else Path.home() / ".local" / "share"
+    return base / "linux-voice-access" / "models"
 
 
 def decode_pcm_int16_to_float(raw: bytes) -> list[float]:
@@ -276,7 +282,7 @@ class EngineSpec:
         """Short reason this engine cannot load in this process — module import
         and model presence only, never a model load — or None if it is ready.
         Each reason names its fix (daemon startup diagnostics log it)."""
-        reason = self.model(resolve_offload())
+        reason = self.model(models_dir())
         if reason:
             return reason
         if importlib.util.find_spec(self.pip_package) is None:

@@ -203,9 +203,9 @@ def ensure_runtime(g: Guest) -> None:
     ACL do not), and the wallet kill-switch."""
     _disable_wallet(g)
     g.sh(
-        "sudo mkdir -p /mnt/offload; mountpoint -q /mnt/offload || "
-        "sudo mount -t 9p -o trans=virtio,ro linux-voice-access-offload /mnt/offload; "
-        "ls /mnt/offload/models/silero_vad.onnx > /dev/null"
+        "sudo mkdir -p /mnt/models; mountpoint -q /mnt/models || "
+        "sudo mount -t 9p -o trans=virtio,ro linux-voice-access-models /mnt/models; "
+        "ls /mnt/models/models/silero_vad.onnx > /dev/null"
     )
     for _ in range(4):
         # After a -loadvm snapshot restore the bare --sysname-match trigger

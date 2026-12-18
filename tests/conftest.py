@@ -6,7 +6,7 @@ empty. Under pytest every file shares one process, so those caches leak across
 test boundaries. The autouse fixture below restores them to a pristine state
 around each test, which is exactly the fresh-interpreter guarantee the suite
 was relying on. It touches only caches that have a documented reset:
-`identity.clear()` and the engine-registry `resolve_offload` hook.
+`identity.clear()` and the engine-registry `models_dir` hook.
 """
 
 from __future__ import annotations
@@ -16,13 +16,13 @@ import pytest
 from linux_voice_access import identity
 from linux_voice_access.stt import engines as _engines
 
-_ORIGINAL_RESOLVE_OFFLOAD = _engines.resolve_offload
+_ORIGINAL_MODELS_DIR = _engines.models_dir
 
 
 @pytest.fixture(autouse=True)
 def _pristine_process_caches():
     identity.clear()
-    _engines.resolve_offload = _ORIGINAL_RESOLVE_OFFLOAD
+    _engines.models_dir = _ORIGINAL_MODELS_DIR
     yield
     identity.clear()
-    _engines.resolve_offload = _ORIGINAL_RESOLVE_OFFLOAD
+    _engines.models_dir = _ORIGINAL_MODELS_DIR

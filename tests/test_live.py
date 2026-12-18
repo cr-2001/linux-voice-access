@@ -671,9 +671,9 @@ def real_stack() -> tuple[bytes, bytes] | None:
             "SKIP real-stack checks: sherpa_onnx not importable here (re-run scripts/setup_env.sh)"
         )
         return None
-    from linux_voice_access.stt.engines import resolve_offload
+    from linux_voice_access.stt.engines import models_dir
 
-    model = resolve_offload() / "models/silero_vad.onnx"
+    model = models_dir() / "models/silero_vad.onnx"
     corpus = Path(__file__).resolve().parents[1] / "tests" / "audio" / "corpus"
     wavs = [corpus / "u01.wav", corpus / "u02.wav"]
     if not model.is_file() or not all(w.is_file() for w in wavs):
@@ -851,9 +851,10 @@ def test_startup_diagnostics_names_the_running_interpreter_and_every_engines_ava
             and "setup_env.sh" in lines
         ), "missing-sherpa state: parakeet unavailable, fix named"
     else:
-        # sherpa-less venv (host .venv today): the real line must be there
+        # sherpa-less venv or models not staged: the real line must be there,
+        # naming whatever fix the live probe reports
         assert "engine parakeet: unavailable" in lines and (
-            "sherpa_onnx" in lines or "setup_env.sh" in lines
+            f"engine parakeet: unavailable ({parakeet.missing_reason()})" in lines
         ), "this venv's parakeet gap is surfaced with its fix"
         assert _vad_import_error_is_runtime_error(), (
             "missing-sherpa venv: vad construction raises the fix message, not a raw ImportError"

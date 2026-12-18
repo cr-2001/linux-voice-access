@@ -17,7 +17,7 @@ from .engines import (
     Source,
     _reject_unsupported_sample_rate,
     decode_pcm_int16_to_float,
-    resolve_offload,
+    models_dir,
 )
 
 
@@ -31,11 +31,11 @@ class ParakeetEn(Engine):
     _recognizer: sherpa_onnx.OfflineRecognizer | None = None  # built by load()
 
     def load(self) -> None:
-        model_dir = next(iter(sorted(resolve_offload().glob(self.dirpat))), None)
+        model_dir = next(iter(sorted(models_dir().glob(self.dirpat))), None)
         if model_dir is None:
             raise FileNotFoundError(
                 f"parakeet model dir missing "
-                f"({resolve_offload() / self.dirpat}) — run scripts/fetch_models.sh"
+                f"({models_dir() / self.dirpat}) — run scripts/fetch_models.sh"
             )
         self._recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
             str(model_dir / "encoder.int8.onnx"),

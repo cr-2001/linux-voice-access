@@ -58,8 +58,8 @@ are listed at the bottom.
 
 The tooling started (2026-11) as the B1 on-box benchmark protocol: decide
 engine ranking, routing thresholds, and the command-lane engine on owner
-recordings, never on leaderboards; venv in-repo, model weights on the
-offload disk (`scripts/setup_env.sh`, `scripts/fetch_models.sh` still do
+recordings, never on leaderboards; venv in-repo, model weights in the models
+root (`scripts/setup_env.sh`, `scripts/fetch_models.sh` still do
 that); engine facts learned the hard way (vosk needs the `[unk]` token in
 restricted grammars, faster-whisper keeps only the last 223 prompt tokens,
 parakeet needs `model_type="nemo_transducer"`) are recorded in

@@ -34,17 +34,11 @@ MEM="${VM_MEM:-6144}"
 # cannot loadvm a snapshot saved from a 1-head boot (virtio-gpu state
 # mismatch), so heads>1 boots fresh and refuses a requested snapshot.
 HEADS="${VM_HEADS:-1}"
-# Read-only 9p share of the model offload root (guest: virtio-9p mount_tag
-# linux-voice-access-offload). Empty or missing dir = no share (clones boot anyway).
-# Paths are resolved by the qemu process, so use the view the script runs in:
-#   container: /offload/voicectl (bind of the host offload volume)
-#   host:      /run/media/$USER/offload/agent-models/linux-voice-access
-VM_SHARE="${VM_SHARE:-}"
-if [ -z "$VM_SHARE" ]; then
-  for _cand in /offload/voicectl "/run/media/$USER/offload/agent-models/linux-voice-access"; do
-    [ -d "$_cand" ] && { VM_SHARE="$_cand"; break; }
-  done
-fi
+# Read-only 9p share of the models root (guest: virtio-9p mount_tag
+# linux-voice-access-models). Empty or missing dir = no share (clones boot anyway).
+# Same resolution as the daemon: LINUX_VOICE_ACCESS_MODELS wins, else the repo
+# checkout's models/ dir — no separate probe to drift from.
+VM_SHARE="${VM_SHARE:-${LINUX_VOICE_ACCESS_MODELS:-$REPO/models}}"
 
 die() { echo "vm: $*" >&2; exit 1; }
 
@@ -216,7 +210,7 @@ cmd_up() {
   local fsdev=()
   if [ -n "$VM_SHARE" ] && [ -d "$VM_SHARE" ]; then
     fsdev=(-fsdev "local,id=fs0,path=$VM_SHARE,security_model=none,readonly=on"
-           -device virtio-9p-pci,fsdev=fs0,mount_tag=linux-voice-access-offload)
+           -device virtio-9p-pci,fsdev=fs0,mount_tag=linux-voice-access-models)
   fi
   nohup qemu-system-x86_64 \
     -enable-kvm -cpu host -smp "$SMP" -m "$MEM" \

@@ -19,8 +19,8 @@ from .engines import (
     Source,
     _reject_unsupported_sample_rate,
     encode_float_to_pcm_int16,
+    models_dir,
     restricted_grammar_json,
-    resolve_offload,
 )
 
 
@@ -37,7 +37,7 @@ class Vosk(Engine):
     _recs: dict[tuple[int, str | None], vosk.KaldiRecognizer] | None = None
 
     def load(self) -> None:
-        mdir = resolve_offload() / "models/vosk-model-small-en-us-0.15"
+        mdir = models_dir() / "models/vosk-model-small-en-us-0.15"
         if not mdir.is_dir():
             raise FileNotFoundError(f"vosk model missing: {mdir} — run scripts/fetch_models.sh")
         vosk.SetLogLevel(-1)

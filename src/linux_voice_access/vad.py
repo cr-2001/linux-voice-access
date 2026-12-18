@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from .decide import is_transcription_class
 from .rawring import RawRing
-from .stt.engines import SAMPLE_RATE, Source, decode_pcm_int16_to_float, resolve_offload
+from .stt.engines import SAMPLE_RATE, Source, decode_pcm_int16_to_float, models_dir
 
 if TYPE_CHECKING:  # sherpa_onnx stays a lazy runtime import (see module docstring)
     from sherpa_onnx import VoiceActivityDetector
@@ -79,7 +79,7 @@ def _build_silero_detector(
 ):
     # The silero model bakes its timings into the detector, so StreamVad
     # rebuilds on every end_silence_s change; a load costs tens of ms.
-    model = resolve_offload() / "models/silero_vad.onnx"
+    model = models_dir() / "models/silero_vad.onnx"
     if not model.is_file():
         raise RuntimeError(f"silero VAD model missing: {model} — run scripts/fetch_models.sh")
     try:

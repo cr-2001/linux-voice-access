@@ -15,10 +15,10 @@ from linux_voice_access.stt import engines
 
 
 def with_fake_cache(tmp: pathlib.Path):
-    """Point resolve_offload at a temp root that has a cache/hf directory."""
-    root = tmp / "offload"
+    """Point models_dir at a temp root that has a cache/hf directory."""
+    root = tmp / "models"
     (root / "cache" / "hf").mkdir(parents=True, exist_ok=True)
-    engines.resolve_offload = lambda: root
+    engines.models_dir = lambda: root
     return root
 
 
@@ -26,8 +26,8 @@ def test_engine_readiness_probes_the_real_import_chain():
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="vs9-"))
     with_fake_cache(tmp)
 
-    (tmp / "offload" / "cache" / "hf").rmdir()
-    (tmp / "offload" / "cache").rmdir()
+    (tmp / "models" / "cache" / "hf").rmdir()
+    (tmp / "models" / "cache").rmdir()
     why = engines.ENGINES["whisper"].missing_reason()
     assert why is not None and "fetch_models.sh" in why, "missing cache dir reports fetch_models.sh"
     with_fake_cache(tmp)  # restore the cache for the import cases

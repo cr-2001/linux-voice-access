@@ -112,10 +112,10 @@ def log(msg: str) -> None:
 def setup(g: Guest, session: Path) -> None:
     log("guest setup: 9p models mount, repo sync, venv pins, grim, shim")
     g.sh(
-        "sudo mkdir -p /mnt/offload; mountpoint -q /mnt/offload || "
-        "sudo mount -t 9p -o trans=virtio,ro linux-voice-access-offload /mnt/offload"
+        "sudo mkdir -p /mnt/models; mountpoint -q /mnt/models || "
+        "sudo mount -t 9p -o trans=virtio,ro linux-voice-access-models /mnt/models"
     )
-    g.sh("ls /mnt/offload/models/silero_vad.onnx > /dev/null && echo models-visible")
+    g.sh("ls /mnt/models/models/silero_vad.onnx > /dev/null && echo models-visible")
     tar = subprocess.Popen(
         [
             "tar",
@@ -169,9 +169,9 @@ def ensure_runtime(g: Guest) -> None:
     module+ACL (rule/module files persist, the loaded module + logind ACL do
     not — a fresh boot needs one 'change' trigger)."""
     g.sh(
-        "sudo mkdir -p /mnt/offload; mountpoint -q /mnt/offload || "
-        "sudo mount -t 9p -o trans=virtio,ro linux-voice-access-offload /mnt/offload; "
-        "ls /mnt/offload/models/silero_vad.onnx > /dev/null"
+        "sudo mkdir -p /mnt/models; mountpoint -q /mnt/models || "
+        "sudo mount -t 9p -o trans=virtio,ro linux-voice-access-models /mnt/models; "
+        "ls /mnt/models/models/silero_vad.onnx > /dev/null"
     )
     r = ""
     for _ in range(5):
@@ -209,7 +209,7 @@ def start_daemon(g: Guest) -> None:
         "--setenv=XDG_SESSION_TYPE=wayland",
         "--setenv=HOME=/home/tester",
         "--setenv=LINUX_VOICE_ACCESS_DEBUG_DIR=/home/tester/e2e/debug",
-        "--setenv=LINUX_VOICE_ACCESS_OFFLOAD=/mnt/offload",
+        "--setenv=LINUX_VOICE_ACCESS_MODELS=/mnt/models",
         "--setenv=E2E_AUDIO_DIR=/home/tester/e2e/audio",
     ]
     g.sh(

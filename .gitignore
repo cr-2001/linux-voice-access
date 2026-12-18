@@ -5,6 +5,7 @@ __pycache__/
 venv/
 bench/results/raw/
 bench/corpus/
+# VS-114: in a checkout the models root IS <repo>/models (staged weights + caches).
 # VS-52: staged weights stay out of git, but their audit file is tracked, so
 # ignore models/'s contents rather than the directory itself.
 models/*

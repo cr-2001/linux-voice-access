@@ -50,7 +50,7 @@ Vosk routing gate, energy rescue), named activation (VS-24) and the confirmation
 
 ```bash
 cd ~/src/linux-voice-access
-scripts/fetch_models.sh      # models + weights to the offload disk (sha256-pinned)
+scripts/fetch_models.sh      # models + weights into the models dir (sha256-pinned)
 scripts/setup_env.sh         # host-only: venv + pinned deps + engine import report
 ```
 
@@ -511,7 +511,9 @@ pedal).
 ## Ground rules (see AGENTS.md)
 
 Open code + open weights only. GPL/AGPL welcome. No root/system installs in dev
-(venv inside the repo; model weights on the offload disk — owner ruling 2026-11-05).
+(venv inside the repo; model weights in <repo>/models or, for a packaged
+install, $XDG_DATA_HOME/linux-voice-access/models — owner ruling 2026-12-18,
+was the offload disk 2026-11-05).
 Nothing leaves the machine. No commits without explicit owner permission.
 
 ## License

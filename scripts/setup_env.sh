@@ -4,8 +4,8 @@
 # WHAT: python venv at $REPO/.venv (host interpreter); pip install of the EXACT
 #       pinned versions in scripts/requirements.txt (validated venv),
 #       always via "$VP" -m pip with a guard that pip resolves inside the venv.
-#       Then verify every B1 model is pre-staged on offload and print an engine
-#       import report.
+#       Then verify every B1 model is pre-staged under the models root and print
+#       an engine import report.
 # WHY:  the venv must be created ON THE HOST — it binds to the host python and the
 #       host path (/home/<user>/...); the multi-GB model weights were pre-staged by
 #       fetch_models.sh, so the only network step left
@@ -13,21 +13,16 @@
 # NETWORK: YES — pip only.
 # CHANGES: $REPO/.venv only. Idempotent (existing venv kept, pip skips satisfied).
 # VERIFY: prints "SETUP OK" + import report + model presence list.
-# ROLLBACK: rm -rf "$REPO/.venv"  (models live outside the repo, untouched)
+# ROLLBACK: rm -rf "$REPO/.venv"  (staged weights in the models root untouched)
 # RISK: low
 # ============================================================
 set -euo pipefail
 log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# Offload root. Host path is under agent-models; the container bind shows the same
-# dir as /offload/voicectl (the bind omits the agent-models/ segment).
-OFFLOAD="${LINUX_VOICE_ACCESS_OFFLOAD:-/run/media/$USER/offload/agent-models/linux-voice-access}"
-[ -d /offload/voicectl ] && [ ! -d "/run/media/$USER/offload" ] && OFFLOAD=/offload/voicectl
 
 PY="${LINUX_VOICE_ACCESS_PY:-$(command -v python3.14 || command -v python3)}"
 log "python:  $PY ($($PY -V 2>&1))"
-log "offload: $OFFLOAD"
 
 # The tray backend needs the SYSTEM gi/AppIndicator typelibs (python3-gobject,
 # libappindicator-gtk3 on the host), which a plain venv cannot see. Create with
@@ -71,17 +66,21 @@ if ! "$VP" -m pip install -r "$REPO/scripts/requirements.txt" 2>"$REPO/tests/ben
   MISS=" packages"
 fi
 
-log "model presence ($OFFLOAD):"
+# Models root: the resolver behind the stt CLI, the one source of truth
+# (LINUX_VOICE_ACCESS_MODELS, else <repo>/models, else $XDG_DATA_HOME).
+MODELS="$(PYTHONPATH="$REPO/src" "$VP" -m linux_voice_access.stt --print-models-dir)"
+log "models root: $MODELS"
+log "model presence ($MODELS):"
 MISSING=""
 check() { # check LABEL PATH
   if [ -e "$2" ]; then log "  ok: $1"; else log "  MISSING: $1 ($2)"; MISSING="$MISSING $1"; fi
 }
-check "vosk small en"            "$OFFLOAD/models/vosk-model-small-en-us-0.15"
-check "kws gigaspeech"           "$OFFLOAD/models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
-check "parakeet tdt v3 (multi)"  "$OFFLOAD/models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
-check "parakeet unified en"      "$OFFLOAD/models/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming"
-check "whisper turbo (hf cache)" "$OFFLOAD/cache/hf/hub/models--mobiuslabsgmbh--faster-whisper-large-v3-turbo"
-check "moonshine cache"          "$OFFLOAD/cache/moonshine_voice/download.moonshine.ai/model/small-streaming-en/quantized_26_11_02"
+check "vosk small en"            "$MODELS/models/vosk-model-small-en-us-0.15"
+check "kws gigaspeech"           "$MODELS/models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
+check "parakeet tdt v3 (multi)"  "$MODELS/models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
+check "parakeet unified en"      "$MODELS/models/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming"
+check "whisper turbo (hf cache)" "$MODELS/cache/hf/hub/models--mobiuslabsgmbh--faster-whisper-large-v3-turbo"
+check "moonshine cache"          "$MODELS/cache/moonshine_voice/download.moonshine.ai/model/small-streaming-en/quantized_26_11_02"
 
 log "engine import report:"
 "$VP" - <<'PYEOF'

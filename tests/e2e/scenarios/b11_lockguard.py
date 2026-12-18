@@ -273,7 +273,7 @@ def run(ctx) -> int:
             "--setenv=XDG_SESSION_TYPE=wayland",
             "--setenv=HOME=/home/tester",
             f"--setenv=LINUX_VOICE_ACCESS_DEBUG_DIR={DEBUG}",
-            "--setenv=LINUX_VOICE_ACCESS_OFFLOAD=/mnt/offload",
+            "--setenv=LINUX_VOICE_ACCESS_MODELS=/mnt/models",
             f"--setenv=E2E_AUDIO_DIR={B11_HOME}/audio",
         ]
         ctx.g.sh(

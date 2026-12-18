@@ -27,7 +27,7 @@ from linux_voice_access.ptt import (
     ptt_min_speech_duration,
     ptt_preroll_s,
 )
-from linux_voice_access.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, resolve_offload
+from linux_voice_access.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, models_dir
 from linux_voice_access.vad import PAD_S, SegmentBounds, StreamVad
 
 
@@ -146,10 +146,10 @@ def real_stack() -> bool:
             "SKIP real-sherpa checks: sherpa_onnx not importable here (re-run scripts/setup_env.sh)"
         )
         return False
-    if not (resolve_offload() / "models/silero_vad.onnx").is_file():
+    if not (models_dir() / "models/silero_vad.onnx").is_file():
         print(
             "SKIP real-sherpa checks: silero model missing under "
-            f"{resolve_offload()} — run scripts/fetch_models.sh"
+            f"{models_dir()} — run scripts/fetch_models.sh"
         )
         return False
     return True

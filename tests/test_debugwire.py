@@ -243,9 +243,9 @@ def real_stack():
     except ImportError:
         print("SKIP real-stack checks: sherpa_onnx not importable here")
         return None
-    from linux_voice_access.stt.engines import resolve_offload
+    from linux_voice_access.stt.engines import models_dir
 
-    model = resolve_offload() / "models/silero_vad.onnx"
+    model = models_dir() / "models/silero_vad.onnx"
     wav = Path(__file__).resolve().parents[1] / "tests" / "audio" / "corpus" / "u01.wav"
     if not model.is_file() or not wav.is_file():
         print("SKIP real-stack checks: silero model or tests/audio/corpus missing")

@@ -210,7 +210,7 @@ def run(ctx) -> int:
             "--setenv=XDG_RUNTIME_DIR=/run/user/1000",
             "--setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
             "--setenv=HOME=/home/tester",
-            "--setenv=LINUX_VOICE_ACCESS_OFFLOAD=/mnt/offload",
+            "--setenv=LINUX_VOICE_ACCESS_MODELS=/mnt/models",
             f"--setenv=E2E_AUDIO_DIR={B21_HOME}/audio",
         ]
         if stack == "wayland":

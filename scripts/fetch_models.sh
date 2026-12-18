@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # ============================================================
-# fetch_models.sh — pre-stage every B1 model + cache on the offload disk.
-# WHAT: stages into $ROOT (offload linux-voice-access dir): vosk small-en-us, sherpa-onnx
+# fetch_models.sh — pre-stage every B1 model + cache under the models root.
+# WHAT: stages into $ROOT (models_dir(), see stt/engines.py): vosk small-en-us, sherpa-onnx
 #       KWS (gigaspeech 3.3M), parakeet-tdt-0.6b-v3-int8 (25 European langs),
 #       parakeet-unified-en-0.6b-int8 (English), whisper large-v3-turbo (HF cache),
 #       moonshine streaming small + medium (via the moonshine-voice package),
 #       silero-vad v5 (vad.py model, DESIGN.md pipeline 1).
 # WHY:  keeps the multi-GB downloads out of the host setup step and out of the
-#       bench runs. Path note: host /run/media/<user>/offload/agent-models/linux-voice-access is
-#       what the container bind exposes as /offload/voicectl (bind omits
-#       agent-models/) — this script resolves $ROOT for either side, so it can run
-#       from the host OR the container; both land in the same place. Idempotent.
+#       bench runs. Path note: $ROOT comes from
+#       `python -m linux_voice_access.stt --print-models-dir` — the one resolver
+#       (LINUX_VOICE_ACCESS_MODELS, else <repo>/models in a checkout, else
+#       $XDG_DATA_HOME). The script and the daemon can never disagree. Idempotent.
 # NETWORK: YES — github.com releases, huggingface.co, download.moonshine.ai
 #       (~3.5 GB total on first run).
 # CHANGES: $ROOT/models and $ROOT/cache only, plus models/SHA256SUMS when
@@ -31,14 +31,16 @@
 set -euo pipefail
 log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
 
-if [ -d "/run/media/$USER/offload" ]; then ROOT="${LINUX_VOICE_ACCESS_OFFLOAD:-/run/media/$USER/offload/agent-models/linux-voice-access}"
-else ROOT="${LINUX_VOICE_ACCESS_OFFLOAD:-/offload/voicectl}"; fi
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # the checkout
+SYSPY="$(command -v python3.14 || command -v python3)"   # model_sums.py is stdlib-only
+# One source of truth for $ROOT: the resolver behind the stt CLI (venv python
+# when the repo venv exists — the CLI import chain needs numpy).
+PYCLI="$REPO/.venv/bin/python"; [ -x "$PYCLI" ] || PYCLI="$SYSPY"
+ROOT="$(PYTHONPATH="$REPO/src" "$PYCLI" -m linux_voice_access.stt --print-models-dir)"
 mkdir -p "$ROOT/models" "$ROOT/cache/hf"
 export HF_HOME="$ROOT/cache/hf" XDG_CACHE_HOME="$ROOT/cache"
 log "root: $ROOT"
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # the repo, not offload
 SUMS="$REPO/models/SHA256SUMS"   # the download audit file
-SYSPY="$(command -v python3.14 || command -v python3)"   # model_sums.py is stdlib-only
 
 bless() { # bless FILE — record FILE's sha256 in $SUMS under its published name
   local target="$1" name line tmp
@@ -97,7 +99,7 @@ unpacked $M/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2 sherpa-onnx-nemo-
 unpacked $M/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming.tar.bz2 sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming
 
 # The two HF/CDN models need their loader libraries; use the bench venv if present,
-# else a small tooling venv inside the offload cache.
+# else a small tooling venv inside the models cache.
 PYBIN="$REPO/.venv/bin/python"
 [ -x "$PYBIN" ] || PYBIN="$ROOT/cache/tool-venv/bin/python"
 if [ ! -x "$PYBIN" ]; then
@@ -114,7 +116,7 @@ WhisperModel("mobiuslabsgmbh/faster-whisper-large-v3-turbo", device="cpu",
 print("whisper staged")
 PY
 
-log "moonshine streaming small + medium -> offload cache (idempotent)"
+log "moonshine streaming small + medium -> models cache (idempotent)"
 "$PYBIN" - <<'PY' || log "WARN: moonshine preload failed — re-run this script"
 import os
 from pathlib import Path
@@ -125,11 +127,14 @@ for arch in (ModelArch.SMALL_STREAMING, ModelArch.MEDIUM_STREAMING):
 PY
 
 log "parakeet-ctc-1.1b-int8 (English, 1.1B) -> models dir (idempotent)"
-LINUX_VOICE_ACCESS_MODELS="$M" "$PYBIN" - <<'PY' || log "WARN: parakeet-1.1b preload failed — re-run this script"
+# MODELS_DEST, not LINUX_VOICE_ACCESS_MODELS: the latter is the resolver's own
+# env override and must not be repurposed here; the target sits under $ROOT/models
+# like every other staged model dir.
+MODELS_DEST="$ROOT/models" "$PYBIN" - <<'PY' || log "WARN: parakeet-1.1b preload failed — re-run this script"
 import os
 from huggingface_hub import snapshot_download
 p = snapshot_download("runanywhere/sherpa-onnx-nemo-parakeet-ctc-1.1b-int8",
-                      local_dir=os.path.join(os.environ["LINUX_VOICE_ACCESS_MODELS"],
+                      local_dir=os.path.join(os.environ["MODELS_DEST"],
                                              "sherpa-onnx-nemo-parakeet-ctc-1.1b-int8"))
 print("staged:", p)
 PY

@@ -12,7 +12,15 @@ import sys
 import wave
 from pathlib import Path
 
-from .engines import ENGINES, get_engine, load_profile, pin_threads, rss_mib, wav_seconds
+from .engines import (
+    ENGINES,
+    get_engine,
+    load_profile,
+    models_dir,
+    pin_threads,
+    rss_mib,
+    wav_seconds,
+)
 
 
 def parse_pin(spec: str) -> set[int]:
@@ -54,8 +62,19 @@ def main(argv: list[str] | None = None) -> int:
         "--threads", type=int, metavar="N", help="intra-op threads (default: profile value)"
     )
     parser.add_argument("--rss", action="store_true", help="append peak RSS (MiB) after each file")
-    parser.add_argument("wavs", nargs="+", metavar="FILE.wav")
+    parser.add_argument(
+        "--print-models-dir",
+        action="store_true",
+        help="print the resolved models root and exit 0 (scripts use this as the single source)",
+    )
+    parser.add_argument("wavs", nargs="*", metavar="FILE.wav")
     args = parser.parse_args(argv)
+
+    if args.print_models_dir:
+        print(models_dir())
+        return 0
+    if not args.wavs:
+        parser.error("the following arguments are required: FILE.wav")
 
     profile = load_profile(args.config)
     if args.engine:
@@ -75,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"linux_voice_access.stt: cannot start engine {profile.engine!r}: {error}\n")
         sys.stderr.write(
             (
-                "linux_voice_access.stt: models live under $LINUX_VOICE_ACCESS_OFFLOAD; if missing, run scripts/fetch_models.sh"
+                "linux_voice_access.stt: models live under $LINUX_VOICE_ACCESS_MODELS; if missing, run scripts/fetch_models.sh"
             )
             + "\n"
         )

@@ -44,7 +44,13 @@ echo "groups: $(id -nG)"
 echo "== python =="
 for p in python3 python3.14; do command -v "$p" >/dev/null && echo "$p -> $($p -V 2>&1)"; done
 
-echo "== offload disk =="
-df -h "/run/media/$USER/offload" 2>/dev/null || echo "offload disk not mounted at /run/media/$USER/offload"
+echo "== models dir =="
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+B0PY="$REPO/.venv/bin/python"; [ -x "$B0PY" ] || B0PY=python3
+MODELS_DIR="$(PYTHONPATH="$REPO/src" "$B0PY" -m linux_voice_access.stt --print-models-dir 2>/dev/null)" || MODELS_DIR=""
+echo "resolved: ${MODELS_DIR:-<resolver unavailable>}  (LINUX_VOICE_ACCESS_MODELS=${LINUX_VOICE_ACCESS_MODELS:-unset})"
+if [ -n "$MODELS_DIR" ]; then
+  df -h "$MODELS_DIR" 2>/dev/null || echo "models dir missing: $MODELS_DIR (run scripts/fetch_models.sh)"
+fi
 
 log "done — save this output to tests/bench/results/hostfacts.md"
