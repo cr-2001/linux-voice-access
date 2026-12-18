@@ -517,6 +517,9 @@ Nothing leaves the machine. No commits without explicit owner permission.
 
 ## License
 
-AGPL-3.0-or-later — see `LICENSE`. Owner stance: copyleft is a feature.
+![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)
+
+GPL-3.0-or-later — see `LICENSE`. Owner stance: copyleft is a feature;
+AGPL rejected for a local-only daemon (decision-37).
 
 Last reviewed against decision-33 (2026-12-15).

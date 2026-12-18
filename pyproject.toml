@@ -8,7 +8,7 @@ version = "0.0.1"
 description = "Local voice control plane for KDE Plasma (X11): commands + dictation, CPU-only, offline"
 readme = "README.md"
 requires-python = ">=3.14"
-license = "AGPL-3.0-or-later"
+license = "GPL-3.0-or-later"
 # Engine/runtime deps arrive per milestone (B1: onnxruntime, sherpa-onnx, vosk; B2: pyatspi,
 # pynput). Bench pins exact engine versions in bench/requirements*.txt.
 # dbus-fast (VS-36, owner-approved): pure-Python asyncio D-Bus, used to own
