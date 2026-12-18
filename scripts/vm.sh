@@ -38,10 +38,10 @@ HEADS="${VM_HEADS:-1}"
 # voicectl-offload). Empty or missing dir = no share (clones boot anyway).
 # Paths are resolved by the qemu process, so use the view the script runs in:
 #   container: /offload/voicectl (bind of the host offload volume)
-#   host:      /run/media/<user>/offload/agent-models/voicectl
+#   host:      /run/media/$USER/offload/agent-models/voicectl
 VM_SHARE="${VM_SHARE:-}"
 if [ -z "$VM_SHARE" ]; then
-  for _cand in /offload/voicectl /run/media/<user>/offload/agent-models/voicectl; do
+  for _cand in /offload/voicectl "/run/media/$USER/offload/agent-models/voicectl"; do
     [ -d "$_cand" ] && { VM_SHARE="$_cand"; break; }
   done
 fi

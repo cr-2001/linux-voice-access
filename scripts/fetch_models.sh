@@ -31,7 +31,7 @@
 set -euo pipefail
 log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
 
-if [ -d /run/media/<user>/offload ]; then ROOT="${VOICECTL_OFFLOAD:-/run/media/<user>/offload/agent-models/voicectl}"
+if [ -d "/run/media/$USER/offload" ]; then ROOT="${VOICECTL_OFFLOAD:-/run/media/$USER/offload/agent-models/voicectl}"
 else ROOT="${VOICECTL_OFFLOAD:-/offload/voicectl}"; fi
 mkdir -p "$ROOT/models" "$ROOT/cache/hf"
 export HF_HOME="$ROOT/cache/hf" XDG_CACHE_HOME="$ROOT/cache"

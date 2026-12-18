@@ -7,7 +7,7 @@
 #       Then verify every B1 model is pre-staged on offload and print an engine
 #       import report.
 # WHY:  the venv must be created ON THE HOST — it binds to the host python and the
-#       host path (/home/user/...); the multi-GB model weights were pre-staged by
+#       host path (/home/<user>/...); the multi-GB model weights were pre-staged by
 #       fetch_models.sh, so the only network step left
 #       is pip (~150 MB of wheels).
 # NETWORK: YES — pip only.
@@ -22,8 +22,8 @@ log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Offload root. Host path is under agent-models; the container bind shows the same
 # dir as /offload/voicectl (the bind omits the agent-models/ segment).
-OFFLOAD="${VOICECTL_OFFLOAD:-/run/media/<user>/offload/agent-models/voicectl}"
-[ -d /offload/voicectl ] && [ ! -d /run/media/<user>/offload ] && OFFLOAD=/offload/voicectl
+OFFLOAD="${VOICECTL_OFFLOAD:-/run/media/$USER/offload/agent-models/voicectl}"
+[ -d /offload/voicectl ] && [ ! -d "/run/media/$USER/offload" ] && OFFLOAD=/offload/voicectl
 
 PY="${VOICECTL_PY:-$(command -v python3.14 || command -v python3)}"
 log "python:  $PY ($($PY -V 2>&1))"
@@ -56,7 +56,7 @@ log "pip target: $PIPLOC"
 # (with -s or PYTHONNOUSERSITE)". A --system-site-packages venv keeps
 # ~/.local/.../site-packages on sys.path, and pip's "Requirement already
 # satisfied" check consults sys.path — so without this pip can answer
-# "already satisfied in /home/user/.local/..." and skip installing the pin INTO
+# "already satisfied in /home/<user>/.local/..." and skip installing the pin INTO
 # the venv (13 packages stranded in user-site once, then
 # --clean removed it and the venv was missing them). Hidden user-site, the
 # venv must carry every pin itself.

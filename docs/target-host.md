@@ -40,11 +40,13 @@ card VS-3.21 (`from-HS-162`, uinput executor).
 
 ## Resource contract (co-tenancy)
 
-- Machine: an 8C/16T CPU with DDR5 RAM, the host GPU owned by a 93 GB-class
-  local LLM server (Strata) (2026-11-22).
+- Machine: any x86-64 Fedora KDE desktop fast enough to run int8 Parakeet
+  near real time on CPU (observed well under 0.1 real-time factor on a
+  current 8-core desktop; benchmark older hardware before adopting). Dev VMs:
+  ~32 GiB free RAM with KVM enabled.
 - ASR must stay pinned to 4–8 threads away from the LLM server's cores
   (`[stt].threads` + optional `cpus`, decision-322; AGENTS.md #5).
-- RAM headroom with the LLM engine up is ~25 GiB and swap runs full (2026-11-14) —
+- RAM headroom with the local LLM engine up is tens of GiB with swap active —
   keep new models small and measure before adding resident memory.
 
 ## What is deliberately NOT here

@@ -51,10 +51,14 @@ Source = str | Path | tuple[int, list[float]]
 
 def resolve_offload() -> Path:
     """Root holding models/ and cache/: the host path lives under
-    agent-models/; the container bind exposes the same subvol as /offload/voicectl."""
+    agent-models/ inside the per-user offload mount (/run/media/<user>/offload);
+    the container bind exposes the same subvol as /offload/voicectl.
+    VOICECTL_OFFLOAD overrides both probes."""
+    user = os.environ.get("USER") or "user"
+    host_offload = Path(f"/run/media/{user}/offload")
     default = (
-        "/run/media/<user>/offload/agent-models/voicectl"
-        if Path("/run/media/<user>/offload").exists()
+        f"{host_offload}/agent-models/voicectl"
+        if host_offload.exists()
         else "/offload/voicectl"
     )
     return Path(os.environ.get("VOICECTL_OFFLOAD", default))

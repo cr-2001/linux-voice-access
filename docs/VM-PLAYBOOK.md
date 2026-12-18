@@ -125,8 +125,8 @@ killed guest.
   non-snapshot-capable devices make `savevm` fail outright. The seed ISO rides only
   on the build boot, where no snapshot is ever taken.
 - `-cpu host` + snapshots: fine while the guest only ever runs on this host.
-- Co-tenancy: `-smp 4 -m 6144` default (`VM_SMP`/`VM_MEM` env overrides). The the host GPU
-  XTX belongs to the LLM server; the guest renders on virtio-gpu software paths.
+- Co-tenancy: `-smp 4 -m 6144` default (`VM_SMP`/`VM_MEM` env overrides). The host GPU
+  belongs to the LLM server; the guest renders on virtio-gpu software paths.
 
 ## Idle & quiet policy (VS-77) — baked into the image, not applied at runtime
 

@@ -7,7 +7,7 @@ Everything runs with **system python3**, not the voicectl venv. Evidence lands i
 `tests/bench/probe_atspi.py` is READ-ONLY except for the explicit `--fire` menu test.
 
 **Repo location:** this repo is a folder shared between the dev container and the
-host — container `/project/voicectl` **is** host `~/src/voicectl`.
+host — container `/project/voicectl` **is** the host repo checkout.
 Agent edits appear on the host immediately; no pull/sync step is ever needed.
 
 **v3 (2026-11-27): three research passes over upstream source are folded in.**

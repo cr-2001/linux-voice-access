@@ -58,7 +58,7 @@ container), a host service/daemon, firewall/port changes, extra mounts, group
 
 | Layer | Delta | Reversible by |
 |---|---|---|
-| Host persistent | kvm group membership; one SELinux boolean | `gpasswd -d c kvm`; `setsebool -P container_use_devices 0` |
+| Host persistent | kvm group membership; one SELinux boolean | `gpasswd -d <user> kvm`; `setsebool -P container_use_devices 0` |
 | Container | /dev/kvm visible; qemu RPMs (already installed live, persist via run.sh's existing `podman commit` on exit) | drop the flags |
 | Only while a VM runs | qemu at the owner's uid inside the container, capped `-smp 4 -m 6144`; localhost-only listeners: SSH fwd `:2201/:2202` (guest sshd, key-auth only), VNC `:5901/:5902` (guest display, no VNC password — reachable from host desktop by design) | `vm.sh down` |
 | Disk | qcow2 set under `/project/voicectl-vm/` (~15 GB), host-visible, agent writes confined there | `rm -rf` the dir |

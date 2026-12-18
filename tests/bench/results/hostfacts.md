@@ -45,4 +45,4 @@ python3 -> Python 3.14.10
 python3.14 -> Python 3.14.10
 == offload disk ==
 Filesystem                                             Size  Used Avail Use% Mounted on
-/dev/mapper/luks-<uuid>  938G  427G  464G  48% /run/media/<user>/offload
+/dev/mapper/luks-<uuid>                                         938G  427G  464G  48% /run/media/user/offload

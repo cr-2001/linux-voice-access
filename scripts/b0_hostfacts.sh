@@ -45,6 +45,6 @@ echo "== python =="
 for p in python3 python3.14; do command -v "$p" >/dev/null && echo "$p -> $($p -V 2>&1)"; done
 
 echo "== offload disk =="
-df -h /run/media/<user>/offload 2>/dev/null || echo "offload disk not mounted at /run/media/<user>/offload"
+df -h "/run/media/$USER/offload" 2>/dev/null || echo "offload disk not mounted at /run/media/$USER/offload"
 
 log "done — save this output to tests/bench/results/hostfacts.md"

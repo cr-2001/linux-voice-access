@@ -31,9 +31,9 @@ Four constraints from `docs/host-profile.md` and `docs/decisions.md` shape every
 | Constraint | Fact | Consequence |
 |---|---|---|
 | **Privacy posture** | Local-only hardening on the host | Cloud STT = shipping raw audio to a third party. It contradicts the hardening plan. Local-only is the default assumption. |
-| **GPU is spoken for** | a 24 GB host GPU runs Strata (`--kv int8`, `--kv-resident 32768`, 131K ctx) | STT must be **CPU-only** while Strata runs. Do not co-locate on the 7900. |
-| **Commit accounting is tight** | `vm.overcommit_memory` is back at **0** → CommitLimit ≈ 69.7 GiB, `Committed_AS` ≈ 92 GiB | Not a Strata problem (already committed, runs fine). It does mean a *new* multi-GB STT allocation can be refused. See "Live measurement" below. |
-| **Root disk at 85%** | 292 GB free on `/` | Model weights go to `/run/media/<user>/offload/agent-models` (~860 GB free), same policy as Strata. |
+| **GPU is spoken for** | The host GPU serves the local LLM server (large-context int8 KV) | STT must be **CPU-only** while the LLM server runs. Do not co-locate on the GPU. |
+| **Commit accounting is tight** | `vm.overcommit_memory` is back at **0** → CommitLimit is below Committed_AS on a heavily-loaded box | Not the LLM server's problem (already committed, runs fine). It does mean a *new* multi-GB STT allocation can be refused. See "Live measurement" below. |
+| **Root disk at 85%** | ~290 GB free on `/` | Model weights go to the dedicated offload volume under `/run/media/<user>/offload/agent-models`, same policy as the LLM server. |
 
 ### Live measurement (2026-10-04, read from the container's view of host `/proc/meminfo`)
 
@@ -154,8 +154,8 @@ arbitrary windows, easy to audit.
    Scope it: a dedicated user-level daemon, no setuid binaries, no sudoers entries without a header.
 5. **Latency kills adoption.** If dictation takes >1 s to land after you release the key, you will
    go back to typing. Measure end-to-end latency in Phase 1 before optimizing quality.
-6. **Resource contention with Strata.** CPU STT steals cores from the inference engine (decode is
-   already 73–94 tok/s on the the CPU). Pin the STT process to a core subset (`taskset`/systemd
+6. **Resource contention with the LLM server.** CPU STT steals cores from the inference engine (decode is
+   already 73–94 tok/s on the host CPU). Pin the STT process to a core subset (`taskset`/systemd
    `AllowedCPUs`) and keep it off the GPU.
 7. **Commit accounting is tight.** `Committed_AS` exceeds `CommitLimit` with `overcommit_memory=0`
    (see "Live measurement" above). Strata is unaffected — it is already committed. A *new* multi-GB

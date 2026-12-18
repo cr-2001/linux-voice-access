@@ -233,7 +233,7 @@
 {"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "", "role": "check box", "actions": ["Toggle", "Press"], "states": [], "path": "frame:probeapp-0.2.13 : python — Konsole/tool bar/check box"}
 {"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "probeapp-0.2.13 : python", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
 {"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "llama.cpp : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
-{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "probe-tab-m : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
+{"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "probe-tab-c : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
 {"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "probe-tab-d : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
 {"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "probe-tab-d : bash", "role": "page tab", "actions": ["Press"], "states": [], "path": "filler/page tab list/page tab"}
 {"app": "konsole", "frame": "probeapp-0.2.13 : python — Konsole|", "name": "Case sensitive", "role": "check box", "actions": ["Toggle", "Press", "SetFocus"], "states": [], "path": "terminal/filler/check box"}
