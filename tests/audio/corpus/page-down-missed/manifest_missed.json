@@ -650,7 +650,7 @@
           "transcript": "Page down."
         }
       ],
-      "slice": "bench/corpus/page-down-missed/pmd_498656.wav",
+      "slice": "tests/audio/corpus/page-down-missed/pmd_498656.wav",
       "slice_sha256": "38812ddf5add52588b76fab6a192816ec9f142ecb968a418a5fe9216dc21a9c3",
       "start_s": 31.166,
       "start_sample": 498656,
@@ -699,7 +699,7 @@
           "transcript": "Page down."
         }
       ],
-      "slice": "bench/corpus/page-down-missed/pmd_984544.wav",
+      "slice": "tests/audio/corpus/page-down-missed/pmd_984544.wav",
       "slice_sha256": "d09577481540a3727c411ae01603622e62aa8e66005a5df4633763cec7dd1532",
       "start_s": 61.534,
       "start_sample": 984544,
@@ -748,7 +748,7 @@
           "transcript": "Page down."
         }
       ],
-      "slice": "bench/corpus/page-down-missed/pmd_1340384.wav",
+      "slice": "tests/audio/corpus/page-down-missed/pmd_1340384.wav",
       "slice_sha256": "ff1d33aa6240cd3c4cdd6ddaae1c7ed4a253ddfd748c03807404f9aab8db8b42",
       "start_s": 83.774,
       "start_sample": 1340384,
@@ -789,7 +789,7 @@
           "transcript": "Page down"
         }
       ],
-      "slice": "bench/corpus/page-down-missed/pmd_2622432.wav",
+      "slice": "tests/audio/corpus/page-down-missed/pmd_2622432.wav",
       "slice_sha256": "13225e5c44fba08bd93b530f402bb022a0c12f2f5ccf3aaf53fc53c762e9eba1",
       "start_s": 163.902,
       "start_sample": 2622432,
@@ -1270,7 +1270,7 @@
       "onset_g": [],
       "peak_dbfs": -23.53,
       "repro_default": [],
-      "slice": "bench/corpus/page-down-missed/pmd_1641280.wav",
+      "slice": "tests/audio/corpus/page-down-missed/pmd_1641280.wav",
       "slice_sha256": "675a34aa3ae0bc5d0d01716bdeb41714363cdb192e63fd7aaf53d06d5e1eb37b",
       "start_s": 102.58,
       "start_sample": 1641280,
@@ -1296,7 +1296,7 @@
       "onset_g": [],
       "peak_dbfs": -18.72,
       "repro_default": [],
-      "slice": "bench/corpus/page-down-missed/pmd_1703360.wav",
+      "slice": "tests/audio/corpus/page-down-missed/pmd_1703360.wav",
       "slice_sha256": "8857e2ba8b5bdfffb4a717174f313780119ff9b3650c5b643694423319976967",
       "start_s": 106.46,
       "start_sample": 1703360,
@@ -1322,7 +1322,7 @@
       "onset_g": [],
       "peak_dbfs": -23.52,
       "repro_default": [],
-      "slice": "bench/corpus/page-down-missed/pmd_1736960.wav",
+      "slice": "tests/audio/corpus/page-down-missed/pmd_1736960.wav",
       "slice_sha256": "69321f63690ab868027de8fe0c10bad3cd886359b55f1776a7f1c683b1ef5400",
       "start_s": 108.56,
       "start_sample": 1736960,
