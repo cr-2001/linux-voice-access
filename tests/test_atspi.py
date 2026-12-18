@@ -860,7 +860,7 @@ def test_a_capped_walk_visits_children_in_toolkit_order_so_browser_chrome_outran
         "elements are collected in child-index order: chrome, then the page"
     )
     pool = h.interactive("firefox")
-    assert [n.name for n in atspi.resolve(pool, "mastic", atspi.BUILTIN_ALIASES)] == [
+    assert [n.name for n in atspi.resolve(pool, "probe item", atspi.BUILTIN_ALIASES)] == [
         "Probe Item - Wikipedia"
     ], "a browser TAB is now in the pool the resolver answers from"
     assert [n.name for n in atspi.resolve(pool, "hamburger menu", atspi.BUILTIN_ALIASES)] == [
@@ -1105,9 +1105,9 @@ def test_the_window_named_by_the_kwin_caption_is_the_only_one_walked_when_the_to
     def browser():
         # The first caption is 49 characters: `_walk_app_subtree` truncates frame names
         # to 48, so matching has to be prefix-first (the real Firefox capture
-        # reads "Probe Item - Wikipedia — Mozilla Firef").
+        # reads "Probe Item (probe resin) - Wikipedia — Mozilla F").
         return app(
-            win("Probe Item - Wikipedia — Mozilla Firefox", "Open menu"),
+            win("Probe Item (probe resin) - Wikipedia — Mozilla Firefox", "Open menu"),
             win("Cat - Wikipedia — Mozilla Firefox", "Close tab"),
             name="firefox",
         )
@@ -1115,7 +1115,7 @@ def test_the_window_named_by_the_kwin_caption_is_the_only_one_walked_when_the_to
     h, _ = hub_for(browser())
     tr = {}
     nodes = h.interactive(
-        "firefox", trace=tr, active_title="Probe Item - Wikipedia — Mozilla Firefox"
+        "firefox", trace=tr, active_title="Probe Item (probe resin) - Wikipedia — Mozilla Firefox"
     )
     assert [n.name for n in nodes] == ["Open menu"], (
         "only the window KWin says is active contributes elements"
@@ -1124,7 +1124,7 @@ def test_the_window_named_by_the_kwin_caption_is_the_only_one_walked_when_the_to
         "the other window's element never reaches the pool"
     )
     assert [(r["name"], r["walked"], r["reason"]) for r in tr["frames"]] == [
-        ("Probe Item - Wikipedia — Mozilla Firef", True, "active-title"),
+        ("Probe Item (probe resin) - Wikipedia — Mozilla F", True, "active-title"),
         ("Cat - Wikipedia — Mozilla Firefox", False, "background"),
     ], "the walk says why it picked, and what it left alone"
     assert {r["title"] for r in tr["frames"]} == {"matched"}, (
@@ -2432,8 +2432,8 @@ def test_the_module_reimports_without_a_display_and_no_import_pulls_in_an_atspi_
 def test_hidden_documents_and_closed_menus_are_pruned_and_a_walk_without_either_signal_admits_it_could_not_judge():
     # What the speaker cannot see is never interactable.
     # The two junk masses a browser tree is built of are hidden-tab documents
-    # and closed menus — 14 and 417 rows of 4293 in the two-window dump
-    # (tests/bench/results/firefox-full.jsonl) — and every one used to be walked for
+    # and closed menus — 14 and 417 rows of 4293 in a two-window real-browser
+    # capture — and every one used to be walked for
     # names the speaker will never look at.
     def doc(title, uri, shown, *kids):
         return Node(
