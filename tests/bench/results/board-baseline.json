@@ -401,26 +401,12 @@
       "transcribed": [
         "Down, up, page down, page up, next desktop, cycle, overview, new tab."
       ],
-      "timing": {
-        "deltas_s": [
-          1.0
-        ],
-        "max_abs": 1.0,
-        "mean": 1.0,
-        "rescue_bursts": 0,
-        "rescue_fires": 0,
-        "vad_opens": 1,
-        "close_deltas_s": [
-          0.0
-        ],
-        "close_mean": 0.0,
-        "close_max": 0.0
-      },
-      "cpu_s": 1.18,
-      "wall_s": 0.489,
-      "rescue_replacements": 2,
+      "timing": null,
+      "cpu_s": 1.28,
+      "wall_s": 0.627,
+      "rescue_replacements": 7,
       "audio_s": 9.748,
-      "cpu_per_audio_s": 0.121
+      "cpu_per_audio_s": 0.131
     },
     {
       "take": "say-close-tab-eight-times",
