@@ -250,9 +250,9 @@ threads = 4
 # noisy-mic measurements were about. The debug tee keeps recording the
 # RAW mic audio either way — it stays evidence of what the mic delivered.
 # Read at startup only: changing this needs a daemon restart.
-# Measured (tests/bench/results/audio-cleanup-2026-11-24.md): ~4 dB noise-floor
-# cut and +8 dB speech level on the owner's quiet control session, speech
-# peaks untouched, 3.9-5.6 ms of CPU per 160 ms frame.
+# Measured 2026-11-24: ~4 dB noise-floor cut and +8 dB speech level on the
+# owner's quiet control session, speech peaks untouched, 3.9-5.6 ms of CPU
+# per 160 ms frame.
 # [denoise]
 # enabled = false
 

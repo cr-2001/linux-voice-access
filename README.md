@@ -333,8 +333,8 @@ is a stderr-only backend and there is nothing to click.
   every map change; the live map passes it clean. The daemon-side router stays the
   confirmation gate: only a phrase `cmap.match` also accepts can fire an action.
   Regression fixtures: `tests/audio/pagedown/` and the noisy raw set
-  `tests/audio/pagedown-noisy-raw/` (rebuild the slices with
-  `tests/audio/make_fixtures.py`, checked by `tests/test_gate.py`). A missing
+  `tests/audio/pagedown-noisy-raw/` (committed slices, checked by
+  `tests/test_gate.py`). A missing
   vosk model or module degrades to router-only with one startup line —
   dictation never depends on the gate.
 - **Energy rescue (`[commands]`, HS-76.18, trial):** the VAD misses
@@ -382,10 +382,9 @@ is a stderr-only backend and there is nothing to click.
   commands decode better. Default **off**; `[denoise] enabled = true` +
   optional `agc_target_dbfs` (clamped −24..−6, default −14.0); the daemon
   needs a restart because it reads the table at startup. The debug tee keeps
-  recording RAW either way. Measured on the owner's quiet control session:
-  ~4 dB noise-floor cut, speech level +8 dB, speech peaks untouched,
-  3.9–5.6 ms CPU per 160 ms frame (`tests/bench/results/
-  audio-cleanup-2026-11-24.md`).
+  recording RAW either way. Measured 2026-11-24 on the owner's quiet control
+  session: ~4 dB noise-floor cut, speech level +8 dB, speech peaks untouched,
+  3.9–5.6 ms CPU per 160 ms frame.
 - **Debug mode (HS-76.8):** `--debug` or `[debug] enabled = true` captures
   full evidence per session under `debug-captures/` (`LINUX_VOICE_ACCESS_DEBUG_DIR`
   overrides the root): a **continuous WAV of the entire open session** —

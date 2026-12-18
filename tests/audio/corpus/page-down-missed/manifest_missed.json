@@ -1246,7 +1246,7 @@
   ],
   "whisper_cross_check": {
     "note": "whisper cross-check not present at run time; re-run after it lands to fold it in",
-    "path": "bench/results/page-down-full-transcribe-2026-11-24.jsonl",
+    "path": "page-down-full-transcribe-2026-11-24.jsonl (retired with the 2026-11-24 session artifacts)",
     "status": "pending"
   },
   "windows": [

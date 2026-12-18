@@ -2,9 +2,10 @@
 
 Every audio asset any test or bench reads lives here. This folder is a
 closed world: no test or bench code may read `debug-captures/` (owner ruling
-2026-12-14). Audio from an organic capture enters only through
-`make_fixtures.py` (or a predecessor's committed output), as a tracked clip
-with its expectations beside it.
+2026-12-14). Audio from an organic capture enters as a tracked clip with its
+expectations committed beside it; the last such bridge
+(`make_fixtures.py`) was retired 2026-12-18 with its session-audio input, so
+the committed clips are canonical — restore them with git, not by rebuild.
 
 ## Tracking rule
 
@@ -30,8 +31,6 @@ recordings/                 VS-95 material (see recordings/README.md)
   wavs/                     owner takes - NOT tracked
   expected/                 paired .toml files for the owner's takes
   texts/  main_commands.txt generator inputs
-make_fixtures.py            capture -> committed clip (the only bridge;
-                            capture path is a runtime argument)
 ```
 
 ## Generating the paired files

@@ -145,8 +145,6 @@ silence; none exists at any combo on this capture.
 
 ## Whisper full-transcribe cross-check
 
-- Source: `bench/results/page-down-full-transcribe-2026-11-24.jsonl` — status **pending**.
-- The full-transcribe jsonl did not exist when this audit ran; the
-  energy-window audit stands on its own. Re-run the command above
-  once it lands to fold the whisper set in (it then drives the
-  MISSED replay table above this line).
+- The whisper full-transcribe jsonl never landed before the 2026-11-24 session
+  artifacts were retired; the cross-check is frozen at **pending** (never run)
+  and the energy-window audit stands on its own.

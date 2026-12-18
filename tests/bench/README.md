@@ -34,8 +34,8 @@ are listed at the bottom.
 - Every tracked clip has a row in `manifest.jsonl`; `make_scripts.py`
   regenerates the manifest together with the sidecars.
 - New measurement = new row here; a script reading an organic capture is
-  only allowed to take the path as a runtime argument
-  (`tests/audio/make_fixtures.py`), never a committed default.
+  only allowed to take the path as a runtime argument, never a committed
+  default.
 
 ## Retired with the merge (successor, or why none)
 

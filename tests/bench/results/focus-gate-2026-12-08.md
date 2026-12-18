@@ -10,8 +10,9 @@ Each cell kills every other candidate app first (the probe reads the LAST
 focused event; an un-killed Konsole silently owned early "firefox" rows —
 the correction is why run 1's 'layered pane' konsole role was wrong).
 
-Raw rows: `focus-gate-2026-12-08-x11.jsonl` / `-wayland.jsonl` (+ `.log`
-with the human lines). Rerun:
+Raw rows: `focus-gate-2026-12-08-x11.jsonl` (+ `.log` with the human
+lines); the Wayland raw rows were retired with the capture and are
+regenerated inside the guests by the same command:
 
     scripts/vm.sh ssh <stack> 'XDG_RUNTIME_DIR=/run/user/1000 \
       DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \

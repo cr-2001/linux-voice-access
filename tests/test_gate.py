@@ -854,7 +854,7 @@ def test_real_vosk_fires_the_command_on_every_gate_fixture_and_never_on_a_dictat
     under the LIVE config: the six-phrase map, its restricted grammar,
     difflib >= 0.7 (the sweep's quiet-set bar: 10/10 + 0/2 guards)."""
     if not FIXTURES.is_dir():
-        pytest.skip("vosk gate regression: fixtures missing — run tests/audio/make_fixtures.py")
+        pytest.skip("vosk gate regression: fixtures missing — restore tests/audio/pagedown/ with git")
     expected = json.loads((FIXTURES / "expected.json").read_text())
     wavs = sorted(FIXTURES.glob("*.wav"))
     assert len(wavs) == 12 and sorted(w.name for w in wavs) == sorted(expected), (
@@ -890,7 +890,7 @@ def test_every_noisy_page_down_fixture_fires_under_the_six_phrase_grammar_withou
     for label, prep in (("raw", wav_samples), ("cleaned", cleaned_samples)):
         d = NOISY_DIR
         if not d.is_dir():
-            print(f"SKIP noisy fixtures ({label}): {d} missing — run tests/audio/make_fixtures.py")
+            print(f"SKIP noisy fixtures ({label}): {d} missing — restore tests/audio/pagedown-noisy-raw/ with git")
             continue
         expected = json.loads((d / "expected.json").read_text())
         wavs = sorted(d.glob("*.wav"))
