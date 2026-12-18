@@ -132,14 +132,14 @@ def is_unknown_verdict(reason: str) -> bool:
 
 try:  # module import must not need a bus (identity.py's rule, same reason)
     # The TYPE_CHECKING declaration below states what the uses of these four
-    # names rely on: with _DBUS_IMPORT_ERROR unset, the try branch has bound
+    # names rely on: with _dbus_import_error unset, the try branch has bound
     # them (start() refuses before the listener thread exists otherwise).
     from dbus_fast import BusType, Message, MessageType
     from dbus_fast.aio import MessageBus
 
-    _DBUS_IMPORT_ERROR: str | None = None
+    _dbus_import_error: str | None = None
 except ImportError as e:  # pragma: no cover - dev box without the dep
-    _DBUS_IMPORT_ERROR = str(e)
+    _dbus_import_error = str(e)
 if TYPE_CHECKING:
     from dbus_fast import BusType, Message, MessageType
     from dbus_fast.aio import MessageBus
@@ -269,8 +269,8 @@ class FocusGate:
         """Connect and subscribe on the loop thread. None on success, else
         the one-line reason (the caller logs it and keeps the gate wired —
         an unwired gate on a `block` config would fail open)."""
-        if _DBUS_IMPORT_ERROR is not None:
-            self._error = f"dbus-fast not importable ({_DBUS_IMPORT_ERROR})"
+        if _dbus_import_error is not None:
+            self._error = f"dbus-fast not importable ({_dbus_import_error})"
             return self._error
         self._thread = threading.Thread(target=self._run, name="voicectl-focusgate", daemon=True)
         self._thread.start()

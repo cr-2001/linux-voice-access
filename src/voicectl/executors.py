@@ -63,20 +63,20 @@ ACTIONS = ("keys", "kde", "launch", "atspi", "move_window", "geometry", "mode")
 # signature is the router's contract and every existing caller (and test)
 # passes only the keys/kde/launch parameters. Tests inject hub= per call
 # instead.
-_HUB: atspi.AtspiHub | None = None
+_hub: atspi.AtspiHub | None = None
 
 
 def set_hub(hub: atspi.AtspiHub | None) -> None:
     """Install the process-wide AtspiHub (src/voicectl/atspi.py). The daemon
     calls this once at startup; the hub is stateless between utterances, so
     there is nothing to tear down."""
-    global _HUB
-    _HUB = hub
+    global _hub
+    _hub = hub
 
 
 def get_hub():
     """The installed AtspiHub, or None when the daemon never wired one."""
-    return _HUB
+    return _hub
 
 
 # Key delivery backends for `keys`: xdotool injects via XTEST and needs an X
@@ -250,20 +250,20 @@ _ANSI_SGR = re.compile(r"\x1b\[[0-9;]*m")
 # from the same XDG_SESSION_TYPE read as the overlay gate; True is the
 # unwired-process default, like the overlay's.
 _WAYLAND_ONLY_KDE = frozenset({"kwin/Window Restore"})
-_WAYLAND_ONLY_ALLOWED = True
+_wayland_only_allowed = True
 
 
 def set_wayland_only_allowed(allowed: bool) -> None:
     """Install the stack gate for map rows whose KDE action exists only on
     kwin_wayland: False makes those phrases raise the named refusal
     instead of firing a shortcut the compositor does not know."""
-    global _WAYLAND_ONLY_ALLOWED
-    _WAYLAND_ONLY_ALLOWED = bool(allowed)
+    global _wayland_only_allowed
+    _wayland_only_allowed = bool(allowed)
 
 
 def get_wayland_only_allowed() -> bool:
     """The gate in force."""
-    return _WAYLAND_ONLY_ALLOWED
+    return _wayland_only_allowed
 
 
 # kde targets where KWin acts on the ACTIVE window and silently drops the
@@ -543,7 +543,7 @@ def available(
         # own probe says whether this interpreter could. `hub=` is the test
         # seam — the AT-SPI client question is not a binary on PATH, so it
         # deliberately does not reuse `finder`.
-        wired = hub if hub is not None else _HUB
+        wired = hub if hub is not None else _hub
         why = wired.reason if wired is not None else atspi.activation_readiness()[1]
         return (True, "") if not why else (False, f"atspi: {why}")
     return True, ""
@@ -595,7 +595,7 @@ def run(
 
     if action == "atspi":
         _run_atspi(
-            hub if hub is not None else _HUB, target, app_class, arg, trace, keyboard=keyboard
+            hub if hub is not None else _hub, target, app_class, arg, trace, keyboard=keyboard
         )
         return
     if action == "geometry":
@@ -641,7 +641,7 @@ def run(
                 "name>', e.g. 'kwin/Overview' — map validation should have "
                 "rejected it"
             )
-        if target in _WAYLAND_ONLY_KDE and not _WAYLAND_ONLY_ALLOWED:
+        if target in _WAYLAND_ONLY_KDE and not _wayland_only_allowed:
             raise RuntimeError(
                 f"{shortcut!r} is a kwin_wayland-only action (guest-proven "
                 "2026-12-10: kwin_x11 does not register it, and KWin drops "
@@ -706,7 +706,7 @@ _ATSPI_SUBS = ("click", "focus", "list", "show_numbers", "show_names", "hide_num
 # --- hint sessions -------------------------------------------------------------
 #
 # A hint session is the tag list currently drawn on the screen plus the one
-# overlay helper that drew it. Module singletons, like `_HUB`: the daemon is
+# overlay helper that drew it. Module singletons, like `_hub`: the daemon is
 # single-threaded around this lane, and the commands that read it (`show_*`
 # build it, `click <number>` spends it, `hide_numbers` and a focus change
 # tear it down) all run through this executor. Privacy is the walk's rule:
@@ -734,7 +734,7 @@ PICK_MODE = "pick"
 
 # What a disambiguation attempt decided (see
 # _disambiguate_spoken_element_name).
-_DISAMBIG_DIALOGUE = "dialogue"  # chips up over the candidates, _SESSION set
+_DISAMBIG_DIALOGUE = "dialogue"  # chips up over the candidates, _session set
 _DISAMBIG_FIRE = "fire"  # the fresh walk answered one element
 _DISAMBIG_NONE = "none"  # the fresh walk answered nothing
 _DISAMBIG_REFUSE = "refuse"  # no dialogue: today's ambiguity refusal
@@ -751,23 +751,23 @@ class _HintSession:
         self.nodes = nodes
 
 
-_SESSION: _HintSession | None = None
-_OVERLAY: OverlayHelper | None = None
+_session: _HintSession | None = None
+_overlay: OverlayHelper | None = None
 
 # The overlay maps a Wayland layer-shell surface: the daemon calls
 # set_overlay_allowed at startup from the same XDG_SESSION_TYPE read as the
 # clipboard decision. True is the unwired-process default — a helper that
 # cannot spawn in reality fails show() loudly anyway, and the unit lanes
 # exercise the session without daemon startup.
-_OVERLAY_ALLOWED = True
+_overlay_allowed = True
 
 
 def set_overlay_allowed(allowed: bool) -> None:
     """Install the stack gate for the hint overlay: False makes
     `show_numbers`/`show_names` raise the not-available sentence and
     `hide_numbers` a silent no-op, the per-stack refusal pattern."""
-    global _OVERLAY_ALLOWED
-    _OVERLAY_ALLOWED = bool(allowed)
+    global _overlay_allowed
+    _overlay_allowed = bool(allowed)
 
 
 # Stack-independent safety gate: `[exec] confirm`. True (the default) makes
@@ -777,13 +777,13 @@ def set_overlay_allowed(allowed: bool) -> None:
 # tier 2 fires on first contact, which is exactly why the value is read from
 # config at startup and never guessed here. The never-permit catalog and the
 # ACTION-name guard do not consult this flag.
-_CONFIRM_ON = True
+_confirm_on = True
 
 
 def set_confirm_enabled(enabled: bool) -> None:
     """Install `[exec] confirm` for the `atspi` lane."""
-    global _CONFIRM_ON
-    _CONFIRM_ON = bool(enabled)
+    global _confirm_on
+    _confirm_on = bool(enabled)
 
 
 def fire_confirmed(
@@ -799,7 +799,7 @@ def fire_confirmed(
     and in the trace. Raises what the hub raises (a dead element, an
     action-name refusal) — the caller logs it, and nothing here substitutes a
     second-best element."""
-    hub = _HUB
+    hub = _hub
     if hub is None:
         raise RuntimeError(
             "confirm fire but no hub wired — daemon bug (executors.set_hub at startup)"
@@ -822,28 +822,28 @@ def fire_confirmed(
 def set_overlay(helper: OverlayHelper | None) -> None:
     """Install the process-wide OverlayHelper (daemon configuration, test
     seam); None restores the lazy default instance."""
-    global _OVERLAY
-    _OVERLAY = helper
+    global _overlay
+    _overlay = helper
 
 
 def get_overlay() -> OverlayHelper:
     """The helper the hint lane draws to: the installed one, else one built
     on first use — one helper per daemon, started lazily by the show path,
     and a helper that died is restarted there (start() checks alive first)."""
-    global _OVERLAY
-    if _OVERLAY is None:
+    global _overlay
+    if _overlay is None:
 
         def _overlay_log(message: str) -> None:
             sys.stderr.write((_PREFIX + message) + "\n")
 
-        _OVERLAY = OverlayHelper(log=_overlay_log)
-    return _OVERLAY
+        _overlay = OverlayHelper(log=_overlay_log)
+    return _overlay
 
 
 def hint_session():
     """The active session (mode + numbered nodes), or None when no chips are
     up — the accessor the click lane, the daemon and the tests share."""
-    return _SESSION
+    return _session
 
 
 def dismiss_hint_session(reason: str) -> bool:
@@ -851,14 +851,14 @@ def dismiss_hint_session(reason: str) -> bool:
     fire the old window's elements again. The reason is one of the fixed
     words ("focus change", "hide numbers", "activated"), never transcript
     content. Returns whether a session was actually up."""
-    global _SESSION
-    if _SESSION is None:
+    global _session
+    if _session is None:
         return False
-    _SESSION = None
-    if _OVERLAY is not None:
+    _session = None
+    if _overlay is not None:
         # A dead helper answers False here and has no chips to hide anyway;
         # the reference stays so the next show restarts it.
-        _OVERLAY.hide()
+        _overlay.hide()
     sys.stderr.write(f"{_PREFIX}hint session dismissed ({reason})\n")
     return True
 
@@ -903,7 +903,7 @@ def _run_atspi(
         )
     app = app_class or "<no focused app>"
     if sub in ("show_numbers", "show_names"):
-        if not _OVERLAY_ALLOWED:
+        if not _overlay_allowed:
             # Stack gate: the helper maps a Wayland layer-shell surface; on
             # X11 there is nothing to draw on.
             _record_trace_fields(trace, verdict="ERROR", detail="stack gate: X11")
@@ -911,7 +911,7 @@ def _run_atspi(
         _show_hints(hub, sub.removeprefix("show_"), app_class, trace)
         return
     if sub == "hide_numbers":
-        if not _OVERLAY_ALLOWED:
+        if not _overlay_allowed:
             _record_trace_fields(trace, verdict="ONE", detail="stack gate: X11, nothing up")
             return
         # One hide covers both chip styles: the session holds whichever mode
@@ -923,7 +923,7 @@ def _run_atspi(
             detail="hint session dismissed" if gone else "no hint session was up",
         )
         return
-    if sub == "click" and _SESSION is not None and arg:
+    if sub == "click" and _session is not None and arg:
         # With chips on screen, a decoded number is an address, not a name.
         # This runs BEFORE the walk on purpose: the AT-SPI child keys its node
         # handles to its LAST walk, so activating after a fresh walk could
@@ -932,11 +932,11 @@ def _run_atspi(
         # name path untouched.
         num = hints.spoken_number(arg)
         if num is not None:
-            node = _SESSION.nodes.get(num)
+            node = _session.nodes.get(num)
             if node is not None:
                 _activate_hint(hub, num, node, trace, keyboard)
                 return
-    if _SESSION is not None:
+    if _session is not None:
         # Any walk re-keys the child's handles; the tags on screen address
         # the tree this command is about to discard, so they come down
         # first — a spoken number must never fire an element it was not
@@ -990,7 +990,7 @@ def _run_atspi(
         raise RuntimeError(
             f'atspi: nothing clickable in {app} matches that name — say "what can I click"'
         )
-    if len(matches) > 1 and sub == "click" and _OVERLAY_ALLOWED and len(matches) <= _PICK_MAX:
+    if len(matches) > 1 and sub == "click" and _overlay_allowed and len(matches) <= _PICK_MAX:
         # A multi-match click is a dialogue, not a dead end — chips on the
         # candidates and a spoken number answers
         # (`_disambiguate_spoken_element_name`). `focus`
@@ -1047,7 +1047,7 @@ def _run_atspi(
             trace, verdict="REFUSED", detail=f"never-permit catalog word {word!r} on {node.name!r}"
         )
         raise atspi.DestructiveActionError(node.name or "<unnamed>", f"never-permit word {word!r}")
-    if tier == atspi.TIER_ARM and _CONFIRM_ON:
+    if tier == atspi.TIER_ARM and _confirm_on:
         _record_trace_fields(
             trace,
             verdict="ARMED",
@@ -1198,7 +1198,7 @@ def _draw_hints(
     # fires the exact element its chip covered; `frames` must come from the
     # SAME walk as `nodes` (rect, box and delta describe one walk together).
     # Nothing becomes session state before the chips are actually up.
-    global _SESSION
+    global _session
     delta, where = _hint_rect_delta(frames, identity.active_window_geometry())
     # One line per draw, always: both origins and the shift, so a capture
     # distinguishes a native window (delta 0 by right) from a lost geometry
@@ -1319,8 +1319,8 @@ def _draw_hints(
         raise RuntimeError(
             'atspi: the hint overlay refused to draw — say "hide numbers" and try again'
         )
-    _SESSION = _HintSession(mode, {tag.num: by_key[tag.node_id] for tag in tags})
-    return _SESSION
+    _session = _HintSession(mode, {tag.num: by_key[tag.node_id] for tag in tags})
+    return _session
 
 
 def _activate_hint(
@@ -1335,7 +1335,7 @@ def _activate_hint(
             trace, verdict="REFUSED", detail=f"never-permit catalog word {word!r} on {node.name!r}"
         )
         raise atspi.DestructiveActionError(node.name or "<unnamed>", f"never-permit word {word!r}")
-    if tier == atspi.TIER_ARM and _CONFIRM_ON:
+    if tier == atspi.TIER_ARM and _confirm_on:
         dismiss_hint_session("armed")
         _record_trace_fields(
             trace,

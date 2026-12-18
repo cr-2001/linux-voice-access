@@ -180,7 +180,7 @@ _CLIPBOARD_DISABLED = (
     "wl-copy >= 2.2.0 not found (dnf install wl-clipboard) — dictation paste route disabled"
 )
 
-_CLIPBOARD = "xclip"  # the backend _read/_write_selection dispatch on
+_clipboard = "xclip"  # the backend _read/_write_selection dispatch on
 
 
 def clipboard_tool(session_type: str | None, wl_version: str | None) -> tuple[str, str]:
@@ -215,8 +215,8 @@ def set_clipboard(tool: str) -> None:
     stays "xclip" so every existing caller and import sees exactly the old
     X11 behavior; paste_text applies its own clipboard argument through
     here, which keeps the dispatch testable without monkey-patching."""
-    global _CLIPBOARD
-    _CLIPBOARD = tool
+    global _clipboard
+    _clipboard = tool
 
 
 def clipboard_backend_available(clipboard: str = "xclip") -> tuple[bool, str]:
@@ -258,7 +258,7 @@ def _read_selection(selection: str) -> bytes | None:
     # `xclip -o` exits non-zero for an unowned selection and can hang forever
     # if the owning app died mid-handoff: a timeout is treated as "nothing to
     # restore", never as a crash. Both backends honour the same contract.
-    if _CLIPBOARD == "wl-copy":
+    if _clipboard == "wl-copy":
         return _wl_read(selection)
     proc = subprocess.Popen(
         [_xclip_binary(), "-o", "-selection", selection],
@@ -282,7 +282,7 @@ def _write_selection(selection: str, payload: bytes) -> None:
     # `-r` forks an xclip child that outlives this call: the paste target asks
     # for the selection text only after Ctrl+V reaches it, so a non-retaining
     # write could find no owner by then. Raises RuntimeError naming the tool.
-    if _CLIPBOARD == "wl-copy":
+    if _clipboard == "wl-copy":
         _wl_write(selection, payload)
         return
     proc = subprocess.Popen(

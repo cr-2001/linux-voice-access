@@ -171,10 +171,10 @@ class DenoiseStage:
         # so _m1 non-None (above) proves _m2/_m3 too
         m = np.median(np.stack([self._m1, self._m2, self._m3]), axis=0)
         F = 1.9 * m
-        G = np.maximum(
+        G_raw = np.maximum(
             (self._smoothed_psd - self.ALPHA * F) / (self._smoothed_psd + self.EPS), self.BETA
         )
-        G = 1.0 - self.PROP_DECREASE * (1.0 - G)
+        G = 1.0 - self.PROP_DECREASE * (1.0 - G_raw)  # paper symbol G, assigned once
         if self._gm1 is None:  # mask history warmup
             self._gm1 = self._gm2 = G
         assert self._gm2 is not None  # the mask history pair warms up together

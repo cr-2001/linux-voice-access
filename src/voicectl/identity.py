@@ -59,9 +59,9 @@ try:  # lazy-but-module-level: importing voicectl.identity never needs a bus
     from dbus_fast.aio import MessageBus
     from dbus_fast.service import ServiceInterface, method
 
-    _DBUS_IMPORT_ERROR: str | None = None
+    _dbus_import_error: str | None = None
 except ImportError as e:  # pragma: no cover - dev box without the dep
-    _DBUS_IMPORT_ERROR = str(e)
+    _dbus_import_error = str(e)
     if TYPE_CHECKING:
         # Static fallback so the names below are bound for the type checker
         # on both import paths; at runtime this branch is dead when the
@@ -271,8 +271,8 @@ class Service:
     def start(self) -> str | None:
         """Connect, own the name, watch KWin. None on success, else the
         one-line reason (caller logs it; nothing here crash-loops)."""
-        if _DBUS_IMPORT_ERROR is not None:
-            return f"dbus-fast not importable ({_DBUS_IMPORT_ERROR}) — identity pushes disabled"
+        if _dbus_import_error is not None:
+            return f"dbus-fast not importable ({_dbus_import_error}) — identity pushes disabled"
         self._thread = threading.Thread(target=self._run, name="voicectl-identity", daemon=True)
         self._thread.start()
         if not self._ready.wait(10.0):

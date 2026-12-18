@@ -9,6 +9,7 @@ import json
 import math
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 import pytest
@@ -431,9 +432,21 @@ def test_deliver_records_one_routed_event_per_utterance_naming_route_target_and_
 # ------------------------------------------------------- 6. worker_died
 
 
-def test_a_dying_paste_worker_logs_a_worker_died_event_and_release_still_completes_cleanly():
+def test_a_dying_paste_worker_logs_a_worker_died_event_and_release_still_completes_cleanly(
+    monkeypatch: pytest.MonkeyPatch,
+):
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
+
+        # The daemon re-raises after logging worker_died (the traceback in
+        # stderr is the production design), so the death would escape into
+        # the default thread excepthook and pytest would blame whichever
+        # test is running then. Catch it here - this test owns the death -
+        # and assert on it below.
+        thread_deaths: list[BaseException] = []
+        monkeypatch.setattr(
+            threading, "excepthook", lambda args: thread_deaths.append(args.exc_value)
+        )
 
         def raiser(text: str) -> None:
             raise ValueError("executor exploded")  # not a paste-failure class
@@ -446,6 +459,10 @@ def test_a_dying_paste_worker_logs_a_worker_died_event_and_release_still_complet
         # finish and release must not hang past DRAIN_TIMEOUT_S.
         sess.release()
         assert True, "died: release completed despite worker death"
+        sess._worker.join(5.0)  # the excepthook runs before the thread exits
+        assert [repr(e) for e in thread_deaths] == ["ValueError('executor exploded')"], (
+            "died: the worker death reached the thread excepthook exactly once"
+        )
         assert p["logs"] == [], (
             "died: the uncaught class produced no count-only stderr line "
             "(it is not a paste failure — the thread simply died)"
@@ -500,17 +517,3 @@ def test_debug_config_reads_enabled_and_chunk_s_and_rejects_a_zero_chunk_s_at_st
             env={"PYTHONPATH": "src", "PATH": "/usr/bin:/bin"},
         )
         assert r.returncode == 0 and "--debug" in r.stdout, "cfg: --debug is a real daemon flag"
-
-
-for fn in [
-    test_with_debug_disabled_pasting_still_works_and_no_capture_directory_is_ever_created,
-    test_with_debug_enabled_a_live_session_writes_one_event_stream_and_a_continuous_wav_holding_every_frame,
-    test_a_session_that_heard_nothing_writes_exactly_one_dead_input_event_naming_the_device,
-    test_a_burst_the_test_double_vad_missed_still_surfaces_as_a_candidate_when_the_saved_session_is_analyzed,
-    test_the_real_stream_vad_writes_bracketed_position_events_and_a_segment_wav_that_is_a_byte_exact_slice_of_the_continuous_wav,
-    test_deliver_records_one_routed_event_per_utterance_naming_route_target_and_error,
-    test_a_dying_paste_worker_logs_a_worker_died_event_and_release_still_completes_cleanly,
-    test_debug_config_reads_enabled_and_chunk_s_and_rejects_a_zero_chunk_s_at_startup,
-]:
-    print(f"--- {fn.__name__}")
-    fn()

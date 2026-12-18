@@ -88,7 +88,7 @@ def _ptt_table(config_path: Path | None = None) -> dict[str, object]:
 # The names below bind only when the try succeeds; typing them from the
 # TYPE_CHECKING branch keeps every use type-checked, and the functions that
 # touch them (`Service._serve`, `_make_interface`, `_toggle_once`) are
-# reachable only behind the `_DBUS_IMPORT_ERROR is not None` guards in
+# reachable only behind the `_dbus_import_error is not None` guards in
 # their callers.
 if TYPE_CHECKING:
     from dbus_fast import BusType, Message, MessageType, ReleaseNameReply, RequestNameReply
@@ -100,9 +100,9 @@ try:  # lazy-but-module-level: importing voicectl.activation never needs a bus
     from dbus_fast.aio import MessageBus
     from dbus_fast.service import ServiceInterface, method
 
-    _DBUS_IMPORT_ERROR: str | None = None
+    _dbus_import_error: str | None = None
 except ImportError as e:  # pragma: no cover - dev box without the dep
-    _DBUS_IMPORT_ERROR = str(e)
+    _dbus_import_error = str(e)
 
 
 def ptt_source(config_path: Path | None = None) -> str:
@@ -177,8 +177,8 @@ class Service:
     def start(self) -> str | None:
         """Connect, own the name. None on success, else the one-line reason
         (caller logs it; nothing here crash-loops)."""
-        if _DBUS_IMPORT_ERROR is not None:
-            return f"dbus-fast not importable ({_DBUS_IMPORT_ERROR}) — bound activation disabled"
+        if _dbus_import_error is not None:
+            return f"dbus-fast not importable ({_dbus_import_error}) — bound activation disabled"
         self._thread = threading.Thread(target=self._run, name="voicectl-activation", daemon=True)
         self._thread.start()
         if not self._ready.wait(10.0):
@@ -315,8 +315,8 @@ def client_toggle(timeout_s: float = 60.0) -> tuple[int, str]:
     timeout) with a visible one-liner — never a traceback. A live-mode
     disarm pastes the final segment before answering, the same synchronous
     stop a physical press pays, so the wait is generous."""
-    if _DBUS_IMPORT_ERROR is not None:
-        return 2, f"dbus-fast not importable ({_DBUS_IMPORT_ERROR})"
+    if _dbus_import_error is not None:
+        return 2, f"dbus-fast not importable ({_dbus_import_error})"
     try:
         return asyncio.run(asyncio.wait_for(_toggle_once(), timeout_s))
     except TimeoutError:

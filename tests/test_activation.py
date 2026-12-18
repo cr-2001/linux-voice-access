@@ -186,7 +186,7 @@ def test_the_toggle_brain_presses_and_releases_by_reading_reality_so_every_door_
 
 
 def test_every_raise_inside_the_toggle_handler_becomes_an_error_reply_instead_of_a_crash():
-    if activation._DBUS_IMPORT_ERROR is not None:  # pragma: no cover
+    if activation._dbus_import_error is not None:  # pragma: no cover
         raise AssertionError("dbus-fast importable")
 
     def boom() -> str:

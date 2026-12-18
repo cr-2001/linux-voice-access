@@ -53,7 +53,7 @@ file has independent responsibilities that do not call each other.
 Two-job flags (each detailed where it counts):
 - **F1 (MED) — executors.py has two lanes.** Lines 1-736 are argv subprocess executors;
   lines 737-1461 are the AT-SPI activation lane plus the numbered-hint session with
-  process-global state (`_HUB`, `_SESSION` at 742/750, `set_hub`/`get_hub` 77-95). The
+  process-global state (`_hub`, `_session` at 742/750, `set_hub`/`get_hub` 77-95). The
   module docstring advertises both, but nothing in 1-736 calls anything in 737-1461.
   Fix: split the atspi/hint lane into its own module (e.g. `atspilane.py`).
 - **F2 (LOW) — atspi_host imports its parent** (atspi_host.py:74) to reuse `AtspiHub` as
@@ -237,7 +237,7 @@ live primary paths per DESIGN.md target platform). The residue is small:
 
 **X1 (LOW) — dead accessor functions in executors.py.** `get_overlay_allowed` (executors.py:
 769) and `get_confirm_enabled` (executors.py:790) have zero callers; the module reads the
-globals `_OVERLAY_ALLOWED`/`_CONFIRM_ON` directly (930, 938, 1015). `get_wayland_only_allowed`
+globals `_overlay_allowed`/`_confirm_on` directly (930, 938, 1015). `get_wayland_only_allowed`
 (273) has exactly one caller, in tests (tests/test_executors.py:1214). Fix: delete the two
 dead getters, read the global in the test, or make the getters the only read path.
 
@@ -280,9 +280,9 @@ whose second value plausibly has no real user. Fix: ask the owner whether non-li
 run; if not, retire the branch (decision-7 style: keep an error line, delete the path).
 
 **C2 (MED) — executors' wiring lives in six module globals with eight setter/getter
-functions.** `_HUB`/`get_hub`/`set_hub` (executors.py:70-95), `_WAYLAND_ONLY_ALLOWED`
-(261-280), `_OVERLAY_ALLOWED` (758-771), `_CONFIRM_ON` (781-793), `_OVERLAY` (750, 823-839),
-`_SESSION` (750). These exist as test seams (the comment at 262-266 and the dead getters in
+functions.** `_hub`/`get_hub`/`set_hub` (executors.py:70-95), `_wayland_only_allowed`
+(261-280), `_overlay_allowed` (758-771), `_confirm_on` (781-793), `_overlay` (750, 823-839),
+`_session` (750). These exist as test seams (the comment at 262-266 and the dead getters in
 X1 show the seams leaking into the shipped API). The opposite failure (copy-paste where a
 tiny abstraction is warranted) is R2; here it is abstraction-by-globals where a `Wiring`
 dataclass injected by daemon would shrink the module's mutable surface to zero.

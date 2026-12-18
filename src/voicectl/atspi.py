@@ -213,7 +213,7 @@ SELECTION_ACTION = "Selection"
 # visibility rule to walk-all. Once a walk has read states for this many
 # nodes and not one came back non-empty, that is said out loud, once.
 _SELFTEST_MIN_NODES = 20
-_SELFTEST_LOGGED = False
+_selftest_logged = False
 
 # The enablement write and its guard: at-spi2 leaves IsEnabled false on
 # KDE unless a client writes it; busctl is in every systemd image, and a
@@ -2640,13 +2640,13 @@ class AtspiHub:
 
     def _log_if_all_state_reads_empty(self, backend) -> None:
 
-        global _SELFTEST_LOGGED
-        if _SELFTEST_LOGGED:
+        global _selftest_logged
+        if _selftest_logged:
             return
         reads = getattr(backend, "states_reads", 0)
         empty = getattr(backend, "states_empty", 0)
         if reads >= _SELFTEST_MIN_NODES and empty == reads:
-            _SELFTEST_LOGGED = True
+            _selftest_logged = True
             _log(
                 "every state read came back empty - suspect client API drift "
                 "(see tests/bench/ATSPI-STATES.md)"

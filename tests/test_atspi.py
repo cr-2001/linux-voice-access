@@ -3512,9 +3512,9 @@ def test_a_walk_that_reads_empty_states_for_a_floor_of_nodes_accuses_the_client_
         )
 
     line = "every state read came back empty"
-    saved = atspi._SELFTEST_LOGGED
+    saved = atspi._selftest_logged
     try:
-        atspi._SELFTEST_LOGGED = False
+        atspi._selftest_logged = False
         h, _ = hub_for(wide(25))  # no state set anywhere
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
@@ -3526,7 +3526,7 @@ def test_a_walk_that_reads_empty_states_for_a_floor_of_nodes_accuses_the_client_
             h.interactive("konsole", trace={})
         assert err.getvalue().count(line) == 1, "once per process, not once per walk"
 
-        atspi._SELFTEST_LOGGED = False
+        atspi._selftest_logged = False
         quiet = wide(25)
         quiet.children[0].children[0].states = frozenset({"showing"})
         h2, _ = hub_for(quiet)
@@ -3537,7 +3537,7 @@ def test_a_walk_that_reads_empty_states_for_a_floor_of_nodes_accuses_the_client_
             "one non-empty read in the whole walk and the accusation is withdrawn"
         )
 
-        atspi._SELFTEST_LOGGED = False
+        atspi._selftest_logged = False
         h3, _ = hub_for(wide(3))  # below the floor
         err3 = io.StringIO()
         with contextlib.redirect_stderr(err3):
@@ -3546,7 +3546,7 @@ def test_a_walk_that_reads_empty_states_for_a_floor_of_nodes_accuses_the_client_
             "a small tree never reaches the floor and never accuses"
         )
 
-        atspi._SELFTEST_LOGGED = False
+        atspi._selftest_logged = False
         h4, _ = hub_for(wide(25), backend_cls=ThrowingStateBackend)
         err4 = io.StringIO()
         with contextlib.redirect_stderr(err4):
@@ -3555,7 +3555,7 @@ def test_a_walk_that_reads_empty_states_for_a_floor_of_nodes_accuses_the_client_
             "a backend whose every read RAISES is the case the self-test was written for"
         )
     finally:
-        atspi._SELFTEST_LOGGED = saved
+        atspi._selftest_logged = saved
 
 
 def test_the_component_rect_reads_the_extents_of_both_client_shapes_and_a_missing_component_answers_nothing():

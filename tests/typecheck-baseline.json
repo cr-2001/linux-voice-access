@@ -1,16 +1,9 @@
 {
  "note": "basedpyright strict error counts per (file, rule); gate fails on growth. Regrow only by lowering debt elsewhere: scripts/pyright_ratchet.py --update",
  "entries": {
-  "src/voicectl/activation.py::reportConstantRedefinition": 1,
-  "src/voicectl/atspi.py::reportConstantRedefinition": 1,
   "src/voicectl/daemon.py::reportArgumentType": 1,
-  "src/voicectl/denoise.py::reportConstantRedefinition": 1,
-  "src/voicectl/executors.py::reportConstantRedefinition": 8,
-  "src/voicectl/focusgate.py::reportConstantRedefinition": 1,
-  "src/voicectl/identity.py::reportConstantRedefinition": 1,
   "src/voicectl/stt/engines.py::reportArgumentType": 1,
-  "src/voicectl/stt/engines.py::reportGeneralTypeIssues": 1,
-  "src/voicectl/text.py::reportConstantRedefinition": 1
+  "src/voicectl/stt/engines.py::reportGeneralTypeIssues": 1
  },
- "total": 17
+ "total": 3
 }

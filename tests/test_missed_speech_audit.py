@@ -326,7 +326,6 @@ def test_analyzing_a_crash_terminated_session_yields_right_totals_verdicts_and_a
     assert cols[3][1] == "late" and cols[0][1] == "-" and cols[3][7] == "97280", (
         "late-onset row carries the late marker"
     )
-    return d, sess
 
 
 # --- 4. crash tolerance -----------------------------------------------------------
@@ -470,7 +469,4 @@ def test_the_module_invocation_prints_the_ranked_table_without_transcript_text(s
 
 @pytest.fixture
 def session_a_dir():
-    dir_, _ = (
-        test_analyzing_a_crash_terminated_session_yields_right_totals_verdicts_and_a_candidates_first_table()
-    )
-    return dir_
+    return make_session_a(Path(tempfile.mkdtemp()))

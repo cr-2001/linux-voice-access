@@ -475,7 +475,7 @@ def test_the_one_shot_push_script_carries_the_identity_dbus_literals_and_probes_
     # module-level cache pair (what refresh_push/identity-probe read)
     identity.clear_probe()
     assert identity.probe_result() is None, "probe_result starts None"
-    if identity._DBUS_IMPORT_ERROR is None:
+    if identity._dbus_import_error is None:
         fired: list[str] = []
         iface = identity._make_interface(fired.append)
         iface.Probe("ab12-4000-8000\tkonsole")  # the member refresh calls
