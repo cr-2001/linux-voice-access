@@ -40,10 +40,10 @@ card VS-3.21 (`from-HS-162`, uinput executor).
 
 ## Resource contract (co-tenancy)
 
-- Machine: any x86-64 Fedora KDE desktop fast enough to run int8 Parakeet
-  near real time on CPU (observed well under 0.1 real-time factor on a
-  current 8-core desktop; benchmark older hardware before adopting). Dev VMs:
-  ~32 GiB free RAM with KVM enabled.
+- Machine (recommendation, not a hard requirement): any x86-64 Fedora KDE desktop
+  fast enough to run int8 Parakeet near real time on CPU (observed well under 0.1
+  real-time factor on a current 8-core desktop); weaker or older hardware may well
+  work — benchmark before adopting. Dev VMs: ~32 GiB free RAM with KVM enabled.
 - ASR must stay pinned to 4–8 threads away from the LLM server's cores
   (`[stt].threads` + optional `cpus`, decision-322; AGENTS.md #5).
 - RAM headroom with the local LLM engine up is tens of GiB with swap active —
