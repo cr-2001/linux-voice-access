@@ -2690,7 +2690,7 @@
         "max_abs": 122.2,
         "mean": -42.03,
         "rescue_bursts": 81,
-        "rescue_fires": 2,
+        "rescue_fires": 0,
         "vad_opens": 77,
         "close_deltas_s": [
           0.0,
