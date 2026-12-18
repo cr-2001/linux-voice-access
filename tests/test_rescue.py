@@ -372,6 +372,7 @@ def run_rescue_session(
     utterance_frames=(),
     rescue_offer_delay_s=1.0,
     dbg=None,
+    vad_cls=ScriptVad,
 ):
     # The helper pins the offer hold at 1.0 s — every frame-arithmetic
     # fixture below was written against that hold. The production default
@@ -379,7 +380,7 @@ def run_rescue_session(
     # accessor + board cover that wiring, individual tests opt out via the
     # kwarg when the hold value IS the contract (e.g. the 0.0 control).
     rec = FakeRec(frames)
-    vad = ScriptVad(vad_emissions or {}, utterance_frames)
+    vad = vad_cls(vad_emissions or {}, utterance_frames)
     eng = engine or SpyEngine()
     g = gate or ScriptGate(gate_texts)
     states, pastes, emitted, logs = [], [], [], []
@@ -584,6 +585,42 @@ def test_the_rescue_offer_waits_until_the_pipeline_releases_a_held_utterance():
     drive_and_release(p2)
     assert len(p2["gate"].audio_n) == 1 and p2["pastes"] == ["up"], (
         "no in-utterance frames: floor alone governs, fires once"
+    )
+
+
+def test_a_transcription_class_seam_on_the_vad_double_never_unlocks_an_offer():
+    """VS-113 (owner ruling 2026-12-18): dictation owns its audio. The
+    deleted speech-class release read a StreamVad.open_speech_s() seam and
+    offered word-class bursts inside utterances past long_after_s — the
+    eight host misfires in tests/audio/vs113-dictation-misfires/ all fired
+    that way. The seam is gone from StreamVad and from the offer gate; a
+    VAD double that still answers it with an always-transcription-class
+    reading must change nothing. Same held-utterance fixture as
+    test_the_rescue_offer_waits_until_the_pipeline_releases_a_held_utterance:
+    the offer still waits for the pipeline, and the gate never runs."""
+
+    class SeamVad(ScriptVad):
+        def open_speech_s(self) -> float:
+            return 999.0  # the removed seam's transcription-class reading
+
+    held_bounds = SegmentBounds(
+        raw_start=35000, raw_end=41500, padded_start=0, padded_end=41500
+    )
+    parts = run_rescue_session(
+        rescue_frames(),
+        gate_texts=["up"],
+        vad_emissions={26: held_bounds},
+        utterance_frames=set(range(17, 26)),
+        dbg=DbgSpy(),
+        vad_cls=SeamVad,
+    )
+    drive_and_release(parts)
+    assert parts["gate"].audio_n == [] and parts["pastes"] == [], (
+        "the seam reading must not unlock an early offer"
+    )
+    bursts = parts["dbg"].rescue_bursts()
+    assert len(bursts) == 1 and bursts[0]["held_s"] >= 1.44, (
+        "veto still governs: one late offer, held far past the floor"
     )
 
 

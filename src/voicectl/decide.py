@@ -49,8 +49,8 @@ def is_transcription_class(speech: float, long_after: float) -> bool:
     """The transcription-class rule, in one place: a span of at
     least long_after seconds of speech is transcription-class — never a
     command candidate. Every consumer compares through this function:
-    the dynamic end-silence hold (vad._pop_with_dynamic_end_silence), the segment router
-    below, and the reader's speech-class release (daemon._read). Both
+    the dynamic end-silence hold (vad._pop_with_dynamic_end_silence) and
+    the segment router below. Both
     arguments carry the caller's unit — seconds where the caller
     measured seconds, sample counts where it counted samples — and the
     comparison is the rule: no rounding, no margin."""

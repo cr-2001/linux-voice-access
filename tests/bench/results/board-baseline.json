@@ -382,83 +382,21 @@
       "take": "say-8-commands-as-fast-as-possible",
       "green": true,
       "problems": [],
-      "entries": [
-        {
-          "entry": "command page down",
-          "got": "page down",
-          "pass": true
-        },
-        {
-          "entry": "command page up",
-          "got": "page up",
-          "pass": true
-        },
-        {
-          "entry": "command next desktop",
-          "got": "next desktop",
-          "pass": true
-        },
-        {
-          "entry": "command switch window",
-          "got": "switch window",
-          "pass": true
-        },
-        {
-          "entry": "command show overview",
-          "got": "show overview",
-          "pass": true
-        },
-        {
-          "entry": "command new tab",
-          "got": "new tab",
-          "pass": true
-        }
-      ],
+      "entries": [],
       "segments": 1,
-      "rescue_burst_detail": [
-        {
-          "held_s": 0.0,
-          "released_by": "utterance",
-          "burst_start_s": 3.98,
-          "burst_end_s": 5.28
-        },
-        {
-          "held_s": 0.0,
-          "released_by": "utterance",
-          "burst_start_s": 4.78,
-          "burst_end_s": 5.92
-        },
-        {
-          "held_s": 0.0,
-          "released_by": "utterance",
-          "burst_start_s": 5.58,
-          "burst_end_s": 7.04
-        },
-        {
-          "held_s": 0.0,
-          "released_by": "utterance",
-          "burst_start_s": 6.7,
-          "burst_end_s": 7.68
-        },
-        {
-          "held_s": 0.0,
-          "released_by": "utterance",
-          "burst_start_s": 7.34,
-          "burst_end_s": 8.64
-        },
-        {
-          "held_s": 0.0,
-          "released_by": "utterance",
-          "burst_start_s": 8.3,
-          "burst_end_s": 9.28
-        }
-      ],
+      "rescue_burst_detail": [],
       "speech_mode_skips": 1,
       "refusals": 0,
       "pastes": 1,
       "defects": [
         "down",
-        "up"
+        "up",
+        "page down",
+        "page up",
+        "next desktop",
+        "cycle",
+        "overview",
+        "new tab"
       ],
       "transcribed": [
         "Down, up, page down, page up, next desktop, cycle, overview, new tab."
@@ -469,8 +407,8 @@
         ],
         "max_abs": 1.0,
         "mean": 1.0,
-        "rescue_bursts": 6,
-        "rescue_fires": 6,
+        "rescue_bursts": 0,
+        "rescue_fires": 0,
         "vad_opens": 1,
         "close_deltas_s": [
           0.0

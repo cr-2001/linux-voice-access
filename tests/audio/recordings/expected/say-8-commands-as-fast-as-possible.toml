@@ -1,5 +1,5 @@
 audio = "say-8-commands-as-fast-as-possible.wav"
-description = "Eight commands back to back as fast as feels natural. VS-100 owner ruling 2026-12-14: accepted ceiling is 6/8 - the six entries expected to fire are listed; 'down'/'up' are kept as defect entries (result = 'none', never graded). All six accepted commands must fire, exactly and in order; the merged-segment dictation paste stays baseline behavior. Merges are the failure this file measures - the VS-96 latency baseline."
+description = "Eight commands back to back as fast as feels natural. VS-113 owner ruling 2026-12-18: dictation owns its audio — rescue never fires inside an open utterance, so a merged fast take yields no command fires at all; the take pastes as one dictation text (the exact 2026-12-17 host failure, see tests/audio/vs113-dictation-misfires/). All eight entries are defect entries (result = 'none', never graded); every accepted command fires on the normal-tempo takes. This file measures what the guarantee costs on the merged train; the superseded 2026-12-14 ceiling was 6/8."
 tags = ["command", "fast", "latency-baseline"]
 script_ref = "say-8-commands-as-fast-as-possible"
 sha256 = "e20c14ca8ad612b35adeda467676ad1d4550e5d733189bb9eb50666a783e2420"
@@ -25,40 +25,46 @@ result = "none"
 how = "as fast as possible"
 start_s = 2.22
 end_s = 9.314
-defect = "VS-100 ceiling ruling (owner, 2026-12-14): the burst closes while the merged utterance is still command-class, so the veto holds the offer and the single pending slot replaces it before release; the word fires on the normal-tempo takes"
+defect = "VS-113 owner ruling (2026-12-18): the burst closes while the merged utterance is open; the strict veto holds the offer and the single pending slot drops it before release. Fires on the normal-tempo takes"
 
 [[expected]]
 text = "up"
 result = "none"
 how = "as fast as possible"
-defect = "VS-100 ceiling ruling (owner, 2026-12-14): same mechanism as 'down' - closed pre-speech-class, dropped un-offered by the pending-slot replacement rule; fires on the normal-tempo takes"
+defect = "VS-113 owner ruling (2026-12-18): same mechanism as 'down' — held past the floor, dropped un-offered by the pending-slot replacement rule. Fires on the normal-tempo takes"
 
 [[expected]]
 text = "page down"
-result = "command page down"
+result = "none"
 how = "as fast as possible"
+defect = "VS-113 owner ruling (2026-12-18): burst closed inside the open utterance; strict veto keeps the offer held until a covering emission suppresses it. The merged train pastes as dictation text — the 2026-12-17 host misfire this guarantee removes. Fires on the normal-tempo takes"
 
 [[expected]]
 text = "page up"
-result = "command page up"
+result = "none"
 how = "as fast as possible"
+defect = "VS-113 owner ruling (2026-12-18): merged-utterance burst, suppressed by the strict veto like 'page down'. Fires on the normal-tempo takes"
 
 [[expected]]
 text = "next desktop"
-result = "command next desktop"
+result = "none"
 how = "as fast as possible"
+defect = "VS-113 owner ruling (2026-12-18): merged-utterance burst, suppressed by the strict veto like 'page down'. Fires on the normal-tempo takes"
 
 [[expected]]
 text = "cycle"
-result = "command switch window"
+result = "none"
 how = "as fast as possible"
+defect = "VS-113 owner ruling (2026-12-18): merged-utterance burst, suppressed by the strict veto like 'page down'. Fires on the normal-tempo takes"
 
 [[expected]]
 text = "overview"
-result = "command show overview"
+result = "none"
 how = "as fast as possible"
+defect = "VS-113 owner ruling (2026-12-18): merged-utterance burst, suppressed by the strict veto like 'page down'. Fires on the normal-tempo takes"
 
 [[expected]]
 text = "new tab"
-result = "command new tab"
+result = "none"
 how = "as fast as possible"
+defect = "VS-113 owner ruling (2026-12-18): merged-utterance burst, suppressed by the strict veto like 'page down'. Fires on the normal-tempo takes"

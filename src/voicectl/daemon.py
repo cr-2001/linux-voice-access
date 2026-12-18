@@ -138,11 +138,10 @@ RESCUE_MIN_SNR_RANGE = (4.0, 16.0)
 # Minimum hold before a closed rescue candidate is offered, in seconds of
 # captured audio. The rescuer closes candidates 250 ms before the VAD starts
 # its end-silence window, so an immediate offer always wins the suppression
-# race. A word-class burst inside an utterance already past long_after_s is
-# offered at once: that utterance can only emit transcription-class
-# segments, which never compete (see _read_frames_and_queue_segments). Clamped
-# 0..2 s; above 2 s the
-# hold eats the 0.3-0.8 s command bursts rescue exists to catch.
+# race. A burst inside an open VAD utterance is never offered: the offer
+# veto holds it until the covering emission suppresses it on the overlap
+# ring (VS-113). Clamped 0..2 s; above 2 s the hold eats the 0.3-0.8 s
+# command bursts rescue exists to catch.
 DEFAULT_RESCUE_OFFER_DELAY_S = 0.5
 RESCUE_OFFER_DELAY_RANGE = (0.0, 2.0)
 # Debug-event sentinel: a route that never consulted the focused window
@@ -772,28 +771,6 @@ class LiveSession:
                 return True
         return False
 
-    def _read_open_utterance_speech_seconds(self, vad: StreamVad) -> float:
-
-        open_speech_reader = getattr(vad, "open_speech_s", None)
-        if not callable(open_speech_reader):
-            return -1.0
-        # The seam's contract is StreamVad.open_speech_s() -> float; a seam
-        # that returns anything else is caught by the except below.
-        reader = cast("Callable[[], float]", open_speech_reader)
-        try:
-            return max(-1.0, float(reader()))
-        except Exception:
-            return -1.0
-
-    def _candidate_utterance_is_transcription_class(
-        self, vad: StreamVad, cand: RescueCandidate
-    ) -> bool:
-
-        open_speech_s = self._read_open_utterance_speech_seconds(vad)
-        return (cand.burst_end_sample - cand.burst_start_sample) <= int(
-            CommandGate.WORD_SPEECH_MAX_S * SAMPLE_RATE
-        ) and decide.is_transcription_class(open_speech_s, self._long_after_s)
-
     def _read_frames_and_queue_segments(self) -> None:
         # Per-session locals are read here because release() clears the
         # attributes concurrently, and the vad must never be used after
@@ -913,30 +890,22 @@ class LiveSession:
                         # Count only real audio: a zero-length frame must
                         # not advance the hold.
                         pending_samples += len(frame) // 2
-                    # While the segmentation pipeline owns the live audio
-                    # the offer is vetoed: a dynamic long-window sentence
-                    # does not emit until speech_end + ~1.5-2.5 s, past any
-                    # fixed delay. Doubles without in_utterance are never
-                    # in utterance.
+                    # The offer veto: while the segmentation pipeline owns
+                    # the live audio, no rescue candidate may fire from it.
+                    # A dynamic long-window sentence does not emit until
+                    # speech_end + ~1.5-2.5 s, past any fixed delay, and
+                    # once it does the overlap ring suppresses the held
+                    # candidate. VS-113 (owner ruling 2026-12-18): dictation
+                    # owns its audio — the earlier speech-class release let
+                    # a word-class mishear of mid-utterance speech fire a
+                    # command while the user was dictating, so the veto now
+                    # holds for the whole utterance, unconditional.
                     vad_utterance = (
                         vad.in_utterance()
                         if callable(getattr(vad, "in_utterance", None))
                         else False
                     )
-                    # Speech-class release: once the open utterance holds
-                    # at least long_after_s of speech, its emission can
-                    # never reach the command gate, so no covering emission
-                    # can double-route this burst. Offer now, back to back,
-                    # so every command of a run-on burst train fires.
-                    speech_class = (
-                        pending is not None
-                        and vad_utterance
-                        and self._candidate_utterance_is_transcription_class(vad, pending)
-                    )
-                    if speech_class:
-                        self._offer_rescue(pending, pending_speech, pending_samples, True)
-                        pending = None
-                    elif pending is not None and pending_samples >= offer_after:
+                    if pending is not None and pending_samples >= offer_after:
                         if vad_utterance:
                             # Record the veto so the offer says which
                             # condition actually released it.
@@ -1196,11 +1165,11 @@ class LiveSession:
         if self._killed:
             self._emit_rescue_decode_debug_event(segment_id, reason="killed")
             return True  # kill switch: nothing pastes after the kill
-        # One utterance, one command: the speech-class release offers
-        # bursts back to back, so a multi-word command spoken as two
-        # energy bursts can arrive twice. A second window overlapping
-        # audio whose same phrase already delivered is a repeat, not a new
-        # command.
+        # One utterance, one command: adjacent bursts can arrive twice
+        # with the same phrase in their context — e.g. two bursts of one
+        # multi-word command released after the utterance pops. A second
+        # window overlapping audio whose same phrase already delivered is
+        # a repeat, not a new command.
         for fired_start, fired_stop, fired_phrase in self._rescue_fired:
             if (
                 fired_phrase == gtxt
