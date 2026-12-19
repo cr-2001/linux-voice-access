@@ -468,11 +468,14 @@ on other distros the binary is plain `qdbus`.
 ### Bind the key in KDE (Plasma 6.5)
 
 Plasma 6 removed khotkeys and its Custom Shortcuts page. A command-bearing
-global shortcut is now a `.desktop` file that kglobalacceld loads from
-`~/.local/share/kglobalaccel/`, and the runner executes the `Exec` line
-through the desktop-entry argument parser — NOT a shell. Pipes,
-redirections and `&&` in a shortcut never work, so the command below is
-plain argv.
+global shortcut is now a `.desktop` file carrying `X-KDE-Shortcuts`; the
+shortcut registry discovers it through ksycoca — from `applications/`, exactly
+like a packaged app's global shortcut — and launches its `Exec` line through
+the desktop-entry argument parser, NOT a shell. Pipes, redirections and `&&`
+in a shortcut never work, so the command below is plain argv. On Plasma >= 6.5
+the registry runs inside KWin (Fedora 44: `busctl --user status
+org.kde.kglobalaccel` shows `Comm=kwin_wayland`), which is why live
+registration goes through ksycoca instead of restarting anything.
 
 1. Start the daemon, then check the call from a terminal: the qdbus line
    (or the `toggle` subcommand) above should print `armed`, then
@@ -485,17 +488,15 @@ plain argv.
    scripts/install-toggle-shortcut.sh remove          # undo
    ```
 
-   It writes the kglobalacceld component
-   `~/.local/share/kglobalaccel/linux-voice-access-toggle.desktop` with
-   `X-KDE-Shortcuts` baked in — the daemon registers that key itself when it
-   scans the directory, no System Settings trip needed. The `Exec` line is
-   plain argv because the runner is an argv parser, not a shell. When the
-   session runs the standalone shortcut daemon the script restarts its unit
-   and the key is live immediately; on Plasma >= 6.5 builds where the daemon
-   is merged into KWin (Fedora 44: `busctl --user status org.kde.kglobalaccel`
-   shows `Comm=kwin_wayland`) there is no safe in-session reload, so the
-   script installs the files and the key becomes live at the next login —
-   one re-login, once per install.
+   It writes `~/.local/share/applications/linux-voice-access-toggle.desktop`
+   (`NoDisplay`, so it never shows in the application menu) with
+   `X-KDE-Shortcuts` baked in, then refreshes ksycoca (`kbuildsycoca6`) —
+   the same route dnf-installed apps use to get a live global shortcut
+   without logout: the shortcut registry watches ksycoca and registers the
+   key when the new file appears (verified over D-Bus by the script). The
+   `Exec` line is plain argv because the runner is an argv parser, not a
+   shell. Only if the session somehow misses it does the fallback apply:
+   log out and back in once.
 3. Press the key. To rebind later: System Settings → Shortcuts, search
    "linux-voice-access", press the new key, Apply — the KCM stores an override
    in `~/.config/kglobalshortcutsrc`; `remove` deletes ours.

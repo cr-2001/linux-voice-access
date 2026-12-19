@@ -1,35 +1,33 @@
 #!/usr/bin/env bash
 # scripts/install-toggle-shortcut.sh — register the KDE global shortcut for the
 # linux-voice-access dictation toggle (org.linuxvoiceaccess.Activation.Toggle on
-# the session bus) in ONE step: the desktop owns the key, the daemon needs no
-# pynput listener — the Wayland-proof activation path (README "Bound shortcut
-# activation"). The key binds without opening System Settings: the component
-# file carries X-KDE-Shortcuts, which the shortcut daemon registers itself.
+# the session bus) in ONE step, live, no logout: the desktop owns the key, the
+# daemon needs no pynput listener — the Wayland-proof activation path (README
+# "Bound shortcut activation").
 #
-# Mechanism (verified against kglobalacceld master, Plasma 6.5 era):
-#   - Component file: ~/.local/share/kglobalaccel/linux-voice-access-toggle.desktop.
-#     The daemon scans that directory when it starts (GlobalShortcutsRegistry
-#     ::loadSettings); KServiceActionComponent::loadSettings then registers the
-#     main launch action ("_launch") with X-KDE-Shortcuts as both default and
-#     binding. A user rebind in System Settings -> Shortcuts merely overrides
-#     it in [services] of kglobalshortcutsrc; remove below deletes that entry.
-#   - Exec-line rule: the runner parses Exec as desktop-entry argv, NOT a
+# Mechanism (verified against kglobalacceld master — the code Plasma >= 6.5
+# runs inside KWin on Fedora 44, host-observed via busctl 2026-12-19):
+#   - Component file: ~/.local/share/applications/linux-voice-access-toggle.desktop,
+#     NoDisplay so it never appears in the application menu. A desktop file in
+#     applications/ with X-KDE-Shortcuts is the SAME route dnf-installed apps
+#     use to get a live global shortcut: ksycoca indexes it, and
+#     GlobalShortcutsRegistry::detectAppsWithShortcuts() — run at startup and
+#     on every ksycoca databaseChanged — creates the component and registers
+#     X-KDE-Shortcuts as the live binding ("_launch" action). So the script
+#     refreshes ksycoca (kbuildsycoca6) and verifies the registration over the
+#     bus; logout is only the last-resort fallback.
+#   - Exec-line rule: the launcher parses Exec as desktop-entry argv, NOT a
 #     shell — no pipes/&&/env vars. A plain qdbus call; we bake in the qdbus
 #     binary this machine has (Fedora: qdbus-qt6).
-#   - The registry has no config-reload call (loadSettings is startup-only).
-#     Plasma >= 6.5 merged the daemon into KWin (Fedora 44: busctl says the
-#     bus owner's Comm is kwin_wayland) and KWin cannot be restarted without
-#     restarting the desktop, so on those builds the script installs the file
-#     and says "live at next login" — the original VS-33 install always
-#     carried this one re-login too. Standalone kglobalacceld builds get its
-#     unit restarted for a live effect.
+#   - A user rebind in System Settings -> Shortcuts stores an override in
+#     [services] of kglobalshortcutsrc; remove below deletes ours.
 #
 # Usage:
 #   scripts/install-toggle-shortcut.sh                 install/update, bind Pause (idempotent)
 #   scripts/install-toggle-shortcut.sh ctrl+alt+v      same, custom key (QKeySequence text)
 #   scripts/install-toggle-shortcut.sh remove          remove component + stored override
 #
-# Verify anytime (the component's D-Bus path replaces the dot with an underscore):
+# Verify anytime:
 #   qdbus-qt6 org.kde.kglobalaccel /kglobalaccel allMainComponents | grep -i linux-voice-access
 #   qdbus-qt6 org.kde.kglobalaccel /component/linux-voice-access-toggle_desktop \
 #     org.kde.kglobalaccel.Component.shortcutNames            # -> "_launch"
@@ -37,57 +35,55 @@
 set -euo pipefail
 
 DESC="linux-voice-access: toggle dictation"
-DESKTOP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/kglobalaccel"
-DESKTOP="$DESKTOP_DIR/linux-voice-access-toggle.desktop"
-# The component name from before the voicectl -> linux-voice-access rename. Its
-# Exec calls a dead D-Bus name and its stored binding would hold the key
-# hostage against the new component, so install/remove clean both up.
-LEGACY_DESKTOP="voicectl-toggle.desktop"
+COMP_NAME="linux-voice-access-toggle.desktop"
+APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+DESKTOP="$APPS_DIR/$COMP_NAME"
+# Pre-rename leftovers: the voicectl component (dead D-Bus name — host case
+# 2026-12-19) plus our own short-lived kglobalaccel/-directory location, whose
+# scan only runs at startup and is now redundant with applications/ + ksycoca.
+LEGACY_NAMES=("voicectl-toggle.desktop")
+LEGACY_DIRS=("kglobalaccel")
 
 _drop_legacy() {
-  if [ -e "$DESKTOP_DIR/$LEGACY_DESKTOP" ]; then
-    rm -f "$DESKTOP_DIR/$LEGACY_DESKTOP"
-    echo "removed the pre-rename component $LEGACY_DESKTOP (its shortcut called a service name nothing answers)"
-  fi
-  kwriteconfig6 --file kglobalshortcutsrc --group services --group "$LEGACY_DESKTOP" --key _launch --delete 2>/dev/null || true
+  local d name dir
+  for name in "$COMP_NAME" "${LEGACY_NAMES[@]}"; do
+    kwriteconfig6 --file kglobalshortcutsrc --group services --group "$name" --key _launch --delete 2>/dev/null || true
+  done
+  for name in "${LEGACY_NAMES[@]}"; do
+    if [ -e "$APPS_DIR/$name" ]; then
+      rm -f "$APPS_DIR/$name"
+      echo "removed the pre-rename component $name (its shortcut called a service name nothing answers)"
+    fi
+  done
+  local base="${XDG_DATA_HOME:-$HOME/.local/share}"
+  for dir in "${LEGACY_DIRS[@]}"; do
+    if [ -e "$base/$dir/$COMP_NAME" ]; then
+      rm -f "$base/$dir/$COMP_NAME"
+      echo "removed the superseded $dir/ copy of our component"
+    fi
+  done
 }
 
-_activate_now() {
-  # Who owns org.kde.kglobalaccel right now decides everything (busctl tells
-  # us): Plasma >= 6.5 merged the shortcut daemon INTO KWin (Fedora 44 host
-  # fact 2026-12-19: Comm=kwin_wayland), and KWin has no registry reload —
-  # restarting it restarts the desktop, so on those builds the honest answer
-  # is "installed, live at next login". Only a standalone kglobalacceld gets
-  # its unit restarted for a live effect.
-  local owner unit
-  owner="$(busctl --user status org.kde.kglobalaccel 2>/dev/null | sed -n 's/^Comm=//p' | head -1 || true)"
-  case "$owner" in
-    kwin_wayland|kwin_x11)
-      echo "This Plasma build (>=6.5) runs the shortcut registry inside $owner; new components load when it starts."
-      echo "The shortcut is installed — log out and back in ONCE, then the key works. (The historical VS-33 install always meant this one re-login.)"
+_register_live() {
+  # The registry watches ksycoca; rebuild it, then verify over the bus with a
+  # short retry (the rebuild and the databaseChanged callback are async).
+  kbuildsycoca6 2>/dev/null || true
+  local i
+  for i in 1 2 3 4 5; do
+    if "${QB:-qdbus}" org.kde.kglobalaccel /kglobalaccel allMainComponents 2>/dev/null | grep -qi "linux-voice-access"; then
+      echo "registered live: the shortcut daemon lists the linux-voice-access component"
       return 0
-      ;;
-  esac
-  # Standalone daemon: restart the unit that owns the bus name (busctl names
-  # it even while inactive; a failed restart must say so, never claim success).
-  unit="$(busctl --user status org.kde.kglobalaccel 2>/dev/null \
-          | grep -oE '[A-Za-z0-9@:._-]*kglobalaccel[A-Za-z0-9@:._-]*\.service' | head -1 || true)"
-  if [ -n "$unit" ] && systemctl --user restart "$unit" 2>/dev/null; then
-    echo "restarted $unit — the key is live now"
-    "${QB:-qdbus}" org.kde.kglobalaccel /kglobalaccel allMainComponents 2>/dev/null \
-      | grep -qi "linux-voice-access" \
-      && echo "verified: the daemon lists the linux-voice-access component" || true
-    return 0
-  fi
-  echo "installed, but the running shortcut service could not be reloaded from the script — it loads at next login"
+    fi
+    sleep 1
+  done
+  echo "the running session has not picked it up yet — log out and back in once; the files are installed and will load"
 }
 
 if [ "${1:-}" = "remove" ]; then
     rm -f "$DESKTOP"
     _drop_legacy
-    kwriteconfig6 --file kglobalshortcutsrc --group services --group "$(basename "$DESKTOP")" --key _launch --delete 2>/dev/null || true
-    _activate_now
-    echo "removed our shortcut; rebind the key elsewhere only after a re-login if it stays stuck"
+    kbuildsycoca6 2>/dev/null || true
+    echo "removed our shortcut component (System Settings still lists the key until the session reloads it)"
     exit 0
 fi
 
@@ -100,20 +96,24 @@ if [[ -z "$QB" ]]; then
   echo "no qdbus found — on Fedora: sudo dnf install qt6-qttools" >&2
   exit 1
 fi
-mkdir -p "$DESKTOP_DIR"
+mkdir -p "$APPS_DIR"
 _drop_legacy
-    cat > "$DESKTOP" <<EOF
+cat > "$DESKTOP" <<EOF
 [Desktop Entry]
 Type=Application
 Name=$DESC
+GenericName=dictation toggle
+Comment=Arms or disarms linux-voice-access dictation
 Exec=$QB org.linuxvoiceaccess.Activation /Activation org.linuxvoiceaccess.Activation.Toggle
 X-KDE-Shortcuts=$KEY
 X-KDE-GlobalAccel-CommandShortcut=true
 StartupNotify=false
+Terminal=false
+NoDisplay=true
 EOF
-    echo "wrote $DESKTOP — key: $KEY, Exec: $QB org.linuxvoiceaccess.Activation ... .Toggle"
-    _activate_now
-    echo "press $KEY to toggle. Start the daemon first if it is not running;"
-    echo "any call should print armed/disarmed:"
-    echo "  qdbus-qt6 org.linuxvoiceaccess.Activation /Activation org.linuxvoiceaccess.Activation.Toggle"
+echo "wrote $DESKTOP — key: $KEY, Exec: $QB org.linuxvoiceaccess.Activation ... .Toggle"
+_register_live
+echo "press $KEY to toggle. Start the voice daemon first if it is not running;"
+echo "each press should print armed/disarmed:"
+echo "  qdbus-qt6 org.linuxvoiceaccess.Activation /Activation org.linuxvoiceaccess.Activation.Toggle"
 echo "to rebind later: System Settings -> Shortcuts -> search 'linux-voice-access'."
