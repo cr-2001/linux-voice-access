@@ -6,7 +6,7 @@ whisper_engine.py, parakeet_engine.py) which imports its engine library
 unconditionally at module top — the adapter and its library always agree, no lazy
 import inside a method to keep in sync. This module imports no engine library:
 `import linux_voice_access.stt` and every availability probe need nothing beyond the stdlib
-and numpy (a base requirement per scripts/requirements.txt; the daemon imports it
+and numpy (a base requirement per requirements.txt; the daemon imports it
 at module level anyway). The single conditional import of the whole boundary is
 EngineSpec.build(): the registry pulls in exactly the handler module of the engine
 selected.

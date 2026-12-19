@@ -42,23 +42,62 @@ Vosk routing gate, energy rescue), named activation (VS-24) and the confirmation
 |---|---|
 | `src/linux_voice_access/` | the daemon package |
 | `grammar/` | the command map and its `SHA256SUMS` audit |
+| `requirements.txt` | the pinned Python stack `scripts/setup_env.sh` installs |
 | `tests/` | headless proofs (plain scripts), the audio corpus, the `tests/bench/` tooling |
 | `scripts/` | host setup, installers, `run_tests.sh`, the shipped overlay UI |
 | `docs/` | DESIGN.md (spec), research, VM playbook |
 
-## Setup (owner runs on the host)
+## Install (Fedora KDE, from a clone)
+
+Requirements: Fedora with KDE Plasma (tested on Fedora 44, both stacks:
+kwin_wayland and kwin_x11), Python 3.14+, a microphone, about 3.5 GB free for
+the model weights, and one-time sudo for the uinput rule that lets the daemon
+deliver keys.
 
 ```bash
-cd ~/src/linux-voice-access
-scripts/fetch_models.sh      # models + weights into the models dir (sha256-pinned)
-scripts/setup_env.sh         # host-only: venv + pinned deps + engine import report
+sudo dnf install python3 python3-pip wl-clipboard qt6-qttools python3-pyatspi
 ```
 
-## Usage (daemon — owner runs on the host)
+(`wl-clipboard` is the Wayland clipboard, `qt6-qttools` provides `qdbus-qt6`
+for the toggle shortcut, `python3-pyatspi` enables named activation —
+`click save` and friends; skip the last if you only want commands and
+dictation. The tray additionally needs the system typelibs `python3-gobject`
+and the AppIndicator extension; `scripts/setup_env.sh` checks all of these
+and names what is missing.)
 
 ```bash
-cd ~/src/linux-voice-access
-.venv/bin/python -m linux_voice_access.daemon            # profile from linux-voice-access.toml
+git clone <repo-url> && cd linux-voice-access
+./scripts/setup_env.sh              # venv + pinned requirements.txt + engine report
+./scripts/fetch_models.sh           # ~3.5 GB of sha256-pinned weights into models/
+sudo ./scripts/install-uinput-rule.sh   # once: uaccess rule for /dev/uinput
+./run                               # daemon + tray
+```
+
+Then register the trigger key once — it binds live, no logout:
+
+```bash
+./scripts/install-toggle-shortcut.sh    # binds Pause (any key as argument)
+```
+
+Press the key: the tray shows armed, the mic opens. Speak; the VAD cuts each
+utterance and pastes it into the focused app. Press again to disarm. If the
+daemon refuses a route, its startup lines name the script or package that is
+missing — every lane fails visibly, never silently.
+
+The shipped `linux-voice-access.toml` holds the defaults; machine-specific
+settings belong in `linux-voice-access.local.toml` (gitignored, merged on
+top) — for example `[stt] models_dir = "/path/to/volume"` to keep the weights
+on a data disk. On X11 you may prefer `backend = "xdotool"` under
+`[delivery]`; `uinput` (the default) works on both stacks and is required on
+Wayland.
+
+## Usage
+
+`./run` starts the daemon (its logs go to the terminal). The documented bare
+command, for a `systemd --user` unit or debugging:
+
+```bash
+PYTHONPATH=src .venv/bin/python -m linux_voice_access.daemon   # profile from linux-voice-access.toml
 ```
 
 The trigger is **voice detection** (the only mode since decision-7 retired

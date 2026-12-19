@@ -2,7 +2,7 @@
 # ============================================================
 # setup_env.sh — B1 host setup: venv + ASR deps, models NOT downloaded here.
 # WHAT: python venv at $REPO/.venv (host interpreter); pip install of the EXACT
-#       pinned versions in scripts/requirements.txt (validated venv),
+#       pinned versions in requirements.txt (validated venv),
 #       always via "$VP" -m pip with a guard that pip resolves inside the venv.
 #       Then verify every B1 model is pre-staged under the models root and print
 #       an engine import report.
@@ -60,8 +60,8 @@ export PYTHONNOUSERSITE=1
 
 mkdir -p "$REPO/tests/bench/results"
 MISS=""
-if ! "$VP" -m pip install -r "$REPO/scripts/requirements.txt" 2>"$REPO/tests/bench/results/pip_err.log"; then
-  log "pip install FAILED (versions are pinned in scripts/requirements.txt):"
+if ! "$VP" -m pip install -r "$REPO/requirements.txt" 2>"$REPO/tests/bench/results/pip_err.log"; then
+  log "pip install FAILED (versions are pinned in requirements.txt):"
   tail -5 "$REPO/tests/bench/results/pip_err.log" >&2
   MISS=" packages"
 fi
