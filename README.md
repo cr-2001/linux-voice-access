@@ -498,6 +498,14 @@ plain argv.
    daemon — on X11 that retires the pynput listener, so a Pause press can
    only reach the one Toggle.
 
+Renaming the project or its D-Bus service name invalidates an existing
+binding: the old component file (e.g. the historical
+`voicectl-toggle.desktop`) and the key stored against it call a service
+name nothing answers, so the key does nothing silently. Re-register after
+such a rename: delete the old `*.desktop` from `~/.local/share/kglobalaccel/`,
+run the installer, log out and back in, and bind the key again in the
+Shortcuts KCM (the stale entry shows under the old name in the same list).
+
 One Pause press arms, the next disarms; the daemon refuses arming at a
 locked screen. `docs/linux-voice-access.kshortcutsrc` is a best-effort hand-written
 import for the same binding; read its header — the GUI path above is the
