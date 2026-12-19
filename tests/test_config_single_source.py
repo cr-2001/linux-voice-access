@@ -99,6 +99,54 @@ def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_fi
             os.environ["LINUX_VOICE_ACCESS_CONFIG"] = old_env
 
 
+def test_local_overlay_merges_over_the_base_file_table_by_table(tmp_path):
+    """linux-voice-access.local.toml next to the resolved base wins per key,
+    nested tables merge key-wise, and an absent overlay changes nothing."""
+    base = tmp_path / "linux-voice-access.toml"
+    local = tmp_path / "linux-voice-access.local.toml"
+    old_env = os.environ.pop("LINUX_VOICE_ACCESS_CONFIG", None)
+    old_models = os.environ.pop("LINUX_VOICE_ACCESS_MODELS", None)
+    try:
+        os.environ["LINUX_VOICE_ACCESS_CONFIG"] = str(base)
+        base.write_text(
+            '[stt]\nengine = "parakeet"\nthreads = 4\n'
+            '[atspi]\nenabled = true\n'
+            "[atspi.aliases]\n'url bar' = 'location entry'\n",
+            encoding="utf-8",
+        )
+        assert config.load_table("stt") == {"engine": "parakeet", "threads": 4}, (
+            "absent overlay: base passes through unchanged"
+        )
+
+        local.write_text(
+            '[stt]\nthreads = 8\nmodels_dir = "/vol/asr"\n'
+            "[atspi.aliases]\nhamburger = 'application menu'\n",
+            encoding="utf-8",
+        )
+        stt = config.load_table("stt")
+        assert stt == {"engine": "parakeet", "threads": 8, "models_dir": "/vol/asr"}, (
+            "overlay overrides per key, keeps untouched base keys"
+        )
+        aliases = config.load_table("atspi")["aliases"]
+        assert aliases == {"url bar": "location entry", "hamburger": "application menu"}, (
+            "nested tables merge key-wise instead of replacing"
+        )
+
+        prof = engines.load_profile()
+        assert prof.engine == "parakeet" and prof.threads == 8, (
+            "load_profile sees the merged [stt]"
+        )
+        assert engines.models_dir() == pathlib.Path("/vol/asr"), (
+            "models_dir resolves through the overlay"
+        )
+    finally:
+        os.environ.pop("LINUX_VOICE_ACCESS_CONFIG", None)
+        if old_env is not None:
+            os.environ["LINUX_VOICE_ACCESS_CONFIG"] = old_env
+        if old_models is not None:
+            os.environ["LINUX_VOICE_ACCESS_MODELS"] = old_models
+
+
 def test_importing_linux_voice_access_activation_in_a_fresh_interpreter_keeps_pynput_out_of_sys_modules():
     code = (
         "import sys; import linux_voice_access.activation; "

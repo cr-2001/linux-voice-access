@@ -28,3 +28,7 @@ tests/audio/recordings/scoreboard-*.json
 # transcripts) stay owner-local; tests/test_vs113_misfires.py replays them
 # when present and skips with a reason when absent (tests/audio/README.md)
 tests/audio/vs113-dictation-misfires/
+
+# VS-114/config ruling 2026-12-19: machine-local overlay merged over the tracked
+# defaults by config.load_table — this file is yours, never the repo side.
+linux-voice-access.local.toml

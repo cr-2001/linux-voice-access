@@ -1,4 +1,7 @@
 # linux-voice-access profile — copy to linux-voice-access.toml (repo root) or point LINUX_VOICE_ACCESS_CONFIG at it.
+# Machine-specific settings (your volume paths, your keys) go in
+# linux-voice-access.local.toml next to that file: it is gitignored and merged
+# on top, so the tracked config stays the shared default.
 # Every value shown is the built-in default; keys left commented stay default.
 # Read by linux_voice_access.stt.load_profile (stdlib tomllib); see src/linux_voice_access/stt/engines.py.
 
@@ -17,7 +20,8 @@ engine = "parakeet"
 # then <repo>/models for a checkout, then $XDG_DATA_HOME/linux-voice-access/models
 # for a read-only install. Leave unset to stage inside the repo:
 #   ./scripts/fetch_models.sh   # -> <repo>/models, nothing outside the clone
-# A relative path here is a config error at startup.
+# A relative path here is a config error at startup. Put your real volume path
+# in linux-voice-access.local.toml, not in the tracked config.
 # models_dir = "/srv/asr-models"
 
 # Intra-op threads handed to the engine. This box runs Strata (local LLM server) on the

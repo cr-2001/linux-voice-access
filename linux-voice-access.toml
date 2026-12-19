@@ -15,9 +15,10 @@ engine = "parakeet"
 # GPU with host-side work too: keep this 4-8 so ASR never starves Strata (AGENTS.md #5).
 threads = 4
 
-# Where the weights live: root containing models/ and cache/. The offload
-# volume (same root the pre-VS-114 probe found). Unset = <repo>/models.
-models_dir = ""/run/media/user/offload/agent-models/linux-voice-access"
+# Where the weights live: root containing models/ and cache/. Unset =
+# <repo>/models. This key is the canonical machine-local setting — put it in
+# linux-voice-access.local.toml (gitignored), not here:
+#   models_dir = "/run/media/<user>/offload/agent-models/linux-voice-access"
 
 # CPU ids to pin the process to (sched_setaffinity), e.g. cpus = [0, 1, 2, 3].
 # Leave unset to let the scheduler decide. Choose ids that do NOT overlap the cores

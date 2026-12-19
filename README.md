@@ -525,9 +525,10 @@ pedal).
 
 Open code + open weights only. GPL/AGPL welcome. No root/system installs in dev
 (venv inside the repo; model weights in <repo>/models, relocated via
-[stt].models_dir in linux-voice-access.toml, packaged installs fall back to
-$XDG_DATA_HOME/linux-voice-access/models — owner ruling 2026-12-18, was the
-offload disk 2026-11-05).
+[stt].models_dir in linux-voice-access.local.toml (machine-local overlay,
+gitignored) or linux-voice-access.toml (the shared defaults), packaged
+installs fall back to $XDG_DATA_HOME/linux-voice-access/models — owner
+ruling 2026-12-18, was the offload disk 2026-11-05).
 Nothing leaves the machine. No commits without explicit owner permission.
 
 ## License

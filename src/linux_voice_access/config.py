@@ -3,7 +3,12 @@ table reader, and the shipped [ptt] default constants.
 
 Search semantics (tests pin them): an explicit or $LINUX_VOICE_ACCESS_CONFIG-pointed
 file that does not
-exist is a FileNotFoundError; the repo default is optional. Validation
+exist is a FileNotFoundError; the repo default is optional. A machine-local
+overlay — "<base>.local.toml" next to the resolved base file, gitignored by
+convention — is then merged on top, table by table and key by key: the
+tracked file carries the shipped defaults, the local file the settings one
+machine needs and the world should not see (e.g. [stt].models_dir). The
+overlay is always optional. Validation
 and clamping of individual keys stay with the readers (ptt.py, daemon.py,
 atspi.py, activation.py); this module only resolves, loads and names the
 shipped defaults.
@@ -56,17 +61,42 @@ def config_path(path: Path | None = None) -> Path:
     return Path(env) if env else REPO_ROOT / "linux-voice-access.toml"
 
 
+def config_local_path(base: Path) -> Path:
+    """The machine-local overlay belonging to a resolved base config file:
+    linux-voice-access.toml -> linux-voice-access.local.toml (same
+    directory). Always optional — existence is the only question here."""
+    return base.with_name(base.stem + ".local.toml")
+
+
+def _merge_tables(base: dict[str, object], overlay: dict[str, object]) -> dict[str, object]:
+    """Key-wise recursive merge: nested tables (atspi.aliases, exec keys
+    maps) merge key by key; anything else in the overlay replaces the base."""
+    merged = dict(base)
+    for key, value in overlay.items():
+        current = merged.get(key)
+        if isinstance(value, dict) and isinstance(current, dict):
+            merged[key] = _merge_tables(current, value)
+        else:
+            merged[key] = value
+    return merged
+
+
 def load_table(name: str, path: Path | None = None) -> dict[str, object]:
     """One top-level TOML table (say "ptt") of the resolved profile; {}
     when the table or the optional repo-default file is absent. A missing
     explicit or $LINUX_VOICE_ACCESS_CONFIG-pointed file raises FileNotFoundError —
-    the same rule load_profile has always pinned. Callers are
-    startup-path, so the file is parsed per call; no caching."""
+    the same rule load_profile has always pinned. The "<base>.local.toml"
+    overlay is merged on top when present. Callers are
+    startup-path, so the files are parsed per call; no caching."""
     cfg = config_path(path)
     required = path is not None or bool(os.environ.get("LINUX_VOICE_ACCESS_CONFIG"))
-    if not cfg.is_file():
-        if required:
-            raise FileNotFoundError(f"linux-voice-access config not found: {cfg}")
-        return {}
-    with cfg.open("rb") as config_file:
-        return tomllib.load(config_file).get(name, {})
+    merged: dict[str, object] = {}
+    for cfg_file in (cfg, config_local_path(cfg)):
+        if not cfg_file.is_file():
+            if required and cfg_file == cfg:
+                raise FileNotFoundError(f"linux-voice-access config not found: {cfg}")
+            continue
+        with cfg_file.open("rb") as config_file:
+            table = tomllib.load(config_file).get(name, {})
+        merged = _merge_tables(merged, table)
+    return merged
