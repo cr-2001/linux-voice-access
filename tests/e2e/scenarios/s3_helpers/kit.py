@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 
 GUEST_HOME = "/home/tester"  # lib/guest.py pins USER=tester
-GUEST_REPO = f"{GUEST_HOME}/linux-voice-access"
+GUEST_REPO = f"{GUEST_HOME}/linux_voice_access"
 GUEST_HELPERS = f"{GUEST_REPO}/tests/e2e/scenarios/s3_helpers"
 GUEST_PAGES = f"{GUEST_REPO}/tests/e2e/pages"
 LONG_URL = f"file://{GUEST_PAGES}/long-article.html"

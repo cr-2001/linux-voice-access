@@ -129,7 +129,7 @@ def firefox_dump(
     g.put(REPO / "tests" / "bench" / "probe_atspi.py", "~/linux_voice_access/tests/bench/")
     remote = shlex.quote(remote_path)
     out = g.sh_try(
-        f"{g.env_pre} cd ~/linux-voice-access && python3 "
+        f"{g.env_pre} cd ~/linux_voice_access && python3 "
         f"tests/bench/probe_atspi.py --dump-nodes {remote} "
         f"--app {shlex.quote(app_re)} --cap {int(cap)} "
         f"--budget {float(budget)}",

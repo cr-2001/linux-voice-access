@@ -281,7 +281,7 @@ def run(ctx) -> int:
             + UNIT
             + " --collect "
             + " ".join(env)
-            + " --working-directory=/home/tester/linux-voice-access"
+            + " --working-directory=/home/tester/linux_voice_access"
             f" /bin/sh -c 'exec ./run-debug >> {LOG} 2>&1'"
         )
         deadline = time.monotonic() + 240

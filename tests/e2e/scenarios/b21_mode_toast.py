@@ -168,7 +168,7 @@ def run(ctx) -> int:
         # fixture: clean desktop, no daemon, shim + silent wav ready
         # ------------------------------------------------------------------
         ctx.g.sh_try(f"systemctl --user stop {UNIT} 2>/dev/null; true")
-        ctx.g.sh_try("pkill -f 'linux-voice-access[.]daemon' 2>/dev/null; true")
+        ctx.g.sh_try("pkill -f 'linux_voice_access[.]daemon' 2>/dev/null; true")
         ctx.g.sh_try("pkill -f '[f]ake_pw_record' 2>/dev/null; true")
         try:
             ctx.fixture.close_all()
@@ -222,7 +222,7 @@ def run(ctx) -> int:
             + UNIT
             + " --collect "
             + " ".join(env)
-            + " --working-directory=/home/tester/linux-voice-access"
+            + " --working-directory=/home/tester/linux_voice_access"
             f" /bin/sh -c 'exec ./run-debug >> {LOG} 2>&1'"
         )
         deadline = time.monotonic() + 240
@@ -371,7 +371,7 @@ def run(ctx) -> int:
         return finish(0 if not ctx.failed_steps else 1)
     finally:
         ctx.g.sh_try(f"systemctl --user stop {UNIT} 2>/dev/null; true")
-        ctx.g.sh_try("pkill -f 'linux-voice-access[.]daemon' 2>/dev/null; true")
+        ctx.g.sh_try("pkill -f 'linux_voice_access[.]daemon' 2>/dev/null; true")
         ctx.g.sh_try("pkill -f '[f]ake_pw_record' 2>/dev/null; true")
         result["screenshots"] = list(shots.paths)
 

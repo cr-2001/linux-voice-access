@@ -140,7 +140,7 @@ def tab_rows(ctx) -> list[tuple[str, str]]:
     package — same contract as probes.atspi_dump, which also ENABLES the
     a11y bus at startup); --app konsole keeps the walk to the fixture."""
     out = ctx.g.sh_try(
-        f"{ctx.g.env_pre} cd ~/linux-voice-access && python3 "
+        f"{ctx.g.env_pre} cd ~/linux_voice_access && python3 "
         f"tests/bench/probe_atspi.py --dump-nodes {ORACLE_DUMP} "
         "--app konsole",
         timeout=240,

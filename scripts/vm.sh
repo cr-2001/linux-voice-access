@@ -15,7 +15,10 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VM_DIR="$(realpath -m "${VOICCTL_VM_DIR:-$REPO/../linux-voice-access-vm}")"
+# VM state dir: $VOICCTL_VM_DIR wins; else the first existing sibling of the two
+# names the rename left in play; else the hyphen name (fails loudly at pull).
+_vm_default() { local d; for d in "$REPO/../voicectl-vm" "$REPO/../linux-voice-access-vm"; do [ -d "$d" ] && { echo "$d"; return; }; done; echo "$REPO/../linux-voice-access-vm"; }
+VM_DIR="$(realpath -m "${VOICCTL_VM_DIR:-$(_vm_default)}")"
 KEYS="$VM_DIR/keys"
 ID="$KEYS/id_vm_ed25519"
 

@@ -10,12 +10,27 @@ session owns the VM (docs/VM-PLAYBOOK.md).
 
 from __future__ import annotations
 
+import os
 import subprocess
 import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]  # tests/e2e/lib/guest.py -> repo
-VM_DIR = Path("/project/linux-voice-access-vm")
+
+
+def _vm_dir() -> Path:
+    """The VM state dir: $VOICCTL_VM_DIR wins; else the first existing sibling
+    named voicectl-vm or linux-voice-access-vm (the repo rename left both names
+    in play); else the hyphen name, so a missing dir fails loudly at first use."""
+    env = os.environ.get("VOICCTL_VM_DIR")
+    candidates = [Path(env)] if env else [REPO.parent / "voicectl-vm", REPO.parent / "linux-voice-access-vm"]
+    for c in candidates:
+        if c.is_dir():
+            return c
+    return REPO.parent / "linux-voice-access-vm"
+
+
+VM_DIR = _vm_dir()
 KEY = VM_DIR / "keys" / "id_vm_ed25519"
 KNOWN = VM_DIR / "known_hosts"
 PORTS = {"wayland": 2202, "x11": 2201}
@@ -38,12 +53,26 @@ ENV_PRE_X11 = (
     "XDG_SESSION_TYPE=x11 "
     "HOME=/home/tester"
 )
-# The guest venv pins, same set as e2e_replay.setup(): the injector runs with
-# this interpreter, so linux-voice-access's imports (dbus-fast, numpy) must resolve.
-PIP_PINS = (
-    "'dbus-fast>=5.2' 'numpy==2.5.4' 'pystray==0.19.5' "
-    "'onnxruntime==1.31.1' 'vosk==0.3.45' 'sherpa_onnx==2.0.1'"
-)
+# The guest venv pins, derived from requirements.txt — the host venv and the
+# injector interpreter install the same pinned bytes, so bench bumps can never
+# drift the guest silently. e2e_replay.setup() reads the same names.
+_GUEST_PACKAGES = ("dbus-fast", "numpy", "pystray", "onnxruntime", "vosk", "sherpa_onnx")
+
+
+def _pip_pins() -> str:
+    pins: dict[str, str] = {}
+    for line in (REPO / "requirements.txt").read_text().splitlines():
+        if "==" in line:
+            name, version = line.split("==", 1)
+            name = name.strip()
+            pins[name.lower().replace("_", "-")] = f"{name}=={version.strip()}"
+    missing = [p for p in _GUEST_PACKAGES if p.lower().replace("_", "-") not in pins]
+    if missing:
+        raise RuntimeError(f"requirements.txt carries no pin for guest packages {missing}")
+    return " ".join(f"'{pins[p.lower().replace('_', '-')]}'" for p in _GUEST_PACKAGES)
+
+
+PIP_PINS = _pip_pins()
 
 
 def log(msg: str) -> None:
@@ -197,10 +226,24 @@ pkill -x kwalletd6; pkill -x kwalletd5; true
 """)
 
 
+def _sync_clock(g: Guest) -> None:
+    """A snapshot load freezes the guest clock at save time; SLIRP gives no NTP.
+    Five stale days fail TLS handshakes ('certificate is not yet valid') and
+    silently poison any pip/download step, so step the clock to the host's when
+    it drifts more than 5 minutes (test VM: the host is the time authority)."""
+    guest_epoch = int(g.sh("date +%s").strip())
+    host_epoch = int(time.time())
+    if abs(host_epoch - guest_epoch) > 300:
+        g.sh(f"sudo date -u -s '@{host_epoch}' > /dev/null")
+        log(f"guest clock stepped {host_epoch - guest_epoch:+d} s to the host's")
+
+
 def ensure_runtime(g: Guest) -> None:
-    """Runtime-only state a reboot wipes: the 9p models mount, the uinput
+    """Runtime-only state a reboot wipes: the guest clock (snapshot loads
+    freeze it), the 9p models mount, the uinput
     module+ACL (the module/udev rule persist; the loaded module and logind
     ACL do not), and the wallet kill-switch."""
+    _sync_clock(g)
     _disable_wallet(g)
     g.sh(
         "sudo mkdir -p /mnt/models; mountpoint -q /mnt/models || "
@@ -228,7 +271,8 @@ def ensure_runtime(g: Guest) -> None:
 
 
 def sync_repo(g: Guest) -> None:
-    """Idempotent guest prep: tar-pipe the repo into ~/linux-voice-access, build the
+    """Idempotent guest prep: tar-pipe the repo into ~/linux_voice_access (the ONE
+    guest repo dir — every runner, injector and page path uses it), build the
     venv with the pins, make sure grim exists. Safe to run every
     scenario."""
     log("guest sync: repo tar-pipe, venv pins, grim")
@@ -255,7 +299,7 @@ def sync_repo(g: Guest) -> None:
         stdout=subprocess.PIPE,
     )
     ssh = subprocess.Popen(
-        ["ssh", *g._ssh_opts(), g.user, "mkdir -p ~/linux-voice-access && tar xzf - -C ~/linux-voice-access"],
+        ["ssh", *g._ssh_opts(), g.user, "mkdir -p ~/linux_voice_access && tar xzf - -C ~/linux_voice_access"],
         stdin=tar.stdout,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

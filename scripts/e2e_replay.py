@@ -29,10 +29,9 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-VM_DIR = Path("/project/linux-voice-access-vm")
-KEY = VM_DIR / "keys" / "id_vm_ed25519"
+sys.path.insert(0, str(REPO / "tests" / "e2e"))
+from lib.guest import KEY, KNOWN, PIP_PINS, VM_DIR  # one source for VM paths and pins  # noqa: E402
 _AUDIO_STALL_TIMEOUT_S = 90  # replayed audio ran dry; this long for the decode tail
-KNOWN = VM_DIR / "known_hosts"
 PORTS = {"wayland": 2202, "x11": 2201}
 GUEST = "tester@127.0.0.1"
 GUEST_ENV = (
@@ -139,7 +138,7 @@ def setup(g: Guest, session: Path) -> None:
         stdout=subprocess.PIPE,
     )
     ssh = subprocess.Popen(
-        ["ssh", *ssh_opts(g.port), GUEST, "mkdir -p ~/linux-voice-access && tar xzf - -C ~/linux-voice-access"],
+        ["ssh", *ssh_opts(g.port), GUEST, "mkdir -p ~/linux_voice_access && tar xzf - -C ~/linux_voice_access"],
         stdin=tar.stdout,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -150,9 +149,7 @@ def setup(g: Guest, session: Path) -> None:
         raise RuntimeError("repo sync to guest failed")
     g.sh(
         "python3 -m venv --system-site-packages ~/linux_voice_access/.venv 2>/dev/null;"
-        " ~/linux_voice_access/.venv/bin/pip -q install 'dbus-fast>=5.2' 'numpy==2.5.4'"
-        " 'pystray==0.19.5' 'onnxruntime==1.31.1' 'vosk==0.3.45'"
-        " 'sherpa_onnx==2.0.1' > /dev/null"
+        f" ~/linux_voice_access/.venv/bin/pip -q install {PIP_PINS} > /dev/null"
     )
     g.sh("command -v grim >/dev/null || sudo dnf -y install grim > /dev/null")
     g.sh("mkdir -p ~/e2e/bin ~/e2e/audio")
@@ -215,7 +212,7 @@ def start_daemon(g: Guest) -> None:
     g.sh(
         "systemd-run --user --unit=vc-e2e --collect "
         + " ".join(env)
-        + " --working-directory=/home/tester/linux-voice-access"
+        + " --working-directory=/home/tester/linux_voice_access"
         " /bin/sh -c 'exec ./run-debug >> /home/tester/e2e/daemon.log 2>&1'"
     )
     deadline = time.monotonic() + 240

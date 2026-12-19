@@ -10,7 +10,7 @@ The guest must already be UP: this runner NEVER calls scripts/vm.sh
 Flow: connect -> ensure_runtime -> repo sync + venv pins (idempotent) ->
 import scenarios.<name> -> run(ctx) -> pull artifacts -> PASS/FAIL line +
 artifact dir. Exit 0 on PASS, 1 on FAIL (nonzero run() return or any
-ctx.fail() step). Artifacts: /project/linux-voice-access-vm/e2e-runs/<name>-<UTCts>/
+ctx.fail() step). Artifacts: $VM_DIR/e2e-runs/<name>-<UTCts>/
 (events.jsonl, node dumps, screenshots, probe.log).
 
 Scenario contract (see local://vm-harness-contract.md): the module defines

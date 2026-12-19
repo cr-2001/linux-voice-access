@@ -230,7 +230,7 @@ def atspi_dump(g, remote_path: str, local_path: Path | None = None) -> str:
     dir)."""
     g.put(REPO / "tests" / "bench" / "probe_atspi.py", "~/linux_voice_access/tests/bench/")
     out = g.sh_try(
-        f"{g.env_pre} cd ~/linux-voice-access && python3 tests/bench/probe_atspi.py "
+        f"{g.env_pre} cd ~/linux_voice_access && python3 tests/bench/probe_atspi.py "
         f"--dump-nodes {shlex.quote(remote_path)}",
         timeout=180,
     )
