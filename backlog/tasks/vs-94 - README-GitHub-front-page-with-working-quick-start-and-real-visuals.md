@@ -1,9 +1,11 @@
 ---
 id: VS-94
 title: 'README: GitHub front page with working quick start and real visuals'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@agent'
 created_date: '2026-12-14T00:57:00Z'
+updated_date: '2026-12-19T17:50:00Z'
 labels: []
 milestone: m-12
 dependencies:
@@ -36,3 +38,9 @@ As the owner, I want a README that works as the GitHub front page, so a visitor 
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Started 2026-12-19: this commit delivers the clone-to-running path — new README 'Install (Fedora KDE, from a clone)' section (dnf package line, setup_env BEFORE fetch_models (the old order broke the resolver on a venv-less clone), one-time uinput sudo, live shortcut registration, ./run, config overlay pointer) + requirements.txt moved scripts/ -> repo root (setup_env.sh + pyproject + engines.py refs follow) + stale bench/requirements comment fixed. Remaining ACs: #2 real guest visuals under docs/assets/, #1 links into docs/manual/ (needs VS-91), #3 verbatim fresh-environment run.
+<!-- SECTION:NOTES:END -->

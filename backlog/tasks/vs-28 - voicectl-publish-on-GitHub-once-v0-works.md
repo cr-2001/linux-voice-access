@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@owner'
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-17T10:28:00Z'
+updated_date: '2026-12-19T02:25:00Z'
 labels:
   - blocked-on-github-account
   - showcase
@@ -42,3 +42,9 @@ Migrated from probe HS-144 2026-11-25 (plan HS-176). Original created 2026-11-17
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Publish blocker closed 2026-12-19: the tracked linux-voice-access.toml is now a machine-free default config; per-host settings (owner's offload models_dir) live in the gitignored linux-voice-access.local.toml overlay (decision-39, commit b0e50d6). Nothing personal remains in the tree to scrub.
+<!-- SECTION:NOTES:END -->
