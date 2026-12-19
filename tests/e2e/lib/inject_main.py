@@ -4,7 +4,7 @@ deliver() seam, skipping audio/engines/tray/VAD/gate/lockgate.
 
 RUNS INSIDE THE GUEST, launched by run_scenario.py's ctx.inject() as:
     ~/linux_voice_access/.venv/bin/python ~/linux_voice_access/tests/e2e/lib/inject_main.py \
-        --phrases F [--debug-dir D] [--dry-run]
+        --phrases F [--debug-dir D] [--pause S] [--dry-run]
 The repo sync (lib/guest.py) guarantees ~/linux_voice_access/src and the venv exist;
 this file locates the repo from __file__, never from cwd.
 
@@ -25,9 +25,14 @@ behavior:
      is NOT skipped: [exec].paste_gate=on grows the same FocusGate the
      daemon wires, so the e2e gate scenario measures production verdicts
      at this seam (config-gated; the default is off).
-Then one phrase per line (# comments skipped, empty line = extra 2.5 s
-pause): deliver(p), print "PHRASE <i> delivered", pause 2.5 s. deliver()
-returns None — every result is observed via events.jsonl + probes.
+Then one phrase per line (# comments skipped, empty line = one extra settle
+pause): deliver(p), print "PHRASE <i> delivered", sleep --pause seconds.
+deliver() is synchronous — it returns after the route's verdict is written to
+the session's events.jsonl, confirm waits included — but the touched app may
+still be painting, so the post-phrase sleep is the settle that probes need;
+--pause is its tuning knob (timing-sensitive cells pass a larger value; the
+default keeps an untuned run on the schedule the suite was validated at).
+deliver() returns None — every result is observed via events.jsonl + probes.
 
 --dry-run: steps 1-4 + 7 only (identity/kwinscript and the debug dir need a
 live Plasma), prints "WIRING OK", exits 0 WITHOUT touching the desktop. It
@@ -46,7 +51,7 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]  # tests/e2e/lib/inject_main.py
-PHRASE_PAUSE_S = 2.5  # generous timing is a feature (contract)
+PHRASE_PAUSE_S = 0.5  # tuned floor (was 2.5); time-dependent cells pass larger pauses
 
 
 def log(msg: str) -> None:
@@ -63,6 +68,13 @@ def main() -> int:
     )
     ap.add_argument(
         "--debug-dir", metavar="D", help="DebugLog root (one session dir is created under it)"
+    )
+    ap.add_argument(
+        "--pause",
+        type=float,
+        metavar="SECONDS",
+        default=PHRASE_PAUSE_S,
+        help=f"settle sleep after each phrase (default {PHRASE_PAUSE_S:g} s)",
     )
     ap.add_argument(
         "--dry-run",
@@ -324,20 +336,22 @@ def main() -> int:
         on_mode=set_router_mode,
     )
 
-    # 8. the phrase loop
+    # 8. the phrase loop: deliver (synchronous — the verdict is on disk when
+    # it returns), then the --pause settle before the next phrase
     lines = Path(args.phrases).read_text(encoding="utf-8").splitlines()
     n = 0
     for line in lines:
         if not line.strip():
-            time.sleep(PHRASE_PAUSE_S)  # empty line = extra pause
+            time.sleep(args.pause)  # empty line = extra settle pause
             continue
         if line.lstrip().startswith("#"):
             continue
         n += 1
-        dbg.context = {"sid": sid, "g": f"i{n}"}
+        label = f"i{n}"
+        dbg.context = {"sid": sid, "g": label}
         deliver(line)
         print(f"PHRASE {n} delivered", flush=True)
-        time.sleep(PHRASE_PAUSE_S)
+        time.sleep(args.pause)
 
     # 9. close everything so the scp back sees complete files
     dbg.context = {}

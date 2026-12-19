@@ -121,12 +121,15 @@ class Inject:
         }
 
 
-def inject(ctx, phrases: list[str], timeout_extra_s: int = 0) -> Inject:
+def inject(ctx, phrases: list[str], timeout_extra_s: int = 0, pause: float | None = None) -> Inject:
     """`Ctx.inject()` plus stderr capture. See the module docstring: the
     command line, the artifact layout and the event parsing mirror the runner;
     the additions are `2> stderr.txt` in the guest, `<art>/<tag>/stderr.txt`
     on the host, and a KitError that quotes stderr when inject_main exits
-    non-zero instead of a bare RuntimeError with nothing in it."""
+    non-zero instead of a bare RuntimeError with nothing in it.
+
+    The same four substeps are timed as "<tag>:<substep>" through ctx.phase,
+    so a kit inject shows up in timings.json exactly like a runner one."""
     ctx._inject_seq += 1  # keep runner numbering coherent
     tag = f"inject-{ctx._inject_seq}"
     # run-id namespacing: tag names recycle across runs, and a bare
@@ -136,28 +139,32 @@ def inject(ctx, phrases: list[str], timeout_extra_s: int = 0) -> Inject:
     art_dir = ctx.art / tag
     phrases_file = ctx.art / f"{tag}-phrases.txt"
     phrases_file.write_text("\n".join(phrases) + "\n", encoding="utf-8")
-    ctx.g.sh(f"mkdir -p {remote}/debug")
-    ctx.g.put(phrases_file, f"{remote}/phrases.txt")
+    with ctx.phase(f"{tag}:upload"):
+        ctx.g.sh(f"mkdir -p {remote}/debug")
+        ctx.g.put(phrases_file, f"{remote}/phrases.txt")
     cmd = (
         f"{ctx.g.env_pre} {GUEST_REPO}/.venv/bin/python "
         f"{GUEST_REPO}/tests/e2e/lib/inject_main.py "
         f"--phrases {remote}/phrases.txt --debug-dir {remote}/debug "
-        f"2> {remote}/stderr.txt"
+        + (f"--pause {pause} " if pause is not None else "")
+        + f"2> {remote}/stderr.txt"
     )
     timeout = 120 + len(phrases) * 10 + timeout_extra_s
     ctx.log(
         f"{tag}: delivering {len(phrases)} phrase(s), ~{2.5 * (len(phrases) + 1):.0f} s of pacing"
     )
     failed: str | None = None
-    try:
-        out = ctx.g.sh(cmd, timeout=timeout)
-    except RuntimeError as e:
-        # stderr went to a file, so the exception cannot quote it; pull the
-        # file first, then name the step with its tail.
-        failed = str(e)
-        out = ""
-    ctx.g.get(f"{remote}/debug", art_dir / "debug")
-    ctx.g.get(f"{remote}/stderr.txt", art_dir / "stderr.txt")
+    with ctx.phase(f"{tag}:run"):
+        try:
+            out = ctx.g.sh(cmd, timeout=timeout)
+        except RuntimeError as e:
+            # stderr went to a file, so the exception cannot quote it; pull the
+            # file first, then name the step with its tail.
+            failed = str(e)
+            out = ""
+    with ctx.phase(f"{tag}:debug_pull"):
+        ctx.g.get(f"{remote}/debug", art_dir / "debug")
+        ctx.g.get(f"{remote}/stderr.txt", art_dir / "stderr.txt")
     stderr = (art_dir / "stderr.txt").read_text(encoding="utf-8", errors="replace")
     (art_dir / "stdout.txt").write_text(out, encoding="utf-8")
     for ln in out.splitlines():
@@ -172,16 +179,17 @@ def inject(ctx, phrases: list[str], timeout_extra_s: int = 0) -> Inject:
             f"{tag}: inject_main exited non-zero ({failed[:160]}) — stderr tail: {tail[:400]}"
         )
     events: list[dict] = []
-    for ev_file in sorted((art_dir / "debug").glob("session-*/events.jsonl")):
-        for ln in ev_file.read_text(encoding="utf-8").splitlines():
-            try:
-                row = json.loads(ln)
-            except json.JSONDecodeError:
-                ctx.log(f"{tag}: skipping unparseable events line")
-                continue
-            if row.get("ev") in ("deliver", "atspi", "confirm"):
-                row["_session"] = ev_file.parent.name
-                events.append(row)
+    with ctx.phase(f"{tag}:parse"):
+        for ev_file in sorted((art_dir / "debug").glob("session-*/events.jsonl")):
+            for ln in ev_file.read_text(encoding="utf-8").splitlines():
+                try:
+                    row = json.loads(ln)
+                except json.JSONDecodeError:
+                    ctx.log(f"{tag}: skipping unparseable events line")
+                    continue
+                if row.get("ev") in ("deliver", "atspi", "confirm"):
+                    row["_session"] = ev_file.parent.name
+                    events.append(row)
     ctx.log(f"{tag}: {len(events)} deliver/atspi/confirm event(s) parsed")
     return Inject(tag, list(phrases), events, out, stderr, art_dir)
 
