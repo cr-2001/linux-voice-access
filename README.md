@@ -477,34 +477,35 @@ plain argv.
 1. Start the daemon, then check the call from a terminal: the qdbus line
    (or the `toggle` subcommand) above should print `armed`, then
    `disarmed`.
-2. Run the installer:
+2. One command registers the shortcut and the key:
 
    ```bash
-   scripts/install-toggle-shortcut.sh          # undo: ... remove
+   scripts/install-toggle-shortcut.sh                  # binds Pause
+   scripts/install-toggle-shortcut.sh ctrl+alt+v      # or any QKeySequence text
+   scripts/install-toggle-shortcut.sh remove          # undo
    ```
 
-   It writes only the kglobalacceld component
-   `~/.local/share/kglobalaccel/linux-voice-access-toggle.desktop`, holding
-   linux-voice-access's own command. The `Exec` line is plain argv because the runner is
-   an argv parser, not a shell. The key itself belongs to
-   `~/.config/kglobalshortcutsrc`, which is the Shortcuts KCM's property:
-   bind it there in step 3 rather than scripting it (`kwriteconfig6`
-   mangles the nested `[services][…]` group name — host-observed).
-
-3. Log out and back in (kglobalacceld scans that directory when it
-   starts), then System Settings → Shortcuts, search "linux-voice-access", press
-   Pause, Apply. One-time; the entry stays bound from then on.
+   It writes the kglobalacceld component
+   `~/.local/share/kglobalaccel/linux-voice-access-toggle.desktop` with
+   `X-KDE-Shortcuts` baked in — the daemon registers that key itself when it
+   scans the directory, no System Settings trip needed. The `Exec` line is
+   plain argv because the runner is an argv parser, not a shell. The script
+   then restarts the session's kglobalaccel unit so the key is live without a
+   logout (the daemon has no config-reload call; the restart reloads every
+   shortcut from the same files and clients re-activate by bus name).
+3. Press the key. To rebind later: System Settings → Shortcuts, search
+   "linux-voice-access", press the new key, Apply — the KCM stores an override
+   in `~/.config/kglobalshortcutsrc`; `remove` deletes ours.
 4. Set `[ptt] source = "shortcut"` in `linux-voice-access.toml` and restart the
    daemon — on X11 that retires the pynput listener, so a Pause press can
    only reach the one Toggle.
 
-Renaming the project or its D-Bus service name invalidates an existing
-binding: the old component file (e.g. the historical
-`voicectl-toggle.desktop`) and the key stored against it call a service
-name nothing answers, so the key does nothing silently. Re-register after
-such a rename: delete the old `*.desktop` from `~/.local/share/kglobalaccel/`,
-run the installer, log out and back in, and bind the key again in the
-Shortcuts KCM (the stale entry shows under the old name in the same list).
+A rename of the project or its D-Bus service name invalidates an existing
+binding: the old component file and the key stored against it call a service
+name nothing answers, so the key does nothing silently. Running the installer
+again fixes it — it also removes the historical pre-rename component
+(`voicectl-toggle.desktop`) and its stored binding so the dead entry cannot
+hold the key hostage.
 
 One Pause press arms, the next disarms; the daemon refuses arming at a
 locked screen. `docs/linux-voice-access.kshortcutsrc` is a best-effort hand-written
