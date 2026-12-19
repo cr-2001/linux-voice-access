@@ -22,6 +22,36 @@ def with_fake_cache(tmp: pathlib.Path):
     return root
 
 
+def test_models_dir_precedence(monkeypatch, tmp_path):
+    """VS-114 rule: env override (automation) > [stt].models_dir (config) >
+    <repo>/models; a relative config path is an error."""
+    cfg = tmp_path / "linux-voice-access.toml"
+    monkeypatch.setenv("LINUX_VOICE_ACCESS_CONFIG", str(cfg))
+    monkeypatch.delenv("LINUX_VOICE_ACCESS_MODELS", raising=False)
+
+    cfg.write_text('[stt]\nmodels_dir = "/vol/asr-models"\n')
+    assert engines.models_dir() == pathlib.Path("/vol/asr-models")
+
+    cfg.write_text('[stt]\nmodels_dir = "~/weights"\n')
+    assert engines.models_dir() == pathlib.Path.home() / "weights"
+
+    monkeypatch.setenv("LINUX_VOICE_ACCESS_MODELS", "/automation/override")
+    assert engines.models_dir() == pathlib.Path("/automation/override")
+    monkeypatch.delenv("LINUX_VOICE_ACCESS_MODELS")
+
+    cfg.write_text('[stt]\nmodels_dir = "relative/nope"\n')
+    try:
+        engines.models_dir()
+        raise AssertionError("relative [stt].models_dir must raise, not resolve")
+    except ValueError as error:
+        assert "absolute" in str(error)
+
+    cfg.write_text("[stt]\n")
+    repo_models = engines.models_dir()
+    assert repo_models.name == "models"
+    assert (repo_models.parent / "pyproject.toml").is_file()
+
+
 def test_engine_readiness_probes_the_real_import_chain():
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="vs9-"))
     with_fake_cache(tmp)

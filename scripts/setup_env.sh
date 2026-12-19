@@ -67,7 +67,7 @@ if ! "$VP" -m pip install -r "$REPO/scripts/requirements.txt" 2>"$REPO/tests/ben
 fi
 
 # Models root: the resolver behind the stt CLI, the one source of truth
-# (LINUX_VOICE_ACCESS_MODELS, else <repo>/models, else $XDG_DATA_HOME).
+# ([stt].models_dir, else <repo>/models, else $XDG_DATA_HOME; env overrides).
 MODELS="$(PYTHONPATH="$REPO/src" "$VP" -m linux_voice_access.stt --print-models-dir)"
 log "models root: $MODELS"
 log "model presence ($MODELS):"

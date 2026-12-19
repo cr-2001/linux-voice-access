@@ -36,9 +36,14 @@ MEM="${VM_MEM:-6144}"
 HEADS="${VM_HEADS:-1}"
 # Read-only 9p share of the models root (guest: virtio-9p mount_tag
 # linux-voice-access-models). Empty or missing dir = no share (clones boot anyway).
-# Same resolution as the daemon: LINUX_VOICE_ACCESS_MODELS wins, else the repo
-# checkout's models/ dir — no separate probe to drift from.
-VM_SHARE="${VM_SHARE:-${LINUX_VOICE_ACCESS_MODELS:-$REPO/models}}"
+# Same resolution as the daemon: ask the stt CLI resolver (config models_dir,
+# env override, repo checkout) — no separate probe to drift from; no venv or
+# broken config falls back to the repo checkout's models/ dir.
+_share_default() {
+  local py="$REPO/.venv/bin/python"
+  [ -x "$py" ] && PYTHONPATH="$REPO/src" "$py" -m linux_voice_access.stt --print-models-dir 2>/dev/null
+}
+VM_SHARE="${VM_SHARE:-$(_share_default || echo "$REPO/models")}"
 
 die() { echo "vm: $*" >&2; exit 1; }
 

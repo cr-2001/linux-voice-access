@@ -337,7 +337,8 @@ def _load_engines(profile: Profile):
         sys.stderr.write(f"linux_voice_access.ptt: cannot start engine {profile.engine!r}: {e}\n")
         sys.stderr.write(
             (
-                "linux_voice_access.ptt: models live under $LINUX_VOICE_ACCESS_MODELS; if missing, run scripts/fetch_models.sh"
+                "linux_voice_access.ptt: models root = models_dir in linux-voice-access.toml"
+                " (default <repo>/models); stage weights with scripts/fetch_models.sh"
             )
             + "\n"
         )

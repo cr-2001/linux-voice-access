@@ -2504,7 +2504,8 @@ def run(args) -> int:
         sys.stderr.write(f"linux_voice_access.daemon: cannot start engine {profile.engine!r}: {e}\n")
         sys.stderr.write(
             (
-                "linux_voice_access.daemon: models live under $LINUX_VOICE_ACCESS_MODELS; if missing, run scripts/fetch_models.sh"
+                "linux_voice_access.daemon: models root = models_dir in linux-voice-access.toml"
+                " (default <repo>/models); stage weights with scripts/fetch_models.sh"
             )
             + "\n"
         )

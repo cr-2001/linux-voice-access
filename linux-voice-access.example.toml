@@ -11,6 +11,15 @@
 # KWS (keyword spotting) is deliberately not here — it is HS-76.2's lane.
 engine = "parakeet"
 
+# Where the weights live: a root containing models/ and cache/ (this is what
+# scripts/fetch_models.sh stages into). Resolution order: $LINUX_VOICE_ACCESS_MODELS
+# (automation override for VM guests/CI — people don't need it), then this key,
+# then <repo>/models for a checkout, then $XDG_DATA_HOME/linux-voice-access/models
+# for a read-only install. Leave unset to stage inside the repo:
+#   ./scripts/fetch_models.sh   # -> <repo>/models, nothing outside the clone
+# A relative path here is a config error at startup.
+# models_dir = "/srv/asr-models"
+
 # Intra-op threads handed to the engine. This box runs Strata (local LLM server) on the
 # GPU with host-side work too: keep this 4-8 so ASR never starves Strata (AGENTS.md #5).
 threads = 4

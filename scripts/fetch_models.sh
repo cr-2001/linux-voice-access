@@ -9,8 +9,9 @@
 # WHY:  keeps the multi-GB downloads out of the host setup step and out of the
 #       bench runs. Path note: $ROOT comes from
 #       `python -m linux_voice_access.stt --print-models-dir` — the one resolver
-#       (LINUX_VOICE_ACCESS_MODELS, else <repo>/models in a checkout, else
-#       $XDG_DATA_HOME). The script and the daemon can never disagree. Idempotent.
+#       ([stt].models_dir in linux-voice-access.toml, else <repo>/models in a
+#       checkout, else $XDG_DATA_HOME; $LINUX_VOICE_ACCESS_MODELS overrides all
+#       for guests/CI). The script and the daemon can never disagree. Idempotent.
 # NETWORK: YES — github.com releases, huggingface.co, download.moonshine.ai
 #       (~3.5 GB total on first run).
 # CHANGES: $ROOT/models and $ROOT/cache only, plus models/SHA256SUMS when

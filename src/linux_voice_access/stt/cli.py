@@ -94,7 +94,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"linux_voice_access.stt: cannot start engine {profile.engine!r}: {error}\n")
         sys.stderr.write(
             (
-                "linux_voice_access.stt: models live under $LINUX_VOICE_ACCESS_MODELS; if missing, run scripts/fetch_models.sh"
+                "linux_voice_access.stt: models root = models_dir in linux-voice-access.toml"
+                " (default <repo>/models); stage weights with scripts/fetch_models.sh"
             )
             + "\n"
         )
