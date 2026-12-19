@@ -6,25 +6,25 @@
 # (pynput/python-xlib/evdev), the D-Bus identity door (dbus-fast), and
 # everything those require.
 # Optional second engine + bench/research stack: requirements-bench.txt.
-certifi==2026.10.23
+certifi==2026.11.20
 cffi==2.1.1
-charset-normalizer==3.5.2
+charset-normalizer==3.5.3
 dbus-fast==5.2.0
 evdev==2.0.0
-flatbuffers==25.12.19
-idna==3.20
-numpy==2.5.4
-onnxruntime==1.31.1
-packaging==26.3
+flatbuffers==26.12.11
+idna==3.22
+numpy==2.5.5
+onnxruntime==1.32.0
+packaging==26.4
 pillow==13.0.0
-protobuf==7.36.2
+protobuf==7.37.1
 pycparser==3.12
 pynput==1.8.2
 pystray==0.19.5
 python-xlib==0.33
 requests==2.34.2
-sherpa-onnx-core==2.0.1
-sherpa_onnx==2.0.1
+sherpa-onnx-core==2.0.4
+sherpa_onnx==2.0.4
 six==1.17.0
 srt==3.5.3
 tqdm==4.70.1
