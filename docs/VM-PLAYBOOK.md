@@ -301,10 +301,13 @@ VS-77 policy re-assert via `vm/provision/apply-policy.sh` — see "Idle & quiet
 policy").
 
 **Artifacts per run:** `/project/linux-voice-access-vm/e2e-runs/<scenario>-<UTCts>/` —
-`probe.log`, the uploaded phrase files, per-injection debug dirs
-(`inject-N/debug/session-*/events.jsonl` + `atspi-*.jsonl` node dumps) and
-`end.png`. Never commit anything from `e2e-runs/`; the commit carries scenario
-code, fixture pages (`tests/e2e/pages/`, titles pinned by the VS-62 contract)
+`probe.log`, `run.log` (every phase timer and guest-log line in order),
+`timings.json` (per-phase wall seconds, `scenario_run` = the run body
+excluding the ~7 s connect/ensure/sync overhead), the uploaded phrase files,
+per-injection debug dirs (`inject-N/debug/session-*/events.jsonl` +
+`atspi-*.jsonl` node dumps) and `end.png`. Never commit anything from
+`e2e-runs/`; the commit carries scenario code, fixture pages
+(`tests/e2e/pages/`, titles pinned by the VS-62 contract)
 and bench summaries.
 
 **VM single-tenancy (hard rule):** one session owns the guest at a time.
