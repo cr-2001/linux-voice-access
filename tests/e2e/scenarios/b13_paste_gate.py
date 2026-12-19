@@ -94,6 +94,7 @@ Exit 0 = every step held on this stack.
 
 from __future__ import annotations
 
+import math
 import shlex
 import sys
 import time
@@ -106,6 +107,8 @@ if __package__ in (None, ""):  # direct-run fallback (not how run_scenario impor
 else:
     from .s2_helpers import kit as kit2
     from .s3_helpers import kit as kit3
+
+from lib import inject_main  # PHRASE_PAUSE_S: the run's real settle floor
 
 DICT = "alpha bravo gate charlie"
 YES = "yes"  # linux_voice_access.confirm.YES — answers an armed paste; otherwise an
@@ -131,7 +134,19 @@ FOCUS_DELAY_S = 8.0
 # ~2.5 s in) and before the padded dictation (~15 s in) of focus-lost
 FOCUS_LOST_DELAY_S = 11.0
 WARMUP = "what can I click"
-PAD = ["", "", "", "", ""]  # blank lines = 5 x 2.5 s of extra pacing
+
+
+def pad_lines(pause_s: float) -> list[str]:
+    """Blank lines between warm-up and dictation (inject_main's documented
+    extra-pause feature), sized to span PAD_SPAN_S whatever settle floor the
+    run uses — the timing contract above counts WALL SECONDS after run
+    start, and the floor moved from 2.5 s to 0.5 s (the old fixed 5-line
+    pad dictated at ~6 s, BEFORE the armed focus move landed, so externally
+    -driven cells pasted into the still-focused previous window)."""
+    return [""] * max(1, math.ceil(PAD_SPAN_S / pause_s))
+
+
+PAD_SPAN_S = 12.5  # the pacing the contract measured at the old 2.5 s floor
 
 # Expected direction per cell. A str
 # = same on both stacks; a dict = per-stack, citing the measured rows.
@@ -282,9 +297,9 @@ class Cell:
         self.row: dict = {"cell": name, "expect": self.want}
         self.inj = None
 
-    def run(self, phrases: list[str], sentinel: str) -> bool:
+    def run(self, phrases: list[str], sentinel: str, pause: float | None = None) -> bool:
         ctx = self.ctx
-        inj = self.inj = kit3.inject(ctx, phrases)
+        inj = self.inj = kit3.inject(ctx, phrases, pause=pause)
         # the injector prints its startup table (incl. the gate line) to
         # stdout; the daemon's visible refusal/paste lines go to stderr
         streams = f"{inj.stdout}\n{inj.stderr}"
@@ -523,7 +538,7 @@ def run(ctx) -> int:
     # TERMINAL role, not the activation race's stale-cache coin flip.
     c = cells["konsole-strict"]
     delayed_focus(ctx, r"(?i)konsole", click_at=(640, 400))
-    ok = c.run([WARMUP, *PAD, DICT], sentinel)
+    ok = c.run([WARMUP, *pad_lines(inject_main.PHRASE_PAUSE_S), DICT], sentinel)
     if c.wait_active(r"(?i)konsole"):
         screen = ctx.fixture.konsole_screen_text()
         c.row["konsole_screen_has_dictation"] = bool(screen) and (DICT in screen)
@@ -536,7 +551,7 @@ def run(ctx) -> int:
     # gate refuses from the empty-or-stale cache, naming the class.
     c = cells["dolphin-fileview"]
     delayed_focus(ctx, r"(?i)Dolphin")
-    ok = c.run([WARMUP, *PAD, DICT], sentinel)
+    ok = c.run([WARMUP, *pad_lines(inject_main.PHRASE_PAUSE_S), DICT], sentinel)
     c.wait_active(r"(?i)Dolphin")
     step(c, ok)
     shot(c)
@@ -548,7 +563,7 @@ def run(ctx) -> int:
     # onto the subscribe button, then dictate.
     c = cells["ff-button"]
     delayed_focus(ctx, r"(?i)Mozilla Firefox", keys=("ctrl+End", "Tab", "Tab"))
-    ok = c.run([WARMUP, *PAD, DICT], sentinel)
+    ok = c.run([WARMUP, *pad_lines(inject_main.PHRASE_PAUSE_S), DICT], sentinel)
     c.wait_active(r"(?i)Mozilla Firefox")
     step(c, ok)
     shot(c)
@@ -556,7 +571,7 @@ def run(ctx) -> int:
     # 4) Transmission window: activation alone emits no focused event.
     c = cells["transmission-window"]
     delayed_focus(ctx, r"(?i)transmission")
-    ok = c.run([WARMUP, *PAD, DICT], sentinel)
+    ok = c.run([WARMUP, *pad_lines(inject_main.PHRASE_PAUSE_S), DICT], sentinel)
     c.wait_active(r"(?i)transmission")
     step(c, ok)
     shot(c)
@@ -567,7 +582,7 @@ def run(ctx) -> int:
     c = cells["focus-lost"]
     delayed_focus(ctx, r"(?i)Mozilla Firefox", keys=("ctrl+End",))
     delayed_focus(ctx, r"(?i)Dolphin", delay=FOCUS_LOST_DELAY_S)
-    ok = c.run([f"focus on {NOTES_NAME}", *PAD, DICT], sentinel)
+    ok = c.run([f"focus on {NOTES_NAME}", *pad_lines(inject_main.PHRASE_PAUSE_S), DICT], sentinel)
     c.wait_active(r"(?i)Dolphin")
     field = read_notes(ctx, notes)
     c.row["notes_field"] = {"text": field.get("text"), "role": field.get("role")}
@@ -591,7 +606,7 @@ def run(ctx) -> int:
     # the document is saved (Ctrl+S) and read back from disk.
     c = cells["kate-editor"]
     delayed_focus(ctx, r"(?i)\bkate\b")
-    ok = c.run([WARMUP, *PAD, DICT, YES], sentinel)
+    ok = c.run([WARMUP, *pad_lines(inject_main.PHRASE_PAUSE_S), DICT, YES], sentinel)
     if c.wait_active(r"(?i)\bkate\b"):
         save_kate(ctx)
         got = ctx.g.sh(f"cat {shlex.quote(KATE_FILE)} 2>/dev/null || true")
@@ -605,7 +620,7 @@ def run(ctx) -> int:
     # filters the list on screen.
     c = cells["dolphin-search"]
     delayed_focus(ctx, r"(?i)Dolphin", keys=("ctrl+f",))
-    ok = c.run([WARMUP, *PAD, DICT, YES], sentinel)
+    ok = c.run([WARMUP, *pad_lines(inject_main.PHRASE_PAUSE_S), DICT, YES], sentinel)
     c.wait_active(r"(?i)Dolphin")
     step(c, ok)
     shot(c)
@@ -615,7 +630,7 @@ def run(ctx) -> int:
     # PASTES under the corrected ladder.
     c = cells["ff-urlbar"]
     delayed_focus(ctx, r"(?i)Mozilla Firefox", keys=("ctrl+l",))
-    ok = c.run([WARMUP, *PAD, DICT, YES], sentinel)
+    ok = c.run([WARMUP, *pad_lines(inject_main.PHRASE_PAUSE_S), DICT, YES], sentinel)
     c.wait_active(r"(?i)Mozilla Firefox")
     step(c, ok)
     shot(c)
@@ -626,7 +641,7 @@ def run(ctx) -> int:
     # answering an arm may follow it in the field).
     c = cells["ff-notes"]
     delayed_focus(ctx, r"(?i)Mozilla Firefox", keys=("ctrl+End",))
-    ok = c.run([f"focus on {NOTES_NAME}", *PAD, DICT, YES], sentinel)
+    ok = c.run([f"focus on {NOTES_NAME}", *pad_lines(inject_main.PHRASE_PAUSE_S), DICT, YES], sentinel)
     c.wait_active(r"(?i)Mozilla Firefox")
     field = read_notes(ctx, notes)
     c.row["notes_field"] = {"text": field.get("text"), "role": field.get("role")}
@@ -640,7 +655,7 @@ def run(ctx) -> int:
     # the ruled expectation is paste — the run reports the measured truth.
     c = cells["gtk-editable"]
     delayed_focus(ctx, r"(?i)transmission", keys=("Tab", "Tab", "Tab"))
-    ok = c.run([WARMUP, *PAD, DICT, YES], sentinel)
+    ok = c.run([WARMUP, *pad_lines(inject_main.PHRASE_PAUSE_S), DICT, YES], sentinel)
     c.wait_active(r"(?i)transmission")
     step(c, ok)
     shot(c)
@@ -654,7 +669,9 @@ def run(ctx) -> int:
     c = cells["konsole-default"]
     set_gate(ctx)  # allow default (konsole) restored
     delayed_focus(ctx, r"(?i)konsole", click_at=(640, 400))
-    ok = c.run([WARMUP, *PAD, DICT, YES], sentinel)
+    # 1.5 s settle here: the paste must land before konsole_screen_text reads
+    # the terminal (the 0.5 s floor probe showed a read-before-paint race).
+    ok = c.run([WARMUP, *pad_lines(inject_main.PHRASE_PAUSE_S), DICT, YES], sentinel, pause=1.5)
     c.row["allow_wired"] = "paste_gate_allow: " + KONSOLE_ID in f"{c.inj.stdout}\n{c.inj.stderr}"
     if not c.row["allow_wired"]:
         ok = False

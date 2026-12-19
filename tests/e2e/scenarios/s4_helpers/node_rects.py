@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[4]  # .../s4_helpers -> repo root
-sys.path.insert(0, str(REPO / "bench"))
+sys.path.insert(0, str(REPO / "tests" / "bench"))
 import probe_atspi  # noqa: E402  (backends + make_backend, synced by design)
 
 CAP = 400

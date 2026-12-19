@@ -268,10 +268,10 @@ def run(ctx) -> int:
     ):
         return finish(1)
 
-    def inject_checked(tag: str, phrases: list[str]):
+    def inject_checked(tag: str, phrases: list[str], pause: float | None = None):
         result["phrases"].append(phrases)
         try:
-            return kit.inject(ctx, phrases), None
+            return kit.inject(ctx, phrases, pause=pause), None
         except (kit.KitError, RuntimeError) as e:
             ctx.fail(f"b16/inject-{tag}: {e}")
             return None, finish(1)
@@ -307,9 +307,14 @@ def run(ctx) -> int:
     result["phrases"].append(phrases_a)
     baseline = shots.take(f"{stack}-panel-baseline")
     inj, err, shot = inject_and_grab(
-        ctx, phrases_a, PANEL_SHOT_DELAY_S, shots, f"{stack}-panel-armed"
+        ctx,
+        phrases_a,
+        PANEL_SHOT_DELAY_S,
+        shots,
+        f"{stack}-panel-armed",
+        pause=2.5,  # the mid-run shot lands AT 6 s: the run must still be armed then
     )
-    if err or inj is None:
+    if err or inj is None or shot is None:
         ctx.fail(f"b16/panel-leg: run={err} shot={shot}")
         return finish(1)
     armed_lines = report(
@@ -362,7 +367,7 @@ def run(ctx) -> int:
     pid = fresh_window("b")
     if pid is None:
         return finish(1)
-    inj, rc = inject_checked("yes", [PHRASE, YES])
+    inj, rc = inject_checked("yes", [PHRASE, YES], pause=1.5)
     if inj is None:
         return rc
     step(
@@ -407,7 +412,7 @@ def run(ctx) -> int:
     pid = fresh_window("c")
     if pid is None:
         return finish(1)
-    inj, rc = inject_checked("no", [PHRASE, NO])
+    inj, rc = inject_checked("no", [PHRASE, NO], pause=1.5)
     if inj is None:
         return rc
     step(
@@ -429,7 +434,7 @@ def run(ctx) -> int:
     pid = fresh_window("d")
     if pid is None:
         return finish(1)
-    inj, rc = inject_checked("expire", [PHRASE, "", "", "", "", ""])
+    inj, rc = inject_checked("expire", [PHRASE, "", "", "", "", ""], pause=2.5)
     if inj is None:
         return rc
     step(

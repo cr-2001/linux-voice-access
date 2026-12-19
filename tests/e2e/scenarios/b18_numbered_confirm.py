@@ -352,6 +352,25 @@ def fresh_konsole(ctx, step):
             f"window ({[w['title'] for w in fixture_windows(ctx)]})"
         )
         return None
+    # AT-SPI readiness gate: every gate above is KWin/DBus truth, but leg P's
+    # census walks the a11y tree, and a fresh konsole joins the a11y bus seconds
+    # later — the tuned 0.5 s pacing leaves no slack (observed: walked=0,
+    # nodes=0). Gate on the probe dump actually seeing the marker tabs.
+    def a11y_ready() -> bool:
+        ctx.g.sh_try(
+            f"{ctx.g.env_pre} cd ~/linux_voice_access && python3 "
+            "tests/bench/probe_atspi.py --dump-nodes /tmp/b18-atspi-ready.jsonl "
+            "--app konsole",
+            timeout=120,
+        )
+        return '"page tab"' in ctx.g.sh(
+            "cat /tmp/b18-atspi-ready.jsonl 2>/dev/null || true", timeout=30
+        )
+
+    ok, _ = kit.poll(a11y_ready, 30.0, 2.0)
+    if not ok:
+        ctx.fail("b18/fixture: konsole AT-SPI tree never queryable (probe walk stayed empty)")
+        return None
     wins = fixture_windows(ctx)
     step(
         "konsole-fixture",
@@ -395,12 +414,12 @@ def run(ctx) -> int:
             return False
         return True
 
-    def inject_checked(tag: str, phrases: list[str]):
+    def inject_checked(tag: str, phrases: list[str], pause: float | None = None):
         """b17's shape: a failed injector run is a recorded failure, not a
         traceback — (inj, None) or (None, finish(1))."""
         result["phrases"].append(phrases)
         try:
-            return kit.inject(ctx, phrases), None
+            return kit.inject(ctx, phrases, pause=pause), None
         except (kit.KitError, RuntimeError) as e:
             ctx.fail(f"b18/inject-{tag}: {e}")
             return None, finish(1)
@@ -427,9 +446,21 @@ def run(ctx) -> int:
     set_confirm(ctx, "on", PANEL_CONFIRM_S)
     nums: dict[str, int] = {}
     if stack == "wayland":
-        inj, rc = inject_checked("probe", ["show numbers", "hide numbers"])
-        if inj is None:
-            return rc
+        # Capture-side registry lag: the product walker can still see an empty
+        # konsole pool seconds after the probe dump saw the tabs (identity
+        # None, detail "nothing visible to tag"), and the lag flips run to
+        # run. Retry the warm census until tagged rows exist (bounded).
+        inj = None
+        for attempt in range(4):
+            inj, rc = inject_checked("probe", ["show numbers", "hide numbers"])
+            if inj is None:
+                return rc
+            if tagged(inj) is not None:
+                break
+            ctx.log(
+                f"b18/legP: tagged pool empty (attempt {attempt + 1}/4), retrying in 2 s"
+            )
+            kit.poll(lambda: False, 2.0, 2.0)
         rows = tagged(inj)
         step(
             "tagged-oracle-ships",
@@ -606,7 +637,8 @@ def run(ctx) -> int:
         # -- leg K4: silence expires the arm -------------------------------
         set_confirm(ctx, "on", CONFIRM_S)
         phrases = ["show numbers", "", say_num(nums[f"{TAB}2"])] + [""] * 5
-        inj, rc = inject_checked("k4", phrases)
+        # 2.5 s settle here: five slots must overshoot the 8 s expiry window
+        inj, rc = inject_checked("k4", phrases, pause=2.5)
         if inj is None:
             return rc
         step(
@@ -644,7 +676,9 @@ def run(ctx) -> int:
         if not ok:
             ctx.fail(f"b18/fixture: firefox never showed {PAGE_B} active (title={ff_title(ctx)!r})")
             return finish(1)
-        inj, rc = inject_checked("fcensus", ["show numbers", "hide numbers"])
+        # 2.5 s settle here: the warm census must settle Gecko's lazy a11y tree
+        # before fcensus2 (the docstring's "second, settled show" gap is settle-scaled)
+        inj, rc = inject_checked("fcensus", ["show numbers", "hide numbers"], pause=2.5)
         if inj is None:
             return rc
         rows = tagged(inj)

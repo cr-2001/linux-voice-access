@@ -483,15 +483,17 @@ def close_control_rows(ctx, local_path: Path) -> list[dict]:
 # -- the two injector wrappers --------------------------------------------------
 
 
-def inject_and_grab(ctx, phrases: list[str], delay_s: float, shots, name: str):
+def inject_and_grab(ctx, phrases: list[str], delay_s: float, shots, name: str, pause: float | None = None):
     """Deliver `phrases` in a thread and take a real screenshot from this one
     `delay_s` after the run started — the only way to see a surface that lives
-    for seconds. Returns (Inject|None, error|None, shot path)."""
+    for seconds. Returns (Inject|None, error|None, shot path). `pause` raises
+    the per-phrase settle: the panel-leg cells need the run still armed AT
+    delay_s, which the fast global default would finish before the shot."""
     box = {}
 
     def worker():
         try:
-            box["inj"] = kit.inject(ctx, phrases)
+            box["inj"] = kit.inject(ctx, phrases, pause=pause)
         except BaseException as exc:
             box["err"] = exc
 

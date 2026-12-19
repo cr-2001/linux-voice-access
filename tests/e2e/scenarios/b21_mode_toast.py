@@ -45,6 +45,7 @@ Exit 0 = every step held on this stack.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -269,10 +270,23 @@ def run(ctx) -> int:
             reply = _toggle(ctx)
         step("toggle-arm", reply == "armed", f"Toggle -> {reply!r}")
         _log_has(ctx, "overlay toast shown: Listening", 4.0)
-        time.sleep(0.3)  # mid the 1.2 s hold, after the 250 ms fade
-        after = shots.take(f"{stack}-listening-card")
-        shape, painted = changed_band(Path(before), Path(after))
-        step("arm-pixel", painted, shape)
+        # The 1.2 s hold can expire inside one ssh+screenshot round trip
+        # under load (b21 flake 2026-12-19), and one grab can land on the
+        # fade-out tail. Burst three grabs across the hold and keep the
+        # frame with the biggest changed box: still fails if the card
+        # never paints.
+        best = (0, "", False)
+        for attempt in range(3):
+            time.sleep(0.2)  # after the 250 ms fade-in, then across the hold
+            after = shots.take(f"{stack}-listening-card-{attempt}")
+            shape, painted = changed_band(Path(before), Path(after))
+            m = re.search(r"\((\d+)x(\d+)\)", shape)
+            area = int(m[1]) * int(m[2]) if m else (1 << 60 if painted else 0)
+            if painted and area > best[0]:
+                best = (area, shape, painted)
+            if painted and area >= 430 * 60:
+                break
+        step("arm-pixel", best[2], best[1] or shape)
 
         # ------------------------------------------------------------------
         # 3. expiry: the daemon owns the hold
