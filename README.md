@@ -44,34 +44,69 @@ Vosk routing gate, energy rescue), named activation (VS-24) and the confirmation
 | `grammar/` | the command map and its `SHA256SUMS` audit |
 | `requirements.txt` | the pinned Python stack `scripts/setup_env.sh` installs |
 | `tests/` | headless proofs (plain scripts), the audio corpus, the `tests/bench/` tooling |
-| `scripts/` | host setup, installers, `run_tests.sh`, the shipped overlay UI |
+| `scripts/` | machine setup, installers, `run_tests.sh`, the shipped overlay UI |
 | `docs/` | DESIGN.md (spec), research, VM playbook |
 
-## Install (Fedora KDE, from a clone)
+## Install (from a clone)
 
-Requirements: Fedora with KDE Plasma (tested on Fedora 44, both stacks:
-kwin_wayland and kwin_x11), Python 3.14+, a microphone, about 3.5 GB free for
-the model weights, and one-time sudo for the uinput rule that lets the daemon
-deliver keys.
+Tested on Fedora 44 with KDE Plasma, both stacks (kwin_wayland and
+kwin_x11); see "Platform support" for what to expect elsewhere.
+
+Any distro runs the daemon if it provides:
+
+- Python 3.14+ with pip and venv;
+- PipeWire — the daemon records the microphone through `pw-record`;
+- clipboard helpers per stack: `wl-clipboard` (Wayland), `xclip` (X11);
+- the Qt D-Bus tool `qdbus` — it drives the trigger-shortcut installer and
+  the D-Bus toggle door;
+- AT-SPI client bindings (`pyatspi`) for named activation (`click save` and
+  friends) and the dictation focus gate;
+- GObject introspection and the AppIndicator typelib for the tray (KDE ships
+  the host side already);
+- a systemd user session (launch, tray, lock detection);
+- about 5 GB free and one-time sudo for the uinput key-delivery rule.
 
 ```bash
-sudo dnf install python3 python3-pip wl-clipboard qt6-qttools python3-pyatspi
+# Fedora (current releases ship Python 3.14)
+sudo dnf install python3 python3-pip wl-clipboard qt6-qttools \
+                 python3-pyatspi python3-gobject kdotool
 ```
 
-(`wl-clipboard` is the Wayland clipboard, `qt6-qttools` provides `qdbus-qt6`
-for the toggle shortcut, `python3-pyatspi` enables named activation —
-`click save` and friends; skip the last if you only want commands and
-dictation. The tray additionally needs the system typelibs `python3-gobject`
-and the AppIndicator extension; `scripts/setup_env.sh` checks all of these
-and names what is missing.)
+```bash
+# Debian 13 / Ubuntu 26.04+ (Kubuntu works)
+sudo apt install python3 python3-pip python3-venv wl-clipboard qdbus-qt6 \
+                 python3-pyatspi python3-gi
+# kdotool (window commands) has no apt package: cargo install kdotool
+```
+
+```bash
+# Arch
+sudo pacman -S python python-pip wl-clipboard qt6-tools python-pyatspi \
+               python-gobject
+# kdotool: AUR
+```
+
+Ubuntu 25.x and Debian 13 ship a Python older than 3.14: install 3.14
+(deadsnakes PPA on Ubuntu; `uv`, `pyenv`, or conda anywhere) and tell
+`setup_env.sh` which interpreter to use:
+`LINUX_VOICE_ACCESS_PY=python3.14 ./scripts/setup_env.sh`.
+
+Then, from a clone:
 
 ```bash
 git clone <repo-url> && cd linux-voice-access
 ./scripts/setup_env.sh              # venv + pinned requirements.txt + engine report
-./scripts/fetch_models.sh           # ~3.5 GB of sha256-pinned weights into models/
+./scripts/fetch_models.sh           # sha256-pinned weights into models/
 sudo ./scripts/install-uinput-rule.sh   # once: uaccess rule for /dev/uinput
 ./run                               # daemon + tray
 ```
+
+`fetch_models.sh` stages the full research corpus (~5 GB), not just what the
+daemon runs: about 700 MB serve the shipped default (parakeet-unified-en,
+the Vosk command gate, the Silero VAD model), whisper large-v3-turbo is the
+optional second engine (`[stt].engine`), and the rest (parakeet-ctc-1.1b,
+tdt, moonshine, KWS) is bench-only. Trimming the default download to the
+production set is tracked as VS-115.
 
 Then register the trigger key once — it binds live, no logout:
 
@@ -90,6 +125,22 @@ top) — for example `[stt] models_dir = "/path/to/volume"` to keep the weights
 on a data disk. On X11 you may prefer `backend = "xdotool"` under
 `[delivery]`; `uinput` (the default) works on both stacks and is required on
 Wayland.
+
+## Platform support
+
+The core loop — `pw-record` capture, VAD, engine, exact-phrase router,
+executors — calls no desktop API; it is DE-agnostic by construction. Only
+KDE Plasma is tested (Fedora 44, both stacks). The rest below is code truth,
+not a test report.
+
+| Piece | KDE Plasma (tested) | elsewhere |
+|---|---|---|
+| capture / VAD / engines / router | yes | yes — needs PipeWire, nothing else |
+| key delivery, clipboard | yes | yes — the uinput rule is universal; `wl-copy`/`xclip` follow the stack, not the DE |
+| named activation, focus gate | yes | rides the AT-SPI accessibility bus, not KWin; untested outside Plasma (GTK/Gecko/Electron expose themselves; Qt apps need `QT_ACCESSIBILITY=1`) |
+| trigger key | one script, live bind | bind any launcher shortcut to `PYTHONPATH=src .venv/bin/python -m linux_voice_access.daemon toggle` — the same `org.linuxvoiceaccess.Activation.Toggle` door the physical key presses |
+| tray | SNI host built in | needs a StatusNotifier host (GNOME: an extension); with none the daemon still runs, tray logs to stderr |
+| window title, overlay anchor, move-to-desktop, `kde` command rows | KWin scripting + kdotool | KWin-only; these commands fail with a named reason, never silently |
 
 ## Usage
 
@@ -122,7 +173,7 @@ is a stderr-only backend and there is nothing to click.
 - `[ptt] vad_threshold = 0.5` (clamped 0.1–0.9): how sure the streaming VAD
   must be that a window is speech. Lower catches quieter speech, too low lets
   room noise open segments, and those go to the engine as if they were words.
-  Measured on the host mic: 0.3 recovered 5 utterances the default dropped,
+  Measured on a real desk mic: 0.3 recovered 5 utterances the default dropped,
   with no noise-only segment in 260 s of capture and no loss on the segments
   0.5 already caught.
 - `[ptt] preroll_s = 1.0` (clamped 0.5–2.0): seconds of raw audio kept before

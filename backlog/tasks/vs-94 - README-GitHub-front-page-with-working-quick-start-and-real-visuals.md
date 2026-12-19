@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@agent'
 created_date: '2026-12-14T00:57:00Z'
-updated_date: '2026-12-19T17:50:00Z'
+updated_date: '2026-12-19T18:08:00Z'
 labels: []
 milestone: m-12
 dependencies:
@@ -43,4 +43,6 @@ As the owner, I want a README that works as the GitHub front page, so a visitor 
 
 <!-- SECTION:NOTES:BEGIN -->
 Started 2026-12-19: this commit delivers the clone-to-running path — new README 'Install (Fedora KDE, from a clone)' section (dnf package line, setup_env BEFORE fetch_models (the old order broke the resolver on a venv-less clone), one-time uinput sudo, live shortcut registration, ./run, config overlay pointer) + requirements.txt moved scripts/ -> repo root (setup_env.sh + pyproject + engines.py refs follow) + stale bench/requirements comment fixed. Remaining ACs: #2 real guest visuals under docs/assets/, #1 links into docs/manual/ (needs VS-91), #3 verbatim fresh-environment run.
+
+Second pass: Install section made distro-general (OS-role list + dnf/apt/pacman command blocks for Fedora/Debian+Ubuntu/Arch, python3.14 floor note with LINUX_VOICE_ACCESS_PY escape), new 'Platform support' matrix (tested Plasma vs elsewhere: core loop DE-agnostic; AT-SPI activation untested; trigger binds to 'daemon toggle' anywhere; KWin-only rows), model-download scope documented (~5 GB full research corpus vs ~700 MB production default; trim card VS-115 created under m-11), README 'host' container-era wording removed, fetch_models header size corrected 3.5->5 GB.
 <!-- SECTION:NOTES:END -->

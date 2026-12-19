@@ -13,7 +13,7 @@
 #       checkout, else $XDG_DATA_HOME; $LINUX_VOICE_ACCESS_MODELS overrides all
 #       for guests/CI). The script and the daemon can never disagree. Idempotent.
 # NETWORK: YES — github.com releases, huggingface.co, download.moonshine.ai
-#       (~3.5 GB total on first run).
+#       (~5 GB total on first run; production-only subset: VS-115)
 # CHANGES: $ROOT/models and $ROOT/cache only, plus models/SHA256SUMS when
 #       LINUX_VOICE_ACCESS_BLESS_SUMS=1. Nothing else; no system state.
 # VERIFY: each download is sha256-checked against models/SHA256SUMS
