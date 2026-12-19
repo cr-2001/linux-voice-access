@@ -50,15 +50,42 @@ _drop_legacy() {
 }
 
 _restart_daemon() {
-  local units
-  units="$(systemctl --user list-units 2>/dev/null \
-           | grep -oE '[A-Za-z0-9:@._-]*kglobalaccel[A-Za-z0-9:@._-]*\.service' | sort -u || true)"
-  if [ -n "$units" ]; then
-    # shellcheck disable=SC2086
-    systemctl --user restart $units
-    echo "restarted $units — the key is live now"
+  local unit pid
+  # Primary: ask the bus who owns the shortcut service — busctl status names
+  # the owning unit even when it is sitting inactive (plain list-units hides
+  # inactive units, which is how the first version missed the live daemon).
+  unit="$(busctl --user status org.kde.kglobalaccel 2>/dev/null \
+          | grep -oE '[A-Za-z0-9@:._-]*kglobalaccel[A-Za-z0-9@:._-]*\.service' | head -1 || true)"
+  if [ -z "$unit" ]; then
+    unit="$(systemctl --user list-units --all 2>/dev/null \
+            | grep -oE '[A-Za-z0-9:@._-]*kglobalaccel[A-Za-z0-9:@._-]*\.service' | sort -u | head -1 || true)"
+  fi
+  if [ -n "$unit" ]; then
+    systemctl --user restart "$unit"
+    echo "restarted $unit — the key is live now"
+    return 0
+  fi
+  # No unit at all: a bare process. Restart it only if dbus can respawn it
+  # (activation file present), otherwise leave it alone and defer to re-login.
+  pid="$(pgrep -f '/(libexec|lib|bin)/[a-z-]*kglobalaccel' 2>/dev/null | grep -vw "$$" | head -1 || true)"
+  if [ -n "$pid" ] && ls /usr/share/dbus-1/services/*kglobalaccel* 2>/dev/null | grep -q .; then
+    kill "$pid"
+    sleep 1
+    if "${QB:-qdbus}" org.kde.kglobalaccel /kglobalaccel org.freedesktop.DBus.Introspectable.Introspect >/dev/null 2>&1; then
+      echo "respawned the shortcut daemon (pid $pid) — the key is live now"
+      return 0
+    fi
+  fi
+  echo "could not reload the shortcut daemon from the script — log out and back in once to load the shortcut"
+  return 1
+}
+
+_verify_registered() {
+  # The bus call also wakes a dbus-activated daemon; grep proves the scan saw us.
+  if "${QB:-qdbus}" org.kde.kglobalaccel /kglobalaccel allMainComponents 2>/dev/null | grep -qi "linux-voice-access"; then
+    echo "registered: the daemon lists the linux-voice-access shortcut component"
   else
-    echo "no kglobalaccel user unit found — log out and back in once to load the shortcut"
+    echo "NOT registered yet — log out and back in once, then the key works (the files are in place)"
   fi
 }
 
@@ -66,7 +93,7 @@ if [ "${1:-}" = "remove" ]; then
     rm -f "$DESKTOP"
     _drop_legacy
     kwriteconfig6 --file kglobalshortcutsrc --group services --group "$(basename "$DESKTOP")" --key _launch --delete 2>/dev/null || true
-    _restart_daemon
+    _restart_daemon || true
     echo "removed our shortcut; rebind the key elsewhere only after a re-login if it stays stuck"
     exit 0
 fi
@@ -92,7 +119,8 @@ X-KDE-GlobalAccel-CommandShortcut=true
 StartupNotify=false
 EOF
     echo "wrote $DESKTOP — key: $KEY, Exec: $QB org.linuxvoiceaccess.Activation ... .Toggle"
-    _restart_daemon
+    _restart_daemon || true
+    _verify_registered
     echo "press $KEY to toggle. Start the daemon first if it is not running;"
     echo "any call should print armed/disarmed:"
     echo "  qdbus-qt6 org.linuxvoiceaccess.Activation /Activation org.linuxvoiceaccess.Activation.Toggle"
