@@ -42,7 +42,8 @@ Vosk routing gate, energy rescue), named activation (VS-24) and the confirmation
 |---|---|
 | `src/linux_voice_access/` | the daemon package |
 | `grammar/` | the command map and its `SHA256SUMS` audit |
-| `requirements.txt` | the pinned Python stack `scripts/setup_env.sh` installs |
+| `requirements.txt` | the pinned production stack `scripts/setup_env.sh` installs |
+| `requirements-bench.txt` | optional pins: whisper engine, bench/research, e2e fixtures |
 | `tests/` | headless proofs (plain scripts), the audio corpus, the `tests/bench/` tooling |
 | `scripts/` | machine setup, installers, `run_tests.sh`, the shipped overlay UI |
 | `docs/` | DESIGN.md (spec), research, VM playbook |
@@ -63,8 +64,13 @@ Any distro runs the daemon if it provides:
   friends) and the dictation focus gate;
 - GObject introspection and the AppIndicator typelib for the tray (KDE ships
   the host side already);
+- the distro's PySide6 for the on-screen overlay (the overlay helper runs on
+  the system python3, not the venv); without it the daemon runs anyway and
+  says the overlay is unavailable;
 - a systemd user session (launch, tray, lock detection);
-- about 5 GB free and one-time sudo for the uinput key-delivery rule.
+- about 700 MB free for the default model fetch (about 5 GB if you also
+  stage the research corpus with `--all`), and one-time sudo for the uinput
+  key-delivery rule.
 
 ```bash
 # Fedora (current releases ship Python 3.14)
@@ -115,6 +121,11 @@ Then register the trigger key once — it binds live, no logout:
 ```bash
 ./scripts/install-toggle-shortcut.sh    # binds Pause (any key as argument)
 ```
+
+The venv from `requirements.txt` runs the shipped default engine. For the
+optional second engine (`[stt].engine = "whisper"`), the bench/research
+scripts, or the e2e scenario fixtures, add the optional pins:
+`.venv/bin/pip install -r requirements-bench.txt`.
 
 Press the key: the tray shows armed, the mic opens. Speak; the VAD cuts each
 utterance and pastes it into the focused app. Press again to disarm. If the

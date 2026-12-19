@@ -257,7 +257,7 @@ def _whisper_import_chain_failure_reason() -> str | None:
         return "faster_whisper import probe timed out (120 s) — engine unhealthy"
     if probe.returncode != 0:
         err = (probe.stderr.strip().splitlines() or ["unknown error"])[-1]
-        return f"faster_whisper import chain broken: {err} — re-run scripts/setup_env.sh"
+        return f"faster_whisper import chain broken: {err} — pip install -r requirements-bench.txt"
     return None
 
 

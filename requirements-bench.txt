@@ -1,0 +1,36 @@
+# Optional stack — install ON TOP of requirements.txt when you want:
+#   * [stt].engine = "whisper" (the second-pass lane: faster-whisper), or
+#   * the bench/research scripts (tests/bench tooling on the research
+#     corpus), or
+#   * the e2e scenario fixtures (tests/e2e/lib/fixture.py needs click;
+#     VM guests for e2e runs install this file too).
+#
+# pip install -r requirements-bench.txt
+#
+# Nothing in src/linux_voice_access imports these at module level: the
+# engine registry probes them lazily (stt/engines.py EngineSpec.build),
+# so a production-only venv starts, and the availability report names
+# whisper unavailable. moonshine-voice is staged for --all research
+# fetches and rejected-engine experiments; scripts/fetch_models.sh
+# installs it into its own tool venv when absent, so this pin is for
+# people running the research loaders directly.
+anyio==4.16.0
+av==18.1.1
+click==8.5.0
+ctranslate2==4.8.5
+faster-whisper==1.2.1
+filelock==4.2.9
+fsspec==2026.9.0
+google-crc32c==1.9.0
+h11==0.16.0
+hf-xet==1.8.0
+httpcore2==2.16.0
+httpx2==2.16.0
+huggingface_hub==2.4.0
+moonshine-voice==0.1.5
+platformdirs==4.14.5
+PyYAML==6.0.3
+sounddevice==0.5.6
+tokenizers==0.23.3
+truststore==0.10.5
+typing_extensions==4.16.0

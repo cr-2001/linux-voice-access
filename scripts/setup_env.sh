@@ -2,7 +2,8 @@
 # ============================================================
 # setup_env.sh — B1 host setup: venv + ASR deps, models NOT downloaded here.
 # WHAT: python venv at $REPO/.venv (host interpreter); pip install of the EXACT
-#       pinned versions in requirements.txt (validated venv),
+#       pinned versions in requirements.txt (validated production venv;
+#       optional whisper engine + bench/research stack: requirements-bench.txt),
 #       always via "$VP" -m pip with a guard that pip resolves inside the venv.
 #       Then verify every B1 model is pre-staged under the models root and print
 #       an engine import report.

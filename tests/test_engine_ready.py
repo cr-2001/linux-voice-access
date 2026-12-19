@@ -74,7 +74,7 @@ def test_engine_readiness_probes_the_real_import_chain():
         why = engines.ENGINES["whisper"].missing_reason()
         assert why is not None, "broken transitive chain is NOT reported ready"
         assert why is not None and "_vs9_missing_dep" in why, "the reason names the missing module"
-        assert why is not None and "setup_env.sh" in why, "the reason names the fix"
+        assert why is not None and "requirements-bench.txt" in why, "the reason names the fix"
     finally:
         os.environ["PYTHONPATH"] = old_pp
 

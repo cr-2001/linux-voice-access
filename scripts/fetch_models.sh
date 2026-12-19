@@ -138,16 +138,20 @@ unpacked() { # unpack ARCHIVE URL MARKER — tar.bz2|zip idempotent by marker di
   case "$arc" in *.zip) unzip -q "$arc" -d "$dest" ;; *) tar -xjf "$arc" -C "$dest" ;; esac
   rm -f "$arc"
 }
-ensure_pybin() { # interpreter for the loader-managed preloads: bench venv, else a tool venv in the cache
-  [ -n "${PYBIN:-}" ] && [ -x "$PYBIN" ] && return 0
-  PYBIN="$REPO/.venv/bin/python"
-  [ -x "$PYBIN" ] && return 0
+ensure_pybin() { # ensure_pybin MODULE — interpreter for loader-managed preloads; a venv only counts
+  # if it can import MODULE (a production-only .venv must fall through to the tool venv)
+  local need="$1" cand
+  for cand in "$REPO/.venv/bin/python" "$PYBIN"; do
+    [ -n "$cand" ] && [ -x "$cand" ] || continue
+    if "$cand" -c "import $need" 2>/dev/null; then PYBIN="$cand"; return 0; fi
+  done
   PYBIN="$ROOT/cache/tool-venv/bin/python"
   if [ ! -x "$PYBIN" ]; then
-    log "no bench venv — making tool venv for model preload"
+    log "no venv can import $need — making tool venv for model preload"
     "$SYSPY" -m venv "$ROOT/cache/tool-venv"
     "$ROOT/cache/tool-venv/bin/pip" -q install faster-whisper moonshine-voice
   fi
+  "$PYBIN" -c "import $need" 2>/dev/null || { log "ERROR: tool venv cannot import $need"; return 1; }
 }
 
 M=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
@@ -171,7 +175,7 @@ stage_parakeet_unified_en() {
 }
 stage_whisper_large_v3_turbo() {
   log "whisper large-v3-turbo -> HF cache (idempotent)"
-  ensure_pybin
+  ensure_pybin faster_whisper
   "$PYBIN" - <<'PY' || log "WARN: whisper preload failed — re-run this script"
 from faster_whisper import WhisperModel
 WhisperModel("mobiuslabsgmbh/faster-whisper-large-v3-turbo", device="cpu",
@@ -184,7 +188,7 @@ stage_parakeet_tdt_v3() {
 }
 stage_parakeet_ctc_1_1b() {
   log "parakeet-ctc-1.1b-int8 (English, 1.1B) -> models dir (idempotent)"
-  ensure_pybin
+  ensure_pybin huggingface_hub
   # MODELS_DEST, not LINUX_VOICE_ACCESS_MODELS: the latter is the resolver's own
   # env override and must not be repurposed here; the target sits under $ROOT/models
   # like every other staged model dir.
@@ -199,7 +203,7 @@ PY
 }
 stage_moonshine_streaming() {
   log "moonshine streaming small + medium -> models cache (idempotent)"
-  ensure_pybin
+  ensure_pybin moonshine_voice
   "$PYBIN" - <<'PY' || log "WARN: moonshine preload failed — re-run this script"
 import os
 from pathlib import Path
