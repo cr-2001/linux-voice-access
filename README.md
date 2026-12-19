@@ -101,12 +101,14 @@ sudo ./scripts/install-uinput-rule.sh   # once: uaccess rule for /dev/uinput
 ./run                               # daemon + tray
 ```
 
-`fetch_models.sh` stages the full research corpus (~5 GB), not just what the
-daemon runs: about 700 MB serve the shipped default (parakeet-unified-en,
-the Vosk command gate, the Silero VAD model), whisper large-v3-turbo is the
-optional second engine (`[stt].engine`), and the rest (parakeet-ctc-1.1b,
-tdt, moonshine, KWS) is bench-only. Trimming the default download to the
-production set is tracked as VS-115.
+`fetch_models.sh` downloads by default only what the configured
+`[stt].engine` runs: the Silero VAD model, the Vosk model behind the command
+gate (the gate decodes with Vosk under every engine), and the engine's own
+weights — about 700 MB for the shipped default (parakeet-unified-en),
+about 70 MB for `engine = "vosk"`, about 1.7 GB for `engine = "whisper"`
+(large-v3-turbo). `--all` stages the full research corpus (~5 GB, adding
+parakeet-ctc-1.1b, tdt, moonshine and KWS) for bench runs and
+second-engine use; `--dry-run` prints the plan with no network access.
 
 Then register the trigger key once — it binds live, no logout:
 
@@ -126,12 +128,31 @@ on a data disk. On X11 you may prefer `backend = "xdotool"` under
 `[delivery]`; `uinput` (the default) works on both stacks and is required on
 Wayland.
 
+### Let an agent read this repo (install and daily use)
+
+The steps above are verified on Fedora 44; your machine may differ —
+distro packaging, Python versions, unusual hardware. This repo is built to be
+read by a coding agent: the scripts are plain bash with a written contract in
+each header, the Python is one commented package, dependencies are pinned,
+and configuration is TOML with shipped defaults plus one overlay file. For
+any purpose — deriving an install plan when the distro table does not cover
+your OS, choosing config values, adding command rows to
+`grammar/commands.toml` — pointing an agent at the clone and asking it to
+analyze the code and propose its own plan is a recommended way to work. Ask
+it to show the plan before changing anything, and treat the one sudo step
+(the uinput rule) like any sudo: read it first. A good agent plan ends at
+the same proof points the human path uses: `scripts/setup_env.sh` prints its
+engine report, `./run` starts, and the daemon's startup lines say which
+lanes are live.
+
 ## Platform support
 
 The core loop — `pw-record` capture, VAD, engine, exact-phrase router,
-executors — calls no desktop API; it is DE-agnostic by construction. Only
-KDE Plasma is tested (Fedora 44, both stacks). The rest below is code truth,
-not a test report.
+executors — calls no desktop API; it is DE-agnostic by construction. The
+tested and supported desktop today is KDE Plasma (Fedora 44, both stacks);
+the rest below is code truth, not a test report. Porting to other desktops
+and window managers is the plan — contributions that add a backend for
+another environment are exactly how that happens.
 
 | Piece | KDE Plasma (tested) | elsewhere |
 |---|---|---|
@@ -140,7 +161,13 @@ not a test report.
 | named activation, focus gate | yes | rides the AT-SPI accessibility bus, not KWin; untested outside Plasma (GTK/Gecko/Electron expose themselves; Qt apps need `QT_ACCESSIBILITY=1`) |
 | trigger key | one script, live bind | bind any launcher shortcut to `PYTHONPATH=src .venv/bin/python -m linux_voice_access.daemon toggle` — the same `org.linuxvoiceaccess.Activation.Toggle` door the physical key presses |
 | tray | SNI host built in | needs a StatusNotifier host (GNOME: an extension); with none the daemon still runs, tray logs to stderr |
-| window title, overlay anchor, move-to-desktop, `kde` command rows | KWin scripting + kdotool | KWin-only; these commands fail with a named reason, never silently |
+| window ops: title, overlay anchor, bands, move-to-desktop, `kde` command rows | KWin scripting + kdotool + kscreen-doctor | KWin-only today; these commands fail with a named reason, never silently. A port swaps that trio for the compositor's own control channel (`xdotool` covers the same window ops on bare X11; wlroots compositors each have their own IPC) |
+
+Note the two axes: key/pointer **input** already goes through `/dev/uinput`
+directly, so uinput-injecting tools (`ydotool`, `dotool`) have no role here;
+kdotool solves the other problem — asking the compositor to move and place
+windows — which no compositor-neutral protocol exposes yet. That makes the
+window-ops trio the natural first porting seam for a new desktop.
 
 ## Usage
 
@@ -620,6 +647,12 @@ gitignored) or linux-voice-access.toml (the shared defaults), packaged
 installs fall back to $XDG_DATA_HOME/linux-voice-access/models — owner
 ruling 2026-12-18, was the offload disk 2026-11-05).
 Nothing leaves the machine. No commits without explicit owner permission.
+
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md). AI-generated contributions are
+welcome on one condition: the human submitting them has read and understood
+every line and stands behind the result.
 
 ## License
 

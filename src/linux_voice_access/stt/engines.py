@@ -284,6 +284,7 @@ class EngineSpec:
     module: str  # handler module in this package
     cls: str  # adapter class in the handler module
     pip_package: str  # find_spec target for the wheel
+    fetch_key: str  # name scripts/fetch_models.sh gives the asset carrying this engine's model
     model: Callable[[Path], str | None]  # model-presence probe -> reason
     chain: Callable[[], str | None] | None = None  # import-chain probe
     # Same attribute name commandgate reads off the instance: build() copies
@@ -324,19 +325,57 @@ ENGINES: dict[str, EngineSpec] = {
     # gate's short windows, and it cannot say anything the command map does
     # not contain. has_restricted_support=True is what commandgate routes on.
     "parakeet": EngineSpec(
-        ".parakeet_engine", "ParakeetEn", "sherpa_onnx", _parakeet_model_missing_reason
+        ".parakeet_engine",
+        "ParakeetEn",
+        "sherpa_onnx",
+        "parakeet-unified-en",
+        _parakeet_model_missing_reason,
     ),
     "whisper": EngineSpec(
         ".whisper_engine",
         "Whisper",
         "faster_whisper",
+        "whisper-large-v3-turbo",
         _whisper_hf_cache_missing_reason,
         _whisper_import_chain_failure_reason,
     ),
     "vosk": EngineSpec(
-        ".vosk_engine", "Vosk", "vosk", _vosk_model_missing_reason, has_restricted_support=True
+        ".vosk_engine",
+        "Vosk",
+        "vosk",
+        "vosk-small-en",
+        _vosk_model_missing_reason,
+        has_restricted_support=True,
     ),
 }
+
+# The daemon's command gate always decodes with vosk (daemon.make_command_gate
+# builds get_engine("vosk")), whichever engine dictates. The VAD model belongs
+# to every pipeline (vad.py loads models/silero_vad.onnx on every session).
+COMMAND_GATE_ENGINE = "vosk"
+VAD_FETCH_KEY = "silero-vad"
+
+
+def required_model_keys(profile: Profile) -> list[str]:
+    """The model keys scripts/fetch_models.sh must stage for this profile —
+    the default fetch plan (VS-115), derived from the registry so config,
+    probe and fetch can never disagree.
+
+    Always the VAD model and the command gate's asset; plus the configured
+    engine's own asset (a vosk profile needs only the gate asset — same
+    model, one key). Machine-readable contract: the stt CLI prints one
+    'model:<key>' line per element; the fetch script plans from those."""
+    keys = [VAD_FETCH_KEY]
+    for name in (COMMAND_GATE_ENGINE, profile.engine):
+        spec = ENGINES.get(name)
+        if spec is None:
+            raise ValueError(
+                f"unknown [stt].engine {name!r}; known: {', '.join(sorted(ENGINES))}"
+            )
+        if spec.fetch_key not in keys:
+            keys.append(spec.fetch_key)
+    return keys
+
 
 _RESIDENT: dict[str, Engine] = {}
 

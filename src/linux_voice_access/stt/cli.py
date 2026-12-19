@@ -18,6 +18,7 @@ from .engines import (
     load_profile,
     models_dir,
     pin_threads,
+    required_model_keys,
     rss_mib,
     wav_seconds,
 )
@@ -67,11 +68,28 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="print the resolved models root and exit 0 (scripts use this as the single source)",
     )
+    parser.add_argument(
+        "--print-required-models",
+        action="store_true",
+        help=(
+            "print the default fetch plan of scripts/fetch_models.sh: one 'model:<key>' "
+            "line per model the configured profile needs, then exit 0"
+        ),
+    )
     parser.add_argument("wavs", nargs="*", metavar="FILE.wav")
     args = parser.parse_args(argv)
 
     if args.print_models_dir:
         print(models_dir())
+        return 0
+    if args.print_required_models:
+        try:
+            keys = required_model_keys(load_profile(args.config))
+        except (FileNotFoundError, ValueError) as error:
+            sys.stderr.write(f"linux_voice_access.stt: {error}\n")
+            return 1
+        for key in keys:
+            print(f"model:{key}")
         return 0
     if not args.wavs:
         parser.error("the following arguments are required: FILE.wav")
