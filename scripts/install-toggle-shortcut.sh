@@ -16,10 +16,13 @@
 #   - Exec-line rule: the runner parses Exec as desktop-entry argv, NOT a
 #     shell — no pipes/&&/env vars. A plain qdbus call; we bake in the qdbus
 #     binary this machine has (Fedora: qdbus-qt6).
-#   - The daemon has no config-reload D-Bus call (loadSettings is
-#     startup-only), so the script restarts the session's kglobalaccel unit —
-#     every shortcut reloads from the same files and clients re-activate by
-#     bus name, so nothing else needs to restart.
+#   - The registry has no config-reload call (loadSettings is startup-only).
+#     Plasma >= 6.5 merged the daemon into KWin (Fedora 44: busctl says the
+#     bus owner's Comm is kwin_wayland) and KWin cannot be restarted without
+#     restarting the desktop, so on those builds the script installs the file
+#     and says "live at next login" — the original VS-33 install always
+#     carried this one re-login too. Standalone kglobalacceld builds get its
+#     unit restarted for a live effect.
 #
 # Usage:
 #   scripts/install-toggle-shortcut.sh                 install/update, bind Pause (idempotent)
@@ -49,51 +52,41 @@ _drop_legacy() {
   kwriteconfig6 --file kglobalshortcutsrc --group services --group "$LEGACY_DESKTOP" --key _launch --delete 2>/dev/null || true
 }
 
-_restart_daemon() {
-  local unit pid
-  # Primary: ask the bus who owns the shortcut service — busctl status names
-  # the owning unit even when it is sitting inactive (plain list-units hides
-  # inactive units, which is how the first version missed the live daemon).
+_activate_now() {
+  # Who owns org.kde.kglobalaccel right now decides everything (busctl tells
+  # us): Plasma >= 6.5 merged the shortcut daemon INTO KWin (Fedora 44 host
+  # fact 2026-12-19: Comm=kwin_wayland), and KWin has no registry reload —
+  # restarting it restarts the desktop, so on those builds the honest answer
+  # is "installed, live at next login". Only a standalone kglobalacceld gets
+  # its unit restarted for a live effect.
+  local owner unit
+  owner="$(busctl --user status org.kde.kglobalaccel 2>/dev/null | sed -n 's/^Comm=//p' | head -1 || true)"
+  case "$owner" in
+    kwin_wayland|kwin_x11)
+      echo "This Plasma build (>=6.5) runs the shortcut registry inside $owner; new components load when it starts."
+      echo "The shortcut is installed — log out and back in ONCE, then the key works. (The historical VS-33 install always meant this one re-login.)"
+      return 0
+      ;;
+  esac
+  # Standalone daemon: restart the unit that owns the bus name (busctl names
+  # it even while inactive; a failed restart must say so, never claim success).
   unit="$(busctl --user status org.kde.kglobalaccel 2>/dev/null \
           | grep -oE '[A-Za-z0-9@:._-]*kglobalaccel[A-Za-z0-9@:._-]*\.service' | head -1 || true)"
-  if [ -z "$unit" ]; then
-    unit="$(systemctl --user list-units --all 2>/dev/null \
-            | grep -oE '[A-Za-z0-9:@._-]*kglobalaccel[A-Za-z0-9:@._-]*\.service' | sort -u | head -1 || true)"
-  fi
-  if [ -n "$unit" ]; then
-    systemctl --user restart "$unit"
+  if [ -n "$unit" ] && systemctl --user restart "$unit" 2>/dev/null; then
     echo "restarted $unit — the key is live now"
+    "${QB:-qdbus}" org.kde.kglobalaccel /kglobalaccel allMainComponents 2>/dev/null \
+      | grep -qi "linux-voice-access" \
+      && echo "verified: the daemon lists the linux-voice-access component" || true
     return 0
   fi
-  # No unit at all: a bare process. Restart it only if dbus can respawn it
-  # (activation file present), otherwise leave it alone and defer to re-login.
-  pid="$(pgrep -f '/(libexec|lib|bin)/[a-z-]*kglobalaccel' 2>/dev/null | grep -vw "$$" | head -1 || true)"
-  if [ -n "$pid" ] && ls /usr/share/dbus-1/services/*kglobalaccel* 2>/dev/null | grep -q .; then
-    kill "$pid"
-    sleep 1
-    if "${QB:-qdbus}" org.kde.kglobalaccel /kglobalaccel org.freedesktop.DBus.Introspectable.Introspect >/dev/null 2>&1; then
-      echo "respawned the shortcut daemon (pid $pid) — the key is live now"
-      return 0
-    fi
-  fi
-  echo "could not reload the shortcut daemon from the script — log out and back in once to load the shortcut"
-  return 1
-}
-
-_verify_registered() {
-  # The bus call also wakes a dbus-activated daemon; grep proves the scan saw us.
-  if "${QB:-qdbus}" org.kde.kglobalaccel /kglobalaccel allMainComponents 2>/dev/null | grep -qi "linux-voice-access"; then
-    echo "registered: the daemon lists the linux-voice-access shortcut component"
-  else
-    echo "NOT registered yet — log out and back in once, then the key works (the files are in place)"
-  fi
+  echo "installed, but the running shortcut service could not be reloaded from the script — it loads at next login"
 }
 
 if [ "${1:-}" = "remove" ]; then
     rm -f "$DESKTOP"
     _drop_legacy
     kwriteconfig6 --file kglobalshortcutsrc --group services --group "$(basename "$DESKTOP")" --key _launch --delete 2>/dev/null || true
-    _restart_daemon || true
+    _activate_now
     echo "removed our shortcut; rebind the key elsewhere only after a re-login if it stays stuck"
     exit 0
 fi
@@ -119,8 +112,7 @@ X-KDE-GlobalAccel-CommandShortcut=true
 StartupNotify=false
 EOF
     echo "wrote $DESKTOP — key: $KEY, Exec: $QB org.linuxvoiceaccess.Activation ... .Toggle"
-    _restart_daemon || true
-    _verify_registered
+    _activate_now
     echo "press $KEY to toggle. Start the daemon first if it is not running;"
     echo "any call should print armed/disarmed:"
     echo "  qdbus-qt6 org.linuxvoiceaccess.Activation /Activation org.linuxvoiceaccess.Activation.Toggle"

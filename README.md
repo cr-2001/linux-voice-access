@@ -489,10 +489,13 @@ plain argv.
    `~/.local/share/kglobalaccel/linux-voice-access-toggle.desktop` with
    `X-KDE-Shortcuts` baked in — the daemon registers that key itself when it
    scans the directory, no System Settings trip needed. The `Exec` line is
-   plain argv because the runner is an argv parser, not a shell. The script
-   then restarts the session's kglobalaccel unit so the key is live without a
-   logout (the daemon has no config-reload call; the restart reloads every
-   shortcut from the same files and clients re-activate by bus name).
+   plain argv because the runner is an argv parser, not a shell. When the
+   session runs the standalone shortcut daemon the script restarts its unit
+   and the key is live immediately; on Plasma >= 6.5 builds where the daemon
+   is merged into KWin (Fedora 44: `busctl --user status org.kde.kglobalaccel`
+   shows `Comm=kwin_wayland`) there is no safe in-session reload, so the
+   script installs the files and the key becomes live at the next login —
+   one re-login, once per install.
 3. Press the key. To rebind later: System Settings → Shortcuts, search
    "linux-voice-access", press the new key, Apply — the KCM stores an override
    in `~/.config/kglobalshortcutsrc`; `remove` deletes ours.
