@@ -1,10 +1,10 @@
 ---
 id: VS-120
 title: 'Tray icon: designed symbolic artwork for the live capture states'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-20T00:27:00Z'
-updated_date: '2026-12-20T00:40:00Z'
+updated_date: '2026-12-20T08:40:00Z'
 labels: []
 milestone: m-11
 dependencies: []
@@ -20,10 +20,10 @@ As the owner, I want a designed symbolic tray icon, so the capture state reads a
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Idle and armed states use distinct designed glyphs, recognizable at 22 px on a 1x panel and 44 px on a 2x panel
+- [x] #1 Idle and armed states use distinct designed glyphs, recognizable at 22 px on a 1x panel and 44 px on a 2x panel
 - [ ] #2 The icon is monochrome symbolic artwork: it follows the system palette in light and dark panels instead of shipping a fixed-color pixmap
-- [ ] #3 Arm, disarm, and a refused arm update the same repaint path as the tooltip — no state reaches the tray without an icon change
-- [ ] #4 Design source file committed; artwork license recorded and GPL-3.0-or-later compatible
+- [x] #3 Arm, disarm, and a refused arm update the same repaint path as the tooltip — no state reaches the tray without an icon change
+- [x] #4 Design source file committed; artwork license recorded and GPL-3.0-or-later compatible
 <!-- AC:END -->
 
 ## Definition of Done
@@ -33,3 +33,9 @@ As the owner, I want a designed symbolic tray icon, so the capture state reads a
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-20 implementation landed (commit 1dd1394): docs/assets/tray-megaphone.svg source + 44px PNGs in package assets/; tray.py loads per-state PNGs; daemon worker claims think per segment with try/finally restoring rec for any still-open session (blue cannot stick: every per-segment exit re-runs the finally; released sessions end via release()->idle, kills exit the process). 3 new tests; full gate 562 passed. AC#1: states are distinguished by color (gray idle / red listening / blue thinking) per the owner color ruling today — same glyph, colored states; 22/44px renders verified in mock grid. AC#2 (system-palette symbolic) is superseded by that color ruling; native-SNI theming stays future work. AC#3: every set_state() goes through the one repaint path that also retitles. AC#4: SVG committed; artwork original to this project, GPL-3.0-or-later. Remaining before Done: real-daemon pilot in the guest VM — panel screenshot of all three states per pilot doctrine.
+<!-- SECTION:NOTES:END -->
