@@ -4,7 +4,7 @@ title: Logo for the README front page
 status: Done
 assignee: []
 created_date: '2026-12-20T00:26:00Z'
-updated_date: '2026-12-20T09:19:00Z'
+updated_date: '2026-12-20T09:28:00Z'
 labels:
   - showcase
 milestone: m-11
@@ -41,6 +41,8 @@ As the owner, I want a small logo at the top of the README, so the project reads
 2026-12-20: hero art landed — docs/assets/logo-hero.webp, rendered in the README header. Remaining: small-format icon variants (repo avatar, package icon) and the tray redraw (VS-120).
 
 2026-12-20 owner rulings: no license note for the artwork (owner waives it); criteria text rewritten to the delivered model — hero raster art (no honest vector source exists for a painted image) plus the megaphone SVG as the small-format mark; original SVG-in-README and recorded-license criteria dropped per those rulings. Assets generated: docs/assets/github-avatar.png (blue thinking megaphone on black, 512) and docs/assets/github-social-preview.png (1280x640 center crop of the hero, owner-approved look).
+
+2026-12-20 correction: the repository-avatar part is withdrawn — GitHub docs cover only user/org/team avatars; no documented upload exists for personal repos and the owner cannot find the control. github-avatar.png deleted. The social-preview JPEG (Settings -> General, documented) stands and is the only GitHub-settings image for this project.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
