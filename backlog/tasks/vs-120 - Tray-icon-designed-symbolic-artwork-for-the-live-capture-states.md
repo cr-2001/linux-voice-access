@@ -1,10 +1,10 @@
 ---
 id: VS-120
 title: 'Tray icon: designed symbolic artwork for the live capture states'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-20T00:27:00Z'
-updated_date: '2026-12-20T08:40:00Z'
+updated_date: '2026-12-20T09:12:00Z'
 labels: []
 milestone: m-11
 dependencies: []
@@ -38,4 +38,12 @@ As the owner, I want a designed symbolic tray icon, so the capture state reads a
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-20 implementation landed (commit 1dd1394): docs/assets/tray-megaphone.svg source + 44px PNGs in package assets/; tray.py loads per-state PNGs; daemon worker claims think per segment with try/finally restoring rec for any still-open session (blue cannot stick: every per-segment exit re-runs the finally; released sessions end via release()->idle, kills exit the process). 3 new tests; full gate 562 passed. AC#1: states are distinguished by color (gray idle / red listening / blue thinking) per the owner color ruling today — same glyph, colored states; 22/44px renders verified in mock grid. AC#2 (system-palette symbolic) is superseded by that color ruling; native-SNI theming stays future work. AC#3: every set_state() goes through the one repaint path that also retitles. AC#4: SVG committed; artwork original to this project, GPL-3.0-or-later. Remaining before Done: real-daemon pilot in the guest VM — panel screenshot of all three states per pilot doctrine.
+
+2026-12-20 host acceptance: owner ran the live daemon on the real Plasma panel and signed off on the artwork and states (closes the pilot requirement; no VM round needed). Icon enlarged twice en route: pixmap now cropped tight to the glyph (95% height fill) per owner panel reports. DoD: bench artifact N/A (no perf claims made); decision record N/A (color ruling + fill lesson recorded in these notes; no architecture change); DESIGN.md carries no icon-pixel claims, nothing to update.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Megaphone tray icon shipped: SVG source (docs/assets/tray-megaphone.svg) -> three 44px-height PNGs in package assets; tray.py loads per-state images; blue thinking state claimed at speech onset (reader) and released at delivery via a per-segment try/finally, so it cannot stick. States owner-verified on the real panel. Commits 09e7429 + b86a734.
+<!-- SECTION:FINAL_SUMMARY:END -->
