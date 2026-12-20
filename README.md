@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/logo-hero.webp" alt="Linux Voice Access: a penguin with a megaphone directing a robot at a keyboard" width="640">
+
 # Linux Voice Access
 
 **Voice control and dictation for the Linux desktop**
