@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-10T19:39:00Z'
-updated_date: '2026-12-20T21:13:00Z'
+updated_date: '2026-12-20T21:26:00Z'
 labels: []
 milestone: m-2
 dependencies: []
@@ -68,4 +68,6 @@ Owner bug from live test 2026-12-20: commands that route through the confirmatio
 Confirmation-lane ruling implemented + verified by unit tests (uncommitted): yes-fired deliveries publish marked (bus unchanged, widget shows it), toast skipped; atspi blocklist tier no longer toasts at dialog-arm (publishes only on executed/confirmed-fired outcome, marked, using the dialog's own word); arm and yes/no words silent on every surface. Mutation-tested. Guest-level re-check happens in the owner's live test.
 
 FINAL: owner live-tested the full wave on their host (2026-12-20) — 'everything seems to be working fine... I do really like the plasma widget' — and approved commit. Both decision-41 surfaces shipped: command toasts (instant show, 120 ms fade-out, silent through the confirmation lane) and the panel widget (megaphone state colors, chip cmd/dict/def, quoted dictation / bare commands, always-visible outline, paste attempts shown). Owner's stated preference = the panel widget; that settles the demo-visual pick feeding VS-94 #2 and VS-118. All ACs pass under the recorded rulings; full suite ALL GREEN 588 passed.
+
+Owner rulings on the three pending questions: no bug card — the test_live flake was to be FIXED (owner: don't file a bug for a test problem); corpus-clip decode finding dropped (no action, keep using the verified clips); padding-rule documentation dropped (scripted tests drive commands virtually, no real-audio replay). Fix shipped: LiveSession.press() wrote the rec state AFTER starting the reader/worker threads — a VAD that claims onset on the first frame (the test fake; the real VAD is too slow, which is why the owner never saw it) could paint think before rec, breaking the red-before-blue invariant the tests assert. Moved set_state(rec) above thread start; the two think-state tests now pass 40/40 under a deliberate race loop and tests/test_live.py is green; full gate ALL GREEN. Tests unchanged — they were right.
 <!-- SECTION:NOTES:END -->
