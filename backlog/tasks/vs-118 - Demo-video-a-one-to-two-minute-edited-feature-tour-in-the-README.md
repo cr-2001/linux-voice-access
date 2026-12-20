@@ -4,6 +4,7 @@ title: 'Demo video: a one-to-two-minute edited feature tour in the README'
 status: To Do
 assignee: []
 created_date: '2026-12-20T00:26:00Z'
+updated_date: '2026-12-20T06:54:00Z'
 labels:
   - showcase
 milestone: m-11
@@ -34,3 +35,9 @@ As the owner, I want a short edited demo video at the top of the README showing 
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Carries the demo-capture requirement inherited from VS-28 AC#3 (closure ruling 2026-12-20): this video is what proves the working loop on the front page.
+<!-- SECTION:NOTES:END -->

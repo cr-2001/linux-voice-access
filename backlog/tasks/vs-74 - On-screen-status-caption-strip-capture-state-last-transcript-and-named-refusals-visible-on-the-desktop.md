@@ -3,10 +3,10 @@ id: VS-74
 title: >-
   On-screen status/caption strip: capture state, last transcript, and named
   refusals visible on the desktop
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-10T19:39:00Z'
-updated_date: '2026-12-20T02:59:00Z'
+updated_date: '2026-12-20T06:54:00Z'
 labels: []
 milestone: m-2
 dependencies: []
