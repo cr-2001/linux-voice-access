@@ -13,18 +13,13 @@ carries its origin id as a `from-HS-<id>` label.
 
 1. **FOSS:** open code AND open model weights (CC-BY acceptable; proprietary/cloud STT
    is out). The owner welcomes copyleft (GPL/AGPL); it is never an obstacle.
-2. **No LLM in the execution path.** Voice → deterministic router (exact-phrase TOML)
-   → executor. An LLM may assist offline authoring of the map, never runtime actions.
-3. **Privacy invariants:** transcripts are never persisted, logged, or networked.
+2. **Privacy invariants:** transcripts are never persisted, logged, or networked.
    Mic is muted outside active sessions (`wpctl`); tray shows live capture state.
-4. **Least privilege:** X11 path stays root-free (xdotool/xclip/kdotool/kglobalaccel).
+3. **Least privilege:** X11 path stays root-free (xdotool/xclip/kdotool/kglobalaccel).
    Any new privilege (uinput, udev, input group) needs an explicit, recorded owner OK.
-5. **Host safety:** this box runs a local LLM server on GPU; pin ASR to 4–8
+4. **Host safety:** this box runs a local LLM server on GPU; pin ASR to 4–8
    threads (`taskset`/`OMP_NUM_THREADS`) away from its cores.
-6. **Hardware truth:** dev containers cannot reach the host; host facts come
-   from owner-run one-liners, info collector scripts, or OS/DE docs. Verify, never assume
-   (session type, devices, package presence).
-7. **Wayland-first, both stacks:** Wayland is the primary target and primary
+5. **Wayland-first, both stacks:** Wayland is the primary target and primary
    test environment (decision-13, 2026-11-29 — the owner runs Fedora 44
    kwin_wayland). X11 (kwin_x11) stays the secondary regression stack; the
    Wayland porting effort remains closed (decision-9, 2026-11-27). Every new
@@ -44,7 +39,7 @@ carries its origin id as a `from-HS-<id>` label.
   push-to-talk behavior, because the retirement card tracks removal of what remains.
 - Bench-first: engine/routing decisions require on-box numbers (`bench/`), not leaderboards.
 - Boring design: stdlib-first Python 3.14, single daemon process, TOML config, no frameworks.
-- Every command-map change is reviewable like an outbox script (diff + rationale).
+- Every command-map change is reviewable.
 - Keep `docs/DESIGN.md` current when decisions change. No document or source file
   carries a changelog: history lives in git, decision records in the backlog.
 - **Pilot real before scripting:** a VM-verified feature gets a real-daemon pilot in
@@ -62,12 +57,6 @@ carries its origin id as a `from-HS-<id>` label.
   logging. "Did the message arrive at all?" is bus/socket observation
   (`dbus-monitor`), not stepping: the loop blocks while frames do or don't land.
   Debugger scaffolding stays out of the committed tree.
-
-## Scope discipline
-
-Dictation tools (vocalinux, voxd, Dictee) and grid engines (neru) are reference/donor
-code — read freely, respect licenses (AGPL: read OK, linking requires the same license),
-do not fork them into the daemon.
 
 <!-- BACKLOG.MD GUIDELINES START -->
 <!-- backlog.md-instructions-version: 1.55.3 -->

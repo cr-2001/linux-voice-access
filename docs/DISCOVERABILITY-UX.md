@@ -57,7 +57,7 @@ gate (`backlog/tasks/vs-48*`). The answer a user needs has three parts:
 
 - Works on X11 now; must not make the Wayland port worse. Every feature works on both stacks
   or ships per-stack behind a gate (backlog decision-9; AGENTS.md
-  non-negotiable 7).
+  non-negotiable 5).
 - The only established on-screen drawing path is the repo-loaded KWin script
   (`src/linux_voice_access/kwinscript.py`, `src/linux_voice_access/kwin_script/main.js`, VS-36). Today main.js only
   *pushes* identity/title over DBus (70 lines, no drawing); an overlay is new code in that

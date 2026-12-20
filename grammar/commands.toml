@@ -1,49 +1,31 @@
-# grammar/commands.toml — linux-voice-access command map (DESIGN.md pipeline 5).
+# grammar/commands.toml — the spoken command map.
 #
-# This file is the attack surface of voice control: every phrase listed
-# here is executable by voice. Review any change like an outbox script
-# (diff + rationale) — that is why the daemon refuses to load a map whose
-# bytes do not match SHA256SUMS next to it. After an intentional edit,
-# bless the new bytes by re-running the audit from this directory:
+# Every phrase below is executable by voice. Review changes like a script,
+# and after an intentional edit bless the new bytes from this directory:
 #
 #     sha256sum commands.toml > SHA256SUMS
 #
-# Matching is EXACT after normalization (casefold, punctuation dropped,
-# whitespace collapsed): the phrase must be the whole utterance, or the
-# utterance stays dictation. `also` aliases are phrases too — same rule,
-# same command. `in` keys are the focused app's identity, lower-cased:
-# KWin pushes the desktopFileName when it has one — konsole arrives as
-# `org.kde.konsole` on BOTH stacks (guest-measured 2026-12-11); plain
-# WM_CLASS classes (`Navigator`) and app_ids still arrive as-is (VS-36).
-# text.chord_for_app resolves them per app — the exact lower-cased
-# identity first, then its reverse-DNS short name, the same lookup the
-# delivered keystroke goes through, so the plain app keys below hit on
-# both stacks.
+# Matching is exact after normalization (casefold, punctuation dropped,
+# whitespace collapsed): the whole utterance must equal a phrase, or the
+# utterance stays dictation. `also` phrases follow the same rule.
 #
-# `confirm = true` (VS-68, decision-23) puts an entry in the destructive tier:
-# the phrase arms the on-screen confirmation instead of firing, and the stored
-# command runs only on "yes" or the shown `confirm <phrase>` inside
-# [exec].confirm_timeout_s. Three rows are flagged today: `close window`
-# (VS-15, the first destructive verb) and the VS-3.21 pair `quit` and
-# `close tab`, each marked at its entry below. A typo'd value (a string, a
-# number) fails the daemon at startup; an entry that does not carry the key
-# behaves exactly as before.
+# Entry keys:
+#   say           the spoken phrase
+#   also          extra phrases that fire the same entry
+#   action        keys | kde | launch | move_window | geometry | atspi | mode
+#   target        keys: a keysym or chord; kde: "component/Shortcut Name" as
+#                 listed in System Settings -> Shortcuts; launch: a command;
+#                 move_window: desktop number; geometry: a band name;
+#                 atspi: a sub-command; mode: a router mode
+#   [command.in]  per-app target overrides, keyed by the lower-cased app id
+#   args = true   the phrase is a verb: the rest of the utterance is its argument
+#   confirm = true  arms an on-screen yes/no confirmation instead of firing
 
 version = 1
 
-# Scrolling. Global target = what a browser/reader expects; terminals
-# scroll their own history with Shift+Page (B2 diagnosis: the plain
-# Page key does nothing useful inside a terminal). Keysym names are
-# xdotool's: Next = PageDown, Prior = PageUp.
-#
-# The live VAD misses isolated 100-200 ms words ("up") entirely while the
-# vosk gate decodes those exact windows (probe HS-76.7), so the
-# energy rescue lane (src/linux_voice_access/rescue.py, [commands] energy_rescue)
-# decodes VAD-unclaimed bursts against this map: whatever map phrase the
-# rescued word matches fires there, same target, same per-app override.
-# These two entries carry no aliases — the one words they used to borrow
-# are the arrow commands below. An alias is matched like `say` — whole
-# utterance or nothing.
+# Scrolling. Terminals override to Shift+Page; the plain Page keys do
+# nothing useful inside a terminal. Keysym names are xdotool's:
+# Next = PageDown, Prior = PageUp.
 
 [[command]]
 say = "page down"
@@ -59,12 +41,8 @@ target = "Prior"
 [command.in]
 konsole = "Shift+Prior"
 
-# Arrows and Enter (owner ruling 2026-11-25). "up"/"down" used to be the
-# `also` aliases (HS-77.5) of the two page commands above; said alone they
-# are the arrow keys now, so a rescued word moves the cursor and "page up"
-# still pages. `enter` fires Return; "hit enter"/"press enter" are the same
-# thing said longer. Plain keysyms, no [command.in] overrides: none are
-# known yet.
+# Arrows and Enter. "up"/"down" said alone are the arrow keys, not the
+# page commands.
 
 [[command]]
 say = "enter"
@@ -92,52 +70,37 @@ say = "down"
 action = "keys"
 target = "Down"
 
-# Navigation (HS-76.12 / HS-76.13 / HS-76.14 / HS-76.15). Owner phrase
-# ruling 2026-11-24: the bare word IS the command — said alone it fires the
-# key; the safety boundary is the exact-phrase-only gate (whole utterance or
-# nothing, same as `page down`, with the strict single-word rule of
-# commandgate.py protecting the attractor words). History chords for
-# browser/file-manager back/forward; plain keysyms for the rest. No
-# [command.in] overrides on purpose: none are known yet — the owner live
-# test will show whether konsole needs one for Alt+Left/Alt+Right.
+# Navigation: browser and file-manager history, plus plain keys.
 
 [[command]]
-say = "back"                     # HS-76.12
+say = "back"
 also = ["go back"]
 action = "keys"
 target = "Alt+Left"
 
 [[command]]
-say = "forward"                  # HS-76.12
+say = "forward"
 also = ["go forward"]
 action = "keys"
 target = "Alt+Right"
 
 [[command]]
-say = "escape"                   # HS-76.13
+say = "escape"
 action = "keys"
 target = "Escape"
 
 [[command]]
-say = "home"                     # HS-76.14
+say = "home"
 action = "keys"
 target = "Home"
 
 [[command]]
-say = "end"                      # HS-76.15
+say = "end"
 action = "keys"
 target = "End"
 
-# Page reload. Ctrl+r is the refresh convention in Firefox, Chromium,
-# Thunderbird and editor preview panes, so that is the global target. Two
-# apps get an `in` override to F5, both because Ctrl+r means something else
-# there and would wrong-fire:
-#   konsole — Ctrl+r is readline reverse-search: the keystroke is swallowed
-#     by the shell and hijacks the prompt instead of reloading anything.
-#   dolphin — owner-confirmed 2026-11-25 live test: F5 reloads the view, and
-#     the override keeps Ctrl+r free for whatever the file manager binds.
-# Both are single-word phrases, so the strict-word rule of commandgate.py
-# applies to `reload` and `refresh` exactly as it does to `home`/`end`.
+# Page reload. konsole and dolphin override to F5: Ctrl+r means something
+# else there (readline reverse-search in the shell).
 
 [[command]]
 say = "reload"
@@ -148,14 +111,7 @@ target = "Ctrl+r"
 konsole = "F5"
 dolphin = "F5"
 
-# Media. Consumer keysyms; one utterance each so a dictation segment can
-# only collide with the word when it IS the whole utterance.
-#
-# Play and pause are one key, not two: consumer keyboards carry a single
-# Play/Pause toggle, and MPRIS and KDE both model a single toggle action, so
-# pause is an alias of this entry rather than a second keysym (owner ruling
-# 2026-11-25, probe decision-332). XF86AudioPlay is field-verified
-# working.
+# Media playback: play and pause are one toggle key.
 
 [[command]]
 say = "play"
@@ -163,16 +119,9 @@ also = ["pause"]
 action = "keys"
 target = "XF86AudioPlay"
 
-# Focused-window play/pause (VS-71, owner ruling 2026-12-08): Space is NOT
-# bound to any global shortcut, so KWin delivers it to the focused window
-# and the app's own play/pause binding runs — focus-bound by construction,
-# unlike XF86AudioPlay, which KWin's registry consumes and kded answers
-# with its sticky last-played player (decision-20, decision-19 superseded;
-# measurements in bench/results/vs30-media-routing-2026-12-08.md). mpv,
-# Clementine and most players bind Space to play/pause; at a non-player
-# window it is the spacebar — the same "whole utterance is the command"
-# bargain as `enter`. Said as "pause this"/"play this" when the player in
-# front is not the one the media key answers.
+# Play/pause for the window in front: Space reaches the focused app, which
+# runs its own play/pause binding. The media key above answers the desktop's
+# last-played player instead.
 
 [[command]]
 say = "space"
@@ -180,29 +129,22 @@ also = ["space bar", "pause this", "play this"]
 action = "keys"
 target = "Space"
 
-# Plasma workspace. action = kde: qdbus6/qdbus calls KGlobalAccel's own
-# API — org.kde.kglobalaccel /component/<component> invokeShortcut — so the
-# target is "<component>/<internal shortcut name>". The internal name is the
-# QAction objectName in the kwin source (overvieweffect.cpp: "Overview"),
-# NOT the System Settings display text ("Toggle Overview").
+# Plasma workspace: the overview.
 
 [[command]]
 say = "show overview"
-also = ["overview"]  # owner speak-form (2026-12-14), like `cycle` above
+also = ["overview"]
 action = "kde"
 target = "kwin/Overview"
 
-# Launches run as transient user services: systemd-run --user --collect
-# -- <command>, so nothing is a child of the daemon.
+# Launches.
 
 [[command]]
 say = "open console"
 action = "launch"
 target = "konsole"
 
-# Window switching (owner directive 2026-11-25). Alt+Tab is the focused app's
-# own switcher, so this is a plain chord, not a KWin accelerator; `cycle` is
-# the same thing said shorter.
+# Window switching: Alt+Tab, the focused app's own switcher.
 
 [[command]]
 say = "switch window"
@@ -210,12 +152,8 @@ also = ["cycle"]
 action = "keys"
 target = "Alt+Tab"
 
-# Plasma virtual desktops. The targets are KWin's own KGlobalAccel shortcut
-# objectNames, source-verified from kwin v6.6.6 src/virtualdesktops.cpp:
-# 'Switch to Desktop %1' for 1..10 plus Next/Previous, all always registered
-# (no dependency on how many desktops are configured). The spoken form uses
-# number WORDS because vosk transcribes digits as words: "desktop 1" is not
-# what the gate decodes, "desktop one" is.
+# Virtual desktops. Number words, because recognition writes numbers as
+# words: "desktop one" is what arrives, not "desktop 1".
 
 [[command]]
 say = "desktop one"
@@ -279,16 +217,7 @@ also = ["desktop previous", "desktop back"]
 action = "kde"
 target = "kwin/Switch to Previous Desktop"
 
-# Moving the focused window (VS-31, split out of VS-17 by owner ruling
-# 2026-11-26). action = move_window: the executor reads the active window
-# with `kdotool getactivewindow` (kdotool's id space is KWin's internalId,
-# NOT an X11 window id — only kdotool's own window actions match it) and
-# fires `kdotool set_desktop_for_window <id> <number>`. The target is the
-# spoken number, 1-based like the number word: kdotool looks up KWin's
-# x11DesktopNumber, which KWin assigns position + 1 (virtualdesktops.cpp),
-# so no xdotool-style 0-based shift. MOVE ONLY (owner ruling 2026-11-28):
-# the view stays put, matching Meta+Shift+<Num> muscle memory — following
-# the window is the `desktop <number>` verb said again.
+# Move the focused window to a desktop; the view stays where it is.
 
 [[command]]
 say = "move window to desktop one"
@@ -340,14 +269,7 @@ say = "move window to desktop ten"
 action = "move_window"
 target = "10"
 
-# Window screen moves (VS-76): KWin's native screen-to-screen actions on the
-# `kde` lane. Internal names read off BOTH VM guests 2026-12-13
-# (kglobalshortcutsrc [kwin], where they also carry the desktop default
-# Meta+Shift+Right/Left): "Window to Next Screen", "Window to Previous
-# Screen". KWin silently drops both when no window is active and
-# kglobalacceld accepts the call anyway — the silent-no-op class — so
-# executors._KDE_NEEDS_ACTIVE pre-checks `kdotool getactivewindow` and the
-# refusal reads as loud as the move_window/geometry one.
+# Move the window between screens.
 
 [[command]]
 say = "window to next screen"
@@ -359,29 +281,8 @@ say = "window to previous screen"
 action = "kde"
 target = "kwin/Window to Previous Screen"
 
-# Window geometry (VS-16, owner ruling 2026-12-10): tiling hands-free.
-# Mechanism priority: where KWin registers a native global action, `kde`
-# fires it through invokeShortcut — every internal name below was read off
-# BOTH VM guests (kglobalshortcutsrc [kwin] + a live invokeShortcut on a
-# real window, 2026-12-10), never guessed from docs. Halves and corners
-# are KWin's quick-tile actions, maximize is 'Window Maximize' (a TOGGLE
-# on both stacks, guest-proven: said twice the window comes back), and
-# minimize is 'Window Minimize' (Meta+PgDown, registered on both stacks).
-# Moving between screens is NOT here — that verb lives on its own card
-# (VS-76). Thirds, two-thirds and center have no native action on either
-# stack, so they ride
-# `geometry`: arithmetic on the active window and the one enabled
-# output's rect (kscreen-doctor -o answers the same "Geometry" line on
-# both stacks; kdotool v0.2.3 has NO getdisplaygeometry — guest-proven),
-# applied with kdotool windowmove + windowsize (MOVE FIRST: size-then-move
-# dropped the move 3 of 12 times on kwin_wayland, guest-proven 2026-12-11)
-# in kdotool's own internalId space (the VS-31 foreign-id rule), then
-# verified by reading the window rect back: placement and size within 2 px,
-# one retry, then a loud fail naming both reads.
-
-# Halves: KWin quick tile. `snap up`/`snap down` alias the vertical pair
-# (KWin's own bindings are Meta+Up/Meta+Down); the whole-utterance rule
-# keeps them apart from the `up`/`down` arrows.
+# Tiling: halves and corners use KWin's quick-tile actions. "snap up" and
+# "snap down" alias the vertical pair.
 
 [[command]]
 say = "snap left"
@@ -405,10 +306,6 @@ also = ["snap down"]
 action = "kde"
 target = "kwin/Window Quick Tile Bottom"
 
-# Corners: KWin's quarter rects. Registered UNBOUND on both stacks, and an
-# invokeShortcut on an unbound action still fires it (guest-proven:
-# neither guest binds Meta+Alt+Left, yet the corner lands).
-
 [[command]]
 say = "snap top left"
 action = "kde"
@@ -429,14 +326,8 @@ say = "snap bottom right"
 action = "kde"
 target = "kwin/Window Quick Tile Bottom Right"
 
-# Maximize and restore. 'Window Maximize' toggles on both stacks, so
-# `maximize` alone also means "unmaximize"; `unmaximize` itself is NOT an
-# alias — the vosk model drops the word (check_map_vocab: OOV), so it
-# could never fire. `restore` is the exact verb — and the one stack-gated
-# row here: kwin_wayland registers 'Window Restore', kwin_x11 does not
-# (no [kwin] entry, and live a maximized AND a tiled window stayed put —
-# kglobalacceld answers unknown names with exit 0, a silent no-op). On
-# X11 the daemon's stack gate makes the phrase raise the named refusal.
+# Maximize toggles: saying it again unmaximizes. "restore" works on Wayland
+# and refuses by name on X11.
 
 [[command]]
 say = "maximize"
@@ -448,9 +339,7 @@ say = "restore"
 action = "kde"
 target = "kwin/Window Restore"
 
-# Minimize: 'Window Minimize', bound to Meta+PgDown on BOTH stacks
-# (kglobalshortcutsrc 2026-12-10). Coming back is activation, not this
-# verb: Task Manager, the Taskbar, or `kdotool windowactivate <id>`.
+# Minimize. Coming back is activation: the taskbar or the window switcher.
 
 [[command]]
 say = "minimize"
@@ -458,21 +347,8 @@ also = ["minimize this"]
 action = "kde"
 target = "kwin/Window Minimize"
 
-# Close the focused window (VS-15, owner ruling 2026-12-11): the map's FIRST
-# `confirm = true` row. Closing is destructive and the owner ruling is
-# never-close-unguarded, so the phrase never fires on first contact: it arms
-# the VS-68 lane (decision-23) — the panel shows `confirm close window`, and
-# only "yes" or that shown phrase inside [exec].confirm_timeout_s runs the
-# stored row; "no", any other utterance, and the timer all leave the window
-# alone. `[exec] confirm = off` is the opt-out that fires it on first
-# contact; the map itself never ships this row unguarded.
-# 'Window Close' is KWin's own close action — measured on BOTH VM guests
-# 2026-12-11 (kglobalshortcutsrc [kwin]: Window Close=Alt+F4,Alt+F4,Close
-# Window; the only close-shaped kwin action there) — and a live invokeShortcut
-# on this row's exact path (qdbus-qt6 org.kde.kglobalaccel /component/kwin
-# ... invokeShortcut "Window Close") closed a uniquely-titled konsole on each
-# stack: window gone from the KWin list, process gone. It closes the ACTIVE
-# window, the same one Alt+F4 closes.
+# Close the focused window. Confirmation-gated: the phrase arms the panel
+# and only "yes" fires.
 
 [[command]]
 say = "close window"
@@ -481,29 +357,8 @@ action = "kde"
 target = "kwin/Window Close"
 confirm = true
 
-# Quit the focused app (VS-3.21, owner approval 2026-12-11 — the card
-# HS-76.22 pair of `close tab`, deliberately withheld until the voice stack
-# proved stable). Same destructive tier, same VS-68 lane, never-close-
-# unguarded: the phrase arms, and only "yes" or the shown `confirm quit`
-# inside [exec].confirm_timeout_s runs the stored row. WHY THIS MECHANISM:
-# the card suggested Ctrl+Q, but measurement on BOTH VM guests (2026-12-11,
-# konsole 26.04.3) shows konsole does not bind Ctrl+q — the chord is a
-# silent no-op (window AND process untouched) — and a quit that fails
-# silently breaks both loud-and-consumed and never-close-unguarded. The
-# close-everything path that was measured instead: KWin's 'Window Close' is
-# the ONLY close-shaped action in kglobalshortcutsrc [kwin] on either
-# stack, and on a dedicated single-window konsole BOTH candidate paths —
-# `kdotool windowclose <wid>` and a live invokeShortcut on this row's
-# exact path — closed cleanly on kwin_x11 AND kwin_wayland (window gone
-# from the KWin list, ps says the pid gone). For a single-window app a
-# window close IS the quit, and the scenario pins window AND process as
-# two oracles; multi-window apps close just the focused window, exactly
-# what the ACTIVE-window semantics of the phrase promise, and konsole
-# refuses a silent multi-tab window close outright — its own confirmation
-# dialog keeps the window up (measured both stacks: RC=0, window AND
-# process still present) — so no path here closes more than it showed.
-# kdotool windowclose is the same clean shape but is not one of the map's
-# actions; this row rides the shipped, b16-guest-proven kde path instead.
+# Quit the focused app. Confirmation-gated; for a single-window app closing
+# its window quits it.
 
 [[command]]
 say = "quit"
@@ -512,12 +367,8 @@ action = "kde"
 target = "kwin/Window Close"
 confirm = true
 
-# Thirds and two-thirds bands (`geometry`): full height for the left/right
-# columns, full width for the top/bottom rows, the far border pinned to
-# the screen edge. The vertical rows ship because the band arithmetic is
-# shared. `center` keeps the window's own size and moves it to the
-# middle — KWin's unbound 'Window Move Center' exists on both stacks, but
-# the owner ruling keeps center on the thirds' mechanism.
+# Screen fractions: full-height columns, full-width rows, the far edge
+# pinned to the screen border. "center" keeps the window's own size.
 
 [[command]]
 say = "snap left third"
@@ -564,9 +415,7 @@ say = "center"
 action = "geometry"
 target = "center"
 
-# Media volume (HS-77.6 history): consumer keysyms, like play, with Plasma's
-# media-keys handling doing the rest. Field-verify each one the way play was
-# verified before trusting it.
+# Volume: consumer keys; the desktop does the rest.
 
 [[command]]
 say = "mute"
@@ -583,10 +432,8 @@ say = "volume down"
 action = "keys"
 target = "XF86AudioLowerVolume"
 
-# Universal app chords. The safety net is the whole-utterance exact-match
-# rule: a dictated sentence containing "save" stays dictation. If one chord
-# misbehaves in one app, give that entry an `in` override the way `reload`
-# does for konsole and dolphin.
+# Universal app chords: the whole-utterance rule keeps a dictated sentence
+# containing "save" as dictation. Override one per app with [command.in].
 
 [[command]]
 say = "save"
@@ -603,9 +450,8 @@ say = "new tab"
 action = "keys"
 target = "Ctrl+t"
 
-# Tab switching. Owner ruling 2026-11-25: "previous tab" = Ctrl+Tab and
-# "next tab" = Ctrl+Shift+Tab — deliberately the inverse of the browser
-# convention; the owner's drill decided the semantics.
+# Tab switching. "previous tab" is Ctrl+Tab and "next tab" is
+# Ctrl+Shift+Tab — deliberately the inverse of the browser convention.
 
 [[command]]
 say = "next tab"
@@ -618,13 +464,7 @@ action = "keys"
 target = "Ctrl+Tab"
 also = ["cycle tab"]
 
-# Same tab switching by tab-bar direction, for the apps where Ctrl+Tab is
-# a no-op and the Konsole convention rules: Ctrl+Next/Ctrl+Prior, the
-# page-entry keysyms. The direction naming is deliberate: "next tab"/
-# "previous tab" and the single words "left"/"right" are already taken,
-# and these are distinct full phrases — the loader rejects exact
-# duplicates only, and the whole-utterance rule keeps "right" and
-# "tab right" apart.
+# Tab switching by tab-bar direction, for apps where Ctrl+Tab does nothing.
 
 [[command]]
 say = "tab right"
@@ -636,32 +476,8 @@ say = "tab left"
 action = "keys"
 target = "Ctrl+Prior"
 
-# Close the ACTIVE tab (VS-3.21, owner approval 2026-12-11 — see the `quit`
-# row for the withholding history). Destructive tier: the phrase arms the
-# VS-68 lane, and only "yes" or the shown `confirm close tab` sends the
-# chord — never-close-unguarded. WHY IT ARMS: the LAST tab is a window
-# close wearing a tab's name — measured on both guests, closing konsole's
-# last tab closes the window and takes the process with it (window gone
-# from the KWin list, ps says the pid gone) — so an unguarded "close tab"
-# is one misheard phrase away from `close window`. WHY AN APP OVERRIDE:
-# the tab-close chord differs per app and BOTH bindings were measured on
-# BOTH VM guests (2026-12-11): firefox 161.0 (/usr/bin/firefox) closes the
-# active tab on Ctrl+W (AT-SPI page-tab rows 3 -> 2) and does not bind
-# Ctrl+Shift+W (window and process untouched), while konsole 26.04.3
-# IGNORES Ctrl+W — bash's line-edit erase-word swallows it at the prompt —
-# and closes the active tab on Ctrl+Shift+W (page-tab rows 3 -> 2 -> 1,
-# window present until the last one). So: the browser-convention chord
-# globally, konsole overridden through the same [command.in] table
-# `reload` uses; confirm sits BEFORE the table so it stays a key of the
-# entry, not of the override table (TOML). The override target spells the
-# letter lowercase ('Ctrl+Shift+w'): uinput.KEYCODES is exact-name
-# (case-SENSITIVE, test_uinput sweeps every live chord), and the delivered
-# keypress IS the measured Ctrl+Shift+W — same as the existing single-
-# letter chords (Ctrl+s, Ctrl+t) all do. The scenario's tab oracle is
-# the AT-SPI page-tab rows of the fixture's window — konsole 26 carries
-# two extra constant `page tab` rows named "Command" and "Warnings" in
-# the same tab list (measured both stacks), so only the fixture-titled
-# tabs are counted.
+# Close the active tab. Confirmation-gated: closing the last tab closes the
+# window. konsole ignores Ctrl+W and overrides to Ctrl+Shift+W.
 
 [[command]]
 say = "close tab"
@@ -672,39 +488,19 @@ confirm = true
 [command.in]
 konsole = "Ctrl+Shift+w"
 
-# Session. probe HS-161 — dictation aimed at the lock screen is an
-# open hazard, and this phrase does not close it. Locking by voice is
-# accepted anyway by owner ruling 2026-11-25.
+# Session.
 
 [[command]]
 say = "lock"
 action = "kde"
 target = "ksmserver/Lock Session"
 
-# Named activation (VS-24). These three rows are the AT-SPI lane: the name
-# spoken after the verb is resolved against the FOCUSED APP'S accessibility
-# tree and that element's own action is fired (src/linux_voice_access/atspi.py) — no
-# chord, no `[command.in]` table, and identical on kwin_x11 and
-# kwin_wayland because the tree is session-bus D-Bus (AGENTS.md cross-stack
-# rule). `args = true` makes the phrase a VERB: "click save as" routes this
-# entry with the argument "save as" (grammar.match_prefixed), and exact
-# matches keep priority — "press enter" is still the `enter` chord above,
-# never a click on something called "enter". `target` carries the
-# sub-command: click (resolve + activate), focus (SetFocus), list (report).
-#
-# Guardrails: atspi.py's destructive-name blocklist refuses to fire
-# anything named delete/remove/close/quit/... (the probe's proven regex,
-# extended), an ambiguous name fires nothing and prints the candidates, and
-# a failure is loud and consumed like every other command — never pasted.
-# Accepted tradeoff (owner ruling 2026-11-28, README): dictation that STARTS
-# with the verb is a command — "click the link in the mail" tries to click
-# "the link"; a wrong guess says "no match" and buys nothing but a log line.
-#
-# `press` is deliberately NOT an alias of this entry, though Windows Voice
-# Access says it that way: "press" already opens the `enter` entry's
-# "press enter" alias family, and pinning it here would turn the guarded
-# dictation sentence "press escape in case of emergency cancel the dialog"
-# (tests/test_commands.py) into a click. The verb is `click`, full stop.
+# Named activation: the words after the verb name one element of the
+# focused app's accessibility tree, and that element's own action fires —
+# no chord, no per-app table. Destructive names refuse; an ambiguous name
+# fires nothing and prints the candidates; `list` reports what can be
+# clicked. Exact phrases keep priority over the verbs: "press enter" stays
+# the `enter` chord.
 
 [[command]]
 say = "click"
@@ -724,19 +520,11 @@ also = ["what can you click", "list clickable"]
 action = "atspi"
 target = "list"
 
-# Hint overlay (VS-8). `show numbers` tags every clickable of the FOCUSED
-# WINDOW with a numbered chip, drawn by the separate overlay helper process
-# (scripts/overlay_qt.py); the speaker reads a chip and says `click <number>`
-# — the `click` verb entry above fires exactly the tagged element, no name
-# resolution. `show names` is the same with name labels, and `hide numbers`
-# clears the chips — one phrase covers both chip styles. A focus change
-# dismisses the chips by itself; the phrase is for clearing them early.
-#
-# Stack gate (AGENTS.md #7): the chips are a Wayland layer-shell surface.
-# On X11 the show phrases raise the named refusal and the hide phrase is a
-# silent no-op; `click <number>` on X11 (no session can be up there) just
-# keeps resolving the name. These entries are whole phrases — never
-# `args = true`: there is nothing to speak after them.
+# Hint overlay: "show numbers" tags every clickable of the focused window
+# with a numbered chip and "show names" with a name label; `click <number>`
+# then fires exactly that element. "hide numbers" clears the chips early; a
+# focus change clears them by itself. Wayland only — on X11 the show
+# phrases refuse by name.
 
 [[command]]
 say = "show numbers"
@@ -754,20 +542,11 @@ also = ["hide names"]
 action = "atspi"
 target = "hide_numbers"
 
-# Router modes (VS-4.4, owner ruling 2026-12-13 — Windows Voice Access
-# parity). The three mode names are RESERVED commands: they switch the
-# router from every mode, and never pass through as text.
-#   command mode   — a map miss is logged only: never typed, never pasted.
-#                    The hands-free-browsing safety mode.
-#   default mode   — the shipped behavior: hit fires, miss pastes. Also the
-#                    mode at every daemon start (fail-safe).
-#   dictation mode — the router is off: everything typed literally, map
-#                    phrases included ("scroll down" becomes those words).
-# The action is daemon-owned: deliver() intercepts it before executors.run
-# (which refuses it by contract) — no subprocess, no binary, nothing a map
-# typo could turn into an execution. The vosk gate carries all these words
-# (switch, to, command, default, dictation, mode — all common), so the live
-# command lane routes the switches from every mode (make_gate_match).
+# Router modes: reserved phrases, recognized from every mode and never
+# passed through as text.
+#   command mode   — a map miss is refused: nothing typed, nothing pasted.
+#   default mode   — hit fires, miss pastes. The mode at every daemon start.
+#   dictation mode — every utterance becomes literal text, map phrases too.
 
 [[command]]
 say = "command mode"

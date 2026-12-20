@@ -147,10 +147,10 @@ def proc_alive(ctx, pid: str) -> bool:
 def kill_fixture_windows(ctx) -> bool:
     """Per-run teardown BY NAME (never -f — docs/VM-PLAYBOOK.md)."""
     ctx.g.sh_try("pkill konsole; sleep 1.5; pkill -9 konsole; true")
-    ok, _ = kit.poll(
+    met, _ = kit.poll(
         lambda: not fixture_windows(ctx) and not kit.proc_pids(ctx, "konsole"), 15.0, 1.0
     )
-    return ok
+    return met
 
 
 def set_confirm(ctx, mode: str, timeout_s: int) -> None:
@@ -301,8 +301,8 @@ def fresh_konsole(ctx, step):
         return None
     before = kit.proc_pids(ctx, "konsole")
     ctx.fixture.launch("konsole", "--nofork")
-    ok, _ = kit.poll(lambda: kit.proc_pids(ctx, "konsole") - before, 30.0, 2.0)
-    if not ok:
+    met, _ = kit.poll(lambda: kit.proc_pids(ctx, "konsole") - before, 30.0, 2.0)
+    if not met:
         ctx.fail("b18/fixture: konsole --nofork never started")
         return None
     pid = sorted(kit.proc_pids(ctx, "konsole") - before)[-1]
@@ -322,12 +322,12 @@ def fresh_konsole(ctx, step):
         )
         return not out.startswith("ERR")
 
-    ok, _ = kit.poll(lambda: titled(1, f"{TAB}1"), 30.0, 2.0)
-    if not ok:
+    met, _ = kit.poll(lambda: titled(1, f"{TAB}1"), 30.0, 2.0)
+    if not met:
         ctx.fail("b18/fixture: /Sessions/1 never answered setTitle")
         return None
-    ok, _ = kit.poll(lambda: fixture_windows(ctx), 30.0, 1.0)
-    if not ok:
+    met, _ = kit.poll(lambda: fixture_windows(ctx), 30.0, 1.0)
+    if not met:
         ctx.fail(f"b18/fixture: no window titled {TAB} in the KWin list")
         return None
     for want in (2, 3):
@@ -335,18 +335,18 @@ def fresh_konsole(ctx, step):
         # leg (K5) fires its chip, so the name must be set before the leg
         # P census maps numbers to tabs
         name = CATALOG_TAB if want == 3 else f"{TAB}{want}"
-        ok, _ = kit.poll(
+        met, _ = kit.poll(
             lambda want=want, name=name: new_session() and titled(want, name), 20.0, 1.5
         )
-        if not ok:
+        if not met:
             ctx.fail(f"b18/fixture: session {want} never opened and titled")
             return None
-    ok, _ = kit.poll(
+    met, _ = kit.poll(
         lambda: len(fixture_windows(ctx)) == 1 and TAB in fixture_windows(ctx)[0]["title"],
         15.0,
         1.0,
     )
-    if not ok:
+    if not met:
         ctx.fail(
             "b18/fixture: the marker window never became the active "
             f"window ({[w['title'] for w in fixture_windows(ctx)]})"
@@ -367,8 +367,8 @@ def fresh_konsole(ctx, step):
             "cat /tmp/b18-atspi-ready.jsonl 2>/dev/null || true", timeout=30
         )
 
-    ok, _ = kit.poll(a11y_ready, 30.0, 2.0)
-    if not ok:
+    met, _ = kit.poll(a11y_ready, 30.0, 2.0)
+    if not met:
         ctx.fail("b18/fixture: konsole AT-SPI tree never queryable (probe walk stayed empty)")
         return None
     wins = fixture_windows(ctx)
@@ -408,8 +408,8 @@ def run(ctx) -> int:
         ctx.log(f"result.json written: {path}")
         return rc
 
-    def step(name: str, phrase: str, expect: str, observed: str, ok: bool) -> bool:
-        if not kit.record(steps, name, phrase, expect, observed, ok):
+    def step(name: str, phrase: str, expect: str, observed: str, met: bool) -> bool:
+        if not kit.record(steps, name, phrase, expect, observed, met):
             ctx.fail(f"b18/{name}: expected {expect}, got {observed}")
             return False
         return True
@@ -672,8 +672,8 @@ def run(ctx) -> int:
         # IS leg F1a.
         ctx.fixture.firefox_page(URL_A)
         ctx.fixture.firefox_page(URL_B)
-        ok, _el = kit.poll(lambda: PAGE_B in ff_title(ctx), 30.0, 1.0)
-        if not ok:
+        met, _el = kit.poll(lambda: PAGE_B in ff_title(ctx), 30.0, 1.0)
+        if not met:
             ctx.fail(f"b18/fixture: firefox never showed {PAGE_B} active (title={ff_title(ctx)!r})")
             return finish(1)
         # 2.5 s settle here: the warm census must settle Gecko's lazy a11y tree
@@ -767,8 +767,8 @@ def run(ctx) -> int:
         inj, rc = inject_checked("fb2a", ["show numbers", "", say_num(fnums["tabA"])])
         if inj is None:
             return rc
-        ok, _el = kit.poll(lambda: PAGE_A in ff_title(ctx), 10.0, 1.0)
-        if not ok:
+        met, _el = kit.poll(lambda: PAGE_A in ff_title(ctx), 10.0, 1.0)
+        if not met:
             ctx.fail(f"b18/leg F1b: tab A never became active again (title={ff_title(ctx)!r})")
             return finish(1)
 
@@ -823,8 +823,8 @@ def run(ctx) -> int:
         # the confirmed click navigated tab A away; re-open page A (a third
         # tab becomes active) so the no/catalog legs run on a real page A
         ctx.fixture.firefox_page(URL_A)
-        ok, _el = kit.poll(lambda: PAGE_A in ff_title(ctx), 30.0, 1.0)
-        if not ok:
+        met, _el = kit.poll(lambda: PAGE_A in ff_title(ctx), 30.0, 1.0)
+        if not met:
             ctx.fail("b18/leg F3: page A never came back")
             return finish(1)
         inj, rc = inject_checked(

@@ -71,7 +71,7 @@ measured 1 s cold, so a subprocess would add cost).
    **B4 streaming partials** attach as a `stream()` entry point on the same registry
    (unified-en is a non-streaming export — streaming lane = future model pick).
 5. **Router:** exact-phrase match against versioned, sha256-audited TOML map
-   (`grammar/`); match → named action; no match → dictation path. No LLM in execution.
+   (`grammar/`); match → named action; no match → dictation path.
 6. **Executors (X11, zero privilege):** `keys` (xdotool; **per-app-class keymaps** —
    Konsole `Shift+Prior` vs browser `Prior`), `text` (clipboard via the
    session-specific tool that the daemon picks once at startup and logs — xclip
@@ -103,8 +103,7 @@ measured 1 s cold, so a subprocess would add cost).
 
 **v1.5:** AT-SPI menu-bar lane (`pyatspi`, `doAction` on menu items — app-agnostic,
 keymap-free; Qt bridge flags; Plasma QML tree is weak — don't plan against it).
-**Later:** qutebrowser `:hint` numbers (browser-owned hints, zero overlay). **Rejected:**
-screen grids (slow).
+**Later:** qutebrowser `:hint` numbers (browser-owned hints, zero overlay).
 
 ## Command map contract
 

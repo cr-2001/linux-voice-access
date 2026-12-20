@@ -1,117 +1,153 @@
-# linux-voice-access profile — copy to linux-voice-access.toml (repo root) or point LINUX_VOICE_ACCESS_CONFIG at it.
-# Every value shown is the built-in default; keys left commented stay default.
-# Read by linux_voice_access.stt.load_profile (stdlib tomllib); see src/linux_voice_access/stt/engines.py.
+# linux-voice-access — main configuration
+#
+# This is the only tracked config file; there is no separate example.
+# It is loaded first; a gitignored overlay linux-voice-access.local.toml
+# next to it (same table.key syntax) adds machine-local values — an
+# overlay key wins over the value here.
+#
+# Every knob is listed below with its default in the comment. Values that
+# are not commented out are the ACTIVE settings; commented lines are
+# documentation.
+#
+# This file lives at the repo root; `--config`/LVA_CONFIG points at it.
+# The systemd user unit passes the path.
 
 [stt]
-# Recognition engine: parakeet | whisper | vosk.
-# parakeet = sherpa-onnx Parakeet unified-en 0.6B int8 — the B1 winner (bench/results/DECISION.md).
-# whisper  = second-pass lane only (equal accuracy, ~32x slower; glossary/initial_prompt
-#            lane retired by decision-5 — corpus WER tied parakeet, prompt can echo back).
-# vosk     = lightweight command-grammar option; weak on prose.
-# KWS (keyword spotting) is deliberately not here — it is HS-76.2's lane.
+# Recognizer: "parakeet" (ct2 int8), "moonshine" (CPU), or "moonshine-stream".
 engine = "parakeet"
 
-# Intra-op threads handed to the engine. This box runs Strata (local LLM server) on the
-# GPU with host-side work too: keep this 4-8 so ASR never starves Strata (AGENTS.md #5).
+# Inference threads, 1-8: stay well under the core count so the local LLM
+# server keeps its cores (the systemd unit caps the service to four cores
+# and pins these threads). 0 = runtime default.
 threads = 4
 
-# Where the weights live: root containing models/ and cache/. Unset =
-# <repo>/models. This key is the canonical machine-local setting — put it in
-# linux-voice-access.local.toml (gitignored), not here:
-#   models_dir = "/run/media/<user>/offload/agent-models/linux-voice-access"
+# Microphone models are downloaded on first use. Set this to a folder that
+# already holds them to skip the download; it is machine-local, so it
+# belongs in linux-voice-access.local.toml.
+# models_dir = "/path/to/models"
 
-# CPU ids to pin the process to (sched_setaffinity), e.g. cpus = [0, 1, 2, 3].
-# Leave unset to let the scheduler decide. Choose ids that do NOT overlap the cores
-# Strata uses (check lscpu / nvidia-smi on the host) — pinning is the agreed mechanism
-# to keep ASR off Strata's cores. Set before the engine loads; OMP_NUM_THREADS is also
-# set from `threads` at that point, and an already-set env value wins.
-# cpus = [0, 1, 2, 3]
+# Pin the recognizer's threads to these physical CPU ids, e.g. cpus = [8-11],
+# keeping ASR off the cores the local LLM server uses (needs taskset).
+# cpus = []
 
 [ptt]
-# Hold-to-talk key for `python -m linux_voice_access.ptt` (linux_voice_access.ptt.ptt_key reads this).
-# Any pynput keyboard.Key attribute name. Default when unset: "pause" — the
-# Pause/Break key has no solo action in Plasma/Firefox/Konsole, unlike Super/Cmd
-# (held Super triggers the KDE activity overview). Documented alternates:
-# "ctrl_r" (right Ctrl, also passive-safe) and "f13".."f24" for keyboards or
-# foot pedals that can emit them (the B5 hardware lanes). The KDE global-shortcut
-# fallback (systemsettings shortcut -> linux_voice_access.ptt --file) stays untouched.
-# key = "pause"
-
-# Trigger mode: "toggle" (voice detection: press once, talk, the VAD
-# segments each utterance; press again to stop) is the ONLY mode —
-# push-to-talk ("hold") was retired 2026-11-26 by decision-7.
-#   toggle — one press opens the capture, the next press closes it; the key
-#            is up while you talk. Auto-repeat while the key is held cannot
-#            flip-flop the session.
-# Read by linux_voice_access.ptt.ptt_mode. Any other value — "hold" included — fails
-# at startup: which press opens the mic is a safety behaviour, so a typo
-# (or a retired mode) is never silently ignored.
+# "toggle" = voice detection (default): one press arms the microphone, speech
+# is detected automatically, a second press disarms. "hold" (push-to-talk,
+# DEPRECATED — being retired): hold the key while speaking.
 mode = "toggle"
 
-# Activation source (VS-33): "listener" (default) = the daemon's pynput
-# passive listener reads Pause itself — X11 only. "shortcut" = the listener
-# is never built; the KDE global shortcut (scripts/install-toggle-shortcut.sh,
-# README "Bound shortcut activation") calls org.linuxvoiceaccess.Activation.Toggle —
-# works on Wayland too, and one press is exactly one toggle.
-# Read by linux_voice_access.activation.ptt_source. Any other value fails at startup.
-# Rollback: set back to "listener" (or delete) and restart.
+# "shortcut" (default): the [ptt].key hotkey above starts/ends sessions,
+# the tray menu also toggles, and captured keys never reach the focused
+# app. "global": the PTT key is whatever the desktop shortcut launches
+# `trigger` for, and the daemon passively listens for that key (not usable
+# with the kdotool listener).
 source = "shortcut"
 
-# Speech-probability threshold for the live Silero segmenter
-# (linux_voice_access.ptt.ptt_vad_threshold, clamped 0.1-0.9, default 0.5).
-# 2026-11-24: measured on this mic (debug capture session-20261123T233329) —
-# noise floor ~-30 dBFS leaves only 5-8 dB speech margin, so 0.5 never opened
-# ~5 quiet utterances in 260 s. 0.3 recovers them: full-session replay at 0.3
-# fires on all of them, keeps all 29 segments 0.5 caught, and produced zero
-# noise-only segments. Rollback: delete this line — the file is tracked in
-# git, so git diff is the review and git checkout the restore.
+# Hotkey that starts/stops a session; kdotool key names, optionally with
+# modifiers (ctrl+, alt+, shift+, meta+). Needs write access to the
+# /dev/uinput device group.
+key = "pause"
+
+# [seconds] Final end-of-speech wait for hold mode: a held keypress plus this
+# gap closes an utterance; toggle mode uses the dynamic window below.
+end_silence_s = 1.5
+
+# VAD energy threshold, 0.0-0.9: raise it when ambient sound cuts utterances
+# early, lower it when quiet speech goes unnoticed. Default 0.5; 0.3 suits
+# this mic (raised background noise makes 0.5 too eager to stop).
 vad_threshold = 0.3
 
-# Dynamic end-silence (HS-76.16): short utterances close ~0.5 s after you stop;
-# utterances >= long_after_s keep the 1.5 s window so mid-sentence breaths survive.
-# 2026-11-24: enabled for trial (owner request). Measured on the real captures
-# (bench/results/chunk-equivalence-2026-11-24.md): short chunks paste ~0.96 s
-# earlier; noisy-command session chunks 9/9 identical to static; the quiet
-# session split one 1.7 s chunk that was actually two bursts 0.55 s apart.
-# Rollback: set false (or delete) and restart — static end_silence_s path is
-# byte-identical to pre-HS-76.16 behavior.
+# [seconds] Audio kept before the keypress so a stop-word spoken slightly
+# before the key still reaches the recognizer.
+preroll_s = 1.0
+
+# [seconds] A "speech" segment shorter than this is noise and discarded.
+min_speech_duration = 0.10
+
+# In voice-detection mode the end-of-utterance wait adapts to how the
+# utterance ended — pause at a comma vs a full stop.
 dynamic_end_silence = true
-# end_silence_short_s = 0.5   # clamp 0.3-1.5
-# end_silence_long_s  = 1.5   # clamp 1.0-3.0
-# long_after_s        = 2.0   # clamp 0.5-5.0; speech at/above this keeps the long window
+
+# [seconds] The adaptive window's bounds: short (clause-final), long
+# (sentence-final), and the extra grace when the audio ends without any
+# punctuation, letting the recognizer's endpoint detection finish instead.
+end_silence_short_s = 0.5
+end_silence_long_s = 1.5
+long_after_s = 2.0
 
 [exec]
-# Executor knobs (DESIGN.md pipeline 6). Read by linux_voice_access.daemon.
+# [ms] Settle wait after a click before typing or probing — KDE window
+# animations move the pointer target right after the click lands.
+restore_ms = 750
 
-# Milliseconds the `text` executor waits after the synthetic Ctrl+V before
-# putting the previous clipboard contents back. The focused app fetches the
-# clipboard inside this window: too short and the app gets the OLD clipboard,
-# too long only delays the restore. Raise it for slow targets (LibreOffice),
-# lower it for snappy ones (Konsole, Firefox). Default when unset: 750
-# (linux_voice_access.text.RESTORE_MS); override per run with `--restore-ms`.
-# restore_ms = 750
+# Paste chords: a plain "ctrl+v" breaks raw-mode apps (Vim, tmux); per
+# window class they override, and the built-in map already has
+# konsole = "ctrl+shift+v". Append more classes here — the class name is
+# the app's WM_CLASS (X11) or app_id (Wayland) — or set paste_keys to
+# force one chord everywhere.
+paste_keys = "ctrl+v"
+# paste_keys_by_class = { kitty = "ctrl+shift+shift+v" }
 
-# Paste gate (decision-18): paste dictation only on a focused-editable verdict; "off" disables.
+# Gate pastes into terminals: while "on" (or "ask" for a confirm dialog),
+# only the allow-listed app-ids may receive the paste chord — a misparsed
+# utterance cannot inject a shell command. "off" disables the check.
 paste_gate = "off"
+paste_gate_allow = ["org.kde.konsole"]
+
+# Ask before a destructive command ("on" dialog, "off" execute directly):
+# closes the window the desktop opens and clicks the real target instead.
+confirm = "on"
+confirm_timeout_s = 10
+
+# Command map used by the daemon (relative to this file).
+command_map = "grammar/commands.toml"
 
 [delivery]
-# Key delivery backend (VS-14): "xdotool" (X11 XTEST) or "uinput" (kernel
-# virtual keyboard — the Wayland-surviving door, decision-6). ON THIS HOST
-# uinput is ONCE-AWAY: sudo scripts/install-uinput-rule.sh (uaccess rule +
-# modules-load; seat-scoped, dies at logout). Without it the daemon fails
-# startup naming that script. Keys only: kde/launch routes are untouched.
+# How typed/pasted text reaches the focused window: "uinput" synthesizes at
+# the kernel level — the only choice that works on Wayland and for raw-mode
+# apps like Vim — "xdotool" is the X11 fallback, "clipboard" pastes only.
 backend = "uinput"
 
+# Mic cleanup before recognition: strip line hum, then normalize volume to
+# the AGC target (dBFS; closer to 0 = louder). Despite the position, this
+# is its own top-level table, not a [delivery] sub-table.
 [denoise]
-# Audio cleanup (HS-76.11). ENABLED again 2026-12-14 by OWNER RULING
-# (decision-30, reversing decision-29 the same day): the entry-level A/B
-# is neutral BOTH ways (17 takes, 176 entries, identical latency
-# profiles), but with the stage ON two of eight command-mode words ride
-# the VAD lane where with it OFF they fall to the rescue lane - and the
-# rescue lane is the failure path, so fewer rescue rides is worth the
-# DSP cost. The evidence is one take deep: if the VS-99 noisy-room take
-# or a bigger sample contradicts this, re-open the question.
-# Hazard HS-76.17 stays closed at the ASR input (the restricted grammar
-# recovers the historically-empty decodes, not this stage).
 enabled = true
-agc_target_dbfs = -14.0  # speech loudness target; -24..-6
+agc_target_dbfs = -14.0
+
+[atspi]
+# Accessibility layer: click menu items by name via the AT-SPI bus instead
+# of memorized geometry. Turn off to fall back to plain clicks.
+enabled = true
+
+# App classes the confirm dialog must never auto-close: the dialog types
+# 1/2/3 for these apps (Wayland cannot click inside another app's
+# elevation prompt), so it always asks.
+# extra_destructive = ["org.kde.systemsettings"]
+
+# Spoken aliases → named activations, for apps whose menu structure you
+# know but has no built-in recipe yet; names resolve against the live tree.
+# aliases = { "hamburger" = "application menu" }
+
+[commands]
+# Energy rescue: when recognition returns nothing usable but the audio
+# clearly held speech, offer the best raw decode ("say 'go back'") instead
+# of staying silent. Off: no audio beyond the VAD floor is re-decoded.
+energy_rescue = true
+
+# Minimum decoded-vs-noise ratio (dB, clamp 4.0-16.0) before an off-phrase
+# decode counts as speech worth offering.
+rescue_min_snr_db = 8.0
+
+# [seconds] How long to wait for the next recognition result before the
+# offer replaces it.
+rescue_offer_delay_s = 0.5
+
+[debug]
+# Record the last N minutes of mic audio + transcripts (debug-captures/)
+# for the audio-replay harness; also enabled per run by the
+# --record-debug-session flag (hold mode only).
+enabled = false
+
+# [seconds] Per-session recording cap, rolling.
+chunk_s = 300

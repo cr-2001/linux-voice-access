@@ -280,8 +280,8 @@ def run(ctx) -> int:
             time.sleep(0.2)  # after the 250 ms fade-in, then across the hold
             after = shots.take(f"{stack}-listening-card-{attempt}")
             shape, painted = changed_band(Path(before), Path(after))
-            m = re.search(r"\((\d+)x(\d+)\)", shape)
-            area = int(m[1]) * int(m[2]) if m else (1 << 60 if painted else 0)
+            dims_match = re.search(r"\((\d+)x(\d+)\)", shape)
+            area = int(dims_match[1]) * int(dims_match[2]) if dims_match else (1 << 60 if painted else 0)
             if painted and area > best[0]:
                 best = (area, shape, painted)
             if painted and area >= 430 * 60:

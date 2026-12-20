@@ -60,24 +60,24 @@ class ConsoleTee:
     def __init__(self, path: Path) -> None:
         self.path = path
         self.console = sys.stdout
-        self.fh = None
+        self.log_file = None
 
-    def __enter__(self) -> "ConsoleTee":
-        self.fh = self.path.open("a", encoding="utf-8")
+    def __enter__(self) -> ConsoleTee:
+        self.log_file = self.path.open("a", encoding="utf-8")
         sys.stdout = self
         return self
 
     def __exit__(self, *exc_info: object) -> None:
         sys.stdout = self.console
-        if self.fh is not None:
-            self.fh.close()
-            self.fh = None
+        if self.log_file is not None:
+            self.log_file.close()
+            self.log_file = None
 
     def write(self, text: str) -> int:
         written = self.console.write(text)
-        if self.fh is not None:
-            self.fh.write(text)
-            self.fh.flush()  # a run that dies mid-scenario keeps its log
+        if self.log_file is not None:
+            self.log_file.write(text)
+            self.log_file.flush()  # a run that dies mid-scenario keeps its log
         return written
 
     def flush(self) -> None:

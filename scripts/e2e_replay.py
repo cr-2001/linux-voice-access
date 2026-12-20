@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# lib.guest resolves at runtime via the sys.path insert below; the
+# typechecker has no view of that.
+# pyright: reportMissingImports=false
 """Audio-replay end-to-end test.
 
 Replays a recorded debug session's mic audio (chunk-*.wav) into the REAL

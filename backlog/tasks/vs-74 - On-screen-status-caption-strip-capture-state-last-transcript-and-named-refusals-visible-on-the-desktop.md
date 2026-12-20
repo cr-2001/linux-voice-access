@@ -6,11 +6,11 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-10T19:39:00Z'
-updated_date: '2026-12-13T08:37:00Z'
+updated_date: '2026-12-20T02:59:00Z'
 labels: []
 milestone: m-2
 dependencies: []
-priority: medium
+priority: high
 type: feature
 ordinal: 298000
 ---
@@ -37,3 +37,9 @@ As the admin, I want a persistent on-screen strip showing that the mic is live a
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Priority raised to High (owner ruling 2026-12-20): the README screenshot work is blocked because command-lane actions leave no on-screen trace — a screenshot cannot show state, transcript, or a refusal that was never drawn. The strip is what makes the visuals capturable. Autoplay-GIF hero was considered and rejected (GitHub size/length limits, and mute removes the narration the strip would otherwise provide).
+<!-- SECTION:NOTES:END -->

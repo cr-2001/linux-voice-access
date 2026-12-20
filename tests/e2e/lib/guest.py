@@ -24,9 +24,9 @@ def _vm_dir() -> Path:
     in play); else the hyphen name, so a missing dir fails loudly at first use."""
     env = os.environ.get("VOICCTL_VM_DIR")
     candidates = [Path(env)] if env else [REPO.parent / "voicectl-vm", REPO.parent / "linux-voice-access-vm"]
-    for c in candidates:
-        if c.is_dir():
-            return c
+    for cand in candidates:
+        if cand.is_dir():
+            return cand
     return REPO.parent / "linux-voice-access-vm"
 
 
@@ -66,10 +66,10 @@ def _pip_pins() -> str:
             name, version = line.split("==", 1)
             name = name.strip()
             pins[name.lower().replace("_", "-")] = f"{name}=={version.strip()}"
-    missing = [p for p in _GUEST_PACKAGES if p.lower().replace("_", "-") not in pins]
+    missing = [pkg for pkg in _GUEST_PACKAGES if pkg.lower().replace("_", "-") not in pins]
     if missing:
         raise RuntimeError(f"requirements.txt carries no pin for guest packages {missing}")
-    return " ".join(f"'{pins[p.lower().replace('_', '-')]}'" for p in _GUEST_PACKAGES)
+    return " ".join(f"'{pins[pkg.lower().replace('_', '-')]}'" for pkg in _GUEST_PACKAGES)
 
 
 PIP_PINS = _pip_pins()
@@ -202,13 +202,13 @@ def connect(stack: str = "wayland") -> Guest:
     Does NOT boot anything — the guest must already be UP."""
     if stack not in PORTS:
         raise ValueError(f"unknown stack {stack!r} — known: " + ", ".join(sorted(PORTS)))
-    g = Guest(PORTS[stack], stack=stack)
+    guest = Guest(PORTS[stack], stack=stack)
     if stack == "x11":
-        g.env_pre = ENV_PRE_X11
-    return g
+        guest.env_pre = ENV_PRE_X11
+    return guest
 
 
-def _disable_wallet(g: Guest) -> None:
+def _disable_wallet(guest: Guest) -> None:
     """A walletless seat must never reach the kwalletd "create wallet"
     prompt — while that modal holds keyboard focus every windowactivate is
     a silent no-op. The official off-switch is kwalletrc [Wallet]
@@ -216,7 +216,7 @@ def _disable_wallet(g: Guest) -> None:
     Hidden=true overrides stop D-Bus activation of kwalletd5/6 outright,
     and the kill clears an already-spawned daemon after snapshot
     restores. Idempotent."""
-    g.sh("""
+    guest.sh("""
 mkdir -p ~/.config ~/.local/share/dbus-1/services
 grep -q '^Enabled=false' ~/.config/kwalletrc 2>/dev/null || printf '[Wallet]\\nEnabled=false\\n' >> ~/.config/kwalletrc
 for s in org.kde.kwalletd5 org.kde.kwalletd6; do
@@ -226,26 +226,26 @@ pkill -x kwalletd6; pkill -x kwalletd5; true
 """)
 
 
-def _sync_clock(g: Guest) -> None:
+def _sync_clock(guest: Guest) -> None:
     """A snapshot load freezes the guest clock at save time; SLIRP gives no NTP.
     Five stale days fail TLS handshakes ('certificate is not yet valid') and
     silently poison any pip/download step, so step the clock to the host's when
     it drifts more than 5 minutes (test VM: the host is the time authority)."""
-    guest_epoch = int(g.sh("date +%s").strip())
+    guest_epoch = int(guest.sh("date +%s").strip())
     host_epoch = int(time.time())
     if abs(host_epoch - guest_epoch) > 300:
-        g.sh(f"sudo date -u -s '@{host_epoch}' > /dev/null")
+        guest.sh(f"sudo date -u -s '@{host_epoch}' > /dev/null")
         log(f"guest clock stepped {host_epoch - guest_epoch:+d} s to the host's")
 
 
-def ensure_runtime(g: Guest) -> None:
+def ensure_runtime(guest: Guest) -> None:
     """Runtime-only state a reboot wipes: the guest clock (snapshot loads
     freeze it), the 9p models mount, the uinput
     module+ACL (the module/udev rule persist; the loaded module and logind
     ACL do not), and the wallet kill-switch."""
-    _sync_clock(g)
-    _disable_wallet(g)
-    g.sh(
+    _sync_clock(guest)
+    _disable_wallet(guest)
+    guest.sh(
         "sudo mkdir -p /mnt/models; mountpoint -q /mnt/models || "
         "sudo mount -t 9p -o trans=virtio,ro linux-voice-access-models /mnt/models; "
         "ls /mnt/models/models/silero_vad.onnx > /dev/null"
@@ -255,7 +255,7 @@ def ensure_runtime(g: Guest) -> None:
         # proved inert: forcing the rule evaluation on the device path (udevadm
         # test) applies the uaccess ACL immediately. Keep the trigger first so a
         # plain reboot still takes the cheap path.
-        r = g.sh_try(
+        r = guest.sh_try(
             "lsmod | grep -q '^uinput' || sudo modprobe uinput; "
             "sudo udevadm trigger --action=change "
             "--sysname-match=uinput; sleep 1; "
@@ -270,7 +270,7 @@ def ensure_runtime(g: Guest) -> None:
     raise RuntimeError(f"uinput ACL never appeared: {r}")
 
 
-def sync_repo(g: Guest) -> None:
+def sync_repo(guest: Guest) -> None:
     """Idempotent guest prep: tar-pipe the repo into ~/linux_voice_access (the ONE
     guest repo dir — every runner, injector and page path uses it), build the
     venv with the pins, make sure grim exists. Safe to run every
@@ -299,7 +299,7 @@ def sync_repo(g: Guest) -> None:
         stdout=subprocess.PIPE,
     )
     ssh = subprocess.Popen(
-        ["ssh", *g._ssh_opts(), g.user, "mkdir -p ~/linux_voice_access && tar xzf - -C ~/linux_voice_access"],
+        ["ssh", *guest._ssh_opts(), guest.user, "mkdir -p ~/linux_voice_access && tar xzf - -C ~/linux_voice_access"],
         stdin=tar.stdout,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -311,14 +311,14 @@ def sync_repo(g: Guest) -> None:
     # The emulated NIC drops big downloads (numpy 16 MB "incomplete-download"
     # twice on fresh clones): retry the resume, and give the whole step room —
     # the default 120s ssh timeout cuts a healthy install.
-    g.sh(
+    guest.sh(
         "python3 -m venv --system-site-packages ~/linux_voice_access/.venv 2>/dev/null;"
         " ~/linux_voice_access/.venv/bin/pip -q install"
         " --resume-retries 5 --timeout 60"
         f" {PIP_PINS} > /dev/null",
         timeout=900,
     )
-    g.sh("command -v grim >/dev/null || sudo dnf -y install grim > /dev/null")
+    guest.sh("command -v grim >/dev/null || sudo dnf -y install grim > /dev/null")
     # The idle screensaver/locker falsifies AT-SPI: on kwin_wayland the
     # locked surface occludes every window and Gecko strips SHOWING from
     # documents — the visibility gate then (correctly) prunes the whole
@@ -358,7 +358,7 @@ def sync_repo(g: Guest) -> None:
         "        print(svc, 'ERR', e, flush=True)\n"
         "time.sleep(100000)\n"
     )
-    g.sh(
+    guest.sh(
         "cat > /tmp/e2e-inhibit.py <<'PYEOF'\n" + inhibit_src + "PYEOF\n"
         # NOT pkill -f: the remote shell's own cmdline contains the
         # script path (the launch line below), so any -f pattern that
@@ -376,11 +376,11 @@ def sync_repo(g: Guest) -> None:
     # (insurance after a snapshot restore rolled config back); on an
     # unbaked image it applies the policy outright. The repo copy is the
     # one just tar-piped.
-    g.sh("bash ~/linux_voice_access/vm/provision/apply-policy.sh")
+    guest.sh("bash ~/linux_voice_access/vm/provision/apply-policy.sh")
     # Inhibits prevent engagement but never release an engaged saver:
     # clear a blank from the previous run (the locker daemon is off in the
     # image, so there is normally no lock surface to unlock).
-    g.sh_try(
-        f"{g.env_pre} busctl --user call org.freedesktop.ScreenSaver "
+    guest.sh_try(
+        f"{guest.env_pre} busctl --user call org.freedesktop.ScreenSaver "
         "/ScreenSaver org.freedesktop.ScreenSaver SetActive b false"
     )

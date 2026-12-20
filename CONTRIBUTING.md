@@ -1,6 +1,6 @@
 # Contributing
 
-Contributions to linux-voice-access are welcome. The license is
+Contributions to Linux Voice Access are welcome. The license is
 GPL-3.0-or-later, so anything submitted must be compatible with it. The
 AGPL-licensed dictation tools listed in the docs are reference reading,
 not code to lift from.
