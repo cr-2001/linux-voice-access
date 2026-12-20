@@ -4,6 +4,8 @@
 
 **Voice control and dictation for the Linux desktop**
 
+![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)
+
 </div>
 
 Linux Voice Access is free, open-source, offline/local voice control for
@@ -292,10 +294,3 @@ Nothing leaves the machine. No commits without explicit owner permission.
 See [`CONTRIBUTING.md`](CONTRIBUTING.md). AI-generated contributions are
 welcome on one condition: the human submitting them has read and understood
 every line and stands behind the result.
-
-## License
-
-![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)
-
-GPL-3.0-or-later — see `LICENSE`. Copyleft is a feature here; AGPL was
-rejected for a local-only daemon.
