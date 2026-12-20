@@ -1587,7 +1587,7 @@ def make_deliver(
     confirm_gate: confirm.ConfirmGate | None = None,
     router_mode: RouterMode | None = None,
     on_mode: Callable[[str], None] | None = None,
-    on_segment: Callable[[str, str], None] | None = None,
+    on_segment: Callable[[str, str, bool], None] | None = None,
 ) -> Callable[[str], None]:
     """Route one finished utterance: a mapped phrase fires its action,
     anything else is dictation — pasted as usual, or typed character by
@@ -1609,10 +1609,16 @@ def make_deliver(
 
     Segment publishing: with on_segment wired, every completed segment is
     published once before its effect runs — a fired command as
-    (canonical map phrase, kind "command"), a dictation paste attempt as
-    (segment text, kind "dictation") — so the outcome reaches the status
-    surfaces even when the executor or the paste fails. Mode switches,
-    refusals and confirmation arms publish nothing.
+    (canonical map phrase, kind "command", confirmed flag), a dictation
+    paste attempt as (segment text, kind "dictation", confirmed flag) —
+    so the outcome reaches the status surfaces even when the executor or
+    the paste fails. The atspi tier publishes when its outcome is known
+    (the click executed, or a confirmed click fired by `yes`), because an
+    arm is not a completed outcome. Mode switches, refusals and
+    confirmation arms publish nothing. The confirmation lane's `yes`
+    publishes its stored action too, with the confirmed flag set: the
+    status bus keeps the segment, and the surfaces that would name it a
+    second time stay silent.
 
     In debug mode every route lands in the session's events.jsonl; sid/g
     come from dbg.context, set by the caller that owns the segment.
@@ -1648,7 +1654,9 @@ def make_deliver(
 
     # The two things a route can do: both are also the confirmation lane's
     # stored actions, so the direct and the confirmed path cannot drift.
-    def run_command(cmd: Command, app: str | None, arg: str | None) -> None:
+    def run_command(
+        cmd: Command, app: str | None, arg: str | None, confirmed: bool = False
+    ) -> None:
         """Execute one routed command: the executors call, the atspi debug
         capture, the loud line. `atspi.ConfirmRequiredError` passes through — it
         is the confirmation lane's signal, not a failure. Every other raise
@@ -1666,18 +1674,27 @@ def make_deliver(
         trace: dict[str, object] | None = {} if (dbg.enabled and cmd.action == "atspi") else None
         # Published before the executor runs: a fired command is an outcome
         # even when its action fails, and the text is the canonical map
-        # phrase (cmd.say), never the utterance the speaker said.
-        if on_segment is not None:
-            on_segment(cmd.say, statusbus.KIND_COMMAND)
+        # phrase (cmd.say), never the utterance the speaker said. The atspi
+        # tier is the exception: its first answer can be a confirmation
+        # arm, and an arm is not a completed outcome. That tier publishes
+        # where its outcome is known — in the failure branch and after a
+        # successful run, and a confirmed click publishes in arm_click.
+        if on_segment is not None and cmd.action != "atspi":
+            on_segment(cmd.say, statusbus.KIND_COMMAND, confirmed)
         try:
             executors.run(cmd, app, backend=backend, keyboard=keyboard, arg=arg, trace=trace)
         except atspi.ConfirmRequiredError:
+            # No publish: the dialog is this utterance's whole outcome, and
+            # the confirmed click publishes its own marked segment.
             if trace is not None:
                 _atspi_capture(dbg, trace, app)
             raise
         except Exception as e:  # RuntimeError/ValueError from the executors
             if trace is not None:
                 _atspi_capture(dbg, trace, app, error=f"{e.__class__.__name__}: {e}")
+            if on_segment is not None and cmd.action == "atspi":
+                # For the atspi tier this raise is the outcome: publish it.
+                on_segment(cmd.say, statusbus.KIND_COMMAND, confirmed)
             dbg.event(
                 "deliver",
                 route="command",
@@ -1691,6 +1708,9 @@ def make_deliver(
                 f"linux_voice_access.daemon: command {cmd.raw!r} -> {cmd.action} FAILED: {e.__class__.__name__}: {e}\n"
             )
             return
+        if on_segment is not None and cmd.action == "atspi":
+            # The activation ran: this is the atspi tier's outcome.
+            on_segment(cmd.say, statusbus.KIND_COMMAND, confirmed)
         if trace is not None:
             _atspi_capture(dbg, trace, app)
         dbg.event(
@@ -1704,7 +1724,7 @@ def make_deliver(
             + "\n"
         )
 
-    def run_paste(text: str, app: str | None) -> None:
+    def run_paste(text: str, app: str | None, confirmed: bool = False) -> None:
         """The dictation paste: clipboard write, chord, restore, event,
         line. A raise means the paste path failed and propagates. With the
         defaults (xclip, no uinput keyboard) paste_text is reached with its
@@ -1713,7 +1733,7 @@ def make_deliver(
         # clipboard write: whatever the paste does next, the surfaces can
         # already name this segment (decision-41).
         if on_segment is not None:
-            on_segment(text, statusbus.KIND_DICTATION)
+            on_segment(text, statusbus.KIND_DICTATION, confirmed)
         if (clipboard, keyboard) == ("xclip", None):
             paste_text(
                 text,
@@ -1748,7 +1768,7 @@ def make_deliver(
             log_line=f"command {cmd.raw!r} -> {cmd.action} {target}",
             action=f"Run {cmd.raw!r}",
             target=f"{app or '<no focused app>'} — {cmd.action} {target}",
-            fire=lambda: run_command(cmd, app, arg),
+            fire=lambda: run_command(cmd, app, arg, confirmed=True),
         )
 
     def arm_click(req: atspi.ConfirmRequiredError, app: str | None) -> None:
@@ -1773,8 +1793,12 @@ def make_deliver(
 
         def fire_shown_element() -> None:
             # ConfirmGate.fire() ignores the returned line; the loud lane
-            # lives inside fire_confirmed itself.
+            # lives inside fire_confirmed itself. The publish comes AFTER
+            # the activation — a click that failed to fire has no outcome
+            # — and carries the dialog's own word, the arm's label.
             executors.fire_confirmed(node, keyboard=keyboard)
+            if on_segment is not None:
+                on_segment(req.word, statusbus.KIND_COMMAND, True)
 
         confirm_gate.arm(
             label=req.word,
@@ -1800,7 +1824,7 @@ def make_deliver(
             log_line=f"paste {len(text)} chars into {app or '<no focused app>'} (caret unknown)",
             action=f"Paste {len(text)} characters",
             target=f"{app or '<no focused app>'} — {why}",
-            fire=lambda: run_paste(text, app),
+            fire=lambda: run_paste(text, app, confirmed=True),
         )
 
     def deliver(text: str) -> None:
@@ -2569,13 +2593,16 @@ def run(args) -> int:
         mode_toast.show_mode_switch(name)
         status_svc.mode_changed(name)
 
-    def on_segment(text: str, kind: str) -> None:
+    def on_segment(text: str, kind: str, confirmed: bool) -> None:
         """One finished segment, both consumers (decision-41): the status
         bus publishes the outcome, and the toast lane shows commands only
         when [overlay].command_toasts is on — a dictation segment never
-        paints. Neither call raises and neither logs the text."""
+        paints. A segment the confirmation lane fired on `yes` skips the
+        toast: its dialog already named it. Neither call raises and neither
+        logs the text."""
         status_svc.segment_shown(text, kind)
-        mode_toast.show_segment(text, kind)
+        if not confirmed:
+            mode_toast.show_segment(text, kind)
 
     deliver = make_deliver(
         cmap,

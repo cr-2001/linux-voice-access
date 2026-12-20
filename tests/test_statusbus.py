@@ -1,12 +1,19 @@
 #!/usr/bin/env python
 """Session-bus status API: snapshot, signals, self-report, never-crash.
 
+The delivery lane's two consumers are pinned here too: the bus sees every
+published segment, and the command toast skips the deliveries the
+confirmation lane fired.
+
 Run: python tests/test_statusbus.py (fake loop/timer/clock for the lane
 logic; the live transport runs under dbus-run-session).
 """
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
+import io
 import os
 import shutil
 import subprocess
@@ -17,7 +24,8 @@ from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from linux_voice_access import statusbus, tray
+from linux_voice_access import atspi, confirm, daemon, focusgate, statusbus, tray
+from linux_voice_access.grammar import load_map
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 
@@ -365,3 +373,314 @@ def test_start_names_the_missing_session_bus_as_its_reason_instead_of_raising():
         "start() on a box with no session bus returns the reason line"
     )
     assert "publish-after-failed-start survived" in out, "publishing on a failed lane never raises"
+
+
+# --- the delivery lane: bus vs toast, direct vs confirmed --------------------
+
+
+def map_with(*entries: str) -> Path:
+    """Write a reviewed map + its audit file and load it — the audit chain
+    has to stay real: load_map refuses bytes it cannot match."""
+    directory = Path(tempfile.mkdtemp())
+    body = "version = 1\n"
+    for entry in entries:
+        body += "\n[[command]]\n" + entry
+    path = directory / "commands.toml"
+    path.write_text(body, encoding="utf-8")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    (directory / "SHA256SUMS").write_text(f"{digest}  commands.toml\n", encoding="utf-8")
+    return load_map(path)
+
+
+@contextlib.contextmanager
+def patched(**attrs):
+    """Set module attributes named "module.attr" and put the originals back
+    on the way out."""
+    saved = []
+    for name, value in attrs.items():
+        module_name, attribute = name.rsplit(".", 1)
+        module = sys.modules[module_name]
+        saved.append((module, attribute, getattr(module, attribute)))
+        setattr(module, attribute, value)
+    try:
+        yield
+    finally:
+        for module, attribute, value in reversed(saved):
+            setattr(module, attribute, value)
+
+
+class HeldTimer:
+    """The ConfirmGate timer seam: no thread, nothing expires on its own."""
+
+    def __init__(self, interval, action) -> None:
+        self.action = action
+
+    def start(self) -> None:
+        pass
+
+    def cancel(self) -> None:
+        pass
+
+
+class GatePanelSurface:
+    """The confirmation surface seam: records the shown dialogs and the
+    clears, answers draw and clear."""
+
+    def __init__(self) -> None:
+        self.shown: list[dict] = []
+        self.cleared = 0
+
+    def show(self, panel) -> bool:
+        self.shown.append(panel)
+        return True
+
+    def hide(self) -> bool:
+        self.cleared += 1
+        return True
+
+
+class BusRecorder:
+    """The status bus stand-in: records segment_shown(text, kind), the wire
+    shape the panel widget must keep seeing."""
+
+    def __init__(self) -> None:
+        self.published: list[tuple[str, str]] = []
+
+    def segment_shown(self, text, kind) -> None:
+        self.published.append((text, kind))
+
+
+class ToastRecorder:
+    """The toast stand-in: records every show_segment call the adapter made."""
+
+    def __init__(self) -> None:
+        self.shown: list[tuple[str, str]] = []
+
+    def show_segment(self, text, kind) -> bool:
+        self.shown.append((text, kind))
+        return True
+
+
+def daemon_wiring(bus, toast, calls):
+    """The daemon's on_segment adapter (daemon.py) in headless shape: the
+    bus gets every segment, the toast card only what the confirmation lane
+    did not fire."""
+
+    def on_segment(text, kind, confirmed):
+        calls.append((text, kind, confirmed))
+        bus.segment_shown(text, kind)
+        if not confirmed:
+            toast.show_segment(text, kind)
+
+    return on_segment
+
+
+def quiet_gate(surface: GatePanelSurface):
+    """One real ConfirmGate on the seams above: fake timer, discarded log."""
+    return confirm.ConfirmGate(
+        show=surface.show,
+        hide=surface.hide,
+        timer_factory=HeldTimer,
+        log=lambda _line: None,
+    )
+
+
+def test_a_confirmation_fired_command_publishes_marked_and_paints_no_toast():
+    cmap = map_with(
+        'say = "close window"\naction = "keys"\ntarget = "ctrl+w"\nconfirm = true\n',
+        'say = "page down"\naction = "keys"\ntarget = "Next"\n',
+    )
+    run_calls: list[str] = []
+
+    def fake_run(cmd, app, **kwargs):
+        run_calls.append(cmd.say)
+
+    bus = BusRecorder()
+    toast = ToastRecorder()
+    calls: list[tuple[str, str, bool]] = []
+    surface = GatePanelSurface()
+    deliver = daemon.make_deliver(
+        cmap,
+        750,
+        "ctrl+v",
+        {},
+        confirm_gate=quiet_gate(surface),
+        on_segment=daemon_wiring(bus, toast, calls),
+    )
+    with (
+        patched(**{"linux_voice_access.executors.run": fake_run}),
+        contextlib.redirect_stderr(io.StringIO()),
+    ):
+        deliver("page down")
+        deliver("close window")
+        deliver("yes")
+        deliver("close window")
+        deliver("no")
+    assert calls == [
+        ("page down", statusbus.KIND_COMMAND, False),
+        ("close window", statusbus.KIND_COMMAND, True),
+    ], (
+        "the confirmed delivery publishes with the marker set; the arms and the `no` "
+        "publish nothing; neither confirmation word is ever echoed"
+    )
+    assert bus.published == [
+        ("page down", statusbus.KIND_COMMAND),
+        ("close window", statusbus.KIND_COMMAND),
+    ], "the bus still receives the confirmed command, unchanged (text, kind)"
+    assert toast.shown == [
+        ("page down", statusbus.KIND_COMMAND)
+    ], "only the unconfirmed command paints a card"
+    assert run_calls == ["page down", "close window"], "the stored command fired once, on `yes`"
+    assert surface.shown[0]["gesture"] == 'say YES  or  "confirm close window"'
+    assert len(surface.shown) == 2 and surface.cleared == 2, "both dialogs drawn and cleared"
+
+
+def test_a_confirmation_fired_paste_publishes_dictation_marked_without_a_card():
+    class UnknownCaretGate:
+        """The paste gate seam: always refuses with the UNKNOWN verdict the
+        confirmation lane asks about."""
+
+        def paste_allowed(self, app):
+            return False, focusgate.REASON_NO_EVENT
+
+    pasted: list[str] = []
+
+    def fake_paste(text, **kwargs):
+        pasted.append(text)
+
+    bus = BusRecorder()
+    toast = ToastRecorder()
+    calls: list[tuple[str, str, bool]] = []
+    deliver = daemon.make_deliver(
+        map_with(),
+        750,
+        "ctrl+v",
+        {},
+        paste_gate=UnknownCaretGate(),
+        confirm_gate=quiet_gate(GatePanelSurface()),
+        on_segment=daemon_wiring(bus, toast, calls),
+    )
+    with (
+        patched(**{"linux_voice_access.daemon.paste_text": fake_paste}),
+        contextlib.redirect_stderr(io.StringIO()),
+    ):
+        deliver("hello there")
+        assert calls == [], "arming the paste publishes nothing"
+        deliver("yes")
+    assert calls == [("hello there", statusbus.KIND_DICTATION, True)], (
+        "the confirmed paste publishes its segment with the marker set"
+    )
+    assert bus.published == [
+        ("hello there", statusbus.KIND_DICTATION)
+    ], "the bus receives the confirmed paste unchanged"
+    assert toast.shown == [], "a dictation never paints, confirmed or not"
+    assert pasted == ["hello there"], "the stored paste ran once, on `yes`"
+
+
+class MatchingHub:
+    """The executors.get_hub seam: node_state answers with the shown
+    element's own (name, role), so the gate's revalidation passes."""
+
+    def node_state(self, node):
+        return node.name, node.role
+
+
+CLICK_ARG_TOML = 'say = "click"\naction = "atspi"\ntarget = "click"\nargs = true\n'
+
+
+def test_a_blocklisted_atspi_click_arms_silently_and_yes_publishes_marked():
+    close_node = atspi.UINode("Close", "push button", ("Press",), "tool bar", object())
+
+    def refuse_run(cmd, app, **kwargs):
+        raise atspi.ConfirmRequiredError(close_node, "close")
+
+    fired: list[str] = []
+
+    def fake_fire(node, *, keyboard=None, trace=None):
+        fired.append(node.name)
+        return f"fired {node.name!r}"
+
+    def failing_fire(node, *, keyboard=None, trace=None):
+        raise RuntimeError("activation refused")
+
+    bus = BusRecorder()
+    toast = ToastRecorder()
+    calls: list[tuple[str, str, bool]] = []
+    surface = GatePanelSurface()
+    deliver = daemon.make_deliver(
+        map_with(CLICK_ARG_TOML),
+        750,
+        "ctrl+v",
+        {},
+        confirm_gate=quiet_gate(surface),
+        on_segment=daemon_wiring(bus, toast, calls),
+    )
+    gate_seams = {
+        "linux_voice_access.executors.run": refuse_run,
+        "linux_voice_access.executors.fire_confirmed": fake_fire,
+        "linux_voice_access.executors.get_hub": lambda: MatchingHub(),
+    }
+    with (
+        patched(**gate_seams),
+        contextlib.redirect_stderr(io.StringIO()),
+    ):
+        deliver("click close")
+        assert calls == [], "the atspi arm publishes nothing: the dialog is the outcome"
+        assert surface.shown[0]["gesture"] == 'say YES  or  "confirm close"'
+        deliver("yes")
+    assert calls == [("close", statusbus.KIND_COMMAND, True)], (
+        "the confirmed click publishes once, marked, with the dialog's own word"
+    )
+    assert bus.published == [
+        ("close", statusbus.KIND_COMMAND)
+    ], "the bus receives the confirmed click, unchanged (text, kind)"
+    assert toast.shown == [], "the confirmed click paints no card"
+    assert fired == ["Close"], "the stored element fired, not a fresh match"
+
+    with (
+        patched(**{**gate_seams, "linux_voice_access.executors.fire_confirmed": failing_fire}),
+        contextlib.redirect_stderr(io.StringIO()),
+    ):
+        deliver("click close")
+        deliver("yes")
+    assert calls == [("close", statusbus.KIND_COMMAND, True)], (
+        "a confirmed click that failed to fire publishes nothing"
+    )
+    assert toast.shown == [], "and paints no card either"
+
+
+def test_an_atspi_command_publishes_when_its_outcome_is_known():
+    bus = BusRecorder()
+    toast = ToastRecorder()
+    calls: list[tuple[str, str, bool]] = []
+    deliver = daemon.make_deliver(
+        map_with(CLICK_ARG_TOML), 750, "ctrl+v", {}, on_segment=daemon_wiring(bus, toast, calls)
+    )
+
+    def ok_run(cmd, app, **kwargs):
+        pass
+
+    with (
+        patched(**{"linux_voice_access.executors.run": ok_run}),
+        contextlib.redirect_stderr(io.StringIO()),
+    ):
+        deliver("click close")
+    assert calls == [("click", statusbus.KIND_COMMAND, False)], (
+        "a non-confirming atspi success publishes unmarked, kind command"
+    )
+    assert toast.shown == [("click", statusbus.KIND_COMMAND)], "unconfirmed still toasts"
+
+    calls.clear()
+    toast.shown.clear()
+
+    def failing_run(cmd, app, **kwargs):
+        raise RuntimeError("the app refused the activation")
+
+    with (
+        patched(**{"linux_voice_access.executors.run": failing_run}),
+        contextlib.redirect_stderr(io.StringIO()),
+    ):
+        deliver("click close")
+    assert calls == [("click", statusbus.KIND_COMMAND, False)], (
+        "an atspi failure without confirmation still publishes the outcome"
+    )

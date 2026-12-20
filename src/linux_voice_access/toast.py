@@ -10,6 +10,8 @@ a transcript. The eighth event, the command toast (`show_segment`), shows
 one fired command's canonical map phrase — reviewed config text that the
 command route already logs, never the utterance that was heard — and the
 `command_toasts` flag gates that kind alone, off by default (decision-41).
+A delivery the confirmation lane fired on `yes` never reaches the command
+toast: the daemon withholds that card because the dialog already named it.
 
 The DAEMON owns the timing: the QML card only fades in on a payload change
 and never hides itself. Each event's hold is a timer here, the same seam

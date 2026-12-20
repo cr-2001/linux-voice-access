@@ -16,11 +16,13 @@
 // anything else keeps the shipped screen-centered card. `detail: null`
 // renders a one-line card.
 //
-// Timing: the DAEMON owns every hold (linux_voice_access/toast.py). This component
-// only fades IN, 250 ms, every time the payload changes — no Timer, no
-// self-hide. The parent window is input-transparent on both stacks (Wayland
-// KeyboardInteractivityNone, X11 WindowTransparentForInput) and nothing
-// here takes focus or a click.
+// Timing: the DAEMON owns every hold (linux_voice_access/toast.py). The card
+// appears INSTANTLY, with no fade IN — the first painted frame after a new
+// payload is already at full opacity, so delivery and the owner's first
+// glance share one frame — and it fades OUT in 120 ms once the payload goes
+// to null; no Timer, no self-hide. The parent window is input-transparent on
+// both stacks (Wayland KeyboardInteractivityNone, X11
+// WindowTransparentForInput) and nothing here takes focus or a click.
 import QtQuick
 
 Item {
@@ -71,16 +73,22 @@ Item {
     height: 18 + head.height
             + (detailText !== "" ? 12 + detail.height : 0) + 18
 
-    // One fade, implicit: `shown` drives opacity and the Behavior animates
-    // every change of it. No imperative writes and no restart dance — the
-    // guest lesson (2026-12-13): a manually restarted NumberAnimation left
-    // the card at opacity 0 forever while every binding said it was shown,
-    // a fully invisible-but-shown surface no stderr line ever named.
+    // Instant show, implicit fast fade-out: `shown` drives opacity directly
+    // and the Behavior covers only the hide direction — `enabled` goes false
+    // exactly while a card shows, so a new payload lands painted at full
+    // opacity on its first frame and the removal fades over 120 ms. No
+    // imperative writes and no restart dance — the guest lesson
+    // (2026-12-13): a manually restarted NumberAnimation left the card at
+    // opacity 0 forever while every binding said it was shown, a fully
+    // invisible-but-shown surface no stderr line ever named.
     // A card replaced while up stays painted (a re-fade between two cards
     // is a blink, not information); a card going to null fades out while
     // `visible` follows `shown` down.
     opacity: toastCard.shown ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: 250 } }
+    Behavior on opacity {
+        enabled: !toastCard.shown
+        NumberAnimation { duration: 120 }
+    }
 
     // No repaint plumbing anywhere: the glyph below is built from bound
     // Rectangles, so a `muted` change lands on the same frame as the card

@@ -17,7 +17,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 PLASMOID_ID = "org.linuxvoiceaccess.status"
 PACKAGE = REPO / "plasmoid"
+IMAGES = PACKAGE / "contents" / "images"
 INSTALL_SCRIPT = REPO / "scripts" / "install-plasmoid.sh"
+TRAY_PY = REPO / "src" / "linux_voice_access" / "tray.py"
+HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 
 
 def test_metadata_json_declares_the_id_the_install_script_installs() -> None:
@@ -55,3 +58,48 @@ def test_install_script_is_valid_bash_without_root_access() -> None:
     """bash -n parses the installer and the user-level promise holds."""
     subprocess.run(["bash", "-n", str(INSTALL_SCRIPT)], check=True)
     assert "sudo" not in INSTALL_SCRIPT.read_text()
+
+
+def test_icon_switch_names_equal_the_shipped_images() -> None:
+    """Every SVG source string in main.qml resolves to a file that ships in
+    contents/images/, and every shipped image is referenced — a misspelled
+    source paints nothing, and an unreferenced file is dead weight."""
+    main_qml = (PACKAGE / "contents/ui/main.qml").read_text()
+    used = {match.split("/")[-1] for match in re.findall(r'"(\.\./images/[\w.-]+\.svg)"', main_qml)}
+    shipped = {image.name for image in IMAGES.glob("*.svg")}
+    assert used == shipped
+    assert {"megaphone-idle.svg", "megaphone-rec.svg", "megaphone-think.svg"} == shipped
+
+
+def test_megaphone_images_carry_only_the_tray_state_colors() -> None:
+    """The widget paints the tray's megaphone, so a shipped color must be
+    one the tray itself uses. tray.py bakes the colors into PNGs generated
+    from docs/assets/tray-megaphone.svg — that art is the palette record,
+    so the allowed colors come from there, never hardcoded here."""
+    tray_src = TRAY_PY.read_text()
+    art = re.search(r"(docs/\S+\.svg)", tray_src)
+    assert art is not None, "tray.py must name the SVG art the state PNGs come from"
+    palette = {color.lower() for color in HEX_COLOR.findall((REPO / art.group(1)).read_text())}
+    assert len(palette) == 3, "the tray palette is three state colors"
+    for svg in sorted(IMAGES.glob("megaphone-*.svg")):
+        colors = {color.lower() for color in HEX_COLOR.findall(svg.read_text())}
+        assert colors and colors <= palette, f"{svg.name} colors {colors} outside {palette}"
+        assert len(colors) == 1, f"{svg.name} carries exactly one state color"
+
+
+def test_mode_chip_labels_and_caption_quoting() -> None:
+    """The chip maps exactly the three bus modes to the approved
+    abbreviations, and the caption quotes dictation with U+201C/U+201D
+    while commands stay bare — the owner-approved mockup row A."""
+    main_qml = (PACKAGE / "contents/ui/main.qml").read_text()
+    chip_labels = dict(re.findall(r'(\w+): "(cmd|dict|def)"', main_qml))
+    assert chip_labels == {"command": "cmd", "dictation": "dict", "default": "def"}
+    quoted_dictation_bare_command = re.search(
+        r'lastKind === "dictation"\s*\?\s*"\\u201C" \+ root\.lastText \+ "\\u201D"'
+        r'\s*:\s*root\.lastText',
+        main_qml,
+    )
+    assert quoted_dictation_bare_command is not None, (
+        "dictation must be curly-quoted, command bare"
+    )
+    assert 'root.lastKind + ": "' not in main_qml, "the kind prefix must be gone"

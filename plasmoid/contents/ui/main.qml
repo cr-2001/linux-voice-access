@@ -22,6 +22,14 @@ PlasmoidItem {
     property bool sawMode: false
     property bool sawSegment: false
 
+    // The chip shows an abbreviation to keep the box narrow; the tooltip
+    // carries the full bus word. A mode the map does not know renders as
+    // itself, so a future bus word still displays.
+    function chipLabel(mode) {
+        const chipLabels = { command: "cmd", dictation: "dict", default: "def" }
+        return mode in chipLabels ? chipLabels[mode] : mode
+    }
+
     // The panel layout treats this as a preference and clamps it when the
     // panel is crowded; the segment text elides to fit what remains. It
     // is content-independent, so the box keeps its extent with or
@@ -108,38 +116,73 @@ PlasmoidItem {
         spacing: Kirigami.Units.smallSpacing
 
         PlasmaCore.ToolTipArea {
-            Layout.preferredWidth: Kirigami.Units.iconSizes.small
+            Layout.preferredWidth: megaphone.width
             Layout.preferredHeight: Kirigami.Units.iconSizes.small
             Layout.alignment: Qt.AlignVCenter
             mainText: i18n("Capture state: %1", root.captureState)
 
-            Kirigami.Icon {
-                anchors.fill: parent
-                source: "microphone"
-                // Dim when resting, bright while armed; rec and think both
-                // stay bright and the tooltip carries the state word.
-                opacity: root.captureState === "rec" || root.captureState === "think" ? 1.0 : 0.55
+            // The tray's own megaphone art with the tray's baked state
+            // colors: the fill carries the state (grey idle, red rec, blue
+            // think), so there is no opacity trick. Every state other than
+            // rec and think — idle and offline included — draws the idle
+            // color, exactly like the tray.
+            Image {
+                id: megaphone
+                anchors.verticalCenter: parent.verticalCenter
+                height: Kirigami.Units.iconSizes.small
+                width: Math.round(height * 53 / 46) // the art's own aspect
+                source: root.captureState === "rec" ? "../images/megaphone-rec.svg"
+                      : root.captureState === "think" ? "../images/megaphone-think.svg"
+                      : "../images/megaphone-idle.svg"
             }
         }
 
         PlasmaCore.ToolTipArea {
             id: modeArea
             Layout.alignment: Qt.AlignVCenter
-            implicitWidth: modeText.implicitWidth
-            implicitHeight: modeText.implicitHeight
+            implicitWidth: modeChip.width
+            implicitHeight: modeChip.height
             mainText: i18n("Router mode: %1", root.routerMode)
 
-            Text {
-                id: modeText
-                text: root.routerMode
-                color: Kirigami.Theme.textColor
+            // A fill-only pill hugging the abbreviated mode word: no
+            // border, and never elided — the caption absorbs every
+            // width clamp, so the chip always reads whole.
+            Rectangle {
+                id: modeChip
+                anchors.verticalCenter: parent.verticalCenter
+                width: modeChipLabel.implicitWidth + Kirigami.Units.smallSpacing * 2
+                height: modeChipLabel.implicitHeight + Kirigami.Units.smallSpacing
+                radius: height / 2
+                color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
+
+                Text {
+                    id: modeChipLabel
+                    anchors.centerIn: parent
+                    text: root.chipLabel(root.routerMode)
+                    color: Kirigami.Theme.textColor
+                    font.pixelSize: captionText.font.pixelSize - 2
+                }
             }
         }
 
         Text {
+            id: captionText
             Layout.fillWidth: true
+            // Shrinkable to nothing: the megaphone and the chip keep
+            // their implicit widths, so the caption alone absorbs a
+            // crowded panel, at any segmentWidth.
+            Layout.minimumWidth: 0
             Layout.alignment: Qt.AlignVCenter
-            text: root.lastText ? root.lastKind + ": " + root.lastText : ""
+            // No kind prefix: the chip names the mode. Dictation is the
+            // user's own words, so it wears curly quotes; a command is
+            // an action the machine ran and stays bare.
+            text: {
+                if (root.lastText === "")
+                    return ""
+                return root.lastKind === "dictation"
+                    ? "\u201C" + root.lastText + "\u201D"
+                    : root.lastText
+            }
             // The scheme's neutral text color is a brand accent (orange on
             // Fedora's schemes); the caption is plain text: the same ink
             // as the mode word, light on a dark scheme, dark on a light
