@@ -135,6 +135,85 @@ def test_live_pastes_without_release_in_order():
     assert p["vad"].closes == 1, "vad closed on release"
 
 
+def test_think_starts_at_speech_onset_not_at_delivery():
+    # The engine gate makes "still being heard" deterministic: delivery is
+    # physically blocked, so any paste visible during the hold is a real
+    # bug, not a test-clock race.
+    gate = threading.Event()
+    entered = threading.Event()
+    sess, parts = make_session(
+        [burst(0.6, 300), silence(0.35)], ["one"], gate=gate, entered=entered
+    )
+    try:
+        sess.press()
+        onset = wait_until(lambda: "think" in parts["states"])
+        assert onset, "panel goes blue when the detector opens the utterance"
+        reached = wait_until(entered.is_set)
+        assert reached, "the worker reached transcribe"
+        # Two claims: the reader's onset edge AND the worker's delivery-time
+        # re-assert. One alone would pass without proving blue starts at onset.
+        assert parts["states"].count("think") >= 2, (
+            "onset claim plus worker re-assert"
+        )
+        assert parts["states"][-1] == "think", "blue held while the segment is in the engine"
+        assert not parts["pastes"], "...and the utterance was still unheard when blue began"
+        gate.set()
+        settled = wait_until(lambda: len(parts["pastes"]) == 1)
+        assert settled and parts["states"][-1] == "rec", "delivered -> red again"
+        sess.release()
+        assert parts["states"][-1] == "idle", "release still ends at idle"
+    finally:
+        gate.set()
+        sess.teardown()
+
+
+def test_think_state_flashes_per_segment_and_never_sticks():
+    sess, parts = make_session([burst(0.4, 300), silence(0.35)], ["one"])
+    try:
+        sess.press()
+        settled = wait_until(lambda: len(parts["pastes"]) == 1)
+        assert settled, "segment pasted"
+        assert "think" in parts["states"], "worker claims think while transcribing"
+        first = parts["states"].index("think")
+        assert parts["states"][:first] == ["rec"], "think only starts on a live session"
+        assert parts["states"][-1] == "rec", "an open session is red again once delivered"
+        sess.release()
+        assert parts["states"][-1] == "idle", "release still ends at idle"
+    finally:
+        sess.teardown()
+
+
+def test_transcribe_raise_restores_red_never_stuck_on_blue():
+    class RaisingEngine:
+        def transcribe(self, source) -> str:
+            raise RuntimeError("engine died")
+
+    recorder, vad = FakeRec([burst(0.4, 300), silence(0.35)]), FakeVad(4800)
+    states, logs = [], []
+    sess = LiveSession(
+        set_state=states.append,
+        engine=RaisingEngine(),
+        paste=lambda _text: None,
+        emit=lambda _text: None,
+        end_silence_s=4800 / SAMPLE_RATE,
+        recorder=lambda: recorder,
+        stream_vad=lambda: vad,
+        log=logs.append,
+    )
+    try:
+        sess.press()
+        claimed = wait_until(lambda: "think" in states)
+        assert claimed, "worker claimed think before transcribing"
+        settled = wait_until(
+            lambda: states[-1] == "rec" and any("live transcribe failed" in line for line in logs)
+        )
+        assert settled, "a raising engine still puts the panel back to red"
+        sess.release()
+        assert states[-1] == "idle", "...and release still ends at idle"
+    finally:
+        sess.teardown()
+
+
 def test_release_flushes_mid_utterance_tail():
     sess, p = make_session([burst(0.4, 300)], ["tail"])
     sess.press()

@@ -25,7 +25,10 @@ libappindicator-gtk3`, then either recreate the venv with
 
 Icons: pystray's GTK-family backends save PIL images (theme-name strings are
 not supported there); the theme names below are tooltips + hints for future
-native-SNI work only.
+native-SNI work only. The per-state images are PNGs 44 px tall under this
+package's assets/, width following the artwork, cropped tight so the glyph
+fills the panel height (panels scale the whole pixmap). Source SVG and the
+regeneration command: docs/assets/tray-megaphone.svg.
 """
 
 from __future__ import annotations
@@ -35,21 +38,25 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from pystray._appindicator import Icon as _PystrayIcon
 
-# state -> (icon-theme name hint, tooltip, rgb)
-# Tooltips are claims about the mic; keep them matched to what the daemon
-# actually does around each set_state() call. "idle" says NOT recording, not
-# "muted": the daemon leaves the source unmuted between sessions (wpctl mute
-# is the kill-switch action only). The tooltip the panel shows is this
-# base text plus the router-mode suffix — only _tooltip() composes them.
+# state -> (icon-theme name hint, tooltip); the pixels come from
+# assets/tray-<state>.png. Tooltips are claims about the mic; keep them
+# matched to what the daemon actually does around each set_state() call.
+# "idle" says NOT recording, not "muted": the daemon leaves the source
+# unmuted between sessions (wpctl mute is the kill-switch action only).
+# "think" claims processing only while a segment is inside
+# transcribe/delivery (the worker's try/finally), never while stuck.
+# The tooltip the panel shows is this base text plus the router-mode
+# suffix — only _tooltip() composes them.
 _STATES = {
-    "idle": ("microphone-sensitive", "linux-voice-access: idle — not recording", (110, 110, 110)),
-    "rec": ("media-record", "linux-voice-access: RECORDING — mic live", (204, 0, 0)),
-    "think": ("process-working", "linux-voice-access: thinking — transcribing", (64, 128, 200)),
+    "idle": ("microphone-sensitive", "linux-voice-access: idle — not recording"),
+    "rec": ("media-record", "linux-voice-access: RECORDING — mic live"),
+    "think": ("process-working", "linux-voice-access: thinking — transcribing"),
 }
 
 # The router modes the daemon can speak; set_router_mode() raises
@@ -62,18 +69,14 @@ def _tooltip(state: str, mode: str) -> str:
     return f"{_STATES[state][1]} · {mode} mode"
 
 
+_ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+
+
 def _state_image(state: str):
     # Lazy PIL import: the fallback backend needs no pillow.
-    from PIL import Image, ImageDraw
+    from PIL import Image
 
-    _hint, _tip, color = _STATES[state]
-    img = Image.new("RGBA", (22, 22), (0, 0, 0, 0))
-    box = [2, 2, 20, 20]
-    if state == "think":
-        ImageDraw.Draw(img).ellipse(box, outline=color, width=4)
-    else:
-        ImageDraw.Draw(img).ellipse(box, fill=color)
-    return img
+    return Image.open(_ASSETS_DIR / f"tray-{state}.png").convert("RGBA")
 
 
 class Tray:

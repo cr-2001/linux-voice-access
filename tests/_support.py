@@ -89,6 +89,9 @@ class FakeVad:
         self._sil = 0
         self.resets += 1
 
+    def in_utterance(self) -> bool:
+        return self._open
+
     def feed(self, frame: bytes) -> list[list[float]]:
         if not frame:
             return []

@@ -206,3 +206,30 @@ def test_set_router_mode_retitles_the_tray_and_later_set_state_keeps_the_mode_su
         )
     finally:
         remove_pystray()
+
+
+def test_state_images_are_the_megaphone_assets_in_the_right_colors():
+    # The pixels ARE the claim: a swapped or wrong-colored asset makes the
+    # panel lie about the mic. The height-fill floor guards the one layout
+    # bug the panel punishes hardest: an icon drawn small inside a big
+    # canvas, because panels scale the WHOLE pixmap to the tray height.
+    for state in ("idle", "rec", "think"):
+        asset = tray_mod._state_image(state)
+        assert asset.height == 44, f"{state}: HiDPI asset height"
+        assert asset.width >= asset.height, f"{state}: landscape megaphone"
+        box = asset.getbbox()
+        fill = (box[3] - box[1]) / asset.height
+        assert fill >= 0.9, f"{state}: glyph fills only {fill:.0%} of the canvas"
+        mid = asset.getpixel(((box[0] + box[2]) // 2, (box[1] + box[3]) // 2))
+        assert mid[3] == 255, f"{state}: opaque glyph center"
+        if state == "rec":
+            assert mid[0] > 180 and mid[1] < 110 and mid[2] < 110, (
+                f"listening must be red, got {mid[:3]}"
+            )
+        elif state == "think":
+            assert mid[2] > 180 and mid[0] < 110, f"thinking must be blue, got {mid[:3]}"
+        else:
+            assert abs(mid[0] - mid[1]) < 12 and abs(mid[1] - mid[2]) < 12, (
+                f"idle must be gray, got {mid[:3]}"
+            )
+            assert mid[0] > 120, f"idle must be visible gray, got {mid[:3]}"

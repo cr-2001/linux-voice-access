@@ -342,6 +342,7 @@ class LiveSession:
         self._sid = ""
         self._seg_n = 0
         self._done_n = 0
+        self._in_speech = False
 
     @property
     def is_open(self) -> bool:
@@ -407,6 +408,7 @@ class LiveSession:
             return False
         self._rec, self._vad, self._stage = rec, vad, stage
         self._seg_n = self._done_n = 0
+        self._in_speech = False  # reader's VAD-edge mirror for the tray
         self._dbg.context = {}
         if self._dbg.enabled:
             self._sid = self._dbg.open_session("toggle", True, self._cfg_snapshot)
@@ -846,6 +848,19 @@ class LiveSession:
                 if gate_wired:
                     self._append_raw(frame)
                 segs = vad.feed(frame)
+                # The blue claim starts where speech STARTS, not where it
+                # ends: from the frame the detector opens an utterance the
+                # panel says "I have your voice" (a rescue burst always
+                # lives inside an open utterance). The VAD is read only on
+                # this thread — its detector is not thread-safe.
+                in_utt = getattr(vad, "in_utterance", None)
+                in_speech = in_utt() if in_utt is not None else bool(segs)
+                if in_speech and not self._in_speech:
+                    self._in_speech = True
+                    if not self._killed:
+                        self._set_state("think")
+                elif not in_speech:
+                    self._in_speech = False
                 bounds = getattr(vad, "bounds_out", ())
                 for segment_index, seg in enumerate(segs):
                     segment_id = f"g{self._seg_n}"
@@ -1008,123 +1023,141 @@ class LiveSession:
                 # assigned for these samples.
                 segment_id = f"g{self._done_n}"
                 self._done_n += 1
-                if cand is not None:
-                    # A rescue burst gets the gate decode only: every exit
-                    # of _rescue_route is terminal for the candidate.
-                    if self._rescue_route(segment_id, cand):
-                        break  # kill switch stopped a routed rescue paste
-                    continue
-                dur = (bounds[1] - bounds[0]) / SAMPLE_RATE if bounds is not None else None
-                decision = decide.segment_route(
-                    self._gate if self._command_gate_is_active() else None,
-                    self._gate_match,
-                    gctx,
-                    dur,
-                    self._long_after_s,
-                    overlap_delivered=(
-                        dur is not None
-                        and bounds is not None
-                        and (
-                            (
-                                dur <= CommandGate.WORD_SPEECH_MAX_S
-                                and self._bounds_overlap_delivered_rescue_audio(bounds)
+                # Re-assert the blue claim: the reader already raised it at
+                # speech onset (see _read_frames_and_queue_segments), but a
+                # queued segment can also arrive after a missed edge, and
+                # delivery is in progress either way. The finally is what
+                # makes the claim safe — every per-segment exit (rescue,
+                # routed, engine miss, paste, raise) puts a still-open live
+                # session back to red (or keeps blue when the reader is
+                # already inside the next utterance), so blue can never
+                # stick on the panel. Sessions that ended are idle's job
+                # (release()'s own set_state) or the kill path's exit.
+                self._set_state("think")
+                try:
+                    if cand is not None:
+                        # A rescue burst gets the gate decode only: every exit
+                        # of _rescue_route is terminal for the candidate.
+                        if self._rescue_route(segment_id, cand):
+                            break  # kill switch stopped a routed rescue paste
+                        continue
+                    dur = (bounds[1] - bounds[0]) / SAMPLE_RATE if bounds is not None else None
+                    decision = decide.segment_route(
+                        self._gate if self._command_gate_is_active() else None,
+                        self._gate_match,
+                        gctx,
+                        dur,
+                        self._long_after_s,
+                        overlap_delivered=(
+                            dur is not None
+                            and bounds is not None
+                            and (
+                                (
+                                    dur <= CommandGate.WORD_SPEECH_MAX_S
+                                    and self._bounds_overlap_delivered_rescue_audio(bounds)
+                                )
+                                or self._bounds_contained_in_delivered_rescue_audio(bounds)
                             )
-                            or self._bounds_contained_in_delivered_rescue_audio(bounds)
+                        ),
+                    )
+                    if decision.route == "command":
+                        if self._killed:
+                            break  # nothing pastes after the kill
+                        # segment_route: route "command" only comes back with the
+                        # matched map phrase set.
+                        assert decision.phrase is not None
+                        if self._dbg.enabled and self._sid:
+                            # so deliver()'s route event carries this segment
+                            self._dbg.context = {"sid": self._sid, "g": segment_id}
+                        try:
+                            self._paste(decision.phrase)  # exact command phrase
+                        except (RuntimeError, OSError) as e:
+                            self._paste_fails += 1
+                            self._log(f"live paste failed: {e}")
+                            self._dbg.context = {}
+                            self._emit(decision.phrase)
+                        continue  # routed: never reaches the engine
+                    if decision.reason == "delivered":
+                        self._log(
+                            f"live segment {segment_id} skipped (audio already delivered as command)"
                         )
-                    ),
-                )
-                if decision.route == "command":
-                    if self._killed:
-                        break  # nothing pastes after the kill
-                    # segment_route: route "command" only comes back with the
-                    # matched map phrase set.
-                    assert decision.phrase is not None
-                    if self._dbg.enabled and self._sid:
-                        # so deliver()'s route event carries this segment
-                        self._dbg.context = {"sid": self._sid, "g": segment_id}
+                        if self._dbg.enabled and self._sid:
+                            # "delivered" is only returned when overlap_delivered
+                            # was computed, which requires bounds.
+                            assert bounds is not None
+                            self._dbg.event(
+                                "segment_skip",
+                                sid=self._sid,
+                                g=segment_id,
+                                reason="delivered",
+                                start_sample=bounds[0],
+                                end_sample=bounds[1],
+                            )
+                        continue
+                    if decision.reason == "speech_mode":
+                        # segment_route classifies speech mode from a non-None
+                        # dur, which requires bounds.
+                        assert dur is not None and bounds is not None
+                        self._log(
+                            f"live segment {segment_id} gate skipped "
+                            f"(speech mode, {dur:.2f} s of speech)"
+                        )
+                        if self._dbg.enabled and self._sid:
+                            self._dbg.event(
+                                "segment_skip",
+                                sid=self._sid,
+                                g=segment_id,
+                                reason="speech_mode",
+                                start_sample=bounds[0],
+                                end_sample=bounds[1],
+                            )
+                    elif decision.reason == "gate_disabled":
+                        self._gate_off = True
+                        self._log(f"command gate disabled ({decision.error})")
+                    text = ""
+                    failed = False
+                    transcribe_start = time.monotonic()
                     try:
-                        self._paste(decision.phrase)  # exact command phrase
+                        text = self._eng.transcribe((SAMPLE_RATE, samples))
+                    except Exception as e:  # one bad segment must not end the session
+                        failed = True
+                        self._log(f"live transcribe failed: {e}")
+                    elapsed_ms = round((time.monotonic() - transcribe_start) * 1000)
+                    if self._dbg.enabled and self._sid:
+                        self._dbg.event(
+                            "transcribe",
+                            sid=self._sid,
+                            g=segment_id,
+                            ms=elapsed_ms,
+                            chars=len(text),
+                            text=text,
+                        )
+                    if not text:
+                        if not failed:
+                            # Make "heard nothing" visible: an utterance
+                            # vanishing silently is the worst failure shape.
+                            # Counts and ms only — no audio, no text.
+                            self._log(
+                                f"live segment: engine heard nothing "
+                                f"({len(samples)} samples, {elapsed_ms} ms)"
+                            )
+                        continue  # the engine heard nothing in this segment
+                    if self._killed:
+                        break  # kill switch: even a finished transcript is dropped
+                    self._dbg.context = {"sid": self._sid, "g": segment_id}
+                    try:
+                        self._paste(text + " ")  # trailing space joins utterances
                     except (RuntimeError, OSError) as e:
-                        self._paste_fails += 1
+                        self._paste_fails += 1  # counts only, never transcript bytes
                         self._log(f"live paste failed: {e}")
                         self._dbg.context = {}
-                        self._emit(decision.phrase)
-                    continue  # routed: never reaches the engine
-                if decision.reason == "delivered":
-                    self._log(
-                        f"live segment {segment_id} skipped (audio already delivered as command)"
-                    )
-                    if self._dbg.enabled and self._sid:
-                        # "delivered" is only returned when overlap_delivered
-                        # was computed, which requires bounds.
-                        assert bounds is not None
-                        self._dbg.event(
-                            "segment_skip",
-                            sid=self._sid,
-                            g=segment_id,
-                            reason="delivered",
-                            start_sample=bounds[0],
-                            end_sample=bounds[1],
-                        )
-                    continue
-                if decision.reason == "speech_mode":
-                    # segment_route classifies speech mode from a non-None
-                    # dur, which requires bounds.
-                    assert dur is not None and bounds is not None
-                    self._log(
-                        f"live segment {segment_id} gate skipped "
-                        f"(speech mode, {dur:.2f} s of speech)"
-                    )
-                    if self._dbg.enabled and self._sid:
-                        self._dbg.event(
-                            "segment_skip",
-                            sid=self._sid,
-                            g=segment_id,
-                            reason="speech_mode",
-                            start_sample=bounds[0],
-                            end_sample=bounds[1],
-                        )
-                elif decision.reason == "gate_disabled":
-                    self._gate_off = True
-                    self._log(f"command gate disabled ({decision.error})")
-                text = ""
-                failed = False
-                transcribe_start = time.monotonic()
-                try:
-                    text = self._eng.transcribe((SAMPLE_RATE, samples))
-                except Exception as e:  # one bad segment must not end the session
-                    failed = True
-                    self._log(f"live transcribe failed: {e}")
-                elapsed_ms = round((time.monotonic() - transcribe_start) * 1000)
-                if self._dbg.enabled and self._sid:
-                    self._dbg.event(
-                        "transcribe",
-                        sid=self._sid,
-                        g=segment_id,
-                        ms=elapsed_ms,
-                        chars=len(text),
-                        text=text,
-                    )
-                if not text:
-                    if not failed:
-                        # Make "heard nothing" visible: an utterance
-                        # vanishing silently is the worst failure shape.
-                        # Counts and ms only — no audio, no text.
-                        self._log(
-                            f"live segment: engine heard nothing "
-                            f"({len(samples)} samples, {elapsed_ms} ms)"
-                        )
-                    continue  # the engine heard nothing in this segment
-                if self._killed:
-                    break  # kill switch: even a finished transcript is dropped
-                self._dbg.context = {"sid": self._sid, "g": segment_id}
-                try:
-                    self._paste(text + " ")  # trailing space joins utterances
-                except (RuntimeError, OSError) as e:
-                    self._paste_fails += 1  # counts only, never transcript bytes
-                    self._log(f"live paste failed: {e}")
-                    self._dbg.context = {}
-                    self._emit(text)
+                        self._emit(text)
+                finally:
+                    if self._rec is not None and not self._released and not self._killed:
+                        # Back to red only when the mic is NOT already inside
+                        # the next utterance (the reader thread owns the
+                        # _in_speech mirror; the worker never touches the VAD).
+                        self._set_state("think" if self._in_speech else "rec")
         except BaseException as e:
             if self._dbg.enabled and self._sid:
                 # An uncaught raise kills this loop while the session stays
