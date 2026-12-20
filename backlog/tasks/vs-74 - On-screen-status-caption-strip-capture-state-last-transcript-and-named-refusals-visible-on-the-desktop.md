@@ -3,10 +3,10 @@ id: VS-74
 title: >-
   On-screen status/caption strip: capture state, last transcript, and named
   refusals visible on the desktop
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-10T19:39:00Z'
-updated_date: '2026-12-20T13:48:00Z'
+updated_date: '2026-12-20T21:13:00Z'
 labels: []
 milestone: m-2
 dependencies: []
@@ -62,4 +62,10 @@ Slice 1 implemented + verified (status bus + command toast): statusbus.py (org.l
 Guest pilot PASSED (real daemon, both stacks, framebuffer screenshots read through vision; evidence debug-captures/vs74-wayland-{off2-0.7s,on3-0.7s,1.6s,4.3s}.png, vs74-x11-on-{0.7s,4.3s}.png + daemon.log tails): flag OFF = no card ever; flag ON = top-center Breeze card, mic glyph + bold canonical phrase 'page down', primary screen, over windows, clear of the panel, gone at ~4 s; identical on kwin_wayland (layer-shell) and kwin_x11 (plain window). Self-report lines seen live on both stacks (registered + first signal sent + 30 s watchdog spoke when the fake mic ran dry). Dictation words never hit any log (4- and 59-char segments logged as 'pasted N chars' only). Fixed after pilot: the command-toasts startup line missed its trailing newline (was gluing onto the next log entry). Noted, NOT touched (out of card): corpus-excerpt clips (tests/audio/corpus/page-down-20261123) mis-decode live vs the answer-key clips (tests/audio/pagedown) that fire reliably — replay fidelity belongs to the bench/corpus owners.
 
 Both slices piloted green with the real daemon on both stacks; parent verified every relied-on screenshot via vision. Overlay: see the slice-1 pilot note (wl-03/04 frames, watchdog lines, 0 transcript text in logs). Widget: VS-74.1 note (command/dictation captions, dimming, persistence, width, both stacks). AC judgments under the owner's 2026-12-20 rulings + decision-41: AC2/AC3 satisfied via the widget + status bus for paste attempts ('dictation: <text>' live within 1 s) — the refusal lane is retired entirely, no special handling exists or is planned; AC4 satisfied per decision-41 (overlay shows commands only; the widget shows every segment kind; no overlay at refusal is vacuous since refusals render nothing); AC5 re-checked in both pilots (no transcript text in any log line; 'pasted N chars' carries no content). Ready to close on the owner's demo pick + commit OK. Also flagged for disposition: replay-audio framing finding (trailing-only padding required; leading silence mis-decodes) — belongs to whoever scripts the e2e replay scenario.
+
+Owner bug from live test 2026-12-20: commands that route through the confirmation dialog must NOT toast — the dialog already names the command; after a spoken yes the toast fired anyway (heard live: close tab). Ruling: keep D-Bus publication unchanged (widget still gets the caption); carry a confirmed-path marker through the delivery funnel so the toast adapter filters; confirmation words never toast either; arms stay publish-nothing. Fix in flight (daemon.py on_segment marker + adapter skip).
+
+Confirmation-lane ruling implemented + verified by unit tests (uncommitted): yes-fired deliveries publish marked (bus unchanged, widget shows it), toast skipped; atspi blocklist tier no longer toasts at dialog-arm (publishes only on executed/confirmed-fired outcome, marked, using the dialog's own word); arm and yes/no words silent on every surface. Mutation-tested. Guest-level re-check happens in the owner's live test.
+
+FINAL: owner live-tested the full wave on their host (2026-12-20) — 'everything seems to be working fine... I do really like the plasma widget' — and approved commit. Both decision-41 surfaces shipped: command toasts (instant show, 120 ms fade-out, silent through the confirmation lane) and the panel widget (megaphone state colors, chip cmd/dict/def, quoted dictation / bare commands, always-visible outline, paste attempts shown). Owner's stated preference = the panel widget; that settles the demo-visual pick feeding VS-94 #2 and VS-118. All ACs pass under the recorded rulings; full suite ALL GREEN 588 passed.
 <!-- SECTION:NOTES:END -->
