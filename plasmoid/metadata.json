@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Description": "Shows the daemon's capture state, router mode, and last segment on the panel",
+        "Icon": "audio-input-microphone",
+        "Id": "org.linuxvoiceaccess.status",
+        "License": "GPL-3.0-or-later",
+        "Name": "Linux Voice Access",
+        "ServiceTypes": ["Plasma/Applet"],
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

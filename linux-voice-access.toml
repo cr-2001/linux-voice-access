@@ -143,6 +143,13 @@ rescue_min_snr_db = 8.0
 # offer replaces it.
 rescue_offer_delay_s = 0.5
 
+[overlay]
+# Show a toast when a voice command fires: a card names the matched
+# phrase top-center of the primary screen for 3 s. Default false: no
+# command toasts. The mode / mic / startup cards are unaffected by this
+# key, and dictated text never gets a toast either way.
+command_toasts = false
+
 [debug]
 # Record the last N minutes of mic audio + transcripts (debug-captures/)
 # for the audio-replay harness; also enabled per run by the

@@ -23,6 +23,10 @@ Window {
     // software-GL stack cannot keep a stale frame.
     property int repaintTick: 0
 
+    // Set per window by scripts/overlay_qt.py before show: the one output
+    // allowed to paint a top-pinned toast card (ModeToast.qml).
+    property bool primaryScreen: false
+
     color: "transparent"
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
            | Qt.WindowTransparentForInput | Qt.X11BypassWindowManagerHint
@@ -46,5 +50,6 @@ Window {
     // daemon owns the hold, this component only fades in.
     ModeToast {
         repaintTick: root.repaintTick
+        primaryScreen: root.primaryScreen
     }
 }

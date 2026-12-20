@@ -255,6 +255,32 @@ def test_a_toast_request_hands_the_card_over_and_refuses_malformed_cards_naming_
     assert answer(request(op="hide"), crashy) == {"ok": True}, "the loop survives it"
 
 
+def test_a_toast_placement_crosses_the_validator_untouched_and_an_unknown_one_is_refused():
+    """The command card carries placement "top"; the field is optional (the
+    shipped state cards carry none, so their wire shape never changed) and
+    a value outside the contract vocabulary is refused by name."""
+    engine = FakeEngine()
+    top_card = dict(CARD, placement="top")
+    assert answer(request(op="toast", card=top_card), engine) == {"ok": True}, (
+        "the top-pinned command card validates"
+    )
+    assert engine.calls[-1] == ("toast", top_card), (
+        "the placement field reaches the engine unchanged"
+    )
+    centered = dict(CARD, placement="center")
+    assert answer(request(op="toast", card=centered), engine) == {"ok": True}, (
+        '"center" is the explicit default'
+    )
+    assert engine.calls[-1] == ("toast", centered), "an explicit center reaches the engine too"
+    refused = answer(request(op="toast", card=dict(CARD, placement="left")), engine)
+    assert refused.get("ok") is False and "placement" in refused.get("error", ""), (
+        "a placement outside center|top is refused, naming the field"
+    )
+    assert answer(request(op="toast", card=CARD), engine) == {"ok": True}, (
+        "the field stays optional: the shipped cards carry no placement"
+    )
+
+
 def test_a_grab_request_writes_one_png_per_mapped_window_and_reports_failures_instead_of_faking_ok():
     """The surface photographs itself. kwin_wayland has no safe
     screen-capture tool (grim has no capture protocol and `spectacle -b`

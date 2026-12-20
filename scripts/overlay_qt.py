@@ -17,6 +17,10 @@ inside a live hint session.
     {"op":"confirm","panel":null} -> {"ok":true}   (panel down, chips untouched)
     {"op":"toast","card":{"heading":"Command mode","detail":"Voice commands
               only - dictation is off","muted":false}} -> {"ok":true}
+    {"op":"toast","card":{"heading":"page down","detail":null,"muted":false,
+              "placement":"top"}} -> {"ok":true}
+      (an optional `placement` of "center" or "top"; "top" pins the card to
+      the primary output's top edge — the command toast, ModeToast.qml)
     {"op":"toast","card":null} -> {"ok":true}   (card down, panel untouched)
     {"op":"grab","path":"/tmp/panel.png"} -> {"ok":true}
       (renders every mapped surface to that path; the PNG exists when the
@@ -76,6 +80,10 @@ CHIP_KEYS = ("num", "label", "x", "y")
 #: The confirmation panel's fields: strings plus an int countdown.
 CONFIRM_KEYS = ("title", "action", "target", "gesture", "cancel")
 CONFIRM_SECONDS = "seconds"
+
+#: The toast card's optional placement values: "center" (the shipped
+#: card) or "top" (the command toast, primary output's top edge).
+TOAST_PLACEMENTS = ("center", "top")
 
 
 def _resolve_theme() -> str:
@@ -150,8 +158,10 @@ def _clean_toast(raw: Any) -> tuple[dict[str, object] | None, str]:
     """Validate the toast card: (card, "") or (None, named problem).
     `null` means "take the card down" and is a valid request, not a problem.
     Like `_clean_confirm`, an error names the field and never the value —
-    the payloads are fixed strings by contract, and the discipline stays
-    one rule: the pipe's error lines ride into the daemon's stderr."""
+    the discipline stays one rule: the pipe's error lines ride into the
+    daemon's stderr. `placement` is optional (an absent field means the
+    shipped centered card); a value outside TOAST_PLACEMENTS is contract
+    vocabulary, not content, so naming the legal words is safe."""
     if raw is None:
         return None, ""
     if not isinstance(raw, dict):
@@ -163,6 +173,9 @@ def _clean_toast(raw: Any) -> tuple[dict[str, object] | None, str]:
         return None, "card field detail must be a string or null"
     if not isinstance(raw.get("muted"), bool):
         return None, "card field muted must be a bool"
+    placement = raw.get("placement")
+    if placement is not None and placement not in TOAST_PLACEMENTS:
+        return None, 'card field placement must be "center" or "top"'
     return raw, ""
 
 
@@ -287,8 +300,9 @@ class QtEngine:
         """Draw (or, with None, take down) the mode-state card. Same
         discipline as `confirm`: the context property is written, then every
         window's `repaintTick` bumps so a software-GL stack cannot ghost the
-        old frame. The hold is the daemon's — this process only paints the
-        card it was given."""
+        old frame. A card may carry `placement` ("top" pins it to the
+        primary output's top edge — the command toast); this process still
+        only paints what it was given, and the hold is the daemon's."""
         self._context.setContextProperty("toast", card or {})
         self._tick += 1
         for window in self.windows:
@@ -413,9 +427,13 @@ def main() -> int:
 
     # The QML windows are created hidden: Qt honours Window.screen only for a
     # window that has not been shown yet, so each output is assigned here and
-    # the window is shown right after.
+    # the window is shown right after. `primaryScreen` tells the QML which
+    # single window may paint a top-pinned card (the command toast,
+    # ModeToast.qml); the centered cards keep painting on every output.
+    primary_name = QGuiApplication.primaryScreen().name()
     for window, screen in zip(windows, screens, strict=False):  # create() can fail: fewer windows
         window.setProperty("screen", screen)
+        window.setProperty("primaryScreen", screen.name() == primary_name)
         window.setProperty("visible", True)
 
     # Per-output self-report: chips are drawn at modelData.x/y straight

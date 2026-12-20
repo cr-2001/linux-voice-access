@@ -181,6 +181,7 @@ git clone <repo-url> && cd linux-voice-access
 ./scripts/fetch_models.sh           # sha256-pinned weights into models/
 sudo ./scripts/install-uinput-rule.sh   # once: uaccess rule for /dev/uinput
 ./run                               # daemon + tray
+./scripts/install-plasmoid.sh       # optional KDE widget; add "Linux Voice Access" via right-click desktop/panel → Add Widgets
 ```
 
 `fetch_models.sh` downloads by default only what the configured

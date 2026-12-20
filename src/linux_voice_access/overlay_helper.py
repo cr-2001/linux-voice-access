@@ -20,6 +20,10 @@ Protocol, one JSON object per line, in each direction:
     {"op":"toast","card":{"heading":"Command mode","detail":"Voice commands
                              only - dictation is off","muted":false}}
       -> {"ok":true}
+    {"op":"toast","card":{"heading":"page down","detail":null,
+                             "muted":false,"placement":"top"}} -> {"ok":true}
+      (optional `placement`: "center" (the shipped card) or "top" (the
+      command toast, primary output's top edge); see ModeToast.qml)
     {"op":"toast","card":null}      -> {"ok":true}   (take the card down)
     {"op":"quit"}          -> {"ok":true}   (then the helper exits)
 
@@ -189,10 +193,12 @@ class OverlayHelper:
 
     def show_toast(self, card: dict[str, object]) -> bool:
         """Draw the mode-state card NOW (a new card replaces the
-        current one on the surface). The log names the card's heading —
-        fixed strings by contract (the daemon has no card text beyond the
-        table in toast.py), so the line records WHICH state reached the
-        compositor without ever carrying a word of speech."""
+        current one on the surface). The log names the card's heading:
+        the state cards carry fixed strings from toast.py, and a command
+        card carries the canonical map phrase — reviewed config text the
+        command route already logs, never the utterance that was heard.
+        Either way the line records WHAT reached the compositor without
+        carrying a word of speech; the card's detail never echoes."""
         if not self._request({"op": "toast", "card": card}):
             return False
         self._log(f"overlay toast shown: {card.get('heading')}")

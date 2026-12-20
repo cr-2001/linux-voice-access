@@ -25,6 +25,10 @@ Window {
     // painted in its old position; this repaints the whole surface.
     property int repaintTick: 0
 
+    // Set per window by scripts/overlay_qt.py before show: the one output
+    // allowed to paint a top-pinned toast card (ModeToast.qml).
+    property bool primaryScreen: false
+
     Rectangle {
         anchors.fill: parent
         color: root.repaintTick % 2 ? "#01000000" : "#02000000"
@@ -97,5 +101,6 @@ Window {
     // daemon owns the hold, this component only fades in.
     ModeToast {
         repaintTick: root.repaintTick
+        primaryScreen: root.primaryScreen
     }
 }

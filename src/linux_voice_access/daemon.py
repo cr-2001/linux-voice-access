@@ -11,7 +11,7 @@ grammar/commands.toml fire their action instead of pasting. Captured audio
 and transcripts never persist; when the paste path is unavailable the daemon
 says so once at startup and prints transcripts to stdout (degraded, not a
 crash). SIGINT/SIGTERM stop the recorder, listener, tray, lock poller and the
-two session-bus names (identity, activation).
+three session-bus names (identity, activation, status).
 """
 
 from __future__ import annotations
@@ -36,11 +36,12 @@ import numpy as np  # DenoiseStage takes int16 arrays; denoise.py imports
 # numpy anyway
 
 from . import executors
-from . import activation, atspi, confirm, decide, focusgate, identity, kwinscript, toast
+from . import activation, atspi, confirm, decide, focusgate, identity, kwinscript, statusbus, toast
 from .capture import Recorder
 from .commandgate import UNK, CommandGate
 from .config import (
     REPO_ROOT,
+    DEFAULT_COMMAND_TOASTS,
     DEFAULT_DYNAMIC_END_SILENCE,
     DEFAULT_END_SILENCE_LONG_S,
     DEFAULT_END_SILENCE_S,
@@ -1374,6 +1375,19 @@ def delivery_backend(config_path: Path | None = None) -> str:
     return executors.validated_delivery_backend(str(table.get("backend", "xdotool")))
 
 
+def overlay_command_toasts(config_path: Path | None = None) -> bool:
+    """[overlay].command_toasts: show each fired command's canonical map
+    phrase as an overlay toast — 3 s at top-center of the primary screen,
+    drawn by ModeToast.show_segment. False (default): fired commands paint
+    nothing on the overlay surface. The mode/mic/startup/failure cards are
+    not gated by this key. A non-bool value raises ValueError at
+    startup."""
+    value = load_table("overlay", config_path).get("command_toasts", DEFAULT_COMMAND_TOASTS)
+    if not isinstance(value, bool):
+        raise ValueError(f"[overlay].command_toasts must be true or false (got {value!r})")
+    return value
+
+
 def exec_command_map_path(config_path: Path | None = None) -> Path:
     """[exec].command_map: the command-map TOML. Relative values resolve
     against the repo root; the default is grammar/commands.toml, and an
@@ -1573,6 +1587,7 @@ def make_deliver(
     confirm_gate: confirm.ConfirmGate | None = None,
     router_mode: RouterMode | None = None,
     on_mode: Callable[[str], None] | None = None,
+    on_segment: Callable[[str, str], None] | None = None,
 ) -> Callable[[str], None]:
     """Route one finished utterance: a mapped phrase fires its action,
     anything else is dictation — pasted as usual, or typed character by
@@ -1591,6 +1606,13 @@ def make_deliver(
     misses log-only, "dictation mode" types every other hit literally,
     "default mode" is the behavior above. Without a router_mode holder the
     miss lane is the plain paste route.
+
+    Segment publishing: with on_segment wired, every completed segment is
+    published once before its effect runs — a fired command as
+    (canonical map phrase, kind "command"), a dictation paste attempt as
+    (segment text, kind "dictation") — so the outcome reaches the status
+    surfaces even when the executor or the paste fails. Mode switches,
+    refusals and confirmation arms publish nothing.
 
     In debug mode every route lands in the session's events.jsonl; sid/g
     come from dbg.context, set by the caller that owns the segment.
@@ -1642,6 +1664,11 @@ def make_deliver(
         # dict, which becomes one event plus one node dump when the command
         # ends.
         trace: dict[str, object] | None = {} if (dbg.enabled and cmd.action == "atspi") else None
+        # Published before the executor runs: a fired command is an outcome
+        # even when its action fails, and the text is the canonical map
+        # phrase (cmd.say), never the utterance the speaker said.
+        if on_segment is not None:
+            on_segment(cmd.say, statusbus.KIND_COMMAND)
         try:
             executors.run(cmd, app, backend=backend, keyboard=keyboard, arg=arg, trace=trace)
         except atspi.ConfirmRequiredError:
@@ -1682,6 +1709,11 @@ def make_deliver(
         line. A raise means the paste path failed and propagates. With the
         defaults (xclip, no uinput keyboard) paste_text is reached with its
         own defaults."""
+        # The paste ATTEMPT is the dictation outcome, published before the
+        # clipboard write: whatever the paste does next, the surfaces can
+        # already name this segment (decision-41).
+        if on_segment is not None:
+            on_segment(text, statusbus.KIND_DICTATION)
         if (clipboard, keyboard) == ("xclip", None):
             paste_text(
                 text,
@@ -2374,11 +2406,30 @@ def run(args) -> int:
     def _mode_toast_log(message: str) -> None:
         sys.stderr.write((message) + "\n")
 
+    # [overlay].command_toasts gates the command card kind only; every
+    # state card shows regardless (decision-41).
+    command_toasts = getattr(args, "command_toasts", DEFAULT_COMMAND_TOASTS)
+    sys.stderr.write(
+        f"linux_voice_access.daemon: overlay: command toasts: on — each fired command "
+        f"names its canonical phrase top-center for {toast.COMMAND_HOLD_S:g} s\n"
+        if command_toasts
+        else (
+            "linux_voice_access.daemon: overlay: command toasts: off — fired commands paint "
+            "nothing on the overlay surface (the status bus still reports every segment)\n"
+        )
+    )
     mode_toast = toast.ModeToast(
         show=_show_mode_toast_card,
         hide=_hide_mode_toast_card,
         log=_mode_toast_log,
+        command_toasts=command_toasts,
     )
+
+    # Session-bus status API (decision-41): one snapshot, three signals,
+    # every caption surface a thin subscriber. The publish points are the
+    # set_state funnel, on_mode and on_segment below; the lane swallows
+    # its own failures, so a dead bus costs the surfaces, never the route.
+    status_svc = statusbus.Service()
 
     # A hint session is drawn against the window it walked. The identity
     # push landing in identity.push_identity IS the daemon's active-window-change
@@ -2509,11 +2560,22 @@ def run(args) -> int:
     lock = LockGate(on_unlock=rearm_on_unlock)
 
     def on_mode(name: str) -> None:
-        """One router-mode switch, both surfaces: the tray indication and
-        the toast card. The startup call below does NOT come through here,
-        so the ready card is never swallowed by the mode-holder wiring."""
+        """One router-mode switch, three surfaces: the tray indication,
+        the toast card and the status bus. The startup call below does NOT
+        come through here — GetStatus answers with the mode a late surface
+        joined at, and the ready card is never swallowed by the mode-holder
+        wiring."""
         set_router_mode(name)
         mode_toast.show_mode_switch(name)
+        status_svc.mode_changed(name)
+
+    def on_segment(text: str, kind: str) -> None:
+        """One finished segment, both consumers (decision-41): the status
+        bus publishes the outcome, and the toast lane shows commands only
+        when [overlay].command_toasts is on — a dictation segment never
+        paints. Neither call raises and neither logs the text."""
+        status_svc.segment_shown(text, kind)
+        mode_toast.show_segment(text, kind)
 
     deliver = make_deliver(
         cmap,
@@ -2529,6 +2591,7 @@ def run(args) -> int:
         confirm_gate=confirm_gate,
         router_mode=router_mode,
         on_mode=on_mode,
+        on_segment=on_segment,
     )
 
     try:  # warm now, not on the first utterance
@@ -2586,19 +2649,25 @@ def run(args) -> int:
     def set_state(state: str) -> None:
         """Honest capture state (safety invariant): tray when it works,
         stderr otherwise. A tray that throws once stops being asked again —
-        only for state updates: its kill button stays wired."""
+        only for state updates: its kill button stays wired. The honest
+        tray write lands first; the status bus publishes the transition
+        after it (decision-41). The bus lane swallows its own failures,
+        so it can cost neither the tray nor the route."""
+        delivered = False
         if parts.get("tray_state_ok", True):
             tray = parts.get("tray")
             if tray is not None:
                 try:
                     tray.set_state(state)
-                    return
+                    delivered = True
                 except Exception as e:
                     parts["tray_state_ok"] = False
                     sys.stderr.write(
                         f"linux_voice_access.daemon: tray set_state({state!r}) failed ({e}) — using stderr for capture state\n"
                     )
-        sys.stderr.write(f"state: {state}\n")
+        if not delivered:
+            sys.stderr.write(f"state: {state}\n")
+        status_svc.capture_state_changed(state)
 
     def on_kill() -> None:
         """The tray kill switch. Runs on the tray thread: mute first, then
@@ -2745,6 +2814,13 @@ def run(args) -> int:
         sys.stderr.write(
             f"linux_voice_access.daemon: activation: Toggle ready — `{activation.QDBUS_COMMAND}` (Fedora binary qdbus-qt6) or `python -m linux_voice_access.daemon toggle` arms or disarms\n"
         )
+    # The status bus starts last, like the activation door: the publish
+    # points above already close over status_svc, and nothing here is
+    # startup-fatal — one visible line and capture runs without caption
+    # subscribers. The service logs its own registration line on success.
+    status_err = status_svc.start()
+    if status_err:
+        sys.stderr.write(f"linux_voice_access.daemon: status: {status_err}\n")
     # The trigger: [ptt].source "shortcut" builds no listener at all, so
     # one desktop key press is exactly one Toggle and can never flip
     # twice; "listener" keeps the pynput path.
@@ -2787,6 +2863,7 @@ def run(args) -> int:
             paste_gate.stop()
         if act_svc is not None:  # same for the activation name
             act_svc.stop()
+        status_svc.stop()  # the status name goes back too (idempotent)
         if keyboard is not None:  # the uinput device goes with the daemon
             keyboard.close()
         eng = None  # last reference; the process exits next and frees the model
@@ -2982,6 +3059,7 @@ def main(argv: list[str] | None = None) -> int:
         args.paste_gate_allow = exec_paste_gate_allow(args.config)
         args.confirm = exec_confirm(args.config)
         args.delivery_backend = delivery_backend(args.config)
+        args.command_toasts = overlay_command_toasts(args.config)
         atspi.atspi_config(args.config)  # validate [atspi] — the hub reads
         # the same table at startup; a typo'd blocklist entry exits 2 here,
         # never silently stops blocking mid-session.

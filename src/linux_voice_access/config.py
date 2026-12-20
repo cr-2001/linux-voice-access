@@ -50,6 +50,11 @@ PREROLL_RANGE = (0.5, 2.0)  # clamp bounds, see ptt_preroll_s
 DEFAULT_MIN_SPEECH_DURATION = 0.10  # speech confirmation floor (sherpa's own default is 0.25)
 MIN_SPEECH_DURATION_RANGE = (0.05, 0.5)  # clamp bounds, see ptt_min_speech_duration
 
+# --- shipped [overlay] default (the reader is daemon.overlay_command_toasts) ---
+
+DEFAULT_COMMAND_TOASTS = False  # [overlay].command_toasts: fired commands
+# paint no toast unless the owner turns the kind on (decision-41)
+
 
 def config_path(path: Path | None = None) -> Path:
     """Resolve the profile file: explicit path, else $LINUX_VOICE_ACCESS_CONFIG,

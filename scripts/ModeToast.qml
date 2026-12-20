@@ -11,7 +11,10 @@
 // chips' lesson — scripts/overlay_qt.py), so an empty `toast` means "no
 // card" and the whole item is hidden; the item id is `toastCard` because a
 // context property called `toast` must not be shadowed. The payload carries
-// heading, detail and muted; `detail: null` renders a one-line card.
+// heading, detail and muted, and one optional field: `placement` "top"
+// pins the card to the top edge of the primary output (the command toast),
+// anything else keeps the shipped screen-centered card. `detail: null`
+// renders a one-line card.
 //
 // Timing: the DAEMON owns every hold (linux_voice_access/toast.py). This component
 // only fades IN, 250 ms, every time the payload changes — no Timer, no
@@ -29,7 +32,15 @@ Item {
     // 2026-12-11).
     property var card: (typeof toast !== "undefined" && toast
                         && toast.heading) ? toast : null
+    // Which output hosts this instance: scripts/overlay_qt.py sets it per
+    // window before show. A top-pinned card paints on the primary output
+    // alone; a centered card paints everywhere, as it always has.
+    property bool primaryScreen: true
+    readonly property string placement: (toastCard.card && toastCard.card.placement)
+                                        ? toastCard.card.placement : "center"
     readonly property bool shown: toastCard.card !== null
+                                  && (toastCard.placement !== "top"
+                                      || toastCard.primaryScreen)
     readonly property bool muted: toastCard.shown
                                   && toastCard.card.muted === true
     readonly property string detailText: (toastCard.shown
@@ -47,10 +58,15 @@ Item {
     readonly property string cDetail: dark ? "#b5b9bd" : "#4d5358"
 
     visible: toastCard.shown
-    // Screen-centered, like ConfirmPanel and any Breeze dialog. The y
-    // binding re-evaluates whenever the content chain changes `height`.
+    // Distance from the output's top edge for a top-pinned card (the
+    // command toast sits above the work area, not on the panel).
+    readonly property int topEdgeMargin: 24
+    // Centered cards sit screen-centered, like ConfirmPanel and any Breeze
+    // dialog; a top-pinned card keeps `topEdgeMargin` from the top edge.
+    // The y binding re-evaluates whenever the content chain changes `height`.
     anchors.horizontalCenter: parent.horizontalCenter
-    y: Math.round((parent.height - height) / 2)
+    y: toastCard.placement === "top"
+       ? topEdgeMargin : Math.round((parent.height - height) / 2)
     width: 430
     height: 18 + head.height
             + (detailText !== "" ? 12 + detail.height : 0) + 18

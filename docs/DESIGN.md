@@ -99,7 +99,9 @@ measured 1 s cold, so a subprocess would add cost).
    v1 verbs: page/scroll, overview, grid
    view, switch window, desktop next/prev, move window to desktop
    <number>, press <key>, launch <app>, media.
-7. **Feedback:** `spd-say` one word / plasma notification.
+7. **Feedback:** `spd-say` one word / plasma notification. On-screen state
+   and outcomes ride the one session-bus status API (the Daemon status API
+   and command toast section) into the overlay toast and the panel widget.
 
 **v1.5:** AT-SPI menu-bar lane (`pyatspi`, `doAction` on menu items — app-agnostic,
 keymap-free; Qt bridge flags; Plasma QML tree is weak — don't plan against it).
@@ -196,14 +198,60 @@ panel, embedded in both stack windows (layer-shell / plain Qt). `toast.py` owns
 every hold — 2.0 s for the mode and startup cards, 1.2 s for the
 mic pair, 3.0 s for the failure card — shows a card at most once per 30 s, and
 hooks ONLY the daemon's existing failure lanes (press refused, stream error,
-zero frames, dead input); it detects nothing of its own. The payloads are seven
-fixed strings, so the log line `overlay toast shown: <heading>` records which
-state reached the compositor without ever carrying a word of speech. When the
-helper cannot draw, the run loses the card and the capture route keeps running.
+zero frames, dead input); it detects nothing of its own. The seven state
+payloads are fixed strings, so the log line `overlay toast shown: <heading>`
+records which state reached the compositor without ever carrying a word of
+speech. A fired command can name itself on the same surface: the command
+toast (the next section) is flag-gated and changes nothing about these
+cards. When the helper cannot draw, the run loses the card and the capture
+route keeps running.
 Owner ruling 2026-12-13 rejected stock Plasma OSD
 (`org.kde.osdService.showText`): one line, global hold, fixed pill shape; its
 `showText` remains a candidate fallback channel for the failure card only, as a
 follow-up.
+
+## Daemon status API and command toast (VS-74, decision-41)
+
+One daemon-side session-bus interface feeds every caption surface:
+`org.linuxvoiceaccess.Status` at `/org/linuxvoiceaccess/Status`
+(`src/linux_voice_access/statusbus.py`, dbus-fast, activation.py's
+never-crash discipline). Surfaces are thin consumers: they compute
+nothing, and the daemon carries no per-surface code. A late joiner reads
+the truth once, then follows the stream:
+
+- `GetStatus() -> ssss`: capture state (the tray's names
+  `idle|rec|think`), the current router mode
+  (`command|default|dictation`), the last segment's text, and its kind
+  (`command|dictation`; text and kind are empty until the first
+  segment).
+- `CaptureStateChanged(s)` on every capture-state transition,
+  `ModeChanged(s)` on every router-mode switch, `SegmentShown(ss)` on
+  every finished segment. A fired command carries the map's canonical
+  `say` phrase, never the utterance; a dictation carries the paste
+  attempt's text whatever the paste's outcome.
+
+Privacy (decision-41): segment text crosses the session bus — same
+user, machine-local, accepted — and is never logged or persisted. A
+statusbus line may name a signal, a kind and a character count, never
+the text.
+
+Self-report (the AGENTS.md listener-lane rule): the lane logs its
+registration on the bus, names the first signal sent, and names the
+silence once when capture has been `rec`/`think` for 30 s with nothing
+emitted. A dead or absent bus lane downgrades to one logged warning per
+miss streak; no route ever loses a segment to a surface.
+
+The command toast is the overlay surface's one consumption: with
+`[overlay].command_toasts = true` (the shipped default is false), a
+fired command shows its canonical `say` phrase as a ModeToast card
+pinned to the top edge of the primary screen for 3.0 s. A dictation
+segment never toasts, and the flag gates no other card: the VS-88
+mode, mic, startup and failure cards behave exactly as before. The
+toast wire payload gains an optional `placement` field (`"center"` is
+the QML default, `"top"` the command card); a card without the field
+paints as it always did, on every screen. The Plasma panel widget
+(VS-74.1) is the second surface: it subscribes to the same bus and
+adds no daemon code.
 
 ## Static analysis toolchain (VS-110, 2026-12-17)
 

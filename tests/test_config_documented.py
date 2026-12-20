@@ -33,6 +33,7 @@ CONFIG_KEYS: dict[str, set[str]] = {
         "paste_gate_allow", "confirm", "confirm_timeout_s", "command_map",
     },
     "delivery": {"backend"},
+    "overlay": {"command_toasts"},
     "atspi": {"enabled", "extra_destructive", "aliases"},
     "commands": {"energy_rescue", "rescue_min_snr_db", "rescue_offer_delay_s"},
     "debug": {"enabled", "chunk_s"},

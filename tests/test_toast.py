@@ -1,5 +1,6 @@
 #!/usr/bin/env python
-"""Mode-state toast gate: payloads, hold timers, failure throttle, dead helper.
+"""Mode-state toast gate: payloads, hold timers, failure throttle, dead helper,
+command-toast flag.
 
 Run: python tests/test_toast.py (fake surface/timer/clock; nothing sleeps).
 """
@@ -74,16 +75,26 @@ class Clock:
 LOGS: list[str] = []
 
 
-def make_gate(*, surface: Surface | None = None, clock: Clock | None = None):
+def make_gate(
+    *,
+    surface: Surface | None = None,
+    clock: Clock | None = None,
+    command_toasts: bool = False,
+):
     """One gate on the seams above; (gate, surface, clock)."""
     FakeTimer.created = []
     LOGS.clear()
     surface = surface or Surface()
     clock = clock or Clock()
-    g = toast.ModeToast(
-        show=surface.show, hide=surface.hide, log=LOGS.append, clock=clock, timer_factory=FakeTimer
+    gate = toast.ModeToast(
+        show=surface.show,
+        hide=surface.hide,
+        log=LOGS.append,
+        clock=clock,
+        timer_factory=FakeTimer,
+        command_toasts=command_toasts,
     )
-    return g, surface, clock
+    return gate, surface, clock
 
 
 # --- the seven payloads -------------------------------------------------------
@@ -185,6 +196,57 @@ def test_the_mic_failure_card_arms_a_three_second_hold_and_refuses_redraws_for_t
     )
 
 
+# --- the command toast --------------------------------------------------------
+def test_a_fired_command_with_the_flag_on_shows_its_phrase_top_pinned_for_three_seconds():
+    """Flag on: the canonical phrase, one unmuted line pinned to the top,
+    and the same daemon-owned 3.0 s hold and clear as every other card."""
+    g, s, _clock = make_gate(command_toasts=True)
+    assert g.show_segment("page down", "command") is True, "the command card draws"
+    assert s.shown[-1] == {
+        "heading": "page down",
+        "detail": None,
+        "muted": False,
+        "placement": "top",
+    }, "the command card is the phrase alone, placement top"
+    timer = FakeTimer.created[-1]
+    assert timer.interval == 3.0 and timer.started, "the command card arms a 3.0 s hold"
+    timer.fire()
+    assert s.cleared == 1, "the hold ending clears it like every other card"
+
+
+def test_the_command_card_stays_off_the_surface_when_the_flag_is_off_and_never_paints_for_dictation():
+    """[overlay].command_toasts defaults false: command segments draw
+    nothing. With the flag on, a dictation segment and empty text still
+    draw nothing."""
+    g_off, s_off, _clock = make_gate()
+    assert g_off.show_segment("page down", "command") is False, "flag off swallows the command card"
+    assert s_off.shown == [], "flag off draws nothing at all"
+    g_on, s_on, _clock = make_gate(command_toasts=True)
+    assert g_on.show_segment("minutes of the whole meeting", "dictation") is False, (
+        "a dictation segment never toasts"
+    )
+    assert g_on.show_segment("", "command") is False, "empty text draws no empty card"
+    assert s_on.shown == [], "nothing crossed the surface"
+
+
+def test_the_state_cards_keep_their_payloads_and_holds_with_the_command_flag_on():
+    """The flag gates command cards only: mode, mic and failure cards keep
+    their exact payloads, their holds, and no placement field on the wire."""
+    g, s, _clock = make_gate(command_toasts=True)
+    assert g.show_mode_switch("command") is True, "the mode card draws with the flag on"
+    assert s.shown[-1]["heading"] == "Command mode"
+    assert FakeTimer.created[-1].interval == 2.0, "the mode hold is untouched"
+    assert g.show_mic_state(armed=True) is True and FakeTimer.created[-1].interval == 1.2, (
+        "the mic hold is untouched"
+    )
+    assert g.show_mic_failure() is True and FakeTimer.created[-1].interval == 3.0, (
+        "the failure hold is untouched"
+    )
+    assert sorted(s.shown[-1]) == ["detail", "heading", "muted"], (
+        "state cards keep the placement-free wire shape"
+    )
+
+
 # --- replacement and the hold -------------------------------------------------
 def test_the_hold_timer_expiring_clears_the_card_once_and_a_late_fire_clears_nothing():
     """The hold is the daemon's: when the timer fires, the gate clears the
@@ -223,20 +285,20 @@ def test_a_new_event_replaces_the_shown_card_and_restarts_the_hold_without_clear
 def test_a_surface_that_cannot_draw_returns_false_without_a_timer_and_logs_one_line_per_miss_streak():
     """A surface that cannot draw costs the card, not the route: False in,
     no timer, one fixed-word log line for the whole miss streak."""
-    s = Surface(draws=False)
-    g, _s, _clock = make_gate(surface=s)
-    assert g.show_mode_switch("command") is False, "a refused card is False"
+    broken_surface = Surface(draws=False)
+    gate, _surface, _clock = make_gate(surface=broken_surface)
+    assert gate.show_mode_switch("command") is False, "a refused card is False"
     assert FakeTimer.created == [], "a refused card arms no timer"
     assert len([line for line in LOGS if "linux_voice_access.toast:" in line]) == 1, (
         "the miss names itself once"
     )
-    g.show_mic_state(armed=True)
-    g.show_mic_failure()
+    gate.show_mic_state(armed=True)
+    gate.show_mic_failure()
     assert len([line for line in LOGS if "linux_voice_access.toast:" in line]) == 1, "later misses stay quiet"
-    s.draws = True
-    assert g.show_mode_switch("default") is True, "a later draw succeeds"
-    s.draws = False
-    g.show_mode_switch("command")
+    broken_surface.draws = True
+    assert gate.show_mode_switch("default") is True, "a later draw succeeds"
+    broken_surface.draws = False
+    gate.show_mode_switch("command")
     assert len([line for line in LOGS if "linux_voice_access.toast:" in line]) == 2, (
         "a fresh miss streak gets its one line again"
     )
@@ -255,15 +317,15 @@ def test_a_real_threading_timer_ends_the_hold_without_test_help():
     import threading
     import time as wall
 
-    s = Surface()
-    g = toast.ModeToast(
-        show=s.show,
-        hide=s.hide,
-        log=lambda m: None,
-        timer_factory=lambda secs, action: threading.Timer(0.2, action),
+    surface = Surface()
+    gate = toast.ModeToast(
+        show=surface.show,
+        hide=surface.hide,
+        log=lambda message: None,
+        timer_factory=lambda seconds, action: threading.Timer(0.2, action),
     )
-    assert g.show_mic_state(armed=True) is True, "the real-timer gate draws"
+    assert gate.show_mic_state(armed=True) is True, "the real-timer gate draws"
     deadline = wall.monotonic() + 2.0
-    while g.current is not None and wall.monotonic() < deadline:
+    while gate.current is not None and wall.monotonic() < deadline:
         wall.sleep(0.02)
-    assert g.current is None and s.cleared == 1, "the real timer hides the card when the hold ends"
+    assert gate.current is None and surface.cleared == 1, "the real timer hides the card when the hold ends"

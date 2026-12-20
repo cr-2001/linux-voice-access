@@ -4,9 +4,12 @@ One Breeze card on the overlay surface (`scripts/ModeToast.qml`, drawn by the
 helper's `toast` op — `OverlayHelper.show_toast` / `hide_toast`) that names
 the daemon's resting state the way the confirmation panel names an arm: the
 router mode after a switch, the mic after an arm or a disarm, the daemon
-itself once at startup, and a microphone failure while one is live. Seven
-events, fixed payloads: the card reports daemon STATE, never speech,
-so a toast log line can never carry a transcript either.
+itself once at startup, and a microphone failure while one is live. The
+seven state cards carry fixed payloads, so their log lines can never hold
+a transcript. The eighth event, the command toast (`show_segment`), shows
+one fired command's canonical map phrase — reviewed config text that the
+command route already logs, never the utterance that was heard — and the
+`command_toasts` flag gates that kind alone, off by default (decision-41).
 
 The DAEMON owns the timing: the QML card only fades in on a payload change
 and never hides itself. Each event's hold is a timer here, the same seam
@@ -33,9 +36,10 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-#: The seven events as fixed payloads and holds — (heading, detail, muted,
-#: hold_s). Every string here is a constant: the toast never carries a word
-#: the speaker said. `detail: None` means the card is one line.
+#: The seven state events as fixed payloads and holds — (heading, detail,
+#: muted, hold_s). Every string here is a constant: the state cards never
+#: carry a word the speaker said. `detail: None` means the card is one
+#: line.
 #:
 #: The three router-mode events mirror daemon.ROUTER_MODES; the mic events
 #: are the toggle session's two transitions ([ptt].mode = "toggle", the
@@ -64,12 +68,29 @@ FAILURE_MUTED = True
 FAILURE_HOLD_S = 3.0
 FAILURE_THROTTLE_S = 30.0
 
+#: The command toast (decision-41): the fired command's canonical map
+#: phrase as the heading, one line, unmuted, pinned to the top edge of the
+#: primary screen. The kind words are the status bus's SegmentShown
+#: contract (linux_voice_access.statusbus); only commands paint, a
+#: dictation segment never toasts.
+COMMAND_HOLD_S = 3.0
+COMMAND_PLACEMENT = "top"
+SEGMENT_KIND_COMMAND = "command"
 
-def card_payload(heading: str, detail: str | None, muted: bool) -> dict[str, object]:
+
+def card_payload(
+    heading: str, detail: str | None, muted: bool, placement: str | None = None
+) -> dict[str, object]:
     """The wire payload for one card. `detail: None` renders a one-line
     card; the shape is the toast op's contract
-    (`{"op":"toast","card":{heading,detail,muted}}`)."""
-    return {"heading": heading, "detail": detail, "muted": muted}
+    (`{"op":"toast","card":{heading,detail,muted[,placement]}}`).
+    `placement: "top"` pins the card to the top edge of the primary
+    screen (the command card, ModeToast.qml); leaving it off keeps the
+    field off the wire, and the QML default centers the card."""
+    card: dict[str, object] = {"heading": heading, "detail": detail, "muted": muted}
+    if placement is not None:
+        card["placement"] = placement
+    return card
 
 
 def _from_event(
@@ -102,9 +123,13 @@ class ModeToast:
         log: Callable[[str], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
         timer_factory: Callable[[float, Callable[[], None]], Any] = threading.Timer,
+        command_toasts: bool = False,
     ) -> None:
         self._show = show
         self._hide = hide
+        # [overlay].command_toasts: gates the command card kind and nothing
+        # else — the state cards show regardless of it (decision-41).
+        self._command_toasts = command_toasts
         if log is None:
 
             def _stderr_log(msg: str) -> None:
@@ -134,7 +159,7 @@ class ModeToast:
         with self._lock:
             return self._mode
 
-    # -- the seven events ------------------------------------------------------
+    # -- the events ------------------------------------------------------------
     def show_mode_switch(self, name: str) -> bool:
         """A router-mode switch (the reserved phrases in deliver). Records
         the mode for the startup card's detail even when the surface refused
@@ -181,6 +206,18 @@ class ModeToast:
             return self._replace_locked(
                 card_payload(FAILURE_HEADING, FAILURE_DETAIL, FAILURE_MUTED), FAILURE_HOLD_S
             )
+
+    def show_segment(self, text: str, kind: str) -> bool:
+        """A finished segment (decision-41): a fired command shows its
+        canonical map phrase — the `say` text the router matched, never the
+        utterance — for COMMAND_HOLD_S pinned to the top of the primary
+        screen. A dictation segment never toasts, and with command_toasts
+        off (the shipped default) no segment kind draws."""
+        if kind != SEGMENT_KIND_COMMAND or not text or not self._command_toasts:
+            return False
+        shown = card_payload(text, None, False, COMMAND_PLACEMENT)
+        with self._lock:
+            return self._replace_locked(shown, COMMAND_HOLD_S)
 
     # -- the surface, one card at a time ---------------------------------------
     def _replace_locked(self, shown: dict[str, object], hold_s: float) -> bool:
