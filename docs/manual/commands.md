@@ -1,0 +1,153 @@
+# Command Reference
+
+This page lists every command phrase Linux Voice Access listens for.
+
+## Volume and media
+
+These phrases act like the media keys on a keyboard. They start and pause music or
+video, mute the sound, and change the volume.
+
+| Say | What happens |
+|---|---|
+| `play`, `pause` | Presses the play/pause media key. |
+| `mute` | Presses the mute media key. |
+| `volume up` | Presses the volume up media key. |
+| `volume down` | Presses the volume down media key. |
+
+## Keys and shortcuts
+
+These phrases press a single key or a key combination, exactly as if you pressed it
+yourself.
+
+| Say | What happens |
+|---|---|
+| `page down` | Presses Page Down. In `konsole` it presses Shift+Page Down. |
+| `page up` | Presses Page Up. In `konsole` it presses Shift+Page Up. |
+| `enter`, `hit enter`, `press enter` | Presses Enter. |
+| `left` | Presses the Left arrow. |
+| `right` | Presses the Right arrow. |
+| `up` | Presses the Up arrow. |
+| `down` | Presses the Down arrow. |
+| `back`, `go back` | Presses Alt+Left. |
+| `forward`, `go forward` | Presses Alt+Right. |
+| `escape` | Presses Escape. |
+| `home` | Presses Home. |
+| `end` | Presses End. |
+| `reload`, `refresh` | Presses Ctrl+R. In `konsole` and `dolphin` it presses F5. |
+| `space`, `space bar`, `pause this`, `play this` | Presses the Space bar. |
+| `switch window`, `cycle` | Presses Alt+Tab. |
+| `save` | Presses Ctrl+S. |
+| `find` | Presses Ctrl+F. |
+| `new tab` | Presses Ctrl+T. |
+| `next tab` | Presses Ctrl+Shift+Tab. |
+| `previous tab`, `cycle tab` | Presses Ctrl+Tab. |
+| `tab right` | Presses Ctrl+Page Down. |
+| `tab left` | Presses Ctrl+Page Up. |
+| `close tab`, `close the tab` | Presses Ctrl+W. In `konsole` it presses Ctrl+Shift+W. Asks first: a yes/no panel appears, and it only acts when you say yes. |
+
+## Windows and desktops
+
+These commands run the keyboard shortcuts that KDE already has built in, so the result
+matches pressing the shortcut by hand. They cover moving, sizing and closing windows,
+switching between windows and desktops, and opening the overview.
+
+| Say | What happens |
+|---|---|
+| `show overview`, `overview` | Runs KDE's own shortcut "Overview". |
+| `desktop one` | Runs KDE's own shortcut "Switch to Desktop 1". |
+| `desktop two` | Runs KDE's own shortcut "Switch to Desktop 2". |
+| `desktop three` | Runs KDE's own shortcut "Switch to Desktop 3". |
+| `desktop four` | Runs KDE's own shortcut "Switch to Desktop 4". |
+| `desktop five` | Runs KDE's own shortcut "Switch to Desktop 5". |
+| `desktop six` | Runs KDE's own shortcut "Switch to Desktop 6". |
+| `desktop seven` | Runs KDE's own shortcut "Switch to Desktop 7". |
+| `desktop eight` | Runs KDE's own shortcut "Switch to Desktop 8". |
+| `desktop nine` | Runs KDE's own shortcut "Switch to Desktop 9". |
+| `desktop ten` | Runs KDE's own shortcut "Switch to Desktop 10". |
+| `next desktop`, `desktop next` | Runs KDE's own shortcut "Switch to Next Desktop". |
+| `previous desktop`, `desktop previous`, `desktop back` | Runs KDE's own shortcut "Switch to Previous Desktop". |
+| `window to next screen` | Runs KDE's own shortcut "Window to Next Screen". |
+| `window to previous screen` | Runs KDE's own shortcut "Window to Previous Screen". |
+| `snap left` | Runs KDE's own shortcut "Window Quick Tile Left". |
+| `snap right` | Runs KDE's own shortcut "Window Quick Tile Right". |
+| `snap top`, `snap up` | Runs KDE's own shortcut "Window Quick Tile Top". |
+| `snap bottom`, `snap down` | Runs KDE's own shortcut "Window Quick Tile Bottom". |
+| `snap top left` | Runs KDE's own shortcut "Window Quick Tile Top Left". |
+| `snap top right` | Runs KDE's own shortcut "Window Quick Tile Top Right". |
+| `snap bottom left` | Runs KDE's own shortcut "Window Quick Tile Bottom Left". |
+| `snap bottom right` | Runs KDE's own shortcut "Window Quick Tile Bottom Right". |
+| `maximize` | Runs KDE's own shortcut "Window Maximize". |
+| `restore` | Runs KDE's own shortcut "Window Restore". |
+| `minimize`, `minimize this` | Runs KDE's own shortcut "Window Minimize". |
+| `close window`, `close the window`, `close this window` | Runs KDE's own shortcut "Window Close". Asks first: a yes/no panel appears, and it only acts when you say yes. |
+| `quit`, `quit app`, `exit app` | Runs KDE's own shortcut "Window Close". Asks first: a yes/no panel appears, and it only acts when you say yes. |
+| `lock` | Runs KDE's own shortcut "Lock Session". |
+
+## Moving a window to another desktop
+
+These phrases send the window you are using to another desktop. Your own view stays on
+the desktop you were looking at.
+
+| Say | What happens |
+|---|---|
+| `move window to desktop one` | Moves the current window to desktop 1; your view does not change. |
+| `move window to desktop two` | Moves the current window to desktop 2; your view does not change. |
+| `move window to desktop three` | Moves the current window to desktop 3; your view does not change. |
+| `move window to desktop four` | Moves the current window to desktop 4; your view does not change. |
+| `move window to desktop five` | Moves the current window to desktop 5; your view does not change. |
+| `move window to desktop six` | Moves the current window to desktop 6; your view does not change. |
+| `move window to desktop seven` | Moves the current window to desktop 7; your view does not change. |
+| `move window to desktop eight` | Moves the current window to desktop 8; your view does not change. |
+| `move window to desktop nine` | Moves the current window to desktop 9; your view does not change. |
+| `move window to desktop ten` | Moves the current window to desktop 10; your view does not change. |
+
+## Window size and screen positions
+
+These phrases grow, shrink or move the window you are using so that it fills a named
+part of the screen.
+
+| Say | What happens |
+|---|---|
+| `snap left third` | Fills the left third of the screen, touching the screen edge. |
+| `snap left two thirds` | Fills the left two thirds of the screen, touching the screen edge. |
+| `snap right third` | Fills the right third of the screen, touching the screen edge. |
+| `snap right two thirds` | Fills the right two thirds of the screen, touching the screen edge. |
+| `snap top third` | Fills the top third of the screen, touching the screen edge. |
+| `snap top two thirds` | Fills the top two thirds of the screen, touching the screen edge. |
+| `snap bottom third` | Fills the bottom third of the screen, touching the screen edge. |
+| `snap bottom two thirds` | Fills the bottom two thirds of the screen, touching the screen edge. |
+| `center` | Moves the window to the middle of the screen, keeping its size. |
+
+## Opening programs
+
+These phrases start programs for you.
+
+| Say | What happens |
+|---|---|
+| `open console` | Opens Konsole. |
+
+## Clicking things by name
+
+These commands work with the buttons, menu items and fields inside the window you are
+using. You name the thing you want, and the program does the clicking or the focusing
+for you.
+
+| Say | What happens |
+|---|---|
+| `click` | Say `click`, then the name of a button, menu item or field in the window you are using, and that thing gets clicked. |
+| `focus on` | Say `focus on`, then the name of a field or control, and your typing moves to it. |
+| `what can I click`, `what can you click`, `list clickable` | Answers with the things in the current window that can be clicked. |
+| `show numbers` | Puts a number beside every clickable thing in the current window; say a number to click that thing. |
+| `show names` | Labels every clickable thing with its name; say a name to click that thing. |
+| `hide numbers`, `hide names` | Clears the numbers and names shown by the two commands above. |
+
+## Listening modes
+
+The program listens in one mode at a time. These phrases switch between the modes, and
+each mode decides what happens to words that are not commands.
+
+| Say | What happens |
+|---|---|
+| `command mode`, `switch to command mode` | A safety mode: anything that is not a listed command does nothing at all; nothing is typed or pasted. |
+| `default mode`, `switch to default mode` | The mode the program starts in: listed commands run, everything else is typed as text. |
+| `dictation mode`, `switch to dictation mode` | Everything you say is typed exactly as heard, even words from this list. To leave this mode, say `default mode`. |

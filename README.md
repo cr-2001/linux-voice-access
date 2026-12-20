@@ -59,8 +59,8 @@ proprietary/cloud/datacenter AI was used.
   living references in the meantime are this README and the shipped files
   themselves: the config file `linux-voice-access.toml` documents its options
   in comments, and the command map `grammar/commands.toml` lists every phrase.
-- **Command reference** — work in progress; it will be generated from
-  `grammar/commands.toml` so the map stays the single source of truth.
+- **Command reference** — [`docs/manual/commands.md`](docs/manual/commands.md),
+  generated from the command map so it always matches the map.
 
 ## Using Linux Voice Access
 
@@ -100,8 +100,8 @@ The shipped map (85 commands, 114 phrases) covers these categories:
 | Named activation | `click save as`, `focus on url bar`, `what can I click`, `show numbers` | fires one named element of the focused app over its accessibility tree; `show numbers` overlays numbered chips on everything clickable |
 | System | `lock`, `open console` | lock the screen, launch Konsole |
 
-The full phrase list is `grammar/commands.toml`; a browsable generated
-command reference is in progress (see "Documentation"). Screenshots of the
+The full phrase list is `grammar/commands.toml`; a browsable command
+reference generated from that map is at `docs/manual/commands.md`. Screenshots of the
 numbered overlay, the named-activation chips and the confirmation panel are
 being captured for this section.
   

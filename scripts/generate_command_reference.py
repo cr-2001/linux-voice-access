@@ -1,0 +1,362 @@
+#!/usr/bin/env python3
+"""Generate the human command reference page from the command map.
+
+The command map (grammar/commands.toml) is the single source of truth
+for spoken phrases. This script renders every map entry, in plain
+language, into docs/manual/commands.md. tests/test_command_reference.py
+pins the committed page to the map, so an edited map without a
+regeneration fails the suite.
+
+CLI:
+
+    python3 scripts/generate_command_reference.py
+
+Reads grammar/commands.toml, rewrites docs/manual/commands.md, and
+prints one summary line. Two runs on an unchanged map write identical
+bytes.
+
+Stdlib only; runs on Python 3.11+.
+"""
+
+from __future__ import annotations
+
+import textwrap
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+REPO = Path(__file__).resolve().parents[1]
+MAP_PATH = REPO / "grammar" / "commands.toml"
+PAGE_PATH = REPO / "docs" / "manual" / "commands.md"
+
+PAGE_TEXT_WIDTH = 88
+
+PAGE_INTRO = "This page lists every command phrase Linux Voice Access listens for."
+
+# Standalone keys read as words ("Presses the Up arrow"); chords keep
+# the written token ("Ctrl+Up") and only rename tokens a reader would
+# not recognize: the map names Page Up Prior and Page Down Next.
+SINGLE_KEY_WORDS = {
+    "Next": "Page Down",
+    "Prior": "Page Up",
+    "Return": "Enter",
+    "Escape": "Escape",
+    "Home": "Home",
+    "End": "End",
+    "Left": "the Left arrow",
+    "Right": "the Right arrow",
+    "Up": "the Up arrow",
+    "Down": "the Down arrow",
+    "Space": "the Space bar",
+    "XF86AudioPlay": "the play/pause media key",
+    "XF86AudioMute": "the mute media key",
+    "XF86AudioRaiseVolume": "the volume up media key",
+    "XF86AudioLowerVolume": "the volume down media key",
+}
+CHORD_TOKEN_RENAMES = {
+    "Next": "Page Down",
+    "Prior": "Page Up",
+    "Return": "Enter",
+}
+
+CONFIRM_NOTE = " Asks first: a yes/no panel appears, and it only acts when you say yes."
+
+GEOMETRY_BAND_WORDS = {
+    "left-third",
+    "left-two-thirds",
+    "right-third",
+    "right-two-thirds",
+    "top-third",
+    "top-two-thirds",
+    "bottom-third",
+    "bottom-two-thirds",
+}
+LAUNCH_APP_NAMES = {"konsole": "Konsole"}
+ATSPI_EFFECT_SENTENCES = {
+    "click": (
+        "Say `click`, then the name of a button, menu item or field in the "
+        "window you are using, and that thing gets clicked."
+    ),
+    "focus": (
+        "Say `focus on`, then the name of a field or control, and your "
+        "typing moves to it."
+    ),
+    "list": "Answers with the things in the current window that can be clicked.",
+    "show_numbers": (
+        "Puts a number beside every clickable thing in the current window; "
+        "say a number to click that thing."
+    ),
+    "show_names": (
+        "Labels every clickable thing with its name; say a name to click "
+        "that thing."
+    ),
+    "hide_numbers": "Clears the numbers and names shown by the two commands above.",
+}
+ATSPI_FALLBACK_SENTENCE = "Works with the window you are using."
+MODE_EFFECT_SENTENCES = {
+    "command": (
+        "A safety mode: anything that is not a listed command does nothing "
+        "at all; nothing is typed or pasted."
+    ),
+    "default": (
+        "The mode the program starts in: listed commands run, everything "
+        "else is typed as text."
+    ),
+    "dictation": (
+        "Everything you say is typed exactly as heard, even words from this "
+        "list. To leave this mode, say `default mode`."
+    ),
+}
+MODE_FALLBACK_SENTENCE = "Changes how the program treats the words you say."
+UNGROUPED_EFFECT_SENTENCE = (
+    "The program carries out this command when you say the phrase."
+)
+
+# Section keys come from the action field; keys entries split on the
+# target so the media keys land under their own heading.
+SECTION_ORDER = (
+    "media_keys",
+    "other_keys",
+    "kde",
+    "move_window",
+    "geometry",
+    "launch",
+    "atspi",
+    "mode",
+)
+SECTION_TITLES = {
+    "media_keys": "Volume and media",
+    "other_keys": "Keys and shortcuts",
+    "kde": "Windows and desktops",
+    "move_window": "Moving a window to another desktop",
+    "geometry": "Window size and screen positions",
+    "launch": "Opening programs",
+    "atspi": "Clicking things by name",
+    "mode": "Listening modes",
+}
+SECTION_INTROS = {
+    "media_keys": (
+        "These phrases act like the media keys on a keyboard. They start and "
+        "pause music or video, mute the sound, and change the volume."
+    ),
+    "other_keys": (
+        "These phrases press a single key or a key combination, exactly as "
+        "if you pressed it yourself."
+    ),
+    "kde": (
+        "These commands run the keyboard shortcuts that KDE already has "
+        "built in, so the result matches pressing the shortcut by hand. They "
+        "cover moving, sizing and closing windows, switching between windows "
+        "and desktops, and opening the overview."
+    ),
+    "move_window": (
+        "These phrases send the window you are using to another desktop. "
+        "Your own view stays on the desktop you were looking at."
+    ),
+    "geometry": (
+        "These phrases grow, shrink or move the window you are using so "
+        "that it fills a named part of the screen."
+    ),
+    "launch": "These phrases start programs for you.",
+    "atspi": (
+        "These commands work with the buttons, menu items and fields inside "
+        "the window you are using. You name the thing you want, and the "
+        "program does the clicking or the focusing for you."
+    ),
+    "mode": (
+        "The program listens in one mode at a time. These phrases switch "
+        "between the modes, and each mode decides what happens to words that "
+        "are not commands."
+    ),
+}
+UNGROUPED_SECTION_INTRO = "These commands fall outside the groups above."
+
+
+@dataclass(frozen=True)
+class MapEntry:
+    say: str
+    also: tuple[str, ...]
+    action: str
+    target: str
+    takes_arguments: bool
+    asks_first: bool
+    # app_targets mirrors the map's optional [command.in] table: one
+    # (app id, replacement target) pair per app that overrides the key.
+    app_targets: tuple[tuple[str, str], ...]
+
+
+def _read_entries(map_text: str) -> list[MapEntry]:
+    parsed: dict[str, Any] = tomllib.loads(map_text)
+    return [
+        MapEntry(
+            say=row["say"],
+            also=tuple(row.get("also", [])),
+            action=row["action"],
+            target=row["target"],
+            takes_arguments=bool(row.get("args", False)),
+            asks_first=bool(row.get("confirm", False)),
+            app_targets=tuple(row.get("in", {}).items()),
+        )
+        for row in parsed["command"]
+    ]
+
+
+def _phrase_join(names: list[str]) -> str:
+    if len(names) == 1:
+        return names[0]
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _quoted(text: str) -> str:
+    return f'"{text}"'
+
+
+def _single_key_text(target: str) -> str:
+    if target in SINGLE_KEY_WORDS:
+        return SINGLE_KEY_WORDS[target]
+    if len(target) == 1 and target.isalpha():
+        return target.upper()
+    return target
+
+
+def _chord_text(target: str) -> str:
+    tokens = target.split("+")
+    words: list[str] = []
+    for token in tokens:
+        if token in CHORD_TOKEN_RENAMES:
+            words.append(CHORD_TOKEN_RENAMES[token])
+        elif len(token) == 1 and token.isalpha():
+            words.append(token.upper())
+        else:
+            words.append(token)
+    return "+".join(words)
+
+
+def _key_press_text(target: str) -> str:
+    if "+" in target:
+        return _chord_text(target)
+    return _single_key_text(target)
+
+
+def _keys_effect(entry: MapEntry) -> str:
+    sentence = f"Presses {_key_press_text(entry.target)}."
+    apps_by_pressing: dict[str, list[str]] = {}
+    for app_id, target in entry.app_targets:
+        apps_by_pressing.setdefault(_key_press_text(target), []).append(app_id)
+    for pressing, app_ids in apps_by_pressing.items():
+        names = _phrase_join([f"`{app_id}`" for app_id in app_ids])
+        sentence += f" In {names} it presses {pressing}."
+    return sentence
+
+
+def _kde_effect(entry: MapEntry) -> str:
+    shortcut_name = entry.target.partition("/")[2]
+    return f"Runs KDE's own shortcut {_quoted(shortcut_name)}."
+
+
+def _move_window_effect(entry: MapEntry) -> str:
+    return (
+        f"Moves the current window to desktop {entry.target}; your view "
+        "does not change."
+    )
+
+
+def _geometry_effect(entry: MapEntry) -> str:
+    band_words = entry.target.replace("-", " ")
+    if entry.target in GEOMETRY_BAND_WORDS:
+        return f"Fills the {band_words} of the screen, touching the screen edge."
+    if entry.target == "center":
+        return "Moves the window to the middle of the screen, keeping its size."
+    return f"Resizes the window to the {band_words} layout."
+
+
+def _launch_effect(entry: MapEntry) -> str:
+    app_name = LAUNCH_APP_NAMES.get(entry.target, entry.target)
+    return f"Opens {app_name}."
+
+
+def _atspi_effect(entry: MapEntry) -> str:
+    return ATSPI_EFFECT_SENTENCES.get(entry.target, ATSPI_FALLBACK_SENTENCE)
+
+
+def _mode_effect(entry: MapEntry) -> str:
+    return MODE_EFFECT_SENTENCES.get(entry.target, MODE_FALLBACK_SENTENCE)
+
+
+EFFECT_BUILDERS = {
+    "keys": _keys_effect,
+    "kde": _kde_effect,
+    "move_window": _move_window_effect,
+    "geometry": _geometry_effect,
+    "launch": _launch_effect,
+    "atspi": _atspi_effect,
+    "mode": _mode_effect,
+}
+
+
+def _effect_sentence(entry: MapEntry) -> str:
+    builder = EFFECT_BUILDERS.get(entry.action)
+    sentence = UNGROUPED_EFFECT_SENTENCE if builder is None else builder(entry)
+    if entry.asks_first:
+        sentence += CONFIRM_NOTE
+    return sentence
+
+
+def _section_key(entry: MapEntry) -> str:
+    if entry.action == "keys":
+        if entry.target.startswith("XF86"):
+            return "media_keys"
+        return "other_keys"
+    return entry.action
+
+
+def _table_row(entry: MapEntry) -> str:
+    # One cell lists every phrase that fires the row, comma-separated:
+    # the primary phrase first, then the map's also-phrases.
+    say_text = ", ".join(f"`{phrase}`" for phrase in (entry.say, *entry.also))
+    return f"| {say_text} | {_effect_sentence(entry)} |"
+
+
+def _render_section(section_key: str, entries: list[MapEntry]) -> list[str]:
+    title = SECTION_TITLES.get(section_key, section_key)
+    intro = SECTION_INTROS.get(section_key, UNGROUPED_SECTION_INTRO)
+    lines = [f"## {title}", "", textwrap.fill(intro, width=PAGE_TEXT_WIDTH), ""]
+    lines.append("| Say | What happens |")
+    lines.append("|---|---|")
+    lines.extend(_table_row(entry) for entry in entries)
+    return lines
+
+
+def render_reference(map_text: str) -> str:
+    """Render the whole reference page (markdown) from map TOML text."""
+    entries = _read_entries(map_text)
+    grouped: dict[str, list[MapEntry]] = {}
+    for entry in entries:
+        grouped.setdefault(_section_key(entry), []).append(entry)
+    ordered_keys = [key for key in SECTION_ORDER if key in grouped]
+    ordered_keys += [key for key in grouped if key not in SECTION_ORDER]
+
+    blocks: list[list[str]] = [["# Command Reference", "", PAGE_INTRO]]
+    blocks.extend(
+        _render_section(section_key, grouped[section_key])
+        for section_key in ordered_keys
+    )
+    return "\n\n".join("\n".join(block) for block in blocks) + "\n"
+
+
+def main() -> None:
+    """Rewrite the page from the map, print the counts."""
+    map_text = MAP_PATH.read_text(encoding="utf-8")
+    entries = _read_entries(map_text)
+    phrase_count = sum(1 + len(entry.also) for entry in entries)
+    PAGE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    PAGE_PATH.write_text(render_reference(map_text), encoding="utf-8")
+    print(
+        f"Wrote {PAGE_PATH.relative_to(REPO)} from {MAP_PATH.relative_to(REPO)}: "
+        f"{len(entries)} commands, {phrase_count} phrases."
+    )
+
+
+if __name__ == "__main__":
+    main()
