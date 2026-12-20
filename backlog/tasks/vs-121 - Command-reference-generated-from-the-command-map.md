@@ -4,7 +4,7 @@ title: Command reference generated from the command map
 status: To Do
 assignee: []
 created_date: '2026-12-20T00:27:00Z'
-updated_date: '2026-12-20T00:40:00Z'
+updated_date: '2026-12-20T07:03:00Z'
 labels: []
 milestone: m-12
 dependencies: []
@@ -39,4 +39,6 @@ As a new user, I want every spoken command browsable with its aliases, per-app t
 
 <!-- SECTION:NOTES:BEGIN -->
 Clarification for the worker: `grammar/commands.toml` is not a document and was not added by this card — it is the shipped runtime data file the daemon loads at every start and refuses to boot over unless its bytes match `grammar/SHA256SUMS`. This card adds only the generated human-facing reference page (suggested home: docs/manual/ once it exists); the command count stays one, the map, everywhere else is generated or linked from it.
+
+Owner ruling 2026-12-20: card stays and is worth doing — the command map is readable but a generated markdown table is the nicer browse surface. Build it when docs attention is next available.
 <!-- SECTION:NOTES:END -->
