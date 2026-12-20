@@ -426,6 +426,10 @@ class LiveSession:
         self._rescue_emitted.clear()
         self._rescue_delivered.clear()
         self._rescue_fired.clear()
+        # The session's red lands before either thread exists: a reader
+        # over a VAD that claims onset on its first frame must never paint
+        # another state ahead of the press that opened the session.
+        self._set_state("rec")
         self._worker = threading.Thread(
             target=self._gate_transcribe_and_paste, name="linux-voice-access-live-worker", daemon=True
         )
@@ -435,7 +439,6 @@ class LiveSession:
         )
         self._reader.start()
         self._rearm = False  # a session is open: the armed state exists
-        self._set_state("rec")
         return True
 
     def release(self) -> None:
