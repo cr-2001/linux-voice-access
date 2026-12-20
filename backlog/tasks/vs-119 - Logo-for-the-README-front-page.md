@@ -4,6 +4,7 @@ title: Logo for the README front page
 status: To Do
 assignee: []
 created_date: '2026-12-20T00:26:00Z'
+updated_date: '2026-12-20T08:03:00Z'
 labels:
   - showcase
 milestone: m-11
@@ -33,3 +34,9 @@ As the owner, I want a small logo at the top of the README, so the project reads
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-20: hero art landed — docs/assets/logo-hero.webp, rendered in the README header. Remaining: small-format icon variants (repo avatar, package icon) and the tray redraw (VS-120).
+<!-- SECTION:NOTES:END -->
