@@ -2,10 +2,9 @@
 
 The technical rules come from Python's standard style sources (PEP 8, PEP
 257, the Google Python Style Guide, the CPython devguide, the unittest and
-pytest docs, Django's style); the research notes with URLs are in
-docs/research/. Naming rules are stricter than the sources: names favor full
-words over brevity. Edit history belongs in git and in backlog decision
-records, never in the text these rules govern.
+pytest docs, Django's style). Naming rules are stricter than the sources:
+names favor full words over brevity. Edit history belongs in git and in
+backlog decision records, never in the text these rules govern.
 
 ## Voice and tone
 

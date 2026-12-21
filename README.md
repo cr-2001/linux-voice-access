@@ -60,13 +60,12 @@ proprietary/cloud/datacenter AI was used.
 
 - **Architecture** — a current guided walkthrough of the system is work in
   progress. Until it lands: the normative spec is
-  [`docs/DESIGN.md`](docs/DESIGN.md), the research record lives in
-  [`docs/voice-control-plan.md`](docs/voice-control-plan.md), and the tested
-  platform profile in [`docs/target-host.md`](docs/target-host.md).
-- **User manual** — work in progress, planned under `docs/manual/`. The two
-  living references in the meantime are this README and the shipped files
-  themselves: the config file `linux-voice-access.toml` documents its options
-  in comments, and the command map `grammar/commands.toml` lists every phrase.
+  [`docs/DESIGN.md`](docs/DESIGN.md) and the tested platform profile is
+  [`docs/target-host.md`](docs/target-host.md).
+- **User manual** — [`docs/manual/index.md`](docs/manual/index.md): every
+  shipped feature, every configuration knob, and troubleshooting with the
+  exact daemon log lines. The command map `grammar/commands.toml` lists
+  every phrase.
 - **Command reference** — [`docs/manual/commands.md`](docs/manual/commands.md),
   generated from the command map so it always matches the map.
 

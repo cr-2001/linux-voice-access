@@ -1,8 +1,8 @@
 # Agent Instructions — linux-voice-access
 
 Project: local voice control plane for KDE Plasma on X11 (Fedora). Read
-`docs/DESIGN.md`, the research record (`docs/voice-control-plan.md`), and the
-build target (`docs/target-host.md`) before proposing architecture changes.
+`docs/DESIGN.md` and the build target (`docs/target-host.md`) before
+proposing architecture changes.
 
 Tasks live on this repo's Backlog.md board (`backlog/`, ids `VS-N`, prefix from
 the `voice-system` project name); use the `backlog` CLI, never hand-edit files

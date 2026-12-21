@@ -1,8 +1,8 @@
 # linux-voice-access — Design Spec (normative)
 
 This file states the locked design. Evidence, benchmarks, and the trimmed
-alternatives live in the research record:
-`docs/voice-control-plan.md` (2026-11-02 passes).
+alternatives are history: they live in git and in the backlog decision
+records.
 
 ## Target platform
 
