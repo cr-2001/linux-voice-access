@@ -3,7 +3,7 @@
 # pyright: reportMissingImports=false
 """atspi.py — named activation on the AT-SPI accessibility bus.
 
-`click ok`, `focus on url bar` and `what can I click` are answered here.
+`click ok` and `focus on url bar` are answered here.
 The daemon asks for the focused app's interactive elements, resolves the
 spoken name against them, and fires the element's own action — no chord, no
 per-app keymap, and the same door on kwin_x11 and kwin_wayland because the
@@ -3251,7 +3251,7 @@ class AtspiHub:
     def describe_actionable_nodes(
         self, nodes: Sequence[UINode], limit: int = 15
     ) -> tuple[list[str], int]:
-        """(`report lines`, `total`) for `what can I click`: deduplicated by
+        """(`report lines`, `total`) for the `list` sub-command: deduplicated by
         name+role, first path kept, lines capped at `limit` — a 1500-node
         tree is not a dictation target, and the point is to show what naming
         would work. The total is the full deduplicated count, so the caller

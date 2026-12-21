@@ -52,7 +52,7 @@ matching. So `save the file` does not fire the `save` row: it stays dictation.
 
 Three more rules keep sentences out of the command lane:
 
-1. Speech of at least `[ptt].long_after_s` seconds is transcription-class, and
+1. Speech of at least `[segmentation].long_after_s` seconds is transcription-class, and
    src/linux_voice_access/decide.py never hands such a segment to the command
    lane. It transcribes the sentence instead.
 2. Dictation mode turns every reviewed phrase back into words. The router reports
@@ -80,13 +80,13 @@ Three more rules keep sentences out of the command lane:
    ```
 
    It prints
-   `Wrote docs/manual/commands.md from grammar/commands.toml: 85 commands, 114 phrases.`
+   `Wrote docs/manual/commands.md from grammar/commands.toml: 84 commands, 111 phrases.`
    Two runs on an unchanged map write identical bytes.
    `tests/test_command_reference.py` fails when the map changed and the page did
    not, so commit both files together.
 4. Restart the daemon and read its load line, which names the map, its digest and
    the row count:
-   `linux_voice_access.grammar: command map <repo>/grammar/commands.toml sha256 <digest> — 85 commands`.
+   `linux_voice_access.grammar: command map <repo>/grammar/commands.toml sha256 <digest> — 84 commands`.
    The count grows when you added a row, so this line confirms the running daemon
    holds the bytes you wrote.
 

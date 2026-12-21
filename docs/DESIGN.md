@@ -24,27 +24,23 @@ measured 1 s cold, so a subprocess would add cost).
 ## Pipeline
 
 1. **Wake:** **toggle — voice detection**, the only trigger (owner ruling
-   2026-11-26; activation source switch `[ptt].source` since VS-33
-   2026-11-27: `listener` = passive Xlib/pynput listener (X11 only),
-   `shortcut` = the desktop's global shortcut calls the daemon's
+   2026-11-26; the doors: the desktop's global shortcut calls the daemon's
    org.linuxvoiceaccess.Activation.Toggle() on the session bus, the Wayland door,
-   and the shortcut source builds no listener; a third door since VS-38: the
+   and a third door since VS-38: the
    tray icon's "Toggle voice input" menu item. Every door shares the ONE
    brain, which reads its state from the live session (session_open
-   predicate, no per-door bit) and syncs the key's gate after any
-   non-physical toggle. Either way one press arms, Silero VAD gates
-   each utterance, and a second press disarms; decision-7 retired
-   push-to-talk `hold` the same day) · **hot-mic**
+   predicate, no per-door bit). One press arms, Silero VAD gates
+   each utterance, and a second press disarms) · **hot-mic**
    (parked design idea, quiet room): mic live,
    Silero VAD v5 gates utterances (≈0.8 s trailing silence, 60 s cap);
    dictation sits behind a spoken wake prefix; the grammar lane matches
    commands.
 2. **Capture:** `pw-record` → 16 kHz mono s16le. Non-live: tmpfs wav, hard caps,
-   never persisted. Live (HS-76.5, `[ptt] live` default): stdout pipe, no file at
+   never persisted. Live (HS-76.5, the shipped mode): stdout pipe, no file at
    all, session length unbounded.
 3. **Segment:** VAD segments 5–15 s (long audio = segment+stitch; unsegmented
    >15 s passes degrade). Live mode: streaming Silero segmentation — an utterance
-   closes after `[ptt] end_silence_s` (1.5 s default, clamp 0.8–3.0) of trailing
+   closes after `end_silence_long_s` (1.5 s default, clamp 1.0–3.0) of trailing
    silence and goes straight to ASR+paste (one ordered paste worker); 15 s =
    per-segment force-end. Release only flushes the tail.
 4. **ASR server:** resident in the daemon process (warm `get_engine()` at start),

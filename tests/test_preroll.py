@@ -21,11 +21,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import numpy as np
 
-from linux_voice_access.ptt import (
+from linux_voice_access.segmentation import (
     DEFAULT_MIN_SPEECH_DURATION,
     DEFAULT_PREROLL_S,
-    ptt_min_speech_duration,
-    ptt_preroll_s,
+    segmentation_min_speech_duration,
+    segmentation_preroll_s,
 )
 from linux_voice_access.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, models_dir
 from linux_voice_access.vad import PAD_S, SegmentBounds, StreamVad
@@ -47,7 +47,7 @@ PREROLL_N = int(PREROLL_S * SR)
 class ScriptDetector:
     """Deterministic stand-in for sherpa's detector — the front/empty/pop/
     accept_waveform/flush/reset shape plus current_segment — as in
-    tests/test_dynamic_end_silence.py. plan() arms a segment to enter the
+    tests/test_hold_and_merge.py. plan() arms a segment to enter the
     queue once the accepted-sample clock reaches pop_at."""
 
     def __init__(self) -> None:
@@ -99,14 +99,12 @@ class ScriptDetector:
 
 
 def script_vad(
-    preroll_s: float, dynamic: bool = False, cap: float = 15.0
+    preroll_s: float, cap: float = 15.0
 ) -> tuple[StreamVad, ScriptDetector]:
     """StreamVad WITHOUT sherpa (the object.__new__ pattern of
-    tests/test_dynamic_end_silence.py), with the ring fields exactly as
+    tests/test_hold_and_merge.py), with the ring fields exactly as
     __init__ builds them."""
     sv = object.__new__(StreamVad)
-    sv.end_silence_s = 1.5
-    sv.dynamic_end_silence = dynamic
     sv.end_silence_short_s = 0.5
     sv.end_silence_long_s = 1.5
     sv.long_after_s = 2.0
@@ -116,7 +114,7 @@ def script_vad(
     sv._cfg = (0.5, 0.25, cap)
     det = ScriptDetector()
     sv._det = det
-    sv._built_end = 0.5 if dynamic else 1.5
+    sv._built_end = 0.5
     sv._raw, sv._consumed, sv._part = bytearray(), 0, b""
     sv._ring, sv._ring_start, sv._fed = bytearray(), 0, 0
     sv.bounds_out = []
@@ -305,7 +303,7 @@ def test_a_held_dynamic_segment_merged_with_its_continuation_emits_one_slice_sta
     continuation emits ONE slice starting preroll_s before the merged
     onset; the hold consumed no _raw while pending, and the merged audio
     is continuous through the breath."""
-    sv, det = script_vad(PREROLL_S, dynamic=True)
+    sv, det = script_vad(PREROLL_S)
     s1, d1 = 4 * SR, int(2.4 * SR)  # >= long_after_s: HELD
     s2, d2 = int(6.6 * SR), int(0.30 * SR)  # merges (< true_end + long)
     det.plan(s1, d1, int(6.9 * SR))  # popped short+0.4 s after end
@@ -326,9 +324,9 @@ def test_a_held_dynamic_segment_merged_with_its_continuation_emits_one_slice_sta
         assert b.preroll_applied == PREROLL_N - PAD, "dynamic: merged bounds carry preroll_applied"
 
 
-def test_ptt_preroll_and_min_speech_readers_ship_defaults_and_clamp_values_into_their_ranges():
-    """ptt_preroll_s / ptt_min_speech_duration: documented defaults,
-    clamps, type raises (bools rejected) — the [ptt].end_silence_s
+def test_segmentation_preroll_and_min_speech_readers_ship_defaults_and_clamp_values_into_their_ranges():
+    """segmentation_preroll_s / segmentation_min_speech_duration: documented defaults,
+    clamps, type raises (bools rejected) — the [segmentation]
     validation style."""
     assert DEFAULT_MIN_SPEECH_DURATION == 0.10 and DEFAULT_PREROLL_S == 1.0, (
         "defaults shipped: preroll 1.0, floor 0.10"
@@ -340,33 +338,33 @@ def test_ptt_preroll_and_min_speech_readers_ship_defaults_and_clamp_values_into_
             p.write_text(body, encoding="utf-8")
             return p
 
-        lo = cfg("[ptt]\npreroll_s = 0.2\nmin_speech_duration = 0.01\n")
-        hi = cfg("[ptt]\npreroll_s = 9.0\nmin_speech_duration = 4.0\n")
-        ok = cfg("[ptt]\npreroll_s = 0.7\nmin_speech_duration = 0.2\n")
-        bad = cfg('[ptt]\npreroll_s = "1"\n')
-        badm = cfg("[ptt]\nmin_speech_duration = true\n")
-        assert ptt_preroll_s(lo) == 0.5 and ptt_preroll_s(hi) == 2.0, (
+        lo = cfg("[segmentation]\npreroll_s = 0.2\nmin_speech_duration = 0.01\n")
+        hi = cfg("[segmentation]\npreroll_s = 9.0\nmin_speech_duration = 4.0\n")
+        ok = cfg("[segmentation]\npreroll_s = 0.7\nmin_speech_duration = 0.2\n")
+        bad = cfg('[segmentation]\npreroll_s = "1"\n')
+        badm = cfg("[segmentation]\nmin_speech_duration = true\n")
+        assert segmentation_preroll_s(lo) == 0.5 and segmentation_preroll_s(hi) == 2.0, (
             "preroll clamped into (0.5, 2.0)"
         )
-        assert ptt_min_speech_duration(lo) == 0.05 and ptt_min_speech_duration(hi) == 0.5, (
+        assert segmentation_min_speech_duration(lo) == 0.05 and segmentation_min_speech_duration(hi) == 0.5, (
             "floor clamped into (0.05, 0.5)"
         )
-        assert ptt_preroll_s(ok) == 0.7 and ptt_min_speech_duration(ok) == 0.2, (
+        assert segmentation_preroll_s(ok) == 0.7 and segmentation_min_speech_duration(ok) == 0.2, (
             "in-range values pass through"
         )
         assert (
-            ptt_preroll_s(cfg("[ptt]\n")) == 1.0 and ptt_min_speech_duration(cfg("[ptt]\n")) == 0.10
+            segmentation_preroll_s(cfg("[segmentation]\n")) == 1.0 and segmentation_min_speech_duration(cfg("[segmentation]\n")) == 0.10
         ), "unset keys give the defaults"
         for what, fn, path in (
-            ("preroll_s", ptt_preroll_s, bad),
-            ("min_speech_duration", ptt_min_speech_duration, badm),
+            ("preroll_s", segmentation_preroll_s, bad),
+            ("min_speech_duration", segmentation_min_speech_duration, badm),
         ):
             try:
                 fn(path)
                 raised = False
             except ValueError as e:
                 raised = what in str(e)
-            assert raised, f"non-numeric [ptt].{what} raises naming the key"
+            assert raised, f"non-numeric [segmentation].{what} raises naming the key"
 
 
 # ---------------------------------------------------- real-sherpa sections
@@ -402,8 +400,13 @@ def _trim_bare_word(s16: bytes) -> tuple[bytes, int] | None:
     recoverable split (gate-smeared gap, run too short to hold two
     words). gate_g14 needs the bench's fallback-dip machinery and
     reports SKIP here."""
-    sv = StreamVad(0.5, threshold=THRESHOLD, min_speech_duration=FLOOR, preroll_s=0.0)
-    padded = s16 + b"\x00\x00" * int(0.8 * SR)
+    sv = StreamVad(
+        end_silence_short_s=0.5,
+        threshold=THRESHOLD,
+        min_speech_duration=FLOOR,
+        preroll_s=0.0,
+    )
+    padded = s16 + b"\x00\x00" * int(2.0 * SR)
     span = None
     for i in range(0, len(padded), 2 * FRAME):
         sv.feed(padded[i : i + 2 * FRAME])
@@ -464,7 +467,7 @@ def test_real_bare_words_from_the_pagedown_fixtures_open_segments_at_the_shipped
     gate destroyed skip with the bench citation."""
     if not real_stack():
         pytest.skip("real-sherpa checks need sherpa_onnx + the silero model")
-    sv = StreamVad(1.5, threshold=THRESHOLD, min_speech_duration=FLOOR, preroll_s=PREROLL_S)
+    sv = StreamVad(threshold=THRESHOLD, min_speech_duration=FLOOR, preroll_s=PREROLL_S)
     wavs = sorted(FIXDIR.glob("gate_*.wav")) + sorted(FIXDIR.glob("guard_u*.wav"))
     # Honest expectations (tests/bench/results/vad-preroll-2026-11-24.md):
     # must = words the local rule verifiably trims AND the bench

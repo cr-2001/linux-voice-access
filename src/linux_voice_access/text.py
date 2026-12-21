@@ -89,7 +89,7 @@ _KEY_ALIASES = {
 def parse_chord(spec: str) -> tuple[tuple[str, ...], str]:
     """`'ctrl+shift+v'` -> `(('ctrl', 'shift'), 'v')`, canonical order.
 
-    Strict like the [ptt] table: a typo raises ValueError at startup, it is
+    Strict like the config tables: a typo raises ValueError at startup, it is
     never silently ignored — which keys land in which app is a safety
     behaviour. The key token is one printable character or one pynput Key
     attribute name (`insert` for an xterm-class terminal). Modifiers accept

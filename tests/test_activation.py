@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Bound activation and the single toggle brain: adapter, handler, wire.
 
-Run: python tests/test_activation.py (fake daemon/ptt; transport under
+Run: python tests/test_activation.py (fake daemon; transport under
 dbus-run-session).
 """
 
@@ -14,74 +14,16 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from linux_voice_access import activation
-from linux_voice_access import daemon
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 DAEMON_PY = SRC / "linux_voice_access" / "daemon.py"
 
 
-# --- 1. [ptt].source config reader ------------------------------------------
-
-
-def write_toml(body: str) -> Path:
-    fd, name = tempfile.mkstemp(suffix=".toml")
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(body)
-    return Path(name)
-
-
-def test_ptt_source_defaults_to_listener_and_refuses_illegal_values_naming_the_key_and_legal_values():
-    assert activation.DEFAULT_SOURCE == "listener", "constant default"
-    # An explicit (or $LINUX_VOICE_ACCESS_CONFIG-pointed) file that does not exist
-    # is an error; only the repo linux-voice-access.toml fallback is optional.
-    missing = Path(tempfile.mkdtemp()) / "absent.toml"
-    try:
-        activation.ptt_source(missing)
-        raise AssertionError("explicit missing config file raises FileNotFoundError")
-    except FileNotFoundError:
-        assert True, "explicit missing config file raises FileNotFoundError"
-    assert activation.ptt_source(write_toml("[stt]\nengine = 'x'\n")) == "listener", (
-        "no [ptt] table -> default listener"
-    )
-    assert activation.ptt_source(write_toml('[ptt]\nsource = "listener"\n')) == "listener", (
-        "[ptt].source listener stays listener"
-    )
-    assert activation.ptt_source(write_toml('[ptt]\nsource = "shortcut"\n')) == "shortcut", (
-        "[ptt].source shortcut reads shortcut"
-    )
-    try:
-        activation.ptt_source(write_toml('[ptt]\nsource = "hold"\n'))
-        raise AssertionError("invalid source raises")
-    except ValueError as e:
-        msg = str(e)
-        assert (
-            "[ptt].source" in msg and "hold" in msg and "listener" in msg and "shortcut" in msg
-        ), "invalid source raises naming key + legal values"
-    try:
-        activation.ptt_source(write_toml("[ptt]\nsource = 7\n"))
-        raise AssertionError("non-string source raises too")
-    except ValueError:
-        assert True, "non-string source raises too"
-    cfg = write_toml('[ptt]\nsource = "shortcut"\n')
-    old = os.environ.get("LINUX_VOICE_ACCESS_CONFIG")
-    os.environ["LINUX_VOICE_ACCESS_CONFIG"] = str(cfg)
-    try:
-        assert activation.ptt_source() == "shortcut", (
-            "LINUX_VOICE_ACCESS_CONFIG consulted when no explicit path"
-        )
-    finally:
-        if old is None:
-            del os.environ["LINUX_VOICE_ACCESS_CONFIG"]
-        else:
-            os.environ["LINUX_VOICE_ACCESS_CONFIG"] = old
-
-
-# --- 2. make_toggle: the daemon's press/release pair as Toggle -------------
+# --- 1. make_toggle: the daemon's press/release pair as Toggle -------------
 
 
 class FakeDaemon:
@@ -89,8 +31,7 @@ class FakeDaemon:
     reality bit the closures flip: press True = session open, False = the
     lockgate refused; release stops the session, and reality clears even
     when release raises, like a teardown that got far enough. session_open
-    mirrors daemon.run(): the LiveSession reader gate in live mode, the
-    session dict's rec slot otherwise."""
+    mirrors daemon.run(): the LiveSession reader gate."""
 
     def __init__(self) -> None:
         self.press_calls = 0
@@ -128,10 +69,10 @@ def test_the_toggle_brain_presses_and_releases_by_reading_reality_so_every_door_
         "release fired exactly once, press not again"
     )
     # The decision reads reality (the fake daemon's bit), not a door-local
-    # flag: a session the physical key opened is stopped by this door too.
-    d.open = True  # the Ptt key opened the session
+    # flag: a session another door opened is stopped by this door too.
+    d.open = True  # another door opened the session
     assert toggle() == "disarmed" and d.release_calls == 2, (
-        "session opened by the physical door: this toggle reads reality "
+        "session opened by another door: this toggle reads reality "
         "-> release + disarmed (no second brain)"
     )
     # press() returning False means the gate refused, not that a session
@@ -166,23 +107,19 @@ def test_the_toggle_brain_presses_and_releases_by_reading_reality_so_every_door_
         "activation.make_toggle(press, release, session_open)" in dtxt
         and dtxt.count("activation.make_toggle(") == 1
     ), (
-        "daemon.py builds the ONE toggle brain from the listener's own "
+        "daemon.py builds the ONE toggle brain from its own "
         "closures + the reality predicate, at exactly one call site"
     )
     assert (
-        'sync_toggle = build_synced_toggle(toggle, lambda: parts.get("ptt"))' in dtxt
-        and "on_toggle=sync_toggle" in dtxt
-        and "_start_tray(TRAY_NAME, on_kill, sync_toggle)" in dtxt
+        "_start_tray(TRAY_NAME, on_kill, toggle)" in dtxt
+        and "activation.Service(on_toggle=toggle)" in dtxt
     ), (
-        "both doors take the same sync_toggle object (tray menu + "
-        "activation Service, wrapped by the tested seam)"
-    )
-    assert "ptt = build_trigger(args, press, release)" in dtxt, (
-        "run() builds the physical trigger through the tested seam"
+        "both doors take the same toggle object (tray menu + "
+        "activation Service)"
     )
 
 
-# --- 3. Service handler: raises become an error: reply, never a crash ------
+# --- 2. Service handler: raises become an error: reply, never a crash ------
 
 
 def test_every_raise_inside_the_toggle_handler_becomes_an_error_reply_instead_of_a_crash():
@@ -250,84 +187,15 @@ def test_every_raise_inside_the_toggle_handler_becomes_an_error_reply_instead_of
     )
 
 
-# --- 3b. build_synced_toggle: every non-physical toggle keeps the gate ---
+# --- 3. pynput purity + headless import -------------------------------------
 
-
-class FakePtt:
-    """Records the two gate seams, the way Ptt flips _active."""
-
-    def __init__(self) -> None:
-        self.calls: list[str] = []
-
-    def engage_session(self) -> None:
-        self.calls.append("engage")
-
-    def disarm(self) -> None:
-        self.calls.append("disarm")
-
-
-def test_the_synced_toggle_engages_the_physical_gate_on_armed_and_disarms_it_on_disarmed_or_refused():
-    ptt = FakePtt()
-    results = iter([activation.ARMED, activation.DISARMED, activation.REFUSED])
-    st = daemon.build_synced_toggle(lambda: next(results), lambda: ptt)
-    assert st() == "armed" and ptt.calls == ["engage"], (
-        "armed toggle -> engage_session (the key's next press is the stop)"
-    )
-    assert st() == "disarmed" and ptt.calls == ["engage", "disarm"], "disarmed toggle -> disarm"
-    assert st() == "refused: screen locked" and ptt.calls == ["engage", "disarm", "disarm"], (
-        "refused toggle -> disarm too (the gate must not sit armed)"
-    )
-    # With source "shortcut" there is no listener at all; the seam no-ops
-    # and the reply still passes through.
-    st2 = daemon.build_synced_toggle(lambda: "armed", lambda: None)
-    assert st2() == "armed", "no Ptt (shortcut source) -> no sync call, reply untouched"
-    # A raising toggle propagates to the door's own catcher with no gate
-    # call: with no definite result there is nothing to sync.
-    ptt2 = FakePtt()
-
-    def boom_toggle() -> str:
-        raise RuntimeError("toggle exploded")
-
-    st3 = daemon.build_synced_toggle(boom_toggle, lambda: ptt2)
-    try:
-        st3()
-        raise AssertionError("raising toggle propagates instead of syncing a guess")
-    except RuntimeError:
-        pass
-    assert ptt2.calls == [], "raising toggle: no gate call, no swallowed crash"
-
-
-# --- 4. shortcut source => no listener built at all (AC#2) ------------------
-
-
-def test_build_trigger_returns_no_physical_key_for_the_shortcut_source_and_a_ptt_for_the_listener_source():
-    def noop() -> bool:
-        return True
-
-    t = daemon.build_trigger(SimpleNamespace(ptt_source="shortcut", key="pause"), noop, noop)
-    assert t is None, (
-        "[ptt].source shortcut -> build_trigger returns None (the Ptt is "
-        "never constructed — one press, exactly one toggle)"
-    )
-    t = daemon.build_trigger(SimpleNamespace(ptt_source="listener", key="f13"), noop, noop)
-    assert isinstance(t, daemon.Ptt) and t.key_name == "f13", (
-        "listener -> the Ptt is built (not started; pynput stays lazy)"
-    )
-    t = daemon.build_trigger(SimpleNamespace(key="pause"), noop, noop)
-    assert isinstance(t, daemon.Ptt) and t.key_name == "pause", (
-        "hand-built Namespace without ptt_source defaults to listener"
-    )
-
-
-# --- 5. pynput purity + headless import -------------------------------------
-
-IMPORT_RE = re.compile(r"^\s*(from|import)\s+\S*(pynput|linux-voice-access\.ptt|\.ptt)\b", re.MULTILINE)
+IMPORT_RE = re.compile(r"^\s*(from|import)\s+\S*pynput\b", re.MULTILINE)
 
 
 def test_importing_activation_without_display_or_bus_never_touches_pynput():
     src = (SRC / "linux_voice_access" / "activation.py").read_text(encoding="utf-8")
     assert IMPORT_RE.search(src) is None, (
-        "activation.py imports nothing from pynput or linux_voice_access.ptt"
+        "activation.py imports nothing from pynput"
     )
     env = {
         k: v
@@ -352,7 +220,7 @@ def test_importing_activation_without_display_or_bus_never_touches_pynput():
     )
 
 
-# --- 6. transport under dbus-run-session ------------------------------------
+# --- 4. transport under dbus-run-session ------------------------------------
 
 PEER = r'''
 import asyncio

@@ -119,7 +119,7 @@ def test_a_disabled_debug_log_writes_nothing_through_a_full_session_lifecycle():
     parent = Path(tempfile.mkdtemp())
     root = parent / "captures"
     dlog = DebugLog(root=root, enabled=False)
-    sid = dlog.open_session("ptt", True, {"end_silence_s": 1.5})
+    sid = dlog.open_session("toggle", True, {"end_silence_long_s": 1.5})
     dlog.frame(sine_bytes(80))
     dlog.frame(sine_bytes(80))
     name = dlog.segment_file("g1", sine_bytes(160))
@@ -196,7 +196,7 @@ def test_resolve_root_defaults_to_the_repo_debug_captures_dir_and_follows_the_en
         )
         os.environ["LINUX_VOICE_ACCESS_DEBUG_DIR"] = str(tmp / "cap")
         dlog = DebugLog(enabled=True)  # root=None -> the env value
-        dlog.open_session("ptt", False, {})
+        dlog.open_session("toggle", False, {})
         assert dlog.dir is not None and dlog.dir.parent == tmp / "cap", (
             "DebugLog(root=None) captures under $LINUX_VOICE_ACCESS_DEBUG_DIR"
         )
@@ -216,7 +216,7 @@ def test_resolve_root_defaults_to_the_repo_debug_captures_dir_and_follows_the_en
 def test_the_frame_stream_rotates_at_the_chunk_boundary_without_splitting_a_frame_and_stays_byte_exact():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root, chunk_samples=240)
-    dlog.open_session("ptt", True, {})
+    dlog.open_session("toggle", True, {})
     d = dlog.dir
     fed = b""
     for k in range(5):  # 5 x 80 samples = 400 -> 240 + 160
@@ -258,7 +258,7 @@ def test_the_frame_stream_rotates_at_the_chunk_boundary_without_splitting_a_fram
     )
 
     dlog2 = new_log(root, chunk_samples=240)
-    dlog2.open_session("ptt", True, {})
+    dlog2.open_session("toggle", True, {})
     d2 = dlog2.dir
     for _ in range(3):  # exactly one chunk
         dlog2.frame(sine_bytes(80, freq=500.0))
@@ -269,7 +269,7 @@ def test_the_frame_stream_rotates_at_the_chunk_boundary_without_splitting_a_fram
     ), "a frame that exactly fills a chunk rotates only on the next frame"
 
     dlog3 = new_log(root, chunk_samples=200)
-    dlog3.open_session("ptt", True, {})
+    dlog3.open_session("toggle", True, {})
     d3 = dlog3.dir
     three = b""
     for k in range(3):  # 3 x 80 against a 200 boundary -> 160 + 80, never split
@@ -286,7 +286,7 @@ def test_the_frame_stream_rotates_at_the_chunk_boundary_without_splitting_a_fram
         "the chunked stream is still byte-exact and in order"
     )
     dlog4 = new_log(root)
-    dlog4.open_session("ptt", True, {})
+    dlog4.open_session("toggle", True, {})
     d4 = dlog4.dir
     assert raises(dlog4.frame, b"\x00\x01\x02"), (
         "an odd-length frame raises instead of desyncing the sample grid"
@@ -305,7 +305,7 @@ def test_the_frame_stream_rotates_at_the_chunk_boundary_without_splitting_a_fram
 def test_a_chunk_left_open_by_a_crash_keeps_placeholder_sizes_yet_holds_its_whole_payload_for_a_tolerant_reader():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root, chunk_samples=10_000)
-    dlog.open_session("ptt", True, {})
+    dlog.open_session("toggle", True, {})
     d = dlog.dir
     fed = b""
     for k in range(3):
@@ -324,7 +324,7 @@ def test_a_chunk_left_open_by_a_crash_keeps_placeholder_sizes_yet_holds_its_whol
 
     other = Path(tempfile.mkdtemp())
     seg = DebugLog(root=other, enabled=True)
-    seg.open_session("ptt", True, {})
+    seg.open_session("toggle", True, {})
     sd = seg.dir
     name = seg.segment_file("g9", fed)
     seg.close_session()
@@ -342,7 +342,7 @@ def test_a_chunk_left_open_by_a_crash_keeps_placeholder_sizes_yet_holds_its_whol
 def test_a_written_segment_file_round_trips_its_bytes_immediately_under_the_contract_name():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root)
-    dlog.open_session("ptt", True, {})
+    dlog.open_session("toggle", True, {})
     d = dlog.dir
     pcm = sine_bytes(320, freq=800.0)
     name = dlog.segment_file("g3", pcm)
@@ -377,9 +377,9 @@ def test_a_written_segment_file_round_trips_its_bytes_immediately_under_the_cont
 def test_events_jsonl_carries_one_contract_line_per_call_from_session_open_through_session_close():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root, chunk_samples=240)
-    cfg = {"end_silence_s": 1.5, "engine": "parakeet", "path": Path("/offload")}
+    cfg = {"end_silence_long_s": 1.5, "engine": "parakeet", "path": Path("/offload")}
     sid = dlog.open_session("toggle", True, cfg)
-    cfg["end_silence_s"] = 99.0  # the caller mutates its own dict afterwards
+    cfg["end_silence_long_s"] = 99.0  # the caller mutates its own dict afterwards
     for k in range(5):
         dlog.frame(sine_bytes(80, freq=300.0 + 100.0 * k))
         dlog.event("vad_onset", sid=sid, g="g1", sample=dlog.samples_written)
@@ -438,7 +438,7 @@ def test_events_jsonl_carries_one_contract_line_per_call_from_session_open_throu
         and first["live"] is True
         and first["cfg"]["engine"] == "parakeet"
     ), "session_open is the first line with sid/mode/live/cfg"
-    assert first["cfg"]["end_silence_s"] == 1.5, "cfg snapshot is a copy taken at open"
+    assert first["cfg"]["end_silence_long_s"] == 1.5, "cfg snapshot is a copy taken at open"
     assert first["cfg"]["path"] == "/offload", "a Path in cfg is written as text, not fatal"
     assert [e["sample"] for e in evs if e["ev"] == "vad_onset"] == [80, 160, 240, 320, 400], (
         "vad_onset sample positions equal the frames fed"
@@ -485,7 +485,7 @@ def test_events_jsonl_carries_one_contract_line_per_call_from_session_open_throu
 def test_an_unknown_event_or_field_name_raises_value_error_naming_the_offender_while_every_contracted_name_is_accepted():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root)
-    dlog.open_session("ptt", True, {})
+    dlog.open_session("toggle", True, {})
     assert raises(dlog.event, "bogus"), "event('bogus') raises ValueError"
     assert raises(dlog.event, "vad_onset", sid="s1", g="g1", sample=1, seconds=0.5), (
         "an unknown field on a known event raises ValueError"
@@ -506,7 +506,7 @@ def test_an_unknown_event_or_field_name_raises_value_error_naming_the_offender_w
 def test_close_writes_session_close_silences_later_calls_and_reopening_starts_a_fresh_numbered_directory():
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root, chunk_samples=1000)
-    dlog.open_session("ptt", True, {})
+    dlog.open_session("toggle", True, {})
     d = dlog.dir
     for k in range(2):
         dlog.frame(sine_bytes(80, freq=400.0 + k))
@@ -544,7 +544,7 @@ def test_close_writes_session_close_silences_later_calls_and_reopening_starts_a_
     dbg.datetime = frozen
     try:  # three more sessions inside one clock second
         for i in range(2, 5):
-            dlog.open_session("ptt", True, {})
+            dlog.open_session("toggle", True, {})
             dlog.frame(sine_bytes(32))
             assert dlog.sid == f"s{i}" and dlog.samples_written == 32, (
                 f"session {i} reopens with a fresh sid and sample counter"

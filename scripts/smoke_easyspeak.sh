@@ -2,12 +2,12 @@
 # smoke_easyspeak.sh — B1 side-smoke: what ACTUALLY runs on KDE/X11.
 # WHAT: installs easyspeak-linux into an ISOLATED venv in the repo (.venv-easyspeak), starts
 #       it, and records observations. Hypothesis (from docs/issues #242, #209,
-#       compatibility matrix): clipboard dictation + apps/files/media/wake/PTT work;
+#       compatibility matrix): clipboard dictation + apps/files/media/wake/toggle work;
 #       grid + keystroke commands + browser keypress do NOT (GNOME-only plumbing).
 # WHY:  donor decision — how much of EasySpeak runs unmodified on this box.
 # NETWORK: yes (pip install easyspeak-linux).
 # CHANGES: $REPO/.venv-easyspeak only. No system installs.
-# VERIFY: fill results/easyspeak-x11.md matrix (rows: wake, PTT, dictation, apps,
+# VERIFY: fill results/easyspeak-x11.md matrix (rows: wake, toggle, dictation, apps,
 #         media, grid, keystrokes, browser) with WORKS/PARTIAL/BROKEN + notes.
 # ROLLBACK: rm -rf $REPO/.venv-easyspeak.
 # RISK: low. GUI app — run from a KDE terminal session.
@@ -25,7 +25,7 @@ read -r -p "Start EasySpeak now (easyspeak, or python -m easyspeak) in this term
 log "live-test checklist (record in results/easyspeak-x11.md):"
 cat <<'EOF'
  1 wake word "hey jarvis" -> responds?
- 2 PTT hotkey -> record + clipboard paste of dictation into Konsole
+ 2 toggle key -> record + clipboard paste of dictation into Konsole
  3 "open firefox" (apps)      4 "volume up" (media)
  5 "page down" (keystrokes — expect BROKEN on KDE)
  6 mouse grid (expect BROKEN off GNOME)

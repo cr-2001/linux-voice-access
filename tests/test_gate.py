@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from linux_voice_access.commandgate import CommandGate
 from linux_voice_access.daemon import LiveSession
 from linux_voice_access.grammar import normalize
-from linux_voice_access.ptt import DEFAULT_END_SILENCE_S
+from linux_voice_access.config import DEFAULT_END_SILENCE_LONG_S
 from linux_voice_access.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, restricted_grammar_json
 from linux_voice_access.vad import SegmentBounds
 
@@ -205,7 +205,6 @@ def make_gate_session(
         engine=eng,
         paste=pastes.append,
         emit=emitted.append,
-        end_silence_s=end_n / SAMPLE_RATE,
         gate=gate,
         gate_match=gate_match if gate_match is not None else (lambda t: normalize(t) == PHRASE),
         recorder=lambda: rec,
@@ -410,7 +409,6 @@ def test_a_failed_transcribe_logs_the_failure_line_and_never_a_heard_nothing_lin
         engine=BoomEngine(),
         paste=lambda t: None,
         emit=lambda t: None,
-        end_silence_s=0.3,
         gate=RecordingGate(["hm"]),
         gate_match=lambda t: normalize(t) == PHRASE,
         recorder=lambda: rec,
@@ -497,7 +495,7 @@ def test_commandgate_transcribes_through_the_injected_engine_and_raises_at_first
 def test_the_rolling_raw_copy_delivers_the_full_gate_window_at_the_shipped_defaults():
     """The gate's audio geometry: the slice is cut from the rolling copy
     (LiveSession.GATE_RAW_CAP_S) at the moment the segment pops, which is
-    end_silence_s after its end, so the copy starts at hi + end_silence -
+    end-silence after its end, so the copy starts at hi + end_silence -
     cap and a full +/-ctx window needs cap >= seg + end_silence + ctx. The
     shipped cap (8.0 s) covers every segment up to 6.0 s at the default
     1.5 s end silence, so a command gets the SAME window the tuning
@@ -507,7 +505,7 @@ def test_the_rolling_raw_copy_delivers_the_full_gate_window_at_the_shipped_defau
     padding, never a skipped decode. This check follows the constants."""
     ctx = round(LiveSession.GATE_CTX_S * SAMPLE_RATE)
     cap = int(LiveSession.GATE_RAW_CAP_S * SAMPLE_RATE)
-    end_sil = frames_up(int(DEFAULT_END_SILENCE_S * SAMPLE_RATE))
+    end_sil = frames_up(int(DEFAULT_END_SILENCE_LONG_S * SAMPLE_RATE))
     lead, seg = frames_up(ctx) + 4 * FRAME_SAMPLES, 10240  # a 0.64 s command
     raw = (
         silence(lead / SAMPLE_RATE)

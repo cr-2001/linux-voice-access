@@ -441,11 +441,6 @@ def test_exec_paste_gate_defaults_to_off_and_refuses_an_unknown_value_at_startup
         except ValueError as e:
             ok, _why = "paste_gate" in str(e), str(e)
         assert ok, "unknown value raises at startup naming the key"
-        p.write_text('[exec]\npaste_gate = "block"\n', encoding="utf-8")
-        assert daemon.exec_paste_gate(p) == "on", (
-            'the pre-VS-82 word "block" stays accepted as "on" so an '
-            "installed host config keeps starting (VS-82)"
-        )
         p.write_text('[exec]\npaste_gate = "ON"\n', encoding="utf-8")
         assert daemon.exec_paste_gate(p) == "on", "case-insensitive like the other tables"
 

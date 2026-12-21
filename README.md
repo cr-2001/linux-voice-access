@@ -32,7 +32,7 @@ typed wherever your cursor sits.
 - **Voice detection.** One press of `Pause` activates listening; Linux Voice
   Access automatically detects the beginning and end of your commands and
   dictation.
-- **Commands that mean exactly what you say.** 85 commands, 114 phrases:
+- **Commands that mean exactly what you say.** 84 commands, 111 phrases:
   scrolling, keys, media and volume, tabs, windows, virtual desktops, app
   shortcuts. Each one is an exact phrase in a plain-text map you can read
   and edit.
@@ -93,7 +93,7 @@ daemon start begins there. Destructive phrases (`close window`, `quit`,
 and the target, and only `yes` runs them. A failed command reports itself —
 nothing fires or fails silently.
 
-The shipped map (85 commands, 114 phrases) covers these categories:
+The shipped map (84 commands, 111 phrases) covers these categories:
 
 | Category | Say, for example | What happens |
 |---|---|---|
@@ -104,7 +104,7 @@ The shipped map (85 commands, 114 phrases) covers these categories:
 | Windows | `switch window`, `snap left`, `maximize`, `minimize`, `center` | Alt+Tab, KWin tiling and sizing |
 | Window placement | `window to next screen`, `move window to desktop two` | multi-screen and per-desktop placement (KWin) |
 | Desktops | `desktop two`, `next desktop`, `show overview` | Plasma virtual desktops and the overview |
-| Named activation | `click save as`, `focus on url bar`, `what can I click`, `show numbers` | fires one named element of the focused app over its accessibility tree; `show numbers` overlays numbered chips on everything clickable |
+| Named activation | `click save as`, `focus on url bar`, `show numbers` | fires one named element of the focused app over its accessibility tree; `show numbers` overlays numbered chips on everything clickable |
 | System | `lock`, `open console` | lock the screen, launch Konsole |
 
 The full phrase list is `grammar/commands.toml`; a browsable command
@@ -138,7 +138,7 @@ reference generated from that map is at `docs/manual/commands.md`.
 | Tray icon: shows when the microphone is live; click it to start or stop listening, or to quit | [How it works](#how-it-works) |
 | Trigger key: bind it in any desktop's shortcut settings; the program will not start listening while the screen is locked | [Trigger key as a desktop shortcut](#trigger-key-as-a-desktop-shortcut) |
 | Speech-recognition engine: pick the engine, and the downloader fetches only the models that engine needs | [Configuration](#configuration) |
-| Command list: a plain text file you can read and edit — 85 commands, 114 phrases | [`grammar/commands.toml`](grammar/commands.toml) |
+| Command list: a plain text file you can read and edit — 84 commands, 111 phrases | [`grammar/commands.toml`](grammar/commands.toml) |
 
 ## How it works
 
@@ -270,11 +270,9 @@ scripts/install-toggle-shortcut.sh remove           # undo
 On KDE Plasma the script writes a `NoDisplay` .desktop entry carrying
 `X-KDE-Shortcuts` and refreshes ksycoca, so the key binds live with no
 logout (Plasma 6 discovers command shortcuts exactly that way). Rebind
-later in System Settings → Shortcuts (search "linux-voice-access"). Then set
-`[ptt] source = "shortcut"` and restart the daemon: the daemon's own passive
-X11 listener is then not even built, so one press is exactly one toggle.
+later in System Settings → Shortcuts (search "linux-voice-access").
 
-Whatever the source, the daemon always serves
+The daemon always serves
 `org.linuxvoiceaccess.Activation.Toggle()` on the session bus — the same
 press/release pair a physical key drives, screen-lock gate included (arming
 is refused while the screen is locked). Any desktop can bind that command as
@@ -301,7 +299,7 @@ for other environments are welcome.
 |---|---|---|
 | capture / VAD / engines / router | yes | yes — needs PipeWire, nothing else |
 | key delivery, clipboard | yes | yes — the uinput rule is universal; `wl-copy`/`xclip` follow the stack, not the DE |
-| named activation, focus gate | yes | rides the AT-SPI accessibility bus, not KWin; untested outside Plasma (GTK/Gecko/Electron expose themselves; Qt apps need `QT_ACCESSIBILITY=1`) |
+| named activation, focus gate | yes | rides the AT-SPI accessibility bus, not KWin; untested outside Plasma (GTK/Gecko/Electron expose themselves; Qt 6 exposes itself too — force it on with `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1`; `QT_ACCESSIBILITY` is read by Chromium) |
 | trigger key | one script, live bind | bind any launcher shortcut to `PYTHONPATH=src .venv/bin/python -m linux_voice_access.daemon toggle` — the same D-Bus door the physical key presses |
 | tray | SNI host built in | needs a StatusNotifier host (GNOME: an extension); with none the daemon still runs, tray logs to stderr |
 | window ops: title, overlay anchor, bands, move-to-desktop, `kde` command rows | KWin scripting + kdotool + kscreen-doctor | KWin-only today; these commands fail with a named reason, never silently. A port swaps that trio for the compositor's own control channel (`xdotool` covers the same window ops on bare X11; wlroots compositors each have their own IPC) |
@@ -316,7 +314,27 @@ window-ops trio the natural first porting seam for a new desktop.
 
 `scripts/run_tests.sh` is the gate: the static-analysis passes plus the unit
 suite (`tests/test_*.py`), all headless with no live-host dependency.
-`--bench` and `--e2e` add the corpus board and the both-stack VM scenarios.
+`--bench` and `--e2e` add the corpus board and the both-stack VM scenarios
+(guest setup lives in `docs/VM-PLAYBOOK.md`).
+
+The tests need the daemon's Install section plus these pieces:
+
+- `pip install --group dev` — ruff and basedpyright (pip >= 25.1). The gate
+  fails with a named hint when either is missing.
+- `sudo dnf install python3-pyside6` — the overlay's real Qt helper process
+  test imports PySide6 from the system interpreter (the venv is created with
+  `--system-site-packages`, so it sees the package). `pip install PySide6`
+  inside the venv passes the same test without a system install.
+- `sudo dnf install xorg-x11-server-Xvfb` — on a headless machine this is the
+  compositor the overlay helper needs: start `Xvfb :99 &` and run the gate
+  with `DISPLAY=:99`. A desktop session satisfies the same requirement.
+- The model weights (Install section, or any directory with the same layout
+  via `LINUX_VOICE_ACCESS_MODELS`). Without weights, 11 real-stack tests
+  skip and 56 of the 85 audio-manifest rows skip: rows in the gate, none
+  and rescue lanes need the vosk model, only the remaining timing rows score.
+
+Each missing piece skips with a named reason and the gate stays green, so a
+green run is only full strength with zero skips in the `SKIPPED` summary.
 
 ## Ground rules (see AGENTS.md)
 

@@ -1,16 +1,16 @@
 """daemon.py — the resident linux-voice-access daemon: one process that puts speech
 into the focused app.
 
-    python -m linux_voice_access.daemon     # press once to arm, press again to stop
+    python -m linux_voice_access.daemon     # the desktop shortcut arms/disarms
     kill -TERM <pid>              # or Ctrl-C: graceful shutdown
 
 One press opens a capture stream (pw-record -> pipe, never a file), the
-streaming VAD closes each segment after end_silence_s of trailing silence,
-and one worker thread transcribes and pastes every segment. Exact phrases in
+streaming VAD closes each segment after its end-of-speech window, and one
+worker thread transcribes and pastes every segment. Exact phrases in
 grammar/commands.toml fire their action instead of pasting. Captured audio
 and transcripts never persist; when the paste path is unavailable the daemon
 says so once at startup and prints transcripts to stdout (degraded, not a
-crash). SIGINT/SIGTERM stop the recorder, listener, tray, lock poller and the
+crash). SIGINT/SIGTERM stop the recorder, tray, lock poller and the
 three session-bus names (identity, activation, status).
 """
 
@@ -42,9 +42,7 @@ from .commandgate import UNK, CommandGate
 from .config import (
     REPO_ROOT,
     DEFAULT_COMMAND_TOASTS,
-    DEFAULT_DYNAMIC_END_SILENCE,
     DEFAULT_END_SILENCE_LONG_S,
-    DEFAULT_END_SILENCE_S,
     DEFAULT_END_SILENCE_SHORT_S,
     DEFAULT_LONG_AFTER_S,
     DEFAULT_MIN_SPEECH_DURATION,
@@ -58,16 +56,11 @@ from .grammar import Command, CommandMap, load_map, normalize
 from .lockgate import LockGate, delivery_allowed
 from .rawring import RawRing
 from .rescue import EnergyRescuer, RescueCandidate
-from .ptt import (
-    Ptt,
-    ptt_dynamic_config,
-    ptt_end_silence_s,
-    ptt_key,
-    ptt_live,
-    ptt_min_speech_duration,
-    ptt_mode,
-    ptt_preroll_s,
-    ptt_vad_threshold,
+from .segmentation import (
+    segmentation_min_speech_duration,
+    segmentation_preroll_s,
+    segmentation_vad_threshold,
+    segmentation_windows_config,
 )
 from .stt.engines import (
     ENGINES,
@@ -111,7 +104,6 @@ class _DaemonParts(TypedDict, total=False):
     read goes through .get and every key is optional."""
 
     tray: Tray | None
-    ptt: Ptt | None
     live: LiveSession
     killed: bool
     tray_state_ok: bool
@@ -158,9 +150,10 @@ class LiveSession:
 
     Threading: one reader thread (recorder frames -> StreamVad -> queue) and
     one worker thread (queue -> command gate -> transcribe -> paste). The
-    single worker is the order guarantee: pastes land in speech order. The
-    press()/release() callbacks come serially from the pynput listener
-    thread and never overlap.
+    single worker is the order guarantee: pastes land in speech order.
+    press()/release() reach the session from the activation doors — the
+    D-Bus service loop thread, the tray, the lockgate poll thread — and
+    press() tolerates foreign-thread callers.
 
     Audio cleanup: with denoise=True the reader builds a fresh DenoiseStage
     per session and everything after the debug tee sees the cleaned frames;
@@ -196,18 +189,19 @@ class LiveSession:
 
     DRAIN_TIMEOUT_S = 20.0  # release() waits this long for the queue to
     # empty, so pastes finish before the tray flips
-    # idle and the listener thread never wedges
+    # idle and the toggle door never wedges
     GATE_CTX_S = 0.50  # continuous audio added around a segment's
     # engine span, in seconds; real audio, never
     # zero padding
     GATE_RAW_CAP_S = 8.0  # rolling audio-copy cap (~256 KB at 16 kHz).
     # The slice's left edge clamps to the ring
     # start, so the full ±ctx window survives while
-    # segment + end_silence + ctx <= cap: at 8.0 s
-    # with the shipped 1.5 s end silence that covers
-    # segments up to 6.0 s. Longer audio is
-    # dictation prose, where the gate cannot fire
-    # anyway (match() rejects multi-phrase input).
+    # segment + closing-silence + ctx <= cap: at
+    # 8.0 s with the shipped 1.5 s long window and
+    # 0.5 s ctx that covers segments up to 6.0 s.
+    # Longer audio is dictation prose, where the
+    # gate cannot fire anyway (match() rejects
+    # multi-phrase input).
     RESCUE_SUPPRESS_PRE_S = 0.15  # double-fire guard: a rescue candidate
     # is dropped when an emitted segment's
     # [start-0.15 s, end+0.30 s] window
@@ -222,9 +216,7 @@ class LiveSession:
         engine,
         paste: Callable[[str], None],
         emit: Callable[[str], None],
-        end_silence_s: float = DEFAULT_END_SILENCE_S,
         vad_threshold: float = DEFAULT_VAD_THRESHOLD,
-        dynamic_end_silence: bool = DEFAULT_DYNAMIC_END_SILENCE,
         end_silence_short_s: float = DEFAULT_END_SILENCE_SHORT_S,
         end_silence_long_s: float = DEFAULT_END_SILENCE_LONG_S,
         long_after_s: float = DEFAULT_LONG_AFTER_S,
@@ -238,8 +230,6 @@ class LiveSession:
         rescue_min_snr_db: float = DEFAULT_RESCUE_MIN_SNR_DB,
         rescue_offer_delay_s: float = DEFAULT_RESCUE_OFFER_DELAY_S,
         lock_gate: LockGate | None = None,
-        ptt_disarm: Callable[[], None] | None = None,
-        ptt_engage: Callable[[], None] | None = None,
         recorder: Callable[[], Recorder] | None = None,
         stream_vad: Callable[[], StreamVad] | None = None,
         log: Callable[[str], None] | None = None,
@@ -256,10 +246,8 @@ class LiveSession:
         self._make_recorder = recorder or (lambda: Recorder.stream())
         self._make_vad = stream_vad or (
             lambda: StreamVad(
-                end_silence_s,
                 threshold=vad_threshold,
                 min_speech_duration=min_speech_duration,
-                dynamic_end_silence=dynamic_end_silence,
                 end_silence_short_s=end_silence_short_s,
                 end_silence_long_s=end_silence_long_s,
                 long_after_s=long_after_s,
@@ -280,14 +268,6 @@ class LiveSession:
         # The daemon's single LockGate, its poll thread already running;
         # None leaves the guard off.
         self._lock_gate = lock_gate
-        # An abort while the PTT key is logically held can lose its keyup
-        # (the locker's grab swallows it), so the daemon disarms the PTT
-        # gate here to keep the next press alive.
-        self._ptt_disarm = ptt_disarm
-        # Mirror seam: after auto-resume re-opens a session, the
-        # voice-detection gate must know a session is open, or the next
-        # press starts a second one.
-        self._ptt_engage = ptt_engage
         # Rearm intent: True while the screen-lock guard — and only the
         # guard — ended or refused the session, so the next confirmed
         # unlock re-opens it. See rearm_after_unlock().
@@ -305,6 +285,10 @@ class LiveSession:
         self._rec: Recorder | None = None
         self._vad: StreamVad | None = None
         self._stage: DenoiseStage | None = None  # None unless [denoise]
+        # press/release/teardown run on different threads (lock poller
+        # re-arms vs the activation door); one session at a time, so a
+        # release never observes a half-open press.
+        self._session_lock = threading.Lock()
         self._reader: threading.Thread | None = None
         self._worker: threading.Thread | None = None
         self._drain = threading.Event()
@@ -359,14 +343,15 @@ class LiveSession:
 
     def press(self) -> bool:
         """Start the recorder stream and a fresh streaming VAD, and arm
-        both threads. A second press while live (auto-repeat raced past the
-        ptt gate) is a no-op.
+        both threads. A second press while live is a no-op.
 
         Returns whether a session is open when this returns (True also for
-        the already-live no-op): the Ptt gate rolls back on False, so a
-        refused press never arms the gate against a session that does not
-        exist. A guard-refused press arms the rearm intent; any success
-        disarms it."""
+        the already-live no-op). A guard-refused press arms the rearm
+        intent; any success disarms it."""
+        with self._session_lock:
+            return self._press_open()
+
+    def _press_open(self) -> bool:
         if self._reader is not None:
             self._rearm = False  # the intent is satisfied
             return True
@@ -402,7 +387,8 @@ class LiveSession:
             stage = DenoiseStage(self._agc_target_dbfs) if self._denoise else None
         except (RuntimeError, ValueError, ImportError) as e:
             # ImportError too: a venv that lost sherpa/numpy must refuse
-            # this session in the log, not die on the listener thread.
+            # this session in the log, not crash the door that called
+            # press().
             self._log(f"live capture failed: {e}")
             self._report_mic_failure()
             self._set_state("idle")
@@ -446,6 +432,10 @@ class LiveSession:
         mid-sentence utterance into the queue, then let the worker finish so
         every paste lands before the tray flips to idle. Bounded by
         DRAIN_TIMEOUT_S."""
+        with self._session_lock:
+            self._release_close()
+
+    def _release_close(self) -> None:
         if self._released:  # a stop with no open session
             return
         self._released = True
@@ -522,6 +512,10 @@ class LiveSession:
         threads, discard every queued segment and pending transcript;
         nothing pastes after the kill. The lock abort runs this same
         teardown from the reader thread (see the self-join guard below)."""
+        with self._session_lock:
+            self._teardown_kill()
+
+    def _teardown_kill(self) -> None:
         rec, vad, reader = self._rec, self._vad, self._reader
         self._rec, self._vad, self._stage = None, None, None
         self._killed = True  # the worker drops even a finished transcript now
@@ -610,13 +604,6 @@ class LiveSession:
             # a late release() has nothing left to flush
             self._released = True
 
-        def disarm_ptt() -> None:
-            # The keyup that normally disarms the PTT auto-repeat gate may
-            # never arrive (the locker's grab swallows it); an armed gate
-            # drops every later press as auto-repeat.
-            if self._ptt_disarm is not None:
-                self._ptt_disarm()
-
         def set_state_idle() -> None:
             self._set_state("idle")
 
@@ -625,7 +612,6 @@ class LiveSession:
             ("teardown", self.teardown),
             ("reader handle", clear_reader_handle),
             ("released flag", mark_session_released),
-            ("ptt disarm", disarm_ptt),
             ("state idle", set_state_idle),
         ):
             try:
@@ -645,11 +631,9 @@ class LiveSession:
         thread at a confirmed locked→unlocked transition.
 
         With the intent armed, press() runs again through the normal path
-        (guard still consulted). On success press() disarms the intent and
-        the Ptt engage seam re-arms the voice-detection gate so the next
-        press is the normal stop. On a refusal the intent stays armed and
-        nothing re-fires until the next confirmed transition. With nothing
-        armed this is silent."""
+        (guard still consulted). On success press() disarms the intent. On
+        a refusal the intent stays armed and nothing re-fires until the
+        next confirmed transition. With nothing armed this is silent."""
         if not self._rearm:
             return
         if self.press():
@@ -658,10 +642,6 @@ class LiveSession:
                 "detection is working again (press "
                 "once more to stop)"
             )
-            # Left disarmed, the owner's next press would start a second
-            # session.
-            if self._ptt_engage is not None:
-                self._ptt_engage()
             self._emit_rearm_debug_event()
 
     def _emit_rearm_debug_event(self) -> None:
@@ -1318,13 +1298,10 @@ def exec_paste_gate(config_path: Path | None = None) -> str:
     """[exec].paste_gate: the dictation paste policy — "off" (default: the
     focus gate is never consulted, dictation pastes directly) or "on" (paste
     only on a positive focused-editable verdict, a definite negative refuses
-    visibly, an unknown caret arms the confirmation panel). "block" is
-    accepted as a synonym of "on" so installed configs keep starting. An
-    unknown value raises ValueError at startup."""
+    visibly, an unknown caret arms the confirmation panel). Any other value
+    raises ValueError at startup."""
     table = load_table("exec", config_path)
     value = str(table.get("paste_gate", "off")).strip().lower()
-    if value == "block":  # older configs shipped "block" for "on"
-        value = "on"
     if value not in ("off", "on"):
         raise ValueError(f'[exec].paste_gate must be "on" or "off" (got {value!r})')
     return value
@@ -1558,8 +1535,8 @@ def _atspi_capture(
 
 
 # The three router modes, switchable by saying their names from any mode.
-# The attribute is `router_mode`, never bare `mode`: [ptt].mode, the debug
-# session_open field, and the hint session already use that name.
+# The attribute is `router_mode`, never bare `mode`: the debug
+# session_open field and the hint session already use that name.
 ROUTER_MODES = ("command", "default", "dictation")
 
 
@@ -2196,45 +2173,8 @@ def make_gate_match(
     return gate_match
 
 
-def build_trigger(args, press, release) -> Ptt | None:
-    """Build the physical key listener, or none at all when
-    [ptt].source = "shortcut" says the desktop owns the key and
-    org.linuxvoiceaccess.Activation.Toggle is the only trigger. Not constructing
-    the Ptt at all — rather than constructing it and skipping start() — is
-    the point: while the object exists, a later refactor can start it
-    again and one press flips twice. A pure constructor (pynput stays lazy
-    inside Ptt.start)."""
-    if getattr(args, "ptt_source", activation.DEFAULT_SOURCE) == "shortcut":
-        return None
-    return Ptt(key=args.key, on_press=press, on_release=release)
-
-
-def build_synced_toggle(toggle, get_ptt):
-    """Wrap the one toggle brain so every non-physical toggle (D-Bus
-    Toggle, tray menu click) leaves the physical gate honest: after an ARM
-    the Ptt gate gets engage_session() — the owner's next key press is the
-    normal stop — after DISARM/REFUSE it gets disarm() — a later press is
-    never swallowed as auto-repeat. No try/except around the calls:
-    engage_session/disarm are flag assignments, raise-free by construction;
-    a raising toggle() propagates to each door's own catcher, and with no
-    definite result there is nothing to sync. get_ptt() -> Ptt | None is
-    the parts["ptt"] read: None under [ptt].source "shortcut"."""
-
-    def toggle_and_sync_ptt_gate() -> str:
-        result = toggle()
-        ptt = get_ptt()
-        if ptt is not None:
-            if result == activation.ARMED:
-                ptt.engage_session()
-            else:  # DISARMED or REFUSED: the gate must not sit armed
-                ptt.disarm()
-        return result
-
-    return toggle_and_sync_ptt_gate
-
-
 def run(args) -> int:
-    """Start every resident piece, then wait for a trigger or a signal."""
+    """Start every resident piece, then wait for a toggle or a signal."""
     profile = load_profile(args.config)
     if args.engine:
         profile.engine = args.engine
@@ -2516,7 +2456,7 @@ def run(args) -> int:
     atspi_ok, atspi_why = executors.available("atspi")
     sys.stderr.write(
         (
-            "linux_voice_access.daemon: atspi: named activation ready (click / focus on / what can I click / show numbers / show names / hide numbers)"
+            "linux_voice_access.daemon: atspi: named activation ready (click / focus on / show numbers / show names / hide numbers)"
             if atspi_ok
             else f"linux_voice_access.daemon: atspi: unavailable — {atspi_why}"
         )
@@ -2524,13 +2464,10 @@ def run(args) -> int:
     )
     dbg_cfg: dict[str, object] = {
         "engine": profile.engine,
-        "mode": "toggle",
-        "end_silence_s": args.end_silence_s,
         "threads": profile.threads,
         # A debug session is unreadable without knowing which
-        # end-silence policy produced it; getattr keeps hand-built
+        # segmentation windows produced it; getattr keeps hand-built
         # Namespaces on the shipped defaults.
-        "dynamic_end_silence": getattr(args, "dynamic_end_silence", DEFAULT_DYNAMIC_END_SILENCE),
         "end_silence_short_s": getattr(args, "end_silence_short_s", DEFAULT_END_SILENCE_SHORT_S),
         "end_silence_long_s": getattr(args, "end_silence_long_s", DEFAULT_END_SILENCE_LONG_S),
         "long_after_s": getattr(args, "long_after_s", DEFAULT_LONG_AFTER_S),
@@ -2542,7 +2479,7 @@ def run(args) -> int:
         "rescue_min_snr_db": getattr(args, "rescue_min_snr_db", DEFAULT_RESCUE_MIN_SNR_DB),
     }
     stop = threading.Event()
-    parts: _DaemonParts = {}  # tray/ptt/live cross-reference after construction
+    parts: _DaemonParts = {}  # tray/live cross-reference after construction
 
     # The one router-mode state, mutated only by the reserved switch
     # phrases in deliver; the live gate and the tray read it. Every daemon
@@ -2646,10 +2583,8 @@ def run(args) -> int:
     # shipped defaults.
     try:
         stream_vad = StreamVad(
-            args.end_silence_s,
             threshold=getattr(args, "vad_threshold", DEFAULT_VAD_THRESHOLD),
             min_speech_duration=getattr(args, "min_speech_duration", DEFAULT_MIN_SPEECH_DURATION),
-            dynamic_end_silence=getattr(args, "dynamic_end_silence", DEFAULT_DYNAMIC_END_SILENCE),
             end_silence_short_s=getattr(args, "end_silence_short_s", DEFAULT_END_SILENCE_SHORT_S),
             end_silence_long_s=getattr(args, "end_silence_long_s", DEFAULT_END_SILENCE_LONG_S),
             long_after_s=getattr(args, "long_after_s", DEFAULT_LONG_AFTER_S),
@@ -2710,18 +2645,15 @@ def run(args) -> int:
             # owner muted the mic, and the panel comes down with it.
             confirm_gate.cancel("kill switch")
         sys.stderr.write(
-            f"linux_voice_access.daemon: KILLED — capture muted, listener stopped; unmute with `wpctl set-mute {DEFAULT_AUDIO_SOURCE} 0`\n"
+            f"linux_voice_access.daemon: KILLED — capture muted; unmute with `wpctl set-mute {DEFAULT_AUDIO_SOURCE} 0`\n"
         )
-        ptt = parts.get("ptt")
-        if ptt is not None:
-            ptt.stop()
         stop.set()
 
     # The tray starts here, where the press()/release() closures exist:
     # its toggle menu item is fed the same wrapper the D-Bus door gets.
     #
     # Live dictation state machine: one object for the process, driven by
-    # the ptt callbacks below. The StreamVad built at startup is shared
+    # the toggle brain below. The StreamVad built at startup is shared
     # (warm detector, reset() per press); a raising paste in degraded mode
     # routes the worker to the emit sink.
     def paste_refused(text: str) -> None:
@@ -2742,9 +2674,7 @@ def run(args) -> int:
         engine=eng,
         paste=paste_transcript,
         emit=emit_transcript,
-        end_silence_s=args.end_silence_s,
         vad_threshold=getattr(args, "vad_threshold", DEFAULT_VAD_THRESHOLD),
-        dynamic_end_silence=getattr(args, "dynamic_end_silence", DEFAULT_DYNAMIC_END_SILENCE),
         end_silence_short_s=getattr(args, "end_silence_short_s", DEFAULT_END_SILENCE_SHORT_S),
         end_silence_long_s=getattr(args, "end_silence_long_s", DEFAULT_END_SILENCE_LONG_S),
         long_after_s=getattr(args, "long_after_s", DEFAULT_LONG_AFTER_S),
@@ -2767,15 +2697,6 @@ def run(args) -> int:
         # The microphone-failure lanes echo onto the toast
         # surface too; the log lines stay where they were.
         mic_failure=mode_toast.show_mic_failure,
-        # The mid-session abort releases the PTT
-        # auto-repeat gate (the aborted session's keyup may
-        # never reach the listener). parts["ptt"] is None
-        # under [ptt].source "shortcut" — the seams no-op.
-        ptt_disarm=lambda: (ptt := parts.get("ptt")) and ptt.disarm(),
-        # Auto-resume mirror seam: after the unlock edge
-        # re-opens the session, the gate must know it is
-        # open so the next press is the normal stop.
-        ptt_engage=lambda: (ptt := parts.get("ptt")) and ptt.engage_session(),
         stream_vad=lambda: stream_vad,
         dbg=dbg,
         engine_snapshot=dbg_cfg,
@@ -2784,15 +2705,13 @@ def run(args) -> int:
     # this line reads None and stays silent
 
     def press() -> bool:
-        """Returns whether a session is open afterwards: the Ptt gate
-        rolls itself back on False, so a refused press must report the
-        refusal."""
+        """Returns whether a session is open afterwards, so a refused
+        press reports the refusal."""
         if parts.get("killed"):  # kill switch raced this press (or raced startup)
             sys.stderr.write(("linux_voice_access.daemon: capture refused — kill switch is active") + "\n")
             return False
         # The "Listening" card rides the transition into an open session,
-        # not every press: auto-repeats roll back and a no-op re-shows
-        # nothing.
+        # not every press: a no-op re-shows nothing.
         was_open = live.is_open
         opened = live.press()
         if opened and not was_open:
@@ -2805,18 +2724,16 @@ def run(args) -> int:
         if was_open:
             mode_toast.show_mic_state(armed=False)
 
-    # The one toggle brain, fed to both mouse doors. The decision reads
-    # reality (session_open), never a per-door bit, and the wrapper syncs
-    # the physical Ptt gate after every non-physical toggle, so a menu
-    # click after a key press — or the reverse — arms/disarms honestly in
-    # both directions. It closes over the press/release closures, which is
+    # The one toggle brain, fed to every door. The decision reads reality
+    # (session_open), never a per-door bit, so a menu click after a
+    # shortcut press — or the reverse — arms/disarms honestly in both
+    # directions. It closes over the press/release closures, which is
     # also where the tray starts.
     def session_open() -> bool:
         return live.is_open
 
     toggle = activation.make_toggle(press, release, session_open)
-    sync_toggle = build_synced_toggle(toggle, lambda: parts.get("ptt"))
-    tray = _start_tray(TRAY_NAME, on_kill, sync_toggle)
+    tray = _start_tray(TRAY_NAME, on_kill, toggle)
     parts["tray"] = tray
     set_router_mode(router_mode.value)  # tray shows the mode from its first paint
 
@@ -2826,16 +2743,15 @@ def run(args) -> int:
     # the daemon really has at startup.
     mode_toast.show_ready(armed=session_open())
 
-    # Bound activation: org.linuxvoiceaccess.Activation.Toggle on the session bus,
-    # started under both sources. It must come after the press/release
-    # closures exist because they ARE the handler — the same closures the
-    # pynput listener drives — so the lock-guard refusal, tray state and
+    # Bound activation: org.linuxvoiceaccess.Activation.Toggle on the session
+    # bus. It must come after the press/release closures exist because they
+    # ARE the handler — so the lock-guard refusal, tray state and
     # press debug events apply by construction. A Toggle lands on the
     # service loop thread; press() tolerates foreign-thread callers.
-    # Nothing here is startup-fatal: one visible line, and the other
-    # trigger still works. It serves sync_toggle, the same object the tray
+    # Nothing here is startup-fatal: one visible line, and the tray
+    # toggle still works. It serves the same toggle the tray
     # menu click runs.
-    act_svc = activation.Service(on_toggle=sync_toggle)
+    act_svc = activation.Service(on_toggle=toggle)
     act_err = act_svc.start()
     if act_err:
         sys.stderr.write(f"linux_voice_access.daemon: activation: {act_err}\n")
@@ -2851,39 +2767,20 @@ def run(args) -> int:
     status_err = status_svc.start()
     if status_err:
         sys.stderr.write(f"linux_voice_access.daemon: status: {status_err}\n")
-    # The trigger: [ptt].source "shortcut" builds no listener at all, so
-    # one desktop key press is exactly one Toggle and can never flip
-    # twice; "listener" keeps the pynput path.
-    ptt = build_trigger(args, press, release)
-    parts["ptt"] = ptt
-    if ptt is not None:
-        try:
-            ptt.start()
-        except Exception as e:  # bad key name, or no X display (headless dev box)
-            sys.stderr.write(
-                f"linux_voice_access.daemon: no PTT listener ({e.__class__.__name__}: {_flatten_message_to_one_line(e)}) — running with no trigger; the key needs the X11 session\n"
-            )
-        else:
-            sys.stderr.write(
-                f"linux_voice_access.daemon: press {args.key} to start live dictation — each utterance pastes when you stop speaking, press again to end; tray kill switch mutes the mic; Ctrl-C quits\n"
-            )
-    else:
-        sys.stderr.write(
-            f"linux_voice_access.daemon: trigger: [ptt].source = shortcut — no key listener; arm/disarm via the desktop shortcut (`{activation.QDBUS_COMMAND}`)\n"
-        )
-    if parts.get("killed"):  # the kill button beat the listener to it
-        if ptt is not None:
-            ptt.stop()
+    sys.stderr.write(
+        "linux_voice_access.daemon: the desktop shortcut or the tray arms live dictation — "
+        "each utterance pastes when you stop speaking, toggle again to end; "
+        "tray kill switch mutes the mic; Ctrl-C quits\n"
+    )
+    if parts.get("killed"):  # the kill button beat the doors to it
         stop.set()
 
     try:
         while not stop.wait(0.2):
             pass
-    finally:  # graceful in every exit path: no orphaned recorder, listener or icon
+    finally:  # graceful in every exit path: no orphaned recorder or icon
         live.teardown()  # open session at exit/kill: mic off, threads joined,
         # queued audio and pastes discarded
-        if ptt is not None:  # "shortcut" source has no listener
-            ptt.stop()
         if tray is not None:
             tray.stop()
         lock.stop()  # the lock poller is a resident piece like the rest
@@ -2985,19 +2882,15 @@ def toggle_cli() -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m linux_voice_access.daemon",
-        description="linux-voice-access daemon (B2): key-triggered capture -> VAD -> ASR -> "
-        "paste into the focused app, with a tray indicator and kill "
-        "switch. Each utterance is pasted the moment you stop "
-        "speaking (HS-76.5).",
+        description="linux-voice-access daemon: shortcut- or tray-toggled capture -> VAD "
+        "-> ASR -> paste into the focused app, with a tray "
+        "indicator and kill switch. Each utterance is pasted "
+        "the moment you stop speaking.",
     )
     parser.add_argument(
         "--config",
         type=Path,
         help="profile TOML (default: $LINUX_VOICE_ACCESS_CONFIG, else repo linux-voice-access.toml, else built-in)",
-    )
-    parser.add_argument(
-        "--key",
-        help="trigger key: any pynput Key attribute name (default: [ptt].key, else 'pause')",
     )
     parser.add_argument(
         "--engine", choices=sorted(ENGINES), help="engine override (default: profile engine)"
@@ -3063,23 +2956,14 @@ def main(argv: list[str] | None = None) -> int:
         return toggle_cli()
 
     try:
-        args.key = args.key or ptt_key(args.config)
-        ptt_mode(args.config)  # validate [ptt].mode even though only one exists
-        # Which trigger arms the mic: pynput listener (default) or the
-        # bound D-Bus shortcut (no listener built at all). An invalid value
-        # fails here with the same exit-2 path as the mode typo.
-        args.ptt_source = activation.ptt_source(args.config)
-        ptt_live(args.config)  # validate [ptt].live even though only True is accepted
-        args.end_silence_s = ptt_end_silence_s(args.config)
-        args.vad_threshold = ptt_vad_threshold(args.config)
-        args.preroll_s = ptt_preroll_s(args.config)
-        args.min_speech_duration = ptt_min_speech_duration(args.config)
+        args.vad_threshold = segmentation_vad_threshold(args.config)
+        args.preroll_s = segmentation_preroll_s(args.config)
+        args.min_speech_duration = segmentation_min_speech_duration(args.config)
         (
-            args.dynamic_end_silence,
             args.end_silence_short_s,
             args.end_silence_long_s,
             args.long_after_s,
-        ) = ptt_dynamic_config(args.config)
+        ) = segmentation_windows_config(args.config)
         args.denoise_enabled, args.denoise_agc_dbfs = denoise_config(args.config)
         args.energy_rescue, args.rescue_min_snr_db, args.rescue_offer_delay_s = (
             commands_rescue_config(args.config)
@@ -3097,7 +2981,8 @@ def main(argv: list[str] | None = None) -> int:
         dbg_on, args.debug_chunk_s = debug_config(args.config)
         args.debug = args.debug or dbg_on
     except (ValueError, FileNotFoundError) as e:
-        # a [ptt]/[exec] typo, a map failing schema/audit, or the config
+        # a [segmentation]/[exec] typo, a map failing schema/audit, or the
+        # config
         # file itself: an explicit/$LINUX_VOICE_ACCESS_CONFIG path that does not
         # exist fails in the first reader now (config.load_table rule)
         sys.stderr.write(f"linux_voice_access.daemon: {e}\n")

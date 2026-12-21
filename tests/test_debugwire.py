@@ -61,7 +61,6 @@ def make_session(
         engine=eng,
         paste=paste if paste is not None else pastes.append,
         emit=emitted.append,
-        end_silence_s=end_n / SAMPLE_RATE,
         recorder=lambda: rec,
         stream_vad=lambda: vad,
         log=logs.append,
@@ -272,7 +271,7 @@ def test_the_real_stream_vad_writes_bracketed_position_events_and_a_segment_wav_
         def make_vad():
             from linux_voice_access.vad import StreamVad
 
-            v = StreamVad(end_silence_s=1.5)
+            v = StreamVad(end_silence_long_s=1.5)
             vad_holder["v"] = v
             return v
 
@@ -283,7 +282,6 @@ def test_the_real_stream_vad_writes_bracketed_position_events_and_a_segment_wav_
             engine=eng,
             paste=pastes.append,
             emit=lambda t: None,
-            end_silence_s=1.5,
             recorder=lambda: FakeRec(frames),
             stream_vad=make_vad,
             dbg=dbg,
@@ -497,7 +495,7 @@ def test_debug_config_reads_enabled_and_chunk_s_and_rejects_a_zero_chunk_s_at_st
         except ValueError:
             assert True, "cfg: chunk_s 0 rejected at startup"
         none = tmp / "c.toml"
-        none.write_text('[ptt]\nkey = "pause"\n')
+        none.write_text('[segmentation]\nvad_threshold = 0.3\n')
         assert debug_config(none) == (False, 300), "cfg: absent [debug] table = off, default 300"
         empty = tmp / "empty.toml"
         empty.write_text("", encoding="utf-8")

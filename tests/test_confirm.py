@@ -300,7 +300,7 @@ def test_the_confirm_config_defaults_to_on_and_fails_at_startup_on_illegal_value
             return daemon.exec_confirm(path)
 
     assert read(None) == (True, 10.0), "empty config: on, 10 s"
-    assert read('[ptt]\nmode = "toggle"\n') == (True, 10.0), "[exec] absent: on, 10 s"
+    assert read('[debug]\nenabled = true\n') == (True, 10.0), "[exec] absent: on, 10 s"
     assert read('[exec]\nconfirm = "off"\n')[0] is False, 'confirm = "off" → off'
     assert read('[exec]\nconfirm = " ON "\n')[0] is True, 'confirm = " ON " is case/space tolerant'
     for bad in ('confirm = "yes"', 'confirm = "ask"', "confirm = 1"):
@@ -388,7 +388,7 @@ def test_no_cancels_an_arm_and_any_other_utterance_clears_it_and_is_then_routed_
     reset_logs()
     g, surface, _clock = gate()
     calls = arm_click(g)
-    out = g.handle_utterance("what can I click")
+    out = g.handle_utterance("show numbers")
     assert out == confirm.CLEARED and calls == [] and not g.active and logs_of("CANCELLED"), (
         "any other utterance clears the arm and is then routed normally"
     )

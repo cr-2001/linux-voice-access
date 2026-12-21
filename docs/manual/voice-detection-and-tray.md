@@ -2,8 +2,7 @@
 
 Voice detection is the only trigger model: press the trigger key to start
 listening, the daemon finds the start and end of each thing you say, and
-press the key again to stop. The retired push-to-talk model (hold the key while
-speaking) no longer exists.
+press the key again to stop.
 
 ## How listening works
 
@@ -23,38 +22,22 @@ closes the segment sooner (`end_silence_short_s = 0.5`), a pause after a
 full sentence waits longer (`end_silence_long_s = 1.5`). `preroll_s = 1.0`
 keeps the second of audio before the press, so a word spoken as you press
 still reaches the recognizer. If the detector cuts you off too early in a
-noisy room, raise `vad_threshold` in `[ptt]` (the shipped value is 0.3; the
+noisy room, raise `vad_threshold` in `[segmentation]` (the shipped value is 0.3; the
 code default is 0.5); quiet speech that goes unnoticed means lower it.
 A speech burst shorter than `min_speech_duration = 0.10` counts as noise and
 is discarded. The keys live in `linux-voice-access.toml`; see
 [configuration.md](configuration.md).
 
-## The trigger key and its sources
-
-The shipped `[ptt]` table sets:
-
-```toml
-mode = "toggle"          # voice detection: press to start, press to stop
-source = "shortcut"      # the desktop owns the key
-key = "pause"            # the key name, used by the daemon's own listener
-```
+## The trigger key
 
 `./scripts/install-toggle-shortcut.sh` binds `Pause` as the KDE global
-shortcut; pass another key as the argument to rebind, or rebind later in
-System Settings → Shortcuts (search "linux-voice-access").
+shortcut; that shortcut calls the daemon's toggle, so the desktop owns the
+key and the daemon builds no key listener of its own. One press is exactly
+one toggle, on Wayland and X11 alike. Pass another key as the argument to
+rebind, or rebind later in System Settings → Shortcuts (search
+"linux-voice-access").
 
-`[ptt].source` picks who owns the key:
-
-- `"shortcut"` (the shipped value): the desktop shortcut is the trigger, and
-  the daemon never builds its own key listener. One press is exactly one
-  toggle, on Wayland and X11 alike.
-- `"listener"`: the daemon passively watches `[ptt].key` itself. This
-  listener is X11-only; on Wayland use the shortcut source. The name in
-  `[ptt].key` is a key name such as `pause`, `ctrl_r`, or `f13` (or one
-  printable character); holding the trigger through key auto-repeat cannot
-  flip the session back and forth.
-
-Whatever the source, the daemon always serves
+The daemon always serves
 `org.linuxvoiceaccess.Activation.Toggle()` on the session bus, and every
 door — key, tray menu, bus call — passes the same screen-lock gate. The
 toggle answers `armed`, `disarmed`, or `refused: screen locked`.

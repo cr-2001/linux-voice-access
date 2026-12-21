@@ -246,9 +246,10 @@ def run(ctx) -> int:
         leg["title_after"] = ff_title(ctx)
 
     def warm_named(tag: str) -> None:
-        """Lazy-Gecko warm-up without the overlay: 'what can i click'
-        runs the same walk and says the tree is there."""
-        inject_checked(tag, ["what can i click", "", "what can i click"])
+        """Lazy-Gecko warm-up on the X11 named path: a `click` for a name
+        the tree never holds runs the same walk, fires nothing, and the
+        next named leg answers the full tree."""
+        inject_checked(tag, ["click warm up probe", "", "click warm up probe"])
 
     def reopen_fixture() -> bool:
         ctx.fixture.firefox_page(URL_79)

@@ -4,8 +4,7 @@
 Canonical state (fixture order, stated explicitly — each call is a gate):
   1. fixture.close_all()                     — clean slate
   2. fixture.firefox_page(long-article.html) — the named-widget page
-  3. fixture.konsole_tabs(2, "") — a Qt app on the bus
-  4. fixture.transmission()                  — a GTK app with toolbar toggles
+  3. fixture.transmission()                  — a GTK app with toolbar toggles
 
 Method: dump the AT-SPI surface BEFORE (probe_atspi --dump-nodes), pick the
 click/focus phrases PROGRAMMATICALLY from that dump (only the four page link
@@ -18,11 +17,11 @@ AFTER, and assert per phrase:
 
     deliver event route=command (action atspi, expected target)
   + atspi event verdict per the expected table
-    (click -> FIRED | focus on -> ONE | what can I click -> ONE + listing)
+    (click -> FIRED | focus on -> ONE)
   + an OS-level effect: title change after the navigating link click
     (windows() shows the fixture page's own title for article2.html),
-    a focused state or no-crash evidence for focus/click rows, a listing
-    count for the list rows, and a state diff row when the toggle moved.
+    a focused state or no-crash evidence for focus/click rows, and a state
+    diff row when the toggle moved.
 
 A REFUSED verdict on a selected (blocklist-safe) name, a deliver line with
 an error, a walk whose app/picked_frame names the wrong window, or a
@@ -71,7 +70,6 @@ def run(ctx) -> int:
         "fixture_order": [
             "close_all",
             "firefox_page(long-article)",
-            "konsole_tabs(2)",
             "transmission()",
         ],
         "groups": [],
@@ -93,7 +91,6 @@ def run(ctx) -> int:
     try:
         ctx.fixture.close_all()
         ctx.fixture.firefox_page(LONG_URL)
-        ctx.fixture.konsole_tabs(2, "VS-24")
         ctx.fixture.transmission()
     except ctx.probes.ProbeError as e:
         ctx.fail(f"a1/fixture: fixture state never formed: {e}")
@@ -115,11 +112,10 @@ def run(ctx) -> int:
 
     fx_base = win_with(re.escape(alpha_title))
     tx_base = win_with(r"(?i)transmission")
-    ks_base = win_with(r"(?i)konsole")
-    if not fx_base or not tx_base or not ks_base:
+    if not fx_base or not tx_base:
         ctx.fail(
-            f"a1/baseline-windows: expected firefox({alpha_title!r}), "
-            f"transmission and konsole windows, got "
+            f"a1/baseline-windows: expected firefox({alpha_title!r}) "
+            f"and transmission windows, got "
             f"{sorted(w['title'] for w in base_windows.values())}"
         )
         return finish(1)
@@ -151,7 +147,7 @@ def run(ctx) -> int:
     groups: list[dict] = []  # per inject call: tag, app, phrases, rows
 
     # Firefox group: page links (data-driven from the page HTML), the one
-    # entry on the page, the guaranteed button, the list verb, and — last —
+    # entry on the page, the guaranteed button, and — last —
     # exactly ONE navigating link so the title-change effect is observable.
     fx_phrases: list[str] = []
     fx_expect: list[dict] = []
@@ -192,7 +188,7 @@ def run(ctx) -> int:
         fx_expect.append(
             {
                 "phrase": phrase,
-                "expect_verdict": {"click": "FIRED", "focus": "ONE", "list": "ONE"}[verb],
+                "expect_verdict": {"click": "FIRED", "focus": "ONE"}[verb],
                 "target": target,
                 "cmd_raw": cmd_raw,
                 "effect": effect,
@@ -257,17 +253,6 @@ def run(ctx) -> int:
             "verdict + surviving tree is the effect",
         },
     )
-    fx_phrases.append("what can I click")
-    fx_expect.append(
-        {
-            "phrase": "what can I click",
-            "expect_verdict": "ONE",
-            "target": "list",
-            "cmd_raw": "what can I click",
-            "effect": {"kind": "listing"},
-            "dump_path": "n/a",
-        }
-    )
     if nav_candidates:
         nav_name = nav_candidates[-1][0]  # document order; last one clicked
         pick(
@@ -300,7 +285,7 @@ def run(ctx) -> int:
     notes.extend(skipped)
     ctx.log(f"firefox group: {len(fx_phrases)} phrase(s); skipped: {skipped or 'none'}")
 
-    # Transmission group (GTK): one dump-selected toolbar toggle + the list verb.
+    # Transmission group (GTK): one dump-selected toolbar toggle.
     tx_rows = kit.rows_for(before_rows, app_re=r"transmission")
     tx_phrases: list[str] = []
     tx_expect: list[dict] = []
@@ -329,8 +314,7 @@ def run(ctx) -> int:
     else:
         findings.append(
             "the before-dump shows no fireable 'toggle button' "
-            "for transmission — GTK press evidence limited to "
-            "the listing row"
+            "for transmission — no GTK press row in this run"
         )
     if tx_click_name:
         tx_phrases.append(f"click {tx_click_name}")
@@ -352,17 +336,6 @@ def run(ctx) -> int:
                 "dump_path": kit.truncate(safe[tx_click_name][0].get("path", "")),
             }
         )
-    tx_phrases.append("what can I click")
-    tx_expect.append(
-        {
-            "phrase": "what can I click",
-            "expect_verdict": "ONE",
-            "target": "list",
-            "cmd_raw": "what can I click",
-            "effect": {"kind": "listing"},
-            "dump_path": "n/a",
-        }
-    )
     groups.append(
         {
             "app": "transmission",
@@ -373,31 +346,10 @@ def run(ctx) -> int:
         }
     )
 
-    # Konsole group (Qt): the list verb — a Qt tree answered by name.
-    groups.append(
-        {
-            "app": "konsole",
-            "phrases": ["what can I click"],
-            "expect": [
-                {
-                    "phrase": "what can I click",
-                    "expect_verdict": "ONE",
-                    "target": "list",
-                    "cmd_raw": "what can I click",
-                    "effect": {"kind": "listing"},
-                    "dump_path": "n/a",
-                }
-            ],
-            "expected_app_hint": "konsole",
-            "titles": (ks_base[1],),
-        }
-    )
-
     # -- deliver (one inject per app; focus first, inject blocks) -------------
     focus_patterns = {
         "firefox": re.escape(alpha_title),
         "transmission": r"(?i)transmission",
-        "konsole": r"(?i)konsole",
     }
     inject_seq = 0
     deliverable = [g for g in groups if g["phrases"]]
@@ -621,14 +573,6 @@ def _judge(
                     f"title_change: expected the firefox window to show "
                     f"{row['effect']['to']!r} after the navigating click, "
                     f"got {title!r}"
-                )
-        elif kind == "listing":
-            m = re.search(r"listed (\d+)", str(ae.get("detail") or ""))
-            if m and int(m.group(1)) > 0:
-                ev["effect_result"] = f"candidate list logged: {kit.truncate(ae.get('detail'))}"
-            else:
-                fail(
-                    f"listing: expected 'listed N' with N>0, got {kit.truncate(ae.get('detail'))!r}"
                 )
         elif kind == "focus_state":
             name = row["phrase"].removeprefix("focus on ").strip()

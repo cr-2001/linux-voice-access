@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Pins: linux-voice-access.toml documents every config key the daemon reads.
 
-The CONFIG_KEYS map mirrors the table readers (config.py, ptt.py, daemon.py,
+The CONFIG_KEYS map mirrors the table readers (config.py, segmentation.py, daemon.py,
 atspi.py, stt/engines.py): adding or renaming a config key fails this test
 until linux-voice-access.toml documents it — active or commented-out. The
 comment hygiene test keeps board references and host facts out of the
@@ -20,13 +20,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CONFIG_FILE = ROOT / "linux-voice-access.toml"
 USER_FACING_TOMLS = [CONFIG_FILE, ROOT / "grammar" / "commands.toml"]
 
-# [ptt].live stays an internal switch: batch (non-live) capture is retired.
 CONFIG_KEYS: dict[str, set[str]] = {
     "stt": {"engine", "models_dir", "threads", "cpus"},
-    "ptt": {
-        "key", "mode", "source", "end_silence_s", "vad_threshold", "preroll_s",
-        "min_speech_duration", "dynamic_end_silence", "end_silence_short_s",
-        "end_silence_long_s", "long_after_s",
+    "segmentation": {
+        "vad_threshold", "preroll_s", "min_speech_duration",
+        "end_silence_short_s", "end_silence_long_s", "long_after_s",
     },
     "exec": {
         "restore_ms", "paste_keys", "paste_keys_by_class", "paste_gate",

@@ -41,7 +41,7 @@ refusal, because a focus request never fires anything.
 
 ## Find out what is clickable
 
-Say `what can I click` (also `what can you click`, `list clickable`). The daemon
+Say `show numbers`. The daemon
 writes the names of up to 15 clickable elements to its own output and fires nothing:
 
     linux_voice_access.executors: 15 of 40 clickable in firefox — say "click <name>":
@@ -75,7 +75,7 @@ There is no timer on the chips. They stay until one of these clears them:
 - a fresh walk replaces them, which the log calls `hint session dismissed (replaced by
   a new walk)`.
 
-Any `click <name>` or `what can I click` re-walks the tree, and the chips on screen come
+Any `click <name>` or `show numbers` re-walks the tree, and the chips on screen come
 down before that walk, because a number must never fire an element it was not spoken
 against.
 
@@ -96,7 +96,7 @@ words to the list. `focus on` is never blocked, because it only moves focus.
 The daemon switches the accessibility bus on itself when it starts, by writing
 `IsEnabled = true` on the bus. Browsers read that switch when they launch, so start
 them after the daemon or restart them. Qt apps expose their tree only when the bus is
-on; give a Qt app `QT_ACCESSIBILITY=1` in its environment if it stays silent. GTK and
+on; Qt 6 exposes itself too; force it on with `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1` (`QT_ACCESSIBILITY` is read by Chromium). GTK and
 Gecko apps publish themselves.
 
 The chips need more than the tree: they need each element's screen position. Drawing
@@ -105,6 +105,6 @@ a refusal and `hide numbers` does nothing:
 
     hint overlay is not available on X11 yet
 
-Named clicking, `focus on` and `what can I click` work on both stacks, because they
+Named clicking, `focus on` and `show numbers` work on both stacks, because they
 read the accessibility bus and fire the element directly. Turn the whole layer off with
 `[atspi].enabled = false`.

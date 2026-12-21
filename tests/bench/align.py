@@ -67,7 +67,7 @@ STOP_WORDS = {
 def production_stream(wav: Path) -> tuple[bytearray, list]:
     """(clean stream, SegmentBounds in it) from the daemon's live
     pipeline: cleanup stage -> StreamVad built through the SAME config
-    accessors the daemon main uses (linux_voice_access.ptt), so threshold,
+    accessors the daemon main uses (linux_voice_access.segmentation), so threshold,
     min-speech floor, preroll and the dynamic end-silence policy all
     carry the owner's live tuning. Bounds are SegmentBounds
     padded_start/padded_end - the
@@ -75,12 +75,11 @@ def production_stream(wav: Path) -> tuple[bytearray, list]:
     decoders, in samples of the cleaned stream."""
     import numpy as np
     from linux_voice_access.denoise import FRAME, DenoiseStage
-    from linux_voice_access.ptt import (
-        ptt_dynamic_config,
-        ptt_end_silence_s,
-        ptt_min_speech_duration,
-        ptt_preroll_s,
-        ptt_vad_threshold,
+    from linux_voice_access.segmentation import (
+        segmentation_windows_config,
+        segmentation_min_speech_duration,
+        segmentation_preroll_s,
+        segmentation_vad_threshold,
     )
     from linux_voice_access.vad import StreamVad
 
@@ -89,16 +88,14 @@ def production_stream(wav: Path) -> tuple[bytearray, list]:
             f"{wav.name} must be 16 kHz mono s16le"
         )
         pcm = fh.readframes(fh.getnframes())
-    dyn, short, long_s, after = ptt_dynamic_config()
+    short, long_s, after = segmentation_windows_config()
     vad = StreamVad(
-        ptt_end_silence_s(),
-        threshold=ptt_vad_threshold(),
-        min_speech_duration=ptt_min_speech_duration(),
-        dynamic_end_silence=dyn,
+        threshold=segmentation_vad_threshold(),
+        min_speech_duration=segmentation_min_speech_duration(),
         end_silence_short_s=short,
         end_silence_long_s=long_s,
         long_after_s=after,
-        preroll_s=ptt_preroll_s(),
+        preroll_s=segmentation_preroll_s(),
     )
     st = None
     from linux_voice_access.daemon import denoise_config

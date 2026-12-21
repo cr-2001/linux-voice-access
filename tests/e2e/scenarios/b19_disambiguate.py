@@ -43,15 +43,15 @@ The oracles, and why each one is honest:
   * dismissal: after the dialogue is up, an unmapped sentence ends it and
     then takes its ordinary dictation route (deliver route=paste), with no
     atspi FIRED event anywhere in the run and the fixture still loaded;
-  * X11: the same phrase yields the daemon's FAILED line quoting
-    `that name is ambiguous`, no prompt line, no `tagged` rows, no dismiss
-    line and no navigation — the refusal is the feature there, unchanged.
+  * X11: the hint lane is refused by the stack gate — `show numbers`
+    errors with the named refusal, no prompt line, no `tagged` rows, no
+    dismiss line and no navigation — the refusal is the feature there.
 
 One inject per leg on purpose: the hint session lives in the daemon's
 process, and inject_main runs one daemon per run, so a dialogue and its
 answer have to share a run (the same reason b18 arms and confirms inside
-one inject). Legs warm the pool first (`show numbers`/`hide numbers` on
-Wayland, `what can i click` twice on X11) because Gecko builds its
+one inject). Wayland legs warm the pool first (`show numbers`/`hide
+numbers`) because Gecko builds its
 accessibility tree lazily and a cold first walk can answer one candidate —
 which would fire instead of asking.
 
@@ -90,7 +90,6 @@ TARGET_TITLE = "VS58TARGET ARRIVED"
 # dismiss line only after the overlay hid them — both are proof, not intent.
 PROMPT_LINE = r"\d+ of \d+ elements in \S+ match that name — say a number"
 DISMISSED = r"hint session dismissed \(([^)]*)\)"
-REFUSED = r"that name is ambiguous \((\d+)\)"
 
 
 def candidate_rows(rows) -> list[dict]:
@@ -280,29 +279,24 @@ def run(ctx) -> int:
             )
 
     def x11_leg() -> int:
-        """X11 (AGENTS.md #7): the overlay is refused by the stack gate, so
-        an ambiguous name must behave exactly as it did before — the
-        refusal, nothing else."""
-        inj, rc = inject_checked("x11-leg", ["what can i click", "", "what can i click", "", CLICK])
+        """X11 (AGENTS.md #7): the hint lane is refused by the stack gate;
+        the refusal is the feature there — recorded, nothing new added."""
+        inj, rc = inject_checked("x11-leg", ["show numbers"])
         if inj is None:
             return rc
         leg = legs.setdefault("X11", {})
-        g = inj.g_of(3)
-        at = inj.atspi(g) or {}
-        refused = report(inj, REFUSED)
-        leg["atspi"] = at
-        leg["refused_lines"] = refused[:2]
+        de = inj.deliver(inj.g_of(1)) or {}
+        leg["refused"] = str(de.get("error") or "")
         step(
             "X11-refusal",
-            CLICK,
-            "the daemon's FAILED line quotes 'that name is ambiguous' "
-            "(today's sentence, unchanged)",
-            f"verdict={at.get('verdict')!r} lines={refused[:1]}",
-            at.get("verdict") == "AMBIG" and bool(refused),
+            "show numbers",
+            "the shipped stack gate raises the named hint-lane refusal",
+            f"deliver_error={de.get('error')!r}",
+            "not available on X11" in str(de.get("error") or ""),
         )
         step(
             "X11-no-dialogue",
-            CLICK,
+            "show numbers",
             "no prompt line, no dismissed line, no chips anywhere",
             f"prompt={bool(report(inj, PROMPT_LINE))} "
             f"dismissed={dismiss_reasons(inj)} tagged={tagged(inj) is not None}",
@@ -310,7 +304,7 @@ def run(ctx) -> int:
         )
         step(
             "X11-nothing-fired",
-            CLICK,
+            "show numbers",
             f"nothing fired and the page still shows {PICK_TITLE}",
             f"fired={len(fired_events(inj))} title={ff_title(ctx)!r}",
             fired_events(inj) == [] and PICK_TITLE in ff_title(ctx),

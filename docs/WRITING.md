@@ -27,12 +27,11 @@ backlog decision records, never in the text these rules govern.
 - daemon — the single `linux_voice_access.daemon` process. Not "server", not "service".
 - command map — `grammar/commands.toml`. A map row — one phrase/action entry.
 - voice detection — the only trigger model: one press arms, VAD segments,
-  second press disarms (`[ptt].mode = "toggle"`). Push-to-talk (`hold`) is
-  retired; mention it only as retired.
+  second press disarms.
 - segment — one VAD-delimited utterance fed to the engine.
 - utterance vs command — speech at least `long_after_s` is transcription
-  class; current values live in the `[ptt]` table of `linux-voice-access.toml` and
-  its readers in `src/linux_voice_access/ptt.py`.
+  class; current values live in the `[segmentation]` table of `linux-voice-access.toml` and
+  its readers in `src/linux_voice_access/segmentation.py`.
 - rescue lane — the energy-based re-decode of quiet tails (`rescue.py`).
 - preroll — raw audio kept before a segment onset (`preroll_s`).
 - tray state — what the tray shows about capture: idle, armed, live, degraded.
@@ -72,7 +71,7 @@ backlog decision records, never in the text these rules govern.
 - K8. Comment and docstring text wraps at 72 columns.
 - K9. Docstring first line says what the object does in one sentence.
   Mood ("Returns" vs "Return") does not matter and must not be churned.
-- K10. Script modules (`python -m linux_voice_access.ptt`, tests, tooling) document
+- K10. Script modules (`python -m linux_voice_access.segmentation`, tests, tooling) document
   usage: what it does, how to run it, what it needs.
 
 ## Naming
@@ -138,23 +137,23 @@ chain, not one thought per sentence). RIGHT:
 > Removed the batch capture path from daemon.py (101 fewer lines). The
 > daemon now has one release path: press arms the mic, VAD segments, each
 > segment is transcribed and pasted. Removed: the --no-live flag, the
-> args.live branches, the batch release() body, and CAP_S. `[ptt].live =
-> false` raises ValueError at startup, like the retired `hold` mode.
+> args.live branches, the batch release() body, and CAP_S. `[segmentation].live =
+> false` raises ValueError at startup.
 
 Commit message body for a code change, WRONG (as filed):
 
 > VS-103 config single source — src/linux_voice_access/config.py now owns the profile
 > search order ... the five reader copies and the daemon's 0.25 fallback
-> literals are gone (the drift class: ptt shipped 0.10 ...). Tests pin it:
+> literals are gone (the drift class: the reader shipped 0.10 ...). Tests pin it:
 > tests/test_config_single_source.py.
 
 Violates W5 (em-dash pivot, slogan "config single source", "drift class"
 private coinage) and reads as narration. RIGHT:
 
 > 2026-12-15: src/linux_voice_access/config.py holds the config file search order,
-> the TOML table reader, and the shipped [ptt] defaults. Before this, five
+> the TOML table reader, and the shipped [segmentation] defaults. Before this, five
 > modules had their own copy of the search and the daemon's fallback for
-> min_speech_duration was 0.25 while ptt.py shipped 0.10; config-less
+> min_speech_duration was 0.25 while segmentation.py shipped 0.10; config-less
 > callers segmented on a different floor than the daemon.
 > tests/test_config_single_source.py pins the values.
 

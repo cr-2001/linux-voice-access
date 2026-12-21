@@ -244,7 +244,6 @@ def run_replay(frames: list[bytes], emissions, utterance_frames) -> dict:
         )(),
         paste=pastes.append,
         emit=lambda _state: None,
-        end_silence_s=1.5,
         gate=gate,
         gate_match=lambda text: normalize(text) == "up",
         energy_rescue=True,

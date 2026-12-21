@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Pins: one config search order and shipped [ptt] defaults in all readers.
+"""Pins: one config search order and shipped [segmentation] defaults in all readers.
 
 Run: python tests/test_config_single_source.py (temp dirs only).
 """
@@ -57,7 +57,7 @@ def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_fi
     try:
         missing = tmp / "absent.toml"
         for name, fn in (
-            ("config.load_table", lambda: config.load_table("ptt", missing)),
+            ("config.load_table", lambda: config.load_table("segmentation", missing)),
             ("engines.load_profile", lambda: engines.load_profile(missing)),
         ):
             try:
@@ -68,10 +68,10 @@ def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_fi
 
         cfg = tmp / "env.toml"
         cfg.write_text(
-            '[stt]\nengine = "vosk"\nthreads = 2\n[ptt]\nkey = "f13"\n', encoding="utf-8"
+            '[stt]\nengine = "vosk"\nthreads = 2\n[segmentation]\nvad_threshold = 0.3\n', encoding="utf-8"
         )
         os.environ["LINUX_VOICE_ACCESS_CONFIG"] = str(cfg)
-        assert config.load_table("ptt").get("key") == "f13", (
+        assert config.load_table("segmentation").get("vad_threshold") == 0.3, (
             "config.load_table honors $LINUX_VOICE_ACCESS_CONFIG"
         )
         prof = engines.load_profile()
@@ -87,7 +87,7 @@ def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_fi
         empty_repo = tmp / "emptyrepo"
         empty_repo.mkdir()
         config.REPO_ROOT = empty_repo
-        assert config.load_table("ptt") == {}, "config.load_table: missing repo default -> {}"
+        assert config.load_table("segmentation") == {}, "config.load_table: missing repo default -> {}"
         prof = engines.load_profile()
         assert prof.engine == "parakeet" and prof.threads == 4 and prof.cpus is None, (
             "load_profile: missing repo default -> built-in profile"

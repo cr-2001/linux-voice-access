@@ -44,8 +44,8 @@ from typing import Any
 #: line.
 #:
 #: The three router-mode events mirror daemon.ROUTER_MODES; the mic events
-#: are the toggle session's two transitions ([ptt].mode = "toggle", the
-#: voice-detection default); `ready` and `failure` are the shapes the daemon
+#: are the toggle session's two transitions; `ready` and `failure` are the
+#: shapes the daemon
 #: resolves at call time (mode name, armed state) or the constants below.
 MODE_EVENTS: dict[str, tuple[str, str | None, bool, float]] = {
     "command": ("Command mode", "Voice commands only - dictation is off", False, 2.0),

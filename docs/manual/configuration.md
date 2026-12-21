@@ -45,22 +45,15 @@ models_dir = "/path/to/volume"
 - Where the reader clamps a number, the Notes column names the range. The
   reader moves your number inside the range instead of refusing it.
 
-## `[ptt]` — the trigger and segmenting
+## `[segmentation]` — how speech is split into segments
 
-Readers: src/linux_voice_access/ptt.py, and `source` in
-src/linux_voice_access/activation.py.
+Readers: src/linux_voice_access/segmentation.py.
 
 | Key | Default | What it changes | Notes |
 |---|---|---|---|
-| `key` | `"pause"` | The hotkey that arms and disarms the mic. | One pynput key attribute name (`pause`, `ctrl_r`, `f13`) or a single printable character. An unknown name raises `not a pynput key name: '<name>'`. This key takes no modifiers: bind a modified combination with `scripts/install-toggle-shortcut.sh ctrl+alt+v` and `source = "shortcut"`. Unused when `source = "shortcut"`. |
-| `source` | `"listener"` | Who owns the trigger key: the daemon's own key listener, or your desktop shortcut. | The shipped file sets `"shortcut"`, so the desktop shortcut arms the mic and the daemon builds no listener. Values outside `"listener"` and `"shortcut"` exit 2. See [getting-started.md](getting-started.md). |
-| `mode` | `"toggle"` | Voice detection: one press arms the mic, the voice detector splits your speech into segments, a second press disarms. | `"toggle"` is the only accepted value. Any other value, `"hold"` included, exits 2; push-to-talk (hold) is retired. |
-| `live` | `true` | Each segment is transcribed and pasted the moment you stop speaking. | `false` exits 2: the one-clip-per-session capture path is retired. A non-boolean exits 2. |
-| `end_silence_s` | `1.5` | Seconds of trailing silence that close a segment and send it to the paste queue. | Clamped to 0.8 to 3.0. Unused while `dynamic_end_silence = true`. |
 | `vad_threshold` | `0.5` | How much speech energy the voice detector needs to open a segment. | Clamped to 0.1 to 0.9. The shipped file sets `0.3`: raise it when room noise cuts sentences short, lower it when quiet speech is missed. |
 | `preroll_s` | `1.0` | Seconds of audio kept before a segment's onset, so a word started just before the press still reaches the recognizer. | Clamped to 0.5 to 2.0. |
 | `min_speech_duration` | `0.10` | The shortest speech burst the detector confirms; shorter audio is dropped as noise. | Clamped to 0.05 to 0.5. The shipped default is lower than the recognizer library's own 0.25 because that floor drops short commands such as "down". |
-| `dynamic_end_silence` | `false` | One closing window for every segment, or two windows that follow how the speech ended. | The shipped file sets `true`: speech shorter than `long_after_s` closes after `end_silence_short_s`, longer speech waits for `end_silence_long_s`. |
 | `end_silence_short_s` | `0.5` | The fast close after a short utterance, so a spoken command lands quickly. | Clamped to 0.3 to 1.5. It must stay below `end_silence_long_s`, otherwise the daemon exits 2. |
 | `end_silence_long_s` | `1.5` | The longer window that keeps a breath inside a sentence from splitting dictation. | Clamped to 1.0 to 3.0. |
 | `long_after_s` | `2.0` | Speech at least this long counts as an utterance instead of a command candidate. | Clamped to 0.5 to 5.0. src/linux_voice_access/decide.py applies the rule: such a segment never reaches the command lane. |

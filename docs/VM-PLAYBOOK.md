@@ -18,17 +18,6 @@ keys, serial logs, QMP sockets all survive container restarts).
    `sudo usermod -aG kvm c && systemctl --user daemon-reexec`   (or reboot)
 2. SELinux boolean letting containers touch passed char devices:
    `sudo setsebool -P container_use_devices 1`
-   SELinux normally confines container processes away from character devices
-   even when a device is explicitly passed. The boolean grants the access
-   system-wide, not per container: every future container on this machine
-   loses the SELinux layer for explicitly passed devices (the device's own
-   file permissions still apply; today that is exactly one device,
-   `/dev/kvm`). Accepted because the per-container alternative
-   (`--security-opt label=disable`) removes all SELinux labeling for that
-   container, which is strictly worse, and no per-container equivalent of
-   the boolean exists. Flag it if system-wide scope is unacceptable; the
-   fallback is running the VMs directly on the host and reaching them
-   over SSH.
 3. `agent-docker-container/run.sh`: add to the `podman run` line
    `--device /dev/kvm --group-add keep-groups`
    (`keep-groups` is what carries the `kvm` group into a rootless container; crun-only.)

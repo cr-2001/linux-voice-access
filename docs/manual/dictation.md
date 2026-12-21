@@ -8,7 +8,7 @@ happens to everything else, and how the text reaches the app.
 
 The whole segment has to equal a phrase for a command to fire. A sentence that
 contains the word `save` stays text, because the words around it never match a row.
-Speech of 2.0 seconds or longer is text by rule (`[ptt].long_after_s` in
+Speech of 2.0 seconds or longer is text by rule (`[segmentation].long_after_s` in
 `linux-voice-access.toml`), so a long sentence cannot be read as a command.
 
 ## Three modes

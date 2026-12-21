@@ -26,7 +26,7 @@ card VS-3.21 (`from-HS-162`, uinput executor).
 
 ## Input and accessibility facts proven on this box
 
-- PTT key: `Pause` (hold/toggle modes); xdotool, xclip, kdotool present and working (2026-11-23, VS-3.1).
+- Voice-detection key: `Pause` (press to start, press to stop); xdotool, xclip, kdotool present and working (2026-11-23, VS-3.1).
 - Konsole ignores `Ctrl+V`; per-app paste chord `Ctrl+Shift+V` seeded (2026-11-23).
 - AT-SPI registry is NOT running by default, `QT_ACCESSIBILITY` unset; system `pyatspi`
   imports fine; `qdbus` absent from a plain shell PATH (2026-11-22) — the VS-6 menu-command

@@ -89,7 +89,7 @@ BACKENDS = ("xdotool", "uinput")
 def validated_delivery_backend(value: object) -> str:
     """Validate a backend name. Any other value is an error rather than a
     silent fallback — which backend injects keystrokes is a behaviour the
-    owner has to spell correctly (same rule as [ptt].mode)."""
+    owner has to spell correctly (same rule as the segmentation readers)."""
     name = str(value)
     if name not in BACKENDS:
         raise ValueError(
@@ -695,7 +695,7 @@ def run(
 # --- the atspi executor -------------------------------------------------------
 
 # Log prefix: a named click and an xdotool failure must read alike in the
-# journal. `_LIST_LIMIT` is how many elements `what can I click` prints
+# journal. `_LIST_LIMIT` is how many elements the list route prints
 # before stopping, `_AMBIGUITY_SHOWN` how many candidates an ambiguous name
 # names — enough to disambiguate by ear, short enough to stay one utterance.
 _PREFIX = "linux_voice_access.executors: "
@@ -969,7 +969,7 @@ def _run_atspi(
                 "running before the accessibility bus restarted, relaunch "
                 "it (tests/bench/ATSPI-PROBE.md §1)"
             )
-        # `what can I click` resolves nothing, so its verdict is ONE in the
+        # The list route resolves nothing, so its verdict is ONE in the
         # contract's sense: the route ended with an answer and fired nothing.
         _record_trace_fields(trace, verdict="ONE", detail=f"listed {len(lines)} of {total}")
         shown = str(len(lines)) + (f" of {total}" if total > len(lines) else "")
@@ -988,7 +988,7 @@ def _run_atspi(
     if not matches:
         _record_trace_fields(trace, verdict="NONE", detail=f"no clickable element in {app} matched")
         raise RuntimeError(
-            f'atspi: nothing clickable in {app} matches that name — say "what can I click"'
+            f'atspi: nothing clickable in {app} matches that name — say "show numbers"'
         )
     if len(matches) > 1 and sub == "click" and _overlay_allowed and len(matches) <= _PICK_MAX:
         # A multi-match click is a dialogue, not a dead end — chips on the
@@ -1010,7 +1010,7 @@ def _run_atspi(
                 trace, verdict="NONE", detail=f"no clickable element in {app} matched"
             )
             raise RuntimeError(
-                f'atspi: nothing clickable in {app} matches that name — say "what can I click"'
+                f'atspi: nothing clickable in {app} matches that name — say "show numbers"'
             )
     if len(matches) > 1:
         options = "; ".join(
@@ -1286,7 +1286,7 @@ def _draw_hints(
     tags = hints.build_tags(rows, mode=mode, cap=_HINT_CAP, visible_box=visible_box)
     if not tags:
         _record_trace_fields(trace, verdict="NONE", detail=f"no visible element to tag in {app}")
-        raise RuntimeError(f'atspi: nothing visible to tag in {app} — say "what can I click"')
+        raise RuntimeError(f"atspi: nothing visible to tag in {app}")
     payload = hints.chips(tags)
     # The chip payload lands in the debug capture: without the placed
     # coordinates, a capture cannot say WHERE the chips went — a refusal and

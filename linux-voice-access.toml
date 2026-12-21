@@ -9,11 +9,11 @@
 # are not commented out are the ACTIVE settings; commented lines are
 # documentation.
 #
-# This file lives at the repo root; `--config`/LVA_CONFIG points at it.
-# The systemd user unit passes the path.
+# This file lives at the repo root; `--config`/LINUX_VOICE_ACCESS_CONFIG
+# point at it. The systemd user unit passes the path.
 
 [stt]
-# Recognizer: "parakeet" (ct2 int8), "moonshine" (CPU), or "moonshine-stream".
+# Recognizer: "parakeet" (default, int8), "whisper", or "vosk".
 engine = "parakeet"
 
 # Inference threads, 1-8: stay well under the core count so the local LLM
@@ -30,47 +30,23 @@ threads = 4
 # keeping ASR off the cores the local LLM server uses (needs taskset).
 # cpus = []
 
-[ptt]
-# "toggle" = voice detection (default): one press arms the microphone, speech
-# is detected automatically, a second press disarms. "hold" (push-to-talk,
-# DEPRECATED — being retired): hold the key while speaking.
-mode = "toggle"
-
-# "shortcut" (default): the [ptt].key hotkey above starts/ends sessions,
-# the tray menu also toggles, and captured keys never reach the focused
-# app. "global": the PTT key is whatever the desktop shortcut launches
-# `trigger` for, and the daemon passively listens for that key (not usable
-# with the kdotool listener).
-source = "shortcut"
-
-# Hotkey that starts/stops a session; kdotool key names, optionally with
-# modifiers (ctrl+, alt+, shift+, meta+). Needs write access to the
-# /dev/uinput device group.
-key = "pause"
-
-# [seconds] Final end-of-speech wait for hold mode: a held keypress plus this
-# gap closes an utterance; toggle mode uses the dynamic window below.
-end_silence_s = 1.5
-
+[segmentation]
 # VAD energy threshold, 0.0-0.9: raise it when ambient sound cuts utterances
 # early, lower it when quiet speech goes unnoticed. Default 0.5; 0.3 suits
 # this mic (raised background noise makes 0.5 too eager to stop).
 vad_threshold = 0.3
 
-# [seconds] Audio kept before the keypress so a stop-word spoken slightly
-# before the key still reaches the recognizer.
+# [seconds] Audio kept before a segment's detected onset, so a word spoken
+# just as the mic opens still reaches the recognizer.
 preroll_s = 1.0
 
 # [seconds] A "speech" segment shorter than this is noise and discarded.
 min_speech_duration = 0.10
 
-# In voice-detection mode the end-of-utterance wait adapts to how the
-# utterance ended — pause at a comma vs a full stop.
-dynamic_end_silence = true
-
-# [seconds] The adaptive window's bounds: short (clause-final), long
-# (sentence-final), and the extra grace when the audio ends without any
-# punctuation, letting the recognizer's endpoint detection finish instead.
+# [seconds] The end-of-utterance windows. Speech shorter than long_after_s
+# closes after end_silence_short_s, so a spoken command lands fast; longer
+# speech is held until end_silence_long_s of silence has passed, so a
+# breath mid-sentence never splits dictation in half.
 end_silence_short_s = 0.5
 end_silence_long_s = 1.5
 long_after_s = 2.0
@@ -88,9 +64,9 @@ restore_ms = 750
 paste_keys = "ctrl+v"
 # paste_keys_by_class = { kitty = "ctrl+shift+shift+v" }
 
-# Gate pastes into terminals: while "on" (or "ask" for a confirm dialog),
-# only the allow-listed app-ids may receive the paste chord — a misparsed
-# utterance cannot inject a shell command. "off" disables the check.
+# Gate pastes into terminals: while "on", only the allow-listed app-ids may
+# receive the paste chord — a misparsed utterance cannot inject a shell
+# command. "off" disables the check.
 paste_gate = "off"
 paste_gate_allow = ["org.kde.konsole"]
 
@@ -105,7 +81,7 @@ command_map = "grammar/commands.toml"
 [delivery]
 # How typed/pasted text reaches the focused window: "uinput" synthesizes at
 # the kernel level — the only choice that works on Wayland and for raw-mode
-# apps like Vim — "xdotool" is the X11 fallback, "clipboard" pastes only.
+# apps like Vim — "xdotool" is the X11 fallback.
 backend = "uinput"
 
 # Mic cleanup before recognition: strip line hum, then normalize volume to
@@ -153,7 +129,7 @@ command_toasts = false
 [debug]
 # Record the last N minutes of mic audio + transcripts (debug-captures/)
 # for the audio-replay harness; also enabled per run by the
-# --record-debug-session flag (hold mode only).
+# --debug flag.
 enabled = false
 
 # [seconds] Per-session recording cap, rolling.

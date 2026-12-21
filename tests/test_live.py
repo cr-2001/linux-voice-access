@@ -34,7 +34,7 @@ from linux_voice_access.daemon import (
 )
 from linux_voice_access.debuglog import DebugLog
 from linux_voice_access.denoise import DenoiseStage
-from linux_voice_access.ptt import Ptt, ptt_end_silence_s, ptt_live, ptt_vad_threshold
+from linux_voice_access.segmentation import segmentation_vad_threshold
 from linux_voice_access.stt.engines import (
     ENGINES,
     SAMPLE_RATE,
@@ -99,7 +99,6 @@ def make_session(frames, texts, end_n: int = 4800, paste=None, gate=None, entere
         engine=eng,
         paste=paste if paste is not None else pastes.append,
         emit=emitted.append,
-        end_silence_s=end_n / SAMPLE_RATE,
         recorder=lambda: rec,
         stream_vad=lambda: vad,
         log=logs.append,
@@ -195,7 +194,6 @@ def test_transcribe_raise_restores_red_never_stuck_on_blue():
         engine=RaisingEngine(),
         paste=lambda _text: None,
         emit=lambda _text: None,
-        end_silence_s=4800 / SAMPLE_RATE,
         recorder=lambda: recorder,
         stream_vad=lambda: vad,
         log=logs.append,
@@ -315,7 +313,6 @@ def test_a_failing_recorder_or_vad_factory_refuses_press_and_the_next_press_work
         engine=StubEngine([]),
         paste=pastes.append,
         emit=lambda t: None,
-        end_silence_s=0.3,
         recorder=recorder,
         stream_vad=lambda: vad,
         log=logs.append,
@@ -344,7 +341,6 @@ def test_a_failing_recorder_or_vad_factory_refuses_press_and_the_next_press_work
         engine=StubEngine([]),
         paste=pastes.append,
         emit=lambda t: None,
-        end_silence_s=0.3,
         recorder=lambda: FakeRec(),
         stream_vad=bad_vad,
         log=logs2.append,
@@ -368,7 +364,6 @@ def test_a_failing_recorder_or_vad_factory_refuses_press_and_the_next_press_work
         engine=StubEngine([]),
         paste=pastes.append,
         emit=lambda t: None,
-        end_silence_s=0.3,
         recorder=lambda: dead,
         stream_vad=lambda: FakeVad(4800),
         log=logs3.append,
@@ -675,9 +670,11 @@ class FakeDetector:
 
 def test_stream_vad_padding_matches_trim():
     sv = object.__new__(StreamVad)  # no sherpa here: the _pop math is the subject
-    sv.end_silence_s = 0.8
-    sv.dynamic_end_silence = False  # the hold machine stays off here
     sv._cfg = (0.5, 0.25, 15.0)
+    sv.end_silence_short_s = 0.5
+    sv.end_silence_long_s = 0.8
+    sv.long_after_s = 2.0
+    sv._pending = None
     sv._det = FakeDetector()
     sv._built_end = 0.8
     sv._raw, sv._consumed, sv._part = bytearray(), 0, b""
@@ -719,9 +716,11 @@ def test_stream_vad_padding_matches_trim():
     # for the _pop index arithmetic (the max(_consumed, ...) term already
     # keeps lo >= 0; this proves that bound end to end).
     sv2 = object.__new__(StreamVad)
-    sv2.end_silence_s = 0.8
-    sv2.dynamic_end_silence = False
     sv2._cfg = (0.5, 0.25, 15.0)
+    sv2.end_silence_short_s = 0.5
+    sv2.end_silence_long_s = 0.8
+    sv2.long_after_s = 2.0
+    sv2._pending = None
     sv2._built_end = 0.8
     sv2._det = FakeDetector()
     sv2._det._armed = False  # this check owns the queue: onset < pad
@@ -768,7 +767,7 @@ def real_stack() -> tuple[bytes, bytes] | None:
 
 
 def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_the_mid_utterance_tail():
-    """The production contract on the real stack: StreamVad(end_silence_s=1.5)
+    """The production contract on the real stack: StreamVad(end_silence_long_s=1.5)
     fed recorder-shaped 160 ms s16le byte frames of corpus speech must
     (a) pop each utterance DURING feed — no flush, no keypress; speech onset
     detection triggers transcription — (b) cover at least as much leading
@@ -797,7 +796,7 @@ def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_t
         return pops, sv.flush()
 
     stream = u1 + gap + u2 + trail
-    sv = StreamVad(end_silence_s=end_sil)
+    sv = StreamVad(end_silence_long_s=end_sil)
     pops, tail = run(sv, stream)
     assert len(pops) == 2 and not tail, (
         "real sherpa: both corpus utterances pop DURING feed (no flush/keypress)"
@@ -839,7 +838,7 @@ def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_t
         )
     # end-of-silence drives the close, not the stream end: shrinking it moves
     # the first pop earlier by (roughly) that much
-    fast_pops, _ = run(StreamVad(end_silence_s=0.8), stream)
+    fast_pops, _ = run(StreamVad(end_silence_long_s=0.8), stream)
     assert len(fast_pops) == 2 and fast_pops[0][0] <= pops[0][0] - int(0.6 * sr), (
         "real sherpa: shorter end_silence closes the first segment sooner"
     )
@@ -877,9 +876,8 @@ def test_a_corpus_utterance_pastes_while_the_session_is_still_open_with_the_real
         engine=eng,
         paste=pastes.append,
         emit=lambda t: None,
-        end_silence_s=1.5,
         recorder=lambda: FakeRec(frames),
-        stream_vad=lambda: StreamVad(end_silence_s=1.5),
+        stream_vad=lambda: StreamVad(end_silence_long_s=1.5),
     )
     sess.press()
     landed = wait_until(lambda: bool(pastes), timeout=30.0)
@@ -947,7 +945,7 @@ def _vad_import_error_is_runtime_error() -> bool:
     from linux_voice_access.vad import StreamVad
 
     try:
-        StreamVad(end_silence_s=1.5)
+        StreamVad(end_silence_long_s=1.5)
     except RuntimeError:
         return True  # vad.py's own fix-naming guards (model or sherpa import)
     except ImportError:
@@ -955,90 +953,35 @@ def _vad_import_error_is_runtime_error() -> bool:
     return True  # full stack: it built, the guard is inert
 
 
-# ---------------------------------------------------------- [ptt] live config
-
-
-def write_live_ptt_config(text: str) -> Path:
+def write_live_config_file(text: str) -> Path:
     """A real .toml file on disk holding exactly this text."""
     path = Path(tempfile.mkstemp(suffix=".toml")[1])
     path.write_text(text)
     return path
 
 
-def test_the_live_ptt_readers_default_to_live_on_and_end_silence_1_5_without_a_ptt_table():
-    # An explicit-but-missing config file raises (pinned in
-    # test_config_single_source.py); the defaults are proven on a file
-    # without the table.
-    no_table = write_live_ptt_config("")
-    assert ptt_live(no_table) is True, "[ptt] live defaults to True"
-    assert ptt_end_silence_s(no_table) == 1.5, "end_silence_s defaults to 1.5"
-
-
-def test_a_ptt_table_with_live_true_is_honored():
-    assert ptt_live(write_live_ptt_config("[ptt]\nlive = true\n")) is True, "live = true honored"
-
-
-def test_the_live_reader_raises_for_live_false_because_batch_mode_is_retired():
-    try:
-        ptt_live(write_live_ptt_config("[ptt]\nlive = false\n"))
-        raise AssertionError("live = false raises (batch mode retired)")
-    except ValueError:
-        assert True, "live = false raises (batch mode retired)"
-
-
-def test_the_live_reader_raises_for_a_non_boolean_value():
-    try:
-        ptt_live(write_live_ptt_config('[ptt]\nlive = "yes"\n'))
-        raise AssertionError("live non-boolean raises")
-    except ValueError:
-        assert True, "live non-boolean raises"
-
-
-def test_an_end_silence_outside_the_documented_range_clamps_to_the_nearest_bound():
-    assert ptt_end_silence_s(write_live_ptt_config("[ptt]\nend_silence_s = 0.2\n")) == 0.8, (
-        "end_silence_s below 0.8 clamps up"
-    )
-    assert ptt_end_silence_s(write_live_ptt_config("[ptt]\nend_silence_s = 9.0\n")) == 3.0, (
-        "end_silence_s above 3.0 clamps down"
-    )
-
-
-def test_an_end_silence_inside_the_documented_range_passes_unchanged():
-    assert ptt_end_silence_s(write_live_ptt_config("[ptt]\nend_silence_s = 2.25\n")) == 2.25, (
-        "end_silence_s in range passes"
-    )
-
-
-def test_the_end_silence_reader_raises_for_a_non_numeric_value():
-    try:
-        ptt_end_silence_s(write_live_ptt_config('[ptt]\nend_silence_s = "1.5"\n'))
-        raise AssertionError("end_silence_s non-numeric raises")
-    except ValueError:
-        assert True, "end_silence_s non-numeric raises"
-
-
 def test_the_vad_threshold_defaults_to_0_5():
-    assert ptt_vad_threshold(write_live_ptt_config("")) == 0.5, "vad_threshold defaults to 0.5"
+    assert segmentation_vad_threshold(write_live_config_file("")) == 0.5, "vad_threshold defaults to 0.5"
 
 
 def test_a_configured_vad_threshold_is_honored():
-    assert ptt_vad_threshold(write_live_ptt_config("[ptt]\nvad_threshold = 0.3\n")) == 0.3, (
+    assert segmentation_vad_threshold(write_live_config_file("[segmentation]\nvad_threshold = 0.3\n")) == 0.3, (
         "vad_threshold = 0.3 honored"
     )
 
 
 def test_a_vad_threshold_outside_the_documented_range_clamps_to_the_nearest_bound():
-    assert ptt_vad_threshold(write_live_ptt_config("[ptt]\nvad_threshold = 0.01\n")) == 0.1, (
+    assert segmentation_vad_threshold(write_live_config_file("[segmentation]\nvad_threshold = 0.01\n")) == 0.1, (
         "vad_threshold below 0.1 clamps up"
     )
-    assert ptt_vad_threshold(write_live_ptt_config("[ptt]\nvad_threshold = 0.99\n")) == 0.9, (
+    assert segmentation_vad_threshold(write_live_config_file("[segmentation]\nvad_threshold = 0.99\n")) == 0.9, (
         "vad_threshold above 0.9 clamps down"
     )
 
 
 def test_the_vad_threshold_reader_raises_for_a_non_numeric_value():
     try:
-        ptt_vad_threshold(write_live_ptt_config('[ptt]\nvad_threshold = "0.3"\n'))
+        segmentation_vad_threshold(write_live_config_file('[segmentation]\nvad_threshold = "0.3"\n'))
         raise AssertionError("vad_threshold non-numeric raises")
     except ValueError:
         assert True, "vad_threshold non-numeric raises"
@@ -1059,7 +1002,7 @@ def test_the_stream_vad_hands_the_configured_threshold_to_the_detector_builder()
 
     vad_mod._build_silero_detector = stub_build
     try:
-        sv = StreamVad(1.5, threshold=0.3)
+        sv = StreamVad(threshold=0.3)
     finally:
         vad_mod._build_silero_detector = real_build
     assert sv._cfg[0] == 0.3, "StreamVad(threshold=0.3) stores it in _cfg"
@@ -1160,7 +1103,6 @@ def test_a_session_with_denoise_on_gives_the_vad_and_gate_only_cleaned_frames_wh
             engine=eng,
             paste=pastes.append,
             emit=lambda t: None,
-            end_silence_s=0.3,
             recorder=lambda: rec,
             stream_vad=lambda: vad,
             gate=gate,
@@ -1294,21 +1236,6 @@ def test_a_silent_source_logs_exactly_one_dead_input_line_naming_device_peak_and
         )
     finally:
         daemon_mod.read_default_capture_source_name = orig
-
-
-def test_the_single_mode_ptt_gate_ignores_key_auto_repeat_while_logically_down():
-    events: list[str] = []
-    t = Ptt(
-        key="pause",
-        on_press=lambda: events.append("press"),
-        on_release=lambda: events.append("release"),
-    )
-    on_press, on_release = t._press_release_callbacks("pause")
-    on_press("pause")
-    on_press("pause")  # auto-repeat while logically down: ignored
-    on_release("pause")
-    on_press("pause")
-    assert events == ["press", "release"], "the single-mode gate behaves as before"
 
 
 def test_no_live_threads_are_stranded():

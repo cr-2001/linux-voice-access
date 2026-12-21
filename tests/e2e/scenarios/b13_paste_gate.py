@@ -133,7 +133,7 @@ FOCUS_DELAY_S = 8.0
 # the other window must land after the phrase-1 focus-on (Notes field,
 # ~2.5 s in) and before the padded dictation (~15 s in) of focus-lost
 FOCUS_LOST_DELAY_S = 11.0
-WARMUP = "what can I click"
+WARMUP = "hide numbers"
 
 
 def pad_lines(pause_s: float) -> list[str]:

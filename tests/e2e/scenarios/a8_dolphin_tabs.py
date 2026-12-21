@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regression leg: Dolphin must never pool a hidden tab's content as
 clickable. Two tabs in ONE window,
-the LAST tab active: `what can I click` pools and lists ONLY the active
+the LAST tab active: `show numbers` pools and lists ONLY the active
 tab's items, the hidden-tab click is refused, and a tab click switches
 tabs such that the next click lands there. The bug measured:
 9 of 62 pool rows named file-a-* while tab B was active, hidden cells
@@ -56,7 +56,7 @@ gate):
   6. s4_helpers/kit.node_rects read-only rect pass over Dolphin — the
       lying-cell evidence surface (AC #2), now expected to show
       hidden rows NOT in the pool (ac2_hidden_cells_lie tally).
-  7. Evidence pass A (tab B active): `what can I click` — gates:
+  7. Evidence pass A (tab B active): `show numbers` — gates:
      no-hidden-tab-pooling (ZERO file-a-* rows in the sidecar pool —
      the old repro reading is the failure), prune off_tabs == 1 and
      tabs_unjudged == 0, `pages` rows exactly one selected-tab + one or
@@ -535,7 +535,7 @@ def run(ctx) -> int:
             "exactly-one-window + active-tab title",
             "raw dump gate (page tabs, file-b present)",
             "node_rects read-only pass",
-            "inject: what can I click (pool must hold only tab B, prune/pages counters)",
+            "inject: show numbers (pool must hold only tab B, prune/pages counters)",
             "inject: click file-a-001 (refused); "
             "click file-b-500 (fold-refused); click "
             "file-b-001 (FIRED, LAST — refusals "
@@ -557,7 +557,7 @@ def run(ctx) -> int:
             "teardown: close dolphin+opener windows (finally)",
         ],
         "phrases_delivered": [
-            "what can I click",
+            "show numbers",
             f"click {FILE_A}",
             f"click {FILE_B_FOLD}",
             f"click {FILE_B}",
@@ -733,27 +733,41 @@ def run(ctx) -> int:
                 "alone"
             )
 
+        if stack != "wayland":
+            # The hint lane ships refused on X11 (stack gate); the evidence
+            # passes below need the tag walk, so this stack records the
+            # refusal only.
+            events1 = ctx.inject(["show numbers"])
+            de1 = kit.event_for(events1, "i1", "deliver")
+            check(
+                "x11-refusal",
+                de1 is not None
+                and "not available on X11" in str(de1.get("error") or ""),
+                f"expected the shipped X11 hint-lane refusal, got {de1!r}",
+            )
+            return finish(1 if ctx.failed_steps else 0)
+
         # -- 7. evidence pass A: the production listing -------------------
         # "Dolphin" verbatim: focus_window's search runs in GUEST tool
         # regex dialect (kdotool), where the (?i) Python spelling is not
         # promised; the window title always carries the exact word.
         ctx.fixture.focus_window(r"Dolphin")  # the walk targets the focused
         # app; make that Dolphin
-        events1 = ctx.inject(["what can I click"])
+        events1 = ctx.inject(["show numbers"])
         de1 = kit.event_for(events1, "i1", "deliver")
         ae1 = kit.event_for(events1, "i1", "atspi")
         check(
-            "list-route",
+            "numbers-route",
             de1 is not None
             and de1.get("route") == "command"
             and de1.get("action") == "atspi"
-            and de1.get("target") == "list"
+            and de1.get("target") == "show_numbers"
             and not de1.get("error"),
-            f"expected deliver route=command action=atspi target=list with no error, got {de1!r}",
+            f"expected deliver route=command action=atspi target=show_numbers with no error, got {de1!r}",
         )
         if ae1 is None:
             ctx.fail(
-                "a8/atspi-event-list: the listing wrote no atspi "
+                "a8/atspi-event-list: the tag walk wrote no atspi "
                 "event — the debug capture lost the walk"
             )
             return finish(1)
@@ -792,14 +806,13 @@ def run(ctx) -> int:
         a_in_pool = _count_prefix(pool_rows1, A_PREFIX)
         b_in_pool = _count_prefix(pool_rows1, B_PREFIX)
 
-        # What can I click's spoken 15-line list is the same pool through
-        # describe_actionable_nodes() (cap 15, card: it fills with hidden-tab rows first);
+        # The tag walk's counts cover the same pool;
         # the sidecar's pool rows are its machine-readable superset — the
-        # count below is the "file-a-* reached the list/pool" measure.
+        # count below is the "file-a-* reached the pool" measure.
         detail1 = str(ae1.get("detail") or "")
-        m1 = re.search(r"listed (\d+)(?: of (\d+))?", detail1)
-        listing_shown = int(m1.group(1)) if m1 else None
-        listing_total = int(m1.group(2) or m1.group(1)) if m1 else None
+        m1 = re.search(r"tagged (\d+) of (\d+)", detail1)
+        tagged_shown = int(m1.group(1)) if m1 else None
+        tagged_total = int(m1.group(2) or m1.group(1)) if m1 else None
         frames1 = kit.frames_of(header1)
         walked_frames = [f for f in frames1 if f.get("walked")]
         check(
@@ -816,8 +829,8 @@ def run(ctx) -> int:
         metrics["walked"] = int(ae1.get("walked") or 0)
         metrics["truncated"] = bool(ae1.get("truncated"))
         metrics["listing_detail"] = kit.truncate(detail1)
-        metrics["listing_shown"] = listing_shown
-        metrics["listing_total"] = listing_total
+        metrics["tagged_shown"] = tagged_shown
+        metrics["tagged_total"] = tagged_total
         metrics["hidden_tab_rows_in_pool"] = a_in_pool
         metrics["active_tab_rows_in_pool"] = b_in_pool
         metrics["frames_rows"] = frames1

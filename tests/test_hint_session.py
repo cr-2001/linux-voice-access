@@ -654,7 +654,7 @@ def test_an_unreadable_click_argument_falls_through_to_the_name_path_and_takes_t
     msg = raises_msg(RuntimeError, run, "click", hub, arg="blue")
     assert (
         msg is not None
-        and msg == 'atspi: nothing clickable in konsole matches that name — say "what can I click"'
+        and msg == 'atspi: nothing clickable in konsole matches that name — say "show numbers"'
     ), "a refused decode falls through to name resolution"
     assert be.fired == [] and ex.hint_session() is None, (
         "nothing fired; the miss and its walk took the tags down"

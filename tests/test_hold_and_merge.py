@@ -1,9 +1,9 @@
 #!/usr/bin/env python
-"""Dynamic end-silence: the hold-and-merge machine, config, real sherpa.
+"""The hold-and-merge end-silence machine, config, real sherpa.
 
-Static and dynamic must emit the same chunks within 20 ms. Run:
-python tests/test_dynamic_end_silence.py (real-sherpa checks skip
-without sherpa or the silero model).
+The machine is always on: short utterances close early, long ones are held
+and merged. Run: python tests/test_hold_and_merge.py (real-sherpa checks
+skip without sherpa or the silero model).
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from linux_voice_access.ptt import ptt_dynamic_config
+from linux_voice_access.segmentation import segmentation_windows_config
 from linux_voice_access.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, models_dir
 from linux_voice_access.vad import DETECT_LAG, PAD_S, StreamVad
 
@@ -86,21 +86,18 @@ class ScriptDetector:
 
 
 def dyn(
-    short=0.5, long_s=1.5, after=2.0, cap=15.0, dynamic=True
+    short=0.5, long_s=1.5, after=2.0, cap=15.0
 ) -> tuple[StreamVad, ScriptDetector]:
     """StreamVad WITHOUT sherpa (the hold machine is the subject; the
-    object.__new__ shape is test_live.py's established pattern): static
-    end_silence_s stays 1.5 so the static-path check shares this builder."""
+    object.__new__ shape is test_live.py's established pattern."""
     sv = object.__new__(StreamVad)
-    sv.end_silence_s = 1.5
-    sv.dynamic_end_silence = dynamic
     sv.end_silence_short_s = short
     sv.end_silence_long_s = long_s
     sv.long_after_s = after
     sv._cfg = (0.5, 0.25, cap)
     det = ScriptDetector()
     sv._det = det
-    sv._built_end = short if dynamic else 1.5
+    sv._built_end = short
     sv._raw, sv._consumed, sv._part = bytearray(), 0, b""
     sv.preroll_s = 0.0  # preroll OFF: these checks pin plain
     sv._preroll_n = 0  # PAD_S slicing
@@ -153,7 +150,7 @@ def _seg_audio(sv: StreamVad, stream: bytes, lo: int, hi: int) -> list[float]:
 
 def test_speech_shorter_than_the_long_floor_emits_at_the_short_end_silence_delay():
     """Speech < long_after_s emits ~end_silence_short_s after
-    end-of-speech — one segment, honest bounds, audio sliced as in static."""
+    end-of-speech — one segment, honest bounds, audio sliced straight from the stream."""
     sv, det = dyn()
     start, nsamp = SR, int(0.8 * SR)  # 1.0 s .. 1.8 s speech
     true_end = start + nsamp
@@ -440,118 +437,96 @@ def test_reset_clears_the_hold_the_sample_clock_the_queue_and_the_detector_state
     )
 
 
-def test_with_dynamic_off_every_pop_emits_on_arrival_and_the_hold_machine_never_engages():
-    """Config OFF: the detector is built at end_silence_s and every pop
-    emits on its arrival frame — the hold machine never engages."""
-    sv, det = dyn(dynamic=False)
-    start, nsamp = SR, int(3.0 * SR)  # long speech on purpose
-    true_end = start + nsamp
-    det.plan(start, nsamp, pop_at=true_end + int(1.5 * SR))
-    fired = []
-    for _ in range(0, int(7.0 * SR), FRAME):
-        segs = sv.feed(bytes(2 * FRAME))
-        if segs:
-            fired.append((sv._session_sample_position(), segs))
-    assert (
-        len(fired) == 1
-        and sv._pending is None
-        and fired[0][0] - true_end <= int(1.5 * SR) + 2 * FRAME
-    ), "static off: emits on the pop frame, never held"
-    assert sv._built_end == sv.end_silence_s == 1.5, (
-        "static off: detector built at end_silence_s, not short"
-    )
-
-
-def write_ptt_toml(directory: str, name: str, body: str) -> Path:
+def write_segmentation_toml(directory: str, name: str, body: str) -> Path:
     path = Path(directory) / name
     path.write_text(body, encoding="utf-8")
     return path
 
 
-def check_ptt_dynamic_config_raises(directory: str, name: str, body: str, needle: str) -> None:
+def check_segmentation_windows_raises(directory: str, name: str, body: str, needle: str) -> None:
     try:
-        ptt_dynamic_config(write_ptt_toml(directory, name, body))
+        segmentation_windows_config(write_segmentation_toml(directory, name, body))
     except ValueError as error:
         assert needle in str(error), f"config raises on {needle}"
     else:
         raise AssertionError(f"config raises on {needle}")
 
 
-def test_ptt_dynamic_config_ships_the_documented_defaults_for_an_empty_ptt_table():
-    """ptt_dynamic_config: documented defaults, clamps and raises; the
+def test_segmentation_windows_config_ships_the_documented_defaults_for_an_empty_segmentation_table():
+    """segmentation_windows_config: documented defaults, clamps and raises; the
     daemon startup must refuse a short>=long table with exit code 2."""
     with tempfile.TemporaryDirectory() as directory:
-        parsed = ptt_dynamic_config(write_ptt_toml(directory, "empty.toml", ""))
-        assert parsed == (False, 0.5, 1.5, 2.0), "config defaults: (False, 0.5, 1.5, 2.0)"
+        parsed = segmentation_windows_config(write_segmentation_toml(directory, "empty.toml", ""))
+        assert parsed == (0.5, 1.5, 2.0), "config defaults: (0.5, 1.5, 2.0)"
 
 
-def test_ptt_dynamic_config_passes_a_fully_specified_ptt_table_through_unchanged():
+def test_segmentation_windows_config_passes_a_fully_specified_segmentation_table_through_unchanged():
     with tempfile.TemporaryDirectory() as directory:
-        parsed = ptt_dynamic_config(
-            write_ptt_toml(
+        parsed = segmentation_windows_config(
+            write_segmentation_toml(
                 directory,
                 "full.toml",
-                "[ptt]\ndynamic_end_silence = true\n"
+                "[segmentation]\n"
                 "end_silence_short_s = 0.7\nend_silence_long_s = 2.5\nlong_after_s = 3.0\n",
             )
         )
-        assert parsed == (True, 0.7, 2.5, 3.0), "config full table passes through"
+        assert parsed == (0.7, 2.5, 3.0), "config full table passes through"
 
 
-def test_ptt_dynamic_config_clamps_every_out_of_range_value_into_its_documented_bounds():
+def test_segmentation_windows_config_clamps_every_out_of_range_value_into_its_documented_bounds():
     with tempfile.TemporaryDirectory() as directory:
-        parsed = ptt_dynamic_config(
-            write_ptt_toml(
+        parsed = segmentation_windows_config(
+            write_segmentation_toml(
                 directory,
                 "clamped.toml",
-                "[ptt]\nend_silence_short_s = 0.1\nend_silence_long_s = 9.0\nlong_after_s = 0.2\n",
+                "[segmentation]\nend_silence_short_s = 0.1\nend_silence_long_s = 9.0\nlong_after_s = 0.2\n",
             )
         )
-        assert parsed == (False, 0.3, 3.0, 0.5), (
+        assert parsed == (0.3, 3.0, 0.5), (
             "config clamps into (0.3..1.5), (1.0..3.0), (0.5..5.0)"
         )
-        parsed = ptt_dynamic_config(
-            write_ptt_toml(directory, "clamped2.toml", "[ptt]\nlong_after_s = 40\n")
+        parsed = segmentation_windows_config(
+            write_segmentation_toml(directory, "clamped2.toml", "[segmentation]\nlong_after_s = 40\n")
         )
-        assert parsed == (False, 0.5, 1.5, 5.0), "config clamps the long_after upper bound to 5.0"
+        assert parsed == (0.5, 1.5, 5.0), "config clamps the long_after upper bound to 5.0"
 
 
-def test_ptt_dynamic_config_raises_naming_the_key_of_a_value_that_is_not_a_number():
+def test_segmentation_windows_config_raises_naming_the_key_of_a_value_that_is_not_a_number():
     with tempfile.TemporaryDirectory() as directory:
-        check_ptt_dynamic_config_raises(
-            directory, "bad.toml", '[ptt]\ndynamic_end_silence = "yes"\n', "dynamic_end_silence"
+        check_segmentation_windows_raises(
+            directory, "bad.toml", '[segmentation]\nend_silence_long_s = "slow"\n', "end_silence_long_s"
         )
-        check_ptt_dynamic_config_raises(
-            directory, "bad2.toml", '[ptt]\nend_silence_short_s = "fast"\n', "end_silence_short_s"
+        check_segmentation_windows_raises(
+            directory, "bad2.toml", '[segmentation]\nend_silence_short_s = "fast"\n', "end_silence_short_s"
         )
-        check_ptt_dynamic_config_raises(
-            directory, "bad3.toml", "[ptt]\nlong_after_s = true\n", "long_after_s"
+        check_segmentation_windows_raises(
+            directory, "bad3.toml", "[segmentation]\nlong_after_s = true\n", "long_after_s"
         )
 
 
-def test_ptt_dynamic_config_raises_when_short_end_silence_is_not_below_long_end_silence():
+def test_segmentation_windows_config_raises_when_short_end_silence_is_not_below_long_end_silence():
     with tempfile.TemporaryDirectory() as directory:
         # clamped first, then cross-checked: 7 -> 1.5 vs 0.8 -> 1.0 contradicts
-        check_ptt_dynamic_config_raises(
+        check_segmentation_windows_raises(
             directory,
             "clampcross.toml",
-            "[ptt]\nend_silence_short_s = 7\nend_silence_long_s = 0.8\n",
+            "[segmentation]\nend_silence_short_s = 7\nend_silence_long_s = 0.8\n",
             "must stay below",
         )
-        check_ptt_dynamic_config_raises(
+        check_segmentation_windows_raises(
             directory,
             "cross.toml",
-            "[ptt]\nend_silence_short_s = 2.4\nend_silence_long_s = 1.2\n",
+            "[segmentation]\nend_silence_short_s = 2.4\nend_silence_long_s = 1.2\n",
             "must stay below",
         )
 
 
-def test_daemon_startup_refuses_a_ptt_table_whose_short_end_silence_is_not_below_the_long():
+def test_daemon_startup_refuses_a_segmentation_table_whose_short_end_silence_is_not_below_the_long():
     from linux_voice_access import daemon as daemon_mod
 
     with tempfile.TemporaryDirectory() as directory:
-        config = write_ptt_toml(
-            directory, "cross.toml", "[ptt]\nend_silence_short_s = 2.4\nend_silence_long_s = 1.2\n"
+        config = write_segmentation_toml(
+            directory, "cross.toml", "[segmentation]\nend_silence_short_s = 2.4\nend_silence_long_s = 1.2\n"
         )
         import io
         import contextlib
@@ -569,109 +544,10 @@ def test_daemon_startup_refuses_a_ptt_table_whose_short_end_silence_is_not_below
 # ---------------------------------------------------- real-sherpa sections
 
 
-def test_real_sherpa_reports_the_true_end_of_speech_stable_across_end_silence_settings():
-    """The anchor of the hold machine, measured not assumed: seg.start +
-    len(seg.samples) is the TRUE end of speech — stable across
-    end_silence_s — while the pop ARRIVES at close = true_end +
-    end_silence (+ frame quantization). Also proves the dynamic detector
-    is built at end_silence_short_s."""
-    if not real_stack():
-        pytest.skip("real-sherpa checks need sherpa_onnx + the silero model")
-    body = wav_body(Path(__file__).resolve().parents[1] / "tests/audio/pagedown/gate_g5.wav")
-    trail = bytes(int(3.0 * SR) * 2)
-
-    def one_pop(end_sil: float) -> tuple[int, int, int]:
-        sv = StreamVad(end_silence_s=end_sil)
-        sv.reset()
-        fed = 0
-        for i in range(0, len(body) + len(trail), 2 * FRAME):
-            fr = (
-                body[i : i + 2 * FRAME]
-                if i < len(body)
-                else trail[i - len(body) : i - len(body) + 2 * FRAME]
-            )
-            fed += len(fr) // 2
-            sv.feed(fr)
-            if sv.bounds_out:
-                b = sv.bounds_out[0]
-                out = (fed, b.raw_start, b.raw_end)
-                sv.close()
-                return out
-        sv.close()
-        raise AssertionError("gate_g5.wav produced no pop")
-
-    f1, s1, e1 = one_pop(0.5)
-    f3, s3, e3 = one_pop(3.0)
-    assert abs(e1 - e3) <= int(0.02 * SR) + 2 and abs(s1 - s3) <= int(0.02 * SR) + 2, (
-        "real sherpa: raw_end stable across end_silence (true end, not close point)"
-    )
-    assert (f3 - e3) - (f1 - e1) >= int(2.0 * SR) - 2 * FRAME, (
-        "real sherpa: pop arrival moves with end_silence (close point = end+silence)"
-    )
-    sv = StreamVad(1.5, dynamic_end_silence=True, end_silence_short_s=0.5)
-    assert sv._built_end == 0.5, (
-        "real sherpa: dynamic builds the one detector at end_silence_short_s"
-    )
-    sv.close()
-
-
-def _real_feed(sv: StreamVad, data: bytes) -> list[tuple[int, tuple[int, int]]]:
-    """One reset()-ed session over 160 ms frames: [(clock_at_emit,
-    (raw_start, raw_end))] — no flush() call, everything must pop live."""
-    sv.reset()
-    out = []
-    fed = 0
-    for i in range(0, len(data), 2 * FRAME):
-        fr = data[i : i + 2 * FRAME]
-        fed += len(fr) // 2
-        sv.feed(fr)
-        out += [(fed, (b.raw_start, b.raw_end)) for b in sv.bounds_out]
-    sv.close()
-    return out
-
-
-def test_real_sherpa_emits_the_short_fixture_at_least_half_a_second_earlier_under_dynamic_than_static():
-    """The known short 'page down' fixture
-    (gate_g5.wav, ~0.8 s of speech) under dynamic (short 0.5 / long 1.5 /
-    after 2.0) pops DURING feed ~short after end-of-speech — at least 0.5 s
-    earlier than the static 1.5 s window, same audio span."""
-    if not real_stack():
-        pytest.skip("real-sherpa checks need sherpa_onnx + the silero model")
-    body = wav_body(Path(__file__).resolve().parents[1] / "tests/audio/pagedown/gate_g5.wav")
-    stream = bytes(int(1.0 * SR) * 2) + body + bytes(int(2.5 * SR) * 2)
-    dyn_pops = _real_feed(
-        StreamVad(
-            1.5,
-            dynamic_end_silence=True,
-            end_silence_short_s=0.5,
-            end_silence_long_s=1.5,
-            long_after_s=2.0,
-        ),
-        stream,
-    )
-    static_pops = _real_feed(StreamVad(1.5), stream)
-    assert len(dyn_pops) == 1 and len(static_pops) == 1, (
-        "real short fixture: both modes pop exactly one live segment"
-    )
-    if len(dyn_pops) != 1 or len(static_pops) != 1:
-        return
-    d_clock, (d_s, d_e) = dyn_pops[0]
-    s_clock, (s_s, s_e) = static_pops[0]
-    assert int(0.4 * SR) <= d_clock - d_e <= int(1.1 * SR), (
-        "real short fixture: dynamic emits ~short after end (0.4..1.1 s)"
-    )
-    assert s_clock - d_clock >= int(0.5 * SR), (
-        "real short fixture: dynamic at least 0.5 s ahead of static"
-    )
-    assert abs(d_s - s_s) <= int(0.04 * SR) and abs(d_e - s_e) <= int(0.04 * SR), (
-        "real short fixture: emitted span matches static within 40 ms"
-    )
-
-
 def test_real_sherpa_keeps_an_utterance_continued_after_a_short_breath_as_one_merged_emission():
     """A ~5 s dictation utterance continued by a short phrase after a ~1 s
     breath (guard_u01.wav + 1.0 s silence + gate_g5.wav) must stay ONE
-    emission under dynamic: held at +short, merged (the breath is inside
+    hold-machine emission: held at +short, merged (the breath is inside
     the long window — proven by is_speech_detected deferring the deadline),
     emitted ~long after the LAST end, audio a single continuous slice."""
     if not real_stack():
@@ -681,8 +557,6 @@ def test_real_sherpa_keeps_an_utterance_continued_after_a_short_breath_as_one_me
     gap = bytes(int(1.0 * SR) * 2)
     stream = u1 + gap + g5 + bytes(int(2.5 * SR) * 2)
     sv = StreamVad(
-        1.5,
-        dynamic_end_silence=True,
         end_silence_short_s=0.5,
         end_silence_long_s=1.5,
         long_after_s=2.0,
@@ -721,64 +595,3 @@ def test_real_sherpa_keeps_an_utterance_continued_after_a_short_breath_as_one_me
     sv.close()
 
 
-def test_dynamic_and_static_emit_identical_chunks_on_identical_audio_and_only_the_moment_moves():
-    """Chunk equivalence: on identical fixture audio the static window
-    and the dynamic machine emit the SAME chunks — equal count, each
-    pair's [raw_start, raw_end) within 20 ms — only the emit moment may
-    move (dynamic short chunks earlier). The audio set: every
-    tests/audio/pagedown utterance, the two corpus wavs test_live.py
-    replays (each alone, and the u01+2.0 s gap+u02 chain)."""
-    if not real_stack():
-        pytest.skip("real-sherpa checks need sherpa_onnx + the silero model")
-    root = Path(__file__).resolve().parents[1]
-    fix = root / "tests/audio/pagedown"
-    streams: list[tuple[str, bytes]] = [
-        (wav.name, wav_body(wav))
-        for wav in sorted(fix.glob("gate_g*.wav")) + sorted(fix.glob("guard_u*.wav"))
-    ]
-    corpus = root / "tests/audio/corpus"
-    u1, u2 = wav_body(corpus / "u01.wav"), wav_body(corpus / "u02.wav")
-    streams.append(("u01.wav", u1))
-    streams.append(("u02.wav", u2))
-    streams.append(("u01+u02 chain", u1 + bytes(int(2.0 * SR) * 2) + u2))
-    tol = int(0.02 * SR)
-    for name, body in streams:
-        stream = bytes(int(1.0 * SR) * 2) + body + bytes(int(2.5 * SR) * 2)
-        stat = _real_feed(StreamVad(1.5), stream)
-        dyna = _real_feed(
-            StreamVad(
-                1.5,
-                dynamic_end_silence=True,
-                end_silence_short_s=0.5,
-                end_silence_long_s=1.5,
-                long_after_s=2.0,
-            ),
-            stream,
-        )
-        ok = len(stat) == len(dyna) and all(
-            # strict=False: the length equality above is the pairing check, so
-            # zip only walks rows that are already known to line up.
-            abs(a[1][0] - b[1][0]) <= tol and abs(a[1][1] - b[1][1]) <= tol
-            for a, b in zip(stat, dyna, strict=False)
-        )
-        assert ok, (
-            f"chunk-equivalence static(1.5) vs dynamic(0.5/1.5/2.0): {name} "
-            f"({len(stat)} vs {len(dyna)} chunks, tol {tol} samples)"
-        )
-    # the earlier emit moment is the whole point: at least one short-chunk
-    # stream must show the dynamic clock strictly ahead of the static one
-    stream = bytes(int(1.0 * SR) * 2) + wav_body(fix / "gate_g5.wav") + bytes(int(2.5 * SR) * 2)
-    stat = _real_feed(StreamVad(1.5), stream)
-    dyna = _real_feed(
-        StreamVad(
-            1.5,
-            dynamic_end_silence=True,
-            end_silence_short_s=0.5,
-            end_silence_long_s=1.5,
-            long_after_s=2.0,
-        ),
-        stream,
-    )
-    assert len(stat) == len(dyna) == 1 and stat[0][0] > dyna[0][0], (
-        "chunk-equivalence: emit moment differs — dynamic fires earlier"
-    )

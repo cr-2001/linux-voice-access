@@ -13,7 +13,7 @@ matches nothing. The lazy-realization signature to prove here: after
 the menu IS opened, the same items carry actions and fire.
 
 Passes (one app, serial, menus as the only variable):
-  1. CLOSED state, read-only: `what can I click` (the production pool:
+  1. CLOSED state, read-only: `show numbers` (the production pool:
      sidecar rows + prune counters), a raw bench walk dump PINNED to the
      transmission app node via the probe's --app flag (an unscoped run
      walks probe_atspi's default regex and read plasmashell instead —
@@ -45,7 +45,7 @@ Fixture order (explicit; each call is a gate):
 
 PHRASES ARE DELIVERED (ctx.inject, production deliver() seam; results are
 read ONLY from events.jsonl + the per-command atspi-*.jsonl sidecars, the
-injector returns nothing): "what can I click", "click <label>",
+injector returns nothing): "show numbers", "click <label>",
 "click <item>", "escape" — every one is a row in grammar/commands.toml's
 atspi/keys lanes. The pass-3 menu open is deliberately NOT a phrase: the
 voice lane has no mechanism for it (that is the memo's gap), so it is
@@ -358,32 +358,45 @@ def run(ctx) -> int:
         "would measure a falsified tree",
     )
 
+    if stack != "wayland":
+        # The hint lane ships refused on X11 (stack gate); the menu passes
+        # below need the tag walk, so this stack records the refusal only.
+        events1, tag1 = deliver(["show numbers"])
+        de1 = kit.event_for(events1, "i1", "deliver")
+        check(
+            "x11-refusal",
+            de1 is not None and "not available on X11" in str(de1.get("error") or ""),
+            f"expected the shipped X11 hint-lane refusal, got {de1!r}",
+        )
+        result["x11_skip"] = "hint lane refused on X11 — menu passes not run"
+        return finish(1 if ctx.failed_steps else 0)
+
     # -- pass 1: the CLOSED state, three read-only views ---------------------
-    # (a) the production pool: `what can I click` -> sidecar rows + gates
-    events1, tag1 = deliver(["what can I click"])
+    # (a) the production pool: `show numbers` -> sidecar rows + gates
+    events1, tag1 = deliver(["show numbers"])
     de1 = kit.event_for(events1, "i1", "deliver")
     ae1 = kit.event_for(events1, "i1", "atspi")
     p1 = {}
     result["passes"]["pass1"] = p1
     check(
-        "list-route",
+        "numbers-route",
         de1 is not None
         and de1.get("route") == "command"
         and de1.get("action") == "atspi"
-        and de1.get("target") == "list"
+        and de1.get("target") == "show_numbers"
         and not de1.get("error"),
         f"expected deliver route=command action=atspi target=list, got {de1!r}",
     )
     check(
-        "list-verdict",
+        "numbers-verdict",
         ae1 is not None and ae1.get("verdict") == "ONE",
-        f"expected verdict ONE for a listing, got {ae1 and ae1.get('verdict')!r}",
+        f"expected verdict ONE for the tag walk, got {ae1 and ae1.get('verdict')!r}",
     )
     header1, pool_rows, _ = kit.sidecar(art, tag1, ae1 or {})
     check(
         "pool-sidecar",
         header1 is not None,
-        "the listing's atspi event carries no pullable node dump — the "
+        "the walk's atspi event carries no pullable node dump — the "
         "production pool view of the closed menu would be missing",
     )
     pool_bar: list[dict] = []

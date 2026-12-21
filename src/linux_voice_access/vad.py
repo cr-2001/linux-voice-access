@@ -34,7 +34,7 @@ DETECT_LAG = int(0.42 * 16000)  # samples — a segment's final seg.start is
 # back-filled to the TRUE onset, but the detector only
 # surfaces that onset (current_segment / any pop) ~0.354 s
 # later (min_speech_duration confirmation + window
-# quantization). The dynamic hold's release waits one
+# quantization). The hold's release waits one
 # DETECT_LAG past its deadline so a continuation whose onset
 # is inside the merge window is always visible before the
 # decision; cost: a long utterance's emission lands ~0.4 s
@@ -78,7 +78,7 @@ def _build_silero_detector(
     max_speech_duration: float,
 ):
     # The silero model bakes its timings into the detector, so StreamVad
-    # rebuilds on every end_silence_s change; a load costs tens of ms.
+    # rebuilds on every end_silence_short_s change; a load costs tens of ms.
     model = models_dir() / "models/silero_vad.onnx"
     if not model.is_file():
         raise RuntimeError(f"silero VAD model missing: {model} — run scripts/fetch_models.sh")
@@ -193,34 +193,32 @@ class Vad:
 
 class StreamVad:
     """Live segmenter: feed() s16le frames from the recorder, take each
-    completed speech segment the moment end_silence_s of trailing silence
-    closes it — that is what pastes an utterance without a keypress.
+    completed speech segment the moment its closing silence window passes
+    — that is what pastes an utterance without a keypress.
 
     One instance is built at daemon start and reset() per session; the
-    sherpa detector is rebuilt only when end_silence_s changed in the TOML
-    (sherpa fixes min_silence_duration at construction; the model load is
-    tens of ms, see _build_silero_detector).
+    sherpa detector is rebuilt only when the configured closing window
+    changed (sherpa fixes min_silence_duration at construction; the model
+    load is tens of ms, see _build_silero_detector).
 
     Segment audio is sliced from the class's own copy of the raw stream,
     mirroring Vad.trim's PAD_S padding exactly — sherpa's segment samples
     start at the speech onset and hide the pre-onset audio the VAD clips.
     Unconsumed raw audio is bounded by max_speech_duration (segments
-    force-end) plus one end_silence gap; it exists only in memory.
+    force-end) plus one closing-silence gap; it exists only in memory.
 
-    Dynamic end-silence (dynamic_end_silence=True) runs a hold-and-merge
-    machine above ONE detector built at end_silence_short_s: a candidate
-    popped `short` after end-of-speech emits straight away when its speech
-    is shorter than long_after_s (a command pastes fast), and is HELD when
-    it is at least that long — mid-sentence breaths must survive, so the
-    hold waits until end_silence_long_s of silence has passed it with
-    nothing merging. A later candidate whose onset starts before
-    held_true_end + end_silence_long_s merges into the hold; the merged
-    span is re-sliced from _raw as one continuous piece (the audio between
-    pops is real audio, not stitched) and the deadline re-arms. A held
-    candidate consumes no raw audio until it emits. reset()/close() drop
-    the hold; flush() releases it merged with the sherpa flush tail. With
-    dynamic_end_silence=False none of this runs and the class behaves
-    identically to the static path.
+    The hold-and-merge machine runs above ONE detector built at
+    end_silence_short_s: a candidate popped `short` after end-of-speech
+    emits straight away when its speech is shorter than long_after_s (a
+    command pastes fast), and is HELD when it is at least that long —
+    mid-sentence breaths must survive, so the hold waits until
+    end_silence_long_s of silence has passed it with nothing merging. A
+    later candidate whose onset starts before held_true_end +
+    end_silence_long_s merges into the hold; the merged span is re-sliced
+    from _raw as one continuous piece (the audio between pops is real
+    audio, not stitched) and the deadline re-arms. A held candidate
+    consumes no raw audio until it emits. reset()/close() drop the hold;
+    flush() releases it merged with the sherpa flush tail.
 
     Preroll ring (preroll_s): single-word recovery is the confirmation
     floor's job (min_speech_duration); the ring is headroom. sherpa's
@@ -230,35 +228,31 @@ class StreamVad:
     reporting is worse, while PAD_S alone would clip the word head on any
     back-fill undershoot. With preroll_s > 0 every emitted slice starts at
     raw_start - preroll_s, never before the previous emitted segment's
-    padded_end (the duplication guard — a held dynamic segment's padded_end
+    padded_end (the duplication guard — a held segment's padded_end
     counts only once
     the hold emits) and never before the session start; raw_start/raw_end
     keep their detector semantics so debug events stay honest, and the
     extra head lands in SegmentBounds.preroll_applied. The ring is the last
     (preroll_s + PAD_S) seconds of frames fed to feed() — the back-fill
     normally reads the longer _raw copy, the ring is the bounded history
-    behind it (see _first_sample_of_slice). preroll_s = 0.0 disables all of it.
-    reset()/close() clear the ring with the rest of the session state.
+    behind it (see _first_sample_of_slice). preroll_s = 0.0 disables all of
+    it. reset()/close() clear the ring with the rest of the session state.
 
-    Chunk equivalence: dynamic mode must not change WHICH audio is emitted
+    Chunk equivalence: holding must not change WHICH audio is emitted
     as one chunk on speech whose gaps are not short+breath shaped — same
     chunk count, same [raw_start, raw_end) bounds within sherpa's boundary
     jitter; only the emit moment may be earlier for short chunks."""
 
     def __init__(
         self,
-        end_silence_s: float,
         threshold: float = 0.5,
         min_speech_duration: float = 0.25,
         max_speech_duration: float = 15.0,
-        dynamic_end_silence: bool = False,
         end_silence_short_s: float = 0.5,
         end_silence_long_s: float = 1.5,
         long_after_s: float = 2.0,
         preroll_s: float = 1.0,
     ) -> None:
-        self.end_silence_s = end_silence_s
-        self.dynamic_end_silence = bool(dynamic_end_silence)
         self.end_silence_short_s = end_silence_short_s
         self.end_silence_long_s = end_silence_long_s
         self.long_after_s = long_after_s
@@ -281,10 +275,10 @@ class StreamVad:
         built with is unchanged — the instance the daemon built at startup
         stays warm across sessions — and rebuilt when it changed (sherpa
         fixes min_silence_duration at construction, and the TOML may differ
-        between sessions). In dynamic mode the detector is built at
+        between sessions). The detector is built at
         end_silence_short_s: the LONG window is this class's hold machine,
         never a sherpa construction parameter."""
-        det_silence = self.end_silence_short_s if self.dynamic_end_silence else self.end_silence_s
+        det_silence = self.end_silence_short_s
         if self._det is None or self._built_end != det_silence:
             threshold, min_speech, max_speech = self._cfg
             self._det = _build_silero_detector(threshold, det_silence, min_speech, max_speech)
@@ -315,8 +309,8 @@ class StreamVad:
 
         bounds_out holds one SegmentBounds per segment returned, parallel to
         the result — debug mode's only view of where those segments sit in
-        the session's sample stream. In dynamic mode a segment popped by the
-        detector may instead be emitted by a LATER feed() (hold and merge,
+        the session's sample stream. A segment popped by the detector may
+        instead be emitted by a LATER feed() (hold and merge,
         see the class docstring); bounds_out still parallels exactly what
         this call returns."""
         self.bounds_out = []
@@ -334,14 +328,12 @@ class StreamVad:
         assert self._det is not None  # __init__ ran reset(): the detector is built
         for i in range(0, end, WINDOW * 2):
             self._det.accept_waveform(decode_pcm_int16_to_float(buf[i : i + WINDOW * 2]))
-        if not self.dynamic_end_silence:
-            return self._pop_detector_segments()
-        return self._pop_with_dynamic_end_silence()
+        return self._pop_with_hold_and_merge()
 
     def in_utterance(self) -> bool:
         """True while the segmentation pipeline still owns the live audio:
         detector mid-utterance (sherpa is_speech_detected) or a popped
-        candidate pending hold/emission (the dynamic long-window machine's
+        candidate pending hold/emission (the long-window machine's
         _pending — after sherpa pops at +0.5 s the detector says not-speech
         while a >= 2 s held sentence waits until +1.5 s to emit). Used by
         the rescue offer gate: no rescue candidate may be offered while an
@@ -357,16 +349,12 @@ class StreamVad:
         The caller enqueues it like any completed segment. bounds_out is
         parallel to the popped segments, not to the returned merged tail.
 
-        Dynamic mode: a held candidate is emitted FIRST, merged with whatever
+        A held candidate is emitted FIRST, merged with whatever
         sherpa's flush completes — audio still in progress at release is the
         held utterance continuing, so it becomes one emission, not two. A pop
         that surfaces at flush is never held: the session is over."""
         assert self._det is not None  # __init__ ran reset(): the detector is built
         self._det.flush()
-        if not self.dynamic_end_silence:
-            return [
-                chunk for seg in self._pop_detector_segments() for chunk in seg
-            ]  # straight concat, trim() rule
         segs: list[list[float]] = []
         pending = self._pending
         self._pending = None
@@ -386,7 +374,7 @@ class StreamVad:
         """Session end (release/teardown): drop this class's audio copy and
         the detector's segment ring right away — not left sitting in there
         until the next reset() — while the loaded model stays warm for the
-        next session. A pending dynamic hold dies with the session, exactly
+        next session. A pending hold dies with the session, exactly
         like unconsumed raw audio. Calling feed()/flush() after close() is a
         caller bug."""
         if self._det is not None:
@@ -426,38 +414,7 @@ class StreamVad:
             parts.append(bytes(self._raw[byte_start : (padded_end - self._consumed) * 2]))
         return b"".join(parts)
 
-    def _pop_detector_segments(self) -> list[list[float]]:
-        assert self._det is not None  # __init__ ran reset(): the detector is built
-        pad = int(PAD_S * SAMPLE_RATE)
-        out: list[list[float]] = []
-        while not self._det.empty():
-            seg = self._det.front
-            total = self._consumed + len(self._raw) // 2
-            raw_start = int(seg.start)
-            raw_end = raw_start + len(seg.samples)
-            legacy_lo = max(self._consumed, raw_start - pad, 0)  # before
-            padded_start = self._first_sample_of_slice(raw_start)  # _consumed moves
-            padded_end = min(total, raw_end + pad)
-            data = self._read_retained_audio(padded_start, padded_end)
-            if data:
-                out.append(decode_pcm_int16_to_float(data))
-                self.bounds_out.append(
-                    SegmentBounds(
-                        raw_start,
-                        raw_end,
-                        padded_start,
-                        padded_end,
-                        self._preroll_applied_sample_count(legacy_lo, padded_start),
-                    )
-                )
-            consumed_bytes = (padded_end - self._consumed) * 2
-            if consumed_bytes > 0:
-                del self._raw[:consumed_bytes]
-            self._consumed = padded_end
-            self._det.pop()
-        return out
-
-    def _pop_with_dynamic_end_silence(self) -> list[list[float]]:
+    def _pop_with_hold_and_merge(self) -> list[list[float]]:
         assert self._det is not None  # __init__ ran reset(): the detector is built
         # sherpa: seg.start + len(seg.samples) is the TRUE end of the speech —
         # it does NOT include the trailing silence the detector waited through

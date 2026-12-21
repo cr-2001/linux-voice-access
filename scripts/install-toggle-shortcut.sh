@@ -2,7 +2,7 @@
 # scripts/install-toggle-shortcut.sh — register the KDE global shortcut for the
 # linux-voice-access dictation toggle (org.linuxvoiceaccess.Activation.Toggle on
 # the session bus) in ONE step, live, no logout: the desktop owns the key, the
-# daemon needs no pynput listener — the Wayland-proof activation path (README
+# daemon needs no key listener of its own — the Wayland-proof activation path (README
 # "Bound shortcut activation").
 #
 # Mechanism (verified against kglobalacceld master — the code Plasma >= 6.5

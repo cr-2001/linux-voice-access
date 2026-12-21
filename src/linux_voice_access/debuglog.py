@@ -169,7 +169,8 @@ EVENTS: dict[str, tuple[str, ...]] = {
     # wm_class only where that route consulted the focused window. No audio,
     # no transcript.
     "locked": ("sid", "g", "action", "reason", "route", "poll", "wm_class"),
-    # press-arrival telemetry: one line per PTT press that reached the daemon
+    # press-arrival telemetry: one line per toggle press that reached the
+    # daemon
     # with the screen-lock guard wired, allowed OR refused — the only
     # proof of whether a press got there at all. There is no session yet at
     # press time, so this is the event that lands in orphan-events.jsonl.
@@ -280,7 +281,7 @@ class DebugLog:
     anything is exactly the event the owner needs to see. Any other event with
     no session open is a stale call and is dropped. An orphan write that fails
     (read-only root) is reported once on stderr and never raises: the caller
-    is the key listener thread.
+    is a trigger door's thread.
     """
 
     def __init__(
@@ -562,8 +563,8 @@ class DebugLog:
         # The screen-lock guard's press-time refusal is decided before
         # open_session; dropping it would make "the guard said no" and "the
         # press never reached the daemon" the same invisible thing. Never
-        # raises: the caller is the PTT listener thread; a failed write is
-        # reported once on stderr and then stops being attempted.
+        # raises: the caller is the D-Bus service loop thread; a failed
+        # write is reported once on stderr and then stops being attempted.
         if self._orphans is False:
             return  # a previous write failed; the warning has been given
         try:

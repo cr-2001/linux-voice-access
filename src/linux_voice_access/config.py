@@ -1,5 +1,5 @@
 """config.py — the single home of the config-file search order, the TOML
-table reader, and the shipped [ptt] default constants.
+table reader, and the shipped [segmentation] default constants.
 
 Search semantics (tests pin them): an explicit or $LINUX_VOICE_ACCESS_CONFIG-pointed
 file that does not
@@ -9,12 +9,12 @@ convention — is then merged on top, table by table and key by key: the
 tracked file carries the shipped defaults, the local file the settings one
 machine needs and the world should not see (e.g. [stt].models_dir). The
 overlay is always optional. Validation
-and clamping of individual keys stay with the readers (ptt.py, daemon.py,
-atspi.py, activation.py); this module only resolves, loads and names the
+and clamping of individual keys stay with the readers (segmentation.py,
+daemon.py, atspi.py); this module only resolves, loads and names the
 shipped defaults.
 
-Stdlib-only (pathlib, tomllib, os): importing this module — and through
-it linux_voice_access.activation — never pulls in pynput or any GUI stack.
+Stdlib-only (pathlib, tomllib, os): importing this module never pulls in
+a GUI stack.
 """
 
 from __future__ import annotations
@@ -27,28 +27,20 @@ from pathlib import Path
 # profile (linux-voice-access.toml) lives there. All modules resolve it from here.
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# --- shipped [ptt] defaults and the clamp bounds their readers apply ---
+# --- shipped [segmentation] defaults and the clamp bounds their readers apply ---
 
-DEFAULT_KEY = "pause"
-# Voice detection (toggle) is the ONLY trigger mode;
-# ptt_mode() rejects any other [ptt].mode value.
-DEFAULT_MODE = "toggle"
-DEFAULT_LIVE = True  # segment-wise live dictation is the default
-DEFAULT_END_SILENCE_S = 1.5  # a segment ends after this much trailing silence
-END_SILENCE_RANGE = (0.8, 3.0)  # clamp bounds, see ptt_end_silence_s
 DEFAULT_VAD_THRESHOLD = 0.5  # StreamVad's own speech-probability default
-VAD_THRESHOLD_RANGE = (0.1, 0.9)  # clamp bounds, see ptt_vad_threshold
-DEFAULT_DYNAMIC_END_SILENCE = False  # off = the static end_silence_s path
+VAD_THRESHOLD_RANGE = (0.1, 0.9)  # clamp bounds, see segmentation_vad_threshold
 DEFAULT_END_SILENCE_SHORT_S = 0.5  # short utterances close this after end-of-speech
-END_SILENCE_SHORT_RANGE = (0.3, 1.5)  # clamp bounds, see ptt_dynamic_config
-DEFAULT_END_SILENCE_LONG_S = 1.5  # long utterances keep this window (== DEFAULT_END_SILENCE_S)
-END_SILENCE_LONG_RANGE = (1.0, 3.0)  # clamp bounds, see ptt_dynamic_config
+END_SILENCE_SHORT_RANGE = (0.3, 1.5)  # clamp bounds, see segmentation_windows_config
+DEFAULT_END_SILENCE_LONG_S = 1.5  # held utterances wait out this window
+END_SILENCE_LONG_RANGE = (1.0, 3.0)  # clamp bounds, see segmentation_windows_config
 DEFAULT_LONG_AFTER_S = 2.0  # speech this long counts as an utterance, not a command
-LONG_AFTER_RANGE = (0.5, 5.0)  # clamp bounds, see ptt_dynamic_config
+LONG_AFTER_RANGE = (0.5, 5.0)  # clamp bounds, see segmentation_windows_config
 DEFAULT_PREROLL_S = 1.0  # raw audio kept before each segment onset
-PREROLL_RANGE = (0.5, 2.0)  # clamp bounds, see ptt_preroll_s
+PREROLL_RANGE = (0.5, 2.0)  # clamp bounds, see segmentation_preroll_s
 DEFAULT_MIN_SPEECH_DURATION = 0.10  # speech confirmation floor (sherpa's own default is 0.25)
-MIN_SPEECH_DURATION_RANGE = (0.05, 0.5)  # clamp bounds, see ptt_min_speech_duration
+MIN_SPEECH_DURATION_RANGE = (0.05, 0.5)  # clamp bounds, see segmentation_min_speech_duration
 
 # --- shipped [overlay] default (the reader is daemon.overlay_command_toasts) ---
 
@@ -87,7 +79,7 @@ def _merge_tables(base: dict[str, object], overlay: dict[str, object]) -> dict[s
 
 
 def load_table(name: str, path: Path | None = None) -> dict[str, object]:
-    """One top-level TOML table (say "ptt") of the resolved profile; {}
+    """One top-level TOML table (say "segmentation") of the resolved profile; {}
     when the table or the optional repo-default file is absent. A missing
     explicit or $LINUX_VOICE_ACCESS_CONFIG-pointed file raises FileNotFoundError —
     the same rule load_profile has always pinned. The "<base>.local.toml"

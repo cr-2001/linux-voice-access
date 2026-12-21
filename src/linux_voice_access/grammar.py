@@ -303,7 +303,7 @@ def _parse_entry(path: Path, index: int, entry: object) -> Command:
         aliases.append(normalize(raw_alias))
 
     # A verb entry is a routing decision, not a decoration: `args = "yes"`
-    # must not become true by accident (same rule as [ptt].live). Same for
+    # must not become true by accident. Same for
     # `confirm` — an entry that fires a destructive action is a safety
     # decision, so a string must not arm the confirmation lane by mistake.
     args = entry.get("args", False)

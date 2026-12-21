@@ -46,12 +46,11 @@ from linux_voice_access import daemon, executors  # noqa: E402
 from linux_voice_access.debuglog import DebugLog  # noqa: E402
 from linux_voice_access.denoise import FRAME  # noqa: E402
 from linux_voice_access.grammar import load_map  # noqa: E402
-from linux_voice_access.ptt import (  # noqa: E402 - linux-voice-access imports need the src/ path set above
-    ptt_dynamic_config,
-    ptt_end_silence_s,
-    ptt_min_speech_duration,
-    ptt_preroll_s,
-    ptt_vad_threshold,
+from linux_voice_access.segmentation import (  # noqa: E402 - linux-voice-access imports need the src/ path set above
+    segmentation_windows_config,
+    segmentation_min_speech_duration,
+    segmentation_preroll_s,
+    segmentation_vad_threshold,
 )
 from linux_voice_access.stt.engines import (  # noqa: E402 - linux-voice-access imports need the src/ path set above
     SAMPLE_RATE,
@@ -162,7 +161,7 @@ def run_take(
         )
         pcm = fh.readframes(fh.getnframes())
     mic = WavMic(pcm, frame_samples)
-    dyn, short, long_s, after = ptt_dynamic_config()
+    short, long_s, after = segmentation_windows_config()
     denoise_on, agc = daemon.denoise_config()
     rescue_on, snr, cfg_delay = daemon.commands_rescue_config()
     offer_delay = cfg_delay if rescue_floor_s is None else rescue_floor_s
@@ -172,14 +171,12 @@ def run_take(
         engine=eng,
         paste=deliver,
         emit=lambda t: logs.append(f"EMIT {t!r}"),
-        end_silence_s=ptt_end_silence_s(),
-        vad_threshold=ptt_vad_threshold(),
-        dynamic_end_silence=dyn,
+        vad_threshold=segmentation_vad_threshold(),
         end_silence_short_s=short,
         end_silence_long_s=long_s,
         long_after_s=after,
-        preroll_s=ptt_preroll_s(),
-        min_speech_duration=ptt_min_speech_duration(),
+        preroll_s=segmentation_preroll_s(),
+        min_speech_duration=segmentation_min_speech_duration(),
         denoise=denoise_on,
         agc_target_dbfs=agc,
         gate=gate,

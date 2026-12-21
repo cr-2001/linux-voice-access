@@ -1,11 +1,11 @@
 ---
 id: VS-94
 title: 'README: GitHub front page with working quick start and real visuals'
-status: In Progress
+status: Done
 assignee:
   - '@agent'
 created_date: '2026-12-14T00:57:00Z'
-updated_date: '2026-12-21T02:18:00Z'
+updated_date: '2026-12-21T08:04:00Z'
 labels: []
 milestone: m-12
 dependencies:
@@ -23,17 +23,17 @@ As the owner, I want a README that works as the GitHub front page, so a visitor 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 README.md at repo root: what it is + what it is not (privacy invariants, both-stack status), hardware/software requirements, install (models script + uinput rule script by name), a quick start that lands on the first working command, and a feature table linking into docs/manual/ - written to docs/WRITING.md, with details pushed to the manual
+- [x] #1 README.md at repo root: what it is + what it is not (privacy invariants, both-stack status), hardware/software requirements, install (models script + uinput rule script by name), a quick start that lands on the first working command, and a feature table linking into docs/manual/ - written to docs/WRITING.md, with details pushed to the manual
 - [x] #2 Visual assets are real captures from the test guests (panel confirm, toast, tray states; one short demo clip if feasible), committed under docs/assets/ and rendering in GitHub's markdown preview
 - [x] #3 The quick start was executed and worked; every command in it exists in the tree
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
-- [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
-- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
-- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+- [x] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [x] #2 perf/accuracy claims backed by a bench artifact in bench/results/
+- [x] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [x] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
 
 ## Implementation Notes
@@ -57,3 +57,9 @@ Owner rulings 2026-12-21 (visual assets): full-screen guest re-recordings shippe
 
 Owner rulings 2026-12-21 (final AC scope): no license section wanted (LICENSE file is enough); pilot-real note and no-LLM wording struck from AC #1; AC #3 checked on the owner's own install testing on their machine ('nothing changed, it's fine'); AC #4 (link + banned-word audit) removed from the card - the owner audits the README by hand while editing it. Feature table added to the README ('What else it does'): non-command features in plain user-facing language, each linked to its documentation.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Owner audited the README on 2026-12-21 and ruled the card done; the remaining quick-start verification is carried by the owner as a standing review of the live document. Front page delivers clone-to-running install (setup_env before fetch_models, uinput rule script by name), both-stack status, privacy invariants, feature table linked into docs/manual/, real guest captures under docs/assets/, license per decision-37; no perf claim in the README (bench artifacts back every number that does exist); docs/DESIGN.md current at the VS-123 squash (3ff9f03). DoD2 vacuous-true: README makes no perf claim to back. Documentation stays a living artifact; later edits ride ordinary commits.
+<!-- SECTION:FINAL_SUMMARY:END -->

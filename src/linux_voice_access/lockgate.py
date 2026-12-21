@@ -2,7 +2,8 @@
 while KDE's lock screen owns it.
 
 The failure this closes: a live dictation session keeps running across a screen
-lock (screen blanked, PTT still held), and the next transcript lands in the lock
+lock (screen blanked, capture still open), and the next transcript lands in
+the lock
 screen's password field. Two independent readings say whether the screen is
 locked, and neither is trusted alone:
 

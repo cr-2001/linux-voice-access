@@ -514,12 +514,6 @@ action = "atspi"
 target = "focus"
 args = true
 
-[[command]]
-say = "what can I click"
-also = ["what can you click", "list clickable"]
-action = "atspi"
-target = "list"
-
 # Hint overlay: "show numbers" tags every clickable of the focused window
 # with a numbered chip and "show names" with a name label; `click <number>`
 # then fires exactly that element. "hide numbers" clears the chips early; a

@@ -136,7 +136,6 @@ for you.
 |---|---|
 | `click` | Say `click`, then the name of a button, menu item or field in the window you are using, and that thing gets clicked. |
 | `focus on` | Say `focus on`, then the name of a field or control, and your typing moves to it. |
-| `what can I click`, `what can you click`, `list clickable` | Answers with the things in the current window that can be clicked. |
 | `show numbers` | Puts a number beside every clickable thing in the current window; say a number to click that thing. |
 | `show names` | Labels every clickable thing with its name; say a name to click that thing. |
 | `hide numbers`, `hide names` | Clears the numbers and names shown by the two commands above. |

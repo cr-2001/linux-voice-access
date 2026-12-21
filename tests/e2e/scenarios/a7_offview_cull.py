@@ -14,7 +14,7 @@ Canonical state (fixture order, stated explicitly — each call is a gate):
      the page HTML guarantees; the first production walk that visits less
      than WALKED_FLOOR triggers ONE accessibility re-activation
      (IsEnabled false->true — makes Gecko rebuild its lazy subtree) and a
-     re-list
+     re-tag
   4. (step C only) open_firefox_tabs(...) from a2_resolver_corpus brings
      window 1 to >= 2 `page tab` rows — the dump-gated tab helper — so the
      first tab's document is a hidden one
@@ -26,7 +26,7 @@ What this proves, in order. Measured reference for this exact fixture
 richer bench page that no longer exists — provenance reported to the
 owner; it is NOT this scenario's floor source.)
 
-  A. `what can I click` answers with the visible band only: verdict ONE,
+  A. `show numbers` answers with the visible band only: verdict ONE,
      the atspi event's pool count <= POOL_CEILING (order of the measured
      8 — Firefox chrome, tab strip, and the top of the article), the
      sidecar's pool rows contain NO below-the-fold page link (Deep
@@ -42,7 +42,7 @@ owner; it is NOT this scenario's floor source.)
      prune dict also answers for the unjudged class (rects_unjudged,
      boxes_unjudged present; both 0 on this Gecko page, as measured).
   C. The old hidden-document pruning keeps its own axis: open a second
-     tab, re-list, and the new capture shows docs_hidden >= 1 while
+     tab, re-tag, and the new capture shows docs_hidden >= 1 while
      out_of_view stays within tolerance of the step-B count — the hidden
      document's nodes are never re-counted as out_of_view (no
      double-cull) and its pruning did not shrink the visible band either.
@@ -51,7 +51,7 @@ owner; it is NOT this scenario's floor source.)
      loud error, and the window title proves nothing navigated. (The
      scrolled-into-view FIRE of the same phrase is a2's scroll step.)
   E. Scroll regression (both stacks): End chord, dump-gated
-     settle, re-list — BOTH below-the-fold names must now be IN the pool
+     settle, re-tag — BOTH below-the-fold names must now be IN the pool
      and above-fold ones out. Gecko reports the fixture's (and Wikipedia's)
      wrapper <section> with above-screen extents once scrolled; a box test
      on every node blacked the article out at that container, so the box
@@ -269,24 +269,37 @@ def run(ctx) -> int:
     ]
     result["deep_link_raw_ys"] = deep_ys
 
-    # -- A+B. one `what can I click`, asserted from the event AND the sidecar ----
-    events1 = ctx.inject(["what can I click"])
+    if stack != "wayland":
+        # The hint lane ships refused on X11 (stack gate); the cull legs
+        # below need the tag walk, so this stack records the refusal only.
+        events1 = ctx.inject(["show numbers"])
+        de1 = kit.event_for(events1, "i1", "deliver")
+        check(
+            "x11-refusal",
+            de1 is not None and "not available on X11" in str(de1.get("error") or ""),
+            f"expected the shipped X11 hint-lane refusal, got {de1!r}",
+        )
+        result["x11_skip"] = "hint lane refused on X11 — cull legs not run"
+        return finish(1 if ctx.failed_steps else 0)
+
+    # -- A+B. one `show numbers`, asserted from the event AND the sidecar ----
+    events1 = ctx.inject(["show numbers"])
     de1 = kit.event_for(events1, "i1", "deliver")
     ae1 = kit.event_for(events1, "i1", "atspi")
     check(
-        "list-route",
+        "numbers-route",
         de1 is not None
         and de1.get("route") == "command"
         and de1.get("action") == "atspi"
-        and de1.get("target") == "list"
+        and de1.get("target") == "show_numbers"
         and not de1.get("error"),
-        f"expected deliver route=command action=atspi target=list with no error, got {de1!r}",
+        f"expected deliver route=command action=atspi target=show_numbers with no error, got {de1!r}",
     )
     if ae1 is None:
         check(
             "atspi-event",
             False,
-            "no atspi event for i1 — the debug capture lost the listing entirely",
+            "no atspi event for i1 — the debug capture lost the walk entirely",
         )
         return finish(1)
     # Gecko builds its document subtree lazily after a11y activation, and
@@ -294,7 +307,7 @@ def run(ctx) -> int:
     # both stacks). ONE retry: re-activate
     # accessibility exactly the way the daemon enables it (IsEnabled
     # false->true — proven live to make Gecko rebuild the tree), then
-    # re-list. If the retry still walks thin, the tree is honestly thin
+    # re-tag. If the retry still walks thin, the tree is honestly thin
     # and the floors below fail loudly.
     if (ae1.get("walked") or 0) < WALKED_FLOOR:
         ctx.log(
@@ -313,7 +326,7 @@ def run(ctx) -> int:
             "IsEnabled b true"
         )
         time.sleep(WARM_WAIT_S)
-        events1 = ctx.inject(["what can I click"])
+        events1 = ctx.inject(["show numbers"])
         de1 = kit.event_for(events1, "i1", "deliver")
         ae1 = kit.event_for(events1, "i1", "atspi")
         if ae1 is None:
@@ -321,7 +334,7 @@ def run(ctx) -> int:
             return finish(1)
         result["warm_retry"] = True
     check(
-        "list-verdict",
+        "numbers-verdict",
         ae1.get("verdict") == "ONE",
         f"expected verdict ONE for a listing, got {ae1.get('verdict')!r} "
         f"(detail: {kit.truncate(ae1.get('detail'))})",
@@ -334,11 +347,11 @@ def run(ctx) -> int:
         f"stacks; >{POOL_CEILING} means the "
         "cull leaked, 0 means the walk answered nothing at all",
     )
-    m1 = re.search(r"listed (\d+)", str(ae1.get("detail") or ""))
+    m1 = re.search(r"tagged (\d+) of (\d+)", str(ae1.get("detail") or ""))
     check(
-        "listing-detail",
+        "tagging-detail",
         bool(m1) and int(m1.group(1)) > 0,
-        f"expected 'listed N' with N>0 in the detail, got {kit.truncate(ae1.get('detail'))}",
+        f"expected 'tagged N of M' with N>0 in the detail, got {kit.truncate(ae1.get('detail'))}",
     )
     check(
         "walk-visited-all",
@@ -473,7 +486,7 @@ def run(ctx) -> int:
         f"window 1 showed {tabs} page-tab row(s) in the dump, wanted >= 2",
     )
 
-    events2 = ctx.inject(["what can I click"])
+    events2 = ctx.inject(["show numbers"])
     ae2 = kit.event_for(events2, "i1", "atspi")
     if ae2 is None:
         check(
@@ -615,7 +628,7 @@ def run(ctx) -> int:
         f"(polls={scroll['polls']}, y_last={scroll['y_last']}) — the "
         "chord never reached window 1",
     )
-    events5 = ctx.inject(["what can I click"])
+    events5 = ctx.inject(["show numbers"])
     ae5 = kit.event_for(events5, "i1", "atspi")
     check(
         "bottom-walk-answered",
@@ -713,7 +726,7 @@ def run(ctx) -> int:
                     scroll_w["settled"],
                     f"'Overloading' rects never settled after End (polls={scroll_w['polls']})",
                 )
-                ev_w2 = ctx.inject(["what can I click"])
+                ev_w2 = ctx.inject(["show numbers"])
                 ae_w = kit.event_for(ev_w2, "i1", "atspi")
                 check(
                     "wiki-walk-answered",

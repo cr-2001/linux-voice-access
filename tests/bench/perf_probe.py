@@ -59,12 +59,11 @@ from linux_voice_access.commandgate import CommandGate  # noqa: E402
 from linux_voice_access.debuglog import DebugLog  # noqa: E402
 from linux_voice_access.denoise import DenoiseStage  # noqa: E402
 from linux_voice_access.grammar import load_map  # noqa: E402
-from linux_voice_access.ptt import (  # noqa: E402 - linux-voice-access imports need the src/ path set above
-    ptt_dynamic_config,
-    ptt_end_silence_s,
-    ptt_min_speech_duration,
-    ptt_preroll_s,
-    ptt_vad_threshold,
+from linux_voice_access.segmentation import (  # noqa: E402 - linux-voice-access imports need the src/ path set above
+    segmentation_windows_config,
+    segmentation_min_speech_duration,
+    segmentation_preroll_s,
+    segmentation_vad_threshold,
 )
 from linux_voice_access.rescue import EnergyRescuer  # noqa: E402
 from linux_voice_access.stt.engines import (  # noqa: E402 - linux-voice-access imports need the src/ path set above
@@ -396,7 +395,7 @@ def run_paced_take(
         )
         pcm = fh.readframes(fh.getnframes())
     mic = PacedMic(pcm, frame_samples, frame_s, seq, watchdog)
-    dyn, short, long_s, after = ptt_dynamic_config()
+    short, long_s, after = segmentation_windows_config()
     denoise_on, agc = daemon.denoise_config()
     rescue_on, snr, offer_delay = daemon.commands_rescue_config()
     sess = daemon.LiveSession(
@@ -404,14 +403,12 @@ def run_paced_take(
         engine=eng,
         paste=deliver,
         emit=lambda t: None,
-        end_silence_s=ptt_end_silence_s(),
-        vad_threshold=ptt_vad_threshold(),
-        dynamic_end_silence=dyn,
+        vad_threshold=segmentation_vad_threshold(),
         end_silence_short_s=short,
         end_silence_long_s=long_s,
         long_after_s=after,
-        preroll_s=ptt_preroll_s(),
-        min_speech_duration=ptt_min_speech_duration(),
+        preroll_s=segmentation_preroll_s(),
+        min_speech_duration=segmentation_min_speech_duration(),
         denoise=denoise_on,
         agc_target_dbfs=agc,
         gate=gate,
@@ -487,7 +484,7 @@ def main() -> int:
     # The repo linux-voice-access.toml carries [denoise] enabled = true, so the
     # AS-IS repo config is the ON variant
     # and the OFF variant needs a copy with the table's enabled flipped to
-    # false — a full rewrite would silently drop the [ptt]/[stt]/[commands]
+    # false — a full rewrite would silently drop the [segmentation]/[stt]/[commands]
     # tuning the scoreboard path runs on.
     repo_cfg = REPO / "linux-voice-access.toml"
     if not os.environ.get("LINUX_VOICE_ACCESS_CONFIG"):

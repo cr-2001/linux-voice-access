@@ -120,7 +120,7 @@ def make_session_a(root: Path) -> Path:
             {
                 "ev": "session_open",
                 "sid": "s1",
-                "mode": "ptt",
+                "mode": "toggle",
                 "live": False,
                 "cfg": {"chunk_s": 300},
             },
@@ -341,7 +341,7 @@ def test_the_session_reader_survives_placeholder_stale_odd_and_unparseable_chunk
     write_wav_placeholder(d / "chunk-000.wav", payload, data_size=0xFFFFFFFF, odd_byte=True)
     write_events(
         d / "events.jsonl",
-        [{"ev": "session_open", "sid": "s2", "mode": "ptt", "live": False, "cfg": {}}],
+        [{"ev": "session_open", "sid": "s2", "mode": "toggle", "live": False, "cfg": {}}],
     )
     sess = read_session(d)
     assert sess.frames == 1000, "placeholder chunk yields its samples"

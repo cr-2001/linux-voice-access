@@ -215,7 +215,7 @@ def test_a_walk_over_the_pipe_returns_the_same_nodes_and_trace_and_activation_fi
         "a node with no focus path reports False over the wire too"
     )
     assert len(hub.describe_actionable_nodes(nodes)[0]) == 3, (
-        "`what can I click` still lists from the walked data"
+        "the list route still lists from the walked data"
     )
     pyatspi.DO_ACTION_LOG.clear()
 

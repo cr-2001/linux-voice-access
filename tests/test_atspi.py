@@ -501,11 +501,10 @@ VERB = Command(say="click", raw="click", action="atspi", target="click", args=Tr
 FOCUS = Command(say="focus on", raw="focus on", action="atspi", target="focus", args=True)
 ENTER = Command(say="enter", raw="enter", action="keys", target="Return", aliases=("press enter",))
 WHAT = Command(
-    say="what can i click",
-    raw="what can I click",
+    say="list clickable",
+    raw="list clickable",
     action="atspi",
     target="list",
-    aliases=("list clickable",),
 )
 STATIC_ON = Command(say="focus on", raw="focus on", action="keys", target="Alt+grave")
 MAP = CommandMap(path=Path("/test/commands.toml"), sha256="x", commands=(VERB, FOCUS, ENTER, WHAT))
@@ -532,10 +531,10 @@ def test_a_verb_command_captures_its_argument_only_when_the_phrase_starts_with_t
         "multi-word verb captures its own argument"
     )
     assert (
-        MAP.match_command("what can I click!") is WHAT
+        MAP.match_command("list clickable!") is WHAT
         and MAP.match_command("list clickable") is WHAT
-        and MAP.match_command("what can you click") is None
-    ), "'what can i click' stays an exact-match command"
+        and MAP.match_command("list clickable now") is None
+    ), "'list clickable' stays an exact-match command"
     assert MAP.match_prefixed_command("enter the room") is None, (
         "non-verb entries never answer a prefix query"
     )
@@ -557,7 +556,7 @@ def test_a_verb_command_captures_its_argument_only_when_the_phrase_starts_with_t
         ).match_prefixed_command("focus on url bar")
         is None
     ), "a static phrase's words give no verb (only args=true answers)"
-    assert "click" in MAP.phrases() and "what can i click" in MAP.phrases(), (
+    assert "click" in MAP.phrases() and "list clickable" in MAP.phrases(), (
         "phrases() still lists a verb (the vocab check must see it)"
     )
     assert MAP.match_command("click") is VERB, "match() still answers the exact verb phrase"
@@ -1779,7 +1778,7 @@ def test_every_executor_route_reports_its_outcome_loudly_and_a_miss_never_quotes
     assert (
         msg is not None
         and "nothing clickable in konsole matches" in msg
-        and "what can I click" in msg
+        and "show numbers" in msg
         and hub.activated == []
     ), "no match is loud and says what to say instead"
     assert msg is not None and "nope" not in msg, (
@@ -1922,8 +1921,8 @@ def test_deliver_routes_a_verb_prefix_hit_with_its_argument_and_keeps_sentences_
     assert s.runs == [("enter", "konsole", None)] and not s.pastes, (
         "a static phrase still outranks a verb prefix"
     )
-    _, s = say("what can I click")
-    assert s.runs == [("what can I click", "konsole", None)], (
+    _, s = say("list clickable")
+    assert s.runs == [("list clickable", "konsole", None)], (
         "the list command routes with no argument"
     )
     shipped = load_map(daemon.REPO_ROOT / "grammar" / "commands.toml")

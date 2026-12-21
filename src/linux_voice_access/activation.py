@@ -6,8 +6,7 @@ watching), exports one method: Toggle() -> s on OBJECT_PATH/INTERFACE
 below. The handler is the daemon's injected callable — the adapter
 make_toggle() builds from the daemon's own press/release closures plus
 the session-open predicate (the decision reads live session state, not a
-per-door flag) — so
-every armed answer has passed the SAME gates as a physical Pause press:
+per-door flag) — so every armed answer has passed the daemon's own gates:
 lockgate refusal fail-closed, tray state, press/locked debug events are
 press()/release() internals, not features this module could bypass or
 duplicate (gate parity by construction; the D-Bus handler
@@ -27,15 +26,12 @@ a shell, which is why the documented qdbus line (QDBUS_COMMAND below)
 carries no shell features and needs no python startup or environment.
 An evdev read would machine-wide-keylog every other key to catch one.
 
-[ptt].source picks the trigger: "listener" (default) keeps the pynput key
-listener; "shortcut" means the daemon never even constructs
-the Ptt object — the shortcut IS the trigger, so one press is exactly
-one toggle. The service starts under BOTH
-sources: the `toggle` CLI and future Wayland use talk to it either
-way, and under "listener" it stays a second door on the same state
-machine a key press never reaches. Headless import purity like
+The daemon owns exactly one trigger brain — the injected toggle adapter —
+and this service is its door: the KDE global shortcut, the tray menu and
+the `toggle` CLI all call the same Toggle(), so one desktop key press is
+exactly one toggle. Headless import purity like
 identity.py: the dbus-fast imports are wrapped, and this module never
-imports pynput or linux_voice_access.ptt at all — a test pins both facts.
+imports pynput at all — a test pins both facts.
 """
 
 from __future__ import annotations
@@ -45,10 +41,7 @@ import contextlib
 import sys
 import threading
 from collections.abc import Callable
-from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
-
-from .config import load_table
 
 # --- the wire contract (tests and the README steps read these literals) ----
 BUS_NAME = "org.linuxvoiceaccess.Activation"
@@ -73,17 +66,6 @@ DISARMED = "disarmed"
 REFUSED = "refused: screen locked"
 ERROR_PREFIX = "error: "
 
-# [ptt].source — the activation-source switch. "listener": the
-# pynput Ptt owns the key (the default). "shortcut": the desktop owns
-# the key and this service is the only trigger; daemon.build_trigger then
-# returns no Ptt at all.
-DEFAULT_SOURCE = "listener"
-SOURCES = ("listener", "shortcut")
-
-
-def _ptt_table(config_path: Path | None = None) -> dict[str, object]:
-    return load_table("ptt", config_path)
-
 
 # The names below bind only when the try succeeds; typing them from the
 # TYPE_CHECKING branch keeps every use type-checked, and the functions that
@@ -105,40 +87,16 @@ except ImportError as e:  # pragma: no cover - dev box without the dep
     _dbus_import_error = str(e)
 
 
-def ptt_source(config_path: Path | None = None) -> str:
-    """[ptt].source: DEFAULT_SOURCE ("listener") when unset, else the value
-    of [ptt].source; anything outside SOURCES is an error rather than a
-    silent fallback — the same rule as ptt_mode: which key path arms the
-    mic is a safety behaviour the owner must write down correctly.
-    "shortcut" is the bound-activation mode (README: bound shortcut
-    activation)."""
-    source = str(_ptt_table(config_path).get("source", DEFAULT_SOURCE))
-    if source not in SOURCES:
-        raise ValueError(
-            f"[ptt].source {source!r} is not supported: expected "
-            f"{' or '.join(repr(source_name) for source_name in SOURCES)} — "
-            "'listener' runs the "
-            "pynput key listener, 'shortcut' arms only via "
-            f"{BUS_NAME} (a KDE global shortcut)"
-        )
-    return source
-
-
 def make_toggle(on_press, on_release, session_open):
     """Adapt the daemon's press()/release() pair plus the session_open
     predicate into the ONE callable every door injects: the D-Bus
     door and the tray menu click share the wrapper the daemon builds, so no
     door owns a toggle bit. The decision reads reality: session_open() ->
     bool is the daemon's own "a capture session is open right now" fact
-    (live: LiveSession.is_open, the same reader gate press() uses;
-    non-live: the session dict's rec slot), so a session the physical key
-    opened is stopped by the next menu click and a door can never claim a
-    state it did not create — a per-toggle flag here would be a second
-    brain that drifts.
-    The physical door keeps its own Ptt._active bit (that is its
-    auto-repeat gate — ptt._press_release_callbacks); the daemon syncs it after every
-    non-physical toggle (engage_session when it armed, disarm when
-    disarmed/refused — the daemon's sync_toggle).
+    (LiveSession.is_open, the same reader gate press() uses), so a session
+    one door opened is stopped by the next click on another and a door can
+    never claim a state it did not create — a per-toggle flag here would
+    be a second brain that drifts.
     on_press() -> bool: True means a session is open afterwards ("armed"),
     False means the daemon's gates REFUSED the press ("refused: screen
     locked"); a stop goes through on_release and answers "disarmed".

@@ -46,9 +46,9 @@ the line to rebind later (`System Settings -> Shortcuts -> search
 'linux-voice-access'`). Pass any key as an argument to bind a different one:
 `./scripts/install-toggle-shortcut.sh ctrl+alt+v`.
 
-The shipped config already sets `[ptt] source = "shortcut"`, so the desktop
-owns the key and the daemon needs no extra listener. See [voice detection and
-the tray](voice-detection-and-tray.md) for the other source.
+The daemon runs no key listener of its own: the desktop owns the key. See
+[voice detection and the tray](voice-detection-and-tray.md) for the tray menu
+and the D-Bus toggle.
 
 ## 4. Press the key — arm the mic
 

@@ -389,7 +389,6 @@ def run_rescue_session(
         engine=eng,
         paste=pastes.append,
         emit=emitted.append,
-        end_silence_s=1.5,
         gate=g,
         gate_match=lambda t: normalize(t) in PHRASES,
         energy_rescue=energy_rescue,
@@ -660,7 +659,7 @@ def test_the_session_builds_no_rescuer_when_energy_rescue_is_off_or_no_gate_is_w
 
 
 def test_commands_rescue_config_ships_defaults_clamps_ranges_and_raises_on_a_non_numeric_value():
-    """[commands] energy_rescue/rescue_min_snr_db ptt-style: default ON
+    """[commands] energy_rescue/rescue_min_snr_db reader-style: default ON
     trial, type-raise (bool is not a number), clamp 4..16."""
     with tempfile.TemporaryDirectory() as td:
         d = Path(td)
