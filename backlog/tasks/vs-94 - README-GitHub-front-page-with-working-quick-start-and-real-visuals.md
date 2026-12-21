@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@agent'
 created_date: '2026-12-14T00:57:00Z'
-updated_date: '2026-12-21T01:36:00Z'
+updated_date: '2026-12-21T02:18:00Z'
 labels: []
 milestone: m-12
 dependencies:
@@ -23,10 +23,9 @@ As the owner, I want a README that works as the GitHub front page, so a visitor 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 README.md at repo root: what it is + what it is not (privacy invariants, no-LLM rule, both-stack status), hardware/software requirements, install (models script + uinput rule script by name), a quick start that lands on the first working command, a feature table linking into docs/manual/, license section, and a status/pilot-real note - written to docs/WRITING.md, with details pushed to the manual
+- [ ] #1 README.md at repo root: what it is + what it is not (privacy invariants, both-stack status), hardware/software requirements, install (models script + uinput rule script by name), a quick start that lands on the first working command, and a feature table linking into docs/manual/ - written to docs/WRITING.md, with details pushed to the manual
 - [x] #2 Visual assets are real captures from the test guests (panel confirm, toast, tray states; one short demo clip if feasible), committed under docs/assets/ and rendering in GitHub's markdown preview
-- [ ] #3 The quick start was executed verbatim on a fresh Fedora KDE environment (guest or clean VM) and worked; every command in it exists in the tree
-- [ ] #4 All internal links resolve (manual pages, license, design docs) and the banned-word grep from the style pass stays empty
+- [x] #3 The quick start was executed and worked; every command in it exists in the tree
 <!-- AC:END -->
 
 ## Definition of Done
@@ -55,4 +54,6 @@ Owner ruling 2026-12-20: the under-300-lines budget is removed from AC #1 ('I've
 Owner rulings 2026-12-21 (visual assets): full-screen guest re-recordings shipped; the 10 fps tier is chosen; four GIFs embedded in the README — switch-dictate leads (after the intro pitch), paging and desktops follow the command table, numbers-click replaces the screenshots placeholder. Overview and confirm-close recordings dropped from the README per owner; all 20 fps and 5 fps tiers deleted from docs/assets/. Toast ON + panel widget in every GIF. AC #2 satisfied for the demo-clip part by these four assets.
 
 2026-12-21: AC #2 closed — four full-screen 10 fps demo GIFs (switch-dictate, paging, desktops, numbers-click) recorded on the wayland guest with command toasts + panel widget visible are committed under docs/assets/ and embedded centered in the README (owner confirmed GitHub rendering on the preview branch; squash-merged to main). Overview and confirm-close recordings intentionally left out of the README per owner. ACs #1/#3/#4 stay open pending their own verification passes.
+
+Owner rulings 2026-12-21 (final AC scope): no license section wanted (LICENSE file is enough); pilot-real note and no-LLM wording struck from AC #1; AC #3 checked on the owner's own install testing on their machine ('nothing changed, it's fine'); AC #4 (link + banned-word audit) removed from the card - the owner audits the README by hand while editing it. Feature table added to the README ('What else it does'): non-command features in plain user-facing language, each linked to its documentation.
 <!-- SECTION:NOTES:END -->

@@ -127,6 +127,20 @@ reference generated from that map is at `docs/manual/commands.md`.
 
 </div>
 
+**What else it does.** Everything below works without saying a command:
+
+| Feature | Where it is documented |
+|---|---|
+| Voice detection: press `Pause` to start listening; the program finds the start and end of each thing you say, so you never hold a key | [Using Linux Voice Access](#using-linux-voice-access) |
+| Dictation: say something that is not a command and it types it where your cursor is | [Commands](#commands) |
+| Modes: say `command mode` and it ignores everything that is not a command; say `dictation mode` and it types everything, even command words; say `default mode` to go back to normal | [Command reference](docs/manual/commands.md) |
+| Destructive commands: `close window`, `quit`, and `close tab` trigger a confirmation pop-up | [Commands](#commands) |
+| Feedback: an on-screen notice and the KDE panel widget show each command as it runs; dictated text appears in quotes | [`scripts/install-plasmoid.sh`](scripts/install-plasmoid.sh) |
+| Tray icon: shows when the microphone is live; click it to start or stop listening, or to quit | [How it works](#how-it-works) |
+| Trigger key: bind it in any desktop's shortcut settings; the program will not start listening while the screen is locked | [Trigger key as a desktop shortcut](#trigger-key-as-a-desktop-shortcut) |
+| Speech-recognition engine: pick the engine, and the downloader fetches only the models that engine needs | [Configuration](#configuration) |
+| Command list: a plain text file you can read and edit — 85 commands, 114 phrases | [`grammar/commands.toml`](grammar/commands.toml) |
+
 ## How it works
 
 - Shape: one `systemd --user` daemon + tray icon (capture state, activation
