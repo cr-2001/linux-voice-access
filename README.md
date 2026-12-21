@@ -19,6 +19,14 @@ sound up. **`show numbers`** puts a number on everything clickable on
 screen — say a number, and it clicks. Start talking, and your words are
 typed wherever your cursor sits.
 
+<div align="center">
+
+![Alt+Tab and dictation behavior](docs/assets/demo-switch-dictate.gif)
+
+*`Alt+Tab` and dictation behavior*
+
+</div>
+
 **What it does**
 
 - **Voice detection.** One press of `Pause` activates listening; Linux Voice
@@ -101,10 +109,24 @@ The shipped map (85 commands, 114 phrases) covers these categories:
 | System | `lock`, `open console` | lock the screen, launch Konsole |
 
 The full phrase list is `grammar/commands.toml`; a browsable command
-reference generated from that map is at `docs/manual/commands.md`. Screenshots of the
-numbered overlay, the named-activation chips and the confirmation panel are
-being captured for this section.
-  
+reference generated from that map is at `docs/manual/commands.md`.
+
+<div align="center">
+
+![`page down` and `page up`](docs/assets/demo-paging.gif)
+
+*`page down` and `page up`*
+
+![desktop switching](docs/assets/demo-desktops.gif)
+
+*desktop switching*
+
+![`show numbers` and `click`](docs/assets/demo-numbers-click.gif)
+
+*`show numbers` and `click`*
+
+</div>
+
 ## How it works
 
 - Shape: one `systemd --user` daemon + tray icon (capture state, activation

@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@agent'
 created_date: '2026-12-14T00:57:00Z'
-updated_date: '2026-12-20T02:59:00Z'
+updated_date: '2026-12-21T01:36:00Z'
 labels: []
 milestone: m-12
 dependencies:
@@ -23,8 +23,8 @@ As the owner, I want a README that works as the GitHub front page, so a visitor 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 README.md at repo root: what it is + what it is not (privacy invariants, no-LLM rule, both-stack status), hardware/software requirements, install (models script + uinput rule script by name), a quick start that lands on the first working command, a feature table linking into docs/manual/, license section, and a status/pilot-real note - written to docs/WRITING.md, kept under 300 lines with details pushed to the manual
-- [ ] #2 Visual assets are real captures from the test guests (panel confirm, toast, tray states; one short demo clip if feasible), committed under docs/assets/ and rendering in GitHub's markdown preview
+- [ ] #1 README.md at repo root: what it is + what it is not (privacy invariants, no-LLM rule, both-stack status), hardware/software requirements, install (models script + uinput rule script by name), a quick start that lands on the first working command, a feature table linking into docs/manual/, license section, and a status/pilot-real note - written to docs/WRITING.md, with details pushed to the manual
+- [x] #2 Visual assets are real captures from the test guests (panel confirm, toast, tray states; one short demo clip if feasible), committed under docs/assets/ and rendering in GitHub's markdown preview
 - [ ] #3 The quick start was executed verbatim on a fresh Fedora KDE environment (guest or clean VM) and worked; every command in it exists in the tree
 - [ ] #4 All internal links resolve (manual pages, license, design docs) and the banned-word grep from the style pass stays empty
 <!-- AC:END -->
@@ -49,4 +49,10 @@ Third pass (2026-12-20, owner README review): README rewritten. Name rule applie
 Fourth pass (2026-12-20, config cleanup under VS-122, branch work/docs-config-cleanup): README Configuration section already points only at linux-voice-access.toml + the .local.toml overlay; the example template is now deleted (README wording stays accurate). Command examples/counts unchanged (85 commands / 114 phrases re-verified after the map comment rewrite). Screenshots/video ACs still open (VS-118). Also inherited-gate fixes rode this commit: e2e short-name renames, UP037, replay pragma — proven pre-existing at pristine HEAD.
 
 Screenshot work blocked on VS-74 (now High): number chips and the confirmation panel can be photographed today, but command execution, capture state, and refusals have no visual to capture until the caption strip lands. Owner ruled against an autoplay GIF hero for the README (size/length limits); VS-118 remains the demo-media card.
+
+Owner ruling 2026-12-20: the under-300-lines budget is removed from AC #1 ('I've never heard of that... get rid of that crap') — the README line cap no longer binds. Same session: owner commissioned six short demo GIFs (panel widget + real commands, guest-recorded, ≤4 MB each, 1-2 s head/tail stills, actions spaced 1-2 s, widget at 400 px) as the first low-hanging fruit of AC #2; VS-118 (full narrated video tour) stays open — GIFs are silent and cannot carry the latency story.
+
+Owner rulings 2026-12-21 (visual assets): full-screen guest re-recordings shipped; the 10 fps tier is chosen; four GIFs embedded in the README — switch-dictate leads (after the intro pitch), paging and desktops follow the command table, numbers-click replaces the screenshots placeholder. Overview and confirm-close recordings dropped from the README per owner; all 20 fps and 5 fps tiers deleted from docs/assets/. Toast ON + panel widget in every GIF. AC #2 satisfied for the demo-clip part by these four assets.
+
+2026-12-21: AC #2 closed — four full-screen 10 fps demo GIFs (switch-dictate, paging, desktops, numbers-click) recorded on the wayland guest with command toasts + panel widget visible are committed under docs/assets/ and embedded centered in the README (owner confirmed GitHub rendering on the preview branch; squash-merged to main). Overview and confirm-close recordings intentionally left out of the README per owner. ACs #1/#3/#4 stay open pending their own verification passes.
 <!-- SECTION:NOTES:END -->
