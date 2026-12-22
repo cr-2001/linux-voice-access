@@ -21,9 +21,9 @@ typed wherever your cursor sits.
 
 <div align="center">
 
-![Alt+Tab and dictation behavior](docs/assets/demo-switch-dictate.gif)
-
-*`Alt+Tab` and dictation behavior*
+  https://github.com/user-attachments/assets/b42e04ce-305f-4a86-bc00-ed89b3067a82
+  
+*Demo video - turn on sound*
 
 </div>
 
@@ -109,22 +109,6 @@ The shipped map (84 commands, 111 phrases) covers these categories:
 
 The full phrase list is `grammar/commands.toml`; a browsable command
 reference generated from that map is at `docs/manual/commands.md`.
-
-<div align="center">
-
-![`page down` and `page up`](docs/assets/demo-paging.gif)
-
-*`page down` and `page up`*
-
-![desktop switching](docs/assets/demo-desktops.gif)
-
-*desktop switching*
-
-![`show numbers` and `click`](docs/assets/demo-numbers-click.gif)
-
-*`show numbers` and `click`*
-
-</div>
 
 **What else it does.** Everything below works without saying a command:
 
