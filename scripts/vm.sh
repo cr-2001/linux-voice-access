@@ -37,6 +37,12 @@ MEM="${VM_MEM:-6144}"
 # cannot loadvm a snapshot saved from a 1-head boot (virtio-gpu state
 # mismatch), so heads>1 boots fresh and refuses a requested snapshot.
 HEADS="${VM_HEADS:-1}"
+# VM_AUDIO=1 boots with a PipeWire-backed virtual sound card (ich9-hda +
+# hda-duplex), so the guest hears the desktop mic and its playback lands on
+# the desktop speakers. For the VS-118 demo shoot; meant to be run from the
+# HOST (the container has no audio server to reach). Default off: without
+# the flag the boot line stays byte-identical for the e2e lane.
+AUDIO="${VM_AUDIO:-}"
 # Read-only 9p share of the models root (guest: virtio-9p mount_tag
 # linux-voice-access-models). Empty or missing dir = no share (clones boot anyway).
 # Same resolution as the daemon: ask the stt CLI resolver (config models_dir,
@@ -215,6 +221,12 @@ cmd_up() {
   fi
   local hostfwd
   hostfwd="127.0.0.1:$(stack_port "$stack")-:22"
+  local audio=(-audiodev none,id=a0)
+  if [ -n "$AUDIO" ]; then
+    [ ${#loadvm[@]} -eq 0 ] || die "VM_AUDIO boots with an audio device: cannot loadvm " \
+      "snapshot $VM_SNAPSHOT (saved without one) — cold-boot it (unset VM_SNAPSHOT)"
+    audio=(-audiodev pipewire,id=a0 -device ich9-intel-hda -device hda-duplex,audiodev=a0)
+  fi
   local fsdev=()
   if [ -n "$VM_SHARE" ] && [ -d "$VM_SHARE" ]; then
     fsdev=(-fsdev "local,id=fs0,path=$VM_SHARE,security_model=none,readonly=on"
@@ -228,7 +240,7 @@ cmd_up() {
     "${vga[@]}" -vnc "127.0.0.1:$(stack_vnc "$stack")" \
     -qmp "unix:$(sock_of "$stack"),server=on,wait=off" \
     -serial "file:$(serial_of "$stack")" \
-    -audiodev none,id=a0 -rtc base=utc \
+    "${audio[@]}" -rtc base=utc \
     -pidfile "$(pid_of "$stack")" "${loadvm[@]}" "${fsdev[@]}" \
     >"$VM_DIR/qemu-$stack.out" 2>&1 &
   disown
@@ -240,6 +252,19 @@ cmd_up() {
         -o UserKnownHostsFile="$VM_DIR/known_hosts" \
         -o ConnectTimeout=3 -o BatchMode=yes tester@127.0.0.1 true 2>/dev/null &&
       { echo " up"
+        # VM_AUDIO promises a sound card: prove it from inside the guest, so
+        # a launch that silently lost the env var fails loudly (VS-118).
+        if [ -n "$AUDIO" ]; then
+          sound=nope
+          for _ in $(seq 1 15); do
+            if _ssh "$stack" 'test -d /sys/class/sound && echo SOUND-OK' \
+                2>/dev/null | grep -q SOUND-OK; then sound=yes; break; fi
+            sleep 2
+          done
+          [ "$sound" = yes ] || die "VM_AUDIO=1 but the guest has no sound card — \
+re-run the up command with the prefix:  VM_AUDIO=1 $0 up $stack"
+          echo "sound card visible in guest"
+        fi
         # First boot of a freshly created clone: (re-)apply the idle/quiet
         # policy before
         # anyone touches the desktop. A baked golden already ships it — the
