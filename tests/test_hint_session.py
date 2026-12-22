@@ -793,6 +793,11 @@ TIER_MATRIX = [
     ("read more", "link", atspi.TIER_SAFE, ""),
     ("discard draft", "link", atspi.TIER_ARM, "discard"),
     ("erase disk", "link", atspi.TIER_NEVER, "erase"),
+    # VS-80: Gecko's web-button role — the tier is the NAME's, not the
+    # toolkit's: a web button arms, fires and refuses on the same ladder.
+    ("open the vs80 report", "button", atspi.TIER_SAFE, ""),
+    ("close the vs80 panel", "button", atspi.TIER_ARM, "close"),
+    ("format the vs80 disk", "button", atspi.TIER_NEVER, "format"),
 ]
 
 
@@ -801,6 +806,7 @@ def tier_env():
     (button, menu item, page tab, link) + a fake overlay."""
     actions = {
         "push button": ("Press",),
+        "button": ("press",),
         "menu item": ("Click",),
         "link": ("jump",),
         "page tab": (),
@@ -932,9 +938,11 @@ def test_the_show_numbers_trace_names_the_role_and_element_behind_every_chip():
     tagged = tr.get("tagged")
     assert (
         tagged is not None
-        and [t["num"] for t in tagged] == list(range(1, 13))
-        and {t["name"] for t in tagged} >= {"vs78tab1", "vs78tab2 close window", "read more"}
+        and [t["num"] for t in tagged] == list(range(1, len(TIER_MATRIX) + 1))
+        and {t["name"] for t in tagged}
+        >= {"vs78tab1", "vs78tab2 close window", "read more", "close the vs80 panel"}
         and next(t for t in tagged if t["name"] == "vs78tab1")["role"] == "page tab"
+        and next(row for row in tagged if row["name"] == "close the vs80 panel")["role"] == "button"
     ), "the trace carries one {num, role, name} per chip, chip order"
 
 

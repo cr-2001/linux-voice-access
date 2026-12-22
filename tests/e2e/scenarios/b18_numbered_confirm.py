@@ -6,7 +6,12 @@ stack-true split the shipped gate draws.
 What is being proved: a numbered click keeps
 the element's OWN action (a tab click IS a select), a dangerous-NAMED
 numbered target arms the confirmation instead of firing blind, and the
-never-permit catalog stays refused on the numbered path too.
+never-permit catalog stays refused on the numbered path too. The VS-80
+web legs extend every one of those to real web <button>s (fixture
+vs80a.html): a chip on each web button, `click <name>` AND `click
+<number>` reaching the page (its title marks the DOM click), the
+dangerous-NAMED web button arming on BOTH paths and firing on 'yes',
+and the catalog name refused on both.
 
 Why the legs split by stack: the hint overlay is Wayland-only behind the
 daemon's stack gate so `show numbers` — and with it every
@@ -48,12 +53,22 @@ Fixture:
   vs78a.html (links 'Open the report page', 'Cancel account' — the
   armable name, 'Format drive' — the catalog name) and vs78b.html; a
   fired 'Cancel account' NAVIGATES, which the window-title oracle sees.
-  Measured boundaries on Gecko 161 (reported, not built around): a web
-  <button> exposes the AT-SPI role 'button' — not in INTERACTIVE_ROLES —
-  so no chip ever sits on a web button; and the first content link of a
-  freshly activated page can be missing from the first walk (Gecko builds
-  the accessibility tree lazily), which is why the link census runs only
-  after page A is the active tab.
+  vs80a.html (the VS-80 web-button legs): three <button>s — 'Open the
+  vs80 report' (safe), 'Close the vs80 panel' (the armable name),
+  'Format the vs80 disk' (the catalog name) — each writing a marker
+  into document.title when its DOM click handler runs, so the title
+  oracle proves the real in-page click, not just the AT-SPI seam.
+  Gecko 161 roles (measured — the dump of tests/e2e/pages/vs80roles.html
+  under debug-captures/vs80-repro/): a web <button> AND <div
+  role="button"> expose the AT-SPI role 'button' with the real action
+  'press' — Gecko's own spelling, added to INTERACTIVE_ROLES by VS-80,
+  so web buttons now chip, resolve, arm and fire like toolkit buttons;
+  the other web widgets needed no change (they already answer the pool's
+  roles: 'check box', 'radio button', 'combo box', 'entry', 'slider').
+  Still measured on Gecko 161: the first content link of a freshly
+  activated page can be missing from the first walk (Gecko builds the
+  accessibility tree lazily), which is why every content census runs
+  warmed and the link census runs only after page A is the active tab.
 
 Exit 0 = every leg asserted. Any failed step exits 1.
 """
@@ -94,6 +109,18 @@ GUEST_CONFIG = "/home/tester/linux_voice_access/linux-voice-access.toml"
 PAGES = kit.GUEST_PAGES  # ~/voicctl/tests/e2e/pages
 URL_A = f"file://{PAGES}/vs78a.html"
 URL_B = f"file://{PAGES}/vs78b.html"
+# The VS-80 web-button fixture: three real <button>s; each writes a marker
+# into document.title when its DOM click handler runs, so the KWin title —
+# the same active-tab oracle — proves the click reached the PAGE, not just
+# the AT-SPI action seam.
+URL_80 = f"file://{PAGES}/vs80a.html"
+PAGE_80 = "VS80PAGE A"
+BTN_SAFE = "Open the vs80 report"
+BTN_DANGER = "Close the vs80 panel"  # tier 2: word 'close'
+BTN_CATALOG = "Format the vs80 disk"  # catalog: word 'format'
+FIRED_SAFE = "VS80FIRED SAFE"
+FIRED_PANEL = "VS80FIRED PANEL"
+FIRED_DISK = "VS80FIRED DISK"
 # Behavioural legs: 8 s — five injector pauses (2.5 s each) overshoot it
 # (same arithmetic as b15/b16/b17). The panel legs need the arm live
 # across the mid-run screenshot.
@@ -288,6 +315,72 @@ def inject_and_shots(ctx, phrases: list[str], when: list[tuple[str, str]], shots
     return box["inj"], None, paths
 
 
+def inject_paced_and_shots(
+    ctx,
+    phrases: list[str],
+    when: list[tuple[str, str]],
+    shots,
+    pause: float,
+    settle_s: float,
+):
+    """inject_and_shots with an OPEN chip window: `pause` spaces the
+    phrases (kit.inject's --pause, default 0.5 s) and the grab waits
+    `settle_s` after each marker. Measured 2026-12-22: with the default
+    0.5 s pacing the next phrase hides or fires the chips BEFORE the
+    0.7 s grab lands — every b18 chip grab taken that way shows an
+    unpainted desktop while the 30 s confirm panel captures fine. The
+    VS-80 web legs pace at 2.5 s and settle 3.5 s; the QMP frame then
+    carries the painted chips (proven in the vs80_repro runs)."""
+    box = {}
+
+    def worker():
+        try:
+            box["inj"] = kit.inject(ctx, phrases, pause=pause)
+        except BaseException as exc:
+            box["err"] = exc
+
+    seq = ctx._inject_seq + 1
+    remote = f"{kit.GUEST_HOME}/e2e-inject/{ctx.art.name}/inject-{seq}/stderr.txt"
+
+    thread = threading.Thread(target=worker, daemon=True)
+    thread.start()
+    paths: dict[str, str] = {}
+    proven: set[str] = set()
+    for pattern, name in when:
+        if pattern not in proven:
+            marker_rx = re.compile(pattern)
+            deadline = time.monotonic() + SHOT_WAIT_S
+            while time.monotonic() < deadline:
+                if not thread.is_alive():
+                    break
+                text = ctx.g.sh_try(f"tail -c 262144 {remote} 2>/dev/null || true")
+                if any(marker_rx.search(line) for line in text.splitlines()):
+                    proven.add(pattern)
+                    break
+                time.sleep(0.5)
+            if pattern not in proven:
+                if thread.is_alive():
+                    ctx.fail(
+                        f"b18/shot: {pattern!r} never appeared in the "
+                        f"live injector stderr within {SHOT_WAIT_S:g}s "
+                        f"— refusing to shoot {name} blind"
+                    )
+                else:
+                    ctx.log(f"shot {name}: the run ended before the marker")
+                continue
+        time.sleep(settle_s)
+        if thread.is_alive():
+            paths[name] = shots.take(name)
+        else:
+            ctx.log(f"shot {name}: the run ended before the grab")
+    thread.join()
+    err = box.get("err")
+    if err is not None:
+        ctx.fail(f"b18/inject: {err}")
+        return None, f"{err}", paths
+    return box["inj"], None, paths
+
+
 # -- the konsole fixture (b17 recipe, three tabs by D-Bus) --------------------
 
 
@@ -352,6 +445,7 @@ def fresh_konsole(ctx, step):
             f"window ({[w['title'] for w in fixture_windows(ctx)]})"
         )
         return None
+
     # AT-SPI readiness gate: every gate above is KWin/DBus truth, but leg P's
     # census walks the a11y tree, and a fresh konsole joins the a11y bus seconds
     # later — the tuned 0.5 s pacing leaves no slack (observed: walked=0,
@@ -457,9 +551,7 @@ def run(ctx) -> int:
                 return rc
             if tagged(inj) is not None:
                 break
-            ctx.log(
-                f"b18/legP: tagged pool empty (attempt {attempt + 1}/4), retrying in 2 s"
-            )
+            ctx.log(f"b18/legP: tagged pool empty (attempt {attempt + 1}/4), retrying in 2 s")
             kit.poll(lambda: False, 2.0, 2.0)
         rows = tagged(inj)
         step(
@@ -864,6 +956,181 @@ def run(ctx) -> int:
             f"outcomes={outcomes(inj)} refused-lines={refused[:1]} title={ff_title(ctx)!r}",
             outcomes(inj) == [] and bool(refused) and PAGE_A in ff_title(ctx),
         )
+
+        # -- the VS-80 web-<button> legs ----------------------------------
+        # Gecko's role for a web button is 'button' with action 'press'
+        # (docstring: measured inventory). From here the SAME chips, the
+        # SAME tier ladder and the SAME oracles apply on web content as on
+        # tabs and links; the title markers prove the DOM click ran.
+        ctx.fixture.firefox_page(URL_80)
+        met, _el = kit.poll(lambda: PAGE_80 in ff_title(ctx), 30.0, 1.0)
+        if not met:
+            ctx.fail(f"b18/fixture: vs80a never became the active tab ({ff_title(ctx)!r})")
+            return finish(1)
+        # warm census: two shows — the first can answer short of web
+        # content (lazy tree), the second is the census
+        inj, rc80 = inject_checked(
+            "w0census", ["show numbers", "hide numbers", "show numbers", "hide numbers"]
+        )
+        if inj is None:
+            return rc80
+        rows = tagged(inj)
+        bnums = {
+            "safe": chip_of(rows, role="button", name=BTN_SAFE),
+            "danger": chip_of(rows, role="button", name=BTN_DANGER),
+            "catalog": chip_of(rows, role="button", name=BTN_CATALOG),
+        }
+        step(
+            "web-buttons-tagged",
+            "show numbers",
+            "every fixture web <button> carries a chip (Gecko's role "
+            f"'button' pools): census={json.dumps(bnums)}",
+            f"tagged={json.dumps(rows)[:280]}",
+            all(num is not None for num in bnums.values()),
+        )
+        if ctx.failed_steps:
+            return finish(1)
+
+        # -- leg W1: numbered click onto the SAFE web button fires it; the
+        # paced window keeps the chips painted under the grab -------------
+        phrases = ["show numbers", "", "", "", "", say_num(bnums["safe"])]
+        result["phrases"].append(phrases)
+        inj, err, grab_paths = inject_paced_and_shots(
+            ctx,
+            phrases,
+            [(CHIP_DRAWN, f"{stack}-web-chips")],
+            shots,
+            pause=2.5,
+            settle_s=3.5,
+        )
+        if err:
+            return finish(1)
+        fired80 = report(inj, rf"clicked {bnums['safe']} '{BTN_SAFE}' \(button\)")
+        step(
+            "numbered-web-button-click-fired",
+            say_num(bnums["safe"]),
+            f"the executor line: clicked {bnums['safe']} '{BTN_SAFE}' (button) "
+            "via press — no arm for a safe name",
+            f"{fired80[:1]} outcomes={outcomes(inj)}",
+            bool(fired80) and outcomes(inj) == [],
+        )
+        ok80, _el = kit.poll(lambda: FIRED_SAFE in ff_title(ctx), 10.0, 1.0)
+        step(
+            "numbered-web-click-reached-the-page",
+            say_num(bnums["safe"]),
+            f"the active tab's title carries {FIRED_SAFE}: the AT-SPI press ran the "
+            "button's DOM click handler — the chip presses a live widget",
+            f"title={ff_title(ctx)!r}",
+            ok80,
+        )
+        chip80 = Path(grab_paths.get(f"{stack}-web-chips", ""))
+        step(
+            "web-button-chip-desktop-shot",
+            "(owner reads)",
+            "a real desktop grab with a numbered chip on EACH fixture web "
+            "button (owner reads the picture)",
+            f"{chip80.name if chip80.is_file() else 'MISSING'} "
+            f"{chip80.stat().st_size if chip80.is_file() else 0} bytes",
+            chip80.is_file() and chip80.stat().st_size > 2000,
+        )
+
+        # -- leg W2: numbered dangerous web button arms; NO cancels --------
+        phrases = ["show numbers", "", say_num(bnums["danger"]), NO]
+        inj, rc80 = inject_checked("w2", phrases)
+        if inj is None:
+            return rc80
+        armed = report(inj, rf"ARMED '{re.escape(BTN_DANGER)}' \(button\)")
+        step(
+            "numbered-arm-names-the-web-button",
+            say_num(bnums["danger"]),
+            f"the gate's line: ARMED '{BTN_DANGER}' (button) — the panel "
+            "names the real web button, and NO cancels it",
+            f"{armed[:1]} outcomes={outcomes(inj)}",
+            bool(armed) and outcomes(inj) == ["ARMED", "CANCELLED"],
+        )
+        step(
+            "cancelled-web-arm-did-not-fire",
+            NO,
+            f"the title still carries {FIRED_SAFE} (the W1 marker), not "
+            f"{FIRED_PANEL}: the cancelled arm pressed nothing",
+            f"title={ff_title(ctx)!r}",
+            FIRED_PANEL not in ff_title(ctx),
+        )
+
+        # -- leg W3: the same numbered arm, answered YES -------------------
+        inj, rc80 = inject_checked("w3", ["show numbers", "", say_num(bnums["danger"]), YES])
+        if inj is None:
+            return rc80
+        step(
+            "yes-fired-the-stored-web-button",
+            YES,
+            f"events [ARMED, FIRED] and the title carries {FIRED_PANEL}: the "
+            "confirmed press ran the web button's click handler once",
+            f"outcomes={outcomes(inj)} title={ff_title(ctx)!r}",
+            outcomes(inj) == ["ARMED", "FIRED"] and FIRED_PANEL in ff_title(ctx),
+        )
+
+        # -- leg W4: the catalog-named web button stays refused numbered ---
+        phrases = ["show numbers", "", say_num(bnums["catalog"])]
+        inj, rc80 = inject_checked("w4", phrases)
+        if inj is None:
+            return rc80
+        refused = report(inj, r"never-permit word '(?i:format)'")
+        step(
+            "catalog-web-button-numbered-refused",
+            say_num(bnums["catalog"]),
+            "the catalog-named web button stays REFUSED on the numbered "
+            "path: no confirm event, the loud line names the word, nothing "
+            "fired",
+            f"outcomes={outcomes(inj)} refused-lines={refused[:1]} title={ff_title(ctx)!r}",
+            outcomes(inj) == [] and bool(refused) and FIRED_DISK not in ff_title(ctx),
+        )
+
+        # -- leg W5: the NAMED path on web buttons — safe, arm, refuse ----
+        # a fresh tab (fresh title; the click above rewrote this one)
+        ctx.fixture.firefox_page(URL_80)
+        met, _el = kit.poll(lambda: PAGE_80 in ff_title(ctx), 30.0, 1.0)
+        if not met:
+            ctx.fail(f"b18/leg W5: a fresh vs80a tab never came up ({ff_title(ctx)!r})")
+            return finish(1)
+        inj, rc80 = inject_checked("w5safe", ["click " + BTN_SAFE.lower()])
+        if inj is None:
+            return rc80
+        fired80 = report(inj, rf"clicked '{BTN_SAFE}' \(button\) via")
+        ok80, _el = kit.poll(lambda: FIRED_SAFE in ff_title(ctx), 10.0, 1.0)
+        step(
+            "named-web-button-click-fired",
+            "click open the vs80 report",
+            f"clicked '{BTN_SAFE}' (button) via press — the NAMED path fires "
+            f"the safe web button directly (title {FIRED_SAFE})",
+            f"{fired80[:1]} outcomes={outcomes(inj)} title={ff_title(ctx)!r}",
+            bool(fired80) and outcomes(inj) == [] and ok80,
+        )
+        inj, rc80 = inject_checked("w5arm", ["click " + BTN_DANGER.lower(), YES])
+        if inj is None:
+            return rc80
+        armed = report(inj, rf"ARMED '{re.escape(BTN_DANGER)}' \(button\)")
+        step(
+            "named-arm-then-yes-fired-web-button",
+            "click close the vs80 panel + yes",
+            f"the NAMED path arms the SAME element ({BTN_DANGER}, button) and "
+            f"the YES fires it — events [ARMED, FIRED], title {FIRED_PANEL}",
+            f"armed={armed[:1]} outcomes={outcomes(inj)} title={ff_title(ctx)!r}",
+            bool(armed) and outcomes(inj) == ["ARMED", "FIRED"] and FIRED_PANEL in ff_title(ctx),
+        )
+        inj, rc80 = inject_checked("w5catalog", ["click " + BTN_CATALOG.lower()])
+        if inj is None:
+            return rc80
+        refused = report(inj, r"never-permit word '(?i:format)'")
+        step(
+            "catalog-web-button-named-refused",
+            "click format the vs80 disk",
+            "the catalog-named web button stays REFUSED on the named path "
+            "too: no confirm event, the loud line names the word, nothing "
+            "fired",
+            f"outcomes={outcomes(inj)} refused-lines={refused[:1]} title={ff_title(ctx)!r}",
+            outcomes(inj) == [] and bool(refused) and FIRED_DISK not in ff_title(ctx),
+        )
     else:
         # -- X11: the gate refuses the overlay; the lane is the named path
         set_confirm(ctx, "on", PANEL_CONFIRM_S)
@@ -959,6 +1226,14 @@ def run(ctx) -> int:
             "NOT built (owner ruling): close semantics on numbered "
             "clicks (tab = select), the chip-on-tab-x idea (parked), "
             "no new phrases — the shipped map is untouched"
+        )
+        notes.append(
+            "VS-80: web <button>s (Gecko role 'button', action 'press') "
+            "now pool — chips, named clicks, the tier ladder and the "
+            "catalog refusal all reach web content (legs W0-W5); the "
+            "chip grabs pace at 2.5 s with a 3.5 s settle because the "
+            "default 0.5 s pacing hides or fires the chips before the "
+            "0.7 s grab lands (measured 2026-12-22)"
         )
     result["screenshots"] = list(shots.paths)
     return finish(0 if not ctx.failed_steps else 1)

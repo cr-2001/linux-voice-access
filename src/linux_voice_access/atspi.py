@@ -52,6 +52,18 @@ from .grammar import normalize
 INTERACTIVE_ROLES = frozenset(
     {
         "push button",
+        # Gecko's spelling of the button — measured Firefox 161 (VS-80): a web
+        # <button> AND <div role="button"> expose role "button" with the real
+        # action "press" (tests/e2e/pages/vs80roles.html walk, inventory:
+        # tests/bench/results/vs80-gecko161-roles-20261222.jsonl). Toolkits
+        # say "push button"/"toggle button"; without this name no web-page
+        # button ever reached the chip pool, so no chip, no named click, no
+        # confirmation lane on the web. The other web widgets needed
+        # nothing: Gecko already answers
+        # the toolkit spellings there (checkbox "check box"/check, radio
+        # "radio button"/select, select "combo box"/open, text "entry",
+        # range "slider").
+        "button",
         "toggle button",
         "check box",
         "radio button",
@@ -1292,7 +1304,8 @@ def _split_off_role_words(query: str) -> tuple[str, tuple[str, ...]]:
     allowed: list[str] = []
     for word in dict.fromkeys(hits):
         if word == "button":
-            allowed += ["push button", "toggle button"]
+            # "button" (VS-80): Gecko's web-button role is in the pool too.
+            allowed += ["push button", "toggle button", "button"]
         elif word == "checkbox":
             allowed += ["check box", "check menu item"]
         elif word == "menu":

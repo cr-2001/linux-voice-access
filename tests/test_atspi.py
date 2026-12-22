@@ -844,7 +844,10 @@ def test_a_capped_walk_visits_children_in_toolkit_order_so_browser_chrome_outran
         )
         return app(
             Node(
-                "Probe Item - Mozilla Firefox", "frame", states=("active",), children=[tabs, bar, body]
+                "Probe Item - Mozilla Firefox",
+                "frame",
+                states=("active",),
+                children=[tabs, bar, body],
             ),
             name="firefox",
         )
@@ -2760,6 +2763,75 @@ def test_a_web_document_list_row_without_its_own_action_yields_its_slot_to_the_a
     assert [(n.name, n.role) for n in h.interactive("konsole")] == pool, (
         "an untraced walk takes the identical decisions"
     )
+
+
+def test_geckos_web_button_role_reaches_the_pool_with_its_press_action():
+    """(VS-80, Firefox 161): a web <button> AND <div role="button"> answer
+    AT-SPI as role "button" with the real action "press" — Gecko's own
+    spelling, one no toolkit uses, so the name sat outside INTERACTIVE_ROLES
+    and NO web-page button ever reached the chip pool: no chip, no named
+    click, no confirmation lane (the dump of tests/e2e/pages/vs80roles.html
+    under debug-captures/vs80-repro/ is the evidence; every other web widget
+    already answers a role the pool knows — "check box", "radio button",
+    "combo box", "entry", "slider"). The pool gate judges name and actions,
+    never the tier, so the dangerous-NAMED button pools exactly like the
+    safe one and the executor's name ladder stays the only tier decision."""
+
+    def node(name, role, actions=(), kids=()):
+        return Node(name, role, actions, states=("showing", "visible"), children=list(kids))
+
+    tree = app(
+        Node(
+            "Browser",
+            "frame",
+            states=("active", "showing", "visible"),
+            children=[
+                node(
+                    "VS80PAGE A",
+                    "document web",
+                    kids=[
+                        node("Open the vs80 report", "button", ("press",)),
+                        node("Close the vs80 panel", "button", ("press",)),
+                        node("Format the vs80 disk", "button", ("press",)),
+                        node("Vs80AriaDivButton", "button", ("press",)),
+                        node("", "button", ()),
+                    ],
+                ),
+                node("New Tab", "push button", ("Press",)),
+            ],
+        )
+    )
+    hub, _ = hub_for(tree)
+    pool = [(node.name, node.role) for node in hub.interactive("konsole")]
+    assert (
+        ("Open the vs80 report", "button") in pool
+        and ("Close the vs80 panel", "button") in pool
+        and ("Format the vs80 disk", "button") in pool
+        and ("Vs80AriaDivButton", "button") in pool
+    ), (
+        "web buttons pool by role whatever their names: the tier is made "
+        "later, by the name ladder, on BOTH click paths"
+    )
+    assert ("", "button") not in pool, "an unnamed actionless node gets no slot"
+    assert ("New Tab", "push button") in pool, "the toolkit button is untouched"
+
+
+def test_the_role_word_button_filters_to_geckos_web_spelling_too():
+    """`click button <name>` filters by role: the word "button" must reach
+    the toolkit spellings AND Gecko's web role, or the filter would hide
+    the very buttons VS-80 pooled."""
+
+    web = [
+        ui("Close the vs80 panel", "button", ("press",)),
+        ui("New Tab", "push button", ("Press",)),
+    ]
+    traced = {}
+    out = atspi.resolve(web, "button close the vs80 panel", atspi.BUILTIN_ALIASES, trace=traced)
+    assert traced["role_filter"] == "button" and [node.name for node in out] == [
+        "Close the vs80 panel"
+    ], "the web button answers to the role word"
+    out = atspi.resolve(web, "button new tab", atspi.BUILTIN_ALIASES)
+    assert [node.name for node in out] == ["New Tab"], "the toolkit button still does"
 
 
 def test_nodes_fully_outside_the_window_rect_are_culled_while_partials_and_unreadable_rects_stay_pooled():
