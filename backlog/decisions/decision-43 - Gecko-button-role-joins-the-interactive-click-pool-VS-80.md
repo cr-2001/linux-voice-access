@@ -1,3 +1,11 @@
+---
+id: decision-43
+title: Gecko button role joins the interactive click pool (VS-80)
+date: '2026-12-22T06:25:00Z'
+status: accepted
+---
+## Context
+
 VS-80 measured on both test guests (Firefox 161): a web `<button>` and a
 `<div role="button">` expose the AT-SPI role `button`, a spelling the
 pool's INTERACTIVE_ROLES never knew — it lists the toolkit names
@@ -9,6 +17,9 @@ while its links took chips. A full widget inventory walked in-guest
 the only gap: Gecko already answers the toolkit spellings for checkbox
 (`check box`), radio (`radio button`), select (`combo box`), text
 (`entry`) and range (`slider`).
+
+## Decision
+
 Add the role `button` to INTERACTIVE_ROLES, and let the role-word filter
 for `click button <name>` accept it beside `push button`/`toggle button`.
 No per-toolkit gate: the role string itself is the discriminator, and the
@@ -16,6 +27,9 @@ action preference already fires Gecko's real `press` while `_INERT_ACTIONS`
 keeps `clickAncestor` unfired. The danger tiers are unchanged — they key
 off the element name, so a web button named "close ..." arms the panel
 and a catalog name stays refused on both click paths.
+
+## Consequences
+
 + Web-page buttons answer `click <name>` and bare chip numbers on both
   stacks (chips only where the hint overlay is gated on), and
   dangerous-NAMED web buttons get the VS-68 lane — the original VS-80
