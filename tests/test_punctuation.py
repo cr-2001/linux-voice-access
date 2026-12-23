@@ -252,7 +252,7 @@ def test_punctuation_words_inside_longer_utterances_stay_dictation():
         "say dash twice",
         "press the new line button",
         "bullet points at the start",
-        "open parenthesis never closes",
+        "close parenthesis never closes",
     ):
         decision = decide.utterance_route(text, cmap, None)
         assert decision.kind == "dictate" and decision.command is None, (

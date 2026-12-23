@@ -159,6 +159,16 @@ INSERT_EFFECT_SENTENCES = {
     "•": "Types a bullet (`•`).",
 }
 INSERT_FALLBACK_SENTENCE_TEMPLATE = "Types `{target}`."
+# The `open <app>` verb row: there is no target to describe — the sentence
+# says what the verb does with the words that follow it.
+OPEN_APP_EFFECT_SENTENCE = (
+    "Say `open`, then the name of a program you have installed, and it "
+    "starts. The name works with the words you see in the application "
+    "menu; if it could mean several programs, the program tells you which "
+    "ones instead of guessing. A listed phrase like `open console` names "
+    "one program in the map and always wins, so those phrases are the "
+    "aliases."
+)
 UNGROUPED_EFFECT_SENTENCE = (
     "The program carries out this command when you say the phrase."
 )
@@ -173,6 +183,7 @@ SECTION_ORDER = (
     "move_window",
     "geometry",
     "launch",
+    "open_app",
     "atspi",
     "mode",
     "hotword",
@@ -185,6 +196,7 @@ SECTION_TITLES = {
     "move_window": "Moving a window to another desktop",
     "geometry": "Window size and screen positions",
     "launch": "Opening programs",
+    "open_app": "Opening installed programs by name",
     "atspi": "Clicking things by name",
     "mode": "Listening modes",
     "hotword": "Waking the program up",
@@ -220,6 +232,12 @@ SECTION_INTROS = {
         "that it fills a named part of the screen."
     ),
     "launch": "These phrases start programs for you.",
+    "open_app": (
+        "This phrase looks the program up by name at the moment you say "
+        "it, among the programs the desktop already knows — the ones the "
+        "application menu lists. Say all of the program's name, or enough "
+        "of it that only one program can mean it."
+    ),
     "atspi": (
         "These commands work with the buttons, menu items and fields inside "
         "the window you are using. You name the thing you want, and the "
@@ -258,7 +276,7 @@ def _read_entries(map_text: str) -> list[MapEntry]:
             say=row["say"],
             also=tuple(row.get("also", [])),
             action=row["action"],
-            target=row["target"],
+            target=row.get("target", ""),
             takes_arguments=bool(row.get("args", False)),
             asks_first=bool(row.get("confirm", False)),
             app_targets=tuple(row.get("in", {}).items()),
@@ -341,6 +359,10 @@ def _launch_effect(entry: MapEntry) -> str:
     return f"Opens {app_name}."
 
 
+def _open_app_effect(entry: MapEntry) -> str:
+    return OPEN_APP_EFFECT_SENTENCE
+
+
 def _atspi_effect(entry: MapEntry) -> str:
     return ATSPI_EFFECT_SENTENCES.get(entry.target, ATSPI_FALLBACK_SENTENCE)
 
@@ -365,6 +387,7 @@ EFFECT_BUILDERS = {
     "move_window": _move_window_effect,
     "geometry": _geometry_effect,
     "launch": _launch_effect,
+    "open_app": _open_app_effect,
     "atspi": _atspi_effect,
     "mode": _mode_effect,
     "hotword": _hotword_effect,

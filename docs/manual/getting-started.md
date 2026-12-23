@@ -91,8 +91,9 @@ With the mic armed, say:
 > page down
 
 The page scrolls. The daemon matched your words to the command map and
-pressed Page Down. The [command reference](commands.md) lists all 157
-phrases.
+pressed Page Down. To start a program that is installed on the computer,
+say `open` followed by its name — `open firefox` starts Firefox. The
+[command reference](commands.md) lists all 158 phrases.
 
 ## 6. Dictate your first sentence
 

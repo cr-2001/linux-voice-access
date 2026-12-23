@@ -1,13 +1,18 @@
-"""executors.py — the `keys`, `kde`, `launch`, `atspi`, `move_window` and
-`geometry` executors: turn a routed command into one argv-only subprocess
-call (`geometry` into a fixed chain of them, `atspi` into one bus action).
+"""executors.py — the `keys`, `kde`, `launch`, `open_app`, `atspi`,
+`move_window` and `geometry` executors: turn a routed command into one
+argv-only subprocess call (`geometry` into a fixed chain of them, `atspi`
+into one bus action).
 
 Zero privilege, no shell: every action maps to a fixed argv list per the
 command-map contract — `keys` is xdotool or the uinput virtual keyboard
 (chosen by [delivery].backend), `kde` triggers a configured KDE global
 shortcut over DBus, `launch` is `systemd-run --user --collect` so a daemon
-restart never kills the user's windows. Never shell=True; a launch target is
-shlex.split back into argv, so shell metacharacters stay literal.
+restart never kills the user's windows. `open_app` joins that same
+systemd-run route: the spoken name is resolved against the installed-app
+catalog (src/linux_voice_access/apps.py) and the entry's own `Exec` argv
+is what runs — one launch route, never a second spawn mechanism. Never
+shell=True; a launch target is shlex.split back into argv, so shell
+metacharacters stay literal.
 
 `atspi` is the one executor that is not a subprocess: `arg` is the element
 name the speaker gave, `target` the sub-command (click / focus / list, plus
@@ -24,7 +29,9 @@ naming the package to install for a missing binary, never a silent no-op.
 effective target resolves per the focused app like the text executor's paste
 chord (per-app override, else global; unknown apps never get a guess).
 runner/finder are the headless test seam: with them injected, run() never
-execs and tests prove exact argv without an X session.
+execs and tests prove exact argv without an X session. `catalog` is the
+same kind of seam for `open_app` — an apps.AppCatalog — and the installed
+apps are read from the standard directories when it is not given.
 """
 
 from __future__ import annotations
@@ -37,7 +44,7 @@ import subprocess
 import sys
 import time
 
-from . import atspi, hints, identity
+from . import apps, atspi, hints, identity
 from .overlay_helper import OverlayHelper
 from .text import chord_for_app
 
@@ -66,6 +73,7 @@ ACTIONS = (
     "mode",
     "hotword",
     "insert",
+    "open_app",
 )
 
 # Named activation talks to the accessibility bus through the daemon's one
@@ -136,6 +144,13 @@ _PACKAGES = {
     "kdotool": "kdotool",
     "kscreen-doctor": "libkscreen",
 }
+
+# The one launch route, shared by `launch` and `open_app`: systemd-run
+# --user --collect so the app outlives the daemon, "--" so no app
+# argument can be read as a systemd-run option. What differs is only
+# where the argv behind "--" comes from: the map's target, or a catalog
+# entry's Exec. Never a shell on either side.
+_LAUNCH_PREFIX = ["systemd-run", "--user", "--collect", "--"]
 
 
 def _missing_binary_message(binary: str) -> str:
@@ -515,6 +530,8 @@ def available(
     about an unrunnable map once instead of failing on every utterance.
     `launch` is always ok: systemd-run ships with systemd, and a runtime
     failure (bad binary in the target) surfaces honestly from run().
+    `open_app` is always ok for the same reason — its catalog read can
+    only answer with a refusal by name, never with a missing tool.
     For `keys` the backend decides what readiness means: xdotool looks for
     the binary, uinput looks for a writable /dev/uinput — `access` is the
     probe seam for tests. `atspi` asks the wired hub (else the module's own
@@ -569,6 +586,7 @@ def run(
     keyboard=None,
     arg: str | None = None,
     hub: atspi.AtspiHub | None = None,
+    catalog: apps.AppCatalog | None = None,
     trace: dict[str, object] | None = None,
     focus=None,
 ) -> None:
@@ -596,7 +614,13 @@ def run(
     focus belongs to `move_window` and `geometry`: a callable answering the
     active window's kdotool id (or None when nothing is active) — the test
     seam and daemon override. With it absent the id is read live with
-    `kdotool getactivewindow` through `runner` (see active_window_id)."""
+    `kdotool getactivewindow` through `runner` (see active_window_id).
+
+    `catalog` belongs to `open_app`: a built apps.AppCatalog (the test seam),
+    read afresh from the standard desktop directories when it is not given.
+    There `arg` is the app name spoken after the verb; the ladder decides —
+    exactly one app is launched through the launch route, anything else
+    raises the refusal sentence naming what the catalog found."""
     action = cmd.action
     if action not in ACTIONS:
         raise ValueError(f"unknown action {action!r} (known: {', '.join(ACTIONS)})")
@@ -703,8 +727,13 @@ def run(
                 "no active window to move — kdotool getactivewindow answered nothing"
             )
         argv = ["kdotool", "set_desktop_for_window", window_id, str(desktop)]
+    elif action == "open_app":
+        # The one launch route again, argv from the catalog instead of the
+        # map: resolve the spoken name, exec the entry's own Exec command.
+        resolved = catalog if catalog is not None else apps.build_app_catalog()
+        argv = [*_LAUNCH_PREFIX, *_open_app_argv(arg, resolved)]
     else:  # launch: no presence precheck — systemd-run is always there.
-        argv = ["systemd-run", "--user", "--collect", "--", *shlex.split(target)]
+        argv = [*_LAUNCH_PREFIX, *shlex.split(target)]
 
     try:
         proc = runner(argv, timeout=_RUN_TIMEOUT_S, capture_output=True)
@@ -723,12 +752,42 @@ def run(
         )
 
 
+def _open_app_argv(arg: str | None, catalog: apps.AppCatalog) -> list[str]:
+    """The `open <app>` ladder over the catalog: exactly one app answers,
+    its Exec argv goes to the launch route. Every other outcome raises the
+    refusal sentence — the loud-and-consumed rule of a failed command
+    covers it, and nothing fires on ambiguity."""
+    if not arg or not arg.strip():
+        raise RuntimeError('open needs a name — say e.g. "open firefox"')
+    answer = catalog.resolve(arg)
+    if answer.entry is not None:
+        return list(answer.entry.exec_argv)
+    raise RuntimeError(_open_app_refusal(arg, answer.candidates))
+
+
+def _open_app_refusal(query: str, candidates: tuple[str, ...]) -> str:
+    """The two named refusals: nothing installed answers the name, or too
+    many do — the candidate names come from the catalog (the apps' words,
+    at most `_AMBIGUITY_SHOWN` of them), so the speaker hears what to say
+    differently."""
+    if not candidates:
+        return f"open: unknown app {query!r} — say the name of an installed program"
+    shown = ", ".join(candidates[:_AMBIGUITY_SHOWN])
+    extra = len(candidates) - _AMBIGUITY_SHOWN
+    return (
+        f"open: {query!r} matches more than one app — {shown}"
+        + (f" and {extra} more" if extra > 0 else "")
+        + "; name it more precisely"
+    )
+
+
 # --- the atspi executor -------------------------------------------------------
 
 # Log prefix: a named click and an xdotool failure must read alike in the
 # journal. `_LIST_LIMIT` is how many elements the list route prints
-# before stopping, `_AMBIGUITY_SHOWN` how many candidates an ambiguous name
-# names — enough to disambiguate by ear, short enough to stay one utterance.
+# before stopping, `_AMBIGUITY_SHOWN` how many candidates an ambiguous
+# name (atspi) or an ambiguous app name (open_app) names — enough to
+# disambiguate by ear, short enough to stay one utterance.
 _PREFIX = "linux_voice_access.executors: "
 _LIST_LIMIT = 15
 _AMBIGUITY_SHOWN = 3

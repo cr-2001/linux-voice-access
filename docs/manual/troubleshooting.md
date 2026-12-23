@@ -117,6 +117,18 @@ Cause: the armed window closed on its timer — normal behavior; nothing
 fired. Fix: say the phrase again, or raise `[exec].confirm_timeout_s` (floor
 1 second) in `linux-voice-access.toml` and restart the daemon.
 
+## `open <name>` says `open: unknown app ...` for a program you installed
+
+Cause: the launcher lists what the desktop lists — `.desktop` entries in
+the standard directories that are applications and not hidden from the
+menu. `NoDisplay=true`, `Hidden=true`, templates and non-Application
+entries are excluded, and a file that fails to parse is skipped (the
+`linux_voice_access.apps:` line counts the skips). So a program that is
+installed but absent from the application menu is not launchable by
+name. Fix: add an exact map row for it — `say = "open firefox"`,
+`action = "launch"`, `target = "firefox"` — which also wins over the
+name lookup as its alias (see [command map editing](command-map-editing.md)).
+
 ## The tray shows the wrong state or lies
 
 Cause: none — the daemon prints the capture state itself (tray when it

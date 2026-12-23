@@ -101,7 +101,7 @@ nothing fires or fails silently. Punctuation is dictated as spoken commands:
 `period`, `comma` or `new line` said on their own type that mark at the
 cursor, and the [Command reference](docs/manual/commands.md) lists every one.
 
-The shipped map (118 commands, 157 phrases) covers these categories:
+The shipped map (119 commands, 158 phrases) covers these categories:
 
 | Category | Say, for example | What happens |
 |---|---|---|
@@ -115,8 +115,12 @@ The shipped map (118 commands, 157 phrases) covers these categories:
 | Named activation | `click save as`, `focus on url bar`, `show numbers` | fires one named element of the focused app over its accessibility tree; `show numbers` overlays numbered chips on everything clickable |
 | System | `lock`, `open console` | lock the screen, launch Konsole |
 
-The full phrase list is `grammar/commands.toml`; a browsable command
-reference generated from that map is at `docs/manual/commands.md`.
+Say `open` followed by the name of any installed program and it starts
+(`open firefox`); a phrase the map lists, like `open console`, names one
+program outright and wins over the name lookup, so such rows are the
+aliases. The full phrase list is `grammar/commands.toml`; a browsable
+command reference generated from that map is at
+`docs/manual/commands.md`.
 
 **What else it does.** Everything below works without saying a command:
 
@@ -130,7 +134,7 @@ reference generated from that map is at `docs/manual/commands.md`.
 | Tray icon: shows when the microphone is live, amber when the daemon is asleep and waiting for the wake phrase; click it to start or stop listening, or to quit | [How it works](#how-it-works) |
 | Trigger key: bind it in any desktop's shortcut settings; the program will not start listening while the screen is locked | [Trigger key as a desktop shortcut](#trigger-key-as-a-desktop-shortcut) |
 | Speech-recognition engine: pick the engine, and the downloader fetches only the models that engine needs | [Configuration](#configuration) |
-| Command list: a plain text file you can read and edit — 118 commands, 157 phrases | [`grammar/commands.toml`](grammar/commands.toml) |
+| Command list: a plain text file you can read and edit — 119 commands, 158 phrases | [`grammar/commands.toml`](grammar/commands.toml) |
 
 ## How it works
 

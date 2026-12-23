@@ -28,8 +28,8 @@ dolphin = "F5"
 |---|---|
 | `say` | The spoken phrase. Required, one per row. |
 | `also` | An optional array of extra phrases that fire the same row. |
-| `action` | The executor: `keys`, `kde`, `launch`, `atspi`, `move_window`, `geometry`, `mode`. |
-| `target` | The action's payload. `keys`: a keysym or chord. `kde`: `"component/Shortcut Name"` as System Settings lists it. `launch`: a command line. `atspi`: one of `click`, `focus`, `list`, `show_numbers`, `show_names`, `hide_numbers`. `move_window`: a desktop number. `geometry`: `<side>-third`, `<side>-two-thirds` or `center`. `mode`: `command`, `default` or `dictation`. |
+| `action` | The executor: `keys`, `kde`, `launch`, `open_app`, `atspi`, `move_window`, `geometry`, `mode`, `hotword`, `insert`. |
+| `target` | The action's payload. `keys`: a keysym or chord. `kde`: `"component/Shortcut Name"` as System Settings lists it. `launch`: a command line. `atspi`: one of `click`, `focus`, `list`, `show_numbers`, `show_names`, `hide_numbers`. `move_window`: a desktop number. `geometry`: `<side>-third`, `<side>-two-thirds` or `center`. `mode`: `command`, `default` or `dictation`. `hotword`: `wake` or `sleep`. `insert`: the exact text to type. `open_app`: none — the words spoken after the verb name an installed app, resolved at fire time. |
 | `[command.in]` | Optional per-app `target` overrides, keyed by the lower-cased app id: the WM_CLASS class on X11, the app_id on Wayland. |
 | `args = true` | Optional. The phrase is a verb and the rest of the utterance is its argument, so `click save as` fires the `click` row with the argument `save as`. |
 | `confirm = true` | Optional. The row arms the on-screen confirmation panel instead of firing on the first utterance. See [confirmation-panel.md](confirmation-panel.md). |

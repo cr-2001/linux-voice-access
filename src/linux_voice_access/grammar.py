@@ -38,6 +38,7 @@ Map layout (grammar/commands.toml):
                                # say (one easy word for a two-word command)
     action = "keys"            # keys | kde | launch | atspi | move_window
                                # | geometry | mode | hotword | insert
+                               # | open_app
     target = "Next"            # keys: xdotool keysym list (space-separated
                                # keysyms fire in order); kde:
                                # "<component>/<shortcut name>" (e.g.
@@ -50,7 +51,10 @@ Map layout (grammar/commands.toml):
                                # geometry: the placement
                                # ("<side>-third" | "<side>-two-thirds"
                                # | "center"); insert: the exact text to
-                               # put at the cursor (punctuation rows)
+                               # put at the cursor (punctuation rows);
+                               # open_app: no target at all — the verb's
+                               # spoken argument names an installed app
+                               # and resolves at fire time (apps.py)
     args = true                # OPTIONAL: the phrase is a verb; anything
                                # after it is the argument (match_prefixed)
     confirm = true             # OPTIONAL: this entry is a destructive action
@@ -87,8 +91,15 @@ ACTIONS = frozenset(
         "mode",
         "hotword",
         "insert",
+        "open_app",
     }
 )
+
+# The one action whose row carries no target: `open_app` resolves the
+# spoken argument at fire time against the installed-app catalog
+# (src/linux_voice_access/apps.py), so its row is phrase + verb flag only
+# and a `target` on it would be payload nobody reads.
+TARGETLESS_ACTIONS = frozenset({"open_app"})
 
 _ENTRY_KEYS = frozenset({"say", "also", "action", "target", "in", "args", "confirm"})
 _DOC_KEYS = frozenset({"version", "command"})
@@ -284,13 +295,21 @@ def _parse_entry(path: Path, index: int, entry: object) -> Command:
             f"{where}: 'action' must be one of {'|'.join(sorted(ACTIONS))}, got {action!r}"
         )
     target = entry.get("target")
-    if not isinstance(target, str) or not target:
-        raise ValueError(f"{where}: 'target' must be a non-empty string")
-    if action != "insert" and not target.strip():
-        # An insert target is verbatim payload text — a lone space glyph is
-        # a legal insertion. Every other action's target is a name (keysym,
-        # shortcut, launch line), where whitespace-only is a typo.
-        raise ValueError(f"{where}: 'target' must not be whitespace-only")
+    if action in TARGETLESS_ACTIONS:
+        if target is not None:
+            raise ValueError(
+                f"{where}: action {action!r} resolves the spoken argument"
+                " at fire time and has no target — drop 'target'"
+            )
+        target = ""
+    else:
+        if not isinstance(target, str) or not target:
+            raise ValueError(f"{where}: 'target' must be a non-empty string")
+        if action != "insert" and not target.strip():
+            # An insert target is verbatim payload text — a lone space glyph is
+            # a legal insertion. Every other action's target is a name (keysym,
+            # shortcut, launch line), where whitespace-only is a typo.
+            raise ValueError(f"{where}: 'target' must not be whitespace-only")
 
     overrides = entry.get("in", {})
     if not isinstance(overrides, dict):

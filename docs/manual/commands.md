@@ -168,6 +168,16 @@ These phrases start programs for you.
 |---|---|
 | `open console` | Opens Konsole. |
 
+## Opening installed programs by name
+
+This phrase looks the program up by name at the moment you say it, among the programs
+the desktop already knows — the ones the application menu lists. Say all of the
+program's name, or enough of it that only one program can mean it.
+
+| Say | What happens |
+|---|---|
+| `open` | Say `open`, then the name of a program you have installed, and it starts. The name works with the words you see in the application menu; if it could mean several programs, the program tells you which ones instead of guessing. A listed phrase like `open console` names one program in the map and always wins, so those phrases are the aliases. |
+
 ## Clicking things by name
 
 These commands work with the buttons, menu items and fields inside the window you are

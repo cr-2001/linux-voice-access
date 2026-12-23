@@ -13,13 +13,15 @@
 #   say           the spoken phrase
 #   also          extra phrases that fire the same entry
 #   action        keys | kde | launch | move_window | geometry | atspi | mode
-#                 | hotword | insert
+#                 | hotword | insert | open_app
 #   target        keys: a keysym, a chord, or space-separated keysyms fired
 #                 in order; kde: "component/Shortcut Name" as listed in
 #                 System Settings -> Shortcuts; launch: a command;
 #                 move_window: desktop number; geometry: a band name;
 #                 atspi: a sub-command; mode: a router mode;
-#                 hotword: wake | sleep; insert: the exact text to type
+#                 hotword: wake | sleep; insert: the exact text to type;
+#                 open_app: none — the words after the verb name an
+#                 installed app at fire time
 #   [command.in]  per-app target overrides, keyed by the lower-cased app id
 #   args = true   the phrase is a verb: the rest of the utterance is its argument
 #   confirm = true  arms an on-screen yes/no confirmation instead of firing
@@ -146,6 +148,16 @@ target = "kwin/Overview"
 say = "open console"
 action = "launch"
 target = "konsole"
+
+# The verb: `open <name>` is resolved at fire time against the installed
+# apps' .desktop entries (apps.py reads the standard directories). Exact
+# rows like the one above beat the verb, so a map row is how a program
+# gets an alias of its own; ambiguity and unknown names refuse by name.
+
+[[command]]
+say = "open"
+action = "open_app"
+args = true
 
 # Window switching: Alt+Tab, the focused app's own switcher.
 
