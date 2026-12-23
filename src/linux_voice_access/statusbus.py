@@ -65,9 +65,14 @@ SIGNAL_MODE = "ModeChanged"  # s
 SIGNAL_SEGMENT = "SegmentShown"  # ss (text, kind)
 
 #: The capture-state vocabulary is the tray's own state names (tray.py
-#: _STATES): "idle" rests, "rec" records, "think" holds the blue claim.
-#: The mic-live states are the ones a silence watchdog can name.
-CAPTURE_STATES = ("idle", "rec", "think")
+#: _STATES): "idle" rests, "rec" records, "think" holds the blue claim,
+#: "asleep" keeps the mic live behind a closed routing gate (VS-35).
+#: The armed mic-live states are the ones a silence watchdog can name;
+#: "asleep" is deliberately NOT one of them — an asleep pipeline that
+#: emits nothing is its normal, by-design quiet, and the daemon already
+#: names its refusals and transitions, so a watchdog line there would be
+#: a false alarm by the minute.
+CAPTURE_STATES = ("idle", "rec", "think", "asleep")
 ARMED_CAPTURE_STATES = ("rec", "think")
 
 #: The segment kinds (decision-41): a command's canonical map phrase, or

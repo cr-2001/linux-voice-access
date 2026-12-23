@@ -45,6 +45,12 @@ models_dir = "/path/to/volume"
 - Where the reader clamps a number, the Notes column names the range. The
   reader moves your number inside the range instead of refusing it.
 
+## `[activation]` — the wake-phrase lane
+
+| key | default | what it does |
+|---|---|---|
+| `hotword_enabled` | `true` | with `true` the daemon starts ASLEEP: the mic pipeline runs, but the routing gate refuses every utterance except the four wake phrases (`voice access activate`, `activate voice access`, `turn on voice access`, `voice access turn on`). A sleep phrase — `voice access deactivate`, `deactivate voice access`, `turn off voice access`, `voice access turn off` — closes the gate again with the mic still live. The toggle key does both too, and the screen lock refuses a spoken wake exactly like a key press. With `false` the lane is off: mic off until the first press, a wake phrase does nothing, and a sleep phrase closes the mic outright. |
+
 ## `[segmentation]` — how speech is split into segments
 
 Readers: src/linux_voice_access/segmentation.py.

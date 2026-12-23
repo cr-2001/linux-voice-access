@@ -109,6 +109,19 @@ MODE_EFFECT_SENTENCES = {
     ),
 }
 MODE_FALLBACK_SENTENCE = "Changes how the program treats the words you say."
+HOTWORD_EFFECT_SENTENCES = {
+    "wake": (
+        "Starts listening again after the program has gone to sleep: the "
+        "microphone has been running quietly the whole time, and this "
+        "phrase is the only thing it answers while asleep."
+    ),
+    "sleep": (
+        "Puts the program back to sleep: the microphone keeps running, "
+        "but nothing you say is typed, pasted or executed until a wake "
+        "phrase comes."
+    ),
+}
+HOTWORD_FALLBACK_SENTENCE = "Wakes the program up or puts it back to sleep."
 UNGROUPED_EFFECT_SENTENCE = (
     "The program carries out this command when you say the phrase."
 )
@@ -124,6 +137,7 @@ SECTION_ORDER = (
     "launch",
     "atspi",
     "mode",
+    "hotword",
 )
 SECTION_TITLES = {
     "media_keys": "Volume and media",
@@ -134,6 +148,7 @@ SECTION_TITLES = {
     "launch": "Opening programs",
     "atspi": "Clicking things by name",
     "mode": "Listening modes",
+    "hotword": "Waking the program up",
 }
 SECTION_INTROS = {
     "media_keys": (
@@ -168,6 +183,10 @@ SECTION_INTROS = {
         "The program listens in one mode at a time. These phrases switch "
         "between the modes, and each mode decides what happens to words that "
         "are not commands."
+    ),
+    "hotword": (
+        "While the program sleeps, the microphone runs but answers nothing "
+        "except a wake phrase. These phrases start the sleep and end it."
     ),
 }
 UNGROUPED_SECTION_INTRO = "These commands fall outside the groups above."
@@ -284,6 +303,10 @@ def _mode_effect(entry: MapEntry) -> str:
     return MODE_EFFECT_SENTENCES.get(entry.target, MODE_FALLBACK_SENTENCE)
 
 
+def _hotword_effect(entry: MapEntry) -> str:
+    return HOTWORD_EFFECT_SENTENCES.get(entry.target, HOTWORD_FALLBACK_SENTENCE)
+
+
 EFFECT_BUILDERS = {
     "keys": _keys_effect,
     "kde": _kde_effect,
@@ -292,6 +315,7 @@ EFFECT_BUILDERS = {
     "launch": _launch_effect,
     "atspi": _atspi_effect,
     "mode": _mode_effect,
+    "hotword": _hotword_effect,
 }
 
 

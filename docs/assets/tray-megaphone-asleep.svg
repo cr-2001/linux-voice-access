@@ -1,0 +1,17 @@
+<!-- Tray icon source art, ASLEEP state (VS-35 colorblind affordance).
+     Same glyph as tray-megaphone.svg, same crop; the sound waves are
+     replaced by an X mark so "listening but not acting" reads without
+     color. Amber #e8a03b as in the state table. Regenerate the PNG:
+       cairosvg docs/assets/tray-megaphone-asleep.svg -o src/linux_voice_access/assets/tray-asleep.png -H 44
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.4 2.1 22.5 19.6" width="53" height="46">
+  <g fill="#e8a03b" stroke="none">
+    <rect x="0.9" y="9.5" width="3.0" height="5.0" rx="1.5"/>
+    <rect x="3.4" y="13.0" width="2.9" height="7.2" rx="1.45"/>
+    <path d="M2.6 10.2 C7 9.5 10 7.4 12.9 2.8 A 1.25 9.2 0 0 1 12.9 21.2 C10 16.6 7 14.5 2.6 13.8 Z"/>
+  </g>
+  <g fill="none" stroke="#e8a03b" stroke-width="1.9" stroke-linecap="round">
+    <path d="M15.6 8.9 L21.4 15.1"/>
+    <path d="M21.4 8.9 L15.6 15.1"/>
+  </g>
+</svg>

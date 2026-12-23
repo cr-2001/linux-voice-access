@@ -7,7 +7,11 @@ into the focused app.
 One press opens a capture stream (pw-record -> pipe, never a file), the
 streaming VAD closes each segment after its end-of-speech window, and one
 worker thread transcribes and pastes every segment. Exact phrases in
-grammar/commands.toml fire their action instead of pasting. Captured audio
+grammar/commands.toml fire their action instead of pasting. With
+[activation].hotword_enabled (the default) the daemon starts ASLEEP: the
+same pipeline runs, but only a wake phrase ("voice access activate")
+opens the routing gate, and a sleep phrase ("voice access deactivate")
+closes it again. Captured audio
 and transcripts never persist; when the paste path is unavailable the daemon
 says so once at startup and prints transcripts to stdout (degraded, not a
 crash). SIGINT/SIGTERM stop the recorder, tray, lock poller and the
@@ -230,6 +234,7 @@ class LiveSession:
         rescue_min_snr_db: float = DEFAULT_RESCUE_MIN_SNR_DB,
         rescue_offer_delay_s: float = DEFAULT_RESCUE_OFFER_DELAY_S,
         lock_gate: LockGate | None = None,
+        hotword: HotwordGate | None = None,
         recorder: Callable[[], Recorder] | None = None,
         stream_vad: Callable[[], StreamVad] | None = None,
         log: Callable[[str], None] | None = None,
@@ -268,6 +273,15 @@ class LiveSession:
         # The daemon's single LockGate, its poll thread already running;
         # None leaves the guard off.
         self._lock_gate = lock_gate
+        # The hotword routing state (VS-35), None on hand-built sessions
+        # that predate the lane: every read goes through _publish_state /
+        # the door methods and treats None as "gate never closes".
+        self._hotword = hotword
+        # The gate state a NEWLY opened session carries: asleep while the
+        # lane is on (daemon startup, release-to-sleep); a door press or
+        # wake clears it (a press means listening); the lock-rearm re-press
+        # keeps it, so an asleep session killed by the lock reopens asleep.
+        self._want_asleep = bool(hotword is not None and hotword.asleep)
         # Rearm intent: True while the screen-lock guard — and only the
         # guard — ended or refused the session, so the next confirmed
         # unlock re-opens it. See rearm_after_unlock().
@@ -334,6 +348,23 @@ class LiveSession:
         """Whether a live session is open right now."""
         return self._reader is not None
 
+    @property
+    def asleep(self) -> bool:
+        """Whether the routing gate is closed right now (VS-35): the
+        capture pipeline may still be live behind it — `is_open and not
+        asleep` is the daemon's one "listening" fact."""
+        return self._hotword is not None and self._hotword.asleep
+
+    def _publish_state(self, state: str) -> None:
+        # The honest capture state for the three mic states: the red/blue
+        # "rec"/"think" claims say delivery is live, so while the routing
+        # gate is closed both map to "asleep" — the mic IS recording, but
+        # nothing gets through except the wake phrase. "idle" and
+        # "asleep" pass through unchanged.
+        if self.asleep and state in ("rec", "think"):
+            state = "asleep"
+        self._set_state(state)
+
     def _report_mic_failure(self) -> None:
 
         if self._mic_failure is None:
@@ -343,17 +374,41 @@ class LiveSession:
 
     def press(self) -> bool:
         """Start the recorder stream and a fresh streaming VAD, and arm
-        both threads. A second press while live is a no-op.
+        both threads. A second press while live is a no-op — except with
+        the hotword gate closed (asleep), where it IS the wake: the gate
+        opens, no second session.
 
         Returns whether a session is open when this returns (True also for
         the already-live no-op). A guard-refused press arms the rearm
         intent; any success disarms it."""
         with self._session_lock:
-            return self._press_open()
+            self._want_asleep = False  # a door press arrives listening
+            return self._press_or_wake_locked()
 
-    def _press_open(self) -> bool:
+    def wake(self) -> bool:
+        """The spoken wake phrase's door (VS-35): the exact path a key
+        press takes — gate open while a session is live, a full session
+        opened when none is — including the screen-lock refusal. Returns
+        whether the gate is open (listening) when this returns."""
+        with self._session_lock:
+            self._want_asleep = False
+            return self._press_or_wake_locked()
+
+    def press_asleep(self) -> bool:
+        """Open the session with the routing gate closed: the ASLEEP
+        start of a daemon whose [activation].hotword_enabled is true. A
+        refusal (locked screen, dead recorder) behaves exactly like a
+        refused press; the gate state is left untouched, so a refused
+        startup press re-opens asleep on the unlock edge like any other
+        guard refusal."""
+        with self._session_lock:
+            return self._press_or_wake_locked()
+
+    def _press_or_wake_locked(self) -> bool:
         if self._reader is not None:
             self._rearm = False  # the intent is satisfied
+            if self.asleep:
+                return self._wake_locked()
             return True
         if self._lock_gate is not None:
             # The cached poll answer plus one focused-window query — the
@@ -375,7 +430,7 @@ class LiveSession:
                 # The daemon re-presses on the unlock edge; the owner should
                 # not have to remember to.
                 self._rearm = True
-                self._set_state("idle")
+                self._publish_state("idle")
                 return False
         try:
             rec = self._make_recorder()
@@ -391,7 +446,7 @@ class LiveSession:
             # press().
             self._log(f"live capture failed: {e}")
             self._report_mic_failure()
-            self._set_state("idle")
+            self._publish_state("idle")
             return False
         self._rec, self._vad, self._stage = rec, vad, stage
         self._seg_n = self._done_n = 0
@@ -412,10 +467,27 @@ class LiveSession:
         self._rescue_emitted.clear()
         self._rescue_delivered.clear()
         self._rescue_fired.clear()
+        if self._hotword is not None:
+            # A freshly opened session carries the gate's intended state:
+            # asleep after the daemon's startup press or a
+            # release-to-sleep, open after a door press or wake (both
+            # clear _want_asleep). The state names itself either way — a
+            # lane whose failure mode is silence must say which state it
+            # opened in. A previous closed-gate period ends here too: its
+            # refusal count must not survive into the new period.
+            self._end_asleep_period()
+            if self._want_asleep and self._hotword.enabled:
+                self._hotword.asleep = True
+                self._log(
+                    "hotword: asleep — capture stays live, only "
+                    '"voice access activate" (or the key) wakes it'
+                )
+            else:
+                self._hotword.asleep = False
         # The session's red lands before either thread exists: a reader
         # over a VAD that claims onset on its first frame must never paint
         # another state ahead of the press that opened the session.
-        self._set_state("rec")
+        self._publish_state("rec")
         self._worker = threading.Thread(
             target=self._gate_transcribe_and_paste, name="linux-voice-access-live-worker", daemon=True
         )
@@ -427,12 +499,88 @@ class LiveSession:
         self._rearm = False  # a session is open: the armed state exists
         return True
 
+    def _wake_locked(self) -> bool:
+        # A session is open and the routing gate is closed (asleep): the
+        # wake door opens the gate on THAT session — same recorder, same
+        # threads, never a second one (the wake routes into the arm path a
+        # key press uses; AC3). The screen-lock guard runs exactly like it
+        # does for a press: a locked desktop is never woken through.
+        assert self._hotword is not None  # only the asleep door calls this
+        if self._lock_gate is not None:
+            app = focused_window_class()
+            allowed, reason = delivery_allowed(self._lock_gate, app)
+            self._dbg.event(
+                "wake",
+                poll=self._lock_gate.is_locked(),
+                wm_class=app,
+                allowed=allowed,
+                reason=reason,
+            )
+            if not allowed:
+                self._log(f"wake refused — screen locked ({reason}); the gate stays closed")
+                self._emit_locked_debug_event("refuse", reason, "wake", wm_class=app)
+                return False
+        self._end_asleep_period()
+        self._hotword.asleep = False
+        self._want_asleep = False
+        self._log(
+            'hotword: listening — the wake phrase opened the gate '
+            '(say "voice access deactivate" or press the key to go back to sleep)'
+        )
+        self._publish_state("rec")
+        return True
+
+    def enter_asleep(self) -> None:
+        """The spoken sleep phrase's door (VS-35): close the routing gate
+        while the recorder, VAD and command gate keep running — only a
+        wake phrase gets delivered from here on. With no session open
+        there is nothing to sleep; stopping the mic is release()'s job."""
+        with self._session_lock:
+            if self._reader is None or self._hotword is None:
+                return
+            self._enter_asleep_locked()
+
+    def _enter_asleep_locked(self) -> None:
+        # Caller holds the session lock and has checked reader/hotword.
+        assert self._hotword is not None
+        self._hotword.take_refusals()  # a fresh closed-gate period
+        self._hotword.asleep = True
+        self._want_asleep = True
+        self._log(
+            "hotword: asleep — capture stays live, only "
+            '"voice access activate" (or the key) wakes it'
+        )
+        self._publish_state("asleep")
+
+    def _end_asleep_period(self) -> None:
+        # The closed-gate period is over (wake, mic-off, kill or exit):
+        # the count must not vanish silently — the first refusal already
+        # got its line, so the summary names only the rest.
+        if self._hotword is None or not self._hotword.asleep:
+            return
+        total = self._hotword.take_refusals()
+        if total > 1:
+            self._log(f"hotword: asleep period ended — {total} utterances refused while closed")
+
     def release(self) -> None:
         """The second press: stop the stream, flush the tail of a
         mid-sentence utterance into the queue, then let the worker finish so
         every paste lands before the tray flips to idle. Bounded by
-        DRAIN_TIMEOUT_S."""
+        DRAIN_TIMEOUT_S. With the hotword lane on, a disarm does not stop
+        the capture: the routing gate closes (listening → asleep) and the
+        session keeps running; an utterance in flight at that moment is
+        refused like any other closed-gate audio, never pasted late. With
+        the lane off this is the full close it always was."""
         with self._session_lock:
+            gate = self._hotword
+            if (
+                gate is not None
+                and gate.enabled
+                and self._reader is not None
+                and not gate.asleep
+            ):
+                self._enter_asleep_locked()
+                return
             self._release_close()
 
     def _release_close(self) -> None:
@@ -441,6 +589,7 @@ class LiveSession:
         self._released = True
         # Auto-resume never rearms a session the owner closed by hand.
         self._rearm = False
+        self._end_asleep_period()  # a mic-off stop ends a closed-gate period
         rec, vad, worker, reader = self._rec, self._vad, self._worker, self._reader
         self._rec, self._vad, self._stage = None, None, None
         if rec is not None and not getattr(rec, "stopped", True):
@@ -505,7 +654,7 @@ class LiveSession:
         if vad is not None and (reader is None or not reader.is_alive()):
             vad.close()  # the vad's copy of the raw audio is gone with it
         self._close_debug_session()
-        self._set_state("idle")
+        self._publish_state("idle")
 
     def teardown(self) -> None:
         """Kill switch / Ctrl+C mid-session: stop the mic now, join the
@@ -524,6 +673,7 @@ class LiveSession:
         # _abort_session_after_screen_lock re-arms the intent after its
         # step loop, not before.
         self._rearm = False
+        self._end_asleep_period()  # a killed asleep session's count is named too
         if rec is not None and not getattr(rec, "stopped", True):
             try:
                 rec.stop()
@@ -605,7 +755,7 @@ class LiveSession:
             self._released = True
 
         def set_state_idle() -> None:
-            self._set_state("idle")
+            self._publish_state("idle")
 
         for label, step in (
             ("recorder stop", stop_recorder),
@@ -630,13 +780,17 @@ class LiveSession:
         """The lockgate.LockGate on_unlock callback: runs on the gate's poll
         thread at a confirmed locked→unlocked transition.
 
-        With the intent armed, press() runs again through the normal path
-        (guard still consulted). On success press() disarms the intent. On
+        With the intent armed, the open door runs again through the normal
+        path (guard still consulted) WITHOUT touching the gate intent: an
+        asleep session the lock killed re-opens asleep, a listening one
+        re-opens listening. On success the intent is disarmed. On
         a refusal the intent stays armed and nothing re-fires until the
         next confirmed transition. With nothing armed this is silent."""
         if not self._rearm:
             return
-        if self.press():
+        with self._session_lock:
+            opened = self._press_or_wake_locked()
+        if opened:
             self._log(
                 "live capture re-armed — the screen unlocked; voice "
                 "detection is working again (press "
@@ -842,7 +996,7 @@ class LiveSession:
                 if in_speech and not self._in_speech:
                     self._in_speech = True
                     if not self._killed:
-                        self._set_state("think")
+                        self._publish_state("think")
                 elif not in_speech:
                     self._in_speech = False
                 bounds = getattr(vad, "bounds_out", ())
@@ -1017,7 +1171,7 @@ class LiveSession:
                 # already inside the next utterance), so blue can never
                 # stick on the panel. Sessions that ended are idle's job
                 # (release()'s own set_state) or the kill path's exit.
-                self._set_state("think")
+                self._publish_state("think")
                 try:
                     if cand is not None:
                         # A rescue burst gets the gate decode only: every exit
@@ -1141,7 +1295,7 @@ class LiveSession:
                         # Back to red only when the mic is NOT already inside
                         # the next utterance (the reader thread owns the
                         # _in_speech mirror; the worker never touches the VAD).
-                        self._set_state("think" if self._in_speech else "rec")
+                        self._publish_state("think" if self._in_speech else "rec")
         except BaseException as e:
             if self._dbg.enabled and self._sid:
                 # An uncaught raise kills this loop while the session stays
@@ -1407,6 +1561,21 @@ def denoise_config(config_path: Path | None = None) -> tuple[bool, float]:
     )
 
 
+def activation_hotword_config(config_path: Path | None = None) -> bool:
+    """[activation].hotword_enabled: the hotword wake lane (VS-35), default
+    ON. On, the daemon starts ASLEEP: capture, VAD and the command gate
+    run, but the routing gate in deliver() refuses every command and
+    dictation result until one of the wake phrases opens it, and a sleep
+    phrase closes it again. Off, the mic stays fully off until the toggle
+    key arms it, exactly as before the lane existed; the sleep phrases
+    then stop the mic like any other disarm. A non-bool value raises
+    ValueError at startup."""
+    value = load_table("activation", config_path).get("hotword_enabled", True)
+    if not isinstance(value, bool):
+        raise ValueError(f"[activation].hotword_enabled must be true or false (got {value!r})")
+    return value
+
+
 def commands_rescue_config(config_path: Path | None = None) -> tuple[bool, float, float]:
     """[commands].energy_rescue + rescue_min_snr_db + rescue_offer_delay_s:
     the energy rescue lane (rescue.py), default ON. rescue_min_snr_db is the
@@ -1553,6 +1722,50 @@ class RouterMode:
         self.value = value
 
 
+#: The two hotword targets of the map's reserved hotword entries.
+HOTWORD_TARGETS = ("wake", "sleep")
+
+
+class HotwordGate:
+    """The daemon's one hotword routing state (VS-35): `enabled` is
+    [activation].hotword_enabled; while `asleep` the capture pipeline
+    (recorder, VAD, command gate, worker) runs exactly like a live
+    session, but the routing gate in deliver() refuses every command and
+    dictation result — only a wake phrase gets through. The LiveSession
+    actor flips the state through its press/wake/enter_asleep doors.
+
+    The refusal counter is the log rule: one named line per closed-gate
+    period (note_refusal answers True exactly once per period), the rest
+    counted only — a per-utterance refusal spam would bury everything
+    else on stderr, and the words said never reach the line. take_refusals
+    ends a period and returns the count so the holder can name it once."""
+
+    __slots__ = ("asleep", "enabled", "first_logged", "refusals")
+
+    def __init__(self, enabled: bool) -> None:
+        self.enabled = enabled
+        self.asleep = enabled  # the daemon starts ASLEEP when the lane is on
+        self.refusals = 0
+        self.first_logged = False
+
+    def note_refusal(self) -> bool:
+        """Count one closed-gate refusal; True means this is the first of
+        the current period and the caller logs the named line."""
+        self.refusals += 1
+        if self.first_logged:
+            return False
+        self.first_logged = True
+        return True
+
+    def take_refusals(self) -> int:
+        """End the current closed-gate period: the refusal count so far,
+        period state reset for the next close."""
+        total = self.refusals
+        self.refusals = 0
+        self.first_logged = False
+        return total
+
+
 def make_deliver(
     cmap: CommandMap,
     restore_ms: int,
@@ -1568,6 +1781,8 @@ def make_deliver(
     router_mode: RouterMode | None = None,
     on_mode: Callable[[str], None] | None = None,
     on_segment: Callable[[str, str, bool], None] | None = None,
+    hotword: HotwordGate | None = None,
+    on_hotword: Callable[[str], None] | None = None,
 ) -> Callable[[str], None]:
     """Route one finished utterance: a mapped phrase fires its action,
     anything else is dictation — pasted as usual, or typed character by
@@ -1608,6 +1823,18 @@ def make_deliver(
     touches X, and the reading is reused below as the app class. A refusal
     is silent-but-logged and consumes the utterance — a transcript must not
     reach the journal either.
+
+    Hotword lane (VS-35): with a HotwordGate wired and `asleep`, the
+    routing gate refuses EVERY command and dictation result before any
+    effect — only a wake phrase of the map's reserved hotword entries
+    gets through, handed to on_hotword("wake") with nothing else routed.
+    The first refusal of a closed-gate period logs one named line, the
+    rest are counted; neither line ever carries the words said. With the
+    gate open (or the lane off) routing is the plain router. A mapped
+    `action = "hotword"` phrase reaching the open router — the sleep
+    phrase, or a wake phrase said while already listening — is the same
+    kind of reserved daemon-owned switch as a mode change: it goes to
+    on_hotword with its target and is never executed or pasted.
 
     backend/keyboard reach executors.run for the `keys` action and drive
     the paste chord and overview typing; `clipboard` carries the startup
@@ -1817,6 +2044,30 @@ def make_deliver(
             allowed, reason = delivery_allowed(lock_gate, app)
             if not allowed:
                 locked_reason = reason
+        if hotword is not None and hotword.asleep and locked_reason is None:
+            # ASLEEP (VS-35): capture, VAD and recognition ran for this
+            # utterance — the routing gate stops every effect. A wake
+            # phrase routes to the daemon's wake door; anything else is
+            # refused by name, once per closed-gate period, and counted.
+            # The words said reach neither log line nor debug event.
+            wake_cmd = cmap.match_command(text)
+            if wake_cmd is not None and wake_cmd.action == "hotword" and wake_cmd.target == "wake":
+                if on_hotword is not None:
+                    on_hotword("wake")
+                return
+            if hotword.note_refusal():
+                sys.stderr.write(
+                    (
+                        "linux_voice_access.daemon: asleep — utterance refused "
+                        "(hotword gate closed; only the wake phrases get through)"
+                    )
+                    + "\n"
+                )
+            if dbg.enabled:
+                # Counts and gate state only — a refused utterance names
+                # nothing but itself being refused.
+                dbg.event("deliver", route="asleep_refused", reason="hotword gate closed")
+            return
         if confirm_gate is not None and locked_reason is None:
             # With an arm live this utterance belongs to the confirmation
             # lane, which answers for yes, the shown phrase, no, and (by
@@ -1892,6 +2143,38 @@ def make_deliver(
                 on_mode(name)
             dbg.event("deliver", route="router_mode", cmd=cmd.raw, action="mode", target=name)
             sys.stderr.write(f"linux_voice_access.daemon: router mode -> {name}\n")
+            return
+        if decision.kind == "hotword":
+            # Wake/sleep: daemon-owned capture state (VS-35) — like a mode
+            # switch there is no executor and no subprocess (executors.run
+            # refuses the action by contract); the on_hotword door runs the
+            # same state machine a key press drives.
+            cmd, hotword_target = decision.command, decision.hotword
+            assert cmd is not None and hotword_target is not None
+            if hotword_target not in HOTWORD_TARGETS:
+                # A typo'd map row: loud and consumed like any failed
+                # command — never a silent fall-through.
+                dbg.event(
+                    "deliver",
+                    route="hotword",
+                    cmd=cmd.raw,
+                    target=hotword_target,
+                    error=f"unknown hotword target {hotword_target!r}",
+                )
+                sys.stderr.write(
+                    f"linux_voice_access.daemon: hotword switch to {hotword_target!r} FAILED"
+                    " — not a hotword target (wake|sleep)\n"
+                )
+                return
+            if confirm_gate is not None:
+                # The state switch clears an armed destructive command:
+                # the utterance after it belongs to the new capture state.
+                confirm_gate.cancel("hotword switch")
+            if on_hotword is not None:
+                on_hotword(hotword_target)
+            dbg.event(
+                "deliver", route="hotword", cmd=cmd.raw, action="hotword", target=hotword_target
+            )
             return
         if decision.demoted is not None:
             # Dictation mode: the router is off — even a reviewed map phrase
@@ -2164,8 +2447,10 @@ def make_gate_match(
         cmd = cmap.match_command(text)
         if cmd is None:
             return False
-        if cmd.action == "mode":
-            return True  # reserved switch: recognized from every mode
+        if cmd.action in ("mode", "hotword"):
+            return True  # reserved switches: recognized from every mode,
+        # and for hotword (VS-35) the gate match is how a wake phrase
+        # reaches deliver() fast while the daemon is asleep.
         if router_mode is not None and router_mode.value == "dictation":
             return False
         return not (decide.opens_new_console(cmd) and overview_active())
@@ -2486,6 +2771,14 @@ def run(args) -> int:
     # start begins at "default".
     router_mode = RouterMode()
 
+    # The one hotword routing state ([activation].hotword_enabled, VS-35):
+    # with the lane on, the daemon starts ASLEEP — LiveSession carries the
+    # live capture, HotwordGate carries the closed gate, and deliver() is
+    # the routing gate only the wake phrases pass. Every door (key, tray,
+    # D-Bus, spoken wake) drives the same LiveSession methods, so there is
+    # one truth and never a second session.
+    hotword = HotwordGate(getattr(args, "hotword_enabled", True))
+
     def set_router_mode(name: str) -> None:
         """Tray indication of the router mode. Mirrors set_state's
         degradation rule: a raising tray method is asked once; without a
@@ -2515,6 +2808,32 @@ def run(args) -> int:
         sess = parts.get("live")
         if sess is not None:
             sess.rearm_after_unlock()
+
+    def on_hotword(name: str) -> None:
+        """The spoken wake/sleep phrases (VS-35), late-bound through parts
+        like rearm_on_unlock: deliver recognized the reserved entry, and
+        this door runs the SAME state machine a key press drives — wake is
+        press's twin (gate open, or the full arm when none is), sleep
+        closes the gate while capture stays live. With the lane off, the
+        sleep phrase disarms to mic_off like any other disarm and the wake
+        phrase arms like a key press does. The mic card rides the
+        transition, never the arrival."""
+        sess = parts.get("live")
+        if sess is None:
+            return
+        was_listening = sess.is_open and not sess.asleep
+        if name == "wake":
+            if sess.wake() and not was_listening:
+                mode_toast.show_mic_state(armed=True)
+            return
+        # "sleep"
+        if hotword.enabled:
+            sess.enter_asleep()
+            if was_listening:
+                mode_toast.show_mic_asleep()
+        elif was_listening:
+            sess.release()
+            mode_toast.show_mic_state(armed=False)
 
     # Screen-lock guard: logind's LockedHint, polled on its own thread
     # (started below, once the pipeline is known to come up). Every press,
@@ -2559,6 +2878,8 @@ def run(args) -> int:
         router_mode=router_mode,
         on_mode=on_mode,
         on_segment=on_segment,
+        hotword=hotword,
+        on_hotword=on_hotword,
     )
 
     try:  # warm now, not on the first utterance
@@ -2694,6 +3015,9 @@ def run(args) -> int:
         # live frame loop and the rescue lane all read one
         # cached screen-lock state.
         lock_gate=lock,
+        # The same gate object deliver() has: the doors, the worker's
+        # state publication and the routing refusal read one gate.
+        hotword=hotword,
         # The microphone-failure lanes echo onto the toast
         # surface too; the log lines stay where they were.
         mic_failure=mode_toast.show_mic_failure,
@@ -2704,25 +3028,46 @@ def run(args) -> int:
     parts["live"] = live  # auto-resume late-binding: a rearm edge before
     # this line reads None and stays silent
 
+    # The ASLEEP start (VS-35): with the lane on, capture, VAD and the
+    # command gate come up now, the routing gate closed, so the only thing
+    # that can arm delivery is a wake phrase or the key. A refusal (locked
+    # screen, dead mic) already printed its own named line; the toggle key
+    # stays fully working either way.
+    if hotword.enabled and live.press_asleep():
+        sys.stderr.write(
+            'linux_voice_access.daemon: hotword: asleep — capture live, only '
+            '"voice access activate" gets through; say "voice access deactivate" '
+            'or press the key to stop listening; '
+            '[activation].hotword_enabled = false turns the lane off\n'
+        )
+
     def press() -> bool:
         """Returns whether a session is open afterwards, so a refused
-        press reports the refusal."""
+        press reports the refusal. While asleep this IS the wake: the
+        gate opens on the live session, no second one."""
         if parts.get("killed"):  # kill switch raced this press (or raced startup)
             sys.stderr.write(("linux_voice_access.daemon: capture refused — kill switch is active") + "\n")
             return False
-        # The "Listening" card rides the transition into an open session,
-        # not every press: a no-op re-shows nothing.
-        was_open = live.is_open
+        # The mic cards ride LISTENING transitions (VS-35): waking from
+        # asleep shows "Listening" like arming does, and a no-op shows
+        # nothing.
+        was_listening = live.is_open and not live.asleep
         opened = live.press()
-        if opened and not was_open:
+        now_listening = live.is_open and not live.asleep
+        if now_listening and not was_listening:
             mode_toast.show_mic_state(armed=True)
         return opened
 
     def release() -> None:
-        was_open = live.is_open
+        was_listening = live.is_open and not live.asleep
         live.release()
-        if was_open:
-            mode_toast.show_mic_state(armed=False)
+        if was_listening and not (live.is_open and not live.asleep):
+            # Asleep keeps the mic live, so it gets its own card — the
+            # muted "Microphone off" card would claim a stopped mic.
+            if live.asleep:
+                mode_toast.show_mic_asleep()
+            else:
+                mode_toast.show_mic_state(armed=False)
 
     # The one toggle brain, fed to every door. The decision reads reality
     # (session_open), never a per-door bit, so a menu click after a
@@ -2730,7 +3075,9 @@ def run(args) -> int:
     # directions. It closes over the press/release closures, which is
     # also where the tray starts.
     def session_open() -> bool:
-        return live.is_open
+        # "listening", not "a recorder runs" (VS-35): while the daemon is
+        # asleep the next toggle must WAKE (press), not disarm (release).
+        return live.is_open and not live.asleep
 
     toggle = activation.make_toggle(press, release, session_open)
     tray = _start_tray(TRAY_NAME, on_kill, toggle)
@@ -2739,9 +3086,10 @@ def run(args) -> int:
 
     # The startup card, once the mode is resolved and every trigger door
     # can reach the press/release closures the card reports. Its show call
-    # starts the overlay helper lazily, and `muted` follows the armed state
-    # the daemon really has at startup.
-    mode_toast.show_ready(armed=session_open())
+    # starts the overlay helper lazily, and `muted` follows whether the
+    # mic really runs at startup — with the hotword lane on, the daemon is
+    # asleep (not listening) but NOT muted (VS-35).
+    mode_toast.show_ready(armed=live.is_open)
 
     # Bound activation: org.linuxvoiceaccess.Activation.Toggle on the session
     # bus. It must come after the press/release closures exist because they
@@ -2974,6 +3322,7 @@ def main(argv: list[str] | None = None) -> int:
         args.confirm = exec_confirm(args.config)
         args.delivery_backend = delivery_backend(args.config)
         args.command_toasts = overlay_command_toasts(args.config)
+        args.hotword_enabled = activation_hotword_config(args.config)
         atspi.atspi_config(args.config)  # validate [atspi] — the hub reads
         # the same table at startup; a typo'd blocklist entry exits 2 here,
         # never silently stops blocking mid-session.

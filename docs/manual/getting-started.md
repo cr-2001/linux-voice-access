@@ -62,6 +62,12 @@ and the D-Bus toggle.
 
 ## 4. Press the key — arm the mic
 
+A fresh daemon starts **asleep**: the mic and voice detection run, but the
+daemon answers only its wake phrases and the key, and the tray icon is amber.
+You can wake it by voice — `voice access activate`, `activate voice access`,
+`turn on voice access`, or `voice access turn on` — or skip the phrases and
+just press the key.
+
 Press `Pause`. Three things happen:
 
 - The tray icon switches to the recording icon (tooltip `linux-voice-access:
@@ -85,7 +91,7 @@ With the mic armed, say:
 > page down
 
 The page scrolls. The daemon matched your words to the command map and
-pressed Page Down. The [command reference](commands.md) lists all 114
+pressed Page Down. The [command reference](commands.md) lists all 119
 phrases.
 
 ## 6. Dictate your first sentence
@@ -102,9 +108,16 @@ count as a command.
 
 ## 7. Stop listening
 
-Press `Pause` again. The card shows `Microphone off` and the tray returns to
-the idle icon (`linux-voice-access: idle — not recording`). The mic is closed
-again.
+Press `Pause` again. The card shows `Asleep — Say "voice access activate"
+or press the key` and the tray returns to the amber asleep icon: the daemon
+heard you stop, but the mic stays open for the next wake phrase, so you
+never need the key again. Saying
+`voice access deactivate` (or `deactivate voice access`,
+`turn off voice access`, `voice access turn off`) does the same. If you want
+the old behavior — press to open the mic, press to close it, nothing
+listening in between — set `hotword_enabled = false` under `[activation]` in
+`linux-voice-access.toml`: the tray then returns to the idle icon
+(`linux-voice-access: idle — not recording`) and the mic is closed.
 
 ## 8. Optional: the panel widget
 
@@ -116,12 +129,14 @@ mode, and the last segment the daemon ran. To (re)install the files, run
 
 ## What success looks like
 
-- Tray icon: idle → recording (`RECORDING — mic live`) on the first press,
-  briefly `thinking — transcribing` while a finished segment runs, back to
-  idle on the second press. Details in [voice detection and the
-  tray](voice-detection-and-tray.md).
-- On-screen notices: `Listening`, `Microphone off`, and the mode cards;
-  fired commands stay silent until you turn on `[overlay].command_toasts`.
+- Tray icon: asleep (amber) → recording (`RECORDING — mic live`) on the
+  first press, briefly `thinking — transcribing` while a finished segment
+  runs, back to asleep on the second press. With `[activation].hotword_enabled
+  = false` the two ends are the gray idle icon instead. Details in [voice
+  detection and the tray](voice-detection-and-tray.md).
+- On-screen notices: `Listening`, `Asleep`, `Microphone off`, and the mode
+  cards; fired commands stay silent until you turn on
+  `[overlay].command_toasts`.
 - Dictated text appears in the focused app; a failed command reports itself
   in the log — nothing fires or fails silently.
 

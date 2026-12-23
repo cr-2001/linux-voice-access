@@ -123,9 +123,9 @@ PlasmoidItem {
 
             // The tray's own megaphone art with the tray's baked state
             // colors: the fill carries the state (grey idle, red rec, blue
-            // think), so there is no opacity trick. Every state other than
-            // rec and think — idle and offline included — draws the idle
-            // color, exactly like the tray.
+            // think, amber asleep), so there is no opacity trick. Every
+            // state other than rec, think and asleep — idle and offline
+            // included — draws the idle color, exactly like the tray.
             Image {
                 id: megaphone
                 anchors.verticalCenter: parent.verticalCenter
@@ -133,6 +133,7 @@ PlasmoidItem {
                 width: Math.round(height * 53 / 46) // the art's own aspect
                 source: root.captureState === "rec" ? "../images/megaphone-rec.svg"
                       : root.captureState === "think" ? "../images/megaphone-think.svg"
+                      : root.captureState === "asleep" ? "../images/megaphone-asleep.svg"
                       : "../images/megaphone-idle.svg"
             }
         }

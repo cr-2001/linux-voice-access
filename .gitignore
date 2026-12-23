@@ -32,3 +32,6 @@ tests/audio/vs113-dictation-misfires/
 # VS-114/config ruling 2026-12-19: machine-local overlay merged over the tracked
 # defaults by config.load_table — this file is yours, never the repo side.
 linux-voice-access.local.toml
+
+# generated bench corpora (tests/bench/hotword.py regenerates)
+tests/bench/results/raw/

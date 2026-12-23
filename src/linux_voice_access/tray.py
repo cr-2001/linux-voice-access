@@ -57,6 +57,15 @@ _STATES = {
     "idle": ("microphone-sensitive", "linux-voice-access: idle — not recording"),
     "rec": ("media-record", "linux-voice-access: RECORDING — mic live"),
     "think": ("process-working", "linux-voice-access: thinking — transcribing"),
+    # asleep (VS-35): the mic IS live — capture, VAD and the command gate
+    # run — but the routing gate is closed, so nothing gets transcribed
+    # out or executed except the wake phrase. The tooltip must not read
+    # like idle: a silent asleep mic and a stopped idle mic are different
+    # promises about what the microphone is doing right now.
+    "asleep": (
+        "microphone-sensitivity-low",
+        "linux-voice-access: asleep — mic live, only the wake phrase is answered",
+    ),
 }
 
 # The router modes the daemon can speak; set_router_mode() raises

@@ -80,6 +80,21 @@ The daemon re-arms the session itself and logs `live capture re-armed — the
 screen unlocked; voice detection is working again (press once more to
 stop)`.
 
+## No response at all and the tray icon is amber: the daemon is ASLEEP
+
+That is the VS-35 wake-phrase lane working, not a failure: the mic and voice
+detection run, but the routing gate refuses everything except the wake
+phrases. Say `voice access activate`, `activate voice access`,
+`turn on voice access`, or `voice access turn on` — or just press the key —
+and the tray switches to the recording icon. The same press stops listening
+back to asleep, never to mic-off, while the lane is on; setting
+`hotword_enabled = false` under `[activation]` restores the
+mic-off-until-the-key behavior: wake phrases then do nothing and sleep
+phrases close the mic outright.
+A wake spoken while the screen is
+locked is refused on purpose — the log says `wake refused — screen locked` —
+unlock and wake again.
+
 ## No on-screen cards and no confirmation panel: `linux_voice_access.executors: overlay helper start failed:` or `overlay helper stopped answering`
 
 Cause: the overlay helper process (PySide6) is missing or died; cards, the

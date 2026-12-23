@@ -30,6 +30,20 @@ threads = 4
 # keeping ASR off the cores the local LLM server uses (needs taskset).
 # cpus = []
 
+[activation]
+# Hotword lane: with true (default) the daemon starts ASLEEP — the
+# microphone pipeline runs, but nothing is typed, pasted or executed
+# until one of the wake phrases is heard:
+#   "voice access activate", "activate voice access",
+#   "turn on voice access", "voice access turn on"
+# A sleep phrase — "voice access deactivate", "deactivate voice access",
+# "turn off voice access" or "voice access turn off" — closes the gate
+# again (the mic stays live, waiting). The toggle key does both too: it
+# wakes while asleep and, while listening, puts the daemon back to sleep.
+# With false the microphone stays fully off until the toggle key arms
+# it, and the sleep phrases stop the microphone outright.
+hotword_enabled = true
+
 [segmentation]
 # VAD energy threshold, 0.0-0.9: raise it when ambient sound cuts utterances
 # early, lower it when quiet speech goes unnoticed. Default 0.5; 0.3 suits

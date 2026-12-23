@@ -68,7 +68,12 @@ def test_icon_switch_names_equal_the_shipped_images() -> None:
     used = {match.split("/")[-1] for match in re.findall(r'"(\.\./images/[\w.-]+\.svg)"', main_qml)}
     shipped = {image.name for image in IMAGES.glob("*.svg")}
     assert used == shipped
-    assert {"megaphone-idle.svg", "megaphone-rec.svg", "megaphone-think.svg"} == shipped
+    assert {
+        "megaphone-idle.svg",
+        "megaphone-rec.svg",
+        "megaphone-think.svg",
+        "megaphone-asleep.svg",
+    } == shipped
 
 
 def test_megaphone_images_carry_only_the_tray_state_colors() -> None:
@@ -80,7 +85,7 @@ def test_megaphone_images_carry_only_the_tray_state_colors() -> None:
     art = re.search(r"(docs/\S+\.svg)", tray_src)
     assert art is not None, "tray.py must name the SVG art the state PNGs come from"
     palette = {color.lower() for color in HEX_COLOR.findall((REPO / art.group(1)).read_text())}
-    assert len(palette) == 3, "the tray palette is three state colors"
+    assert len(palette) == 4, "the tray palette is four state colors"
     for svg in sorted(IMAGES.glob("megaphone-*.svg")):
         colors = {color.lower() for color in HEX_COLOR.findall(svg.read_text())}
         assert colors and colors <= palette, f"{svg.name} colors {colors} outside {palette}"

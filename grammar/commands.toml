@@ -13,10 +13,12 @@
 #   say           the spoken phrase
 #   also          extra phrases that fire the same entry
 #   action        keys | kde | launch | move_window | geometry | atspi | mode
+#                 | hotword
 #   target        keys: a keysym or chord; kde: "component/Shortcut Name" as
 #                 listed in System Settings -> Shortcuts; launch: a command;
 #                 move_window: desktop number; geometry: a band name;
-#                 atspi: a sub-command; mode: a router mode
+#                 atspi: a sub-command; mode: a router mode;
+#                 hotword: wake | sleep
 #   [command.in]  per-app target overrides, keyed by the lower-cased app id
 #   args = true   the phrase is a verb: the rest of the utterance is its argument
 #   confirm = true  arms an on-screen yes/no confirmation instead of firing
@@ -559,3 +561,23 @@ say = "dictation mode"
 also = ["switch to dictation mode"]
 action = "mode"
 target = "dictation"
+
+# Wake and sleep: the hotword lane. While [activation].hotword_enabled =
+# true (the default) the daemon starts asleep: the microphone pipeline
+# runs, but nothing is typed, pasted or executed until one of the wake
+# phrases opens the gate; a sleep phrase closes it again. With the key
+# false, the wake phrases arm the microphone like the toggle key does
+# and the sleep phrases stop it. The daemon-side effect is fixed code,
+# not a launchable command.
+
+[[command]]
+say = "voice access activate"
+also = ["activate voice access", "turn on voice access", "voice access turn on"]
+action = "hotword"
+target = "wake"
+
+[[command]]
+say = "voice access deactivate"
+also = ["deactivate voice access", "turn off voice access", "voice access turn off"]
+action = "hotword"
+target = "sleep"

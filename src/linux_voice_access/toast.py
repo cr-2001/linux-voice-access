@@ -55,6 +55,10 @@ MODE_EVENTS: dict[str, tuple[str, str | None, bool, float]] = {
 MIC_EVENTS: dict[str, tuple[str, str | None, bool, float]] = {
     "armed": ("Listening", "Press again to stop", False, 1.2),
     "disarmed": ("Microphone off", None, True, 1.2),
+    # asleep (VS-35): the mic is NOT muted — capture runs and only the
+    # wake phrase gets through, so the card must not claim the muted
+    # state and must name the way back.
+    "asleep": ("Asleep", 'Say "voice access activate" or press the key', False, 1.2),
 }
 
 #: The startup card: heading fixed, detail the capitalized current mode
@@ -180,6 +184,13 @@ class ModeToast:
         """The mic armed (a press opened a session) or disarmed (the next
         press closed it)."""
         shown, hold_s = _from_event(MIC_EVENTS["armed" if armed else "disarmed"])
+        with self._lock:
+            return self._replace_locked(shown, hold_s)
+
+    def show_mic_asleep(self) -> bool:
+        """The routing gate closed while the capture pipeline stays live
+        (VS-35): asleep, not off — the card says how to get back."""
+        shown, hold_s = _from_event(MIC_EVENTS["asleep"])
         with self._lock:
             return self._replace_locked(shown, hold_s)
 

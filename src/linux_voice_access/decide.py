@@ -112,11 +112,12 @@ def segment_route(
 class UtteranceDecision(NamedTuple):
     """One finished transcript: how the router answers it."""
 
-    kind: str  # "blocked" | "mode" | "command" | "refuse"
+    kind: str  # "blocked" | "mode" | "hotword" | "command" | "refuse"
     # | "dictate"
     command: Command | None = None
     arg: str | None = None  # argument of an `args = true` verb entry
     mode: str | None = None  # switch target when kind == "mode"
+    hotword: str | None = None  # wake/sleep target when kind == "hotword"
     demoted: Command | None = None  # phrase demoted by dictation mode
     declined: Command | None = None  # console entry declined by open overview
     hint_dismiss: bool = False  # dialogue chips were up and must come down
@@ -139,7 +140,9 @@ def utterance_route(
     1. Locked screen: blocked, nothing routes.
     2. A mapped `action = "mode"` phrase is the reserved switch: recognized
        from every mode and never passed through as text (the daemon checks
-       the target is a real mode, then applies it).
+       the target is a real mode, then applies it). A mapped
+       `action = "hotword"` phrase (wake/sleep) is the same kind of
+       reserved daemon-owned switch.
     3. Dictation mode: the router is off — even a reviewed map phrase is
        words now; the phrase is demoted (reported) and the utterance keeps
        its heard words.
@@ -162,6 +165,8 @@ def utterance_route(
     cmd = cmap.match_command(text)
     if cmd is not None and cmd.action == "mode":
         return UtteranceDecision("mode", command=cmd, mode=cmd.target)
+    if cmd is not None and cmd.action == "hotword":
+        return UtteranceDecision("hotword", command=cmd, hotword=cmd.target)
     demoted = None
     if cmd is not None and router_mode == "dictation":
         demoted = cmd

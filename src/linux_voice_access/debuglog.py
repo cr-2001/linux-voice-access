@@ -77,12 +77,14 @@ CHUNK_SAMPLES = DEFAULT_CHUNK_S * SAMPLE_RATE
 # Sessionless events land here, in the capture root (see the module contract).
 ORPHAN_EVENTS = "orphan-events.jsonl"
 # ... and only these events may be recorded that way: the daemon's press
-# decision, and the screen-lock guard's account of it, happen before any
-# session directory exists. Any other event with no session open is a stale
+# decision, its spoken-wake equivalent (a wake attempt needs no session
+# directory to be refused), and the screen-lock guard's account of them,
+# happen before any session directory exists. Any other event with no
+# session open is a stale
 # call from a finished session, and dropping it is the documented behavior
 # the capture tests pin — a leftover sid-carrying line must not start
 # appearing beside the sessions it describes.
-SESSIONLESS = frozenset({"press", "locked"})
+SESSIONLESS = frozenset({"press", "wake", "locked"})
 
 # The events.jsonl contract: event name -> exactly the extra fields it may
 # carry. Unused fields are omitted from the line (e.g. a paste delivery has no
@@ -175,6 +177,10 @@ EVENTS: dict[str, tuple[str, ...]] = {
     # proof of whether a press got there at all. There is no session yet at
     # press time, so this is the event that lands in orphan-events.jsonl.
     "press": ("poll", "wm_class", "allowed", "reason"),
+    # wake: the spoken-wake gate decision (VS-35) — same shape as press:
+    # the guard reads it made, and a refusal happened with a session open
+    # or not, the line must land either way.
+    "wake": ("poll", "wm_class", "allowed", "reason"),
     "worker_died": ("sid", "error"),
     # energy rescue: positions and the matched MAP PHRASE only — command
     # text or null, never audio, never user-decoded text

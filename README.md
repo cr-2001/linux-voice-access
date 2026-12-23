@@ -79,6 +79,12 @@ go. You can issue commands and dictation, and Linux Voice Access will automatica
 transcribe your speech wherever your cursor is focused if your speech doesn't
 match a command.
 
+**Wake by voice.** At startup the daemon starts ASLEEP: the mic and
+detection run, but nothing is transcribed, typed, pasted or executed until
+you say `voice access activate` (other phrasings in the command reference)
+or press `Pause`. To go back to sleep, say `voice access deactivate` or
+press the key again; the tray icon glows amber while asleep.
+
 ### Commands
 
 Every finished utterance first matches the command map
@@ -93,7 +99,7 @@ daemon start begins there. Destructive phrases (`close window`, `quit`,
 and the target, and only `yes` runs them. A failed command reports itself —
 nothing fires or fails silently.
 
-The shipped map (84 commands, 111 phrases) covers these categories:
+The shipped map (86 commands, 119 phrases) covers these categories:
 
 | Category | Say, for example | What happens |
 |---|---|---|
@@ -119,17 +125,18 @@ reference generated from that map is at `docs/manual/commands.md`.
 | Modes: say `command mode` and it ignores everything that is not a command; say `dictation mode` and it types everything, even command words; say `default mode` to go back to normal | [Command reference](docs/manual/commands.md) |
 | Destructive commands: `close window`, `quit`, and `close tab` trigger a confirmation pop-up | [Commands](#commands) |
 | Feedback: an on-screen notice and the KDE panel widget show each command as it runs; dictated text appears in quotes | [`scripts/install-plasmoid.sh`](scripts/install-plasmoid.sh) |
-| Tray icon: shows when the microphone is live; click it to start or stop listening, or to quit | [How it works](#how-it-works) |
+| Tray icon: shows when the microphone is live, amber when the daemon is asleep and waiting for the wake phrase; click it to start or stop listening, or to quit | [How it works](#how-it-works) |
 | Trigger key: bind it in any desktop's shortcut settings; the program will not start listening while the screen is locked | [Trigger key as a desktop shortcut](#trigger-key-as-a-desktop-shortcut) |
 | Speech-recognition engine: pick the engine, and the downloader fetches only the models that engine needs | [Configuration](#configuration) |
-| Command list: a plain text file you can read and edit — 84 commands, 111 phrases | [`grammar/commands.toml`](grammar/commands.toml) |
+| Command list: a plain text file you can read and edit — 86 commands, 119 phrases | [`grammar/commands.toml`](grammar/commands.toml) |
 
 ## How it works
 
 - Shape: one `systemd --user` daemon + tray icon (capture state, activation
   toggle, kill switch).
-- Pipeline: **voice detection** — one press arms the mic, the Silero VAD
-  segments each utterance, a second press disarms → `pw-record` 16 kHz mono
+- Pipeline: **voice detection** — one press or wake phrase arms the mic, the
+  Silero VAD segments each utterance, a second press or the sleep phrase
+  disarms → `pw-record` 16 kHz mono
   (piped, no file) → a resident ASR engine behind one
   `transcribe(wav) -> text` boundary → exact-phrase router (versioned TOML,
   sha256-audited) → executors: the uinput virtual keyboard or `xdotool`,

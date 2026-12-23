@@ -23,14 +23,26 @@ measured 1 s cold, so a subprocess would add cost).
 
 ## Pipeline
 
-1. **Wake:** **toggle — voice detection**, the only trigger (owner ruling
-   2026-11-26; the doors: the desktop's global shortcut calls the daemon's
+1. **Wake:** **toggle — voice detection** and the **wake phrase** (VS-35)
+   (owner ruling 2026-11-26 kept: the toggle's doors are the desktop's global
+   shortcut calling the daemon's
    org.linuxvoiceaccess.Activation.Toggle() on the session bus, the Wayland door,
    and a third door since VS-38: the
    tray icon's "Toggle voice input" menu item. Every door shares the ONE
    brain, which reads its state from the live session (session_open
    predicate, no per-door bit). One press arms, Silero VAD gates
-   each utterance, and a second press disarms) · **hot-mic**
+   each utterance, and a second press disarms). With
+   `[activation].hotword_enabled = true` (default) the daemon starts and
+   ends every session ASLEEP: the full live pipeline (capture, VAD, command
+   gate) runs, but a routing gate in deliver() refuses every utterance except
+   the four wake phrases (`voice access activate` and its word orders); the
+   wake match routes into the SAME arm path a key press uses — one session,
+   never a second — and the LockGate refuses a spoken wake on a locked
+   desktop exactly like a key press. The four sleep phrases return a
+   listening session to asleep; with the key lane armed they land on asleep
+   too, so mic_off needs `hotword_enabled = false`, which restores the
+   pre-lane behavior byte for byte (mic off until the first press) ·
+   **hot-mic**
    (parked design idea, quiet room): mic live,
    Silero VAD v5 gates utterances (≈0.8 s trailing silence, 60 s cap);
    dictation sits behind a spoken wake prefix; the grammar lane matches

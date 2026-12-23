@@ -22,6 +22,7 @@ USER_FACING_TOMLS = [CONFIG_FILE, ROOT / "grammar" / "commands.toml"]
 
 CONFIG_KEYS: dict[str, set[str]] = {
     "stt": {"engine", "models_dir", "threads", "cpus"},
+    "activation": {"hotword_enabled"},
     "segmentation": {
         "vad_threshold", "preroll_s", "min_speech_duration",
         "end_silence_short_s", "end_silence_long_s", "long_after_s",

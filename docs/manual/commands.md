@@ -150,3 +150,13 @@ each mode decides what happens to words that are not commands.
 | `command mode`, `switch to command mode` | A safety mode: anything that is not a listed command does nothing at all; nothing is typed or pasted. |
 | `default mode`, `switch to default mode` | The mode the program starts in: listed commands run, everything else is typed as text. |
 | `dictation mode`, `switch to dictation mode` | Everything you say is typed exactly as heard, even words from this list. To leave this mode, say `default mode`. |
+
+## Waking the program up
+
+While the program sleeps, the microphone runs but answers nothing except a wake phrase.
+These phrases start the sleep and end it.
+
+| Say | What happens |
+|---|---|
+| `voice access activate`, `activate voice access`, `turn on voice access`, `voice access turn on` | Starts listening again after the program has gone to sleep: the microphone has been running quietly the whole time, and this phrase is the only thing it answers while asleep. |
+| `voice access deactivate`, `deactivate voice access`, `turn off voice access`, `voice access turn off` | Puts the program back to sleep: the microphone keeps running, but nothing you say is typed, pasted or executed until a wake phrase comes. |

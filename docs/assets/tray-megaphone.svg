@@ -1,5 +1,8 @@
-<!-- Tray icon source art (VS-120). One shape, three state colors:
-     idle #9e9e9e, listening #e83b3b, thinking #4a9fea.
+<!-- Tray icon source art (VS-120). One shape, four state colors:
+     idle #9e9e9e, listening #e83b3b, thinking #4a9fea, asleep #e8a03b.
+     Shape rule: sound waves mean commands and dictation are live (the
+     two colors below); an X replaces them when they are not - see
+     tray-megaphone-idle.svg and tray-megaphone-asleep.svg.
      The viewBox is cropped tight to the glyph: panels scale the whole
      pixmap to the tray height, so canvas margins shrink the artwork —
      the glyph must fill nearly the full height. Width follows the art.

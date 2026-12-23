@@ -21,6 +21,7 @@ are listed at the bottom.
 | `align.py <sidecar>` | fills `start_s`/`end_s`/`sha256` in a paired expectation from the take's audio, via the daemon's own pipeline |
 | `align.py --manifest tests/audio/recordings/manifest.jsonl` | scores every tracked clip with no new recording: gate rows fire on one production gate decode, none rows stay off, rescue rows run the EnergyRescuer seam, timing rows verify complete onsets, take rows report wav presence/sha. `known_gap` rows (page-down-missed windows) print and pass until fixed - drop the marker when one fires |
 | `run.py` | replays the owner takes through the production LiveSession, prints per-take verdicts, writes a scoreboard JSON (`--out`) with per-entry pass/fail |
+| `hotword.py` | measures the VS-35 hotword lane through the production pipeline: asleep-idle CPU/RSS (engine-warm child), wake-phrase latency at 1x pace, and zero-false-wake over the synthesized espeak-ng corpus (`results/raw/hotword-wavs/`, generated, not committed); exit code is the false-wake verdict |
 | `compare.py BASELINE CANDIDATE` | entry-table diff of two scoreboards; ANY baseline-pass → candidate-fail entry exits 1 (owner no-trade rule); timing counts as a regression only past `--timing-bound` |
 | `sidecar.py` | the paired-`.toml` reader/writer shared by all of the above |
 | `check_map_vocab.py` | audits `grammar/commands.toml` say-phrases for vocabulary the ASR could hear differently |

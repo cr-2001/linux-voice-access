@@ -74,7 +74,9 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ACTIONS = frozenset({"keys", "kde", "launch", "atspi", "move_window", "geometry", "mode"})
+ACTIONS = frozenset(
+    {"keys", "kde", "launch", "atspi", "move_window", "geometry", "mode", "hotword"}
+)
 
 _ENTRY_KEYS = frozenset({"say", "also", "action", "target", "in", "args", "confirm"})
 _DOC_KEYS = frozenset({"version", "command"})

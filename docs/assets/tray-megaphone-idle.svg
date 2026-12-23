@@ -1,0 +1,17 @@
+<!-- Tray icon source art, IDLE (mic-off / disarmed) state. Same rule as
+     asleep (see tray-megaphone-asleep.svg): commands and dictation are not
+     live, so the sound waves are an X. Gray #9e9e9e. Regenerate the PNG:
+       cairosvg docs/assets/tray-megaphone-idle.svg -o src/linux_voice_access/assets/tray-idle.png -H 46
+     then rescale to height 44 (the pinned HiDPI tray size).
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.4 2.1 22.5 19.6" width="53" height="46">
+  <g fill="#9e9e9e" stroke="none">
+    <rect x="0.9" y="9.5" width="3.0" height="5.0" rx="1.5"/>
+    <rect x="3.4" y="13.0" width="2.9" height="7.2" rx="1.45"/>
+    <path d="M2.6 10.2 C7 9.5 10 7.4 12.9 2.8 A 1.25 9.2 0 0 1 12.9 21.2 C10 16.6 7 14.5 2.6 13.8 Z"/>
+  </g>
+  <g fill="none" stroke="#9e9e9e" stroke-width="1.9" stroke-linecap="round">
+    <path d="M15.6 8.9 L21.4 15.1"/>
+    <path d="M21.4 8.9 L15.6 15.1"/>
+  </g>
+</svg>

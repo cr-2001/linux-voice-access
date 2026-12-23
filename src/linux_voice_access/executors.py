@@ -52,11 +52,11 @@ _WIDTH_AXIS = 2
 _MIN_INTERSECTION_PX = 8
 
 # The seven executors of the command-map contract; grammar.py validates
-# against this set, run() re-checks as belt-and-braces. `mode` is the
-# exception: daemon-owned router state, intercepted by deliver() before
-# run() — listed here so the map may carry it and the fall-through below
-# can refuse it loudly.
-ACTIONS = ("keys", "kde", "launch", "atspi", "move_window", "geometry", "mode")
+# against this set, run() re-checks as belt-and-braces. `mode` and
+# `hotword` are the exceptions: daemon-owned state, intercepted by
+# deliver() before run() — listed here so the map may carry them and the
+# fall-through below can refuse them loudly.
+ACTIONS = ("keys", "kde", "launch", "atspi", "move_window", "geometry", "mode", "hotword")
 
 # Named activation talks to the accessibility bus through the daemon's one
 # AtspiHub — a module singleton set once at startup, because `run()`'s
@@ -610,6 +610,13 @@ def run(
         # to `launch` and trying to execute a binary named after the mode.
         raise RuntimeError(
             "action 'mode' is daemon-owned (VS-4.4) and must be intercepted before executors.run"
+        )
+    if action == "hotword":
+        # Wake/sleep switches are daemon-owned capture state (VS-35);
+        # deliver() intercepts the action before ever calling run(). Same
+        # refusal reasoning as `mode`: never fall through to an executor.
+        raise RuntimeError(
+            "action 'hotword' is daemon-owned (VS-35) and must be intercepted before executors.run"
         )
     if action == "keys" and backend == "uinput":
         # The per-app override resolved above applies identically on both
