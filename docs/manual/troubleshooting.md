@@ -36,7 +36,7 @@ Cause: the segment detector is missing its package or model. Fix: re-run
 
 Cause: the clipboard tool for your stack is missing; dictation falls back to
 printing transcripts on stdout. Fix: install `wl-clipboard` (Wayland) or
-`xclip` (X11) per the [README install list](../../README.md#install-from-source),
+`xclip` (X11) per the [README install list](../../README.md#install),
 then restart the daemon.
 
 ## The trigger key does nothing: `toggle: no session bus or org.linuxvoiceaccess.Activation unreachable`
@@ -52,7 +52,7 @@ Cause: the tray needs GObject and the AppIndicator typelib inside the
 daemon's interpreter; without them it degrades and prints capture states to
 stderr (`state: rec`). The same happens on `tray has no session bus, it is a
 stderr-only backend`. Fix: `sudo dnf install python3-gobject
-libappindicator-gtk3` (see the [README](../../README.md#install-from-source)),
+libappindicator-gtk3` (see the [README](../../README.md#install)),
 recreate the venv with `./scripts/setup_env.sh`, restart the daemon. A
 mid-run breakage logs `tray set_state('rec') failed (...) — using stderr
 for capture state`.
@@ -87,13 +87,13 @@ Cause: the overlay helper process (PySide6) is missing or died; cards, the
 surface, never the session. Confirmation fails closed: `NOT ARMED — the
 confirmation surface could not be shown; ... did not fire` means the action
 was refused, not run. Fix: install the distribution's PySide6 (the
-[README](../../README.md#install-from-source) names it) and restart the daemon.
+[README](../../README.md#install) names it) and restart the daemon.
 
 ## Dictation never pastes with `[exec].paste_gate = "on"`: `paste gate: on, listener down (...)`
 
 Cause: the focus gate cannot reach the accessibility bus (missing AT-SPI
 bindings), so it refuses every paste by design. Fix: install the
-`pyatspi` bindings per the [README](../../README.md#install-from-source), or
+`pyatspi` bindings per the [README](../../README.md#install), or
 set `paste_gate = "off"` (the shipped value) to paste without the check.
 
 ## The confirmation panel vanishes before you answer: `linux_voice_access.confirm: EXPIRED after 10s with no answer`

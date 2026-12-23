@@ -142,103 +142,60 @@ reference generated from that map is at `docs/manual/commands.md`.
   profile: Moonshine v2 streaming (WER mean 0.19–0.21, cold 25–47 s) and
   tdt-0.6b-v3-multilingual.
 
-## Install (from source)
+## Install
 
-Follow these steps to install from source. Feel free to ask your agent to help
-with anything. Tested on Fedora 44 with KDE Plasma, both stacks (kwin_wayland
-and kwin_x11); see "Platform support" for what to expect elsewhere.
+Get the code either way — everything after is the same:
 
-Any distro runs the daemon if it provides:
-
-- Python 3.14+ with pip and venv;
-- PipeWire — the daemon records the microphone through `pw-record`;
-- clipboard helpers per stack: `wl-clipboard` (Wayland), `xclip` (X11);
-- the Qt D-Bus tool `qdbus` — it drives the trigger-shortcut installer and
-  the D-Bus toggle door;
-- AT-SPI client bindings (`pyatspi`) for named activation (`click save` and
-  friends) and the dictation focus gate;
-- GObject introspection and the AppIndicator typelib for the tray (KDE ships
-  the host side already);
-- the distro's PySide6 for the on-screen overlay (the overlay helper runs on
-  the system python3, not the venv); without it the daemon runs anyway and
-  says the overlay is unavailable;
-- a systemd user session (launch, tray, lock detection);
-- about 700 MB free for the default model fetch (about 5 GB if you also
-  stage the research corpus with `--all`), and one-time sudo for the uinput
-  key-delivery rule.
+- **Release:** on the repository's Releases page, download the source
+  archive (zip or tarball), unpack it, and open a terminal in the folder.
+- **Git (latest code):** `git clone <repo-url> && cd linux-voice-access`.
 
 ```bash
-# Fedora (current releases ship Python 3.14)
-sudo dnf install python3 python3-pip wl-clipboard qt6-qttools \
-                 python3-pyatspi python3-gobject kdotool
+sudo ./install-deps.sh   # system part: distro packages + the /dev/uinput rule
+./setup.sh               # user part: venv, model weights, kdotool where the
+                         # distro lacks it, panel widget, Pause trigger key
+./run                    # starts the daemon; Ctrl-C stops it
 ```
 
-```bash
-# Debian 13 / Ubuntu 26.04+ (Kubuntu works)
-sudo apt install python3 python3-pip python3-venv wl-clipboard qdbus-qt6 \
-                 python3-pyatspi python3-gi cargo
-cargo install kdotool        # window commands; no apt package exists
-```
+`install-deps.sh` picks dnf, apt or pacman from `/etc/os-release`. It
+installs Python 3.14 with pip/venv, PipeWire utils (`pw-record`),
+`wl-clipboard` (plus `xclip` for the X11 stack), `qdbus`, `pyatspi`, the
+GObject and AppIndicator typelibs, PySide6 (overlay; optional), `kdotool` —
+rust/cargo instead on apt/Arch, where `setup.sh` builds it — and a C
+toolchain one pinned Python dependency needs. Its last act is the one-time
+udev rule that lets your own login session write `/dev/uinput`. KDE Plasma
+already ships the rest; a systemd user session and PipeWire are assumed.
+Debian 13 and Ubuntu 25.x ship an older Python: `setup.sh` detects that and
+prints the deadsnakes/uv fix with the `LINUX_VOICE_ACCESS_PY=python3.14
+./setup.sh` line.
 
-```bash
-# Arch
-sudo pacman -S python python-pip wl-clipboard qt6-tools python-pyatspi \
-               python-gobject rust
-cargo install kdotool        # window commands
-```
+`setup.sh` does the sudo-free part: the venv with pinned dependencies, the
+model weights the configured engine needs — about 700 MB for the shipped
+default, 70 MB for `engine = "vosk"`, 1.7 GB for `engine = "whisper"`
+(`./scripts/fetch_models.sh --dry-run` prints the exact plan, `--all` the
+~5 GB research corpus) — the panel-widget files, and the trigger key. All
+three commands are safe to rerun; every step prints its own state.
 
-Ubuntu 25.x and Debian 13 ship a Python older than 3.14: install 3.14
-(deadsnakes PPA on Ubuntu; `uv`, `pyenv`, or conda anywhere) and tell
-`setup_env.sh` which interpreter to use:
-`LINUX_VOICE_ACCESS_PY=python3.14 ./scripts/setup_env.sh`.
+Press `Pause`: the tray shows armed and the mic opens. Speak; the VAD cuts
+each utterance and pastes it into the focused app. Press again to disarm.
+If the daemon refuses a route, its startup lines name the script or package
+that is missing — every lane fails visibly, never silently.
 
-Installing from source:
-
-```bash
-git clone <repo-url> && cd linux-voice-access
-./scripts/setup_env.sh              # venv + pinned requirements.txt + engine report
-./scripts/fetch_models.sh           # sha256-pinned weights into models/
-sudo ./scripts/install-uinput-rule.sh   # once: uaccess rule for /dev/uinput
-./run                               # daemon + tray
-./scripts/install-plasmoid.sh       # optional KDE widget; add "Linux Voice Access" via right-click desktop/panel → Add Widgets
-```
-
-`fetch_models.sh` downloads by default only what the configured
-`[stt].engine` runs: the Silero VAD model, the Vosk model behind the command
-gate (the gate decodes with Vosk under every engine), and the engine's own
-weights — about 700 MB for the shipped default (parakeet-unified-en),
-about 70 MB for `engine = "vosk"`, about 1.7 GB for `engine = "whisper"`
-(large-v3-turbo). `--all` stages the full research corpus (~5 GB, adding
-parakeet-ctc-1.1b, tdt, moonshine and KWS) for bench runs and
-second-engine use; `--dry-run` prints the plan with no network access.
-
-Then register the trigger key once — it binds live, no logout:
-
-```bash
-./scripts/install-toggle-shortcut.sh    # binds Pause (any key as argument)
-```
-
-The venv from `requirements.txt` runs the shipped default engine. For the
-optional second engine (`[stt].engine = "whisper"`), the bench/research
-scripts, or the e2e scenario fixtures, add the optional pins:
+Optional, once — the panel widget: right-click the panel → "Add Widgets" →
+search "Linux Voice Access". Optional — for the second engine, the
+bench/research scripts, or the e2e fixtures, add the extra pins:
 `.venv/bin/pip install -r requirements-bench.txt`.
 
-Press the key: the tray shows armed, the mic opens. Speak; the VAD cuts each
-utterance and pastes it into the focused app. Press again to disarm. If the
-daemon refuses a route, its startup lines name the script or package that is
-missing — every lane fails visibly, never silently.
-
-The shipped `linux-voice-access.toml` holds the defaults; machine-specific
-settings belong in `linux-voice-access.local.toml` (gitignored, merged on
-top) — for example `[stt] models_dir = "/path/to/volume"` to keep the weights
-on a data disk.
+Tested on Fedora 44 with KDE Plasma, both stacks (kwin_wayland and
+kwin_x11); see "Platform support" for what to expect elsewhere.
 
 ### Configuration
 
 Linux Voice Access reads its settings from `linux-voice-access.toml` in the
 repo root; the comment on each option states what it does. Custom values
 can go in `linux-voice-access.local.toml`, a gitignored overlay merged on
-top of the shipped file.
+top of the shipped file. For example, `[stt] models_dir = "/path/to/volume"`
+keeps the model weights on a data disk.
 
 ### Trigger key as a desktop shortcut
 

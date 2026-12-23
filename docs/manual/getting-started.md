@@ -1,18 +1,24 @@
 # Getting Started: Your First Spoken Command
 
 This page takes you from an installed repo to a spoken command, following the
-[README install section](../../README.md#install-from-source). Commands
+[README install section](../../README.md#install). Commands
 run from the repo root.
 
 ## 1. Finish the one-time setup
 
-If you have not run these yet, run them once (the README explains each):
+Whether you unpacked a release archive or cloned the repo, run these two
+once (the README explains what each does):
 
 ```bash
-./scripts/setup_env.sh              # venv + pinned requirements
-./scripts/fetch_models.sh           # model weights into models/
-sudo ./scripts/install-uinput-rule.sh   # key delivery, once
+sudo ./install-deps.sh   # distro packages + the uinput key-delivery rule
+./setup.sh             # venv, model weights (~700 MB), kdotool where
+                       # needed, panel widget, trigger key
 ```
+
+`setup.sh` checks every requirement before changing anything. On a miss
+it exits without touching anything and prints the exact fixing command.
+Rerunning either script is safe: each step reports what is already
+satisfied.
 
 ## 2. Start the daemon
 
@@ -36,12 +42,16 @@ available.
 
 ## 3. Bind the trigger key
 
+`./setup.sh` from step 1 already registered `Pause` as the KDE global
+shortcut that toggles listening. To rebind the key or redo the
+registration, run the installer script with the key as argument:
+
 ```bash
-./scripts/install-toggle-shortcut.sh
+./scripts/install-toggle-shortcut.sh              # binds Pause
+./scripts/install-toggle-shortcut.sh ctrl+alt+v   # any key
 ```
 
-This registers `Pause` as a KDE global shortcut that toggles listening. The
-key binds live — no logout. The script prints `press Pause to toggle.` and
+The key binds live — no logout. The script prints `press Pause to toggle.` and
 the line to rebind later (`System Settings -> Shortcuts -> search
 'linux-voice-access'`). Pass any key as an argument to bind a different one:
 `./scripts/install-toggle-shortcut.sh ctrl+alt+v`.
@@ -98,13 +108,11 @@ again.
 
 ## 8. Optional: the panel widget
 
-```bash
-./scripts/install-plasmoid.sh
-```
-
-Right-click the desktop or panel → Add Widgets → search "Linux Voice
-Access". The widget repeats the tray: capture state, router mode, and the
-last segment the daemon ran.
+`./setup.sh` from step 1 installed the widget files. Add the widget to
+the panel once: right-click the desktop or panel → Add Widgets → search
+"Linux Voice Access". The widget repeats the tray: capture state, router
+mode, and the last segment the daemon ran. To (re)install the files, run
+`./scripts/install-plasmoid.sh`.
 
 ## What success looks like
 

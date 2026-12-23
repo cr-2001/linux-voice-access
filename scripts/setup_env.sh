@@ -5,7 +5,8 @@
 #       pinned versions in requirements.txt (validated production venv;
 #       optional whisper engine + bench/research stack: requirements-bench.txt),
 #       always via "$VP" -m pip with a guard that pip resolves inside the venv.
-#       Then verify every B1 model is pre-staged under the models root and print
+#       Then verify the models the resolved profile requires (the same resolver
+#       list fetch_models.sh stages) are present under the models root and print
 #       an engine import report.
 # WHY:  the venv must be created ON THE HOST — it binds to the host python and the
 #       host path (/home/<user>/...); the multi-GB model weights were pre-staged by
@@ -72,16 +73,38 @@ fi
 MODELS="$(PYTHONPATH="$REPO/src" "$VP" -m linux_voice_access.stt --print-models-dir)"
 log "models root: $MODELS"
 log "model presence ($MODELS):"
+# The required set comes from the same resolver call fetch_models.sh stages by,
+# so this gate verifies exactly what the configured profile needs.
+PLAN="$(PYTHONPATH="$REPO/src" "$VP" -m linux_voice_access.stt --print-required-models \
+        | sed 's/^model://' | tr '\n' ' ')" \
+  || { echo "ERROR: the model resolver failed (see the lines above)" >&2; exit 1; }
+[ -n "$PLAN" ] || { echo "ERROR: the model resolver printed no model keys" >&2; exit 1; }
+# fetch key -> path under the models root; mirrors the check_<key> gates in
+# scripts/fetch_models.sh — keep the two in sync when a model moves.
+model_rel() {
+  case "$1" in
+    silero-vad) echo "models/silero_vad.onnx" ;;
+    vosk-small-en) echo "models/vosk-model-small-en-us-0.15" ;;
+    parakeet-unified-en) echo "models/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming" ;;
+    whisper-large-v3-turbo) echo "cache/hf/hub/models--mobiuslabsgmbh--faster-whisper-large-v3-turbo" ;;
+    parakeet-tdt-v3) echo "models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8" ;;
+    parakeet-ctc-1.1b) echo "models/sherpa-onnx-nemo-parakeet-ctc-1.1b-int8" ;;
+    moonshine-streaming) echo "cache/moonshine_voice" ;;
+    kws-gigaspeech) echo "models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01" ;;
+    *) return 1 ;;
+  esac
+}
 MISSING=""
 check() { # check LABEL PATH
   if [ -e "$2" ]; then log "  ok: $1"; else log "  MISSING: $1 ($2)"; MISSING="$MISSING $1"; fi
 }
-check "vosk small en"            "$MODELS/models/vosk-model-small-en-us-0.15"
-check "kws gigaspeech"           "$MODELS/models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
-check "parakeet tdt v3 (multi)"  "$MODELS/models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
-check "parakeet unified en"      "$MODELS/models/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming"
-check "whisper turbo (hf cache)" "$MODELS/cache/hf/hub/models--mobiuslabsgmbh--faster-whisper-large-v3-turbo"
-check "moonshine cache"          "$MODELS/cache/moonshine_voice/download.moonshine.ai/model/small-streaming-en/quantized_26_11_02"
+for key in $PLAN; do
+  if rel="$(model_rel "$key")"; then
+    check "$key" "$MODELS/$rel"
+  else
+    log "  no presence rule for key $key"; MISSING="$MISSING $key"
+  fi
+done
 
 log "engine import report:"
 "$VP" - <<'PYEOF'
