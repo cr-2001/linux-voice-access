@@ -128,7 +128,11 @@ is the sub-command `click`/`focus`/`list`). The seventh action, `mode`
 (VS-4.4), is daemon-owned: `deliver()` intercepts it before `executors.run`
 — which raises on the action by contract, so a router without the intercept
 can never fall through to `launch` — and `target` is one of
-`command|default|dictation`. `also = [...]` adds first-class
+`command|default|dictation`. Two more actions are daemon-owned the same way:
+`hotword` (VS-35 — a match opens the routing gate via the wake path) and
+`insert` (VS-19 — punctuation rows; `deliver()` pastes the `target` verbatim
+through the dictation paste branch so the paste gate governs glyphs exactly
+like dictated text). `also = [...]` adds first-class
 phrases to one entry; `args = true` makes the phrase a verb and captures the
 rest of the utterance as its argument (`click save as` → `save as`). Exact
 whole-utterance matches keep priority over every verb prefix, so a static
