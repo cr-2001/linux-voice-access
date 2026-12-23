@@ -41,6 +41,8 @@ SINGLE_KEY_WORDS = {
     "Next": "Page Down",
     "Prior": "Page Up",
     "Return": "Enter",
+    # "new paragraph" presses Enter, then Enter again: one sequence token.
+    "Return Return": "Enter twice",
     "Escape": "Escape",
     "Home": "Home",
     "End": "End",
@@ -122,6 +124,41 @@ HOTWORD_EFFECT_SENTENCES = {
     ),
 }
 HOTWORD_FALLBACK_SENTENCE = "Wakes the program up or puts it back to sleep."
+# Punctuation rows (action insert): the map target is the exact text typed,
+# so the effect sentence names the mark and shows the glyph.
+INSERT_EFFECT_SENTENCES = {
+    ".": "Types a period (`.`).",
+    ",": "Types a comma (`,`).",
+    "?": "Types a question mark (`?`).",
+    "!": "Types an exclamation mark (`!`).",
+    ":": "Types a colon (`:`).",
+    ";": "Types a semicolon (`;`).",
+    "…": "Types an ellipsis (`…`).",
+    "-": "Types a hyphen (`-`).",
+    "—": "Types a dash (`—`).",
+    "“": "Types an opening double quotation mark (`“`).",
+    "”": "Types a closing double quotation mark (`”`).",
+    "‘": "Types an opening single quotation mark (`‘`).",  # noqa: RUF001 - the page shows the mark itself
+    "’": "Types a closing single quotation mark (`’`).",  # noqa: RUF001 - the page shows the mark itself
+    "(": "Types an opening parenthesis (`(`).",
+    ")": "Types a closing parenthesis (`)`).",
+    "[": "Types an opening square bracket (`[`).",
+    "]": "Types a closing square bracket (`]`).",
+    "{": "Types an opening curly brace (`{`).",
+    "}": "Types a closing curly brace (`}`).",
+    "@": "Types an at sign (`@`).",
+    "/": "Types a slash (`/`).",
+    "\\": "Types a backslash (`\\`).",
+    "_": "Types an underscore (`_`).",
+    "*": "Types an asterisk (`*`).",
+    "%": "Types a percent sign (`%`).",
+    "#": "Types a pound sign (`#`).",
+    "&": "Types an ampersand (`&`).",
+    "$": "Types a dollar sign (`$`).",
+    "+": "Types a plus sign (`+`).",
+    "•": "Types a bullet (`•`).",
+}
+INSERT_FALLBACK_SENTENCE_TEMPLATE = "Types `{target}`."
 UNGROUPED_EFFECT_SENTENCE = (
     "The program carries out this command when you say the phrase."
 )
@@ -131,6 +168,7 @@ UNGROUPED_EFFECT_SENTENCE = (
 SECTION_ORDER = (
     "media_keys",
     "other_keys",
+    "insert",
     "kde",
     "move_window",
     "geometry",
@@ -142,6 +180,7 @@ SECTION_ORDER = (
 SECTION_TITLES = {
     "media_keys": "Volume and media",
     "other_keys": "Keys and shortcuts",
+    "insert": "Punctuation and symbols",
     "kde": "Windows and desktops",
     "move_window": "Moving a window to another desktop",
     "geometry": "Window size and screen positions",
@@ -158,6 +197,13 @@ SECTION_INTROS = {
     "other_keys": (
         "These phrases press a single key or a key combination, exactly as "
         "if you pressed it yourself."
+    ),
+    "insert": (
+        "Say one of these phrases on its own while dictating and that mark "
+        "is typed at the cursor. The whole sentence has to be the phrase, "
+        "so the word period inside a longer sentence stays the word. "
+        "`new line` and `new paragraph` press Enter — listed above with "
+        "the keys they press."
     ),
     "kde": (
         "These commands run the keyboard shortcuts that KDE already has "
@@ -307,6 +353,12 @@ def _hotword_effect(entry: MapEntry) -> str:
     return HOTWORD_EFFECT_SENTENCES.get(entry.target, HOTWORD_FALLBACK_SENTENCE)
 
 
+def _insert_effect(entry: MapEntry) -> str:
+    return INSERT_EFFECT_SENTENCES.get(
+        entry.target, INSERT_FALLBACK_SENTENCE_TEMPLATE.format(target=entry.target)
+    )
+
+
 EFFECT_BUILDERS = {
     "keys": _keys_effect,
     "kde": _kde_effect,
@@ -316,6 +368,7 @@ EFFECT_BUILDERS = {
     "atspi": _atspi_effect,
     "mode": _mode_effect,
     "hotword": _hotword_effect,
+    "insert": _insert_effect,
 }
 
 

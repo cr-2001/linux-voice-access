@@ -13,12 +13,13 @@
 #   say           the spoken phrase
 #   also          extra phrases that fire the same entry
 #   action        keys | kde | launch | move_window | geometry | atspi | mode
-#                 | hotword
-#   target        keys: a keysym or chord; kde: "component/Shortcut Name" as
-#                 listed in System Settings -> Shortcuts; launch: a command;
+#                 | hotword | insert
+#   target        keys: a keysym, a chord, or space-separated keysyms fired
+#                 in order; kde: "component/Shortcut Name" as listed in
+#                 System Settings -> Shortcuts; launch: a command;
 #                 move_window: desktop number; geometry: a band name;
 #                 atspi: a sub-command; mode: a router mode;
-#                 hotword: wake | sleep
+#                 hotword: wake | sleep; insert: the exact text to type
 #   [command.in]  per-app target overrides, keyed by the lower-cased app id
 #   args = true   the phrase is a verb: the rest of the utterance is its argument
 #   confirm = true  arms an on-screen yes/no confirmation instead of firing
@@ -537,6 +538,179 @@ say = "hide numbers"
 also = ["hide names"]
 action = "atspi"
 target = "hide_numbers"
+
+# Punctuation and symbols. These are ordinary map rows, so the
+# exact-match rule applies: the whole utterance must be the phrase, and
+# the word "period" inside a longer sentence stays words, dictated
+# verbatim. `insert` delivers the target text verbatim through the same
+# paste route dictation uses — the mark alone, never a leading or
+# trailing space; say `space` between marks and words for spacing.
+# `new line` presses Enter; `new paragraph` presses Enter twice.
+
+[[command]]
+say = "period"
+also = ["full stop", "dot"]
+action = "insert"
+target = "."
+
+[[command]]
+say = "comma"
+action = "insert"
+target = ","
+
+[[command]]
+say = "question mark"
+action = "insert"
+target = "?"
+
+[[command]]
+say = "exclamation mark"
+also = ["exclamation point"]
+action = "insert"
+target = "!"
+
+[[command]]
+say = "colon"
+action = "insert"
+target = ":"
+
+[[command]]
+say = "semicolon"
+action = "insert"
+target = ";"
+
+[[command]]
+say = "ellipsis"
+action = "insert"
+target = "…"
+
+[[command]]
+say = "hyphen"
+action = "insert"
+target = "-"
+
+[[command]]
+say = "dash"
+also = ["em dash"]
+action = "insert"
+target = "—"
+
+[[command]]
+say = "open quote"
+action = "insert"
+target = "“"
+
+[[command]]
+say = "close quote"
+action = "insert"
+target = "”"
+
+[[command]]
+say = "open single quote"
+action = "insert"
+target = "‘"
+
+[[command]]
+say = "close single quote"
+action = "insert"
+target = "’"
+
+[[command]]
+say = "open parenthesis"
+action = "insert"
+target = "("
+
+[[command]]
+say = "close parenthesis"
+action = "insert"
+target = ")"
+
+[[command]]
+say = "open bracket"
+action = "insert"
+target = "["
+
+[[command]]
+say = "close bracket"
+action = "insert"
+target = "]"
+
+[[command]]
+say = "open brace"
+action = "insert"
+target = "{"
+
+[[command]]
+say = "close brace"
+action = "insert"
+target = "}"
+
+[[command]]
+say = "new line"
+action = "keys"
+target = "Return"
+
+[[command]]
+say = "new paragraph"
+action = "keys"
+target = "Return Return"
+
+[[command]]
+say = "at sign"
+action = "insert"
+target = "@"
+
+[[command]]
+say = "slash"
+also = ["forward slash"]
+action = "insert"
+target = "/"
+
+[[command]]
+say = "backslash"
+action = "insert"
+target = "\\"
+
+[[command]]
+say = "underscore"
+action = "insert"
+target = "_"
+
+[[command]]
+say = "asterisk"
+action = "insert"
+target = "*"
+
+[[command]]
+say = "percent sign"
+action = "insert"
+target = "%"
+
+[[command]]
+say = "pound sign"
+also = ["hashtag"]
+action = "insert"
+target = "#"
+
+[[command]]
+say = "ampersand"
+action = "insert"
+target = "&"
+
+[[command]]
+say = "dollar sign"
+action = "insert"
+target = "$"
+
+[[command]]
+say = "plus sign"
+action = "insert"
+target = "+"
+
+[[command]]
+say = "bullet"
+action = "insert"
+target = "•"
 
 # Router modes: reserved phrases, recognized from every mode and never
 # passed through as text.

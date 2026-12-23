@@ -91,7 +91,7 @@ With the mic armed, say:
 > page down
 
 The page scrolls. The daemon matched your words to the command map and
-pressed Page Down. The [command reference](commands.md) lists all 119
+pressed Page Down. The [command reference](commands.md) lists all 157
 phrases.
 
 ## 6. Dictate your first sentence
@@ -104,7 +104,8 @@ and say a normal sentence that is not a command, for example:
 Nothing in that sentence matches the command map, so the daemon types it
 where your cursor sits. A fired command never dictates and a dictated
 sentence never fires: the whole utterance must equal a mapped phrase to
-count as a command.
+count as a command. Punctuation works the same way — say `period`,
+`comma` or `new line` on its own and the mark is typed at the cursor.
 
 ## 7. Stop listening
 

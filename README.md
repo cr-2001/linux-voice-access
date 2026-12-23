@@ -97,9 +97,11 @@ map phrases included; `default mode` restores the shipped route, and every
 daemon start begins there. Destructive phrases (`close window`, `quit`,
 `close tab`) never fire on first contact: an on-screen panel names the action
 and the target, and only `yes` runs them. A failed command reports itself —
-nothing fires or fails silently.
+nothing fires or fails silently. Punctuation is dictated as spoken commands:
+`period`, `comma` or `new line` said on their own type that mark at the
+cursor, and the [Command reference](docs/manual/commands.md) lists every one.
 
-The shipped map (86 commands, 119 phrases) covers these categories:
+The shipped map (118 commands, 157 phrases) covers these categories:
 
 | Category | Say, for example | What happens |
 |---|---|---|
@@ -128,7 +130,7 @@ reference generated from that map is at `docs/manual/commands.md`.
 | Tray icon: shows when the microphone is live, amber when the daemon is asleep and waiting for the wake phrase; click it to start or stop listening, or to quit | [How it works](#how-it-works) |
 | Trigger key: bind it in any desktop's shortcut settings; the program will not start listening while the screen is locked | [Trigger key as a desktop shortcut](#trigger-key-as-a-desktop-shortcut) |
 | Speech-recognition engine: pick the engine, and the downloader fetches only the models that engine needs | [Configuration](#configuration) |
-| Command list: a plain text file you can read and edit — 86 commands, 119 phrases | [`grammar/commands.toml`](grammar/commands.toml) |
+| Command list: a plain text file you can read and edit — 118 commands, 157 phrases | [`grammar/commands.toml`](grammar/commands.toml) |
 
 ## How it works
 

@@ -44,6 +44,48 @@ yourself.
 | `tab right` | Presses Ctrl+Page Down. |
 | `tab left` | Presses Ctrl+Page Up. |
 | `close tab`, `close the tab` | Presses Ctrl+W. In `konsole` it presses Ctrl+Shift+W. Asks first: a yes/no panel appears, and it only acts when you say yes. |
+| `new line` | Presses Enter. |
+| `new paragraph` | Presses Enter twice. |
+
+## Punctuation and symbols
+
+Say one of these phrases on its own while dictating and that mark is typed at the
+cursor. The whole sentence has to be the phrase, so the word period inside a longer
+sentence stays the word. `new line` and `new paragraph` press Enter — listed above with
+the keys they press.
+
+| Say | What happens |
+|---|---|
+| `period`, `full stop`, `dot` | Types a period (`.`). |
+| `comma` | Types a comma (`,`). |
+| `question mark` | Types a question mark (`?`). |
+| `exclamation mark`, `exclamation point` | Types an exclamation mark (`!`). |
+| `colon` | Types a colon (`:`). |
+| `semicolon` | Types a semicolon (`;`). |
+| `ellipsis` | Types an ellipsis (`…`). |
+| `hyphen` | Types a hyphen (`-`). |
+| `dash`, `em dash` | Types a dash (`—`). |
+| `open quote` | Types an opening double quotation mark (`“`). |
+| `close quote` | Types a closing double quotation mark (`”`). |
+| `open single quote` | Types an opening single quotation mark (`‘`). |
+| `close single quote` | Types a closing single quotation mark (`’`). |
+| `open parenthesis` | Types an opening parenthesis (`(`). |
+| `close parenthesis` | Types a closing parenthesis (`)`). |
+| `open bracket` | Types an opening square bracket (`[`). |
+| `close bracket` | Types a closing square bracket (`]`). |
+| `open brace` | Types an opening curly brace (`{`). |
+| `close brace` | Types a closing curly brace (`}`). |
+| `at sign` | Types an at sign (`@`). |
+| `slash`, `forward slash` | Types a slash (`/`). |
+| `backslash` | Types a backslash (`\`). |
+| `underscore` | Types an underscore (`_`). |
+| `asterisk` | Types an asterisk (`*`). |
+| `percent sign` | Types a percent sign (`%`). |
+| `pound sign`, `hashtag` | Types a pound sign (`#`). |
+| `ampersand` | Types an ampersand (`&`). |
+| `dollar sign` | Types a dollar sign (`$`). |
+| `plus sign` | Types a plus sign (`+`). |
+| `bullet` | Types a bullet (`•`). |
 
 ## Windows and desktops
 

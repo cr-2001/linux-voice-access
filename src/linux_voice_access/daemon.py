@@ -1789,7 +1789,11 @@ def make_deliver(
     character while kwin's overview effect is open (its search field takes
     keystrokes, not the paste chord). While the overview is open the Konsole
     launch never fires: the utterance types itself into the overview's
-    search field instead.
+    search field instead. An `action = "insert"` row is dictation carrying
+    reviewed map text (punctuation, VS-19): its target is inserted verbatim
+    through that same dictation route — paste gate, caret confirmation and
+    overview handling included — and executors.run refuses the action, so
+    the payload can never arrive by a path the paste gate does not govern.
 
     A command that matched but failed to execute logs loudly and consumes
     the utterance: no emit-sink fallback and never a paste fallback — a
@@ -2220,7 +2224,14 @@ def make_deliver(
         cmd = decision.command
         arg = decision.arg  # the argument of an `args = true` command
         overview_is_open = decision.overview_open
-        if cmd is None:
+        if cmd is None or cmd.action == "insert":
+            # An insert row is a reviewed payload, not a subprocess: the
+            # glyph replaces the utterance and lands through the exact
+            # dictation route below — verbatim, no implicit whitespace,
+            # paste gate and caret confirmation governing it like any
+            # other pasted text.
+            if cmd is not None:
+                text = cmd.target
             # One overview probe per dictation (the console decline above
             # reuses its outcome); it and the focused window class land in
             # the debug event, so a field session where text vanished is

@@ -51,12 +51,22 @@ _WIDTH_AXIS = 2
 # Rect overlap thinner than this in either axis is a sliver, not an intersection.
 _MIN_INTERSECTION_PX = 8
 
-# The seven executors of the command-map contract; grammar.py validates
-# against this set, run() re-checks as belt-and-braces. `mode` and
-# `hotword` are the exceptions: daemon-owned state, intercepted by
-# deliver() before run() — listed here so the map may carry them and the
-# fall-through below can refuse them loudly.
-ACTIONS = ("keys", "kde", "launch", "atspi", "move_window", "geometry", "mode", "hotword")
+# The executors of the command-map contract; grammar.py validates against
+# this set, run() re-checks as belt-and-braces. `mode`, `hotword` and
+# `insert` are the exceptions: daemon-owned state and daemon-owned text
+# delivery, intercepted by deliver() before run() — listed here so the map
+# may carry them and the fall-through below can refuse them loudly.
+ACTIONS = (
+    "keys",
+    "kde",
+    "launch",
+    "atspi",
+    "move_window",
+    "geometry",
+    "mode",
+    "hotword",
+    "insert",
+)
 
 # Named activation talks to the accessibility bus through the daemon's one
 # AtspiHub — a module singleton set once at startup, because `run()`'s
@@ -618,22 +628,36 @@ def run(
         raise RuntimeError(
             "action 'hotword' is daemon-owned (VS-35) and must be intercepted before executors.run"
         )
+    if action == "insert":
+        # Punctuation insertion is dictation delivery (VS-19): the paste
+        # gate, the overview route and the clipboard config all live in
+        # the daemon, so deliver() inserts the payload before run() is
+        # ever reached. Same refusal reasoning as `mode`: never fall
+        # through to an executor that could bypass the paste gate.
+        raise RuntimeError(
+            "action 'insert' is daemon-owned (VS-19) and must be intercepted before executors.run"
+        )
     if action == "keys" and backend == "uinput":
         # The per-app override resolved above applies identically on both
         # backends. No runner/finder here at all: the daemon opened the
-        # keyboard at startup, so None can only be a wiring bug — an honest
-        # RuntimeError beats a misleading "dnf install" suggestion.
+        # keyboard at startup, so None can only be a wiring bug — an
+        # honest RuntimeError beats a misleading "dnf install" suggestion.
         if keyboard is None:
             raise RuntimeError(
                 "uinput backend but no keyboard wired — daemon "
                 "bug (executors.run needs keyboard=...)"
             )
-        keyboard.send_chord(target)
+        # A space-separated target (e.g. "Return Return" for a paragraph
+        # break) is a sequence: one chord per token, in map order.
+        for chord in target.split():
+            keyboard.send_chord(chord)
         return
     if action == "keys":
         if not finder("xdotool"):
             raise RuntimeError(_missing_binary_message("xdotool"))
-        argv = ["xdotool", "key", target]
+        # One argv token per keysym: xdotool presses space-separated
+        # keys in order, and a sequence target carries its own spaces.
+        argv = ["xdotool", "key", *target.split()]
     elif action == "kde":
         tool = next((tool_name for tool_name in _KDE_TOOLS if finder(tool_name)), None)
         if tool is None:

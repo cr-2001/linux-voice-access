@@ -37,8 +37,9 @@ Map layout (grammar/commands.toml):
     also = ["down"]            # OPTIONAL extra phrases, matched exactly like
                                # say (one easy word for a two-word command)
     action = "keys"            # keys | kde | launch | atspi | move_window
-                               # | geometry
-    target = "Next"            # keys: xdotool keysym list; kde:
+                               # | geometry | mode | hotword | insert
+    target = "Next"            # keys: xdotool keysym list (space-separated
+                               # keysyms fire in order); kde:
                                # "<component>/<shortcut name>" (e.g.
                                # "kwin/Overview"); launch: shell-quoted
                                # line; atspi: the sub-command
@@ -48,7 +49,8 @@ Map layout (grammar/commands.toml):
                                # the desktop number ("1" .. "10");
                                # geometry: the placement
                                # ("<side>-third" | "<side>-two-thirds"
-                               # | "center")
+                               # | "center"); insert: the exact text to
+                               # put at the cursor (punctuation rows)
     args = true                # OPTIONAL: the phrase is a verb; anything
                                # after it is the argument (match_prefixed)
     confirm = true             # OPTIONAL: this entry is a destructive action
@@ -75,7 +77,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ACTIONS = frozenset(
-    {"keys", "kde", "launch", "atspi", "move_window", "geometry", "mode", "hotword"}
+    {
+        "keys",
+        "kde",
+        "launch",
+        "atspi",
+        "move_window",
+        "geometry",
+        "mode",
+        "hotword",
+        "insert",
+    }
 )
 
 _ENTRY_KEYS = frozenset({"say", "also", "action", "target", "in", "args", "confirm"})
@@ -107,7 +119,7 @@ class Command:
     say: str  # normalized match key
     raw: str  # original phrase, for logs/review only
     action: str  # "keys" | "kde" | "launch"
-    target: str  # action payload (keysyms / shortcut / line)
+    target: str  # action payload (keysyms / shortcut / line / inserted text)
     in_: dict[str, str] = field(default_factory=dict)  # TOML key "in":
     #                               WM_CLASS class (lower) -> target override
     aliases: tuple[str, ...] = ()  # TOML key "also": normalized extra
@@ -272,8 +284,13 @@ def _parse_entry(path: Path, index: int, entry: object) -> Command:
             f"{where}: 'action' must be one of {'|'.join(sorted(ACTIONS))}, got {action!r}"
         )
     target = entry.get("target")
-    if not isinstance(target, str) or not target.strip():
+    if not isinstance(target, str) or not target:
         raise ValueError(f"{where}: 'target' must be a non-empty string")
+    if action != "insert" and not target.strip():
+        # An insert target is verbatim payload text — a lone space glyph is
+        # a legal insertion. Every other action's target is a name (keysym,
+        # shortcut, launch line), where whitespace-only is a typo.
+        raise ValueError(f"{where}: 'target' must not be whitespace-only")
 
     overrides = entry.get("in", {})
     if not isinstance(overrides, dict):
