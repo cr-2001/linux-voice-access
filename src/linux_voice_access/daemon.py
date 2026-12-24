@@ -1783,6 +1783,22 @@ class HotwordGate:
         return total
 
 
+def command_segment_text(phrase: str, arg: str | None) -> str:
+    """The segment line for a fired command, shown by the panel caption and
+    the command toast: the canonical map phrase, then the spoken argument
+    wrapped in the same curly quotes the widget puts around dictated words
+    (U+201C/U+201D — the pair plasmoid/contents/ui/main.qml renders for the
+    dictation kind), so the dynamic part of the utterance is visible: the
+    `open` verb answered with `console` shows the verb and the quoted
+    argument instead of the verb alone. A command with no argument —
+    `page down`, a mode switch — is the phrase alone; surrounding
+    whitespace in the argument is trimmed."""
+    spoken = (arg or "").strip()
+    if not spoken:
+        return phrase
+    return f"{phrase} \u201c{spoken}\u201d"
+
+
 def make_deliver(
     cmap: CommandMap,
     restore_ms: int,
@@ -1898,17 +1914,24 @@ def make_deliver(
         # What fired is reported by the executor in element names — the
         # app's words, not the speaker's. Only the atspi lane gets a trace
         # dict, which becomes one event plus one node dump when the command
-        # ends.
+        # ends. The transient segment line is the owner-approved exception:
+        # it shows the argument in quotes on the widget and the toast, with
+        # no history kept.
         trace: dict[str, object] | None = {} if (dbg.enabled and cmd.action == "atspi") else None
+        # One compose for every publish below: all three sites report the
+        # same routed argument, so the widget line cannot depend on which
+        # outcome branch ran.
+        segment = command_segment_text(cmd.say, arg)
         # Published before the executor runs: a fired command is an outcome
         # even when its action fails, and the text is the canonical map
-        # phrase (cmd.say), never the utterance the speaker said. The atspi
-        # tier is the exception: its first answer can be a confirmation
-        # arm, and an arm is not a completed outcome. That tier publishes
-        # where its outcome is known — in the failure branch and after a
-        # successful run, and a confirmed click publishes in arm_click.
+        # phrase with its quoted argument, never the utterance the speaker
+        # said. The atspi tier is the exception: its first answer can be a
+        # confirmation arm, and an arm is not a completed outcome. That tier
+        # publishes where its outcome is known — in the failure branch and
+        # after a successful run, and a confirmed click publishes in
+        # arm_click.
         if on_segment is not None and cmd.action != "atspi":
-            on_segment(cmd.say, statusbus.KIND_COMMAND, confirmed)
+            on_segment(segment, statusbus.KIND_COMMAND, confirmed)
         try:
             executors.run(cmd, app, backend=backend, keyboard=keyboard, arg=arg, trace=trace)
         except atspi.ConfirmRequiredError:
@@ -1922,7 +1945,7 @@ def make_deliver(
                 _atspi_capture(dbg, trace, app, error=f"{e.__class__.__name__}: {e}")
             if on_segment is not None and cmd.action == "atspi":
                 # For the atspi tier this raise is the outcome: publish it.
-                on_segment(cmd.say, statusbus.KIND_COMMAND, confirmed)
+                on_segment(segment, statusbus.KIND_COMMAND, confirmed)
             dbg.event(
                 "deliver",
                 route="command",
@@ -1938,7 +1961,7 @@ def make_deliver(
             return
         if on_segment is not None and cmd.action == "atspi":
             # The activation ran: this is the atspi tier's outcome.
-            on_segment(cmd.say, statusbus.KIND_COMMAND, confirmed)
+            on_segment(segment, statusbus.KIND_COMMAND, confirmed)
         if trace is not None:
             _atspi_capture(dbg, trace, app)
         dbg.event(
@@ -1999,10 +2022,12 @@ def make_deliver(
             fire=lambda: run_command(cmd, app, arg, confirmed=True),
         )
 
-    def arm_click(req: atspi.ConfirmRequiredError, app: str | None) -> None:
+    def arm_click(req: atspi.ConfirmRequiredError, app: str | None, cmd: Command) -> None:
         """Store and show a resolved element the blocklist claims. The
         confirmation fires THAT element after re-reading its name and role
-        through the stored handle: a confirmation never fires a substitute."""
+        through the stored handle: a confirmation never fires a substitute.
+        The routed command rides along so the confirmed segment carries its
+        phrase — the same line shape every other fired command shows."""
         assert confirm_gate is not None  # the atspi lane raises ConfirmRequiredError
         # only while the confirmation lane (and so the gate) is enabled
         node = req.node
@@ -2023,10 +2048,11 @@ def make_deliver(
             # ConfirmGate.fire() ignores the returned line; the loud lane
             # lives inside fire_confirmed itself. The publish comes AFTER
             # the activation — a click that failed to fire has no outcome
-            # — and carries the dialog's own word, the arm's label.
+            # — and shows the fired phrase with the dialog's own word (the
+            # arm's label) quoted, like every other command line.
             executors.fire_confirmed(node, keyboard=keyboard)
             if on_segment is not None:
-                on_segment(req.word, statusbus.KIND_COMMAND, True)
+                on_segment(command_segment_text(cmd.say, req.word), statusbus.KIND_COMMAND, True)
 
         confirm_gate.arm(
             label=req.word,
@@ -2359,7 +2385,7 @@ def make_deliver(
         except atspi.ConfirmRequiredError as req:
             # Tier 2 by name: the atspi lane resolved the spoken name to
             # one element the blocklist claims and handed it over un-fired.
-            arm_click(req, app)
+            arm_click(req, app, cmd)
 
     return deliver
 

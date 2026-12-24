@@ -24,7 +24,7 @@ from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from linux_voice_access import atspi, confirm, daemon, focusgate, statusbus, tray
+from linux_voice_access import atspi, confirm, daemon, executors, focusgate, statusbus, tray
 from linux_voice_access.grammar import load_map
 
 SRC = Path(__file__).resolve().parents[1] / "src"
@@ -628,11 +628,12 @@ def test_a_blocklisted_atspi_click_arms_silently_and_yes_publishes_marked():
         assert calls == [], "the atspi arm publishes nothing: the dialog is the outcome"
         assert surface.shown[0]["gesture"] == 'say YES  or  "confirm close"'
         deliver("yes")
-    assert calls == [("close", statusbus.KIND_COMMAND, True)], (
-        "the confirmed click publishes once, marked, with the dialog's own word"
+    assert calls == [("click \u201cclose\u201d", statusbus.KIND_COMMAND, True)], (
+        "the confirmed click publishes once, marked, with the fired phrase and the "
+        "dialog's own word in the widget's dictation quotes"
     )
     assert bus.published == [
-        ("close", statusbus.KIND_COMMAND)
+        ("click \u201cclose\u201d", statusbus.KIND_COMMAND)
     ], "the bus receives the confirmed click, unchanged (text, kind)"
     assert toast.shown == [], "the confirmed click paints no card"
     assert fired == ["Close"], "the stored element fired, not a fresh match"
@@ -643,7 +644,7 @@ def test_a_blocklisted_atspi_click_arms_silently_and_yes_publishes_marked():
     ):
         deliver("click close")
         deliver("yes")
-    assert calls == [("close", statusbus.KIND_COMMAND, True)], (
+    assert calls == [("click \u201cclose\u201d", statusbus.KIND_COMMAND, True)], (
         "a confirmed click that failed to fire publishes nothing"
     )
     assert toast.shown == [], "and paints no card either"
@@ -665,10 +666,13 @@ def test_an_atspi_command_publishes_when_its_outcome_is_known():
         contextlib.redirect_stderr(io.StringIO()),
     ):
         deliver("click close")
-    assert calls == [("click", statusbus.KIND_COMMAND, False)], (
-        "a non-confirming atspi success publishes unmarked, kind command"
+    assert calls == [("click \u201cclose\u201d", statusbus.KIND_COMMAND, False)], (
+        "a non-confirming atspi success publishes unmarked, kind command, with the "
+        "spoken name quoted"
     )
-    assert toast.shown == [("click", statusbus.KIND_COMMAND)], "unconfirmed still toasts"
+    assert toast.shown == [
+        ("click \u201cclose\u201d", statusbus.KIND_COMMAND)
+    ], "unconfirmed still toasts"
 
     calls.clear()
     toast.shown.clear()
@@ -681,6 +685,128 @@ def test_an_atspi_command_publishes_when_its_outcome_is_known():
         contextlib.redirect_stderr(io.StringIO()),
     ):
         deliver("click close")
-    assert calls == [("click", statusbus.KIND_COMMAND, False)], (
-        "an atspi failure without confirmation still publishes the outcome"
+    assert calls == [("click \u201cclose\u201d", statusbus.KIND_COMMAND, False)], (
+        "an atspi failure without confirmation still publishes the outcome, quoted arg included"
     )
+
+
+SWITCH_ARG_TOML = 'say = "switch to"\naction = "focus_window"\nargs = true\n'
+PAGE_TOML = 'say = "page down"\naction = "keys"\ntarget = "Next"\n'
+CLOSE_ARG_TOML = 'say = "close"\naction = "keys"\ntarget = "ctrl+w"\nargs = true\nconfirm = true\n'
+
+
+def test_a_command_with_an_argument_publishes_its_verb_with_the_argument_quoted():
+    bus = BusRecorder()
+    toast = ToastRecorder()
+    calls: list[tuple[str, str, bool]] = []
+    deliver = daemon.make_deliver(
+        map_with(SWITCH_ARG_TOML, PAGE_TOML),
+        750,
+        "ctrl+v",
+        {},
+        on_segment=daemon_wiring(bus, toast, calls),
+    )
+    with (
+        patched(**{"linux_voice_access.executors.run": lambda cmd, app, **kwargs: None}),
+        contextlib.redirect_stderr(io.StringIO()),
+    ):
+        deliver("switch to dolphin")
+        deliver("page down")
+    assert calls == [
+        ("switch to \u201cdolphin\u201d", statusbus.KIND_COMMAND, False),
+        ("page down", statusbus.KIND_COMMAND, False),
+    ], (
+        "the verb row shows its spoken argument inside the curly quotes the widget wears "
+        "for dictation; an argument-free phrase publishes exactly as it did before"
+    )
+    assert bus.published == [
+        ("switch to \u201cdolphin\u201d", statusbus.KIND_COMMAND),
+        ("page down", statusbus.KIND_COMMAND),
+    ], "the bus line is the same composed text"
+    assert toast.shown == [
+        ("switch to \u201cdolphin\u201d", statusbus.KIND_COMMAND),
+        ("page down", statusbus.KIND_COMMAND),
+    ], "the unconfirmed cards show the same composed text"
+
+
+class ChipsUp:
+    """The hint-session seam: chips are on screen, so the router answers a
+    spoken number with the reviewed click verb and the digit it addresses."""
+
+    mode = executors.PICK_MODE
+
+
+def test_a_shown_number_answered_against_the_chips_publishes_the_digit_quoted():
+    bus = BusRecorder()
+    toast = ToastRecorder()
+    calls: list[tuple[str, str, bool]] = []
+    deliver = daemon.make_deliver(
+        map_with(CLICK_ARG_TOML), 750, "ctrl+v", {}, on_segment=daemon_wiring(bus, toast, calls)
+    )
+    hint_seams = {
+        "linux_voice_access.executors.hint_session": lambda: ChipsUp(),
+        "linux_voice_access.executors.run": lambda cmd, app, **kwargs: None,
+    }
+    with (
+        patched(**hint_seams),
+        contextlib.redirect_stderr(io.StringIO()),
+    ):
+        deliver("three")
+    assert calls == [("click \u201c3\u201d", statusbus.KIND_COMMAND, False)], (
+        "the number word answered against the chips reaches the publish as the digit it "
+        "addressed, quoted like any other argument"
+    )
+    assert toast.shown == [("click \u201c3\u201d", statusbus.KIND_COMMAND)], "it toasts too"
+
+
+def test_a_confirmed_command_publishes_its_quoted_argument_marked():
+    bus = BusRecorder()
+    toast = ToastRecorder()
+    calls: list[tuple[str, str, bool]] = []
+    surface = GatePanelSurface()
+    deliver = daemon.make_deliver(
+        map_with(CLOSE_ARG_TOML),
+        750,
+        "ctrl+v",
+        {},
+        confirm_gate=quiet_gate(surface),
+        on_segment=daemon_wiring(bus, toast, calls),
+    )
+    with (
+        patched(**{"linux_voice_access.executors.run": lambda cmd, app, **kwargs: None}),
+        contextlib.redirect_stderr(io.StringIO()),
+    ):
+        deliver("close tab")
+        assert calls == [], "the arm publishes nothing"
+        deliver("yes")
+    assert calls == [("close \u201ctab\u201d", statusbus.KIND_COMMAND, True)], (
+        "the confirmed lane composes the same line as the direct one, with the marker set"
+    )
+    assert toast.shown == [], "a confirmed delivery paints no card"
+
+
+def test_dictation_publishes_its_words_unchanged():
+    pasted: list[str] = []
+    bus = BusRecorder()
+    toast = ToastRecorder()
+    calls: list[tuple[str, str, bool]] = []
+    deliver = daemon.make_deliver(
+        map_with(), 750, "ctrl+v", {}, on_segment=daemon_wiring(bus, toast, calls)
+    )
+
+    def fake_paste(text, **kwargs):
+        pasted.append(text)
+
+    with (
+        patched(**{"linux_voice_access.daemon.paste_text": fake_paste}),
+        contextlib.redirect_stderr(io.StringIO()),
+    ):
+        deliver("hello there")
+    assert calls == [("hello there", statusbus.KIND_DICTATION, False)], (
+        "a dictation segment stays the pasted words verbatim: the quotes are added by the "
+        "widget for that kind, so the command composer never runs on this lane"
+    )
+    assert pasted == ["hello there"], "the same text was pasted"
+    assert toast.shown == [
+        ("hello there", statusbus.KIND_DICTATION)
+    ], "the adapter forwards the unconfirmed line; the toast's own kind gate is test_toast.py"

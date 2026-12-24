@@ -85,8 +85,9 @@ app accepted the paste. An app that swallows the chord needs its own chord in
 
 The panel widget shows the last segment. Your dictated words appear inside curly
 quotes; a fired command appears without quotes, because it names an action the machine
-ran. Dictation never gets an overlay toast at all. The widget stores nothing: its own
-width is the only setting it keeps.
+ran, and the words that complete a verb command come through in the same quotes: saying
+`open console` shows `open “console”`. Dictation never gets an overlay toast at all. The
+widget stores nothing: its own width is the only setting it keeps.
 
 ## What never happens
 
