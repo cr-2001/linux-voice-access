@@ -192,6 +192,16 @@ def run(ctx) -> int:
             f"> {B21_HOME}/bin/pw-record && chmod +x "
             f"{B21_HOME}/bin/pw-record"
         )
+        # VS-35 default-on hotword makes a disarm SLEEP with the recorder
+        # still running: that would replace the disarm card with the
+        # Asleep card and keep the failure-card recorder from re-spawning.
+        # This scenario owns the mic-state cards, so it pins the lane off.
+        ctx.g.sh(
+            "sed -E 's/^hotword_enabled[[:space:]]*=.*/hotword_enabled = false/' "
+            "/home/tester/linux_voice_access/linux-voice-access.toml "
+            f"> {B21_HOME}/config.toml && grep '^hotword_enabled' "
+            f"{B21_HOME}/config.toml"
+        )
         ctx.g.sh(
             "python3 - <<'B21WAV'\n"
             "import wave\n"
@@ -212,6 +222,7 @@ def run(ctx) -> int:
             "--setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
             "--setenv=HOME=/home/tester",
             "--setenv=LINUX_VOICE_ACCESS_MODELS=/mnt/models",
+            f"--setenv=LINUX_VOICE_ACCESS_CONFIG={B21_HOME}/config.toml",
             f"--setenv=E2E_AUDIO_DIR={B21_HOME}/audio",
         ]
         if stack == "wayland":
