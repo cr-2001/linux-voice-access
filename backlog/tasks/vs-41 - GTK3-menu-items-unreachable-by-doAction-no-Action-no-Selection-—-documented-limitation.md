@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-27T07:44:00Z'
-updated_date: '2026-11-30T23:51:00Z'
+updated_date: '2026-12-24T02:48:00Z'
 labels:
   - atspi
 milestone: m-5
@@ -19,6 +19,9 @@ ordinal: 251000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
+## Status update 2026-12-24 (a9 both-stack run, fresh Fedora 44 guests)
+The a9_transmission_menus repro gate did NOT reproduce the closed-menu signature on a fresh kwin_wayland guest (closed_named_item_none=False) and DID reproduce it on kwin_x11 the same day. Owner reading (2026-12-24): the likely cause is a Wayland-only accessibility path — GTK apps may offer extra a11y information when they run natively on Wayland — so which stack the app runs on is a research variable, not noise. No test fix wanted; record the per-stack state with every future evidence pass. Artifacts (wayland, negative repro): /project/voicectl-vm/e2e-runs/a9_transmission_menus-20261224T014329 (raw dumps + per-command sidecars).
+
 ## Status update 2026-11-28 (VS-47 root cause landed: bench/ATSPI-STATES.md)
 The all-empty state reads are now CONFIRMED our bug (PyAtspiBackend.states called Accessible.getStates - nonexistent in gi-based pyatspi 2.58.2; silent AttributeError). This did NOT cause the menu-item actions:[] finding (queryAction is a working accessor - GTK3 really reports no actions for un-realized items). But it blinded the diagnosis: SHOWING/VISIBLE + getExtents are exactly the metadata that distinguishes closed from open menus and realized from un-realized items.
 
