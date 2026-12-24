@@ -95,8 +95,15 @@ pressed Page Down. To start a program that is installed on the computer,
 say `open` followed by its name — `open firefox` starts Firefox. To move
 an already-open window to the front of where you are looking, say
 `switch to` followed by its title — `switch to konsole` raises the
-Konsole window. The
-[command reference](commands.md) lists all 159 phrases.
+Konsole window. If several open windows could answer the name, a numbered
+card appears and asks which one: say the number, or say `cancel` to back
+out. While that card waits, other words are ignored — nothing else fires
+or types until you answer it — and an unanswered card goes away by itself
+after about fifteen seconds. If your own name for a program is not the
+name the desktop uses, list it in the config under `[apps].aliases`
+(`aliases = { console = "konsole" }`) and both `open` and `switch to`
+will understand it. The
+[command reference](commands.md) lists all 158 phrases.
 
 ## 6. Dictate your first sentence
 

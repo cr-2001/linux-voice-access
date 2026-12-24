@@ -111,12 +111,6 @@ bindings), so it refuses every paste by design. Fix: install the
 `pyatspi` bindings per the [README](../../README.md#install), or
 set `paste_gate = "off"` (the shipped value) to paste without the check.
 
-## The confirmation panel vanishes before you answer: `linux_voice_access.confirm: EXPIRED after 10s with no answer`
-
-Cause: the armed window closed on its timer — normal behavior; nothing
-fired. Fix: say the phrase again, or raise `[exec].confirm_timeout_s` (floor
-1 second) in `linux-voice-access.toml` and restart the daemon.
-
 ## `open <name>` says `open: unknown app ...` for a program you installed
 
 Cause: the launcher lists what the desktop lists — `.desktop` entries in
