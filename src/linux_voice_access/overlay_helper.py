@@ -25,6 +25,11 @@ Protocol, one JSON object per line, in each direction:
       (optional `placement`: "center" (the shipped card) or "top" (the
       command toast, primary output's top edge); see ModeToast.qml)
     {"op":"toast","card":null}      -> {"ok":true}   (take the card down)
+    {"op":"pick","card":{"title":"Focus which window?","rows":
+        [{"num":1,"text":"Konsole"}, ...]}} -> {"ok":true}
+      (the numbered pick card: a small centered panel listing one window
+      per row; rows carry an int and a string)
+    {"op":"pick","card":null}       -> {"ok":true}   (take the pick card down)
     {"op":"quit"}          -> {"ok":true}   (then the helper exits)
 
 The confirm panel is the confirmation surface: it draws beside the chips
@@ -210,6 +215,28 @@ class OverlayHelper:
         accepted = self._request({"op": "toast", "card": None})
         if accepted:
             self._log("overlay toast hidden")
+        return accepted
+
+    def show_pick(self, card: dict[str, object]) -> bool:
+        """Draw the numbered pick card NOW (a new card replaces the current
+        one on the surface). Counts-only log: the rows carry window
+        captions — the apps' own words, transient by contract like the
+        confirm panel's — so the line records the ROW COUNT and names the
+        fixed heading, never a caption."""
+        if not self._request({"op": "pick", "card": card}):
+            return False
+        rows = card.get("rows")
+        self._log(
+            f"overlay pick shown: {len(rows) if isinstance(rows, list) else 0} rows"
+        )
+        return True
+
+    def hide_pick(self) -> bool:
+        """Take the pick card down (chips, panel and toast, if any, stay
+        up)."""
+        accepted = self._request({"op": "pick", "card": None})
+        if accepted:
+            self._log("overlay pick hidden")
         return accepted
 
     def quit(self) -> None:

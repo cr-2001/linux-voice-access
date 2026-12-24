@@ -129,6 +129,23 @@ name. Fix: add an exact map row for it — `say = "open firefox"`,
 `action = "launch"`, `target = "firefox"` — which also wins over the
 name lookup as its alias (see [command map editing](command-map-editing.md)).
 
+## `switch to <name>` says `no open window matches ...` or `has no window on this desktop ...` although the window is open
+
+Cause: `switch to` reads KWin's own window list, filtered to the desktop and
+activity you are on right now. A window minimized on this desktop counts
+(and focusing it restores it); a sticky window that lives on every
+desktop counts; a window on another virtual desktop or in another
+activity is named and refused instead of yanking you across the desktop.
+Windows that are not normal windows — panels, docks, notification
+surfaces — are in no list at all. The two refusals differ:
+`has no window on this desktop` means the name matched somewhere else;
+`no open window matches` means no window title or program answered the
+name anywhere. Fix: switch to the desktop (or activity) the window lives
+on and say it again, click through the overview, or use `switch window`
+for Alt+Tab. On X11 a name that could mean several windows refuses with
+their captions instead of showing the numbered card, which is
+Wayland-only.
+
 ## The tray shows the wrong state or lies
 
 Cause: none — the daemon prints the capture state itself (tray when it

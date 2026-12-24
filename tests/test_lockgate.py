@@ -832,7 +832,7 @@ def test_a_locked_desktop_refuses_typing_into_the_overview_as_a_dictation_route(
     g.poll_once()
     with Seams(app=LOCKER_WM_CLASS, overview=True) as s:
         dbg = GateSpy()
-        make_deliver(EMPTY, 750, "ctrl+v", {}, dbg, lock_gate=g)("open console")
+        make_deliver(EMPTY, 750, "ctrl+v", {}, dbg, lock_gate=g)("open konsole")
     assert s.types == [], "the overview type route refused: no keystrokes"
     assert len(dbg.locked()) == 1 and dbg.locked()[0]["route"] == "dictation", (
         "the overview refusal is a dictation block"

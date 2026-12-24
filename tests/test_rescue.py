@@ -244,7 +244,7 @@ def test_loud_frames_spanning_two_seconds_latch_speech_mode_and_continuous_quiet
 
 # --------------------------------------------------- (b) LiveSession over fakes
 
-PHRASES = ("page down", "page up", "down", "up", "play", "pause", "show overview", "open console")
+PHRASES = ("page down", "page up", "down", "up", "play", "pause", "show overview", "open konsole")
 
 
 class ScriptVad:
@@ -854,7 +854,7 @@ def speech_mode_frames() -> list[bytes]:
 def test_a_candidate_caught_while_in_speech_mode_never_reaches_the_gate():
     """Wiring: a candidate the rescuer caught while in
     speech mode NEVER reaches the gate and pastes nothing — the live bug's
-    mid-sentence "open console" — while the control burst after the quiet
+    mid-sentence "open konsole" — while the control burst after the quiet
     unlatch fires normally (the delivered-audio ledger and the 1.3 s word
     rule sit under this, unchanged)."""
     p = run_rescue_session(speech_mode_frames(), gate_texts=["up"])
@@ -880,7 +880,7 @@ def test_a_segment_at_least_as_long_as_the_long_floor_skips_the_worker_gate_and_
     b = SegmentBounds(raw_start=16000, raw_end=50000, padded_start=16000, padded_end=50000)
     # 2.125 s span > 2.0 s long_after_s; lo-ctx >= 0 so the gate slice
     # exists — a gate call could only be skipped, never slice-starved
-    p = run_rescue_session(frames(40, [], 0), gate_texts=["open console"], vad_emissions={19: b})
+    p = run_rescue_session(frames(40, [], 0), gate_texts=["open konsole"], vad_emissions={19: b})
     drive_and_release(p)
     assert p["gate"].audio_n == [], "toggle 2.125 s segment: gate never called"
     assert not p["pastes"] and not p["emitted"], (

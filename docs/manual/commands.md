@@ -160,14 +160,6 @@ part of the screen.
 | `snap bottom two thirds` | Fills the bottom two thirds of the screen, touching the screen edge. |
 | `center` | Moves the window to the middle of the screen, keeping its size. |
 
-## Opening programs
-
-These phrases start programs for you.
-
-| Say | What happens |
-|---|---|
-| `open console` | Opens Konsole. |
-
 ## Opening installed programs by name
 
 This phrase looks the program up by name at the moment you say it, among the programs
@@ -176,7 +168,17 @@ program's name, or enough of it that only one program can mean it.
 
 | Say | What happens |
 |---|---|
-| `open` | Say `open`, then the name of a program you have installed, and it starts. The name works with the words you see in the application menu; if it could mean several programs, the program tells you which ones instead of guessing. A listed phrase like `open console` names one program in the map and always wins, so those phrases are the aliases. |
+| `open` | Say `open`, then the name of a program you have installed, and it starts. The name works with the words you see in the application menu; if it could mean several programs, the program tells you which ones instead of guessing. A `[apps].aliases` word from the config or a map row naming one program outright resolves before this name lookup. |
+
+## Bringing a window to you by name
+
+This phrase brings an already-open window to the front of the desktop you are using. Say
+the whole window title, or enough of it that only one open window can mean it; a program
+name usually works too. Windows on other desktops are left where they are.
+
+| Say | What happens |
+|---|---|
+| `switch to` | Say `switch to`, then the name of an open window, and that window comes to the front where you are looking. Only windows on the desktop you are on answer; if the name could mean several of them, a numbered list appears: say the number, or `cancel` to back out; an unanswered list goes away by itself after about fifteen seconds. A listed phrase like `switch window` stays its own command and always wins, so those phrases are the aliases. |
 
 ## Clicking things by name
 

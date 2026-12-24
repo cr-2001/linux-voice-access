@@ -103,4 +103,13 @@ Window {
         repaintTick: root.repaintTick
         primaryScreen: root.primaryScreen
     }
+
+    // VS-23: the numbered pick card (a Breeze card fed by the `pickCard`
+    // context property, hidden while it is empty). `focus <name>` numbers
+    // the candidate windows here when more than one answers the name; the
+    // spoken number and its dismissal are the daemon's, this component
+    // only paints the rows.
+    PickCard {
+        repaintTick: root.repaintTick
+    }
 }

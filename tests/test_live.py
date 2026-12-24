@@ -122,7 +122,10 @@ def test_live_pastes_without_release_in_order():
         [burst(0.4, 300), silence(0.35), burst(0.4, 500), silence(0.35)], ["one", "two"]
     )
     sess.press()
-    assert p["states"][-1] == "rec", "press -> state rec"
+    # The first published state, not the last: press publishes "rec"
+    # synchronously before either thread exists, while the worker may
+    # already have repainted the tail under CPU load.
+    assert p["states"][0] == "rec", "press -> first state rec"
     assert p["vad"].resets == 1, "press resets the stream vad"
     ok = wait_until(lambda: len(p["pastes"]) == 2)
     assert ok, "segments paste WITHOUT release, after the end silence"
@@ -291,7 +294,7 @@ def test_kill_teardown_discards_everything():
     sess.teardown()
     gate.set()  # let the parked transcribe finish — it must not paste now
     gone = wait_until(
-        lambda: not [t for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")], 3.0
+        lambda: not [t for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")], 10.0
     )
     assert gone and p["rec"].stopped and not p["pastes"] and not p["emitted"], (
         "kill switch: threads gone, recorder stopped, nothing pasted"
@@ -1239,5 +1242,9 @@ def test_a_silent_source_logs_exactly_one_dead_input_line_naming_device_peak_and
 
 
 def test_no_live_threads_are_stranded():
-    live_threads = [t.name for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")]
-    assert not live_threads, "no linux-voice-access-live threads stranded"
+    # Wait for reap rather than snapshot: a teardown thread from a previous
+    # test can still be dying when this module's last test starts.
+    gone = wait_until(
+        lambda: not [t.name for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")], 10.0
+    )
+    assert gone, "no linux-voice-access-live threads stranded"

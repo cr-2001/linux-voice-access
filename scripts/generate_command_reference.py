@@ -165,15 +165,27 @@ OPEN_APP_EFFECT_SENTENCE = (
     "Say `open`, then the name of a program you have installed, and it "
     "starts. The name works with the words you see in the application "
     "menu; if it could mean several programs, the program tells you which "
-    "ones instead of guessing. A listed phrase like `open console` names "
-    "one program in the map and always wins, so those phrases are the "
-    "aliases."
+    "ones instead of guessing. A `[apps].aliases` word from the config or "
+    "a map row naming one program outright resolves before this name "
+    "lookup."
+)
+# The `switch to <name>` verb row: there is no target to describe — the
+# sentence says what the verb does with the words that follow it.
+FOCUS_WINDOW_EFFECT_SENTENCE = (
+    "Say `switch to`, then the name of an open window, and that window "
+    "comes to the front where you are looking. Only windows on the desktop you "
+    "are on answer; if the name could mean several of them, a numbered "
+    "list appears: say the number, or `cancel` to back out; an unanswered "
+    "list goes away by itself after about fifteen seconds. A listed "
+    "phrase like `switch "
+    "window` stays its own command and always wins, so those phrases are "
+    "the aliases."
 )
 UNGROUPED_EFFECT_SENTENCE = (
     "The program carries out this command when you say the phrase."
 )
 
-# Section keys come from the action field; keys entries split on the
+# Section keys come from the action field; entries split on the
 # target so the media keys land under their own heading.
 SECTION_ORDER = (
     "media_keys",
@@ -184,6 +196,7 @@ SECTION_ORDER = (
     "geometry",
     "launch",
     "open_app",
+    "focus_window",
     "atspi",
     "mode",
     "hotword",
@@ -197,6 +210,7 @@ SECTION_TITLES = {
     "geometry": "Window size and screen positions",
     "launch": "Opening programs",
     "open_app": "Opening installed programs by name",
+    "focus_window": "Bringing a window to you by name",
     "atspi": "Clicking things by name",
     "mode": "Listening modes",
     "hotword": "Waking the program up",
@@ -237,6 +251,12 @@ SECTION_INTROS = {
         "it, among the programs the desktop already knows — the ones the "
         "application menu lists. Say all of the program's name, or enough "
         "of it that only one program can mean it."
+    ),
+    "focus_window": (
+        "This phrase brings an already-open window to the front of the "
+        "desktop you are using. Say the whole window title, or enough of "
+        "it that only one open window can mean it; a program name usually "
+        "works too. Windows on other desktops are left where they are."
     ),
     "atspi": (
         "These commands work with the buttons, menu items and fields inside "
@@ -363,6 +383,10 @@ def _open_app_effect(entry: MapEntry) -> str:
     return OPEN_APP_EFFECT_SENTENCE
 
 
+def _focus_window_effect(entry: MapEntry) -> str:
+    return FOCUS_WINDOW_EFFECT_SENTENCE
+
+
 def _atspi_effect(entry: MapEntry) -> str:
     return ATSPI_EFFECT_SENTENCES.get(entry.target, ATSPI_FALLBACK_SENTENCE)
 
@@ -388,6 +412,7 @@ EFFECT_BUILDERS = {
     "geometry": _geometry_effect,
     "launch": _launch_effect,
     "open_app": _open_app_effect,
+    "focus_window": _focus_window_effect,
     "atspi": _atspi_effect,
     "mode": _mode_effect,
     "hotword": _hotword_effect,

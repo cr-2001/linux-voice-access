@@ -92,14 +92,16 @@ ACTIONS = frozenset(
         "hotword",
         "insert",
         "open_app",
+        "focus_window",
     }
 )
 
-# The one action whose row carries no target: `open_app` resolves the
-# spoken argument at fire time against the installed-app catalog
-# (src/linux_voice_access/apps.py), so its row is phrase + verb flag only
-# and a `target` on it would be payload nobody reads.
-TARGETLESS_ACTIONS = frozenset({"open_app"})
+# The actions whose row carries no target: `open_app` resolves the spoken
+# argument at fire time against the installed-app catalog
+# (src/linux_voice_access/apps.py) and `focus_window` against KWin's own
+# window list, so their rows are phrase + verb flag only and a `target`
+# on them would be payload nobody reads.
+TARGETLESS_ACTIONS = frozenset({"open_app", "focus_window"})
 
 _ENTRY_KEYS = frozenset({"say", "also", "action", "target", "in", "args", "confirm"})
 _DOC_KEYS = frozenset({"version", "command"})

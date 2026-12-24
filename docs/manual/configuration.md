@@ -90,6 +90,15 @@ Reader: src/linux_voice_access/daemon.py.
 | `confirm_timeout_s` | `10.0` | Seconds the panel waits for your answer. | Floor 1.0: a lower number is raised to 1.0. |
 | `command_map` | `"grammar/commands.toml"` | Which command map the daemon loads. | A relative path resolves against the repo root. An absent file is the empty map, so the daemon dictates only. See [command-map-editing.md](command-map-editing.md). |
 
+## `[apps]` — your own names for apps
+
+Reader: src/linux_voice_access/executors.py; read and validated in
+src/linux_voice_access/daemon.py.
+
+| Key | Default | What it changes | Notes |
+|---|---|---|---|
+| `aliases` | empty | Words that stand in for app names, for example `aliases = { console = "konsole" }`. | Both `open <alias>` and `switch to <alias>` resolve the word through this table before the desktop's own names. A map row `say = "open <alias>"` carries the same alias; the config table wins. Names are normalized like the catalog ladder (case, spaces and punctuation ignored). An empty key or value exits 2 at startup. |
+
 ## `[delivery]` — how keys reach the window
 
 Reader: src/linux_voice_access/daemon.py; validation in

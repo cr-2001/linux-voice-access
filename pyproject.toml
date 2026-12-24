@@ -20,7 +20,13 @@ packages = ["src/linux_voice_access"]
 [dependency-groups]
 # Gate tooling: pip install --group dev (pip >= 25.1). Pinned so every machine
 # formats and lints identically (docs/DESIGN.md changelog records bumps).
-dev = ["ruff==0.17.7", "basedpyright==1.40.2"]
+dev = [
+    "ruff==0.17.7",
+    "basedpyright==1.40.2",
+    # tests/test_focus_window_real_bus.py: scripted KWin on a private
+    # dbus-daemon, driven by the real qdbus binary.
+    "dbus-fast==5.2.0",
+]
 
 [tool.ruff]
 # Formatting first (VS-110): line-length only; lint rule families arrive in the

@@ -38,10 +38,6 @@ screenshots / effects probes have to land BETWEEN phrases):
      drops the trailing "." before typing, which shows up as route
      "type_trimmed" followed by "type"
      <blank = extra 2.5 s>
-     open console            -> suppression ruling: route "command_declined"
-                                (action launch, target konsole, overview
-                                probe OPEN) followed by "type" — and the
-                                Konsole window count is UNCHANGED
   6. show overview          -> the overview closes (activeEffects loses
                                "overview")
 
@@ -70,7 +66,6 @@ else:
 #: match — a wrong phrase here is dictation, not a command)
 SHOW_OVERVIEW = "show overview"
 ENTER = "enter"
-OPEN_CONSOLE = "open console"
 #: the fixture page's <title> doubles as the dictated window name
 FILTER = "E2E Article Alpha"
 #: same dictation with the period a real transcript ends a dictated stop with
@@ -100,7 +95,6 @@ def run(ctx) -> int:
         "windows": {},
         "screenshots": [],
         "filter_proof": {},
-        "suppression": {},
         "findings": findings,
         "notes": notes,
     }
@@ -180,8 +174,6 @@ def run(ctx) -> int:
         f"{len(matches)} of {len(base_windows)} windows",
         len(matches) == 1,
     )
-    konsole_before, konsole_titles = kit.window_count_matching(ctx, KONSOLE_RE)
-    pids_before = kit.proc_pids(ctx, "konsole")
 
     # -- 1. open the overview -------------------------------------------------
     result["phrases"].append([SHOW_OVERVIEW])
@@ -339,7 +331,7 @@ def run(ctx) -> int:
             f"it open — the re-open step handles either outcome"
         )
 
-    # -- 4. back into the overview for the suppression rows -------------------
+    # -- 4. back into the overview for the punctuation strip ------------------
     if "overview" not in result["effects"].get("after-enter", "").lower():
         result["phrases"].append([SHOW_OVERVIEW])
         try:
@@ -363,15 +355,15 @@ def run(ctx) -> int:
     else:
         notes.append("overview was still open after Enter; no re-open needed")
 
-    # -- 5. punctuation strip + the console-launch suppression ----------------
-    phrases5 = [FILTER_TRAILING, "", OPEN_CONSOLE]
+    # -- 5. punctuation strip --------------------------------------------------
+    phrases5 = [FILTER_TRAILING, ""]
     result["phrases"].append(phrases5)
     try:
         inj5 = kit.inject(ctx, phrases5)
     except (kit.KitError, RuntimeError) as e:
-        ctx.fail(f"b9/inject-suppression: {e}")
+        ctx.fail(f"b9/inject-punctuation-strip: {e}")
         return finish(1)
-    g1, g2 = inj5.g_of(1), inj5.g_of(2)
+    g1 = inj5.g_of(1)
     routes1 = inj5.routes(g1)
     ok = "type_trimmed" in routes1 and "type" in routes1
     step(
@@ -382,80 +374,6 @@ def run(ctx) -> int:
         f"routes={routes1}",
         ok,
     )
-    rows2 = inj5.delivers(g2)
-    routes2 = inj5.routes(g2)
-    declined = [r for r in rows2 if r.get("route") == "command_declined"]
-    observed = (
-        "; ".join(
-            f"route={r.get('route')} cmd={r.get('cmd')!r} "
-            f"action={r.get('action')!r} "
-            f"target={r.get('target')!r} "
-            f"overview={r.get('overview')!r}"
-            for r in rows2
-        )
-        or "none"
-    )
-    ok = (
-        len(declined) == 1
-        and declined[0].get("action") == "launch"
-        and declined[0].get("target") == "konsole"
-        and OPEN_CONSOLE in str(declined[0].get("cmd", ""))
-    )
-    step(
-        "console-declined",
-        OPEN_CONSOLE,
-        "deliver route=command_declined with action=launch target=konsole "
-        "(the ruling: a new Konsole must never open on top of the overview)",
-        observed,
-        ok,
-    )
-    ok = "type" in routes2 and "paste" not in routes2
-    step(
-        "console-typed",
-        OPEN_CONSOLE,
-        "the declined utterance then takes the dictation route as route=type "
-        "(typed into the search field), never route=paste",
-        f"routes={routes2}",
-        ok,
-    )
-    ok = bool(inj5.stderr_lines(r"declined"))
-    step(
-        "console-declined-stderr",
-        OPEN_CONSOLE,
-        "stderr 'overview open — command ... declined'",
-        " | ".join(inj5.stderr_lines(r"declined")) or "no decline line",
-        ok,
-    )
-    after_windows = kit.windows_snapshot(ctx)
-    result["windows"]["after_suppression"] = after_windows
-    konsole_after, konsole_titles_after = kit.window_count_matching(ctx, KONSOLE_RE)
-    pids_after = kit.proc_pids(ctx, "konsole")
-    result["suppression"] = {
-        "konsole_windows_before": konsole_before,
-        "konsole_windows_after": konsole_after,
-        "konsole_titles_before": konsole_titles,
-        "konsole_titles_after": konsole_titles_after,
-        "konsole_pids_before": sorted(pids_before),
-        "konsole_pids_after": sorted(pids_after),
-        "new_konsole_process": sorted(pids_after - pids_before),
-    }
-    ok = konsole_after == konsole_before
-    step(
-        "console-count-unchanged",
-        OPEN_CONSOLE,
-        f"Konsole window count unchanged ({konsole_before})",
-        f"{konsole_after} (windows={konsole_titles_after})",
-        ok,
-    )
-    if pids_after != pids_before:
-        notes.append(
-            f"a konsole PROCESS appeared without a window: "
-            f"pids {sorted(pids_before)} -> {sorted(pids_after)}"
-        )
-    try:
-        shots.take("after-suppression")
-    except ctx.probes.ProbeError as e:
-        ctx.fail(f"b9/shot-after-suppression: {e}")
 
     # -- 6. close it again ----------------------------------------------------
     result["phrases"].append([SHOW_OVERVIEW])

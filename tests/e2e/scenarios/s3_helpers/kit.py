@@ -9,7 +9,7 @@ offer and this scenario set needs:
   **stderr captured to the artifact**. The lib runner returns stdout only
   (`Guest.sh` drops stderr), and three of these cards assert on the loud
   route lines linux-voice-access prints to stderr ("pasted 28 chars", "typed 17 chars
-  into the open overview", "command 'open console' declined"). It mirrors
+  into the open overview", "focus pick dismissed (cancelled)"). It mirrors
   `run_scenario.Ctx.inject` — same phrase file, same `--debug-dir`, same
   `inject-<n>` artifact naming (it advances `ctx._inject_seq` so numbering
   stays coherent) — and adds `<art>/inject-<n>/stderr.txt`.

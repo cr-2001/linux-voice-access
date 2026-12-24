@@ -60,6 +60,11 @@ class FakeEngine:
             raise RuntimeError("compositor said no")
         self.calls.append(("toast", card))
 
+    def pick(self, card: Any) -> None:
+        if self._raise_on == "pick":
+            raise RuntimeError("compositor said no")
+        self.calls.append(("pick", card))
+
     def quit(self) -> None:
         self.calls.append(("quit",))
 
@@ -279,6 +284,89 @@ def test_a_toast_placement_crosses_the_validator_untouched_and_an_unknown_one_is
     assert answer(request(op="toast", card=CARD), engine) == {"ok": True}, (
         "the field stays optional: the shipped cards carry no placement"
     )
+
+
+PICK_CARD = {
+    "title": "Focus which window?",
+    "rows": [{"num": 1, "text": "Konsole"}, {"num": 2, "text": "Konsole Settings"}],
+}
+
+
+def test_a_pick_request_hands_the_numbered_card_over_and_refuses_malformed_cards_naming_the_fault():
+    """The pick card (VS-23) shares the pipe like the toast; a bad card is
+    answered and refused, and the refusal names the field — never a
+    caption, because the rows carry the apps' transient words."""
+    engine = FakeEngine()
+    got = answer(request(op="pick", card=PICK_CARD), engine)
+    assert got == {"ok": True}, 'pick answers {"ok":true}'
+    assert engine.calls == [("pick", PICK_CARD)], "pick hands the card over unchanged"
+    gone = answer(request(op="pick", card=None), engine)
+    assert gone == {"ok": True} and engine.calls[-1] == ("pick", None), "a null card means hide"
+    no_field = answer(request(op="pick"), engine)
+    assert no_field == {"ok": True} and engine.calls[-1] == ("pick", None), (
+        "a pick with no card field reads as take-it-down"
+    )
+    bad_cases = [
+        ({"op": "pick", "card": "which"}, "pick with a string card"),
+        ({"op": "pick", "card": [PICK_CARD]}, "pick with a list card"),
+        ({"op": "pick", "card": {"rows": PICK_CARD["rows"]}}, "pick with no title"),
+        ({"op": "pick", "card": {"title": "", "rows": PICK_CARD["rows"]}}, "pick with empty title"),
+        ({"op": "pick", "card": {"title": "Which?", "rows": []}}, "pick with no rows"),
+        ({"op": "pick", "card": {"title": "Which?"}}, "pick with no rows field"),
+        (
+            {"op": "pick", "card": {"title": "Which?", "rows": [{"num": 1}]}},
+            "pick with a row missing its text",
+        ),
+        (
+            {"op": "pick", "card": {"title": "Which?", "rows": [{"num": "one", "text": "x"}]}},
+            "pick with a non-integer num",
+        ),
+        (
+            {"op": "pick", "card": {"title": "Which?", "rows": [{"num": 0, "text": "x"}]}},
+            "pick with row zero — the rows are spoken numbers, they start at one",
+        ),
+        (
+            {"op": "pick", "card": {"title": "Which?", "rows": [{"num": True, "text": "x"}]}},
+            "pick with a bool num",
+        ),
+    ]
+    for bad, name in bad_cases:
+        got = answer(json.dumps(bad), engine)
+        error = got.get("error", "")
+        assert got.get("ok") is False and ("row" in error or "card" in error), (
+            f"{name} is refused, naming the field: {error!r}"
+        )
+        assert "Konsole" not in error, "the error never carries a caption"
+    crashy = FakeEngine(raise_on="pick")
+    got = answer(request(op="pick", card=PICK_CARD), crashy)
+    assert got.get("ok") is False and "pick failed" in got.get("error", ""), (
+        "an engine failure while picking answers ok:false"
+    )
+    assert answer(request(op="hide"), crashy) == {"ok": True}, "the loop survives it"
+
+
+def test_a_pick_paint_writes_the_pick_card_context_property_and_bumps_every_window():
+    """Same discipline as confirm and toast: the property is written and
+    the damage trick runs, or a software-GL stack ghosts the old card."""
+    props: dict[str, object] = {}
+    bumps: list[int] = []
+
+    class Ctx:
+        def setContextProperty(self, name: str, value: object) -> None:  # noqa: N802 - Qt name
+            props[name] = value
+
+    class Win:
+        def setProperty(self, name: str, value: int) -> None:  # noqa: N802 - Qt name
+            bumps.append(value)
+
+    wins = [Win(), Win()]
+    eng = QtEngine(Ctx(), wins, lambda: None)
+    eng.pick(PICK_CARD)
+    assert props["pickCard"] == PICK_CARD, "the card reaches the pickCard property"
+    assert bumps == [1, 1], "both windows take damage on the new frame"
+    eng.pick(None)
+    assert props["pickCard"] == {}, "None paints the empty card (hidden)"
+    assert bumps == [1, 1, 2, 2], "the hide damages too"
 
 
 def test_a_grab_request_writes_one_png_per_mapped_window_and_reports_failures_instead_of_faking_ok():

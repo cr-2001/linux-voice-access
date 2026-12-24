@@ -92,6 +92,12 @@ confirm_timeout_s = 10
 # Command map used by the daemon (relative to this file).
 command_map = "grammar/commands.toml"
 
+[apps]
+# Your own names for installed apps: `open <alias>` and `switch to <alias>`
+# resolve the word here before the desktop's own names, e.g.
+# aliases = { console = "konsole" }
+# aliases = {}
+
 [delivery]
 # How typed/pasted text reaches the focused window: "uinput" synthesizes at
 # the kernel level — the only choice that works on Wayland and for raw-mode

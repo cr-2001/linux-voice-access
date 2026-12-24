@@ -92,8 +92,11 @@ With the mic armed, say:
 
 The page scrolls. The daemon matched your words to the command map and
 pressed Page Down. To start a program that is installed on the computer,
-say `open` followed by its name — `open firefox` starts Firefox. The
-[command reference](commands.md) lists all 158 phrases.
+say `open` followed by its name — `open firefox` starts Firefox. To move
+an already-open window to the front of where you are looking, say
+`switch to` followed by its title — `switch to konsole` raises the
+Konsole window. The
+[command reference](commands.md) lists all 159 phrases.
 
 ## 6. Dictate your first sentence
 

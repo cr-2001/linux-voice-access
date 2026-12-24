@@ -52,4 +52,12 @@ Window {
         repaintTick: root.repaintTick
         primaryScreen: root.primaryScreen
     }
+
+    // VS-23: the numbered pick card. The daemon's stack gate keeps the
+    // focus pick Wayland-only (no card on X11, a refusal by caption
+    // instead), so on this surface the card simply never arrives; the
+    // component is instantiated for symmetry of the protocol.
+    PickCard {
+        repaintTick: root.repaintTick
+    }
 }

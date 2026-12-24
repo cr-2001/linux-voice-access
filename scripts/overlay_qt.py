@@ -42,6 +42,14 @@ DAEMON owns every hold (`linux_voice_access.toast.ModeToast`), so this process n
 hides a card by itself — it paints the card it was given, and only
 `card: null` takes it down.
 
+The `pick` card is the numbered window-choice surface (VS-23's
+`switch to <name>`): a small centered panel listing `1: <caption>` ... one
+row per candidate window. Like the toast, this process paints the card
+it is given and only `card: null` takes it down; the spoken-number
+dialogue — a number, `cancel`, a focus change, or the timeout — is the
+daemon's (executors' focus pick), and the card comes down when one of
+those lands.
+
 No keyboard focus, no pointer grabs, no exclusive zone: the hint session acts
 through AT-SPI and the confirmation is spoken, so this surface must never take
 input from the application under it. Losing it must cost a hint or an arm,
@@ -84,6 +92,11 @@ CONFIRM_SECONDS = "seconds"
 #: The toast card's optional placement values: "center" (the shipped
 #: card) or "top" (the command toast, primary output's top edge).
 TOAST_PLACEMENTS = ("center", "top")
+
+#: The pick card's fields: a string title plus numbered rows, each row an
+#: int and a string.
+PICK_KEYS = ("title", "rows")
+PICK_ROW_KEYS = ("num", "text")
 
 
 def _resolve_theme() -> str:
@@ -179,6 +192,38 @@ def _clean_toast(raw: Any) -> tuple[dict[str, object] | None, str]:
     return raw, ""
 
 
+def _clean_pick(raw: Any) -> tuple[dict[str, object] | None, str]:
+    """Validate the pick card: (card, "") or (None, named problem).
+    `null` means "take the card down". Like the other panel payloads an
+    error names the field and never the value: the rows carry window
+    captions (the apps' transient words) and the pipe's error lines ride
+    into the daemon's stderr, where logs keep counts and fixed words."""
+    if raw is None:
+        return None, ""
+    if not isinstance(raw, dict):
+        return None, "pick needs a card object or null"
+    missing = [key for key in PICK_KEYS if key not in raw]
+    if missing:
+        return None, f"card misses field(s): {', '.join(missing)}"
+    if not isinstance(raw["title"], str) or not raw["title"]:
+        return None, "card field title must be a non-empty string"
+    rows = raw["rows"]
+    if not isinstance(rows, list) or not rows:
+        return None, "card field rows must be a non-empty list"
+    for position, row in enumerate(rows):
+        if not isinstance(row, dict):
+            return None, f"row {position} is not an object"
+        missing_row = [key for key in PICK_ROW_KEYS if key not in row]
+        if missing_row:
+            return None, f"row {position} misses {', '.join(missing_row)}"
+        num = row["num"]
+        if not isinstance(num, int) or isinstance(num, bool) or num < 1:
+            return None, f"row {position} has a bad num"
+        if not isinstance(row["text"], str):
+            return None, f"row {position} has a non-string text"
+    return raw, ""
+
+
 def _clean_grab(raw: Any) -> tuple[str, str]:
     """Validate a grab request: (path, "") or ("", named problem). The path is
     a fixture path the caller chose, not content, so naming it in an error is
@@ -226,6 +271,11 @@ def handle_line(line: str, engine: Any) -> str:
         if problem:
             return _problem(problem)
         return _dispatch(engine.toast, card)
+    if op == "pick":
+        card, problem = _clean_pick(request.get("card"))
+        if problem:
+            return _problem(problem)
+        return _dispatch(engine.pick, card)
     if op == "grab":
         path, problem = _clean_grab(request.get("path"))
         if problem:
@@ -308,6 +358,17 @@ class QtEngine:
         for window in self.windows:
             window.setProperty("repaintTick", self._tick)
 
+    def pick(self, card: dict[str, object] | None) -> None:
+        """Draw (or, with None, take down) the numbered pick card. Same
+        discipline as `toast`: the context property is written, then every
+        window's `repaintTick` bumps so a software-GL stack cannot ghost
+        the old frame. The number dialogue is the daemon's; this process
+        only paints the rows it was given."""
+        self._context.setContextProperty("pickCard", card or {})
+        self._tick += 1
+        for window in self.windows:
+            window.setProperty("repaintTick", self._tick)
+
     def grab(self, path: str) -> None:
         """Render every mapped surface into a PNG and return when the files exist.
 
@@ -384,6 +445,9 @@ def main() -> int:
     # Same rule again for the mode-state toast: registered empty before
     # any QML load, and only ever written through QtEngine.toast.
     qml_engine.rootContext().setContextProperty("toast", {})
+    # Same rule a third time for the numbered pick card: registered empty
+    # before any QML load, and only ever written through QtEngine.pick.
+    qml_engine.rootContext().setContextProperty("pickCard", {})
     # Per-stack surface: layer-shell exists only under a Wayland compositor,
     # so off Wayland the panel is drawn by the plain input-transparent window.
     wayland = QGuiApplication.platformName() == "wayland"

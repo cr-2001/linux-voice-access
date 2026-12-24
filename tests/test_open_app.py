@@ -8,7 +8,8 @@ The catalog (apps.py) reads `.desktop` files; the ladder answers exactly
 one app, or refuses by name and launches nothing. The verb row's argument
 reaches the one systemd-run launch route as the entry's own argv — never
 a shell string. Exact map rows keep priority over the verb: the shipped
-`open console` row must still launch konsole and only konsole.
+`open parenthesis` row stays the punctuation command while any longer
+`open ...` utterance reaches the verb.
 """
 
 from __future__ import annotations
@@ -350,6 +351,17 @@ def test_the_launch_route_gets_the_entrys_argv_never_a_shell_string():
     assert finder.queries == [], "like launch, open_app probes no binary (systemd-run is always there)"
 
 
+def test_a_configured_app_alias_resolves_before_the_catalog():
+    runner = FakeRunner()
+    ex.set_app_aliases([], {"console": "konsole"})
+    try:
+        open_run("console", apps.AppCatalog([entry("Konsole", ("konsole",))]), runner)
+    finally:
+        ex.set_app_aliases([])
+    argv, _kwargs = runner.calls[0]
+    assert argv[-1] == "konsole", "the alias word launched the app it names"
+
+
 def test_an_ambiguous_prefix_refuses_and_launches_nothing():
     runner = FakeRunner()
     catalog = apps.AppCatalog([entry("Xournal"), entry("Xfce Terminal")])
@@ -386,9 +398,9 @@ def test_open_without_a_name_refuses():
 
 MAP_WITH_VERB = """
 [[command]]
-say = "open console"
+say = "open editor"
 action = "launch"
-target = "konsole"
+target = "gedit"
 
 [[command]]
 say = "open"
@@ -415,33 +427,35 @@ def write_map(tmp: Path, rows: str) -> Path:
 def test_an_exact_map_row_beats_the_open_verb(tmp_path):
     cmap = load_silenced(write_map(tmp_path, MAP_WITH_VERB))
 
-    console = decide.utterance_route("open console", cmap, None)
-    assert (console.command.action, console.command.target) == ("launch", "konsole")
-    assert console.arg is None, "the exact row carries no argument"
-    verb_row, verb_arg = cmap.match_prefixed_command("open console")
-    assert verb_row.say == "open" and verb_arg == "console", (
+    editor = decide.utterance_route("open editor", cmap, None)
+    assert (editor.command.action, editor.command.target) == ("launch", "gedit")
+    assert editor.arg is None, "the exact row carries no argument"
+    verb_row, verb_arg = cmap.match_prefixed_command("open editor")
+    assert verb_row.say == "open" and verb_arg == "editor", (
         "the verb COULD have answered — exact-first ordering is what protects the row"
     )
 
     runner = FakeRunner()
-    console_app = entry("Console", ("console-tool",))
-    ex.run(Cmd("launch", "konsole"), None, runner, FakeFinder(()), catalog=apps.AppCatalog([console_app]))
-    assert runner.calls[0][0] == ["systemd-run", "--user", "--collect", "--", "konsole"], (
-        "the row stays konsole-only even with a 'Console' app installed"
+    gedit_app = entry("Gedit", ("gedit-shell",))
+    ex.run(Cmd("launch", "gedit"), None, runner, FakeFinder(()), catalog=apps.AppCatalog([gedit_app]))
+    assert runner.calls[0][0] == ["systemd-run", "--user", "--collect", "--", "gedit"], (
+        "the row stays gedit-only even with a 'Gedit' app installed"
     )
 
     firefo = decide.utterance_route("open firefox", cmap, None)
     assert firefo.command.say == "open" and firefo.command.action == "open_app"
-    assert firefo.command is not cmap.match_command("open console"), "different rows"
+    assert firefo.command is not cmap.match_command("open editor"), "different rows"
     assert firefo.arg == "firefox"
 
 
-def test_the_shipped_map_routes_open_console_first_and_open_app_to_the_verb():
+def test_the_shipped_map_routes_a_launch_name_to_the_open_verb():
     shipped = load_silenced(SHIPPED_MAP)
 
-    console = decide.utterance_route("open console", shipped, None)
-    assert (console.command.action, console.command.target) == ("launch", "konsole")
-    assert console.arg is None, "the shipped alias row behaves exactly as before"
+    konsole = decide.utterance_route("open konsole", shipped, None)
+    assert konsole.command.say == "open" and konsole.command.action == "open_app", (
+        "no exact row answers the launch name — the verb route takes it"
+    )
+    assert konsole.arg == "konsole", "the name reaches the verb as its argument"
 
     firefo = decide.utterance_route("open firefox", shipped, None)
     assert firefo.command.say == "open" and firefo.command.action == "open_app"

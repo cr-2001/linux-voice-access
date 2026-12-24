@@ -489,11 +489,15 @@ class LiveSession:
         # another state ahead of the press that opened the session.
         self._publish_state("rec")
         self._worker = threading.Thread(
-            target=self._gate_transcribe_and_paste, name="linux-voice-access-live-worker", daemon=True
+            target=self._gate_transcribe_and_paste,
+            name="linux-voice-access-live-worker",
+            daemon=True,
         )
         self._worker.start()
         self._reader = threading.Thread(
-            target=self._read_frames_and_queue_segments, name="linux-voice-access-live-reader", daemon=True
+            target=self._read_frames_and_queue_segments,
+            name="linux-voice-access-live-reader",
+            daemon=True,
         )
         self._reader.start()
         self._rearm = False  # a session is open: the armed state exists
@@ -524,7 +528,7 @@ class LiveSession:
         self._hotword.asleep = False
         self._want_asleep = False
         self._log(
-            'hotword: listening — the wake phrase opened the gate '
+            "hotword: listening — the wake phrase opened the gate "
             '(say "voice access deactivate" or press the key to go back to sleep)'
         )
         self._publish_state("rec")
@@ -573,12 +577,7 @@ class LiveSession:
         the lane off this is the full close it always was."""
         with self._session_lock:
             gate = self._hotword
-            if (
-                gate is not None
-                and gate.enabled
-                and self._reader is not None
-                and not gate.asleep
-            ):
+            if gate is not None and gate.enabled and self._reader is not None and not gate.asleep:
                 self._enter_asleep_locked()
                 return
             self._release_close()
@@ -1461,6 +1460,24 @@ def exec_paste_gate(config_path: Path | None = None) -> str:
     return value
 
 
+def app_aliases_table(config_path: Path | None = None) -> dict[str, str]:
+    """[apps].aliases: the owner's words for installed apps — a table of
+    `alias = "app"` strings the `open` and `switch to` ladders resolve
+    before the desktop's own names. An empty or absent table is normal."""
+    table = load_table("apps", config_path)
+    raw = table.get("aliases", {})
+    if not isinstance(raw, dict):
+        raise ValueError(f"[apps].aliases must be a table of alias = \"app\" strings (got {raw!r})")
+    aliases: dict[str, str] = {}
+    for alias, name in raw.items():
+        if not isinstance(alias, str) or not alias.strip():
+            raise ValueError(f"[apps].aliases keys must be non-empty strings (got {alias!r})")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"[apps].aliases values must be non-empty strings (got {name!r})")
+        aliases[alias] = name
+    return aliases
+
+
 def exec_paste_gate_allow(config_path: Path | None = None) -> frozenset[str]:
     """[exec].paste_gate_allow: app ids that force-allow the dictation paste
     while paste_gate = on (the escape hatch for roles the built-in ladder
@@ -2094,6 +2111,7 @@ def make_deliver(
                 (current_hint_session := executors.hint_session()) is not None
                 and current_hint_session.mode == executors.PICK_MODE
             ),
+            focus_pick_size=focus_pick_count,
         )
         if decision.kind == "blocked":
             if dbg.enabled:
@@ -2210,6 +2228,21 @@ def make_deliver(
             # shows: the dialogue's chips come down before anything else
             # routes (names the reason, never the words said).
             executors.dismiss_hint_session("another utterance")
+        if decision.kind == "focus_pick":
+            # The pick card owns the utterance: cancel retires the card and
+            # fires nothing, anything else is swallowed with the card still
+            # up. As everywhere in this lane, no line or event carries the
+            # words said.
+            if decision.focus_pick_cancel:
+                executors.dismiss_focus_pick("cancelled")
+                dbg.event("deliver", route="focus_pick_cancelled")
+            else:
+                dbg.event("deliver", route="focus_pick_ignored")
+                sys.stderr.write(
+                    "linux_voice_access.daemon: focus pick open — neither a shown "
+                    "number nor cancel; the card stays\n"
+                )
+            return
         if decision.kind == "refuse":
             # Command mode: a map miss is logged only — never typed, never
             # pasted, no overview keystroke either. A mis-heard phrase has
@@ -2218,7 +2251,10 @@ def make_deliver(
                 app = focused_window_class()
             dbg.event("deliver", route="dictate_refused", app=app, reason=decision.reason)
             sys.stderr.write(
-                ("linux_voice_access.daemon: utterance NOT dictated — command mode (miss logged only)") + "\n"
+                (
+                    "linux_voice_access.daemon: utterance NOT dictated — command mode (miss logged only)"
+                )
+                + "\n"
             )
             return
         cmd = decision.command
@@ -2255,7 +2291,9 @@ def make_deliver(
                         error="pure punctuation — nothing to search",
                     )
                     sys.stderr.write(
-                        ("linux_voice_access.daemon: overview dictation was pure punctuation — nothing typed")
+                        (
+                            "linux_voice_access.daemon: overview dictation was pure punctuation — nothing typed"
+                        )
                         + "\n"
                     )
                     return
@@ -2402,13 +2440,22 @@ def print_startup_diagnostics() -> None:
     """Print which interpreter is running and what the engines can load
     here — one line per engine, ready or unavailable with the fix named.
     Metadata only: no audio, no transcripts."""
-    sys.stderr.write(f"linux_voice_access.daemon: interpreter {sys.executable} (prefix {sys.prefix})\n")
+    sys.stderr.write(
+        f"linux_voice_access.daemon: interpreter {sys.executable} (prefix {sys.prefix})\n"
+    )
     for name in sorted(ENGINES):
         why = ENGINES[name].missing_reason()
         if why is None:
             sys.stderr.write(f"linux_voice_access.daemon: engine {name}: ready\n")
         else:
             sys.stderr.write(f"linux_voice_access.daemon: engine {name}: unavailable ({why})\n")
+
+
+def focus_pick_count() -> int:
+    """How many candidates the focus pick card shows right now, 0 when no
+    card is up — decide's probe for the locked-down pick dialogue."""
+    session = executors.focus_pick_session()
+    return 0 if session is None else len(session.candidates)
 
 
 def make_command_gate(profile, cmap: CommandMap) -> CommandGate | None:
@@ -2432,7 +2479,9 @@ def make_command_gate(profile, cmap: CommandMap) -> CommandGate | None:
         )
         return gate
     except Exception as e:  # model/module missing, native lib failure
-        sys.stderr.write(f"linux_voice_access.daemon: command gate unavailable ({e}) — router-only\n")
+        sys.stderr.write(
+            f"linux_voice_access.daemon: command gate unavailable ({e}) — router-only\n"
+        )
         return None
 
 
@@ -2705,6 +2754,9 @@ def run(args) -> int:
     def _identity_push_dismisses_hints(raw: object) -> None:
         _identity_push(raw)
         executors.dismiss_hint_session("focus change")
+        # The focus pick card numbers windows of the desktop it was drawn
+        # on; a focus change can mean any of them moved desktops.
+        executors.dismiss_focus_pick("focus change")
 
     identity.push_identity = _identity_push_dismisses_hints
 
@@ -2738,6 +2790,10 @@ def run(args) -> int:
     # and `hide_numbers` stays a silent no-op. Same XDG_SESSION_TYPE read
     # as the clipboard decision above.
     executors.set_overlay_allowed((session_type or "").strip().lower() == "wayland")
+    # The owner's app vocabulary: the config's [apps].aliases plus any
+    # `open <words>` launch rows the map still carries. Both `open` and
+    # `switch to` resolve an alias word through this table.
+    executors.set_app_aliases(cmap.commands, getattr(args, "app_aliases", None))
     # Stack gate: KWin's "Window Restore" action is kwin_wayland-only, and
     # on X11 the live invokeShortcut is a silent exit-0 no-op. On X11 the
     # `restore` phrase must name the refusal, never fire a shortcut KWin
@@ -2896,7 +2952,9 @@ def run(args) -> int:
     try:  # warm now, not on the first utterance
         eng = get_engine(profile.engine, profile)
     except Exception as e:
-        sys.stderr.write(f"linux_voice_access.daemon: cannot start engine {profile.engine!r}: {e}\n")
+        sys.stderr.write(
+            f"linux_voice_access.daemon: cannot start engine {profile.engine!r}: {e}\n"
+        )
         sys.stderr.write(
             (
                 "linux_voice_access.daemon: models root = models_dir in linux-voice-access.toml"
@@ -3046,10 +3104,10 @@ def run(args) -> int:
     # stays fully working either way.
     if hotword.enabled and live.press_asleep():
         sys.stderr.write(
-            'linux_voice_access.daemon: hotword: asleep — capture live, only '
+            "linux_voice_access.daemon: hotword: asleep — capture live, only "
             '"voice access activate" gets through; say "voice access deactivate" '
-            'or press the key to stop listening; '
-            '[activation].hotword_enabled = false turns the lane off\n'
+            "or press the key to stop listening; "
+            "[activation].hotword_enabled = false turns the lane off\n"
         )
 
     def press() -> bool:
@@ -3057,7 +3115,9 @@ def run(args) -> int:
         press reports the refusal. While asleep this IS the wake: the
         gate opens on the live session, no second one."""
         if parts.get("killed"):  # kill switch raced this press (or raced startup)
-            sys.stderr.write(("linux_voice_access.daemon: capture refused — kill switch is active") + "\n")
+            sys.stderr.write(
+                ("linux_voice_access.daemon: capture refused — kill switch is active") + "\n"
+            )
             return False
         # The mic cards ride LISTENING transitions (VS-35): waking from
         # asleep shows "Listening" like arming does, and a no-op shows
@@ -3330,6 +3390,7 @@ def main(argv: list[str] | None = None) -> int:
         args.paste_keys, args.paste_keys_by_class = exec_paste_keys(args.config)
         args.paste_gate = exec_paste_gate(args.config)
         args.paste_gate_allow = exec_paste_gate_allow(args.config)
+        args.app_aliases = app_aliases_table(args.config)
         args.confirm = exec_confirm(args.config)
         args.delivery_backend = delivery_backend(args.config)
         args.command_toasts = overlay_command_toasts(args.config)

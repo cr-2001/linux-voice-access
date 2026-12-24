@@ -586,6 +586,88 @@ def test_the_match_rule_fires_only_map_phrases_at_or_above_the_ratio_floor_and_n
     )
 
 
+def test_fuzzy_rescue_never_swallows_a_verb_argument_utterance():
+    """Owner field bug 2026-12-23: a clean decode of 'focus console' was
+    substituted with the map phrase 'focus on' (whole-string ratio 0.76),
+    the argument died, and atspi answered 'needs a name' - three times.
+    The fuzzy lane is for garbled renderings of the phrase's OWN words:
+    every decode word must resemble some phrase word, so a word the
+    phrase does not have ('console', best pair 0.44) blocks the match -
+    while stutters and true near-strings stay rescued."""
+    gate = CommandGate(object(), ("focus", "focus on", "volume up", "show overview"))
+    assert gate.matched_map_phrase("focus console") is None, (
+        f"'focus console' (ratio {ratio('focus console', 'focus on'):.2f} whole-string) "
+        "carries an unrelated word - it is focus + argument, never the phrase 'focus on'"
+    )
+    assert gate.matched_map_phrase("focus on ok") is None, (
+        f"'ok' against 'on' is {ratio('ok', 'on'):.2f} - below the token floor; "
+        "a name after the verb reaches the router, the gate does not eat it"
+    )
+    assert gate.matched_map_phrase("focus on") == "focus on", "the phrase still fires itself"
+    assert gate.matched_map_phrase("volum up") == "volume up", (
+        "a garbled rendering keeps every word related: "
+        f"volum~volume {ratio('volum', 'volume'):.2f} - still rescued"
+    )
+    assert gate.matched_map_phrase("show overvew") == "show overview", (
+        f"a near-string of the map's own phrase: overvew~overview "
+        f"{ratio('overvew', 'overview'):.2f} - rescued"
+    )
+
+
+class UnspellableArgumentEngine:
+    """Stand-in for the owner's Chromium failure 2026-12-23: the closed
+    grammar emits 'switch to [unk]' (the app name is reachable audio but no
+    grammar word), and the open vocabulary decode still heard the name."""
+
+    has_restricted_support = True
+
+    def __init__(self, restricted: str, open_text: str) -> None:
+        self._restricted = restricted
+        self._open = open_text
+        self.open_calls = 0
+
+    def decode_restricted(self, source, grammar_phrases) -> str:
+        return self._restricted
+
+    def transcribe(self, source) -> str:
+        self.open_calls += 1
+        return self._open
+
+
+def test_a_verb_with_an_unspellable_argument_reaches_the_router_with_that_argument():
+    """'switch to chromium' decoded as 'switch to [unk]' must NOT shrink to
+    the bare verb: the gate re-decodes open-vocabulary and hands the router
+    the verb plus the name it heard there."""
+    for open_text, want in (
+        ("switch to chromium", "switch to chromium"),
+        ("Switch to Chromeum!", "switch to chromeum"),
+        ("hello there", "switch to"),
+    ):
+        eng = UnspellableArgumentEngine("switch to [unk]", open_text)
+        gate = CommandGate(eng, ("switch to", "switch window"))
+        assert gate.routing_text([0.1, -0.2]) == want, (
+            f"open decode {open_text!r}: router gets {want!r}"
+        )
+        assert eng.open_calls == 1, "exactly one re-decode, not a retry storm"
+
+
+def test_a_clean_verb_phrase_never_spends_the_open_vocabulary_decode():
+    """The recovery is only for decodes carrying [unk]: a clean phrase decode
+    routes as before, without touching the dictation lane."""
+    eng = UnspellableArgumentEngine("switch to", "unused")
+    gate = CommandGate(eng, ("switch to", "switch window"))
+    assert gate.routing_text([0.1, -0.2]) == "switch to"
+    assert eng.open_calls == 0, "no open-vocab call when the decode is clean"
+
+
+def test_the_recovery_covers_a_fuzzy_matched_verb_with_an_unspellable_argument():
+    """'switch [unk]' (owner's seg-g1: even the "to" lost) fuzzy-matches the
+    verb - the argument must still be recovered from the open-vocab decode."""
+    eng = UnspellableArgumentEngine("switch [unk]", "switch to chromium")
+    gate = CommandGate(eng, ("switch to", "switch window"))
+    assert gate.routing_text([0.1, -0.2]) == "switch to chromium"
+
+
 def command_gate_over_a_map_with_a_repeated_phrase() -> CommandGate:
     """Gate over a raw map list: capitalized, repeated and padded rows, as
     a config file ships them."""

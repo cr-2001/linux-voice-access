@@ -45,6 +45,24 @@ def click_verb(cmap: CommandMap) -> Command | None:
     )
 
 
+_FOCUS_PICK_CANCEL = frozenset({"cancel", "escape"})
+
+
+def focus_verb(cmap: CommandMap) -> Command | None:
+    """The map's `switch to` entry: the route a spoken number takes when it
+    answers a focus pick card (VS-23), so the number re-fires the reviewed
+    verb row against the armed candidates — same shape as `click_verb`,
+    None when the map has no such verb."""
+    return next(
+        (
+            command
+            for command in cmap.commands
+            if command.action == "focus_window" and command.args
+        ),
+        None,
+    )
+
+
 def is_transcription_class(speech: float, long_after: float) -> bool:
     """The transcription-class rule, in one place: a span of at
     least long_after seconds of speech is transcription-class — never a
@@ -121,6 +139,10 @@ class UtteranceDecision(NamedTuple):
     demoted: Command | None = None  # phrase demoted by dictation mode
     declined: Command | None = None  # console entry declined by open overview
     hint_dismiss: bool = False  # dialogue chips were up and must come down
+    focus_pick_cancel: bool = False  # the focus pick card is up and the
+    # utterance was its cancel word: take the card down, fire nothing
+    focus_pick_ignore: bool = False  # the focus pick card is up and the
+    # utterance is neither a shown number nor cancel: swallow it, card stays
     overview_open: bool | None = None  # deferred probe outcome (None: not
     # probed — dictation may still need it)
     reason: str = ""
@@ -134,6 +156,7 @@ def utterance_route(
     locked: bool = False,
     overview_open: Callable[[], bool] = lambda: False,
     hint_dialogue_open: Callable[[], bool] = lambda: False,
+    focus_pick_size: Callable[[], int] = lambda: 0,
 ) -> UtteranceDecision:
     """The router rules for a transcript, in order:
 
@@ -153,11 +176,17 @@ def utterance_route(
     5. Argument capture: an `args = true` entry is a verb, so "click save
        as" is a command whose argument is "save as" — only after the exact
        match missed (that ordering keeps a static phrase on top).
-    6. The disambiguation dialogue: while its chips are up, a
+    6. The focus pick card (VS-23): while it is up the dialogue owns the
+       utterance — a whole-transcript number word within the shown range
+       answers it through the map's own focus verb row, "cancel"/"escape"
+       take the card down and fire nothing, and anything else is swallowed
+       (the card stays up; only the reserved mode/hotword switches above
+       still reach through).
+    7. The disambiguation dialogue: while its chips are up, a
        whole-transcript number word answers it through the map's own click
        row; any other utterance takes the chips down first and routes as if
        no dialogue existed.
-    7. Miss: command mode logs only — never typed, never pasted (the
+    8. Miss: command mode logs only — never typed, never pasted (the
        hands-free safety mode); otherwise the utterance is dictation.
     """
     if locked:
@@ -184,7 +213,31 @@ def utterance_route(
         if prefixed is not None:
             cmd, arg = prefixed
     hint_dismiss = False
-    if hint_dialogue_open():
+    focus_answered = False
+    pick_size = focus_pick_size()
+    if pick_size > 0:
+        # The card's prompt is a number or cancel: like the chips only a
+        # whole-transcript number word answers it (and only within the
+        # shown range), the answer re-fires the reviewed verb row, and
+        # every other utterance is swallowed instead of routed — a stray
+        # word must neither fire a command nor paste while the dialogue
+        # waits for its number.
+        words = normalize(text)
+        if words in _FOCUS_PICK_CANCEL:
+            return UtteranceDecision(
+                "focus_pick", focus_pick_cancel=True, reason="focus pick cancelled"
+            )
+        num = hints.spoken_number(words)
+        verb = focus_verb(cmap) if num is not None and 1 <= num <= pick_size else None
+        if verb is None:
+            return UtteranceDecision(
+                "focus_pick",
+                focus_pick_ignore=True,
+                reason="focus pick open — not a shown number or cancel",
+            )
+        cmd, arg = verb, str(num)
+        focus_answered = True
+    if hint_dialogue_open() and not focus_answered:
         answered = (
             cmd is not None
             and cmd.action == "atspi"

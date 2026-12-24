@@ -123,9 +123,12 @@ script. Wake-prefix + mode announcements per
 EasySpeak's anti-injection pattern.
 
 Executors: `keys` (xdotool / uinput), `kde` (kglobalaccel), `launch`
-(systemd-run), `atspi` (VS-24 — the focused app's accessibility tree; `target`
-is the sub-command `click`/`focus`/`list`). The seventh action, `mode`
-(VS-4.4), is daemon-owned: `deliver()` intercepts it before `executors.run`
+(systemd-run), `open_app` (VS-22 — the spoken name resolves at fire time
+against the installed apps' `.desktop` catalog; `[apps].aliases` words
+resolve first), `focus_window` (VS-23 — the window lane below), `atspi`
+(VS-24 — the focused app's accessibility tree; `target`
+is the sub-command `click`/`focus`/`list`). The `mode` action
+(VS-4.4) is daemon-owned: `deliver()` intercepts it before `executors.run`
 — which raises on the action by contract, so a router without the intercept
 can never fall through to `launch` — and `target` is one of
 `command|default|dictation`. Two more actions are daemon-owned the same way:
@@ -154,6 +157,21 @@ utterance cancels, an unanswered arm expires, and `[exec] confirm = "off"`
 lowers tier 2 back to first-contact firing. The daemon refuses tier 3
 (shutdown, restart, reboot, log out/off, format, erase, empty trash, force) on
 every path: no config key reaches it, and the confirmation lane cannot lower it.
+
+The `focus_window` lane (VS-23) rides KWin's own window list —
+`org.kde.KWin` `/WindowsRunner` `Match`/`Run` over qdbus, both stacks, no
+keystroke injection: `Run` activates. Candidates are filtered to the current
+desktop and activity before the VS-22 normalized ladder (exact, unique
+prefix, named refusal) runs over window captions and app names. Exactly one
+qualifying window activates; two or more always raise the numbered pick card
+(max 10) — never a guess; zero refuses by name, never by launching. While the
+card is up the dialogue owns the utterance: a number within the shown range
+activates through the map's own verb row, `cancel`/`escape` take the card
+down and fire nothing, every other utterance is swallowed, and an unanswered
+card expires on a timer. On X11 the card cannot be drawn (no layer-shell),
+so ambiguity there refuses by caption. A name the runner misses is retried
+space-and-punctuation-free, then under the app name the user's alias gives
+it (`[apps].aliases`, which `open_app` resolves too).
 
 Router modes (VS-4.4, owner ruling 2026-12-13 — Windows Voice Access
 parity): the three map phrases `command mode`, `default mode`, `dictation

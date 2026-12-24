@@ -1,7 +1,8 @@
-"""executors.py — the `keys`, `kde`, `launch`, `open_app`, `atspi`,
-`move_window` and `geometry` executors: turn a routed command into one
-argv-only subprocess call (`geometry` into a fixed chain of them, `atspi`
-into one bus action).
+"""executors.py — the `keys`, `kde`, `launch`, `open_app`, `focus_window`,
+`atspi`, `move_window` and `geometry` executors: turn a routed command
+into one argv-only subprocess call (`geometry` into a fixed chain of
+them, `atspi` into one bus action, `focus_window` into KWin's own
+window-list calls over the same qdbus transport as `kde`).
 
 Zero privilege, no shell: every action maps to a fixed argv list per the
 command-map contract — `keys` is xdotool or the uinput virtual keyboard
@@ -13,6 +14,13 @@ catalog (src/linux_voice_access/apps.py) and the entry's own `Exec` argv
 is what runs — one launch route, never a second spawn mechanism. Never
 shell=True; a launch target is shlex.split back into argv, so shell
 metacharacters stay literal.
+
+`focus_window` is the raise-and-focus verb: KWin's `/WindowsRunner`
+match method lists the open windows for the spoken name, and its run
+method activates one by id (the same `/WindowsRunner` KRunner integrates
+with, on kwin_wayland and kwin_x11 alike). Several windows answering the
+name number a pick card on the overlay and a spoken number raises that
+one; nothing fires on ambiguity.
 
 `atspi` is the one executor that is not a subprocess: `arg` is the element
 name the speaker gave, `target` the sub-command (click / focus / list, plus
@@ -42,7 +50,10 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
+from collections.abc import Mapping
+from typing import NamedTuple
 
 from . import apps, atspi, hints, identity
 from .overlay_helper import OverlayHelper
@@ -74,6 +85,7 @@ ACTIONS = (
     "hotword",
     "insert",
     "open_app",
+    "focus_window",
 )
 
 # Named activation talks to the accessibility bus through the daemon's one
@@ -154,7 +166,10 @@ _LAUNCH_PREFIX = ["systemd-run", "--user", "--collect", "--"]
 
 
 def _missing_binary_message(binary: str) -> str:
-    return f"{binary} not found — dnf install {_PACKAGES[binary]}"
+    package = _PACKAGES.get(binary)
+    if package is None:
+        return f"{binary} not found"
+    return f"{binary} not found — dnf install {package}"
 
 
 def _kde_tools_missing_message() -> str:
@@ -573,6 +588,13 @@ def available(
         wired = hub if hub is not None else _hub
         why = wired.reason if wired is not None else atspi.activation_readiness()[1]
         return (True, "") if not why else (False, f"atspi: {why}")
+    if action == "focus_window":
+        # The lane's one tool is a qdbus client — the same binary chain the
+        # `kde` lane probes; the bus call itself can only answer with a
+        # refusal, never with a missing tool.
+        if any(finder(tool) for tool in _KDE_TOOLS):
+            return True, ""
+        return False, _kde_tools_missing_message()
     return True, ""
 
 
@@ -620,7 +642,14 @@ def run(
     read afresh from the standard desktop directories when it is not given.
     There `arg` is the app name spoken after the verb; the ladder decides —
     exactly one app is launched through the launch route, anything else
-    raises the refusal sentence naming what the catalog found."""
+    raises the refusal sentence naming what the catalog found.
+
+    For `focus_window` `arg` is the window name spoken after the verb, and
+    runner/finder are again the seams (the lane is KWin's `/WindowsRunner`
+    over qdbus): exactly one window activates, several number a pick card
+    and a later utterance's number word raises that candidate, anything
+    else raises the refusal sentence — no window changes on ambiguity or
+    a bus that will not answer."""
     action = cmd.action
     if action not in ACTIONS:
         raise ValueError(f"unknown action {action!r} (known: {', '.join(ACTIONS)})")
@@ -732,6 +761,11 @@ def run(
         # map: resolve the spoken name, exec the entry's own Exec command.
         resolved = catalog if catalog is not None else apps.build_app_catalog()
         argv = [*_LAUNCH_PREFIX, *_open_app_argv(arg, resolved)]
+    elif action == "focus_window":
+        # A two-call bus lane (Match, then at most one Run), not one argv,
+        # so it ends inside the lane like `geometry` and `atspi` do.
+        _run_focus_window(arg, runner, finder)
+        return
     else:  # launch: no presence precheck — systemd-run is always there.
         argv = [*_LAUNCH_PREFIX, *shlex.split(target)]
 
@@ -753,12 +787,17 @@ def run(
 
 
 def _open_app_argv(arg: str | None, catalog: apps.AppCatalog) -> list[str]:
-    """The `open <app>` ladder over the catalog: exactly one app answers,
-    its Exec argv goes to the launch route. Every other outcome raises the
-    refusal sentence — the loud-and-consumed rule of a failed command
-    covers it, and nothing fires on ambiguity."""
+    """The `open <app>` ladder over the catalog: the owner's app aliases
+    resolve first (config `[apps].aliases` and the map's launch rows),
+    then exactly one catalog name must answer, and its Exec argv goes to
+    the launch route. Every other outcome raises the refusal sentence —
+    the loud-and-consumed rule of a failed command covers it, and nothing
+    fires on ambiguity."""
     if not arg or not arg.strip():
         raise RuntimeError('open needs a name — say e.g. "open firefox"')
+    aliased = _app_aliases.get(apps.app_key(arg))
+    if aliased is not None:
+        arg = aliased
     answer = catalog.resolve(arg)
     if answer.entry is not None:
         return list(answer.entry.exec_argv)
@@ -779,6 +818,530 @@ def _open_app_refusal(query: str, candidates: tuple[str, ...]) -> str:
         + (f" and {extra} more" if extra > 0 else "")
         + "; name it more precisely"
     )
+
+
+# --- the focus_window executor -------------------------------------------------
+#
+# KWin exports its window list to KRunner at `org.kde.KWin /WindowsRunner`
+# (interface `org.kde.krunner1`) on both stacks; `Match` answers one entry
+# per open window whose caption OR app name the term hits, `Run` acts on an
+# entry id. The id carries the action: "<action>_<internal uuid>", where 0
+# is activate — the only action this lane ever fires. The calls ride the
+# same qdbus binary chain as `kde`, through the same runner/finder seams.
+#
+# Guest-verified 2026-12-23 (kwin_wayland, Fedora 44):
+#   - qdbus prints the Match reply only with `--literal`; the compact form
+#     is `[Argument: (sssida{sv}) "<id>", "<caption>", "<icon>", <int>,
+#     <double>, [Argument: a{sv} {...}]]` per entry, `{}` for none;
+#   - one window can be listed twice (a term that hits both the caption and
+#     the desktop name adds it once per loop), so ids are deduplicated;
+#   - the runner itself is NOT desktop-scoped — minimized windows AND
+#     windows on other desktops are listed — so this lane filters
+#     placement itself (owner ruling, see _focus_here_only) before the
+#     ladder;
+#   - `Run` needs BOTH its string arguments — a one-argument call dies with
+#     "Invalid number of parameters" — the second is the action id, empty
+#     like krunner's own call site;
+#   - a reply that fails to parse is refused, not guessed at, and a
+#     destructive keyword in the query ("foo close") only ever yields ids of
+#     the action the keyword chose — the `0_` prefix filter keeps those
+#     from this lane entirely.
+
+_KWIN_SERVICE = "org.kde.KWin"
+_WINDOWS_RUNNER_PATH = "/WindowsRunner"
+_WINDOWS_RUNNER_MATCH = "org.kde.krunner1.Match"
+_WINDOWS_RUNNER_RUN = "org.kde.krunner1.Run"
+_WINDOWS_RUNNER_ARRAY = "a(sssida{sv})"
+_WINDOWS_RUNNER_ACTIVATE_PREFIX = "0_"
+
+# Placement, for the current-desktop-and-activity filter: the current
+# desktop id is the VirtualDesktopManager property, the current activity
+# the ActivityManager's answer, and per-window placement
+# `getWindowInfo("<uuid>")` — a variant map whose `desktops` key is the
+# window's desktop ids and whose `activities` key is the window's activity
+# list. KWin stores an all-desktops (sticky) window as the EMPTY desktop
+# set (src/window.h isOnAllDesktops), so an empty `desktops` list means
+# "every desktop, this one included"; an empty or absent `activities` list
+# means "every activity" (the key only exists in activity-enabled builds).
+# A vanished window answers the empty map, and the empty map has no
+# `desktops` key: placement unknown, which is never "place it"
+# (guest-verified 2026-12-23).
+_GET_CURRENT_DESKTOP = (
+    "/VirtualDesktopManager",
+    "org.freedesktop.DBus.Properties.Get",
+    "org.kde.KWin.VirtualDesktopManager",
+    "current",
+)
+_CURRENT_ACTIVITY = (
+    "org.kde.ActivityManager",
+    "/ActivityManager/Activities",
+    "org.kde.ActivityManager.Activities.CurrentActivity",
+)
+_GET_WINDOW_INFO = ("org.kde.KWin", "/KWin", "org.kde.KWin.getWindowInfo")
+_VARIANT_MAP = "a{sv}"
+
+_WINDOWS_RUNNER_ENTRY = re.compile(
+    r'\[Argument:\s*\(sssida{sv\}\)\s+"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"'
+)
+_VARIANT_STRINGLIST = re.compile(
+    r'"(desktops|activities)"\s*=\s*\[Variant\(QStringList\):\s*\{([^}]*)\}'
+)
+_QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"')
+_QDBUS_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\"}
+
+
+class _WindowCandidate(NamedTuple):
+    """One window the runner listed: the `Run` id and the caption the card
+    numbers it under."""
+
+    window_id: str
+    caption: str
+
+
+class _FocusPick:
+    """The numbered card currently up. The candidates sit in the order the
+    card numbers them, so a spoken number addresses exactly the window the
+    card showed at that number — like the atspi pick session, but addressing
+    window ids instead of element handles."""
+
+    __slots__ = ("candidates",)
+
+    def __init__(self, candidates: tuple[_WindowCandidate, ...]) -> None:
+        self.candidates = candidates
+
+
+_focus_pick: _FocusPick | None = None
+_focus_pick_timer: threading.Timer | None = None
+
+#: How long an unanswered pick card stays up. Like the confirmation lane,
+#: the window closes on a timer, not a poll: nobody is waiting on the card,
+#: and one that outlives the search it came from only promises numbers
+#: nobody asked for any more.
+FOCUS_PICK_TIMEOUT_S = 15.0
+
+
+def _focus_pick_expired(session: _FocusPick) -> None:
+    # Runs on the timer thread. A card that was answered, replaced, or
+    # taken down is not THIS session any more, and the old timer then has
+    # nothing left to retire.
+    if _focus_pick is session:
+        dismiss_focus_pick("timeout")
+
+
+# App aliases: words the owner uses for apps when the desktop's own names
+# do not match their vocabulary (`console` for Konsole, say). The table is
+# built once at startup from two sources — the loaded map's `open <words>`
+# launch rows and the config's `[apps].aliases` — and it serves both
+# spoken-name lanes: `open <alias>` resolves it through the catalog to the
+# app's Exec, and `switch to <alias>` retries the window query under the
+# alias's app name. The keys are app_key-normalized alias words, the
+# values app_key-normalized app names. Read-only lookups: a name the owner
+# gave an app is a fact about their vocabulary, never a hint to launch.
+_app_aliases: dict[str, str] = {}
+
+
+def set_app_aliases(commands, extra: Mapping[str, str] | None = None) -> None:
+    """Build the app-alias table: every `action = "launch"` map row
+    phrases its target, so each `open <words>` phrase (`also` included)
+    adds `<words> -> app`; the `extra` config aliases are merged on top
+    (they win). Re-callable; empty inputs clear it."""
+    aliases: dict[str, str] = {}
+    for cmd in commands:
+        if getattr(cmd, "action", "") != "launch":
+            continue
+        target = str(getattr(cmd, "target", "") or "").strip()
+        if not target:
+            continue
+        app = target.split()[0].rsplit("/", 1)[-1]
+        phrases = [str(cmd.say), *(str(alias) for alias in getattr(cmd, "aliases", ()) or ())]
+        for phrase in phrases:
+            if not phrase.startswith("open "):
+                continue
+            alias = apps.app_key(phrase[len("open ") :])
+            if alias and app:
+                aliases[alias] = apps.app_key(app)
+    for alias, name in (extra or {}).items():
+        key = apps.app_key(str(alias))
+        value = apps.app_key(str(name))
+        if key and value:
+            aliases[key] = value
+    global _app_aliases
+    _app_aliases = aliases
+
+
+def app_aliases() -> dict[str, str]:
+    """The live alias table (tests and the startup log line)."""
+    return dict(_app_aliases)
+
+
+def focus_pick_session():
+    """The live focus pick (the numbered windows), or None when no card is
+    up — the accessor the daemon, decide's probe and the tests share."""
+    return _focus_pick
+
+
+def dismiss_focus_pick(reason: str) -> bool:
+    """Take the focus pick card down and forget its candidates: after
+    `reason`, a number must not raise a window the card no longer shows.
+    The reason is one of the fixed words ("cancelled", "timeout", "focus
+    change", "activated", "replaced by a new search"), never transcript
+    content."""
+    global _focus_pick, _focus_pick_timer
+    if _focus_pick is None:
+        return False
+    _focus_pick = None
+    if _focus_pick_timer is not None:
+        _focus_pick_timer.cancel()
+        _focus_pick_timer = None
+    if _overlay is not None:
+        # A dead helper answers False and has no card to hide; the next
+        # arm restarts it, same as the hint lane.
+        _overlay.hide_pick()
+    sys.stderr.write(f"{_PREFIX}focus pick dismissed ({reason})\n")
+    return True
+
+
+def _focus_bus_call(runner, argv: list[str]) -> tuple[str | None, str]:
+    """One qdbus round trip, text mode like kwinscript's calls:
+    (stdout, "") or (None, why_not). Nothing here raises — the lane names
+    the failure in its own refusal sentence, and no window changes on the
+    way out."""
+    try:
+        proc = runner(argv, capture_output=True, text=True, timeout=_RUN_TIMEOUT_S)
+    except FileNotFoundError:
+        return None, _missing_binary_message(argv[0])
+    except subprocess.TimeoutExpired:
+        return None, "the call timed out — KWin did not answer"
+    if proc.returncode != 0:
+        detail = str(proc.stderr or "").strip()
+        return None, (
+            f"{argv[0]} exited {proc.returncode}" + (f": {detail[:200]}" if detail else "")
+        )
+    return str(proc.stdout or ""), ""
+
+
+def _qdbus_unescape(text: str) -> str:
+    """Undo the quoting qdbus prints inside a double-quoted string."""
+    return re.sub(r"\\([nrt\"\\])", lambda match: _QDBUS_ESCAPES[match.group(1)], text)
+
+
+def _focus_parse_ranked(reply: str, query: str) -> list[tuple[int, str, str, str]]:
+    """Parse one Match reply into rankable tuples (rank, normalized
+    caption, window id, caption) with OUR rules, not the runner's ranking.
+    Kept: activate-action ids only (the `0_` prefix — the runner's
+    desktop matches and its keyword-chosen destructive actions never
+    raise a window here), a non-empty id tail, a caption to show.
+    Ordering is fixed: exact normalized caption, then prefix, then
+    the rest (KWin's own filter already matched the caption or the app
+    name — the reply carries only the caption, so a middle-of-caption or
+    app-name hit keeps rank 2); inside a rank by normalized caption, then
+    the window id. The normalizer is apps.app_key: NFKC + casefold, spaces
+    and punctuation gone, no word dropped — the same match space as
+    `open <app>`."""
+    key = apps.app_key(query)
+    ranked: list[tuple[int, str, str, str]] = []
+    for raw_id, raw_caption in _WINDOWS_RUNNER_ENTRY.findall(reply):
+        window_id = _qdbus_unescape(raw_id)
+        caption = _qdbus_unescape(raw_caption)
+        action, sep, window_tail = window_id.partition("_")
+        if not sep or action != "0" or not window_tail:
+            continue
+        caption_key = apps.app_key(caption)
+        if not caption_key:
+            continue
+        if caption_key == key:
+            rank = 0
+        elif caption_key.startswith(key):
+            rank = 1
+        else:
+            rank = 2
+        ranked.append((rank, caption_key, window_id, caption))
+    return ranked
+
+
+def _focus_merge_ranked(ranked: list[tuple[int, str, str, str]]) -> list[_WindowCandidate]:
+    """Order and dedupe parsed entries from one or more Match rounds:
+    one entry per window id, best rank first."""
+    merged: list[_WindowCandidate] = []
+    seen: set[str] = set()
+    for _, _, window_id, caption in sorted(ranked):
+        if window_id in seen:
+            continue
+        seen.add(window_id)
+        merged.append(_WindowCandidate(window_id, caption))
+    return merged
+
+
+def _focus_query_round(
+    tool: str, runner, query: str, term: str
+) -> tuple[list[_WindowCandidate], str]:
+    """One Match round against KWin's runner: (candidates, ""). A dead
+    bus or a reply that is not a window list yields ([], fatal message)
+    — the caller refuses and changes nothing."""
+    reply, why = _focus_bus_call(
+        runner,
+        [tool, "--literal", _KWIN_SERVICE, _WINDOWS_RUNNER_PATH, _WINDOWS_RUNNER_MATCH, term],
+    )
+    if reply is None:
+        return [], f"switch to: KWin's window list did not answer — {why}; no window was changed"
+    if _WINDOWS_RUNNER_ARRAY not in reply:
+        return [], (
+            "focus: KWin's window list answered something that is not a "
+            "window list — no window was changed"
+        )
+    return _focus_merge_ranked(_focus_parse_ranked(reply, query)), ""
+
+
+def _focus_stringlists(reply: str) -> dict[str, tuple[str, ...]]:
+    """The `desktops` and `activities` string lists of a getWindowInfo
+    reply, keyed by name. A key absent from the reply is absent from the
+    dict; a key with an empty list is the empty tuple — the two mean
+    different things and the caller must not blur them."""
+    lists: dict[str, tuple[str, ...]] = {}
+    for name, body in _VARIANT_STRINGLIST.findall(reply):
+        lists[name] = tuple(_qdbus_unescape(item) for item in _QUOTED.findall(body))
+    return lists
+
+
+def _focus_current_desktop(tool: str, runner) -> tuple[str | None, str]:
+    """(desktop id, "") or (None, why): the VirtualDesktopManager's current
+    desktop — the ruler the whole filter measures against. Failing this is
+    systemic: without it no candidate can be judged, so the focus query
+    must refuse, not guess."""
+    answered, why = _focus_bus_call(runner, [tool, _KWIN_SERVICE, *_GET_CURRENT_DESKTOP])
+    if answered is None:
+        return None, f"the current desktop did not answer — {why}"
+    desktop_id = answered.strip()
+    if not desktop_id:
+        return None, "the current desktop answered empty"
+    return desktop_id, ""
+
+
+def _focus_current_activity(tool: str, runner) -> str | None:
+    """The current activity id, or None — None means ActivityManager did
+    not answer (activities disabled or absent) and the caller then keeps
+    only windows no activity restricts. Never fatal: Plasma without
+    ActivityManager still has real windows on a real desktop."""
+    answered, _ = _focus_bus_call(runner, [tool, *_CURRENT_ACTIVITY])
+    return answered.strip() if answered is not None and answered.strip() else None
+
+
+def _focus_window_placed_here(
+    tool: str, runner, candidate: _WindowCandidate, desktop_id: str, activity_id: str | None
+) -> tuple[bool, str]:
+    """(visible here, "") for one candidate: kept when the window sits on
+    the current desktop (sticky windows answer the empty desktop set and
+    count as here), or is unrestricted to an activity this is not. A window
+    whose placement KWin will not say (a call that failed, a map without
+    the desktops key, a window that vanished mid-query) is NOT placed —
+    unknown placement never raises a window. Returns (False, why_not) only
+    for a systemic call failure, which aborts the whole query."""
+    window_tail = candidate.window_id.partition("_")[2]
+    # `--literal` or the map arrives in qdbus' compact form with no
+    # `a{sv}` marker — the same flag the Match call needs (owner
+    # regression 2026-12-23).
+    answered, why = _focus_bus_call(runner, [tool, "--literal", *_GET_WINDOW_INFO, window_tail])
+    if answered is None:
+        return False, f"{candidate.caption!r} placement did not answer — {why}"
+    if _VARIANT_MAP not in answered:
+        return False, f"{candidate.caption!r} placement is not a window map"
+    lists = _focus_stringlists(answered)
+    desktops = lists.get("desktops")
+    if desktops is None:
+        return False, ""  # no placement (vanished window): not placed
+    if desktops and desktop_id not in desktops:
+        return False, ""  # another desktop, not sticky
+    activities = lists.get("activities", ())
+    if activities and (activity_id is None or activity_id not in activities):
+        return False, ""  # restricted to an activity this is not
+    return True, ""
+
+
+def _focus_here_only(
+    tool: str, runner, candidates: list[_WindowCandidate]
+) -> tuple[list[_WindowCandidate], str]:
+    """The owner's placement rule: candidates the CURRENT desktop and the
+    CURRENT activity show, nothing else — a window living on another
+    desktop or another activity is never picked, never numbered, even
+    though the runner listed it. Sticky (all-desktops) windows stay; a
+    minimized window on this desktop stays. (kept, systemic_failure): a
+    systemic failure (no current desktop, a placement call that died) is
+    the caller's refusal, and no window changes on the way out."""
+    if not candidates:
+        return [], ""
+    desktop_id, why = _focus_current_desktop(tool, runner)
+    if desktop_id is None:
+        return [], why
+    activity_id = _focus_current_activity(tool, runner)
+    kept: list[_WindowCandidate] = []
+    for candidate in candidates:
+        placed, why = _focus_window_placed_here(tool, runner, candidate, desktop_id, activity_id)
+        if why:
+            return [], why
+        if placed:
+            kept.append(candidate)
+    return kept, ""
+
+
+def _focus_off_desktop_refusal(query: str) -> str:
+    """The refusal that distinguishes the two zeros: windows answering the
+    name exist SOMEWHERE, just not where the speaker is — unlike the
+    no-match refusal, which says nothing answered the name at all."""
+    return (
+        f"switch to: {query!r} has no window on this desktop — switch desktops, "
+        "or say the name of a window you can see"
+    )
+
+
+def _focus_pick_candidate(query: str) -> _WindowCandidate | None:
+    """The candidate a spoken number addresses, or None — None means the
+    utterance is not a number the card numbers (out of range included), and
+    the caller routes it as a fresh query, exactly as a number past the
+    chips falls through to the element-name path."""
+    if _focus_pick is None:
+        return None
+    num = hints.spoken_number(query)
+    if num is None or not 1 <= num <= len(_focus_pick.candidates):
+        return None
+    return _focus_pick.candidates[num - 1]
+
+
+def _focus_activate(
+    candidate: _WindowCandidate, runner, finder, *, tool: str | None = None
+) -> None:
+    """Raise one candidate: `Run <id> ""` on the runner (the empty second
+    argument is the action id krunner's own call site passes — guest
+    2026-12-23: a one-argument Run dies with "Invalid number of
+    parameters"). KWin activates minimized windows and switches to the
+    desktop of one on another. The pick card came down the moment the
+    number fired it; the loud line names the raised window by caption and
+    id (the app's words, never the speaker's)."""
+    tool = tool or next((name for name in _KDE_TOOLS if finder(name)), None)
+    if tool is None:
+        raise RuntimeError(_kde_tools_missing_message())
+    answered, why = _focus_bus_call(
+        runner,
+        [tool, _KWIN_SERVICE, _WINDOWS_RUNNER_PATH, _WINDOWS_RUNNER_RUN, candidate.window_id, ""],
+    )
+    if answered is None:
+        raise RuntimeError(
+            f"switch to: KWin did not raise {candidate.caption!r} (id {candidate.window_id}) — {why}"
+        )
+    sys.stderr.write(f"{_PREFIX}focused window {candidate.caption!r} (id {candidate.window_id})\n")
+    dismiss_focus_pick("activated")
+
+
+def _arm_focus_pick(candidates: list[_WindowCandidate]) -> None:
+    """Number the candidates on the overlay and arm the pick. The card
+    comes before the state: nothing is addressable until it is visible, and
+    a card that will not draw leaves the refusal standing with no window
+    changed. At most _PICK_MAX are numbered — the same ten the spoken-
+    number dialogue stops at for elements."""
+    shown = candidates[:_PICK_MAX]
+    payload: dict[str, object] = {
+        "title": "Focus which window?",
+        "rows": [
+            {"num": num, "text": candidate.caption} for num, candidate in enumerate(shown, start=1)
+        ],
+    }
+    overlay = get_overlay()
+    if not overlay.start():
+        raise RuntimeError("switch to: the pick overlay helper did not start — no window was changed")
+    if not overlay.show_pick(payload):
+        raise RuntimeError("switch to: the pick overlay refused to draw — no window was changed")
+    global _focus_pick, _focus_pick_timer
+    session = _FocusPick(tuple(shown))
+    _focus_pick = session
+    timer = threading.Timer(FOCUS_PICK_TIMEOUT_S, _focus_pick_expired, args=(session,))
+    timer.daemon = True
+    _focus_pick_timer = timer
+    timer.start()
+    sys.stderr.write(
+        f"{_PREFIX}switch to: {len(shown)} of {len(candidates)} windows match — say a number or 'cancel':\n"
+    )
+    for num, candidate in enumerate(shown, start=1):
+        sys.stderr.write(f"{_PREFIX}{num} {candidate.caption}\n")
+
+
+def _focus_x11_refusal(query: str, candidates: list[_WindowCandidate]) -> str:
+    """The X11 branch: no layer-shell surface, no card — so the numbered
+    dialogue cannot be shown honestly and the refusal names up to
+    _AMBIGUITY_SHOWN captions instead of guessing. Nothing changed."""
+    shown = ", ".join(candidate.caption for candidate in candidates[:_AMBIGUITY_SHOWN])
+    extra = len(candidates) - _AMBIGUITY_SHOWN
+    return (
+        f"switch to: {query!r} matches more than one window — {shown}"
+        + (f" and {extra} more" if extra > 0 else "")
+        + "; name it more precisely (the numbered window list needs Wayland)"
+    )
+
+
+def _run_focus_window(arg: str | None, runner, finder) -> None:
+    """The `switch to <name>` ladder over KWin's own window list, run on the
+    windows the CURRENT desktop and activity show (see _focus_here_only):
+    while a pick card is up a number word raises that candidate; otherwise
+    the spoken name is Matched and re-filtered and re-ranked here — exactly
+    one window activates, two or more arm the numbered card on Wayland and
+    refuse by caption on X11, and none refuse — naming that the windows
+    live on another desktop when the name matched somewhere but nowhere
+    here (or a bus that will not answer, which changes no window either).
+    There is no fallback to launching."""
+    if not arg or not arg.strip():
+        raise RuntimeError('switch to needs a name — say e.g. "switch to konsole"')
+    query = arg.strip()
+    candidate = _focus_pick_candidate(query)
+    if candidate is not None:
+        _focus_activate(candidate, runner, finder)
+        return
+    if _focus_pick is not None:
+        # A number past the card (or any fall-through answer) is a fresh
+        # query now, and a stale card must not keep promising numbers:
+        # same fall-through the chips lane gives a number past the tags.
+        dismiss_focus_pick("replaced by a new search")
+    tool = next((name for name in _KDE_TOOLS if finder(name)), None)
+    if tool is None:
+        raise RuntimeError(_kde_tools_missing_message())
+    # The runner matches literal substrings, so the spoken term goes out
+    # as said first; only when nothing answers does the lane retry the
+    # space-and-punctuation-free form (`libre wolf` -> `librewolf`, the
+    # same match space as `open <app>`), then the app name the owner's
+    # own `open <alias>` rows give the word (owner calls Konsole
+    # "console", so `switch to console` must reach its window).
+    matched, fatal = _focus_query_round(tool, runner, query, query)
+    if fatal:
+        raise RuntimeError(fatal)
+    joined = apps.app_key(query)
+    if not matched and joined != query:
+        matched, fatal = _focus_query_round(tool, runner, query, joined)
+        if fatal:
+            raise RuntimeError(fatal)
+    alias_app = _app_aliases.get(joined) if not matched else None
+    if alias_app:
+        matched, fatal = _focus_query_round(tool, runner, query, alias_app)
+        if fatal:
+            raise RuntimeError(fatal)
+    if not matched:
+        raise RuntimeError(
+            f"switch to: no open window matches {query!r} — say the name of a running window"
+        )
+    candidates, placement_why = _focus_here_only(tool, runner, matched)
+    if placement_why:
+        raise RuntimeError(
+            f"focus: KWin could not confirm which windows are on this "
+            f"desktop — {placement_why}; no window was changed"
+        )
+    if not candidates:
+        if matched:
+            raise RuntimeError(_focus_off_desktop_refusal(query))
+        raise RuntimeError(
+            f"switch to: no open window matches {query!r} — say the name of a running window"
+        )
+    if len(candidates) == 1:
+        _focus_activate(candidates[0], runner, finder, tool=tool)
+        return
+    if not _overlay_allowed:
+        raise RuntimeError(_focus_x11_refusal(query, candidates))
+    _arm_focus_pick(candidates)
 
 
 # --- the atspi executor -------------------------------------------------------

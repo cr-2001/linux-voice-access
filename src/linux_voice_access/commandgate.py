@@ -40,6 +40,7 @@ stt.engines.get_engine, where the lazy import actually happens.
 from __future__ import annotations
 
 import difflib
+import sys
 from collections.abc import Callable, Iterable
 from typing import cast
 
@@ -50,6 +51,21 @@ from .stt.engines import SAMPLE_RATE, Engine
 # (brackets are punctuation -> space). It marks "not in my vocabulary" and is
 # never speech content, so it is cut out of every comparison.
 UNK = "unk"
+
+
+def _every_word_related(words: list[str], phrase_words: list[str]) -> bool:
+    """True when each decode word resembles some phrase word (best pairwise
+    difflib ratio at CommandGate.FUZZY_TOKEN_FLOOR or above). One unrelated
+    word means the decode carries content the phrase does not have - a
+    verb+argument utterance, not a garbled phrase."""
+    return all(
+        any(
+            difflib.SequenceMatcher(None, word, phrase_word).ratio()
+            >= CommandGate.FUZZY_TOKEN_FLOOR
+            for phrase_word in phrase_words
+        )
+        for word in words
+    )
 
 
 class CommandGate:
@@ -68,6 +84,17 @@ class CommandGate:
     """
 
     FUZZY_RATIO = 0.7  # sweep: 14/14 noisy with guards 0/2
+    # Fuzzy rescue is for GARBLED RENDERINGS of the phrase's own words, so
+    # every decode word must be related to SOME phrase word (best pairwise
+    # difflib ratio >= this floor). Without it the whole-string ratio
+    # swallows verb+argument utterances: the owner's field session decoded
+    # "focus console" cleanly and the lane substituted the phrase "focus on"
+    # (ratio 0.762) - the argument never reached the router. "console"
+    # relates to no word of "focus on" (best 0.44); a stuttered "page page
+    # down" keeps every word related (1.0) and stays rescued. 0.55 sits
+    # between the measured hijack pairs (<=0.5: "ok" against "on") and
+    # genuine renderings (>=0.67: "volum" against "volume").
+    FUZZY_TOKEN_FLOOR = 0.55
     # Single-word phrases ("down", the alias of "page down") are grammar
     # attractors: a full sentence containing an audible /daʊn/ decodes to the
     # word through the closed vocabulary (ten utterances, ten hijacks in one
@@ -123,7 +150,32 @@ class CommandGate:
         otherwise the raw decode, which exists only to be dropped by the
         caller's predicate."""
         decoded = self._decode(slice)
-        return self.matched_map_phrase(decoded, speech_s) or decoded
+        phrase = self.matched_map_phrase(decoded, speech_s)
+        if phrase is not None:
+            if UNK in normalize(str(decoded)).split():
+                # The speaker said MORE than the matched phrase — the extra
+                # words are real but unreachable for the closed grammar (rare
+                # app names like "chromium" decode to [unk]). Re-decode with
+                # the open vocabulary and route it when it still starts with
+                # the phrase; the router's own ladder handles the sloppier
+                # spelling of what follows.
+                open_text = normalize(
+                    self._eng.transcribe((self._sr, list(slice))) if self._eng else str(decoded)
+                )
+                if open_text.startswith(phrase + " "):
+                    sys.stderr.write(
+                        f"linux_voice_access.commandgate: {str(decoded)!r} carries an "
+                        f"unspellable argument — open-vocab decode {open_text!r}\n"
+                    )
+                    return open_text
+            elif normalize(str(decoded)) != phrase:
+                # A fuzzy substitution replaced the decode with a map phrase:
+                # loud enough for the debug log to diagnose a misroute, since
+                # the router only ever sees the phrase after this point.
+                sys.stderr.write(
+                    f"linux_voice_access.commandgate: decoded {str(decoded)!r} -> phrase {phrase!r}\n"
+                )
+        return phrase or decoded
 
     def matched_map_phrase(self, decoded: str, speech_s: float | None = None) -> str | None:
         """The map phrase this decode means, or None: not a command.
@@ -169,6 +221,8 @@ class CommandGate:
                 continue
             else:
                 ratio = difflib.SequenceMatcher(None, key, phrase).ratio()
+                if not _every_word_related(key.split(), phrase.split()):
+                    continue
             if ratio >= self.FUZZY_RATIO and ratio > best_ratio:
                 best, best_ratio = phrase, ratio
         return best

@@ -22,11 +22,11 @@ from linux_voice_access.grammar import Command, CommandMap
 CMD = Command(say="page down", raw="page down", action="keys", target="Next")
 MAP = CommandMap(path=Path("/test/commands.toml"), sha256="x", commands=(CMD,))
 
-# Hand-built command map holding the shipped entries the bare word
-# "console" fuzzy-matches onto.
-CONSOLE = Command(say="open console", raw="open console", action="launch", target="konsole")
+# Hand-built command map holding a Konsole launch: launching Konsole
+# kills the overview, so it is the row the open-overview rule declines.
+LAUNCH = Command(say="open terminal", raw="open terminal", action="launch", target="konsole")
 TOGGLE = Command(say="show overview", raw="show overview", action="kde", target="kwin/Overview")
-CMAP = CommandMap(path=Path("/test/commands.toml"), sha256="x", commands=(TOGGLE, CONSOLE, CMD))
+CMAP = CommandMap(path=Path("/test/commands.toml"), sha256="x", commands=(TOGGLE, LAUNCH, CMD))
 
 
 class Proc:
@@ -245,55 +245,35 @@ def test_a_failing_type_raises_like_paste_and_never_falls_through_to_pasting():
     assert not s.pastes, "failed type never falls through to paste"
 
 
-# "console", said to narrow the overview search, fuzzy-matches onto the map
-# phrase "open console" (difflib 0.737 >= FUZZY_RATIO 0.7), and launching
-# Konsole kills the overview. While the overview is open "open console"
-# must not fire; the utterance takes the dictation (type) route. Every
-# other command fires as before.
+# Launching Konsole kills the overview, so while the overview is open the
+# Konsole launch must not fire; the utterance takes the dictation (type)
+# route. Every other command fires as before.
 
 
-def test_the_bare_word_console_reaches_the_open_console_match_only_through_the_gate_fuzzy_rule():
-    """How "console" reaches the "open console" match today: never the
-    exact-phrase matcher, always the gate's fuzzy rule."""
-    assert CMAP.match_command("console") is None, (
-        "exact matcher misses the bare word (deliver alone never fired it)"
-    )
-    gate = daemon.CommandGate(engine=None, phrases=CMAP.phrases())
-    assert gate.matched_map_phrase("console") == "open console", (
-        "gate fuzzy-matches the bare word onto the map phrase"
-    )
-
-
-def test_with_the_overview_closed_the_console_phrase_launches_and_the_bare_word_stays_dictation():
-    gate = daemon.CommandGate(engine=None, phrases=CMAP.phrases())
+def test_with_the_overview_closed_the_launch_phrase_fires_and_a_bare_word_stays_dictation():
     with Seams(overview=False) as s:
-        call_deliver(CMAP, "open console")
-    assert s.runs == [(CONSOLE, "konsole")] and not s.types and not s.pastes, (
-        "overview closed: the console phrase fires the launch as today"
+        call_deliver(CMAP, "open terminal")
+    assert s.runs == [(LAUNCH, "konsole")] and not s.types and not s.pastes, (
+        "overview closed: the launch phrase fires the launch as today"
     )
     with Seams(overview=False) as s:
-        call_deliver(CMAP, "console")
-    assert s.pastes and s.pastes[0][0] == "console" and not s.runs and not s.types, (
-        "overview closed: the bare word is dictation (paste), as today"
-    )
-    with Seams(overview=False) as s:
-        call_deliver(CMAP, gate.matched_map_phrase("console"))
-    assert s.runs == [(CONSOLE, "konsole")], (
-        "overview closed: the gate's substituted phrase fires the launch"
+        call_deliver(CMAP, "terminal")
+    assert s.pastes and s.pastes[0][0] == "terminal" and not s.runs and not s.types, (
+        "overview closed: a word the map does not hold is dictation (paste)"
     )
 
 
-def test_with_the_overview_open_the_console_phrase_is_typed_instead_of_launching_while_toggle_and_navigation_still_fire():
+def test_with_the_overview_open_the_launch_phrase_is_typed_instead_of_launching_while_toggle_and_navigation_still_fire():
     with Seams(overview=True) as s:
-        log = call_deliver(CMAP, "open console")
-    assert s.runs == [], "overview open: the console command does NOT fire"
-    assert s.types == ["open console"] and not s.pastes, (
+        log = call_deliver(CMAP, "open terminal")
+    assert s.runs == [], "overview open: the Konsole launch does NOT fire"
+    assert s.types == ["open terminal"] and not s.pastes, (
         "overview open: the utterance takes the type route"
     )
     assert "declined" in log, "the decline is visible on stderr"
     with Seams(overview=True) as s:
-        call_deliver(CMAP, "console")
-    assert s.types == ["console"] and not s.runs and not s.pastes, (
+        call_deliver(CMAP, "terminal")
+    assert s.types == ["terminal"] and not s.runs and not s.pastes, (
         "overview open: the bare word is typed (it never was the command)"
     )
     with Seams(overview=True) as s:
@@ -306,14 +286,14 @@ def test_with_the_overview_open_the_console_phrase_is_typed_instead_of_launching
     assert s.runs == [(CMD, "konsole")] and not s.types, "overview open: navigation still fires"
 
 
-def test_the_gate_predicate_accepts_the_console_phrase_only_while_the_overview_is_closed():
-    """Declining the console phrase sends the segment to the transcription
+def test_the_gate_predicate_accepts_the_launch_phrase_only_while_the_overview_is_closed():
+    """Declining the launch phrase sends the segment to the transcription
     engine, so the speaker's own words land in the overview search field."""
     pred = daemon.make_gate_match(CMAP)
     with Seams(overview=False):
-        assert pred("open console") is True, "overview closed: predicate accepts the console phrase"
+        assert pred("open terminal") is True, "overview closed: predicate accepts the launch phrase"
     with Seams(overview=True):
-        assert pred("open console") is False, "overview open: predicate declines the console phrase"
+        assert pred("open terminal") is False, "overview open: predicate declines the launch phrase"
     with Seams(overview=True):
         assert pred("show overview") is True and pred("page down") is True, (
             "overview open: every other phrase still accepted"

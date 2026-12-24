@@ -13,7 +13,7 @@
 #   say           the spoken phrase
 #   also          extra phrases that fire the same entry
 #   action        keys | kde | launch | move_window | geometry | atspi | mode
-#                 | hotword | insert | open_app
+#                 | hotword | insert | open_app | focus_window
 #   target        keys: a keysym, a chord, or space-separated keysyms fired
 #                 in order; kde: "component/Shortcut Name" as listed in
 #                 System Settings -> Shortcuts; launch: a command;
@@ -21,7 +21,8 @@
 #                 atspi: a sub-command; mode: a router mode;
 #                 hotword: wake | sleep; insert: the exact text to type;
 #                 open_app: none — the words after the verb name an
-#                 installed app at fire time
+#                 installed app at fire time; focus_window: none — the
+#                 words after the verb name an open window at fire time
 #   [command.in]  per-app target overrides, keyed by the lower-cased app id
 #   args = true   the phrase is a verb: the rest of the utterance is its argument
 #   confirm = true  arms an on-screen yes/no confirmation instead of firing
@@ -144,11 +145,6 @@ target = "kwin/Overview"
 
 # Launches.
 
-[[command]]
-say = "open console"
-action = "launch"
-target = "konsole"
-
 # The verb: `open <name>` is resolved at fire time against the installed
 # apps' .desktop entries (apps.py reads the standard directories). Exact
 # rows like the one above beat the verb, so a map row is how a program
@@ -166,6 +162,18 @@ say = "switch window"
 also = ["cycle"]
 action = "keys"
 target = "Alt+Tab"
+
+# The verb: `switch to <name>` raises the open window on THIS desktop
+# that KWin lists under that name (a minimized or sticky window here
+# counts; a window living on another desktop or activity refuses by
+# name). Exact rows beat the verb, so `switch window` stays Alt+Tab;
+# when several windows could mean the name, a numbered card asks which
+# one and a spoken number raises it.
+
+[[command]]
+say = "switch to"
+action = "focus_window"
+args = true
 
 # Virtual desktops. Number words, because recognition writes numbers as
 # words: "desktop one" is what arrives, not "desktop 1".
