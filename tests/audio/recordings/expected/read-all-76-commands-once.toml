@@ -178,7 +178,10 @@ end_s = 29.57
 
 [[expected]]
 text = "open console"
-result = "command open console"
+# the dedicated console command row was retired; the generic open verb
+# must fire WITH the spoken app argument, never the bare verb
+result = "command open"
+arg = "console"
 start_s = 30.284
 end_s = 32.514
 
@@ -431,7 +434,8 @@ end_s = 206.21
 
 [[expected]]
 text = "what can I click"
-result = "command what can I click"
+# retired from the map: must arrive as dictated words, no command may fire
+result = "paste what can I click"
 start_s = 208.108
 end_s = 210.146
 

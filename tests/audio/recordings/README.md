@@ -8,6 +8,18 @@ utterance fires a command or stays text, counts, and start/stop times are
 checked on every single recording - silence, dictation, commands and traps
 differ only in what their file says, not in how they are tested.
 
+Read-through takes (`read-all-*`: the whole map once) grade exactly like
+every other take, with two documented line forms. Matching is positional
+and name-exact: the recording's phrase N must fire the command named on
+line N of the paired file — a mishearing that fires a neighboring
+command fails the take. Two exceptions live in the paired file, never in
+the runner: a line with `arg = "<words>"` (an argument verb such as
+`open <app>`) must route that spoken argument with the verb, and a line
+`result = "paste <phrase>"` (a retired command) must arrive as dictation
+instead of firing, with the take's one trailing dictation-mode paste
+counted separately. When the map changes, update the affected lines of
+the paired file; the recordings are never re-recorded.
+
 ## Paired-file format (TOML)
 
 Names describe their content (`say-down-eight-times`, `read-all-85-commands-once`,

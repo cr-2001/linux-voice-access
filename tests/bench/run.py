@@ -15,6 +15,25 @@ segment_skip, transcribe, deliver, vad_onset — the same lines a live
 run writes, so a take is GREEN when the daemon's own sequence of
 actions equals the sidecar's expectations.
 
+Grading contract — the paired expected/*.toml is ground truth of what
+SHOULD fire, never a loose wish list:
+- Every spoken phrase has a line, `text` quotes what the recording
+  says, `result` names the command that must fire. Matching is
+  NAME-EXACT and positional: phrase N must fire the command named on
+  line N, so a mishearing that fires a neighbor command fails.
+- Argument verbs (map `args = true`: `open`, `click`, `focus on`,
+  `switch to`): the line adds `arg = "<spoken argument>"`. Firing the
+  bare verb is NOT enough — the take fails unless that argument routed
+  with it. Arguments never reach the daemon's event log (privacy: they
+  are transcript content, see daemon.run_command), so the executor
+  seam records them in memory; the board entry shows `command <verb>
+  <arg>` and what actually rode along.
+- Retired commands keep their audio forever. Their line becomes
+  `result = "paste <phrase>"`: no command may fire; the words must
+  arrive as dictation instead.
+- When the map changes, update the affected lines of the paired file.
+  The recordings are never re-recorded.
+
     .venv/bin/python tests/bench/run.py [--only NAME]... [--frame-ms 160]
                                          [--rescue-floor-s S]
 
@@ -29,6 +48,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -116,6 +136,10 @@ class Seams:
     def __init__(self) -> None:
         self.pastes: list[tuple] = []
         self.runs: list[tuple] = []
+        # (cmd.raw, arg) per executor call: the ONLY place a take can see
+        # a spoken argument — the daemon never logs it (privacy rule in
+        # daemon.run_command: arguments are transcript content).
+        self.arg_calls: list[tuple[str, str | None]] = []
         self._saved: dict = {}
 
     def __enter__(self):
@@ -134,6 +158,7 @@ class Seams:
 
         def run(cmd, app_class, **kw):
             self.runs.append((cmd.raw, app_class))
+            self.arg_calls.append((cmd.raw, kw.get("arg")))
 
         executors.run = run
         return self
@@ -203,6 +228,10 @@ def run_take(
         "events": events,
         "pastes": len(seams.pastes),
         "runs": [r for r, _ in seams.runs],
+        "arg_calls": list(seams.arg_calls),
+        # paste TEXT exists only here: the daemon's paste event omits it
+        # (privacy), the seam catches it in memory for the retired-line check
+        "paste_texts": [str(t) for t, _ in seams.pastes],
         # the daemon only logs a replacement to the session log, never
         # to the event stream, so the audit counts it here
         "rescue_replacements": sum(1 for line in logs if "pending candidate replaced" in line),
@@ -262,11 +291,28 @@ def parse_events(text: str) -> dict:
     return rows
 
 
-def grade(name: str, rows: dict) -> dict:
+def _words(text: str) -> str:
+    """Lowercased word-only form: STT capitalizes and punctuates at will
+    ('What can I click? '), only the words are ground truth."""
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def grade(
+    name: str,
+    rows: dict,
+    arg_calls: list[tuple[str, str | None]] = (),
+    paste_texts: list[str] = (),
+) -> dict:
     doc = read_sidecar(RECORDINGS / "expected" / f"{name}.toml")
     expected = [str(e.get("result", "")) for e in doc["expected"]]
     exp_cmds = [r.split(" ", 1)[1] for r in expected if r.startswith("command ")]
     exp_texts = [r for r in expected if r == "text"]
+    exp_pastes = [r.split(" ", 1)[1] for r in expected if r.startswith("paste ")]
+    # the argument an `arg`-keyed line expects the verb to have routed
+    # with, aligned positionally with exp_cmds
+    exp_args = [
+        e.get("arg") for e in doc["expected"] if str(e.get("result", "")).startswith("command ")
+    ]
     problems: list[str] = []
     if rows["commands"] != exp_cmds:
         problems.append(f"commands: got {rows['commands']} want {exp_cmds}")
@@ -276,6 +322,19 @@ def grade(name: str, rows: dict) -> dict:
         )
     if not exp_cmds and rows["commands"]:
         problems.append(f"nothing may fire, daemon delivered {rows['commands']}")
+    # A retired command (result = "paste ...") must arrive as dictated
+    # words. Checked by CONTENT, never position: each retired phrase must
+    # be among the pasted texts. The count is strict too — a read-through
+    # ends in dictation mode, so exactly one extra drain paste is present
+    # (the baseline carries it); more means phantom dictation.
+    if exp_pastes:
+        heard = [_words(t) for t in paste_texts]
+        missing = [p for p in exp_pastes if _words(p) not in heard]
+        if missing or len(paste_texts) != len(exp_pastes) + 1:
+            problems.append(
+                f"retired phrases: want {len(exp_pastes)} dictation pastes "
+                f"+ 1 tail in dictation mode, got {paste_texts}"
+            )
     timing = None
     if exp_cmds and rows["onsets"]:
         starts = [e["start_s"] for e in doc["expected"] if e.get("start_s")]
@@ -315,13 +374,38 @@ def grade(name: str, rows: dict) -> dict:
     # Expected commands align positionally with the fired sequence, so a
     # false fire shifts the tail and fails it — rejection by construction.
     fired = rows["commands"]
+    called = arg_calls
     entries: list[dict] = []
     for i, want in enumerate(exp_cmds):
         got = fired[i] if i < len(fired) else None
-        entries.append({"entry": f"command {want}", "got": got, "pass": got == want})
+        ok = got == want
+        entry = f"command {want}"
+        want_arg = exp_args[i] if i < len(exp_args) else None
+        if want_arg is not None:
+            # Argument verbs (map `args = true`: open, click, ...) fire on
+            # the verb alone — firing `open` proves nothing unless the
+            # spoken argument rode with it. The board records both.
+            heard = called[i][1] if i < len(called) else None
+            entry = f"command {want} {want_arg}"
+            if got is not None:
+                got = f"{got} {heard!r}"
+                if heard != want_arg:
+                    problems.append(
+                        f"command {want}: expected argument {want_arg!r}, routed {heard!r}"
+                    )
+            ok = ok and heard == want_arg
+        entries.append({"entry": entry, "got": got, "pass": ok})
     entries.extend(
         {"entry": "unexpected command", "got": extra, "pass": False}
         for extra in fired[len(exp_cmds) :]
+    )
+    entries.extend(
+        {
+            "entry": f"paste {phrase}",
+            "got": ", ".join(repr(t) for t in paste_texts),
+            "pass": _words(phrase) in {_words(t) for t in paste_texts},
+        }
+        for phrase in exp_pastes
     )
     if exp_texts:
         entries.append(
@@ -421,7 +505,7 @@ def main() -> int:
             cpu_s = round(cpu1.user + cpu1.system - cpu0.user - cpu0.system, 3)
             wall_s = round(time.perf_counter() - wall0, 3)
             rows = parse_events(out["events"])
-            r = grade(name, rows)
+            r = grade(name, rows, out["arg_calls"], out["paste_texts"])
             audio_s = wav_duration_s(wavs[name])
             r["cpu_s"] = cpu_s
             r["wall_s"] = wall_s

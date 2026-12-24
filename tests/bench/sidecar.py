@@ -74,6 +74,6 @@ def read_sidecar(path: Path) -> dict:
     doc.setdefault("sha256", None)
     doc.setdefault("expected", [])  # ambient takes expect NOTHING at all
     for ent in doc["expected"]:
-        for key in ("text", "how", "defect", "start_s", "end_s"):
+        for key in ("text", "how", "arg", "defect", "start_s", "end_s"):
             ent.setdefault(key, None)
     return doc
