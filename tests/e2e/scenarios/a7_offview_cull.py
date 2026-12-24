@@ -113,10 +113,14 @@ WARM_WAIT_S = 20
 #: hidden document is counted under docs_hidden, its rows never migrate
 #: into out_of_view (the no-double-cull proof)
 OOV_DRIFT_TOL = 60
-#: E2: the real page the bug was found on (tests/e2e/ATSPI notes, VS-66 era);
-#: NO local page reproduces its broken scrolled extents, so the regression
-#: runs against this URL, its window title and three of its link names.
-WIKI_URL = "https://en.wikipedia.org/wiki/Variable_shadowing"
+#: E2: the bug was found on en.wikipedia.org/wiki/Variable_shadowing and a
+#: hand-built local page never reproduced its broken scrolled extents
+#: (seven CSS wrapper variants report honest rects), so the fixture is a
+#: vendored copy of the article itself: real HTML, both style bundles,
+#: JS stripped, title retitled (tests/e2e/pages/wiki-probe*, CC BY-SA
+#: text, fetched 2026-12-24). Owner ruling 2026-12-24: no live websites
+#: in the suite — the live URL made this leg depend on guest network.
+WIKI_URL = f"file://{GUEST_PAGES}/wiki-probe.html"
 WIKI_TITLE = "Probe Item 2 - Wikipedia"
 WIKI_NAMES = ("overloading", "type polymorphism", "name binding")
 
@@ -665,18 +669,18 @@ def run(ctx) -> int:
                 f"prune={header5.get('prune')!r}",
             )
 
-    # -- E2. the REAL page: Wikipedia, live, same guest ----------------------
-    # The bug was found on en.wikipedia.org/wiki/Variable_shadowing and NO
-    # local page reproduces its broken scrolled extents (measured: seven CSS
-    # wrapper variants report honest rects), so the regression that matters
-    # runs against the real page. Offline guest -> loud SKIP note, never a
+    # -- E2. the vendored real page: same HTML+CSS, local, same guest --------
+    # Same browser, same article markup, no network: the regression that
+    # matters runs against the exact page the bug was found on, vendored
+    # under tests/e2e/pages/. Window never forms -> loud SKIP note, never a
     # silent pass; page loads but links missing -> FAIL.
     try:
         ctx.fixture.firefox_page(WIKI_URL, new_window=True)
     except (ctx.probes.ProbeError, RuntimeError) as e:
         notes.append(
             f"E2/wiki SKIP: window never formed ({kit.truncate(e)}) "
-            "— offline guest? the real-page regression did NOT run"
+            "— firefox never opened the vendored page; "
+            "the real-page regression did NOT run"
         )
     else:
         loaded = False
