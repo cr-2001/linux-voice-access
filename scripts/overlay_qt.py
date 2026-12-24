@@ -477,8 +477,10 @@ def main() -> int:
     # One more instance of the same file per extra screen. The component
     # shares the engine root context, so the extra windows see `chips` too.
     if len(windows) < len(screens):
+        # createFromFile vanished from the PySide6 bindings in 6.11; loadUrl
+        # is its synchronous equivalent and present in every 6.x.
         component = QQmlComponent(qml_engine)
-        component.createFromFile(url)
+        component.loadUrl(url)
         if component.isError():
             # Surface setup only; no chip or element text can appear here.
             print(f"overlay: extra screens skipped: {component.errorString()}", file=sys.stderr)
