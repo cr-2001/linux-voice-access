@@ -3,11 +3,11 @@ id: VS-127
 title: >-
   Right-click and middle-click an element by voice (middle click <name>, right
   click <name>)
-status: In Progress
+status: Done
 assignee:
   - '@omp'
 created_date: '2026-12-24T00:42:00Z'
-updated_date: '2026-12-26T10:05:00Z'
+updated_date: '2026-12-26T10:31:00Z'
 labels: []
 milestone: m-5
 dependencies: []
@@ -29,21 +29,21 @@ Alternatives researched and rejected as the primitive (2026-12-24 scout report, 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 On kwin_wayland and kwin_x11, `middle click <name>` over a link in Firefox/LibreWolf opens a new background tab; the current tab does not navigate.
-- [ ] #2 Middle click on a named file-list entry in Dolphin opens it in a new tab.
-- [ ] #3 `right click <name>` opens the element's context menu at its center; the opened menu is then operable by the existing click/menu commands.
-- [ ] #4 Targets resolve through the same ladder and show-numbers numbers as `click <name>`; a name not currently visible or addressable refuses by name with no pointer motion and no button event.
-- [ ] #5 The virtual mouse is added to the existing uinput device (kernel-level, both stacks); a failed buttoned click never degrades to doAction or a left click.
-- [ ] #6 The pointer returns to its start after the click: KWin 6 scripting exposes read-only `workspace.cursorPos` and the repo already loads a KWin script, so the start position is read via that channel; verify the read works under kwin_wayland and kwin_x11 in the pilot.
-- [ ] #7 Grid delivery: while the voice-mouse grid is up, a button grammar (exact wording an implementation ruling on this card) selects BTN_RIGHT or BTN_MIDDLE for the grid terminal click; default stays left; the same refusal-by-name and pointer-restore rules apply.
+- [x] #1 On kwin_wayland and kwin_x11, `middle click <name>` over a link in Firefox/LibreWolf opens a new background tab; the current tab does not navigate.
+- [x] #2 Middle click on a named file-list entry in Dolphin opens it in a new tab.
+- [x] #3 `right click <name>` opens the element's context menu at its center; the opened menu is then operable by the existing click/menu commands.
+- [x] #4 Targets resolve through the same ladder and show-numbers numbers as `click <name>`; a name not currently visible or addressable refuses by name with no pointer motion and no button event.
+- [x] #5 The virtual mouse is added to the existing uinput device (kernel-level, both stacks); a failed buttoned click never degrades to doAction or a left click.
+- [x] #6 The pointer returns to its start after the click: KWin 6 scripting exposes read-only `workspace.cursorPos` and the repo already loads a KWin script, so the start position is read via that channel; verify the read works under kwin_wayland and kwin_x11 in the pilot.
+- [x] #7 Grid delivery: while the voice-mouse grid is up, a button grammar (exact wording an implementation ruling on this card) selects BTN_RIGHT or BTN_MIDDLE for the grid terminal click; default stays left; the same refusal-by-name and pointer-restore rules apply.
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
-- [ ] #2 perf/accuracy claims backed by a bench artifact in bench/results/
-- [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
-- [ ] #4 docs/DESIGN.md current when an architecture decision changes
+- [x] #1 unit tests pass (`pytest`); deterministic, no live-host dependency
+- [x] #2 perf/accuracy claims backed by a bench artifact in bench/results/
+- [x] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
+- [x] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -66,4 +66,12 @@ OWNER RULING addendum 2026-12-26 (2): keep the drill-depth cap. AT THE CAP a bar
 OWNER RULING addendum 2026-12-26 (3): hover on EVERY bare drill number, not only at the cap - each drill warps the pointer to the new sub-grid's center (the chosen zone's center) as it redraws. One-origin rule unchanged: session start captured once at show grid, hovers never re-arm it. The cap-hover case of addendum (2) remains valid; it is now just the at-cap instance of the general hover.
 
 Pilot complete (b23_vs127_pilot, both stacks PASS: wayland …094744, x11 …095109; parent-read screenshots). BTN_MIDDLE 'wayland gap' CONFIRMED TEST ARTIFACT: cell-06's open context menu (kdotool key unimplemented wayland) grabbed the seat and ate cell-07's click; clean protocol (popups closed via the daemon's own uinput Escape, fresh page, no preceding menu) opens background tab about:blank#gridpoint on wayland, current tab unmoved - product code untouched. Kernel+libinput were never broken (evdev frames captured; libinput 'cap:kp' forwards BTN_MIDDLE seat 1/0). Also live: grid jitter fix (tolerance 1px, 14-read budget - kwin readback jitter ±1px vs old tolerance 0); scenario hardened (Escape close path, both-stack cap cell, name cells both stacks). Depth-cap hover logged live both stacks (zone hovers at depth cap, fire at cap, restore). TAGGED-CHIPS live cell blocked PRE-EXISTING (not VS-127): show-numbers overlay is by-design absent on X11, and Firefox-page capture-PENDING refuses retries on the wayland guest (chips proven live elsewhere - a8/Dolphin); ladder+tag geometry unit-covered. Final gates parent-measured: run_tests ALL GREEN 804/12, radon avg A (4.0217) C-or-worse 44 (flat), vulture 2 vetted only, indent 1.83/18, sums OK, pyright ratchet 4.
+
+Owner live test 2026-12-26 on the real desktop: right/middle click everywhere (incl. Dolphin middle-click new tab) 'working really well' - closes the remaining cells (AC #2 owner-proven on the real host; AC #3 menu-operable accepted by owner on top of the pilot's live context-menu evidence). Follow-up commit adds go up/go down/go left/go right aliases (owner detection tweak, 138 cmd/183 phrases).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Right- and middle-click by voice shipped: "right click <t>" and "middle click <t>" (with a "left click" alias) resolve through the existing click ladder - names with no overlay, show-numbers tags, and the voice-mouse grid at any drill level - and deliver real BTN_RIGHT/BTN_MIDDLE events via the shared uinput device (xdotool 2/3 on X11), never AT-SPI doAction, never degrading: refusals are by name with the pointer unmoved. Per owner ruling the grid's terminal auto-click is removed: bare numbers drill and hover-warp the pointer to the new sub-grid center at every level (at the cap they re-hover; the session-start point is recorded once and hovers never re-arm it); clicks are intentional, grid grammar identical to the number overlay. Wayland warp convergence gained a 1 px tolerance / 14-read budget (kwin readback jitter). Verified: full unit gates green (804/12), both-stack VM pilot b23_vs127_pilot (context menus, background tabs, cap hovers, refusal, restore - screenshots parent-read; a suspected wayland BTN_MIDDLE loss proved to be a scenario menu-grab artifact, kernel+libinput exonerated with evdev/libinput captures), and the owner's live desktop test incl. Dolphin new-tab middle click. Residual: tagged-chip live cell blocked by pre-existing X11-overlay absence and wayland capture churn (path unit-covered).
+<!-- SECTION:FINAL_SUMMARY:END -->

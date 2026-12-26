@@ -58,21 +58,25 @@ target = "Return"
 
 [[command]]
 say = "left"
+also = ["go left"]
 action = "keys"
 target = "Left"
 
 [[command]]
 say = "right"
+also = ["go right"]
 action = "keys"
 target = "Right"
 
 [[command]]
 say = "up"
+also = ["go up"]
 action = "keys"
 target = "Up"
 
 [[command]]
 say = "down"
+also = ["go down"]
 action = "keys"
 target = "Down"
 

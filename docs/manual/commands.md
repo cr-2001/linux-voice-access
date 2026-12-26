@@ -24,10 +24,10 @@ yourself.
 | `page down` | Presses Page Down. In `konsole` it presses Shift+Page Down. |
 | `page up` | Presses Page Up. In `konsole` it presses Shift+Page Up. |
 | `enter`, `hit enter`, `press enter` | Presses Enter. |
-| `left` | Presses the Left arrow. |
-| `right` | Presses the Right arrow. |
-| `up` | Presses the Up arrow. |
-| `down` | Presses the Down arrow. |
+| `left`, `go left` | Presses the Left arrow. |
+| `right`, `go right` | Presses the Right arrow. |
+| `up`, `go up` | Presses the Up arrow. |
+| `down`, `go down` | Presses the Down arrow. |
 | `back`, `go back` | Presses Alt+Left. |
 | `forward`, `go forward` | Presses Alt+Right. |
 | `escape` | Presses Escape. |

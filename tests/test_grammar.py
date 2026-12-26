@@ -418,7 +418,7 @@ def test_the_shipped_map_loads_under_the_hash_pinned_in_sha256sums():
 
 def test_every_shipped_row_names_a_known_action_a_non_empty_target_and_a_unique_phrase():
     shipped = shipped_command_map()
-    assert len(shipped.phrases()) == 179, "shipped map carries 179 matchable phrases"
+    assert len(shipped.phrases()) == 183, "shipped map carries 183 matchable phrases"
     assert all(row.action in grammar.ACTIONS for row in shipped.commands), (
         "shipped actions all known"
     )
@@ -427,7 +427,7 @@ def test_every_shipped_row_names_a_known_action_a_non_empty_target_and_a_unique_
         for row in shipped.commands
         if row.action not in grammar.TARGETLESS_ACTIONS
     ), "shipped targets all non-empty (open_app takes none)"
-    assert len(set(shipped.phrases())) == len(shipped.phrases()) == 179, (
+    assert len(set(shipped.phrases())) == len(shipped.phrases()) == 183, (
         "shipped phrases (say + also) unique"
     )
 
