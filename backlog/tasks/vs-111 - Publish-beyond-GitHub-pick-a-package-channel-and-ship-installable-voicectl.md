@@ -1,11 +1,11 @@
 ---
 id: VS-111
 title: 'Publish beyond GitHub: pick a package channel and ship installable voicectl'
-status: To Do
+status: In Progress
 assignee:
   - '@owner'
 created_date: '2026-12-17T10:28:00Z'
-updated_date: '2026-12-26T11:35:00Z'
+updated_date: '2026-12-26T20:13:00Z'
 labels:
   - showcase
 milestone: m-11
