@@ -166,6 +166,7 @@ is the complete set.
 | Night Color | off by default; `nightlightsettings.kcfg`: `[NightColor] Active` default false, NO automation keys in Plasma 6.7 | explicit `Active=false` (pixel stability) |
 | Notification SOUNDS | no sound hardware at all (`-audiodev none`; 0 PCI audio devices, `/dev/snd` empty, PipeWire sink `auto_null`); sound-carrying notification probe: zero audio streams | config too: `kdeglobals [Sounds] PlayEventSounds=false` |
 | Notification POPUPS | plasmashell daemon (`org.freedesktop.Notifications`), popups work | **kept ON** (recorded verdict: linux-voice-access's own KDE notifications are the daemon feedback path; third-party popup sources are the disabled applets above) |
+| KDE donation popup (kded `donationmessage`, Plasma >= 6.2) | fired during the VS-131 pilot (December window, install age > 14 d) | `~/.local/state/plasmashellstaterc [ShowDonationMessage] yearLastSuppressedOrDonated=$(date +%Y)` — measured from donationmessage.cpp: the module skips when the value equals the current year (the "No Thanks" lever); written live every provision run, plus a guarded CloseAllNotifications for the current session |
 | Fedora first-login / welcome | `plasma-welcome` package installed, NO autostart entry on disk anywhere, `~/.config/plasma-welcomerc` already seeded, no firstlogin kioslave hints | nothing to disable (recorded) |
 | harness SSH idle-drops | `ClientAlive` unset | `/etc/ssh/sshd_config.d/99-linux-voice-access-keepalive.conf`: `ClientAliveInterval 60`, `ClientAliveCountMax 1000` |
 

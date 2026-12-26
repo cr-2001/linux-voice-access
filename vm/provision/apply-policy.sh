@@ -57,6 +57,28 @@ kwc ksmserverrc General loginMode none
 # PlayEventSounds). Popups stay ON: linux-voice-access's own KDE notifications are the daemon
 # feedback path (third-party popups are silenced via the autostart masks below).
 kwc kdeglobals Sounds PlayEventSounds false
+# KDE donation popup (Plasma >= 6.2 kded donationmessage module; December-only,
+# annual). The module's own suppression lever (plasma-workspace
+# donationmessage.cpp, measured): it skips when [ShowDonationMessage]
+# yearLastSuppressedOrDonated in plasmashellstaterc equals the current year —
+# exactly the "No Thanks" effect, and the year is written live each run so the
+# December re-ask can never fire. Full path required: the module reads from
+# GenericStateLocation, not ~/.config where kwc would place a bare filename.
+mkdir -p ~/.local/state
+kwriteconfig6 --file ~/.local/state/plasmashellstaterc --group ShowDonationMessage \
+  --key yearLastSuppressedOrDonated "$(date +%Y)"
+# Close every notification bubble this session already raised (the donation
+# popup carries the Persistent flag and would squat on screen all session).
+# qdbus6 is NOT on the guest PATH — gdbus is. The FDO interface has no
+# enumeration method, so sweep the low id range: closing an already-closed
+# id is a documented no-op. Provisioning/ensure_runtime runs before any
+# daemon feedback, so nothing legitimate is lost.
+for _nid in $(seq 1 64); do
+  gdbus call --session --dest org.freedesktop.Notifications \
+    --object-path /org/freedesktop/Notifications \
+    --method org.freedesktop.Notifications.CloseNotification "$_nid" \
+    >/dev/null 2>&1 || true
+done
 # baloo file indexing off — baloo_file.desktop autostart-condition reads exactly
 # this key (measured), so next login does not start the indexer at all.
 kwc baloofilerc "Basic Settings" Indexing-Enabled false
