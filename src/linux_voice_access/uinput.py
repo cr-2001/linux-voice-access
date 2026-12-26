@@ -54,11 +54,16 @@ UI_DEV_CREATE = 0x00005501
 UI_DEV_DESTROY = 0x00005502
 _NAME_MAX = 80  # UINPUT_MAX_NAME_SIZE
 
-# Pointer button names this device speaks, keyed by the word the grid uses.
-# One UI_DEV_CREATE serves the whole device (AGENTS.md: one virtual device,
-# never a second), so the mouse button lives beside the keys and
-# send_click shares send_chord's batching discipline.
-BUTTONS: dict[str, int] = {"left": _BTN_LEFT}
+# Pointer button names this device speaks, keyed by the word the grammar
+# and the grid use. One UI_DEV_CREATE serves the whole device (AGENTS.md:
+# one virtual device, never a second), so the mouse buttons live beside
+# the keys and send_click shares send_chord's batching discipline.
+# VS-127: right and middle join left — a middle click that silently
+# became a left click navigates the current tab, so the device must be
+# able to answer every button the grammar promises.
+_BTN_RIGHT = 273  # BTN_RIGHT (0x111)
+_BTN_MIDDLE = 274  # BTN_MIDDLE (0x112)
+BUTTONS: dict[str, int] = {"left": _BTN_LEFT, "right": _BTN_RIGHT, "middle": _BTN_MIDDLE}
 
 _SETTLE_S = 0.15  # UI_DEV_CREATE -> evdev node visible to readers
 _WRITE_GAP_S = 0.001  # pacing between events, like `xdotool key`
@@ -214,7 +219,8 @@ def click_events(button: str) -> list[tuple[int, int, int]]:
     """One button press-and-release as (type, code, value) triples: down,
     SYN, up, SYN — the exact batch shape send_chord gives a bare key.
     Unknown names raise a ValueError naming the button: the device fires
-    only buttons it registered (BTN_LEFT today), never a guessed code."""
+    only buttons it registered (left, right, middle), never a guessed
+    code."""
     try:
         code = BUTTONS[button]
     except KeyError:
@@ -575,9 +581,9 @@ class VirtualKeyboard:
         self._write_steps(move_events(dx, dy))
 
     def send_click(self, button: str = "left") -> None:
-        """Press-and-release one registered button (BTN_LEFT today): the
-        down/up pair separated by SYN_REPORTs, so no reader ever sees a
-        button stuck down. Unknown names raise before any write."""
+        """Press-and-release one registered button (left, right, middle):
+        the down/up pair separated by SYN_REPORTs, so no reader ever sees
+        a button stuck down. Unknown names raise before any write."""
         self._write_steps(click_events(button))
 
     def _write_steps(self, steps: list[tuple[int, int, int]]) -> None:

@@ -39,6 +39,20 @@ appear over the candidates, at most ten, and you answer with a bare number. A ba
 number is understood only while that dialogue is up. `focus on` keeps the plain
 refusal, because a focus request never fires anything.
 
+## Right click and middle click
+
+`right click <name>` and `middle click <name>` address exactly what `click`
+addresses — an element name, or a number from `show numbers`, with the chips up
+or hidden — but they deliver a real mouse button at the element's middle instead
+of running its own action: a right click opens the thing's context menu there,
+and a middle click opens a browser link in a new background tab or a file
+manager's list entry in a new tab. The pointer briefly moves to the element and
+returns to where it was. Because these buttons have no in-app equivalent, they
+never fall back: if the button cannot be delivered, the command refuses and the
+pointer does not move. A name the confirmation panel would ask about is refused
+outright for these two buttons — a confirmation could only re-fire a plain click.
+Say `left click <name>` as a second way to say `click <name>`.
+
 ## Find out what is clickable
 
 Say `show numbers`. The daemon

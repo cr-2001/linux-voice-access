@@ -1,8 +1,10 @@
 #!/usr/bin/env python
-"""The voice-mouse grid session (VS-131): drill math, the swallow rule,
-teardown with pointer restore, the per-stack pointer backends,
-and the SetCursor wire — all on deterministic fakes (no live host, no
-overlay process, no compositor).
+"""The voice-mouse grid session (VS-131, clicks ruled intentional for
+VS-127): drill math, hover-follows-the-drill with the one-origin rule,
+the intentional click family at any level, the swallow rule, teardown
+with pointer restore, the per-stack pointer backends, and the SetCursor
+wire — all on deterministic fakes (no live host, no overlay process, no
+compositor).
 
 Run: python tests/test_grid.py (via pytest; nothing touches /dev/uinput
 or a session bus).
@@ -28,14 +30,15 @@ OUTPUT = (0.0, 0.0, 1280.0, 800.0)
 
 class FakeBackend(grid.PointerBackend):
     """The pointer as the grid sees it: reads answer from a scripted
-    position, warp moves and records, click records — so every test can
-    assert the exact move/click choreography."""
+    position, warp moves and records, click records the button and the
+    position it fired at — so every test can assert the exact
+    move/click choreography and the button identity."""
 
     def __init__(self, cursor=(640.0, 400.0), output=OUTPUT):
         self.cursor = cursor
         self.output = output
         self.moves: list[tuple[int, int]] = []
-        self.clicks: list[tuple[int, int]] = []
+        self.clicks: list[tuple[str, int, int]] = []
         self.reads = 0
         self.fail_warp: str | None = None
         self.fail_click: str | None = None
@@ -55,10 +58,10 @@ class FakeBackend(grid.PointerBackend):
         self.cursor = (float(x), float(y))
         return None
 
-    def click(self):
+    def click(self, button="left"):
         if self.fail_click is not None:
             return self.fail_click
-        self.clicks.append((round(self.cursor[0]), round(self.cursor[1])))
+        self.clicks.append((button, round(self.cursor[0]), round(self.cursor[1])))
         return None
 
 
@@ -118,9 +121,9 @@ def test_subdivide_cuts_thirds_with_shared_edges_and_numbering_runs_left_to_righ
     assert row[0][0] + row[0][2] == row[1][0] and row[1][0] + row[1][2] == row[2][0]
 
 
-def test_three_three_two_reaches_the_matching_sub_rect_and_the_zones_redraw(harness):
+def test_three_three_two_reaches_the_matching_sub_rect_the_zones_redraw_and_the_pointer_hovers(harness):
     backend, draw = harness
-    big = (0.0, 0.0, 9000.0, 9000.0)  # far above click size: three drills, no click
+    big = (0.0, 0.0, 9000.0, 9000.0)  # far above the drill cap: three drills, hovers only
     backend.cursor = (10.0, 10.0)
     backend.output = big
     assert grid.show_grid() is None
@@ -134,40 +137,140 @@ def test_three_three_two_reaches_the_matching_sub_rect_and_the_zones_redraw(harn
     grid.drill(2)
     assert grid.grid_session().rect == s3
     assert shown_zones(draw) == {"zones": grid.zones(s3)}, "the redraw paints the new sub-rect"
-    assert not backend.clicks, "still drilling — nothing clicked yet"
+    assert not backend.clicks, "a bare number never fires a button"
+    assert backend.moves == [grid._center(s1), grid._center(s2), grid._center(s3)] and (
+        backend.cursor
+        == grid._center(s3)
+    ), "every bare number hovers: the pointer sits at the current sub-grid's center"
 
 
-def test_a_drill_at_click_size_clicks_the_center_and_returns_the_pointer(harness):
+def test_a_number_at_the_drill_cap_hovers_and_fires_nothing(harness, capsys):
     backend, draw = harness
     assert grid.show_grid() is None
-    start = backend.cursor
-    s1 = grid.subdivide(OUTPUT, 3)
+    zone_one = grid.subdivide(OUTPUT, 3)
     grid.drill(3)
-    s2 = grid.subdivide(s1, 3)
+    zone_two = grid.subdivide(zone_one, 3)
     grid.drill(3)
-    s3 = grid.subdivide(s2, 2)  # 47x29 on a 1280x800 output: click size
-    assert min(s3[2], s3[3]) < grid.GRID_MIN_CLICK_PX
+    zone_three = grid.subdivide(zone_two, 2)  # 48x89 on the 1280x800 output: the drill cap
+    assert min(zone_three[2], zone_three[3]) < grid.GRID_MIN_HOVER_PX
     grid.drill(2)
-    center_x = round(s3[0] + s3[2] / 2)
-    center_y = round(s3[1] + s3[3] / 2)
-    assert backend.clicks == [(center_x, center_y)], "exactly one click, at the zone center"
-    assert backend.moves == [(center_x, center_y), (round(start[0]), round(start[1]))], (
+    assert backend.clicks == [], "a bare number fires no button — not even where the old terminal drill clicked"
+    session = grid.grid_session()
+    assert session is not None and session.rect == zone_two and session.level == 2, (
+        "the cap is hovered, not drilled into: the shown zones are unchanged"
+    )
+    center = grid._center(zone_three)
+    assert backend.cursor == center and backend.moves[-1] == center, (
+        "the at-cap number warps the pointer to the zone center"
+    )
+    assert shown_zones(draw) == {"zones": grid.zones(zone_two)}, "no redraw at the cap"
+    assert "grid hover: zone 2 at depth cap" in capsys.readouterr().err, (
+        "one self-reporting line per hover"
+    )
+
+
+def test_repeated_numbers_at_the_cap_re_hover_to_different_zones(harness):
+    backend, draw = harness
+    small = (0.0, 0.0, 270.0, 270.0)  # 90 px zones: one drill, then the cap
+    backend.output = small
+    assert grid.show_grid() is None
+    drilled = grid.subdivide(small, 5)
+    grid.drill(5)
+    assert grid.grid_session().level == 1
+    grid.drill(2)  # 30x30 target: at the cap — hover instead
+    center_two = grid._center(grid.subdivide(drilled, 2))
+    assert backend.cursor == center_two, "the first at-cap number hovers zone 2"
+    grid.drill(7)  # re-hover: same level, another zone
+    center_seven = grid._center(grid.subdivide(drilled, 7))
+    assert backend.cursor == center_seven and backend.clicks == []
+    assert shown_zones(draw) == {"zones": grid.zones(drilled)}, "hovering never redraws the grid"
+
+
+def test_the_session_start_survives_every_hover_and_the_restore_lands_on_it(harness):
+    """The one-origin rule, pinned: drill-hovers at levels 1-3 then a
+    cancel — the restore must land on the point show_grid recorded, not
+    on any hovered zone."""
+    backend, _draw = harness
+    assert grid.show_grid() is None
+    start = (640, 400)  # read at show time
+    for number in (4, 2, 6):
+        grid.drill(number)  # three hovers at ordinary depths (the last at the cap)
+    session = grid.grid_session()
+    assert session is not None
+    assert (round(session.start_x), round(session.start_y)) == start, (
+        "hovers drill, warp and re-hover — the origin is never re-armed"
+    )
+    assert len(backend.moves) == 3, "one warp per hover"
+    assert grid.dismiss_grid("dismissed by name") is True
+    assert backend.moves[-1] == start, "the restore lands on the session start"
+    assert backend.clicks == [], "three hovers and a cancel fired zero buttons"
+
+
+def test_a_hover_warp_refusal_leaves_the_drill_done_and_fires_nothing(harness):
+    backend, _draw = harness
+    assert grid.show_grid() is None
+    backend.fail_warp = "the pointer did not converge on 200,300 (last read 640,400)"
+    grid.drill(3)  # below the cap: the drill commits, only the hover refuses
+    assert grid.grid_session().level == 1, "a refused hover does not take the drill back"
+    assert backend.cursor == (640.0, 400.0), "the pointer stays where it is"
+    assert backend.clicks == [] and grid.grid_session() is not None
+
+
+# --- the intentional grid click (VS-127) -----------------------------------------
+
+
+def test_a_coarse_right_click_at_the_first_level_acts_at_the_zone_center_and_ends_the_session(harness):
+    backend, draw = harness
+    assert grid.show_grid() is None
+    start = (640, 400)
+    grid.click(9, "right")  # any level allowed: these zones are 427x267 — coarse
+    center = grid._center(grid.subdivide(OUTPUT, 9))
+    assert backend.clicks == [("right", center[0], center[1])], (
+        "exactly one right button, fired at the zone center"
+    )
+    assert backend.moves == [center, start], (
         "warp to the center, then the teardown restore — pointer back at session start"
     )
     assert draw.kinds()[-1] is events.OverlayOp.HIDE_GRID, "the zones come down"
     assert grid.grid_session() is None, "the session ended with the click"
 
 
-def test_a_warp_that_refuses_fires_no_button_event_and_keeps_the_grid(harness):
-    backend, draw = harness
+@pytest.mark.parametrize("button", ["left", "right", "middle"])
+def test_the_grid_click_fires_the_said_button_at_the_current_level(harness, button):
+    backend, _draw = harness
+    backend.cursor = (10.0, 10.0)
+    backend.output = (0.0, 0.0, 9000.0, 9000.0)
     assert grid.show_grid() is None
     grid.drill(3)
-    grid.drill(3)
-    backend.fail_warp = "the pointer did not converge on 900,600 (last read 905,610)"
-    grid.drill(2)  # terminal size -> would click
-    assert backend.clicks == [], "a refused warp fires nothing"
+    grid.drill(3)  # two levels down, still far from the cap
+    rect = grid.grid_session().rect
+    grid.click(4, button)
+    center = grid._center(grid.subdivide(rect, 4))
+    assert backend.clicks == [(button, center[0], center[1])], (
+        "the verb's button is the button fired — no degrade, no substitute"
+    )
+    assert backend.moves[-1] == (10, 10), "the pointer returns to the session start"
+    assert grid.grid_session() is None
+
+
+def test_a_grid_click_the_warp_refuses_fires_nothing_and_keeps_the_grid(harness):
+    backend, draw = harness
+    assert grid.show_grid() is None
+    backend.fail_warp = "the pointer did not converge on 1000,700 (last read 990,690)"
+    grid.click(7, "right")
+    assert backend.clicks == [], "a refused warp fires no button"
     assert grid.grid_session() is not None, "the grid stays up for another number"
     assert draw.kinds()[-1] is not events.OverlayOp.HIDE_GRID, "the zones stay painted"
+
+
+def test_a_refused_button_still_ends_the_session_with_the_pointer_restored(harness):
+    backend, _draw = harness
+    assert grid.show_grid() is None
+    backend.fail_click = "the button event failed: the virtual keyboard is gone"
+    grid.click(5, "middle")
+    assert backend.clicks == [], "the refused button wrote nothing"
+    assert grid.grid_session() is None, "an acted grid click always ends the session"
+    assert backend.moves[-1] == (640, 400), "the teardown restores the session start"
 
 
 # --- teardown: restore, cancel, replacement ------------------------------------
@@ -242,6 +345,33 @@ def test_a_number_outside_the_nine_zones_is_swallowed_and_fires_nothing(text):
     decision = route(text)
     assert decision.kind == "grid" and decision.grid_ignore, "re-prompt: the grid stays"
     assert decision.command is None
+
+
+@pytest.mark.parametrize(
+    ("text", "number", "button"),
+    [
+        ("click five", 5, "left"),
+        ("left click three", 3, "left"),
+        ("right click 3", 3, "right"),
+        ("right-click 7", 7, "right"),
+        ("middle click nine", 9, "middle"),
+    ],
+)
+def test_the_click_family_naming_a_zone_acts_inside_the_grid(text, number, button):
+    decision = route(text)
+    assert decision.kind == "grid" and decision.grid_click == number, (
+        "the click family is grid-internal while the grid is up — it never "
+        "dismisses-and-routes to the element ladder"
+    )
+    assert decision.grid_button == button, "the reviewed row picks the button, not the router"
+    assert decision.command is None, "a grid act is not a routed command"
+
+
+@pytest.mark.parametrize("text", ["right click ok", "middle click save as", "left click the file"])
+def test_the_click_family_naming_a_thing_not_a_zone_is_swallowed_while_the_grid_is_up(text):
+    decision = route(text)
+    assert decision.kind == "grid" and decision.grid_ignore, "a name is not a zone: the grid stays"
+    assert decision.command is None, "the ladder never sees an utterance the grid owns"
 
 
 @pytest.mark.parametrize("text", ["hide grid", "cancel", "escape"])
@@ -391,6 +521,23 @@ def test_a_warp_loop_that_never_converges_refuses_without_touching_the_button(mo
     assert keyboard.clicks == 0
 
 
+def test_the_wayland_backend_passes_the_button_word_to_the_shared_device():
+    sent: list[str] = []
+
+    class FakeKeyboard:
+        def send_click(self, button):
+            sent.append(button)
+
+    backend = grid._KwinCursorBackend(FakeKeyboard())
+    assert backend.click("right") is None and backend.click("middle") is None
+    assert backend.click() is None
+    assert sent == ["right", "middle", "left"], (
+        "the button word reaches the one uinput device unchanged — no remap, no degrade"
+    )
+    why = grid._KwinCursorBackend(None).click("right")
+    assert why is not None and "unavailable" in why, "no device wired: named refusal, no write"
+
+
 # --- the X11 backend --------------------------------------------------------------
 
 
@@ -430,6 +577,14 @@ def test_the_x11_backend_reads_moves_and_clicks_through_xdotool():
     assert calls[0] == ["/usr/bin/xdotool", "getmouselocation", "--shell"]
     assert backend.click() is None
     assert calls[-1] == ["/usr/bin/xdotool", "click", "1"]
+    assert backend.click("middle") is None
+    assert calls[-1] == ["/usr/bin/xdotool", "click", "2"], "xdotool numbers middle as 2"
+    assert backend.click("right") is None
+    assert calls[-1] == ["/usr/bin/xdotool", "click", "3"], "xdotool numbers right as 3"
+    calls_before = len(calls)
+    why = backend.click("thumb")
+    assert why is not None and "unknown button" in why, "an unknown button refuses by name"
+    assert len(calls) == calls_before, "a refused button runs no xdotool at all"
 
 
 def test_the_x11_backend_names_a_missing_tool_and_a_position_that_will_not_land():

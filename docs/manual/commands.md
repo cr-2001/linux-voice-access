@@ -199,11 +199,14 @@ name usually works too. Windows on other desktops are left where they are.
 
 These commands work with the buttons, menu items and fields inside the window you are
 using. You name the thing you want, and the program does the clicking or the focusing
-for you.
+for you. `right click` and `middle click` open the thing's menu or a new tab, the way
+the real mouse buttons do.
 
 | Say | What happens |
 |---|---|
-| `click` | Say `click`, then the name of a button, menu item or field in the window you are using, and that thing gets clicked. |
+| `click`, `left click` | Say `click` (or `left click`), then the name of a button, menu item or field in the window you are using, and that thing gets clicked. |
+| `right click` | Say `right click`, then the name of a thing in the window you are using, and the pointer moves to its middle, presses the right mouse button — the thing's own menu opens where it is, just like a real right click — and the pointer goes back. It opens menus for things a named click cannot reach. |
+| `middle click` | Say `middle click`, then the name of a link or list entry, and the pointer moves to its middle, presses the middle mouse button — a browser opens the link in a new background tab, and a file manager opens a new tab the same way — and the pointer goes back. |
 | `focus on` | Say `focus on`, then the name of a field or control, and your typing moves to it. |
 | `show numbers` | Puts a number beside every clickable thing in the current window; say a number to click that thing. |
 | `show names` | Labels every clickable thing with its name; say a name to click that thing. |
@@ -213,11 +216,12 @@ for you.
 
 The grid points at anything on the screen, including things the desktop cannot name — a
 picture, a game tile, a button drawn by the program itself. Nine numbered zones cover
-the area, and each number you say zooms into one zone until it is small enough to click.
+the area, each number you say zooms into one zone, and a click command said with a
+number clicks that zone right where you are — the grid never clicks on its own.
 
 | Say | What happens |
 |---|---|
-| `show grid` | Covers the screen area under the pointer with nine numbered zones. Say one to nine and that zone splits into nine more; when a zone is small enough, its number clicks its middle, and the pointer then goes back to where it started. The grid stays up until `hide grid`, `cancel` or another command ends it. |
+| `show grid` | Covers the screen area under the pointer with nine numbered zones. Say one to nine and that zone splits into nine more and the pointer moves to its middle; a number alone never clicks. To click, say `click` (or `right click`, `middle click`) with a zone number, and that zone's middle is clicked at the level you are at, then the pointer goes back to where it started. The grid stays up until `hide grid`, `cancel` or another command ends it. |
 | `hide grid` | Clears the numbered zones and puts the pointer back where it was when the grid appeared; nothing is clicked. While the grid is up, `cancel` and `escape` do the same. |
 
 ## Listening modes

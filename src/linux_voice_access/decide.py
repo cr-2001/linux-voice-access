@@ -59,6 +59,12 @@ _GRID_DISMISS = frozenset({"hide grid", "cancel", "escape"})
 # the grid is up, exactly like the pick card swallows.
 _GRID_REPLACING_ATSPI_TARGETS = frozenset({"show_numbers", "show_names", "hide_numbers"})
 
+# The map's click-family atspi targets and the button each fires on the
+# grid (owner ruling 2026-12-26: grid clicks are intentional, chosen by
+# the row spoken). The words never decide the button — the reviewed map
+# row does — and `left click` shares `click`'s target, so it fires left.
+_GRID_CLICK_BUTTONS = {"click": "left", "right_click": "right", "middle_click": "middle"}
+
 
 def focus_verb(cmap: CommandMap) -> Command | None:
     """The map's `switch to` entry: the route a spoken number takes when it
@@ -154,7 +160,12 @@ class UtteranceDecision(NamedTuple):
     # utterance dismisses it ("hide grid"/"cancel"/"escape"): zones come
     # down, pointer restored, nothing fires
     grid_drill: int = 0  # the grid is up and the utterance is a shown
-    # zone number (1..9): drill one level — or click, at click size
+    # zone number (1..9): drill one level and hover — never a button
+    grid_click: int = 0  # the grid is up and the utterance is the map's
+    # click family naming a shown number (1..9): grid.py acts at that
+    # zone's center at the CURRENT level with grid_button's button
+    grid_button: str = ""  # "left" | "right" | "middle" for grid_click,
+    # taken from the matched row's target — never from the words
     grid_ignore: bool = False  # the grid is up and the utterance is
     # none of the above: swallow it, the grid stays (the pick rule)
     grid_replace: bool = False  # the grid is up and the utterance is a
@@ -193,13 +204,17 @@ def utterance_route(
        match missed (that ordering keeps a static phrase on top).
     5. The voice-mouse grid: while it is up the dialogue owns the
        utterance — a whole-transcript number word within the nine zones
-       drills one level (a drill at click size clicks; that is grid.py's
-       arithmetic, not the router's), "hide grid"/"cancel"/"escape"
-       dismiss it, `show numbers`/`show names`/`hide numbers` replace it
-       cleanly (the decision carries the command so the normal route runs
-       after the teardown), and every other utterance is swallowed (the
-       grid stays up; only the reserved mode/hotword switches above still
-       reach through — like the confirmation arm, a mode switch ends the
+       drills one level and hovers the pointer there (never a button;
+       that is grid.py's arithmetic, not the router's), the map's click
+       family naming a shown number (`click`/`left click`/`right click`/
+       `middle click <n>`) acts grid-internally at that zone's center
+       with the row's button (it never reaches the element ladder),
+       "hide grid"/"cancel"/"escape" dismiss it,
+       `show numbers`/`show names`/`hide numbers` replace it cleanly (the
+       decision carries the command so the normal route runs after the
+       teardown), and every other utterance is swallowed (the grid stays
+       up; only the reserved mode/hotword switches above still reach
+       through — like the confirmation arm, a mode switch ends the
        session daemon-side).
     6. The focus pick card: while it is up the dialogue owns the
        utterance — a whole-transcript number word within the shown range
@@ -248,6 +263,25 @@ def utterance_route(
         num = hints.spoken_number(words)
         if num is not None and 1 <= num <= grid_zones:
             return UtteranceDecision("grid", grid_drill=num, reason="grid drill")
+        if (
+            cmd is not None
+            and cmd.action == "atspi"
+            and cmd.target in _GRID_CLICK_BUTTONS
+            and arg
+        ):
+            # The click family names a zone: it acts inside the grid at
+            # that zone's center, and NEVER dismisses-and-routes to the
+            # element ladder (the swallow extended to the whole family).
+            # A name instead of a shown number is no grid act: it falls
+            # through to the swallow below, the grid stays up.
+            num = hints.spoken_number(arg)
+            if num is not None and 1 <= num <= grid_zones:
+                return UtteranceDecision(
+                    "grid",
+                    grid_click=num,
+                    grid_button=_GRID_CLICK_BUTTONS[cmd.target],
+                    reason="grid click",
+                )
         if cmd is not None and (
             cmd.action == "grid"
             or (cmd.action == "atspi" and cmd.target in _GRID_REPLACING_ATSPI_TARGETS)

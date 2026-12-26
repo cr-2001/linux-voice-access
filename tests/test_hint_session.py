@@ -1,7 +1,9 @@
 #!/usr/bin/env python
 """tests/test_hint_session.py — the hint session on the daemon side:
 `show numbers` tags the walk and draws chips, `click <number>` fires the
-tagged element, and a focus change or `hide numbers` tears the session down.
+tagged element, `right/middle click <number>` delivers the real button at
+the tag's center (VS-127), and a focus change or `hide numbers` tears the
+session down.
 Plus the dialogue on top of that session: a multi-match `click <name>`
 numbers the candidates, a bare number word answers through the router, and
 any other utterance ends it.
@@ -236,6 +238,7 @@ def reset() -> None:
     ex.set_overlay(None)
     ex.set_overlay_allowed(True)
     ex.set_hub(None)
+    ex.set_pointer_backend(None)
 
 
 class Published:
@@ -699,6 +702,97 @@ def test_an_unreadable_click_argument_falls_through_to_the_name_path_and_takes_t
 
 
 # --- 5. focus change dismisses -----------------------------------------------
+
+
+class ButtonSeat:
+    """The pointer as the buttoned click lane (VS-127) sees it: reads answer
+    from a scripted position, warp moves and records, click records the
+    button — the test_grid.py fake's shape on the executors' seam."""
+
+    def __init__(self, cursor=(10.0, 10.0)):
+        self.cursor = cursor
+        self.moves: list[tuple[int, int]] = []
+        self.clicks: list[tuple[str, int, int]] = []
+        self.fail_warp: str | None = None
+        self.fail_click: str | None = None
+
+    def read_cursor(self):
+        return types.SimpleNamespace(x=self.cursor[0], y=self.cursor[1])
+
+    def warp(self, target_x, target_y):
+        if self.fail_warp is not None:
+            return self.fail_warp
+        self.moves.append((target_x, target_y))
+        self.cursor = (float(target_x), float(target_y))
+        return None
+
+    def click(self, button="left"):
+        if self.fail_click is not None:
+            return self.fail_click
+        self.clicks.append((button, round(self.cursor[0]), round(self.cursor[1])))
+        return None
+
+
+def test_right_click_on_a_tag_fires_the_button_at_the_chips_center_and_not_a_do_action():
+    reset()
+    hub, back, popener, _nodes = tagged_env()
+    run("show_numbers", hub)  # tags: 1=two (100,100,80,24), 2=save, 3=alpha
+    seat = ButtonSeat()
+    ex.set_pointer_backend(seat)
+    try:
+        err = io.StringIO()
+        with redirect_stderr(err):
+            run("right_click", hub, arg="one")
+    finally:
+        ex.set_pointer_backend(None)
+    assert back.fired == [], "a right click never becomes the AT-SPI doAction"
+    assert seat.clicks == [("right", 140, 112)], "BTN_RIGHT at the center of tag 1's rect"
+    assert seat.moves == [(140, 112), (10, 10)], "warp to the tag, then the pointer returns"
+    assert "right-clicked 1 'two'" in err.getvalue(), "the report names the tag and the button"
+    assert ex.hint_session() is None and popener.procs[0].requests[-1] == {"op": "hide"}, (
+        "the chips came down with the act"
+    )
+
+
+def test_middle_click_on_a_tag_is_the_middle_button_and_the_number_beats_the_name():
+    reset()
+    hub, back, _popener, _nodes = tagged_env()
+    run("show_numbers", hub)
+    seat = ButtonSeat()
+    ex.set_pointer_backend(seat)
+    try:
+        with redirect_stderr(io.StringIO()):
+            run("middle_click", hub, arg="two")
+    finally:
+        ex.set_pointer_backend(None)
+    assert back.fired == [], "no doAction on this lane, for any button"
+    assert seat.clicks == [("middle", 140, 152)], (
+        "'two' decoded as the tag (the same address rule the left click uses): "
+        "BTN_MIDDLE at tag 2's center, the element named 'two' untouched"
+    )
+
+
+def test_a_destructive_tag_refuses_the_buttoned_lane_before_any_pointer_motion():
+    reset()
+    alpha = button("alpha", (100, 180, 80, 24))
+    delete = button("Delete", (100, 100, 80, 24))
+    frame = Node("Only window", "frame", states=("active",), children=[delete, alpha])
+    hub, back = hub_for(app(frame))
+    helper, _popener = make_overlay()
+    ex.set_overlay(helper)
+    run("show_numbers", hub)  # 1 = Delete, 2 = alpha
+    seat = ButtonSeat()
+    ex.set_pointer_backend(seat)
+    try:
+        msg = raises_msg(atspi.DestructiveActionError, run, "middle_click", hub, arg="one")
+        assert msg is not None and "Delete" in msg, "the refusal is by name"
+        assert seat.moves == [] and seat.clicks == [] and back.fired == [], (
+            "refused by name: zero pointer motion, zero button events, no doAction — "
+            "and the confirmation lane is closed here, so no arm either"
+        )
+        assert ex.hint_session() is not None, "a refused act leaves the tags up"
+    finally:
+        ex.set_pointer_backend(None)
 
 
 def test_a_focus_change_hides_the_chips_and_stale_numbers_then_refuse_via_the_name_path():

@@ -73,6 +73,9 @@ _RUN_TIMEOUT_S = 10.0
 
 # Window frame axes: (x, y, w, h) - move touches (0, 1), resize (2, 3).
 _WIDTH_AXIS = 2
+# A rect travels as four fields (x, y, w, h) — the same shape hints.py's
+# rows carry.
+_RECT_FIELDS = 4
 # Rect overlap thinner than this in either axis is a sliver, not an intersection.
 _MIN_INTERSECTION_PX = 8
 
@@ -1356,7 +1359,24 @@ def _run_focus_window(arg: str | None, runner, finder) -> None:
 _PREFIX = "linux_voice_access.executors: "
 _LIST_LIMIT = 15
 _AMBIGUITY_SHOWN = 3
-_ATSPI_SUBS = ("click", "focus", "list", "show_numbers", "show_names", "hide_numbers")
+_ATSPI_SUBS = (
+    "click",
+    "focus",
+    "list",
+    "show_numbers",
+    "show_names",
+    "hide_numbers",
+    "right_click",
+    "middle_click",
+)
+
+# The atspi subs that address an element (the click family) and the
+# button each delivers with (VS-127): `click` fires the element's own
+# action (doAction, app-side, left semantics), the buttoned rows deliver
+# a REAL button event at the element's center and never a doAction —
+# the ladder resolves the target identically, only delivery differs.
+_BUTTON_SUBS = {"right_click": "right", "middle_click": "middle"}
+_CLICK_SUBS = ("click", *(_BUTTON_SUBS))
 
 # --- hint sessions -------------------------------------------------------------
 #
@@ -1398,12 +1418,23 @@ _DISAMBIG_REFUSE = "refuse"  # no dialogue: today's ambiguity refusal
 class _HintSession:
     mode: str
     nodes: dict[int, atspi.UINode]
+    rects: dict[int, tuple[int, int, int, int]]
 
-    __slots__ = ("mode", "nodes")
+    __slots__ = ("mode", "nodes", "rects")
 
-    def __init__(self, mode: str, nodes: dict[int, atspi.UINode]) -> None:
+    def __init__(
+        self,
+        mode: str,
+        nodes: dict[int, atspi.UINode],
+        rects: dict[int, tuple[int, int, int, int]] | None = None,
+    ) -> None:
         self.mode = mode
         self.nodes = nodes
+        # The screen-space rect behind each tag (the element rect the chip
+        # anchored to, already shifted by the walk's delta): the buttoned
+        # click lane delivers its button at that center, the point the
+        # speaker saw numbered.
+        self.rects = rects if rects is not None else {}
 
 
 _session: _HintSession | None = None
@@ -1439,6 +1470,26 @@ def set_confirm_enabled(enabled: bool) -> None:
     """Install `[exec] confirm` for the `atspi` lane."""
     global _confirm_on
     _confirm_on = bool(enabled)
+
+
+# The pointer backend of the buttoned click lane (VS-127): the daemon
+# wires the SAME instance grid.py drives, so the voice's two pointer
+# routes (grid zones and named elements) read, move and click through
+# one per-stack seam (grid.make_pointer_backend). None means the host
+# wired nothing: right/middle click refuses by name and never degrades
+# to a doAction or a left click. The grid session state itself stays
+# grid.py's — this holder is the delivery seam only. The holder is
+# deliberately unannotated: naming the type would mean importing grid.py
+# here, and grid.py imports executors (its overlay calls).
+_pointer_backend = None  # a grid.PointerBackend, or None (refuse by name)
+
+
+def set_pointer_backend(backend) -> None:
+    """Install the pointer delivery backend for the buttoned click lane
+    (daemon startup, test seam); None restores the refusing default.
+    `backend` is a grid.PointerBackend or None."""
+    global _pointer_backend
+    _pointer_backend = backend
 
 
 def fire_confirmed(
@@ -1700,7 +1751,7 @@ def _run_atspi(
             detail="hint session dismissed" if gone else "no hint session was up",
         )
         return
-    if sub == "click" and _session is not None and arg:
+    if sub in _CLICK_SUBS and _session is not None and arg:
         # With chips on screen, a decoded number is an address, not a name.
         # This runs BEFORE the tree is read, straight off the session the chip
         # belongs to: the producer's snapshot may already describe a newer
@@ -1711,7 +1762,10 @@ def _run_atspi(
         if num is not None:
             node = _session.nodes.get(num)
             if node is not None:
-                _activate_hint(hub, num, node, trace, keyboard)
+                if sub == "click":
+                    _activate_hint(hub, num, node, trace, keyboard)
+                else:
+                    _deliver_hint_button(hub, num, node, _BUTTON_SUBS[sub], trace)
                 return
     if _session is not None:
         # The tags on screen address the tree they were drawn from, and a
@@ -1827,12 +1881,37 @@ def _run_atspi(
         )
         raise atspi.DestructiveActionError(node.name or "<unnamed>", f"never-permit word {word!r}")
     if tier == atspi.TIER_ARM and _confirm_on:
+        if sub in _BUTTON_SUBS:
+            # The confirmation lane re-fires the STORED element through
+            # the click row — a doAction — so arming a buttoned click
+            # would deliver exactly the degrade the card bans (a right
+            # or middle click confirmed into a left action). Refused by
+            # name here, the pointer unmoved, like the never-permit
+            # catalog above.
+            _record_trace_fields(
+                trace,
+                verdict="REFUSED",
+                detail=(
+                    f"blocklist word {word!r} on {node.name!r}: the buttoned "
+                    "click lane takes no confirmation"
+                ),
+            )
+            raise atspi.DestructiveActionError(
+                node.name or "<unnamed>",
+                f"blocklist word {word!r} — a {_BUTTON_SUBS[sub]} click cannot take the confirmation lane",
+            )
         _record_trace_fields(
             trace,
             verdict="ARMED",
             detail=f"blocklist word {word!r} on {node.name!r} ({node.role} @ {node.path})",
         )
         raise atspi.ConfirmRequiredError(node, word)
+    if sub in _BUTTON_SUBS:
+        # VS-127 delivery: the SAME ladder resolved the name and the
+        # guards above ran — now the delivery is a real button at the
+        # element's center, never this lane's doAction.
+        _deliver_named_button(node, _BUTTON_SUBS[sub], snapshot, trace)
+        return
     try:
         fired = hub.activate(
             node,
@@ -2090,7 +2169,11 @@ def _draw_hints(
             if not started
             else 'atspi: the hint overlay refused to draw — say "hide numbers" and try again'
         )
-    _session = _HintSession(mode, {tag.num: by_key[tag.node_id] for tag in tags})
+    _session = _HintSession(
+        mode,
+        {tag.num: by_key[tag.node_id] for tag in tags},
+        {tag.num: (tag.rect_x, tag.rect_y, tag.rect_w, tag.rect_h) for tag in tags},
+    )
     return _session
 
 
@@ -2142,6 +2225,134 @@ def _activate_hint(
         # the gates are certain, number or name address aside.
         line += _press_return_to_open_row(hub, node, trace, keyboard)
     sys.stderr.write((line) + "\n")
+
+
+def _fire_button(
+    node: atspi.UINode,
+    button: str,
+    center: tuple[int, int],
+    address: str,
+    trace: dict[str, object] | None,
+) -> None:
+    """The VS-127 delivery, identical for every address shape (a name or
+    a tag number): read the pointer's start, warp to the target's center,
+    fire the REAL button event, and warp back to the start. Nothing here
+    degrades: a missing backend, a refused read, warp or button raises
+    with the named problem — the read and the warp's landing proof gate
+    the button exactly like the grid's — and a fired or refused button
+    alike is followed by the pointer return. `address` is the tag number
+    for a tagged delivery, empty for a named one; it only shapes the log
+    line. Raises what the atspi lane raises; every raise leaves zero
+    button events behind."""
+    backend = _pointer_backend
+    if backend is None:
+        _record_trace_fields(
+            trace,
+            verdict="ERROR",
+            detail=f"no pointer backend wired — the {button} click is unavailable",
+        )
+        raise RuntimeError(
+            f"atspi: the {button} click needs the pointer backend and none is wired"
+        )
+    center_x, center_y = center
+    start = backend.read_cursor()
+    if isinstance(start, str):
+        _record_trace_fields(trace, verdict="ERROR", detail=f"cursor read refused: {start}")
+        raise RuntimeError(f"atspi: {start} — nothing was clicked")
+    why = backend.warp(center_x, center_y)
+    if why is not None:
+        _record_trace_fields(trace, verdict="ERROR", detail=f"warp refused: {why}")
+        raise RuntimeError(f"atspi: {why} — nothing was clicked")
+    button_why = backend.click(button)
+    restored = backend.warp(round(start.x), round(start.y))
+    if restored is not None:
+        sys.stderr.write(
+            f"{_PREFIX}pointer restore refused after the {button} click: {restored}\n"
+        )
+    if button_why is not None:
+        _record_trace_fields(trace, verdict="ERROR", detail=f"button refused: {button_why}")
+        raise RuntimeError(f"atspi: the {button} button event failed: {button_why}")
+    _record_trace_fields(
+        trace,
+        verdict="FIRED",
+        detail=f"{button} click on {node.name!r} ({node.role} @ {node.path}) at {center_x},{center_y}",
+        button=button,
+        click_point=[center_x, center_y],
+    )
+    sys.stderr.write(
+        f"{_PREFIX}{button}-clicked {address}{node.name!r} ({node.role}) "
+        f"at {center_x},{center_y} [{node.path}]\n"
+    )
+
+
+def _deliver_hint_button(
+    hub: atspi.AtspiHub, num: int, node: atspi.UINode, button: str, trace: dict[str, object] | None
+) -> None:
+    """`right/middle click <num>` with chips on screen: the tag's own
+    screen rect (the point its chip numbered) is the center, and the
+    element never passes through doAction. Same tier decision as the
+    named buttoned path — and the confirmation lane is closed to this
+    one: a re-fired confirmation is the click row's doAction, which
+    would degrade the button, so a tier-2 name is refused outright."""
+    tier, word = hub.name_tier(node.name)
+    if tier == atspi.TIER_NEVER:
+        _record_trace_fields(
+            trace, verdict="REFUSED", detail=f"never-permit catalog word {word!r} on {node.name!r}"
+        )
+        raise atspi.DestructiveActionError(node.name or "<unnamed>", f"never-permit word {word!r}")
+    if tier == atspi.TIER_ARM and _confirm_on:
+        _record_trace_fields(
+            trace,
+            verdict="REFUSED",
+            detail=(
+                f"blocklist word {word!r} on {node.name!r}: the buttoned "
+                "click lane takes no confirmation"
+            ),
+        )
+        raise atspi.DestructiveActionError(
+            node.name or "<unnamed>",
+            f"blocklist word {word!r} — a {button} click cannot take the confirmation lane",
+        )
+    rect = _session.rects.get(num) if _session is not None else None
+    if rect is None:
+        _record_trace_fields(trace, verdict="ERROR", detail=f"tag {num} carries no screen rect")
+        raise RuntimeError(
+            f"atspi: tag {num} carries no on-screen position — nothing was clicked"
+        )
+    center_x, center_y = round(rect[0] + rect[2] / 2), round(rect[1] + rect[3] / 2)
+    _fire_button(node, button, (center_x, center_y), f"{num} ", trace)
+    # The button acted on the screen the chips address, and the screen
+    # may have answered (a menu opened, a tab appeared): the tags come
+    # down, a later number must not fire the old tree.
+    dismiss_hint_session("activated")
+
+
+def _deliver_named_button(
+    node: atspi.UINode,
+    button: str,
+    snapshot: atspi.AtspiSnapshot,
+    trace: dict[str, object] | None,
+) -> None:
+    """`right/middle click <name>`: the ladder resolved the node from the
+    captured walk, so its rect needs the SAME frame delta the chips get —
+    one walk's rects, translated one way. No rect is a refusal by name
+    with the pointer unmoved: this lane warps to the element or does
+    nothing, never to a guess."""
+    if not node.rect or len(node.rect) != _RECT_FIELDS:
+        _record_trace_fields(
+            trace,
+            verdict="ERROR",
+            detail=f"{node.name!r} ({node.role}) reports no rect — no point to click",
+        )
+        raise RuntimeError(
+            f"atspi: {node.name!r} ({node.role}) reports no screen position — "
+            f"the {button} click has nowhere to go and nothing was clicked"
+        )
+    delta, _where = _hint_rect_delta(list(snapshot.frames), identity.active_window_geometry())
+    rect = node.rect
+    center_x = round(rect[0] + delta[0] + rect[2] / 2)
+    center_y = round(rect[1] + delta[1] + rect[3] / 2)
+    _fire_button(node, button, (center_x, center_y), "", trace)
 
 
 def _press_return_to_open_row(

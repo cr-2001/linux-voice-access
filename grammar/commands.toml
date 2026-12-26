@@ -613,12 +613,33 @@ target = "ksmserver/Lock Session"
 # no chord, no per-app table. Destructive names refuse; an ambiguous name
 # fires nothing and prints the candidates; `list` reports what can be
 # clicked. Exact phrases keep priority over the verbs: "press enter" stays
-# the `enter` chord.
+# the `enter` chord. `left click` is an alias verb of `click` — the same
+# activation, a second way to say it.
 
 [[command]]
 say = "click"
+also = ["left click"]
 action = "atspi"
 target = "click"
+args = true
+
+# `right click` and `middle click` address exactly what the `click` verb
+# addresses — element names, hint-overlay numbers, and grid zones — but
+# deliver a real mouse button at the target's center instead of running
+# the element's own action. A middle click that quietly became a left
+# click would navigate the current tab, so these rows never fall back:
+# a refusal keeps the pointer unmoved and fires no button.
+
+[[command]]
+say = "right click"
+action = "atspi"
+target = "right_click"
+args = true
+
+[[command]]
+say = "middle click"
+action = "atspi"
+target = "middle_click"
 args = true
 
 [[command]]
@@ -650,14 +671,16 @@ action = "atspi"
 target = "hide_numbers"
 
 # Voice-mouse grid: "show grid" covers the output under the pointer with
-# nine numbered zones; a spoken number narrows one zone into nine, and a
-# zone small enough gets clicked at its center — reaching content the
-# accessibility tree never exposes. "hide grid" (or "cancel") clears the
-# zones and restores the pointer without firing anything; an open grid
-# stays up until a cancel word or a new command ends it. The numbers
-# themselves are grammar, not map
-# rows; both stacks draw and click (the pointer moves through the
-# per-stack backend).
+# nine numbered zones; a spoken number narrows one zone into nine and
+# hovers the pointer at the new sub-grid's center — it never fires a
+# button: clicks in the grid are intentional only.
+# "click <n>", "right click <n>" and "middle click <n>" act at zone n's
+# center at the CURRENT level, any level, with that row's button —
+# reaching content the accessibility tree never exposes. "hide grid" (or
+# "cancel") clears the zones and restores the pointer without firing
+# anything; an open grid stays up until a cancel word or a new command
+# ends it. The bare numbers themselves are grammar, not map
+# rows; both stacks act through the per-stack pointer backend.
 
 [[command]]
 say = "show grid"

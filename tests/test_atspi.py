@@ -1856,6 +1856,181 @@ def test_every_executor_route_reports_its_outcome_loudly_and_a_miss_never_quotes
     assert hub.reads == 1, "the leg reads the capture; the app name stays the executor's"
 
 
+# --- 4b. the buttoned click lane (VS-127): same ladder, real button ------
+
+
+class ButtonSeat:
+    """The pointer as the buttoned lane sees it: reads answer from a
+    scripted position, warp moves and records, click records the button —
+    the test_grid.py fake's shape on the executors' seam."""
+
+    def __init__(self, cursor=(10.0, 10.0)):
+        self.cursor = cursor
+        self.moves: list[tuple[int, int]] = []
+        self.clicks: list[tuple[str, int, int]] = []
+        self.reads = 0
+        self.fail_warp: str | None = None
+        self.fail_click: str | None = None
+
+    def read_cursor(self):
+        self.reads += 1
+        return types.SimpleNamespace(x=self.cursor[0], y=self.cursor[1])
+
+    def warp(self, target_x, target_y):
+        if self.fail_warp is not None:
+            return self.fail_warp
+        self.moves.append((target_x, target_y))
+        self.cursor = (float(target_x), float(target_y))
+        return None
+
+    def click(self, button="left"):
+        if self.fail_click is not None:
+            return self.fail_click
+        self.clicks.append((button, round(self.cursor[0]), round(self.cursor[1])))
+        return None
+
+
+def with_seat(check):
+    """Install a fresh ButtonSeat for one executor call, hand it to the
+    checks, restore the refusing default afterwards."""
+    seat = ButtonSeat()
+    saved = executors._pointer_backend
+    executors.set_pointer_backend(seat)
+    try:
+        return check(seat)
+    finally:
+        executors.set_pointer_backend(saved)
+
+
+def placed(name="New Tab", rect=(100, 200, 80, 40)):
+    return N(name=name, role="push button", actions=("Press",), path="tool bar",
+             node=object(), rect=rect)
+
+
+def test_right_click_on_a_named_element_warps_to_its_center_fires_the_button_and_returns():
+    def drive(seat):
+        hub = FakeHub(nodes=[placed()])
+        log = run_atspi("right_click", "new tab", hub)
+        assert hub.activated == [], "a right click never becomes the AT-SPI doAction"
+        assert seat.clicks == [("right", 140, 220)], (
+            "BTN_RIGHT at the element rect's center — the delivery IS the button"
+        )
+        assert seat.moves == [(140, 220), (10, 10)], (
+            "warp to the element, then the pointer returns to where it started"
+        )
+        assert "right-clicked 'New Tab' (push button) at 140,220" in log, (
+            "the report names the button, the element and the point"
+        )
+
+    with_seat(drive)
+
+
+def test_middle_click_delivers_middle_and_left_stays_the_apps_own_action():
+    def drive(seat):
+        hub = FakeHub(nodes=[placed()])
+        with contextlib.redirect_stderr(io.StringIO()):
+            run_atspi("middle_click", "new tab", hub)
+        assert seat.clicks == [("middle", 140, 220)] and hub.activated == []
+        hub2 = FakeHub(nodes=[placed()])
+        run_atspi("click", "new tab", hub2)
+        assert hub2.activated == [("New Tab", "click")], "left keeps the doAction ladder"
+        assert seat.clicks == [("middle", 140, 220)] and seat.moves == [(140, 220), (10, 10)], (
+            "the doAction route touches the pointer not at all"
+        )
+
+    with_seat(drive)
+
+
+def test_the_named_button_lane_shifts_the_rect_by_the_walk_delta_the_chips_use():
+    def drive(seat):
+        frame = {"name": "win", "walked": True, "picked": True, "box": (0.0, 0.0, 400.0, 300.0)}
+        hub = FakeHub(nodes=[placed(name="Save", rect=(44, 44, 100, 40))], frames=[frame])
+        identity.push_window_geometry("400,300,800,600")
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                run_atspi("right_click", "save", hub)
+        finally:
+            identity.clear()
+        assert seat.clicks == [("right", 494, 364)], (
+            "the same origin the chips shift by — one walk's rects, translated one way"
+        )
+
+    with_seat(drive)
+
+
+def test_the_buttoned_lane_refuses_by_name_and_moves_nothing_when_nothing_resolves():
+    def drive(seat):
+        hub = FakeHub(nodes=[placed()])
+        msg = raises_msg(RuntimeError, run_atspi, "right_click", "nope", hub)
+        assert msg is not None and "nothing clickable" in msg, "the ladder's own refusal"
+        assert seat.moves == [] and seat.clicks == [] and seat.reads == 0, (
+            "a refused name keeps the pointer exactly where it was — no read, no warp"
+        )
+        ghost = N(name="Ghost", role="push button", actions=("Press",), path="tool bar",
+                  node=object())
+        msg = raises_msg(RuntimeError, run_atspi, "right_click", "ghost", FakeHub(nodes=[ghost]))
+        assert msg is not None and "no screen position" in msg, "unplaceable is refused, not guessed"
+        assert seat.moves == [] and seat.clicks == []
+
+    with_seat(drive)
+
+
+def test_a_buttoned_click_without_a_pointer_backend_refuses_and_never_degrades():
+    saved = executors._pointer_backend
+    executors.set_pointer_backend(None)
+    try:
+        hub = FakeHub(nodes=[placed()])
+        msg = raises_msg(RuntimeError, run_atspi, "middle_click", "new tab", hub)
+        assert msg is not None and "pointer backend" in msg, "the gap is named"
+        assert hub.activated == [], (
+            "no backend: the middle click refuses loudly — it never becomes a doAction"
+        )
+    finally:
+        executors.set_pointer_backend(saved)
+
+
+def test_a_warp_that_refuses_fires_no_button_and_a_refused_button_still_returns_the_pointer():
+    def drive(seat):
+        seat.fail_warp = "xdotool did not land the pointer on 140,220"
+        hub = FakeHub(nodes=[placed()])
+        msg = raises_msg(RuntimeError, run_atspi, "right_click", "new tab", hub)
+        assert msg is not None and "did not land" in msg and "nothing was clicked" in msg
+        assert seat.clicks == [], "no landing proof, no button"
+
+    with_seat(drive)
+
+    def drive2(seat):
+        seat.fail_click = "the button event failed: the virtual keyboard is gone"
+        hub = FakeHub(nodes=[placed()])
+        msg = raises_msg(RuntimeError, run_atspi, "right_click", "new tab", hub)
+        assert msg is not None and "button event failed" in msg
+        assert seat.clicks == [] and seat.moves == [(140, 220), (10, 10)], (
+            "a refused button still brings the pointer home"
+        )
+
+    with_seat(drive2)
+
+
+def test_destructive_names_refuse_every_click_button_before_any_pointer_motion():
+    def drive(seat):
+        empty = placed(name="Empty Trash")
+        msg = raises_msg(atspi.DestructiveActionError, run_atspi, "middle_click",
+                         "empty trash", FakeHub(nodes=[empty]))
+        assert msg is not None and "Empty Trash" in msg, "the never catalog refuses buttons too"
+        delete = placed(name="Delete")
+        msg = raises_msg(atspi.DestructiveActionError, run_atspi, "right_click",
+                         "delete", FakeHub(nodes=[delete]))
+        assert msg is not None and "confirmation lane" in msg, (
+            "a tier-2 name cannot arm a buttoned click into a left activation later"
+        )
+        assert seat.moves == [] and seat.clicks == [], "refused by name: the pointer never moved"
+        delete_hub = FakeHub(nodes=[delete])
+        raised = raises_msg(atspi.ConfirmRequiredError, run_atspi, "click", "delete", delete_hub)
+        assert raised is not None, "the plain click's confirmation lane is unchanged"
+
+    with_seat(drive)
+
+
 # --- 5. deliver: the router's side --------------------------------------------
 
 DELIVER_MAP = CommandMap(path=Path("/test/commands.toml"), sha256="x", commands=(VERB, ENTER, WHAT))

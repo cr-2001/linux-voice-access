@@ -1,12 +1,18 @@
 """grid.py — the voice-mouse grid session (`show grid`), daemon-local.
 
-Nine numbered zones over the output under the pointer; a spoken number
-drills one level (left-to-right, top-to-bottom), a drill that lands on a
-zone small enough clicks that zone's center and ends the session, `hide
-grid`/`cancel`/`escape` dismiss with zero button events, and the pointer
-is back at its session-start position when the session ends — whichever
-way it ended. The grid has no timeout (owner ruling 2026-12-26, like
-show-numbers): an unattended grid simply stays up.
+Nine numbered zones over the output under the pointer; a bare spoken
+number drills one level (left-to-right, top-to-bottom) and hovers the
+pointer at the new sub-grid's center — it never fires a button (owner
+ruling 2026-12-26: grid clicks are intentional only). `click <n>` /
+`right click <n>` / `middle click <n>` act at zone n's center at the
+CURRENT level, any level, with the chosen button, and end the session;
+at the drill cap a bare number hovers zone n's center instead of
+drilling. `hide grid`/`cancel`/`escape` dismiss with zero button events,
+and the pointer is back at its session-start position when the session
+ends — whichever way it ended; the session start is captured once in
+show_grid and no hover ever re-arms it. The grid has no timeout (owner
+ruling 2026-12-26, like show-numbers): an unattended grid simply stays
+up.
 
 The state shape follows the focus-pick precedent (executors._focus_pick)
 in its lock-free core: one module holder written only on the daemon's
@@ -29,17 +35,18 @@ implementations:
                  re-read — so pointer acceleration cannot silently warp
                  the pointer past the target; non-convergence is a named
                  refusal and no button event follows it.
-           click: BTN_LEFT on the same device.
+           click: BTN_LEFT, BTN_RIGHT or BTN_MIDDLE on the same device.
   X11      read: xdotool getmouselocation (position) and the same
                  one-shot KWin read for the output rect — xdotool names
                  screens, not rectangles.
            move/click: xdotool mousemove (absolute XTEST warp — exact)
-                 and xdotool click 1, the position verified by a read
-                 before any button event fires.
+                 and xdotool click 1/2/3 for left/middle/right, the
+                 position verified by a read before any button fires.
 
 Privacy: log lines carry coordinates, zone counts and fixed words —
 never transcript content (the words themselves never reach this module;
-the router hands over only a parsed 1..9).
+the router hands over only a parsed 1..9 and the button word of a
+reviewed map row).
 """
 
 from __future__ import annotations
@@ -49,7 +56,7 @@ import shutil
 import subprocess
 import sys
 import time
-from typing import NamedTuple
+from typing import ClassVar, NamedTuple
 
 from . import events, executors, identity, kwinscript, uinput
 
@@ -59,23 +66,26 @@ _PREFIX = "linux_voice_access.grid: "
 #: utterance rules take the number from here.
 GRID_ZONES = 9
 
-#: A drill whose result is smaller than this (shorter edge, scene
-#: pixels) is not drilled again — it clicks. That is the rule that makes
-#: "a few drills land anywhere": on a small output the third drill
-#: fires, on a 4K panel the fourth, and the last sub-rect is always
-#: around this size.
-GRID_MIN_CLICK_PX = 60.0
+#: A zone whose subdivision would come out smaller than this (shorter
+#: edge, scene pixels) is not drilled again — the bare number hovers
+#: there instead (owner ruling 2026-12-26: drills never fire buttons).
+#: That is the rule that makes "a few drills land anywhere": on a small
+#: output the third drill reaches it, on a 4K panel the fourth, and the
+#: last sub-rect is always around this size.
+GRID_MIN_HOVER_PX = 60.0
 
 #: Drill-depth safety cap (3^5 = 243 cells per axis). No real output
-#: reaches it before GRID_MIN_CLICK_PX does; it bounds the loop for a
+#: reaches it before GRID_MIN_HOVER_PX does; it bounds the loop for a
 #: giant virtual desktop.
 GRID_MAX_LEVEL = 5
 
 #: Warp-loop bounds (Wayland): bounded reads keep a mis-measured
 #: acceleration from spinning forever; a warp that has not converged in
 #: this many reads refuses by name.
-_WARP_MAX_READS = 10
+_WARP_MAX_READS = 14
 _WARP_SETTLE_S = 0.05  # let each relative batch land before re-reading
+#: Convergence bound, in scene pixels (see the loop: ±1 px read jitter).
+_WARP_TOLERANCE_PX = 1
 #: Wayland pointer acceleration is speed-dependent: the guest pilot
 #: measured a big batch landing at ~2x its number and a small one at
 #: ~1x. The loop therefore assumes gain >1 on the first batch (land
@@ -109,7 +119,7 @@ Refusal = str
 
 
 class PointerBackend:
-    """The moves the grid needs: reads, an exact warp, one left click.
+    """The moves the grid needs: reads, an exact warp, one button click.
     Tests inject a fake through set_pointer_backend."""
 
     def read_for_show(self) -> Read | Refusal:
@@ -124,8 +134,9 @@ class PointerBackend:
         """Put the pointer exactly at (x, y) and prove it by reading."""
         raise NotImplementedError
 
-    def click(self) -> Refusal | None:
-        """One press-and-release of the left button."""
+    def click(self, button: str = "left") -> Refusal | None:
+        """One press-and-release of the named button (left, right or
+        middle). Unknown names refuse by name and fire nothing."""
         raise NotImplementedError
 
 
@@ -198,7 +209,11 @@ class _KwinCursorBackend(PointerBackend):
                         gain = measured
             last = current
             dx, dy = x - round(current.x), y - round(current.y)
-            if dx == 0 and dy == 0:
+            if abs(dx) <= _WARP_TOLERANCE_PX and abs(dy) <= _WARP_TOLERANCE_PX:
+                # The push channel and the pointer round positions to whole
+                # scene pixels independently, so the last pixel can flip
+                # between reads. Landing within one pixel of the target is
+                # convergence: the target is proven read, not a guess.
                 return None
             sent_dx = _warp_step(dx, gain)
             sent_dy = _warp_step(dy, gain)
@@ -207,11 +222,11 @@ class _KwinCursorBackend(PointerBackend):
         where = f"{last.x:g},{last.y:g}" if last is not None else "unknown"
         return f"the pointer did not converge on {x},{y} (last read {where})"
 
-    def click(self) -> Refusal | None:
+    def click(self, button: str = "left") -> Refusal | None:
         if self._keyboard is None:
             return "no uinput keyboard wired — the button is unavailable on Wayland"
         try:
-            self._keyboard.send_click("left")
+            self._keyboard.send_click(button)
         except (RuntimeError, ValueError) as error:
             return f"the button event failed: {error}"
         return None
@@ -224,6 +239,10 @@ class _XdotoolBackend(PointerBackend):
     finder/runner are the executor's injection seams."""
 
     _LOCATION_PATTERN = re.compile(r"^([XY])=(-?\d+)$", re.MULTILINE)
+
+    # xdotool click takes 1/2/3 for left/middle/right — the X core pointer
+    # button numbering, not the BTN_* codes uinput uses.
+    _XDOOL_BUTTON: ClassVar[dict[str, str]] = {"left": "1", "middle": "2", "right": "3"}
 
     def __init__(self, *, finder=shutil.which, runner=subprocess.run) -> None:
         self._finder = finder
@@ -282,8 +301,11 @@ class _XdotoolBackend(PointerBackend):
                 return None
         return f"xdotool did not land the pointer on {x},{y}"
 
-    def click(self) -> Refusal | None:
-        _, why = self._run("click", "1")
+    def click(self, button: str = "left") -> Refusal | None:
+        code = self._XDOOL_BUTTON.get(button)
+        if code is None:
+            return f"unknown button {button!r} — xdotool clicks left, middle or right only"
+        _, why = self._run("click", code)
         return why
 
 
@@ -361,8 +383,10 @@ def show_grid() -> str | None:
     open the session. None on success; the refusal sentence otherwise,
     with nothing drawn and nothing opened. An open grid stays open —
     there is no timeout — until a cancel word, a replacing command or a
-    terminal click ends it. Re-entrant: a grid already up is replaced
-    cleanly (the new session reads the pointer afresh)."""
+    click command ends it. The session's one start point — the pointer
+    read here — is what every teardown restores; nothing later re-arms
+    it. Re-entrant: a grid already up is replaced cleanly (the new
+    session reads the pointer afresh)."""
     global _grid
     if _pointer_backend is None:
         return "show grid: no pointer backend wired — the grid is unavailable"
@@ -391,40 +415,76 @@ def show_grid() -> str | None:
 
 
 def drill(number: int) -> None:
-    """A spoken zone number while the grid is up: drill one level, or —
-    when the drilled rect is at click size — click its center and end the
-    session. Out-of-range numbers never reach here: decide swallows them
-    as re-prompts (the pick card's rule)."""
+    """A bare spoken zone number while the grid is up. It NEVER fires a
+    button (owner ruling 2026-12-26): below the drill cap it drills one
+    level — redraws the finer sub-grid inside zone n — and then hovers the
+    pointer to that zone's center; at the cap it just hovers zone n's
+    center (repeated numbers re-hover to different zones). Either way the
+    session stays up, and the pointer ends on the newest sub-grid's
+    center. The session-start point is never re-armed here (one-origin
+    rule) — every hover leaves start_x/start_y exactly as show_grid set
+    them, so a later teardown still restores the true origin. Out-of-range
+    numbers never reach here: decide swallows them as re-prompts (the pick
+    card's rule)."""
     session = _grid
     if session is None or _pointer_backend is None:
         return
     target = subdivide(session.rect, number)
-    if _is_click_size(target, session.level + 1):
-        _fire(session, target)
+    at_cap = _is_click_size(target, session.level + 1)
+    if not at_cap:
+        session.rect = target
+        session.level += 1
+        session.drills += 1
+        drawn = executors.overlay_draw(events.OverlayOp.SHOW_GRID, {"zones": zones(target)})
+        if not drawn.accepted:
+            # The dialogue cannot promise zones the screen does not show: the
+            # session comes down (restore included), and nothing fired.
+            _log(f"grid redraw refused ({drawn.error}) — dismissing with nothing fired")
+            dismiss_grid("overlay died mid-drill")
+            return
+        if session.drills == 1:
+            _log(
+                f"first drill: zone {number}, now "
+                f"{target[2]:g}x{target[3]:g}+{target[0]:g}+{target[1]:g}"
+            )
+    _hover(number, target, at_cap)
+
+
+def click(number: int, button: str = "left") -> None:
+    """The intentional grid click (owner ruling 2026-12-26): `click n` /
+    `right click n` / `middle click n` act at zone n's center at the
+    CURRENT drill level — any level, a coarse zone included — fire the
+    named button (left, right or middle), and end the session with the
+    pointer restored. A refused warp fires nothing and keeps the grid up
+    (the speaker can try another number); after a fired button the session
+    always ends. This never degrades a refused right/middle to a left
+    click: the button is passed through untouched or nothing fires."""
+    session = _grid
+    if session is None or _pointer_backend is None:
         return
-    session.rect = target
-    session.level += 1
-    session.drills += 1
-    drawn = executors.overlay_draw(events.OverlayOp.SHOW_GRID, {"zones": zones(target)})
-    if not drawn.accepted:
-        # The dialogue cannot promise zones the screen does not show: the
-        # session comes down (restore included), and nothing fired.
-        _log(f"grid redraw refused ({drawn.error}) — dismissing with nothing fired")
-        dismiss_grid("overlay died mid-drill")
+    target = subdivide(session.rect, number)
+    center_x, center_y = _center(target)
+    why = _pointer_backend.warp(center_x, center_y)
+    if why is not None:
+        _log(f"grid click refused: {why}; no button event, the grid stays up")
         return
-    if session.drills == 1:
+    click_why = _pointer_backend.click(button)
+    if click_why is not None:
+        _log(f"grid {button} click refused: {click_why}")
+    else:
         _log(
-            f"first drill: zone {number}, now "
-            f"{target[2]:g}x{target[3]:g}+{target[0]:g}+{target[1]:g}"
+            f"grid fired: {button} click at {center_x},{center_y} after {session.level} drills"
         )
+    dismiss_grid("clicked" if click_why is None else "click refused")
 
 
 def dismiss_grid(reason: str) -> bool:
     """Take the grid down and end the session: after `reason`, a number
-    must not click a zone the screen no longer shows. The pointer goes
+    must not act on a zone the screen no longer shows. The pointer goes
     back to its session-start position (a warp only — a teardown never
-    fires a button). The reason is one of the fixed words, never
-    transcript content."""
+    fires a button), the one point show_grid recorded, however many hovers
+    preceded this. The reason is one of the fixed words, never transcript
+    content."""
     global _grid
     if _grid is None:
         return False
@@ -440,33 +500,36 @@ def dismiss_grid(reason: str) -> bool:
 
 
 def _is_click_size(rect: tuple[float, float, float, float], level: int) -> bool:
-    """The terminal-drill rule: a rect at or under GRID_MIN_CLICK_PX on
-    either edge, or a depth at the safety cap, is a point — its number
-    clicks instead of drilling."""
+    """The drill-cap rule: a rect at or under GRID_MIN_HOVER_PX on either
+    edge, or a depth at the safety cap, is a point — its number hovers
+    instead of drilling."""
     return (
-        rect[2] < GRID_MIN_CLICK_PX or rect[3] < GRID_MIN_CLICK_PX or level >= GRID_MAX_LEVEL
+        rect[2] < GRID_MIN_HOVER_PX or rect[3] < GRID_MIN_HOVER_PX or level >= GRID_MAX_LEVEL
     )
 
 
-def _fire(session: _GridSession, rect: tuple[float, float, float, float]) -> None:
-    """The terminal click: warp to the rect center, prove the position by
-    reading, fire the left button, and end the session — the teardown
-    restores the pointer. Any failure before the button refuses by name
-    and fires nothing, and the session keeps its zones (the speaker can
-    try another number); after the button the session always ends."""
+def _center(rect: tuple[float, float, float, float]) -> tuple[int, int]:
+    """The rounded center of a rect — the one point every grid action
+    (hover or click) puts the pointer on."""
+    return (round(rect[0] + rect[2] / 2), round(rect[1] + rect[3] / 2))
+
+
+def _hover(number: int, rect: tuple[float, float, float, float], at_cap: bool) -> None:
+    """Warp the pointer to a zone's center through the same closed-loop
+    warp the click uses, leaving the grid up and firing nothing. A refused
+    warp logs and leaves the pointer where it landed short; the session
+    continues either way. The session-start point is untouched — hover is
+    motion, never a new origin."""
     if _pointer_backend is None:
         return
-    center_x, center_y = round(rect[0] + rect[2] / 2), round(rect[1] + rect[3] / 2)
+    center_x, center_y = _center(rect)
     why = _pointer_backend.warp(center_x, center_y)
     if why is not None:
-        _log(f"grid click refused: {why}; no button event, the grid stays up")
+        _log(f"grid hover refused: zone {number}: {why}")
         return
-    click_why = _pointer_backend.click()
-    if click_why is not None:
-        _log(f"grid click refused: {click_why}")
-    else:
-        _log(f"grid fired: click at {center_x},{center_y} after {session.level} drills")
-    dismiss_grid("clicked" if click_why is None else "click refused")
+    session = grid_session()
+    where = "at depth cap" if at_cap else f"at level {session.level if session else "?"}"
+    _log(f"grid hover: zone {number} {where}")
 
 
 def make_pointer_backend(

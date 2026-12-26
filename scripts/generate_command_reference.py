@@ -77,8 +77,23 @@ GEOMETRY_BAND_WORDS = {
 LAUNCH_APP_NAMES = {"konsole": "Konsole"}
 ATSPI_EFFECT_SENTENCES = {
     "click": (
-        "Say `click`, then the name of a button, menu item or field in the "
-        "window you are using, and that thing gets clicked."
+        "Say `click` (or `left click`), then the name of a button, menu "
+        "item or field in the window you are using, and that thing gets "
+        "clicked."
+    ),
+    "right_click": (
+        "Say `right click`, then the name of a thing in the window you "
+        "are using, and the pointer moves to its middle, presses the "
+        "right mouse button — the thing's own menu opens where it is, "
+        "just like a real right click — and the pointer goes back. It "
+        "opens menus for things a named click cannot reach."
+    ),
+    "middle_click": (
+        "Say `middle click`, then the name of a link or list entry, and "
+        "the pointer moves to its middle, presses the middle mouse "
+        "button — a browser opens the link in a new background tab, and "
+        "a file manager opens a new tab the same way — and the pointer "
+        "goes back."
     ),
     "focus": (
         "Say `focus on`, then the name of a field or control, and your "
@@ -190,10 +205,12 @@ UNGROUPED_EFFECT_SENTENCE = (
 GRID_EFFECT_SENTENCES = {
     "show": (
         "Covers the screen area under the pointer with nine numbered "
-        "zones. Say one to nine and that zone splits into nine more; "
-        "when a zone is small enough, its number clicks its middle, and "
-        "the pointer then goes back to where it started. The grid stays "
-        "up until `hide grid`, `cancel` or another command ends it."
+        "zones. Say one to nine and that zone splits into nine more and "
+        "the pointer moves to its middle; a number alone never clicks. "
+        "To click, say `click` (or `right click`, `middle click`) with a "
+        "zone number, and that zone's middle is clicked at the level you "
+        "are at, then the pointer goes back to where it started. The grid "
+        "stays up until `hide grid`, `cancel` or another command ends it."
     ),
     "hide": (
         "Clears the numbered zones and puts the pointer back where it "
@@ -281,14 +298,17 @@ SECTION_INTROS = {
     "atspi": (
         "These commands work with the buttons, menu items and fields inside "
         "the window you are using. You name the thing you want, and the "
-        "program does the clicking or the focusing for you."
+        "program does the clicking or the focusing for you. `right click` "
+        "and `middle click` open the thing's menu or a new tab, the way "
+        "the real mouse buttons do."
     ),
     "grid": (
         "The grid points at anything on the screen, including things the "
         "desktop cannot name — a picture, a game tile, a button drawn by "
-        "the program itself. Nine numbered zones cover the area, and each "
-        "number you say zooms into one zone until it is small enough to "
-        "click."
+        "the program itself. Nine numbered zones cover the area, each "
+        "number you say zooms into one zone, and a click command said "
+        "with a number clicks that zone right where you are — the grid "
+        "never clicks on its own."
     ),
     "mode": (
         "The program listens in one mode at a time. These phrases switch "

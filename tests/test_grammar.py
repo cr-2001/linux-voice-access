@@ -412,13 +412,13 @@ def destructive_rows(shipped: grammar.CommandMap) -> list:
 def test_the_shipped_map_loads_under_the_hash_pinned_in_sha256sums():
     shipped = shipped_command_map()
     sums = (SHIPPED_MAP.parent / "SHA256SUMS").read_text(encoding="utf-8")
-    assert len(shipped.commands) == 136, "shipped map loads clean"
+    assert len(shipped.commands) == 138, "shipped map loads clean"
     assert sums.split() == [shipped.sha256, "commands.toml"], "SHA256SUMS holds the live hash"
 
 
 def test_every_shipped_row_names_a_known_action_a_non_empty_target_and_a_unique_phrase():
     shipped = shipped_command_map()
-    assert len(shipped.phrases()) == 176, "shipped map carries 176 matchable phrases"
+    assert len(shipped.phrases()) == 179, "shipped map carries 179 matchable phrases"
     assert all(row.action in grammar.ACTIONS for row in shipped.commands), (
         "shipped actions all known"
     )
@@ -427,7 +427,7 @@ def test_every_shipped_row_names_a_known_action_a_non_empty_target_and_a_unique_
         for row in shipped.commands
         if row.action not in grammar.TARGETLESS_ACTIONS
     ), "shipped targets all non-empty (open_app takes none)"
-    assert len(set(shipped.phrases())) == len(shipped.phrases()) == 176, (
+    assert len(set(shipped.phrases())) == len(shipped.phrases()) == 179, (
         "shipped phrases (say + also) unique"
     )
 
@@ -663,10 +663,36 @@ def test_the_rows_next_to_the_destructive_verbs_keep_their_own_targets():
     ), "the tab neighbours keep their own rows"
 
 
+def test_the_click_family_rows_share_the_verb_shape_and_keep_their_own_targets():
+    shipped = shipped_command_map()
+    click = shipped.match_prefixed_command("click save")
+    left = shipped.match_prefixed_command("left click save")
+    right = shipped.match_prefixed_command("right click save")
+    middle = shipped.match_prefixed_command("middle click save")
+    assert click is not None and left is not None and left[0] is click[0], (
+        "`left click` is the `click` row's alias — the same activation"
+    )
+    assert right is not None and right[0].target == "right_click", (
+        "right click is its own verb row"
+    )
+    assert middle is not None and middle[0].target == "middle_click", (
+        "middle click is its own verb row"
+    )
+    assert (click[1], left[1], right[1], middle[1]) == ("save",) * 4, (
+        "every verb of the family hands its row the same argument"
+    )
+    assert shipped.match_prefixed_command("right-click save") == right, (
+        "the hyphen spelling normalizes onto the same row"
+    )
+    assert shipped.match_prefixed_command("middle click five")[1] == "five", (
+        "a number word is a plain argument — the lanes above decode it"
+    )
+
+
 def test_the_load_log_names_the_map_file_its_hash_and_the_row_count_without_any_phrase_or_target():
     shipped = shipped_command_map()
     log = shipped_command_map_load_log()
-    assert str(SHIPPED_MAP.name) in log and shipped.sha256 in log and "136 commands" in log, (
+    assert str(SHIPPED_MAP.name) in log and shipped.sha256 in log and "138 commands" in log, (
         "log line has path + sha256 + count"
     )
     lowered = log.lower()

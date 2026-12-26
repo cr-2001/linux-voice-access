@@ -1092,9 +1092,17 @@ def make_deliver(
                 publish(events.Deliver(route=events.DeliveryRoute.GRID_CANCELLED))
                 return
             if decision.grid_drill:
-                # Drill, redraw, and possibly the terminal click are
-                # grid.py's own reporting (shown and drill lines).
+                # Drill, redraw and the hover warp are grid.py's own
+                # reporting (shown, drill and hover lines); a bare
+                # number never fires a button.
                 grid.drill(decision.grid_drill)
+                return
+            if decision.grid_click:
+                # The click family acts at the zone center at the
+                # CURRENT level, fires the row's button, and ends the
+                # session with the pointer restored — all grid.py's
+                # reporting on this lane.
+                grid.click(decision.grid_click, decision.grid_button)
                 return
             if decision.grid_ignore:
                 publish(events.Deliver(route=events.DeliveryRoute.GRID_IGNORED))
@@ -1938,10 +1946,14 @@ def run(args) -> int:
     # decision (Wayland: the KWin script channel reads and the virtual
     # device moves; X11: xdotool moves, clicks and reads the cursor, with
     # the KWin read for the output rectangle) — same XDG_SESSION_TYPE
-    # read as the stack gates.
-    grid.set_pointer_backend(
-        grid.make_pointer_backend((session_type or "").strip().lower() == "wayland", keyboard)
+    # read as the stack gates. The same instance serves the executors'
+    # VS-127 buttoned-click lane (right/middle click on a named element):
+    # one backend per daemon, read on the same utterance lane.
+    _pointer_backend = grid.make_pointer_backend(
+        (session_type or "").strip().lower() == "wayland", keyboard
     )
+    grid.set_pointer_backend(_pointer_backend)
+    executors.set_pointer_backend(_pointer_backend)
     _grid_wayland = (session_type or "").strip().lower() == "wayland"
     sys.stderr.write(
         "linux_voice_access.daemon: grid: pointer backend "

@@ -272,49 +272,67 @@ Owner ruling 2026-12-13 rejected stock Plasma OSD
 `showText` remains a candidate fallback channel for the failure card only, as a
 follow-up.
 
-## Voice-mouse grid (VS-131)
+## Voice-mouse grid (VS-131; intentional clicks ruled 2026-12-26, VS-127)
 
-`show grid` covers the output under the pointer with nine numbered zones; a
-spoken number drills one zone into nine, and a drill whose result is at click
-size (short edge under 60 px, or the depth cap) clicks that zone's center and
-ends the session — the route to content the accessibility tree never exposes.
-`hide grid`, `cancel` and `escape` dismiss with nothing fired; a competing
-overlay command (`show numbers` and its family, or a new grid) replaces the
-grid after a clean teardown. An open grid stays up unattended — there is no
-timeout, because the grid is a slow, deliberate interface and
-`show numbers` has none either (owner ruling 2026-12-26). The dialogue
-is decide's rule 5, ahead of the focus-pick rule and the mode gates: while a
-grid is up it owns the utterance — the nine numbers drill, the cancel words
-dismiss, the replacing commands route after teardown, and every other
-utterance is swallowed before any executor sees it.
+`show grid` covers the output under the pointer with nine numbered zones;
+a bare spoken number drills one zone into nine and hovers the pointer at
+the new sub-grid's center — it never fires a button. Clicks in the grid
+are intentional only (owner ruling 2026-12-26): the grid's click grammar
+is identical to the number overlay's, so `click <n>` / `right click <n>`
+/ `middle click <n>` act at zone n's center at the CURRENT drill level —
+any level, a coarse zone included — with that row's button, and end the
+session; a button that cannot be delivered is refused, never degraded to
+left. When a subdivision would fall under the drill cap (short edge
+under 60 px, or the depth cap), the bare number hovers that zone's
+center instead of drilling, and repeated numbers re-hover to other zones.
+The route to content the accessibility tree never exposes is therefore
+two utterances where the old auto-click used one, and the speaker always
+knows which point will be clicked. `hide grid`, `cancel` and `escape`
+dismiss with nothing fired; a competing overlay command (`show numbers`
+and its family, or a new grid) replaces the grid after a clean teardown.
+An open grid stays up unattended — there is no timeout, because the grid
+is a slow, deliberate interface and `show numbers` has none either
+(owner ruling 2026-12-26). The dialogue is decide's rule 5, ahead of the
+focus-pick rule and the mode gates: while a grid is up it owns the
+utterance — the nine numbers drill and hover, the click family naming a
+number acts grid-internally (it never dismisses-and-routes to the
+element ladder), the cancel words dismiss, the replacing commands route
+after teardown, and every other utterance is swallowed before any
+executor sees it.
 
 The session is daemon-local state in `grid.py`, written only on the
 utterance lane: one holder, and every way the session ends (cancel,
 replacement, click, daemon dismissal) calls the same dismiss_grid()
 teardown on that lane — no locks, no timers, no second piece of state.
-Teardown always restores
-the pointer to its session-start position (a warp only; a teardown never
-fires a button), and every failure before the button refuses by name and
-fires nothing. The `grid` action is
-daemon-owned like `mode`: `deliver()` intercepts it and `executors.run`
-raises on it by contract.
+Teardown always restores the pointer to its session-start position — the
+one point `show_grid` recorded, which no hover ever re-arms (the
+one-origin rule, pinned by a drill-hovers-then-cancel test) — a warp
+only; a teardown never fires a button. Every failure before the button
+refuses by name and fires nothing; a refused grid click keeps the zones
+up, while a fired or refused button always ends the session. Hover,
+drill and click each log one self-reporting line (coordinates and zone
+numbers, never words). The `grid` action is daemon-owned like `mode`:
+`deliver()` intercepts it and `executors.run` raises on it by contract.
 
-The pointer rides one seam per stack behind the same interface. The read is
-the one-shot KWin script channel extended with a `SetCursor` push
+The pointer rides one seam per stack behind the same interface, shared
+with the named-element buttoned click lane (VS-127: the daemon wires one
+backend instance into grid.py and executors.py). The read is the one-shot
+KWin script channel extended with a `SetCursor` push
 (`workspace.cursorPos` plus `workspace.screenAt(...).geometry`, both proven
 on kwin_wayland and kwin_x11); the output rectangle for the zones comes from
 the same push. Wayland motion is relative batches on the daemon's own uinput
-device (EV_REL and BTN_LEFT joined the keyboard's creation, one device
-still), closed-loop against the read — KWin applies pointer acceleration to
-the device, so the daemon sends the measured delta, re-reads, and sends the
-remainder; a warp that has not converged in the bounded reads refuses and
-clicks nothing. X11 warps, reads and clicks through `xdotool`, with the
+device (EV_REL and BTN_LEFT — joined at the device's one UI_DEV_CREATE, with
+BTN_RIGHT and BTN_MIDDLE since VS-127, one device still), closed-loop
+against the read — KWin applies pointer acceleration to the device, so the
+daemon sends the measured delta, re-reads, and sends the remainder; a warp
+that has not converged in the bounded reads refuses and clicks nothing. X11
+warps, reads and clicks (`xdotool click 1/2/3`) through xdotool, with the
 KWin push only for the output rectangle. `scripts/GridCard.qml` draws the
 zones in the panels' Breeze language (same palettes, hairline zone borders,
 large outlined numbers), input-transparent, embedded in both stack windows
 through the helper's existing pipe (`show_grid`/`hide_grid` beside `pick`).
 Self-report lines per the listener-lane rule: the first cursor read, the
-grid shown, the first drill.
+grid shown, the first drill, and one line per hover.
 
 ## Daemon status API and command toast (VS-74, decision-41)
 

@@ -166,10 +166,14 @@ def main() -> int:
 
     # 4b. the voice-mouse grid (VS-131), daemon parity (daemon.py): the
     # pointer backend is the per-stack decision, so a phrase file can
-    # drive a real grid session (an open grid stays up — no timer).
-    grid.set_pointer_backend(
-        grid.make_pointer_backend((session_type or "").strip().lower() == "wayland", keyboard)
+    # drive a real grid session (an open grid stays up — no timer). The
+    # same instance serves the VS-127 buttoned-click lane in executors
+    # (right/middle click on a named element), daemon parity again.
+    _pointer_backend = grid.make_pointer_backend(
+        (session_type or "").strip().lower() == "wayland", keyboard
     )
+    grid.set_pointer_backend(_pointer_backend)
+    executors.set_pointer_backend(_pointer_backend)
 
     # 6b. AT-SPI hub, mirroring daemon.py startup: set_hub must run before
     # any deliver can hit an atspi action — without it 'focus' raises

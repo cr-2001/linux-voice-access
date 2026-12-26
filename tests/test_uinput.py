@@ -192,11 +192,14 @@ def test_keyboard_setup_sends_evbit_then_one_keybit_per_key_then_setup_then_crea
         and calls[nbits + 1][1] == 2
         and [a for c, a in calls[nbits + 2 : nbits + 4]] == [0, 1]
         and (ui.UI_SET_KEYBIT, ui.BUTTONS["left"]) in calls
+        and (ui.UI_SET_KEYBIT, ui.BUTTONS["right"]) in calls
+        and (ui.UI_SET_KEYBIT, ui.BUTTONS["middle"]) in calls
         and calls[-2][1].__class__.__name__ == "_UinputSetup"
     ), (
-        "EV_KEY evbit, then one KEYBIT per keycode AND per button (BTN_LEFT "
-        "included — one device, VS-131), then the EV_REL evbit, REL_X and "
-        "REL_Y relbits, then SETUP, then CREATE — in exactly that order"
+        "EV_KEY evbit, then one KEYBIT per keycode AND per button (BTN_LEFT, "
+        "BTN_RIGHT, BTN_MIDDLE included — one device, VS-131 + VS-127), then "
+        "the EV_REL evbit, REL_X and REL_Y relbits, then SETUP, then CREATE — "
+        "in exactly that order"
     )
     assert (
         ui.UI_DEV_CREATE == 0x5501
@@ -489,15 +492,27 @@ def test_move_events_compose_rel_axes_and_a_closing_syn_skipping_zero_axes():
     assert msg is not None and "integer" in msg, "a fractional step names itself"
 
 
-def test_click_events_press_and_release_btn_left_around_syn_batches():
+def test_click_events_press_and_release_each_registered_button_around_syn_batches():
     assert ui.click_events("left") == [
         (1, 272, 1),
         (0, 0, 0),
         (1, 272, 0),
         (0, 0, 0),
     ], "BTN_LEFT 272 (0x110) down, SYN, up, SYN — the bare-key batch shape"
-    msg = raises_msg(ValueError, ui.click_events, "middle")
-    assert msg is not None and "middle" in msg and "BUTTONS" in msg, (
+    assert ui.click_events("right") == [
+        (1, 273, 1),
+        (0, 0, 0),
+        (1, 273, 0),
+        (0, 0, 0),
+    ], "BTN_RIGHT 273 (0x111) — linux/input-event-codes.h"
+    assert ui.click_events("middle") == [
+        (1, 274, 1),
+        (0, 0, 0),
+        (1, 274, 0),
+        (0, 0, 0),
+    ], "BTN_MIDDLE 274 (0x112) — the batch shape is the button's, not the name's"
+    msg = raises_msg(ValueError, ui.click_events, "thumb")
+    assert msg is not None and "thumb" in msg and "BUTTONS" in msg, (
         "an unregistered button raises naming itself and the table to fix"
     )
 
@@ -508,16 +523,17 @@ def test_send_move_and_send_click_write_exactly_the_composed_events_and_name_a_c
         (2, 1, 400),
         (0, 0, 0),
     ], "send_move writes exactly move_events"
-    assert pipe_roundtrip_calls(lambda kb: kb.send_click("left")) == [
-        (1, 272, 1),
-        (0, 0, 0),
-        (1, 272, 0),
-        (0, 0, 0),
-    ], "send_click writes exactly click_events"
+    for button, code in (("left", 272), ("right", 273), ("middle", 274)):
+        assert pipe_roundtrip_calls(lambda kb, btn=button: kb.send_click(btn)) == [
+            (1, code, 1),
+            (0, 0, 0),
+            (1, code, 0),
+            (0, 0, 0),
+        ], f"send_click({button!r}) writes exactly click_events"
     rfd2, wfd2 = os.pipe()
     kb2 = ui.VirtualKeyboard.for_fd(wfd2)
-    msg = raises_msg(ValueError, kb2.send_click, "right")
-    assert msg is not None and "right" in msg, (
+    msg = raises_msg(ValueError, kb2.send_click, "thumb")
+    assert msg is not None and "thumb" in msg, (
         "send_click validates the button through click_events before any write"
     )
     kb2.close()
