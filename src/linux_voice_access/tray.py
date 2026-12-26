@@ -1,7 +1,7 @@
-"""tray.py — honest capture-state tray icon + kill switch. Only set_state()
-ever changes the icon:
-no self-animation, no spinner unless the daemon says so ("think" is a
-static ring, never a fake spinner).
+"""tray.py — honest capture-state tray icon + kill switch. The icon changes
+only on the tray's own lane, and only because a published state said so:
+no self-animation, no spinner ("think" is a static ring, never a fake
+spinner).
 
 Backend ladder, probed in the constructor (never at import time):
 1. pystray's appindicator (SNI) backend — the only pystray backend Plasma 6
@@ -13,8 +13,8 @@ Backend ladder, probed in the constructor (never at import time):
    has no session bus to test against — that would be unproven code, not a
    fallback.
 3. Fallback: no-op backend printing "[tray] state -> <state>" to stderr on
-   every set_state (and "[tray] router mode -> <mode>" on every
-   set_router_mode); .live stays False. A fallback tray has no menu at all —
+   every painted state (and "[tray] router mode -> <mode>" on every mode
+   switch); .live stays False. A fallback tray has no menu at all —
    the menu items (toggle + kill) exist only on the real appindicator tray.
 
 Host requirements for a live icon: pip pystray + pillow (setup_env.sh), and
@@ -33,20 +33,28 @@ regeneration command: docs/assets/tray-megaphone.svg.
 
 from __future__ import annotations
 
-import argparse
+import contextlib
 import sys
 import threading
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from reactivex import operators as op
+from reactivex.abc import DisposableBase, SchedulerBase
+from reactivex.disposable import CompositeDisposable
+
+from . import events
+from .lane import call_lane, named_lane
+
 if TYPE_CHECKING:
     from pystray._appindicator import Icon as _PystrayIcon
 
+TRAY_REPLY_TIMEOUT_S = 7.0
+
 # state -> (icon-theme name hint, tooltip); the pixels come from
 # assets/tray-<state>.png. Tooltips are claims about the mic; keep them
-# matched to what the daemon actually does around each set_state() call.
+# matched to what the published state means while it is shown.
 # "idle" says NOT recording, not "muted": the daemon leaves the source
 # unmuted between sessions (wpctl mute is the kill-switch action only).
 # "think" claims processing only while a segment is inside
@@ -57,20 +65,11 @@ _STATES = {
     "idle": ("microphone-sensitive", "linux-voice-access: idle — not recording"),
     "rec": ("media-record", "linux-voice-access: RECORDING — mic live"),
     "think": ("process-working", "linux-voice-access: thinking — transcribing"),
-    # asleep (VS-35): the mic IS live — capture, VAD and the command gate
-    # run — but the routing gate is closed, so nothing gets transcribed
-    # out or executed except the wake phrase. The tooltip must not read
-    # like idle: a silent asleep mic and a stopped idle mic are different
-    # promises about what the microphone is doing right now.
     "asleep": (
         "microphone-sensitivity-low",
         "linux-voice-access: asleep — mic live, only the wake phrase is answered",
     ),
 }
-
-# The router modes the daemon can speak; set_router_mode() raises
-# on anything else — set_state's raise-never-guess rule, same reasoning.
-_MODES = ("command", "default", "dictation")
 
 
 def _tooltip(state: str, mode: str) -> str:
@@ -89,24 +88,12 @@ def _state_image(state: str):
 
 
 class Tray:
-    """Tray(name, on_kill, on_toggle=None): a tray icon that never lies
-    about capture state, plus its context menu — the optional "Toggle
-    voice input" item and the kill switch as the default item (appindicator
-    menus open on either button — Plasma has no default-activate for SNI
-    icons).
-
-    The constructor never fails: without GObject/session bus it lands on the
-    stderr fallback (.live == False). on_kill runs on the tray's loop thread
-    (the daemon wires `wpctl` mute + shutdown there); the tray stops itself
-    only if on_kill returns — a failing kill switch must not delete the one
-    indicator that shows the state. on_toggle is the daemon's ONE
-    shared toggle callable (D-Bus door and menu click run the same
-    object); it runs on the same loop thread and a raise there is one
-    visible line, never a dead tray.
-    """
-
     def __init__(
-        self, name: str, on_kill: Callable[[], None], on_toggle: Callable[[], object] | None = None
+        self,
+        name: str,
+        on_kill: Callable[[], None],
+        on_toggle: Callable[[], object] | None = None,
+        scheduler: SchedulerBase | None = None,
     ) -> None:
         if not callable(on_kill):
             raise TypeError("on_kill must be callable")
@@ -115,10 +102,10 @@ class Tray:
         self._name = name
         self._on_kill = on_kill
         self._on_toggle = on_toggle
-        self._lock = threading.Lock()
+        self._lane = scheduler if scheduler is not None else named_lane("linux-voice-access-tray")
         self._state = "idle"
-        self._mode = "default"  # the daemon's startup mode, so
-        # set_state() titles correctly before the first set_router_mode()
+        self._mode = "default"  # the startup pair: the icon is honest before
+        # the first published state or mode switch reaches it
         # pystray.Icon, set only when _probe_appindicator() returns True
         self._icon: _PystrayIcon | None = None
         self._thread = None
@@ -145,7 +132,9 @@ class Tray:
                 # The mouse activation door, above the kill switch.
                 items.append(MenuItem("Toggle voice input", self._toggle_menu_action))
             items.append(
-                MenuItem("Stop linux-voice-access (kill switch)", self._kill_menu_action, default=True)
+                MenuItem(
+                    "Stop linux-voice-access (kill switch)", self._kill_menu_action, default=True
+                )
             )
             # pystray binds the name `Icon` from whichever backend imports,
             # so its static type is a union of all backend classes; the
@@ -172,8 +161,8 @@ class Tray:
             return
         # live is True only when _probe_appindicator() constructed the icon.
         assert self._icon is not None
-        current = self._state  # honor a set_state() that ran before start()
-        mode = self._mode  # ...and a set_router_mode() that did
+        current = self._state  # the icon comes up on the resting pair
+        mode = self._mode  # the constructor chose, never a stale guess
 
         def _setup(icon) -> None:
             icon.icon = _state_image(current)
@@ -185,54 +174,103 @@ class Tray:
         )
         self._thread.start()
 
-    def set_state(self, state: str) -> None:
-        """The only way the icon changes. An unknown state is a daemon bug:
-        raise, never draw a guessed state. The tooltip goes through
-        _tooltip() with the current router mode, so the state claim and
-        the mode claim are always composed in one place."""
+    def open_consumer(self) -> DisposableBase:
+        """Wire the icon to the bus: the displayed capture state paints the
+        face and the tooltip, a router-mode switch retitles the tooltip. Both
+        rows hop onto the tray's lane, so the pystray write runs on the thread
+        that owns the icon handle and the dispatching thread never waits for
+        the panel. The rows end with the stop request, so teardown carries no
+        subscription bookkeeping."""
+        return CompositeDisposable(
+            events.displayed_capture_state.pipe(
+                op.take_until(events.stopping),
+                op.observe_on(self._lane),
+            ).subscribe(on_next=self._state_on_lane),
+            events.router_mode_switches.pipe(
+                op.take_until(events.stopping),
+                op.observe_on(self._lane),
+            ).subscribe(on_next=lambda event: self._mode_on_lane(event.mode)),
+        )
+
+    def _state_on_lane(self, state: str) -> None:
+        """Paint one capture state: the icon's face and its tooltip, with the
+        router mode the lane last saw. The icon subscription dispatches here,
+        so nothing in this step may raise: an unknown state or a refusing
+        panel names itself and the icon keeps the last honest state, and a
+        raise would take down the lane every other tray step runs on."""
         if state not in _STATES:
-            raise ValueError(f"unknown tray state {state!r} (use {'|'.join(_STATES)})")
-        with self._lock:
-            if self._stopped:
-                sys.stderr.write(f"[tray] set_state({state!r}) ignored: tray stopped\n")
-                sys.stderr.flush()
-                return
-            self._state = state
-            if self.live:
-                # live is True only when _probe_appindicator() built the icon.
-                assert self._icon is not None
+            sys.stderr.write(
+                f"[tray] unknown state {state!r} (use {'|'.join(_STATES)}) — icon kept\n"
+            )
+            sys.stderr.flush()
+            return
+        if self._stopped:
+            sys.stderr.write(f"[tray] state {state!r} ignored: tray stopped\n")
+            sys.stderr.flush()
+            return
+        self._state = state
+        if self.live:
+            # live is True only when _probe_appindicator() built the icon.
+            assert self._icon is not None
+            try:
                 self._icon.icon = _state_image(state)
                 self._icon.title = _tooltip(state, self._mode)
-            else:
-                sys.stderr.write(f"[tray] state -> {state}\n")
+            except Exception as e:
+                sys.stderr.write(f"[tray] state {state!r} not drawn ({type(e).__name__}: {e})\n")
                 sys.stderr.flush()
+        else:
+            sys.stderr.write(f"[tray] state -> {state}\n")
+            sys.stderr.flush()
 
-    def set_router_mode(self, name: str) -> None:
-        """The only way the mode suffix changes: the daemon calls
-        this at startup and on every spoken switch. An unknown mode is a
-        daemon bug: raise, never name a guessed mode on the panel. Same
-        stopped-tray rule as set_state — after stop() a mode change is one
-        ignored visible line, never a resurrected icon."""
-        if name not in _MODES:
-            raise ValueError(f"unknown router mode {name!r} (use {'|'.join(_MODES)})")
-        with self._lock:
-            if self._stopped:
-                sys.stderr.write(f"[tray] set_router_mode({name!r}) ignored: tray stopped\n")
-                sys.stderr.flush()
-                return
-            self._mode = name
-            if self.live:
-                # live is True only when _probe_appindicator() built the icon.
-                assert self._icon is not None
+    def _mode_on_lane(self, name: str) -> None:
+        """Retitle the tooltip with the router mode. Same lane rule and the
+        same never-guess, never-raise rule as the state step: an unknown mode
+        names itself and the tooltip keeps the mode it had. After stop() a
+        mode change is one ignored visible line, never a resurrected icon."""
+        if name not in events.ROUTER_MODES:
+            sys.stderr.write(
+                f"[tray] unknown router mode {name!r} (use "
+                f"{'|'.join(events.ROUTER_MODES)}) — tooltip kept\n"
+            )
+            sys.stderr.flush()
+            return
+        if self._stopped:
+            sys.stderr.write(f"[tray] router mode {name!r} ignored: tray stopped\n")
+            sys.stderr.flush()
+            return
+        self._mode = name
+        if self.live:
+            # live is True only when _probe_appindicator() built the icon.
+            assert self._icon is not None
+            try:
                 self._icon.title = _tooltip(self._state, name)
-            else:
-                sys.stderr.write(f"[tray] router mode -> {name}\n")
+            except Exception as e:
+                sys.stderr.write(
+                    f"[tray] router mode {name!r} not drawn ({type(e).__name__}: {e})\n"
+                )
                 sys.stderr.flush()
+        else:
+            sys.stderr.write(f"[tray] router mode -> {name}\n")
+            sys.stderr.flush()
 
     def stop(self) -> None:
-        with self._lock:
-            first_stop = not self._stopped
-            self._stopped = True
+        """Take the icon down on the lane. The tray's own GLib loop thread
+        calls this from the kill menu, and the lane step joins that thread
+        after icon.stop() — so that caller schedules and returns; every
+        other caller waits. A lane that never answers must not wedge the
+        daemon's exit: the wait is bounded and its timeout is silence
+        (the process is on its way out; the broker drops the name)."""
+        if threading.current_thread() is self._thread:
+            self._lane.schedule(lambda *_args: self._stopped_on_lane())
+            return
+        with contextlib.suppress(TimeoutError):
+            call_lane(self._lane, self._stopped_on_lane, TRAY_REPLY_TIMEOUT_S)
+
+    def _stopped_on_lane(self) -> None:
+        # Lane thread: the only writer of _stopped, so the first-stop latch
+        # is the lane's own step — no lock.
+        first_stop = not self._stopped
+        self._stopped = True
         if not (first_stop and self.live):
             return
         # live is True only when _probe_appindicator() built the icon.
@@ -269,65 +307,3 @@ class Tray:
             sys.stderr.flush()
             return
         self.stop()
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="python -m linux_voice_access.tray",
-        description="tray demo: cycles idle->rec->think->idle (fallback "
-        "backend prints the states to stderr; on the host the "
-        "icon should do the same visibly)",
-    )
-    parser.add_argument(
-        "--test-kill", action="store_true", help="fire the kill path once, as a menu click would"
-    )
-    parser.add_argument(
-        "--test-toggle",
-        action="store_true",
-        help="fire the toggle path once, as a menu click would",
-    )
-    parser.add_argument(
-        "--hold",
-        type=float,
-        default=0.0,
-        metavar="SEC",
-        help="keep the tray up SEC seconds after the cycle "
-        "(host acceptance: watch the panel, right-click)",
-    )
-    args = parser.parse_args(argv)
-
-    def on_kill() -> None:
-        sys.stderr.write(
-            ("[tray] KILL FIRED (demo only — the daemon wires wpctl mute + shutdown here)") + "\n"
-        )
-        sys.stderr.flush()
-
-    tray = Tray("linux-voice-access", on_kill)
-    tray.start()
-    for state in ("idle", "rec", "think", "idle"):
-        tray.set_state(state)
-        time.sleep(0.5)
-    if args.test_kill:
-        tray._fire_kill()
-    elif args.test_toggle:
-        # The demo has no daemon behind the tray, so there is no shared
-        # toggle brain to inject: with no on_toggle there is no menu item
-        # either — the visible line says so instead of a traceback.
-        if tray._on_toggle is None:
-            sys.stderr.write(
-                (
-                    "[tray] TOGGLE not wired — the demo tray has no daemon to toggle; the daemon injects the shared brain"
-                )
-                + "\n"
-            )
-            sys.stderr.flush()
-        else:
-            tray._fire_toggle()
-    elif args.hold > 0:
-        time.sleep(args.hold)
-        tray.stop()
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

@@ -29,9 +29,13 @@ display, a bus or a native library; the shipped map is loaded as-is.
      states and the window's pick reason, the picked window, the elements in
      the probe's dump schema, the ladder rung and alias, every verdict the
      executor can reach — and identical answers with and without a trace;
-     plus the real DebugLog capture: one "atspi" event and one node-dump file
+     plus the real DebugLog capture: one "atspi_trace" event and one node-dump file
      per command, nothing at all when debug mode is off;
-  7. import purity with DISPLAY unset (no gi, no pyatspi, no bus).
+  7. import purity with DISPLAY unset (no gi, no pyatspi, no bus);
+  8. the state producer: one recalc pipeline (one walk in flight, changes
+     mid-walk = exactly one trailing walk), the versioned snapshot the delivery
+     path reads with a bounded wait, liveness on the producer's schedule, the
+     health report, the change listener's accepted set, and the row filters.
 """
 
 from __future__ import annotations
@@ -45,8 +49,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import types
 from pathlib import Path
+
+from dbus_fast import MessageType
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -322,6 +330,7 @@ def hub_for(
     config_path: Path | None = None,
     runner=None,
     backend_cls=FakeBackend,
+    **hub_kwargs,
 ) -> tuple[atspi.AtspiHub, FakeBackend]:
     be = backend_cls(list(apps))
     hub = atspi.AtspiHub(
@@ -331,6 +340,7 @@ def hub_for(
         budget_s=budget_s,
         config_path=config_path,
         runner=runner or (lambda *a, **k: None),
+        **hub_kwargs,
     )
     return hub, be
 
@@ -1667,9 +1677,11 @@ class FakeHub:
         focus_ok=True,
         described=([], 0),
         sel_result=None,
+        frames=(),
     ):
         self.sel_result = sel_result
         self.nodes = list(nodes)
+        self.frames = list(frames)
         self.reason = reason
         self.aliases = aliases or {}
         self.fire_result = fire_result
@@ -1678,38 +1690,44 @@ class FakeHub:
         self.activated: list[tuple[str, str | None]] = []
         self.bypassed: list[bool] = []
         self.focused: list[str] = []
-        self.walked: list[str | None] = []
-        self.titles: list[str | None] = []
+        # capture reads: the real producer never counts them (a read buys no
+        # walk), a test counts them to prove the leg read at all
+        self.reads = 0
         # name -> (name, role) override for the revalidation read
         self.states: dict[str, tuple[str, str] | None] = {}
 
-    def interactive(self, app_name, trace=None, active_title=None, frames=None, with_rect=False):
-        # frames/with_rect are the hint-lane asks (and the
-        # dialogue's re-walk); this seam answers the same nodes either way.
-        self.walked.append(app_name)
-        self.titles.append(active_title)
-        if trace is not None:  # the real hub fills this; the seam fills
-            trace.update(
-                {
-                    "identity": app_name,
-                    "candidates": [],  # enough of
-                    "picked_frame": "",
-                    "walked": len(self.nodes),  # it for
-                    "nodes": [atspi.node_to_dump_row(n) for n in self.nodes],  # deliver
-                    "states_api": "fake_cached",  # and
-                    "docs": [
-                        {
-                            "role": "document web",
-                            "name": "Web Content",
-                            "uri": "https://example.org/here",
-                        }
-                    ],
-                    "frames": [],
-                    "truncated": False,
-                    "ms": 1,
-                }
-            )  # capture
-        return list(self.nodes)
+    @property
+    def capture_state(self):
+        """The state producer's pure read: the seam holds one tree, VALID,
+        and counts reads."""
+        return types.SimpleNamespace(value=atspi.AtspiValid(self._valid_snapshot()))
+
+    def _valid_snapshot(self):
+        self.reads += 1
+        return atspi.AtspiSnapshot(
+            nodes=tuple(self.nodes),
+            frames=tuple(self.frames),
+            # enough of the real walk's capture for the executor and the
+            # debug capture to report every contract field
+            trace={
+                "identity": "konsole",
+                "candidates": [],
+                "picked_frame": "",
+                "walked": len(self.nodes),
+                "nodes": [atspi.node_to_dump_row(node) for node in self.nodes],
+                "states_api": "fake_cached",
+                "docs": [
+                    {
+                        "role": "document web",
+                        "name": "Web Content",
+                        "uri": "https://example.org/here",
+                    }
+                ],
+                "frames": list(self.frames),
+                "truncated": False,
+                "ms": 1,
+            },
+        )
 
     def activate(self, node, verb=None, tab_qualified=False, *, bypass_name_guard=False):
         self.activated.append((node.name, verb))
@@ -1760,20 +1778,18 @@ def test_every_executor_route_reports_its_outcome_loudly_and_a_miss_never_quotes
         hub.activated == [("New Tab", "click")]
         and "clicked 'New Tab' (push button) via Press" in log
     ), "a single match is activated with the verb as hint"
-    # wiring: the walk is told which window the speaker is looking at,
-    # from the caption KWin pushed. An empty cache is "no caption", not an
-    # empty guess.
+    # wiring: the leg reads the capture exactly once. The walk's window
+    # identity is the producer's business (its focus reader follows the
+    # bus); a pure read carries none, so the caption never rides a read.
     identity.clear()
     hub = FakeHub(nodes=one)
     run_atspi("click", "new tab", hub)
-    assert hub.titles == [None], "with no caption cached the walk is asked to match nothing"
+    assert hub.reads == 1, "one command, one pure read of the capture"
     identity.push_window_title("Probe Item - Mozilla Firefox")
     try:
         hub = FakeHub(nodes=one)
         run_atspi("click", "new tab", hub)
-        assert hub.titles == ["probe item - mozilla firefox"], (
-            "the cached KWin caption rides along to the walk"
-        )
+        assert hub.reads == 1, "a caption on hand buys no extra read either"
     finally:
         identity.clear()
     hub = FakeHub()
@@ -1799,7 +1815,7 @@ def test_every_executor_route_reports_its_outcome_loudly_and_a_miss_never_quotes
     ), "an ambiguous name fires nothing and names the candidates"
     hub = FakeHub(nodes=one, reason="atspi: no client")
     msg = raises_msg(RuntimeError, run_atspi, "click", "ok", hub)
-    assert msg is not None and msg.startswith("atspi:") and hub.walked == [], (
+    assert msg is not None and msg.startswith("atspi:") and hub.reads == 0, (
         "an unavailable hub is reported, not crashed on"
     )
     hub = FakeHub(nodes=one)
@@ -1837,7 +1853,7 @@ def test_every_executor_route_reports_its_outcome_loudly_and_a_miss_never_quotes
     assert msg is not None and "nothing clickable" in msg, "an empty tree is reported as such"
     hub = FakeHub(nodes=one)
     run_atspi("click", "new tab", hub, app_class="firefox")
-    assert hub.walked == ["firefox"], "the executor walks the focused app it was given"
+    assert hub.reads == 1, "the leg reads the capture; the app name stays the executor's"
 
 
 # --- 5. deliver: the router's side --------------------------------------------
@@ -2158,7 +2174,7 @@ def test_a_debug_session_writes_one_atspi_event_plus_a_replayable_dump_and_debug
         events = [
             json.loads(x) for x in (session / "events.jsonl").read_text().splitlines() if x.strip()
         ]
-        ev = [e for e in events if e["ev"] == "atspi"]
+        ev = [e for e in events if e["ev"] == "atspi_trace"]
         assert len(ev) == 1, "one atspi event per atspi command"
         assert {
             "app",
@@ -2227,7 +2243,7 @@ def test_a_debug_session_writes_one_atspi_event_plus_a_replayable_dump_and_debug
         ev2 = [
             json.loads(x)
             for x in (s2 / "events.jsonl").read_text().splitlines()
-            if x.strip() and json.loads(x)["ev"] == "atspi"
+            if x.strip() and json.loads(x)["ev"] == "atspi_trace"
         ]
         assert (
             len(ev2) == 1
@@ -2267,21 +2283,21 @@ def test_a_debug_session_writes_one_atspi_event_plus_a_replayable_dump_and_debug
             for e in (
                 json.loads(x) for x in (s5 / "events.jsonl").read_text().splitlines() if x.strip()
             )
-            if e["ev"] == "atspi"
+            if e["ev"] == "atspi_trace"
         }
         assert (
             ev5[6]["selection_count"] == 1
             and ev5[6]["key"] == "Return"
             and ev5[6]["open_note"] is None
             and kb_sent == ["Return"]
-        ), "the opened row's event answers with count, key and null note"
+        ), "the opened row's event answers with count, key, note null"
         assert (
             ev5[7]["selection_count"] == 1
             and ev5[7]["key"] is None
             and ev5[7]["open_note"] == "no keyboard"
         ), "the keyboard-less click says exactly why it did not open"
-        assert not {"selection_count", "key", "open_note"} & set(ev5[8]), (
-            "a click outside the open lane carries none of its fields"
+        assert all(ev5[8][name] is None for name in ("selection_count", "key", "open_note")), (
+            "a click outside the open lane carries the trio as nulls"
         )
 
         # Debug off: the same utterance runs and leaves no file anywhere.
@@ -2304,7 +2320,7 @@ def test_a_debug_session_writes_one_atspi_event_plus_a_replayable_dump_and_debug
         names = [
             json.loads(x)["ev"] for x in (s4 / "events.jsonl").read_text().splitlines() if x.strip()
         ]
-        assert "atspi" not in names and not list(s4.glob("atspi-*")), (
+        assert "atspi_trace" not in names and not list(s4.glob("atspi-*")), (
             "a keys command writes no atspi event and no dump"
         )
     finally:
@@ -2428,6 +2444,52 @@ def test_the_module_reimports_without_a_display_and_no_import_pulls_in_an_atspi_
     assert proc.returncode == 0 and "clean" in proc.stdout, (
         "grammar/executors/atspi/atspi_host/daemon all import with DISPLAY "
         f"unset and pull in no gi/pyatspi ({proc.stderr.strip()[-120:]})"
+    )
+
+
+def test_the_module_reads_the_bus_without_the_reactive_library_and_only_the_producer_mourns_it():
+    """The in-guest reader helpers run this module on the guest's SYSTEM
+    python, which lacks the venv's reactivex: the import must stay whole,
+    enablement and node dumps must work, and only constructing the state
+    producer names the missing package. Proven in a fresh interpreter for
+    the same reason as the DISPLAY check — the shared process already holds
+    reactivex, and only the import-time guard matters here."""
+    code = """
+import sys
+sys.path.insert(0, "src")
+sys.modules["reactivex"] = None
+import linux_voice_access.atspi as a
+import linux_voice_access.atspi_host
+
+assert a._reactivex_import_error, "the import must record what it lost"
+
+
+def dead_runner(*args, **kwargs):
+    raise OSError("no busctl")
+
+
+assert a.enable_accessibility(dead_runner) is None, "enablement runs and tolerates"
+assert a.make_backend() is None, "the walk half answers with no client library"
+n = a.UINode(name="Save", role="push button", actions=("click",), path="tool bar/button")
+assert a.node_to_dump_row(n)["name"] == "Save", "node rows still dump"
+try:
+    a.AtspiHub(object())
+except RuntimeError as e:
+    assert "reactivex" in str(e), "the producer names the missing library"
+else:
+    raise AssertionError("AtspiHub constructed without reactivex")
+print("clean")
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=str(Path(__file__).resolve().parents[1]),
+    )
+    assert proc.returncode == 0 and "clean" in proc.stdout, (
+        "atspi/atspi_host import, enable and dump without reactivex; the "
+        f"hub alone refuses ({proc.stderr.strip()[-160:]})"
     )
 
 
@@ -2766,10 +2828,10 @@ def test_a_web_document_list_row_without_its_own_action_yields_its_slot_to_the_a
 
 
 def test_geckos_web_button_role_reaches_the_pool_with_its_press_action():
-    """(VS-80, Firefox 161): a web <button> AND <div role="button"> answer
-    AT-SPI as role "button" with the real action "press" — Gecko's own
-    spelling, one no toolkit uses, so the name sat outside INTERACTIVE_ROLES
-    and NO web-page button ever reached the chip pool: no chip, no named
+    """A web <button> AND <div role="button"> answer AT-SPI as role
+    "button" with the real action "press" — Gecko's own spelling, one no
+    toolkit uses, so without the name in INTERACTIVE_ROLES no web-page
+    button reaches the chip pool: no chip, no named
     click, no confirmation lane (the dump of tests/e2e/pages/vs80roles.html
     under debug-captures/vs80-repro/ is the evidence; every other web widget
     already answers a role the pool knows — "check box", "radio button",
@@ -2818,8 +2880,8 @@ def test_geckos_web_button_role_reaches_the_pool_with_its_press_action():
 
 def test_the_role_word_button_filters_to_geckos_web_spelling_too():
     """`click button <name>` filters by role: the word "button" must reach
-    the toolkit spellings AND Gecko's web role, or the filter would hide
-    the very buttons VS-80 pooled."""
+    the toolkit spellings AND Gecko's web role, or the filter hides the
+    web-role buttons the pool accepts."""
 
     web = [
         ui("Close the vs80 panel", "button", ("press",)),
@@ -3422,7 +3484,7 @@ def test_the_walk_repolls_until_the_unplaced_count_stops_moving_and_confirms_a_s
         backend_cls=SettlingBackend,
     )
     tr = {}
-    got = h.interactive("konsole", trace=tr, with_rect=True)
+    got = h.interactive("konsole", trace=tr)
     assert (
         [n.name for n in got] == ["go"]
         and got[0].rect == (10, 20, 30, 20)
@@ -3439,7 +3501,7 @@ def test_the_walk_repolls_until_the_unplaced_count_stops_moving_and_confirms_a_s
         sleeper=lambda s: waits.append(s),
     )
     tr2 = {}
-    got2 = h2.interactive("konsole", trace=tr2, with_rect=True)
+    got2 = h2.interactive("konsole", trace=tr2)
     assert (
         [n.name for n in got2] == ["parked"]
         and got2[0].rect is None
@@ -4000,3 +4062,366 @@ def test_a_walk_with_no_match_lists_the_bus_inventory_and_startup_names_the_reso
         and calls[1][6] == "GetAddress"
         and any("accessibility bus address" in m and "/at-spi/bus_0" in m for m in logs)
     ), "startup writes IsEnabled and then names the bus it resolved"
+
+
+# --- 8. the state producer: one recalc pipeline, versioned snapshots ---------
+
+
+class HeldWalks:
+    """Wraps a hub's walk so a check can put a change in the middle of one:
+    walks are counted, the number in flight is tracked, and every walk waits
+    on `release` before it asks the real hub."""
+
+    def __init__(self, hub):
+        self.walks = 0
+        self.in_flight = 0
+        self.max_in_flight = 0
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self._real = hub.interactive
+        hub.interactive = self._hold
+
+    def _hold(self, app_name, **walk_kwargs):
+        self.walks += 1
+        self.in_flight += 1
+        self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        self.started.set()
+        self.release.wait(5.0)
+        self.in_flight -= 1
+        return self._real(app_name, **walk_kwargs)
+
+
+class DeadSignals:
+    """A change source that never fires: these checks drive `note_change`
+    themselves, and none of them may open a bus connection."""
+
+    def __init__(self):
+        self.started = 0
+        self.stopped = 0
+
+    def start(self) -> None:
+        self.started += 1
+
+    def stop(self) -> None:
+        self.stopped += 1
+
+
+def konsole_window() -> Node:
+    """One focused window with one actionable element: the tree the producer
+    walks for the app name the delivery path asks about."""
+    return app(
+        Node(
+            "Only window",
+            "frame",
+            children=[Node("New Tab", "push button", ("Press",), rect=(10, 10, 80, 24))],
+            states=("active",),
+        ),
+        name="konsole",
+    )
+
+
+def state_hub(**hub_kwargs):
+    """A state producer over the fake tree: the change lane is the check's
+    (`note_change`) and every walk is the check's to hold."""
+    hub_kwargs.setdefault("focus_reader", lambda: ("konsole", "Only window"))
+    hub_kwargs.setdefault("debounce_s", 0.0)
+    hub, _be = hub_for(konsole_window(), **hub_kwargs)
+    return hub, HeldWalks(hub)
+
+
+def wait_for(condition, timeout: float = 3.0) -> bool:
+    """Poll until the condition holds: walks run on the producer's lane, so a
+    check waits on the fact it cares about instead of on a fixed sleep."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def wait_for_valid(hub) -> atspi.AtspiSnapshot:
+    """Poll until the capture turns VALID and hand back that snapshot: the
+    lane is the capture's only writer, so a check waits on the edge it
+    cares about, never on a sleep."""
+    assert wait_for(lambda: isinstance(hub.capture_state.value, atspi.AtspiValid)), (
+        "the capture turns VALID"
+    )
+    state = hub.capture_state.value
+    assert isinstance(state, atspi.AtspiValid)
+    return state.snapshot
+
+
+def test_a_change_burst_buys_one_walk_and_a_change_arriving_mid_walk_buys_exactly_one_more():
+    """The recalc budget: one walk in flight, and the changes that arrive
+    while it runs coalesce into exactly one trailing walk — never a queue.
+    The capture answers PENDING while the newest change has no walk behind
+    it, and VALID only once a walk ended with nothing unhandled."""
+    hub, walks = state_hub()
+    signals = DeadSignals()
+    hub.start(signals=signals, liveness=False)
+    assert signals.started == 1 and isinstance(hub.capture_state.value, atspi.AtspiPending), (
+        "starting the producer attaches the change lane: PENDING, nothing walked yet"
+    )
+    hub.note_change()
+    assert walks.started.wait(2.0), "a change buys a walk"
+    assert isinstance(hub.capture_state.value, atspi.AtspiPending), (
+        "while that walk runs, the capture says PENDING"
+    )
+    for _ in range(4):
+        hub.note_change()
+    assert walks.walks == 1 and walks.max_in_flight == 1, (
+        "the burst behind a walk coalesces, and no second walk runs beside it"
+    )
+    walks.release.set()
+    valid = wait_for_valid(hub)
+    time.sleep(0.15)
+    assert walks.walks == 2 and walks.max_in_flight == 1, (
+        "five changes, two walks, never more than one in flight"
+    )
+    assert [node.name for node in valid.nodes] == ["New Tab"], (
+        "and the VALID snapshot is the folded tree"
+    )
+    hub.stop()
+
+
+def test_reads_are_pure_consumption_and_never_ask_the_producer_for_a_walk():
+    """The read side of the contract, for every ATSPI leg: a consumer takes
+    `capture_state.value` and nothing else. A read never publishes, never
+    queues a request, and spends no walk — the PENDING/VALID cycle belongs
+    to the change lane alone."""
+    hub, walks = state_hub()
+    walks.release.set()
+    hub.start(signals=DeadSignals(), liveness=False)
+    hub.note_change()
+    first = wait_for_valid(hub)
+    assert walks.walks == 1 and [node.name for node in first.nodes] == ["New Tab"], (
+        "one change lands one VALID snapshot"
+    )
+    for _ in range(5):
+        state = hub.capture_state.value
+        assert isinstance(state, atspi.AtspiValid), "pure reads see what IS"
+    time.sleep(0.15)
+    assert walks.walks == 1, (
+        "five reads spent zero walks: reads publish nothing, and the bus "
+        "stayed silent, so the published tree stands"
+    )
+    hub.stop()
+
+
+def test_a_change_that_lands_during_a_walk_holds_the_capture_pending_until_the_fold_lands():
+    """The ruling's hard case: the change signal lands AFTER the clamp took
+    the in-flight slot. The running walk cannot cover it, so the step's
+    capture edge says PENDING, and only the trailing walk — bought by the
+    change itself, exactly one, never a queue — may publish VALID, with the
+    late subtree inside its tree."""
+    frame = Node(
+        "Only window",
+        "frame",
+        states=("active",),
+        children=[Node("New Tab", "push button", ("Press",), rect=(10, 10, 80, 24))],
+    )
+    hub, _be = hub_for(
+        app(frame, name="konsole"),
+        focus_reader=lambda: ("konsole", "Only window"),
+        debounce_s=0.0,
+    )
+    walks = HeldWalks(hub)
+    hub.start(signals=DeadSignals(), liveness=False)
+    hub.note_change()
+    assert walks.started.wait(2.0), "the first change put a walk in flight"
+    assert isinstance(hub.capture_state.value, atspi.AtspiPending), "and the capture is PENDING"
+    late = Node("Notes field", "entry", ("Set Focus",), rect=(20, 50, 50, 24))
+    late.parent = frame
+    frame.children.append(late)  # Gecko adds the subtree DURING that walk
+    walks.started.clear()
+    hub.note_change()
+    assert walks.walks == 1, "the mid-walk change buys no second walk beside the held one"
+    walks.release.set()
+    assert walks.started.wait(2.0), "exactly one trailing walk follows the held one"
+    valid = wait_for_valid(hub)
+    assert [node.name for node in valid.nodes] == ["New Tab", "Notes field"], (
+        "the fold that covers the change publishes VALID, late subtree in it"
+    )
+    assert walks.walks == 2 and walks.max_in_flight == 1, (
+        "two walks total, never two beside each other"
+    )
+    hub.stop()
+
+
+def test_each_change_signal_family_turns_the_capture_pending():
+    """Each of the four a11y signal families is one change edge: focus,
+    selected, expanded and children-changed all reach the producer through
+    the listener's sink, and each one moves the capture to PENDING before
+    its walk lands VALID again."""
+    hub, walks = state_hub()
+    hub.start(signals=DeadSignals(), liveness=False)
+    walks.release.set()
+    hub.note_change()
+    wait_for_valid(hub)
+    listener = atspi.A11yChangeSignals(lambda _event: hub.note_change())
+    object_events = "org.a11y.atspi.Event.Object"
+
+    def signal(member, body, interface=object_events):
+        return types.SimpleNamespace(
+            message_type=MessageType.SIGNAL, interface=interface, member=member, body=list(body)
+        )
+
+    families = [
+        ("Focus", [None], "org.a11y.atspi.Event.Focus"),
+        ("StateChanged", ["object", "selected", True, None], object_events),
+        ("StateChanged", ["object", "expanded", True, None], object_events),
+        ("ChildrenChanged", [0, 1], object_events),
+    ]
+    for member, body, interface in families:
+        walks.release.clear()  # hold this family's walk: PENDING must stick
+        listener._on_message(signal(member, body, interface))
+        assert wait_for(lambda: isinstance(hub.capture_state.value, atspi.AtspiPending)), (
+            f"the {member} signal turns the capture PENDING"
+        )
+        walks.release.set()
+        wait_for_valid(hub)
+    hub.stop()
+
+
+def test_a_read_during_a_walk_answers_pending_at_once_and_spends_no_walk():
+    """No waiting door any more: while a walk is in flight the pure read
+    answers PENDING immediately — the command it belongs to is cancelled,
+    not parked — and only the change's own walks move the capture."""
+    hub, walks = state_hub()
+    hub.start(signals=DeadSignals(), liveness=False)
+    walks.release.set()
+    hub.note_change()
+    wait_for_valid(hub)
+    walks.release.clear()
+    walks.started.clear()
+    hub.note_change()
+    assert walks.started.wait(2.0), "the change started its walk"
+    started_at = time.monotonic()
+    assert isinstance(hub.capture_state.value, atspi.AtspiPending), (
+        "the read answers at once: PENDING is what a held walk leaves"
+    )
+    assert time.monotonic() - started_at < 0.05, "the read waits for nothing"
+    assert walks.walks == 2, "the read spent no walk of its own"
+    walks.release.set()
+    wait_for_valid(hub)
+    assert walks.walks == 2, "and it stays at two after the VALID lands"
+    hub.stop()
+
+
+def test_liveness_is_the_producers_schedule_and_health_names_a_lane_that_cannot_answer():
+    """The IsEnabled write and the probe walk belong to the producer's schedule,
+    not to a call path, and an empty tree surfaces on the health stream instead
+    of as a per-command verdict."""
+    writes: list[list[str]] = []
+
+    def busctl(argv, **kwargs):
+        writes.append(list(argv))
+        return types.SimpleNamespace(
+            returncode=0,
+            stderr=b"",
+            stdout=b's 30 "unix:path=/run/user/1000/at-spi/bus_0"\n',
+        )
+
+    idle, idle_walks = state_hub(runner=busctl)
+    idle_walks.release.set()
+    idle.start(signals=DeadSignals(), liveness=False)
+    idle.note_change()
+    assert wait_for(lambda: idle_walks.walks >= 1), "the change walked on the lane"
+    assert writes == [], "a producer whose schedule is off does no liveness work"
+    idle.stop()
+
+    reports: list[atspi.AtspiHealth] = []
+    hub, walks = state_hub(runner=busctl)
+    walks.release.set()
+    hub.health.subscribe(on_next=reports.append)
+    hub.start(signals=DeadSignals())
+    assert any(argv[:2] == ["busctl", "--user"] for argv in writes), (
+        "starting the producer writes IsEnabled on its own schedule"
+    )
+    assert reports[0].state == atspi.HEALTH_DEAD and reports[0].reason, (
+        "before the first walk the lane says it has not walked instead of being silent"
+    )
+    assert wait_for(lambda: walks.walks >= 1), "an unwalked lane probes itself once"
+    assert wait_for(lambda: reports[-1].state == atspi.HEALTH_ALIVE), (
+        "a lane that walked a tree with elements in it reports alive"
+    )
+
+    empty_reports: list[atspi.AtspiHealth] = []
+    empty, _empty_backend = hub_for(
+        app(Node("Only window", "frame", states=("active",)), name="konsole"),
+        focus_reader=lambda: ("konsole", "Only window"),
+        debounce_s=0.0,
+    )
+    empty_walks = HeldWalks(empty)
+    empty_walks.release.set()
+    empty.health.subscribe(on_next=empty_reports.append)
+    empty.start(signals=DeadSignals())
+    assert wait_for(
+        lambda: (
+            empty_reports
+            and empty_reports[-1].state == atspi.HEALTH_DEGRADED
+            and "answered empty" in empty_reports[-1].reason
+        )
+    ), "the zero-nodes tree is a health report, not a mystery"
+    empty.stop()
+
+
+def test_the_change_listener_registers_the_tree_events_and_ignores_the_state_firehose():
+    """Which signals count as a change: the registered event names and the
+    children/focus members, in both bridges' body shapes — and nothing else,
+    because an unfiltered state stream never stops."""
+    seen: list[str] = []
+    listener = atspi.A11yChangeSignals(seen.append)
+    object_events = "org.a11y.atspi.Event.Object"
+
+    def signal(member, body, interface=object_events):
+        return types.SimpleNamespace(
+            message_type=MessageType.SIGNAL, interface=interface, member=member, body=list(body)
+        )
+
+    listener._on_message(signal("StateChanged", ["focused", True, 0, None]))  # Qt shape
+    listener._on_message(signal("StateChanged", ["object", "focused", True, None]))  # atk shape
+    listener._on_message(signal("StateChanged", ["object", "selected", True, None]))
+    listener._on_message(signal("StateChanged", ["object", "expanded", True, None]))
+    listener._on_message(signal("ChildrenChanged", [0, 1]))
+    listener._on_message(signal("Focus", [None], interface="org.a11y.atspi.Event.Focus"))
+    listener._on_message(signal("StateChanged", ["object", "hovered", True, None]))
+    listener._on_message(signal("PropertyChange", ["object", "name"]))
+    listener._on_message(
+        types.SimpleNamespace(message_type=None, interface=object_events, member="Focus", body=[])
+    )
+    assert seen == [
+        "object:state-changed:focused",
+        "object:state-changed:focused",
+        "object:state-changed:selected",
+        "object:state-changed:expanded",
+        "childrenchanged",
+        "focus",
+    ], "the accepted set is the registered set, in both bridge shapes"
+    assert listener.events_seen == len(seen), "and the counter counts exactly those"
+    assert "object:state-changed" not in atspi.A11Y_CHANGE_EVENTS, (
+        "the unfiltered state event is never registered"
+    )
+
+
+def test_the_delivery_path_holds_no_walk_trigger_and_no_liveness_call():
+    """One recalc pipeline, by construction: the executor reads the capture
+    enum and never a walk, never the deleted read, and startup reaches for
+    neither the IsEnabled write nor the wake poke — the producer's schedule
+    owns them."""
+    executors_source = (
+        Path(__file__).resolve().parents[1] / "src/linux_voice_access/executors.py"
+    ).read_text(encoding="utf-8")
+    daemon_source = (
+        Path(__file__).resolve().parents[1] / "src/linux_voice_access/daemon.py"
+    ).read_text(encoding="utf-8")
+    assert ".interactive(" not in executors_source and ".snapshot(" not in executors_source, (
+        "no executor walks the tree and no caller of the deleted read survives"
+    )
+    assert "capture_state.value" in executors_source, (
+        "every ATSPI leg looks at the tree through the enum read and nothing else"
+    )
+    assert "ensure_enabled" not in daemon_source and "_wake_chromium_frames" not in daemon_source, (
+        "the daemon starts no liveness of its own"
+    )

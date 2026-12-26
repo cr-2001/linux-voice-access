@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Guest side of the demo mic relay (VS-118), out-of-band tooling: run INSIDE
+# Guest side of the demo mic relay, out-of-band tooling: run INSIDE
 # the guest or pipe it in:
 #
 #     scripts/vm.sh ssh wayland 'bash -s' < scripts/shoot_guest_mic.sh

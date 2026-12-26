@@ -546,6 +546,7 @@ import sys
 import threading
 
 sys.path.insert(0, sys.argv[1])
+import linux_voice_access.events as events
 import linux_voice_access.identity as identity
 
 SVC, PATH, IFACE, MEMBER, VALUE = sys.argv[2:7]
@@ -603,17 +604,18 @@ async def fake_kwin_startup(restarted):
     bus = await MessageBus(bus_type=BusType.SESSION).connect()
     got = await bus.request_name("org.kde.KWin")
     assert got == RequestNameReply.PRIMARY_OWNER, got
-    await asyncio.sleep(0.6)  # give the watcher a beat to fire the callback
+    await asyncio.sleep(0.6)  # give the watcher a beat to publish KWinRestarted
     bus.disconnect()
 
 def main():
     restarted = threading.Event()
 
-    def on_kwin_restart():
+    def on_kwin_restart(_event):
         identity.clear()  # exactly what daemon.py does
         restarted.set()
 
-    svc = identity.Service(on_kwin_restart=on_kwin_restart)
+    events.kwin_restarted.subscribe(on_next=on_kwin_restart)
+    svc = identity.Service()
     err = svc.start()
     if err:
         print(f"PEER FAIL: service start: {err}")

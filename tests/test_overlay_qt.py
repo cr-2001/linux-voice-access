@@ -14,7 +14,6 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -50,17 +49,17 @@ class FakeEngine:
             raise RuntimeError("compositor said no")
         self.calls.append(("hide",))
 
-    def confirm(self, panel: Any) -> None:
+    def confirm(self, panel: dict[str, object] | None) -> None:
         if self._raise_on == "confirm":
             raise RuntimeError("compositor said no")
         self.calls.append(("confirm", panel))
 
-    def toast(self, card: Any) -> None:
+    def toast(self, card: dict[str, object] | None) -> None:
         if self._raise_on == "toast":
             raise RuntimeError("compositor said no")
         self.calls.append(("toast", card))
 
-    def pick(self, card: Any) -> None:
+    def pick(self, card: dict[str, object] | None) -> None:
         if self._raise_on == "pick":
             raise RuntimeError("compositor said no")
         self.calls.append(("pick", card))
@@ -69,7 +68,7 @@ class FakeEngine:
         self.calls.append(("quit",))
 
 
-def answer(line: str, engine: Any = None) -> dict:
+def answer(line: str, engine: object = None) -> dict:
     """One request line through handle_line, parsed back into a dict."""
     raw = handle_line(line, engine if engine is not None else FakeEngine())
     if not raw:
@@ -80,7 +79,7 @@ def answer(line: str, engine: Any = None) -> dict:
         return {"ok": False, "error": "<answer is not json>"}
 
 
-def request(**fields: Any) -> str:
+def request(**fields: object) -> str:
     return json.dumps(fields)
 
 
@@ -208,22 +207,21 @@ CARD = {
 }
 
 
-def test_a_toast_request_hands_the_card_over_and_refuses_malformed_cards_naming_the_fault():
-    """The toast op shares the pipe, so it must not disturb chips or
-    panel; a bad card is answered and refused like a bad panel."""
+def test_a_toast_hands_the_card_over_silently_and_drops_malformed_cards_without_a_line():
+    """The toast is one-way: the daemon writes it and reads nothing, and
+    every other op's answer is read one-for-one, so a toast answers no
+    line at all — a printed line would be read back as the NEXT
+    request's answer. A malformed card is dropped, not answered, and a
+    raising engine is swallowed: cards are indication, never contract."""
     engine = FakeEngine()
-    got = answer(request(op="toast", card=CARD), engine)
-    assert got == {"ok": True}, 'toast answers {"ok":true}'
+    assert handle_line(request(op="toast", card=CARD), engine) == "", "a toast answers no line"
     assert engine.calls == [("toast", CARD)], "toast hands the card over unchanged"
-    gone = answer(request(op="toast", card=None), engine)
-    assert gone == {"ok": True}, "toast with a null card answers ok"
+    assert handle_line(request(op="toast", card=None), engine) == "", "a null card, still no line"
     assert engine.calls[-1] == ("toast", None), "a null card means hide"
-    no_field = answer(request(op="toast"), engine)
-    assert no_field == {"ok": True} and engine.calls[-1] == ("toast", None), (
-        "a toast with no card field reads as take-it-down"
-    )
+    assert handle_line(request(op="toast"), engine) == "", "a toast with no card field hides"
+    assert engine.calls[-1] == ("toast", None), "no card field reads as take-it-down"
     one_line = {"heading": "Microphone off", "detail": None, "muted": True}
-    assert answer(request(op="toast", card=one_line), engine) == {"ok": True}, (
+    assert handle_line(request(op="toast", card=one_line), engine) == "", (
         "a null detail is a valid one-line card"
     )
     bad_cases = [
@@ -245,45 +243,50 @@ def test_a_toast_request_hands_the_card_over_and_refuses_malformed_cards_naming_
     ]
     bad_cards = [c.get("card") for c, _ in bad_cases]
     for bad, name in bad_cases:
-        got = answer(json.dumps(bad), engine)
-        assert got.get("ok") is False and "card" in got.get("error", ""), (
-            f"{name} is refused: {got.get('error')}"
+        assert handle_line(json.dumps(bad), engine) == "", (
+            f"{name} is dropped without a line: a one-way op answers nothing, even problems"
         )
-    assert all(c not in bad_cards for c in (card for op, card in engine.calls if op == "toast")), (
-        "a refused card never reaches the engine"
-    )
+    assert all(
+        c not in bad_cards
+        for c in (card for operation, card in engine.calls if operation == "toast")
+    ), "a dropped card never reaches the engine"
     crashy = FakeEngine(raise_on="toast")
-    got = answer(request(op="toast", card=CARD), crashy)
-    assert got.get("ok") is False and "toast failed" in got.get("error", ""), (
-        "an engine failure while toasting answers ok:false"
+    assert handle_line(request(op="toast", card=CARD), crashy) == "", (
+        "an engine failure while toasting is swallowed: no line, no crash"
     )
     assert answer(request(op="hide"), crashy) == {"ok": True}, "the loop survives it"
 
 
-def test_a_toast_placement_crosses_the_validator_untouched_and_an_unknown_one_is_refused():
+def test_a_toast_placement_crosses_the_validator_untouched_and_an_unknown_one_is_dropped():
     """The command card carries placement "top"; the field is optional (the
     shipped state cards carry none, so their wire shape never changed) and
-    a value outside the contract vocabulary is refused by name."""
+    a value outside the contract vocabulary is dropped by the validator —
+    silently, like every toast outcome."""
     engine = FakeEngine()
     top_card = dict(CARD, placement="top")
-    assert answer(request(op="toast", card=top_card), engine) == {"ok": True}, (
-        "the top-pinned command card validates"
+    assert handle_line(request(op="toast", card=top_card), engine) == "", (
+        "the top-pinned command card validates and answers nothing"
     )
     assert engine.calls[-1] == ("toast", top_card), (
         "the placement field reaches the engine unchanged"
     )
     centered = dict(CARD, placement="center")
-    assert answer(request(op="toast", card=centered), engine) == {"ok": True}, (
+    assert handle_line(request(op="toast", card=centered), engine) == "", (
         '"center" is the explicit default'
     )
     assert engine.calls[-1] == ("toast", centered), "an explicit center reaches the engine too"
-    refused = answer(request(op="toast", card=dict(CARD, placement="left")), engine)
-    assert refused.get("ok") is False and "placement" in refused.get("error", ""), (
-        "a placement outside center|top is refused, naming the field"
+    assert handle_line(request(op="toast", card=dict(CARD, placement="left")), engine) == "", (
+        "a placement outside center|top is dropped: no line on a one-way op"
     )
-    assert answer(request(op="toast", card=CARD), engine) == {"ok": True}, (
-        "the field stays optional: the shipped cards carry no placement"
-    )
+    assert all(
+        card.get("placement") != "left"
+        for operation, card in engine.calls
+        if operation == "toast" and card
+    ), "the refused card never reaches the engine"
+    assert handle_line(request(op="toast", card=CARD), engine) == "" and engine.calls[-1] == (
+        "toast",
+        CARD,
+    ), "the field stays optional: the shipped cards carry no placement"
 
 
 PICK_CARD = {
@@ -293,7 +296,7 @@ PICK_CARD = {
 
 
 def test_a_pick_request_hands_the_numbered_card_over_and_refuses_malformed_cards_naming_the_fault():
-    """The pick card (VS-23) shares the pipe like the toast; a bad card is
+    """The pick card shares the pipe like the toast; a bad card is
     answered and refused, and the refusal names the field — never a
     caption, because the rows carry the apps' transient words."""
     engine = FakeEngine()

@@ -1,4 +1,4 @@
-// VS-23 numbered pick card: a Breeze dialog card in ConfirmPanel.qml's
+// Numbered pick card: a Breeze dialog card in ConfirmPanel.qml's
 // language (same palette, radii, margins and type scale) that lists the
 // candidate windows of a `switch to <name>` ambiguity, one numbered row each.
 // It asks, in the same fixed words every time: the number dialogue itself
@@ -45,8 +45,8 @@ Item {
     width: 460
     height: 18 + titleBlock.height + 10 + rows.height + 10 + hint.height + 18
 
-    // Instant show, implicit fast fade-out — the ModeToast pattern and its
-    // guest lesson (2026-12-13): `shown` drives opacity directly, the
+    // Instant show, implicit fast fade-out — the ModeToast pattern:
+    // `shown` drives opacity directly, the
     // Behavior covers only the hide direction, and no imperative animation
     // restart can strand the card at opacity 0.
     opacity: pickCardItem.shown ? 1 : 0

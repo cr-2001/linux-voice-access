@@ -16,12 +16,12 @@ import tempfile
 
 SRC = pathlib.Path(__file__).resolve().parents[1] / "src"
 sys.path.insert(0, str(SRC))
-from linux_voice_access import config, daemon  # noqa: E402
+from linux_voice_access import config, daemon, session  # noqa: E402
 from linux_voice_access.stt import engines  # noqa: E402
 
 
 def test_live_session_parameter_defaults_equal_the_config_shipped_defaults():
-    params = inspect.signature(daemon.LiveSession.__init__).parameters
+    params = inspect.signature(session.LiveSession.__init__).parameters
     assert params["min_speech_duration"].default == config.DEFAULT_MIN_SPEECH_DURATION == 0.10, (
         "LiveSession min_speech_duration default == config's shipped 0.10"
     )
@@ -31,8 +31,10 @@ def test_live_session_parameter_defaults_equal_the_config_shipped_defaults():
     assert params["long_after_s"].default == config.DEFAULT_LONG_AFTER_S == 2.0, (
         "LiveSession long_after_s default == config's shipped 2.0"
     )
-    daemon_src = pathlib.Path(daemon.__file__).read_text(encoding="utf-8")
-    assert "0.25" not in daemon_src, "daemon.py carries no 0.25 literal anymore"
+    module_src = "".join(
+        pathlib.Path(mod.__file__).read_text(encoding="utf-8") for mod in (daemon, session)
+    )
+    assert "0.25" not in module_src, "daemon.py and session.py carry no 0.25 literal anymore"
     # The [^#] lets a trailing comment name sherpa's 0.25 while still
     # catching default literals like `min_speech_duration: float = 0.25`.
     pat = re.compile(r"min_speech_duration[^#]*0\.25")
@@ -68,14 +70,17 @@ def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_fi
 
         cfg = tmp / "env.toml"
         cfg.write_text(
-            '[stt]\nengine = "vosk"\nthreads = 2\n[segmentation]\nvad_threshold = 0.3\n', encoding="utf-8"
+            '[stt]\nengine = "vosk"\nthreads = 2\n[segmentation]\nvad_threshold = 0.3\n',
+            encoding="utf-8",
         )
         os.environ["LINUX_VOICE_ACCESS_CONFIG"] = str(cfg)
         assert config.load_table("segmentation").get("vad_threshold") == 0.3, (
             "config.load_table honors $LINUX_VOICE_ACCESS_CONFIG"
         )
         prof = engines.load_profile()
-        assert prof.engine == "vosk" and prof.threads == 2, "load_profile honors $LINUX_VOICE_ACCESS_CONFIG"
+        assert prof.engine == "vosk" and prof.threads == 2, (
+            "load_profile honors $LINUX_VOICE_ACCESS_CONFIG"
+        )
         os.environ["LINUX_VOICE_ACCESS_CONFIG"] = str(tmp / "nope.toml")
         try:
             engines.load_profile()
@@ -87,7 +92,9 @@ def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_fi
         empty_repo = tmp / "emptyrepo"
         empty_repo.mkdir()
         config.REPO_ROOT = empty_repo
-        assert config.load_table("segmentation") == {}, "config.load_table: missing repo default -> {}"
+        assert config.load_table("segmentation") == {}, (
+            "config.load_table: missing repo default -> {}"
+        )
         prof = engines.load_profile()
         assert prof.engine == "parakeet" and prof.threads == 4 and prof.cpus is None, (
             "load_profile: missing repo default -> built-in profile"
@@ -110,7 +117,7 @@ def test_local_overlay_merges_over_the_base_file_table_by_table(tmp_path):
         os.environ["LINUX_VOICE_ACCESS_CONFIG"] = str(base)
         base.write_text(
             '[stt]\nengine = "parakeet"\nthreads = 4\n'
-            '[atspi]\nenabled = true\n'
+            "[atspi]\nenabled = true\n"
             "[atspi.aliases]\n'url bar' = 'location entry'\n",
             encoding="utf-8",
         )
@@ -133,9 +140,7 @@ def test_local_overlay_merges_over_the_base_file_table_by_table(tmp_path):
         )
 
         prof = engines.load_profile()
-        assert prof.engine == "parakeet" and prof.threads == 8, (
-            "load_profile sees the merged [stt]"
-        )
+        assert prof.engine == "parakeet" and prof.threads == 8, "load_profile sees the merged [stt]"
         assert engines.models_dir() == pathlib.Path("/vol/asr"), (
             "models_dir resolves through the overlay"
         )
@@ -163,7 +168,9 @@ def test_importing_linux_voice_access_activation_in_a_fresh_interpreter_keeps_py
         [sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env=env
     )
     ok = proc.returncode == 0 and proc.stdout.strip() == "[]"
-    assert ok, "fresh interpreter: import linux_voice_access.activation keeps pynput out of sys.modules"
+    assert ok, (
+        "fresh interpreter: import linux_voice_access.activation keeps pynput out of sys.modules"
+    )
     if not ok:
         print(
             f"  rc={proc.returncode} out={proc.stdout.strip()!r} err={proc.stderr.strip()[:300]!r}"

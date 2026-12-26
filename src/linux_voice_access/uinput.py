@@ -361,8 +361,21 @@ class VirtualKeyboard:
     it once at startup as the startup probe; the deliver closure is the
     only sender (daemon.py serializes deliveries), so no locking."""
 
-    def __init__(self, name: str = "linux-voice-access-virtual-keyboard", dev_path: str = "/dev/uinput"):
+    def __init__(
+        self,
+        name: str = "linux-voice-access-virtual-keyboard",
+        dev_path: str = "/dev/uinput",
+        *,
+        device_fd: int | None = None,
+    ):
         self.name = name
+        if device_fd is not None:
+            # Adopted fd (tests hand a pipe; a log file works): send() writes
+            # exactly the event bytes it would write to the kernel, and none
+            # of the kernel setup below runs — that is the whole point of
+            # proving the byte stream headless, with no /dev/uinput.
+            self._fd = device_fd
+            return
         try:
             self._fd = os.open(dev_path, os.O_WRONLY | os.O_NONBLOCK)
         except FileNotFoundError:
@@ -413,15 +426,12 @@ class VirtualKeyboard:
         )
 
     @classmethod
-    def for_fd(cls, device_fd: int, name: str = "linux-voice-access-virtual-keyboard") -> VirtualKeyboard:
-        """Adopt an already-open writable fd (tests hand a pipe; a log file
-        works) and skip the uinput setup entirely: send() then writes
-        exactly the event bytes it would write to the kernel, which is
-        what proves the byte stream headless, with no /dev/uinput."""
-        keyboard = cls.__new__(cls)
-        keyboard.name = name
-        keyboard._fd = device_fd
-        return keyboard
+    def for_fd(
+        cls, device_fd: int, name: str = "linux-voice-access-virtual-keyboard"
+    ) -> VirtualKeyboard:
+        """Adopt an already-open writable fd and skip the uinput setup
+        entirely (see the device_fd branch of __init__)."""
+        return cls(name=name, device_fd=device_fd)
 
     def _register(self) -> None:
         # EV_SYN needs no registration: the kernel stamps SYN_REPORT itself.

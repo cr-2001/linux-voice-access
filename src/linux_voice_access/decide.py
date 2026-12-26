@@ -50,15 +50,11 @@ _FOCUS_PICK_CANCEL = frozenset({"cancel", "escape"})
 
 def focus_verb(cmap: CommandMap) -> Command | None:
     """The map's `switch to` entry: the route a spoken number takes when it
-    answers a focus pick card (VS-23), so the number re-fires the reviewed
+    answers a focus pick card, so the number re-fires the reviewed
     verb row against the armed candidates — same shape as `click_verb`,
     None when the map has no such verb."""
     return next(
-        (
-            command
-            for command in cmap.commands
-            if command.action == "focus_window" and command.args
-        ),
+        (command for command in cmap.commands if command.action == "focus_window" and command.args),
         None,
     )
 
@@ -130,8 +126,7 @@ def segment_route(
 class UtteranceDecision(NamedTuple):
     """One finished transcript: how the router answers it."""
 
-    kind: str  # "blocked" | "mode" | "hotword" | "command" | "refuse"
-    # | "dictate"
+    kind: str  # "mode" | "hotword" | "command" | "refuse" | "dictate"
     command: Command | None = None
     arg: str | None = None  # argument of an `args = true` verb entry
     mode: str | None = None  # switch target when kind == "mode"
@@ -153,44 +148,40 @@ def utterance_route(
     cmap: CommandMap,
     router_mode: str | None,
     *,
-    locked: bool = False,
     overview_open: Callable[[], bool] = lambda: False,
     hint_dialogue_open: Callable[[], bool] = lambda: False,
     focus_pick_size: Callable[[], int] = lambda: 0,
 ) -> UtteranceDecision:
     """The router rules for a transcript, in order:
 
-    1. Locked screen: blocked, nothing routes.
-    2. A mapped `action = "mode"` phrase is the reserved switch: recognized
+    1. A mapped `action = "mode"` phrase is the reserved switch: recognized
        from every mode and never passed through as text (the daemon checks
        the target is a real mode, then applies it). A mapped
        `action = "hotword"` phrase (wake/sleep) is the same kind of
        reserved daemon-owned switch.
-    3. Dictation mode: the router is off — even a reviewed map phrase is
+    2. Dictation mode: the router is off — even a reviewed map phrase is
        words now; the phrase is demoted (reported) and the utterance keeps
        its heard words.
-    4. A console launch while the overview is open is declined (reported)
+    3. A console launch while the overview is open is declined (reported)
        and falls through as text, so the overview's search field receives
        the utterance as heard, not the gate's phrase-substituted near-string.
        The probe runs only for this one command.
-    5. Argument capture: an `args = true` entry is a verb, so "click save
+    4. Argument capture: an `args = true` entry is a verb, so "click save
        as" is a command whose argument is "save as" — only after the exact
        match missed (that ordering keeps a static phrase on top).
-    6. The focus pick card (VS-23): while it is up the dialogue owns the
+    5. The focus pick card: while it is up the dialogue owns the
        utterance — a whole-transcript number word within the shown range
        answers it through the map's own focus verb row, "cancel"/"escape"
        take the card down and fire nothing, and anything else is swallowed
        (the card stays up; only the reserved mode/hotword switches above
        still reach through).
-    7. The disambiguation dialogue: while its chips are up, a
+    6. The disambiguation dialogue: while its chips are up, a
        whole-transcript number word answers it through the map's own click
        row; any other utterance takes the chips down first and routes as if
        no dialogue existed.
-    8. Miss: command mode logs only — never typed, never pasted (the
+    7. Miss: command mode logs only — never typed, never pasted (the
        hands-free safety mode); otherwise the utterance is dictation.
     """
-    if locked:
-        return UtteranceDecision("blocked", reason="screen locked")
     cmd = cmap.match_command(text)
     if cmd is not None and cmd.action == "mode":
         return UtteranceDecision("mode", command=cmd, mode=cmd.target)

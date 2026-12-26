@@ -7,7 +7,8 @@ matching the bench style)
 The container has no logind session, no loginctl, no X and no KDE locker, so
 every host touch is injected: the gate's probe is a fake (or a fake
 subprocess.run around the real loginctl parser), the focused window class is the
-patched daemon.focused_window_class seam the other daemon tests already patch,
+patched focused_window_class seam the other daemon tests already patch (daemon's
+and session's),
 and LiveSession runs on recorder/VAD/engine doubles like tests/test_rescue.py.
 
 Proven:
@@ -18,56 +19,55 @@ Proven:
      last confirmation older than unknown_after_s becomes unknown (None), a
      later answer restores it, and the flip to unknown is logged once; a raising
      probe is a failure, never a crash;
-  3. the poller thread: start() polls on the interval (twice = one thread),
-     stop() joins it and is idempotent, and a probe that raises never kills it;
+  3. the poller subscription: start() arms the interval poll (twice arms
+     once), stop() disarms it and is idempotent, and a probe that raises
+     never kills the poller;
   4. delivery_allowed's whole decision table (9 combinations), including both
      disagree shapes, each of which logs BOTH readings through the gate's
      injected log callable;
   5. press() refuses before the recorder is built (nothing captured, so nothing
      to discard) and puts the capture state back to idle;
-  6. a live session whose cached flag turns locked mid-hold is torn down like
-     the kill switch: recorder stopped, audio discarded, nothing transcribed,
-     nothing pasted, state idle; the next press through the daemon's
-     press/release seam recovers fully: the recovered session starts a new
-     recorder, streams frames, and delivers a segment. An unknown poll does
-     NOT abort;
-  7. the rescue lane refuses a matched command before the paste, leaves the
-     delivered ledger untouched, never reports fired — and still fires when
-     unlocked;
-  8. make_deliver refuses the keys, paste and overview-typing routes before any
-     clipboard write or injection, honours disagree/unknown, and an allowed
-     guarded utterance costs exactly one focused-window query;
-  9. every refusal lands as a "locked" event that satisfies the real
-     debuglog.EVENTS contract, and lock_gate=None changes nothing at all;
+ 6. the screen lock is a gate stream, not a session event (VS-129 phase 2):
+     a lock arriving mid-hold never stops the reader or the worker — the
+     session keeps streaming frames and transcribing — but every finished
+     utterance is refused at the routing gate as its fact: nothing pastes,
+     nothing emits, no deliver event, one locked(blocked) event per
+     utterance. The owner's release then closes the still-live session
+     normally, and after the unlock the next press opens a fully working
+     session: a new recorder, streaming frames, a segment reaching the
+     paste seam. An unknown poll is not a lock and closes nothing;
+ 7. the rescue lane refuses a matched command before the paste, leaves the
+    delivered ledger untouched, never reports fired — and still fires when
+    unlocked;
+ 8. make_deliver refuses the keys, paste and overview-typing routes before any
+    clipboard write or injection, honours disagree/unknown, and an allowed
+    guarded utterance costs exactly one focused-window query;
+ 9. every refusal lands as a "locked" event that satisfies the real
+    debuglog.EVENTS contract, and lock_gate=None changes nothing at all;
  10. press-arrival telemetry: press
-     writes a "press" event (poll, wm_class, allowed, reason) whenever the guard
+     writes a "gate_decision" event (poll, wm_class, allowed, reason) whenever the guard
      is wired, and with no session open DebugLog.event() still persists the
      line, to <capture root>/orphan-events.jsonl — a press-time refusal happens
      BEFORE open_session, which is why the owner's wedged run showed nothing at
      all in any capture;
  11. the field cycle through the daemon press/release seam in voice-detection mode:
-     open, the lock aborts it, a reflex press while still locked is refused,
-     unlock, press opens a NEW session, press closes it — no silent stop;
- 12. one raising abort step no longer re-wedges the daemon: every remaining
-     step of _abort_session_after_screen_lock still runs, and the press
-     after it works;
- 13. auto-resume: a confirmed locked→unlocked
-     transition makes the DAEMON re-open the voice-detection session — after a
-     mid-hold abort (through the daemon press/release seam: the re-armed session is
-     stopped by the owner's next press, no second session, nothing desynced)
-     and after a press the guard refused; a
-     normal stop, the kill switch,
-     a first reading of False and unknown→False never rearm; the poll edge
-     fires exactly once per transition and retries on the next one when the
-     press is still refused;
-     rearms; and an on_unlock handler that raises cannot kill the poller;
- 14. the rearm's "locked" event (action="rearm", route="unlock") satisfies
-     the real debuglog.EVENTS contract, and with no session open the line
-     lands in orphan-events.jsonl like the other sessionless events.
+     open, the lock lands (the gate closes; the lane's disarm — twin of the
+     lock-edge row — ends the session like any disarm), a press while still
+     locked is refused, unlock, press opens a NEW session, press closes it —
+     no silent stop, no auto-rearm;
+ 12. the guard's output (the changes stream): every CONFIRMED answer
+     different from the last announced one is announced once, a poll failure
+     and the stale flip to unknown announce nothing, and a raising handler is
+     logged and never kills the poller;
+ 13. nothing rearms itself: after a refused press the unlock announces
+     False and opens nothing — the owner's press is what opens the
+     session. (The lane-level lock-disarms-like-a-door tests live in
+     tests/test_hotword.py, on the activation lane.)
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import subprocess
@@ -75,16 +75,23 @@ import sys
 import tempfile
 import threading
 import time
+import weakref
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from linux_voice_access import daemon
+from linux_voice_access import events
 from linux_voice_access import executors
 from linux_voice_access import lockgate
-from linux_voice_access.daemon import LiveSession, make_deliver
-from linux_voice_access.debuglog import EVENTS, DebugLog
+from linux_voice_access import session
+from linux_voice_access.daemon import make_deliver
+from linux_voice_access.session import LiveSession
+from linux_voice_access.debuglog import EVENTS, DebugLog, open_line_writer
 from linux_voice_access.grammar import Command, CommandMap
+import pytest
+import reactivex as rx
+from reactivex import operators as op
 from linux_voice_access.lockgate import (
     DEFAULT_PROBE_TIMEOUT_S,
     LOCKER_WM_CLASS,
@@ -113,6 +120,8 @@ class GateSpy:
         self.events: list[tuple[str, dict]] = []
         self.enabled = True
         self.context: dict = {}
+        # A line consumer attaches itself, exactly like DebugLog does.
+        self._bus = open_line_writer(self, until=rx.never())
 
     def open_session(self, mode: str, live: bool, cfg) -> str:
         return "s1"
@@ -132,9 +141,11 @@ class GateSpy:
         self.events.append((ev, fields))
 
     def locked(self) -> list[dict]:
+        events.drain()  # the pump has delivered every publish made so far
         return [f for e, f in self.events if e == "locked"]
 
     def named(self, ev: str) -> list[dict]:
+        events.drain()  # the pump has delivered every publish made so far
         return [f for e, f in self.events if e == ev]
 
 
@@ -166,8 +177,8 @@ class SilentVad:
 
 
 class SpyEngine:
-    """Primary engine: records every call — a lock-aborted session must leave
-    this list empty."""
+    """Primary engine: records every call — the muted locked session
+    proves the worker keeps calling it, while nothing pastes."""
 
     def __init__(self) -> None:
         self.sizes: list[int] = []
@@ -200,6 +211,22 @@ class FakeCandidate:
         self.stop_sample = 128
 
 
+class EmittingVad(SilentVad):
+    """StreamVad double that completes one utterance after emit_after
+    feeds — the recovery assertions need audio to actually come out."""
+
+    def __init__(self, emit_after: int) -> None:
+        super().__init__()
+        self.emit_after = emit_after
+        self.feeds = 0
+
+    def feed(self, frame: bytes) -> list[list[float]]:
+        self.feeds += 1
+        if self.feeds == self.emit_after:
+            return [[0.0] * 320]
+        return []
+
+
 class Seams:
     """Records every production call make_deliver / LiveSession makes toward X
     and the clipboard, and restores the module names on exit."""
@@ -220,6 +247,7 @@ class Seams:
             (daemon, "focused_window_class"),
             (daemon, "overview_active"),
             (daemon, "text_probe_status"),
+            (session, "focused_window_class"),
             (executors, "run"),
         ):
             self._saved[(mod, name)] = getattr(mod, name)
@@ -229,6 +257,7 @@ class Seams:
             return self.app
 
         daemon.focused_window_class = focus
+        session.focused_window_class = focus
         daemon.overview_active = lambda: self.overview
         daemon.text_probe_status = lambda: "test"
         daemon.paste_text = lambda text, **kw: self.pastes.append((text, kw))
@@ -269,7 +298,7 @@ class FakeSubprocess:
 
 
 def gate(probe, logs: list[str] | None = None, **kw) -> LockGate:
-    """A gate with a fake probe, an injected log list and no poller thread."""
+    """A gate with a fake probe, an injected log list and no poll armed."""
     return LockGate(probe=probe, log=(logs if logs is not None else []).append, **kw)
 
 
@@ -284,6 +313,45 @@ MAP = CommandMap(path=Path("/test/commands.toml"), sha256="x", commands=(CMD,))
 EMPTY = CommandMap(path=Path("/test/none.toml"), sha256="")
 
 
+#: Harness wiring bookkeeping: each gate gets the daemon's ScreenLocked
+#: publish subscription exactly once (WeakSet: dies with the gate, so an
+#: id reuse across tests cannot silence a later wiring), disposed after
+#: each test even when an assert fails — a leaked subscription would join
+#: the next test's bus traffic. Sessions get the same guarantee: a test that
+#: dies mid-way must not strand a live worker thread into the
+#: stranding detectors of this and later files.
+_wired_gates: weakref.WeakSet[LockGate] = weakref.WeakSet()
+_open_subs: list = []
+_open_sessions: list = []
+
+
+def record_capture_states(sink: list[str]) -> None:
+    """Record published capture states into sink: MicArmStateChanged is a
+    BehaviorSubject, so the recorder seeds the resting state it would
+    replay and skips that replay — the list holds the transitions the
+    session publishes from now on. The fixture below disposes the
+    subscription."""
+    if events.mic_arm_state_changed.value.state != "idle":
+        events.publish(events.MicArmStateChanged(state="idle"))
+        events.drain()  # the seed must dispatch before the recorder skips its replay
+    _open_subs.append(
+        events.mic_arm_state_changed.pipe(op.skip(1)).subscribe(
+            on_next=lambda evt: sink.append(evt.state)
+        )
+    )
+
+
+@pytest.fixture(autouse=True)
+def _dispose_bus_subs():
+    yield
+    while _open_subs:
+        _open_subs.pop().dispose()
+    while _open_sessions:
+        with contextlib.suppress(Exception):
+            _open_sessions.pop().teardown()
+    events.drain()
+
+
 def live_session(
     lock_gate,
     *,
@@ -293,22 +361,36 @@ def live_session(
     gate_match=lambda t: True,
     dbg=None,
     vad_factory=None,
+    paste=None,
 ):
     """A LiveSession on the test_rescue.py double pattern. Each press gets its
-    own recorder; the first one is the session the assertions read."""
+    own recorder; the first one is the session the assertions read. `paste`
+    overrides the recording sink (the muted-worker checks route the real
+    deliver through it)."""
     recs: list[FakeRec] = []
 
     def make_rec():
         recs.append(FakeRec(frames if not recs else (), on_frame=on_frame))
         return recs[-1]
 
+    if lock_gate is not None and lock_gate not in _wired_gates:
+        # The daemon main() wiring: the guard's confirmed answers, through
+        # distinct_until_changed, publish the ScreenLocked stream the routing
+        # gate reads. Once per gate: a second harness on the same gate must
+        # not double-publish.
+        _wired_gates.add(lock_gate)
+        _open_subs.append(
+            lock_gate.changes.subscribe(
+                on_next=lambda locked: events.publish(events.ScreenLocked(value=locked))
+            )
+        )
+
     states, pastes, emitted, logs = [], [], [], []
     spy = dbg or GateSpy()
     eng = SpyEngine()
     sess = LiveSession(
-        set_state=states.append,
         engine=eng,
-        paste=pastes.append,
+        paste=paste if paste is not None else pastes.append,
         emit=emitted.append,
         gate=gate_obj,
         gate_match=(gate_match if gate_obj else None),
@@ -318,6 +400,8 @@ def live_session(
         log=logs.append,
         dbg=spy,
     )
+    record_capture_states(states)
+    _open_sessions.append(sess)
     return {
         "sess": sess,
         "recs": recs,
@@ -328,22 +412,6 @@ def live_session(
         "eng": eng,
         "dbg": spy,
     }
-
-
-def daemon_rearm(sess, stop: threading.Event | None = None):
-    """The daemon's lock.on_unlock wiring (auto-resume    ): the poll edge hands off to the session's rearm intent, and
-    a stop in flight — daemon shutdown or the tray kill switch, which sets
-    the same event — refuses. Returns whether the session was consulted, so
-    a test can prove the refused daemon's handler stays silent. run()
-    reproduces this shape."""
-
-    def on_unlock() -> bool:
-        if sess is None or (stop is not None and stop.is_set()):
-            return False
-        sess.rearm_after_unlock()
-        return True
-
-    return on_unlock
 
 
 # --- 1. the loginctl parser, with subprocess injected -----------------------
@@ -436,10 +504,10 @@ def test_poll_failures_keep_the_last_confirmed_state_until_the_expiry_turns_it_u
     )
 
 
-# --- 3. the poller thread ---------------------------------------------------
+# --- 3. the poller subscription ---------------------------------------------
 
 
-def test_the_poller_thread_polls_on_its_interval_and_a_raising_probe_never_kills_it():
+def test_the_poller_polls_on_its_interval_and_a_raising_probe_never_kills_it():
     calls: list[int] = []
     g = gate(lambda: calls.append(1) or False, poll_interval_s=0.01)
     g.start()
@@ -447,16 +515,12 @@ def test_the_poller_thread_polls_on_its_interval_and_a_raising_probe_never_kills
     assert wait_until(lambda: len(calls) >= 3, 2.0), "the poller polls on its interval"
     assert g.is_locked() is False, "the cached value is readable while polling"
     g.stop()
-    assert not any(t.name == "linux-voice-access-lockgate" for t in threading.enumerate()), (
-        "stop() joins the poller"
-    )
+    time.sleep(0.05)  # a poll already running on the lane finishes its turn
     n = len(calls)
     time.sleep(0.05)
     assert len(calls) == n, "no poll happens after stop()"
     g.stop()
-    assert not any(t.name == "linux-voice-access-lockgate" for t in threading.enumerate()), (
-        "stop() is idempotent"
-    )
+    assert len(calls) == n, "stop() is idempotent"
 
     raises: list[int] = []
 
@@ -466,11 +530,9 @@ def test_the_poller_thread_polls_on_its_interval_and_a_raising_probe_never_kills
 
     stubborn = gate(boom, poll_interval_s=0.01)
     stubborn.start()
-    assert (
-        wait_until(lambda: len(raises) >= 3, 2.0)
-        and any(t.name == "linux-voice-access-lockgate" for t in threading.enumerate())
-        and stubborn.is_unknown()
-    ), "a probe that raises never kills the poll thread"
+    assert wait_until(lambda: len(raises) >= 3, 2.0) and stubborn.is_unknown(), (
+        "a probe that raises never kills the poller"
+    )
     stubborn.stop()
 
 
@@ -553,7 +615,8 @@ def test_a_press_on_a_locked_desktop_opens_nothing_and_logs_one_refusal_naming_t
         with Seams(app=app) as s:
             h = live_session(g, frames=(b"\0\0" * 16,))
             refused = h["sess"].press()
-        assert h["recs"] == [] and h["sess"]._reader is None, (
+            events.drain()  # the pump has dispatched this door's state publish
+        assert h["recs"] == [] and not h["sess"].is_open, (
             f"press refused ({reason}): no recorder built, nothing live"
         )
         assert refused is False, f"press refused ({reason}): press() says it opened nothing"
@@ -578,18 +641,26 @@ def test_a_press_on_an_unlocked_desktop_opens_the_session_and_emits_no_locked_ev
     with Seams(app="konsole"):
         h = live_session(g, frames=(b"\0\0" * 160,))
         opened = h["sess"].press()
+        events.drain()  # the pump has dispatched this door's state publish
         assert h["states"] == ["rec"] and h["recs"][0].starts == 1, (
             "an unlocked press opens the session as before"
         )
         assert opened is True, "an unlocked press says it opened a session"
         h["sess"].release()
+        events.drain()  # the pump has dispatched this door's state publish
     assert h["dbg"].locked() == [], "an allowed press emits no locked event"
 
 
-# --- 6. the mid-hold abort --------------------------------------------------
+# --- 6. the mid-hold lock: the worker runs, the gate mutes -------------------
 
 
-def test_a_lock_arriving_during_a_hold_aborts_the_session_without_waiting_for_the_release():
+def test_a_lock_arriving_during_a_hold_mutes_the_worker_without_stopping_it():
+    """The screen lock is a gate stream, not a session
+    event: the reader keeps streaming frames and the worker keeps
+    transcribing, but the routing gate refuses every finished utterance as
+    its fact — nothing pastes, nothing emits, no deliver event, one
+    locked(blocked) event naming the decision and both readings. The
+    owner's release still closes the session normally."""
     g = gate(lambda: False)
     g.poll_once()
     state = {"n": 0}
@@ -600,39 +671,41 @@ def test_a_lock_arriving_during_a_hold_aborts_the_session_without_waiting_for_th
             set_probe(g, lambda: True)  # the desktop locks mid-hold
         g.poll_once()  # the poller's work, timed by the frames
 
-    with Seams(app="konsole"):
-        h = live_session(g, frames=[b"\0\0" * 160] * 20, on_frame=on_frame)
-        (h["sess"].release() if h["sess"].is_open else h["sess"].press())
-        reached_idle = wait_until(lambda: h["states"][-1:] == ["idle"], 5.0)
-        h["sess"].release()  # and the owner's key release arrives late
-    assert reached_idle and state["n"] < 20, (
-        "the locked session ends without waiting for the release"
-    )
-    assert h["recs"][0].stopped and h["recs"][0].stops >= 1, "the recorder was stopped"
-    assert h["eng"].sizes == [], "nothing was transcribed"
-    assert not h["pastes"] and not h["emitted"], "nothing was pasted or emitted"
-    assert h["sess"]._killed is True, "the kill-switch flag is what blocks a late paste"
-    assert any("aborted" in line and "locked-poll" in line for line in h["logs"]), (
-        "the abort is logged"
-    )
-    evs = h["dbg"].locked()
-    assert (
-        len(evs) == 1
-        and evs[0]["action"] == "abort"
-        and evs[0]["reason"] == "locked-poll"
-        and evs[0]["route"] == "live"
-        and evs[0]["poll"] is True
-        and "wm_class" not in evs[0]
-    ), "the abort is one locked event, no window reading"
-    assert h["sess"]._reader is None, "the reader handle is cleared, so a later press works"
-    set_probe(g, lambda: False)  # the owner unlocks
-    g.poll_once()
-    with Seams(app="konsole"):
-        (h["sess"].release() if h["sess"].is_open else h["sess"].press())
-        assert h["states"][-1:] == ["rec"] and len(h["recs"]) == 2, (
-            "dictation recovers once the desktop is unlocked"
+    with Seams(app="konsole") as seams:
+        deliver = make_deliver(EMPTY, 750, "ctrl+v", {}, lock_gate=g)
+        h = live_session(
+            g,
+            frames=[b"\0\0" * 160] * 20,
+            on_frame=on_frame,
+            paste=deliver,
+            vad_factory=lambda: EmittingVad(8),  # one utterance, after the lock
         )
-        h["sess"].release()
+        (h["sess"].release() if h["sess"].is_open else h["sess"].press())
+        events.drain()  # the pump has dispatched this door's state publish
+        heard = wait_until(lambda: h["eng"].sizes != [], 5.0)
+        settled = wait_until(lambda: len(h["dbg"].locked()) >= 1, 5.0)
+        events.drain()
+        still_live = h["sess"].is_open and not h["recs"][0].stopped and state["n"] > 5
+        h["sess"].release()  # and the owner's key release arrives late
+        events.drain()  # the pump has dispatched this door's state publish
+    assert heard, "the worker keeps transcribing behind the closed gate"
+    assert settled, "the refusal landed as a fact"
+    assert still_live, (
+        "the locked session is not torn down: the reader streamed past the "
+        "lock and the recorder is still running"
+    )
+    assert h["states"][-1:] == ["idle"], "the late release closes the session normally"
+    assert h["recs"][0].stopped and h["recs"][0].stops >= 1, "the release stopped the recorder"
+    assert not seams.pastes and not h["emitted"], "nothing was pasted or emitted while locked"
+    assert h["dbg"].named("deliver") == [], "a refused utterance is no delivery"
+    evs = h["dbg"].locked()
+    assert evs and all(
+        e["action"] == "blocked"
+        and e["reason"] == "locked-disagree"
+        and e["route"] == "dictation"
+        and e["poll"] is True
+        for e in evs
+    ), "each refused utterance is one blocked event with both readings"
 
 
 def test_an_unknown_poll_during_a_hold_keeps_the_session_capturing():
@@ -651,27 +724,30 @@ def test_an_unknown_poll_during_a_hold_keeps_the_session_capturing():
     with Seams(app="konsole"):
         h = live_session(g, frames=[b"\0\0" * 160] * 12, on_frame=on_frame)
         (h["sess"].release() if h["sess"].is_open else h["sess"].press())
+        events.drain()  # the pump has dispatched this door's state publish
         wait_until(lambda: state["n"] >= 8, 5.0)
         assert h["states"][-1:] == ["rec"] and state["n"] >= 8, (
             "an unknown poll leaves the session live"
         )
         h["sess"].release()
-    assert h["dbg"].locked() == [], "an unknown poll aborts nothing"
+        events.drain()  # the pump has dispatched this door's state publish
+    assert h["dbg"].locked() == [], "an unknown poll publishes no locked event"
 
 
-def test_the_press_after_an_abort_and_unlock_opens_a_new_working_session():
-    """regression (owner field report, live KDE): after
-    a mid-session abort and an unlock, the NEXT press must be a fully working
-    session. Presses and releases go through the daemon's press/release seam —
-    the front door every field press enters. The abort ends the session while
-    the key's keyup may never arrive (the lock screen's keyboard grab swallows
-    it — the same lost keyup that forces capture.py's cap watchdog), so the
-    seam must end the session fully on its own.
+def test_the_press_after_an_unlock_opens_a_new_working_session():
+    """regression (owner field report, live KDE): after a mid-hold lock and
+    an unlock, the NEXT press must be a fully working session. Presses and
+    releases go through the daemon's press/release seam — the front door
+    every field press enters. The lock closes the gate, and the lane's
+    disarm — the lock-edge row's twin, the seam's release() here — ends the
+    session while the key's keyup may never arrive (the lock screen's
+    keyboard grab swallows it — the same lost keyup that forces capture.py's
+    cap watchdog), so the seam must end the session fully on its own.
 
     The recovery machinery must also be whole: a NEW recorder
     starts, a reader thread runs, frames flow, and a segment reaches the
     paste/deliver seam — the VAD double closes an utterance on the second
-    session's third frame."""
+    session's third frame. Nothing in between rearms itself."""
     g = gate(lambda: False)
     g.poll_once()
     state = {"n": 0}
@@ -682,64 +758,66 @@ def test_the_press_after_an_abort_and_unlock_opens_a_new_working_session():
             set_probe(g, lambda: True)  # the desktop locks mid-hold
         g.poll_once()  # the poller's work, timed by the frames
 
-    class EmittingVad(SilentVad):
-        """StreamVad double that completes one utterance after emit_after
-        feeds — the recovery assertions need audio to actually come out."""
-
-        def __init__(self, emit_after: int) -> None:
-            super().__init__()
-            self.emit_after = emit_after
-            self.feeds = 0
-
-        def feed(self, frame: bytes) -> list[list[float]]:
-            self.feeds += 1
-            if self.feeds == self.emit_after:
-                return [[0.0] * 320]
-            return []
-
     vads: list[EmittingVad] = []
 
     def vad_for():
-        # session 1 never reaches its emit threshold — the abort comes first;
+        # session 1 streams locked frames without emitting a segment;
         # session 2 closes an utterance on its third frame.
         vads.append(EmittingVad(3 if vads else 10**9))
         return vads[-1]
 
-
-    with Seams(app="konsole"):
+    with Seams(app="konsole") as seams:
+        deliver = make_deliver(EMPTY, 750, "ctrl+v", {}, lock_gate=g)
         h = live_session(
             g,
             frames=[b"\0\0" * 160] * 20,
             on_frame=on_frame,
             vad_factory=vad_for,
+            paste=deliver,
         )
-        (h["sess"].release() if h["sess"].is_open else h["sess"].press())  # the owner presses to arm
+        (
+            h["sess"].release() if h["sess"].is_open else h["sess"].press()
+        )  # the owner presses to arm
+        events.drain()  # the pump has dispatched this door's state publish
         assert h["states"][-1:] == ["rec"], "the press reaches the daemon and opens a session"
-        assert wait_until(lambda: h["states"][-1:] == ["idle"], 5.0), (
-            "the session is the one that aborts"
+        assert wait_until(lambda: state["n"] >= 8, 5.0), (
+            "the lock does not end the session: the reader streams past it"
         )
+        assert seams.pastes == [], "locked frames deliver nothing"
+        h["sess"].release()  # the lock edge's disarm (the lane's twin)
+        events.drain()  # the pump has dispatched this door's state publish
+        assert h["states"][-1:] == ["idle"], "the disarm left the resting state"
         # the owner's keyup never arrives: the locker's grab ate it — the
         # only thing that could disarm the gate is gone
         set_probe(g, lambda: False)  # the owner unlocks
-        g.poll_once()
-        (h["sess"].release() if h["sess"].is_open else h["sess"].press())  # the first press after unlocking
-        assert h["states"][-1:] == ["rec"], (
-            "the press after unlock is not refused and not silently dropped by the gate"
+        g.poll_once()  # the unlock confirmation — no key touch
+        time.sleep(0.05)
+        assert len(h["recs"]) == 1 and not h["sess"].is_open, (
+            "the unlock itself opens nothing back — no auto-rearm"
+        )
+        (
+            h["sess"].release() if h["sess"].is_open else h["sess"].press()
+        )  # the first press after unlocking
+        events.drain()  # the pump has dispatched this door's state publish
+        assert h["states"][-1:] == ["rec"] or (
+            h["states"][-1:] == ["think"] and h["sess"].is_open
+        ), (
+            "the press after unlock is not refused and not silently dropped "
+            "by the gate ('think' only counts when the session is open: a "
+            "worker fast enough to re-assert the blue claim may land before "
+            "this drain — a dropped press records no new state at all)"
         )
         sess = h["sess"]
         assert len(h["recs"]) == 2 and h["recs"][1].starts == 1, (
             "the press after unlock starts a NEW recorder, not the no-op path"
         )
-        assert sess._reader is not None and sess._reader.is_alive(), (
-            "the press after unlock runs a reader thread"
-        )
-        assert wait_until(lambda: len(vads) == 2 and vads[-1].feeds >= 3, 5.0), (
-            "frames flow into the VAD after unlock"
-        )
-        assert wait_until(lambda: h["pastes"] == ["spoken words "], 5.0), (
-            "a segment reaches the deliver seam after unlock"
-        )
+        assert sess.is_open, "the press after unlock runs the frame plane"
+        assert wait_until(lambda: vads[-1].feeds >= 3, 5.0), "frames flow into the VAD after unlock"
+        assert wait_until(
+            lambda: len(seams.pastes) == 1 and seams.pastes[0][0] == "spoken words ", 5.0
+        ), "a segment reaches the paste seam after unlock"
         h["sess"].release()  # the stop press closes the recovered session
+        events.drain()  # the pump has dispatched this door's state publish
         assert h["states"][-1:] == ["idle"], "the recovered session releases normally"
 
 
@@ -749,9 +827,8 @@ def test_the_press_after_an_abort_and_unlock_opens_a_new_working_session():
 def run_rescue(g: LockGate, app, *, phrase="page down", matched="page down"):
     """Drive the worker's rescue lane directly with one candidate.
 
-    No press(): the reader thread would abort a live session the moment the
-    cached flag says locked, and that path has its own test above — this one is
-    about the paste decision inside _rescue_route. `_sid` is the debug context
+    No press(): a locked desktop is already covered by the gate tests
+    above — this one is about the paste decision inside _rescue_route. `_sid` is the debug context
     press() would have set, so the worker's debug branches run for real.
     `phrase` is what the gate decoded, `matched` what the command map holds, so
     a miss is a miss."""
@@ -895,12 +972,14 @@ def test_an_unwired_lock_gate_leaves_the_guarded_routes_running_with_one_focus_q
     )
     h = live_session(None, frames=(b"\0\0" * 160,) * 3)
     (h["sess"].release() if h["sess"].is_open else h["sess"].press())
+    events.drain()  # the pump has dispatched this door's state publish
     wait_until(lambda: len(h["recs"]) == 1, 0.2)
     h["sess"].release()
+    events.drain()  # the pump has dispatched this door's state publish
     assert h["dbg"].locked() == [] and h["states"] == ["rec", "idle"], (
         "unguarded live session behaves as before"
     )
-    assert h["dbg"].named("press") == [], (
+    assert h["dbg"].named("gate_decision") == [], (
         "an unwired press emits no press-arrival event (no new I/O)"
     )
 
@@ -909,15 +988,16 @@ def test_an_unwired_lock_gate_leaves_the_guarded_routes_running_with_one_focus_q
 
 
 def test_press_writes_one_press_line_per_arrival_naming_the_guard_decision():
-    """press() writes one "press" line per press that reached the daemon,
-    allowed or refused: the answer to "did the owner's press get there at all,
-    and what did the guard decide", which a refusal used to leave nowhere."""
+    """press() writes one "gate_decision" line per press that reached the
+    daemon, allowed or refused: the answer to "did the owner's press get there
+    at all, and what did the guard decide."""
     g = gate(lambda: True)
     g.poll_once()
     with Seams(app=LOCKER_WM_CLASS):
         h = live_session(g, frames=(b"\0\0" * 16,))
         (h["sess"].release() if h["sess"].is_open else h["sess"].press())
-    evs = h["dbg"].named("press")
+        events.drain()  # the pump has dispatched this door's state publish
+    evs = h["dbg"].named("gate_decision")
     assert (
         len(evs) == 1
         and evs[0]["allowed"] is False
@@ -925,7 +1005,7 @@ def test_press_writes_one_press_line_per_arrival_naming_the_guard_decision():
         and evs[0]["poll"] is True
         and evs[0]["wm_class"] == LOCKER_WM_CLASS
     ), "a refused press still leaves a press line"
-    assert all(set(e) <= set(EVENTS.get("press", ())) for e in evs), (
+    assert all(set(e) <= set(EVENTS.get("gate_decision", ())) for e in evs), (
         "the press line stays inside its contract"
     )
 
@@ -935,9 +1015,9 @@ def test_press_writes_one_press_line_per_arrival_naming_the_guard_decision():
         h2 = live_session(g2, frames=(b"\0\0" * 160,))
         h2["sess"].press()
     assert (
-        len(h2["dbg"].named("press")) == 1
-        and h2["dbg"].named("press")[0]["allowed"] is False
-        and h2["dbg"].named("press")[0]["reason"] == "locked-disagree"
+        len(h2["dbg"].named("gate_decision")) == 1
+        and h2["dbg"].named("gate_decision")[0]["allowed"] is False
+        and h2["dbg"].named("gate_decision")[0]["reason"] == "locked-disagree"
     ), "the press line names the disagreement it refused on"
 
     g3 = gate(lambda: False)
@@ -947,9 +1027,9 @@ def test_press_writes_one_press_line_per_arrival_naming_the_guard_decision():
         h3["sess"].press()
         h3["sess"].release()
     assert (
-        len(h3["dbg"].named("press")) == 1
-        and h3["dbg"].named("press")[0]["allowed"] is True
-        and h3["dbg"].named("press")[0]["reason"] == ""
+        len(h3["dbg"].named("gate_decision")) == 1
+        and h3["dbg"].named("gate_decision")[0]["allowed"] is True
+        and h3["dbg"].named("gate_decision")[0]["reason"] == ""
     ), "a plainly unlocked press says allowed with no reason"
 
 
@@ -962,10 +1042,11 @@ def orphan_lines(root: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
-def test_sessionless_events_land_in_the_orphan_file_keeping_the_events_jsonl_line_shape():
+def test_sessionless_events_land_in_the_orphan_file_keeping_the_events_jsonl_line_format():
     """The writer half of the observability fix: debug mode on, no session
     open, and event() must still persist — <capture root>/orphan-events.jsonl,
     same line shape as events.jsonl."""
+    events.drain()  # queued publishes from earlier checks dispatch before this writer exists
     with tempfile.TemporaryDirectory() as td:
         root = Path(td) / "captures"  # the constructor must not create it
         dbg = DebugLog(root=root, enabled=True)
@@ -973,9 +1054,9 @@ def test_sessionless_events_land_in_the_orphan_file_keeping_the_events_jsonl_lin
         def press_line(log: DebugLog, **fields):
             """event() must persist, never raise, whatever the session state."""
             try:
-                log.event("press", **fields)
+                log.event("gate_decision", **fields)
             except (ValueError, OSError) as e:
-                raise AssertionError(f"a press event is written, not raised ({e})") from e
+                raise AssertionError(f"a gate decision is written, not raised ({e})") from e
 
         assert not root.exists(), "no capture directory before the first line"
         press_line(dbg, poll=True, wm_class="konsole", allowed=False, reason="locked-disagree")
@@ -985,11 +1066,12 @@ def test_sessionless_events_land_in_the_orphan_file_keeping_the_events_jsonl_lin
         )
         assert (
             len(lines) == 1
-            and lines[0].get("ev") == "press"
+            and lines[0].get("ev") == "gate_decision"
             and lines[0].get("allowed") is False
             and lines[0].get("reason") == "locked-disagree"
             and TS_RE.match(str(lines[0].get("ts"))) is not None
         ), "the orphan line has events.jsonl's shape"
+        events.drain()  # the orphan press line is dispatched before this session opens
         sid = dbg.open_session("toggle", True, {})
         dbg.event("transcribe", sid=sid, g="g0", ms=1, chars=0, text="")
         session_events = [
@@ -1032,12 +1114,13 @@ def test_a_refused_press_reaches_disk_in_the_orphan_file_although_no_session_dir
         with Seams(app=LOCKER_WM_CLASS):
             h = live_session(g, dbg=dbg, frames=(b"\0\0" * 16,))
             (h["sess"].release() if h["sess"].is_open else h["sess"].press())
+            events.drain()  # the pump has dispatched this door's state publish
         lines = orphan_lines(root)
         assert len(lines) == 2 and not any(p.name.startswith("session-") for p in root.iterdir()), (
             "the refused press is on disk although no session dir exists"
         )
         by_ev = {line["ev"]: line for line in lines}
-        press = by_ev.get("press", {})
+        press = by_ev.get("gate_decision", {})
         locked = by_ev.get("locked", {})
         assert (
             press.get("allowed") is False
@@ -1049,7 +1132,7 @@ def test_a_refused_press_reaches_disk_in_the_orphan_file_although_no_session_dir
         )
 
 
-# --- 10. the key gate after a refusal, and a raising abort -----------------
+# --- 10. the key gate after a refusal --------------------------------------
 
 
 class Verdicts:
@@ -1070,13 +1153,15 @@ def test_in_voice_detection_mode_the_press_after_an_unlock_reaches_the_daemon_an
     """The owner's front door (the voice-detection toggle every field
     capture reports) across the whole field sequence, driven through the
     daemon's press/release seam: press opens, the screen locks mid-session
-    (abort), the
-    owner presses again while it is still locked — the reflex — and is refused,
-    then the owner unlocks and presses: THAT press must open.
+    (the gate closes, and the lane's disarm — the seam's release here —
+    ends the session where the disarm leaves it), the owner presses again
+    while it is still locked — the reflex — and is refused, then the owner
+    unlocks and presses: THAT press must open.
 
     The rollback of a refused press must be complete: the flag a refused press
     touched is back to closed, so the press after the unlock reaches the
-    daemon and opens — no silent stop, no lost second press."""
+    daemon and opens — no silent stop, no lost second press, and no state
+    the daemon reached by itself in between."""
     g = gate(lambda: False)
     g.poll_once()
     state = {"n": 0}
@@ -1094,22 +1179,35 @@ def test_in_voice_detection_mode_the_press_after_an_unlock_reaches_the_daemon_an
             on_frame=on_frame,
         )
         (h["sess"].release() if h["sess"].is_open else h["sess"].press())  # press #1: open
-        opened_first = h["states"][-1:] == ["rec"] and h["sess"].is_open and h["recs"][0].starts == 1
-        aborted = wait_until(lambda: h["states"][-1:] == ["idle"], 5.0)
-        pastes_after_abort = list(h["pastes"])
-        h["sess"].release()  # that press's keyup arrives late
-        (h["sess"].release() if h["sess"].is_open else h["sess"].press())  # press #2, still locked: refused
-        refused = len(h["recs"]) == 1 and h["sess"].is_open is False and h["states"][-1:] == ["idle"]
+        events.drain()  # the pump has dispatched this door's state publish
+        opened_first = (
+            h["states"][-1:] == ["rec"] and h["sess"].is_open and h["recs"][0].starts == 1
+        )
+        locked_mid_hold = wait_until(lambda: state["n"] >= 8, 5.0)
+        h["sess"].release()  # the lock edge's disarm (the lane's twin)
+        events.drain()  # the pump has dispatched this door's state publish
+        (
+            h["sess"].release() if h["sess"].is_open else h["sess"].press()
+        )  # press #2, still locked: refused
+        events.drain()  # the pump has dispatched this door's state publish
+        refused = (
+            len(h["recs"]) == 1 and h["sess"].is_open is False and h["states"][-1:] == ["idle"]
+        )
         h["sess"].release()  # the reflex press's keyup
+        events.drain()  # the pump has dispatched this door's state publish
         set_probe(g, lambda: False)  # the owner unlocks
         g.poll_once()
         (h["sess"].release() if h["sess"].is_open else h["sess"].press())  # press #3: must open
+        events.drain()  # the pump has dispatched this door's state publish
         opened_second = h["states"][-1:] == ["rec"] and len(h["recs"]) == 2 and h["sess"].is_open
         h["sess"].release()  # press #4: the stop
+        events.drain()  # the pump has dispatched this door's state publish
         stopped = h["states"][-1:] == ["idle"] and h["sess"].is_open is False
     assert opened_first, "voice-detection: press #1 opens a session"
-    assert aborted, "voice-detection: the mid-hold lock aborts it"
-    assert pastes_after_abort == [], "voice-detection: the aborted session delivered nothing"
+    assert locked_mid_hold, (
+        "voice-detection: the mid-hold lock does not end the session — "
+        "the reader streams past it while the gate refuses"
+    )
     assert refused, (
         "voice-detection: the reflex press while locked builds no recorder "
         "and leaves no session flag"
@@ -1118,71 +1216,16 @@ def test_in_voice_detection_mode_the_press_after_an_unlock_reaches_the_daemon_an
     assert stopped, "voice-detection: the next press closes it, with nothing desynced"
 
 
-def test_a_raising_abort_step_is_logged_and_the_remaining_abort_steps_still_run():
-    """round two: one raising abort step re-wedged the daemon. teardown
-    is the step most likely to raise (thread joins, the VAD close, the capture
-    patch), and both the reader-handle clear and the key-gate disarm ran AFTER
-    it — so the raise left a non-None reader (press() a permanent no-op) and an
-    armed gate, with no log line about it. Every step must fail alone."""
-    g = gate(lambda: False)
-    g.poll_once()
-    state = {"n": 0}
-
-    with Seams(app="konsole"):
-        box = {}  # the session, once built, for the frame hook to patch
-
-        def raising_teardown() -> None:
-            """The real teardown's work, then the raise: the point is the
-            RAISE, not a half-cleaned session — a teardown that got through
-            its joins still has to be followed by the abort's own steps (and
-            this way no worker thread is stranded by the test itself)."""
-            box["real"]()
-            raise RuntimeError("teardown wedged")
-
-        def on_frame():
-            state["n"] += 1
-            if state["n"] == 4:
-                set_probe(g, lambda: True)  # the screen locks mid-session
-                box["sess"].teardown = raising_teardown  # this step dies
-            g.poll_once()
-
-        h = live_session(
-            g, frames=[b"\0\0" * 160] * 30, on_frame=on_frame
-        )
-        box["sess"] = h["sess"]
-        box["real"] = h["sess"].teardown
-        (h["sess"].release() if h["sess"].is_open else h["sess"].press())
-        reached_idle = wait_until(lambda: h["states"][-1:] == ["idle"], 5.0)
-        reader_cleared = h["sess"]._reader is None
-        released = h["sess"]._released is True
-        rec_stopped = h["recs"][0].stopped
-        failed = [line for line in h["logs"] if "teardown" in line and "failed" in line]
-        set_probe(g, lambda: False)  # the owner unlocks
-        g.poll_once()
-        opened = h["sess"].press()
-        recovered = opened is True and h["states"][-1:] == ["rec"]
-        h["sess"].release()
-    assert len(failed) == 1 and "teardown" in failed[0], (
-        "the raising abort step is logged with the step that failed"
-    )
-    assert reader_cleared, "the abort still cleared the reader handle"
-    assert released, "the abort still marked the session released"
-    assert rec_stopped, "the abort still stopped the recorder"
-    assert reached_idle, "the abort still put the capture state back to idle"
-    assert recovered, "the press after a raising abort opens a session again"
+# --- 11. the guard's output: the state stream -----------------------------
 
 
-# --- 11. auto-resume after the unlock -------------
-
-
-def test_a_confirmed_unlock_reopens_the_aborted_session_without_another_press():
-    """The owner's resting state, restored by the DAEMON: press opens, the
-    screen locks and aborts the session, and the NEXT confirmed-unlocked poll
-    re-opens it WITHOUT another press — a new recorder, live state, and the
-    voice-detection gate engaged so the owner's next press is the normal stop
-    of the re-armed session (not a second session, not a silent no-op). The
-    poller runs as a thread so this is the real "within one poll interval"
-    promise, not a hand-stepped one."""
+def test_no_lock_cycle_opens_a_session_without_a_press():
+    """No path leads from a lock cycle to a live recorder:
+    the guard announces, nothing arms. A session the owner opened, then a
+    confirmed lock and unlock pair through the poller thread (the field
+    shape, the real "within one poll interval" promise), a hand stop, and a
+    quiet interval later leave no second recorder, no live state, and
+    nothing armed — the owner's press is the only door."""
     g_box = {}
     with Seams(app="konsole"):
         h = live_session(
@@ -1193,171 +1236,113 @@ def test_a_confirmed_unlock_reopens_the_aborted_session_without_another_press():
         def set_locked(locked: bool) -> None:  # the field's logind, scripted
             g_box["locked"] = locked
 
-        unlock_calls: list[bool] = []
+        announced: list[bool] = []
         g = LockGate(
             probe=lambda: g_box.get("locked", False),
             log=h["logs"].append,
             poll_interval_s=0.01,
-            on_unlock=lambda: unlock_calls.append(daemon_rearm(h["sess"])()),
         )
+        g.changes.subscribe(on_next=announced.append)
         g_box["locked"] = False
         g.start()
         h["sess"]._lock_gate = g  # the run() wiring: the session reads the
-        # gate that owns the rearm wiring
-        (h["sess"].release() if h["sess"].is_open else h["sess"].press())  # the owner arms voice detection
+        # gate that owns the stream wiring
+        (
+            h["sess"].release() if h["sess"].is_open else h["sess"].press()
+        )  # the owner arms voice detection
+        events.drain()  # the pump has dispatched this door's state publish
         opened = wait_until(lambda: h["states"][-1:] == ["rec"] and len(h["recs"]) == 1, 5.0)
         set_locked(True)  # the screen locks
-        aborted = wait_until(lambda: h["states"][-1:] == ["idle"], 5.0)
-        set_locked(False)  # the owner unlocks
-        rearmed = wait_until(
-            lambda: len(h["recs"]) == 2 and h["states"][-1:] == ["rec"] and h["sess"].is_open is True, 5.0
+        armed = wait_until(lambda: True in announced, 5.0)
+        assert h["states"][-1:] == ["rec"] and h["sess"].is_open, (
+            "no state publish, no session close: a lock is the gate's event"
         )
-        # snapshot BEFORE the stop press: the recorder must be live right now
-        rec2 = h["recs"][1] if len(h["recs"]) > 1 else None
-        rec2_live = rec2 is not None and rec2.starts == 1 and not rec2.stopped
-        (h["sess"].release() if h["sess"].is_open else h["sess"].press())  # the next real press: the normal stop
+        set_locked(False)  # the owner unlocks
+        unlocked = wait_until(lambda: announced[-1:] == [False] and True in announced, 5.0)
+        time.sleep(0.1)  # a full poll interval of nothing to do
+        nothing_reopened = len(h["recs"]) == 1 and h["sess"].is_open is True
+        (h["sess"].release() if h["sess"].is_open else h["sess"].press())  # the owner's stop press
+        events.drain()  # the pump has dispatched this door's state publish
         stopped = wait_until(lambda: h["states"][-1:] == ["idle"], 5.0)
-        no_third = True
         time.sleep(0.1)
-        no_third = len(h["recs"]) == 2
-        nothing_pasted = h["pastes"] == []
+        stayed_stopped = len(h["recs"]) == 1 and h["sess"].is_open is False
         g.stop()
-    assert opened, "auto-resume: press #1 opened the resting session"
-    assert aborted, "auto-resume: the lock aborted it"
-    assert rearmed, (
-        "auto-resume: the unlock re-opened it with no press — new "
-        "recorder, live state, gate engaged"
+    assert opened and armed and unlocked and stopped, (
+        "the guard announced the whole cycle, exactly once per change"
     )
-    assert rec2_live, "auto-resume: the re-armed recorder is the one running"
-    assert stopped and rec2.stopped, "auto-resume: the next press stops the re-armed session"
-    assert no_third, "auto-resume: the stop opened nothing else"
-    assert h["sess"]._rearm is False, "auto-resume: the normal stop cleared the rearm intent"
-    assert nothing_pasted, "auto-resume: the aborted session delivered nothing"
-    assert unlock_calls == [True], (
-        "auto-resume: the poll consulted the session exactly once, on the "
-        "transition, not while nothing was armed"
+    assert armed and announced.count(True) == 1 and announced.count(False) == 2, (
+        "the poll announced exactly once per confirmed change: lock, then "
+        "unlock, on top of the first confirmation"
     )
+    assert nothing_reopened, (
+        "the lock/unlock cycle opened nothing: the live session stayed "
+        "live until the owner's own stop press"
+    )
+    assert stayed_stopped, "and a stopped daemon stays stopped: no auto-resume"
 
 
-def test_a_refused_press_also_arms_the_rearm_that_the_next_unlock_fires_by_itself():
-    """The press-time half of the ruling: a (re)start the guard refused is
-    just as armed as a session the abort ended — after the unlock the daemon
-    opens the session by itself, and the owner's next real press is the
-    normal stop."""
+def test_a_refused_press_opens_nothing_until_the_owner_presses_again():
+    """The press-time half of the ruling (gate-stream era): a (re)start the
+    guard refused stays refused — the unlock confirmation only announces the
+    unlocked state, it opens nothing — and the owner's next press is the
+    door that opens the session."""
     g = gate(lambda: True)
     g.poll_once()
-    with Seams(app="konsole"):
-        h = live_session(
-            g, frames=(b"\0\0" * 160,)
-        )
-        fired: list[int] = []
-        real = daemon_rearm(h["sess"])
-        g._on_unlock = lambda: fired.append(1) or real()
+    with Seams(app=LOCKER_WM_CLASS) as s:
+        h = live_session(g, frames=(b"\0\0" * 160,))
         refused = h["sess"].press()  # the owner presses while locked
-        assert (
-            refused is False
-            and h["sess"]._rearm is True
-            and h["recs"] == []
-            and h["sess"].is_open is False
-        ), "auto-resume: the refused press arms the intent, opens nothing"
+        events.drain()  # the pump has dispatched this door's state publish
+        assert refused is False and h["recs"] == [] and h["sess"].is_open is False, (
+            "the refused press opens nothing and arms nothing"
+        )
         set_probe(g, lambda: False)
         g.poll_once()  # the unlock confirmation — no key touch
-        opened = wait_until(
-            lambda: len(h["recs"]) == 1 and h["states"][-1:] == ["rec"] and h["sess"].is_open is True, 5.0
-        )
-        assert opened and fired == [1], (
-            "auto-resume: the unlock opens the session by itself, gate "
-            "engaged, exactly one transition hand-off"
-        )
-        rearms = [e for e in h["dbg"].locked() if e["action"] == "rearm"]
-        assert [(e["action"], e["route"], e["poll"]) for e in rearms] == [
-            ("rearm", "unlock", False)
-        ], "auto-resume: the rearm lands as one locked event (unlock route, unlocked poll)"
-        (h["sess"].release() if h["sess"].is_open else h["sess"].press())  # the next real press: the normal stop
-        closed = wait_until(lambda: h["states"][-1:] == ["idle"], 5.0)
-    assert closed and h["sess"].is_open is False and h["sess"]._rearm is False, (
-        "auto-resume: the owner's next press stops the re-armed session"
-    )
-
-
-def test_a_session_the_owner_stopped_by_hand_never_reopens_on_the_next_unlock():
-    """The owner's stop is final: a session the owner closed by hand must not
-    come back on the next lock cycle — the rearm intent is only ever set by
-    the guard (abort / refusal), and a normal stop clears it."""
-    g = gate(lambda: False)
-    g.poll_once()
-    with Seams(app="konsole"):
-        h = live_session(g, frames=(b"\0\0" * 160,) * 6)
-        g._on_unlock = daemon_rearm(h["sess"])
-        h["sess"].press()
-        h["sess"].release()
-        assert (
-            h["sess"]._rearm is False
-            and [e for e in h["dbg"].locked() if e["action"] == "rearm"] == []
-        ), "normal stop: the intent is clear and no rearm event exists"
-        set_probe(g, lambda: True)
-        g.poll_once()  # a lock the session never sees
-        set_probe(g, lambda: False)
-        g.poll_once()  # ... and its unlock — nothing rearms
+        s.app = "konsole"  # the locker's focus clears too
         time.sleep(0.1)
-        assert h["sess"]._rearm is False and len(h["recs"]) == 1 and h["states"][-1:] == ["idle"], (
-            "a stop leaves no intent, so the unlock opens nothing"
+        assert h["recs"] == [] and not h["sess"].is_open, (
+            "the unlock itself opens nothing back — no auto-rearm"
         )
+        h["sess"].press()  # the owner's press after the unlock
+        events.drain()  # the pump has dispatched this door's state publish
+        opened = wait_until(lambda: h["recs"] != [] and h["sess"].is_open, 5.0)
+        (h["sess"].release() if h["sess"].is_open else h["sess"].press())  # the normal stop
+        events.drain()  # the pump has dispatched this door's state publish
+    assert opened, "the owner's press after the unlock opens the session"
 
 
-def test_the_kill_switch_clears_an_armed_rearm_so_a_later_unlock_stays_refused():
-    """The kill switch outranks the intent: even when the guard had already
-    armed a rearm, the kill-switch teardown clears it and a later unlock
-    stays refused — the owner muted the mic, the daemon must not reopen it."""
+def test_the_guard_announces_only_confirmed_state_changes():
+    """The changes stream is the guard's whole output: every answer
+    different from the last CONFIRMED one is announced once — the
+    first-ever confirmation included — and nothing else. Poll failures, the
+    stale flip to unknown, and repeated answers announce nothing, so the
+    stream the gate composes never moves on a probe hiccup; an unlock
+    confirmed after a dead-probe window still counts as the real change."""
+    announced: list[bool] = []
     g = gate(lambda: False)
+    g.changes.subscribe(on_next=announced.append)
     g.poll_once()
-    with Seams(app="konsole"):
-        h = live_session(
-            g, frames=[b"\0\0" * 160] * 30, on_frame=g.poll_once
-        )  # the poller's work, per frame
-        g._on_unlock = daemon_rearm(h["sess"])
-        (h["sess"].release() if h["sess"].is_open else h["sess"].press())
-        set_probe(g, lambda: True)  # locked mid-session: the abort arms it
-        wait_until(lambda: h["states"][-1:] == ["idle"], 5.0)
-        # the abort arms the intent as its last act, after state idle lands
-        armed = wait_until(lambda: h["sess"]._rearm is True, 5.0)
-        h["sess"].teardown()  # the kill-switch teardown
-        set_probe(g, lambda: False)
-        g.poll_once()  # the unlock — refused
-        time.sleep(0.1)
-        assert armed, "kill switch: the abort had armed the intent"
-        assert h["sess"]._rearm is False and len(h["recs"]) == 1, (
-            "kill switch: teardown cleared it and the unlock opens nothing"
-        )
-
-
-def test_the_unlock_edge_fires_only_on_a_confirmed_locked_to_unlocked_transition():
-    """The transition is CONFIRMED True -> CONFIRMED False, and only that:
-    the first-ever reading of False fires nothing, a confirmed lock fires
-    nothing, the flip to unknown fires nothing, an unknown whose last
-    confirmed answer was False fires nothing even when it answers False —
-    and an unknown whose last confirmed answer was LOCKED counts, so an
-    unlock confirmed after a dead-probe window still rearms."""
-    fired: list[int] = []
-    g = gate(lambda: False)
-    g._on_unlock = lambda: fired.append(1)
+    assert announced == [False], "the first-ever confirmation announces the resting state"
     g.poll_once()
-    assert fired == [], "the first-ever reading of False is not a locked→unlocked edge"
+    assert announced == [False], "a repeated answer announces nothing"
     set_probe(g, lambda: True)
     g.poll_once()
-    assert fired == [], "the lock confirmation itself fires nothing"
+    assert announced == [False, True], "the lock confirmation announces locked"
     set_probe(g, lambda: None)
     g._unknown_after_s = 0.01
     time.sleep(0.03)
     g.poll_once()
-    assert g.is_locked() is None and fired == [], "the flip to unknown fires nothing"
+    assert g.is_locked() is None and announced == [False, True], (
+        "the flip to unknown announces nothing: the stream keeps the last confirmed value"
+    )
     set_probe(g, lambda: False)
     g.poll_once()
-    assert fired == [1], "an unlock confirmed after expiry from a confirmed lock counts"
+    assert announced == [False, True, False], (
+        "an unlock confirmed after expiry from a confirmed lock is a real change"
+    )
 
-    unfired: list[int] = []
+    unfired: list[bool] = []
     g2 = gate(lambda: False)
-    g2._on_unlock = lambda: unfired.append(1)
+    g2.changes.subscribe(on_next=unfired.append)
     g2.poll_once()
     set_probe(g2, lambda: None)
     g2._unknown_after_s = 0.01
@@ -1365,86 +1350,38 @@ def test_the_unlock_edge_fires_only_on_a_confirmed_locked_to_unlocked_transition
     g2.poll_once()
     set_probe(g2, lambda: False)
     g2.poll_once()
-    assert g2.is_locked() is False and unfired == [], (
-        "unknown→False after a confirmed False never fires"
+    assert g2.is_locked() is False and unfired == [False], (
+        "unknown→False after a confirmed False never re-announces"
     )
 
 
-def test_a_refused_rearm_keeps_the_intent_and_reopens_on_the_next_unlock_edge():
-    """on_unlock fires exactly on the edge; if press() is still refused (the
-    unlock was a blip, or logind raced the locker), clear-and-retry-once would
-    drop the owner's armed state forever. Keep the intent, fire nothing until
-    the NEXT confirmed locked→unlocked transition, then open."""
-    g = gate(lambda: True)
-    g.poll_once()
-    # locker focus at first: edge 1's re-press is refused by the FOCUSED
-    # LOCKER WINDOW (logind already answered unlocked — the field race), so
-    # the retry story is real; the focus moves to konsole before edge 2.
-    with Seams(app=LOCKER_WM_CLASS) as s:
-        h = live_session(g, frames=(b"\0\0" * 160,) * 4)
-        fired: list[int] = []
-        real = daemon_rearm(h["sess"])
-        g._on_unlock = lambda: fired.append(1) or real()
-        (h["sess"].release() if h["sess"].is_open else h["sess"].press())  # refused: the intent arms
-        set_probe(g, lambda: False)  # edge 1: the unlock confirmation
-        fired1 = g.poll_once()
-        time.sleep(0.05)
-        mid = (
-            h["sess"]._rearm is True
-            and h["recs"] == []
-            and h["states"][-1:] == ["idle"]
-            and fired == [1]
-        )
-        set_probe(g, lambda: True)  # locked again before the press could
-        g.poll_once()
-        s.app = "konsole"  # the locker's focus clears too
-        set_probe(g, lambda: False)  # edge 2: the retry
-        fired2 = g.poll_once()
-        opened = wait_until(lambda: h["states"][-1:] == ["rec"], 2.0)
-        h["sess"].release()
-    assert fired1 is False and mid, (
-        "the transition edge fires on_unlock once, and the refused rearm keeps its intent"
-    )
-    assert fired2 is False and opened and len(fired) == 2, (
-        "the refused rearm re-fires on the NEXT locked→unlocked transition and opens"
-    )
-    assert h["sess"]._rearm is False and h["recs"][0].starts == 1, (
-        "a successful rearm clears the intent and opened the session"
-    )
-    assert (
-        len(h["dbg"].named("press")) == 3
-        and sum(1 for e in h["dbg"].locked() if e["action"] == "refuse") == 2
-        and [e["action"] for e in h["dbg"].locked() if e["action"] == "rearm"] == ["rearm"]
-    ), (
-        "the refused rearm stayed silent beyond its press lines (three "
-        "presses reached the guard: refused, refused, allowed), and the "
-        "success is the one rearm event"
-    )
-
-
-def test_a_raising_unlock_handler_is_logged_and_the_poller_keeps_polling():
-    """Same never-dies rule as the poll itself: a rearm handler that raises —
-    even on every transition, even from the poller thread — stays inside the
-    poll, is logged with its exception, and the guard keeps answering and
-    stays stoppable."""
-    calls: list[int] = []
+def test_a_raising_state_handler_is_logged_and_the_poller_keeps_polling():
+    """Same never-dies rule as the poll itself: a changes subscriber that
+    raises — even on every announced change, even from the poller — stays
+    inside the poll, is logged with its exception, and the guard keeps
+    answering and stays stoppable."""
+    calls: list[bool] = []
     glog: list[str] = []
 
-    def boom() -> None:
-        calls.append(1)
-        raise RuntimeError("rearm handler wedged")
+    def boom(locked: bool) -> None:
+        calls.append(locked)
+        raise RuntimeError("state handler wedged")
 
-    g = gate(lambda: False, logs=glog, on_unlock=boom)
+    g = gate(lambda: False, logs=glog)
+    g.changes.subscribe(on_next=boom)
     set_probe(g, lambda: True)
     g.poll_once()
     set_probe(g, lambda: False)
     g.poll_once()
     assert (
-        len(calls) == 1 and g.is_locked() is False and any("RuntimeError" in line for line in glog)
-    ), "a raising on_unlock is logged with its exception, not raised"
+        calls == [True, False]
+        and g.is_locked() is False
+        and any("RuntimeError" in line for line in glog)
+    ), "a raising changes subscriber is logged with its exception, not raised"
 
-    # the thread shape, with a handler that raises on EVERY edge and a probe
-    # that flip-flops: the poller survives, keeps polling, joins on stop().
+    # the subscription shape, with a handler that raises on EVERY announced
+    # change and a probe that flip-flops: the poller survives, keeps polling,
+    # and stop() leaves nothing armed.
     seen: list[int] = []
     tlog: list[str] = []
 
@@ -1452,60 +1389,27 @@ def test_a_raising_unlock_handler_is_logged_and_the_poller_keeps_polling():
         seen.append(1)
         return len(seen) % 2 == 0  # odd polls unlocked, even polls locked
 
-    g2 = gate(flipflop, logs=tlog, on_unlock=boom, poll_interval_s=0.01)
+    g2 = gate(flipflop, logs=tlog, poll_interval_s=0.01)
+    g2.changes.subscribe(on_next=boom)
     g2.start()
     polling = wait_until(lambda: len(seen) >= 8, 2.0)
-    alive = any(t.name == "linux-voice-access-lockgate" for t in threading.enumerate())
-    g2.stop(join_timeout_s=10.0)  # one-CPU containers starve the 2 s join
-    joined = not any(t.name == "linux-voice-access-lockgate" for t in threading.enumerate())
-    assert polling and alive and len(calls) >= 3, (
-        "a poller whose handler raises on every transition keeps polling"
+    g2.stop()
+    time.sleep(0.05)  # a poll already running on the lane finishes its turn
+    settled = len(seen)
+    time.sleep(0.05)
+    assert polling and len(calls) >= 3, (
+        "a poller whose handler raises on every announced change keeps polling"
     )
-    assert joined and sum(1 for line in tlog if "RuntimeError" in line) >= 2, (
-        "stop() still joins it, and every raise was logged"
+    assert len(seen) == settled and sum(1 for line in tlog if "RuntimeError" in line) >= 2, (
+        "stop() leaves nothing armed, and every raise was logged"
     )
-
-
-def test_a_sessionless_rearm_lands_in_the_orphan_file():
-    """Spec §3: orphan handling applies to the rearm's locked event like to
-    the other locked events. The sessionless success shape is press()'s
-    already-live no-op — the poll edge fires while a session is open with no
-    debug session dir (the field shape the no-op exists for): the rearm
-    succeeds, and the locked line goes to
-    orphan-events.jsonl because no session dir is open to hold it."""
-    with tempfile.TemporaryDirectory() as td:
-        root = Path(td)
-        dbg = DebugLog(root=root, enabled=True)
-        g = gate(lambda: False)
-        g.poll_once()
-        with Seams(app="konsole"):
-            h = live_session(
-                g, dbg=dbg, frames=(b"\0\0" * 160,)
-            )
-            g._on_unlock = daemon_rearm(h["sess"])
-            h["sess"]._rearm = True  # the guard had armed it
-            h["sess"]._reader = object()  # live, no debug session open
-            g._on_unlock()  # the poll edge's hand-off
-            lines = orphan_lines(root)
-            assert h["sess"]._rearm is False, (
-                "the sessionless rearm succeeds"
-            )
-            assert (
-                len(lines) == 1
-                and lines[0]["ev"] == "locked"
-                and lines[0]["action"] == "rearm"
-                and lines[0]["route"] == "unlock"
-                and lines[0]["poll"] is False
-                and not any(p.name.startswith("session-") for p in root.iterdir())
-            ), "the rearm line lands in orphan-events.jsonl, no session dir opened"
-            g._on_unlock()  # a second edge with nothing armed: silent
-            assert len(orphan_lines(root)) == 1, "a rearm with nothing armed writes nothing further"
 
 
 def test_no_live_or_lockgate_threads_are_stranded():
+    # The guard's lane is a parked scheduler thread (the tray/toast/status
+    # lanes' shape): start()/stop() arm and disarm the interval, they never
+    # strand a running worker. The live-session workers must be gone.
     stranded = [
-        t.name
-        for t in threading.enumerate()
-        if t.name.startswith(("linux-voice-access-live", "linux-voice-access-lockgate"))
+        t.name for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")
     ]
-    assert not stranded, "no linux-voice-access-live or linux-voice-access-lockgate threads stranded"
+    assert not stranded, "no linux-voice-access-live threads stranded"

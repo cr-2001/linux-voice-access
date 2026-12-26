@@ -99,6 +99,7 @@ def main() -> int:
         config,
         confirm,
         daemon,
+        events,
         executors,
         focusgate,
         grammar,
@@ -108,6 +109,7 @@ def main() -> int:
         uinput,
     )
     from linux_voice_access.debuglog import DebugLog
+    from linux_voice_access.lane import named_lane
     from linux_voice_access.stt import load_profile
 
     # the one search order from config.py ($LINUX_VOICE_ACCESS_CONFIG honored), not a
@@ -209,31 +211,34 @@ def main() -> int:
     confirm_gate = None
     dbg_ref = {}
     if confirm_on:
-
+        # Same display pipe the daemon draws through: the hint lane's ops
+        # and the panel share one stdin writer, and the arm fail-closes on
+        # the op's DrawResult like the daemon's gate.
         def _confirm_show(p: dict) -> bool:
-            helper = executors.get_overlay()
-            return helper.start() and helper.confirm(p)
+            return executors.overlay_draw(events.OverlayOp.SHOW_CONFIRM, p).accepted
 
         def _confirm_hide() -> bool:
-            helper = executors.get_overlay()
-            return helper.alive() and helper.confirm_off()
+            return executors.overlay_draw(events.OverlayOp.HIDE_CONFIRM).accepted
 
         # The debug seam is late-bound: the session opens later (step 6), and
-        # the lane's ARMED/FIRED/… rows belong in that session, exactly as the
-        # daemon writes them — a scenario must be able to read the lane off
-        # events.jsonl, not only off the human log.
+        # the lane's ARMED/FIRED/… rows belong in that session, exactly as
+        # the daemon writes them — publish on the bus (the sink is
+        # subscribed at session open), not a direct write to the file.
         def _confirm_event(outcome: str, arm, error) -> None:
-            d = dbg_ref.get("dbg")
-            if d is not None:
-                d.event(
-                    "confirm",
+            dbg_now = dbg_ref.get("dbg")
+            if dbg_now is None:
+                return
+            events.publish(
+                events.Confirm(
                     outcome=outcome,
                     kind=arm.kind,
                     label=arm.label,
                     app=arm.app or None,
                     chars=arm.chars,
                     error=error,
-                )
+                ),
+                dbg_now.context,
+            )
 
         confirm_gate = confirm.ConfirmGate(
             show=_confirm_show,
@@ -242,6 +247,7 @@ def main() -> int:
             alive=lambda: executors.get_overlay().alive(),
             log=log,
             event=_confirm_event,
+            timer_lane=named_lane("linux-voice-access-confirm-timer"),
         )
         log(
             f"confirm: on — armed window {confirm_timeout_s:g}s "
@@ -249,15 +255,11 @@ def main() -> int:
         )
     else:
         log("confirm: OFF — tier-2 destructive actions fire on first contact")
-    # The router-mode holder lives at this seam too — the reserved
-    # switch phrases work here exactly like in daemon.run(), so a scenario
-    # drives the three modes through the same deliver closure the daemon
-    # uses. The mode is observed in the deliver events and stderr, not
-    # returned; startup value "default", like the daemon.
-    router_mode = daemon.RouterMode()
-
-    def set_router_mode(name: str) -> None:
-        log(f"router mode -> {name}")
+    # Router mode lives in events.router_mode_changed — the same state
+    # stream the daemon runs on, so the reserved switch phrases work here
+    # exactly like in daemon.run(). The mode is observed in the deliver
+    # events and stderr, not returned; startup value "default", like the
+    # daemon.
 
     dbg = DebugLog(enabled=False)  # replaced below for a live run
     if args.dry_run:
@@ -273,8 +275,6 @@ def main() -> int:
             clipboard=clipboard,
             paste_gate=paste_gate,
             confirm_gate=confirm_gate,
-            router_mode=router_mode,
-            on_mode=set_router_mode,
         )
         print("WIRING OK", flush=True)
         return 0
@@ -283,13 +283,14 @@ def main() -> int:
     # is dropped, so the receiver must own the name first.
     identity.clear()
 
-    def on_kwin_restart() -> None:
+    def on_kwin_restart(_event: events.KWinRestarted) -> None:
         """Daemon parity (daemon.py): a restarted KWin invalidates the
         paste gate's focus cache — the fresh KWin pushed nothing yet."""
         if paste_gate is not None:
             paste_gate.clear()
 
-    svc = identity.Service(on_kwin_restart=on_kwin_restart)
+    events.kwin_restarted.subscribe(on_next=on_kwin_restart)
+    svc = identity.Service()
     err = svc.start()
     if err:
         log(f"WARNING: identity service: {err}")
@@ -332,8 +333,6 @@ def main() -> int:
         clipboard=clipboard,
         paste_gate=paste_gate,
         confirm_gate=confirm_gate,
-        router_mode=router_mode,
-        on_mode=set_router_mode,
     )
 
     # 8. the phrase loop: deliver (synchronous — the verdict is on disk when

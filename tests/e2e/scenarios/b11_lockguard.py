@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The screen-lock drill: lock guard + auto-resume.
+"""The screen-lock drill: the lock gate, and nothing after the unlock.
 
 Two parts, no audio:
 
@@ -21,13 +21,11 @@ Two parts, no audio:
     in the unit's log. Then:
       qdbus Toggle while loginctl lock-session -> "refused: screen
       locked" (activation.REFUSED), with the press(allowed=false) and
-      locked(action=refuse) debug lines; unlock -> the gate's on_unlock
-      re-runs the refused press (auto-resume), so the rearmed session
-      is real: Toggle -> "disarmed" (ends it, proving the rearm),
-      Toggle -> "armed", Toggle -> "disarmed". The press(allowed=true)
-      and locked(action=rearm) lines are asserted from the debug dir.
-    If the rearm line never lands that is a finding (fail-step),
-    and the Toggle pair falls back to armed/disarmed directly.
+      locked(action=refuse) debug lines; unlock -> the lock is a state
+      stream and nothing re-opens by itself (VS-129): the daemon stays
+      where the refusal left it until the owner's Toggle arms it, and
+      the next Toggle disarms. No locked(action=rearm) line may ever
+      appear; its absence is asserted from the debug dir.
 
 Fixture order: part A opens with fixture.close_all() (clean desktop,
 daemon stopped); part B starts its own unit and ALWAYS tears down in a
@@ -35,9 +33,9 @@ finally — stop unit, pkill daemon, unlock seat — regardless of where an
 assertion failed.
 
 Debug event names are read from the code path (src/linux_voice_access/
-daemon.py): "press" (poll, wm_class, allowed, reason — sessionless, so
-orphan-events.jsonl) and "locked" (action refuse|abort|blocked|rearm,
-reason in lockgate.REASONS, route press|live|rescue|command|unlock).
+daemon.py): "gate_decision" (poll, wm_class, allowed, reason — sessionless, so
+orphan-events.jsonl) and "locked" (action refuse|blocked,
+reason in lockgate.REASONS, route press|rescue|command|dictation).
 """
 
 from __future__ import annotations
@@ -89,11 +87,12 @@ STEP_TABLE = [
         "expected_effect": "Toggle replies 'refused: screen locked'",
     },
     {
-        "step": "B/unlock+rearm",
+        "step": "B/unlock+manual-rearm",
         "phrase": "loginctl unlock + Toggle",
-        "expected_event": "daemon debug: locked action=rearm route=unlock + press allowed=true",
-        "expected_effect": "auto-resume opened the refused session; Toggle "
-        "ends it ('disarmed'); then armed / disarmed",
+        "expected_event": "daemon debug: no locked action=rearm lines after "
+        "the unlock; press allowed=true from the first manual Toggle",
+        "expected_effect": "the unlock opens nothing by itself; Toggle "
+        "arms, Toggle disarms",
     },
 ]
 
@@ -117,11 +116,11 @@ def _wait_locked(ctx, want: str, timeout_s: float) -> bool:
 
 
 def _daemon_events(ctx) -> list[dict]:
-    """press/locked lines from the daemon's debug root (orphan-events.jsonl
+    """gate_decision/locked lines from the daemon's debug root (orphan-events.jsonl
     + every session-*/events.jsonl), parsed in-guest via grep so a pull is
     not needed mid-sequence."""
     out = ctx.g.sh_try(
-        f'grep -h -E \'"ev": ?"(press|locked)"\' {DEBUG}/orphan-events'
+        f'grep -h -E \'"ev": ?"(gate_decision|locked)"\' {DEBUG}/orphan-events'
         f".jsonl {DEBUG}/session-*/events.jsonl 2>/dev/null; true"
     )
     rows = []
@@ -312,17 +311,17 @@ def run(ctx) -> int:
             deadline = time.monotonic() + 15
             while time.monotonic() < deadline:
                 rows = _daemon_events(ctx)
-                press_no = _events_with(rows, "press", allowed=False)
+                press_no = _events_with(rows, "gate_decision", allowed=False)
                 refuse = [
                     r for r in rows if r.get("ev") == "locked" and r.get("action") == "refuse"
                 ]
                 if press_no and refuse:
-                    refuse_events = {"press": press_no[-1], "locked": refuse[-1]}
+                    refuse_events = {"gate_decision": press_no[-1], "locked": refuse[-1]}
                     break
                 time.sleep(2.0)
             if not refuse_events:
                 ctx.fail(
-                    "b11/b-refuse-events: no press(allowed=false) + "
+                    "b11/b-refuse-events: no gate_decision(allowed=false) + "
                     "locked(action=refuse) pair landed in the debug "
                     "root within 15 s of the refused Toggle"
                 )
@@ -336,36 +335,22 @@ def run(ctx) -> int:
                         f"{REASONS}"
                     )
 
-            # Unlock: the gate's on_unlock re-runs the refused press
+            # Unlock: the lock is a state stream, the refusal is final.
             kit.unlock_seat(ctx.g)
             if not _wait_locked(ctx, "no", 15):
                 ctx.fail("b11/b-unlock: unlock dance left LockedHint yes")
-            rearm_seen = False
-            deadline = time.monotonic() + 20
-            while time.monotonic() < deadline:
-                rows = _daemon_events(ctx)
-                if [
-                    r
-                    for r in rows
-                    if r.get("ev") == "locked"
-                    and r.get("action") == "rearm"
-                    and r.get("route") == "unlock"
-                ]:
-                    rearm_seen = True
-                    break
-                time.sleep(2.0)
-            result["b_rearm_seen"] = rearm_seen
-            if rearm_seen:
-                # The refused session re-opens itself;
-                # this Toggle stops IT, then the clean arm/disarm pair runs
-                toggle("after-rearm", DISARMED)
-            else:
+            time.sleep(6.0)  # several guard polls: an auto-resume would log by now
+            rows = _daemon_events(ctx)
+            rearm_rows = [
+                r for r in rows if r.get("ev") == "locked" and r.get("action") == "rearm"
+            ]
+            if rearm_rows:
                 ctx.fail(
-                    "b11/b-auto-resume: no locked(action=rearm, "
-                    "route=unlock) line after the unlock — the daemon "
-                    "did not re-open the refused press (VS-13 auto-"
-                    "resume)"
+                    "b11/b-no-auto-resume: locked(action=rearm) lines after "
+                    f"the unlock — the daemon re-opened on its own: {rearm_rows}"
                 )
+            # The owner's Toggle is the only door: the first arms, the
+            # next disarms.
             toggle("arm", ARMED)
             toggle("disarm", DISARMED)
 
@@ -376,10 +361,10 @@ def run(ctx) -> int:
             except Exception as e:
                 ctx.fail(f"b11/b-debug-pull: {e}")
             rows = _daemon_events(ctx)
-            press_yes = _events_with(rows, "press", allowed=True)
+            press_yes = _events_with(rows, "gate_decision", allowed=True)
             if not press_yes:
                 ctx.fail(
-                    "b11/b-press-events: no press(allowed=true) line "
+                    "b11/b-press-events: no gate_decision(allowed=true) line "
                     "ever landed — the armed Toggles left no press "
                     "telemetry"
                 )
@@ -388,14 +373,14 @@ def run(ctx) -> int:
                 ctx.fail(
                     "b11/b-locked-events: no locked(action=refuse) line in the pulled debug root"
                 )
-            if rearm_seen and not [r for r in locked_rows if r.get("action") == "rearm"]:
+            if [r for r in locked_rows if r.get("action") == "rearm"]:
                 ctx.fail(
-                    "b11/b-locked-events: rearm was seen live but is "
-                    "missing from the pulled debug — event plumbing "
-                    "disagrees with itself"
+                    "b11/b-locked-events: a locked(action=rearm) line "
+                    "exists in the pulled debug — the guard must never "
+                    "re-open a refused press"
                 )
             result["b_event_counts"] = {
-                "press": len([r for r in rows if r.get("ev") == "press"]),
+                "gate_decision": len([r for r in rows if r.get("ev") == "gate_decision"]),
                 "press_allowed_true": len(press_yes),
                 "locked": len(locked_rows),
                 "locked_actions": sorted({str(r.get("action")) for r in locked_rows}),

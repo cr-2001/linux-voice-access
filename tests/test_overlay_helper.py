@@ -1,8 +1,5 @@
 #!/usr/bin/env python
-"""OverlayHelper: the JSON-lines client of the overlay helper process.
 
-Run: python tests/test_overlay_helper.py (fake process; no PySide6 needed).
-"""
 
 from __future__ import annotations
 
@@ -18,13 +15,8 @@ from linux_voice_access.overlay_helper import OverlayHelper  # noqa: E402
 
 
 class FakeProc:
-    """Records stdin lines; answers each request with one canned response.
-    No fileno() — _read_answer takes the instant-readline path, like a
-    helper that always answers."""
-
     def __init__(self, responder=None):
         self.requests: list[dict] = []
-        # canned answers for the next request (responder=None path)
         self.responses: list[str] = ['{"ok":true}\n']
         self.dead = False
         self.waited = False
@@ -55,11 +47,11 @@ class _Stdin:
                 continue
             req = json.loads(line)
             self.owner.requests.append(req)
+            if req.get("op") == "toast":
+                continue
             if self.owner._responder:
                 self.owner._out.append(self.owner._responder(req))
             else:
-                # drain the canned queue — a test may stage blank lines
-                # before the real answer; an empty queue answers ok.
                 if not self.owner.responses:
                     self.owner.responses.append('{"ok":true}\n')
                 while self.owner.responses:
@@ -118,7 +110,6 @@ def test_show_hide_and_quit_return_ok_and_put_their_op_on_the_wire_with_quit_wai
 
 
 def test_the_confirm_panel_crosses_the_wire_unchanged_while_the_log_keeps_fixed_words_and_refusals_name_themselves():
-    """The wire carries the panel dict unchanged; the log keeps fixed words."""
     panel = {
         "title": "Confirm",
         "action": "Click 'Empty Trash' (push button)",
@@ -147,15 +138,15 @@ def test_the_confirm_panel_crosses_the_wire_unchanged_while_the_log_keeps_fixed_
 
 
 def test_the_toast_card_crosses_the_wire_unchanged_while_the_log_names_it_by_heading():
-    """The wire carries the card dict unchanged; a null card takes it down."""
     h, p, logs = make()
-    assert h.show_toast(TOAST_CARD) is True, "show_toast answers ok"
+    assert h.show_toast(TOAST_CARD) is True, "show_toast reports the write"
     assert p.requests[0] == {"op": "toast", "card": TOAST_CARD}, "toast op+card on the wire"
     assert h.hide_toast() is True, "hide_toast sends a null card"
     assert p.requests[1] == {"op": "toast", "card": None}, "the down request is on the wire"
     one_line = {"heading": "Microphone off", "detail": None, "muted": True}
-    assert h.show_toast(one_line) is True, "a null-detail card answers ok"
+    assert h.show_toast(one_line) is True, "a null-detail card crosses too"
     assert p.requests[2]["card"]["detail"] is None, "the null detail survives the wire"
+    assert p._out == [], "no toast queued an answer line"
     assert any("overlay toast shown: Command mode" in m for m in logs), (
         "the shown line names the card heading (static strings only)"
     )
@@ -165,17 +156,39 @@ def test_the_toast_card_crosses_the_wire_unchanged_while_the_log_names_it_by_hea
     assert any("overlay toast hidden" in m for m in logs), "the toast log lines are fixed words"
 
 
-def test_a_refused_toast_returns_false_and_the_log_names_the_refusal_reason():
-    h2, _p2, logs2 = make(responder=lambda req: '{"ok":false,"error":"no screen"}\n')
-    assert h2.show_toast(TOAST_CARD) is False, "a refused card is False"
-    assert any("no screen" in m for m in logs2), "the refusal is named"
-    assert not any("overlay toast shown" in m for m in logs2), "a refused card logs no shown line"
-
-
-def test_a_hung_helper_times_the_toast_out_to_false_and_the_log_names_the_timeout():
+def test_the_toast_card_is_fire_and_forget_the_answer_line_never_reaches_the_caller():
+    h2, helper_process, logs2 = make(responder=lambda req: '{"ok":false,"error":"no screen"}\n')
+    assert h2.show_toast(TOAST_CARD) is True, "a refused answer still leaves the card written"
+    assert helper_process.requests[0] == {"op": "toast", "card": TOAST_CARD}, (
+        "the card is on the wire"
+    )
+    assert any("overlay toast shown: Command mode" in m for m in logs2), (
+        "the shown line records what was handed to the helper"
+    )
     h3, _p3, logs3 = make(responder=lambda req: "")  # a hung helper
-    assert h3.show_toast(TOAST_CARD) is False, "a silent helper times the toast out to False"
-    assert any("stopped answering" in m for m in logs3), "the timeout names itself"
+    assert h3.show_toast(TOAST_CARD) is True, "a silent helper never times the card out"
+    assert not any("stopped answering" in m or "pipe closed" in m for m in logs3), (
+        "the card never waits for the answer, so there is nothing to name"
+    )
+
+
+def test_a_toast_leaves_no_line_so_the_next_request_reads_its_own_answer():
+    h, p, _logs = make()
+    assert h.show_toast(TOAST_CARD) is True
+    assert p._out == [], "the toast queued nothing on the answer stream"
+    p.responses = ['{"ok":false,"error":"overlay busy"}\n']
+    panel = {
+        "title": "Confirm",
+        "action": "Click 'Empty Trash' (push button)",
+        "target": "org.kde.dolphin",
+        "gesture": "say YES",
+        "cancel": "or any other words cancel it",
+        "seconds": 10,
+    }
+    assert h.confirm(panel) is False, (
+        "the answer read is the confirm's own refusal, not a stale toast line"
+    )
+    assert p.requests[1] == {"op": "confirm", "panel": panel}
 
 
 def test_show_toast_on_a_helper_that_died_before_the_request_returns_false_without_writing_to_stdin():
@@ -193,9 +206,6 @@ PICK_CARD = {
 
 
 def test_the_pick_card_crosses_the_wire_unchanged_while_the_log_counts_rows_never_captions():
-    """The pick card (VS-23) rides the same pipe as the toast; the log
-    keeps the row count — the rows carry window captions, which are the
-    apps' transient words and stay off the log like the confirm panel's."""
     helper, proc, log_lines = make()
     assert helper.show_pick(PICK_CARD) is True, "show_pick answers ok"
     assert proc.requests[0] == {"op": "pick", "card": PICK_CARD}, "pick op+card on the wire"
@@ -261,9 +271,9 @@ def test_a_non_json_answer_is_treated_as_failure_and_named_in_the_log():
 
 
 def test_a_blank_line_before_the_answer_is_skipped_and_the_answer_is_kept():
-    h, p, _logs = make()
-    p.responses = ["\n", '{"ok":true}\n']
-    assert h.show(CHIPS) is True, "blank line skipped, answer kept"
+    helper, sent, _logs = make()
+    sent.responses = ["\n", '{"ok":true}\n']
+    assert helper.show(CHIPS) is True, "blank line skipped, answer kept"
 
 
 def test_a_spawn_failure_makes_start_return_false_names_the_exception_in_the_log_and_leaves_show_returning_false():

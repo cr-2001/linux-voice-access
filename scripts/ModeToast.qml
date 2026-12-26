@@ -1,4 +1,4 @@
-// VS-88 mode-state toast: a Breeze dialog card in ConfirmPanel.qml's
+// Mode-state toast: a Breeze dialog card in ConfirmPanel.qml's
 // language (same palette, radii, margins and type scale) that reports the
 // daemon's resting state — the router mode after a switch, the mic after an
 // arm or a disarm, the daemon once at startup, a microphone failure while
@@ -30,8 +30,7 @@ Item {
 
     // `card` (not `data`, not `left`): Item declares both FINAL, so a
     // property with either name is a compile error and the whole surface
-    // silently fails to load (the ConfirmPanel.qml lesson, guest xcb
-    // 2026-12-11).
+    // silently fails to load (the ConfirmPanel.qml lesson).
     property var card: (typeof toast !== "undefined" && toast
                         && toast.heading) ? toast : null
     // Which output hosts this instance: scripts/overlay_qt.py sets it per
@@ -77,8 +76,8 @@ Item {
     // and the Behavior covers only the hide direction — `enabled` goes false
     // exactly while a card shows, so a new payload lands painted at full
     // opacity on its first frame and the removal fades over 120 ms. No
-    // imperative writes and no restart dance — the guest lesson
-    // (2026-12-13): a manually restarted NumberAnimation left the card at
+    // imperative writes and no restart dance: a manually restarted
+    // NumberAnimation left the card at
     // opacity 0 forever while every binding said it was shown, a fully
     // invisible-but-shown surface no stderr line ever named.
     // A card replaced while up stays painted (a re-fade between two cards
@@ -129,7 +128,7 @@ Item {
 
         // Pure scene-graph glyph — Rectangles, not a Canvas: a Canvas
         // repaint is REQUESTED and a lost request freezes the icon in the
-        // previously painted state (owner host, 2026-12-13: the card text
+        // previously painted state (real-GPU host: the card text
         // changed but the mic kept the slashed glyph on a real-GPU
         // desktop; the software-GL guests never lost the repaint, so only
         // the host saw it). A bound color or visibility cannot go stale.

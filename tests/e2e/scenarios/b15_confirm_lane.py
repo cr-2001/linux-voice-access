@@ -37,7 +37,7 @@ outcome is the same fact read two independent ways — the KWin window list
 — checked before and after every leg. Gone means both say gone. The lane's
 transitions come from events.jsonl (`ev:"confirm"`, fields
 outcome/kind/label/app/error); the atspi lane's own decision rows
-(`ev:"atspi"`, verdict ARMED/FIRED) prove the arm was the blocklist's tier
+(`ev:"atspi_trace"`, verdict ARMED/FIRED) prove the arm was the blocklist's tier
 decision and not a deliver route — an armed click writes NO deliver row.
 
 The panel legs are the visual proof: a 30 s armed window, a baseline

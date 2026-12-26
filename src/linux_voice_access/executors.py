@@ -53,9 +53,16 @@ import sys
 import threading
 import time
 from collections.abc import Mapping
+from itertools import count
 from typing import NamedTuple
 
-from . import apps, atspi, hints, identity
+import reactivex as rx
+from reactivex import operators as op
+from reactivex.abc import DisposableBase, SchedulerBase
+from reactivex.subject import Subject
+
+from . import apps, atspi, events, hints, identity
+from .lane import named_lane
 from .overlay_helper import OverlayHelper
 from .text import chord_for_app
 
@@ -97,9 +104,11 @@ _hub: atspi.AtspiHub | None = None
 
 
 def set_hub(hub: atspi.AtspiHub | None) -> None:
-    """Install the process-wide AtspiHub (src/linux_voice_access/atspi.py). The daemon
-    calls this once at startup; the hub is stateless between utterances, so
-    there is nothing to tear down."""
+    """Install the process-wide AtspiHub (src/linux_voice_access/atspi.py). The
+    daemon calls this once at startup, before it runs the hub as its state
+    producer. The executors read the hub's capture state (PENDING or
+    VALID(snapshot)) and hold no tree of their own, so there is nothing here
+    to tear down."""
     global _hub
     _hub = hub
 
@@ -299,11 +308,6 @@ def set_wayland_only_allowed(allowed: bool) -> None:
     instead of firing a shortcut the compositor does not know."""
     global _wayland_only_allowed
     _wayland_only_allowed = bool(allowed)
-
-
-def get_wayland_only_allowed() -> bool:
-    """The gate in force."""
-    return _wayland_only_allowed
 
 
 # kde targets where KWin acts on the ACTIVE window and silently drops the
@@ -672,23 +676,23 @@ def run(
         # without that intercept — refuse loudly instead of falling through
         # to `launch` and trying to execute a binary named after the mode.
         raise RuntimeError(
-            "action 'mode' is daemon-owned (VS-4.4) and must be intercepted before executors.run"
+            "action 'mode' is daemon-owned and must be intercepted before executors.run"
         )
     if action == "hotword":
-        # Wake/sleep switches are daemon-owned capture state (VS-35);
+        # Wake/sleep switches are daemon-owned capture state;
         # deliver() intercepts the action before ever calling run(). Same
         # refusal reasoning as `mode`: never fall through to an executor.
         raise RuntimeError(
-            "action 'hotword' is daemon-owned (VS-35) and must be intercepted before executors.run"
+            "action 'hotword' is daemon-owned and must be intercepted before executors.run"
         )
     if action == "insert":
-        # Punctuation insertion is dictation delivery (VS-19): the paste
+        # Punctuation insertion is dictation delivery: the paste
         # gate, the overview route and the clipboard config all live in
         # the daemon, so deliver() inserts the payload before run() is
         # ever reached. Same refusal reasoning as `mode`: never fall
         # through to an executor that could bypass the paste gate.
         raise RuntimeError(
-            "action 'insert' is daemon-owned (VS-19) and must be intercepted before executors.run"
+            "action 'insert' is daemon-owned and must be intercepted before executors.run"
         )
     if action == "keys" and backend == "uinput":
         # The per-app override resolved above applies identically on both
@@ -727,10 +731,9 @@ def run(
             )
         if target in _WAYLAND_ONLY_KDE and not _wayland_only_allowed:
             raise RuntimeError(
-                f"{shortcut!r} is a kwin_wayland-only action (guest-proven "
-                "2026-12-10: kwin_x11 does not register it, and KWin drops "
-                "unknown shortcut names silently) — on X11, 'maximize' "
-                "toggles a maximized window back"
+                f"{shortcut!r} is a kwin_wayland-only action (kwin_x11 does "
+                "not register it, and KWin drops unknown shortcut names "
+                "silently) — on X11, 'maximize' toggles a maximized window back"
             )
         if target in _KDE_NEEDS_ACTIVE:
             # Without this the phrase on an empty desktop is a silent no-op
@@ -828,31 +831,12 @@ def _open_app_refusal(query: str, candidates: tuple[str, ...]) -> str:
 # entry id. The id carries the action: "<action>_<internal uuid>", where 0
 # is activate — the only action this lane ever fires. The calls ride the
 # same qdbus binary chain as `kde`, through the same runner/finder seams.
-#
-# Guest-verified 2026-12-23 (kwin_wayland, Fedora 44):
-#   - qdbus prints the Match reply only with `--literal`; the compact form
-#     is `[Argument: (sssida{sv}) "<id>", "<caption>", "<icon>", <int>,
-#     <double>, [Argument: a{sv} {...}]]` per entry, `{}` for none;
-#   - one window can be listed twice (a term that hits both the caption and
-#     the desktop name adds it once per loop), so ids are deduplicated;
-#   - the runner itself is NOT desktop-scoped — minimized windows AND
-#     windows on other desktops are listed — so this lane filters
-#     placement itself (owner ruling, see _focus_here_only) before the
-#     ladder;
-#   - `Run` needs BOTH its string arguments — a one-argument call dies with
-#     "Invalid number of parameters" — the second is the action id, empty
-#     like krunner's own call site;
-#   - a reply that fails to parse is refused, not guessed at, and a
-#     destructive keyword in the query ("foo close") only ever yields ids of
-#     the action the keyword chose — the `0_` prefix filter keeps those
-#     from this lane entirely.
 
 _KWIN_SERVICE = "org.kde.KWin"
 _WINDOWS_RUNNER_PATH = "/WindowsRunner"
 _WINDOWS_RUNNER_MATCH = "org.kde.krunner1.Match"
 _WINDOWS_RUNNER_RUN = "org.kde.krunner1.Run"
 _WINDOWS_RUNNER_ARRAY = "a(sssida{sv})"
-_WINDOWS_RUNNER_ACTIVATE_PREFIX = "0_"
 
 # Placement, for the current-desktop-and-activity filter: the current
 # desktop id is the VirtualDesktopManager property, the current activity
@@ -864,8 +848,7 @@ _WINDOWS_RUNNER_ACTIVATE_PREFIX = "0_"
 # "every desktop, this one included"; an empty or absent `activities` list
 # means "every activity" (the key only exists in activity-enabled builds).
 # A vanished window answers the empty map, and the empty map has no
-# `desktops` key: placement unknown, which is never "place it"
-# (guest-verified 2026-12-23).
+# `desktops` key: placement unknown, which is never "place it".
 _GET_CURRENT_DESKTOP = (
     "/VirtualDesktopManager",
     "org.freedesktop.DBus.Properties.Get",
@@ -911,7 +894,24 @@ class _FocusPick:
 
 
 _focus_pick: _FocusPick | None = None
-_focus_pick_timer: threading.Timer | None = None
+_focus_pick_dismissed = Subject()  # the card's dismiss edge: ending a card
+# means firing this, and the armed card's timeout subscription ends with it
+
+#: The lane that owns the focus pick (the daemon passes its effect lane —
+#: the utterance that arms the card, answers a number or cancels it runs
+#: there). The card's expiry is scheduled on it, so the expiry is one more
+#: utterance-shaped transition on the lane, not a foreign thread; until a
+#: host wires a lane, an unanswered card only retires on the next search,
+#: activation or focus change.
+_focus_pick_lane: SchedulerBase | None = None
+
+
+def set_focus_pick_scheduler(lane: SchedulerBase | None) -> None:
+    """Wire the focus-pick owner lane (None clears it — tests and hosts
+    without the daemon's schedulers)."""
+    global _focus_pick_lane
+    _focus_pick_lane = lane
+
 
 #: How long an unanswered pick card stays up. Like the confirmation lane,
 #: the window closes on a timer, not a poll: nobody is waiting on the card,
@@ -921,9 +921,10 @@ FOCUS_PICK_TIMEOUT_S = 15.0
 
 
 def _focus_pick_expired(session: _FocusPick) -> None:
-    # Runs on the timer thread. A card that was answered, replaced, or
-    # taken down is not THIS session any more, and the old timer then has
-    # nothing left to retire.
+    # The armed card's timeout observable answers here, on the owner lane.
+    # A card that was answered, replaced, or taken down dismissed itself
+    # already — the subscription is gone by then — so this guard only
+    # covers the answer racing a dismiss on the same lane.
     if _focus_pick is session:
         dismiss_focus_pick("timeout")
 
@@ -969,11 +970,6 @@ def set_app_aliases(commands, extra: Mapping[str, str] | None = None) -> None:
     _app_aliases = aliases
 
 
-def app_aliases() -> dict[str, str]:
-    """The live alias table (tests and the startup log line)."""
-    return dict(_app_aliases)
-
-
 def focus_pick_session():
     """The live focus pick (the numbered windows), or None when no card is
     up — the accessor the daemon, decide's probe and the tests share."""
@@ -982,21 +978,18 @@ def focus_pick_session():
 
 def dismiss_focus_pick(reason: str) -> bool:
     """Take the focus pick card down and forget its candidates: after
-    `reason`, a number must not raise a window the card no longer shows.
+    `reason`, a number must not raise a window the card does not show.
     The reason is one of the fixed words ("cancelled", "timeout", "focus
     change", "activated", "replaced by a new search"), never transcript
     content."""
-    global _focus_pick, _focus_pick_timer
+    global _focus_pick
     if _focus_pick is None:
         return False
     _focus_pick = None
-    if _focus_pick_timer is not None:
-        _focus_pick_timer.cancel()
-        _focus_pick_timer = None
-    if _overlay is not None:
-        # A dead helper answers False and has no card to hide; the next
-        # arm restarts it, same as the hint lane.
-        _overlay.hide_pick()
+    _focus_pick_dismissed.on_next(None)  # ends the armed card's timeout
+    # A dead helper answers False and has no card to hide; the next
+    # arm restarts it, same as the hint lane.
+    overlay_draw(events.OverlayOp.HIDE_PICK)
     sys.stderr.write(f"{_PREFIX}focus pick dismissed ({reason})\n")
     return True
 
@@ -1138,8 +1131,7 @@ def _focus_window_placed_here(
     for a systemic call failure, which aborts the whole query."""
     window_tail = candidate.window_id.partition("_")[2]
     # `--literal` or the map arrives in qdbus' compact form with no
-    # `a{sv}` marker — the same flag the Match call needs (owner
-    # regression 2026-12-23).
+    # `a{sv}` marker — the same flag the Match call needs.
     answered, why = _focus_bus_call(runner, [tool, "--literal", *_GET_WINDOW_INFO, window_tail])
     if answered is None:
         return False, f"{candidate.caption!r} placement did not answer — {why}"
@@ -1209,13 +1201,6 @@ def _focus_pick_candidate(query: str) -> _WindowCandidate | None:
 def _focus_activate(
     candidate: _WindowCandidate, runner, finder, *, tool: str | None = None
 ) -> None:
-    """Raise one candidate: `Run <id> ""` on the runner (the empty second
-    argument is the action id krunner's own call site passes — guest
-    2026-12-23: a one-argument Run dies with "Invalid number of
-    parameters"). KWin activates minimized windows and switches to the
-    desktop of one on another. The pick card came down the moment the
-    number fired it; the loud line names the raised window by caption and
-    id (the app's words, never the speaker's)."""
     tool = tool or next((name for name in _KDE_TOOLS if finder(name)), None)
     if tool is None:
         raise RuntimeError(_kde_tools_missing_message())
@@ -1244,18 +1229,26 @@ def _arm_focus_pick(candidates: list[_WindowCandidate]) -> None:
             {"num": num, "text": candidate.caption} for num, candidate in enumerate(shown, start=1)
         ],
     }
-    overlay = get_overlay()
-    if not overlay.start():
-        raise RuntimeError("switch to: the pick overlay helper did not start — no window was changed")
-    if not overlay.show_pick(payload):
-        raise RuntimeError("switch to: the pick overlay refused to draw — no window was changed")
-    global _focus_pick, _focus_pick_timer
+    drawn = overlay_draw(events.OverlayOp.SHOW_PICK, payload)
+    if not drawn.accepted:
+        raise RuntimeError(
+            "switch to: the pick overlay helper did not start — no window was changed"
+            if drawn.error == "helper-start-failed"
+            else "switch to: the pick overlay refused to draw — no window was changed"
+        )
+    global _focus_pick
     session = _FocusPick(tuple(shown))
     _focus_pick = session
-    timer = threading.Timer(FOCUS_PICK_TIMEOUT_S, _focus_pick_expired, args=(session,))
-    timer.daemon = True
-    _focus_pick_timer = timer
-    timer.start()
+    if _focus_pick_lane is not None:
+        # One observable timeout per armed card: the timer answers once on
+        # the owner lane, and take_until the dismiss edge ends the window
+        # early — expiry and dismissal are the same single source, and no
+        # timer handle is stored. Until a host wires a lane an unanswered
+        # card still only retires on the next search, activation or focus
+        # change (the documented no-lane behavior).
+        rx.timer(FOCUS_PICK_TIMEOUT_S, scheduler=_focus_pick_lane).pipe(
+            op.take_until(_focus_pick_dismissed)
+        ).subscribe(lambda _tick, _pick=session: _focus_pick_expired(_pick))
     sys.stderr.write(
         f"{_PREFIX}switch to: {len(shown)} of {len(candidates)} windows match — say a number or 'cancel':\n"
     )
@@ -1493,6 +1486,125 @@ def get_overlay() -> OverlayHelper:
     return _overlay
 
 
+# --- the display pipe: DisplayOp in, helper stdin out, DrawResult back ------
+#
+# One subscriber feeds the helper; every surface caller goes through
+# overlay_draw(). The wire protocol (scripts/overlay_qt.py) is unchanged:
+# the pipe calls the same OverlayHelper methods the call sites used to call
+# inline, so request/response pairing on the helper's stdin has exactly one
+# writer. observe_on moves the helper's blocking round trip onto the pipe's
+# own thread, in call order. Both legs of a draw stay off the bus pump: the
+# pump parks on a lane whenever a bus subscriber asks a surface for a card,
+# and a draw that queued behind that parked pump could only be answered after
+# the caller had given up on it.
+
+_OVERLAY_LANE = named_lane("linux-voice-access-overlay")
+_overlay_pipe: DisposableBase | None = None
+_overlay_pipe_lock = threading.Lock()
+_overlay_requests = count(1)
+
+
+def _ensure_overlay_pipe() -> None:
+    # overlay_draw runs on several lanes, so first-use needs a lock: two
+    # racing ensures would leave two feeders writing the helper's stdin.
+    global _overlay_pipe
+    if _overlay_pipe is not None:
+        return
+    with _overlay_pipe_lock:
+        if _overlay_pipe is None:
+            _overlay_pipe = events.display_op.pipe(op.observe_on(_OVERLAY_LANE)).subscribe(
+                on_next=_draw_display_op
+            )
+
+
+def _submit_overlay_op(display: events.DisplayOp) -> None:
+    # Hand the op to the pipe's own subject instead of publishing it: the
+    # publish dispatch runs on the bus pump, and a draw asked for by a bus
+    # subscriber is asked for while that pump is parked waiting for the very
+    # dispatch it would have to run. The lock keeps the handoff one op at a
+    # time in call order, which is the order the pipe feeds the helper.
+    with _overlay_pipe_lock:
+        events.display_op.on_next(display)
+
+
+def _as_panel(payload: dict[str, object] | list[dict[str, object]] | None) -> dict[str, object]:
+    return payload if isinstance(payload, dict) else {}
+
+
+def _draw_display_op(display: events.DisplayOp) -> None:
+    # Runs on the pipe thread. A raising helper answers like a refusing
+    # one — ok False, the reason named — and the pipe lives for the next
+    # op; the answer goes out synchronously on this thread, never through
+    # the pump, so a lane waiting for its draw can answer while the pump
+    # waits on that same lane.
+    kind = display.kind
+    helper = get_overlay()
+    painted = False
+    error = ""
+    try:
+        if kind is events.OverlayOp.SHOW_CHIPS:
+            chips = display.payload if isinstance(display.payload, list) else []
+            painted = helper.start() and helper.show(chips)
+        elif kind is events.OverlayOp.SHOW_CONFIRM:
+            painted = helper.start() and helper.confirm(_as_panel(display.payload))
+        elif kind is events.OverlayOp.SHOW_TOAST:
+            painted = helper.start() and helper.show_toast(_as_panel(display.payload))
+        elif kind is events.OverlayOp.SHOW_PICK:
+            painted = helper.start() and helper.show_pick(_as_panel(display.payload))
+        elif not helper.alive():
+            # A surface down needs no request to a dead helper: there is
+            # nothing to take down (same answer the call sites gave).
+            painted, error = False, "helper-dead"
+        elif kind is events.OverlayOp.HIDE_CHIPS:
+            painted = helper.hide()
+        elif kind is events.OverlayOp.HIDE_CONFIRM:
+            painted = helper.confirm_off()
+        elif kind is events.OverlayOp.HIDE_TOAST:
+            painted = helper.hide_toast()
+        else:
+            painted = helper.hide_pick()
+        if not painted and not error:
+            # A show that never reached a helper failed at the start; a
+            # show the helper answered False to refused to draw.
+            error = "helper-start-failed" if not helper.alive() else "draw-refused"
+    except Exception as failure:
+        painted, error = False, f"helper-raised {failure.__class__.__name__}"
+    events.draw_result.on_next(
+        events.DrawResult(request=display.request, kind=kind, accepted=bool(painted), error=error)
+    )
+
+
+def overlay_draw(
+    kind: events.OverlayOp, payload: dict[str, object] | list[dict[str, object]] | None = None
+) -> events.DrawResult:
+    """Hand one DisplayOp to the pipe and wait for its DrawResult — the
+    fail-closed shape every surface call site uses. The wait is bounded by
+    the helper's own answer timeout (the window a call site used to block on
+    the stdin ack for); no answer, or a pipe nobody feeds, answers ok False:
+    a panel that cannot be painted is no panel, and a card that cannot be
+    drawn is no card."""
+    _ensure_overlay_pipe()
+    request = next(_overlay_requests)
+    answered: list[events.DrawResult] = []
+    done = threading.Event()
+
+    def _answer(result: events.DrawResult) -> None:
+        answered.append(result)
+        done.set()
+
+    subscription = events.draw_result.pipe(
+        op.filter(lambda result: result.request == request),
+        op.take(1),
+    ).subscribe(on_next=_answer)
+    try:
+        _submit_overlay_op(events.DisplayOp(request=request, kind=kind, payload=payload))
+        if done.wait(get_overlay().timeout) and answered:
+            return answered[0]
+        return events.DrawResult(request=request, kind=kind, accepted=False, error="draw-timeout")
+    finally:
+        subscription.dispose()
+
+
 def hint_session():
     """The active session (mode + numbered nodes), or None when no chips are
     up — the accessor the click lane, the daemon and the tests share."""
@@ -1508,10 +1620,9 @@ def dismiss_hint_session(reason: str) -> bool:
     if _session is None:
         return False
     _session = None
-    if _overlay is not None:
-        # A dead helper answers False here and has no chips to hide anyway;
-        # the reference stays so the next show restarts it.
-        _overlay.hide()
+    # A dead helper answers False here and has no chips to hide anyway;
+    # the next show starts a fresh one.
+    overlay_draw(events.OverlayOp.HIDE_CHIPS)
     sys.stderr.write(f"{_PREFIX}hint session dismissed ({reason})\n")
     return True
 
@@ -1578,11 +1689,11 @@ def _run_atspi(
         return
     if sub == "click" and _session is not None and arg:
         # With chips on screen, a decoded number is an address, not a name.
-        # This runs BEFORE the walk on purpose: the AT-SPI child keys its node
-        # handles to its LAST walk, so activating after a fresh walk could
-        # fire whatever reused the tagged id. A refused decode ("click
-        # blue"), a number past the tags, or no session fall through to the
-        # name path untouched.
+        # This runs BEFORE the tree is read, straight off the session the chip
+        # belongs to: the producer's snapshot may already describe a newer
+        # tree, and the number was spoken against this one. A refused decode
+        # ("click blue"), a number past the tags, or no session fall through
+        # to the name path untouched.
         num = hints.spoken_number(arg)
         if num is not None:
             node = _session.nodes.get(num)
@@ -1590,15 +1701,17 @@ def _run_atspi(
                 _activate_hint(hub, num, node, trace, keyboard)
                 return
     if _session is not None:
-        # Any walk re-keys the child's handles; the tags on screen address
-        # the tree this command is about to discard, so they come down
-        # first — a spoken number must never fire an element it was not
-        # spoken against.
-        dismiss_hint_session("replaced by a new walk")
-    # The cached KWin caption rides along: a Gecko frame exposes no focus
-    # state, so this is the only thing that says which of the program's
-    # windows the speaker is looking at.
-    nodes = hub.interactive(app_class, trace=trace, active_title=identity.active_window_title())
+        # The tags on screen address the tree they were drawn from, and a
+        # named command below reads the producer's current snapshot, which a
+        # coalesced re-walk may have moved on. They come down first: a spoken
+        # number must never fire an element it was not spoken against.
+        dismiss_hint_session("replaced by a newer tree")
+    # The tree is the state producer's, never a walk this command runs: the
+    # leg reads the capture state as pure consumption. PENDING — a change
+    # with no completed walk after it — cancels the command outright; VALID
+    # hands over the snapshot the newest completed walk published.
+    snapshot = _read_capture(hub, trace)
+    nodes = list(snapshot.nodes)
     if not nodes and _all_frames_reported_no_window_match(trace):
         # The walk refused to pool a multi-window app it could not identify.
         # The refusal is its own sentence — "nothing matches that name" would
@@ -1651,7 +1764,7 @@ def _run_atspi(
         # is what a click commands and not what a focus asked for. On X11
         # the whole lane is off, so an ambiguous name keeps today's sentence
         # there, unchanged.
-        outcome, fresh = _disambiguate_spoken_element_name(hub, app_class, app, arg, trace)
+        outcome, fresh = _disambiguate_spoken_element_name(hub, app, arg, trace)
         if outcome == _DISAMBIG_DIALOGUE:
             return
         if outcome == _DISAMBIG_FIRE:
@@ -1743,25 +1856,20 @@ def _run_atspi(
 
 def _disambiguate_spoken_element_name(
     hub: atspi.AtspiHub,
-    app_class: str | None,
     app: str,
     arg: str,
     trace: dict[str, object] | None,
 ) -> tuple[str, atspi.UINode | None]:
-    # Built on a SECOND walk, deliberately: the AT-SPI child keys its node
-    # handles to its LAST walk, so handles from the first walk cannot be
-    # activated (same reason `click <number>` decodes before any walk).
-    frames: list[atspi.FrameRow] = []
-    fresh = hub.interactive(
-        app_class,
-        trace=trace,
-        active_title=identity.active_window_title(),
-        frames=frames,
-        with_rect=True,
-    )
+    # Chips need geometry, and every captured walk carries rects, so the
+    # published snapshot answers without a walk of its own. `nodes` and
+    # `frames` still come from ONE walk, which is what `_draw_hints`
+    # insists on.
+    snapshot = _read_capture(hub, trace)
+    fresh = list(snapshot.nodes)
+    frames = list(snapshot.frames)
     if not fresh and _all_frames_reported_no_window_match(trace):
-        # The windows left the bus between the two walks; the ambiguity
-        # refusal the caller falls back to is already the honest sentence.
+        # The windows left the bus; the ambiguity refusal the caller falls
+        # back to is already the honest sentence.
         return _DISAMBIG_REFUSE, None
     cands = atspi.resolve(fresh, arg, hub.aliases, trace=trace)
     if not cands:
@@ -1816,14 +1924,12 @@ def _show_hints(
 ) -> None:
 
     app = app_class or "<no focused app>"
-    frames: list[atspi.FrameRow] = []
-    nodes = hub.interactive(
-        app_class,
-        trace=trace,
-        active_title=identity.active_window_title(),
-        frames=frames,
-        with_rect=True,
-    )
+    # Chips are placed from component rects and from the walked window's own
+    # box, and every captured walk carries both; the answer and the geometry
+    # come off one walk, which `_draw_hints` insists on.
+    snapshot = _read_capture(hub, trace)
+    nodes = list(snapshot.nodes)
+    frames = list(snapshot.frames)
     if not nodes and _all_frames_reported_no_window_match(trace):
         # Chips on an unidentified window are the multi-window failure the
         # walk refuses: no chips, and the sentence names the missing title
@@ -1960,17 +2066,16 @@ def _draw_hints(
             }
             for tag in tags
         ]
-    overlay = get_overlay()
-    if not overlay.start():
-        _record_trace_fields(trace, verdict="ERROR", detail="overlay helper did not start")
+    drawn = overlay_draw(events.OverlayOp.SHOW_CHIPS, payload)
+    if not drawn.accepted:
+        started = drawn.error != "helper-start-failed"
+        detail = "overlay helper refused to draw" if started else "overlay helper did not start"
+        _record_trace_fields(trace, verdict="ERROR", detail=detail)
         raise RuntimeError(
             "atspi: the hint overlay helper did not start — "
             'restart the overlay or say "hide numbers"'
-        )
-    if not overlay.show(payload):
-        _record_trace_fields(trace, verdict="ERROR", detail="overlay helper refused to draw")
-        raise RuntimeError(
-            'atspi: the hint overlay refused to draw — say "hide numbers" and try again'
+            if not started
+            else 'atspi: the hint overlay refused to draw — say "hide numbers" and try again'
         )
     _session = _HintSession(mode, {tag.num: by_key[tag.node_id] for tag in tags})
     return _session
@@ -2063,6 +2168,29 @@ def _record_trace_fields(trace: dict[str, object] | None, **fields: object) -> N
 
     if trace is not None:
         trace.update(fields)
+
+
+#: The spoken sentence when a command arrives while the capture is PENDING.
+_ATSPI_PENDING_REFUSAL = "the screen is still changing — say it again"
+
+
+def _read_capture(hub: atspi.AtspiHub, trace: dict[str, object] | None) -> atspi.AtspiSnapshot:
+    # The ATSPI legs' one read of the tree (atspi.py `AtspiHub`): a pure
+    # look at `capture_state.value` — no request, no wait, no walk, ever.
+    # VALID hands over the published snapshot, its walk capture, and the
+    # age of that walk. PENDING means a change has no completed walk after
+    # it: the command is cancelled outright, because firing from the tree
+    # the producer holds would be clicking a screen that already moved.
+    state = hub.capture_state.value
+    if isinstance(state, atspi.AtspiPending):
+        _record_trace_fields(trace, verdict="ERROR", detail="capture pending", capture_valid=False)
+        raise RuntimeError(f"atspi: {_ATSPI_PENDING_REFUSAL}")
+    snapshot = state.snapshot
+    if trace is not None:
+        trace.update(snapshot.trace)
+        trace["capture_valid"] = True
+        trace["capture_age_ms"] = int((time.monotonic() - snapshot.walked_at) * 1000)
+    return snapshot
 
 
 def _fired_action_index(node: atspi.UINode, fired: str) -> int | None:

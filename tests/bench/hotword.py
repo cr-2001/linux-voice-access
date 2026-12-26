@@ -1,51 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the VS-35 hotword lane: asleep-idle cost, wake latency, false wakes.
 
-    .venv/bin/python tests/bench/hotword.py [--idle-seconds 45]
-                                            [--latency-rounds 5]
-                                            [--regen-corpus] [--skip-idle]
-
-Everything runs through the daemon's OWN pipeline (the same LiveSession
-run.py replays corpus takes with): real silero VAD, real Vosk command
-gate, real dictation engine from [stt].engine, deliver() as the router.
-The only seams are the ones tests/bench/run.py established: the mic is
-the take's wav file streamed frame-by-frame (file input — never a fake
-capture device or a virtual sink), and the paste/execute edges are
-recording stubs.
-
-What it measures:
-
-  idle      -- A child process loads the real engines once, then samples
-               /proc/self over three windows in the SAME process:
-               disarmed (models warm, no session), asleep (session open,
-               hotword gate closed, silence streamed as the mic), and
-               listening (same session, gate open). CPU is user+sys over
-               the window (os.times covers every thread); memory is
-               VmRSS start/end. The asleep phase streams silence frames
-               on a 1x wall-clock pace — a pw-record cadence, no
-               idle-spin — so its CPU% is the pipeline's, not the seam's.
-
-  latency   -- Wake phrases (espeak-ng wavs) streamed at 1x real time
-               into an ASLEEP session. The clock starts when the mic
-               hands over the last audio frame of the phrase and stops
-               when the wake door fires, so each number includes the
-               VAD's real end-of-silence close, the decode, and routing.
-
-  false     -- Every synthesized corpus wav (>= 10 minutes of audio:
-               silence stretches, common English sentences, the four
-               SLEEP phrases, near-misses of the hotwords, and ordinary
-               map commands) replayed while ASLEEP through a fresh
-               session per take. A false wake is any wake or sleep door
-               opening while asleep, any paste, or any executor run;
-               the exit code is the verdict. The refusal lines prove
-               the pipeline heard the audio (segments > 0 per take).
-
-Corpus wavs are bench input, not evidence: they land in
-tests/bench/results/raw/hotword-wavs/ (gitignored) and are generated
-deterministically by espeak-ng with the command recorded per wav. The
-JSON this script prints names counts and timings only — no transcript
-of organic audio is ever written, and none of this audio is organic.
-"""
 
 from __future__ import annotations
 
@@ -69,8 +23,13 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from run import Seams  # noqa: E402 - shared stubs for deliver's effect edges
-from linux_voice_access import daemon  # noqa: E402
-from linux_voice_access.daemon import HotwordGate, LiveSession, make_deliver, make_gate_match  # noqa: E402
+from linux_voice_access import daemon, events  # noqa: E402
+from reactivex import operators as op  # noqa: E402
+from linux_voice_access.daemon import (  # noqa: E402
+    make_deliver,
+    make_gate_match,
+)
+from linux_voice_access.session import LiveSession  # noqa: E402
 from linux_voice_access.debuglog import DebugLog  # noqa: E402
 from linux_voice_access.denoise import FRAME  # noqa: E402
 from linux_voice_access.grammar import load_map, normalize  # noqa: E402
@@ -91,8 +50,6 @@ SLEEP_PHRASES = (
     "turn off voice access",
     "voice access turn off",
 )
-# Near-misses chosen to stress the match, not the audio: shared prefixes,
-# shared words, substring relationships, and off-grammar look-alikes.
 NEAR_MISS_PHRASES = (
     "voice activation",
     "voice access",
@@ -109,10 +66,7 @@ NEAR_MISS_PHRASES = (
     "the access is active",
     "a very close act",
 )
-# Ordinary shipped commands: while asleep they must be refused, not fired.
 CORPUS_COMMANDS = ("page down", "enter", "escape", "reload", "switch window", "show overview")
-# Common English sentences (fixed text, so the corpus is reproducible):
-# the kind of ambient chatter that must never wake the daemon.
 SENTENCES = (
     "the weather is nice today",
     "i will call you back in five minutes",
@@ -194,7 +148,6 @@ def run_checked(cmd: list[str]) -> None:
 
 
 def ensure_wav16k(src: Path, out: Path) -> None:
-    """Resample (or copy) a wav to 16 kHz mono s16le, the mic format."""
     with wave.open(str(src), "rb") as reader:
         same = (reader.getframerate(), reader.getnchannels(), reader.getsampwidth()) == (
             SAMPLE_RATE,
@@ -225,10 +178,6 @@ def ensure_wav16k(src: Path, out: Path) -> None:
 
 
 def pad_silence(path: Path, seconds: float) -> None:
-    """Wrap a wav in `seconds` of digital silence on both sides. The VAD
-    needs surrounding quiet to open and close a segment, exactly as a
-    spoken utterance in a room has it; TTS files straight from espeak do
-    not start with any, and the pipeline then never hears them."""
     with wave.open(str(path), "rb") as reader:
         rate, pcm = reader.getframerate(), reader.readframes(reader.getnframes())
     quiet = bytes(int(seconds * rate) * 2)
@@ -240,7 +189,6 @@ def pad_silence(path: Path, seconds: float) -> None:
 
 
 def synthesize(regen: bool = False) -> dict:
-    """Build the corpus wavs (idempotent). Returns {take: seconds}."""
     RAW.mkdir(parents=True, exist_ok=True)
     planned: list[tuple[str, float | None, str]] = [
         (f"silence-{take_index + 1:02d}", 30.0, "") for take_index in range(12)
@@ -303,9 +251,6 @@ def synthesize(regen: bool = False) -> dict:
                     scratch.unlink(missing_ok=True)
         with wave.open(str(out), "rb") as reader:
             durations[name] = round(reader.getnframes() / reader.getframerate(), 2)
-    # The latency fixture is the wake phrase itself, kept out of the
-    # false-wake corpus (a wake there would be a true positive, not a
-    # false one).
     wake = RAW / "wake-phrase.wav"
     if not wake.exists() or regen:
         scratch = Path(tempfile.mkstemp(suffix=".wav")[1])
@@ -321,11 +266,6 @@ def synthesize(regen: bool = False) -> dict:
 
 
 class StreamMic:
-    """The mic seam (run.py's protocol): next_frame() pops the next
-    daemon-sized frame; an exhausted queue while open yields b"", after
-    stop() None. A paced instance sleeps one frame's wall time per frame,
-    the cadence a live capture device imposes."""
-
     def __init__(self, pcm: bytes, frame_samples: int = FRAME, pace: bool = False) -> None:
         self._frames = [
             pcm[begin : begin + frame_samples * 2]
@@ -359,10 +299,6 @@ class StreamMic:
 
 
 class TimedProxy:
-    """Passthrough around the gate or the engine that records the duration
-    and the outcome (match bool, text length — never the text) of each
-    routing_text/transcribe call, so latency tables can name the lane."""
-
     def __init__(self, inner: object, method: str, cmap: object, phrases: tuple[str, ...]) -> None:
         self._inner = inner
         self._method = method
@@ -379,13 +315,16 @@ class TimedProxy:
         text = str(result)
         hit = any(phrase in normalize(text) for phrase in self._phrases)
         self.calls.append(
-            {"method": self._method, "dur_s": round(time.perf_counter() - started, 4), "hotword_match": hit}
+            {
+                "method": self._method,
+                "dur_s": round(time.perf_counter() - started, 4),
+                "hotword_match": hit,
+            }
         )
         return result
 
 
 def proc_self_sample() -> tuple[float, float, float]:
-    """(cpu seconds user+sys of this process, VmRSS MiB, VmHWM MiB)."""
     with open("/proc/self/stat", encoding="utf-8") as stat_file:
         fields = stat_file.read().rsplit(") ", 1)[1].split()
     ticks = int(fields[11]) + int(fields[12])  # utime + stime, all threads
@@ -400,7 +339,6 @@ def proc_self_sample() -> tuple[float, float, float]:
 
 
 def idle_child(seconds: int) -> int:
-    """One process, engines loaded once, three measured windows."""
     cmap = load_map(daemon.exec_command_map_path(None))
     profile = load_profile()
     gate = daemon.make_command_gate(profile, cmap)
@@ -410,9 +348,6 @@ def idle_child(seconds: int) -> int:
         f"models={engine is not None}",
         file=sys.stderr,
     )
-    # A dead-silent mic is a FAILURE the reader watchdog names (DEAD
-    # INPUT); a live room is never dead-silent, so the idle stream is a
-    # deterministic low-level hiss — enough for the watchdog to see life.
     noise_generator = random.Random(20261223)
     hiss = array.array(
         "h",
@@ -443,13 +378,11 @@ def idle_child(seconds: int) -> int:
     results = []
     results.append(measure("disarmed"))
     mic = new_mic()
-    hotword = HotwordGate(True)
     short, long_s, after = segmentation_windows_config()
     denoise_on, agc = daemon.denoise_config()
     rescue_on, snr, delay_s = daemon.commands_rescue_config()
-    mode = daemon.RouterMode()
+
     session = LiveSession(
-        set_state=lambda state_name: None,
         engine=engine,
         paste=lambda text: None,
         emit=lambda text: None,
@@ -462,19 +395,24 @@ def idle_child(seconds: int) -> int:
         denoise=denoise_on,
         agc_target_dbfs=agc,
         gate=gate,
-        gate_match=make_gate_match(cmap, mode),
+        gate_match=make_gate_match(cmap),
         energy_rescue=rescue_on,
         rescue_min_snr_db=snr,
         rescue_offer_delay_s=delay_s,
         recorder=lambda: mic,
         log=log_lines.append,
-        hotword=hotword,
     )
-    assert session.press_asleep() is True, "asleep session refused in the idle child"
-    assert session.asleep, "the idle child must measure the asleep state"
+    assert session.press() is True, "session refused in the idle child"
+    events.publish(events.ActivationChanged(value="on"))
+    events.publish(events.ActivationChanged(value="asleep"))
+    events.drain()
+    assert events.activation_changed.value.value == "asleep", (
+        "the idle child must measure the asleep state"
+    )
     results.append(measure("asleep"))
-    assert session.wake() is True
-    assert not session.asleep
+    events.publish(events.ActivationChanged(value="on"))
+    events.drain()
+    assert session.is_open and events.activation_changed.value.value == "on"
     results.append(measure("listening"))
     session.teardown()
     print(json.dumps({"phases": results, "engine": engine.name, "log_tail": log_lines[-3:]}))
@@ -492,32 +430,21 @@ def measure_idle(seconds: int) -> dict:
 
 
 def open_asleep_session(cmap, profile, gate, engine, dbg, door_log: list[tuple[str, float]]):
-    """A real LiveSession with the lane on, press_asleep()ed, plus its mic."""
 
-    def on_hotword(switch_name: str) -> None:
-        door_log.append((switch_name, time.monotonic()))
-        if switch_name == "sleep":
-            session_ref[0].enter_asleep()
-
-    session_ref: list[LiveSession] = []
     mic = StreamMic(b"", pace=True)
     short, long_s, after = segmentation_windows_config()
     denoise_on, agc = daemon.denoise_config()
     rescue_on, snr, delay_s = daemon.commands_rescue_config()
-    mode = daemon.RouterMode()
-    hotword = HotwordGate(True)
+
     deliver = make_deliver(
         cmap,
         750,
         "ctrl+v",
         {},
         dbg,
-        router_mode=mode,
-        hotword=hotword,
-        on_hotword=on_hotword,
+
     )
     session = LiveSession(
-        set_state=lambda state_name: None,
         engine=engine,
         paste=deliver,
         emit=lambda text: None,
@@ -530,18 +457,30 @@ def open_asleep_session(cmap, profile, gate, engine, dbg, door_log: list[tuple[s
         denoise=denoise_on,
         agc_target_dbfs=agc,
         gate=gate,
-        gate_match=make_gate_match(cmap, mode),
+        gate_match=make_gate_match(cmap),
         energy_rescue=rescue_on,
         rescue_min_snr_db=snr,
         rescue_offer_delay_s=delay_s,
         recorder=lambda: mic,
         log=lambda message: None,
         dbg=dbg,
-        hotword=hotword,
     )
-    session_ref.append(session)
-    assert session.press_asleep() is True, "asleep session refused"
-    return session, mic, hotword
+    assert session.press() is True, "session refused"
+    events.publish(events.ActivationChanged(value="on"))
+    events.publish(events.ActivationChanged(value="asleep"))
+    events.drain()  # the seed dispatches before the door recorder subscribes
+
+    def _door(pair) -> None:
+        _was, now = pair
+        if now.value == "on":
+            door_log.append(("wake", time.monotonic()))
+        elif now.value == "asleep":
+            door_log.append(("sleep", time.monotonic()))
+
+    door_sub = events.activation_changed.pipe(op.distinct_until_changed(), op.pairwise()).subscribe(
+        _door
+    )
+    return session, mic, door_sub
 
 
 def read_wav(path: Path) -> bytes:
@@ -552,6 +491,80 @@ def read_wav(path: Path) -> bytes:
             2,
         ), f"{path.name} must be 16 kHz mono s16le"
         return reader.readframes(reader.getnframes())
+
+
+class LaneCounts:
+    def __init__(self) -> None:
+        self.segments = 0
+        self.pastes = 0
+        self.runs = 0
+        self.refused = 0
+        self._subscriptions = (
+            events.segment_emit.subscribe(self._segment),
+            events.deliver.subscribe(self._deliver),
+        )
+
+    def dispose(self) -> None:
+        for subscription in self._subscriptions:
+            subscription.dispose()
+
+    def _segment(self, event) -> None:
+        self.segments += 1
+
+    def _deliver(self, event) -> None:
+        route = event.route
+        if route is events.DeliveryRoute.PASTE:
+            self.pastes += 1
+        elif route is events.DeliveryRoute.COMMAND:
+            self.runs += 1
+        elif route is events.DeliveryRoute.ASLEEP_REFUSED:
+            self.refused += 1
+
+
+class RefusalFold:
+    def __init__(self) -> None:
+        self.count = 0  # refusals this take, all periods
+        self.named = 0  # named first-refusal lines printed
+        self.summaries = 0  # period-end summary lines printed
+        self._period = 0  # refusals in the currently open period
+        self._first_logged = False
+        self._subs = (
+            events.deliver.subscribe(self._deliver),
+            events.activation_changed.pipe(op.distinct_until_changed(), op.pairwise()).subscribe(
+                self._transition
+            ),
+        )
+
+    def dispose(self) -> None:
+        for subscription in self._subs:
+            subscription.dispose()
+
+    def _deliver(self, event) -> None:
+        if event.route is not events.DeliveryRoute.ASLEEP_REFUSED:
+            return
+        self.count += 1
+        self._period += 1
+        if not self._first_logged:
+            self._first_logged = True
+            self.named += 1
+            print(
+                "[fold] asleep — utterance refused "
+                "(hotword gate closed; only the wake phrases get through)"
+            )
+
+    def _transition(self, pair) -> None:
+        _was, now = pair
+        if now.value == "asleep":
+            self._first_logged = False  # a fresh closed period
+        else:
+            self.close()
+
+    def close(self) -> None:
+        if self._period > 1:
+            self.summaries += 1
+            print(f"[fold] asleep period ended — {self._period} utterances refused while closed")
+        self._period = 0
+        self._first_logged = False
 
 
 def measure_latency(cmap, profile, gate, engine, rounds: int) -> dict:
@@ -565,26 +578,31 @@ def measure_latency(cmap, profile, gate, engine, rounds: int) -> dict:
             doors: list[tuple[str, float]] = []
             timed_gate = TimedProxy(gate, "routing_text", cmap, (WAKE_PHRASE, *SLEEP_PHRASES))
             timed_engine = TimedProxy(engine, "transcribe", cmap, (WAKE_PHRASE, *SLEEP_PHRASES))
-            session, mic, _hotword = open_asleep_session(
+            session, mic, door_sub = open_asleep_session(
                 cmap, profile, timed_gate, timed_engine, dbg, doors
             )
-            with Seams() as seams:
+            counts = LaneCounts()
+            with Seams():
                 joined = wake_pcm + tail_silence
                 mic._frames = [
-                    joined[begin : begin + FRAME * 2]
-                    for begin in range(0, len(joined), FRAME * 2)
+                    joined[begin : begin + FRAME * 2] for begin in range(0, len(joined), FRAME * 2)
                 ]
                 deadline = time.monotonic() + 30.0
                 while not doors and time.monotonic() < deadline:
                     time.sleep(0.005)
                 door_t = doors[0][1] if doors else None
                 session.teardown()
+            events.drain()
+            counts.dispose()
+            door_sub.dispose()
             if door_t is None:
                 rows.append({"round": round_index + 1, "woke": False})
                 continue
             anchor = mic.last_audio_t
             assert anchor is not None
-            decodes = [call for call in timed_gate.calls + timed_engine.calls if call["hotword_match"]]
+            decodes = [
+                call for call in timed_gate.calls + timed_engine.calls if call["hotword_match"]
+            ]
             rows.append(
                 {
                     "round": round_index + 1,
@@ -592,8 +610,8 @@ def measure_latency(cmap, profile, gate, engine, rounds: int) -> dict:
                     "audio_end_to_door_s": round(door_t - anchor, 3),
                     "decode_lane": decodes[-1]["method"] if decodes else None,
                     "decode_dur_s": decodes[-1]["dur_s"] if decodes else None,
-                    "pastes": len(seams.pastes),
-                    "runs": len(seams.runs),
+                    "pastes": counts.pastes,
+                    "runs": counts.runs,
                 }
             )
             print(
@@ -623,66 +641,62 @@ def measure_false_wakes(cmap, profile, gate, engine) -> dict:
     refusals = 0
     segments = 0
     rows = []
-    with tempfile.TemporaryDirectory(prefix="vc-hot-false-") as tmp:
-        dbg = DebugLog(root=Path(tmp), enabled=True)
-        for wav in takes:
-            pcm = read_wav(wav)
-            total_s += len(pcm) / 2 / SAMPLE_RATE
-            doors: list[tuple[str, float]] = []
-            # The snapshot must precede session creation: press_asleep
-            # already writes the session's event file, so a later snapshot
-            # would filter the take's own events out.
-            before = {session_dir.name for session_dir in dbg.root.glob("session-*")}
-            session, mic, _hotword = open_asleep_session(cmap, profile, gate, engine, dbg, doors)
-            with Seams() as seams:
-                mic._frames = [
-                    pcm[begin : begin + FRAME * 2] for begin in range(0, len(pcm), FRAME * 2)
-                ]
-                mic._pace = 0.0  # throughput run, not latency: stream as fast as the reader eats
-                while not mic.idle():
-                    time.sleep(0.002)
-                session.release()  # synchronous drain: the tail lands first
-                session.teardown()
-            refused = 0
-            seg_count = 0
-            new_dirs = [
-                session_dir
-                for session_dir in dbg.root.glob("session-*/events.jsonl")
-                if session_dir.parent.name not in before
+    dbg = DebugLog(enabled=False)
+    for wav in takes:
+        pcm = read_wav(wav)
+        total_s += len(pcm) / 2 / SAMPLE_RATE
+        doors: list[tuple[str, float]] = []
+        session, mic, door_sub = open_asleep_session(cmap, profile, gate, engine, dbg, doors)
+        counts = LaneCounts()
+        fold = RefusalFold()
+        with Seams():
+            mic._frames = [
+                pcm[begin : begin + FRAME * 2] for begin in range(0, len(pcm), FRAME * 2)
             ]
-            for events_file in new_dirs:
-                for line in events_file.read_text().splitlines():
-                    try:
-                        event = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    if event.get("ev") == "deliver" and event.get("route") == "asleep_refused":
-                        refused += 1
-                    elif event.get("ev") == "segment_emit":
-                        seg_count += 1
-            wakes += len([door for door, _ in doors if door == "wake"])
-            sleep_doors += len([door for door, _ in doors if door == "sleep"])
-            pastes += len(seams.pastes)
-            runs += len(seams.runs)
-            refusals += refused
-            segments += seg_count
-            rows.append(
-                {
-                    "take": wav.name,
-                    "audio_s": round(len(pcm) / 2 / SAMPLE_RATE, 2),
-                    "segments": seg_count,
-                    "refused": refused,
-                    "wake_doors": len([door for door, _ in doors if door == "wake"]),
-                    "sleep_doors": len([door for door, _ in doors if door == "sleep"]),
-                    "pastes": len(seams.pastes),
-                    "runs": len(seams.runs),
-                }
+            mic._pace = 0.0  # throughput run, not latency: stream as fast as the reader eats
+            while not mic.idle():
+                time.sleep(0.002)
+            session.release()  # synchronous drain: the tail lands first
+            session.teardown()
+        events.drain()
+        fold.close()  # the take ends asleep: settle an open period
+        fold.dispose()
+        counts.dispose()
+        door_sub.dispose()
+        if counts.segments > 0:
+            assert fold.count >= counts.segments, (
+                f"{wav.name}: {counts.segments} segments heard at the closed gate, "
+                f"but the bus carried only {fold.count} refusal facts — the fold can "
+                "no longer name the period (every heard utterance must publish "
+                "Deliver(route=ASLEEP_REFUSED))"
             )
-            row = rows[-1]
-            print(
-                f"[false] {row['take']}: {row['audio_s']} s audio, {seg_count} segments, "
-                f"{refused} refused, {row['wake_doors']} wake doors"
-            )
+        wakes += len([door for door, _ in doors if door == "wake"])
+        sleep_doors += len([door for door, _ in doors if door == "sleep"])
+        pastes += counts.pastes
+        runs += counts.runs
+        refusals += counts.refused
+        segments += counts.segments
+        rows.append(
+            {
+                "take": wav.name,
+                "audio_s": round(len(pcm) / 2 / SAMPLE_RATE, 2),
+                "segments": counts.segments,
+                "refused": counts.refused,
+                "fold_refused": fold.count,
+                "fold_named": fold.named,
+                "fold_summaries": fold.summaries,
+                "wake_doors": len([door for door, _ in doors if door == "wake"]),
+                "sleep_doors": len([door for door, _ in doors if door == "sleep"]),
+                "pastes": counts.pastes,
+                "runs": counts.runs,
+            }
+        )
+        row = rows[-1]
+        print(
+            f"[false] {row['take']}: {row['audio_s']} s audio, {counts.segments} segments, "
+            f"{counts.refused} refused, {row['wake_doors']} wake doors "
+            f"(fold: {fold.named} named, {fold.summaries} summaries)"
+        )
     heard = sum(1 for row in rows if row["segments"] > 0 or row["refused"] > 0)
     verdict = wakes == 0 and sleep_doors == 0 and pastes == 0 and runs == 0
     return {

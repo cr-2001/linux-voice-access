@@ -17,7 +17,7 @@ PY=${PY:-.venv/bin/python}
 export PYTHONPATH=src
 fail=0
 
-# Gate 0 (VS-110 W1/W7): ruff lint over the whole repo (src, scripts, tests).
+# Gate 0: ruff lint over the whole repo (src, scripts, tests).
 # Missing ruff = FAIL, never a silent skip.
 if "$PY" -m ruff check src scripts tests; then
   echo "ruff gate: clean"
@@ -26,7 +26,7 @@ else
   echo "FAIL ruff gate (pip install --group dev)"
 fi
 
-# Gate 0b (VS-110 W4): typecheck ratchet - basedpyright (pyright-strict error
+# Gate 0b: typecheck ratchet - basedpyright (pyright-strict error
 # surface) over src/ + scripts/, fails on growth vs tests/typecheck-baseline.json.
 if "$PY" scripts/pyright_ratchet.py; then
   : # prints its own ACCEPT line

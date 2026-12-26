@@ -91,12 +91,6 @@ class RescueCandidate:
     burst_start_sample: int
     burst_end_sample: int
 
-    @property
-    def duration_s(self) -> float:
-        """Wall length of the returned window (the stt boundary is 16 kHz —
-        engines._reject_unsupported_sample_rate; a candidate never exists at another rate)."""
-        return len(self.samples) / 16000.0
-
 
 class EnergyRescuer:
     """feed(raw_int16_frame_bytes) -> RescueCandidate | None, streaming.

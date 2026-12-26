@@ -1,4 +1,4 @@
-"""apps.py — the installed-app catalog behind the `open <app>` verb (VS-22).
+"""apps.py — the installed-app catalog behind the `open <app>` verb.
 
 The map row `say = "open", args = true` hands its argument here: the
 words spoken after `open` are resolved against the desktop's application

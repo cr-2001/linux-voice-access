@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================
 # fetch_models.sh — stage the models the CONFIGURED profile needs under the
-# models root; --all stages the full research corpus too (VS-115).
+# models root; --all stages the full research corpus too.
 # WHAT: default plan = the keys `python -m linux_voice_access.stt
 #       --print-required-models` prints for the resolved [stt] config (incl.
 #       the .local overlay / $LINUX_VOICE_ACCESS_CONFIG — the loader chain,

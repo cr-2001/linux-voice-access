@@ -1,9 +1,5 @@
 #!/usr/bin/env python
-"""The live dictation chain: state machine, recorder stream, VAD pad math.
 
-Run: python tests/test_live.py (synthetic PCM; real-sherpa sections
-print SKIP without sherpa or the model).
-"""
 
 from __future__ import annotations
 
@@ -21,17 +17,20 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from reactivex import operators as op
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from linux_voice_access import daemon as daemon_mod
+from linux_voice_access import events
 from linux_voice_access.capture import FRAME_S, Recorder, _drain_wav_header
 from linux_voice_access.daemon import (
-    LiveSession,
     denoise_config,
     make_command_gate,
     print_startup_diagnostics,
 )
+from linux_voice_access import session as session_mod
+from linux_voice_access.session import LiveSession
 from linux_voice_access.debuglog import DebugLog
 from linux_voice_access.denoise import DenoiseStage
 from linux_voice_access.segmentation import segmentation_vad_threshold
@@ -45,11 +44,8 @@ from linux_voice_access.vad import PAD_S, WINDOW, StreamVad, Vad
 
 from _support import FakeRec, FakeVad, wait_until
 
-# ----------------------------------------------------------- synthetic audio
-
 
 def burst(dur_s: float, freq: float = 440.0, level: int = 12000) -> bytes:
-    """Sine 'speech': loud enough for the fake VAD's amplitude rule."""
     n = int(dur_s * SAMPLE_RATE)
     return array.array(
         "h", (int(level * math.sin(2 * math.pi * freq * i / SAMPLE_RATE)) for i in range(n))
@@ -64,13 +60,7 @@ def chunked(data: bytes, n: int) -> list[bytes]:
     return [data[i : i + n] for i in range(0, len(data), n)]
 
 
-# ------------------------------------------------------------------- fakes
-
-
 class StubEngine:
-    """transcribe((sr, samples)) -> the next scripted text; optional gate so
-    a test can hold the worker inside transcribe() (kill-switch proof)."""
-
     def __init__(self, texts, gate=None, entered=None) -> None:
         self._texts = iter(texts)
         self._gate = gate
@@ -90,12 +80,31 @@ class StubEngine:
         return next(self._texts, "")
 
 
+_open_subs: list = []
+
+
+def record_capture_states(sink: list[str]) -> None:
+    if events.mic_arm_state_changed.value.state != "idle":
+        events.publish(events.MicArmStateChanged(state="idle"))
+        events.drain()  # the seed must dispatch before the recorder skips its replay
+    _open_subs.append(
+        events.mic_arm_state_changed.pipe(op.skip(1)).subscribe(
+            on_next=lambda evt: sink.append(evt.state)
+        )
+    )
+
+
+@pytest.fixture(autouse=True)
+def _dispose_bus_subs():
+    yield
+    while _open_subs:
+        _open_subs.pop().dispose()
+
+
 def make_session(frames, texts, end_n: int = 4800, paste=None, gate=None, entered=None):
-    """One LiveSession over fakes; returns (session, parts dict)."""
     rec, vad, eng = FakeRec(frames), FakeVad(end_n), StubEngine(texts, gate, entered)
     states, pastes, emitted, logs = [], [], [], []
     sess = LiveSession(
-        set_state=states.append,
         engine=eng,
         paste=paste if paste is not None else pastes.append,
         emit=emitted.append,
@@ -103,6 +112,7 @@ def make_session(frames, texts, end_n: int = 4800, paste=None, gate=None, entere
         stream_vad=lambda: vad,
         log=logs.append,
     )
+    record_capture_states(states)
     return sess, {
         "rec": rec,
         "vad": vad,
@@ -114,33 +124,27 @@ def make_session(frames, texts, end_n: int = 4800, paste=None, gate=None, entere
     }
 
 
-# ------------------------------------------------- LiveSession end-to-end
-
-
 def test_live_pastes_without_release_in_order():
     sess, p = make_session(
         [burst(0.4, 300), silence(0.35), burst(0.4, 500), silence(0.35)], ["one", "two"]
     )
     sess.press()
-    # The first published state, not the last: press publishes "rec"
-    # synchronously before either thread exists, while the worker may
-    # already have repainted the tail under CPU load.
+    events.drain()  # the pump has dispatched everything press published
     assert p["states"][0] == "rec", "press -> first state rec"
     assert p["vad"].resets == 1, "press resets the stream vad"
     ok = wait_until(lambda: len(p["pastes"]) == 2)
     assert ok, "segments paste WITHOUT release, after the end silence"
     assert p["pastes"] == ["one ", "two "], "trailing space joins utterances"
+    events.drain()
     assert p["states"][-1] == "rec", "state stays rec while live"
     sess.release()
+    events.drain()
     assert p["states"][-1] == "idle", "release ends at idle"
     assert p["eng"].rates == [SAMPLE_RATE, SAMPLE_RATE], "engine saw 16 kHz samples"
     assert p["vad"].closes == 1, "vad closed on release"
 
 
 def test_think_starts_at_speech_onset_not_at_delivery():
-    # The engine gate makes "still being heard" deterministic: delivery is
-    # physically blocked, so any paste visible during the hold is a real
-    # bug, not a test-clock race.
     gate = threading.Event()
     entered = threading.Event()
     sess, parts = make_session(
@@ -152,17 +156,16 @@ def test_think_starts_at_speech_onset_not_at_delivery():
         assert onset, "panel goes blue when the detector opens the utterance"
         reached = wait_until(entered.is_set)
         assert reached, "the worker reached transcribe"
-        # Two claims: the reader's onset edge AND the worker's delivery-time
-        # re-assert. One alone would pass without proving blue starts at onset.
-        assert parts["states"].count("think") >= 2, (
-            "onset claim plus worker re-assert"
-        )
+        events.drain()
+        assert parts["states"].count("think") >= 2, "onset claim plus worker re-assert"
         assert parts["states"][-1] == "think", "blue held while the segment is in the engine"
         assert not parts["pastes"], "...and the utterance was still unheard when blue began"
         gate.set()
         settled = wait_until(lambda: len(parts["pastes"]) == 1)
+        events.drain()
         assert settled and parts["states"][-1] == "rec", "delivered -> red again"
         sess.release()
+        events.drain()
         assert parts["states"][-1] == "idle", "release still ends at idle"
     finally:
         gate.set()
@@ -175,11 +178,13 @@ def test_think_state_flashes_per_segment_and_never_sticks():
         sess.press()
         settled = wait_until(lambda: len(parts["pastes"]) == 1)
         assert settled, "segment pasted"
+        events.drain()
         assert "think" in parts["states"], "worker claims think while transcribing"
         first = parts["states"].index("think")
         assert parts["states"][:first] == ["rec"], "think only starts on a live session"
         assert parts["states"][-1] == "rec", "an open session is red again once delivered"
         sess.release()
+        events.drain()
         assert parts["states"][-1] == "idle", "release still ends at idle"
     finally:
         sess.teardown()
@@ -193,7 +198,6 @@ def test_transcribe_raise_restores_red_never_stuck_on_blue():
     recorder, vad = FakeRec([burst(0.4, 300), silence(0.35)]), FakeVad(4800)
     states, logs = [], []
     sess = LiveSession(
-        set_state=states.append,
         engine=RaisingEngine(),
         paste=lambda _text: None,
         emit=lambda _text: None,
@@ -201,6 +205,7 @@ def test_transcribe_raise_restores_red_never_stuck_on_blue():
         stream_vad=lambda: vad,
         log=logs.append,
     )
+    record_capture_states(states)
     try:
         sess.press()
         claimed = wait_until(lambda: "think" in states)
@@ -210,6 +215,7 @@ def test_transcribe_raise_restores_red_never_stuck_on_blue():
         )
         assert settled, "a raising engine still puts the panel back to red"
         sess.release()
+        events.drain()
         assert states[-1] == "idle", "...and release still ends at idle"
     finally:
         sess.teardown()
@@ -240,8 +246,6 @@ def test_three_utterances_paste_in_speech_order_and_the_release_tail_lands_last(
 
 
 def session_with_a_failing_paste(text: str = "secret words"):
-    """A live session over fakes whose paste sink raises, as a clipboard
-    without a DISPLAY does; the emit sink stays the fallback."""
 
     def failing_paste(pasted: str) -> None:
         raise RuntimeError("xclip: no DISPLAY")
@@ -294,11 +298,15 @@ def test_kill_teardown_discards_everything():
     sess.teardown()
     gate.set()  # let the parked transcribe finish — it must not paste now
     gone = wait_until(
-        lambda: not [t for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")], 10.0
+        lambda: (
+            not [t for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")]
+        ),
+        10.0,
     )
     assert gone and p["rec"].stopped and not p["pastes"] and not p["emitted"], (
         "kill switch: threads gone, recorder stopped, nothing pasted"
     )
+    assert sess._raw_ring is None, "kill switch: the session's rolling raw copy is dropped too"
 
 
 def test_a_failing_recorder_or_vad_factory_refuses_press_and_the_next_press_works():
@@ -312,7 +320,6 @@ def test_a_failing_recorder_or_vad_factory_refuses_press_and_the_next_press_work
     vad = FakeVad(4800)
     states, logs, pastes = [], [], []
     sess = LiveSession(
-        set_state=states.append,
         engine=StubEngine([]),
         paste=pastes.append,
         emit=lambda t: None,
@@ -320,27 +327,28 @@ def test_a_failing_recorder_or_vad_factory_refuses_press_and_the_next_press_work
         stream_vad=lambda: vad,
         log=logs.append,
     )
+    record_capture_states(states)
     sess.press()
+    events.drain()
     assert any("live capture failed" in s for s in logs) and states[-1] == "idle", (
         "failed press logs once and lands idle"
     )
     sess.release()  # stop with no open session: quiet, stays idle
+    events.drain()
     assert states[-1] == "idle", "release after a failed press is a no-op"
     boom["fail"] = False
     sess.press()
+    events.drain()
     assert states[-1] == "rec", "session works after a failed press"
     sess.release()
+    events.drain()
     assert states[-1] == "idle", "...and ends idle"
 
-    # A ModuleNotFoundError from the VAD factory (the venv lost sherpa)
-    # must refuse that session, naming the module in the log, not die on
-    # the pynput listener thread.
     def bad_vad():
         raise ModuleNotFoundError("No module named 'sherpa_onnx'")
 
     states2, logs2 = [], []
     sess2 = LiveSession(
-        set_state=states2.append,
         engine=StubEngine([]),
         paste=pastes.append,
         emit=lambda t: None,
@@ -348,22 +356,21 @@ def test_a_failing_recorder_or_vad_factory_refuses_press_and_the_next_press_work
         stream_vad=bad_vad,
         log=logs2.append,
     )
+    record_capture_states(states2)
     sess2.press()
+    events.drain()
     assert (
         any("live capture failed" in s and "sherpa_onnx" in s for s in logs2)
         and states2[-1] == "idle"
     ), "VAD factory ImportError: press refused, module named, state idle"
     sess2.release()  # no session open: must not raise, stays idle
+    events.drain()
     assert states2[-1] == "idle", "release after a VAD-fault press stays idle"
 
-    # A recorder whose pipe hits EOF before the first frame (pw-record
-    # dying at startup) must not die silently: the session would look
-    # live while capturing nothing. One honest log line, counts only.
     dead = FakeRec()
     dead.stopped = True  # frame() -> None immediately: closed pipe
-    states3, logs3 = [], []
+    logs3 = []
     sess3 = LiveSession(
-        set_state=states3.append,
         engine=StubEngine([]),
         paste=pastes.append,
         emit=lambda t: None,
@@ -377,11 +384,7 @@ def test_a_failing_recorder_or_vad_factory_refuses_press_and_the_next_press_work
     assert surfaced, "recorder dead before the first frame: surfaced in the log"
 
 
-# --------------------------------------------- Recorder stream transport
-
-
 def wavish(pcm: bytes) -> bytes:
-    """A pw-record-shaped wav stream: RIFF/WAVE + fmt(16) + data headers."""
     return (
         b"RIFF"
         + (36 + len(pcm)).to_bytes(4, "little")
@@ -396,10 +399,6 @@ def wavish(pcm: bytes) -> bytes:
 
 
 def fake_stream_recorder(payload: bytes, frame_n: int) -> Recorder:
-    """A started stream Recorder over a real temp wav (no pw-record here):
-    exercises the real frame()/header-drain/poll-tail/EOF code. The file is
-    already complete and the fake writer has exited (poll() != None), so
-    frame() drains it to EOF exactly as it would after pw-record's death."""
     fd, name = tempfile.mkstemp(prefix="vc-live-test-", suffix=".wav")
     with open(fd, "wb") as f:
         f.write(payload)
@@ -414,12 +413,6 @@ def fake_stream_recorder(payload: bytes, frame_n: int) -> Recorder:
 
 
 def test_stream_mode_spawns_pw_record_onto_a_temp_wav_that_stop_unlinks():
-    """Stream mode spawns pw-record onto a REAL temp .wav: libsndfile
-    refuses its wav format over a pipe ("this file format does not support
-    pipe write"), and "-" means a different format per pipewire version.
-    The fake Popen records whether the target existed as a regular file at
-    spawn time, and stop() must unlink it — no session wav may outlive the
-    session."""
     from pathlib import Path
     import linux_voice_access.capture as cap
 
@@ -478,12 +471,10 @@ def test_stream_mode_spawns_pw_record_onto_a_temp_wav_that_stop_unlinks():
 
 
 def pcm_payload() -> bytes:
-    """A 3000-byte deterministic PCM body, not a multiple of any frame."""
     return bytes((index * 7) % 256 for index in range(3000))
 
 
 def drained_frames(rec: Recorder) -> list[bytes]:
-    """Every frame frame() hands out until it reports EOF."""
     frames: list[bytes] = []
     while (frame := rec.next_frame()) is not None:
         frames.append(frame)
@@ -491,8 +482,6 @@ def drained_frames(rec: Recorder) -> list[bytes]:
 
 
 def test_the_stream_recorder_absorbs_the_wav_header_and_delivers_every_pcm_byte():
-    """The stream transport's contract: pw-record writes a wav header into
-    the temp file, frame() must swallow it and hand out exactly the PCM."""
     raw = pcm_payload()
     rec = fake_stream_recorder(wavish(raw), 1024)
     got = b"".join(drained_frames(rec))
@@ -544,7 +533,6 @@ def test_a_file_mode_recorder_refuses_next_frame():
 
 
 def test_stream_start_reaches_the_pw_record_lookup():
-    # both start paths run, in order, headless (pw-record absent -> RuntimeError):
     try:
         Recorder.stream().start()
         raise AssertionError("stream start reaches the pw-record lookup")
@@ -574,9 +562,6 @@ def test_file_mode_keeps_its_tmpfs_guard_on_non_tmpfs_dests():
 
 
 def _grow_writer(fd, payload: bytes, live: dict) -> None:
-    """A pw-record-shaped writer for the tail fake: append the wav in
-    flush-sized chunks with real sleeps between, then exit — the growing FILE
-    is what frame() polls, not a pipe."""
     with open(fd, "wb") as f:
         for i in range(0, len(payload), 300):
             f.write(payload[i : i + 300])
@@ -586,10 +571,6 @@ def _grow_writer(fd, payload: bytes, live: dict) -> None:
 
 
 def test_the_recorder_rereads_the_growing_wav_to_completion_and_marks_eof_when_the_writer_exits():
-    """The tail design's core promise, beyond the static-bytes fake: frame()
-    must block and re-read a wav that GROWS while the writer is still alive
-    (a read-once implementation would silently return a truncated stream),
-    then mark EOF once the writer exits."""
     raw = bytes((i * 11) % 256 for i in range(2500))
     payload = wavish(raw)
     fd, name = tempfile.mkstemp(prefix="vc-live-test-", suffix=".wav")
@@ -629,14 +610,7 @@ def _raises_valueerror_on_file_dest() -> bool:
     return False
 
 
-# --------------------------------------------------- StreamVad pad/index math
-
-
 class FakeDetector:
-    """Mimics sherpa's queue: one fixed segment once enough samples were fed
-    (exactly once — no spamming), another after flush(); the same
-    front/empty/pop/accept_waveform shape as the real detector."""
-
     def __init__(self) -> None:
         self.queue: list[types.SimpleNamespace] = []
         self.total = 0
@@ -703,8 +677,6 @@ def test_stream_vad_padding_matches_trim():
     assert len(tail) > 0 and sv._det.flushed == 1 and sv._consumed == len(raw) // 2, (
         "flush returns the remaining tail"
     )
-    # indexing must stay correct after the trim advanced the raw window:
-    # a next-session segment partially before the horizon clamps to it
     raw2 = bytes((i * 13) % 256 for i in range(10000))  # 5 s
     sv._det.queue.append(types.SimpleNamespace(start=sv._consumed + 2000, samples=[0.0] * 1000))
     seg = sv.feed(raw2)
@@ -712,12 +684,6 @@ def test_stream_vad_padding_matches_trim():
         "post-trim segment still indexes the stream, pad clamped to kept raw"
     )
 
-    # Session start: onset within PAD_S of sample 0 — the user is already
-    # talking as they press. There is no captured audio before sample 0 to
-    # back-fill the pad with, so the segment must start exactly at sample 0
-    # and must not be dropped or offset by the missing pad. Regression guard
-    # for the _pop index arithmetic (the max(_consumed, ...) term already
-    # keeps lo >= 0; this proves that bound end to end).
     sv2 = object.__new__(StreamVad)
     sv2._cfg = (0.5, 0.25, 15.0)
     sv2.end_silence_short_s = 0.5
@@ -739,12 +705,7 @@ def test_stream_vad_padding_matches_trim():
     )
 
 
-# ------------------------------------ real-stack sections (skip if no sherpa)
-
-
 def real_stack() -> tuple[bytes, bytes] | None:
-    """(u01, u02) s16le bodies when this venv has sherpa_onnx + the silero
-    model + tests/audio/corpus — else None, with the SKIP reason printed."""
     try:
         import sherpa_onnx  # noqa: F401
     except ImportError:
@@ -770,13 +731,6 @@ def real_stack() -> tuple[bytes, bytes] | None:
 
 
 def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_the_mid_utterance_tail():
-    """The production contract on the real stack: StreamVad(end_silence_long_s=1.5)
-    fed recorder-shaped 160 ms s16le byte frames of corpus speech must
-    (a) pop each utterance DURING feed — no flush, no keypress; speech onset
-    detection triggers transcription — (b) cover at least as much leading
-    speech as batch Vad.trim() of the same wav (first word not clipped),
-    (c) close ~end_silence after the last word, (d) return a mid-utterance
-    tail from flush(). Counts and durations only — never transcript bytes."""
     stack = real_stack()
     if stack is None:
         pytest.skip("real-stack checks need sherpa_onnx + model + corpus")
@@ -788,8 +742,6 @@ def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_t
     end_sil = 1.5
 
     def run(sv: StreamVad, data: bytes) -> tuple[list[tuple[int, list[float]]], list[float]]:
-        """One session on a reset()-ed instance (what press() does): returns
-        [(samples_fed_at_pop, segment)] plus the final flush() tail."""
         sv.reset()
         pops, fed = [], 0
         for i in range(0, len(data), frame_n):
@@ -806,9 +758,6 @@ def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_t
     )
     if len(pops) != 2:
         return
-    # anchors: sherpa's segment ends within PAD_S of each file's last voiced
-    # frame, so the pop fires ~end_silence after the file end (both wavs speak
-    # to within 20 ms of their end — verified on this
     u1_end = len(u1) // 2
     u2_end = (len(u1) + len(gap) + len(u2)) // 2
     lo_s, hi_s = (end_sil - 0.6) * sr, (end_sil + 0.6) * sr
@@ -822,12 +771,6 @@ def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_t
         pops, ("u01.wav", "u02.wav"), (u1, u2), offs, strict=True
     ):
         trimmed = base.trim(corpus / wav_name)
-        # Locate each clip's first WINDOW samples in the raw audio (float ->
-        # int16 round-trips exactly) and compare start/end, NOT bytes: silero
-        # carries hidden state, so the threshold crossing can move up to one
-        # 32 ms window between the batch and the streaming context. What must
-        # never happen: the live segment starting later or ending earlier than
-        # trim's by more than that one window (first/last word clipped).
         live_at = stream.find(encode_float_to_pcm_int16(seg[:WINDOW])) // 2
         trim_at = off + wav_bytes.find(encode_float_to_pcm_int16(trimmed[:WINDOW])) // 2
         assert (
@@ -839,30 +782,20 @@ def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_t
             f"real sherpa: live segment brackets trim()'s audio within one "
             f"detection window ({wav_name})"
         )
-    # end-of-silence drives the close, not the stream end: shrinking it moves
-    # the first pop earlier by (roughly) that much
     fast_pops, _ = run(StreamVad(end_silence_long_s=0.8), stream)
     assert len(fast_pops) == 2 and fast_pops[0][0] <= pops[0][0] - int(0.6 * sr), (
         "real sherpa: shorter end_silence closes the first segment sooner"
     )
-    # release mid-sentence: the tail comes out of flush(), not a pop
-    # (u02 carries ~1 s of leading silence — cut at 2.5 s for a ~1.5 s spoken tail)
     pops3, tail3 = run(sv, u1 + gap + u2[: int(2.5 * sr) * 2])
     assert len(pops3) == 1 and len(tail3) >= int(1.3 * sr), (
         "real sherpa: flush returns the mid-utterance tail"
     )
-    # the daemon shares one instance: after reset() it must still segment
     assert len(run(sv, u2 + trail)[0]) == 1, (
         "real sherpa: reused instance pops again after reset() (daemon shares one)"
     )
 
 
 def test_a_corpus_utterance_pastes_while_the_session_is_still_open_with_the_real_vad():
-    """The whole daemon live chain in one process: Recorder-shaped byte
-    frames -> reader thread -> REAL StreamVad -> queue -> worker -> paste.
-    A corpus utterance followed by >1.5 s of silence must land as a paste
-    while the session is still OPEN (no release), and the engine must
-    receive one real padded segment."""
     stack = real_stack()
     if stack is None:
         pytest.skip("real-stack checks need sherpa_onnx + model + corpus")
@@ -875,15 +808,16 @@ def test_a_corpus_utterance_pastes_while_the_session_is_still_open_with_the_real
     eng = StubEngine(["alpha"])
     states, pastes = [], []
     sess = LiveSession(
-        set_state=states.append,
         engine=eng,
         paste=pastes.append,
         emit=lambda t: None,
         recorder=lambda: FakeRec(frames),
         stream_vad=lambda: StreamVad(end_silence_long_s=1.5),
     )
+    record_capture_states(states)
     sess.press()
     landed = wait_until(lambda: bool(pastes), timeout=30.0)
+    events.drain()
     assert landed and states[-1] == "rec", (
         "pipeline: real VAD segment pastes while the session is open"
     )
@@ -895,11 +829,6 @@ def test_a_corpus_utterance_pastes_while_the_session_is_still_open_with_the_real
 
 
 def test_startup_diagnostics_names_the_running_interpreter_and_every_engines_availability_with_its_fix():
-    """Startup names the interpreter + venv root and every engine's
-    availability with its fix, before any warm path can fail: a rebuilt
-    venv changes the stack under the same start command, and the output
-    has to say which python is in play. Metadata only; no audio, no
-    transcripts."""
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
         print_startup_diagnostics()
@@ -912,8 +841,6 @@ def test_startup_diagnostics_names_the_running_interpreter_and_every_engines_ava
     ) == len(ENGINES), "one availability line per registered engine"
     parakeet = ENGINES["parakeet"]
     if parakeet.missing_reason() is None:
-        # full stack here: render the host's broken-venv state by simulating
-        # the sherpa import loss, then restore the probe
         real_probe = parakeet.missing_reason
         parakeet.missing_reason = lambda: (
             "python module 'sherpa_onnx' missing — re-run scripts/setup_env.sh"
@@ -931,8 +858,6 @@ def test_startup_diagnostics_names_the_running_interpreter_and_every_engines_ava
             and "setup_env.sh" in lines
         ), "missing-sherpa state: parakeet unavailable, fix named"
     else:
-        # sherpa-less venv or models not staged: the real line must be there,
-        # naming whatever fix the live probe reports
         assert "engine parakeet: unavailable" in lines and (
             f"engine parakeet: unavailable ({parakeet.missing_reason()})" in lines
         ), "this venv's parakeet gap is surfaced with its fix"
@@ -942,9 +867,6 @@ def test_startup_diagnostics_names_the_running_interpreter_and_every_engines_ava
 
 
 def _vad_import_error_is_runtime_error() -> bool:
-    """On a sherpa-less venv, StreamVad() must raise RuntimeError naming the
-    remedy (the daemon's press/startup gates catch that shape); on a full
-    stack the import guard is inert, so the check passes vacuously."""
     from linux_voice_access.vad import StreamVad
 
     try:
@@ -957,43 +879,46 @@ def _vad_import_error_is_runtime_error() -> bool:
 
 
 def write_live_config_file(text: str) -> Path:
-    """A real .toml file on disk holding exactly this text."""
     path = Path(tempfile.mkstemp(suffix=".toml")[1])
     path.write_text(text)
     return path
 
 
 def test_the_vad_threshold_defaults_to_0_5():
-    assert segmentation_vad_threshold(write_live_config_file("")) == 0.5, "vad_threshold defaults to 0.5"
+    assert segmentation_vad_threshold(write_live_config_file("")) == 0.5, (
+        "vad_threshold defaults to 0.5"
+    )
 
 
 def test_a_configured_vad_threshold_is_honored():
-    assert segmentation_vad_threshold(write_live_config_file("[segmentation]\nvad_threshold = 0.3\n")) == 0.3, (
-        "vad_threshold = 0.3 honored"
-    )
+    assert (
+        segmentation_vad_threshold(write_live_config_file("[segmentation]\nvad_threshold = 0.3\n"))
+        == 0.3
+    ), "vad_threshold = 0.3 honored"
 
 
 def test_a_vad_threshold_outside_the_documented_range_clamps_to_the_nearest_bound():
-    assert segmentation_vad_threshold(write_live_config_file("[segmentation]\nvad_threshold = 0.01\n")) == 0.1, (
-        "vad_threshold below 0.1 clamps up"
-    )
-    assert segmentation_vad_threshold(write_live_config_file("[segmentation]\nvad_threshold = 0.99\n")) == 0.9, (
-        "vad_threshold above 0.9 clamps down"
-    )
+    assert (
+        segmentation_vad_threshold(write_live_config_file("[segmentation]\nvad_threshold = 0.01\n"))
+        == 0.1
+    ), "vad_threshold below 0.1 clamps up"
+    assert (
+        segmentation_vad_threshold(write_live_config_file("[segmentation]\nvad_threshold = 0.99\n"))
+        == 0.9
+    ), "vad_threshold above 0.9 clamps down"
 
 
 def test_the_vad_threshold_reader_raises_for_a_non_numeric_value():
     try:
-        segmentation_vad_threshold(write_live_config_file('[segmentation]\nvad_threshold = "0.3"\n'))
+        segmentation_vad_threshold(
+            write_live_config_file('[segmentation]\nvad_threshold = "0.3"\n')
+        )
         raise AssertionError("vad_threshold non-numeric raises")
     except ValueError:
         assert True, "vad_threshold non-numeric raises"
 
 
 def test_the_stream_vad_hands_the_configured_threshold_to_the_detector_builder():
-    # The configured value must reach the live segmenter. Stubbed builder:
-    # this check owns the constructor, so no sherpa/model load is involved
-    # (sherpa_onnx may already be imported by the real-stack sections).
     import linux_voice_access.vad as vad_mod
 
     built: list[float] = []
@@ -1012,14 +937,7 @@ def test_the_stream_vad_hands_the_configured_threshold_to_the_detector_builder()
     assert built == [0.3], "the stored threshold is the one handed to the detector builder"
 
 
-# --------------------------------- [denoise] + armed gate seams
-
-
 def spy_denoise_stage(builds: list[float]):
-    """A DenoiseStage subclass that records every construction target. The
-    real DSP still runs (a subclass keeps the frame comparisons honest);
-    assigning it to daemon_mod.DenoiseStage catches every construction the
-    reader does, because press() resolves the class through the module."""
 
     class SpyStage(DenoiseStage):
         def __init__(self, agc_target_dbfs: float = -14.0) -> None:
@@ -1036,7 +954,6 @@ def test_denoise_settings_default_to_off_and_clamp_the_agc_target_into_range():
         return f
 
     none = cfg("")  # missing table -> defaults; missing explicit
-    # file raises (see test_config_single_source.py)
     assert denoise_config(none) == (False, -14.0), "denoise defaults to off, target -14.0"
     assert denoise_config(cfg("[denoise]\nenabled = true\n")) == (True, -14.0), (
         "denoise enabled = true honored"
@@ -1059,8 +976,8 @@ def test_denoise_settings_default_to_off_and_clamp_the_agc_target_into_range():
 
 def test_a_session_with_denoise_off_feeds_the_vad_the_recorder_frames_byte_identically():
     builds: list[float] = []
-    orig = daemon_mod.DenoiseStage
-    daemon_mod.DenoiseStage = spy_denoise_stage(builds)
+    orig = session_mod.DenoiseStage
+    session_mod.DenoiseStage = spy_denoise_stage(builds)
     try:
         frames = [burst(0.4, 300), silence(0.35), burst(0.4, 500), silence(0.35)]
         sess, p = make_session(frames, ["one", "two"])  # no denoise kwarg: OFF
@@ -1068,7 +985,7 @@ def test_a_session_with_denoise_off_feeds_the_vad_the_recorder_frames_byte_ident
         ok = wait_until(lambda: len(p["pastes"]) == 2)
         sess.release()
     finally:
-        daemon_mod.DenoiseStage = orig
+        session_mod.DenoiseStage = orig
     assert not builds, "flag off: no DenoiseStage constructed"
     assert p["vad"].frames_in == frames, (
         "flag off: vad.feed saw the recorder frames byte-identically"
@@ -1077,16 +994,13 @@ def test_a_session_with_denoise_off_feeds_the_vad_the_recorder_frames_byte_ident
 
 
 def test_a_session_with_denoise_on_gives_the_vad_and_gate_only_cleaned_frames_while_the_tee_records_raw():
-    # quiet 'speech' (below the fake VAD's loud rule) + silence: the AGC's
-    # +12 dB attack gain makes the cleaned frames measurably NOT the raw
-    # ones, so every equality below has teeth.
     frames = [burst(0.4, 300, level=800), silence(0.2), burst(0.3, 500, level=800), silence(0.2)]
     ref = DenoiseStage(-10.0)  # local reference: the exact expected frames
     expected = [ref.feed(np.frombuffer(f, np.int16)).tobytes() for f in frames]
 
     builds: list[float] = []
-    orig = daemon_mod.DenoiseStage
-    daemon_mod.DenoiseStage = spy_denoise_stage(builds)
+    orig = session_mod.DenoiseStage
+    session_mod.DenoiseStage = spy_denoise_stage(builds)
     try:
         rec, vad, eng = FakeRec(frames), FakeVad(4800), StubEngine([""])
 
@@ -1100,9 +1014,8 @@ def test_a_session_with_denoise_on_gives_the_vad_and_gate_only_cleaned_frames_wh
 
         gate = FakeGate()
         dbg = DebugLog(enabled=True, root=Path(tempfile.mkdtemp()))
-        states, pastes, logs = [], [], []
+        pastes, logs = [], []
         sess = LiveSession(
-            set_state=states.append,
             engine=eng,
             paste=pastes.append,
             emit=lambda t: None,
@@ -1118,15 +1031,14 @@ def test_a_session_with_denoise_on_gives_the_vad_and_gate_only_cleaned_frames_wh
         sess.press()
         consumed = wait_until(lambda: len(vad.frames_in) == len(frames))
         snap_ok = wait_until(rec.idle)
-        with sess._raw_lock:
-            ring = bytes(sess._raw_buf)
-        # restart the session on the same object: constructor-per-session
+        sess.wait_frames_settled(5.0)  # the frame lane owns the ring; settled = snapshot-safe
+        ring = bytes(sess._raw_ring.buf)
         sess.release()
         sess.press()
         wait_until(lambda: len(builds) == 2, 1.0)
         sess.release()
     finally:
-        daemon_mod.DenoiseStage = orig
+        session_mod.DenoiseStage = orig
     assert consumed and snap_ok, "flag on: every frame was consumed"
     assert vad.frames_in == expected, (
         "flag on: vad received exactly stage.feed(raw) for every frame"
@@ -1188,15 +1100,9 @@ def test_the_command_gate_is_armed_with_the_map_phrases_and_degrades_to_none_wit
     )
 
 
-# ------------------------------------- recorder file mode + pynput gate
-
-
 def test_a_silent_source_logs_exactly_one_dead_input_line_naming_device_peak_and_seconds():
-    # The recorder streams frames but the source delivers only digital
-    # silence: one diagnostic line names it; every other shape stays
-    # silent about it. The wpctl probe is patched for determinism.
-    orig = daemon_mod.read_default_capture_source_name
-    daemon_mod.read_default_capture_source_name = lambda: "USB Microphone Analog Stereo"
+    orig = session_mod.read_default_capture_source_name
+    session_mod.read_default_capture_source_name = lambda: "USB Microphone Analog Stereo"
     try:
         sess, p = make_session([silence(0.05)] * 32, [])  # 1.6 s of nothing
         sess.press()
@@ -1238,13 +1144,201 @@ def test_a_silent_source_logs_exactly_one_dead_input_line_naming_device_peak_and
             "dead input: a zero-frame session does not double-report"
         )
     finally:
-        daemon_mod.read_default_capture_source_name = orig
+        session_mod.read_default_capture_source_name = orig
+
+
+class _SelfEndingRec:
+    """A mic that ends by itself: it delivers the frames it holds, then answers
+    None while the session is still open, the way a pw-record that exits
+    mid-sweep does. Field-compatible with FakeRec."""
+
+    def __init__(self, frames) -> None:
+        self._pending = list(frames)
+        self.stopped = False
+        self.starts = 0
+        self.stops = 0
+        self.reads = 0
+
+    def start(self) -> None:
+        self.starts += 1
+
+    def next_frame(self) -> bytes | None:
+        self.reads += 1
+        if self._pending:
+            return self._pending.pop(0)
+        self.stopped = True
+        return None
+
+    def stop(self) -> None:
+        self.stopped = True
+        self.stops += 1
+
+
+class _FailingRec(_SelfEndingRec):
+    """A mic whose read dies mid-sweep: the frames it holds are delivered,
+    then the next read raises instead of answering."""
+
+    def next_frame(self) -> bytes | None:
+        if not self._pending:
+            raise RuntimeError("pw-record pipe died")
+        return super().next_frame()
+
+
+class _KillRacedRec(_SelfEndingRec):
+    """A mic whose stop() closes the file under a blocked read: the read
+    wakes with ``read of closed file``, the shape a kill takes in the
+    reader."""
+
+    def next_frame(self) -> bytes | None:
+        if self.stops:
+            raise ValueError("read of closed file")
+        return super().next_frame()
+
+
+def _eof_and_failure_sinks():
+    eof = []
+    failures = []
+    _open_subs.append(events.recorder_eof.subscribe(on_next=lambda evt: eof.append(evt)))
+    _open_subs.append(events.mic_failure.subscribe(on_next=lambda evt: failures.append(evt)))
+    return eof, failures
+
+
+def test_a_capture_that_ends_by_itself_verdicts_then_release_still_flushes_its_tail():
+    # EOF mid-session, no release involved: the mic stops on its own. The end
+    # of the frame stream is what publishes the capture verdict, the sweep
+    # stays open, and a later release still flushes the half-spoken tail.
+    rec = _SelfEndingRec([burst(0.4), silence(0.1)])
+    vad, eng = FakeVad(4800), StubEngine(["tail words"])
+    states, pastes, logs = [], [], []
+    eof, failures = _eof_and_failure_sinks()
+    sess = LiveSession(
+        engine=eng,
+        paste=pastes.append,
+        emit=lambda _text: None,
+        recorder=lambda: rec,
+        stream_vad=lambda: vad,
+        log=logs.append,
+    )
+    record_capture_states(states)
+    sess.press()
+    assert wait_until(lambda: len(eof) == 1, 5.0), "EOF mid-session publishes the verdict"
+    assert eof[0].frames == 2 and eof[0].zero_frames is False, "the verdict counts real frames"
+    assert not failures, "an orderly end is not a mic failure"
+    assert sess.is_open, "a mic that stopped on its own leaves the sweep open"
+    assert sess.wait_frames_settled(), "the frame lane is out of the read it was in"
+    sess.release()
+    assert wait_until(lambda: pastes == ["tail words "], 5.0), (
+        "the tail of the open utterance pastes after the EOF"
+    )
+    assert rec.stops == 0, "release does not re-stop a mic that already ended"
+    assert vad.flushes == 1 and vad.closes == 1, "the flush and the vad close still happen"
+    events.drain()
+    assert states[-1] == "idle" and not sess.is_open, "release ends the sweep"
+
+
+def test_a_capture_pipe_that_raises_logs_once_and_release_still_delivers_the_tail():
+    # Error mid-session: the recorder's read dies (a broken pw-record pipe).
+    # The stream ends by error, one log line and one MicFailure say so, the
+    # verdict still lands, and release() closes the sweep like any other.
+    rec = _FailingRec([burst(0.4)])
+    vad, eng = FakeVad(4800), StubEngine(["tail words"])
+    states, pastes, logs = [], [], []
+    eof, failures = _eof_and_failure_sinks()
+    sess = LiveSession(
+        engine=eng,
+        paste=pastes.append,
+        emit=lambda _text: None,
+        recorder=lambda: rec,
+        stream_vad=lambda: vad,
+        log=logs.append,
+    )
+    record_capture_states(states)
+    sess.press()
+    assert wait_until(lambda: len(failures) == 1, 5.0), "a dead pipe reports one mic failure"
+    assert wait_until(lambda: len(eof) == 1, 5.0), "the verdict lands on the error end too"
+    assert eof[0].frames == 1, "the frames read before the pipe died are counted"
+    assert wait_until(
+        lambda: sum("live capture stream error" in line for line in logs) == 1, 5.0
+    ), "the dead pipe is logged exactly once"
+    assert sess.is_open, "a dead pipe leaves the sweep open for release()"
+    sess.release()
+    assert wait_until(lambda: pastes == ["tail words "], 5.0), (
+        "the tail of the open utterance pastes after the failure"
+    )
+    events.drain()
+    assert states[-1] == "idle" and not sess.is_open, "release ends the sweep"
+    assert vad.closes == 1, "the vad closes once the frame lane is out"
+
+
+def test_a_kill_that_races_the_read_logs_the_closed_pipe_without_a_failure():
+    # A kill closes the recorder's file under the reader's blocked read: the
+    # read wakes with "read of closed file". That error is self-inflicted —
+    # the kill already decided the session's end — so the line is logged and
+    # no MicFailure is published: the disarmed card must not be replaced by
+    # a failure card, and the failure throttle must not be spent.
+    rec = _KillRacedRec([burst(0.4), silence(5.0)])
+    vad, eng = FakeVad(4800), StubEngine(["tail words"])
+    states, pastes, logs = [], [], []
+    _eof, failures = _eof_and_failure_sinks()
+    sess = LiveSession(
+        engine=eng,
+        paste=pastes.append,
+        emit=lambda _text: None,
+        recorder=lambda: rec,
+        stream_vad=lambda: vad,
+        log=logs.append,
+    )
+    record_capture_states(states)
+    sess.press()
+    assert wait_until(lambda: sess.is_open, 2.0), "the session is up before the kill"
+    sess.teardown()
+    assert wait_until(
+        lambda: sum("live capture stream error" in line for line in logs) == 1, 5.0
+    ), "the closed read is still logged once"
+    events.drain()
+    assert failures == [], "a pipe the daemon killed itself is not a mic failure"
+    assert not sess.is_open, "the teardown ended the sweep"
+
+
+def test_a_release_that_races_the_read_logs_the_closed_pipe_without_a_failure():
+    # The b21 shape: a disarm stops the recorder while the reader sits in a
+    # blocked read; the read wakes with "read of closed file". Like the kill
+    # this is self-inflicted, so the line is logged and no MicFailure is
+    # published — the disarmed card must not become a failure card, and the
+    # toast throttle must stay unspent for the next REAL failure.
+    rec = _KillRacedRec([burst(0.4), silence(5.0)])
+    vad, eng = FakeVad(4800), StubEngine(["tail words"])
+    states, pastes, logs = [], [], []
+    _eof, failures = _eof_and_failure_sinks()
+    sess = LiveSession(
+        engine=eng,
+        paste=pastes.append,
+        emit=lambda _text: None,
+        recorder=lambda: rec,
+        stream_vad=lambda: vad,
+        log=logs.append,
+    )
+    record_capture_states(states)
+    sess.press()
+    assert wait_until(lambda: sess.is_open, 2.0), "the session is up before the disarm"
+    sess.release()
+    assert wait_until(
+        lambda: sum("live capture stream error" in line for line in logs) == 1, 5.0
+    ), "the closed read is still logged once"
+    events.drain()
+    assert failures == [], "a pipe the release closed itself is not a mic failure"
+    assert not sess.is_open, "the release ended the sweep"
 
 
 def test_no_live_threads_are_stranded():
-    # Wait for reap rather than snapshot: a teardown thread from a previous
-    # test can still be dying when this module's last test starts.
     gone = wait_until(
-        lambda: not [t.name for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")], 10.0
+        lambda: (
+            not [
+                t.name
+                for t in threading.enumerate()
+                if t.name.startswith("linux-voice-access-live")
+            ]
+        ),
+        10.0,
     )
     assert gone, "no linux-voice-access-live threads stranded"

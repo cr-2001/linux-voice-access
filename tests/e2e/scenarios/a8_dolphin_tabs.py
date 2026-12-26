@@ -755,7 +755,7 @@ def run(ctx) -> int:
         # app; make that Dolphin
         events1 = ctx.inject(["show numbers"])
         de1 = kit.event_for(events1, "i1", "deliver")
-        ae1 = kit.event_for(events1, "i1", "atspi")
+        ae1 = kit.event_for(events1, "i1", "atspi_trace")
         check(
             "numbers-route",
             de1 is not None
@@ -954,7 +954,7 @@ def run(ctx) -> int:
             ("click_fold", tags_b[1]),
             ("click_b", tags_b[2]),
         ):
-            ae = kit.event_for(events2, tag, "atspi")
+            ae = kit.event_for(events2, tag, "atspi_trace")
             de = kit.event_for(events2, tag, "deliver")
             if ae is None:
                 missing.append(f"{label} (g={tag})")
@@ -1088,7 +1088,7 @@ def run(ctx) -> int:
             failures themselves ride on check() like every other leg."""
             evs = ctx.inject([phrase])
             tag = kit.deliver_tags([phrase])[0]
-            ae_o = kit.event_for(evs, tag, "atspi")
+            ae_o = kit.event_for(evs, tag, "atspi_trace")
             de_o = kit.event_for(evs, tag, "deliver")
             if ae_o is None:
                 ctx.fail(
@@ -1168,7 +1168,7 @@ def run(ctx) -> int:
         phrases_sw = [f"click {A_BASE}"]
         tags_sw = kit.deliver_tags(phrases_sw)
         events_sw = ctx.inject(phrases_sw)
-        ae_sw = kit.event_for(events_sw, tags_sw[0], "atspi")
+        ae_sw = kit.event_for(events_sw, tags_sw[0], "atspi_trace")
         de_sw = kit.event_for(events_sw, tags_sw[0], "deliver")
         if ae_sw is None:
             ctx.fail(
@@ -1225,7 +1225,7 @@ def run(ctx) -> int:
         phrases_ca = [f"click {FILE_A}"]
         tags_ca = kit.deliver_tags(phrases_ca)
         events_ca = ctx.inject(phrases_ca)
-        ae_ca = kit.event_for(events_ca, tags_ca[0], "atspi")
+        ae_ca = kit.event_for(events_ca, tags_ca[0], "atspi_trace")
         de_ca = kit.event_for(events_ca, tags_ca[0], "deliver")
         if ae_ca is None:
             ctx.fail(
@@ -1298,7 +1298,7 @@ def run(ctx) -> int:
         phrases_f = [f"click {SUB_BASE}"]
         tags_f = kit.deliver_tags(phrases_f)
         events_f = ctx.inject(phrases_f)
-        ae_f = kit.event_for(events_f, tags_f[0], "atspi")
+        ae_f = kit.event_for(events_f, tags_f[0], "atspi_trace")
         de_f = kit.event_for(events_f, tags_f[0], "deliver")
         if ae_f is None:
             ctx.fail(

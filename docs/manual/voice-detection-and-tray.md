@@ -50,12 +50,11 @@ The daemon refuses to open the mic while the screen is locked:
 live capture refused — screen locked (locked-poll)
 ```
 
-A refused press is remembered. On a confirmed unlock the daemon re-opens the
-session itself and logs `live capture re-armed — the screen unlocked; voice
-detection is working again (press once more to stop)`. An utterance that
-reaches the router during a lock is not sent: the log says `utterance NOT
-sent — screen locked (...)`. This gate cannot be turned off, and it covers
-the D-Bus door too.
+A refused press is not retried: the lock simply closes the gate, like a
+disarm. After unlocking, press once more to start a session. An utterance
+that reaches the router during a lock is not sent: the log says
+`utterance NOT sent — screen locked (...)`. This gate cannot be turned
+off, and it covers the D-Bus door too.
 
 ## Tray states
 

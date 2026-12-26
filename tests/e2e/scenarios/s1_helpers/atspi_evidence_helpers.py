@@ -199,7 +199,7 @@ def deliver_tags(phrases: list[str]) -> list[str | None]:
 
 
 def event_for(events: list[dict], g: str, ev: str) -> dict | None:
-    """The LAST event row with this g and ev kind ("deliver"/"atspi").
+    """The LAST event row with this g and ev kind ("deliver"/"atspi_trace").
     Last because a route may legitimately write more than one line and the
     final state is the one that answers the assertion."""
     hit = None

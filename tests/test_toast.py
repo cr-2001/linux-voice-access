@@ -7,17 +7,25 @@ Run: python tests/test_toast.py (fake surface/timer/clock; nothing sleeps).
 
 from __future__ import annotations
 
+import json
 import sys
+import time as wall
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from linux_voice_access import toast
+from linux_voice_access import events, executors, toast
+from linux_voice_access.lane import named_lane
+from linux_voice_access.overlay_helper import OverlayHelper
+from reactivex.disposable import BooleanDisposable, Disposable
+from reactivex.scheduler.scheduler import Scheduler
 
 
 class FakeTimer:
-    """The timer seam: no thread, and the test decides when the hold ends."""
+    """The timer seam: no thread, and the test decides when the hold ends.
+    A lane schedules its timer pending, so started is set at creation."""
 
     created: ClassVar[list[FakeTimer]] = []
 
@@ -25,18 +33,43 @@ class FakeTimer:
         self.interval = interval
         self.action = action
         self.cancelled = False
-        self.started = False
+        self.started = True
         FakeTimer.created.append(self)
 
-    def start(self) -> None:
-        self.started = True
-
-    def cancel(self) -> None:
+    def dispose(self) -> None:
         self.cancelled = True
 
     def fire(self) -> None:
         if not self.cancelled:
             self.action()
+
+
+class FakeLane(Scheduler):
+    """The scheduler seam: schedule runs the action inline (the reply-slot
+    call answers on the spot), and schedule_relative hands back the
+    FakeTimer the test fires or the gate disposes. now is the test clock,
+    so the failure throttle measures its windows without sleeping, and the
+    Scheduler base carries the conversions reactivex' operators ask for."""
+
+    def __init__(self, clock: Clock | None = None) -> None:
+        self._clock = clock
+
+    @property
+    def now(self) -> datetime:
+        if self._clock is None:
+            return datetime.now(UTC)
+        return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(seconds=self._clock())
+
+    def schedule(self, action, state=None) -> BooleanDisposable:
+        action(self, state)
+        return BooleanDisposable()
+
+    def schedule_relative(self, duetime, action, state=None) -> FakeTimer:
+        return FakeTimer(duetime, lambda *_args: action(self, state))
+
+    def schedule_absolute(self, duetime, action, state=None) -> FakeTimer:
+        delay = max(0.0, (duetime - self.now).total_seconds())
+        return self.schedule_relative(delay, action, state)
 
 
 class Surface:
@@ -90,9 +123,8 @@ def make_gate(
         show=surface.show,
         hide=surface.hide,
         log=LOGS.append,
-        clock=clock,
-        timer_factory=FakeTimer,
         command_toasts=command_toasts,
+        scheduler=FakeLane(clock),
     )
     return gate, surface, clock
 
@@ -156,9 +188,11 @@ def test_the_startup_ready_card_shows_the_current_mode_and_mutes_with_the_mic_st
     armed state, 2.0 s hold; it is the only card startup draws."""
     g, s, _clock = make_gate()
     assert g.show_ready(armed=False) is True, "ready answers drawn"
-    assert s.shown[-1] == {"heading": "linux-voice-access ready", "detail": "Default mode", "muted": True}, (
-        "ready shows the default-mode card"
-    )
+    assert s.shown[-1] == {
+        "heading": "linux-voice-access ready",
+        "detail": "Default mode",
+        "muted": True,
+    }, "ready shows the default-mode card"
     assert len(s.shown) == 1, "one card only: the mode wiring adds nothing on startup"
     assert FakeTimer.created[-1].interval == 2.0, "ready arms a 2.0 s hold"
     g.show_mode_switch("dictation")
@@ -172,28 +206,36 @@ def test_the_startup_ready_card_shows_the_current_mode_and_mutes_with_the_mic_st
     assert s.shown[-1]["muted"] is True, "an unarmed start paints the muted glyph"
 
 
-def test_the_mic_failure_card_arms_a_three_second_hold_and_refuses_redraws_for_thirty_seconds():
-    """The mic-failure card is the third payload; it re-arms its own 3.0 s
-    hold and then refuses to re-show for FAILURE_THROTTLE_S (30 s)."""
+def test_the_mic_failure_card_arms_a_three_second_hold_and_the_bus_row_draws_once_per_throttle_window():
+    """The mic-failure card is the third payload and re-arms its own 3.0 s
+    hold; the throttle is the bus row's operator: the first failure of a
+    FAILURE_THROTTLE_S (30 s) window draws, later ones inside it draw
+    nothing, and the window restarts from each draw."""
     g, s, clock = make_gate()
-    assert g.show_mic_failure() is True, "failure answers drawn"
-    assert s.shown[-1] == {
-        "heading": "Microphone unavailable",
-        "detail": "check the input device",
-        "muted": True,
-    }, "failure shows Microphone unavailable"
-    assert FakeTimer.created[-1].interval == 3.0, "failure arms a 3.0 s hold"
-    assert g.show_mic_failure() is False, "a second failure inside the throttle draws nothing"
-    clock.advance(29.0)
-    assert g.show_mic_failure() is False, "still throttled at 29 s"
-    assert len(s.shown) == 1, "the throttle drew no second card"
-    clock.advance(1.0)
-    assert g.show_mic_failure() is True, "re-shown at 30 s"
-    assert len(s.shown) == 2, "the re-show is the second card"
-    clock.advance(31.0)
-    assert g.show_mic_failure() is True and len(s.shown) == 3, (
-        "and the throttle restarted from the re-show"
-    )
+    sub = g.open_consumer()
+    try:
+        events.mic_failure.on_next(events.MicFailure())
+        assert s.shown[-1] == {
+            "heading": "Microphone unavailable",
+            "detail": "check the input device",
+            "muted": True,
+        }, "failure shows Microphone unavailable"
+        assert FakeTimer.created[-1].interval == 3.0, "failure arms a 3.0 s hold"
+        events.mic_failure.on_next(events.MicFailure())
+        clock.advance(29.0)
+        events.mic_failure.on_next(events.MicFailure())
+        assert len(s.shown) == 1, "the throttle drew no second card inside the window"
+        clock.advance(1.0)
+        events.mic_failure.on_next(events.MicFailure())
+        assert len(s.shown) == 2, "re-shown at 30 s: the re-show is the second card"
+        clock.advance(29.0)
+        events.mic_failure.on_next(events.MicFailure())
+        assert len(s.shown) == 2, "the throttle restarted from the re-show"
+        clock.advance(1.0)
+        events.mic_failure.on_next(events.MicFailure())
+        assert len(s.shown) == 3, "and the next window's first failure draws again"
+    finally:
+        sub.dispose()
 
 
 # --- the command toast --------------------------------------------------------
@@ -294,7 +336,9 @@ def test_a_surface_that_cannot_draw_returns_false_without_a_timer_and_logs_one_l
     )
     gate.show_mic_state(armed=True)
     gate.show_mic_failure()
-    assert len([line for line in LOGS if "linux_voice_access.toast:" in line]) == 1, "later misses stay quiet"
+    assert len([line for line in LOGS if "linux_voice_access.toast:" in line]) == 1, (
+        "later misses stay quiet"
+    )
     broken_surface.draws = True
     assert gate.show_mode_switch("default") is True, "a later draw succeeds"
     broken_surface.draws = False
@@ -311,21 +355,171 @@ def test_a_surface_that_cannot_draw_returns_false_without_a_timer_and_logs_one_l
 
 # --- the real timer, no fake ---------------------------------------------------
 def test_a_real_threading_timer_ends_the_hold_without_test_help():
-    """With a real threading.Timer the hold ends by itself; a 0.2 s hold
-    stands in for the table's seconds. This is the only place the suite
-    waits, capped at 2 s."""
+    """With a lane that really waits, the hold ends by itself on the
+    table's own seconds. This is the only place the suite waits, capped
+    at 2 s."""
     import threading
-    import time as wall
+
+    class RealHoldLane(Scheduler):
+        """A scheduler seam whose relative schedules really wait: the hold
+        ends on a threading.Timer, and the returned handle cancels it."""
+
+        @property
+        def now(self) -> datetime:
+            return datetime.now(UTC)
+
+        def schedule(self, action, state=None):
+            action(self, state)
+            return BooleanDisposable()
+
+        def schedule_relative(self, duetime, action, state=None):
+            hold = threading.Timer(duetime, lambda: action(self, state))
+            hold.daemon = True
+            hold.start()
+            return Disposable(hold.cancel)  # the timer observable disposes it
+
+        def schedule_absolute(self, duetime, action, state=None):
+            delay = max(0.0, (duetime - self.now).total_seconds())
+            return self.schedule_relative(delay, action, state)
 
     surface = Surface()
     gate = toast.ModeToast(
         show=surface.show,
         hide=surface.hide,
         log=lambda message: None,
-        timer_factory=lambda seconds, action: threading.Timer(0.2, action),
+        scheduler=RealHoldLane(),
     )
     assert gate.show_mic_state(armed=True) is True, "the real-timer gate draws"
     deadline = wall.monotonic() + 2.0
     while gate.current is not None and wall.monotonic() < deadline:
         wall.sleep(0.02)
-    assert gate.current is None and surface.cleared == 1, "the real timer hides the card when the hold ends"
+    assert gate.current is None and surface.cleared == 1, (
+        "the real timer hides the card when the hold ends"
+    )
+
+
+# --- the real surface: the display pipe, asked for by a bus row ---------------
+
+
+class _PipeStdin:
+    """Records the helper protocol's JSON lines as the pipe writes them."""
+
+    def __init__(self, owner) -> None:
+        self.owner = owner
+
+    def write(self, chunk: str) -> None:
+        for line in chunk.splitlines():
+            if line.strip():
+                self.owner.lines.append(json.loads(line))
+
+    def flush(self) -> None:
+        pass
+
+
+class _PipeProc:
+    """The overlay child seam. The toast op is one-way, so a recorded stdin
+    line is the draw and nothing is read back."""
+
+    def __init__(self) -> None:
+        self.lines: list[dict] = []
+        self.stdin = _PipeStdin(self)
+
+    def poll(self):
+        return None
+
+    def wait(self, timeout=None):
+        return 0
+
+    def kill(self) -> None:
+        pass
+
+
+def _wired_gate():
+    """The daemon's real wiring: the real toast lane, and show/hide through
+    the real display pipe over a helper child that stays alive."""
+    LOGS.clear()
+    proc = _PipeProc()
+    helper = OverlayHelper(
+        python="py", script="s.py", popener=lambda argv, **kwargs: proc, timeout=2.0
+    )
+    executors.set_overlay(helper)
+    lane = named_lane("test-toast-pipe-lane")
+    gate = toast.ModeToast(
+        show=lambda card: executors.overlay_draw(events.OverlayOp.SHOW_TOAST, card).accepted,
+        hide=lambda: executors.overlay_draw(events.OverlayOp.HIDE_TOAST).accepted,
+        log=LOGS.append,
+        scheduler=lane,
+    )
+    return gate, proc, lane
+
+
+def _toast_cards(proc) -> list:
+    return [line["card"] for line in proc.lines if line.get("op") == "toast"]
+
+
+def _until(predicate, cap_s: float) -> bool:
+    deadline = wall.monotonic() + cap_s
+    while wall.monotonic() < deadline:
+        if predicate():
+            return True
+        wall.sleep(0.02)
+    return predicate()
+
+
+LISTENING_CARD = {"heading": "Listening", "detail": "Press again to stop", "muted": False}
+FAILURE_CARD = {
+    "heading": "Microphone unavailable",
+    "detail": "check the input device",
+    "muted": True,
+}
+
+
+def test_a_bus_row_asks_for_its_card_while_the_pump_parks_on_the_toast_lane():
+    """Every bus-driven card is asked for on the pump's thread, and the pump
+    parks there until the draw answers: the pipe must reach the helper
+    without the pump, or each card answers as a timeout, arms no hold, and
+    the painted card stays on screen forever (the mode toast that never
+    hides itself)."""
+    gate, proc, lane = _wired_gate()
+    sub = gate.open_consumer()
+    try:
+        events.publish(events.ActivationChanged(value="asleep"))
+        events.publish(events.ActivationChanged(value="on"))
+        assert _until(lambda: gate.current == LISTENING_CARD, 1.5), (
+            f"the armed card is the shown card: current={gate.current} logs={LOGS}"
+        )
+        assert _until(lambda: _toast_cards(proc).count(LISTENING_CARD) == 1, 1.0), (
+            f"the card crossed to the helper: {proc.lines}"
+        )
+        assert not any("did not answer" in line for line in LOGS), (
+            f"the draw answered inside the helper's timeout: {LOGS}"
+        )
+        assert _until(lambda: None in _toast_cards(proc), 3.0), (
+            f"the hold ending puts a null card on the wire: {proc.lines}"
+        )
+        assert gate.current is None, "a cleared card stops being the shown card"
+    finally:
+        sub.dispose()
+        lane.dispose()
+        executors.set_overlay(None)
+
+
+def test_a_mic_failure_published_on_the_bus_draws_its_card():
+    """The zero-frames lane publishes the failure kind and the row draws its
+    card; the pump dispatching it is parked on the toast lane, so a draw that
+    waits for the pump costs the failure card entirely (no card, no hold)."""
+    gate, proc, lane = _wired_gate()
+    sub = gate.open_consumer()
+    try:
+        events.publish(events.MicFailure())
+        assert _until(lambda: gate.current == FAILURE_CARD, 1.5), (
+            f"the failure card is the shown card: current={gate.current} logs={LOGS}"
+        )
+        assert _toast_cards(proc).count(FAILURE_CARD) == 1, f"one card on the wire: {proc.lines}"
+        assert not any("did not answer" in line for line in LOGS), (
+            f"the draw answered inside the helper's timeout: {LOGS}"
+        )
+    finally:
+        sub.dispose()
+        lane.dispose()
+        executors.set_overlay(None)

@@ -54,7 +54,7 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from run import Seams  # noqa: E402  (bench runner seam reuse)
-from linux_voice_access import daemon, decide, executors  # noqa: E402
+from linux_voice_access import daemon, decide, events, executors, session  # noqa: E402
 from linux_voice_access.commandgate import CommandGate  # noqa: E402
 from linux_voice_access.debuglog import DebugLog  # noqa: E402
 from linux_voice_access.denoise import DenoiseStage  # noqa: E402
@@ -383,12 +383,10 @@ def run_paced_take(
 ) -> dict:
     """One corpus take through one real LiveSession, paced (see run.py's
     run_take for the production machinery each argument wires)."""
-    mode = daemon.RouterMode()
-    deliver = daemon.make_deliver(
-        cmap, 750, "ctrl+v", {"konsole": "ctrl+shift+v"}, dbg, router_mode=mode
-    )
+    events.seed(events.RouterModeChanged())
+    deliver = daemon.make_deliver(cmap, 750, "ctrl+v", {"konsole": "ctrl+shift+v"}, dbg)
     deliver = ACC.wrap("router.deliver", deliver)
-    gate_match = ACC.wrap("router.gate_match", daemon.make_gate_match(cmap, mode))
+    gate_match = ACC.wrap("router.gate_match", daemon.make_gate_match(cmap))
     with wave.open(str(wav), "rb") as fh:
         assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) == (SAMPLE_RATE, 1, 2), (
             f"{wav.name} must be 16 kHz mono s16le"
@@ -398,8 +396,7 @@ def run_paced_take(
     short, long_s, after = segmentation_windows_config()
     denoise_on, agc = daemon.denoise_config()
     rescue_on, snr, offer_delay = daemon.commands_rescue_config()
-    sess = daemon.LiveSession(
-        set_state=lambda s: None,
+    sess = session.LiveSession(
         engine=eng,
         paste=deliver,
         emit=lambda t: None,
@@ -436,11 +433,11 @@ def patch_stages(eng) -> None:
         (StreamVad, "feed", "reader.vad_feed"),
         (EnergyRescuer, "feed", "reader.rescuer_feed"),
         (DenoiseStage, "feed", "reader.denoise_feed"),
-        (daemon.LiveSession, "_emit_segment", "reader.emit_segment"),
-        (daemon.LiveSession, "_gate_slice", "reader.gate_slice"),
-        (daemon.LiveSession, "_append_raw", "reader.gate_copy"),
-        (daemon.LiveSession, "_offer_rescue", "reader.rescue_offer"),
-        (daemon.LiveSession, "_rescue_route", "worker.rescue_route"),
+        (session.LiveSession, "_emit_segment", "reader.emit_segment"),
+        (session.LiveSession, "_gate_slice", "reader.gate_slice"),
+        (session.LiveSession, "_append_raw", "reader.gate_copy"),
+        (session.LiveSession, "_offer_rescue", "reader.rescue_offer"),
+        (session.LiveSession, "_rescue_route", "worker.rescue_route"),
         (decide, "segment_route", "worker.decide_route"),
         (CommandGate, "text", "worker.gate_decode"),
         (DebugLog, "frame", "debug.tee_raw"),
@@ -525,7 +522,7 @@ def main() -> int:
     )
 
     dbg_dir = Path(f"/tmp/vc-perf-dbg-{os.getpid()}")
-    dbg = DebugLog(root=dbg_dir, enabled=True)  # the scoreboard path's tee
+    dbg = DebugLog(root=dbg_dir, enabled=True)  # the tee the probe measures
     watchdog = Watchdog(0.02, a.out / "frame_misses.log")
     rss = RssSampler(a.out / "rss.csv", 1.0)
     tracemalloc.start(1)

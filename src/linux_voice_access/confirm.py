@@ -42,25 +42,20 @@ from __future__ import annotations
 
 import contextlib
 import sys
-import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+
+import reactivex as rx
+from reactivex.abc import DisposableBase
+from reactivex.scheduler import EventLoopScheduler
 
 from .grammar import normalize
 
-# --- the confirmation vocabulary --------------------------------------------
-#: the short pair: whole utterance, nothing else in it
 YES = "yes"
 NO_WORD = "no"
-#: the verb the shown phrase starts with: `confirm <label>`
 CONFIRM_VERB = "confirm"
 
-#: `handle()` answers. FIRE and CANCEL consume the utterance (the word was
-#: addressed to this lane, so it must never become dictated prose); CLEARED
-#: means the arm is gone and the caller routes the utterance normally; None
-#: means there was no arm at all.
 FIRE = "fire"
 CANCEL = "cancel"
 CLEARED = "cleared"
@@ -115,16 +110,6 @@ class Arm:
 
 
 class ConfirmGate:
-    """The one live arm, its nonce, its timer and its panel.
-
-    `show(panel)` / `hide()` are the surface (the overlay helper in the
-    daemon, a recorder in tests); `alive()` lets the gate notice a helper that
-    died mid-window and fail closed instead of firing something the speaker
-    can no longer see. `timer_factory` is the test seam for expiry.
-
-    One arm at a time: arming while armed replaces the arm (the newer phrase
-    outranks the older one, and the replaced arm never fires)."""
-
     def __init__(
         self,
         *,
@@ -135,7 +120,7 @@ class ConfirmGate:
         log: Callable[[str], None] | None = None,
         event: Callable[[str, Arm, str | None], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
-        timer_factory: Callable[[float, Callable[[], None]], Any] = threading.Timer,
+        timer_lane: EventLoopScheduler,
     ) -> None:
         self._show = show
         self._hide = hide
@@ -149,25 +134,22 @@ class ConfirmGate:
             log = _stderr_log
         self._log = log
         self._clock = clock
-        self._timer_factory = timer_factory
+        self._timer_lane = timer_lane
         self.timeout_s = max(MIN_TIMEOUT_S, float(timeout_s))
-        self._lock = threading.Lock()
         self._arm: Arm | None = None
-        self._timer: Any = None
+        self._timer: DisposableBase | None = None
         self._nonce = 0
 
     # -- state ---------------------------------------------------------------
     @property
     def active(self) -> bool:
-        with self._lock:
-            return self._arm is not None
+        return self._arm is not None
 
     def remaining_s(self) -> float:
         """Seconds left on the live arm, 0.0 with none (probes, tests)."""
-        with self._lock:
-            if self._arm is None:
-                return 0.0
-            return max(0.0, self._arm.deadline - self._clock())
+        if self._arm is None:
+            return 0.0
+        return max(0.0, self._arm.deadline - self._clock())
 
     # -- arming --------------------------------------------------------------
     def arm(
@@ -187,39 +169,32 @@ class ConfirmGate:
         left behind — when the surface cannot draw it: an action nobody was
         shown never fires (fail closed), and the utterance is still consumed
         by the caller, so nothing is pasted or re-routed either."""
-        with self._lock:
-            self._stop_timer_locked()
-            self._arm = None
-            self._nonce += 1
-            arm = Arm(
-                label=label,
-                log_line=log_line,
-                fire=fire,
-                kind=kind,
-                app=app,
-                chars=chars,
-                revalidate=revalidate,
-                nonce=self._nonce,
-                deadline=self._clock() + self.timeout_s,
-                panel=panel_payload(label, action, target, self.timeout_s),
-            )
-            problem = None
-            # NOTE: no `_alive()` veto here. The surface comes up lazily — the
-            # show callable is what starts the helper process (daemon and
-            # injector both wire `helper.start() and helper.confirm(...)`), so
-            # a not-yet-started surface is the NORMAL state at arm time, not a
-            # reason to refuse — vetoing here would fail closed the first arm
-            # of every session and leave no confirmation reachable. `_alive`
-            # still guards a live arm, where a helper that died mid-window is
-            # real news.
-            if not self._show(arm.panel):
-                problem = "the confirmation surface could not be shown"
-            if problem is not None:
-                self._log(f"linux_voice_access.confirm: NOT ARMED — {problem}; {log_line} did not fire")
-                self._record_arm_outcome("NOT_ARMED", arm, problem)
-                return False
-            self._arm = arm
-            self._timer = self._start_timer_locked(arm)
+        self._stop_timer()
+        self._arm = None
+        self._nonce += 1
+        arm = Arm(
+            label=label,
+            log_line=log_line,
+            fire=fire,
+            kind=kind,
+            app=app,
+            chars=chars,
+            revalidate=revalidate,
+            nonce=self._nonce,
+            deadline=self._clock() + self.timeout_s,
+            panel=panel_payload(label, action, target, self.timeout_s),
+        )
+        problem = None
+        # No _alive() veto at arm time: the show callable starts the helper,
+        # so a not-yet-started surface is normal here, not a refusal.
+        if not self._show(arm.panel):
+            problem = "the confirmation surface could not be shown"
+        if problem is not None:
+            self._log(f"linux_voice_access.confirm: NOT ARMED — {problem}; {log_line} did not fire")
+            self._record_arm_outcome("NOT_ARMED", arm, problem)
+            return False
+        self._arm = arm
+        self._timer = self._start_timer(arm)
         self._log(
             f"linux_voice_access.confirm: ARMED {log_line} — say {YES.upper()} or "
             f'"{confirm_phrase(label)}" within '
@@ -230,14 +205,14 @@ class ConfirmGate:
 
     def cancel(self, reason: str) -> bool:
         """Drop a live arm from the daemon side (screen lock, teardown).
-        Returns whether there was one to drop."""
-        with self._lock:
-            if self._arm is None:
-                return False
-            self._stop_timer_locked()
-            arm = self._arm
-            self._arm = None
-            self._hide_quietly_locked()
+        Returns whether there was one to drop. Off the owning lane, call
+        this through the lane (the kill door schedules and waits)."""
+        if self._arm is None:
+            return False
+        self._stop_timer()
+        arm = self._arm
+        self._arm = None
+        self._hide_quietly()
         self._log(f"linux_voice_access.confirm: CANCELLED — {reason}; nothing fired")
         self._record_arm_outcome("CANCELLED", arm, reason)
         return True
@@ -247,43 +222,43 @@ class ConfirmGate:
         """One finished utterance against the live arm. None when there is no
         arm (or it just timed out) so the caller routes normally; otherwise
         FIRE / CANCEL / CLEARED, and the arm is already gone."""
-        with self._lock:
-            arm = self._arm
-            if arm is None:
-                return None
-            if self._clock() >= arm.deadline:
-                self._expire_locked(arm)
-                return None
-            key = normalize(text)
-            # The shown phrase is what the panel DISPLAYS — `confirm Close`
-            # on a click arm, where the label is the blocklist word as the
-            # element spells it — while the answer arrives as transcribed
-            # text. Both sides go through normalize() or a capitalised word
-            # makes the panel show a phrase nobody can answer (an unnormalized
-            # label 'Close' would clear every `confirm close`).
-            shown = normalize(confirm_phrase(arm.label))
-            decision = "fire" if key in (YES, shown) else "cancel" if key == NO_WORD else CLEARED
-            # The nonce is spent here, once, whatever happens next: no second
-            # utterance can reach this arm again.
-            self._arm = None
-            self._stop_timer_locked()
-            if decision == CLEARED:
-                self._hide_quietly_locked()
-                self._log(
-                    f"linux_voice_access.confirm: CANCELLED — the utterance was "
-                    f"neither {YES.upper()} nor {NO_WORD.upper()} nor the "
-                    f"shown phrase; {arm.log_line} did not fire"
-                )
-                self._record_arm_outcome("CLEARED", arm, "another utterance")
-                return CLEARED
-            self._hide_quietly_locked()
-            if decision == "cancel":
-                self._log(
-                    f"linux_voice_access.confirm: CANCELLED — said {NO_WORD.upper()}; "
-                    f"{arm.log_line} did not fire"
-                )
-                self._record_arm_outcome("CANCELLED", arm, f"said {NO_WORD.upper()}")
-                return CANCEL
+        arm = self._arm
+        if arm is None:
+            return None
+        # No clock check here: the arm's single timeout observable is the
+        # deadline. The timer's answer and this utterance run on the same
+        # lane, so an utterance reaching a live arm is in the window and
+        # one arriving after the answer finds no arm.
+        key = normalize(text)
+        # The shown phrase is what the panel DISPLAYS — `confirm Close`
+        # on a click arm, where the label is the blocklist word as the
+        # element spells it — while the answer arrives as transcribed
+        # text. Both sides go through normalize() or a capitalised word
+        # makes the panel show a phrase nobody can answer (an unnormalized
+        # label 'Close' would clear every `confirm close`).
+        shown = normalize(confirm_phrase(arm.label))
+        decision = "fire" if key in (YES, shown) else "cancel" if key == NO_WORD else CLEARED
+        # The nonce is spent here, once, whatever happens next: no second
+        # utterance can reach this arm again.
+        self._arm = None
+        self._stop_timer()
+        if decision == CLEARED:
+            self._hide_quietly()
+            self._log(
+                f"linux_voice_access.confirm: CANCELLED — the utterance was "
+                f"neither {YES.upper()} nor {NO_WORD.upper()} nor the "
+                f"shown phrase; {arm.log_line} did not fire"
+            )
+            self._record_arm_outcome("CLEARED", arm, "another utterance")
+            return CLEARED
+        self._hide_quietly()
+        if decision == "cancel":
+            self._log(
+                f"linux_voice_access.confirm: CANCELLED — said {NO_WORD.upper()}; "
+                f"{arm.log_line} did not fire"
+            )
+            self._record_arm_outcome("CANCELLED", arm, f"said {NO_WORD.upper()}")
+            return CANCEL
         if self._alive is not None and not self._alive():
             why = "the confirmation surface died"
             self._log(f"linux_voice_access.confirm: EXPIRED — {why}; {arm.log_line} did not fire")
@@ -310,23 +285,28 @@ class ConfirmGate:
         return FIRE
 
     # -- the timer -----------------------------------------------------------
-    def _start_timer_locked(self, arm: Arm):
-        timer = self._timer_factory(self.timeout_s, lambda: self._timed_out(arm.nonce))
-        timer.daemon = True
-        timer.start()
-        return timer
+    def _start_timer(self, arm: Arm) -> DisposableBase:
+        # One observable timeout per arm: the timer answers once on the
+        # owning lane and completes, so the subscription IS the window.
+        # Disposing it — any terminal transition — is the only way the
+        # window closes early, and there is then no source left to expire.
+        return rx.timer(self.timeout_s, scheduler=self._timer_lane).subscribe(
+            lambda _tick, nonce=arm.nonce: self._timed_out(nonce)
+        )
 
     def _timed_out(self, nonce: int) -> None:
+        # The timeout observable's answer: it runs on the owning lane, so
+        # the nonce check and the expiry need no lock. The nonce names
+        # which arm the window was for — a replaced arm's window answers
+        # for nothing.
+        if self._arm is None or self._arm.nonce != nonce:
+            return
+        self._expire(self._arm)
 
-        with self._lock:
-            if self._arm is None or self._arm.nonce != nonce:
-                return
-            self._expire_locked(self._arm)
-
-    def _expire_locked(self, arm: Arm) -> None:
+    def _expire(self, arm: Arm) -> None:
         self._arm = None
-        self._stop_timer_locked()
-        self._hide_quietly_locked()
+        self._stop_timer()
+        self._hide_quietly()
         self._log(
             f"linux_voice_access.confirm: EXPIRED after {self.timeout_s:g}s with "
             f"no answer; {arm.log_line} did not fire"
@@ -334,20 +314,20 @@ class ConfirmGate:
         self._record_arm_outcome("EXPIRED", arm, "no answer in time")
 
     def _record_arm_outcome(self, outcome: str, arm: Arm, error: str | None) -> None:
-        # Called with the lock held: the callback writes and must never call
+        # On the owning lane: the callback writes and must never call
         # back into the gate.
         if self._event is None:
             return
         with contextlib.suppress(Exception):
             self._event(outcome, arm, error)
 
-    def _stop_timer_locked(self) -> None:
+    def _stop_timer(self) -> None:
         timer, self._timer = self._timer, None
         if timer is not None:
             with contextlib.suppress(Exception):
-                timer.cancel()
+                timer.dispose()
 
-    def _hide_quietly_locked(self) -> None:
+    def _hide_quietly(self) -> None:
 
         try:
             if not self._hide():

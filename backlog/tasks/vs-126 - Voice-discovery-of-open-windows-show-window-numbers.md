@@ -4,6 +4,7 @@ title: Voice discovery of open windows ('show window numbers')
 status: To Do
 assignee: []
 created_date: '2026-12-23T18:48:00Z'
+updated_date: '2026-12-24T01:02:00Z'
 labels: []
 dependencies: []
 priority: low

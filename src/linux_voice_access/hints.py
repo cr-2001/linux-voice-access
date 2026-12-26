@@ -1,7 +1,7 @@
 """hints.py — the hint-label core: rows in, chips out. Pure functions only.
 
 No daemon imports, no I/O: `build_tags` turns the `interactive` walk rows that
-`linux_voice_access.atspi_host` answers (with `with_rect: true`) into placed, numbered
+`linux_voice_access.atspi_host` answers (every wire row carries its rect) into placed, numbered
 `Tag`s; `OverlayHelper` renders their `chips()` payload; `spoken_number` decodes
 what the user said back into the number on a chip. Keeping the whole decision
 surface here means the numbering, the spoken-number folding and the chip

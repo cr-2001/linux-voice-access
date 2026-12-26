@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from linux_voice_access import activation
+from linux_voice_access import activation, daemon, events
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 DAEMON_PY = SRC / "linux_voice_access" / "daemon.py"
@@ -113,13 +113,88 @@ def test_the_toggle_brain_presses_and_releases_by_reading_reality_so_every_door_
     assert (
         "_start_tray(TRAY_NAME, on_kill, toggle)" in dtxt
         and "activation.Service(on_toggle=toggle)" in dtxt
-    ), (
-        "both doors take the same toggle object (tray menu + "
-        "activation Service)"
+    ), "both doors take the same toggle object (tray menu + activation Service)"
+
+
+# --- 2. the lane's state stream: the Toggle answer and the next read -------
+
+
+def test_a_toggle_answer_moves_the_state_stream_so_the_next_toggle_never_double_presses():
+    class FakeLive:
+        def __init__(self) -> None:
+            self.press_calls = 0
+            self.release_calls = 0
+            self.refuse = False
+
+        def press(self) -> bool:
+            self.press_calls += 1
+            return not self.refuse
+
+        def release(self) -> None:
+            self.release_calls += 1
+
+    # The drill shape: unlock, Toggle arms ("armed"), the very next Toggle
+    # disarms. The claim must move events.activation_changed on the lane's
+    # own frame, together with the reply line the door answers with — a
+    # truth visible only after a pump catch-up lets the door's session_open
+    # read the pre-claim state and the second Toggle presses the
+    # already-armed session: "armed" twice where "armed" then "disarmed"
+    # belongs.
+    events.seed(events.ActivationChanged(value="off"))
+    live = FakeLive()
+    action, session_open = daemon.make_activation_lane({"live": live}, hotword_enabled=False)
+    toggle = activation.make_toggle(
+        lambda: action(events.IntentAction.WAKE) == activation.ARMED,
+        lambda: action(events.IntentAction.RELEASE),
+        session_open,
+    )
+    assert toggle() == activation.ARMED
+    assert session_open(), (
+        "the reply line is only true once the door's predicate agrees: "
+        "the claim moves the stream as it is made, not after a pump catch-up"
+    )
+    assert toggle() == activation.DISARMED
+    assert not session_open() and (live.press_calls, live.release_calls) == (1, 1), (
+        "with the hotword lane off, a release closes the session outright"
     )
 
+    # With the hotword lane on, releasing while listening closes only the
+    # routing gate: the stream answers asleep, the capture survives for
+    # the wake phrase, and the next toggle wakes (presses), not releases.
+    hot = FakeLive()
+    hot_action, hot_open = daemon.make_activation_lane({"live": hot}, hotword_enabled=True)
+    assert hot_action(events.IntentAction.WAKE) == activation.ARMED
+    assert hot_action(events.IntentAction.RELEASE) == activation.DISARMED
+    assert not hot_open() and hot.release_calls == 0
 
-# --- 2. Service handler: raises become an error: reply, never a crash ------
+    # A refused WAKE records nothing: the reply says refused, the stream
+    # stays closed, and the next Toggle presses again.
+    events.seed(events.ActivationChanged(value="off"))
+    refused = FakeLive()
+    refused.refuse = True
+    refused_action, refused_open = daemon.make_activation_lane(
+        {"live": refused}, hotword_enabled=False
+    )
+    assert refused_action(events.IntentAction.WAKE) == activation.REFUSED
+    assert not refused_open(), "a refused press records nothing"
+    # A press that raced the kill switch refuses the same way.
+    killed_action, killed_open = daemon.make_activation_lane(
+        {"live": FakeLive(), "killed": True}, hotword_enabled=True
+    )
+    assert killed_action(events.IntentAction.WAKE) == activation.REFUSED
+    assert not killed_open()
+    # The transitions rode the real bus, so the published states sit in the
+    # state kind for every later subscriber: close the loop back to "off"
+    # and let it land before the next test reads the bus.
+    rest_action, rest_open = daemon.make_activation_lane(
+        {"live": FakeLive()}, hotword_enabled=False
+    )
+    assert rest_action(events.IntentAction.RELEASE) == activation.DISARMED
+    assert not rest_open()
+    events.drain()  # let the published transitions settle before the next test
+
+
+# --- 3. Service handler: raises become an error: reply, never a crash ------
 
 
 def test_every_raise_inside_the_toggle_handler_becomes_an_error_reply_instead_of_a_crash():
@@ -187,16 +262,14 @@ def test_every_raise_inside_the_toggle_handler_becomes_an_error_reply_instead_of
     )
 
 
-# --- 3. pynput purity + headless import -------------------------------------
+# --- 4. pynput purity + headless import -------------------------------------
 
 IMPORT_RE = re.compile(r"^\s*(from|import)\s+\S*pynput\b", re.MULTILINE)
 
 
 def test_importing_activation_without_display_or_bus_never_touches_pynput():
     src = (SRC / "linux_voice_access" / "activation.py").read_text(encoding="utf-8")
-    assert IMPORT_RE.search(src) is None, (
-        "activation.py imports nothing from pynput"
-    )
+    assert IMPORT_RE.search(src) is None, "activation.py imports nothing from pynput"
     env = {
         k: v
         for k, v in os.environ.items()
@@ -220,7 +293,7 @@ def test_importing_activation_without_display_or_bus_never_touches_pynput():
     )
 
 
-# --- 4. transport under dbus-run-session ------------------------------------
+# --- 5. transport under dbus-run-session ---
 
 PEER = r'''
 import asyncio
@@ -384,6 +457,6 @@ def test_the_toggle_cli_exits_2_with_a_visible_error_when_no_daemon_owns_the_bus
     out = proc.stdout + proc.stderr
     print(out, end="" if out.endswith("\n") else "\n")
     assert proc.returncode == 2, f"toggle CLI with no daemon -> exit 2 (got {proc.returncode})"
-    assert "toggle:" in out and "org.linuxvoiceaccess.Activation" in out and "Traceback" not in out, (
-        "visible one-liner naming the service and the daemon, no traceback"
-    )
+    assert (
+        "toggle:" in out and "org.linuxvoiceaccess.Activation" in out and "Traceback" not in out
+    ), "visible one-liner naming the service and the daemon, no traceback"

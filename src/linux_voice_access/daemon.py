@@ -24,25 +24,33 @@ import argparse
 import contextlib
 import json
 import os
-import queue
 import signal
 import subprocess
 import sys
 import threading
-import time
-from collections import deque
 from datetime import datetime
 from pathlib import Path
 from collections.abc import Callable
-from typing import TYPE_CHECKING, TypedDict, cast
+from typing import NamedTuple, TypedDict, cast
 
-import numpy as np  # DenoiseStage takes int16 arrays; denoise.py imports
-# numpy anyway
+from reactivex import operators as op
+from reactivex.scheduler import EventLoopScheduler
+from reactivex.subject import Subject
 
 from . import executors
-from . import activation, atspi, confirm, decide, focusgate, identity, kwinscript, statusbus, toast
-from .capture import Recorder
-from .commandgate import UNK, CommandGate
+from . import (
+    activation,
+    atspi,
+    confirm,
+    decide,
+    events,
+    focusgate,
+    identity,
+    kwinscript,
+    statusbus,
+    toast,
+)
+from .commandgate import CommandGate
 from .config import (
     REPO_ROOT,
     DEFAULT_COMMAND_TOASTS,
@@ -55,23 +63,25 @@ from .config import (
     load_table,
 )
 from .debuglog import DebugLog
-from .denoise import DenoiseStage
-from .grammar import Command, CommandMap, load_map, normalize
+from .grammar import Command, CommandMap, load_map
+from .lane import call_lane, named_lane
 from .lockgate import LockGate, delivery_allowed
-from .rawring import RawRing
-from .rescue import EnergyRescuer, RescueCandidate
 from .segmentation import (
     segmentation_min_speech_duration,
     segmentation_preroll_s,
     segmentation_vad_threshold,
     segmentation_windows_config,
 )
+from .session import (
+    DEFAULT_AGC_TARGET_DBFS,
+    DEFAULT_RESCUE_MIN_SNR_DB,
+    DEFAULT_RESCUE_OFFER_DELAY_S,
+    LiveSession,
+)
 from .stt.engines import (
     ENGINES,
-    SAMPLE_RATE,
     get_engine,
     load_profile,
-    encode_float_to_pcm_int16,
     pin_threads,
     rss_mib,
 )
@@ -91,15 +101,7 @@ from .text import (
     type_text,
 )
 from .uinput import VirtualKeyboard
-from .vad import PAD_S, SegmentBounds, StreamVad
-
-if TYPE_CHECKING:  # tray.py pulls pystray — stays a lazy runtime import (_start_tray)
-    from .tray import Tray
-
-# One queued live segment: (segment floats, context slice for the gate or
-# None, rescue candidate or None, raw detector bounds or None); None is the
-# worker sentinel.
-_SegmentPayload = tuple[list[float], bytes | None, RescueCandidate | None, tuple[int, int] | None]
+from .vad import StreamVad
 
 
 class _DaemonParts(TypedDict, total=False):
@@ -107,1297 +109,18 @@ class _DaemonParts(TypedDict, total=False):
     callback may read a key before the line that assigns it exists, so every
     read goes through .get and every key is optional."""
 
-    tray: Tray | None
     live: LiveSession
     killed: bool
-    tray_state_ok: bool
-    tray_mode_ok: bool
 
 
 TRAY_NAME = "linux-voice-access"
 # PipeWire alias, not a node id: the mute follows the mic across device swaps.
 DEFAULT_AUDIO_SOURCE = "@DEFAULT_AUDIO_SOURCE@"
-# Dead-input guard: a session of at least DEAD_INPUT_MIN_S seconds whose
-# every frame peaks at or below DEAD_INPUT_PEAK_S16 logs one line. Muted and
-# mis-routed sources stream 0-1 LSB; the quietest live mic's noise floor
-# measures in the dozens.
-DEAD_INPUT_PEAK_S16 = 4
-DEAD_INPUT_MIN_S = 1.0
-# AGC target of the denoise stage, in dBFS. Clamped -24..-6: quieter than
-# -24 boosts a silent mic, louder than -6 pushes speech into the limiter.
-DEFAULT_AGC_TARGET_DBFS = -14.0
+# Clamp bounds for the AGC and rescue values read by the config helpers
+# below; their shipped defaults live beside the session that applies them.
 AGC_TARGET_RANGE = (-24.0, -6.0)
-# Rescue burst threshold, dB above the p20 noise floor. The missed short
-# words measured 12-18 dB over the floor; the 4..16 clamp bounds room
-# transients (4) and uncaught words (16).
-DEFAULT_RESCUE_MIN_SNR_DB = 8.0
 RESCUE_MIN_SNR_RANGE = (4.0, 16.0)
-# Minimum hold before a closed rescue candidate is offered, in seconds of
-# captured audio. The rescuer closes candidates 250 ms before the VAD starts
-# its end-silence window, so an immediate offer always wins the suppression
-# race. A burst inside an open VAD utterance is never offered: the offer
-# veto holds it until the covering emission suppresses it on the overlap
-# ring (VS-113). Clamped 0..2 s; above 2 s the hold eats the 0.3-0.8 s
-# command bursts rescue exists to catch.
-DEFAULT_RESCUE_OFFER_DELAY_S = 0.5
 RESCUE_OFFER_DELAY_RANGE = (0.0, 2.0)
-# Debug-event sentinel: a route that never consulted the focused window
-# omits wm_class from the "locked" event instead of reporting it as unread.
-_WM_NOT_READ = object()
-
-
-class LiveSession:
-    """Segment-wise live dictation: one press opens an unbounded session,
-    each VAD segment is transcribed and pasted as the speaker falls silent,
-    and the stop press flushes a mid-utterance tail and waits for paste
-    order.
-
-    Threading: one reader thread (recorder frames -> StreamVad -> queue) and
-    one worker thread (queue -> command gate -> transcribe -> paste). The
-    single worker is the order guarantee: pastes land in speech order.
-    press()/release() reach the session from the activation doors — the
-    D-Bus service loop thread, the tray, the lockgate poll thread — and
-    press() tolerates foreign-thread callers.
-
-    Audio cleanup: with denoise=True the reader builds a fresh DenoiseStage
-    per session and everything after the debug tee sees the cleaned frames;
-    the tee always tees the RAW mic frames.
-
-    Command gate: with gate + gate_match wired, the reader keeps a rolling
-    copy of the session audio and enqueues segments with a context slice;
-    the worker asks the gate first, and only a matched exact command phrase
-    is pasted without the primary engine. A miss or a gate error runs the
-    primary engine as before.
-
-    Energy rescue: with energy_rescue=True an EnergyRescuer fed the RAW
-    pre-denoise frames completes floor-relative bursts the VAD never
-    claimed. Candidates are suppressed when a VAD emission's window overlaps
-    them or when a delivered rescue window already consumed the audio or the
-    phrase. A candidate is routed through the command gate only; it never
-    reaches the transcription engine and never pastes text.
-
-    Screen lock: with a LockGate wired, press() consults the cached poll
-    answer before building the recorder and refuses a locked or unknown
-    desktop; _read_frames_and_queue_segments() re-reads the cached flag per frame and tears the
-    session down when it turns locked. If the guard (and only the guard)
-    ended the session, the next confirmed unlock re-opens it through
-    rearm_after_unlock().
-
-    Privacy: segment audio lives only in the queue and the gate's bounded
-    rolling copy, both discarded on release/teardown; transcripts go to the
-    paste seam and are never printed or logged.
-
-    The recorder/stream_vad/paste/emit/log kwargs are test seams; the daemon
-    passes the real pipeline.
-    """
-
-    DRAIN_TIMEOUT_S = 20.0  # release() waits this long for the queue to
-    # empty, so pastes finish before the tray flips
-    # idle and the toggle door never wedges
-    GATE_CTX_S = 0.50  # continuous audio added around a segment's
-    # engine span, in seconds; real audio, never
-    # zero padding
-    GATE_RAW_CAP_S = 8.0  # rolling audio-copy cap (~256 KB at 16 kHz).
-    # The slice's left edge clamps to the ring
-    # start, so the full ±ctx window survives while
-    # segment + closing-silence + ctx <= cap: at
-    # 8.0 s with the shipped 1.5 s long window and
-    # 0.5 s ctx that covers segments up to 6.0 s.
-    # Longer audio is dictation prose, where the
-    # gate cannot fire anyway (match() rejects
-    # multi-phrase input).
-    RESCUE_SUPPRESS_PRE_S = 0.15  # double-fire guard: a rescue candidate
-    # is dropped when an emitted segment's
-    # [start-0.15 s, end+0.30 s] window
-    # overlaps its burst
-    RESCUE_SUPPRESS_POST_S = 0.30
-    RESCUE_EMITTED_RING = 16  # recent VAD emission bounds per session
-
-    def __init__(
-        self,
-        *,
-        set_state: Callable[[str], None],
-        engine,
-        paste: Callable[[str], None],
-        emit: Callable[[str], None],
-        vad_threshold: float = DEFAULT_VAD_THRESHOLD,
-        end_silence_short_s: float = DEFAULT_END_SILENCE_SHORT_S,
-        end_silence_long_s: float = DEFAULT_END_SILENCE_LONG_S,
-        long_after_s: float = DEFAULT_LONG_AFTER_S,
-        preroll_s: float = DEFAULT_PREROLL_S,
-        min_speech_duration: float = DEFAULT_MIN_SPEECH_DURATION,
-        denoise: bool = False,
-        agc_target_dbfs: float = DEFAULT_AGC_TARGET_DBFS,
-        gate: CommandGate | None = None,
-        gate_match: Callable[[str], bool] | None = None,
-        energy_rescue: bool = False,
-        rescue_min_snr_db: float = DEFAULT_RESCUE_MIN_SNR_DB,
-        rescue_offer_delay_s: float = DEFAULT_RESCUE_OFFER_DELAY_S,
-        lock_gate: LockGate | None = None,
-        hotword: HotwordGate | None = None,
-        recorder: Callable[[], Recorder] | None = None,
-        stream_vad: Callable[[], StreamVad] | None = None,
-        log: Callable[[str], None] | None = None,
-        mic_failure: Callable[[], object] | None = None,  # result ignored
-        dbg: DebugLog | None = None,
-        engine_snapshot: dict[str, object] | None = None,
-    ) -> None:
-        self._set_state = set_state
-        self._eng = engine
-        self._paste = paste
-        self._emit = emit
-        self._gate = gate
-        self._gate_match = gate_match
-        self._make_recorder = recorder or (lambda: Recorder.stream())
-        self._make_vad = stream_vad or (
-            lambda: StreamVad(
-                threshold=vad_threshold,
-                min_speech_duration=min_speech_duration,
-                end_silence_short_s=end_silence_short_s,
-                end_silence_long_s=end_silence_long_s,
-                long_after_s=long_after_s,
-                preroll_s=preroll_s,
-            )
-        )
-        if log is None:
-
-            def _default_log(msg: str) -> None:
-                sys.stderr.write(f"linux_voice_access.daemon: {msg}\n")
-
-            log = _default_log
-        self._log = log
-        # Screen echo of a mic failure, throttled gate-side. It rides the
-        # existing failure lanes only and detects nothing of its own.
-        self._mic_failure = mic_failure
-        self._dbg = dbg if dbg is not None else DebugLog(enabled=False)
-        # The daemon's single LockGate, its poll thread already running;
-        # None leaves the guard off.
-        self._lock_gate = lock_gate
-        # The hotword routing state (VS-35), None on hand-built sessions
-        # that predate the lane: every read goes through _publish_state /
-        # the door methods and treats None as "gate never closes".
-        self._hotword = hotword
-        # The gate state a NEWLY opened session carries: asleep while the
-        # lane is on (daemon startup, release-to-sleep); a door press or
-        # wake clears it (a press means listening); the lock-rearm re-press
-        # keeps it, so an asleep session killed by the lock reopens asleep.
-        self._want_asleep = bool(hotword is not None and hotword.asleep)
-        # Rearm intent: True while the screen-lock guard — and only the
-        # guard — ended or refused the session, so the next confirmed
-        # unlock re-opens it. See rearm_after_unlock().
-        self._rearm = False
-        # A segment whose speech is at least this long (seconds) is
-        # transcription-class and never touches the command gate.
-        self._long_after_s = float(long_after_s)
-        self._cfg_snapshot: dict[str, object] = dict(engine_snapshot or {})
-        self._denoise = bool(denoise)
-        self._agc_target_dbfs = float(agc_target_dbfs)
-        self._segment_queue: queue.Queue[_SegmentPayload | None] = queue.Queue()
-        self._paste_fails = 0
-        # the press()-built trio: set together in press(), cleared together
-        # in release()/teardown()
-        self._rec: Recorder | None = None
-        self._vad: StreamVad | None = None
-        self._stage: DenoiseStage | None = None  # None unless [denoise]
-        # press/release/teardown run on different threads (lock poller
-        # re-arms vs the activation door); one session at a time, so a
-        # release never observes a half-open press.
-        self._session_lock = threading.Lock()
-        self._reader: threading.Thread | None = None
-        self._worker: threading.Thread | None = None
-        self._drain = threading.Event()
-        self._stop_reader = threading.Event()
-        self._released = False
-        self._killed = False  # teardown set; the worker drops pastes after it
-        # command gate session state: a gate engine that raises once stays
-        # out of the way for the rest of the session (one log line, not one
-        # per segment); the rolling raw copy the gate slices its context
-        # from holds the last GATE_RAW_CAP_S of the stream (s16le bytes from
-        # global sample index _raw_base) and only moves under _raw_lock.
-        self._gate_off = False
-        self._raw_lock = threading.Lock()
-        self._raw_buf = bytearray()
-        self._raw_base = 0
-        # Rescue session state: the rescuer is built by
-        # _read_frames_and_queue_segments() when both the flag and the gate
-        # are wired; _rescue_emitted is the ring the
-        # double-fire suppression reads. Reader-thread-owned; cleared with
-        # the audio when a session ends.
-        self._energy_rescue = bool(energy_rescue)
-        self._rescue_min_snr_db = float(rescue_min_snr_db)
-        self._rescue_offer_delay_s = float(rescue_offer_delay_s)
-        self._rescuer: EnergyRescuer | None = None
-        self._rescue_emitted: deque[tuple[int, int]] = deque(maxlen=self.RESCUE_EMITTED_RING)
-        # The delivered-audio ledger: sample ranges of audio a rescue command
-        # already consumed. A rescue fires ~0.5 s before the same utterance's
-        # segment closes, so the worker drops a word-length segment whose
-        # audio was already delivered as a command.
-        self._rescue_delivered: deque[tuple[int, int]] = deque(maxlen=self.RESCUE_EMITTED_RING)
-        # The fired-phrase ledger: (window, phrase) of every fired rescue, so
-        # two bursts of one spoken command do not fire it twice.
-        self._rescue_fired: deque[tuple[int, int, str]] = deque(maxlen=self.RESCUE_EMITTED_RING)
-        # Debug session state: sid from open_session and the two segment
-        # counters (reader emits, worker consumes, same order).
-        self._sid = ""
-        self._seg_n = 0
-        self._done_n = 0
-        self._in_speech = False
-
-    @property
-    def is_open(self) -> bool:
-        """Whether a live session is open right now."""
-        return self._reader is not None
-
-    @property
-    def asleep(self) -> bool:
-        """Whether the routing gate is closed right now (VS-35): the
-        capture pipeline may still be live behind it — `is_open and not
-        asleep` is the daemon's one "listening" fact."""
-        return self._hotword is not None and self._hotword.asleep
-
-    def _publish_state(self, state: str) -> None:
-        # The honest capture state for the three mic states: the red/blue
-        # "rec"/"think" claims say delivery is live, so while the routing
-        # gate is closed both map to "asleep" — the mic IS recording, but
-        # nothing gets through except the wake phrase. "idle" and
-        # "asleep" pass through unchanged.
-        if self.asleep and state in ("rec", "think"):
-            state = "asleep"
-        self._set_state(state)
-
-    def _report_mic_failure(self) -> None:
-
-        if self._mic_failure is None:
-            return
-        with contextlib.suppress(Exception):
-            self._mic_failure()
-
-    def press(self) -> bool:
-        """Start the recorder stream and a fresh streaming VAD, and arm
-        both threads. A second press while live is a no-op — except with
-        the hotword gate closed (asleep), where it IS the wake: the gate
-        opens, no second session.
-
-        Returns whether a session is open when this returns (True also for
-        the already-live no-op). A guard-refused press arms the rearm
-        intent; any success disarms it."""
-        with self._session_lock:
-            self._want_asleep = False  # a door press arrives listening
-            return self._press_or_wake_locked()
-
-    def wake(self) -> bool:
-        """The spoken wake phrase's door (VS-35): the exact path a key
-        press takes — gate open while a session is live, a full session
-        opened when none is — including the screen-lock refusal. Returns
-        whether the gate is open (listening) when this returns."""
-        with self._session_lock:
-            self._want_asleep = False
-            return self._press_or_wake_locked()
-
-    def press_asleep(self) -> bool:
-        """Open the session with the routing gate closed: the ASLEEP
-        start of a daemon whose [activation].hotword_enabled is true. A
-        refusal (locked screen, dead recorder) behaves exactly like a
-        refused press; the gate state is left untouched, so a refused
-        startup press re-opens asleep on the unlock edge like any other
-        guard refusal."""
-        with self._session_lock:
-            return self._press_or_wake_locked()
-
-    def _press_or_wake_locked(self) -> bool:
-        if self._reader is not None:
-            self._rearm = False  # the intent is satisfied
-            if self.asleep:
-                return self._wake_locked()
-            return True
-        if self._lock_gate is not None:
-            # The cached poll answer plus one focused-window query — the
-            # cheapest check before any hardware or model work.
-            app = focused_window_class()
-            allowed, reason = delivery_allowed(self._lock_gate, app)
-            # A refused press has no session dir, so its line lands in
-            # orphan-events.jsonl.
-            self._dbg.event(
-                "press",
-                poll=self._lock_gate.is_locked(),
-                wm_class=app,
-                allowed=allowed,
-                reason=reason,
-            )
-            if not allowed:
-                self._log(f"live capture refused — screen locked ({reason})")
-                self._emit_locked_debug_event("refuse", reason, "press", wm_class=app)
-                # The daemon re-presses on the unlock edge; the owner should
-                # not have to remember to.
-                self._rearm = True
-                self._publish_state("idle")
-                return False
-        try:
-            rec = self._make_recorder()
-            rec.start()
-            vad = self._make_vad()  # daemon shares one warm StreamVad instance
-            vad.reset()  # ... so per-session state starts here
-            # A fresh DenoiseStage per session: its constructor is the
-            # per-session reset.
-            stage = DenoiseStage(self._agc_target_dbfs) if self._denoise else None
-        except (RuntimeError, ValueError, ImportError) as e:
-            # ImportError too: a venv that lost sherpa/numpy must refuse
-            # this session in the log, not crash the door that called
-            # press().
-            self._log(f"live capture failed: {e}")
-            self._report_mic_failure()
-            self._publish_state("idle")
-            return False
-        self._rec, self._vad, self._stage = rec, vad, stage
-        self._seg_n = self._done_n = 0
-        self._in_speech = False  # reader's VAD-edge mirror for the tray
-        self._dbg.context = {}
-        if self._dbg.enabled:
-            self._sid = self._dbg.open_session("toggle", True, self._cfg_snapshot)
-        self._stop_reader.clear()
-        self._drain.clear()
-        self._released = False
-        self._killed = False
-        # leftovers from a teardown'd/late previous session
-        self._discard_queued_segments()
-        self._discard_raw_audio_copy()  # ... and the gate's audio copy
-        self._gate_off = False  # a fresh session gets a fresh gate chance
-        # _read_frames_and_queue_segments builds the session's rescuer
-        self._rescuer = None
-        self._rescue_emitted.clear()
-        self._rescue_delivered.clear()
-        self._rescue_fired.clear()
-        if self._hotword is not None:
-            # A freshly opened session carries the gate's intended state:
-            # asleep after the daemon's startup press or a
-            # release-to-sleep, open after a door press or wake (both
-            # clear _want_asleep). The state names itself either way — a
-            # lane whose failure mode is silence must say which state it
-            # opened in. A previous closed-gate period ends here too: its
-            # refusal count must not survive into the new period.
-            self._end_asleep_period()
-            if self._want_asleep and self._hotword.enabled:
-                self._hotword.asleep = True
-                self._log(
-                    "hotword: asleep — capture stays live, only "
-                    '"voice access activate" (or the key) wakes it'
-                )
-            else:
-                self._hotword.asleep = False
-        # The session's red lands before either thread exists: a reader
-        # over a VAD that claims onset on its first frame must never paint
-        # another state ahead of the press that opened the session.
-        self._publish_state("rec")
-        self._worker = threading.Thread(
-            target=self._gate_transcribe_and_paste,
-            name="linux-voice-access-live-worker",
-            daemon=True,
-        )
-        self._worker.start()
-        self._reader = threading.Thread(
-            target=self._read_frames_and_queue_segments,
-            name="linux-voice-access-live-reader",
-            daemon=True,
-        )
-        self._reader.start()
-        self._rearm = False  # a session is open: the armed state exists
-        return True
-
-    def _wake_locked(self) -> bool:
-        # A session is open and the routing gate is closed (asleep): the
-        # wake door opens the gate on THAT session — same recorder, same
-        # threads, never a second one (the wake routes into the arm path a
-        # key press uses; AC3). The screen-lock guard runs exactly like it
-        # does for a press: a locked desktop is never woken through.
-        assert self._hotword is not None  # only the asleep door calls this
-        if self._lock_gate is not None:
-            app = focused_window_class()
-            allowed, reason = delivery_allowed(self._lock_gate, app)
-            self._dbg.event(
-                "wake",
-                poll=self._lock_gate.is_locked(),
-                wm_class=app,
-                allowed=allowed,
-                reason=reason,
-            )
-            if not allowed:
-                self._log(f"wake refused — screen locked ({reason}); the gate stays closed")
-                self._emit_locked_debug_event("refuse", reason, "wake", wm_class=app)
-                return False
-        self._end_asleep_period()
-        self._hotword.asleep = False
-        self._want_asleep = False
-        self._log(
-            "hotword: listening — the wake phrase opened the gate "
-            '(say "voice access deactivate" or press the key to go back to sleep)'
-        )
-        self._publish_state("rec")
-        return True
-
-    def enter_asleep(self) -> None:
-        """The spoken sleep phrase's door (VS-35): close the routing gate
-        while the recorder, VAD and command gate keep running — only a
-        wake phrase gets delivered from here on. With no session open
-        there is nothing to sleep; stopping the mic is release()'s job."""
-        with self._session_lock:
-            if self._reader is None or self._hotword is None:
-                return
-            self._enter_asleep_locked()
-
-    def _enter_asleep_locked(self) -> None:
-        # Caller holds the session lock and has checked reader/hotword.
-        assert self._hotword is not None
-        self._hotword.take_refusals()  # a fresh closed-gate period
-        self._hotword.asleep = True
-        self._want_asleep = True
-        self._log(
-            "hotword: asleep — capture stays live, only "
-            '"voice access activate" (or the key) wakes it'
-        )
-        self._publish_state("asleep")
-
-    def _end_asleep_period(self) -> None:
-        # The closed-gate period is over (wake, mic-off, kill or exit):
-        # the count must not vanish silently — the first refusal already
-        # got its line, so the summary names only the rest.
-        if self._hotword is None or not self._hotword.asleep:
-            return
-        total = self._hotword.take_refusals()
-        if total > 1:
-            self._log(f"hotword: asleep period ended — {total} utterances refused while closed")
-
-    def release(self) -> None:
-        """The second press: stop the stream, flush the tail of a
-        mid-sentence utterance into the queue, then let the worker finish so
-        every paste lands before the tray flips to idle. Bounded by
-        DRAIN_TIMEOUT_S. With the hotword lane on, a disarm does not stop
-        the capture: the routing gate closes (listening → asleep) and the
-        session keeps running; an utterance in flight at that moment is
-        refused like any other closed-gate audio, never pasted late. With
-        the lane off this is the full close it always was."""
-        with self._session_lock:
-            gate = self._hotword
-            if gate is not None and gate.enabled and self._reader is not None and not gate.asleep:
-                self._enter_asleep_locked()
-                return
-            self._release_close()
-
-    def _release_close(self) -> None:
-        if self._released:  # a stop with no open session
-            return
-        self._released = True
-        # Auto-resume never rearms a session the owner closed by hand.
-        self._rearm = False
-        self._end_asleep_period()  # a mic-off stop ends a closed-gate period
-        rec, vad, worker, reader = self._rec, self._vad, self._worker, self._reader
-        self._rec, self._vad, self._stage = None, None, None
-        if rec is not None and not getattr(rec, "stopped", True):
-            rec.stop()
-        self._stop_reader.set()  # reader: finish the frame it is in, then out
-        if reader is not None:
-            # Join before touching the vad: sherpa's detector is not
-            # thread-safe, and feed() may still run until the reader is out.
-            reader.join(2.0)
-            self._reader = None
-        tail: list[float] = []
-        if vad is not None and (reader is None or not reader.is_alive()):
-            try:
-                tail = vad.flush()
-            except Exception as e:  # a VAD fault must not block teardown
-                self._log(f"live flush failed: {e}")
-        elif vad is not None:
-            self._log("live reader stuck: mid-sentence tail skipped")
-        if tail:
-            flushed_bounds = getattr(vad, "bounds_out", ())
-            gctx = None
-            merged: SegmentBounds | None = None
-            if flushed_bounds:  # flush may pop several; the tail merges them
-                merged = SegmentBounds(
-                    flushed_bounds[0].raw_start,
-                    flushed_bounds[-1].raw_end,
-                    flushed_bounds[0].padded_start,
-                    flushed_bounds[-1].padded_end,
-                )
-                self._emit_segment(f"g{self._seg_n}", tail, merged, why="flush")
-                self._seg_n += 1
-                gctx = self._gate_slice(merged)
-            self._segment_queue.put(
-                (tail, gctx, None, (merged.raw_start, merged.raw_end) if merged else None)
-            )
-        self._segment_queue.put(None)  # worker final sentinel
-        # reader is out; every slice is already enqueued
-        self._discard_raw_audio_copy()
-        self._rescuer = None  # ... and so is every rescue candidate
-        self._rescue_emitted.clear()
-        # _rescue_delivered survives teardown on purpose: payloads still in
-        # the queue drain after this line, and the ledger must still cover
-        # the word they share with a just-fired rescue. press() clears it
-        # before the next session; it holds sample indices only, no audio.
-        drained = True
-        if worker is not None:
-            drained = self._drain.wait(self.DRAIN_TIMEOUT_S)
-            worker.join(2.0)
-        else:
-            self._drain.set()  # press never armed a session
-        # anything the reader completed after the sentinel
-        self._discard_queued_segments()
-        if not drained:
-            # Order is still FIFO — a later release or teardown finishes it.
-            # Count only: the queue holds audio, never text.
-            self._log(
-                f"live drain timeout ({self.DRAIN_TIMEOUT_S:.0f} s), "
-                f"{self._segment_queue.qsize()} segment(s) still queued"
-            )
-        if self._paste_fails:
-            self._log(f"live session: {self._paste_fails} paste failure(s)")
-        if vad is not None and (reader is None or not reader.is_alive()):
-            vad.close()  # the vad's copy of the raw audio is gone with it
-        self._close_debug_session()
-        self._publish_state("idle")
-
-    def teardown(self) -> None:
-        """Kill switch / Ctrl+C mid-session: stop the mic now, join the
-        threads, discard every queued segment and pending transcript;
-        nothing pastes after the kill. The lock abort runs this same
-        teardown from the reader thread (see the self-join guard below)."""
-        with self._session_lock:
-            self._teardown_kill()
-
-    def _teardown_kill(self) -> None:
-        rec, vad, reader = self._rec, self._vad, self._reader
-        self._rec, self._vad, self._stage = None, None, None
-        self._killed = True  # the worker drops even a finished transcript now
-        # The kill/exit path outranks the rearm intent; the lock abort calls
-        # this same teardown as one of its steps, which is why
-        # _abort_session_after_screen_lock re-arms the intent after its
-        # step loop, not before.
-        self._rearm = False
-        self._end_asleep_period()  # a killed asleep session's count is named too
-        if rec is not None and not getattr(rec, "stopped", True):
-            try:
-                rec.stop()
-            except Exception as e:  # a wedged pw-record must not block shutdown
-                self._log(f"live recorder stop failed: {e}")
-        self._stop_reader.set()
-        if reader is not None and reader is not threading.current_thread():
-            # The lock abort calls teardown() from the reader thread;
-            # joining the current thread would raise, and that thread has
-            # already left its frame loop.
-            reader.join(2.0)
-        self._discard_queued_segments()
-        self._discard_raw_audio_copy()  # the gate's rolling copy goes too
-        self._rescuer = None  # ... and the rescue ring (raw audio) with it
-        self._rescue_emitted.clear()
-        self._segment_queue.put(None)  # wake a worker parked in queue.get for its sentinel
-        self._drain.set()
-        if self._worker is not None:
-            self._worker.join(2.0)
-            self._worker = None
-        if vad is not None and (reader is None or not reader.is_alive()):
-            vad.close()  # only once the reader is out (same detector, not shared)
-        # a killed session's files still close properly
-        self._close_debug_session()
-
-    def _close_debug_session(self) -> None:
-
-        if self._dbg.enabled and self._sid:
-            self._dbg.context = {}
-            self._dbg.close_session()
-            self._sid = ""
-
-    def _emit_locked_debug_event(
-        self, action: str, reason: str, route: str, wm_class: object = _WM_NOT_READ
-    ) -> None:
-
-        if not self._dbg.enabled:
-            return
-        fields: dict[str, object] = {
-            "action": action,
-            "reason": reason,
-            "route": route,
-            "poll": (self._lock_gate.is_locked() if self._lock_gate is not None else None),
-        }
-        if wm_class is not _WM_NOT_READ:
-            fields["wm_class"] = wm_class
-        self._dbg.event("locked", **fields)
-
-    def _set_kill_flags_on_screen_lock_seen(self) -> None:
-        # Set the kill-switch flags the frame the lock was seen, so the worker
-        # drops every paste and finished transcript from here on; the rest of
-        # the teardown runs once this thread leaves its frame loop.
-        self._killed = True
-        self._stop_reader.set()
-        self._discard_queued_segments()
-
-    def _abort_session_after_screen_lock(self, reason: str) -> None:
-        # teardown() skips joining this very thread, and `_reader` must be
-        # cleared here because press() treats a non-None reader as "session
-        # open". Every step runs even if an earlier one raises: a raise
-        # mid-abort used to leave the reader set and the key gate armed.
-        self._log(
-            "live session aborted — the screen locked mid-session "
-            f"({reason}); captured audio discarded, nothing transcribed"
-        )
-        self._emit_locked_debug_event("abort", reason, "live")
-
-        def stop_recorder() -> None:
-            """The mic goes first: this step is the most likely to raise."""
-            rec = self._rec
-            if rec is not None and not getattr(rec, "stopped", True):
-                rec.stop()
-
-        def clear_reader_handle() -> None:
-            self._reader = None
-
-        def mark_session_released() -> None:
-            # a late release() has nothing left to flush
-            self._released = True
-
-        def set_state_idle() -> None:
-            self._publish_state("idle")
-
-        for label, step in (
-            ("recorder stop", stop_recorder),
-            ("teardown", self.teardown),
-            ("reader handle", clear_reader_handle),
-            ("released flag", mark_session_released),
-            ("state idle", set_state_idle),
-        ):
-            try:
-                step()
-            except Exception as e:
-                self._log(
-                    f"lock abort: {label} failed "
-                    f"({e.__class__.__name__}: {e}) — continuing with "
-                    "the rest of the teardown"
-                )
-        # Arm the rearm intent after the step loop, because the teardown
-        # step itself clears it.
-        self._rearm = True
-
-    def rearm_after_unlock(self) -> None:
-        """The lockgate.LockGate on_unlock callback: runs on the gate's poll
-        thread at a confirmed locked→unlocked transition.
-
-        With the intent armed, the open door runs again through the normal
-        path (guard still consulted) WITHOUT touching the gate intent: an
-        asleep session the lock killed re-opens asleep, a listening one
-        re-opens listening. On success the intent is disarmed. On
-        a refusal the intent stays armed and nothing re-fires until the
-        next confirmed transition. With nothing armed this is silent."""
-        if not self._rearm:
-            return
-        with self._session_lock:
-            opened = self._press_or_wake_locked()
-        if opened:
-            self._log(
-                "live capture re-armed — the screen unlocked; voice "
-                "detection is working again (press "
-                "once more to stop)"
-            )
-            self._emit_rearm_debug_event()
-
-    def _emit_rearm_debug_event(self) -> None:
-        # action="rearm", route="unlock"; with no session dir open it lands in
-        # orphan-events.jsonl like every other sessionless "locked" line.
-        if not self._dbg.enabled:
-            return
-        self._dbg.event(
-            "locked",
-            action="rearm",
-            route="unlock",
-            poll=(self._lock_gate.is_locked() if self._lock_gate is not None else None),
-        )
-
-    def _discard_queued_segments(self) -> None:
-
-        while True:
-            try:
-                self._segment_queue.get_nowait()
-            except queue.Empty:
-                return
-
-    def _discard_raw_audio_copy(self) -> None:
-
-        with self._raw_lock:
-            self._raw_buf = bytearray()
-            self._raw_base = 0
-
-    def _append_raw(self, frame: bytes) -> None:
-        # Frames are 5120-byte s16le and the cap is an even sample count, so
-        # every offset in _raw_buf stays byte-aligned.
-        cap_samples = int(self.GATE_RAW_CAP_S * SAMPLE_RATE)
-        with self._raw_lock:
-            ring = RawRing(self._raw_buf, cap_samples, self._raw_base)
-            ring.append(frame)
-            self._raw_base = ring.start
-
-    def _gate_slice(self, bounds: SegmentBounds | None) -> bytes | None:
-        # Returns None whenever a truthful slice cannot exist: no bounds, a
-        # left edge before session sample 0, or an empty span. The result is a
-        # copy: the reader keeps rolling the buffer while the worker's gate
-        # call is in flight.
-        if bounds is None:
-            return None
-        ctx = int(self.GATE_CTX_S * SAMPLE_RATE)
-        if bounds.padded_start - ctx < 0:
-            return None  # context would precede the session start
-        cap_samples = int(self.GATE_RAW_CAP_S * SAMPLE_RATE)
-        with self._raw_lock:
-            ring = RawRing(self._raw_buf, cap_samples, self._raw_base)
-            start = max(bounds.padded_start - ctx, ring.start)
-            stop = min(bounds.padded_end + ctx, ring.end)
-            if start >= stop:
-                return None
-            return ring.slice(start, stop)
-
-    def _command_gate_is_active(self) -> bool:
-
-        return self._gate is not None and self._gate_match is not None and not self._gate_off
-
-    def _offer_rescue(self, cand, speech_mode: bool, held_samples: int, vetoed: bool) -> None:
-        # speech_mode is the rescuer's latch state frozen at the burst's
-        # close: the offer-delay hold always outlives the quiet that
-        # unlatches, so reading the live property would resurrect every
-        # mid-sentence candidate. A candidate is dropped when an emitted
-        # segment's [start-0.15 s, end+0.30 s] window overlaps its burst:
-        # the VAD path owns that audio.
-        if self._dbg.enabled and self._sid:
-            self._dbg.event(
-                "rescue_burst",
-                sid=self._sid,
-                start_sample=cand.start_sample,
-                stop_sample=cand.stop_sample,
-                held_s=round(held_samples / SAMPLE_RATE, 2),
-                released_by="utterance" if vetoed else "floor",
-            )
-        if speech_mode:
-            burst_s = (cand.burst_end_sample - cand.burst_start_sample) / SAMPLE_RATE
-            self._log(f"live rescue: dropped ({burst_s:.1f} s burst) — speech mode")
-            if self._dbg.enabled and self._sid:
-                self._dbg.event(
-                    "rescue_suppress",
-                    sid=self._sid,
-                    burst_start=cand.burst_start_sample,
-                    burst_end=cand.burst_end_sample,
-                    reason="speech_mode",
-                )
-            return
-        pre = int(self.RESCUE_SUPPRESS_PRE_S * SAMPLE_RATE)
-        post = int(self.RESCUE_SUPPRESS_POST_S * SAMPLE_RATE)
-        for raw_start, raw_end in self._rescue_emitted:
-            if cand.burst_start_sample < raw_end + post and cand.burst_end_sample > raw_start - pre:
-                if self._dbg.enabled and self._sid:
-                    self._dbg.event(
-                        "rescue_suppress",
-                        sid=self._sid,
-                        burst_start=cand.burst_start_sample,
-                        burst_end=cand.burst_end_sample,
-                        reason="vad_overlap",
-                    )
-                return
-        self._segment_queue.put((cand.samples, None, cand, None))
-
-    def _bounds_overlap_delivered_rescue_audio(self, bounds: tuple[int, int]) -> bool:
-        # Worker-thread read: the ledger append is FIFO-ordered before the
-        # shared segment is dequeued.
-        return any(bounds[0] < stop and bounds[1] > start for start, stop in self._rescue_delivered)
-
-    def _bounds_contained_in_delivered_rescue_audio(self, bounds: tuple[int, int]) -> bool:
-
-        for start, stop in self._rescue_delivered:
-            if bounds[0] >= start and bounds[1] <= stop:
-                return True
-        return False
-
-    def _read_frames_and_queue_segments(self) -> None:
-        # Per-session locals are read here because release() clears the
-        # attributes concurrently, and the vad must never be used after
-        # release()'s flush — that flush only runs once this thread is out.
-        rec, vad = self._rec, self._vad
-        # press() assigns the recorder/VAD/stage trio before arming this
-        # thread, so both are live for the whole loop.
-        assert rec is not None and vad is not None
-        stage = self._stage  # None unless [denoise] is on
-        frames = 0
-        # With the gate unwired the raw copy is never kept at all.
-        gate_wired = self._gate is not None and self._gate_match is not None
-        # Rescue is a gate consumer (it decodes through the gate only): no
-        # gate, no rescuer.
-        rescuer = (
-            EnergyRescuer(min_snr_db=self._rescue_min_snr_db, speech_mode_s=self._long_after_s)
-            if gate_wired and self._energy_rescue
-            else None
-        )
-        self._rescuer = rescuer
-        # Offer-delay hold: keep one closed candidate until
-        # rescue_offer_delay_s of real captured audio has gone by (so any
-        # covering emission is already in the ring and _offer_rescue drops
-        # it). A new close while one is held replaces it: the later burst
-        # is the live one.
-        pending: RescueCandidate | None = None
-        pending_samples = 0
-        pending_speech = False
-        pending_veto = False  # an offer check was vetoed in-utterance
-        audio_pos = 0  # samples fed — the clock the hold is
-        # measured on (identical audio to
-        # pending_samples, not reset at close)
-        dead_input = True  # stays True while every frame so far sits
-        peak = 0  # at (near) digital silence
-        offer_after = int(self._rescue_offer_delay_s * SAMPLE_RATE)
-        # Per-frame lock cost is is_locked(): an attribute read under a
-        # lock, never a subprocess or an X query. Only a confirmed lock
-        # aborts here; an unknown poll still blocks every delivery.
-        lock_gate = self._lock_gate
-        locked: str | None = None
-        try:
-            while not self._stop_reader.is_set():
-                if lock_gate is not None and lock_gate.is_locked():
-                    locked = "locked-poll"
-                    self._set_kill_flags_on_screen_lock_seen()
-                    break
-                frame = rec.next_frame()
-                if frame is None:
-                    break
-                frames += 1
-                audio_pos += len(frame) // 2
-                self._dbg.frame(frame)  # no-op unless debug mode is on;
-                # always the RAW mic frame
-                # Dead-input guard: RAW tap, before any cleaning could
-                # lower the evidence. Once one frame proves the source
-                # alive, the check costs one bool test.
-                if dead_input:
-                    peak = max(
-                        peak,
-                        int(np.abs(np.frombuffer(frame, np.int16).astype(np.int32)).max(initial=0)),
-                    )
-                    if peak > DEAD_INPUT_PEAK_S16:
-                        dead_input = False
-                # Energy rescue takes the same RAW tap as the tee: the
-                # denoise stage attenuates short words, so the catcher must
-                # never see its output. VAD/ASR stay cleaned.
-                cand = rescuer.feed(frame) if rescuer is not None else None
-                if stage is not None:
-                    # From here on the session works on cleaned frames —
-                    # same length, sample-aligned, so all the bounds and
-                    # slice math is untouched.
-                    frame = stage.feed(np.frombuffer(frame, np.int16)).tobytes()
-                if gate_wired:
-                    self._append_raw(frame)
-                segs = vad.feed(frame)
-                # The blue claim starts where speech STARTS, not where it
-                # ends: from the frame the detector opens an utterance the
-                # panel says "I have your voice" (a rescue burst always
-                # lives inside an open utterance). The VAD is read only on
-                # this thread — its detector is not thread-safe.
-                in_utt = getattr(vad, "in_utterance", None)
-                in_speech = in_utt() if in_utt is not None else bool(segs)
-                if in_speech and not self._in_speech:
-                    self._in_speech = True
-                    if not self._killed:
-                        self._publish_state("think")
-                elif not in_speech:
-                    self._in_speech = False
-                bounds = getattr(vad, "bounds_out", ())
-                for segment_index, seg in enumerate(segs):
-                    segment_id = f"g{self._seg_n}"
-                    self._seg_n += 1
-                    segment_bounds = bounds[segment_index] if segment_index < len(bounds) else None
-                    self._emit_segment(segment_id, seg, segment_bounds)
-                    if rescuer is not None and segment_bounds is not None:
-                        # raw_* and the rescuer's positions share one
-                        # clock: stage.feed preserves frame length
-                        self._rescue_emitted.append(
-                            (segment_bounds.raw_start, segment_bounds.raw_end)
-                        )
-                    # payload: (segment floats, context slice for the gate
-                    # or None, rescue candidate or None, raw detector bounds
-                    # or None)
-                    self._segment_queue.put(
-                        (
-                            seg,
-                            self._gate_slice(segment_bounds) if gate_wired else None,
-                            None,
-                            (segment_bounds.raw_start, segment_bounds.raw_end)
-                            if segment_bounds is not None
-                            else None,
-                        )
-                    )
-                if rescuer is not None:
-                    if cand is not None:
-                        if pending is not None:
-                            # The earlier burst is stale live audio: drop
-                            # it (count only), hold the new candidate.
-                            self._log("live rescue: pending candidate replaced")
-                        pending, pending_samples = cand, 0
-                        # Freeze the latch the rescuer was in at close: the
-                        # hold outlives the quiet that unlatches it, so the
-                        # close-time ruling must travel with the candidate.
-                        pending_speech = bool(rescuer.in_speech_mode)
-                        # The rescue_burst contract (debuglog.EVENTS) pins
-                        # the event fields, so the close position itself
-                        # stays loop-local — held_s spans [here, the offer].
-                        pending_veto = False
-                    elif pending is not None:
-                        # Count only real audio: a zero-length frame must
-                        # not advance the hold.
-                        pending_samples += len(frame) // 2
-                    # The offer veto: while the segmentation pipeline owns
-                    # the live audio, no rescue candidate may fire from it.
-                    # A dynamic long-window sentence does not emit until
-                    # speech_end + ~1.5-2.5 s, past any fixed delay, and
-                    # once it does the overlap ring suppresses the held
-                    # candidate. VS-113 (owner ruling 2026-12-18): dictation
-                    # owns its audio — the earlier speech-class release let
-                    # a word-class mishear of mid-utterance speech fire a
-                    # command while the user was dictating, so the veto now
-                    # holds for the whole utterance, unconditional.
-                    vad_utterance = (
-                        vad.in_utterance()
-                        if callable(getattr(vad, "in_utterance", None))
-                        else False
-                    )
-                    if pending is not None and pending_samples >= offer_after:
-                        if vad_utterance:
-                            # Record the veto so the offer says which
-                            # condition actually released it.
-                            pending_veto = True
-                        else:
-                            # Offer after this frame's emissions were
-                            # ringed: an emission that closed on any frame
-                            # inside the hold must suppress the candidate
-                            # at offer time via the overlap ring.
-                            self._offer_rescue(
-                                pending, pending_speech, pending_samples, pending_veto
-                            )
-                            pending = None
-        except Exception as e:  # a dead pipe must not die silently
-            if not self._stop_reader.is_set():
-                self._log(f"live capture stream error: {e}")
-                self._report_mic_failure()
-        if self._dbg.enabled and self._sid:
-            # frames == 0 while still open is the "captured nothing" shape.
-            self._dbg.event("recorder_eof", sid=self._sid, frames=frames, zero_frames=frames == 0)
-        if frames == 0 and not self._stop_reader.is_set():
-            # pw-record died at startup: the session looks live but captures
-            # nothing. Counts only, no audio, no text.
-            self._log(
-                "live capture: 0 audio frames — recorder exited before "
-                "the first frame; check pw-record startup "
-                "(`pw-record --rate=16000 --channels=1` on a file)"
-            )
-            self._report_mic_failure()
-        if (
-            locked is None
-            and dead_input
-            and frames > 0
-            and audio_pos >= DEAD_INPUT_MIN_S * SAMPLE_RATE
-        ):
-            # Frames arrived but every sample sat at digital silence: a
-            # muted or mis-routed default source is otherwise
-            # indistinguishable from "the owner said nothing". One line,
-            # counts and device only.
-            device = read_default_capture_source_name()
-            secs = round(audio_pos / SAMPLE_RATE, 1)
-            self._log(
-                f"live capture: DEAD INPUT — {frames} frames over "
-                f"{secs} s, peak {peak}/32767: the source delivered "
-                f"no audio at all"
-                + (f" (device: {device})" if device else "")
-                + "; check `wpctl status` and the tray mute state"
-            )
-            self._report_mic_failure()
-            if self._dbg.enabled and self._sid:
-                self._dbg.event(
-                    "dead_input",
-                    sid=self._sid,
-                    frames=frames,
-                    samples=audio_pos,
-                    peak=peak,
-                    duration_s=secs,
-                    device=device,
-                )
-        if locked is not None:
-            # The loop ended because the desktop locked: finish the
-            # kill-switch-shaped teardown now that this thread is out of the
-            # frame loop.
-            self._abort_session_after_screen_lock(locked)
-
-    def _emit_segment(
-        self,
-        segment_id: str,
-        samples: list[float],
-        bounds: SegmentBounds | None,
-        why: str = "end_silence",
-    ) -> None:
-
-        if not (self._dbg.enabled and self._sid) or bounds is None:
-            return
-        self._dbg.event("vad_onset", sid=self._sid, g=segment_id, sample=bounds.raw_start)
-        self._dbg.event(
-            "vad_offset", sid=self._sid, g=segment_id, sample=bounds.raw_end, emitted=True, why=why
-        )
-        self._dbg.event(
-            "segment_emit",
-            sid=self._sid,
-            g=segment_id,
-            start_sample=bounds.padded_start,
-            end_sample=bounds.padded_end,
-            pad_applied=int(PAD_S * SAMPLE_RATE),
-            file=self._dbg.segment_file(segment_id, encode_float_to_pcm_int16(samples)),
-        )
-
-    def _gate_transcribe_and_paste(self) -> None:
-        # Only gate text the predicate matched is ever pasted; a gate engine
-        # raise disables the gate for the rest of the session with one line.
-        try:
-            while True:
-                payload = self._segment_queue.get()
-                if payload is None:
-                    break
-                samples, gctx, cand, bounds = payload
-                # Consumed in emit order: the same segment_id the reader
-                # assigned for these samples.
-                segment_id = f"g{self._done_n}"
-                self._done_n += 1
-                # Re-assert the blue claim: the reader already raised it at
-                # speech onset (see _read_frames_and_queue_segments), but a
-                # queued segment can also arrive after a missed edge, and
-                # delivery is in progress either way. The finally is what
-                # makes the claim safe — every per-segment exit (rescue,
-                # routed, engine miss, paste, raise) puts a still-open live
-                # session back to red (or keeps blue when the reader is
-                # already inside the next utterance), so blue can never
-                # stick on the panel. Sessions that ended are idle's job
-                # (release()'s own set_state) or the kill path's exit.
-                self._publish_state("think")
-                try:
-                    if cand is not None:
-                        # A rescue burst gets the gate decode only: every exit
-                        # of _rescue_route is terminal for the candidate.
-                        if self._rescue_route(segment_id, cand):
-                            break  # kill switch stopped a routed rescue paste
-                        continue
-                    dur = (bounds[1] - bounds[0]) / SAMPLE_RATE if bounds is not None else None
-                    decision = decide.segment_route(
-                        self._gate if self._command_gate_is_active() else None,
-                        self._gate_match,
-                        gctx,
-                        dur,
-                        self._long_after_s,
-                        overlap_delivered=(
-                            dur is not None
-                            and bounds is not None
-                            and (
-                                (
-                                    dur <= CommandGate.WORD_SPEECH_MAX_S
-                                    and self._bounds_overlap_delivered_rescue_audio(bounds)
-                                )
-                                or self._bounds_contained_in_delivered_rescue_audio(bounds)
-                            )
-                        ),
-                    )
-                    if decision.route == "command":
-                        if self._killed:
-                            break  # nothing pastes after the kill
-                        # segment_route: route "command" only comes back with the
-                        # matched map phrase set.
-                        assert decision.phrase is not None
-                        if self._dbg.enabled and self._sid:
-                            # so deliver()'s route event carries this segment
-                            self._dbg.context = {"sid": self._sid, "g": segment_id}
-                        try:
-                            self._paste(decision.phrase)  # exact command phrase
-                        except (RuntimeError, OSError) as e:
-                            self._paste_fails += 1
-                            self._log(f"live paste failed: {e}")
-                            self._dbg.context = {}
-                            self._emit(decision.phrase)
-                        continue  # routed: never reaches the engine
-                    if decision.reason == "delivered":
-                        self._log(
-                            f"live segment {segment_id} skipped (audio already delivered as command)"
-                        )
-                        if self._dbg.enabled and self._sid:
-                            # "delivered" is only returned when overlap_delivered
-                            # was computed, which requires bounds.
-                            assert bounds is not None
-                            self._dbg.event(
-                                "segment_skip",
-                                sid=self._sid,
-                                g=segment_id,
-                                reason="delivered",
-                                start_sample=bounds[0],
-                                end_sample=bounds[1],
-                            )
-                        continue
-                    if decision.reason == "speech_mode":
-                        # segment_route classifies speech mode from a non-None
-                        # dur, which requires bounds.
-                        assert dur is not None and bounds is not None
-                        self._log(
-                            f"live segment {segment_id} gate skipped "
-                            f"(speech mode, {dur:.2f} s of speech)"
-                        )
-                        if self._dbg.enabled and self._sid:
-                            self._dbg.event(
-                                "segment_skip",
-                                sid=self._sid,
-                                g=segment_id,
-                                reason="speech_mode",
-                                start_sample=bounds[0],
-                                end_sample=bounds[1],
-                            )
-                    elif decision.reason == "gate_disabled":
-                        self._gate_off = True
-                        self._log(f"command gate disabled ({decision.error})")
-                    text = ""
-                    failed = False
-                    transcribe_start = time.monotonic()
-                    try:
-                        text = self._eng.transcribe((SAMPLE_RATE, samples))
-                    except Exception as e:  # one bad segment must not end the session
-                        failed = True
-                        self._log(f"live transcribe failed: {e}")
-                    elapsed_ms = round((time.monotonic() - transcribe_start) * 1000)
-                    if self._dbg.enabled and self._sid:
-                        self._dbg.event(
-                            "transcribe",
-                            sid=self._sid,
-                            g=segment_id,
-                            ms=elapsed_ms,
-                            chars=len(text),
-                            text=text,
-                        )
-                    if not text:
-                        if not failed:
-                            # Make "heard nothing" visible: an utterance
-                            # vanishing silently is the worst failure shape.
-                            # Counts and ms only — no audio, no text.
-                            self._log(
-                                f"live segment: engine heard nothing "
-                                f"({len(samples)} samples, {elapsed_ms} ms)"
-                            )
-                        continue  # the engine heard nothing in this segment
-                    if self._killed:
-                        break  # kill switch: even a finished transcript is dropped
-                    self._dbg.context = {"sid": self._sid, "g": segment_id}
-                    try:
-                        self._paste(text + " ")  # trailing space joins utterances
-                    except (RuntimeError, OSError) as e:
-                        self._paste_fails += 1  # counts only, never transcript bytes
-                        self._log(f"live paste failed: {e}")
-                        self._dbg.context = {}
-                        self._emit(text)
-                finally:
-                    if self._rec is not None and not self._released and not self._killed:
-                        # Back to red only when the mic is NOT already inside
-                        # the next utterance (the reader thread owns the
-                        # _in_speech mirror; the worker never touches the VAD).
-                        self._publish_state("think" if self._in_speech else "rec")
-        except BaseException as e:
-            if self._dbg.enabled and self._sid:
-                # An uncaught raise kills this loop while the session stays
-                # open — the log must show exactly that moment.
-                self._dbg.event("worker_died", sid=self._sid, error=repr(e))
-            raise
-        finally:
-            self._drain.set()
-
-    def _rescue_route(self, segment_id: str, cand: RescueCandidate) -> bool:
-        # Unlike a normal segment, a rescue miss never falls through to the
-        # transcription engine: this is audio nobody claimed.
-        if not self._command_gate_is_active():
-            self._log(
-                f"live rescue: dropped ({len(cand.samples)} samples) — command gate unavailable"
-            )
-            self._emit_rescue_decode_debug_event(segment_id, reason="gate_off")
-            return False
-        # _command_gate_is_active(): both gate seams are wired while a
-        # session runs.
-        assert self._gate is not None and self._gate_match is not None
-        try:
-            burst_s = (cand.burst_end_sample - cand.burst_start_sample) / SAMPLE_RATE
-            gtxt = self._gate.routing_text(list(cand.samples), burst_s)
-        except (RuntimeError, ValueError) as e:
-            self._gate_off = True  # permanent per session, like the gate hit
-            self._log(f"command gate disabled ({e.__class__.__name__}: {e})")
-            self._emit_rescue_decode_debug_event(segment_id, reason="gate_error")
-            return False
-        if not self._gate_match(gtxt):
-            stripped = normalize(str(gtxt)).strip()
-            key = " ".join(word for word in stripped.split() if word != UNK)
-            self._log(f"live rescue: no command match ({len(cand.samples)} samples)")
-            self._emit_rescue_decode_debug_event(
-                segment_id, reason="empty" if not stripped else ("unk" if not key else "no_match")
-            )
-            return False
-        if self._killed:
-            self._emit_rescue_decode_debug_event(segment_id, reason="killed")
-            return True  # kill switch: nothing pastes after the kill
-        # One utterance, one command: adjacent bursts can arrive twice
-        # with the same phrase in their context — e.g. two bursts of one
-        # multi-word command released after the utterance pops. A second
-        # window overlapping audio whose same phrase already delivered is
-        # a repeat, not a new command.
-        for fired_start, fired_stop, fired_phrase in self._rescue_fired:
-            if (
-                fired_phrase == gtxt
-                and cand.start_sample < fired_stop
-                and cand.stop_sample > fired_start
-            ):
-                self._log(
-                    "live rescue: dropped (same phrase already delivered from overlapping audio)"
-                )
-                self._emit_rescue_decode_debug_event(segment_id, reason="dup_phrase")
-                return False
-        if self._lock_gate is not None:
-            # A rescued command injects keystrokes like any other route, so
-            # it passes the same decision. It runs after the match so a
-            # missed candidate never pays for the focused-window query.
-            app = focused_window_class()
-            allowed, reason = delivery_allowed(self._lock_gate, app)
-            if not allowed:
-                self._log(f"live rescue: command not sent — screen locked ({reason})")
-                self._emit_locked_debug_event("blocked", reason, "rescue", wm_class=app)
-                return False
-        self._emit_rescue_decode_debug_event(segment_id, fired=True, phrase=gtxt)
-        # The window this command consumed (burst plus its ±0.5 s context)
-        # is now owned by the command lane: the VAD's segment for the same
-        # word arrives next and gets skipped in _gate_transcribe_and_paste
-        # instead of pasting a second time.
-        self._rescue_delivered.append((cand.start_sample, cand.stop_sample))
-        self._rescue_fired.append((cand.start_sample, cand.stop_sample, gtxt))
-        if self._dbg.enabled and self._sid:
-            # so deliver()'s route event carries this segment
-            self._dbg.context = {"sid": self._sid, "g": segment_id}
-        try:
-            self._paste(gtxt)  # exact command phrase
-        except (RuntimeError, OSError) as e:
-            self._paste_fails += 1
-            self._log(f"live paste failed: {e}")
-            self._dbg.context = {}
-            self._emit(gtxt)
-        return False
-
-    def _emit_rescue_decode_debug_event(
-        self,
-        segment_id: str,
-        *,
-        fired: bool = False,
-        reason: str | None = None,
-        phrase: str | None = None,
-    ) -> None:
-
-        if self._dbg.enabled and self._sid:
-            self._dbg.event(
-                "rescue_decode",
-                sid=self._sid,
-                g=segment_id,
-                fired=fired,
-                reason=reason,
-                phrase=phrase,
-            )
 
 
 def emit_transcript(text: str) -> None:
@@ -1467,7 +190,7 @@ def app_aliases_table(config_path: Path | None = None) -> dict[str, str]:
     table = load_table("apps", config_path)
     raw = table.get("aliases", {})
     if not isinstance(raw, dict):
-        raise ValueError(f"[apps].aliases must be a table of alias = \"app\" strings (got {raw!r})")
+        raise ValueError(f'[apps].aliases must be a table of alias = "app" strings (got {raw!r})')
     aliases: dict[str, str] = {}
     for alias, name in raw.items():
         if not isinstance(alias, str) or not alias.strip():
@@ -1579,14 +302,13 @@ def denoise_config(config_path: Path | None = None) -> tuple[bool, float]:
 
 
 def activation_hotword_config(config_path: Path | None = None) -> bool:
-    """[activation].hotword_enabled: the hotword wake lane (VS-35), default
+    """[activation].hotword_enabled: the hotword wake lane, default
     ON. On, the daemon starts ASLEEP: capture, VAD and the command gate
     run, but the routing gate in deliver() refuses every command and
     dictation result until one of the wake phrases opens it, and a sleep
     phrase closes it again. Off, the mic stays fully off until the toggle
-    key arms it, exactly as before the lane existed; the sleep phrases
-    then stop the mic like any other disarm. A non-bool value raises
-    ValueError at startup."""
+    key arms it; the sleep phrases stop the mic like any other disarm. A
+    non-bool value raises ValueError at startup."""
     value = load_table("activation", config_path).get("hotword_enabled", True)
     if not isinstance(value, bool):
         raise ValueError(f"[activation].hotword_enabled must be true or false (got {value!r})")
@@ -1683,6 +405,10 @@ def _atspi_capture(
         "selection_count",
         "key",
         "open_note",
+        # the capture contract: was the acted-on snapshot VALID, and how
+        # old was its walk when the command read it
+        "capture_valid",
+        "capture_age_ms",
         # which nodes carried rects, and what shift moved them into
         # screen space
         "rects",
@@ -1699,88 +425,90 @@ def _atspi_capture(
     lines = [json.dumps(header, default=str)]
     lines += [json.dumps(node, default=str) for node in nodes]
     name = dbg.write_text(f"atspi-{sid}-{segment_id}.jsonl", "\n".join(lines) + "\n")
-    fields = {
-        "app": app,
-        "query": resolution.get("normalized"),
-        "verdict": verdict,
-        "nodes": len(nodes),
-        "walked": trace.get("walked", 0),
-        "ms": trace.get("ms", 0),
-        "truncated": trace.get("truncated", False),
-        "detail": detail,
-    }
     # The event line alone must answer whether a selection click opened its
     # row: selection_count is the readback, key the pressed key or null,
-    # open_note the skip reason or null.
-    for key in ("selection_count", "key", "open_note"):
-        if key in trace:
-            fields[key] = trace[key]
-    if name:
-        fields["file"] = name
-    dbg.event("atspi", **fields)
-
-
-# The three router modes, switchable by saying their names from any mode.
-# The attribute is `router_mode`, never bare `mode`: the debug
-# session_open field and the hint session already use that name.
-ROUTER_MODES = ("command", "default", "dictation")
-
-
-class RouterMode:
-    """The daemon's one router-mode state: "command" (a map miss is logged
-    only), "default" (hit fires, miss pastes — the mode at every daemon
-    start), "dictation" (router off, everything typed literally). A mutable
-    holder because deliver, the live command gate and the tray all read the
-    same truth, set only by the reserved switch phrases."""
-
-    __slots__ = ("value",)
-
-    def __init__(self, value: str = "default") -> None:
-        self.value = value
+    # open_note the skip reason or null. A key the walk did not record
+    # arrives as null, the field's resting value.
+    # The segment context (sid/g) travels into the event at publish; the
+    # node dump beside it keeps its own naming from the same context.
+    events.publish(
+        events.AtspiTrace(
+            app=app,
+            query=cast("str | None", resolution.get("normalized")),
+            verdict=cast("str", verdict),
+            nodes=len(nodes),
+            walked=cast("int", trace.get("walked", 0)),
+            ms=cast("int", trace.get("ms", 0)),
+            truncated=cast("bool", trace.get("truncated", False)),
+            detail=cast("str", detail),
+            file=name,
+            selection_count=cast("int | None", trace.get("selection_count")),
+            key=cast("str | None", trace.get("key")),
+            open_note=cast("str | None", trace.get("open_note")),
+        ),
+        dbg.context,
+    )
 
 
 #: The two hotword targets of the map's reserved hotword entries.
 HOTWORD_TARGETS = ("wake", "sleep")
 
 
-class HotwordGate:
-    """The daemon's one hotword routing state (VS-35): `enabled` is
-    [activation].hotword_enabled; while `asleep` the capture pipeline
-    (recorder, VAD, command gate, worker) runs exactly like a live
-    session, but the routing gate in deliver() refuses every command and
-    dictation result — only a wake phrase gets through. The LiveSession
-    actor flips the state through its press/wake/enter_asleep doors.
+class ActivationReply:
+    """One door's request/response slot on an activation intent: the
+    activation lane writes the Toggle reply line and opens the event; the
+    door waits on it. The Toggle door stays request/response because the
+    D-Bus reply line is its contract — the decision moved to the lane."""
 
-    The refusal counter is the log rule: one named line per closed-gate
-    period (note_refusal answers True exactly once per period), the rest
-    counted only — a per-utterance refusal spam would bury everything
-    else on stderr, and the words said never reach the line. take_refusals
-    ends a period and returns the count so the holder can name it once."""
+    __slots__ = ("done", "line")
 
-    __slots__ = ("asleep", "enabled", "first_logged", "refusals")
+    def __init__(self) -> None:
+        self.line = "error: no answer"
+        self.done = threading.Event()
 
-    def __init__(self, enabled: bool) -> None:
-        self.enabled = enabled
-        self.asleep = enabled  # the daemon starts ASLEEP when the lane is on
-        self.refusals = 0
-        self.first_logged = False
 
-    def note_refusal(self) -> bool:
-        """Count one closed-gate refusal; True means this is the first of
-        the current period and the caller logs the named line."""
-        self.refusals += 1
-        if self.first_logged:
-            return False
-        self.first_logged = True
-        return True
+# Two threads because a release joins the live worker (bounded by
+# DRAIN_TIMEOUT_S): the utterance lane must not queue behind a session
+# wait.
+EFFECT_SCHEDULER = EventLoopScheduler(
+    thread_factory=lambda target: threading.Thread(
+        target=target, name="linux-voice-access-effects", daemon=True
+    )
+)
+SESSION_SCHEDULER = EventLoopScheduler(
+    thread_factory=lambda target: threading.Thread(
+        target=target, name="linux-voice-access-session", daemon=True
+    )
+)
+# Each service's handle — tray icon, toast card, status snapshot — has
+# exactly one owning lane thread; every other thread schedules its
+# transition there and waits on a reply slot (lane.call_lane).
+TRAY_SCHEDULER = named_lane("linux-voice-access-tray")
+TOAST_SCHEDULER = named_lane("linux-voice-access-toast")
+STATUS_SCHEDULER = named_lane("linux-voice-access-status")
 
-    def take_refusals(self) -> int:
-        """End the current closed-gate period: the refusal count so far,
-        period state reset for the next close."""
-        total = self.refusals
-        self.refusals = 0
-        self.first_logged = False
-        return total
+
+class _Utterance(NamedTuple):
+    """One finished utterance crossing the routing gate; `done` opens
+    when the lane ran the effect or refused it at the gate, `error`
+    carries an exception the blocked caller re-raises."""
+
+    text: str
+    matched: Command | None
+    app: str | None
+    locked: str | None  # the guard's per-utterance refusal reason (its
+    # poll/window readings); None means these readings do not refuse
+    done: threading.Event
+    error: list[Exception]
+
+
+class _Gate(NamedTuple):
+    """The effective routing gate one utterance is judged against: the
+    activation claim and the screen-lock stream, composed once so the
+    utterance lane reads a single truth."""
+
+    act: events.ActivationChanged
+    locked: bool
 
 
 def command_segment_text(phrase: str, arg: str | None) -> str:
@@ -1811,90 +539,158 @@ def make_deliver(
     clipboard: str = "xclip",
     paste_gate: focusgate.FocusGate | None = None,
     confirm_gate: confirm.ConfirmGate | None = None,
-    router_mode: RouterMode | None = None,
-    on_mode: Callable[[str], None] | None = None,
-    on_segment: Callable[[str, str, bool], None] | None = None,
-    hotword: HotwordGate | None = None,
-    on_hotword: Callable[[str], None] | None = None,
 ) -> Callable[[str], None]:
-    """Route one finished utterance: a mapped phrase fires its action,
-    anything else is dictation — pasted as usual, or typed character by
-    character while kwin's overview effect is open (its search field takes
-    keystrokes, not the paste chord). While the overview is open the Konsole
-    launch never fires: the utterance types itself into the overview's
-    search field instead. An `action = "insert"` row is dictation carrying
-    reviewed map text (punctuation, VS-19): its target is inserted verbatim
-    through that same dictation route — paste gate, caret confirmation and
-    overview handling included — and executors.run refuses the action, so
-    the payload can never arrive by a path the paste gate does not govern.
-
-    A command that matched but failed to execute logs loudly and consumes
-    the utterance: no emit-sink fallback and never a paste fallback — a
-    failed "page down" must not turn into dictated prose. The raised
-    exception therefore only ever means "the paste path failed".
-
-    Router modes: the three mode names are reserved commands, recognized
-    from every mode and never passed through as text. "command mode" makes
-    misses log-only, "dictation mode" types every other hit literally,
-    "default mode" is the behavior above. Without a router_mode holder the
-    miss lane is the plain paste route.
-
-    Segment publishing: with on_segment wired, every completed segment is
-    published once before its effect runs — a fired command as
-    (canonical map phrase, kind "command", confirmed flag), a dictation
-    paste attempt as (segment text, kind "dictation", confirmed flag) —
-    so the outcome reaches the status surfaces even when the executor or
-    the paste fails. The atspi tier publishes when its outcome is known
-    (the click executed, or a confirmed click fired by `yes`), because an
-    arm is not a completed outcome. Mode switches, refusals and
-    confirmation arms publish nothing. The confirmation lane's `yes`
-    publishes its stored action too, with the confirmed flag set: the
-    status bus keeps the segment, and the surfaces that would name it a
-    second time stay silent.
-
-    In debug mode every route lands in the session's events.jsonl; sid/g
-    come from dbg.context, set by the caller that owns the segment.
-
-    Screen lock: with a LockGate wired, the utterance is checked against
-    the cached screen-lock state and the focused window before anything
-    touches X, and the reading is reused below as the app class. A refusal
-    is silent-but-logged and consumes the utterance — a transcript must not
-    reach the journal either.
-
-    Hotword lane (VS-35): with a HotwordGate wired and `asleep`, the
-    routing gate refuses EVERY command and dictation result before any
-    effect — only a wake phrase of the map's reserved hotword entries
-    gets through, handed to on_hotword("wake") with nothing else routed.
-    The first refusal of a closed-gate period logs one named line, the
-    rest are counted; neither line ever carries the words said. With the
-    gate open (or the lane off) routing is the plain router. A mapped
-    `action = "hotword"` phrase reaching the open router — the sleep
-    phrase, or a wake phrase said while already listening — is the same
-    kind of reserved daemon-owned switch as a mode change: it goes to
-    on_hotword with its target and is never executed or pasted.
-
-    backend/keyboard reach executors.run for the `keys` action and drive
-    the paste chord and overview typing; `clipboard` carries the startup
-    clipboard_tool() decision to paste_text. The defaults keep the X11
-    route for hand-built callers.
-
-    Confirmation lane: with a ConfirmGate wired the utterance is offered to
-    the gate before the router, so while an arm is live the confirmation
-    words are its alone — `yes` fires the stored action (after revalidating
-    an AT-SPI element), `no` clears it, any other utterance clears the arm
-    and is then routed normally. Outside an armed window the gate answers
-    None for everything. A tier-2 action is stored and shown instead of
-    executed: a map entry flagged `confirm = true`, an atspi name the
-    blocklist claims (`executors` raises `atspi.ConfirmRequiredError`), and a
-    dictation paste on an unknown caret verdict.
-
-    Disambiguation dialogue: after the router resolves, a live PICK-mode
-    hint session (executors.hint_session) takes precedence over the
-    dictation route — see the branch below `match_prefixed`. The chips are
-    the prompt: this lane adds no spoken sentence and never echoes what was
-    said."""
     if dbg is None:
         dbg = DebugLog(enabled=False)
+    # (An enabled sink already joined the bus in DebugLog.__init__.)
+
+    def publish(evt: events.DomainEvent) -> None:
+        # Publish with the worker's ambient segment fields captured now:
+        # the context is rewritten per segment, and dispatch on the pump
+        # happens later, possibly after the rewrite.
+        events.publish(evt, dbg.context)
+
+    # The routing gate: the pairing sits AFTER the hop, so the
+    # gate reads activation and lock where the effect runs. combine_latest
+    # here would re-pair the old phrase on every toggle and re-run it.
+    recognized: Subject[_Utterance] = Subject()
+
+    # The effective gate composed once: the activation claim AND the
+    # screen-lock stream, so the utterance lane pairs onto one truth.
+    gate_state = events.activation_changed.pipe(
+        op.combine_latest(events.screen_locked),
+        op.map(lambda pair: _Gate(act=pair[0], locked=pair[1].value)),
+    )
+
+    def _accepted(pair: tuple[_Utterance, _Gate]) -> bool:
+        utterance, gate = pair
+        if gate.locked or utterance.locked is not None:
+            # A locked desktop refuses everything, wake phrase included.
+            return False
+        return gate.act.value != "asleep" or (
+            utterance.matched is not None
+            and utterance.matched.action == "hotword"
+            and utterance.matched.target == "wake"
+        )
+
+    accepted, refused = recognized.pipe(
+        op.observe_on(EFFECT_SCHEDULER),
+        op.with_latest_from(gate_state),
+        op.partition(_accepted),
+    )
+
+    def _run_effect(pair: tuple[_Utterance, _Gate]) -> None:
+        """The accepted effect, on the effect scheduler's frame: a
+        reserved hotword switch, or the routing of an ordinary
+        utterance. A raise is carried to the blocked caller, never into
+        the lane — one failed utterance must not end the lane."""
+        utterance, gate = pair
+        try:
+            matched = utterance.matched
+            if matched is not None and matched.action == "hotword":
+                _switch(utterance, gate.act)
+            else:
+                _route(utterance)
+        except Exception as error:
+            utterance.error.append(error)
+        finally:
+            utterance.done.set()
+
+    def _switch(utterance: _Utterance, act: events.ActivationChanged) -> None:
+        matched = utterance.matched
+        assert matched is not None  # the caller checked the action
+        if matched.target not in HOTWORD_TARGETS:
+            # A typo'd map row: loud and consumed like any failed
+            # command — never a silent fall-through to prior state.
+            publish(
+                events.Deliver(
+                    route=events.DeliveryRoute.HOTWORD,
+                    cmd=matched.raw,
+                    target=matched.target,
+                    error=f"unknown hotword target {matched.target!r}",
+                )
+            )
+            sys.stderr.write(
+                f"linux_voice_access.daemon: hotword switch to {matched.target!r} FAILED"
+                " — not a hotword target (wake|sleep)\n"
+            )
+            return
+        if act.value == "asleep":
+            # The wake phrase at the closed gate IS the wake door: an
+            # intent — the activation lane runs the press and claims
+            # "on" only on that answer. It is no delivery of its own.
+            events.publish(events.ActivationIntent(intent=events.IntentAction.WAKE))
+            return
+        if confirm_gate is not None:
+            # The state switch clears an armed destructive command: the
+            # utterance after it belongs to the new capture state.
+            confirm_gate.cancel("hotword switch")
+        if matched.target == "sleep" and act.value == "on":
+            # The sleep phrase closes the routing gate like the disarm
+            # door does; the activation lane sequences gate-close vs
+            # full close against its own truth of the lane.
+            events.publish(events.ActivationIntent(intent=events.IntentAction.RELEASE))
+        elif matched.target == "wake" and act.value == "off":
+            # Lane off: the wake phrase arms like the key does — the
+            # lane presses and claims "on" on its success.
+            events.publish(events.ActivationIntent(intent=events.IntentAction.WAKE))
+        # A wake phrase said while listening changes nothing: consumed,
+        # accounted, no intent.
+        publish(
+            events.Deliver(
+                route=events.DeliveryRoute.HOTWORD,
+                cmd=matched.raw,
+                action="hotword",
+                target=matched.target,
+            )
+        )
+
+    def _refused_lane(pair: tuple[_Utterance, _Gate]) -> None:
+        utterance, gate = pair
+        if gate.locked or utterance.locked is not None:
+            # A locked refusal is the guard's own account: both readings
+            # reach the capture (a refusal that never reached the file is
+            # indistinguishable from the utterance never arriving). The
+            # pump dispatches what this lane publishes in publish order,
+            # so the Locked row precedes every row any later utterance
+            # publishes without anyone waiting on the pump.
+            reason = utterance.locked if utterance.locked is not None else "screen locked"
+            publish(
+                events.Locked(
+                    action=events.LockAction.BLOCKED,
+                    reason=reason,
+                    route="command" if utterance.matched is not None else "dictation",
+                    poll=lock_gate.is_locked() if lock_gate is not None else None,
+                    wm_class=utterance.app,
+                )
+            )
+            sys.stderr.write(
+                f"linux_voice_access.daemon: utterance NOT sent — screen locked ({reason})\n"
+            )
+            # Fail closed: an arm the speaker cannot confirm in person — or
+            # a surface behind the locker — is no arm.
+            if confirm_gate is not None:
+                confirm_gate.cancel("screen locked")
+        else:
+            # ASLEEP: capture, VAD and recognition ran for this
+            # utterance — the routing gate stops every effect. The words
+            # said reach neither log line nor debug event. The refusal
+            # FACT is the lane's whole output: once-per-period named lines
+            # and counts are consumer folds (tests/bench/hotword.py), not
+            # production state.
+            publish(
+                events.Deliver(
+                    route=events.DeliveryRoute.ASLEEP_REFUSED, reason="hotword gate closed"
+                )
+            )
+        utterance.done.set()
+
+    # Both lanes hop once more on to the SAME scheduler: with_latest_from
+    # holds its lock across the subscriber callback, so an effect — or a
+    # draining refusal — running under it would block every gate edge on
+    # the pump.
+    accepted.pipe(op.observe_on(EFFECT_SCHEDULER)).subscribe(on_next=_run_effect)
+    refused.pipe(op.observe_on(EFFECT_SCHEDULER)).subscribe(on_next=_refused_lane)
 
     # The two things a route can do: both are also the confirmation lane's
     # stored actions, so the direct and the confirmed path cannot drift.
@@ -1909,14 +705,14 @@ def make_deliver(
         # same function executors.run applies — so line and chord cannot
         # disagree about which override fired.
         target = chord_for_app(app, cmd.target, cmd.in_)
-        # The argument never reaches a log line or an event: it is
-        # transcript content, while cmd.raw/target are reviewed map config.
-        # What fired is reported by the executor in element names — the
-        # app's words, not the speaker's. Only the atspi lane gets a trace
-        # dict, which becomes one event plus one node dump when the command
-        # ends. The transient segment line is the owner-approved exception:
-        # it shows the argument in quotes on the widget and the toast, with
-        # no history kept.
+        # The argument never reaches a log line, and the published event's
+        # copy is process-memory only: it is transcript content, while
+        # cmd.raw/target are reviewed map config. What fired is reported by
+        # the executor in element names — the app's words, not the
+        # speaker's. Only the atspi lane gets a trace dict, which becomes
+        # one event plus one node dump when the command ends. The transient
+        # segment line shows the argument in quotes on the widget and the
+        # toast, with no history kept.
         trace: dict[str, object] | None = {} if (dbg.enabled and cmd.action == "atspi") else None
         # One compose for every publish below: all three sites report the
         # same routed argument, so the widget line cannot depend on which
@@ -1930,8 +726,10 @@ def make_deliver(
         # publishes where its outcome is known — in the failure branch and
         # after a successful run, and a confirmed click publishes in
         # arm_click.
-        if on_segment is not None and cmd.action != "atspi":
-            on_segment(segment, statusbus.KIND_COMMAND, confirmed)
+        if cmd.action != "atspi":
+            publish(
+                events.SegmentShown(text=segment, kind=statusbus.KIND_COMMAND, confirmed=confirmed)
+            )
         try:
             executors.run(cmd, app, backend=backend, keyboard=keyboard, arg=arg, trace=trace)
         except atspi.ConfirmRequiredError:
@@ -1943,29 +741,44 @@ def make_deliver(
         except Exception as e:  # RuntimeError/ValueError from the executors
             if trace is not None:
                 _atspi_capture(dbg, trace, app, error=f"{e.__class__.__name__}: {e}")
-            if on_segment is not None and cmd.action == "atspi":
+            if cmd.action == "atspi":
                 # For the atspi tier this raise is the outcome: publish it.
-                on_segment(segment, statusbus.KIND_COMMAND, confirmed)
-            dbg.event(
-                "deliver",
-                route="command",
-                cmd=cmd.raw,
-                action=cmd.action,
-                target=target,
-                app=app,
-                error=f"{e.__class__.__name__}: {e}",
+                publish(
+                    events.SegmentShown(
+                        text=segment, kind=statusbus.KIND_COMMAND, confirmed=confirmed
+                    )
+                )
+            publish(
+                events.Deliver(
+                    route=events.DeliveryRoute.COMMAND,
+                    cmd=cmd.raw,
+                    action=cmd.action,
+                    target=target,
+                    app=app,
+                    error=f"{e.__class__.__name__}: {e}",
+                    arg=arg,
+                )
             )
             sys.stderr.write(
                 f"linux_voice_access.daemon: command {cmd.raw!r} -> {cmd.action} FAILED: {e.__class__.__name__}: {e}\n"
             )
             return
-        if on_segment is not None and cmd.action == "atspi":
+        if cmd.action == "atspi":
             # The activation ran: this is the atspi tier's outcome.
-            on_segment(segment, statusbus.KIND_COMMAND, confirmed)
+            publish(
+                events.SegmentShown(text=segment, kind=statusbus.KIND_COMMAND, confirmed=confirmed)
+            )
         if trace is not None:
             _atspi_capture(dbg, trace, app)
-        dbg.event(
-            "deliver", route="command", cmd=cmd.raw, action=cmd.action, target=target, app=app
+        publish(
+            events.Deliver(
+                route=events.DeliveryRoute.COMMAND,
+                cmd=cmd.raw,
+                action=cmd.action,
+                target=target,
+                app=app,
+                arg=arg,
+            )
         )
         sys.stderr.write(
             (
@@ -1982,9 +795,8 @@ def make_deliver(
         own defaults."""
         # The paste ATTEMPT is the dictation outcome, published before the
         # clipboard write: whatever the paste does next, the surfaces can
-        # already name this segment (decision-41).
-        if on_segment is not None:
-            on_segment(text, statusbus.KIND_DICTATION, confirmed)
+        # already name this segment.
+        publish(events.SegmentShown(text=text, kind=statusbus.KIND_DICTATION, confirmed=confirmed))
         if (clipboard, keyboard) == ("xclip", None):
             paste_text(
                 text,
@@ -2001,7 +813,14 @@ def make_deliver(
                 clipboard=clipboard,
                 keyboard=keyboard,
             )
-        dbg.event("deliver", route="paste", app=app, overview=text_probe_status())
+        publish(
+            events.Deliver(
+                route=events.DeliveryRoute.PASTE,
+                app=app,
+                overview=text_probe_status(),
+                paste_text=text,
+            )
+        )
         sys.stderr.write(
             f"linux_voice_access.daemon: pasted {len(text)} chars (clipboard restored after {restore_ms} ms)\n"
         )
@@ -2051,8 +870,13 @@ def make_deliver(
             # — and shows the fired phrase with the dialog's own word (the
             # arm's label) quoted, like every other command line.
             executors.fire_confirmed(node, keyboard=keyboard)
-            if on_segment is not None:
-                on_segment(command_segment_text(cmd.say, req.word), statusbus.KIND_COMMAND, True)
+            publish(
+                events.SegmentShown(
+                    text=command_segment_text(cmd.say, req.word),
+                    kind=statusbus.KIND_COMMAND,
+                    confirmed=True,
+                )
+            )
 
         confirm_gate.arm(
             label=req.word,
@@ -2082,40 +906,41 @@ def make_deliver(
         )
 
     def deliver(text: str) -> None:
+        # The guard's readings run on the caller's thread (one cached
+        # lock answer, at most one focus query): they carry the window
+        # evidence the ScreenLocked stream cannot — disagreement, locker
+        # focus, unknown with or without proof. The routing itself is
+        # the lane's. The call blocks until the lane has run the effect
+        # or refused the utterance at the gate — a queued utterance is
+        # answered when the lane reaches it — then re-raises what the
+        # effect raised: a worker sees a failure exactly like a raise
+        # from the effect itself.
         app: str | None = None
-        focus_read = False  # one query per utterance, guard and route alike
         locked_reason: str | None = None
         if lock_gate is not None:
             app = focused_window_class()
-            focus_read = True
             allowed, reason = delivery_allowed(lock_gate, app)
             if not allowed:
                 locked_reason = reason
-        if hotword is not None and hotword.asleep and locked_reason is None:
-            # ASLEEP (VS-35): capture, VAD and recognition ran for this
-            # utterance — the routing gate stops every effect. A wake
-            # phrase routes to the daemon's wake door; anything else is
-            # refused by name, once per closed-gate period, and counted.
-            # The words said reach neither log line nor debug event.
-            wake_cmd = cmap.match_command(text)
-            if wake_cmd is not None and wake_cmd.action == "hotword" and wake_cmd.target == "wake":
-                if on_hotword is not None:
-                    on_hotword("wake")
-                return
-            if hotword.note_refusal():
-                sys.stderr.write(
-                    (
-                        "linux_voice_access.daemon: asleep — utterance refused "
-                        "(hotword gate closed; only the wake phrases get through)"
-                    )
-                    + "\n"
-                )
-            if dbg.enabled:
-                # Counts and gate state only — a refused utterance names
-                # nothing but itself being refused.
-                dbg.event("deliver", route="asleep_refused", reason="hotword gate closed")
-            return
-        if confirm_gate is not None and locked_reason is None:
+        done = threading.Event()
+        error: list[Exception] = []
+        recognized.on_next(
+            _Utterance(text, cmap.match_command(text), app, locked_reason, done, error)
+        )
+        done.wait()
+        if error:
+            raise error[0]
+
+    def _route(utterance: _Utterance) -> None:
+        """The routing of one accepted utterance, on the effect
+        scheduler: the confirmation lane, the router, and every effect a
+        route can produce."""
+        text = utterance.text
+        app: str | None = utterance.app
+        focus_read = lock_gate is not None  # one query per utterance
+        # A locked utterance never reaches this routing: the gate refused
+        # it and the refusal lane published the guard's account.
+        if confirm_gate is not None:
             # With an arm live this utterance belongs to the confirmation
             # lane, which answers for yes, the shown phrase, no, and (by
             # clearing itself) anything else. None means no arm is up.
@@ -2130,8 +955,7 @@ def make_deliver(
         decision = decide.utterance_route(
             text,
             cmap,
-            router_mode.value if router_mode is not None else None,
-            locked=locked_reason is not None,
+            events.router_mode_changed.value.mode,
             overview_open=overview_active,
             hint_dialogue_open=lambda: (
                 (current_hint_session := executors.hint_session()) is not None
@@ -2139,27 +963,6 @@ def make_deliver(
             ),
             focus_pick_size=focus_pick_count,
         )
-        if decision.kind == "blocked":
-            if dbg.enabled:
-                # "blocked" follows from a lock-guard refusal, which needs
-                # the guard: a wired lock_gate.
-                assert lock_gate is not None
-                dbg.event(
-                    "locked",
-                    action="blocked",
-                    reason=locked_reason,
-                    route="command" if cmap.match_command(text) is not None else "dictation",
-                    poll=lock_gate.is_locked(),
-                    wm_class=app,
-                )
-            sys.stderr.write(
-                f"linux_voice_access.daemon: utterance NOT sent — screen locked ({locked_reason})\n"
-            )
-            # Fail closed: an arm the speaker cannot confirm in person — or
-            # a surface behind the locker — is no arm.
-            if confirm_gate is not None:
-                confirm_gate.cancel("screen locked")
-            return
         if decision.kind == "mode":
             # Reserved switch: recognized from every mode, never passed
             # through as text, and daemon-owned state — no executor, no
@@ -2168,15 +971,16 @@ def make_deliver(
             # utterance_route: a "mode" decision always carries the matched
             # map entry that requested the switch.
             assert cmd is not None
-            if name not in ROUTER_MODES:
+            if name not in events.ROUTER_MODES:
                 # A typo'd map row: loud and consumed like any failed
                 # command — never a silent fall-through to the prior mode.
-                dbg.event(
-                    "deliver",
-                    route="router_mode",
-                    cmd=cmd.raw,
-                    target=name,
-                    error=f"unknown mode {name!r}",
+                publish(
+                    events.Deliver(
+                        route=events.DeliveryRoute.ROUTER_MODE,
+                        cmd=cmd.raw,
+                        target=name,
+                        error=f"unknown mode {name!r}",
+                    )
                 )
                 sys.stderr.write(
                     f"linux_voice_access.daemon: mode switch to {name!r} FAILED — not a router mode (command|default|dictation)\n"
@@ -2185,66 +989,40 @@ def make_deliver(
             if confirm_gate is not None:
                 # The mode switch clears an armed destructive command.
                 confirm_gate.cancel("router mode switch")
-            if router_mode is not None:
-                router_mode.value = name
-            if on_mode is not None:
-                on_mode(name)
-            dbg.event("deliver", route="router_mode", cmd=cmd.raw, action="mode", target=name)
-            sys.stderr.write(f"linux_voice_access.daemon: router mode -> {name}\n")
-            return
-        if decision.kind == "hotword":
-            # Wake/sleep: daemon-owned capture state (VS-35) — like a mode
-            # switch there is no executor and no subprocess (executors.run
-            # refuses the action by contract); the on_hotword door runs the
-            # same state machine a key press drives.
-            cmd, hotword_target = decision.command, decision.hotword
-            assert cmd is not None and hotword_target is not None
-            if hotword_target not in HOTWORD_TARGETS:
-                # A typo'd map row: loud and consumed like any failed
-                # command — never a silent fall-through.
-                dbg.event(
-                    "deliver",
-                    route="hotword",
+            publish(events.RouterModeChanged(mode=name))
+            publish(
+                events.Deliver(
+                    route=events.DeliveryRoute.ROUTER_MODE,
                     cmd=cmd.raw,
-                    target=hotword_target,
-                    error=f"unknown hotword target {hotword_target!r}",
+                    action="mode",
+                    target=name,
                 )
-                sys.stderr.write(
-                    f"linux_voice_access.daemon: hotword switch to {hotword_target!r} FAILED"
-                    " — not a hotword target (wake|sleep)\n"
-                )
-                return
-            if confirm_gate is not None:
-                # The state switch clears an armed destructive command:
-                # the utterance after it belongs to the new capture state.
-                confirm_gate.cancel("hotword switch")
-            if on_hotword is not None:
-                on_hotword(hotword_target)
-            dbg.event(
-                "deliver", route="hotword", cmd=cmd.raw, action="hotword", target=hotword_target
             )
+            sys.stderr.write(f"linux_voice_access.daemon: router mode -> {name}\n")
             return
         if decision.demoted is not None:
             # Dictation mode: the router is off — even a reviewed map phrase
             # is words now ("scroll down" types its letters).
-            dbg.event(
-                "deliver",
-                route="router_off",
-                cmd=decision.demoted.raw,
-                action=decision.demoted.action,
-                target=decision.demoted.target,
+            publish(
+                events.Deliver(
+                    route=events.DeliveryRoute.ROUTER_OFF,
+                    cmd=decision.demoted.raw,
+                    action=decision.demoted.action,
+                    target=decision.demoted.target,
+                )
             )
         if decision.declined is not None:
             # A new Konsole must never open on top of the open overview:
             # decline the match and let the dictation route type the
             # utterance into the overview's search field.
-            dbg.event(
-                "deliver",
-                route="command_declined",
-                cmd=decision.declined.raw,
-                action=decision.declined.action,
-                target=decision.declined.target,
-                overview=text_probe_status(),
+            publish(
+                events.Deliver(
+                    route=events.DeliveryRoute.COMMAND_DECLINED,
+                    cmd=decision.declined.raw,
+                    action=decision.declined.action,
+                    target=decision.declined.target,
+                    overview=text_probe_status(),
+                )
             )
             sys.stderr.write(
                 f"linux_voice_access.daemon: overview open — command {decision.declined.raw!r} declined, dictated to the search field instead\n"
@@ -2261,9 +1039,9 @@ def make_deliver(
             # words said.
             if decision.focus_pick_cancel:
                 executors.dismiss_focus_pick("cancelled")
-                dbg.event("deliver", route="focus_pick_cancelled")
+                publish(events.Deliver(route=events.DeliveryRoute.FOCUS_PICK_CANCELLED))
             else:
-                dbg.event("deliver", route="focus_pick_ignored")
+                publish(events.Deliver(route=events.DeliveryRoute.FOCUS_PICK_IGNORED))
                 sys.stderr.write(
                     "linux_voice_access.daemon: focus pick open — neither a shown "
                     "number nor cancel; the card stays\n"
@@ -2275,7 +1053,11 @@ def make_deliver(
             # no path to any app. No line or event carries the words said.
             if not focus_read:
                 app = focused_window_class()
-            dbg.event("deliver", route="dictate_refused", app=app, reason=decision.reason)
+            publish(
+                events.Deliver(
+                    route=events.DeliveryRoute.DICTATE_REFUSED, app=app, reason=decision.reason
+                )
+            )
             sys.stderr.write(
                 (
                     "linux_voice_access.daemon: utterance NOT dictated — command mode (miss logged only)"
@@ -2309,12 +1091,13 @@ def make_deliver(
                 # window title out.
                 search = search_text(text)
                 if not search:
-                    dbg.event(
-                        "deliver",
-                        route="type",
-                        app=app,
-                        overview=text_probe_status(),
-                        error="pure punctuation — nothing to search",
+                    publish(
+                        events.Deliver(
+                            route=events.DeliveryRoute.TYPE,
+                            app=app,
+                            overview=text_probe_status(),
+                            error="pure punctuation — nothing to search",
+                        )
                     )
                     sys.stderr.write(
                         (
@@ -2324,20 +1107,25 @@ def make_deliver(
                     )
                     return
                 if search != text:
-                    dbg.event("deliver", route="type_trimmed")
+                    publish(events.Deliver(route=events.DeliveryRoute.TYPE_TRIMMED))
                 text = search
                 try:
                     type_text(text, keyboard=keyboard)
                 except Exception as e:
-                    dbg.event(
-                        "deliver",
-                        route="type",
-                        app=app,
-                        overview=text_probe_status(),
-                        error=f"{e.__class__.__name__}: {e}",
+                    publish(
+                        events.Deliver(
+                            route=events.DeliveryRoute.TYPE,
+                            app=app,
+                            overview=text_probe_status(),
+                            error=f"{e.__class__.__name__}: {e}",
+                        )
                     )
                     raise
-                dbg.event("deliver", route="type", app=app, overview=text_probe_status())
+                publish(
+                    events.Deliver(
+                        route=events.DeliveryRoute.TYPE, app=app, overview=text_probe_status()
+                    )
+                )
                 sys.stderr.write(
                     f"linux_voice_access.daemon: typed {len(text)} chars into the open overview (kwin effect detected)\n"
                 )
@@ -2364,7 +1152,11 @@ def make_deliver(
                     if confirm_gate is not None and focusgate.is_unknown_verdict(gate_why):
                         arm_paste(text, app, gate_why)
                         return
-                    dbg.event("deliver", route="paste_refused", app=app, reason=gate_why)
+                    publish(
+                        events.Deliver(
+                            route=events.DeliveryRoute.PASTE_REFUSED, app=app, reason=gate_why
+                        )
+                    )
                     sys.stderr.write(
                         f"linux_voice_access.daemon: dictation NOT pasted — paste gate: {gate_why}\n"
                     )
@@ -2406,50 +1198,20 @@ def mute_capture(alias: str = DEFAULT_AUDIO_SOURCE) -> None:
         sys.stderr.write(f"linux_voice_access.daemon: could not run wpctl to mute capture: {e}\n")
 
 
-def read_default_capture_source_name() -> str:
-    """Human name of the current default capture source for the dead-input
-    log; "" on any failure. Only called on the dead path, so the two wpctl
-    round trips cost a normal session nothing."""
-    try:
-        got = subprocess.run(
-            ["wpctl", "get-default", "audio.source"],
-            capture_output=True,
-            text=True,
-            timeout=1.0,
-            check=False,  # probe on the dead-input path: any failure yields ""
-        )
-        node = got.stdout.strip().split(":", 1)[0].strip()
-        if not node:
-            return ""
-        info = subprocess.run(
-            ["wpctl", "info", node],
-            capture_output=True,
-            text=True,
-            timeout=1.0,
-            check=False,  # same probe lane: a failed read just names nothing
-        )
-        for line in info.stdout.splitlines():
-            line = line.strip()
-            if line.startswith(("node.description = ", "media.name = ")):
-                _, _, rest = line.partition('"')
-                name = rest.split('"', 1)[0]
-                if name:
-                    return name
-        return node  # a numbered id still beats naming nothing
-    except OSError, subprocess.TimeoutExpired:
-        return ""
-
-
 def _start_tray(name: str, on_kill, on_toggle=None):
+    """Build the panel icon and subscribe it to the bus. tray.py pulls
+    pystray, so the import stays a runtime one; a tray that cannot be built
+    leaves capture state and mode to the status bus and the cards."""
 
     try:
         from .tray import Tray
 
-        tray = Tray(name, on_kill, on_toggle)
+        tray = Tray(name, on_kill, on_toggle, scheduler=TRAY_SCHEDULER)
         tray.start()
+        tray.open_consumer()
     except Exception as e:  # missing module, no D-Bus, bad icon theme — degrade once
         sys.stderr.write(
-            f"linux_voice_access.daemon: no tray indicator ({e.__class__.__name__}: {_flatten_message_to_one_line(e)}) — capture state prints to stderr instead\n"
+            f"linux_voice_access.daemon: no tray indicator ({e.__class__.__name__}: {_flatten_message_to_one_line(e)}) — capture state and router mode reach surfaces through the status bus only\n"
         )
         return None
     if not getattr(tray, "live", True):
@@ -2511,9 +1273,7 @@ def make_command_gate(profile, cmap: CommandMap) -> CommandGate | None:
         return None
 
 
-def make_gate_match(
-    cmap: CommandMap, router_mode: RouterMode | None = None
-) -> Callable[[str], bool]:
+def make_gate_match(cmap: CommandMap) -> Callable[[str], bool]:
     """The worker's command-lane predicate (LiveSession.gate_match): True
     when the gate's text is a map phrase, which the worker then delivers.
 
@@ -2535,13 +1295,72 @@ def make_gate_match(
             return False
         if cmd.action in ("mode", "hotword"):
             return True  # reserved switches: recognized from every mode,
-        # and for hotword (VS-35) the gate match is how a wake phrase
+        # and for hotword the gate match is how a wake phrase
         # reaches deliver() fast while the daemon is asleep.
-        if router_mode is not None and router_mode.value == "dictation":
+        if events.router_mode_changed.value.mode == "dictation":
             return False
         return not (decide.opens_new_console(cmd) and overview_active())
 
     return gate_match
+
+
+def make_activation_lane(
+    parts: _DaemonParts, hotword_enabled: bool
+) -> tuple[Callable[[events.IntentAction], str], Callable[[], bool]]:
+    """The intent lane's activation truth and the doors' predicate over it:
+    returns (activation_action, session_open).
+
+    activation_action(intent) runs one activation intent's session call and
+    records the transition on events.activation_changed only on its success
+    — the lane, not the door and not the spoken switch, is where state
+    moves. publish() stamps a state stream's `.value` synchronously, on the
+    lane's frame, in the same step as the claim: the Toggle door answers the
+    reply line this returns, and the door's very next read, session_open,
+    sees the claim — a back-to-back second Toggle press can never re-arm a
+    session the first Toggle already armed. Subscriber notification still
+    rides the pump, so the FIFO orders the surfaces against the utterance
+    lanes.
+
+    session_open() answers "listening", not "a recorder runs": while the
+    daemon is asleep the capture stays live for the wake phrase, so the next
+    toggle must WAKE (press), not disarm (release)."""
+
+    def activation_action(intent: events.IntentAction) -> str:
+        sess = parts.get("live")
+        if intent is events.IntentAction.RELEASE:
+            if (
+                sess is not None
+                and hotword_enabled
+                and events.activation_changed.value.value == "on"
+            ):
+                # A RELEASE while listening — spoken sleep, the key, or the
+                # lock edge — closes the routing gate and keeps the session:
+                # capture stays live for the wake phrase.
+                events.publish(events.ActivationChanged(value="asleep"))
+            else:
+                if sess is not None:
+                    sess.release()
+                events.publish(events.ActivationChanged(value="off"))
+            return activation.DISARMED
+        # WAKE: the kill switch outranks the wake; the press answers,
+        # and a refusal records nothing and says why.
+        if parts.get("killed"):  # kill switch raced this press (or raced startup)
+            sys.stderr.write(
+                ("linux_voice_access.daemon: capture refused — kill switch is active") + "\n"
+            )
+            return activation.REFUSED
+        if sess is None or not sess.press():
+            return activation.REFUSED
+        # Record only on the press's success: the mic card, the log line
+        # and the gate all ride the published transition, so a refused
+        # press leaves every surface showing the old state.
+        events.publish(events.ActivationChanged(value="on"))
+        return activation.ARMED
+
+    def session_open() -> bool:
+        return events.activation_changed.value.value == "on"
+
+    return activation_action, session_open
 
 
 def run(args) -> int:
@@ -2638,6 +1457,14 @@ def run(args) -> int:
             f"linux_voice_access.daemon: identity: KWin (re)started — cache cleared, kwinscript {status}\n"
         )
 
+    # The identity service publishes the NameOwnerChanged notice as the
+    # typed KWinRestarted kind; the reload it triggers runs blocking qdbus
+    # subprocesses, so it is observed on the effect lane — never on the
+    # bus pump or the identity loop thread.
+    events.kwin_restarted.pipe(op.observe_on(EFFECT_SCHEDULER)).subscribe(
+        on_next=lambda _event: on_kwin_restart()
+    )
+
     # Paste gate: [exec] paste_gate = on puts the dictation paste behind a
     # focused-editable verdict; off (the default) never consults it. The
     # listener (focusgate.FocusGate, a dbus-fast loop thread on the
@@ -2651,6 +1478,8 @@ def run(args) -> int:
         allow_apps = getattr(args, "paste_gate_allow", frozenset())
         paste_gate = focusgate.FocusGate(allow_apps=allow_apps)
         paste_gate_err = paste_gate.start()
+        # The spine ends the a11y-bus listener thread on the stop edge.
+        events.stopping.subscribe(on_next=lambda _event: paste_gate.stop())
         if paste_gate_err:
             sys.stderr.write(
                 f"linux_voice_access.daemon: paste gate: on, listener down ({paste_gate_err}) — dictation will NOT paste until the gate reads a focused editable field\n"
@@ -2670,41 +1499,43 @@ def run(args) -> int:
     else:
         sys.stderr.write(
             (
-                "linux_voice_access.daemon: paste gate: off — dictation pastes directly, the focus gate is never consulted (a paste aimed at an unwritable or unknown focus lands wherever the keys go — owner-accepted risk, 2026-12-12)"
+                "linux_voice_access.daemon: paste gate: off — dictation pastes directly, the focus gate is never consulted (a paste aimed at an unwritable or unknown focus lands wherever the keys go)"
             )
             + "\n"
         )
 
     # Confirmation lane: one gate for the whole daemon, armed by a
     # blocklisted element name, a map entry flagged `confirm = true`, or a
-    # paste on an unknown caret. It draws through the overlay helper
-    # process (`executors.get_overlay()`, started and restarted lazily) and
-    # times the armed window itself, so a helper that dies mid-window costs
-    # the arm, never an unshown action. `[exec] confirm = off` builds no
-    # gate: the tier-2 names fire on first contact, and the never-permit
-    # catalog still refuses.
+    # paste on an unknown caret. It draws through the display pipe
+    # (one subscriber feeds the overlay helper process; the paint returns
+    # as a DrawResult) and times the armed window itself, so a helper that
+    # dies mid-window costs the arm, never an unshown action. The arm's
+    # wait on its DrawResult is the fail-closed rule: no answer within the
+    # helper's timeout is NOT ARMED, exactly as a refused stdin ack was.
+    # `[exec] confirm = off` builds no gate: the tier-2 names fire on first
+    # contact, and the never-permit catalog still refuses.
     confirm_on, confirm_timeout_s = getattr(args, "confirm", (True, confirm.DEFAULT_TIMEOUT_S))
     executors.set_confirm_enabled(confirm_on)
     confirm_gate: confirm.ConfirmGate | None = None
     if confirm_on:
 
         def _show_confirm_panel(panel: dict[str, object]) -> bool:
-            helper = executors.get_overlay()
-            return helper.start() and helper.confirm(panel)
+            return executors.overlay_draw(events.OverlayOp.SHOW_CONFIRM, panel).accepted
 
         def _hide_confirm_panel() -> bool:
-            helper = executors.get_overlay()
-            return helper.alive() and helper.confirm_off()
+            return executors.overlay_draw(events.OverlayOp.HIDE_CONFIRM).accepted
 
         def _emit_confirm_debug_event(outcome: str, arm: confirm.Arm, error: str | None) -> None:
-            dbg.event(
-                "confirm",
-                outcome=outcome,
-                kind=arm.kind,
-                label=arm.label,
-                app=arm.app or None,
-                chars=arm.chars,
-                error=error,
+            events.publish(
+                events.Confirm(
+                    outcome=events.ConfirmOutcome(outcome),
+                    kind=events.ConfirmKind(arm.kind),
+                    label=arm.label,
+                    app=arm.app or None,
+                    chars=arm.chars,
+                    error=error,
+                ),
+                dbg.context,
             )
 
         confirm_gate = confirm.ConfirmGate(
@@ -2713,6 +1544,11 @@ def run(args) -> int:
             timeout_s=confirm_timeout_s,
             alive=lambda: executors.get_overlay().alive(),
             event=_emit_confirm_debug_event,
+            # The arm's expiry is a transition of the gate state, and the
+            # effect lane owns that state (deliver arms, answers and cancels
+            # inline there) — so the timer is the lane's own, and the
+            # expiry callback runs on the lane.
+            timer_lane=EFFECT_SCHEDULER,
             # no log=: the gate's own default is stderr print, the exact
             # sink used here
         )
@@ -2734,18 +1570,16 @@ def run(args) -> int:
     # strings, so the card reports daemon state, never speech. A helper
     # that cannot draw costs the card, never the route.
     def _show_mode_toast_card(card: dict[str, object]) -> bool:
-        helper = executors.get_overlay()
-        return helper.start() and helper.show_toast(card)
+        return executors.overlay_draw(events.OverlayOp.SHOW_TOAST, card).accepted
 
     def _hide_mode_toast_card() -> bool:
-        helper = executors.get_overlay()
-        return helper.alive() and helper.hide_toast()
+        return executors.overlay_draw(events.OverlayOp.HIDE_TOAST).accepted
 
     def _mode_toast_log(message: str) -> None:
         sys.stderr.write((message) + "\n")
 
     # [overlay].command_toasts gates the command card kind only; every
-    # state card shows regardless (decision-41).
+    # state card shows regardless.
     command_toasts = getattr(args, "command_toasts", DEFAULT_COMMAND_TOASTS)
     sys.stderr.write(
         f"linux_voice_access.daemon: overlay: command toasts: on — each fired command "
@@ -2761,36 +1595,51 @@ def run(args) -> int:
         hide=_hide_mode_toast_card,
         log=_mode_toast_log,
         command_toasts=command_toasts,
+        # One lane owns the shown card and its hold timer; the holds fire
+        # on that same lane (see the confirm gate above).
+        scheduler=TOAST_SCHEDULER,
     )
 
-    # Session-bus status API (decision-41): one snapshot, three signals,
-    # every caption surface a thin subscriber. The publish points are the
-    # set_state funnel, on_mode and on_segment below; the lane swallows
+    # Session-bus status API: one snapshot, three signals,
+    # every caption surface a thin subscriber. Service.open_consumer (below)
+    # projects the bus state kinds onto the signals; the lane swallows
     # its own failures, so a dead bus costs the surfaces, never the route.
-    status_svc = statusbus.Service()
+    status_svc = statusbus.Service(scheduler=STATUS_SCHEDULER)
 
-    # A hint session is drawn against the window it walked. The identity
-    # push landing in identity.push_identity IS the daemon's active-window-change
-    # listener, so the hint dismiss rides on it: chips left over from a
-    # window that lost focus would otherwise sit clickable-looking over the
-    # new one. The exported dbus handlers resolve `process` through the
-    # module, so wrapping the name here intercepts every push.
-    _identity_push = identity.push_identity
-
-    def _identity_push_dismisses_hints(raw: object) -> None:
-        _identity_push(raw)
+    # A hint session is drawn against the window it walked, so an identity
+    # push IS the daemon's active-window-change listener and the dismissals
+    # subscribe to it: chips left over from a window that lost focus would
+    # otherwise sit clickable-looking over the new one. The typed
+    # IdentityChanged kind, distinct_until_changed — KWin re-pushes the same
+    # window (a re-activation, a load-time push of what is already cached),
+    # and nothing moved, so nothing is dismissed.
+    def dismiss_window_state(_event: events.IdentityChanged) -> None:
         executors.dismiss_hint_session("focus change")
+
         # The focus pick card numbers windows of the desktop it was drawn
-        # on; a focus change can mean any of them moved desktops.
-        executors.dismiss_focus_pick("focus change")
+        # on; a focus change can mean any of them moved desktops. The pick
+        # is effect-lane state (the utterance that armed it, answered it or
+        # timed it out runs there), so the dismiss is scheduled on that lane
+        # — the lane's FIFO puts the dismissal ahead of any utterance that
+        # arrives after this push.
+        def dismiss_pick(*_args: object) -> None:
+            executors.dismiss_focus_pick("focus change")
 
-    identity.push_identity = _identity_push_dismisses_hints
+        EFFECT_SCHEDULER.schedule(dismiss_pick)
 
-    ident_svc = identity.Service(on_kwin_restart=on_kwin_restart)
+    events.identity_changed.pipe(op.distinct_until_changed()).subscribe(
+        on_next=dismiss_window_state
+    )
+
+    ident_svc = identity.Service()
     ident_err = ident_svc.start()
     if ident_err:
         sys.stderr.write(f"linux_voice_access.daemon: identity: {ident_err}\n")
         ident_svc = None
+    if ident_svc is not None:
+        # The spine returns the identity bus name on the stop edge, so the
+        # next daemon instance can own it.
+        events.stopping.subscribe(on_next=lambda _event: ident_svc.stop())
     ident_status = kwinscript.ensure_loaded()
     if ident_status.startswith("disabled"):
         sys.stderr.write(
@@ -2800,16 +1649,22 @@ def run(args) -> int:
         # The load's push of the current window already primed the cache —
         # a daemon restart needs no separate refresh step.
         sys.stderr.write(f"linux_voice_access.daemon: identity: kwinscript {ident_status}\n")
-    # Named activation: one stateless AtspiHub for the process, installed
-    # as the singleton the `atspi` executor reads. Startup does two things:
-    # write org.a11y.Status IsEnabled=true once (nothing else on this box
-    # turns the accessibility trees on, and browsers must launch after it)
-    # and report readiness once, so an unusable lane is one visible line
-    # instead of a failure per utterance. Both go through the AT-SPI child
-    # process (linux_voice_access/atspi_host.py), which owns pyatspi: libatspi
-    # aborts, so it lives somewhere the daemon can lose and restart.
-    # Constructing the hub imports no AT-SPI library and never raises.
-    atspi_hub = atspi.AtspiHub(config_path=args.config, title_refresher=kwinscript.refresh_title)
+    # Named activation: one AtspiHub for the process, installed as the
+    # singleton the `atspi` executor reads and then started as the daemon's
+    # state producer — it listens to the a11y bus for tree changes, walks the
+    # focused app on a debounced schedule (one walk in flight, no queue), and
+    # publishes versioned snapshots that delivery reads with a bounded wait.
+    # Liveness is its business on that schedule: the IsEnabled write, the
+    # health report, and the probe walk that heals a tree that answered empty.
+    # Walks go through the AT-SPI child process
+    # (linux_voice_access/atspi_host.py), which owns pyatspi: libatspi aborts, so
+    # it lives somewhere the daemon can lose and restart. Constructing the hub
+    # imports no AT-SPI library and never raises.
+    atspi_hub = atspi.AtspiHub(
+        config_path=args.config,
+        title_refresher=kwinscript.refresh_title,
+        focus_reader=lambda: (focused_window_class(), identity.active_window_title()),
+    )
     executors.set_hub(atspi_hub)
     # Stack gate: the hint overlay maps a Wayland layer-shell surface, so
     # on X11 `show numbers`/`show names` raise the not-available sentence
@@ -2825,12 +1680,18 @@ def run(args) -> int:
     # `restore` phrase must name the refusal, never fire a shortcut KWin
     # does not know.
     executors.set_wayland_only_allowed((session_type or "").strip().lower() == "wayland")
-    try:
-        atspi_hub.ensure_enabled()
-    except Exception as e:  # the hub guards this itself; belt-and-braces
-        sys.stderr.write(
-            f"linux_voice_access.daemon: atspi: enablement raised ({e.__class__.__name__}: {e}) — named activation will report this per command\n"
-        )
+    atspi_hub.start()
+    events.stopping.subscribe(on_next=lambda _event: atspi_hub.stop())
+
+    def log_state_health(report: atspi.AtspiHealth) -> None:
+        # One journal line per transition, so "the tree answered empty" and "no
+        # change events from the a11y bus" are named once instead of being
+        # guessed from a command that found nothing.
+        detail = f" — {report.reason}" if report.reason else ""
+        sys.stderr.write(f"linux_voice_access.daemon: atspi: state {report.state}{detail}\n")
+
+    # The health stream is how a degraded accessibility lane reaches the journal.
+    atspi_hub.health.pipe(op.take_until(events.stopping)).subscribe(on_next=log_state_health)
     atspi_ok, atspi_why = executors.available("atspi")
     sys.stderr.write(
         (
@@ -2859,102 +1720,111 @@ def run(args) -> int:
     stop = threading.Event()
     parts: _DaemonParts = {}  # tray/live cross-reference after construction
 
-    # The one router-mode state, mutated only by the reserved switch
-    # phrases in deliver; the live gate and the tray read it. Every daemon
-    # start begins at "default".
-    router_mode = RouterMode()
+    # The routing truth is seeded BEFORE any door or subscription runs
+    # (lane on starts ASLEEP, lane off starts "off"); the seed sets the
+    # BehaviorSubject synchronously, so every subscriber that joins after
+    # this replays the daemon's truth, never the import-time placeholder.
+    hotword_enabled = getattr(args, "hotword_enabled", True)
+    events.seed(events.ActivationChanged(value="asleep" if hotword_enabled else "off"))
 
-    # The one hotword routing state ([activation].hotword_enabled, VS-35):
-    # with the lane on, the daemon starts ASLEEP — LiveSession carries the
-    # live capture, HotwordGate carries the closed gate, and deliver() is
-    # the routing gate only the wake phrases pass. Every door (key, tray,
-    # D-Bus, spoken wake) drives the same LiveSession methods, so there is
-    # one truth and never a second session.
-    hotword = HotwordGate(getattr(args, "hotword_enabled", True))
+    # Screen-lock guard: logind's LockedHint, polled on an interval
+    # subscription of the guard's own lane (started below, once the pipeline
+    # is known to come up). Every press and delivery route reads only the
+    # cached answer, so no subprocess ever runs on the audio or injection
+    # path. The guard's only output is its changes stream — confirmed
+    # answers through distinct_until_changed: each confirmed change publishes
+    # as the ScreenLocked stream's truth, and the routing gate and the
+    # activation lane — never the guard — decide what a lock means.
+    lock = LockGate()
+    lock.changes.subscribe(on_next=lambda locked: events.publish(events.ScreenLocked(value=locked)))
 
-    def set_router_mode(name: str) -> None:
-        """Tray indication of the router mode. Mirrors set_state's
-        degradation rule: a raising tray method is asked once; without a
-        working tray the mode lives on stderr."""
-        if parts.get("tray_mode_ok", True):
-            tray = parts.get("tray")
-            setter = getattr(tray, "set_router_mode", None)
-            if setter is not None:
-                try:
-                    setter(name)
-                    return
-                except Exception as e:
-                    parts["tray_mode_ok"] = False
-                    sys.stderr.write(
-                        f"linux_voice_access.daemon: tray set_router_mode({name!r}) failed ({e}) — router mode on stderr only\n"
-                    )
-        sys.stderr.write(f"linux_voice_access.daemon: router mode: {name}\n")
+    # Every surface is a subscription of its own: the toast consumer draws
+    # the mic, mode, segment and microphone-failure cards, the status
+    # consumer emits CaptureStateChanged, ModeChanged and SegmentShown on
+    # the status lane, and the tray consumer — wired where the icon
+    # starts — paints the icon on the tray lane. They are wired here, before
+    # the startup press further down, so a surface sees the state that press
+    # publishes instead of missing it. The daemon keeps only its own two
+    # rows: the lane's memory of the routing truth, and the log line that
+    # names every transition. Every row ends on the stop request, so
+    # teardown carries no subscription bookkeeping.
+    mode_toast.open_consumer()
+    status_svc.open_consumer()
 
-    def rearm_on_unlock() -> None:
-        """The lock guard's confirmed locked→unlocked edge hands off to the
-        live session's rearm intent. Late-bound through parts, so the
-        poller never sees a half-built daemon. The stop event outranks the
-        intent: a stop already in flight must not open a session the exit
-        path will not tear down."""
-        if stop.is_set():
-            return
-        sess = parts.get("live")
-        if sess is not None:
-            sess.rearm_after_unlock()
+    # The lane's activation truth (events.activation_changed) and the
+    # doors' predicate over it (see make_activation_lane): the Toggle reply
+    # line and the next session_open read move together, on the lane's
+    # frame.
+    activation_action, session_open = make_activation_lane(parts, hotword_enabled)
 
-    def on_hotword(name: str) -> None:
-        """The spoken wake/sleep phrases (VS-35), late-bound through parts
-        like rearm_on_unlock: deliver recognized the reserved entry, and
-        this door runs the SAME state machine a key press drives — wake is
-        press's twin (gate open, or the full arm when none is), sleep
-        closes the gate while capture stays live. With the lane off, the
-        sleep phrase disarms to mic_off like any other disarm and the wake
-        phrase arms like a key press does. The mic card rides the
-        transition, never the arrival."""
-        sess = parts.get("live")
-        if sess is None:
-            return
-        was_listening = sess.is_open and not sess.asleep
-        if name == "wake":
-            if sess.wake() and not was_listening:
-                mode_toast.show_mic_state(armed=True)
-            return
-        # "sleep"
-        if hotword.enabled:
-            sess.enter_asleep()
-            if was_listening:
-                mode_toast.show_mic_asleep()
-        elif was_listening:
-            sess.release()
-            mode_toast.show_mic_state(armed=False)
+    def _run_activation_intent(evt: events.ActivationIntent) -> None:
+        """The intent lane: session calls run on the session
+        scheduler, never on the pump's dispatch frame — a release joins
+        the live worker (up to DRAIN_TIMEOUT_S) and a press drains its
+        press line; an utterance lane must not queue behind either. The
+        reply slot answers the Toggle door's D-Bus call; intents from the
+        spoken switches and the unlock edge carry no reply."""
+        reply = evt.reply
+        line = activation.ERROR_PREFIX + "daemon stopping"
+        if not stop.is_set():
+            try:
+                line = activation_action(evt.intent)
+            except Exception as e:
+                line = activation.ERROR_PREFIX + f"{e.__class__.__name__}: {e}"
+                sys.stderr.write(
+                    f"linux_voice_access.daemon: activation intent {evt.intent.value} failed ({e})\n"
+                )
+        if reply is not None:
+            reply.line = line
+            reply.done.set()
 
-    # Screen-lock guard: logind's LockedHint, polled on its own thread
-    # (started below, once the pipeline is known to come up). Every press,
-    # live frame and delivery route reads only the cached answer, so no
-    # subprocess ever runs on the audio or injection path. No config key: a
-    # locked screen never takes input. on_unlock is the auto-resume edge.
-    lock = LockGate(on_unlock=rearm_on_unlock)
+    def name_activation(pair: tuple[events.ActivationChanged, events.ActivationChanged]) -> None:
+        """Every routing transition names itself: a lane whose failure
+        mode is silence must say which state it opened in. The listening
+        line fits both ways into "on" from asleep — the spoken wake and
+        the key press run the same door."""
+        was, now = pair
+        if now.value == "asleep":
+            sys.stderr.write(
+                "linux_voice_access.daemon: hotword: asleep — capture stays live, only "
+                '"voice access activate" (or the key) wakes it\n'
+            )
+        elif now.value == "on" and was.value == "asleep":
+            sys.stderr.write(
+                "linux_voice_access.daemon: hotword: listening — the wake phrase opened the gate "
+                '(say "voice access deactivate" or press the key to go back to sleep)\n'
+            )
 
-    def on_mode(name: str) -> None:
-        """One router-mode switch, three surfaces: the tray indication,
-        the toast card and the status bus. The startup call below does NOT
-        come through here — GetStatus answers with the mode a late surface
-        joined at, and the ready card is never swallowed by the mode-holder
-        wiring."""
-        set_router_mode(name)
-        mode_toast.show_mode_switch(name)
-        status_svc.mode_changed(name)
-
-    def on_segment(text: str, kind: str, confirmed: bool) -> None:
-        """One finished segment, both consumers (decision-41): the status
-        bus publishes the outcome, and the toast lane shows commands only
-        when [overlay].command_toasts is on — a dictation segment never
-        paints. A segment the confirmation lane fired on `yes` skips the
-        toast: its dialog already named it. Neither call raises and neither
-        logs the text."""
-        status_svc.segment_shown(text, kind)
-        if not confirmed:
-            mode_toast.show_segment(text, kind)
+    # The replayed value the daemon seeded is the first pair's past, so
+    # a door re-claiming the current state (a no-op press while
+    # listening, a double disarm) costs no second log line.
+    events.activation_transitions.pipe(op.take_until(events.stopping)).subscribe(
+        on_next=name_activation
+    )
+    # The intent lane is off the table: its observe_on hop puts every
+    # session call on the session scheduler, off the pump's dispatch
+    # frame. take_until before the hop: the stop ends the lane on the
+    # pump, in order with every other row.
+    events.activation_intent.pipe(
+        op.take_until(events.stopping),
+        op.observe_on(SESSION_SCHEDULER),
+    ).subscribe(on_next=_run_activation_intent)
+    # The lock edge: a confirmed lock runs the SAME
+    # disarm the toggle door runs — a RELEASE intent the activation lane
+    # sequences against its own truth of the lane. Nothing re-opens it:
+    # after an unlock the owner re-arms by press or wake phrase. One
+    # composition on the state stream (the daemon holds no lock dict) —
+    # distinct_until_changed + pairwise make replays and repeats edgeless.
+    events.screen_locked.pipe(
+        op.take_until(events.stopping),
+        op.distinct_until_changed(),
+        op.pairwise(),
+        op.filter(lambda edge: edge[1].value),
+    ).subscribe(
+        on_next=lambda _edge: events.publish(
+            events.ActivationIntent(intent=events.IntentAction.RELEASE)
+        )
+    )
 
     deliver = make_deliver(
         cmap,
@@ -2968,12 +1838,11 @@ def run(args) -> int:
         clipboard=clipboard,
         paste_gate=paste_gate,
         confirm_gate=confirm_gate,
-        router_mode=router_mode,
-        on_mode=on_mode,
-        on_segment=on_segment,
-        hotword=hotword,
-        on_hotword=on_hotword,
     )
+    # The numbered focus-pick card is effect-lane state too: deliver arms
+    # it, answers a spoken number or retires it, so the card's expiry is
+    # scheduled on this same lane (executors.set_focus_pick_scheduler).
+    executors.set_focus_pick_scheduler(EFFECT_SCHEDULER)
 
     try:  # warm now, not on the first utterance
         eng = get_engine(profile.engine, profile)
@@ -3024,31 +1893,28 @@ def run(args) -> int:
 
     lock.start()  # start the poller only once the pieces that can deliver
     # exist, so no early return above leaves a thread behind
-    for sig in (signal.SIGINT, signal.SIGTERM):  # main thread, before the threads start
-        signal.signal(sig, lambda *_: stop.set())
+    events.stopping.subscribe(on_next=lambda _event: lock.stop())
 
-    def set_state(state: str) -> None:
-        """Honest capture state (safety invariant): tray when it works,
-        stderr otherwise. A tray that throws once stops being asked again —
-        only for state updates: its kill button stays wired. The honest
-        tray write lands first; the status bus publishes the transition
-        after it (decision-41). The bus lane swallows its own failures,
-        so it can cost neither the tray nor the route."""
-        delivered = False
-        if parts.get("tray_state_ok", True):
-            tray = parts.get("tray")
-            if tray is not None:
-                try:
-                    tray.set_state(state)
-                    delivered = True
-                except Exception as e:
-                    parts["tray_state_ok"] = False
-                    sys.stderr.write(
-                        f"linux_voice_access.daemon: tray set_state({state!r}) failed ({e}) — using stderr for capture state\n"
-                    )
-        if not delivered:
-            sys.stderr.write(f"state: {state}\n")
-        status_svc.capture_state_changed(state)
+    def request_stop() -> None:
+        """The one stop door, and the only action a signal takes: publish
+        the request. publish() is off-pump-safe — it schedules onto the
+        pump and returns — so the handler never waits for or drains the
+        pump. The pump's stop edge then runs the spine's subscriptions:
+        every bus row ends via take_until, each resident piece ends its
+        own thread or bus name on a row of its own, and the row below
+        wakes the main loop — which stands the activation lane's intent
+        step down through the same Event."""
+        events.publish(events.StopRequested(value=True))
+
+    # The spine's main-thread row: set before the wait loop, and the
+    # BehaviorSubject's replay wakes a subscriber that joins after the
+    # request. Its position (wired before every later stop row) only
+    # orders the pump's dispatch; the finally drains the pump, so the
+    # teardown rows below have all run before the exit moves on.
+    events.stopping.subscribe(on_next=lambda _event: stop.set())
+
+    for sig in (signal.SIGINT, signal.SIGTERM):  # main thread, before the threads start
+        signal.signal(sig, lambda *_: request_stop())
 
     def on_kill() -> None:
         """The tray kill switch. Runs on the tray thread: mute first, then
@@ -3058,12 +1924,23 @@ def run(args) -> int:
         parts["killed"] = True  # also refuses a capture already being started
         if confirm_gate is not None:
             # The kill switch outranks a live arm: nothing fires after the
-            # owner muted the mic, and the panel comes down with it.
-            confirm_gate.cancel("kill switch")
+            # owner muted the mic, and the panel comes down with it. The
+            # arm is effect-lane state, so the cancel runs there — this
+            # door schedules and waits on the reply slot (bounded like the
+            # press door) so the CANCELLED line lands before the exit.
+            # The lane runs the closure later, off the tray frame: capture
+            # the gate as it stands now.
+            live_gate = confirm_gate
+            with contextlib.suppress(TimeoutError):
+                call_lane(
+                    EFFECT_SCHEDULER,
+                    lambda: live_gate.cancel("kill switch"),
+                    LiveSession.DRAIN_TIMEOUT_S,
+                )
         sys.stderr.write(
             f"linux_voice_access.daemon: KILLED — capture muted; unmute with `wpctl set-mute {DEFAULT_AUDIO_SOURCE} 0`\n"
         )
-        stop.set()
+        request_stop()
 
     # The tray starts here, where the press()/release() closures exist:
     # its toggle menu item is fed the same wrapper the D-Bus door gets.
@@ -3084,9 +1961,8 @@ def run(args) -> int:
     if cmap.commands:
         gate = make_command_gate(profile, cmap)
         if gate is not None:
-            gate_match = make_gate_match(cmap, router_mode)
+            gate_match = make_gate_match(cmap)
     live = LiveSession(
-        set_state=set_state,
         engine=eng,
         paste=paste_transcript,
         emit=emit_transcript,
@@ -3110,25 +1986,61 @@ def run(args) -> int:
         # live frame loop and the rescue lane all read one
         # cached screen-lock state.
         lock_gate=lock,
-        # The same gate object deliver() has: the doors, the worker's
-        # state publication and the routing refusal read one gate.
-        hotword=hotword,
-        # The microphone-failure lanes echo onto the toast
-        # surface too; the log lines stay where they were.
-        mic_failure=mode_toast.show_mic_failure,
         stream_vad=lambda: stream_vad,
         dbg=dbg,
         engine_snapshot=dbg_cfg,
     )
-    parts["live"] = live  # auto-resume late-binding: a rearm edge before
-    # this line reads None and stays silent
+    parts["live"] = live  # the doors and the intent lane reach the
+    # session through this late-bound key only
 
-    # The ASLEEP start (VS-35): with the lane on, capture, VAD and the
-    # command gate come up now, the routing gate closed, so the only thing
-    # that can arm delivery is a wake phrase or the key. A refusal (locked
-    # screen, dead mic) already printed its own named line; the toggle key
-    # stays fully working either way.
-    if hotword.enabled and live.press_asleep():
+    def press() -> bool:
+        """The wake door: it asks the activation lane for the
+        press and waits for the reply — the door claims nothing itself;
+        "on" is published only when the lane's press succeeded, and the
+        kill-switch refusal names itself there. The wait is bounded by
+        the live drain timeout, the longest a session call may take: a
+        lane that cannot answer inside the window reports a refusal,
+        like the old synchronous refusal path did. While asleep this
+        IS the wake."""
+        reply = ActivationReply()
+        events.publish(events.ActivationIntent(intent=events.IntentAction.WAKE, reply=reply))
+        reply.done.wait(LiveSession.DRAIN_TIMEOUT_S)
+        return reply.line == activation.ARMED
+
+    def release() -> None:
+        """The disarm door: the same handoff — the lane sequences
+        gate-close versus full close against its own truth of the lane
+        and publishes the claim; the door waits for the answer so the
+        Toggle reply line still describes a state that has moved."""
+        reply = ActivationReply()
+        events.publish(events.ActivationIntent(intent=events.IntentAction.RELEASE, reply=reply))
+        reply.done.wait(LiveSession.DRAIN_TIMEOUT_S)
+
+    # The one toggle brain, fed to every door. The decision reads reality
+    # (the lane's session_open), never a per-door bit, so a menu click
+    # after a shortcut press — or the reverse — arms/disarms honestly in
+    # both directions. It closes over the press/release closures, which is
+    # also where the tray starts.
+    toggle = activation.make_toggle(press, release, session_open)
+    tray = _start_tray(TRAY_NAME, on_kill, toggle)
+    if tray is not None:
+        # The spine takes the icon down on the stop edge (the kill menu
+        # runs the same door from the tray thread): a stopped tray ignores
+        # later state lines instead of repainting.
+        events.stopping.subscribe(on_next=lambda _event: tray.stop())
+
+    # The ASLEEP start: with the lane on, capture, VAD and the
+    # command gate come up now while the routing gate stays closed (the
+    # seeded "asleep" claim), so the only thing that can arm delivery is
+    # a wake phrase or the key. A refusal (locked screen, dead mic)
+    # already printed its own named line and claimed nothing, so a
+    # refused startup press leaves the daemon intending to be asleep and
+    # nothing armed; the owner re-arms after the unlock; the toggle key
+    # stays fully working either way. The press is a session transition:
+    # it runs on the session lane, and this startup caller waits on its
+    # answer like every door does. Every surface is subscribed by now, so
+    # the capture state this press publishes reaches them all.
+    if hotword_enabled and call_lane(SESSION_SCHEDULER, live.press, LiveSession.DRAIN_TIMEOUT_S):
         sys.stderr.write(
             "linux_voice_access.daemon: hotword: asleep — capture live, only "
             '"voice access activate" gets through; say "voice access deactivate" '
@@ -3136,56 +2048,11 @@ def run(args) -> int:
             "[activation].hotword_enabled = false turns the lane off\n"
         )
 
-    def press() -> bool:
-        """Returns whether a session is open afterwards, so a refused
-        press reports the refusal. While asleep this IS the wake: the
-        gate opens on the live session, no second one."""
-        if parts.get("killed"):  # kill switch raced this press (or raced startup)
-            sys.stderr.write(
-                ("linux_voice_access.daemon: capture refused — kill switch is active") + "\n"
-            )
-            return False
-        # The mic cards ride LISTENING transitions (VS-35): waking from
-        # asleep shows "Listening" like arming does, and a no-op shows
-        # nothing.
-        was_listening = live.is_open and not live.asleep
-        opened = live.press()
-        now_listening = live.is_open and not live.asleep
-        if now_listening and not was_listening:
-            mode_toast.show_mic_state(armed=True)
-        return opened
-
-    def release() -> None:
-        was_listening = live.is_open and not live.asleep
-        live.release()
-        if was_listening and not (live.is_open and not live.asleep):
-            # Asleep keeps the mic live, so it gets its own card — the
-            # muted "Microphone off" card would claim a stopped mic.
-            if live.asleep:
-                mode_toast.show_mic_asleep()
-            else:
-                mode_toast.show_mic_state(armed=False)
-
-    # The one toggle brain, fed to every door. The decision reads reality
-    # (session_open), never a per-door bit, so a menu click after a
-    # shortcut press — or the reverse — arms/disarms honestly in both
-    # directions. It closes over the press/release closures, which is
-    # also where the tray starts.
-    def session_open() -> bool:
-        # "listening", not "a recorder runs" (VS-35): while the daemon is
-        # asleep the next toggle must WAKE (press), not disarm (release).
-        return live.is_open and not live.asleep
-
-    toggle = activation.make_toggle(press, release, session_open)
-    tray = _start_tray(TRAY_NAME, on_kill, toggle)
-    parts["tray"] = tray
-    set_router_mode(router_mode.value)  # tray shows the mode from its first paint
-
     # The startup card, once the mode is resolved and every trigger door
     # can reach the press/release closures the card reports. Its show call
     # starts the overlay helper lazily, and `muted` follows whether the
     # mic really runs at startup — with the hotword lane on, the daemon is
-    # asleep (not listening) but NOT muted (VS-35).
+    # asleep (not listening) but NOT muted.
     mode_toast.show_ready(armed=live.is_open)
 
     # Bound activation: org.linuxvoiceaccess.Activation.Toggle on the session
@@ -3205,37 +2072,46 @@ def run(args) -> int:
         sys.stderr.write(
             f"linux_voice_access.daemon: activation: Toggle ready — `{activation.QDBUS_COMMAND}` (Fedora binary qdbus-qt6) or `python -m linux_voice_access.daemon toggle` arms or disarms\n"
         )
-    # The status bus starts last, like the activation door: the publish
-    # points above already close over status_svc, and nothing here is
+        # The spine returns the activation bus name on the stop edge.
+        events.stopping.subscribe(on_next=lambda _event: act_svc.stop())
+    # The status bus starts last, like the activation door: the bus
+    # consumer above already projects onto status_svc, and nothing here is
     # startup-fatal — one visible line and capture runs without caption
     # subscribers. The service logs its own registration line on success.
     status_err = status_svc.start()
     if status_err:
         sys.stderr.write(f"linux_voice_access.daemon: status: {status_err}\n")
+    # The spine returns the status bus name on the stop edge (idempotent,
+    # so a service that never reached the bus ends quietly too).
+    events.stopping.subscribe(on_next=lambda _event: status_svc.stop())
     sys.stderr.write(
         "linux_voice_access.daemon: the desktop shortcut or the tray arms live dictation — "
         "each utterance pastes when you stop speaking, toggle again to end; "
         "tray kill switch mutes the mic; Ctrl-C quits\n"
     )
-    if parts.get("killed"):  # the kill button beat the doors to it
-        stop.set()
 
     try:
         while not stop.wait(0.2):
             pass
     finally:  # graceful in every exit path: no orphaned recorder or icon
-        live.teardown()  # open session at exit/kill: mic off, threads joined,
-        # queued audio and pastes discarded
-        if tray is not None:
-            tray.stop()
-        lock.stop()  # the lock poller is a resident piece like the rest
-        if ident_svc is not None:  # the bus name goes back cleanly, so the
-            ident_svc.stop()  # next daemon instance can own it
-        if paste_gate is not None:  # the a11y-bus listener thread
-            paste_gate.stop()
-        if act_svc is not None:  # same for the activation name
-            act_svc.stop()
-        status_svc.stop()  # the status name goes back too (idempotent)
+        # The live session ends here, not on a stop row: the wait joins
+        # the worker and finalizes the recorder — the pw-record child must
+        # die with its parent, not be orphaned — scheduled on the session
+        # lane behind any queued press/release and bounded like the doors
+        # use; a lane that cannot answer must not wedge the exit, the
+        # threads are daemons.
+        with contextlib.suppress(TimeoutError):
+            call_lane(SESSION_SCHEDULER, live.teardown, 2 * LiveSession.DRAIN_TIMEOUT_S)
+        # Every resident piece (icon, lock poller, bus names, listener
+        # threads) ended itself on the stop edge, each on its own
+        # subscription; this bounded wait lets those rows finish on the
+        # pump before the exit moves on.
+        if not events.drain(30.0):
+            sys.stderr.write(
+                "linux_voice_access.daemon: stop-edge teardown still running at exit "
+                "(the threads are daemons and the broker reclaims every bus name)\n"
+            )
+        dbg.detach()  # the capture's bus views end with the run
         if keyboard is not None:  # the uinput device goes with the daemon
             keyboard.close()
         eng = None  # last reference; the process exits next and frees the model
@@ -3350,7 +2226,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--debug",
         action="store_true",
-        help="debug capture (HS-76.8): every session writes full "
+        help="debug capture: every session writes full "
         "session audio + a timestamped event log under "
         "debug-captures/ until deleted by hand "
         "(default: [debug].enabled, root overridable via "

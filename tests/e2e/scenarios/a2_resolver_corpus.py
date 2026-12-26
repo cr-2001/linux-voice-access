@@ -248,7 +248,7 @@ def run(ctx) -> int:
     events1 = ctx.inject([CLICK_PHRASE])
     refused = {"inject_tag": "inject-1"}
     de1 = kit.event_for(events1, "i1", "deliver")
-    ae1 = kit.event_for(events1, "i1", "atspi")
+    ae1 = kit.event_for(events1, "i1", "atspi_trace")
     check(
         "deliver-route",
         de1 is not None
@@ -462,7 +462,7 @@ def run(ctx) -> int:
     events3 = ctx.inject([CLICK_PHRASE])
     fired = {"inject_tag": "inject-3"}
     de3 = kit.event_for(events3, "i1", "deliver")
-    ae3 = kit.event_for(events3, "i1", "atspi")
+    ae3 = kit.event_for(events3, "i1", "atspi_trace")
     check(
         "deliver-route-fire",
         de3 is not None

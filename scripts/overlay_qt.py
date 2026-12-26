@@ -16,12 +16,12 @@ inside a live hint session.
       -> {"ok":true}
     {"op":"confirm","panel":null} -> {"ok":true}   (panel down, chips untouched)
     {"op":"toast","card":{"heading":"Command mode","detail":"Voice commands
-              only - dictation is off","muted":false}} -> {"ok":true}
+              only - dictation is off","muted":false}}   (no answer line)
     {"op":"toast","card":{"heading":"page down","detail":null,"muted":false,
-              "placement":"top"}} -> {"ok":true}
+              "placement":"top"}}   (no answer line)
       (an optional `placement` of "center" or "top"; "top" pins the card to
       the primary output's top edge — the command toast, ModeToast.qml)
-    {"op":"toast","card":null} -> {"ok":true}   (card down, panel untouched)
+    {"op":"toast","card":null}   (card down, panel untouched; no answer line)
     {"op":"grab","path":"/tmp/panel.png"} -> {"ok":true}
       (renders every mapped surface to that path; the PNG exists when the
       answer arrives, one file per screen: `-2`, `-3` ... before `.png`)
@@ -40,10 +40,13 @@ The `toast` card is the mode-state surface: a mode switch, a mic
 arm/disarm, the startup card or a microphone failure names itself here. The
 DAEMON owns every hold (`linux_voice_access.toast.ModeToast`), so this process never
 hides a card by itself — it paints the card it was given, and only
-`card: null` takes it down.
+`card: null` takes it down. The toast answers nothing: the daemon writes it
+without waiting (overlay_helper's `_write`), and every other op's answer is
+read one-for-one, so a toast that printed a line would have that line read
+back as the NEXT request's answer.
 
-The `pick` card is the numbered window-choice surface (VS-23's
-`switch to <name>`): a small centered panel listing `1: <caption>` ... one
+The `pick` card is the numbered window-choice surface
+(`switch to <name>`): a small centered panel listing `1: <caption>` ... one
 row per candidate window. Like the toast, this process paints the card
 it is given and only `card: null` takes it down; the spoken-number
 dialogue — a number, `cancel`, a focus change, or the timeout — is the
@@ -70,11 +73,52 @@ stack gate.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Protocol
 from collections.abc import Callable
+
+
+class ChipEngine(Protocol):
+    """The engine surface handle_line uses: QtEngine in production, a
+    recorder in tests — the protocol the handle_line docstring promised."""
+
+    def show(self, chips: list[dict[str, object]]) -> None: ...
+    def hide(self) -> None: ...
+    def confirm(self, panel: dict[str, object] | None) -> None: ...
+    def toast(self, card: dict[str, object] | None) -> None: ...
+    def pick(self, card: dict[str, object] | None) -> None: ...
+    def grab(self, path: str) -> None: ...
+    def quit(self) -> None: ...
+
+
+class GrabbedImage(Protocol):
+    """What QtEngine.grab reads off a grabbed surface (a QImage in
+    production: PySide6 is untyped, so the shapes we rely on are named).
+    The method names mirror Qt's API — structural typing needs them
+    spelled exactly as PySide6 spells them, which N802 cannot know."""
+
+    def isNull(self) -> bool: ...  # noqa: N802
+    def save(self, path: str) -> bool: ...
+
+
+class OverlaySurface(Protocol):
+    """One layer-shell window as the engine uses it: repaint nudges,
+    visibility, and a rendered grab. Qt spelling, see GrabbedImage."""
+
+    def setProperty(self, name: str, value: object) -> bool: ...  # noqa: N802
+    def isVisible(self) -> bool: ...  # noqa: N802
+    def grabWindow(self) -> GrabbedImage: ...  # noqa: N802
+
+
+class QmlRootContext(Protocol):
+    """The root context as the engine uses it: context properties only.
+    Qt spelling, see GrabbedImage."""
+
+    def setContextProperty(self, name: str, value: object) -> None: ...  # noqa: N802
+
 
 #: The surface contract lives next to this file, one window instantiated per
 #: screen: the layer-shell file on Wayland, the plain window where layer-shell
@@ -118,7 +162,7 @@ def _resolve_theme() -> str:
     return "dark"
 
 
-def _answer(**fields: Any) -> str:
+def _answer(**fields: object) -> str:
     return json.dumps(fields)
 
 
@@ -126,7 +170,7 @@ def _problem(what: str) -> str:
     return _answer(ok=False, error=what)
 
 
-def _clean_chips(raw: Any) -> tuple[list[dict[str, object]], str]:
+def _clean_chips(raw: object) -> tuple[list[dict[str, object]], str]:
     """Validate the chip payload: (chips, "") or ([], named problem).
 
     Shapes are checked, values are not: a chip off-screen is the compositor's
@@ -148,7 +192,7 @@ def _clean_chips(raw: Any) -> tuple[list[dict[str, object]], str]:
     return raw, ""
 
 
-def _clean_confirm(raw: Any) -> tuple[dict[str, object] | None, str]:
+def _clean_confirm(raw: object) -> tuple[dict[str, object] | None, str]:
     """Validate the confirmation panel payload: (panel, "") or (None, named
     problem). `null` means "take the panel down" and is a valid request, not a
     problem. Names the field and never the value — the panel's strings are the
@@ -167,7 +211,7 @@ def _clean_confirm(raw: Any) -> tuple[dict[str, object] | None, str]:
     return raw, ""
 
 
-def _clean_toast(raw: Any) -> tuple[dict[str, object] | None, str]:
+def _clean_toast(raw: object) -> tuple[dict[str, object] | None, str]:
     """Validate the toast card: (card, "") or (None, named problem).
     `null` means "take the card down" and is a valid request, not a problem.
     Like `_clean_confirm`, an error names the field and never the value —
@@ -192,7 +236,7 @@ def _clean_toast(raw: Any) -> tuple[dict[str, object] | None, str]:
     return raw, ""
 
 
-def _clean_pick(raw: Any) -> tuple[dict[str, object] | None, str]:
+def _clean_pick(raw: object) -> tuple[dict[str, object] | None, str]:
     """Validate the pick card: (card, "") or (None, named problem).
     `null` means "take the card down". Like the other panel payloads an
     error names the field and never the value: the rows carry window
@@ -224,7 +268,7 @@ def _clean_pick(raw: Any) -> tuple[dict[str, object] | None, str]:
     return raw, ""
 
 
-def _clean_grab(raw: Any) -> tuple[str, str]:
+def _clean_grab(raw: object) -> tuple[str, str]:
     """Validate a grab request: (path, "") or ("", named problem). The path is
     a fixture path the caller chose, not content, so naming it in an error is
     fine; it must be absolute and end in .png so a typo cannot overwrite
@@ -234,8 +278,10 @@ def _clean_grab(raw: Any) -> tuple[str, str]:
     return raw, ""
 
 
-def handle_line(line: str, engine: Any) -> str:
-    """One request line in, one answer line out; "" for a blank line.
+def handle_line(line: str, engine: ChipEngine) -> str:
+    """One request line in, one answer line out; "" for a blank line and
+    for a toast, which is one-way and never answers (see the toast
+    branch).
 
     `engine` is anything with `show(chips)`, `hide()` and `quit()`: `QtEngine`
     in production, a recorder in tests. A bad request is answered and the loop
@@ -267,10 +313,18 @@ def handle_line(line: str, engine: Any) -> str:
             return _problem(problem)
         return _dispatch(engine.confirm, panel)
     if op == "toast":
+        # One-way like the daemon's send (overlay_helper writes a toast
+        # and never reads): every toast outcome is silent, because an
+        # answer line here would be read by the NEXT request's _request
+        # and desync the one-to-one pairing. A malformed card or a
+        # raising paint is dropped like the daemon drops the whole
+        # surface: cards are indication, never contract.
         card, problem = _clean_toast(request.get("card"))
         if problem:
-            return _problem(problem)
-        return _dispatch(engine.toast, card)
+            return ""
+        with contextlib.suppress(Exception):
+            engine.toast(card)
+        return ""
     if op == "pick":
         card, problem = _clean_pick(request.get("card"))
         if problem:
@@ -286,7 +340,7 @@ def handle_line(line: str, engine: Any) -> str:
     return _problem(f"unknown op: {op!r}")
 
 
-def _dispatch(call: Any, *args: Any) -> str:
+def _dispatch(call: Callable[..., object], *args: object) -> str:
     """Run one engine call; a surface that cannot answer is reported, never
     allowed to take the process down with it."""
     try:
@@ -316,7 +370,9 @@ class QtEngine:
     surface takes damage; software-GL stacks otherwise ghost stale chips.
     """
 
-    def __init__(self, context: Any, windows: list[Any], quitter: Callable[[], None]) -> None:
+    def __init__(
+        self, context: QmlRootContext, windows: list[OverlaySurface], quitter: Callable[[], None]
+    ) -> None:
         self._context = context
         self.windows = windows
         self._quitter = quitter
@@ -377,8 +433,8 @@ class QtEngine:
         screen-capture protocol to `grim` and the fallback (`spectacle -b`) is
         the tool that crashes kwin_wayland (AGENTS.md #7). `grabWindow()` renders
         this window's own scene graph, so it needs no compositor cooperation.
-        Measured on the 2026-12-11 guests: it is also the only render-to-file
-        path that answers at all on the software-GL wayland guest —
+        It is also the only render-to-file path that answers at all on the
+        software-GL wayland guest —
         `QQuickItem.grabToImage` never calls back there, on either surface host.
 
         One screen per file: the panel draws on every screen, so the first

@@ -23,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import linux_voice_access.debuglog as dbg
+from linux_voice_access import events
 from linux_voice_access.debuglog import CHUNK_SAMPLES, DebugLog, EVENTS, resolve_root
 from linux_voice_access.stt.engines import SAMPLE_RATE
 
@@ -177,7 +178,8 @@ def test_resolve_root_defaults_to_the_repo_debug_captures_dir_and_follows_the_en
     try:
         r = resolve_root()
         assert (
-            r.name == "debug-captures" and (r.parent / "src" / "linux_voice_access" / "debuglog.py").is_file()
+            r.name == "debug-captures"
+            and (r.parent / "src" / "linux_voice_access" / "debuglog.py").is_file()
         ), "default root is <repo>/debug-captures"
         assert (r.parent / "src").is_dir(), (
             "default root is the sibling of src/, not one level higher"
@@ -188,7 +190,9 @@ def test_resolve_root_defaults_to_the_repo_debug_captures_dir_and_follows_the_en
         resolve_root()
         assert r.exists() == existed, "resolve_root creates nothing"
         os.environ["LINUX_VOICE_ACCESS_DEBUG_DIR"] = str(tmp / "cap" / "deeper")
-        assert resolve_root() == tmp / "cap" / "deeper", "$LINUX_VOICE_ACCESS_DEBUG_DIR overrides the default"
+        assert resolve_root() == tmp / "cap" / "deeper", (
+            "$LINUX_VOICE_ACCESS_DEBUG_DIR overrides the default"
+        )
         assert not (tmp / "cap").exists(), "the override is not created by resolving"
         os.environ["LINUX_VOICE_ACCESS_DEBUG_DIR"] = "~/linux-voice-access-dbg-probe"
         assert resolve_root() == Path.home() / "linux-voice-access-dbg-probe", (
@@ -375,6 +379,7 @@ def test_a_written_segment_file_round_trips_its_bytes_immediately_under_the_cont
 
 
 def test_events_jsonl_carries_one_contract_line_per_call_from_session_open_through_session_close():
+    events.drain()  # publishes queued by earlier tests are dispatched before this session opens
     root = Path(tempfile.mkdtemp())
     dlog = new_log(root, chunk_samples=240)
     cfg = {"end_silence_long_s": 1.5, "engine": "parakeet", "path": Path("/offload")}
@@ -588,7 +593,7 @@ def test_write_text_lands_a_dump_file_only_inside_an_open_session_and_the_atspi_
         "and returns what it stored for the event's file field"
     )
     dlog.event(
-        "atspi",
+        "atspi_trace",
         app="konsole",
         query="new tab",
         verdict="FIRED",
@@ -598,10 +603,12 @@ def test_write_text_lands_a_dump_file_only_inside_an_open_session_and_the_atspi_
         truncated=False,
         file="atspi-s1-g3.jsonl",
         detail="New Tab (push button @ frame:Konsole/tool bar)",
+        sid=sid,
+        g=3,
     )
     dlog.close_session()
     d = next(p for p in root.iterdir() if p.is_dir())
-    ev = [e for e in read_events(d / "events.jsonl") if e["ev"] == "atspi"]
+    ev = [e for e in read_events(d / "events.jsonl") if e["ev"] == "atspi_trace"]
     assert len(ev) == 1 and {
         "app",
         "query",
@@ -614,9 +621,9 @@ def test_write_text_lands_a_dump_file_only_inside_an_open_session_and_the_atspi_
         "detail",
     } <= set(ev[0]), "the atspi event lands with its contract fields"
     assert ev[0]["sid"] == sid and ev[0]["g"] == 3, (
-        "sid/g arrive from the ambient context like every deliver event"
+        "the producer stamps sid/g onto the row, as publish-time fills do"
     )
-    assert "candidate" in err_msg(dlog.event, "atspi", app="konsole", candidate="konsole"), (
+    assert "candidate" in err_msg(dlog.event, "atspi_trace", app="konsole", candidate="konsole"), (
         "an unknown atspi field is refused at the call site"
     )
 
@@ -630,9 +637,63 @@ def test_write_text_lands_a_dump_file_only_inside_an_open_session_and_the_atspi_
     )
     orphan_free = (
         not (root / "orphan-events.jsonl").exists()
-        or "atspi" not in (root / "orphan-events.jsonl").read_text()
+        or "atspi_trace" not in (root / "orphan-events.jsonl").read_text()
     )
     assert orphan_free, "a sessionless atspi event is dropped like any stale one"
+
+
+def test_a_bus_line_omits_unset_fields_and_publish_context_stamps_sid_and_g():
+    """A kind published through the daemon's wrapper pattern — publish(evt,
+    context) — lands tagged with the segment being delivered, and the
+    fields the call left unset must be absent, not written as null. Readers
+    decide between two flows on those two rules: the paste-gate cells match
+    the ARMED confirm row to the dictation by its `g`, and a
+    disambiguation oracle asks whether the deliver row carries an `error`
+    key at all."""
+    events.drain()  # publishes queued by earlier tests dispatch first
+    root = Path(tempfile.mkdtemp())
+    dlog = new_log(root)
+    sid = dlog.open_session("inject", True, {})
+    segment = {"sid": sid, "g": "i2"}
+    events.publish(
+        events.Confirm(
+            outcome=events.ConfirmOutcome.ARMED,
+            kind=events.ConfirmKind.PASTE,
+            label="paste",
+            app="com.example.app",
+            chars=24,
+        ),
+        segment,
+    )
+    events.publish(
+        events.Deliver(
+            route=events.DeliveryRoute.COMMAND,
+            cmd="hide numbers",
+            action="atspi",
+            target="hide_numbers",
+            app="org.mozilla.firefox",
+        ),
+        segment,
+    )
+    events.drain()  # the pump has dispatched both writes
+    dlog.close_session()
+    session_dir = next(path for path in root.iterdir() if path.is_dir())
+    rows = read_events(session_dir / "events.jsonl")
+    confirm_row = next(row for row in rows if row["ev"] == "confirm")
+    deliver_row = next(row for row in rows if row["ev"] == "deliver")
+    assert confirm_row["sid"] == sid and confirm_row["g"] == "i2", (
+        "the ARMED row carries the segment context of the dictation that armed it"
+    )
+    assert deliver_row["sid"] == sid and deliver_row["g"] == "i2", "the deliver row does too"
+    assert "error" not in confirm_row and "error" not in deliver_row, (
+        "an unset error is absent, not a null key"
+    )
+    assert not {"overview", "reason", "arg", "paste_text"} & set(deliver_row), (
+        "every unset deliver field is omitted like the direct event() leg"
+    )
+    assert confirm_row["outcome"] == "ARMED" and confirm_row["chars"] == 24, (
+        "the set fields ride unchanged"
+    )
 
 
 def test_the_run_log_tees_every_stderr_writer_into_the_capture_root_while_the_original_sink_keeps_receiving():

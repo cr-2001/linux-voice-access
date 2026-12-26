@@ -8,8 +8,9 @@ screen's password field. Two independent readings say whether the screen is
 locked, and neither is trusted alone:
 
   1. ``loginctl show-session auto -p LockedHint --value`` — logind's own answer,
-     read ONCE PER SECOND on a background thread so the delivery path never
-     waits on a subprocess (the cached value is what everything else reads);
+     read ONCE PER SECOND on an interval subscription of the guard's own lane,
+     so the delivery path never waits on a subprocess (the cached value is
+     what everything else reads);
   2. the focused window's app identity (``text.focused_window_class()``,
      pushed by the linux-voice-access-identity KWin script) — when the locker
      itself has focus, ``kscreenlocker_greet``, no injection may be sent.
@@ -27,20 +28,25 @@ except a concrete, non-locker focused window class, which is positive proof of
 an unlocked desktop.
 
 Headless purity, like the rest of the package: importing and constructing costs
-nothing — no subprocess, no thread until ``start()``. Tests inject the probe and
-drive ``poll_once()`` directly; only ``start()`` spawns the poller.
+nothing — no subprocess, no lane thread until ``start()``. Tests inject the
+probe and drive ``poll_once()`` directly; only ``start()`` arms the poll.
 """
 
 from __future__ import annotations
 
-import contextlib
 import subprocess
 import sys
-import threading
 import time
 from collections.abc import Callable
 
+import reactivex as rx
+from reactivex import Observable
+from reactivex import operators as op
+from reactivex.abc import DisposableBase
+from reactivex.subject import Subject
+
 from . import identity
+from .lane import named_lane
 
 # KScreen's lock window. Compared through identity.short_name, so any
 # form KWin forwards matches: the X11 WM_CLASS class ("kscreenlocker_greet"),
@@ -97,32 +103,6 @@ def poll_locked_hint(timeout_s: float = DEFAULT_PROBE_TIMEOUT_S) -> bool | None:
 
 
 class LockGate:
-    """Cached screen-lock state + the one-thread poller behind it.
-
-    ``is_locked()`` answers True / False / None (None = unknown) from a cached
-    value under a lock: microsecond-cheap, so the reader thread can consult it
-    per audio frame and every delivery route can consult it per utterance
-    without a subprocess on the path. ``start()``/``stop()`` own the poller
-    thread; ``poll_once()`` is public so tests step the state machine without
-    sleeping.
-
-    ``on_unlock`` is the daemon's seam for the one transition the guard
-    otherwise only reports: a CONFIRMED
-    locked→unlocked edge — the last confirmed answer True, this poll False. A
-    confirmation after the value went stale-expired counts (staleness clears
-    the cached answer, never the memory of what was last confirmed);
-    unknown→False after a confirmed False does not, and neither does the
-    first-ever False. It runs on the poll thread OUTSIDE the state lock, once
-    per transition — if the daemon's press is refused again (a blip, or a
-    positive-locker window), nothing re-fires until the NEXT confirmed edge;
-    the handler must not block the poll for long, and a raise is logged and
-    swallowed like a raising probe: the poller never dies.
-
-    probe/log/poll_interval_s/unknown_after_s/timeout_s are the test seams: a
-    fake probe (or a failing one) plus short intervals exercises the
-    keep-last-and-expire rule in milliseconds.
-    """
-
     def __init__(
         self,
         probe: Callable[[], bool | None] | None = None,
@@ -130,7 +110,6 @@ class LockGate:
         poll_interval_s: float = DEFAULT_POLL_S,
         unknown_after_s: float = DEFAULT_UNKNOWN_AFTER_S,
         timeout_s: float = DEFAULT_PROBE_TIMEOUT_S,
-        on_unlock: Callable[[], None] | None = None,
     ) -> None:
         self._probe = probe or (lambda: poll_locked_hint(timeout_s))
         if log is None:
@@ -144,31 +123,35 @@ class LockGate:
         self.log = log
         self._poll_interval_s = float(poll_interval_s)
         self._unknown_after_s = float(unknown_after_s)
-        self._lock = threading.Lock()
+        # One cached word and its bookkeeping: the lane's poll tick is
+        # the only writer (poll_once runs on it, or on the stepping test
+        # thread before it starts), so the reads below need no lock.
         self._value: bool | None = None
         # Read only while _value is not None: a never-confirmed gate is already
         # unknown, so the age only matters for a value that has to expire.
         self._confirmed_at = time.monotonic()
-        # The last answer the probe CONFIRMED — survives the staleness flip of
-        # _value, because the auto-resume edge is defined on confirmations:
-        # an unlock confirmed after an unknown window following a LOCK counts.
-        self._last_confirmed: bool | None = None
-        self._on_unlock = on_unlock
-        self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
+        # The guard's whole output: every CONFIRMED poll answer lands here,
+        # and ``changes`` is that stream through distinct_until_changed —
+        # the confirmation debounce with no bookkeeping fields of its own.
+        # A poll failure and the stale flip to unknown push nothing, so the
+        # announced stream keeps the last confirmed value. Consumers that
+        # want one direction compose filter/pairwise on top (the daemon's
+        # lock edge does exactly that on the published ScreenLocked kind).
+        self._answers: Subject[bool] = Subject()
+        self.changes: Observable[bool] = self._answers.pipe(op.distinct_until_changed())
+        self._lane = named_lane("linux-voice-access-lockgate")
+        self._subscription: DisposableBase | None = None
 
     # ------------------------------------------------------------------ state
 
     def is_locked(self) -> bool | None:
         """Cached screen-lock state: True locked, False unlocked, None when no
         confirmation is younger than unknown_after_s. Never blocks."""
-        with self._lock:
-            return self._value
+        return self._value
 
     def is_unknown(self) -> bool:
         """True while the gate cannot say (the conservative state: refuse)."""
-        with self._lock:
-            return self._value is None
+        return self._value is None
 
     # ----------------------------------------------------------------- poller
 
@@ -178,43 +161,40 @@ class LockGate:
         (None) keeps the last confirmed value until it is older than
         unknown_after_s, then becomes unknown. Returns the new cached value.
 
-        A CONFIRMED locked→unlocked edge (last confirmed True, this poll
-        False) additionally fires on_unlock — outside the state lock, after
-        the value is already visible as unlocked, and wrapped so a raising
-        handler can never kill the poll thread (same rule as the probe)."""
+        A CONFIRMED answer is additionally pushed onto the ``changes`` stream
+        — outside the fold, after the value is already visible, and wrapped so
+        a raising subscriber can never kill the poll (same rule as the probe).
+        distinct_until_changed downstream announces only answers different
+        from the last announced one (the first-ever confirmation included):
+        an unlock confirmed after a stale window is the real True -> False
+        change it looks like, and unknown-after-False answering False is not.
+        A poll failure and the stale flip to unknown push nothing."""
         try:
             value = self._probe()
-        except BaseException as e:  # the poll thread must never raise out
+        except BaseException as e:  # the poll must never raise out
             self.log(f"lock poll raised {e.__class__.__name__}: {e}")
             value = None
-        unlocked = False
         expired: bool | None = None  # set only on the flip-to-unknown path
-        with self._lock:
-            if value is not None:
-                # The edge is decided on confirmations, not on the cached
-                # value: _last_confirmed survives the expiry, so True ->
-                # (stale) unknown -> False counts, while a never-locked gate
-                # (None -> False) and unknown-after-False do not.
-                unlocked = self._last_confirmed is True and bool(value) is False
-                self._last_confirmed = self._value = bool(value)
-                self._confirmed_at = time.monotonic()
-            elif (
-                self._value is not None
-                and time.monotonic() - self._confirmed_at > self._unknown_after_s
-            ):
-                expired, self._value = self._value, None
-            new_value = self._value
-        if unlocked and self._on_unlock is not None:
-            # Outside the lock: is_locked() already answers unlocked (the
-            # handler's press goes through the guard normally), and a handler
-            # that raises is the handler's story, never the poller's death.
+        # The fold runs on the poller (or the stepping test thread): one
+        # writer moves the word, its age and the announced history
+        # together; readers see one state or the other, never a mix.
+        if value is not None:
+            self._value = bool(value)
+            self._confirmed_at = time.monotonic()
             try:
-                self._on_unlock()
+                self._answers.on_next(bool(value))
             except BaseException as e:
-                self.log(f"unlock transition handler raised {e.__class__.__name__}: {e}")
+                # is_locked() already answers the new value, and a handler
+                # that raises is the handler's story, never the poller's death.
+                self.log(f"lock state handler raised {e.__class__.__name__}: {e}")
+        elif (
+            self._value is not None
+            and time.monotonic() - self._confirmed_at > self._unknown_after_s
+        ):
+            expired, self._value = self._value, None
+        new_value = self._value
         if expired is not None:
-            # Outside the lock: the injected logger must never run under the state
-            # lock, and this is the only poll path that has anything to say.
+            # This is the only poll path that has anything to say.
             self.log(
                 f"lock state unknown: no loginctl confirmation for "
                 f"{self._unknown_after_s:.0f} s (last answer said "
@@ -224,28 +204,31 @@ class LockGate:
         return new_value
 
     def start(self) -> None:
-        """Arm the poller: one daemon thread, one poll per poll_interval_s, the
-        first immediately so the daemon knows the state before the first press."""
-        if self._thread is not None:
+        """Arm the poller: one poll per poll_interval_s on the guard's lane,
+        the first immediately (start_with, observed on the lane) so the daemon
+        knows the state before the first press. Interval ticks never overlap:
+        the periodic scheduler re-arms only after a poll returns, so a slow
+        poll delays the next one and the lane stays the single writer."""
+        if self._subscription is not None:
             return
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="linux-voice-access-lockgate", daemon=True)
-        self._thread.start()
 
-    def stop(self, join_timeout_s: float = 2.0) -> None:
-        """Stop the poller and join it (the cached value survives; the gate is
-        still readable, which is what a stopped daemon leaves behind)."""
-        self._stop.set()
-        thread, self._thread = self._thread, None
-        if thread is not None and thread is not threading.current_thread():
-            thread.join(join_timeout_s)
+        def poll(_tick: int) -> None:
+            self.poll_once()
 
-    def _run(self) -> None:
-        while True:
-            with contextlib.suppress(BaseException):  # poll_once guards itself; belt-and-braces
-                self.poll_once()
-            if self._stop.wait(self._poll_interval_s):
-                return
+        self._subscription = (
+            rx.interval(self._poll_interval_s, self._lane)
+            .pipe(op.start_with(0), op.observe_on(self._lane))
+            .subscribe(on_next=poll)
+        )
+
+    def stop(self) -> None:
+        """Disarm the poller (idempotent); a poll already running finishes its
+        turn on the lane and nothing follows it. The cached value survives:
+        the gate is still readable, which is what a stopped daemon leaves
+        behind."""
+        subscription, self._subscription = self._subscription, None
+        if subscription is not None:
+            subscription.dispose()
 
 
 def delivery_allowed(gate: LockGate, wm_class: str | None) -> tuple[bool, str]:

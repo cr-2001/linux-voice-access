@@ -17,7 +17,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from linux_voice_access import daemon
-from linux_voice_access.daemon import DebugLog, LiveSession, debug_config, make_deliver
+from linux_voice_access import session as session_mod
+from linux_voice_access.daemon import DebugLog, debug_config, make_deliver
+from linux_voice_access.session import LiveSession
 from linux_voice_access.missed_speech_audit import analyze
 from linux_voice_access.grammar import load_map
 from linux_voice_access.stt.engines import SAMPLE_RATE
@@ -55,9 +57,8 @@ def make_session(
 ):
     dbg = DebugLog(root=tmp / "captures", enabled=dbg_enabled, chunk_s=300)
     rec, vad, eng = FakeRec(frames), FakeVad(end_n), StubEngine(texts)
-    states, pastes, emitted, logs = [], [], [], []
+    pastes, emitted, logs = [], [], []
     sess = LiveSession(
-        set_state=states.append,
         engine=eng,
         paste=paste if paste is not None else pastes.append,
         emit=emitted.append,
@@ -72,7 +73,6 @@ def make_session(
         "vad": vad,
         "eng": eng,
         "dbg": dbg,
-        "states": states,
         "pastes": pastes,
         "emitted": emitted,
         "logs": logs,
@@ -134,7 +134,9 @@ def test_with_debug_enabled_a_live_session_writes_one_event_stream_and_a_continu
             and open_ev["mode"] == "toggle"
             and open_ev["cfg"]["engine"] == "stub"
         ), "on: session_open carries the config snapshot"
-        assert {e["sid"] for e in evs} == {open_ev["sid"]}, "on: sid consistent across events"
+        assert {e["sid"] for e in evs if "sid" in e} == {open_ev["sid"]}, (
+            "on: sid consistent across the events that carry one"
+        )
         assert [e["text"] for e in evs if e["ev"] == "transcribe"] == ["one", "two"], (
             "on: transcribe events match the two segments"
         )
@@ -177,8 +179,8 @@ def test_with_debug_enabled_a_live_session_writes_one_event_stream_and_a_continu
 def test_a_session_that_heard_nothing_writes_exactly_one_dead_input_event_naming_the_device():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
-        orig = daemon.read_default_capture_source_name
-        daemon.read_default_capture_source_name = lambda: "Dead Mic"
+        orig = session_mod.read_default_capture_source_name
+        session_mod.read_default_capture_source_name = lambda: "Dead Mic"
         try:
             sess, p = make_session(tmp, [silence(0.05)] * 32, [], dbg_enabled=True)
             sess.press()
@@ -194,11 +196,11 @@ def test_a_session_that_heard_nothing_writes_exactly_one_dead_input_event_naming
                 and di[0]["duration_s"] == 1.6
                 and di[0]["device"] == "Dead Mic"
             ), "on: dead_input carries samples, peak, duration, device"
-            assert di and {di[0]["sid"]} == {e["sid"] for e in evs}, (
+            assert di and {di[0]["sid"]} == {e["sid"] for e in evs if "sid" in e}, (
                 "on: the event's sid matches the session's other events"
             )
         finally:
-            daemon.read_default_capture_source_name = orig
+            session_mod.read_default_capture_source_name = orig
 
 
 def test_a_burst_the_test_double_vad_missed_still_surfaces_as_a_candidate_when_the_saved_session_is_analyzed():
@@ -278,7 +280,6 @@ def test_the_real_stream_vad_writes_bracketed_position_events_and_a_segment_wav_
         eng = StubEngine(["alpha"])
         pastes = []
         sess = LiveSession(
-            set_state=lambda s: None,
             engine=eng,
             paste=pastes.append,
             emit=lambda t: None,
@@ -404,14 +405,16 @@ def test_deliver_records_one_routed_event_per_utterance_naming_route_target_and_
         assert len(dvs) == 3, "deliver: three routed utterances logged"
         if len(dvs) != 3:
             return
-        assert dvs[0]["route"] == "paste" and "cmd" not in dvs[0], "deliver: paste route recorded"
+        assert dvs[0]["route"] == "paste" and "cmd" not in dvs[0], (
+            "deliver: paste route recorded, unset fields omitted"
+        )
         assert (
             dvs[1]["route"] == "command"
             and dvs[1]["cmd"] == "page down"
             and dvs[1]["target"]
             and dvs[1]["app"] == "konsole"
             and "error" not in dvs[1]
-        ), "deliver: command route records cmd/action/target/app"
+        ), "deliver: command route records cmd/action/target/app, no error key on success"
         assert dvs[2]["route"] == "command" and "RuntimeError" in dvs[2]["error"], (
             "deliver: failed command keeps the error text"
         )
@@ -457,7 +460,10 @@ def test_a_dying_paste_worker_logs_a_worker_died_event_and_release_still_complet
         # finish and release must not hang past DRAIN_TIMEOUT_S.
         sess.release()
         assert True, "died: release completed despite worker death"
-        sess._worker.join(5.0)  # the excepthook runs before the thread exits
+        # The death reaches the default excepthook of the worker lane thread.
+        assert wait_until(lambda: len(thread_deaths) == 1, 5.0), (
+            "died: the worker death reached the thread excepthook"
+        )
         assert [repr(e) for e in thread_deaths] == ["ValueError('executor exploded')"], (
             "died: the worker death reached the thread excepthook exactly once"
         )
@@ -495,7 +501,7 @@ def test_debug_config_reads_enabled_and_chunk_s_and_rejects_a_zero_chunk_s_at_st
         except ValueError:
             assert True, "cfg: chunk_s 0 rejected at startup"
         none = tmp / "c.toml"
-        none.write_text('[segmentation]\nvad_threshold = 0.3\n')
+        none.write_text("[segmentation]\nvad_threshold = 0.3\n")
         assert debug_config(none) == (False, 300), "cfg: absent [debug] table = off, default 300"
         empty = tmp / "empty.toml"
         empty.write_text("", encoding="utf-8")

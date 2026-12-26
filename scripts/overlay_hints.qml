@@ -1,11 +1,11 @@
-// VS-8 hint overlay surface: one full-output, transparent, overlay-layer
+// Hint overlay surface: one full-output, transparent, overlay-layer
 // window per screen. scripts/overlay_qt.py instantiates this file once per
 // output and feeds it through the `chips` context property.
 //
 // The `chips` context property MUST be registered (even as an empty list)
 // before this file is loaded: a binding that raises "chips is not defined"
 // at instantiation is never re-armed by a later setContextProperty — the
-// wire answers ok over an unpainted surface (owner host, 2026-12-08).
+// wire answers ok over an unpainted surface.
 // Keyboard non-interactive (KeyboardInteractivityNone); pointer pass-through
 // rides Qt.WindowTransparentForInput — on Qt 6.10 Wayland that flag sends the
 // compositor an empty input region, so every click under this window reaches
@@ -85,7 +85,7 @@ Window {
         }
     }
 
-    // VS-68: the confirmation panel (decision-23), fed by the same
+    // The confirmation panel, fed by the same
     // `confirm` context property and hidden while no arm is up. It shares this
     // window with the chips on purpose: the layer-shell surface is the only
     // Wayland surface here that cannot steal focus (KeyboardInteractivityNone),
@@ -94,7 +94,7 @@ Window {
         repaintTick: root.repaintTick
     }
 
-    // VS-88: the mode-state toast (a Breeze card in the same dialog
+    // The mode-state toast (a Breeze card in the same dialog
     // language, fed by the `toast` context property and hidden while it is
     // empty). A mode switch, a mic arm/disarm, the startup card or a
     // microphone failure names itself here instead of only on stderr; the
@@ -104,7 +104,7 @@ Window {
         primaryScreen: root.primaryScreen
     }
 
-    // VS-23: the numbered pick card (a Breeze card fed by the `pickCard`
+    // The numbered pick card (a Breeze card fed by the `pickCard`
     // context property, hidden while it is empty). `focus <name>` numbers
     // the candidate windows here when more than one answers the name; the
     // spoken number and its dismissal are the daemon's, this component

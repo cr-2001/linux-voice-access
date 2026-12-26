@@ -92,11 +92,11 @@ def make_toggle(on_press, on_release, session_open):
     predicate into the ONE callable every door injects: the D-Bus
     door and the tray menu click share the wrapper the daemon builds, so no
     door owns a toggle bit. The decision reads reality: session_open() ->
-    bool is the daemon's own "a capture session is open right now" fact
-    (LiveSession.is_open, the same reader gate press() uses), so a session
-    one door opened is stopped by the next click on another and a door can
-    never claim a state it did not create — a per-toggle flag here would
-    be a second brain that drifts.
+    bool reads events.activation_changed, the one routing state stream the
+    intent lane records its claims on, so a session one door opened is
+    stopped by the next click on another and a door can never claim a state
+    it did not create — a per-toggle flag here would be a second brain that
+    drifts.
     on_press() -> bool: True means a session is open afterwards ("armed"),
     False means the daemon's gates REFUSED the press ("refused: screen
     locked"); a stop goes through on_release and answers "disarmed".
@@ -126,8 +126,14 @@ class Service:
 
     def __init__(self, on_toggle=None) -> None:
         self._on_toggle = on_toggle
+        # Non-event host plumbing: dbus-fast serves a connection from one
+        # asyncio event loop, so the service owns a loop thread for the life
+        # of the connection, and _ready is start()'s handshake with it.
+        # Toggle is a synchronous request/response the caller blocks on —
+        # the accepted non-candidate — and this door publishes no events.
         self._ready = threading.Event()
         self._error: str | None = None
+        # Non-event: the connection's loop host thread, created in start().
         self._thread: threading.Thread | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._stop_requested: asyncio.Event | None = None
@@ -137,7 +143,11 @@ class Service:
         (caller logs it; nothing here crash-loops)."""
         if _dbus_import_error is not None:
             return f"dbus-fast not importable ({_dbus_import_error}) — bound activation disabled"
-        self._thread = threading.Thread(target=self._run, name="linux-voice-access-activation", daemon=True)
+        # Non-event host thread: it runs the asyncio loop that owns the live
+        # D-Bus connection for the whole session, not a poller.
+        self._thread = threading.Thread(
+            target=self._run, name="linux-voice-access-activation", daemon=True
+        )
         self._thread.start()
         if not self._ready.wait(10.0):
             return "activation service did not reach the bus within 10 s"
@@ -201,11 +211,15 @@ class Service:
             )
         else:
             if released != ReleaseNameReply.RELEASED:
-                sys.stderr.write(f"linux_voice_access.activation: releasing {BUS_NAME} returned {released}\n")
+                sys.stderr.write(
+                    f"linux_voice_access.activation: releasing {BUS_NAME} returned {released}\n"
+                )
         try:
             bus.disconnect()
         except OSError as e:  # already-dead connection: nothing left to do
-            sys.stderr.write(f"linux_voice_access.activation: disconnect ({e.__class__.__name__}: {e})\n")
+            sys.stderr.write(
+                f"linux_voice_access.activation: disconnect ({e.__class__.__name__}: {e})\n"
+            )
 
 
 def _make_interface(on_toggle=None) -> ServiceInterface:

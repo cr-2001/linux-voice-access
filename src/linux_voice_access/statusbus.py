@@ -1,50 +1,3 @@
-"""statusbus.py — the daemon's session-bus status API (decision-41).
-
-org.linuxvoiceaccess.Status, served IN the daemon (activation.py's
-wrapped-import + never-crash discipline, identity.py's bus-serve thread),
-feeds every caption surface from one source: a late-joining surface reads
-the current truth once with GetStatus() and every later change lands as a
-signal. The daemon carries no per-surface code and the surfaces compute
-nothing.
-
-The wire contract (tests and the VS-74.1 plasmoid read these literals):
-
-    org.linuxvoiceaccess.Status  /org/linuxvoiceaccess/Status
-    GetStatus() -> ssss    capture state (idle|rec|think — the tray's
-                           names), current router mode
-                           (command|default|dictation), last segment
-                           text, last segment kind (command|dictation;
-                           text and kind are empty until the first
-                           segment)
-    CaptureStateChanged(s)  one capture-state transition
-    ModeChanged(s)          one router-mode switch
-    SegmentShown(ss)        one finished segment: text, kind — a fired
-                            command's canonical map phrase, or a
-                            dictation paste attempt's text whatever the
-                            paste outcome
-
-The same four names from a terminal:
-`qdbus org.linuxvoiceaccess.Status /org/linuxvoiceaccess/Status GetStatus`
-(qdbus-qt6 on Fedora).
-
-Privacy: a SegmentShown body carries segment text — decision-41 accepted
-that for the session bus (same user, machine-local). It is therefore
-never logged: a statusbus line may name a signal, a kind and a character
-count, never the text.
-
-Self-report (AGENTS.md listener-lane rule, focusgate.py's precedent): one
-line names the registration, one names the first signal that actually
-went out, and one names the silence when the mic has been live for
-NO_EVENT_TIMEOUT_S with nothing emitted.
-
-Never-crash rule: publish is called from the live reader thread, the live
-worker thread, the tray thread and the toggle door; every failure
-downgrades to one logged warning per miss streak, never a raise.
-
-Headless import purity like activation.py: the dbus-fast imports are
-wrapped, so importing this module never needs a bus.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -53,7 +6,16 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
+
+import reactivex as rx
+from reactivex import operators as op
+from reactivex.abc import DisposableBase
+from reactivex.disposable import CompositeDisposable
+from reactivex.scheduler import EventLoopScheduler
+
+from . import events
+from .lane import named_lane
 
 # --- the wire contract (tests read these literals) --------------------------
 BUS_NAME = "org.linuxvoiceaccess.Status"
@@ -64,36 +26,18 @@ SIGNAL_CAPTURE_STATE = "CaptureStateChanged"  # s
 SIGNAL_MODE = "ModeChanged"  # s
 SIGNAL_SEGMENT = "SegmentShown"  # ss (text, kind)
 
-#: The capture-state vocabulary is the tray's own state names (tray.py
-#: _STATES): "idle" rests, "rec" records, "think" holds the blue claim,
-#: "asleep" keeps the mic live behind a closed routing gate (VS-35).
-#: The armed mic-live states are the ones a silence watchdog can name;
-#: "asleep" is deliberately NOT one of them — an asleep pipeline that
-#: emits nothing is its normal, by-design quiet, and the daemon already
-#: names its refusals and transitions, so a watchdog line there would be
-#: a false alarm by the minute.
 CAPTURE_STATES = ("idle", "rec", "think", "asleep")
 ARMED_CAPTURE_STATES = ("rec", "think")
 
-#: The segment kinds (decision-41): a command's canonical map phrase, or
-#: a dictation paste attempt's text.
 KIND_COMMAND = "command"
 KIND_DICTATION = "dictation"
 
-#: The snapshot's resting value before the daemon reports anything: a
-#: daemon start is idle and in "default" mode (daemon.ROUTER_MODES[1]).
 INITIAL_CAPTURE_STATE = "idle"
-INITIAL_ROUTER_MODE = "default"
 
-#: Silence watchdog: with the mic live and nothing emitted this long, the
-#: lane names its own silence once (focusgate.SILENCE_REPORT_S precedent).
 NO_EVENT_TIMEOUT_S = 30.0
 
-# The names below bind only when the try succeeds; typing them from the
-# TYPE_CHECKING branch keeps every use type-checked, and the functions
-# that touch them (`Service._serve`, `_make_interface`) are reachable
-# only behind the `_dbus_import_error is not None` guards in their
-# callers.
+_SILENCE_DEADLINE = object()  # the timeout token: one armed window went quiet
+
 if TYPE_CHECKING:
     from dbus_fast import BusType, ReleaseNameReply, RequestNameReply
     from dbus_fast.aio import MessageBus
@@ -110,22 +54,12 @@ except ImportError as e:  # pragma: no cover - dev box without the dep
 
 
 class Service:
-    """Owns BUS_NAME on the session bus, answers GetStatus() and emits the
-    three signals, on a dedicated asyncio loop thread (the activation
-    shape: this lane serves and publishes, it watches nothing). start()
-    never raises: every failure comes back as a visible error string and
-    the daemon degrades to a status-less run.
-
-    capture_state_changed, mode_changed and segment_shown are thread-safe
-    and never raise — they are the daemon's three publish points, and a
-    dead or absent bus lane costs the signal with one logged warning."""
-
     def __init__(
         self,
         *,
         log: Callable[[str], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
-        timer_factory: Callable[[float, Callable[[], None]], Any] = threading.Timer,
+        scheduler: EventLoopScheduler | None = None,
     ) -> None:
         if log is None:
 
@@ -135,17 +69,16 @@ class Service:
             log = _stderr_log
         self._log = log
         self._clock = clock
-        self._timer_factory = timer_factory
-        self._lock = threading.Lock()
+        self._lane = scheduler if scheduler is not None else named_lane("linux-voice-access-status")
         self._capture_state = INITIAL_CAPTURE_STATE
-        self._router_mode = INITIAL_ROUTER_MODE
+        self._router_mode = events.router_mode_changed.value.mode
         self._last_text = ""
         self._last_kind = ""
         self._first_signal_logged = False
         self._miss_logged = False
         self._last_signal_at = clock()
         self._silence_reported = False
-        self._watchdog: Any = None  # timer_factory's timer (threading.Timer in production)
+        self._watchdog: DisposableBase | None = None  # the lane's armed expiry
         self._ready = threading.Event()
         self._error: str | None = None
         self._thread: threading.Thread | None = None
@@ -155,33 +88,42 @@ class Service:
 
     # -- the snapshot (late-joining surfaces) ---------------------------------
     def snapshot(self) -> tuple[str, str, str, str]:
-        """The GetStatus() strings: (capture state, router mode, last
-        segment text, last segment kind). The snapshot updates even when
-        the bus lane is down — it is the daemon's truth, not a cache of
-        what the bus accepted."""
-        with self._lock:
-            return (self._capture_state, self._router_mode, self._last_text, self._last_kind)
+        return (self._capture_state, self._router_mode, self._last_text, self._last_kind)
 
-    # -- the three publish points (any thread, never raise) -------------------
-    def capture_state_changed(self, state: str) -> None:
-        """One capture-state transition (the daemon's set_state funnel)."""
-        with self._lock:
-            self._capture_state = state
+    # -- the three signal steps (the status lane only, never raise) -----------
+    def open_consumer(self) -> DisposableBase:
+        """Wire the three signals to the bus: the displayed capture state, the
+        router-mode switches and every segment shown. Each row hops onto the
+        status lane, so the snapshot update and the emit happen on the thread
+        that owns them and the dispatching thread never waits for the bus. The
+        rows end with the stop request, so teardown carries no subscription
+        bookkeeping."""
+        return CompositeDisposable(
+            events.displayed_capture_state.pipe(
+                op.take_until(events.stopping),
+                op.observe_on(self._lane),
+            ).subscribe(on_next=self._publish_state),
+            events.router_mode_switches.pipe(
+                op.take_until(events.stopping),
+                op.observe_on(self._lane),
+            ).subscribe(on_next=lambda event: self._publish_mode(event.mode)),
+            events.segment_shown.pipe(
+                op.take_until(events.stopping),
+                op.observe_on(self._lane),
+            ).subscribe(on_next=lambda event: self._publish_segment(event.text, event.kind)),
+        )
+
+    def _publish_state(self, state: str) -> None:
+        self._capture_state = state
         self._publish(SIGNAL_CAPTURE_STATE, (state,), "")
 
-    def mode_changed(self, mode: str) -> None:
-        """One router-mode switch (the daemon's on_mode funnel)."""
-        with self._lock:
-            self._router_mode = mode
+    def _publish_mode(self, mode: str) -> None:
+        self._router_mode = mode
         self._publish(SIGNAL_MODE, (mode,), "")
 
-    def segment_shown(self, text: str, kind: str) -> None:
-        """One finished segment: the canonical command phrase or the
-        dictation paste attempt's text. The warning note carries kind and
-        character count only — the text never enters a log line."""
-        with self._lock:
-            self._last_text = text
-            self._last_kind = kind
+    def _publish_segment(self, text: str, kind: str) -> None:
+        self._last_text = text
+        self._last_kind = kind
         self._publish(SIGNAL_SEGMENT, (text, kind), f" ({kind}, {len(text)} chars)")
 
     def _publish(self, member: str, body: tuple[str, ...], warn_note: str) -> None:
@@ -214,13 +156,14 @@ class Service:
             )
             return
         now = self._clock()
-        with self._lock:
-            first = not self._first_signal_logged
-            self._first_signal_logged = True
-            self._last_signal_at = now
-            self._silence_reported = False
-            armed = self._capture_state in ARMED_CAPTURE_STATES
-            self._miss_logged = False  # the streak ended; a later miss speaks again
+        # Loop thread: the watchdog's owner. One-slot stores, read without a
+        # lock — _capture_state is the lane's, read as a single reference.
+        first = not self._first_signal_logged
+        self._first_signal_logged = True
+        self._last_signal_at = now
+        self._silence_reported = False
+        armed = self._capture_state in ARMED_CAPTURE_STATES
+        self._miss_logged = False  # the streak ended; a later miss speaks again
         if first:
             self._log(f"first signal sent: {member}")
         if armed:
@@ -228,37 +171,43 @@ class Service:
 
     # -- the silence watchdog --------------------------------------------------
     def _arm_watchdog(self) -> None:
-        """One watchdog timer at a time, re-armed by every signal that
-        lands while the mic is live."""
-        with self._lock:
-            running, self._watchdog = self._watchdog, None
+        # One timeout subscription per armed signal: rx.never() carries no
+        # items, so op.timeout switches to the token sequence exactly when
+        # the window passes with no status signal — that switch IS the
+        # watchdog. Re-arming disposes the previous deadline; the operator
+        # owns the firing and the completion.
+        running, self._watchdog = self._watchdog, None
         if running is not None:
             with contextlib.suppress(Exception):
-                running.cancel()
-        timer = self._timer_factory(NO_EVENT_TIMEOUT_S, self._watchdog_expired)
-        timer.daemon = True
-        self._watchdog = timer
-        timer.start()
+                running.dispose()
+        self._watchdog = (
+            rx.never()
+            .pipe(op.timeout(NO_EVENT_TIMEOUT_S, rx.of(_SILENCE_DEADLINE), scheduler=self._lane))
+            .subscribe(on_next=lambda _token: self._watchdog_expired())
+        )
 
     def _watchdog_expired(self) -> None:
-        with self._lock:
-            self._watchdog = None
-            if self._silence_reported or self._capture_state not in ARMED_CAPTURE_STATES:
-                return
-            if self._clock() - self._last_signal_at < NO_EVENT_TIMEOUT_S:
-                return
-            state = self._capture_state
-            self._silence_reported = True
+        self._watchdog = None
+        if self._silence_reported or self._capture_state not in ARMED_CAPTURE_STATES:
+            return
+        # A deadline whose subscription died in flight still answers here;
+        # the window check is what keeps it from naming a streak that a
+        # later signal already ended.
+        if self._clock() - self._last_signal_at < NO_EVENT_TIMEOUT_S:
+            return
+        state = self._capture_state
+        self._silence_reported = True
         self._log(
             f"no status signal for {NO_EVENT_TIMEOUT_S:.0f} s while the mic is live "
             f"(capture state {state}) — subscribed surfaces have seen nothing"
         )
 
     def _warn_once(self, why: str) -> None:
-        with self._lock:
-            if self._miss_logged:
-                return
-            self._miss_logged = True
+        # The lane's publish path is the only setter; the loop thread
+        # clears the flag when a signal lands (two-way latch, no lock).
+        if self._miss_logged:
+            return
+        self._miss_logged = True
         self._log(
             f"{why} — surfaces see nothing until the lane works again "
             "(further misses stay quiet until a signal lands)"
@@ -269,8 +218,12 @@ class Service:
         """Connect, own the name. None on success, else the one-line reason
         (caller logs it; nothing here crash-loops)."""
         if _dbus_import_error is not None:
-            return f"dbus-fast not importable ({_dbus_import_error}) — the status bus API is disabled"
-        self._thread = threading.Thread(target=self._run, name="linux-voice-access-status", daemon=True)
+            return (
+                f"dbus-fast not importable ({_dbus_import_error}) — the status bus API is disabled"
+            )
+        self._thread = threading.Thread(
+            target=self._run, name="linux-voice-access-status", daemon=True
+        )
         self._thread.start()
         if not self._ready.wait(10.0):
             return "status service did not reach the bus within 10 s"
@@ -278,11 +231,10 @@ class Service:
 
     def stop(self) -> None:
         """Release the name cleanly and end the loop thread (idempotent)."""
-        with self._lock:
-            watchdog, self._watchdog = self._watchdog, None
+        watchdog, self._watchdog = self._watchdog, None
         if watchdog is not None:
             with contextlib.suppress(Exception):
-                watchdog.cancel()
+                watchdog.dispose()
         loop, stop = self._loop, self._stop_requested
         if loop is not None and stop is not None:
             loop.call_soon_threadsafe(stop.set)
@@ -335,9 +287,6 @@ class Service:
         self._stop_requested = asyncio.Event()
         self._ready.set()
         await self._stop_requested.wait()
-        # Same teardown hardening as activation._serve: a dev-box teardown
-        # can close the bus socket under us; one visible line, no
-        # future-dump pile — the broker reclaims the name at exit either way.
         self._interface = None
         try:
             released = await bus.release_name(BUS_NAME)

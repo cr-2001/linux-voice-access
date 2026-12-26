@@ -137,7 +137,7 @@ class Ctx:
     def inject(self, phrases: list[str], pause: float | None = None) -> list[dict]:
         """Upload the phrase list, run inject_main in the guest, wait for it
         to finish, pull the debug session back, and return the parsed
-        deliver/atspi event rows (list of dicts, file order). The whole run
+        deliver/atspi_trace event rows (list of dicts, file order). The whole run
         blocks here — inject calls are synchronous by contract.
 
         pause overrides the injector's per-phrase settle (--pause); None
@@ -185,10 +185,10 @@ class Ctx:
                     except json.JSONDecodeError:
                         self.log(f"{tag}: skipping unparseable events line")
                         continue
-                    if row.get("ev") in ("deliver", "atspi", "confirm"):
+                    if row.get("ev") in ("deliver", "atspi_trace", "confirm"):
                         row["_session"] = ev_file.parent.name
                         events.append(row)
-        self.log(f"{tag}: {len(events)} deliver/atspi/confirm event(s) parsed")
+        self.log(f"{tag}: {len(events)} deliver/atspi_trace/confirm event(s) parsed")
         return events
 
 

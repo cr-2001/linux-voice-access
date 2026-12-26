@@ -44,8 +44,9 @@ typed wherever your cursor sits.
   `quit`, `close tab`) trigger a confirmation pop-up by default (which
   can be turned off).
 - **Private by construction.** No cloud, no accounts, no root, CPU-only.
-  Transcripts are never saved, logged, or sent anywhere, and the tray icon
-  always shows when the mic is live.
+  Transcripts are never saved, logged, or sent anywhere — only debug logging you
+  explicitly enable writes what was said, and to a local file, because that is
+  what debug mode is for. The tray icon always shows when the mic is live.
 
 Works today on KDE Plasma — Wayland and X11 alike. Other desktops are next
 (see "Platform support"). This project is also open to integrating a full-blown

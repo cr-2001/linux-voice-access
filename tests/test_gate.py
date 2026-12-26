@@ -22,10 +22,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from linux_voice_access.commandgate import CommandGate
-from linux_voice_access.daemon import LiveSession
+from linux_voice_access.session import LiveSession
 from linux_voice_access.grammar import normalize
 from linux_voice_access.config import DEFAULT_END_SILENCE_LONG_S
-from linux_voice_access.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float, restricted_grammar_json
+from linux_voice_access.stt.engines import (
+    SAMPLE_RATE,
+    decode_pcm_int16_to_float,
+    restricted_grammar_json,
+)
 from linux_voice_access.vad import SegmentBounds
 
 from _support import FakeRec, FakeVad, loud, wait_until
@@ -199,9 +203,8 @@ def make_gate_session(
     rec = FakeRec(frames)
     vad = vad if vad is not None else BoundsFakeVad(end_n)
     eng = engine if engine is not None else StubEngine(texts)
-    states, pastes, emitted, logs = [], [], [], []
+    pastes, emitted, logs = [], [], []
     sess = LiveSession(
-        set_state=states.append,
         engine=eng,
         paste=pastes.append,
         emit=emitted.append,
@@ -215,7 +218,6 @@ def make_gate_session(
         "rec": rec,
         "vad": vad,
         "eng": eng,
-        "states": states,
         "pastes": pastes,
         "emitted": emitted,
         "logs": logs,
@@ -325,7 +327,7 @@ def test_the_gate_slice_is_the_byte_exact_continuous_window_around_the_segment()
     sess, p = make_gate_session(chunked(raw), gate, texts=["par"], end_n=frames_up(ctx))
     sess.press()
     ok = wait_until(lambda: gate.calls == 1)
-    base = sess._raw_base  # read before release(): it discards the copy
+    base = sess._raw_ring.start  # read before release(): it discards the copy
     sess.release()
     want = decode_pcm_int16_to_float(raw[(lead - ctx) * 2 : (lead + seg + ctx) * 2])
     got = gate.slices[0] if gate.slices else []
@@ -405,7 +407,6 @@ def test_a_failed_transcribe_logs_the_failure_line_and_never_a_heard_nothing_lin
     rec, vad = FakeRec(SPEECH_THEN_SILENCE), BoundsFakeVad(4800)
     logs: list[str] = []
     sess = LiveSession(
-        set_state=lambda s: None,
         engine=BoomEngine(),
         paste=lambda t: None,
         emit=lambda t: None,
@@ -433,6 +434,7 @@ def test_a_daemon_without_a_gate_pastes_the_old_flow_and_keeps_no_raw_audio_copy
     sess, p = make_gate_session(frames, None, texts=["one", "two"], end_n=5600)
     sess.press()
     ok = wait_until(lambda: len(p["pastes"]) == 2)
+    copied = bytes(sess._raw_ring.buf)  # read before release(): it drops it
     sess.release()
     assert (
         ok
@@ -440,7 +442,7 @@ def test_a_daemon_without_a_gate_pastes_the_old_flow_and_keeps_no_raw_audio_copy
         and p["eng"].sizes == [10240, 10240]
         and not p["logs"]
     ), "gate=None: old flow intact"
-    assert sess._raw_buf == bytearray(), "gate=None: no raw audio copy kept"
+    assert copied == b"", "gate=None: no raw audio copy kept"
 
 
 def test_a_kill_switch_during_the_gate_call_drops_the_routed_command_paste():
@@ -453,7 +455,10 @@ def test_a_kill_switch_during_the_gate_call_drops_the_routed_command_paste():
     sess.teardown()
     release.set()  # let the parked gate return — nothing may paste now
     gone = wait_until(
-        lambda: not [t for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")], 3.0
+        lambda: (
+            not [t for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")]
+        ),
+        3.0,
     )
     assert reached and gone and not p["pastes"], (
         "kill during the gate call: no paste after the kill"
@@ -539,8 +544,7 @@ def test_the_rolling_raw_copy_delivers_the_full_gate_window_at_the_shipped_defau
 def test_the_match_rule_fires_only_map_phrases_at_or_above_the_ratio_floor_and_no_near_strings():
     """The gate's judgement, phrase by phrase. Exact equality after normalize()
     and difflib >= 0.7 are one rule — exact is the ratio-1.0 case — the best
-    ratio wins, and nothing outside the map can fire. The ratios in the check
-    names are the sweep's (gate-tune-2026-11-24.md §Regression risks)."""
+    ratio wins, and nothing outside the map can fire."""
     g = CommandGate(object(), MAP6)  # match() decodes nothing: no engine needed
     assert g.matched_map_phrase("Page Down.") == PHRASE, (
         "exact equality after normalize fires ('page down' ratio 1.00)"
@@ -587,9 +591,9 @@ def test_the_match_rule_fires_only_map_phrases_at_or_above_the_ratio_floor_and_n
 
 
 def test_fuzzy_rescue_never_swallows_a_verb_argument_utterance():
-    """Owner field bug 2026-12-23: a clean decode of 'focus console' was
-    substituted with the map phrase 'focus on' (whole-string ratio 0.76),
-    the argument died, and atspi answered 'needs a name' - three times.
+    """A clean decode of 'focus console' must not be substituted with the
+    map phrase 'focus on' (whole-string ratio 0.76) — the argument dies and
+    atspi answers 'needs a name'.
     The fuzzy lane is for garbled renderings of the phrase's OWN words:
     every decode word must resemble some phrase word, so a word the
     phrase does not have ('console', best pair 0.44) blocks the match -
@@ -615,9 +619,9 @@ def test_fuzzy_rescue_never_swallows_a_verb_argument_utterance():
 
 
 class UnspellableArgumentEngine:
-    """Stand-in for the owner's Chromium failure 2026-12-23: the closed
-    grammar emits 'switch to [unk]' (the app name is reachable audio but no
-    grammar word), and the open vocabulary decode still heard the name."""
+    """The closed grammar emits 'switch to [unk]' (the app name is reachable
+    audio but no grammar word), and the open vocabulary decode still heard
+    the name."""
 
     has_restricted_support = True
 
@@ -934,7 +938,9 @@ def test_real_vosk_fires_the_command_on_every_gate_fixture_and_never_on_a_dictat
     under the LIVE config: the six-phrase map, its restricted grammar,
     difflib >= 0.7 (the sweep's quiet-set bar: 10/10 + 0/2 guards)."""
     if not FIXTURES.is_dir():
-        pytest.skip("vosk gate regression: fixtures missing — restore tests/audio/pagedown/ with git")
+        pytest.skip(
+            "vosk gate regression: fixtures missing — restore tests/audio/pagedown/ with git"
+        )
     expected = json.loads((FIXTURES / "expected.json").read_text())
     wavs = sorted(FIXTURES.glob("*.wav"))
     assert len(wavs) == 12 and sorted(w.name for w in wavs) == sorted(expected), (
@@ -970,7 +976,9 @@ def test_every_noisy_page_down_fixture_fires_under_the_six_phrase_grammar_withou
     for label, prep in (("raw", wav_samples), ("cleaned", cleaned_samples)):
         d = NOISY_DIR
         if not d.is_dir():
-            print(f"SKIP noisy fixtures ({label}): {d} missing — restore tests/audio/pagedown-noisy-raw/ with git")
+            print(
+                f"SKIP noisy fixtures ({label}): {d} missing — restore tests/audio/pagedown-noisy-raw/ with git"
+            )
             continue
         expected = json.loads((d / "expected.json").read_text())
         wavs = sorted(d.glob("*.wav"))
@@ -1074,5 +1082,7 @@ def eng():
 
 
 def test_no_live_threads_are_stranded():
-    live_threads = [t.name for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")]
+    live_threads = [
+        t.name for t in threading.enumerate() if t.name.startswith("linux-voice-access-live")
+    ]
     assert not live_threads, "no linux-voice-access-live threads stranded"

@@ -22,12 +22,14 @@ pycparser==3.12
 pynput==1.8.2
 pystray==0.19.5
 python-xlib==0.33
+reactivex==6.1.2
 requests==2.34.2
 sherpa-onnx-core==2.0.4
 sherpa_onnx==2.0.4
 six==1.17.0
 srt==3.5.3
 tqdm==4.70.1
+typing_extensions==4.16.0
 urllib3==2.8.0
 vosk==0.3.45
 websockets==17.4

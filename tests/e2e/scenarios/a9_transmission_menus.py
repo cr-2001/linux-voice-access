@@ -375,7 +375,7 @@ def run(ctx) -> int:
     # (a) the production pool: `show numbers` -> sidecar rows + gates
     events1, tag1 = deliver(["show numbers"])
     de1 = kit.event_for(events1, "i1", "deliver")
-    ae1 = kit.event_for(events1, "i1", "atspi")
+    ae1 = kit.event_for(events1, "i1", "atspi_trace")
     p1 = {}
     result["passes"]["pass1"] = p1
     check(
@@ -542,8 +542,8 @@ def run(ctx) -> int:
     events2, _tag2 = deliver(phrases2)
     p2 = {"phrases": phrases2}
     result["passes"]["pass2"] = p2
-    label_ev = kit.event_for(events2, "i1", "atspi")
-    item_ev = kit.event_for(events2, "i2", "atspi")
+    label_ev = kit.event_for(events2, "i1", "atspi_trace")
+    item_ev = kit.event_for(events2, "i2", "atspi_trace")
     check(
         "pass2-events",
         label_ev is not None and item_ev is not None,
@@ -694,7 +694,7 @@ def run(ctx) -> int:
     # focus since the fixture gate; the injector only reads identity.
     phrases3 = [f"click {item}"]
     ev3, tag3 = deliver(phrases3)
-    item3_ev = kit.event_for(ev3, "i1", "atspi")
+    item3_ev = kit.event_for(ev3, "i1", "atspi_trace")
     check(
         "pass3-events", item3_ev is not None, "the open-menu re-click produced no atspi event row"
     )

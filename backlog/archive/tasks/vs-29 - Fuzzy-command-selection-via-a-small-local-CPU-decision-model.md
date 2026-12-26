@@ -4,7 +4,7 @@ title: Fuzzy command selection via a small local CPU decision model
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-14T01:16:00Z'
+updated_date: '2026-12-24T00:57:00Z'
 labels:
   - stt
   - from-HS-155
@@ -41,3 +41,15 @@ Migrated from probe HS-155 2026-11-25 (plan HS-176). Original created 2026-11-23
 <!-- SECTION:PLAN:BEGIN -->
 EVIDENCE (2026-11-24, bench/results/gate-tune-2026-11-24.md): difflib>=0.7 + restricted grammar is the ONLY rule reaching 14/14 on owner-labeled noisy fixtures; exact/word-prefix cap 13/14; guards stayed 0/2 under difflib at every matrix row. If this card is picked up, the tuned rule + guard forensics are in that report.
 <!-- SECTION:PLAN:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-24T00:57:00Z
+
+---
+
+Not planned anymore, no need for this. Fuzzy command resolution is basically implemented. And agentic mode is a separate issue. This is just awakwardly in the middle.
+
+---
+<!-- COMMENTS:END -->

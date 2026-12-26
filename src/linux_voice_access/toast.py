@@ -1,52 +1,20 @@
-"""toast.py — the mode-state toast lane.
-
-One Breeze card on the overlay surface (`scripts/ModeToast.qml`, drawn by the
-helper's `toast` op — `OverlayHelper.show_toast` / `hide_toast`) that names
-the daemon's resting state the way the confirmation panel names an arm: the
-router mode after a switch, the mic after an arm or a disarm, the daemon
-itself once at startup, and a microphone failure while one is live. The
-seven state cards carry fixed payloads, so their log lines can never hold
-a transcript. The eighth event, the command toast (`show_segment`), shows
-one fired command's canonical map phrase — reviewed config text that the
-command route already logs, never the utterance that was heard — and the
-`command_toasts` flag gates that kind alone, off by default (decision-41).
-A delivery the confirmation lane fired on `yes` never reaches the command
-toast: the daemon withholds that card because the dialog already named it.
-
-The DAEMON owns the timing: the QML card only fades in on a payload change
-and never hides itself. Each event's hold is a timer here, the same seam
-shape ConfirmGate uses (`clock` plus `timer_factory(seconds, action)`). A
-new event replaces the shown card and restarts the hold — one surface, one
-card, newest wins.
-
-The failure card throttles itself: re-shown at most once per
-`FAILURE_THROTTLE_S`. The capture lanes log every occurrence (that
-rule lives on stderr); the toast is the quiet echo of the last one — a
-flapping device cannot blink the screen.
-
-Dead-helper rule: fire-and-forget. A show that cannot draw costs the card,
-never the route — the miss logs one fixed-word line until some draw lands
-again, and no caller blocks or crashes because a courtesy surface died.
-"""
-
 from __future__ import annotations
 
 import contextlib
 import sys
-import threading
-import time
 from collections.abc import Callable
-from typing import Any
 
-#: The seven state events as fixed payloads and holds — (heading, detail,
-#: muted, hold_s). Every string here is a constant: the state cards never
-#: carry a word the speaker said. `detail: None` means the card is one
-#: line.
-#:
-#: The three router-mode events mirror daemon.ROUTER_MODES; the mic events
-#: are the toggle session's two transitions; `ready` and `failure` are the
-#: shapes the daemon
-#: resolves at call time (mode name, armed state) or the constants below.
+import reactivex as rx
+from reactivex import operators as op
+from reactivex.abc import DisposableBase
+from reactivex.disposable import CompositeDisposable
+from reactivex.scheduler import EventLoopScheduler
+
+from . import events
+from .lane import call_lane, named_lane
+
+LANE_REPLY_TIMEOUT_S = 10.0
+
 MODE_EVENTS: dict[str, tuple[str, str | None, bool, float]] = {
     "command": ("Command mode", "Voice commands only - dictation is off", False, 2.0),
     "default": ("Default mode", "Voice commands and dictation", False, 2.0),
@@ -55,30 +23,18 @@ MODE_EVENTS: dict[str, tuple[str, str | None, bool, float]] = {
 MIC_EVENTS: dict[str, tuple[str, str | None, bool, float]] = {
     "armed": ("Listening", "Press again to stop", False, 1.2),
     "disarmed": ("Microphone off", None, True, 1.2),
-    # asleep (VS-35): the mic is NOT muted — capture runs and only the
-    # wake phrase gets through, so the card must not claim the muted
-    # state and must name the way back.
     "asleep": ("Asleep", 'Say "voice access activate" or press the key', False, 1.2),
 }
 
-#: The startup card: heading fixed, detail the capitalized current mode
-#: (`"Default mode"` on a default start), muted follows the armed state
-#: (armed at startup => not muted).
 READY_HEADING = "linux-voice-access ready"
 READY_HOLD_S = 2.0
 
-#: The microphone-failure card and its re-show floor.
 FAILURE_HEADING = "Microphone unavailable"
 FAILURE_DETAIL = "check the input device"
 FAILURE_MUTED = True
 FAILURE_HOLD_S = 3.0
 FAILURE_THROTTLE_S = 30.0
 
-#: The command toast (decision-41): the fired command's canonical map
-#: phrase as the heading, one line, unmuted, pinned to the top edge of the
-#: primary screen. The kind words are the status bus's SegmentShown
-#: contract (linux_voice_access.statusbus); only commands paint, a
-#: dictation segment never toasts.
 COMMAND_HOLD_S = 3.0
 COMMAND_PLACEMENT = "top"
 SEGMENT_KIND_COMMAND = "command"
@@ -107,34 +63,19 @@ def _from_event(
 
 
 class ModeToast:
-    """The one shown card, its hold timer, and the failure throttle.
-
-    `show(card)` / `hide()` is the surface (the overlay helper through the
-    daemon's `show_toast` / `hide_toast`, a recorder in tests); `clock` and
-    `timer_factory` are the ConfirmGate seams — a `threading.Timer` in
-    production, a fake the test pokes in tests. One event at a time: a new
-    event replaces the card (the QML fades in again on the payload change)
-    and restarts the hold; the replaced event's timer answers for nothing
-    (the nonce is the guard).
-
-    Every method answers whether the card reached the surface, and none of
-    them ever raise: the callers are the route, the reader thread and the
-    trigger thread, and a courtesy screen must not cost any of them."""
-
     def __init__(
         self,
         *,
         show: Callable[[dict[str, object]], bool],
         hide: Callable[[], bool],
         log: Callable[[str], None] | None = None,
-        clock: Callable[[], float] = time.monotonic,
-        timer_factory: Callable[[float, Callable[[], None]], Any] = threading.Timer,
         command_toasts: bool = False,
+        scheduler: EventLoopScheduler | None = None,
     ) -> None:
         self._show = show
         self._hide = hide
         # [overlay].command_toasts: gates the command card kind and nothing
-        # else — the state cards show regardless of it (decision-41).
+        # else — the state cards show regardless of it.
         self._command_toasts = command_toasts
         if log is None:
 
@@ -143,29 +84,81 @@ class ModeToast:
 
             log = _stderr_log
         self._log = log
-        self._clock = clock
-        self._timer_factory = timer_factory
-        self._lock = threading.Lock()
-        self._mode = "default"  # startup RouterMode value
+        self._lane = scheduler if scheduler is not None else named_lane("linux-voice-access-toast")
+        self._mode = events.router_mode_changed.value.mode
         self._card: dict[str, object] | None = None  # the shown payload, None = hidden
-        self._timer: Any = None
+        self._timer: DisposableBase | None = None
         self._nonce = 0
         self._miss_logged = False
-        self._last_failure_shown: float | None = None
+
+    # -- the lane hop -----------------------------------------------------------
+    def _on_lane(self, action: Callable[[], bool]) -> bool:
+        """Run one card transition on the lane and wait for its answer —
+        the reply-slot pattern (an Event and a result box, not a lock). A
+        stuck lane costs the card: the dead-helper rule says no caller may
+        hang on a courtesy surface, so a timeout answers False."""
+        try:
+            return call_lane(self._lane, action, LANE_REPLY_TIMEOUT_S)
+        except TimeoutError:
+            return False
 
     # -- state (probes, tests) ------------------------------------------------
     @property
     def current(self) -> dict[str, object] | None:
-        """The shown payload, None when nothing is up."""
-        with self._lock:
-            return self._card
-
-    def mode_now(self) -> str:
-        """The last mode the gate was told about (the ready card's detail)."""
-        with self._lock:
-            return self._mode
+        """The shown payload, None when nothing is up. A single-slot read
+        of the lane's latest store; show calls answer after their lane
+        step, so a caller that just showed a card sees it."""
+        return self._card
 
     # -- the events ------------------------------------------------------------
+    def open_consumer(self) -> DisposableBase:
+        """Wire the cards to the bus: the mic card follows the routing
+        transitions (a press armed delivery, the sleep phrase closed the
+        gate, a disarm ended the session), the microphone-failure kind draws
+        its throttled card, a router-mode switch and an unconfirmed segment
+        draw theirs. Every row ends with the stop request. None of them hops
+        lanes: a show call answers after the gate's own bounded lane step, so
+        a surface that cannot draw costs the card and never the stream."""
+
+        def mic_card(value: str) -> None:
+            if value == "on":
+                self.show_mic_state(armed=True)
+            elif value == "asleep":
+                self.show_mic_asleep()
+            elif value == "off":
+                self.show_mic_state(armed=False)
+
+        def mic_failure_card(_event: events.MicFailure) -> None:
+            self.show_mic_failure()
+
+        def mode_card(event: events.RouterModeChanged) -> None:
+            self.show_mode_switch(event.mode)
+
+        def segment_card(event: events.SegmentShown) -> None:
+            self.show_segment(event.text, event.kind)
+
+        return CompositeDisposable(
+            events.activation_transitions.pipe(
+                op.map(lambda edge: edge[1].value),
+                op.take_until(events.stopping),
+            ).subscribe(on_next=mic_card),
+            events.mic_failure.pipe(
+                # The failure-card rate limit: throttle_first emits the first
+                # kind of each FAILURE_THROTTLE_S window and drops the rest,
+                # the window restarting at each draw. The gate holds no
+                # failure state; the operator does.
+                op.throttle_first(FAILURE_THROTTLE_S, scheduler=self._lane),
+                op.take_until(events.stopping),
+            ).subscribe(on_next=mic_failure_card),
+            events.router_mode_switches.pipe(op.take_until(events.stopping)).subscribe(
+                on_next=mode_card
+            ),
+            events.segment_shown.pipe(
+                op.filter(lambda event: not event.confirmed),
+                op.take_until(events.stopping),
+            ).subscribe(on_next=segment_card),
+        )
+
     def show_mode_switch(self, name: str) -> bool:
         """A router-mode switch (the reserved phrases in deliver). Records
         the mode for the startup card's detail even when the surface refused
@@ -175,53 +168,51 @@ class ModeToast:
         event = MODE_EVENTS.get(name)
         if event is None:
             return False
-        with self._lock:
-            self._mode = name
-            shown, hold_s = _from_event(event)
-            return self._replace_locked(shown, hold_s)
+        return self._on_lane(lambda: self._switch_mode(name, event))
+
+    def _switch_mode(self, name: str, event: tuple[str, str | None, bool, float]) -> bool:
+        self._mode = name
+        shown, hold_s = _from_event(event)
+        return self._replace(shown, hold_s)
 
     def show_mic_state(self, *, armed: bool) -> bool:
         """The mic armed (a press opened a session) or disarmed (the next
         press closed it)."""
         shown, hold_s = _from_event(MIC_EVENTS["armed" if armed else "disarmed"])
-        with self._lock:
-            return self._replace_locked(shown, hold_s)
+        return self._on_lane(lambda: self._replace(shown, hold_s))
 
     def show_mic_asleep(self) -> bool:
-        """The routing gate closed while the capture pipeline stays live
-        (VS-35): asleep, not off — the card says how to get back."""
+        """The routing gate closed while the capture pipeline stays live:
+        asleep, not off — the card says how to get back."""
         shown, hold_s = _from_event(MIC_EVENTS["asleep"])
-        with self._lock:
-            return self._replace_locked(shown, hold_s)
+        return self._on_lane(lambda: self._replace(shown, hold_s))
 
     def show_ready(self, *, armed: bool = False) -> bool:
         """The daemon is up: mode resolved, doors wired. `armed` is the
         session state read at call time — a daemon that starts armed must
         not flash the muted mic glyph."""
-        with self._lock:
+
+        def _ready() -> bool:
             detail = f"{self._mode.capitalize()} mode"
             shown = card_payload(READY_HEADING, detail, not armed)
-            return self._replace_locked(shown, READY_HOLD_S)
+            return self._replace(shown, READY_HOLD_S)
+
+        return self._on_lane(_ready)
 
     def show_mic_failure(self) -> bool:
-        """A microphone failure, shown at most once per FAILURE_THROTTLE_S.
-        Call it from the existing failure log lanes only (capture startup
-        refused, stream error, zero frames, dead input) — this gate adds no
-        detection of its own, only the throttled screen echo."""
-        with self._lock:
-            now = self._clock()
-            if (
-                self._last_failure_shown is not None
-                and now - self._last_failure_shown < FAILURE_THROTTLE_S
-            ):
-                return False
-            self._last_failure_shown = now
-            return self._replace_locked(
+        """A microphone failure card, drawn now. The at-most-one-card-per-
+        FAILURE_THROTTLE_S rule lives on the bus row in open_consumer
+        (op.throttle_first, window restarting at each draw), not in gate
+        state: the failure kinds on the bus are the only feed, and a second
+        failure inside the window never reaches this method."""
+        return self._on_lane(
+            lambda: self._replace(
                 card_payload(FAILURE_HEADING, FAILURE_DETAIL, FAILURE_MUTED), FAILURE_HOLD_S
             )
+        )
 
     def show_segment(self, text: str, kind: str) -> bool:
-        """A finished segment (decision-41): a fired command shows its
+        """A finished segment: a fired command shows its
         canonical map phrase — the `say` text the router matched, never the
         utterance — for COMMAND_HOLD_S pinned to the top of the primary
         screen. A dictation segment never toasts, and with command_toasts
@@ -229,52 +220,55 @@ class ModeToast:
         if kind != SEGMENT_KIND_COMMAND or not text or not self._command_toasts:
             return False
         shown = card_payload(text, None, False, COMMAND_PLACEMENT)
-        with self._lock:
-            return self._replace_locked(shown, COMMAND_HOLD_S)
+        return self._on_lane(lambda: self._replace(shown, COMMAND_HOLD_S))
 
-    # -- the surface, one card at a time ---------------------------------------
-    def _replace_locked(self, shown: dict[str, object], hold_s: float) -> bool:
+    # -- the surface, one card at a time (lane thread) -------------------------
+    def _replace(self, shown: dict[str, object], hold_s: float) -> bool:
 
-        self._stop_timer_locked()
+        self._stop_timer()
         self._nonce += 1
         try:
             drawn = bool(self._show(shown))
         except Exception as e:
-            self._miss_locked(f"the overlay helper raised {e.__class__.__name__} on a toast")
+            self._miss(f"the overlay helper raised {e.__class__.__name__} on a toast")
             drawn = False
         if not drawn:
             self._card = None
-            self._miss_locked("the overlay helper did not answer a toast")
+            self._miss("the overlay helper did not answer a toast")
             return False
         self._miss_logged = False
         self._card = shown
-        self._timer = self._start_timer_locked(self._nonce, hold_s)
+        self._timer = self._start_timer(self._nonce, hold_s)
         return True
 
-    # -- the hold timer ---------------------------------------------------------
-    def _start_timer_locked(self, nonce: int, hold_s: float):
-        timer = self._timer_factory(hold_s, lambda: self._timed_out(nonce))
-        timer.daemon = True
-        timer.start()
-        return timer
+    # -- the hold timer (lane thread) --------------------------------------------
+    def _start_timer(self, nonce: int, hold_s: float) -> DisposableBase:
+        # One observable timeout per shown card: the timer answers once on
+        # the lane and completes; the next card's _replace disposes the
+        # previous card's subscription, so a replaced hold has no source
+        # left to fire.
+        return rx.timer(hold_s, scheduler=self._lane).subscribe(
+            lambda _tick, card_nonce=nonce: self._timed_out(card_nonce)
+        )
 
     def _timed_out(self, nonce: int) -> None:
+        # The hold timer's callback: on the lane in production (a lane
+        # timer), on the firing thread in tests. The nonce is the guard —
+        # a replaced card's timer answers for nothing.
+        if nonce != self._nonce or self._card is None:
+            return
+        self._card = None
+        self._hide_quietly()
 
-        with self._lock:
-            if nonce != self._nonce or self._card is None:
-                return
-            self._card = None
-            self._hide_quietly_locked()
-
-    def _hide_quietly_locked(self) -> None:
+    def _hide_quietly(self) -> None:
 
         try:
             if not self._hide():
-                self._miss_locked("the overlay helper did not answer the card clear")
+                self._miss("the overlay helper did not answer the card clear")
         except Exception as e:
-            self._miss_locked(f"the overlay helper raised {e.__class__.__name__} on the card clear")
+            self._miss(f"the overlay helper raised {e.__class__.__name__} on the card clear")
 
-    def _miss_locked(self, why: str) -> None:
+    def _miss(self, why: str) -> None:
 
         if self._miss_logged:
             return
@@ -283,8 +277,8 @@ class ModeToast:
             f"linux_voice_access.toast: {why} — card skipped (further misses stay quiet until a draw lands)"
         )
 
-    def _stop_timer_locked(self) -> None:
+    def _stop_timer(self) -> None:
         timer, self._timer = self._timer, None
         if timer is not None:
             with contextlib.suppress(Exception):
-                timer.cancel()
+                timer.dispose()

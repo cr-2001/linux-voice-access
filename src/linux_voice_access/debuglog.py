@@ -44,25 +44,39 @@ tolerate that by finding the ``data`` chunk-id and reading to EOF (tolerating a
 truncated final sample). Closed files carry correct sizes, so a plain
 ``wave.open`` works on them.
 
-Threading: one writer. The live reader thread calls ``frame()``; the same
-thread (or the worker, but in practice one at a time) calls ``event()`` and
-``segment_file()``. Only line-granular appends are atomic-ish (O_APPEND plus a
-flush per line), which is all the contract needs — no lock, because adding one
-would serialize the capture path for a debug feature.
+Threading: one writer per file. The live reader thread calls ``frame()``
+and ``segment_file()``; the ``event()`` calls for pipeline events run on
+the event bus's pump thread, which reaches this object through the
+writer's bus subscriptions, so every event line carries one global
+order. ``open_session``/``close_session`` write the two session lines on
+their caller's thread (``close_session`` first lets the pump finish what
+the pipeline published), and the overlay display pipe answers
+``draw_result`` rows on the pipe's own thread. Only line-granular appends
+are atomic-ish (O_APPEND plus a flush per line), which is all the contract
+needs — no lock, because adding one would serialize the capture path for
+a debug feature.
 """
 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import os
+import re
 import struct
 import sys
 import threading
 from datetime import datetime, UTC
 from pathlib import Path
-from typing import BinaryIO, Literal, TextIO
+from typing import Any, BinaryIO, Literal, Protocol, TextIO
 
+import reactivex as rx
+from reactivex import Observable, operators as op
+from reactivex.abc import DisposableBase
+from reactivex.subject import BehaviorSubject, Subject
+
+from . import events
 from .stt.engines import SAMPLE_RATE  # lazy-engine module: stdlib-only import
 
 # Repo root: src/linux_voice_access/debuglog.py -> parents[2]; same rule as daemon.py.
@@ -76,126 +90,123 @@ DEFAULT_CHUNK_S = 300
 CHUNK_SAMPLES = DEFAULT_CHUNK_S * SAMPLE_RATE
 # Sessionless events land here, in the capture root (see the module contract).
 ORPHAN_EVENTS = "orphan-events.jsonl"
-# ... and only these events may be recorded that way: the daemon's press
-# decision, its spoken-wake equivalent (a wake attempt needs no session
-# directory to be refused), and the screen-lock guard's account of them,
-# happen before any session directory exists. Any other event with no
-# session open is a stale
-# call from a finished session, and dropping it is the documented behavior
-# the capture tests pin — a leftover sid-carrying line must not start
-# appearing beside the sessions it describes.
-SESSIONLESS = frozenset({"press", "wake", "locked"})
 
-# The events.jsonl contract: event name -> exactly the extra fields it may
-# carry. Unused fields are omitted from the line (e.g. a paste delivery has no
-# cmd/action), which is why only the NAMES are enforced, not their presence.
-EVENTS: dict[str, tuple[str, ...]] = {
-    "session_open": ("sid", "mode", "live", "cfg"),
-    "vad_onset": ("sid", "g", "sample"),
-    "vad_offset": ("sid", "g", "sample", "emitted", "why"),
-    "segment_emit": ("sid", "g", "start_sample", "end_sample", "pad_applied", "file"),
-    "recorder_eof": ("sid", "frames", "zero_frames"),
-    # dead_input: the recorder delivered frames but every sample sat at
-    # digital silence — a muted or mis-routed default source, diagnosable
-    # after the fact. Counts, duration, peak and the source name only — no
-    # audio, no text.
-    "dead_input": ("sid", "frames", "samples", "peak", "duration_s", "device"),
-    "transcribe": ("sid", "g", "ms", "chars", "text"),
-    # overview: the probe outcome on dictation routes (focused class + the
-    # kwin activeEffects list or the probe failure) — no audio, no transcript
-    # reason: the paste-gate refusal line's named reason, present only
-    # on route=paste_refused — which object verdict stopped the paste
-    "deliver": (
-        "sid",
-        "g",
-        "route",
-        "cmd",
-        "action",
-        "target",
-        "app",
-        "error",
-        "overview",
-        "reason",
-    ),
-    # named activation: the window choice and the name resolution must be
-    # checkable from events.jsonl alone. app is the focused identity as
-    # deliver read it; query is the normalized argument phrase the resolver
-    # received (this file already records transcribe.text); verdict is ONE
-    # (the route ended with an answer and fired nothing: a focus, or a
-    # listing) | AMBIG | NONE | FIRED | REFUSED (destructive-name blocklist
-    # or never-permit catalog) | ARMED (a tier-2 name, shown for
-    # confirmation, nothing fired) | ERROR; nodes is the elements the
-    # resolver could see, walked the nodes the walk touched, ms the walk
-    # time, truncated whether the node cap or the time budget cut it; file
-    # is the per-command node dump (atspi-<sid>-<g>.jsonl) whose lines are
-    # the --dump-nodes line schema; detail is the outcome in the app's own
-    # element names. The open lane adds, only when it ran: selection_count
-    # (post-selection readback, null = unreadable), key ("Return" or null),
-    # open_note (skip reason or null).
-    "atspi": (
-        "sid",
-        "g",
-        "app",
-        "query",
-        "verdict",
-        "nodes",
-        "walked",
-        "ms",
-        "truncated",
-        "file",
-        "detail",
-        "selection_count",
-        "key",
-        "open_note",
-    ),
-    # confirmation lane: one line per outcome of the one live arm — ARMED /
-    # FIRED / FAILED / CANCELLED / CLEARED / EXPIRED / NOT_ARMED — so an
-    # action that never happened (or happened late) is explainable from
-    # events.jsonl alone. Counts and fixed words only: `outcome` is that
-    # verb, `kind` which lane armed it (click | command | paste), `label`
-    # the blocklist word it matched or "paste" (an app word, never the
-    # speaker's), `app` the focused identity, `chars` the paste length,
-    # `error` the surface or revalidation failure. The panel's shown
-    # strings are transient and never reach this file.
-    "confirm": ("sid", "g", "outcome", "kind", "label", "app", "chars", "error"),
-    # screen-lock guard: one line per refusal, so a vanished utterance is
-    # explainable from events.jsonl alone. action: "refuse" (a press that
-    # never opened a session), "abort" (a live session torn down
-    # mid-session), "blocked" (a delivery route stopped before any
-    # injection), or "rearm" (the daemon re-opened a refused/aborted
-    # voice-detection session on a confirmed unlock — the success line; a
-    # refused rearm writes none); reason is the decision token
-    # (lockgate.REASONS) for a refusal, omitted for "rearm"; route is the
-    # caller (press/live/rescue/command/dictation) — "unlock" for the rearm
-    # line; poll is the cached loginctl answer (true/false, null = unknown);
-    # wm_class only where that route consulted the focused window. No audio,
-    # no transcript.
-    "locked": ("sid", "g", "action", "reason", "route", "poll", "wm_class"),
-    # press-arrival telemetry: one line per toggle press that reached the
-    # daemon
-    # with the screen-lock guard wired, allowed OR refused — the only
-    # proof of whether a press got there at all. There is no session yet at
-    # press time, so this is the event that lands in orphan-events.jsonl.
-    "press": ("poll", "wm_class", "allowed", "reason"),
-    # wake: the spoken-wake gate decision (VS-35) — same shape as press:
-    # the guard reads it made, and a refusal happened with a session open
-    # or not, the line must land either way.
-    "wake": ("poll", "wm_class", "allowed", "reason"),
-    "worker_died": ("sid", "error"),
-    # energy rescue: positions and the matched MAP PHRASE only — command
-    # text or null, never audio, never user-decoded text
-    "rescue_burst": ("sid", "start_sample", "stop_sample", "held_s", "released_by"),
-    # reason: "vad_overlap" (an emitted segment claimed the burst) or
-    # "speech_mode" (toggle-mode dictation)
-    "rescue_suppress": ("sid", "burst_start", "burst_end", "reason"),
-    "rescue_decode": ("sid", "g", "fired", "reason", "phrase"),
-    # one-utterance-one-command guard: a word-length segment skipped because
-    # a rescue already delivered that audio (reason "delivered"); or a
-    # transcription-length toggle segment whose GATE branch was skipped and
-    # which was transcribed instead (reason "speech_mode")
-    "segment_skip": ("sid", "g", "reason", "start_sample", "end_sample"),
-    "session_close": ("sid", "frames", "segments"),
+
+def _snake(name: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+
+
+# Every bus kind, named by its dataclass type: the line-name vocabulary
+# for events.jsonl and the field contract event() validates against.
+_KINDS: dict[type[Any], str] = {
+    kind: _snake(kind.__name__)
+    for kind in vars(events).values()
+    if isinstance(kind, type)
+    and issubclass(kind, events.DomainEvent)
+    and kind is not events.DomainEvent
+    and not kind.__name__.startswith("_")
 }
+
+# The events.jsonl line contract: name -> exactly the fields it carries.
+# session_close is this writer's own lifecycle line, not a bus kind.
+EVENTS: dict[str, tuple[str, ...]] = {
+    name: tuple(field.name for field in dataclasses.fields(kind)) for kind, name in _KINDS.items()
+}
+EVENTS["session_close"] = ("sid", "frames", "segments")
+
+# Only these events may be recorded without an open session: the press
+# gate's decision and the screen-lock guard's account of it happen before
+# any session directory exists. They are named by their kind TYPES — the
+# line names and the typed orphan subscription below are derived, so a
+# renamed kind cannot quietly orphan its press-time line out of the
+# capture. Any other event with no session open is a stale call from a
+# finished session, and dropping it is the documented behavior the capture
+# tests pin — a leftover sid-carrying line must not start appearing beside
+# the sessions it describes.
+ORPHAN_KINDS: frozenset[type[events.DomainEvent]] = frozenset((events.GateDecision, events.Locked))
+ORPHAN_STREAMS: frozenset[Observable[Any]] = frozenset((events.gate_decision, events.locked))
+SESSIONLESS = frozenset(_KINDS[kind] for kind in ORPHAN_KINDS)
+
+
+class LineWriter(Protocol):
+    """What a bus consumer that turns events into lines provides."""
+
+    def event(self, name: str, /, **fields: object) -> None: ...
+
+
+def _line_fields(evt: events.DomainEvent) -> dict[str, Any]:
+    """The kind's field mapping as event() receives it: unset (None) fields
+    are omitted. The line schema treats absence as unset — a reader tells
+    "no error happened" from a written field by the key's presence. A kind
+    may pin fields as always-present (``_line_required``): the atspi trace
+    trio rides as an explicit null when the call left it unset, because the
+    scenario contract reads the trio's presence as the modern-build marker.
+    Producers stamp the ambient sid/g at publish time, so no None here
+    shadows them."""
+    try:
+        fields = dataclasses.asdict(evt)
+    except Exception:
+        # A field holding a non-copyable handle (a reply slot) rides as a
+        # reference; the JSON writer renders it with str().
+        fields = {field.name: getattr(evt, field.name) for field in dataclasses.fields(evt)}
+    required = getattr(type(evt), "_line_required", ())
+    return {
+        name: value for name, value in fields.items() if value is not None or name in required
+    }
+
+
+def open_line_writer(
+    writer: LineWriter,
+    *,
+    until: Observable[Any],
+    skip_streams: frozenset[Observable[Any]] = frozenset(),
+) -> DisposableBase:
+    """The bus view shared by every line-writing consumer: merges every
+    public stream (in pump order) and hands each event's line name and full
+    field mapping to ``writer.event``. State streams skip the replayed
+    value a join brings — the log records transitions, never the resting
+    state. The writer's lifetime is explicit: the subscription rides until
+    ``until`` fires or completes (the writer's own detach edge) and the
+    returned ``Disposable`` ends it early. ``skip_streams`` names the
+    streams whose lines another, typed subscription owns, so no line is
+    ever written twice. A consumer that wants only some kinds composes its
+    own ``rx.merge`` from the ``events`` module fields."""
+
+    def deliver(evt: events.DomainEvent) -> None:
+        writer.event(_KINDS[type(evt)], **_line_fields(evt))
+
+    return (
+        rx.merge(
+            *[
+                stream.pipe(op.skip(1)) if isinstance(stream, BehaviorSubject) else stream
+                for stream in vars(events).values()
+                if isinstance(stream, Subject) and stream not in skip_streams
+            ]
+        )
+        .pipe(op.take_until(until))
+        .subscribe(on_next=deliver)
+    )
+
+
+def open_orphan_writer(writer: LineWriter, *, until: Observable[Any]) -> DisposableBase:
+    """The typed sessionless view: the press gate's decision and the lock
+    guard's account are the only events that can arrive while no session
+    directory exists, so they ride their own typed subscription instead of
+    a name list — renaming a kind renames its stream, and a press line
+    cannot silently orphan itself out of the capture. Inside a session the
+    same call lands in ``events.jsonl``; outside one, ``writer.event``
+    routes it to ``orphan-events.jsonl`` (the drop rule for every other
+    kind with no session open is the writer's, unchanged)."""
+
+    def deliver(evt: events.DomainEvent) -> None:
+        writer.event(_KINDS[type(evt)], **_line_fields(evt))
+
+    return (
+        rx.merge(events.gate_decision, events.locked)
+        .pipe(op.take_until(until))
+        .subscribe(on_next=deliver)
+    )
+
 
 # RIFF header with placeholder sizes: RIFF size, then the data chunk size, both
 # 0xFFFFFFFF until close() patches them. 44 bytes, PCM s16le mono at SAMPLE_RATE.
@@ -227,7 +238,7 @@ def resolve_root() -> Path:
 
 
 def _now_iso_ms() -> str:
-    """UTC ISO-8601 with milliseconds, e.g. 2026-11-23T12:00:00.482Z. Timestamps
+    """UTC ISO-8601 with milliseconds, e.g. ``YYYY-MM-DDThh:mm:ss.SSSZ``. Timestamps
     are informational; sample positions are the truth."""
     now = datetime.now(UTC)
     return f"{now:%Y-%m-%dT%H:%M:%S}.{now.microsecond // 1000:03d}Z"
@@ -320,10 +331,22 @@ class DebugLog:
         # start_run_log() state: (path, saved_stderr_fd, pipe_read_fd, file,
         # pump_thread) while the tee is live; None otherwise.
         self._run_log: tuple[Path, int, int, BinaryIO, threading.Thread] | None = None
-        # Ambient fields merged into every event before explicit fields
-        # (daemon.py sets {"sid","g"} around a deliver call, the only seam
-        # where the segment context is not a local). Cleared by the owner.
+        # Ambient fields the daemon's publish wrapper stamps onto events at
+        # publish time (daemon.py sets {"sid","g"} around a deliver call, the
+        # only seam where the segment context is not a local). Cleared by the
+        # owner.
         self.context: dict[str, object] = {}
+        # Completes on detach(): the explicit lifecycle edge both bus
+        # subscriptions ride. None while disabled (no subscription).
+        self._lifecycle: Subject[None] | None = None
+        if self.enabled:
+            # The bus views: merged kind streams in pump order for the
+            # session lines, plus the typed orphan subscription for the
+            # two press-time kinds. Both ride the writer's own lifecycle
+            # edge — detach() ends them, nothing is held past the run.
+            self._lifecycle = Subject()
+            open_line_writer(self, until=self._lifecycle, skip_streams=ORPHAN_STREAMS)
+            open_orphan_writer(self, until=self._lifecycle)
 
     # --- session ----------------------------------------------------------
 
@@ -348,7 +371,13 @@ class DebugLog:
         self._chunk_index = 0
         self._chunk = _WavWriter(self.dir / self._chunk_name())
         self._events = (self.dir / "events.jsonl").open("a", encoding="utf-8")
-        self.event("session_open", sid=sid, mode=mode, live=live, cfg=dict(cfg))
+        # The file's anchor row lands by direct delivery on this thread: a
+        # pump ride could let a synchronous debug write reach the file
+        # first, and every later row of this session is published after
+        # this call returns, so the anchor stays first either way.
+        events.session_open.on_next(
+            events.SessionOpen(sid=sid, mode=mode, live=live, cfg=dict(cfg))
+        )
         return sid
 
     def close_session(self) -> None:
@@ -356,6 +385,13 @@ class DebugLog:
         if not self.enabled or self._chunk is None:
             return
         sid, frames, segments = self.sid, self.frames, self.segments
+        # The session_close row is written on this caller's thread while
+        # the session's pipeline rows still ride the pump, and the file's
+        # tail is a contract no ordering operator can express: every row
+        # published for this session must precede the close row in
+        # events.jsonl. This bounded wait is that ordering — the pump
+        # finishes what the pipeline published, then the close lands.
+        events.drain()
         self.event("session_close", sid=sid, frames=frames, segments=segments)
         self._chunk.close()
         self._chunk = None
@@ -366,6 +402,15 @@ class DebugLog:
         self.dir = None
         self._pos_in_chunk = 0
         self._chunk_index = 0
+
+    def detach(self) -> None:
+        """End the bus views: completing the lifecycle edge drops the
+        merged writer and the orphan subscription, so nothing on the bus
+        holds the writer past the run. Idempotent; the daemon calls it on
+        the stop edge."""
+        lifecycle, self._lifecycle = self._lifecycle, None
+        if lifecycle is not None and not lifecycle.is_stopped:
+            lifecycle.on_completed()
 
     def _session_dir(self) -> Path:
 
@@ -461,7 +506,7 @@ class DebugLog:
         chunk is closed (sizes patched) and a new one opened, so chunk N holds
         at most ``_chunk_samples`` samples and the frame stays contiguous.
         ``pcm`` must hold whole samples (even length) — an odd length means the
-        caller is no longer feeding s16le, and shifting the sample grid for the
+        caller is not feeding s16le, and shifting the sample grid for the
         rest of the session is worse than a loud failure here."""
         if not self.enabled or self._chunk is None:
             return
@@ -546,15 +591,10 @@ class DebugLog:
             )
         if not self.enabled:
             return
-        # Ambient fields join only where the contract allows them — the
-        # worker's {"sid","g"} context must not poison a field-less event.
-        merged = {
-            field_name: field_value
-            for field_name, field_value in self.context.items()
-            if field_name in contract
-        }
-        merged.update(fields)
-        line = json.dumps({"ts": _now_iso_ms(), "ev": event_name, **merged}, default=str) + "\n"
+        # Producers stamp the ambient fields at publish time (the daemon's
+        # publish wrapper fills them from its context; the session publishes
+        # them explicitly). The writer never stamps a second time.
+        line = json.dumps({"ts": _now_iso_ms(), "ev": event_name, **fields}, default=str) + "\n"
         if self._events is None:
             # No session open. The press-time guard events still get written
             # (``SESSIONLESS``); anything else is a stale call, dropped as

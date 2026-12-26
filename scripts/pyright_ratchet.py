@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Type-check gate with a shrinking baseline (VS-110 W4).
+"""Type-check gate with a shrinking baseline.
 
 WHAT: runs basedpyright (strict, config in pyproject [tool.basedpyright])
 over src/ and scripts/, counts errors per (file, rule) and compares against
@@ -46,9 +46,7 @@ def run_typecheck() -> dict[tuple[str, str], int]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Type-check gate with a shrinking baseline (VS-110 W4)"
-    )
+    parser = argparse.ArgumentParser(description="Type-check gate with a shrinking baseline")
     parser.add_argument("--update", action="store_true", help="rewrite the baseline")
     args = parser.parse_args()
 

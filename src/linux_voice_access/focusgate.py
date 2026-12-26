@@ -40,8 +40,8 @@ the silence (once, never per refusal).
 Before paste_allowed() returns ALLOW it re-verifies focus at paste time — ONE
 GetState round trip on the cached source; the paste needs STATE_FOCUSED
 present and DEFUNCT/STALE absent on THAT read. A raise, a timeout or a dead
-object refuses, naming the reason. Pasting into a window that is no longer
-focused is not acceptable; one extra 0.5 ms read is.
+object refuses, naming the reason. Pasting into a window that is not focused
+is not acceptable; one extra 0.5 ms read is.
 """
 
 from __future__ import annotations
@@ -52,6 +52,8 @@ import sys
 import threading
 import time
 from typing import TYPE_CHECKING
+
+from reactivex.subject import Subject
 
 from . import identity
 
@@ -107,7 +109,7 @@ REASON_PASSWORD = "the focused field is a password entry (no-credential-entry in
 REASON_NOT_EDITABLE = "the focused object is not an editable text field"
 REASON_DEFUNCT = "the focused object went defunct before the verdict (focus moved away)"
 REASON_STALE_OBJ = "the focused object reported stale (the app did not finish the focus change)"
-REASON_NO_FOCUS = "the focused object no longer reports focused (focus moved)"
+REASON_NO_FOCUS = "the focused object does not report focused (focus moved)"
 REASON_RECHECK = (
     "paste-time focus re-check failed — the cached object did not answer the state read"
 )
@@ -190,10 +192,8 @@ class Verdict:
     or unknown read keeps `editable=False` with the reason naming which."""
 
     __slots__ = (
-        "arrival_time",
         "editable",
         "interfaces",
-        "latencies",
         "reason",
         "role",
         "seq",
@@ -217,18 +217,10 @@ class Verdict:
         self.states = states
         self.interfaces = interfaces
         self.source = source  # "bus-name object-path" for the logs
-        self.seq = seq  # identity.identity_push_count() at event time
-        self.arrival_time = time.monotonic()
-        self.latencies: dict[str, float] = {}  # per-read ms (probe/debug)
+        self.seq = seq  # the identity revision (identity_push_count) at event time
 
 
 class FocusGate:
-    """The keep-last focus cache + its listener thread, on dbus-fast — the
-    same loop-thread shape as identity.Service. start() never raises: every
-    failure comes back as a one-line reason, and while the gate is on a
-    listener that never reached the bus refuses every paste (REASON_DOWN),
-    never pastes blindly."""
-
     def __init__(
         self,
         arrivals=None,
@@ -244,10 +236,14 @@ class FocusGate:
         #: tests script the second GetState answer
         self._recheck = recheck if recheck is not None else (self._recheck_states_sync)
         self._log = log  # None -> stderr
-        self._lock = threading.Lock()
         self._verdict: Verdict | None = None
         self._error: str | None = None
+        # Non-event host plumbing: the a11y-bus connection needs one asyncio
+        # loop thread for its whole life, and _ready is start()'s handshake
+        # with it. Focused events leave through the Subject below — never
+        # through a polling loop on these.
         self._ready = threading.Event()
+        # The loop host thread; created in start().
         self._thread: threading.Thread | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._stop_requested: asyncio.Event | None = None
@@ -256,12 +252,18 @@ class FocusGate:
         # strong refs to in-flight verdict tasks: the loop holds them weakly,
         # so an unreferenced pending task could be garbage-collected mid-query
         self._pending_verdicts: set[asyncio.Task[None]] = set()
+        # The focused stream: the D-Bus signal handler publishes each
+        # focused-changed event's source object and returns; the subscription
+        # below is what an arrival means (bookkeeping + verdict task). A
+        # Subject delivers synchronously on the caller's thread — the
+        # listener loop — so verdicts keep their one-thread rule.
+        self._focused: Subject[tuple[str, str]] = Subject()
+        self._focused.subscribe(on_next=self._on_focus_arrival)
         # self-report state: silence must name itself
         self._registered_at: float | None = None  # RegisterEvent accepted
         self._focused_seen = 0  # focused events accepted (loop thread)
         self._first_seen = False  # first-event line printed (loop thread)
         self._silence_reported = False  # watchdog line printed once
-        self._paste_attempts = 0  # paste_allowed() calls (the watchdog trigger)
 
     # -- lifecycle -----------------------------------------------------------
 
@@ -272,7 +274,11 @@ class FocusGate:
         if _dbus_import_error is not None:
             self._error = f"dbus-fast not importable ({_dbus_import_error})"
             return self._error
-        self._thread = threading.Thread(target=self._run, name="linux-voice-access-focusgate", daemon=True)
+        # Non-event host thread: it runs the asyncio loop that owns the live
+        # a11y-bus connection for the whole session, not a poller.
+        self._thread = threading.Thread(
+            target=self._run, name="linux-voice-access-focusgate", daemon=True
+        )
         self._thread.start()
         if not self._ready.wait(10.0):
             self._error = "focus listener did not reach the bus within 10 s"
@@ -322,7 +328,6 @@ class FocusGate:
         """One paste attempt through the gate. Every refusal on a listener
         that has heard nothing for SILENCE_REPORT_S s gets the silence
         watchdog line (once) — see _maybe_report_silence."""
-        self._paste_attempts += 1
         allowed, reason = self._paste_attempt_verdict(app_id)
         if not allowed:
             self._maybe_report_silence()
@@ -332,12 +337,24 @@ class FocusGate:
         # ALLOW is re-verified at paste time with ONE GetState round trip on
         # the cached source: FOCUSED present and DEFUNCT/STALE absent, or the
         # paste refuses naming the reason. Every refusal names its reason.
-        with self._lock:
-            if self._error is not None:
-                return False, f"{REASON_DOWN} ({self._error})"
-            verdict = self._verdict
+        # The two slot reads are atomic individually; a verdict landing in
+        # between is simply the newer truth.
+        error = self._error
+        verdict = self._verdict
+        if error is not None:
+            return False, f"{REASON_DOWN} ({error})"
         if verdict is None:
             return False, REASON_NO_EVENT
+        # The freshness contract — where the focused stream crosses the rest
+        # of the daemon (executors' pick flow included). A verdict belongs to
+        # the window that was active when its focused signal was evaluated:
+        # seq is the identity revision (identity.identity_push_count) stamped
+        # at that moment. Every window activation makes KWin push a new
+        # identity and advance that revision, so anything that just moved the
+        # active window — a pick answering "focus window 3" first — makes the
+        # cached verdict, which describes the window that lost focus, answer
+        # UNKNOWN until a fresh focused event lands stamped with the new
+        # revision. No timestamp guessing: monotonic revisions only.
         if verdict.seq < self._arrivals():
             return False, REASON_STALE
         force = (
@@ -380,22 +397,15 @@ class FocusGate:
         reply = await asyncio.wait_for(bus.call(msg), QUERY_TIMEOUT_S)
         return list(reply.body[0]) if reply and reply.body else []
 
-    def verdict(self) -> Verdict | None:
-        """The current cache entry (telemetry/probes; None when empty)."""
-        with self._lock:
-            return self._verdict
-
     def clear(self) -> None:
         """Drop the cache — KWin restart (identity.clear's mirror: the old
         KWin is gone, whatever focused is a guess) and test setup."""
-        with self._lock:
-            self._verdict = None
+        self._verdict = None
 
     def seed_verdict(self, verdict: Verdict) -> None:
         """Install a verdict directly (test seam for an injected focus
         cache; production fills the cache only through signals)."""
-        with self._lock:
-            self._verdict = verdict
+        self._verdict = verdict
 
     # -- loop-thread internals -------------------------------------------------
 
@@ -406,8 +416,7 @@ class FocusGate:
         try:
             loop.run_until_complete(self._serve())
         except Exception as e:  # bus died mid-run: degrade to refuse-all
-            with self._lock:
-                self._error = f"focus listener died ({e.__class__.__name__}: {e})"
+            self._error = f"focus listener died ({e.__class__.__name__}: {e})"
             if self._ready.is_set():
                 self._log_line(self._error + " — every paste will refuse")
         finally:
@@ -435,16 +444,14 @@ class FocusGate:
         try:
             address = await self._query_a11y_bus_address()
         except Exception as e:
-            with self._lock:
-                self._error = f"no accessibility bus address ({e.__class__.__name__}: {e})"
+            self._error = f"no accessibility bus address ({e.__class__.__name__}: {e})"
             self._log_line(f"focus gate: {self._error} — every paste will refuse")
             self._ready.set()
             return
         try:
             bus = await MessageBus(bus_address=address).connect()
         except Exception as e:
-            with self._lock:
-                self._error = f"cannot connect to the a11y bus ({e.__class__.__name__}: {e})"
+            self._error = f"cannot connect to the a11y bus ({e.__class__.__name__}: {e})"
             self._log_line(f"focus gate: {self._error} — every paste will refuse")
             self._ready.set()
             return
@@ -478,16 +485,13 @@ class FocusGate:
             )
         )
         if reply is not None and reply.message_type == MessageType.ERROR:
-            with self._lock:
-                self._error = (
-                    f"RegisterEvent({FOCUS_EVENT!r}) refused "
-                    f"({reply.body[0] if reply.body else '?'})"
-                )
+            self._error = (
+                f"RegisterEvent({FOCUS_EVENT!r}) refused ({reply.body[0] if reply.body else '?'})"
+            )
             self._log_line(f"focus gate: {self._error} — every paste will refuse")
             self._ready.set()
             return
-        with self._lock:
-            self._error = None
+        self._error = None  # the listener is live: the cache answers again
         self._report_listening()
         self._ready.set()
         self._stop_requested = asyncio.Event()
@@ -531,8 +535,13 @@ class FocusGate:
             source = (msg.sender, msg.path)
         if source is None:
             return
-        self._focused_seen += 1  # loop thread: feeds the silence watchdog
-        self._eval_seq += 1  # loop thread: the last focus event wins
+        self._focused.on_next(source)  # the stream owns the meaning; see __init__
+
+    def _on_focus_arrival(self, source: tuple[str, str]) -> None:
+        # The focused stream's one consumer, running on the listener's loop
+        # thread (a Subject delivers on its caller): what an arrival means.
+        self._focused_seen += 1  # feeds the silence watchdog
+        self._eval_seq += 1  # the last focus event wins
         seq = self._eval_seq
         task = asyncio.ensure_future(self._cache_verdict_for_source(source, seq))
         self._pending_verdicts.add(task)
@@ -555,8 +564,7 @@ class FocusGate:
             )
         if seq != self._eval_seq:
             return  # focus moved while the queries ran — the newer wins
-        with self._lock:
-            self._verdict = verdict
+        self._verdict = verdict  # loop thread: the one writer swaps the slot
         if not self._first_seen:
             self._first_seen = True
             self._log_line(
@@ -568,21 +576,14 @@ class FocusGate:
         """Run GetRoleName/GetState/GetInterfaces on (bus_name, path) and
         ladder the answer. A raise/timeout does NOT fail open: the verdict
         comes back negative with REASON_QUERY/REASON_OFF_BUS naming it."""
-        latencies: dict[str, float] = {}
         role = ""
         states: list[int] = []
         interfaces: list[str] = []
         error: str | None = None
-        for member, key in (
-            ("GetRoleName", "role"),
-            ("GetState", "state"),
-            ("GetInterfaces", "ifaces"),
-        ):
-            read_start = time.monotonic()
+        for member in ("GetRoleName", "GetState", "GetInterfaces"):
             try:
                 msg = _method_call_message(ACCESSIBLE_INTERFACE, member, bus_name, path)
                 reply = await asyncio.wait_for(bus.call(msg), QUERY_TIMEOUT_S)
-                latencies[key] = (time.monotonic() - read_start) * 1000.0
                 value = reply.body[0] if reply.body else None
                 if member == "GetRoleName":
                     role = str(value)
@@ -596,7 +597,6 @@ class FocusGate:
                     assert value is not None  # same contract as GetState
                     interfaces = list(value)
             except Exception as e:
-                latencies[key] = (time.monotonic() - read_start) * 1000.0
                 error = f"{e.__class__.__name__}: {e}"
                 break
         if error is not None:
@@ -607,9 +607,7 @@ class FocusGate:
             )
             return Verdict(False, reason, role, states, interfaces, f"{bus_name} {path}", seq)
         editable, reason = verdict_from(role, states, interfaces)
-        verdict = Verdict(editable, reason, role, states, interfaces, f"{bus_name} {path}", seq)
-        verdict.latencies = latencies
-        return verdict
+        return Verdict(editable, reason, role, states, interfaces, f"{bus_name} {path}", seq)
 
 
 def _method_call_message(

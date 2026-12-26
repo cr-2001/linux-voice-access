@@ -56,7 +56,7 @@ def deliver_tags(phrases: list[str]) -> list[str | None]:
 
 
 def event_for(events: list[dict], g: str, ev: str) -> dict | None:
-    """The LAST event row with this g and ev kind ("deliver"/"atspi")."""
+    """The LAST event row with this g and ev kind ("deliver"/"atspi_trace")."""
     hit = None
     for e in events:
         if e.get("ev") == ev and e.get("g") == g:

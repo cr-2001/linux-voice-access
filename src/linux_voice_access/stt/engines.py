@@ -50,7 +50,7 @@ Source = str | Path | tuple[int, list[float]]
 
 
 def models_dir() -> Path:
-    """Root holding models/ and cache/ — the single resolver (VS-114).
+    """Root holding models/ and cache/ — the single resolver.
 
     Resolution order: $LINUX_VOICE_ACCESS_MODELS if set (the automation
     override — VM guests and CI pass it as a flag; people use the config
@@ -358,7 +358,7 @@ VAD_FETCH_KEY = "silero-vad"
 
 def required_model_keys(profile: Profile) -> list[str]:
     """The model keys scripts/fetch_models.sh must stage for this profile —
-    the default fetch plan (VS-115), derived from the registry so config,
+    the default fetch plan, derived from the registry so config,
     probe and fetch can never disagree.
 
     Always the VAD model and the command gate's asset; plus the configured

@@ -1,4 +1,4 @@
-// VS-68 confirmation surface for the stacks where layer-shell does not exist
+// Confirmation surface for the stacks where layer-shell does not exist
 // (X11). scripts/overlay_qt.py loads this file instead of overlay_hints.qml
 // when QGuiApplication.platformName() is not "wayland": org.kde.layershell is a
 // Wayland protocol extension, so the plain window below is the only shape
@@ -43,7 +43,7 @@ Window {
         repaintTick: root.repaintTick
     }
 
-    // VS-88: the mode-state toast (a Breeze card in the same dialog
+    // The mode-state toast (a Breeze card in the same dialog
     // language, fed by the `toast` context property and hidden while it is
     // empty). A mode switch, a mic arm/disarm, the startup card or a
     // microphone failure names itself here instead of only on stderr; the
@@ -53,7 +53,7 @@ Window {
         primaryScreen: root.primaryScreen
     }
 
-    // VS-23: the numbered pick card. The daemon's stack gate keeps the
+    // The numbered pick card. The daemon's stack gate keeps the
     // focus pick Wayland-only (no card on X11, a refusal by caption
     // instead), so on this surface the card simply never arrives; the
     // component is instantiated for symmetry of the protocol.

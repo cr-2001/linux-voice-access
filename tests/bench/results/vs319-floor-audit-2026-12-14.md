@@ -10,7 +10,7 @@ NOT finalized here; this card delivers the numbers and a recommendation.
 - Measurement seam in `tests/bench/run.py` (the only file changed):
   - `--rescue-floor-s` option (default 1.0). Same pattern as `--frame-ms`:
     one harness write of the class attribute
-    (`daemon.LiveSession.RESCUE_OFFER_DELAY_S = value`) before the first
+    (`session.LiveSession.RESCUE_OFFER_DELAY_S = value`) before the first
     press governs every take; the session re-reads `self.RESCUE_OFFER_DELAY_S`
     per run loop. Default = production value, so default runs are unchanged.
   - Every board is self-describing: top-level key `rescue_floor_s`.

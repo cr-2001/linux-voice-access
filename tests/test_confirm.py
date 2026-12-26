@@ -33,8 +33,10 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
@@ -43,9 +45,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from linux_voice_access import daemon
 from linux_voice_access import executors
-from linux_voice_access import atspi, confirm, focusgate
+from linux_voice_access import atspi, confirm, events, focusgate
 from linux_voice_access.debuglog import DebugLog
 from linux_voice_access.grammar import load_map
+from linux_voice_access.overlay_helper import OverlayHelper
+from reactivex.disposable import BooleanDisposable
+from reactivex.scheduler.scheduler import Scheduler
 
 
 def raises(exc, call, *args, **kwargs) -> bool:
@@ -60,7 +65,9 @@ def raises(exc, call, *args, **kwargs) -> bool:
 
 # --- seams ------------------------------------------------------------------
 class FakeTimer:
-    """The timer seam: no thread, and the test decides when the window closes."""
+    """The timer seam: no thread, and the test decides when the window
+    closes. A lane schedules its timer pending, so started is set at
+    creation."""
 
     created: ClassVar[list[FakeTimer]] = []
 
@@ -68,18 +75,36 @@ class FakeTimer:
         self.interval = interval
         self.action = action
         self.cancelled = False
-        self.started = False
+        self.started = True
         FakeTimer.created.append(self)
 
-    def start(self) -> None:
-        self.started = True
-
-    def cancel(self) -> None:
+    def dispose(self) -> None:
         self.cancelled = True
 
     def fire(self) -> None:
         if not self.cancelled:
             self.action()
+
+
+class FakeLane(Scheduler):
+    """The timer lane seam: schedule_relative hands back the FakeTimer the
+    test fires or the gate disposes. The Scheduler base carries the time
+    conversions reactivex' timer observable asks a scheduler for."""
+
+    @property
+    def now(self) -> datetime:
+        return datetime.now(UTC)
+
+    def schedule(self, action, state=None) -> BooleanDisposable:
+        action(self, state)
+        return BooleanDisposable()
+
+    def schedule_relative(self, duetime, action, state=None) -> FakeTimer:
+        return FakeTimer(duetime, lambda *_args: action(self, state))
+
+    def schedule_absolute(self, duetime, action, state=None) -> FakeTimer:
+        delay = max(0.0, (duetime - self.now).total_seconds())
+        return self.schedule_relative(delay, action, state)
 
 
 class Surface:
@@ -140,7 +165,7 @@ def gate(
         log=lambda m: LOGS.append(m),
         event=(events.append if isinstance(events, list) else events),
         clock=clock,
-        timer_factory=FakeTimer,
+        timer_lane=FakeLane(),
     )
     return g, surface, clock
 
@@ -149,7 +174,11 @@ LOGS: list[str] = []
 
 
 def logs_of(*verbs: str) -> list[str]:
-    return [line for line in LOGS if any(f"linux_voice_access.confirm: {verb}" in line for verb in verbs)]
+    return [
+        line
+        for line in LOGS
+        if any(f"linux_voice_access.confirm: {verb}" in line for verb in verbs)
+    ]
 
 
 def reset_logs() -> None:
@@ -300,7 +329,7 @@ def test_the_confirm_config_defaults_to_on_and_fails_at_startup_on_illegal_value
             return daemon.exec_confirm(path)
 
     assert read(None) == (True, 10.0), "empty config: on, 10 s"
-    assert read('[debug]\nenabled = true\n') == (True, 10.0), "[exec] absent: on, 10 s"
+    assert read("[debug]\nenabled = true\n") == (True, 10.0), "[exec] absent: on, 10 s"
     assert read('[exec]\nconfirm = "off"\n')[0] is False, 'confirm = "off" → off'
     assert read('[exec]\nconfirm = " ON "\n')[0] is True, 'confirm = " ON " is case/space tolerant'
     for bad in ('confirm = "yes"', 'confirm = "ask"', "confirm = 1"):
@@ -419,27 +448,33 @@ def test_a_burst_of_confirmation_words_spends_the_nonce_and_fires_exactly_once()
 
 def test_an_unanswered_confirmation_window_expires_and_a_late_yes_never_fires():
     reset_logs()
-    g, surface, clock = gate(timeout_s=10.0)
+    g, surface, _clock = gate(timeout_s=10.0)
     calls = arm_click(g)
     timer = FakeTimer.created[-1]
-    assert timer.started and timer.interval == 10.0, "arming starts one timer for the window"
+    assert timer.started and timer.interval == 10.0, (
+        "arming starts one timeout source for the window"
+    )
     timer.fire()
     assert not g.active and calls == [] and surface.cleared == 1, (
-        "the timer closing the window clears the arm and hides the panel"
+        "the timeout closing the window clears the arm and hides the panel"
     )
     assert logs_of("EXPIRED") and "10s" in logs_of("EXPIRED")[0], (
         "an unanswered window logs EXPIRED with the timeout"
     )
+    timer.fire()
+    assert len(logs_of("EXPIRED")) == 1, "the timeout answers once: expiry fires exactly once"
     assert g.handle_utterance("yes") is None, "after expiry YES is just a word again"
     reset_logs()
-    g, surface, clock = gate(timeout_s=10.0)
+    g, surface, _clock = gate(timeout_s=10.0)
     calls = arm_click(g)
-    clock.advance(11.0)
-    out = g.handle_utterance("yes")
-    assert out is None and calls == [] and not g.active, (
-        "a late answer past the deadline never fires"
+    timer = FakeTimer.created[-1]
+    assert g.handle_utterance("no") == confirm.CANCEL and timer.cancelled, (
+        "a cancel before the expiry cancels the single timeout source"
     )
-    assert logs_of("EXPIRED"), "and it logs the expiry on the way"
+    timer.fire()
+    assert logs_of("EXPIRED") == [] and calls == [] and surface.cleared == 1, (
+        "the cancelled source fires nothing and no expiry ever names the arm"
+    )
 
 
 def test_rearming_replaces_the_pending_arm_so_only_the_newest_action_can_fire():
@@ -494,6 +529,135 @@ def test_a_surface_that_cannot_be_brought_up_or_dies_mid_window_never_fires_the_
     assert calls == [] and not g.active and logs_of("NOT ARMED"), (
         "a surface that refuses to draw arms nothing (fail closed)"
     )
+
+
+# --- the shipped panel path: arm -> DisplayOp -> pipe -> DrawResult ---------
+
+
+class _AnsweringStdout:
+    """One canned answer line; no fileno, so the client takes its
+    instant-readline path."""
+
+    def __init__(self, answer: str) -> None:
+        self._lines = [answer]
+
+    def readline(self) -> str:
+        return self._lines.pop(0) if self._lines else ""
+
+
+class _SilentStdout:
+    """A real fd nobody writes: the client's select() waits its full
+    timeout and calls it dead — the hung-helper shape."""
+
+    def __init__(self) -> None:
+        read_fd, self._keep_write = os.pipe()
+        self._file = os.fdopen(read_fd, encoding="utf-8")
+
+    def fileno(self) -> int:
+        return self._file.fileno()
+
+    def readline(self) -> str:
+        return ""
+
+
+class _PipeProc:
+    """A fake overlay child for the display pipe: records the JSON lines
+    it is sent and answers per the mode — ok, refusal, or silence."""
+
+    def __init__(self, mode: str) -> None:
+        self.lines: list[str] = []
+        self.stdin = _PipeStdin(self)
+        if mode == "silent":
+            self.stdout = _SilentStdout()
+        else:
+            answer = '{"ok":false,"error":"no surface"}\n' if mode == "refuse" else '{"ok":true}\n'
+            self.stdout = _AnsweringStdout(answer)
+
+    def poll(self):
+        return None
+
+    def wait(self, timeout=None):
+        return 0
+
+    def kill(self):
+        pass
+
+
+class _PipeStdin:
+    def __init__(self, owner: _PipeProc) -> None:
+        self.owner = owner
+
+    def write(self, chunk: str) -> None:
+        for line in chunk.splitlines():
+            if line.strip():
+                self.owner.lines.append(line.strip())
+
+    def flush(self) -> None:
+        pass
+
+
+def _pipe_gate(mode: str):
+    """A ConfirmGate whose show/hide ride the real display pipe over a
+    fake helper, exactly the daemon's wiring."""
+    procs: list[_PipeProc] = []
+
+    def popener(argv, **kwargs):
+        proc = _PipeProc(mode)
+        procs.append(proc)
+        return proc
+
+    helper = OverlayHelper(python="py", script="s.py", popener=popener, timeout=0.3)
+    executors.set_overlay(helper)
+    gate = confirm.ConfirmGate(
+        show=lambda panel: executors.overlay_draw(events.OverlayOp.SHOW_CONFIRM, panel).accepted,
+        hide=lambda: executors.overlay_draw(events.OverlayOp.HIDE_CONFIRM).accepted,
+        timeout_s=10.0,
+        alive=helper.alive,
+        log=lambda msg: LOGS.append(msg),
+        event=lambda *_args: None,
+        clock=Clock(),
+        timer_lane=FakeLane(),
+    )
+    return gate, procs
+
+
+def test_the_display_pipe_arms_the_panel_only_on_its_own_draw_result():
+    """The arm publishes a DisplayOp, one subscriber feeds the helper's
+    stdin, and the gate follows the DrawResult keyed to that request:
+    an ok answer arms and the line on stdin is the byte-compatible helper
+    protocol; a refusal and a helper that stops answering are NOT_ARMED,
+    same fail-closed rule as a refused stdin ack."""
+    try:
+        reset_logs()
+        gate, procs = _pipe_gate("ok")
+        calls = arm_click(gate)
+        assert gate.active and calls == [], "the accepted DrawResult arms"
+        sent = json.loads(procs[0].lines[0])
+        assert sent["op"] == "confirm" and set(sent["panel"]) == {
+            "title",
+            "action",
+            "target",
+            "gesture",
+            "cancel",
+            "seconds",
+        }, "the stdin line is the helper protocol's confirm request, unchanged"
+        assert not logs_of("NOT ARMED")
+
+        reset_logs()
+        gate, _procs = _pipe_gate("refuse")
+        calls = arm_click(gate)
+        assert calls == [] and not gate.active and logs_of("NOT ARMED"), (
+            "an accepted:false DrawResult is NOT ARMED (fail closed)"
+        )
+
+        reset_logs()
+        gate, _procs = _pipe_gate("silent")
+        calls = arm_click(gate)
+        assert calls == [] and not gate.active and logs_of("NOT ARMED"), (
+            "no DrawResult inside the helper's timeout is NOT ARMED too"
+        )
+    finally:
+        executors.set_overlay(None)
 
 
 def test_an_element_that_vanished_or_changed_identity_never_fires_a_substitute():
@@ -659,7 +823,10 @@ def test_a_confirm_true_command_row_arms_the_lane_and_yes_runs_the_stored_row():
     def say(*phrases):
         with (
             patched(
-                **{"linux_voice_access.executors.run": fake_run, "linux_voice_access.daemon.paste_text": fake_paste}
+                **{
+                    "linux_voice_access.executors.run": fake_run,
+                    "linux_voice_access.daemon.paste_text": fake_paste,
+                }
             ),
             contextlib.redirect_stderr(err),
         ):
@@ -692,7 +859,10 @@ def test_a_confirm_true_command_row_arms_the_lane_and_yes_runs_the_stored_row():
     def say_off(*phrases):
         with (
             patched(
-                **{"linux_voice_access.executors.run": fake_run, "linux_voice_access.daemon.paste_text": fake_paste}
+                **{
+                    "linux_voice_access.executors.run": fake_run,
+                    "linux_voice_access.daemon.paste_text": fake_paste,
+                }
             ),
             contextlib.redirect_stderr(err),
         ):
@@ -713,7 +883,10 @@ def test_a_confirm_true_command_row_arms_the_lane_and_yes_runs_the_stored_row():
     def say_armed(*phrases):
         with (
             patched(
-                **{"linux_voice_access.executors.run": fake_run, "linux_voice_access.daemon.paste_text": fake_paste}
+                **{
+                    "linux_voice_access.executors.run": fake_run,
+                    "linux_voice_access.daemon.paste_text": fake_paste,
+                }
             ),
             contextlib.redirect_stderr(err),
         ):
@@ -754,7 +927,10 @@ def test_the_shipped_close_window_row_arms_until_yes_and_fires_directly_with_the
     err = io.StringIO()
 
     def say(*phrases, dl=None):
-        with patched(**{"linux_voice_access.executors.run": fake_run}), contextlib.redirect_stderr(err):
+        with (
+            patched(**{"linux_voice_access.executors.run": fake_run}),
+            contextlib.redirect_stderr(err),
+        ):
             for phrase in phrases:
                 (dl or deliver)(phrase)
 
@@ -790,7 +966,10 @@ def test_the_shipped_close_window_row_arms_until_yes_and_fires_directly_with_the
     assert run_calls == [] and g.active, "the second alias arms too"
 
     def clear_it() -> str:
-        with patched(**{"linux_voice_access.executors.run": fake_run}), contextlib.redirect_stderr(err):
+        with (
+            patched(**{"linux_voice_access.executors.run": fake_run}),
+            contextlib.redirect_stderr(err),
+        ):
             return g.handle_utterance("anything else entirely")
 
     cleared = clear_it()
@@ -895,7 +1074,10 @@ def test_the_shipped_quit_row_arms_as_a_command_while_the_blocklist_still_claims
     err = io.StringIO()
 
     def say(*phrases, dl=None):
-        with patched(**{"linux_voice_access.executors.run": fake_run}), contextlib.redirect_stderr(err):
+        with (
+            patched(**{"linux_voice_access.executors.run": fake_run}),
+            contextlib.redirect_stderr(err),
+        ):
             for phrase in phrases:
                 (dl or deliver)(phrase)
 
@@ -1020,8 +1202,9 @@ class FakeNameHub:
         self.bypassed: list[bool] = []
         self.states: dict[str, tuple[str, str] | None] = {}
 
-    def interactive(self, app_name, trace=None, active_title=None, **kw):
-        return [self.node]
+    @property
+    def capture_state(self):
+        return SimpleNamespace(value=atspi.AtspiValid(atspi.AtspiSnapshot(nodes=(self.node,))))
 
     def name_tier(self, name):
         return self.tier
@@ -1059,7 +1242,13 @@ def click_route(hub, *, lane_on: bool = True, with_gate: bool = True):
 
     def say(*phrases: str) -> None:
         with (
-            patched(**{"linux_voice_access.executors.fire_confirmed": lambda n, **kw: fired.append(n.name)}),
+            patched(
+                **{
+                    "linux_voice_access.executors.fire_confirmed": lambda n, **kw: fired.append(
+                        n.name
+                    )
+                }
+            ),
             contextlib.redirect_stderr(err),
         ):
             for phrase in phrases:
@@ -1089,7 +1278,10 @@ def test_a_paste_the_focus_gate_cannot_judge_asks_for_confirmation_while_a_defin
         pg = StubGate(ok=False, reason=reason)
         deliver = deliver_case(gate_obj=g, paste_gate=pg)
         err = io.StringIO()
-        with patched(**{"linux_voice_access.daemon.paste_text": fake_paste}), contextlib.redirect_stderr(err):
+        with (
+            patched(**{"linux_voice_access.daemon.paste_text": fake_paste}),
+            contextlib.redirect_stderr(err),
+        ):
             deliver(secret)
         if asks:
             assert (
@@ -1159,7 +1351,10 @@ def test_paste_gate_off_skips_the_lane():
     secret = "the quarterly figures for the board"
     deliver = deliver_case(gate_obj=g, paste_gate=None)
     err = io.StringIO()
-    with patched(**{"linux_voice_access.daemon.paste_text": fake_paste}), contextlib.redirect_stderr(err):
+    with (
+        patched(**{"linux_voice_access.daemon.paste_text": fake_paste}),
+        contextlib.redirect_stderr(err),
+    ):
         deliver(secret)
     assert pasted == [secret], "gate off pastes once, directly"
     assert surface.shown == [] and not logs_of("ARMED"), (
@@ -1176,7 +1371,14 @@ def test_locked_screen_drops_the_arm():
     deliver = deliver_case(gate_obj=g, lock_gate=StubLock())
     with (
         patched(**{"linux_voice_access.daemon.focused_window_class": lambda: None}),
-        patched(**{"linux_voice_access.daemon.delivery_allowed": lambda gate, app: (False, "screen locked")}),
+        patched(
+            **{
+                "linux_voice_access.daemon.delivery_allowed": lambda gate, app: (
+                    False,
+                    "screen locked",
+                )
+            }
+        ),
         contextlib.redirect_stderr(io.StringIO()),
     ):
         deliver("yes")

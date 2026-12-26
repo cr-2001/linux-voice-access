@@ -39,7 +39,7 @@ MEM="${VM_MEM:-6144}"
 HEADS="${VM_HEADS:-1}"
 # VM_AUDIO=1 boots with a PipeWire-backed virtual sound card (ich9-hda +
 # hda-duplex), so the guest hears the desktop mic and its playback lands on
-# the desktop speakers. For the VS-118 demo shoot; meant to be run from the
+# the desktop speakers. For the demo shoot; meant to be run from the
 # HOST (the container has no audio server to reach). Default off: without
 # the flag the boot line stays byte-identical for the e2e lane.
 AUDIO="${VM_AUDIO:-}"
@@ -253,7 +253,7 @@ cmd_up() {
         -o ConnectTimeout=3 -o BatchMode=yes tester@127.0.0.1 true 2>/dev/null &&
       { echo " up"
         # VM_AUDIO promises a sound card: prove it from inside the guest, so
-        # a launch that silently lost the env var fails loudly (VS-118).
+        # a launch that silently lost the env var fails loudly.
         if [ -n "$AUDIO" ]; then
           sound=nope
           for _ in $(seq 1 15); do
@@ -271,7 +271,7 @@ re-run the up command with the prefix:  VM_AUDIO=1 $0 up $stack"
         # script is idempotent, so the extra pass is a no-op there; a clone made
         # from an unbaked golden gets the full policy this way.
         if [ "$fresh" = 1 ]; then
-          echo "provisioning $stack (VS-77 idle/quiet policy) ..."
+          echo "provisioning $stack (the idle/quiet policy) ..."
           provision "$stack"
         fi
         return; }
@@ -420,7 +420,7 @@ usage: $0 <command> [args]
   revert <stack> <name>    snapshot-load live (or -loadvm boot when stopped)
   snapdel <stack> <name>   delete a snapshot (stopped guest only)
   stack  <stack> <target>  switch the guest session plasma.desktop <-> plasma-wayland.desktop
-  provision [x11|wayland]  re-apply the VS-77 idle/quiet policy in the guest (idempotent)
+  provision [x11|wayland]  re-apply the idle/quiet policy in the guest (idempotent)
   down   [x11|wayland]     ACPI powerdown   kill [x11|wayland]  SIGTERM
   qmp    [stack] <sub>     raw escape hatch: status|powerdown|reset|hmp|save|load
 NOTE: take a snap before the container stops — a container stop hard-kills the guest.

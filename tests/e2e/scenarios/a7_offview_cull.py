@@ -289,7 +289,7 @@ def run(ctx) -> int:
     # -- A+B. one `show numbers`, asserted from the event AND the sidecar ----
     events1 = ctx.inject(["show numbers"])
     de1 = kit.event_for(events1, "i1", "deliver")
-    ae1 = kit.event_for(events1, "i1", "atspi")
+    ae1 = kit.event_for(events1, "i1", "atspi_trace")
     check(
         "numbers-route",
         de1 is not None
@@ -332,7 +332,7 @@ def run(ctx) -> int:
         time.sleep(WARM_WAIT_S)
         events1 = ctx.inject(["show numbers"])
         de1 = kit.event_for(events1, "i1", "deliver")
-        ae1 = kit.event_for(events1, "i1", "atspi")
+        ae1 = kit.event_for(events1, "i1", "atspi_trace")
         if ae1 is None:
             check("atspi-event", False, "no atspi event after the re-activation retry")
             return finish(1)
@@ -491,7 +491,7 @@ def run(ctx) -> int:
     )
 
     events2 = ctx.inject(["show numbers"])
-    ae2 = kit.event_for(events2, "i1", "atspi")
+    ae2 = kit.event_for(events2, "i1", "atspi_trace")
     if ae2 is None:
         check(
             "atspi-event-2tab",
@@ -547,7 +547,7 @@ def run(ctx) -> int:
     # -- D. the below-the-fold click is refused (loud, consumed) ------------------
     events3 = ctx.inject([CLICK_PHRASE])
     de3 = kit.event_for(events3, "i1", "deliver")
-    ae3 = kit.event_for(events3, "i1", "atspi")
+    ae3 = kit.event_for(events3, "i1", "atspi_trace")
     check(
         "click-route",
         de3 is not None
@@ -633,7 +633,7 @@ def run(ctx) -> int:
         "chord never reached window 1",
     )
     events5 = ctx.inject(["show numbers"])
-    ae5 = kit.event_for(events5, "i1", "atspi")
+    ae5 = kit.event_for(events5, "i1", "atspi_trace")
     check(
         "bottom-walk-answered",
         ae5 is not None and ae5.get("verdict") == "ONE",
@@ -731,7 +731,7 @@ def run(ctx) -> int:
                     f"'Overloading' rects never settled after End (polls={scroll_w['polls']})",
                 )
                 ev_w2 = ctx.inject(["show numbers"])
-                ae_w = kit.event_for(ev_w2, "i1", "atspi")
+                ae_w = kit.event_for(ev_w2, "i1", "atspi_trace")
                 check(
                     "wiki-walk-answered",
                     ae_w is not None and ae_w.get("verdict") == "ONE",

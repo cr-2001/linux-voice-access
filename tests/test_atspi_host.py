@@ -169,10 +169,10 @@ def test_a_walk_over_the_pipe_returns_the_same_nodes_and_trace_and_activation_fi
         "the walk crosses the pipe as plain data"
     )
     assert (
-        all(isinstance(n.node, int) for n in nodes)
+        all(isinstance(n.node, str) and "." in n.node for n in nodes)
         and named(nodes, "Home").role == "push button"
         and named(nodes, "Page One").frame.startswith("Fake — Mozilla Firefox|")
-    ), "the client's UINode carries a node id instead of a live handle"
+    ), "the client's UINode carries a node token instead of a live handle"
     assert [(r["name"], r["walked"], r["reason"]) for r in tr["frames"]] == [
         ("Fake — Mozilla Firefox", True, "active-state")
     ], "the frame rule still runs inside the helper (active frame walked)"
@@ -202,7 +202,7 @@ def test_a_walk_over_the_pipe_returns_the_same_nodes_and_trace_and_activation_fi
     probe = atspi_host.Server(config_path=keep[1], backend=atspi.PyAtspiBackend(pyatspi))
     answer = probe.handle_request({"op": "interactive", "app": "firefox"})
     assert all("id" in row for row in answer["nodes"]) and len(answer["nodes"]) == 3, (
-        "while the wire rows carry the node id an activation points at"
+        "while the wire rows carry the node token an activation points at"
     )
     fired = hub.activate(named(nodes, "Home"), verb="click")
     assert (
@@ -220,16 +220,15 @@ def test_a_walk_over_the_pipe_returns_the_same_nodes_and_trace_and_activation_fi
     pyatspi.DO_ACTION_LOG.clear()
 
 
-def test_the_with_rect_flag_adds_a_rect_key_to_every_wire_row_and_none_when_the_toolkit_cannot_answer():
-    """`with_rect` adds `rect` to every row for the hint overlay to place
-    its numbered tags; without the flag rows stay exactly as they were."""
+def test_every_wire_row_carries_a_rect_key_and_none_when_the_toolkit_cannot_answer():
+    """Every wire row carries `rect` for the hint overlay to place its
+    numbered tags; a toolkit with no Component answers None, never a
+    guess."""
     _hub, _factory, keep = hub_with()
     probe = atspi_host.Server(config_path=keep[1], backend=atspi.PyAtspiBackend(pyatspi))
-    plain = probe.handle_request({"op": "interactive", "app": "firefox"})
-    tagged = probe.handle_request({"op": "interactive", "app": "firefox", "with_rect": True})
-    assert all("rect" not in row for row in plain["nodes"]), "a plain row still carries no rect"
-    assert all("rect" in row for row in tagged["nodes"]), "with_rect adds the key to every row"
-    assert all(row["rect"] is None for row in tagged["nodes"]), (
+    rows = probe.handle_request({"op": "interactive", "app": "firefox"})["nodes"]
+    assert all("rect" in row for row in rows), "every row carries the rect key"
+    assert all(row["rect"] is None for row in rows), (
         "a toolkit with no Component answers None, never a guess"
     )
 
@@ -309,19 +308,42 @@ def test_an_actionless_file_row_fires_through_its_lists_selection_interface_and_
 
 
 def test_a_node_id_from_a_restarted_helper_is_refused_with_a_named_reason():
-    """A node id from a helper that has since been restarted or re-walked is
-    refused, not guessed at."""
+    """A node token from a helper that has since been restarted is refused,
+    not guessed at."""
     hub, factory, _keep = hub_with()
     node = named(hub.interactive("firefox"), "Home")
-    factory.procs[0].server.refs.clear()
+    factory.procs[0].server.walks.clear()
     msg = raises_msg(RuntimeError, hub.activate, node, verb="click")
     assert msg is not None and "restarted or re-walked" in msg, (
-        "a stale node id raises with the helper's reason"
+        "a stale node token raises with the helper's reason"
     )
     assert (
         factory.procs[0].server.handle_request({"op": "activate", "node": node.node})["error"]
         == "unknown node id"
     ), "and the wire error names the condition"
+
+
+def test_a_token_older_than_the_walk_window_is_refused_and_a_recent_one_still_fires():
+    """The daemon activates the element it read out of a snapshot, and the
+    state producer can land a walk in between: tokens of the walks still in
+    the child's window keep naming their elements, an older one refuses —
+    never the element that reused its number."""
+    hub, _factory, (_dir, _cfg, server) = hub_with()
+    old = named(hub.interactive("firefox"), "Home")
+    recent = named(hub.interactive("firefox"), "Home")
+    for _ in range(atspi_host.WALK_HISTORY - 1):
+        hub.interactive("firefox")
+    assert len(server.walks) == atspi_host.WALK_HISTORY, (
+        "the window is bounded: a long session of walks holds no more handles"
+    )
+    assert hub.activate(recent, verb="click") == "Press", (
+        "a token from a walk inside the window still fires its own element"
+    )
+    pyatspi.DO_ACTION_LOG.clear()
+    msg = raises_msg(RuntimeError, hub.activate, old, verb="click")
+    assert msg is not None and "re-walked" in msg and pyatspi.DO_ACTION_LOG == [], (
+        "a token the window dropped raises, and fires nothing"
+    )
 
 
 def test_the_isenabled_write_runs_inside_the_child_and_disabled_in_config_starts_no_child_at_all():

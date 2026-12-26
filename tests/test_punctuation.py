@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from linux_voice_access import daemon, decide, executors, grammar
+from linux_voice_access import daemon, decide, events, executors, grammar
 
 REPO = Path(__file__).resolve().parents[1]
 SHIPPED_MAP = REPO / "grammar" / "commands.toml"
@@ -137,9 +137,14 @@ def deliver_seams():
 def say(text: str, cmap: grammar.CommandMap, router_mode: str | None = None):
     """One utterance through the real make_deliver; (stderr, pastes, runs)."""
     err = io.StringIO()
-    mode = daemon.RouterMode(router_mode) if router_mode is not None else None
-    with deliver_seams() as (pastes, runs), contextlib.redirect_stderr(err):
-        daemon.make_deliver(cmap, 750, "ctrl+v", {}, router_mode=mode)(text)
+    if router_mode is not None:
+        events.seed(events.RouterModeChanged(mode=router_mode))
+    try:
+        with deliver_seams() as (pastes, runs), contextlib.redirect_stderr(err):
+            daemon.make_deliver(cmap, 750, "ctrl+v", {})(text)
+    finally:
+        if router_mode is not None:
+            events.seed(events.RouterModeChanged(mode="default"))
     return err.getvalue(), pastes, runs
 
 

@@ -6,7 +6,7 @@
 # "Bound shortcut activation").
 #
 # Mechanism (verified against kglobalacceld master — the code Plasma >= 6.5
-# runs inside KWin on Fedora 44, host-observed via busctl 2026-12-19):
+# runs inside KWin on Fedora 44, observed via busctl):
 #   - Component file: ~/.local/share/applications/linux-voice-access-toggle.desktop,
 #     NoDisplay so it never appears in the application menu. A desktop file in
 #     applications/ with X-KDE-Shortcuts is the SAME route dnf-installed apps
@@ -38,8 +38,8 @@ DESC="linux-voice-access: toggle dictation"
 COMP_NAME="linux-voice-access-toggle.desktop"
 APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 DESKTOP="$APPS_DIR/$COMP_NAME"
-# Pre-rename leftovers: the voicectl component (dead D-Bus name — host case
-# 2026-12-19) plus our own short-lived kglobalaccel/-directory location, whose
+# Pre-rename leftovers: the voicectl component (dead D-Bus name) plus our own
+# short-lived kglobalaccel/-directory location, whose
 # scan only runs at startup and is now redundant with applications/ + ksycoca.
 LEGACY_NAMES=("voicectl-toggle.desktop")
 LEGACY_DIRS=("kglobalaccel")

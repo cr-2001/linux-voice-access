@@ -20,19 +20,20 @@ land in the daemon's journal rather than in the protocol.
     {"id":2,"op":"ensure_enabled"}
       -> {"id":2,"ok":true}
     {"id":3,"op":"interactive","app":"firefox","cap":1500,"budget":1.5,
-     "trace":true,"with_rect":true}
-      -> {"id":3,"ok":true,"nodes":[{...probe-schema...,"id":7,
-         "rect":[x,y,w,h]}],"trace":{...}}   (rect only when with_rect)
-    {"id":4,"op":"activate","node":7,"verb":"click"}
+     "trace":true}
+      -> {"id":3,"ok":true,"nodes":[{...probe-schema...,"id":"9f4c1a7e.7",
+         "rect":[x,y,w,h]}],"trace":{...}}   (every row carries its rect,
+         null when the toolkit cannot answer)
+    {"id":4,"op":"activate","node":"9f4c1a7e.7","verb":"click"}
       -> {"id":4,"ok":true,"action":"Press","index":0}
       -> {"id":4,"ok":true,"action":"Selection","index":3}
       -> {"id":4,"ok":false,"error":"DestructiveActionError:Delete dialog","detail":"..."}
-    {"id":5,"op":"focus","node":7}
+    {"id":5,"op":"focus","node":"9f4c1a7e.7"}
       -> {"id":5,"ok":true,"focused":true}
-    {"id":6,"op":"selection-count","node":7}
+    {"id":6,"op":"selection-count","node":"9f4c1a7e.7"}
       -> {"id":6,"ok":true,"count":1}
       -> {"id":6,"ok":true,"count":null}
-    {"id":7,"op":"node-state","node":7}
+    {"id":7,"op":"node-state","node":"9f4c1a7e.7"}
       -> {"id":7,"ok":true,"name":"Close","role":"push button"}
       -> {"id":7,"ok":true,"name":null,"role":null}
 
@@ -57,10 +58,16 @@ a raising read). null is never a guessed 1: it is what blocks the client's
 Return-to-open.
 
 Node handles cannot cross a process boundary, so `interactive` hands back the
-same dicts `atspi.node_to_dump_row()` writes for the debug dump plus a small integer
-id, and keeps the walked nodes itself for the `activate` / `focus` that follow
-in the same utterance. That map is replaced by the next walk: it holds
-references to accessibility objects, so it must not accumulate.
+same dicts `atspi.node_to_dump_row()` writes for the debug dump plus a node
+token (`<nonce>.<ordinal>`, the nonce naming this child process), and keeps the
+walked nodes itself for the `activate` / `focus` that follow. The daemon reads
+elements out of the state producer's versioned snapshot, so an activation can
+land after a later walk: tokens stay addressable for the last `WALK_HISTORY`
+walks and older ones answer `unknown node id`. A token is never reused, so a
+snapshot taken before a child restart can only ever be refused — the one
+failure mode that must not end in firing some other element. A walk's handles
+are dropped when it leaves that window: they hold references to accessibility
+objects, so the map must not accumulate.
 """
 
 from __future__ import annotations
@@ -70,6 +77,7 @@ import json
 import os
 import sys
 import time
+import uuid
 from pathlib import Path
 from typing import TypedDict, cast
 
@@ -104,14 +112,37 @@ class _HubKwargs(TypedDict, total=False):
     budget_s: float
 
 
+#: how many completed walks keep their handles addressable: the daemon
+#: resolves a spoken name against the state producer's current snapshot, and a
+#: coalesced trailing walk can land before the activation fires, so tokens
+#: from the last few walks have to answer and older ones refuse.
+WALK_HISTORY = 4
+
+
 class Server:
     """The request loop, over an in-process hub on the real client library."""
 
     def __init__(self, config_path: Path | None = None, backend: AtspiClient | None = None) -> None:
         self.config_path = config_path
         self._backend = backend
-        self.refs: dict[int, UINode] = {}
+        #: one map per completed walk, newest last: node token -> element
+        self.walks: list[dict[str, UINode]] = []
+        #: this child's half of every token: a restarted child mints a new one,
+        #: so an old token is refused instead of naming something else
+        self._nonce = uuid.uuid4().hex[:8]
         self._next = 0
+
+    def ref(self, token: object) -> UINode | None:
+        """The element a node token names, across the walks still held; None
+        when it is unknown (a restarted child, or a walk that left the
+        window) — which is a refusal, never a guess."""
+        if not isinstance(token, str):
+            return None
+        for generation in reversed(self.walks):
+            found = generation.get(token)
+            if found is not None:
+                return found
+        return None
 
     # -- the hub (in-process: the backend is already resolved here) ---------
     def backend(self) -> AtspiClient | None:
@@ -154,7 +185,7 @@ class Server:
         if operation == "interactive":
             return self._answer_interactive(req)
         if operation in ("activate", "focus", "selection-count", "node-state"):
-            node = self.refs.get(_as_int(req.get("node")))
+            node = self.ref(req.get("node"))
             if node is None:
                 return {
                     "ok": False,
@@ -195,9 +226,6 @@ class Server:
         hub = self.hub(req.get("cap"), budget)
         if hub is None:
             return self._no_client_answer()
-        client = self.backend()
-        if client is None:  # unreachable: hub() is None only without a backend
-            return self._no_client_answer()
         trace: dict[str, object] | None = {} if req.get("trace") else None
         started = time.monotonic()
         # The window rows go back whether or not we are tracing: the daemon
@@ -207,18 +235,23 @@ class Server:
         nodes = hub.interactive(
             req.get("app"), trace=trace, active_title=req.get("active_title"), frames=frames
         )
-        self.refs = {}
+        # One generation per walk: a snapshot the daemon read earlier keeps
+        # working until its walk leaves the window, and never after.
+        generation: dict[str, UINode] = {}
+        self.walks.append(generation)
+        if len(self.walks) > WALK_HISTORY:
+            del self.walks[: len(self.walks) - WALK_HISTORY]
         rows: list[WireNode] = []
-        want_rect = bool(req.get("with_rect"))
         for node in nodes:
             self._next += 1
-            self.refs[self._next] = node
+            token = f"{self._nonce}.{self._next}"
+            generation[token] = node
             row: WireNode = {**node_to_dump_row(node)}
-            row["id"] = self._next
-            if want_rect:
-                # one getExtents round-trip per row, only on request
-                # (the hint overlay places tags from these)
-                row["rect"] = client.rect(node.node)
+            row["id"] = token
+            # The hub's walk filled `rect` (one getExtents round-trip per
+            # element, the hint overlay places tags from these); the wire
+            # carries it as a list, None when the toolkit cannot answer.
+            row["rect"] = list(node.rect) if node.rect is not None else None
             rows.append(row)
         if trace is not None:
             # The client's capture shows how long the child really spent, next
@@ -255,13 +288,6 @@ class Server:
         else:
             index = None
         return {"ok": True, "action": fired, "index": index}
-
-
-def _as_int(value) -> int:
-    try:
-        return int(value)
-    except TypeError, ValueError:
-        return -1
 
 
 def _as_float(value, default: float) -> float:
@@ -308,7 +334,8 @@ def serve(server: Server | None = None, stdin=None, stdout=None) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="linux_voice_access.atspi_host", description="linux-voice-access's AT-SPI child process"
+        prog="linux_voice_access.atspi_host",
+        description="linux-voice-access's AT-SPI child process",
     )
     parser.add_argument(
         "--config",

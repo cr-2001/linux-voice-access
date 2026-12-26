@@ -1,26 +1,5 @@
 #!/usr/bin/env python
-"""tests/test_vs113_misfires.py — the dictation-misfire capture suite (VS-113).
 
-Three owner debug runs from 2026-12-18 (tests/audio/vs113-dictation-misfires/)
-captured eight mid-dictation command misfires: rescue candidates whose burst
-windows sit inside an open VAD utterance reached the gate and fired map
-phrases ("show numbers" x4, "hit enter", "go forward", "previous tab",
-"save"). The owner ruling (2026-12-18): dictation owns its audio — no rescue
-candidate may fire while a VAD utterance holds, until that utterance's
-emission suppresses it on the overlap ring.
-
-Two layers, both deterministic and model-free:
-
-1. Detector truth: the recorded raw capture replayed through the production
-   EnergyRescuer reproduces the day's burst windows sample-exact — the
-   fixtures and the harness are trustworthy.
-2. Session rule: each capture replayed through LiveSession with a scripted
-   VAD that owns audio over the RECORDED utterance spans and emits the
-   RECORDED segments. Every misfire window gets a gate that would answer a
-   map phrase, and none of them may fire. The scripted VAD still carries the
-   deleted open_speech_s seam answering transcription-class: a revived
-   speech-class release would unlock the offers and turn this suite red.
-"""
 
 from __future__ import annotations
 
@@ -34,20 +13,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import pytest
 
 from _support import FakeRec, wait_until
-from linux_voice_access.daemon import LiveSession
+from linux_voice_access.session import LiveSession
+import reactivex as rx
+from linux_voice_access.debuglog import open_line_writer
 from linux_voice_access.grammar import normalize
 from linux_voice_access.rescue import FRAME_SAMPLES, EnergyRescuer
 from linux_voice_access.stt.engines import decode_pcm_int16_to_float
 from linux_voice_access.vad import SegmentBounds
 
 FIXROOT = Path(__file__).resolve().parent / "audio" / "vs113-dictation-misfires"
-# The three 2026-12-18 debug runs are organic sessions (full audio plus
-# transcript events): owner-local, never tracked, per the tests/audio
-# tracking rule. The replay suite runs where they exist and says so when
-# they do not.
-SESSIONS = sorted(
-    child.name for child in FIXROOT.iterdir() if child.is_dir()
-) if FIXROOT.is_dir() else []
+SESSIONS = (
+    sorted(child.name for child in FIXROOT.iterdir() if child.is_dir()) if FIXROOT.is_dir() else []
+)
 
 pytestmark = pytest.mark.skipif(
     not SESSIONS,
@@ -56,12 +33,6 @@ pytestmark = pytest.mark.skipif(
         "owner-local (tests/audio/README.md organic-session rule)"
     ),
 )
-# The rescue slice carries 0.5 s of context around the burst, so the slice
-# window can bleed across an utterance border that the burst itself never
-# crossed. Classify a candidate as in-utterance only when its burst core —
-# slice start + the leading context, through the slice end (the trailing
-# context is clipped at the ring edge when the burst closes) — overlaps
-# the utterance span by more than 2 frames.
 BURST_CORE_HEAD_SAMPLES = 8000
 IN_UTTERANCE_MARGIN_SAMPLES = 2 * FRAME_SAMPLES
 
@@ -71,15 +42,10 @@ def wav_frames(path: Path) -> list[bytes]:
         assert wave_file.getframerate() == 16000 and wave_file.getnchannels() == 1
         data = wave_file.readframes(wave_file.getnframes())
     frame_bytes = 2 * FRAME_SAMPLES
-    return [
-        data[cut : cut + frame_bytes] for cut in range(0, len(data), frame_bytes)
-    ]
+    return [data[cut : cut + frame_bytes] for cut in range(0, len(data), frame_bytes)]
 
 
 def parse_session(session_dir: Path) -> dict:
-    """Recorded truth from one events.jsonl: utterance spans (onset/offset
-    per g) joined with their emitted segment bounds, every offered burst
-    window, and the eight (start_sample, stop_sample) windows that fired."""
     evs = [
         json.loads(line)
         for line in (session_dir / "events.jsonl").read_text().splitlines()
@@ -105,11 +71,7 @@ def parse_session(session_dir: Path) -> dict:
                         "pad": e.get("pad_applied", 0),
                     }
                 )
-    bursts = [
-        (e["start_sample"], e["stop_sample"])
-        for e in evs
-        if e["ev"] == "rescue_burst"
-    ]
+    bursts = [(e["start_sample"], e["stop_sample"]) for e in evs if e["ev"] == "rescue_burst"]
     fired = []
     last_burst = None
     for e in evs:
@@ -121,12 +83,6 @@ def parse_session(session_dir: Path) -> dict:
 
 
 class DictationVad:
-    """ScriptVad-shaped VAD that owns audio exactly where the recording's
-    VAD did, and emits the recorded segments at their pop frames. Carries
-    the deleted open_speech_s seam, always answering transcription-class:
-    nothing may read it, and nothing does — its presence must never unlock
-    a rescue offer (the VS-113 ruling)."""
-
     def __init__(self, emissions: dict[int, SegmentBounds], utterance_frames) -> None:
         self.emissions = emissions
         self.bounds_out: list[SegmentBounds] = []
@@ -136,8 +92,6 @@ class DictationVad:
 
     def open_speech_s(self) -> float:
         return 999.0  # decoy of the removed seam: every utterance reads
-        # as long past long_after_s, the exact reading the removed
-        # speech-class release used to release on.
 
     def reset(self) -> None:
         self.bounds_out = []
@@ -168,10 +122,6 @@ class DictationVad:
 
 
 class AlwaysGate:
-    """Gate seam that answers the map phrase 'up' to every decode: if a
-    misfire window ever reaches the gate, it fires and the assertions see
-    it as a fired rescue_decode paired to that window."""
-
     def __init__(self) -> None:
         self.audio_n: list[int] = []
 
@@ -181,12 +131,11 @@ class AlwaysGate:
 
 
 class DbgSpy:
-    """DebugLog-shaped event sink validating the debuglog.EVENTS contract."""
-
     def __init__(self) -> None:
         self.events: list[tuple[str, dict]] = []
         self.enabled = True
         self.context: dict = {}
+        self._bus = open_line_writer(self, until=rx.never())
 
     def open_session(self, mode: str, live: bool, cfg) -> str:
         return "s1"
@@ -209,9 +158,6 @@ class DbgSpy:
 
 
 def scripted_vad_inputs(frames: int, utterances: list[dict]) -> tuple[dict, set]:
-    """Emissions keyed by pop frame (the frame holding the recorded offset
-    sample) and the in-utterance frame set = every frame the recorded VAD
-    owned, through that frame's emission pop."""
     emissions: dict[int, SegmentBounds] = {}
     utterance_frames: set[int] = set()
     for utt in utterances:
@@ -229,19 +175,13 @@ def scripted_vad_inputs(frames: int, utterances: list[dict]) -> tuple[dict, set]
 
 
 def run_replay(frames: list[bytes], emissions, utterance_frames) -> dict:
-    """One LiveSession over the captured frames with the scripted VAD. The
-    offer hold is pinned at 0.0 s so every pre-floor release window the old
-    speech-class path used is exercised too."""
     rec = FakeRec(frames)
     vad = DictationVad(emissions, utterance_frames)
     spy = DbgSpy()
     gate = AlwaysGate()
     pastes: list[str] = []
     sess = LiveSession(
-        set_state=lambda _state: None,
-        engine=type(
-            "SilentEngine", (), {"transcribe": lambda self, _src: ""}
-        )(),
+        engine=type("SilentEngine", (), {"transcribe": lambda self, _src: ""})(),
         paste=pastes.append,
         emit=lambda _state: None,
         gate=gate,
@@ -261,8 +201,6 @@ def run_replay(frames: list[bytes], emissions, utterance_frames) -> dict:
 
 
 def decode_pairs(spy: DbgSpy):
-    """(rescue_burst fields, rescue_decode fields) in offer order: each
-    decode follows its offer, with a possible rescue_suppress between."""
     pairs = []
     last_burst = None
     for event, fields in spy.events:
@@ -273,13 +211,7 @@ def decode_pairs(spy: DbgSpy):
     return pairs
 
 
-# ---------------------------------------------------------------- layer 1
-
-
 def test_the_production_rescuer_replays_every_recorded_burst_window_sample_exact():
-    """Fixture integrity: the captured raw stream through the production
-    detector reproduces the day's offered burst windows exactly, so layer 2
-    exercises the same candidates that misfired on the host."""
     for name in SESSIONS:
         session_dir = FIXROOT / name
         truth = parse_session(session_dir)
@@ -294,15 +226,7 @@ def test_the_production_rescuer_replays_every_recorded_burst_window_sample_exact
         assert truth["fired"], f"{name}: no fired windows parsed"
 
 
-# ---------------------------------------------------------------- layer 2
-
-
 def test_no_recorded_misfire_window_fires_when_the_vad_holds_its_utterance():
-    """The VS-113 regression, replayed per session: with the VAD owning
-    audio exactly as recorded and the gate ready to answer a map phrase,
-    no burst that sits inside a recorded utterance may reach a fired
-    decode. This covers all eight windows that fired on the host and every
-    other in-utterance candidate the captures show."""
     for name in SESSIONS:
         session_dir = FIXROOT / name
         truth = parse_session(session_dir)
@@ -318,18 +242,11 @@ def test_no_recorded_misfire_window_fires_when_the_vad_holds_its_utterance():
                 for utt in truth["utterances"]
             )
             assert not inside, (
-                f"{name}: fired decode {decode['phrase']!r} on in-utterance "
-                f"window {window}"
+                f"{name}: fired decode {decode['phrase']!r} on in-utterance window {window}"
             )
 
 
 def test_every_in_utterance_offer_is_suppressed_at_the_offer_gate():
-    """Reader-thread events keep strict order, worker events interleave:
-    assert on the reader stream alone. Every rescue offer whose window
-    overlaps a recorded utterance span must be suppressed inside the same
-    offer call — the rescue_suppress event follows its rescue_burst with no
-    other reader event between. Candidates the veto never released are
-    already safe: they never reached the gate at all."""
     reader_events = ("rescue_burst", "rescue_suppress")
     for name in SESSIONS:
         session_dir = FIXROOT / name
@@ -338,9 +255,7 @@ def test_every_in_utterance_offer_is_suppressed_at_the_offer_gate():
         emissions, utterance_frames = scripted_vad_inputs(len(frames), truth["utterances"])
         parts = run_replay(frames, emissions, utterance_frames)
         stream = [
-            (event, fields)
-            for event, fields in parts["spy"].events
-            if event in reader_events
+            (event, fields) for event, fields in parts["spy"].events if event in reader_events
         ]
         checked = 0
         for index, (event, fields) in enumerate(stream):
@@ -365,19 +280,11 @@ def test_every_in_utterance_offer_is_suppressed_at_the_offer_gate():
 
 
 def test_the_same_captures_still_offer_rescue_candidates_when_no_utterance_holds():
-    """Over-suppression control: replay each capture with the scripted VAD
-    claiming nothing — the rescue lane must decode and fire on the real
-    audio, proving the suppression above is the utterance veto at work and
-    not a dead lane."""
     for name in SESSIONS:
         session_dir = FIXROOT / name
         frames = wav_frames(session_dir / "chunk-000.wav")
         truth = parse_session(session_dir)
         emissions, _ = scripted_vad_inputs(len(frames), truth["utterances"])
         parts = run_replay(frames, emissions, utterance_frames=set())
-        fired = [
-            decode
-            for _burst, decode in decode_pairs(parts["spy"])
-            if decode["fired"]
-        ]
+        fired = [decode for _burst, decode in decode_pairs(parts["spy"]) if decode["fired"]]
         assert fired, f"{name}: rescue lane fired nothing without utterance veto"

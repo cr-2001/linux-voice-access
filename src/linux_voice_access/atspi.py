@@ -30,6 +30,7 @@ visibly.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import importlib.util
 import json
@@ -43,22 +44,72 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from difflib import get_close_matches
 from pathlib import Path
-from typing import NotRequired, Protocol, TypedDict
+from typing import TYPE_CHECKING, NotRequired, Protocol, TypedDict
+
+# The state producer is built of reactivex; reading a tree is not. The AT-SPI
+# child and the in-guest reader helpers import this module on interpreters
+# that may not carry the library (the helpers run on the guest's system
+# python, where the venv's packages are absent), so the import stays whole
+# without it and only constructing the producer names what is missing. The
+# TYPE_CHECKING block states what the uses of these names rely on.
+try:  # module import must not need the reactive library
+    import reactivex as rx
+    from reactivex import Observable
+    from reactivex import operators as op
+    from reactivex.abc import DisposableBase
+    from reactivex.scheduler import EventLoopScheduler
+    from reactivex.subject import BehaviorSubject, Subject
+
+    _reactivex_import_error: str | None = None
+except ImportError as e:  # pragma: no cover - guest box without the venv
+    _reactivex_import_error = str(e)
 
 from .config import load_table
 from .grammar import normalize
+
+if TYPE_CHECKING:
+    import reactivex as rx
+    from reactivex import Observable
+    from reactivex import operators as op
+    from reactivex.abc import DisposableBase
+    from reactivex.scheduler import EventLoopScheduler
+    from reactivex.subject import BehaviorSubject, Subject
+
+# The change listener speaks the a11y bus directly (dbus_fast, pure Python):
+# reading the TREE is the child's job because libatspi aborts, and this
+# module imports nothing that needs a bus.
+try:  # module import must not need a bus (identity.py's rule, same reason)
+    # The TYPE_CHECKING block below states what the uses of these names rely
+    # on: with _dbus_import_error unset, the try branch has bound them
+    # (A11yChangeSignals.start() refuses before any task exists otherwise).
+    from dbus_fast import BusType, Message, MessageType
+    from dbus_fast.aio import MessageBus
+
+    _dbus_import_error: str | None = None
+except ImportError as e:  # pragma: no cover - dev box without the dep
+    _dbus_import_error = str(e)
+if TYPE_CHECKING:
+    from dbus_fast import BusType, Message, MessageType
+    from dbus_fast.aio import MessageBus
+
+#: the a11y bus handshake, as focusgate.py's focus listener proved it here
+_A11Y_BUS_SERVICE = "org.a11y.Bus"
+_A11Y_BUS_PATH = "/org/a11y/bus"
+_A11Y_BUS_INTERFACE = "org.a11y.Bus"
+_REGISTRY_SERVICE = "org.a11y.atspi.Registry"
+_REGISTRY_PATH = "/org/a11y/atspi/registry"
+_REGISTRY_INTERFACE = "org.a11y.atspi.Registry"
 
 # Roles that can be acted on: "interactive" means this set everywhere.
 INTERACTIVE_ROLES = frozenset(
     {
         "push button",
-        # Gecko's spelling of the button — measured Firefox 161 (VS-80): a web
-        # <button> AND <div role="button"> expose role "button" with the real
-        # action "press" (tests/e2e/pages/vs80roles.html walk, inventory:
-        # tests/bench/results/vs80-gecko161-roles-20261222.jsonl). Toolkits
+        # Gecko's spelling of the button: a web <button> AND
+        # <div role="button"> expose role "button" with the real
+        # action "press" (tests/e2e/pages/vs80roles.html walk). Toolkits
         # say "push button"/"toggle button"; without this name no web-page
-        # button ever reached the chip pool, so no chip, no named click, no
-        # confirmation lane on the web. The other web widgets needed
+        # button reaches the chip pool: no chip, no named click, no
+        # confirmation lane on the web. The other web widgets need
         # nothing: Gecko already answers
         # the toolkit spellings there (checkbox "check box"/check, radio
         # "radio button"/select, select "combo box"/open, text "entry",
@@ -338,8 +389,10 @@ NO_CLIENT_REASON = f"no AT-SPI client importable — {_PACKAGES}"
 @dataclass(slots=True)
 class UINode:
     """One actionable element of a walked tree. Plain data on purpose: a
-    test builds these from a dict tree. `node` is the opaque live handle
-    (None for a synthetic node, which cannot be activated).
+    test builds these from a dict tree. `node` is the opaque handle: the live
+    tree object when the walk ran in this process, the child's node token when
+    it ran in the AT-SPI child (None for a synthetic node, which cannot be
+    activated).
 
     `app`/`frame` say which window the element came from. `states` is
     filled only by a traced walk: it costs one D-Bus round-trip per
@@ -353,9 +406,9 @@ class UINode:
     app: str = ""  # bus application name it was walked under
     frame: str = ""  # "window title|active,showing" ("" = none)
     states: tuple[str, ...] = ()  # traced walk only; never a match key
-    # (x, y, w, h) component extents, filled ONLY by an interactive() call
-    # that asked with_rect=True (the hint overlay places chips from
-    # these). None = not asked for, or the element has no Component.
+    # (x, y, w, h) component extents, filled by every interactive() call
+    # (the hint overlay places chips from these). None = the element has
+    # no Component, or its box is a placeholder (negative extent).
     rect: tuple[int, int, int, int] | None = None
 
 
@@ -373,12 +426,13 @@ class DumpRow(TypedDict):
 
 
 class WireNode(DumpRow, total=False):
-    """A `DumpRow` as the helper's `interactive` answer carries it: plus
-    the child's small integer handle (`id`, what a later `activate`/`focus`
-    request names) and the on-screen box, only when the request asked
-    `with_rect`."""
+    """A `DumpRow` as the helper's `interactive` answer carries it: plus the
+    child's node token (`id`, what a later `activate`/`focus` request names —
+    `<child nonce>.<ordinal>`, so a token from a dead child can never name an
+    element of its replacement) and the on-screen box every row carries
+    (`rect`, None when the toolkit cannot answer)."""
 
-    id: int
+    id: str
     rect: Sequence[int] | None
 
 
@@ -1304,7 +1358,7 @@ def _split_off_role_words(query: str) -> tuple[str, tuple[str, ...]]:
     allowed: list[str] = []
     for word in dict.fromkeys(hits):
         if word == "button":
-            # "button" (VS-80): Gecko's web-button role is in the pool too.
+            # "button": Gecko's web-button role is in the pool too.
             allowed += ["push button", "toggle button", "button"]
         elif word == "checkbox":
             allowed += ["check box", "check menu item"]
@@ -1737,6 +1791,321 @@ class _GateCount:
 
 
 # ---------------------------------------------------------------------------
+# the derived state plane: one recalc pipeline, two-valued capture state
+# ---------------------------------------------------------------------------
+
+#: a11y-bus change signals arrive in bursts — one focus move is a dozen
+#: signals — and the pipeline answers a burst with ONE walk, started once the
+#: tree stopped changing. `debounce` is the docs' trailing-edge coalescer:
+#: "Ignores values from an observable sequence which are followed by another
+#: value before duetime" (reactivex.operators.debounce, docs "Filtering
+#: Observables"). The other time operator of the installed library,
+#: `throttle_first`, "emits only the first item ... during sequential time
+#: windows" — it would start the walk on the FIRST signal of a burst, while
+#: the toolkit is still moving focus, and re-arm on a fixed window instead of
+#: on the burst.
+RECALC_DEBOUNCE_S = 0.15
+
+#: the producer's liveness schedule: the IsEnabled write, the health read, and
+#: the probe walk that heals a tree which answered empty
+LIVENESS_PERIOD_S = 20.0
+
+#: a change listener that has heard nothing this long is named on the health
+#: stream instead of leaving a dead lane silent
+STATE_SILENCE_REPORT_S = 30.0
+
+#: the health answers: `alive` walked a tree and heard the bus, `degraded` can
+#: answer but something is wrong (empty tree, silent listener, helper
+#: restarted), `dead` cannot answer at all (disabled, no client, helper gone)
+HEALTH_ALIVE = "alive"
+HEALTH_DEGRADED = "degraded"
+HEALTH_DEAD = "dead"
+
+#: the two legs of the one request stream; every walk in the daemon starts
+#: here and nowhere else. Reads are pure consumption: nothing a command does
+#: can ask this stream for a walk.
+RECALC_ON_CHANGE = "change"
+RECALC_ON_LIVENESS = "liveness"
+
+#: the change events this listener registers. The registry delivers only what
+#: a connection asked for, so the state-changed events are named by detail:
+#: the bare "object:state-changed" is every state of every object, which on a
+#: Gecko page is a firehose that never stops.
+A11Y_CHANGE_EVENTS = (
+    "focus:",  # the focused object moved (AT-SPI's own focus event)
+    "object:state-changed:focused",
+    "object:state-changed:selected",  # a row or tab became the selection
+    "object:state-changed:expanded",  # a tree, combo or menu opened
+    "object:children-changed",  # children appeared or went away
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AtspiSnapshot:
+    """One completed walk of the state producer: the walked tree and the
+    stamps of the walk that produced it.
+
+    Every instance is an answer — there is no "nothing walked yet"
+    snapshot; the capture stream starts `AtspiPending`. `walked_at` is the
+    monotonic instant the walk began, so a consumer can name the age of the
+    tree it acted on.
+    """
+
+    app: str | None = None
+    title: str | None = None
+    nodes: tuple[UINode, ...] = ()
+    frames: tuple[FrameRow, ...] = ()
+    trace: Mapping[str, object] = field(default_factory=dict)
+    walked_at: float = 0.0
+    error: str = ""
+
+    def answers(self, app_name: str | None, title: str | None) -> bool:
+        """Whether this snapshot is a tree reference for this key."""
+        return bool(self.app == app_name and self.title == title)
+
+
+@dataclass(frozen=True, slots=True)
+class AtspiPending:
+    """The capture's first value, and its value from the instant a change is
+    observed until a walk completes with no unhandled change after it. An
+    ATSPI-dependent command that arrives now is cancelled outright: the tree
+    the producer holds predates the newest observed change, and the walk that
+    will answer it is already on the lane."""
+
+
+@dataclass(frozen=True, slots=True)
+class AtspiValid:
+    """A walk completed with no unhandled change at its completion; this is
+    the tree as the screen looked then. Consumers take `snapshot` and read
+    nothing further — the read itself never asks the producer for anything."""
+
+    snapshot: AtspiSnapshot
+
+
+#: The capture contract's whole vocabulary: two values, never a third.
+#: Freshness is stream order — the newest edge on the lane wins — never
+#: watermark arithmetic over observed-change counts.
+type AtspiState = AtspiPending | AtspiValid
+
+
+def _fold_capture(_current: AtspiState, edge: AtspiState) -> AtspiState:
+    """The capture reducer, one fold per edge (`scan` runs it over the edge
+    stream, docs "Transforming Observables"): a change edge is PENDING, a
+    walk-published edge is VALID(snapshot) exactly when that walk ended with
+    no unhandled change after it — the publish side makes that decision
+    (`AtspiHub._publish`), where the walk's own completion is the newest
+    fact. The fold therefore needs no memory and no counts: the newest edge
+    is the newest truth, and the stream is the state."""
+    return edge
+
+
+@dataclass(frozen=True, slots=True)
+class AtspiHealth:
+    """What the producer knows about its own lane, published so no consumer
+    has to read silence: an empty tree or a dead child surfaces here as
+    `degraded`/`dead` with the reason, not as a per-command verdict."""
+
+    state: str = HEALTH_DEAD
+    reason: str = ""
+
+
+class SignalSource(Protocol):
+    """What `AtspiHub.start` owns: the trigger publisher whose lifecycle the
+    producer holds. `A11yChangeSignals` is the production one; a test injects
+    its own publisher, or calls `note_change` directly and passes nothing."""
+
+    def start(self) -> None: ...
+
+    def stop(self) -> None: ...
+
+
+class A11yChangeSignals:
+    """The a11y-bus half of the producer's trigger source.
+
+    `sink` gets one call per change event, with the event name, on this
+    listener's own loop thread: the stream owns the timing, so the listener
+    keeps no state and reads nothing off the tree. Reading the tree is the
+    child's job — libatspi aborts, and this connection stays on the daemon's
+    side of that barrier.
+
+    The handshake is the one the paste gate's focus listener proved on this
+    box (focusgate.py): the session bus names the a11y bus, an unfiltered
+    `type='signal'` match rule (a filtered rule passes Gecko's signals but
+    the Qt/GTK bridges' events never arrive for a late connection), then
+    RegisterEvent per event name.
+    """
+
+    def __init__(
+        self,
+        sink: Callable[[str], None],
+        *,
+        log: Callable[[str], None] | None = None,
+    ) -> None:
+        self._sink = sink
+        self._log_line = log or _log
+        self._thread: threading.Thread | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._stop_requested: asyncio.Event | None = None
+        self._error = ""
+        self._accepted: list[str] = []
+        self.events_seen = 0
+        self.registered_at = 0.0
+
+    @property
+    def error(self) -> str:
+        """Why no change events can arrive ("" when the listener is up)."""
+        return self._error
+
+    def start(self) -> None:
+        """Spawn the loop thread. Never blocks on the bus: the health stream
+        reports the lane's state while the connection is still arriving."""
+        if _dbus_import_error is not None:
+            self._error = f"no dbus client ({_dbus_import_error})"
+            self._log_line(f"atspi state: {self._error} — no change events")
+            return
+        if self._thread is not None:
+            return
+        self._thread = threading.Thread(target=self._run, name="atspi-change-signals", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        """End the loop thread (idempotent)."""
+        loop, stop = self._loop, self._stop_requested
+        if loop is not None and stop is not None:
+            loop.call_soon_threadsafe(stop.set)
+        thread, self._thread = self._thread, None
+        if thread is not None:
+            thread.join(5.0)
+
+    def _run(self) -> None:
+        loop = asyncio.new_event_loop()
+        self._loop = loop
+        asyncio.set_event_loop(loop)
+        try:
+            loop.run_until_complete(self._serve())
+        except Exception as e:  # the bus died mid-run: the health stream says so
+            self._error = f"change listener died ({e.__class__.__name__}: {e})"
+            self._log_line(f"atspi state: {self._error}")
+        finally:
+            loop.close()
+
+    async def _serve(self) -> None:
+        address = await self._a11y_bus_address()
+        bus = await MessageBus(bus_address=address).connect()
+        await bus.call(
+            _bus_method_call(
+                "org.freedesktop.DBus",
+                "AddMatch",
+                "org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "s",
+                ["type='signal'"],
+            )
+        )
+        bus.add_message_handler(self._on_message)
+        for event in A11Y_CHANGE_EVENTS:
+            reply = await bus.call(
+                _bus_method_call(
+                    _REGISTRY_INTERFACE,
+                    "RegisterEvent",
+                    _REGISTRY_SERVICE,
+                    _REGISTRY_PATH,
+                    "sas",
+                    [event, [], ""],
+                )
+            )
+            if reply is not None and reply.message_type == MessageType.ERROR:
+                # One refused event costs one trigger leg, not the lane.
+                self._log_line(f"atspi state: RegisterEvent({event!r}) refused")
+                continue
+            self._accepted.append(event)
+        if not self._accepted:
+            self._error = "the accessibility registry refused every change event"
+            self._log_line(f"atspi state: {self._error}")
+            return
+        self._error = ""
+        self.registered_at = time.monotonic()
+        self._log_line(
+            f"atspi state: listening ({len(self._accepted)}/{len(A11Y_CHANGE_EVENTS)} "
+            "change events registered)"
+        )
+        self._stop_requested = asyncio.Event()
+        await self._stop_requested.wait()
+        with contextlib.suppress(OSError):  # already-dead connection
+            bus.disconnect()
+
+    async def _a11y_bus_address(self) -> str:
+        session = await MessageBus(bus_type=BusType.SESSION).connect()
+        try:
+            reply = await asyncio.wait_for(
+                session.call(
+                    _bus_method_call(
+                        _A11Y_BUS_INTERFACE,
+                        "GetAddress",
+                        _A11Y_BUS_SERVICE,
+                        _A11Y_BUS_PATH,
+                    )
+                ),
+                5.0,
+            )
+        finally:
+            with contextlib.suppress(OSError):
+                session.disconnect()
+        return str(reply.body[0])
+
+    def _on_message(self, msg: Message) -> None:
+        if msg.message_type != MessageType.SIGNAL or not msg.body:
+            return
+        if msg.member == "StateChanged":
+            # Two emit shapes on the wire: the Qt bridge leads with the state
+            # name, the atk bridge with the category (focusgate parses both).
+            # The registered details are the whole accepted set, so anything
+            # else is a state the tree can change without the screen changing.
+            state = _change_state_name(msg.body)
+            if state is None:
+                return
+            self._publish(f"object:state-changed:{state}")
+            return
+        if msg.member in ("ChildrenChanged", "Focus"):
+            # Both mean "the tree the speaker sees moved"; neither is parsed,
+            # so a bridge with its own body shape still counts as a change.
+            self._publish(msg.member.lower())
+
+    def _publish(self, reason: str) -> None:
+        self.events_seen += 1
+        self._sink(reason)
+
+
+#: how many leading body entries are searched for the state name: the Qt
+#: bridge leads with the name, the atk bridge leads with the category
+#: (focusgate.py's `_on_message` reads both shapes)
+_STATE_NAME_SLOTS = 2
+
+
+def _change_state_name(body: Sequence[object]) -> str | None:
+    """The state name a StateChanged body carries, or None when the signal is
+    not one of `A11Y_CHANGE_EVENTS`' details."""
+    for word in body[:_STATE_NAME_SLOTS]:
+        if isinstance(word, str) and f"object:state-changed:{word}" in A11Y_CHANGE_EVENTS:
+            return word
+    return None
+
+
+def _bus_method_call(
+    interface: str, member: str, destination: str, path: str, signature: str = "", body=()
+):
+    return Message(
+        message_type=MessageType.METHOD_CALL,
+        destination=destination,
+        path=path,
+        interface=interface,
+        member=member,
+        signature=signature or None,
+        body=list(body),
+    )
+
+
+# ---------------------------------------------------------------------------
 # the hub
 
 # ---------------------------------------------------------------------------
@@ -1781,13 +2150,12 @@ class HelperRequest(TypedDict, total=False):
 
     id: int
     op: str
-    node: int
+    node: str
     app: str | None
     cap: int
     budget: float
     trace: bool
     active_title: str | None
-    with_rect: bool
     verb: str | None
     tab_qualified: bool
     bypass_name_guard: bool
@@ -1953,18 +2321,31 @@ class _HelperChannel:
 
 
 class AtspiHub:
-    """One AT-SPI connection, walked per utterance. Stateless between calls
-    on purpose: no cache to stale out when a window closes, no thread, so
-    startup can hand it to executors and never tear it down.
+    """One AT-SPI connection, and the only thing in the daemon that walks it.
+
+    Two halves. The walk half (`interactive`, `activate`, `focus`) answers one
+    request against one tree; the state producer (`start`, `capture_state`,
+    `health`) keeps the answer to "what does the screen look like now" warm —
+    the a11y bus says something changed, the producer debounces the burst,
+    walks once, publishes. The producer's contract is a two-valued
+    `AtspiState` on a BehaviorSubject (`capture_state`): `AtspiPending` from
+    the instant a change is observed until a walk completes with no unhandled
+    change after it, `AtspiValid(snapshot)` when such a walk completes.
+    Reads are pure consumption: a consumer takes `capture_state.value`, acts
+    on a VALID snapshot, or cancels on PENDING — a read never publishes,
+    never waits, and never asks for a walk. Freshness is stream order on the
+    lane, never arithmetic over change counts. The walk half has one entry
+    point, so the recalc budget is one walk in flight, no queue.
 
     `backend` is the injected-seam parameter (a fake node-tree backend in
     tests), and it decides where the client library runs: with a backend the
     hub walks IN THIS process, with None it becomes the client of a child
     process (`linux_voice_access/atspi_host.py`) that owns pyatspi/gi and therefore
     absorbs native crashes. Either way the public API is the same, and
-    merely constructing the hub imports nothing. `sleeper` and `runner` are
-    the headless seams for the Chromium wake wait and the enablement write;
-    `popen` is the seam for the child."""
+    merely constructing the hub imports nothing and starts no thread.
+    `sleeper` and `runner` are the headless seams for the Chromium wake wait
+    and the enablement write; `popen` is the seam for the child; `scheduler`
+    is the seam for the producer's recalc lane."""
 
     def __init__(
         self,
@@ -1978,7 +2359,21 @@ class AtspiHub:
         popen=subprocess.Popen,
         helper_timeout_s: float = HELPER_TIMEOUT_S,
         title_refresher: Callable[[], str | None] | None = None,
+        focus_reader: Callable[[], tuple[str | None, str | None]] | None = None,
+        scheduler: EventLoopScheduler | None = None,
+        debounce_s: float = RECALC_DEBOUNCE_S,
+        liveness_period_s: float = LIVENESS_PERIOD_S,
     ) -> None:
+        if _reactivex_import_error is not None:  # pragma: no cover - guest box
+            raise RuntimeError(
+                "the AT-SPI state producer needs the reactivex package "
+                f"({_reactivex_import_error}) — install it in the interpreter "
+                "that runs the daemon or the AT-SPI child"
+            )
+        from .lane import named_lane  # producer plumbing only: importing the
+
+        # module must not drag the scheduler library in (the guest's system
+        # python runs the reader helpers without it)
         self._backend = backend
         self._tried = backend is not None
         #: None backend -> the library lives in the helper child, not here
@@ -2008,6 +2403,336 @@ class AtspiHub:
             # table that broke since — must still answer honestly.
             _log(f"config ignored ({e}) — using defaults")
             self._config = AtspiConfig()
+        # -- the state producer: one recalc pipeline, one capture value
+        #: the focused app/window the producer follows; the last key stands
+        #: as the fallback when the reader does not answer
+        self._focus_reader = focus_reader
+        self._key: tuple[str | None, str | None] = (None, None)
+        self._lane = scheduler or named_lane("atspi-state")
+        self._debounce_s = debounce_s
+        self._liveness_period_s = liveness_period_s
+        #: a change with no walk behind it: set by a signal and by the
+        #: liveness probe, cleared as a walk begins. Scheduling only — the
+        #: capture value answers with it, never through it.
+        self._dirty = True
+        #: the last published walk, None until the first one lands
+        self._last: AtspiSnapshot | None = None
+        #: change edges: the listener's four signal families, the liveness
+        #: probe's findings, and a test's own nudge all arrive as `note_change`
+        self._changes: Subject[None] = Subject()
+        #: walk-published edges: `AtspiPending()` when the walk ended with a
+        #: change still unhandled, `AtspiValid(snapshot)` when it did not
+        self._walk_edges: Subject[AtspiState] = Subject()
+        self._recalc_requests: Subject[str] = Subject()
+        self._stop_signal: Subject[bool] = Subject()
+        #: the producer's whole answer, written only on the hub lane (and by
+        #: `note_change` at the instant a change is observed — see there)
+        self._capture_state: BehaviorSubject[AtspiState] = BehaviorSubject(AtspiPending())
+        self._health: BehaviorSubject[AtspiHealth] = BehaviorSubject(
+            AtspiHealth(reason="the state producer has not started")
+        )
+        #: the walk lane, the capture reducer's subscription, the change
+        #: listener, and whether `stop` ran
+        self._pipeline: DisposableBase | None = None
+        self._capture: DisposableBase | None = None
+        self._signals: SignalSource | None = None
+        self._liveness_source: Observable[str] | None = None
+        self._stopped = False
+
+    # -- the state producer ---------------------------------------------------
+
+    @property
+    def capture_state(self) -> BehaviorSubject[AtspiState]:
+        """The capture contract's stream and current value: PENDING or
+        VALID(snapshot), never a third value, never a watermark. A state
+        kind (reactivex.subject.BehaviorSubject), so a late subscriber —
+        and every pure `capture_state.value` read, the door the consumers
+        use — sees what IS instead of waiting for the next change. Only the
+        hub lane writes it."""
+        return self._capture_state
+
+    @property
+    def health(self) -> Observable[AtspiHealth]:
+        """The producer's report on its own lane — alive, degraded (empty
+        tree, silent listener, helper restarted), or dead (disabled, no
+        client). `distinct_until_changed` (docs "Filtering Observables") so a
+        subscriber wakes on a transition, not on every walk."""
+        return self._health.pipe(op.distinct_until_changed())
+
+    def start(self, signals: SignalSource | None = None, *, liveness: bool = True) -> None:
+        """Run this hub as the daemon's state producer: subscribe the recalc
+        pipeline, then attach the change listener and the liveness schedule,
+        whose first tick runs immediately.
+
+        `signals` is the trigger source the producer owns the lifecycle of —
+        the a11y-bus listener by default, a test's own publisher when given.
+        `liveness=False` keeps `ensure_enabled`, the health report and the
+        probe walk off the schedule (a caller that drives them by hand).
+        Idempotent."""
+        if self._stopped:
+            return
+        if liveness and self._liveness_source is None:
+            # rx.interval: "produces a value after each period" on the walk
+            # lane (docs "Creating Observables"); the liveness work is its
+            # `do_action` (docs "Utility Operators"), the walk it owes is one
+            # more request on the same stream.
+            self._liveness_source = rx.interval(self._liveness_period_s, self._lane).pipe(
+                op.do_action(on_next=lambda _tick: self._liveness_tick()),
+                op.map(lambda _tick: RECALC_ON_LIVENESS),
+            )
+        self._ensure_pipeline()
+        if liveness:
+            # The first tick runs now — the IsEnabled write has to precede the
+            # first browser launch — and the request it justifies with it,
+            # because the interval leg only answers from the next period on.
+            self._liveness_tick()
+            self._recalc_requests.on_next(RECALC_ON_LIVENESS)
+        if signals is None and self._signals is None and _dbus_import_error is None:
+            # The listener names the event it heard; the capture contract
+            # does not read reasons — any of the four signal families is one
+            # change edge — so the adapter drops the name.
+            signals = A11yChangeSignals(lambda _event: self.note_change())
+        if signals is not None:
+            self._signals = signals
+            signals.start()
+
+    def stop(self) -> None:
+        """End the producer: the lane's walk subscription, the capture
+        reducer's subscription, and the change listener. The walk half keeps
+        working: a hub can be used as a plain walk engine after this."""
+        self._stopped = True
+        self._stop_signal.on_next(True)
+        pipeline, self._pipeline = self._pipeline, None
+        if pipeline is not None:
+            pipeline.dispose()
+        capture, self._capture = self._capture, None
+        if capture is not None:
+            capture.dispose()
+        signals, self._signals = self._signals, None
+        if signals is not None:
+            signals.stop()
+
+    def note_change(self) -> None:
+        """One observed change, from the change listener or from a test: the
+        change edge lands on the stream HERE, and the debounced stream turns
+        the burst into one walk. The capture turns PENDING as that edge is
+        folded on the walk lane — the fold, like every other capture write,
+        has exactly one writer."""
+        if self._stopped:
+            return
+        self._dirty = True
+        self._changes.on_next(None)
+
+    def _ensure_pipeline(self) -> None:
+        # Subscribe the one recalc pipeline (the merged request stream: a
+        # debounced change leg and, from `start`, the liveness leg; each
+        # request mapped to a serialized walk step) and the capture reducer
+        # that folds its edges.
+        if self._pipeline is not None or self._stopped:
+            return
+        legs: list[Observable[str]] = [
+            self._changes.pipe(
+                op.debounce(self._debounce_s, self._lane), op.map(lambda _edge: RECALC_ON_CHANGE)
+            ),
+            self._recalc_requests,
+        ]
+        if self._liveness_source is not None:
+            legs.append(self._liveness_source)
+        # `observe_on` (docs "Utility Operators") runs the observer callbacks on
+        # the walk lane: publishing a request returns at once instead of walking
+        # the caller's own thread, so the lane is the only thread that walks.
+        # `concat_map` (docs "Transforming Observables") gives concurrency 1 —
+        # the in-flight clamp, not luck about who happens to call at once.
+        self._pipeline = (
+            rx.merge(*legs)  # docs "Combining Observables"
+            .pipe(
+                op.observe_on(self._lane),
+                op.take_until(self._stop_signal),  # docs "Conditional and Boolean"
+                op.concat_map(lambda _request: self._recalc_step()),
+            )
+            .subscribe(on_next=self._publish)
+        )
+        # The capture reducer (`scan`, docs "Transforming Observables")
+        # folds the change edges and the walk-published edges into the one
+        # AtspiState the consumers read. `observe_on` puts both edge kinds
+        # through the same single-file lane queue the walk requests use:
+        # the fold runs on the hub lane and nowhere else, edge order is
+        # arrival order, and the folded value lands on the BehaviorSubject
+        # that answers every pure `capture_state.value` read.
+        self._capture = (
+            rx.merge(
+                self._changes.pipe(op.map(lambda _edge: AtspiPending())),
+                self._walk_edges,
+            )
+            .pipe(
+                op.observe_on(self._lane),
+                op.take_until(self._stop_signal),
+                op.scan(_fold_capture, AtspiPending()),
+            )
+            .subscribe(on_next=self._capture_state.on_next)
+        )
+
+    def _recalc_step(self) -> Observable[AtspiSnapshot]:
+        # The pipeline's single step, run by `concat_map` — "merged in the
+        # output Observable, in a serialized fashion waiting for each one to
+        # complete before merging the next" (docs "Transforming Observables").
+        # That is the one-walk-in-flight clamp: the AT-SPI child answers one
+        # request at a time anyway, and a walk cannot be aborted from here, so
+        # switch_latest is not an option and concurrency above 1 is a queue.
+        #
+        # Current means the published tree answers the key the next walk
+        # would produce (app, focused window) and no change was observed
+        # since it landed — a request that finds the capture current settles
+        # against the walk already bought, never a second walk for nothing.
+        # Reads never request, so a request is only ever a change, the
+        # liveness schedule, or `start`'s first tick. The docs warn that
+        # `concat_map` buffers inner values without bound, which is the
+        # other reason a request must settle instead of queueing work.
+        last = self._last
+        app_name, title = self._walk_key()
+        if not self._dirty and last is not None and last.answers(app_name, title):
+            return rx.just(last)
+        snapshot = self._walk_step()
+        if self._dirty:
+            # Changes landed while that walk was in flight: exactly one trailing
+            # walk folds them in; nothing accumulates, because the flag is one
+            # bit and not a queue. The capture edge this step ends with says
+            # PENDING if a change is STILL unhandled (`_publish`).
+            snapshot = self._walk_step()
+        return rx.just(snapshot)
+
+    def _walk_step(self) -> AtspiSnapshot:
+        # One walk. The dirty flag is cleared as it begins: a change that
+        # arrives during the walk re-arms it, and the completion check in
+        # `_publish` withholds VALID until the fold that covers it lands.
+        self._dirty = False
+        app_name, title = self._walk_key()
+        frames: list[FrameRow] = []
+        trace: dict[str, object] = {}
+        started_at = time.monotonic()
+        try:
+            nodes = self.interactive(
+                app_name,
+                trace=trace,
+                active_title=title,
+                frames=frames,
+            )
+        except Exception as e:  # a raising walk must not end the pipeline
+            _log(f"atspi state: walk raised ({e.__class__.__name__}: {e})")
+            nodes = []
+        return AtspiSnapshot(
+            app=app_name,
+            title=title,
+            nodes=tuple(nodes),
+            frames=tuple(frames),
+            trace=trace,
+            walked_at=started_at,
+            error=self._helper_failure,
+        )
+
+    def _walk_key(self) -> tuple[str | None, str | None]:
+        # Which tree the walk owes: the focused app and window while the
+        # producer follows the bus, and the last key it read stands as the
+        # fallback when the reader does not answer.
+        reader = self._focus_reader
+        if reader is not None:
+            try:
+                app_name, title = reader()
+            except Exception as e:
+                _log(f"atspi state: focused window unreadable ({e.__class__.__name__}: {e})")
+            else:
+                if app_name is not None:
+                    self._key = (app_name, title)
+        return self._key
+
+    def _liveness_tick(self) -> None:
+        # The liveness business of the whole lane, off every call path: the
+        # IsEnabled write (at-spi2 2.58.9 leaves it false and browsers launch
+        # against it), the health report, and the probe walk that heals a tree
+        # which answered empty — the "firefox answered 0 nodes" class of
+        # failure, which surfaces as degraded health here instead of as a
+        # per-command verdict.
+        try:
+            self.ensure_enabled()
+        except Exception as e:  # the schedule outlives a bad bus or a dead child
+            _log(f"atspi state: enablement raised ({e.__class__.__name__}: {e})")
+        snapshot = self._last
+        if snapshot is None or not snapshot.nodes:
+            self._dirty = True
+        self._publish_health(snapshot)
+
+    def _publish(self, snapshot: AtspiSnapshot) -> None:
+        # Runs on the hub lane only — the pipeline delivers here after
+        # `observe_on`. The capture edge is decided at this instant, the
+        # walk's completion: VALID(snapshot) when nothing was observed
+        # after the walk began, PENDING when a change is still unhandled.
+        # For the PENDING case the fold is already bought — `_recalc_step`
+        # ran it or the change's own debounced request follows it — so the
+        # stream can only move to a VALID that covers it, never to a
+        # count.
+        self._last = snapshot
+        self._publish_health(snapshot)
+        self._walk_edges.on_next(AtspiPending() if self._dirty else AtspiValid(snapshot))
+
+    def _publish_health(self, snapshot: AtspiSnapshot | None) -> None:
+        # One report per published reference, describing THAT reference: a
+        # consumer must never see a health line that contradicts the snapshot
+        # it just read.
+        reason = self._quiet_reason()
+        if reason:
+            state = (
+                HEALTH_DEAD
+                if reason in (DISABLED_REASON, NO_CLIENT_REASON, self._client_reason)
+                else HEALTH_DEGRADED
+            )
+        else:
+            silence = self._listener_silence()
+            if snapshot is None:
+                state, reason = HEALTH_DEGRADED, "nothing walked yet"
+            elif silence:
+                state, reason = HEALTH_DEGRADED, silence
+            elif snapshot.error:
+                state, reason = HEALTH_DEGRADED, snapshot.error
+            elif not snapshot.nodes:
+                state, reason = (
+                    HEALTH_DEGRADED,
+                    f"the tree of {snapshot.app or '<no focused app>'} answered empty",
+                )
+            else:
+                state = HEALTH_ALIVE
+        self._health.on_next(AtspiHealth(state=state, reason=reason))
+
+    def _listener_silence(self) -> str:
+        """Why the change lane is silent ("" when it is reporting or has not
+        been asked to start)."""
+        signals = self._signals
+        if signals is None:
+            return ""
+        error = getattr(signals, "error", "")
+        if error:
+            return str(error)
+        seen = int(getattr(signals, "events_seen", 0))
+        registered_at = float(getattr(signals, "registered_at", 0.0))
+        if (
+            not seen
+            and registered_at
+            and time.monotonic() - registered_at >= STATE_SILENCE_REPORT_S
+        ):
+            return (
+                f"the change listener registered and heard nothing for "
+                f"{STATE_SILENCE_REPORT_S:.0f} s"
+            )
+        return ""
+
+    def _quiet_reason(self) -> str:
+        """Why the lane cannot answer, from what is already known: unlike
+        `reason` it never round-trips to the child, so the health report costs
+        no bus time."""
+        if not self._config.enabled:
+            return DISABLED_REASON
+        if self._remote:
+            return self._helper_no_client or self._helper_failure
+        return self._client_reason
 
     # -- readiness ---------------------------------------------------------
     def _walk_backend(self) -> AtspiClient | None:
@@ -2048,9 +2773,12 @@ class AtspiHub:
     def ensure_enabled(self) -> None:
         """Write org.a11y.Status IsEnabled=true. at-spi2 2.58.9 leaves it
         false on KDE, and a false gate means every app's tree is empty.
-        Idempotent, once at startup; failure is ONE visible line — a missing
-        bus or busctl must not stop the daemon. In the isolated mode the
-        child writes it, which is also where startup starts the child."""
+        Idempotent, and the state producer's schedule is its only caller: once
+        when `start` runs, then every LIVENESS_PERIOD_S, so an enablement
+        that a toolkit reset heals itself. Failure is ONE visible line — a
+        missing bus or busctl must not stop the daemon. In the isolated mode
+        the child writes it, which is also where the schedule starts the
+        child."""
         if not self._config.enabled:
             _log("atspi disabled in config — IsEnabled not written")
             return
@@ -2112,12 +2840,12 @@ class AtspiHub:
         app_name: str | None,
         trace: dict[str, object] | None,
         active_title: str | None = None,
-        with_rect: bool = False,
         frames: list[FrameRow] | None = None,
     ) -> list[UINode]:
         # The title rule is decided in the child, the one who can see the
         # frame names: a stale KWin caption comes back as `title: no-match`
-        # rows, the client's cue to re-read the title and re-ask.
+        # rows, the client's cue to re-read the title and re-ask. Every row
+        # comes back with its `rect` (None when the toolkit cannot answer).
         def walk(title: str) -> HelperResponse | None:
             fields: HelperRequest = {
                 "app": app_name,
@@ -2126,8 +2854,6 @@ class AtspiHub:
                 "trace": trace is not None,
                 "active_title": title,
             }
-            if with_rect:
-                fields["with_rect"] = True
             return self._request("interactive", **fields)
 
         answer = walk(active_title or "")
@@ -2332,7 +3058,6 @@ class AtspiHub:
         trace: dict[str, object] | None = None,
         active_title: str | None = None,
         frames: list[FrameRow] | None = None,
-        with_rect: bool = False,
     ) -> list[UINode]:
         """Every actionable element of the focused app — of the focused
         WINDOW, as far as the toolkit says which one that is.
@@ -2356,11 +3081,11 @@ class AtspiHub:
         title is refreshed once before the walk falls back to walk-all,
         and the `frames` rows say which of the three happened.
 
-        `with_rect` fills every returned UINode's `rect` through the
-        backend's `rect()` accessor — one extra component read per element,
-        so only the hint overlay asks. Both modes answer alike: the child
-        sends the rects on the wire, the in-process walk reads the same
-        accessor here; a node whose read fails stays None.
+        Every returned UINode's `rect` is filled through the backend's
+        `rect()` accessor — one component read per element, on every walk:
+        the visibility gate and the hint overlay both place from
+        geometry, and a node whose read fails (or whose box is a
+        placeholder) stays None.
 
         Within a window the walk follows the toolkit's own child order,
         which is the order a sighted user scans: a browser's tab strip and
@@ -2425,7 +3150,7 @@ class AtspiHub:
         logged and the returned list is identical. Nothing here logs: this
         module stays pure data and the daemon owns the writing."""
         if self._remote:
-            return self._remote_interactive(app_name, trace, active_title, with_rect, frames)
+            return self._remote_interactive(app_name, trace, active_title, frames)
         walk_started_at = time.monotonic()
         backend = self._walk_backend()
         if backend is None:
@@ -2634,20 +3359,21 @@ class AtspiHub:
                 # unplaced after the settle budget.
                 trace["settle_walks"] = settle_walks
             trace["ms"] = int((time.monotonic() - walk_started_at) * 1000)
-        if with_rect:
-            # The same accessor the visibility gate uses (both real backends
-            # answer rect or None, never raise); only asked-for walks pay the
-            # read, and a synthetic node (no live handle) has no geometry. A
-            # placeholder answer (negative extent) is no geometry either: the
-            # hint overlay keeps such an element clickable by name and draws
-            # no chip until a real rect arrives.
-            read_rect = getattr(backend, "rect", None)
-            if read_rect is not None:
-                for element in out:
+        # The same accessor the visibility gate uses: every walk fills
+        # component extents — the hint overlay places chips from them, and
+        # the gate needs the same geometry anyway. A read that raises (a
+        # dead accessible mid-walk) or answers a placeholder (negative
+        # extent) leaves no geometry: the element stays pooled and clickable
+        # by name, and the overlay draws no chip until a real rect arrives.
+        # A synthetic node (no live handle) has no geometry either.
+        read_rect = getattr(backend, "rect", None)
+        if read_rect is not None:
+            for element in out:
+                try:
                     area = read_rect(element.node) if element.node is not None else None
-                    element.rect = (
-                        None if area is not None and (area[2] < 0 or area[3] < 0) else area
-                    )
+                except Exception:
+                    area = None
+                element.rect = None if area is not None and (area[2] < 0 or area[3] < 0) else area
         self._log_if_all_state_reads_empty(backend)
         return out
 

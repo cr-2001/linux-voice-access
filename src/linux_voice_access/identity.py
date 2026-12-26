@@ -33,7 +33,13 @@ import asyncio
 import sys
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, ClassVar
+
+
+from reactivex.subject import BehaviorSubject
+
+from . import events
 
 # --- the wire contract (tests read main.js and compare against these) -----
 BUS_NAME = "org.linuxvoiceaccess.Identity"
@@ -63,64 +69,69 @@ try:  # lazy-but-module-level: importing linux_voice_access.identity never needs
 except ImportError as e:  # pragma: no cover - dev box without the dep
     _dbus_import_error = str(e)
     if TYPE_CHECKING:
-        # Static fallback so the names below are bound for the type checker
-        # on both import paths; at runtime this branch is dead when the
-        # import failed, exactly as before.
         from dbus_fast import BusType, Message, MessageType, ReleaseNameReply, RequestNameReply
         from dbus_fast.aio import MessageBus
         from dbus_fast.service import ServiceInterface, method
 
-_LOCK = threading.Lock()
-_cache: str | None = None  # last non-empty raw push, exactly as KWin sent it
+
+@dataclass(frozen=True)
+class IdentityState:
+    """Everything KWin has last pushed, swapped as one value: raw payloads
+    exactly as received (callers normalize) and the push revisions — how
+    many Set()/SetTitle pushes were accepted since the daemon started.
+    Revisions are the freshness anchors: a focus cache stamped before the
+    newest identity revision predates the current window, so it answers
+    UNKNOWN, never a guess (see focusgate's REASON_STALE rule)."""
+
+    app: str | None = None
+    title: str | None = None
+    # last client geometry; floats — see GEOM_METHOD above
+    geometry: tuple[float, float, float, float] | None = None
+    identity_revision: int = 0
+    title_revision: int = 0
+
+
+# The single store: one accepted push swaps one snapshot, atomically — no
+# mixed fields, no per-field counters to keep in step. Writers are the
+# KWin-facing D-Bus handlers (push_identity/push_window_title/
+# push_window_geometry all run on identity.Service's loop thread) plus
+# clear() on a restart or a test reset; a reader that races the loop's next
+# snapshot is exactly the race the freshness contract already tolerates (a
+# newer push may land at any moment). Foreign code never writes this
+# storage: the daemon's window-change reactions subscribe to the published
+# IdentityChanged kind instead.
+_identity_state: BehaviorSubject[IdentityState] = BehaviorSubject(IdentityState())
+
 _probe_cache: str | None = None  # last Probe payload (see probe_result)
-_title_cache: str | None = None  # last non-empty raw title push
-# last client geometry; floats — see GEOM_METHOD above
-_geom_cache: tuple[float, float, float, float] | None = None
-_title_arrivals = 0  # title pushes since the daemon started
-_arrivals = 0  # Set() identity pushes since the daemon started — the
-# paste gate's freshness anchor: a focus cache older than
-# the last activation push is UNKNOWN
 
 
 def push_identity(raw: object) -> None:
-    """Store one pushed identity. Keep-last: empty/whitespace and
-    non-string pushes are ignored, never overwrite."""
-    global _cache, _arrivals
     if isinstance(raw, str) and raw.strip():
-        with _LOCK:
-            _cache = raw
-            _arrivals += 1
+        latest = _identity_state.value
+        _identity_state.on_next(
+            replace(latest, app=raw, identity_revision=latest.identity_revision + 1)
+        )
+        events.publish(events.IdentityChanged(value=raw))
 
 
 def active_app_id() -> str | None:
-    """The cached identity, lower-cased (KWin forwards WM_CLASS verbatim —
-    classic Firefox ships `Firefox`/`Navigator`), or None until the first
-    push lands."""
-    with _LOCK:
-        raw = _cache
+    raw = _identity_state.value.app
     return raw.lower() if raw else None
 
 
 def clear() -> None:
-    """Drop the caches (KWin restart: the pushed identity, window title and
-    client geometry are stale — the new KWin has pushed nothing yet)."""
-    global _cache, _title_cache, _geom_cache
-    with _LOCK:
-        _cache = None
-        _title_cache = None
-        _geom_cache = None
+    """Drop the pushed payloads — a restarted KWin has pushed nothing. The
+    revisions keep counting: freshness compares stamps, not cache contents."""
+    latest = _identity_state.value
+    _identity_state.on_next(replace(latest, app=None, title=None, geometry=None))
 
 
 def push_window_title(raw: object) -> None:
-    """Store one pushed window title. Keep-last exactly like `process`: a
-    blank push (no window focused, a window on its way out) never clears the
-    cache, because the previous caption is the only answer there is and the AT-SPI
-    side treats a wrong title as "no match" — never as a guess."""
-    global _title_cache, _title_arrivals
     if isinstance(raw, str) and raw.strip():
-        with _LOCK:
-            _title_cache = raw
-            _title_arrivals += 1
+        latest = _identity_state.value
+        _identity_state.on_next(
+            replace(latest, title=raw, title_revision=latest.title_revision + 1)
+        )
 
 
 def active_window_title() -> str | None:
@@ -132,8 +143,7 @@ def active_window_title() -> str | None:
     minutes older than the page. Anyone who must not act on a stale caption
     checks it against the app's own frame names first (`AtspiHub.interactive`).
     """
-    with _LOCK:
-        raw = _title_cache
+    raw = _identity_state.value.title
     return raw.lower() if raw else None
 
 
@@ -152,7 +162,6 @@ def push_window_geometry(raw: object) -> None:
     would move hint chips off their elements. Every drop, and every
     acceptance, is logged: the three coordinate-space producers (KWin,
     AT-SPI, the overlay) must be comparable from the capture alone."""
-    global _geom_cache
     if not isinstance(raw, str):
         _log_line(f"SetGeometry dropped: payload is {type(raw).__name__}, not a string")
         return
@@ -166,8 +175,7 @@ def push_window_geometry(raw: object) -> None:
         _log_line(f'SetGeometry dropped: "{raw}" carries a non-numeric field')
         return
     values = (x, y, width, height)
-    with _LOCK:
-        _geom_cache = values
+    _identity_state.on_next(replace(_identity_state.value, geometry=values))
     _log_line(f"SetGeometry cached {values}")
 
 
@@ -176,16 +184,14 @@ def active_window_geometry() -> tuple[float, float, float, float] | None:
     coordinates — fractional where the output's scale makes them so —
     the rectangle the AT-SPI hint rects must be measured against —
     or None until the first well-formed SetGeometry push lands."""
-    with _LOCK:
-        return _geom_cache
+    return _identity_state.value.geometry
 
 
 def title_push_count() -> int:
     """How many title pushes have arrived since the daemon started — the count
     `kwinscript.refresh_title` watches (read it before injecting, wait until it
     grows, and the value in `active_window_title()` is current)."""
-    with _LOCK:
-        return _title_arrivals
+    return _identity_state.value.title_revision
 
 
 def identity_push_count() -> int:
@@ -193,8 +199,7 @@ def identity_push_count() -> int:
     The paste gate (focusgate) anchors its cache freshness here: a focus
     cache stamped before the newest activation push predates the current
     window and answers UNKNOWN, never a guess."""
-    with _LOCK:
-        return _arrivals
+    return _identity_state.value.identity_revision
 
 
 def probe_result() -> str | None:
@@ -203,16 +208,14 @@ def probe_result() -> str | None:
     clear_probe(). The round-trip receipt: receiving it proves the injected
     script ran and the bus path works, even when the id part is empty (no
     active window)."""
-    with _LOCK:
-        return _probe_cache
+    return _probe_cache
 
 
 def clear_probe() -> None:
     """Drop the probe cache (before a refresh_push, so the next arrival is
     this injection's answer)."""
     global _probe_cache
-    with _LOCK:
-        _probe_cache = None
+    _probe_cache = None
 
 
 def short_name(identity_id: str) -> str:
@@ -259,11 +262,16 @@ class Service:
     is no loop to join). start() never raises: every failure comes back as a
     visible error string and the daemon degrades to default chords."""
 
-    def __init__(self, on_kwin_restart: Callable[[], None] | None = None, on_probe=None) -> None:
-        self._on_kwin_restart = on_kwin_restart
+    def __init__(self, on_probe=None) -> None:
         self._on_probe = on_probe
+        # Non-event host plumbing: dbus-fast serves a connection from one
+        # asyncio event loop, so the service owns a loop thread for the life
+        # of the connection, and _ready is start()'s one-shot handshake with
+        # it. Pushes and signals leave through the bus handlers; the thread
+        # carries no polling loop a stream could replace.
         self._ready = threading.Event()
         self._error: str | None = None
+        # Non-event: the connection's loop host thread, created in start().
         self._thread: threading.Thread | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._stop_requested: asyncio.Event | None = None
@@ -273,7 +281,11 @@ class Service:
         one-line reason (caller logs it; nothing here crash-loops)."""
         if _dbus_import_error is not None:
             return f"dbus-fast not importable ({_dbus_import_error}) — identity pushes disabled"
-        self._thread = threading.Thread(target=self._run, name="linux-voice-access-identity", daemon=True)
+        # Non-event host thread: it runs the asyncio loop that owns the live
+        # D-Bus connection for the whole session, not a poller.
+        self._thread = threading.Thread(
+            target=self._run, name="linux-voice-access-identity", daemon=True
+        )
         self._thread.start()
         if not self._ready.wait(10.0):
             return "identity service did not reach the bus within 10 s"
@@ -359,17 +371,22 @@ class Service:
             )
         else:
             if released != ReleaseNameReply.RELEASED:
-                sys.stderr.write(f"linux_voice_access.identity: releasing {BUS_NAME} returned {released}\n")
+                sys.stderr.write(
+                    f"linux_voice_access.identity: releasing {BUS_NAME} returned {released}\n"
+                )
         try:
             bus.disconnect()
         except OSError as e:  # already-dead connection: nothing left to do
-            sys.stderr.write(f"linux_voice_access.identity: disconnect ({e.__class__.__name__}: {e})\n")
+            sys.stderr.write(
+                f"linux_voice_access.identity: disconnect ({e.__class__.__name__}: {e})\n"
+            )
 
     def _on_message(self, msg: Message) -> None:
         # A KWin (re)start invalidates the pushed identity, and the fresh KWin
-        # has no script of ours at all (nothing persists on disk), so the
-        # callback re-loads it.
-        on_restart = self._on_kwin_restart
+        # has no script of ours at all (nothing persists on disk). The notice
+        # is a typed publish: whoever re-loads the script subscribes to
+        # KWinRestarted, and its blocking reload never runs on this loop
+        # thread.
         if (
             msg.member == "NameOwnerChanged"
             and msg.message_type == MessageType.SIGNAL
@@ -377,24 +394,8 @@ class Service:
             and msg.body[0] == KWIN_SERVICE
             and len(msg.body) > _RESTART_NEW_OWNER_ARG
             and msg.body[2]
-            and on_restart is not None
         ):
-            # The callback re-runs ensure_loaded (blocking subprocesses)
-            # — keep it off the loop thread.
-            threading.Thread(
-                target=self._safe_restart_callback,
-                args=(on_restart,),
-                name="linux-voice-access-kwin-restarted",
-                daemon=True,
-            ).start()
-
-    def _safe_restart_callback(self, on_restart: Callable[[], None]) -> None:
-        try:
-            on_restart()
-        except Exception as e:  # a failed re-check must not kill the watcher
-            sys.stderr.write(
-                f"linux_voice_access.identity: KWin-restart handler failed ({e.__class__.__name__}: {e})\n"
-            )
+            events.publish(events.KWinRestarted())
 
 
 def _make_interface(on_probe=None) -> ServiceInterface:
@@ -425,8 +426,7 @@ def _make_interface(on_probe=None) -> ServiceInterface:
     def Probe(self, payload) -> None:  # noqa: N802 - the member name
         global _probe_cache
         if isinstance(payload, str):
-            with _LOCK:
-                _probe_cache = payload
+            _probe_cache = payload
         if on_probe is not None:
             on_probe(payload)
 

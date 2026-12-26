@@ -92,7 +92,10 @@ widget stores nothing: its own width is the only setting it keeps.
 ## What never happens
 
 Your words are not saved, not logged and not sent anywhere. Recognition runs on your
-own CPU against a local model. The daemon's log carries counts instead of content:
+own CPU against a local model. The one exception is debug logging you enable
+yourself: debug mode records what was said, because reading it is the point of
+debug mode, and with debug off nothing is written. The daemon's normal log
+carries counts instead of content:
 
     linux_voice_access.daemon: pasted 24 chars (clipboard restored after 750 ms)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the Wayland guest for a VS-118 demo shoot; run from the container.
+"""Prepare the Wayland guest for a demo shoot; run from the container.
 
 The guest must already be booted ON THE HOST with the audio flag:
 

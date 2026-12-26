@@ -12,8 +12,9 @@ license = "GPL-3.0-or-later"
 # Engine/runtime deps arrive per milestone (B1: onnxruntime, sherpa-onnx, vosk; B2: pyatspi,
 # pynput). The pinned runtime stack requirements.txt (repo root) is what
 # scripts/setup_env.sh installs into the venv; this list stays the minimum for
-# an importable package (dbus-fast: VS-36, owner-approved).
-dependencies = ["dbus-fast>=5.2"]
+# an importable package (dbus-fast: VS-36, reactivex: VS-128 decision-48, both
+# owner-approved).
+dependencies = ["dbus-fast>=5.2", "reactivex>=6.1"]
 
 packages = ["src/linux_voice_access"]
 
@@ -43,7 +44,13 @@ line-length = 100
 # test seams), PLC0415 (lazy imports keep optional host bindings off module
 # load), PLR09xx (the C901 ruling), TRY300/TRY301 (stylistic restructure).
 select = ["E4", "E7", "E9", "F", "B", "UP", "SIM", "C90", "N", "PERF", "C4", "RET", "RUF",
-    "PLR0402", "PLC0207", "PLC0206", "PLW3301", "T201", "PLR2004", "PLW1510"]
+    "PLR0402", "PLC0207", "PLC0206", "PLW3301", "T201", "PLR2004", "PLW1510",
+    # Owner ruling 2026-12-26: RUF034 (identical if-branches, zero findings on
+    # adoption), SLF001 (the twelve production hits became class methods, no
+    # exemptions — tests/** waived below for the documented test seams), and
+    # ANN401 (all nine Any parameters replaced: DomainEvent at the bus and
+    # journal boundaries, SchedulerBase for lanes, object for pump callbacks).
+    "RUF034", "SLF001", "ANN401"]
 # PLW1510 adopted 2026-12-18 (owner review wave): every subprocess.run now says
 # whether a non-zero exit matters; all nine existing sites tolerate it and say
 # check=False with the reason inline. TRY004 was reviewed the same way and
@@ -76,7 +83,12 @@ ignore = [
 # assert states the contract being checked - naming it is indirection.
 # PLW1510 is waived there too: harness code runs helpers to INSPECT the exit
 # code (often asserting non-zero); check=True would raise away the evidence.
-"tests/**" = ["T201", "PLR2004", "PLW1510"]
+# SLF001 is waived in tests only: tests assert on private slots and drive
+# private seams BY DESIGN (the 2026-12-26 dead-code audit kept them as the
+# documented seams); 282 such peeks exist and each one is the contract under
+# test. Production runs with zero exemptions: the twelve hits found on
+# adoption were refactored to methods instead.
+"tests/**" = ["T201", "PLR2004", "PLW1510", "SLF001"]
 "scripts/**" = ["T201"]
 "src/linux_voice_access/stt/cli.py" = ["T201"]
 

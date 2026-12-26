@@ -19,12 +19,12 @@ Protocol, one JSON object per line, in each direction:
     {"op":"confirm","panel":null}   -> {"ok":true}   (take the panel down)
     {"op":"toast","card":{"heading":"Command mode","detail":"Voice commands
                              only - dictation is off","muted":false}}
-      -> {"ok":true}
+      (no answer line — see the toast note below)
     {"op":"toast","card":{"heading":"page down","detail":null,
-                             "muted":false,"placement":"top"}} -> {"ok":true}
+                             "muted":false,"placement":"top"}}   (no answer)
       (optional `placement`: "center" (the shipped card) or "top" (the
       command toast, primary output's top edge); see ModeToast.qml)
-    {"op":"toast","card":null}      -> {"ok":true}   (take the card down)
+    {"op":"toast","card":null}      (take the card down; no answer line)
     {"op":"pick","card":{"title":"Focus which window?","rows":
         [{"num":1,"text":"Konsole"}, ...]}} -> {"ok":true}
       (the numbered pick card: a small centered panel listing one window
@@ -41,11 +41,15 @@ The `toast` card is the mode-state surface: `linux_voice_access.toast.ModeToast`
 owns every hold, this pipe only delivers the static card it was given (the
 daemon-side gate documents the payloads). `heading` and `detail` are strings,
 `muted` a bool, `detail: null` is a one-line card, and `card: null` clears it.
+The toast is ONE-WAY: the client writes it and reads nothing, and the helper
+answers nothing — every other op's answer is read one-for-one, so a toast
+that printed a line would have that line read back as the next request's
+answer.
 
-Every request waits for its answer, so a show is on the compositor before the
-daemon tells the user to speak. A helper that stops answering (crash, hung
-compositor call) is reported dead by `alive()`; the client never blocks past
-`timeout` and never retries silently.
+Every request except the one-way toast waits for its answer, so a show is on
+the compositor before the daemon tells the user to speak. A helper that stops
+answering (crash, hung compositor call) is reported dead by `alive()`; the
+client never blocks past `timeout` and never retries silently.
 
 Privacy: chips carry element text (names mode) across the pipe, so logging
 here is COUNTS ONLY — never labels.
@@ -65,9 +69,6 @@ DEFAULT_SCRIPT = str(Path(__file__).resolve().parents[2] / "scripts" / "overlay_
 
 
 class OverlayHelper:
-    """One helper process, one request in flight (the daemon is single-
-    threaded around the hint session — same shape as AtspiHub)."""
-
     def __init__(
         self,
         *,
@@ -141,7 +142,7 @@ class OverlayHelper:
             if line:
                 return line
 
-    def _request(self, obj: dict[str, object]) -> bool:
+    def _write(self, obj: dict[str, object]) -> bool:
         proc = self.proc
         if proc is None or proc.poll() is not None:
             return False
@@ -152,7 +153,12 @@ class OverlayHelper:
             # pipe closed under us — the helper died between poll and write.
             self._log("overlay helper pipe closed")
             return False
-        line = self._read_answer(proc.stdout)
+        return True
+
+    def _request(self, obj: dict[str, object]) -> bool:
+        if not self._write(obj):
+            return False
+        line = self._read_answer(self.proc.stdout)
         if line is None:
             return False
         try:
@@ -167,7 +173,6 @@ class OverlayHelper:
         return True
 
     def show(self, chips: list[dict[str, object]]) -> bool:
-        """Draw these chips NOW (replaces any previous set). Counts-only log."""
         if not self._request({"op": "show", "chips": chips}):
             return False
         self._log(f"overlay show: {len(chips)} chips")
@@ -180,60 +185,37 @@ class OverlayHelper:
         return accepted
 
     def confirm(self, panel: dict[str, object]) -> bool:
-        """Draw the confirmation panel NOW. Counts-only log: the panel
-        carries the shown strings (an element name, a gesture) and they are
-        transient by contract — the answer says whether they reached the
-        compositor, nothing here repeats them."""
         if not self._request({"op": "confirm", "panel": panel}):
             return False
         self._log("overlay confirm shown")
         return True
 
     def confirm_off(self) -> bool:
-        """Take the confirmation panel down (chips, if any, stay up)."""
         accepted = self._request({"op": "confirm", "panel": None})
         if accepted:
             self._log("overlay confirm hidden")
         return accepted
 
     def show_toast(self, card: dict[str, object]) -> bool:
-        """Draw the mode-state card NOW (a new card replaces the
-        current one on the surface). The log names the card's heading:
-        the state cards carry fixed strings from toast.py, and a command
-        card carries the canonical map phrase — reviewed config text the
-        command route already logs, never the utterance that was heard.
-        Either way the line records WHAT reached the compositor without
-        carrying a word of speech; the card's detail never echoes."""
-        if not self._request({"op": "toast", "card": card}):
+        if not self._write({"op": "toast", "card": card}):
             return False
         self._log(f"overlay toast shown: {card.get('heading')}")
         return True
 
     def hide_toast(self) -> bool:
-        """Take the mode-state card down (panel and chips, if any, stay
-        up)."""
-        accepted = self._request({"op": "toast", "card": None})
+        accepted = self._write({"op": "toast", "card": None})
         if accepted:
             self._log("overlay toast hidden")
         return accepted
 
     def show_pick(self, card: dict[str, object]) -> bool:
-        """Draw the numbered pick card NOW (a new card replaces the current
-        one on the surface). Counts-only log: the rows carry window
-        captions — the apps' own words, transient by contract like the
-        confirm panel's — so the line records the ROW COUNT and names the
-        fixed heading, never a caption."""
         if not self._request({"op": "pick", "card": card}):
             return False
         rows = card.get("rows")
-        self._log(
-            f"overlay pick shown: {len(rows) if isinstance(rows, list) else 0} rows"
-        )
+        self._log(f"overlay pick shown: {len(rows) if isinstance(rows, list) else 0} rows")
         return True
 
     def hide_pick(self) -> bool:
-        """Take the pick card down (chips, panel and toast, if any, stay
-        up)."""
         accepted = self._request({"op": "pick", "card": None})
         if accepted:
             self._log("overlay pick hidden")

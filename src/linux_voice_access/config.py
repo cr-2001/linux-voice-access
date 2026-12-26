@@ -45,7 +45,7 @@ MIN_SPEECH_DURATION_RANGE = (0.05, 0.5)  # clamp bounds, see segmentation_min_sp
 # --- shipped [overlay] default (the reader is daemon.overlay_command_toasts) ---
 
 DEFAULT_COMMAND_TOASTS = False  # [overlay].command_toasts: fired commands
-# paint no toast unless the owner turns the kind on (decision-41)
+# paint no toast unless the owner turns the kind on
 
 
 def config_path(path: Path | None = None) -> Path:

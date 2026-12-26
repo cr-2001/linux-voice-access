@@ -1,8 +1,5 @@
 #!/usr/bin/env python
-"""deliver(), the seam every finished utterance crosses: miss, hit, failure.
 
-Run: python tests/test_commands.py (seams record every production call).
-"""
 
 from __future__ import annotations
 
@@ -15,8 +12,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from linux_voice_access import daemon
+from linux_voice_access import events
 from linux_voice_access import executors
 from linux_voice_access.grammar import Command, CommandMap, load_map
+from reactivex import operators as op
 
 
 CMD = Command(
@@ -27,8 +26,6 @@ EMPTY = CommandMap(path=Path("/test/none.toml"), sha256="")
 
 
 class Seams:
-    """Records every production call make_deliver makes, restores on exit."""
-
     def __init__(self, app="konsole", run_raises: Exception | None = None):
         self.pastes: list[tuple] = []
         self.runs: list[tuple] = []
@@ -71,15 +68,11 @@ class Seams:
 
 
 def call_deliver(cmap: CommandMap, text: str) -> str:
-    """Run one utterance through deliver, returning its stderr log."""
     deliver = daemon.make_deliver(cmap, 750, "ctrl+v", {"konsole": "ctrl+shift+v"})
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
         deliver(text)
     return err.getvalue()
-
-
-# --- 1. miss = pure dictation -------------------------------------------------
 
 
 def test_an_utterance_that_matches_no_command_pastes_the_transcript_verbatim_and_runs_no_executor():
@@ -100,9 +93,6 @@ def test_an_utterance_that_matches_no_command_pastes_the_transcript_verbatim_and
     assert "pasted 26 chars" in log and "750 ms" in log, "miss logs the paste line"
 
 
-# --- 2. hit = action, not paste ------------------------------------------------
-
-
 def test_an_utterance_that_matches_a_command_runs_the_action_and_never_pastes():
     with Seams(app="konsole") as s:
         log = call_deliver(MAP, "Page down!")
@@ -119,9 +109,6 @@ def test_an_utterance_that_matches_a_command_runs_the_action_and_never_pastes():
     )
 
 
-# --- 3. failed command: loud, consumed, never pasted ---------------------------
-
-
 def test_a_command_whose_executor_fails_is_logged_loudly_and_is_never_pasted_instead():
     boom = RuntimeError("xdotool exited 1")
     with Seams(run_raises=boom) as s:
@@ -133,9 +120,6 @@ def test_a_command_whose_executor_fails_is_logged_loudly_and_is_never_pasted_ins
     )
 
 
-# --- 4. empty map = yesterday's daemon ------------------------------------------
-
-
 def test_an_empty_command_map_pastes_every_utterance_including_mapped_phrases():
     with Seams() as s:
         call_deliver(EMPTY, "page down")  # the mapped phrase, with no map
@@ -144,11 +128,7 @@ def test_an_empty_command_map_pastes_every_utterance_including_mapped_phrases():
     )
 
 
-# --- 5. the shipped map through the real matcher ----------------------------------
-
-
 def test_the_shipped_commands_map_loads_audited_and_its_pause_phrase_fires_the_media_toggle():
-    # the repo root lives in config.py, re-exported by daemon
     shipped = daemon.REPO_ROOT / "grammar" / "commands.toml"
     cmap = load_map(shipped)
     assert len(cmap.commands) >= 4 and len(cmap.sha256) == 64, (
@@ -162,9 +142,6 @@ def test_the_shipped_commands_map_loads_audited_and_its_pause_phrase_fires_the_m
     with Seams() as s:
         call_deliver(cmap, "okay then pause the meeting notes please")
     assert bool(s.pastes) and not s.runs, "a sentence containing the phrase stays dictation"
-
-
-# --- 5b. shipped navigation map end-to-end (..) ---------------
 
 
 def test_the_shipped_navigation_phrases_route_the_history_and_tab_chords_and_stay_dictation_inside_sentences():
@@ -216,14 +193,7 @@ def test_the_shipped_navigation_phrases_route_the_history_and_tab_chords_and_sta
         assert bool(s.pastes) and not s.runs, f"sentence {sentence!r} stays dictation"
 
 
-# --- 5c. shipped page-reload entry end-to-end (reload/refresh) ----------------
-
-
 def test_reload_routes_ctrl_r_everywhere_except_konsole_and_dolphin_which_get_f5():
-    """`reload` (alias `refresh`) is Ctrl+r everywhere a web page lives, but
-    konsole and dolphin resolve the entry to F5 through [command.in]: Ctrl+r
-    is readline reverse-search in a terminal and a bound action in the file
-    manager, so the base target would wrong-fire there."""
     shipped = daemon.REPO_ROOT / "grammar" / "commands.toml"
     cmap = load_map(shipped)
     for phrase in ("reload", "refresh"):
@@ -255,12 +225,7 @@ def test_reload_routes_ctrl_r_everywhere_except_konsole_and_dolphin_which_get_f5
     assert bool(s.pastes) and not s.runs, "sentence 'reload the page later' stays dictation"
 
 
-# --- 6. startup contract: tampered map -> rc 2, absent map -> empty ------
-
-
 def tampered_map_config_dir() -> Path:
-    """A throwaway config tree whose command map contradicts its own
-    SHA256SUMS entry, with a linux-voice-access.toml pointing at that map."""
     d = Path(tempfile.mkdtemp())
     (d / "commands.toml").write_text(
         'version = 1\n\n[[command]]\nsay = "x"\naction = "keys"\ntarget = "v"\n', encoding="utf-8"
@@ -293,9 +258,6 @@ def test_a_command_map_path_that_does_not_exist_loads_as_the_empty_map():
     )
 
 
-# --- 7. router modes: three names, reserved from every mode -----------
-
-
 def _switch(name: str) -> Command:
     return Command(
         say=f"{name} mode",
@@ -315,17 +277,22 @@ CLICK = Command(say="click", raw="click", action="atspi", target="click", args=T
 
 
 def call_mode(cmap: CommandMap, start: str, text: str, **kw):
-    """One utterance through deliver with a router-mode holder wired;
-    returns (mode after, on_mode names seen, stderr log)."""
-    rm = daemon.RouterMode(start)
+    events.seed(events.RouterModeChanged(mode=start))
     seen: list[str] = []
-    deliver = daemon.make_deliver(
-        cmap, 750, "ctrl+v", {}, router_mode=rm, on_mode=seen.append, **kw
+    seen_sub = events.router_mode_changed.pipe(op.skip(1)).subscribe(
+        on_next=lambda evt: seen.append(evt.mode)
     )
-    err = io.StringIO()
-    with contextlib.redirect_stderr(err):
-        deliver(text)
-    return rm.value, seen, err.getvalue()
+    try:
+        deliver = daemon.make_deliver(cmap, 750, "ctrl+v", {}, **kw)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            deliver(text)
+        events.drain()  # the pump has dispatched the mode-change event
+        mode = events.router_mode_changed.value.mode
+    finally:
+        seen_sub.dispose()
+        events.seed(events.RouterModeChanged(mode="default"))
+    return mode, seen, err.getvalue()
 
 
 def test_saying_a_switch_phrase_sets_the_router_mode_and_names_it_in_the_log():
@@ -341,8 +308,8 @@ def test_saying_a_switch_phrase_sets_the_router_mode_and_names_it_in_the_log():
     with Seams() as s:
         mode, _, _ = call_mode(MODE_MAP, "default", "Switch to dictation mode!")
     assert mode == "dictation" and not s.pastes, "the 'switch to' alias normalizes to dictation"
-    assert daemon.RouterMode().value == "default", (
-        "a fresh holder starts at default (startup contract)"
+    assert events.RouterModeChanged().mode == "default", (
+        "the state stream's import default is the startup mode (startup contract)"
     )
 
 
@@ -423,16 +390,18 @@ def test_a_mode_switch_cancels_a_live_confirmation_arm():
 
 
 def test_the_gate_matcher_in_dictation_mode_routes_switch_phrases_only():
-    rm = daemon.RouterMode("dictation")
-    gm = daemon.make_gate_match(MODE_MAP, rm)
-    assert gm("command mode") and not gm("page down") and not gm("hello"), (
-        "dictation mode: the live gate routes the switch phrase only"
-    )
-    rm.value = "command"
-    assert gm("page down") and gm("default mode"), (
-        "command mode: the live gate routes hits as always"
-    )
-    assert daemon.make_gate_match(MODE_MAP)("page down"), "no holder keeps today's gate behavior"
+    events.seed(events.RouterModeChanged(mode="dictation"))
+    try:
+        gm = daemon.make_gate_match(MODE_MAP)
+        assert gm("command mode") and not gm("page down") and not gm("hello"), (
+            "dictation mode: the live gate routes the switch phrase only"
+        )
+        events.seed(events.RouterModeChanged(mode="command"))
+        assert gm("page down") and gm("default mode"), (
+            "command mode: the live gate routes hits as always"
+        )
+    finally:
+        events.seed(events.RouterModeChanged(mode="default"))
 
 
 def test_the_shipped_map_reserves_the_three_mode_switch_phrases():

@@ -104,7 +104,7 @@ def dismiss_reasons(inj) -> list[str]:
 
 
 def fired_events(inj) -> list[dict]:
-    return [e for e in inj.events if e.get("ev") == "atspi" and e.get("verdict") == "FIRED"]
+    return [e for e in inj.events if e.get("ev") == "atspi_trace" and e.get("verdict") == "FIRED"]
 
 
 def nav_ok(ctx, want: str, timeout: float = 15.0) -> bool:

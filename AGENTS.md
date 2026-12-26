@@ -13,7 +13,9 @@ carries its origin id as a `from-HS-<id>` label.
 
 1. **FOSS:** open code AND open model weights (CC-BY acceptable; proprietary/cloud STT
    is out). The owner welcomes copyleft (GPL/AGPL); it is never an obstacle.
-2. **Privacy invariants:** transcripts are never persisted, logged, or networked.
+2. **Privacy invariants:** transcripts are never persisted, logged, or networked —
+   the one exception is debug logging the owner explicitly enabled: debug mode logs
+   everything verbatim on purpose, and with debug off nothing is written.
    Mic is muted outside active sessions (`wpctl`); tray shows live capture state.
 3. **Least privilege:** X11 path stays root-free (xdotool/xclip/kdotool/kglobalaccel).
    Any new privilege (uinput, udev, input group) needs an explicit, recorded owner OK.
@@ -31,6 +33,22 @@ carries its origin id as a `from-HS-<id>` label.
 
 ## Working style
 
+- **Reactive-first (owner ruling 2026-12-26):** whenever work touches events, signals,
+  threading, or shared state, read the installed reactivex operator docs first
+  (`.venv/lib64/python3.14/site-packages/reactivex/`, or https://reactivex.io) before
+  designing — verify the operator exists in the pinned version. Mutexes, locks, conditions,
+  and semaphores are banned: implementing one needs the developer's explicit permission,
+  and that permission may only be requested after recording the reactive alternative
+  considered (a `Subject`/`BehaviorSubject` + reducer on a named lane, `scan`, `combine_latest`,
+  `to_future`) and why it does not fit. Shared mutable state — process globals or member
+  variables written from more than one thread, including stateful counters used as freshness
+  watermarks — is not a design option either: state lives on a stream, owned by one lane.
+- **Code reports carry the health numbers (owner ruling 2026-12-26):** every code-change
+  report includes cyclomatic complexity (`radon cc src`, average + C-or-worse function
+  count, measured after the suite runs), the dead-code count
+  (`.venv/bin/vulture --min-confidence 80 src`, false positives from the vetted list
+  excluded), and the indentation report (`scripts/indent_stats.py`: average depth,
+  deep tail, extreme-line count). Measurement only — no gate on these yet.
 - **Voice detection is the only input model**: one press arms the mic, VAD
   segments each utterance, a second press disarms. Tests, docs and bug triage
   assume voice detection only.

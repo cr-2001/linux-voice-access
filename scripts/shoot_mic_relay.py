@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host-microphone relay for demo recordings (VS-118), out-of-band tooling.
+"""Host-microphone relay for demo recordings, out-of-band tooling.
 
 Why a relay: QEMU here cannot open a host audio backend — the container has
 no PipeWire socket and no /dev/snd, only the shared network namespace. The
@@ -90,8 +90,7 @@ def accept_loop(listen: socket.socket, upstream_port: int, tone: bool) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Serve the host microphone to the guest over TCP (VS-118 shoot tooling)")
+    parser = argparse.ArgumentParser(description="Serve the host microphone to the guest over TCP")
     parser.add_argument("--tone", action="store_true",
                         help="serve a 440 Hz tone instead of the upstream mic")
     parser.add_argument("--listen-port", type=int, default=LISTEN_PORT)

@@ -10,7 +10,7 @@ Run:  <venv>/bin/python tests/test_hint_session.py   (plain script, no framework
 
 The hub is the REAL AtspiHub over the dict-tree fake backend of
 tests/test_atspi.py (plus one round trip through the real AT-SPI child
-protocol over tests/fakepkg, to pin that `with_rect` crosses the wire). The
+protocol over tests/fakepkg, to pin the wire rows' rects). The
 overlay is the REAL OverlayHelper over the fake-Popen child of
 tests/test_overlay_helper.py — no PySide6, no display. What this file owns
 is the session state in executors.py: its building, its click lane, its
@@ -27,6 +27,7 @@ import json
 import queue
 import sys
 import tempfile
+import types
 from contextlib import redirect_stderr
 from pathlib import Path
 
@@ -237,8 +238,40 @@ def reset() -> None:
     ex.set_hub(None)
 
 
+class Published:
+    """Stands for the producer's lane in front of a bare hub: every read
+    answers VALID with a freshly walked snapshot of the hub's tree, the
+    way the lane would after its walk. Reads still walk NOTHING in the
+    leg — this seam publishes; the leg only looks."""
+
+    def __init__(self, hub):
+        self._hub = hub
+
+    def __getattr__(self, name):
+        return getattr(self._hub, name)
+
+    @property
+    def capture_state(self):
+        frames: list[dict] = []
+        trace: dict = {}
+        # The same key the daemon's focus reader hands the producer: app
+        # and the caption KWin last pushed for the active window.
+        nodes = self._hub.interactive(
+            "konsole", trace=trace, active_title=identity.active_window_title(), frames=frames
+        )
+        return types.SimpleNamespace(
+            value=atspi.AtspiValid(
+                atspi.AtspiSnapshot(nodes=tuple(nodes), frames=tuple(frames), trace=trace)
+            )
+        )
+
+
 def run(sub: str, hub, arg=None, trace=None):
-    """One routed atspi command through the real executors.run."""
+    """One routed atspi command through the real executors.run. A bare
+    AtspiHub gets a published capture in front of it; a wrapper that
+    already publishes (RewalkHub) passes through untouched."""
+    if isinstance(hub, atspi.AtspiHub):
+        hub = Published(hub)
     ex.run(Cmd("atspi", sub), "konsole", arg=arg, hub=hub, trace=trace)
 
 
@@ -327,19 +360,19 @@ def test_show_names_labels_each_chip_with_the_element_name_and_one_hide_phrase_d
     )
 
 
-def test_the_in_process_walk_fills_rects_only_when_with_rect_is_asked():
-    """Step 1 (in-process leg): the walk fills rects through the backend's
-    rect() accessor exactly when asked, never otherwise."""
+def test_the_in_process_walk_fills_rects_on_every_walk():
+    """Step 1 (in-process leg): every walk fills rects through the backend's
+    rect() accessor; a node whose component cannot answer stays None."""
     hub, _ = hub_for(
         app(Node("W", "frame", states=("active",), children=[button("alpha", (1, 2, 3, 4))]))
     )
-    plain = hub.interactive("konsole")
-    asked = hub.interactive("konsole", with_rect=True)
-    assert plain[0].rect is None, "a plain walk carries no rect"
-    assert asked[0].rect == (1, 2, 3, 4), "with_rect fills the node's rect in-process"
+    first = hub.interactive("konsole")
+    again = hub.interactive("konsole")
+    assert first[0].rect == (1, 2, 3, 4), "a walk fills the node's rect in-process"
+    assert again[0].rect == (1, 2, 3, 4), "and so does every later walk, unasked"
     noref = hub_for(app(Node("W", "frame", states=("active",), children=[button("alpha")])))
-    assert noref[0].interactive("konsole", with_rect=True)[0].rect is None, (
-        "a node with no component stays rect None when asked"
+    assert noref[0].interactive("konsole")[0].rect is None, (
+        "a node with no component stays rect None"
     )
 
 
@@ -946,10 +979,10 @@ def test_the_show_numbers_trace_names_the_role_and_element_behind_every_chip():
     ), "the trace carries one {num, role, name} per chip, chip order"
 
 
-# --- the with_rect wire flag (separate popener bookkeeping) --------------------
+# --- the wire rows' rects (separate popener bookkeeping) ----------------------
 
 
-def test_the_with_rect_flag_crosses_the_wire_and_the_frame_rows_cross_back_into_the_callers_entries():
+def test_every_wire_walk_answers_rects_and_the_frame_rows_cross_back_into_the_callers_entries():
     global HOST_POPEN
     sys.path.insert(0, str(ROOT / "tests" / "fakepkg"))
     import pyatspi
@@ -964,10 +997,13 @@ def test_the_with_rect_flag_crosses_the_wire_and_the_frame_rows_cross_back_into_
             "remote readiness starts the child"
         )
         hub.interactive("firefox")
-        nodes = hub.interactive("firefox", with_rect=True)
-        reqs = [r for r in HOST_POPEN.requests if r["op"] == "interactive"]
-        assert len(reqs) == 2 and "with_rect" not in reqs[0], "a plain walk asks for no rects"
-        assert reqs[1].get("with_rect") is True, "with_rect crosses the wire as True"
+        nodes = hub.interactive("firefox")
+        interactive_requests = [
+            request for request in HOST_POPEN.requests if request["op"] == "interactive"
+        ]
+        assert len(interactive_requests) == 2 and all(
+            "with_rect" not in request for request in interactive_requests
+        ), "no read asks for rects: the flag is gone and every walk carries them"
         assert len(nodes) == 3 and all(n.rect is None for n in nodes), (
             "rects come back onto the nodes (fakepy answers None)"
         )
@@ -1006,25 +1042,23 @@ def pick_env(*specs: tuple[str, str]):
     return hub, be, popener, frame, nodes
 
 
-class RewalkHub:
-    """Wraps a hub to record every `interactive` walk the lane pays for, to
-    run a hook between two walks, and to expose the walk's own kwargs — which
-    is how a check sees that the dialogue's second walk asked for rects (the
-    handles the first walk answered with may not be activated)."""
+class RewalkHub(Published):
+    """Published, plus bookkeeping for the checks: count the capture reads
+    and run a hook between two reads — how a check proves what the dialogue
+    read (the chips are placed from the snapshot's rects, and a capture
+    without them cannot answer a chip)."""
 
     def __init__(self, hub, before_rewalk=None):
-        self.hub = hub
-        self.walks: list[dict] = []
+        super().__init__(hub)
+        self.reads: list[int] = []
         self._before_rewalk = before_rewalk
 
-    def __getattr__(self, name):
-        return getattr(self.hub, name)
-
-    def interactive(self, app_name, **kw):
-        if self.walks and self._before_rewalk is not None:
+    @property
+    def capture_state(self):
+        if self.reads and self._before_rewalk is not None:
             self._before_rewalk()
-        self.walks.append(kw)
-        return self.hub.interactive(app_name, **kw)
+        self.reads.append(len(self.reads) + 1)
+        return super().capture_state
 
 
 def test_an_ambiguous_click_chips_only_the_candidates_and_asks_for_a_number():
@@ -1059,11 +1093,10 @@ def test_an_ambiguous_click_chips_only_the_candidates_and_asks_for_a_number():
     assert ex.hint_session().mode == ex.PICK_MODE, (
         "the session is a pick session (a bare number may answer it)"
     )
-    assert (
-        len(rew.walks) == 2
-        and rew.walks[0].get("with_rect") is None
-        and rew.walks[1].get("with_rect") is True
-    ), "the dialogue re-walked once, asking for rects"
+    assert len(rew.reads) == 2, (
+        "the named path and the dialogue each read the capture once: a read "
+        "walks nothing, and the published snapshot carries the rects"
+    )
     assert (
         tr["verdict"] == "AMBIG" and "2 candidates" in tr["detail"] and "session up" in tr["detail"]
     ), "the trace says AMBIG with the count and the session state"
@@ -1101,8 +1134,8 @@ def test_an_ambiguity_past_the_readability_cap_keeps_the_plain_refusal_and_spend
         "11 candidates keep today's ambiguity sentence"
     )
     assert (
-        popener.procs == [] and ex.hint_session() is None and len(rew.walks) == 1 and be.fired == []
-    ), "no chips, no session, and no walk spent on a dialogue"
+        popener.procs == [] and ex.hint_session() is None and len(rew.reads) == 1 and be.fired == []
+    ), "no chips, no session, and no read spent on a dialogue"
     assert tr["verdict"] == "AMBIG" and tr["detail"] == "11 candidates", (
         "the refusal still records AMBIG with the count"
     )
@@ -1156,9 +1189,9 @@ def test_an_ambiguous_click_on_x11_keeps_the_pre_dialogue_refusal_without_chips_
         assert (
             popener.procs == []
             and ex.hint_session() is None
-            and len(rew.walks) == 1
+            and len(rew.reads) == 1
             and be.fired == []
-        ), "X11 spends no second walk, no chips and no session"
+        ), "X11 spends no second read, no chips and no session"
         assert tr["verdict"] == "AMBIG" and tr["detail"] == "2 candidates", (
             "the refusal records AMBIG with the count"
         )
@@ -1329,7 +1362,8 @@ def dialogue_env(*specs: tuple[str, str], confirm_gate=None):
     hub, be, popener, _, nodes = pick_env(
         *specs or [("OK", "push button"), ("OK", "toggle button")]
     )
-    ex.set_hub(hub)
+    ex.set_hub(Published(hub))  # the module singleton, as in the daemon, with
+    # a published capture in front of it: the legs read VALID, never PENDING
     gate = StubConfirm() if confirm_gate else None
     deliver = daemon.make_deliver(loaded_map(), 750, "ctrl+v", {}, confirm_gate=gate)
     log: list[str] = []

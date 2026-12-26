@@ -75,10 +75,8 @@ stopped`). Fix: `wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 0`, then start
 ## A press is refused at the login screen: `live capture refused — screen locked` or `toggle: refused: screen locked`
 
 Cause: the daemon will not open the mic while the screen is locked — this
-gate has no off switch, and the refusal is expected behavior. Fix: unlock.
-The daemon re-arms the session itself and logs `live capture re-armed — the
-screen unlocked; voice detection is working again (press once more to
-stop)`.
+gate has no off switch, and the refusal is expected behavior. Fix: unlock,
+then press once more. The daemon does not re-open anything by itself.
 
 ## No response at all and the tray icon is amber: the daemon is ASLEEP
 
@@ -92,8 +90,8 @@ back to asleep, never to mic-off, while the lane is on; setting
 mic-off-until-the-key behavior: wake phrases then do nothing and sleep
 phrases close the mic outright.
 A wake spoken while the screen is
-locked is refused on purpose — the log says `wake refused — screen locked` —
-unlock and wake again.
+locked is refused on purpose — the log says `utterance NOT sent — screen
+locked` — unlock and wake again.
 
 ## No on-screen cards and no confirmation panel: `linux_voice_access.executors: overlay helper start failed:` or `overlay helper stopped answering`
 

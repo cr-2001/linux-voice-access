@@ -1,26 +1,12 @@
 #!/usr/bin/env python
-"""tests/test_focus_window.py — the `switch to <name>` verb (VS-23): KWin's
-`/WindowsRunner` answers the name, this file owns the ladder over that
-answer — exactly one window raises, two or more number the pick card (or
-refuse by caption on X11), none (or a bus that will not answer) refuse —
-plus the current-desktop-and-activity filter, the placement probe it
-needs, the pick card's spoken-number dialogue, and the `0_`-only id rule
-that keeps the runner's other actions out of this lane.
 
-Run:  <venv>/bin/python tests/test_focus_window.py   (plain script, no framework)
-
-The DBus boundary is the runner/finder seam of `executors.run` — a fake
-bus answers the exact qdbus-qt6 `--literal` shapes the 2026-12-23
-kwin_wayland guest showed; no window manager, no real bus, no VM. The
-overlay is a recorder installed with `executors.set_overlay`; no PySide6,
-no display.
-"""
 
 from __future__ import annotations
 
 import contextlib
 import io
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -29,6 +15,13 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import linux_voice_access.executors as ex  # noqa: E402
 from linux_voice_access import decide, grammar  # noqa: E402
+from reactivex.scheduler import EventLoopScheduler  # noqa: E402
+
+_PICK_LANE = EventLoopScheduler(
+    thread_factory=lambda target: threading.Thread(
+        target=target, name="test-focus-pick-lane", daemon=True
+    )
+)
 
 REPO = Path(__file__).resolve().parents[1]
 SHIPPED_MAP = REPO / "grammar" / "commands.toml"
@@ -40,7 +33,6 @@ OTHER_ACTIVITY = "a0000000-0000-0000-0000-000000000001"
 
 
 def raises_msg(exc_type: type, raiser, *call_args, **call_kwargs) -> str | None:
-    """Message of the expected exception, or None when it did not raise."""
     try:
         raiser(*call_args, **call_kwargs)
     except exc_type as error:
@@ -49,28 +41,21 @@ def raises_msg(exc_type: type, raiser, *call_args, **call_kwargs) -> str | None:
 
 
 def reset() -> None:
-    """Module state back to a fresh daemon: no card, Wayland gate open."""
     ex.set_overlay(None)
     ex.set_overlay_allowed(True)
     ex.set_app_aliases([])
+    ex.set_focus_pick_scheduler(_PICK_LANE)
     ex.dismiss_focus_pick("test reset")
 
 
 class Cmd:
-    """Duck-typed routed command, exactly the shape grammar.py hands
-    executors.run."""
-
     def __init__(self, action: str, target: str = ""):
         self.action = action
         self.target = target
         self.in_: dict[str, str] = {}
 
 
-# --- the fake bus: canned qdbus-qt6 --literal replies -------------------------
-
-
 def match_entry(window_id: str, caption: str) -> str:
-    """One Match entry, byte-shaped like the guest's qdbus-qt6 output."""
     return (
         f'[Argument: (sssida{{sv}}) "{window_id}", "{caption}", "icon", 30, 0.7, '
         '[Argument: a{sv} {"subtext" = [Variant(QString): "Activate running window '
@@ -85,8 +70,6 @@ def match_reply(*entries: str) -> str:
 
 
 def info_reply(desktops: tuple[str, ...] | None = None, activities: tuple[str, ...] | None = None):
-    """A getWindowInfo variant map; `None` omits the key entirely, `()`
-    answers the empty list (which for desktops means sticky)."""
     parts: list[str] = []
     if desktops is not None:
         listed = ", ".join(f'"{desk}"' for desk in desktops)
@@ -100,11 +83,6 @@ def info_reply(desktops: tuple[str, ...] | None = None, activities: tuple[str, .
 
 
 class Bus:
-    """The runner seam: answers each qdbus argv with the canned reply for
-    its method and records every call. `windows` maps a window uuid
-    (braced, as Match ids carry it) to the placement map reply; `entries`
-    is the Match reply's entry list for any term."""
-
     def __init__(
         self,
         entries: tuple[str, ...] = (),
@@ -145,9 +123,6 @@ class Bus:
             return _proc(0, "")
         if "org.kde.KWin.getWindowInfo" in joined:
             if "--literal" not in argv:
-                # qdbus' compact form: the same answer, no `a{sv}` marker —
-                # and the lane refuses it, exactly like the owner's real
-                # bus did on 2026-12-23 until the lane asked for --literal.
                 return _proc(0, "{activities = [QStringList{}], caption = [QString compact]}")
             return _proc(0, self.windows.get(argv[-1], "[Argument: a{sv} {}]"))
         if "VirtualDesktopManager" in joined:
@@ -171,16 +146,18 @@ def finder_of(present: tuple[str, ...] = ("qdbus-qt6",)):
 
 
 class Overlay:
-    """The overlay seam: records the pick cards it was told to draw."""
-
     def __init__(self, start_ok: bool = True, show_ok: bool = True):
         self.cards: list[dict] = []
         self.hides = 0
         self.start_ok = start_ok
         self.show_ok = show_ok
+        self.timeout = 0.5  # OverlayHelper's wire timeout seam, read by overlay_draw
 
     def start(self) -> bool:
         return self.start_ok
+
+    def alive(self) -> bool:
+        return True  # the fake proc never dies
 
     def show_pick(self, card: dict) -> bool:
         if self.show_ok:
@@ -193,14 +170,11 @@ class Overlay:
 
 
 def focus_run(arg, bus, *, overlay=None, finder=None):
-    """run() one focus_window command through the fake seams."""
     ex.set_overlay(overlay if overlay is not None else Overlay())
     return ex.run(Cmd("focus_window"), None, runner=bus, finder=finder or finder_of(), arg=arg)
 
 
 def placed(window_id: str, caption: str, desktop=DESKTOP, activities=(ACTIVITY,)):
-    """A Match entry plus the getWindowInfo placement that keeps it on this
-    desktop — the pair every happy-path test needs."""
     return match_entry(window_id, caption), (
         window_id.removeprefix("0_"),
         info_reply(desktops=(desktop,), activities=activities),
@@ -208,12 +182,8 @@ def placed(window_id: str, caption: str, desktop=DESKTOP, activities=(ACTIVITY,)
 
 
 def windows_of(*pairs) -> tuple:
-    """Build (entries, windows) from placed() pairs."""
     built = [pair for _entry, pair in pairs]
     return tuple(entry for entry, _ in pairs), dict(built)
-
-
-# --- the ladder ----------------------------------------------------------------
 
 
 def test_the_only_matching_window_is_raised_over_the_bus():
@@ -246,9 +216,6 @@ def test_the_match_call_carries_the_term_and_asks_qdbus_for_literal_output():
 
 def test_app_name_match_survives_our_filter_even_though_the_reply_has_no_app_name():
     reset()
-    # The runner matched "konsole" against the app NAME; the reply carries
-    # only the caption, which does not contain the word. It stays a
-    # candidate (rank 2) — dropping it would make `switch to konsole` useless.
     entries, windows = windows_of(placed("0_{t}", "~ : bash — Konsole"))
     bus = Bus(entries=entries, windows=windows)
     focus_run("konsole", bus)
@@ -329,15 +296,10 @@ def test_only_activate_ids_survive_close_desktop_and_broken_ids():
 def test_one_window_listed_twice_arms_no_card():
     reset()
     entries, windows = windows_of(placed("0_{dup}", "Konsole"))
-    # The guest showed the same window once per Match loop that hits it —
-    # deduplicated, that is one candidate, not an ambiguity.
     duplicated = entries + entries
     bus = Bus(entries=duplicated, windows=windows)
     focus_run("konsole", bus)
     assert bus.activated == ["0_{dup}"], "a duplicate listing still activates"
-
-
-# --- the deterministic order ----------------------------------------------------
 
 
 def test_the_order_is_exact_then_prefix_then_caption_then_window_id():
@@ -376,10 +338,6 @@ def test_the_order_is_exact_then_prefix_then_caption_then_window_id():
 
 def test_normalized_matching_never_drops_a_word():
     reset()
-    # "Firefox Web Browser" answers "firefox web browser" (exact) and
-    # "firefo" (prefix); normalization removes punctuation and case, not
-    # words — with two Konsole windows up, the card keeps every word of
-    # both captions and the exact one leads.
     entries, windows = windows_of(
         placed("0_{fb}", "Firefox Web Browser"), placed("0_{fm}", "Firefox — ~/mail")
     )
@@ -392,9 +350,6 @@ def test_normalized_matching_never_drops_a_word():
         "the other window is still a candidate — no word of a caption removes it from the list"
     )
     assert rows[0]["text"].lower().startswith("firefox"), "both stay firefox"
-
-
-# --- the pick dialogue ----------------------------------------------------------
 
 
 def armed_bus():
@@ -504,9 +459,6 @@ def test_a_card_that_will_not_draw_leaves_the_refusal_and_no_state():
     assert bus.activated == []
 
 
-# --- the desktop-and-activity filter (owner ruling 2026-12-23) -------------------
-
-
 def test_the_ladder_runs_on_the_filtered_set_one_here_two_elsewhere_is_no_card():
     reset()
     entries, windows = windows_of(
@@ -526,8 +478,6 @@ def test_the_ladder_runs_on_the_filtered_set_one_here_two_elsewhere_is_no_card()
 
 def test_a_sticky_window_stays_eligible():
     reset()
-    # Sticky is KWin's EMPTY desktop set (setOnAllDesktops -> setDesktops(
-    # {})): it lives on this desktop too, so it focuses.
     entries, windows = windows_of(placed("0_{sticky}", "Plasma Panel"))
     windows["{sticky}"] = info_reply(desktops=(), activities=())
     bus = Bus(entries=entries, windows=windows)
@@ -537,9 +487,6 @@ def test_a_sticky_window_stays_eligible():
 
 def test_a_minimized_window_on_this_desktop_stays_eligible():
     reset()
-    # The runner lists minimized windows and placement says this one is
-    # HERE; KWin's activation restores it. Nothing in the filter reads the
-    # minimized flag — the point of the test is that it does not exclude.
     entries, windows = windows_of(placed("0_{min}", "Konsole"))
     bus = Bus(entries=entries, windows=windows)
     focus_run("konsole", bus)
@@ -616,9 +563,6 @@ def test_a_bus_that_cannot_name_the_current_desktop_refuses_systemically():
     assert bus.runs == [], "no placement, no placement decision, no window changed"
 
 
-# --- the X11 branch --------------------------------------------------------------
-
-
 def test_on_x11_an_ambiguous_name_refuses_naming_three_captions_at_most():
     reset()
     ex.set_overlay_allowed(False)
@@ -642,17 +586,12 @@ def test_on_x11_a_single_match_still_focuses():
     assert bus.activated == ["0_{s}"], "single-match focus works on both stacks"
 
 
-# --- routing ---------------------------------------------------------------------
-
-
 def load_silenced(path: Path) -> grammar.CommandMap:
     with contextlib.redirect_stderr(io.StringIO()):
         return grammar.load_map(path)
 
 
 def write_map(tmp: Path, rows: str) -> Path:
-    """Synthetic map (always named commands.toml, the SUMS entry name) +
-    a matching SHA256SUMS, loaded with the provenance line silenced."""
     import hashlib
 
     tmp.mkdir(parents=True, exist_ok=True)
@@ -739,9 +678,6 @@ def test_a_number_without_a_focus_verb_row_is_swallowed(tmp_path):
     assert routed.kind == "focus_pick" and routed.focus_pick_ignore and routed.command is None
 
 
-# --- the lane's readiness and the map contract ------------------------------------
-
-
 def test_available_names_the_same_tools_as_the_kde_lane():
     assert ex.available("focus_window", finder_of()) == (True, "")
     allowed, why = ex.available("focus_window", finder_of(present=()))
@@ -757,9 +693,6 @@ def test_a_target_on_the_focus_row_is_rejected_at_load(tmp_path):
     assert message is not None and "no target" in message, "focus_window resolves at fire time"
 
 
-# --- the loud line -----------------------------------------------------------------
-
-
 def test_the_raised_window_is_logged_by_caption_and_id():
     reset()
     entries, windows = windows_of(placed("0_{k}", "Konsole — ~/src"))
@@ -773,11 +706,6 @@ def test_the_raised_window_is_logged_by_caption_and_id():
 
 
 def test_every_bus_call_carries_the_qdbus_tool_as_its_command():
-    """Owner regression 2026-12-23: the placement call once passed the bus
-    SERVICE name as argv[0], so the real subprocess died in FileNotFoundError
-    for a binary named `org.kde.KWin` — and the error reporter then died
-    too, hiding the cause. A kernel-honest runner that rejects any argv[0]
-    the finder does not know is the stub shape that catches this class."""
     reset()
     entries, windows = windows_of(placed("0_{k}", "Konsole — ~/src"))
     bus = Bus(entries=entries, windows=windows)
@@ -794,12 +722,7 @@ def test_every_bus_call_carries_the_qdbus_tool_as_its_command():
         assert call[0] in ex._KDE_TOOLS, f"argv[0] must be the qdbus binary, got {call[0]!r}"
 
 
-# --- the query ladder: as-said, then joined, then the owner's alias -----------
-
-
 class Row:
-    """Duck-typed map row for the alias-table builder."""
-
     def __init__(self, say, action, target="", aliases=()):
         self.say = say
         self.action = action
@@ -808,8 +731,6 @@ class Row:
 
 
 def test_a_spaced_name_retries_joined_when_nothing_answers_as_said():
-    # The owner's LibreWolf case: the runner matches literal substrings,
-    # so "libre wolf" must be retried as "librewolf".
     reset()
     entries, windows = windows_of(placed("0_{lw}", "LibreWolf — Nightly"))
     bus = Bus(entries=(), entries_by_term={"librewolf": entries}, windows=windows)
@@ -827,9 +748,6 @@ def test_a_hit_as_said_never_spends_the_joined_round():
 
 
 def test_map_rows_and_config_merge_into_one_alias_table():
-    # Both sources feed one table: `open <words>` launch rows (aliases
-    # included) and the config's [apps].aliases on top. Verb and
-    # non-launch rows carry no alias.
     reset()
     ex.set_app_aliases(
         [
@@ -839,7 +757,7 @@ def test_map_rows_and_config_merge_into_one_alias_table():
         ],
         {"term": "konsole"},
     )
-    assert ex.app_aliases() == {
+    assert ex._app_aliases == {
         "browser": "firefox",
         "theweb": "firefox",
         "term": "konsole",

@@ -95,7 +95,7 @@ class Inject:
         return rows[-1] if rows else None
 
     def atspi(self, g: str) -> dict | None:
-        rows = [e for e in self.rows(g) if e.get("ev") == "atspi"]
+        rows = [e for e in self.rows(g) if e.get("ev") == "atspi_trace"]
         return rows[-1] if rows else None
 
     def routes(self, g: str) -> list[str]:
@@ -187,7 +187,7 @@ def inject(ctx, phrases: list[str], timeout_extra_s: int = 0, pause: float | Non
                 except json.JSONDecodeError:
                     ctx.log(f"{tag}: skipping unparseable events line")
                     continue
-                if row.get("ev") in ("deliver", "atspi", "confirm"):
+                if row.get("ev") in ("deliver", "atspi_trace", "confirm"):
                     row["_session"] = ev_file.parent.name
                     events.append(row)
     ctx.log(f"{tag}: {len(events)} deliver/atspi/confirm event(s) parsed")

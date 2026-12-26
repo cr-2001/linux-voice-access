@@ -6,7 +6,8 @@ mode into a plain temp wav that frame() tails as it grows (no tmpfs guard for
 the live path). start() spawns, stop()
 finalizes (and for stream mode unlinks).
 cap_s is a hard wall-clock limit — a lost keyup (X11 focus change eats keyup
-events) may keep the mic open, so a monotonic watchdog kills after it.
+events) may keep the mic open, so one observable timer (see start()) kills
+after it, canceled early by the session-end edge.
 """
 
 from __future__ import annotations
@@ -18,9 +19,12 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
+
+import reactivex as rx
+from reactivex import operators as op
+from reactivex.subject import Subject
 
 from .stt.engines import SAMPLE_RATE
 
@@ -69,48 +73,11 @@ def _filesystem_type(path: Path) -> str:
     return best_type
 
 
-def tmpfs_dir() -> Path:
-    """Capture scratch dir, mode 0700: $XDG_RUNTIME_DIR/linux-voice-access — tmpfs on the
-    Fedora host. Explicit fallbacks, first tmpfs wins: $XDG_RUNTIME_DIR,
-    /run/user/<uid> (the XDG default), /tmp. RuntimeError when none is tmpfs —
-    in this dev container /tmp is overlayfs, so refusal there is correct: a wav
-    hitting disk would break the non-persistence invariant."""
-    candidates: list[Path] = []
-    env = os.environ.get("XDG_RUNTIME_DIR")
-    if env:
-        candidates.append(Path(env))
-    candidates += [Path(f"/run/user/{os.getuid()}"), Path("/tmp")]
-    for base in candidates:
-        if _filesystem_type(base) == "tmpfs":
-            linux_voice_access_dir = base / "linux-voice-access"
-            linux_voice_access_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-            return linux_voice_access_dir
-    tried = ", ".join(
-        f"{candidate} ({_filesystem_type(candidate) or 'not mounted'})" for candidate in candidates
-    )
-    raise RuntimeError(
-        f"no tmpfs capture dir among {tried} — on the host "
-        "$XDG_RUNTIME_DIR is tmpfs; in a container mount one, "
-        "e.g. a tmpfs at $XDG_RUNTIME_DIR"
-    )
-
-
-def next_wav(directory: Path) -> Path:
-    """First unused session-NNNN.wav under directory; never overwrite an earlier
-    take (pw-record would truncate it mid-VAD of the previous session)."""
-    session_number = 0
-    while True:
-        session_number += 1
-        wav_path = directory / f"session-{session_number:04d}.wav"
-        if not wav_path.exists():
-            return wav_path
-
-
 class Recorder:
     """One capture session: a wav path (file mode) or a temp session wav
     tailed as it grows (stream mode, live dictation). pw-record
     flushes the wav header on SIGINT, so stop() yields a readable file; the
-    watchdog uses the same order. Stream mode spawns pw-record EXACTLY like
+    cap deadline kills in the same order. Stream mode spawns pw-record EXACTLY like
     the already host-proven file mode (a real .wav path — pipes died on the
     host: libsndfile refuses wav-to-pipe) and frame() tails the file's data
     section while it grows; stop() SIGINTs pw-record and unlinks the wav.
@@ -120,9 +87,9 @@ class Recorder:
     def __init__(
         self, dest: Path | None = None, cap_s: float = 15.0, on_cap=None, frame_s: float = FRAME_S
     ) -> None:
-        """on_cap(dest): called on the watchdog thread the moment the hard cap
-        ends the capture (the cap is the end of the session — callers should
-        process the wav like a release). Never called by stop().
+        """on_cap(dest): called on the cap timer's thread the moment the hard
+        cap ends the capture (the cap is the end of the session — callers
+        should process the wav like a release). Never called by stop().
         dest=None (or Recorder.stream(...)) selects stream mode: cap_s and
         on_cap are file-mode-only — frame_s is the frame length frame()
         blocks for."""
@@ -143,14 +110,14 @@ class Recorder:
             self.dest = dest
         self.cap_s = cap_s
         self._proc: subprocess.Popen[bytes] | None = None
-        self._watchdog: threading.Timer | None = None
+        self._cap_off = Subject()  # the session-end edge: any process stop
+        # fires it, which preempts (or ends) the cap deadline
         self._on_cap = on_cap
         self._first_frame = True
         self._odd = b""
         self._wav: Path | None = None  # stream mode: live temp wav being tailed
         self._fh = None  # stream mode: read handle on _wav
         self.stopped = False
-        self.capped = False
 
     @classmethod
     def stream(cls, frame_s: float = FRAME_S) -> Recorder:
@@ -167,15 +134,6 @@ class Recorder:
                 "pw-record not found — install pipewire-utils (PipeWire is the host sound server)"
             )
         if self.stream_mode:
-            # Live capture = a plain temp .wav, written by the very pw-record
-            # file-mode call that has worked on the host since B1 (libsndfile
-            # picks the format from the ".wav" extension). Pipe designs died
-            # on the host twice: "/dev/stdout" made libsndfile pick wav for a
-            # pipe it rejects ("this file format does not support pipe
-            # write"), and "-" means a different format per pipewire version.
-            # mkstemp only fixes the name; pw-record truncates and owns the
-            # write. frame() tails it; stop() unlinks. No tmpfs guard here —
-            # the default temp dir is fine.
             file_descriptor, name = tempfile.mkstemp(prefix="vc-live-", suffix=".wav")
             os.close(file_descriptor)
             self._wav = Path(name)
@@ -196,13 +154,14 @@ class Recorder:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        # threading.Timer sleeps on time.monotonic: wall-clock jumps can't skip
-        # the cap. The callback is idempotent, so racing stop() is harmless.
-        self._watchdog = threading.Timer(
-            self.cap_s, self._stop_pw_record_process, kwargs={"from_cap": True}
+        # The hard cap is one observable deadline: the timer answers once on
+        # reactivex' timer thread, and take_until(session end) makes any
+        # process stop the only preemption. After either the subscription is
+        # over and nothing is kept; the callback is idempotent, so racing
+        # stop() is harmless.
+        rx.timer(self.cap_s).pipe(op.take_until(self._cap_off)).subscribe(
+            lambda _tick: self._stop_pw_record_process(from_cap=True)
         )
-        self._watchdog.daemon = True
-        self._watchdog.start()
 
     def next_frame(self) -> bytes | None:
         """Stream mode only: the next frame_s of s16le capture (~frame_n bytes),
@@ -280,9 +239,7 @@ class Recorder:
         return self.dest
 
     def _stop_pw_record_process(self, from_cap: bool = False) -> None:
-        if self._watchdog is not None:
-            self._watchdog.cancel()
-            self._watchdog = None
+        self._cap_off.on_next(None)  # preempt (or end) the cap deadline
         proc = self._proc
         if proc is None or proc.poll() is not None:
             if from_cap and self._on_cap:  # stop() raced us: file still final
@@ -307,7 +264,6 @@ class Recorder:
             self._fire_cap_callback()
 
     def _fire_cap_callback(self) -> None:
-        self.capped = True
         if self._on_cap is not None:
             try:
                 self._on_cap(self.dest)

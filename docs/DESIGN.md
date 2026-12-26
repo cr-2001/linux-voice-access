@@ -37,9 +37,10 @@ measured 1 s cold, so a subprocess would add cost).
    gate) runs, but a routing gate in deliver() refuses every utterance except
    the four wake phrases (`voice access activate` and its word orders); the
    wake match routes into the SAME arm path a key press uses — one session,
-   never a second — and the LockGate refuses a spoken wake on a locked
-   desktop exactly like a key press. The four sleep phrases return a
-   listening session to asleep; with the key lane armed they land on asleep
+   never a second — and on a locked desktop the routing gate refuses a
+   spoken wake exactly like the guard refuses a key press. The four sleep
+   phrases return a listening session to asleep; with the key lane armed
+   they land on asleep
    too, so mic_off needs `hotword_enabled = false`, which restores the
    pre-lane behavior byte for byte (mic off until the first press) ·
    **hot-mic**
@@ -114,6 +115,36 @@ measured 1 s cold, so a subprocess would add cost).
 **v1.5:** AT-SPI menu-bar lane (`pyatspi`, `doAction` on menu items — app-agnostic,
 keymap-free; Qt bridge flags; Plasma QML tree is weak — don't plan against it).
 **Later:** qutebrowser `:hint` numbers (browser-owned hints, zero overlay).
+
+## Event bus (VS-128, decision-48)
+
+Every pipeline decision is published as a typed event before its side effect runs
+(`src/linux_voice_access/events.py`): 17 frozen dataclasses mirroring the
+`events.jsonl` contract, one reactivex `Subject` per kind, consumed via
+`events.stream(events.Deliver)`. A subscriber consumes the kinds
+it declares; there is no filtering in subscriber code. Families that share a full payload and
+are consumed together are one kind with an enum variant; variant axes inside a kind are
+`StrEnum` members (`LockAction`, `ConfirmOutcome`,
+`ConfirmKind`, `DeliveryRoute`), so on-disk strings stay identical.
+
+The pump is reactivex's `EventLoopScheduler` on one daemon thread (started lazily, the
+first scheduled action): the only thread touching the Subjects,
+because `Subject` is not thread-safe across publishers; it also fixes the one global order
+every merged subscriber sees. `publish()` never blocks the pipeline. A raising dispatch is
+reported once on stderr and never kills the bus. With no subscriber attached the bus
+is inert and no thread starts.
+
+`DebugLog` is a bus subscriber and still owns the file format: `events.jsonl` and
+`orphan-events.jsonl` keep the same event names and field sets, since e2e scenarios and the
+replay tool read them across the process boundary. `events.FILE_SHAPE` — derived from
+the kinds themselves — is the vocabulary `debuglog` writes and validates against; the
+writer composes its own bus subscription (`rx.merge` of the kind streams). Arguments and
+pasted text exist on the in-memory
+`Deliver` event only — nothing new reaches disk (privacy invariant).
+
+Delivery is NOT routed through the bus: the bus is observation. Actions (executors, paste,
+toast) stay direct calls, so a subscriber can never break voice control. Design and migration
+phases: `docs/EVENT-BUS-REFACTOR.md`.
 
 ## Command map contract
 
@@ -261,9 +292,10 @@ the truth once, then follows the stream:
   attempt's text whatever the paste's outcome.
 
 Privacy (decision-41): segment text crosses the session bus — same
-user, machine-local, accepted — and is never logged or persisted. A
-statusbus line may name a signal, a kind and a character count, never
-the text.
+user, machine-local, accepted. Outside debug logging it is never logged or
+persisted (owner ruling 2026-12-25: debug mode logs everything verbatim by
+design; with debug off nothing is written). A statusbus line may name a
+signal, a kind and a character count, never the text.
 
 Self-report (the AGENTS.md listener-lane rule): the lane logs its
 registration on the bus, names the first signal sent, and names the

@@ -514,7 +514,7 @@ def _judge(
         problems.append(msg)
 
     de = kit.event_for(events, gtag, "deliver") if gtag else None
-    ae = kit.event_for(events, gtag, "atspi") if gtag else None
+    ae = kit.event_for(events, gtag, "atspi_trace") if gtag else None
     if de is None:
         fail(f"no deliver event for {gtag}")
     else:

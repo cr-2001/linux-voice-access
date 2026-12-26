@@ -56,7 +56,7 @@ ENV_PRE_X11 = (
 # The guest venv pins, derived from requirements.txt — the host venv and the
 # injector interpreter install the same pinned bytes, so bench bumps can never
 # drift the guest silently. e2e_replay.setup() reads the same names.
-_GUEST_PACKAGES = ("dbus-fast", "numpy", "pystray", "onnxruntime", "vosk", "sherpa_onnx")
+_GUEST_PACKAGES = ("dbus-fast", "numpy", "pystray", "onnxruntime", "reactivex", "vosk", "sherpa_onnx")
 
 
 def _pip_pins() -> str:

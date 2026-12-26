@@ -331,7 +331,7 @@ def run(ctx) -> int:
     step1 = {"step": "1", "phrases": phrases, "inject_tag": tag}
     evidence.append(step1)
     ev = kit.event_for(events, tags[0], "deliver")
-    at = kit.event_for(events, tags[0], "atspi")
+    at = kit.event_for(events, tags[0], "atspi_trace")
     step1["deliver"] = kit.truncate(ev or "", 400)
     if (
         not ev
@@ -442,7 +442,7 @@ def run(ctx) -> int:
     step2 = {"step": "2", "phrases": phrases, "inject_tag": tag}
     evidence.append(step2)
     ev_none = kit.event_for(events, tags[0], "deliver")
-    at_none = kit.event_for(events, tags[0], "atspi")
+    at_none = kit.event_for(events, tags[0], "atspi_trace")
     if not ev_none or ev_none.get("route") != "command" or not ev_none.get("error"):
         ctx.fail(
             "a3/step2-deliver: a no-match click must stay a command "
@@ -462,7 +462,7 @@ def run(ctx) -> int:
             f"a3/step2-effect: a hidden-tab name must never fire — window 1 shows {t1_after_none!r}"
         )
     ev_fire = kit.event_for(events, tags[1], "deliver")
-    at_fire = kit.event_for(events, tags[1], "atspi")
+    at_fire = kit.event_for(events, tags[1], "atspi_trace")
     step2["atspi_fired"] = kit.truncate(at_fire or "", 300)
     if not at_fire or at_fire.get("verdict") != "FIRED":
         ctx.fail(
@@ -533,7 +533,7 @@ def run(ctx) -> int:
     shot("a3-step4.png")
     step4 = {"step": "4", "phrases": phrases, "inject_tag": tag}
     evidence.append(step4)
-    at4 = kit.event_for(events, tags[0], "atspi")
+    at4 = kit.event_for(events, tags[0], "atspi_trace")
     if not at4 or at4.get("verdict") != "FIRED":
         ctx.fail(
             "a3/step4-verdict: with window 2 active, 'Return To Alpha' "

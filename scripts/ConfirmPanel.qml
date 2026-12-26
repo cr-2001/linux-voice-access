@@ -1,5 +1,5 @@
-// VS-81 confirmation panel (re-composed VS-68 / decision-23): a Breeze
-// confirmation dialog. The bold action is the heading beside a warning
+// Confirmation panel: a Breeze confirmation dialog.
+// The bold action is the heading beside a warning
 // triangle, the target is the one detail line, the countdown is an
 // "expires in N s" label plus a 3px bar on the bottom edge, and the two
 // spoken gestures are painted as two button-shaped affordances with a
@@ -9,7 +9,7 @@
 //
 // Painted fields: action, target, seconds. The title ("Confirm"), the
 // gesture ("say YES or \"confirm <label>\"") and the cancel string stay in
-// the payload unpainted (owner ruling 2026-12-12): the dialog shape is the
+// the payload unpainted: the dialog shape is the
 // confirmation, the "Say Yes"/"Say No" captions are the gestures, and the
 // lane still accepts every phrase without adding words to the dialog.
 // scripts/overlay_qt.py feeds the payload through the `confirm` context
@@ -30,7 +30,7 @@ Item {
     // by writing an empty object, which hides the whole item.
     // `arm` (not `data`) and `remaining` (not `left`): Item declares `data`
     // and `left` FINAL, so a property with either name is a compile error and
-    // the whole surface silently fails to load (guest, xcb, 2026-12-11).
+    // the whole surface silently fails to load (seen on guest xcb).
     property var arm: (typeof confirm !== "undefined" && confirm
                        && confirm.title) ? confirm : null
     readonly property bool shown: panel.arm !== null
@@ -66,7 +66,7 @@ Item {
     // A panel that is not shown must not even have an item in the tree:
     // `visible: false` is enough here because the parent window is
     // input-transparent for every child anyway.
-    // Screen-centered (owner ruling 2026-12-12, like a Breeze dialog). The y
+    // Screen-centered, like a Breeze dialog. The y
     // binding re-evaluates whenever the content chain changes `height`.
     anchors.horizontalCenter: parent.horizontalCenter
     y: Math.round((parent.height - height) / 2)

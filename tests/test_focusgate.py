@@ -17,7 +17,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from linux_voice_access import confirm
 from linux_voice_access import daemon
+from linux_voice_access import events
 from linux_voice_access import identity
 from linux_voice_access import text
 from linux_voice_access import focusgate as fg
@@ -210,8 +212,7 @@ def test_an_editable_focused_object_with_the_editable_text_interface_allows_past
 def test_the_ladder_allows_editors_by_interface_evidence_not_role_names():
     # The toolkits name the same editable widget class four ways; the
     # decision is the evidence pair EditableText + EDITABLE, never the
-    # role name. Rows from
-    # tests/bench/results/focus-gate-2026-12-08-x11.jsonl.
+    # role name.
     ok, _ = fg.verdict_from("combo box", EDITABLE_FOCUSED, [ETXT])
     assert ok, "Firefox URL bar ('combo box' + evidence) is allowed"
     ok, _ = fg.verdict_from("text box", EDITABLE_FOCUSED, [ETXT])
@@ -319,7 +320,7 @@ def test_a_dead_listener_refuses_visibly_and_never_fails_open():
 # --- 3. verdict_for against a fake bus ---------------------------------------
 
 
-def test_a_verdict_asks_role_then_state_then_interfaces_and_measures_each_latency():
+def test_a_verdict_asks_role_then_state_then_interfaces():
     bus = FakeBus(
         {
             "GetRoleName": "entry",
@@ -330,10 +331,6 @@ def test_a_verdict_asks_role_then_state_then_interfaces_and_measures_each_latenc
     v = asyncio.run(fg.FocusGate.verdict_for(bus, ":1.5", "/p", 0))
     assert bus.asked == ["GetRoleName", "GetState", "GetInterfaces"], "three reads, in ruling order"
     assert v.editable and v.reason == "" and v.role == "entry", "positive verdict from the fake bus"
-    lat = getattr(v, "latencies", {})
-    assert set(lat) == {"role", "state", "ifaces"} and all(
-        isinstance(x, float) for x in lat.values()
-    ), "latencies measured per read"
 
 
 def test_an_app_absent_from_the_accessibility_bus_refuses_with_the_off_bus_reason():
@@ -635,29 +632,32 @@ def test_a_config_without_the_paste_gate_key_pastes_directly_and_writes_no_gate_
     NO gate (paste_gate=None at this seam), so the paste route fires
     directly — no gate.check call is even possible, no refusal line, no
     paste_refused event, no confirm event."""
-    with tempfile.TemporaryDirectory() as cfg_td, tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory() as cfg_td:
         absent = Path(cfg_td) / "v.toml"
         absent.write_text("[exec]\n", encoding="utf-8")
         assert daemon.exec_paste_gate(absent) == "off", (
             "the absent-key config is what wires no gate"
         )
-        dbg = DebugLog(enabled=True, root=Path(td))
-        sid = dbg.open_session("gate", live=True, cfg={})
-        dbg.context = {"sid": sid, "g": "i1"}
+        dbg = DebugLog(enabled=False)
+        deliveries: list[events.Deliver] = []
+        confirmations: list[events.Confirm] = []
+        subscriptions = (
+            events.deliver.subscribe(deliveries.append),
+            events.confirm.subscribe(confirmations.append),
+        )
         with Seams() as s:
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
                 daemon.make_deliver(EMPTY, 0, "ctrl+v", {}, dbg)(DICT)
-        dbg.close_session()
-        rows = []
-        for f in Path(td).glob("session-*/events.jsonl"):
-            rows += [json.loads(ln) for ln in f.read_text(encoding="utf-8").splitlines()]
+            events.drain()  # the pump dispatches off this thread
+        for subscription in subscriptions:
+            subscription.dispose()
         assert len(s.pastes) == 1 and s.pastes[0][0] == DICT, "default off pastes exactly once"
         assert "paste gate" not in err.getvalue(), "default off pastes without any gate line"
-        assert not [r for r in rows if r.get("route") == "paste_refused"], (
-            "no paste_refused event on disk"
-        )
-        assert not [r for r in rows if r.get("ev") == "confirm"], "no confirm event on disk"
+        assert not [
+            event for event in deliveries if event.route is events.DeliveryRoute.PASTE_REFUSED
+        ], "no paste_refused event"
+        assert not confirmations, "no confirm event"
 
 
 def test_a_command_delivery_never_consults_the_paste_gate():
@@ -709,6 +709,68 @@ def test_a_refusal_lands_on_disk_as_a_paste_refused_event_naming_its_reason():
         refused = [r for r in rows if r.get("route") == "paste_refused"]
         assert len(refused) == 1 and refused[0].get("reason") == fg.REASON_NO_EVENT, (
             "paste_refused event on disk with the reason"
+        )
+
+
+def test_an_unknown_caret_arms_and_the_arm_row_carries_the_segment_being_delivered():
+    """The reader tells "this dictation armed" from "this dictation was
+    refused" by matching the ARMED confirm row's `g` to the dictation's.
+    The arm's row is published with the ambient segment context as the
+    publish argument — the daemon wrapper's pattern — and the row must not
+    smuggle null fields the call left unset."""
+    with tempfile.TemporaryDirectory() as capture_dir:
+        dbg = DebugLog(enabled=True, root=Path(capture_dir))
+        sid = dbg.open_session("gate", live=True, cfg={})
+        dbg.context = {"sid": sid, "g": "i2"}  # the dictation's own tag
+
+        def publish_like_the_harness(outcome: str, arm, error: str | None) -> None:
+            events.publish(
+                events.Confirm(
+                    outcome=outcome,
+                    kind=arm.kind,
+                    label=arm.label,
+                    app=arm.app or None,
+                    chars=arm.chars,
+                    error=error,
+                ),
+                dbg.context,
+            )
+
+        gate = confirm.ConfirmGate(
+            show=lambda panel: True,
+            hide=lambda: True,
+            timeout_s=10.0,
+            alive=lambda: True,
+            log=lambda msg: None,
+            event=publish_like_the_harness,
+            timer_lane=daemon.EFFECT_SCHEDULER,
+        )
+        caret_gate = FakeGate(False, fg.REASON_STALE)  # UNKNOWN caret: arm, not refuse
+        with Seams():
+            daemon.make_deliver(
+                EMPTY, 0, "ctrl+v", {}, dbg, paste_gate=caret_gate, confirm_gate=gate
+            )(DICT)
+        events.drain()  # the pump has written the ARMED row
+        dbg.context = {}
+        dbg.close_session()
+        gate.cancel("test over")  # no armed timer outliving the session
+        rows = []
+        for events_file in Path(capture_dir).glob("session-*/events.jsonl"):
+            rows += [
+                json.loads(line) for line in events_file.read_text(encoding="utf-8").splitlines()
+            ]
+        armed = [
+            row for row in rows if row.get("ev") == "confirm" and row.get("outcome") == "ARMED"
+        ]
+        assert len(armed) == 1, "one ARMED row for the UNKNOWN caret"
+        assert armed[0].get("sid") == sid and armed[0].get("g") == "i2", (
+            "the ARMED row is tagged with the dictation that armed it"
+        )
+        assert "error" not in armed[0] and armed[0].get("kind") == "paste", (
+            "the row carries no unset error, and names the paste arm"
+        )
+        assert not [row for row in rows if row.get("route") == "paste_refused"], (
+            "an UNKNOWN caret arms — it writes no refusal row"
         )
 
 
@@ -825,7 +887,7 @@ def test_the_focus_gate_reports_listening_startup_and_names_every_startup_failur
     asyncio.run(g5._cache_verdict_for_source((":1.43", "/a/c"), 1))
     assert (
         lines == ["focus gate: first focused event from :1.42 (role 'text')"]
-        and g5.verdict() is not None
+        and g5._verdict is not None
     ), "first focused event line names source and role, once"
 
 

@@ -9,12 +9,74 @@ from __future__ import annotations
 import contextlib
 import io
 import sys
+import threading
 import types
 from pathlib import Path
+from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import linux_voice_access.tray as tray_mod
+from linux_voice_access import events
+from linux_voice_access.lane import call_lane
+import pytest
+from reactivex.disposable import BooleanDisposable
+
+
+class FakeTimer:
+    """The timer seam of a lane: nothing waits, and the test fires it."""
+
+    def __init__(self, interval, action) -> None:
+        self.interval = interval
+        self.action = action
+
+    def dispose(self) -> None:
+        pass
+
+    def fire(self) -> None:
+        self.action()
+
+
+class FakeLane:
+    """The lane seam: schedule runs the action inline, so a bus publish
+    reaches the icon inside the pump's own dispatch and the test asserts
+    after `events.drain()` without waiting."""
+
+    def schedule(self, action, state=None) -> BooleanDisposable:
+        action(self, state)
+        return BooleanDisposable()
+
+    def schedule_relative(self, duetime, action, state=None) -> FakeTimer:
+        return FakeTimer(duetime, lambda *_args: action(self, state))
+
+
+# Bus subscriptions the tests open, disposed after each one even when an
+# assert fails: a leaked subscription would join the next test's bus traffic.
+_open_subs: list = []
+
+
+@pytest.fixture(autouse=True)
+def _dispose_bus_subs():
+    yield
+    while _open_subs:
+        _open_subs.pop().dispose()
+    events.drain()
+
+
+def seed_resting_bus() -> None:
+    """The icon reads the capture state through the routing gate, so a test
+    starts from the pair a daemon start seeds: mic at rest, gate open."""
+    events.publish(events.ActivationChanged(value="off"))
+    events.publish(events.MicArmStateChanged(state="idle"))
+    events.drain()
+
+
+def settle(tray) -> None:
+    """Wait for the pump and for the tray lane behind it, so the icon holds
+    what the last publish said."""
+    events.drain()
+    with contextlib.suppress(TimeoutError):
+        call_lane(tray._lane, lambda: None, tray_mod.TRAY_REPLY_TIMEOUT_S)
 
 
 # --- the injected fake pystray ----------------------------------------------
@@ -33,17 +95,37 @@ class FakeMenu:
 
 
 class FakeIcon:
-    """Records the constructor kwargs (the menu is what the tests read).
-    run() executes the setup callback and returns, so Tray.start()'s thread
-    finishes at once."""
+    """Records the constructor kwargs (the menu is what the tests read) and
+    the thread every face write lands on. run() executes the setup callback
+    and returns, so Tray.start()'s thread finishes at once."""
+
+    painted: ClassVar[list[tuple[str, str]]] = []
 
     def __init__(self, name, icon=None, title=None, menu=None, **kw):
         self.name = name
-        self.icon = icon
-        self.title = title
+        self._icon = icon
+        self._title = title
         self.menu = menu
         self.visible = False
         self.stopped = False
+
+    @property
+    def icon(self):
+        return self._icon
+
+    @icon.setter
+    def icon(self, value) -> None:
+        FakeIcon.painted.append(("icon", threading.current_thread().name))
+        self._icon = value
+
+    @property
+    def title(self):
+        return self._title
+
+    @title.setter
+    def title(self, value) -> None:
+        FakeIcon.painted.append(("title", threading.current_thread().name))
+        self._title = value
 
     def run(self, setup=None, **kw):
         if setup is not None:
@@ -95,9 +177,10 @@ def test_the_tray_menu_lists_toggle_before_kill_and_keeps_kill_as_the_default_it
         tray = tray_mod.Tray("linux-voice-access-test", lambda: None, on_toggle=lambda: "armed")
         assert tray.live, "fake appindicator probe -> live tray"
         items = tray._icon.menu.items
-        assert [i.text for i in items] == ["Toggle voice input", "Stop linux-voice-access (kill switch)"], (
-            "menu carries BOTH items, 'Toggle voice input' BEFORE the kill"
-        )
+        assert [i.text for i in items] == [
+            "Toggle voice input",
+            "Stop linux-voice-access (kill switch)",
+        ], "menu carries BOTH items, 'Toggle voice input' BEFORE the kill"
         assert items[1].default is True and items[0].default is False, (
             "kill item stays default=True, the toggle item does not steal it"
         )
@@ -155,52 +238,95 @@ def test_a_tray_without_on_toggle_shows_the_kill_item_only_and_the_kill_stops_th
         remove_pystray()
 
 
-def test_the_test_toggle_flag_exits_zero_on_the_fallback_backend_and_prints_the_not_wired_line():
-    install_broken_pystray()
+def test_the_icon_subscription_paints_the_state_and_the_mode_switch_keeps_its_suffix():
+    install_fake_pystray()
     try:
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            rc = tray_mod.main(["--test-toggle"])
-        out = err.getvalue()
-        assert "[tray] state ->" in out, "fallback backend reached (state lines printed)"
-        assert rc == 0 and "TOGGLE not wired" in out and "Traceback" not in out, (
-            "--test-toggle: rc 0, visible not-wired line, no traceback"
+        seed_resting_bus()
+        tray = tray_mod.Tray("linux-voice-access-test5", lambda: None, scheduler=FakeLane())
+        _open_subs.append(tray.open_consumer())
+        assert tray._mode == "default", "constructor starts in the daemon's default mode"
+        events.publish(events.MicArmStateChanged(state="idle"))
+        events.drain()
+        assert (
+            "linux-voice-access: idle — not recording" in tray._icon.title
+            and "default mode" in tray._icon.title
+        ), "idle tooltip keeps its base text AND names 'default mode'"
+        events.publish(events.RouterModeChanged(mode="command"))
+        events.drain()
+        assert (
+            "command mode" in tray._icon.title
+            and "linux-voice-access: idle — not recording" in tray._icon.title
+        ), "a mode switch re-titles: names 'command mode', state text kept"
+        events.publish(events.MicArmStateChanged(state="rec"))
+        events.drain()
+        assert (
+            "command mode" in tray._icon.title
+            and "linux-voice-access: RECORDING — mic live" in tray._icon.title
+        ), "a later state keeps the mode suffix on the new state text"
+        events.publish(events.ActivationChanged(value="asleep"))
+        events.drain()
+        assert "asleep — mic live" in tray._icon.title and "RECORDING" not in tray._icon.title, (
+            "with the routing gate closed the recording claim paints asleep, not red"
         )
     finally:
         remove_pystray()
 
 
-def test_set_router_mode_retitles_the_tray_and_later_set_state_keeps_the_mode_suffix():
+def test_an_unknown_mode_names_itself_and_the_tooltip_keeps_the_mode_it_had():
     install_fake_pystray()
     try:
-        tray = tray_mod.Tray("linux-voice-access-test5", lambda: None)
-        assert tray._mode == "default", "constructor starts in the daemon's default mode"
-        tray.set_state("idle")
-        assert (
-            "linux-voice-access: idle — not recording" in tray._icon.title
-            and "default mode" in tray._icon.title
-        ), "idle tooltip keeps its base text AND names 'default mode'"
-        tray.set_router_mode("command")
-        assert (
-            "command mode" in tray._icon.title
-            and "linux-voice-access: idle — not recording" in tray._icon.title
-        ), "set_router_mode re-titles: names 'command mode', state text kept"
-        tray.set_state("rec")
-        assert (
-            "command mode" in tray._icon.title
-            and "linux-voice-access: RECORDING — mic live" in tray._icon.title
-        ), "a later set_state keeps the mode suffix on the new state text"
-        try:
-            tray.set_router_mode("shout")
-            raise AssertionError("unknown router mode -> ValueError")
-        except ValueError:
-            assert True, "unknown router mode -> ValueError"
+        seed_resting_bus()
+        tray = tray_mod.Tray("linux-voice-access-test5b", lambda: None, scheduler=FakeLane())
+        _open_subs.append(tray.open_consumer())
+        events.publish(events.MicArmStateChanged(state="rec"))
+        events.drain()
+        title = tray._icon.title
+        out = capture(
+            lambda: (
+                events.publish(events.RouterModeChanged(mode="shout")),
+                events.drain(),
+            )
+        )
+        assert "unknown router mode 'shout'" in out, "an invented mode names itself"
+        assert tray._mode == "default" and tray._icon.title == title, (
+            "the tooltip keeps the mode and the text it had: never a guessed name"
+        )
     finally:
         remove_pystray()
+
+
+def test_the_icon_face_is_written_on_the_tray_lane_and_never_on_the_pump():
+    install_fake_pystray()
+    try:
+        FakeIcon.painted.clear()
+        seed_resting_bus()
+        tray = tray_mod.Tray("linux-voice-access-test5c", lambda: None)  # its own lane
+        _open_subs.append(tray.open_consumer())
+        events.publish(events.MicArmStateChanged(state="rec"))
+        events.publish(events.RouterModeChanged(mode="command"))
+        settle(tray)
+        assert FakeIcon.painted, "the subscription wrote the face"
+        assert {thread for _member, thread in FakeIcon.painted} == {"linux-voice-access-tray"}, (
+            f"every face write ran on the tray lane, got {FakeIcon.painted}"
+        )
+    finally:
+        remove_pystray()
+
+
+def test_the_fallback_backend_prints_every_state_and_mode_switch_it_is_handed():
     install_broken_pystray()
     try:
-        tray = tray_mod.Tray("linux-voice-access-test6", lambda: None)
-        out = capture(lambda: tray.set_router_mode("dictation"))
+        seed_resting_bus()
+        tray = tray_mod.Tray("linux-voice-access-test6", lambda: None, scheduler=FakeLane())
+        _open_subs.append(tray.open_consumer())
+        out = capture(
+            lambda: (
+                events.publish(events.MicArmStateChanged(state="rec")),
+                events.publish(events.RouterModeChanged(mode="dictation")),
+                events.drain(),
+            )
+        )
+        assert "[tray] state -> rec" in out, "fallback backend prints the state line"
         assert "[tray] router mode -> dictation" in out, (
             "fallback backend prints the router-mode line"
         )

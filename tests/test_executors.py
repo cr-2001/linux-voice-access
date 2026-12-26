@@ -441,6 +441,12 @@ def _queries_after(fn, *args, present=ALL):
 def test_the_executors_module_reimports_without_a_display_or_a_binary_probe():
     saved = os.environ.pop("DISPLAY", None)
     try:
+        # The reload reruns the module body, so the live display-pipe
+        # subscription (registered on the shared bus) must close first:
+        # otherwise the pre-reload feeder and the post-reload one would
+        # both answer every later DisplayOp.
+        if ex._overlay_pipe is not None:
+            ex._overlay_pipe.dispose()
         importlib.reload(ex)  # cold re-import: no X import, no binary probe
         ok, why = True, ""
     except Exception as e:  # the reload raising IS the failure
@@ -693,8 +699,11 @@ class PolicyHub:
         self.count_calls: list[str] = []
         self.focus_calls: list[str] = []
 
-    def interactive(self, app_name, trace=None, active_title=None):
-        return [self.node]
+    @property
+    def capture_state(self):
+        return types.SimpleNamespace(
+            value=atspi.AtspiValid(atspi.AtspiSnapshot(nodes=(self.node,)))
+        )
 
     def name_tier(self, name):
         """The real classification, with the built-in blocklist (this hub
@@ -744,6 +753,75 @@ def open_lane(
         except Exception as e:
             exc = e
     return exc, err.getvalue(), trace, hub, kb
+
+
+class CapturingHub:
+    """A hub answering one fixed capture value — VALID(held tree) or
+    PENDING — and counting reads. The seam cannot walk at all: that is the
+    point of the check, the leg must ask nothing of the producer."""
+
+    def __init__(self, node, pending=False):
+        self.node = node
+        self.pending = pending
+        self.reads = 0
+        self.activated: list[str] = []
+        self.reason = ""
+
+    aliases: ClassVar[dict] = {}
+
+    @property
+    def capture_state(self):
+        self.reads += 1
+        if self.pending:
+            return types.SimpleNamespace(value=atspi.AtspiPending())
+        return types.SimpleNamespace(
+            value=atspi.AtspiValid(atspi.AtspiSnapshot(nodes=(self.node,)))
+        )
+
+    def name_tier(self, name):
+        return atspi.TIER_SAFE, ""
+
+    def activate(self, node, verb=None, tab_qualified=False, *, bypass_name_guard=False):
+        self.activated.append(node.name)
+        return "Press"
+
+
+def test_an_atspi_leg_issued_while_pending_cancels_and_a_valid_leg_uses_the_published_snapshot():
+    """The executor side of the capture contract: PENDING — a change with
+    no walk after it — cancels the command outright with the spoken
+    refusal named in the error and the trace's verdict fields; VALID acts
+    on the published snapshot, and the read itself spends nothing."""
+    node = atspi.UINode("photo.jpg", "list item", (), "layered pane", object())
+    pending_hub = CapturingHub(node, pending=True)
+    trace = {}
+    exc = None
+    with contextlib.redirect_stderr(io.StringIO()):
+        try:
+            ex.run(Cmd("atspi", "click"), "dolphin", hub=pending_hub, arg="photo.jpg", trace=trace)
+        except Exception as e:
+            exc = e
+    assert exc is not None and "screen is still changing" in str(exc), (
+        "a command issued while PENDING is cancelled with its sentence"
+    )
+    assert (
+        trace["verdict"] == "ERROR"
+        and trace["detail"] == "capture pending"
+        and trace["capture_valid"] is False
+    ), "the refusal lands on the trace with the module's verdict fields"
+    assert pending_hub.reads == 1 and pending_hub.activated == [], (
+        "the leg read once and fired nothing"
+    )
+    valid_hub = CapturingHub(node)
+    trace = {}
+    with contextlib.redirect_stderr(io.StringIO()):
+        ex.run(Cmd("atspi", "click"), "dolphin", hub=valid_hub, arg="photo.jpg", trace=trace)
+    assert valid_hub.activated == ["photo.jpg"], (
+        "the same leg while VALID fires against the published snapshot"
+    )
+    assert trace["capture_valid"] is True and "capture_age_ms" in trace, (
+        "the capture names the snapshot it acted on and its age"
+    )
+    assert valid_hub.reads == 1, "one pure read: the read triggered no walk"
 
 
 def test_a_selection_click_presses_return_only_with_one_row_selected_and_otherwise_skips_with_its_reason():
@@ -1704,7 +1782,7 @@ def test_the_wayland_only_gate_refuses_window_restore_when_closed_and_leaves_eve
         ], "gate closed: a different component still fires"
     finally:
         ex.set_wayland_only_allowed(True)
-    assert ex.get_wayland_only_allowed() and kde_argv("kwin/Window Restore") == [want], (
+    assert ex._wayland_only_allowed and kde_argv("kwin/Window Restore") == [want], (
         "gate reopens (daemon default)"
     )
 
@@ -1723,9 +1801,8 @@ def test_an_unresolvable_multi_window_app_refuses_by_naming_the_missing_window_i
         aliases: ClassVar[dict] = {}
         reason = ""
 
-        def interactive(
-            self, app_name, trace=None, active_title=None, frames=None, with_rect=False
-        ):
+        @property
+        def capture_state(self):
             rows = [
                 {
                     "name": "!Russian — Dolphin",
@@ -1740,11 +1817,11 @@ def test_an_unresolvable_multi_window_app_refuses_by_naming_the_missing_window_i
                     "title": "no-match",
                 },
             ]
-            if trace is not None:
-                trace["frames"] = rows
-            if frames is not None:
-                frames.extend(rows)
-            return []
+            return types.SimpleNamespace(
+                value=atspi.AtspiValid(
+                    atspi.AtspiSnapshot(frames=tuple(rows), trace={"frames": rows})
+                )
+            )
 
     def refuse(sub: str):
         trace = {}
@@ -1781,19 +1858,21 @@ def test_an_unresolvable_multi_window_app_refuses_by_naming_the_missing_window_i
         """The OTHER empty-pool case, unchanged: the app is on the bus and
         was walked, it simply has nothing actionable."""
 
-        def interactive(
-            self, app_name, trace=None, active_title=None, frames=None, with_rect=False
-        ):
-            if trace is not None:
-                trace["frames"] = [
-                    {
-                        "name": "Solo — Dolphin",
-                        "walked": True,
-                        "reason": "active-title",
-                        "title": "matched",
-                    }
-                ]
-            return []
+        @property
+        def capture_state(self):
+            rows = [
+                {
+                    "name": "Solo — Dolphin",
+                    "walked": True,
+                    "reason": "active-title",
+                    "title": "matched",
+                }
+            ]
+            return types.SimpleNamespace(
+                value=atspi.AtspiValid(
+                    atspi.AtspiSnapshot(frames=tuple(rows), trace={"frames": rows})
+                )
+            )
 
     trace = {}
     err = io.StringIO()
