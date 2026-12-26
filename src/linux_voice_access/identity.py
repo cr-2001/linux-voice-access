@@ -55,10 +55,21 @@ GEOM_METHOD = "SetGeometry"  # SetGeometry(s "x,y,w,h"), client-area global
 # is qreal on the output's device-pixel grid: fractional scaling (125%)
 # makes fields like "508.75" NORMAL (kwin core/pixelgrid.h snapToPixels),
 # so the parser reads floats — int() would drop every push there.
+CURSOR_METHOD = "SetCursor"  # SetCursor(s "x,y;ox,oy,ow,oh"): the pointer
+# position and the geometry of the output that contains it (VS-131, the
+# voice-mouse grid). A one-shot KWin script pushes it on request
+# (kwinscript.read_cursor) — workspace.cursorPos and
+# workspace.screenAt(pos).geometry, both proven on kwin_wayland and
+# kwin_x11 — because workspace exposes no cursor signal and the daemon
+# only needs the pair at grid moments, never as a stream. Floats like the
+# geometry fields: KWin reports scene coordinates, and a fractional-scale
+# output sends fractional values there.
 
 KWIN_SERVICE = "org.kde.KWin"  # watched for NameOwnerChanged (restart)
 _RESTART_NEW_OWNER_ARG = 2  # NameOwnerChanged(s,s,s): field 2 is the new owner
 _GEOMETRY_FIELDS = 4  # SetGeometry payload: "x,y,w,h"
+_CURSOR_FIELDS = 2  # SetCursor payload: "x,y" before the ";"
+_OUTPUT_FIELDS = 4  # SetCursor payload: "ox,oy,ow,oh" after the ";"
 
 try:  # lazy-but-module-level: importing linux_voice_access.identity never needs a bus
     from dbus_fast import BusType, Message, MessageType, ReleaseNameReply, RequestNameReply
@@ -87,8 +98,13 @@ class IdentityState:
     title: str | None = None
     # last client geometry; floats — see GEOM_METHOD above
     geometry: tuple[float, float, float, float] | None = None
+    # last pointer position and the output that contains it — floats, see
+    # CURSOR_METHOD above; written by the one-shot read, never by a stream
+    cursor: tuple[float, float] | None = None
+    output: tuple[float, float, float, float] | None = None
     identity_revision: int = 0
     title_revision: int = 0
+    cursor_revision: int = 0
 
 
 # The single store: one accepted push swaps one snapshot, atomically — no
@@ -123,7 +139,9 @@ def clear() -> None:
     """Drop the pushed payloads — a restarted KWin has pushed nothing. The
     revisions keep counting: freshness compares stamps, not cache contents."""
     latest = _identity_state.value
-    _identity_state.on_next(replace(latest, app=None, title=None, geometry=None))
+    _identity_state.on_next(
+        replace(latest, app=None, title=None, geometry=None, cursor=None, output=None)
+    )
 
 
 def push_window_title(raw: object) -> None:
@@ -185,6 +203,59 @@ def active_window_geometry() -> tuple[float, float, float, float] | None:
     the rectangle the AT-SPI hint rects must be measured against —
     or None until the first well-formed SetGeometry push lands."""
     return _identity_state.value.geometry
+
+
+def push_window_cursor(raw: object) -> None:
+    """Store one pointer read, sent as "x,y;ox,oy,ow,oh": the cursor
+    position and the geometry of the output containing it (see
+    CURSOR_METHOD). Floats like the geometry fields, and the same rules:
+    keep-last, a malformed push is dropped and named (never guessed — the
+    grid warps against these numbers), every drop and acceptance logs one
+    line with numbers only."""
+    if not isinstance(raw, str):
+        _log_line(f"SetCursor dropped: payload is {type(raw).__name__}, not a string")
+        return
+    head, sep, tail = raw.partition(";")
+    cursor_parts, output_parts = head.split(","), tail.split(",")
+    if not sep or len(cursor_parts) != _CURSOR_FIELDS or len(output_parts) != _OUTPUT_FIELDS:
+        _log_line(f'SetCursor dropped: "{raw}" is not "x,y;ox,oy,ow,oh"')
+        return
+    try:
+        cx, cy = (float(part.strip()) for part in cursor_parts)
+        ox, oy, ow, oh = (float(part.strip()) for part in output_parts)
+    except ValueError:
+        _log_line(f'SetCursor dropped: "{raw}" carries a non-numeric field')
+        return
+    cursor, output = (cx, cy), (ox, oy, ow, oh)
+    latest = _identity_state.value
+    _identity_state.on_next(
+        replace(
+            latest,
+            cursor=cursor,
+            output=output,
+            cursor_revision=latest.cursor_revision + 1,
+        )
+    )
+    _log_line(f"SetCursor cached cursor={cursor} output={output}")
+
+
+def active_cursor() -> tuple[float, float] | None:
+    """The last pushed pointer position, or None until a read lands."""
+    return _identity_state.value.cursor
+
+
+def active_output() -> tuple[float, float, float, float] | None:
+    """The (x, y, w, h) of the output that held the pointer at the last
+    read — the rectangle the voice-mouse grid covers — or None."""
+    return _identity_state.value.output
+
+
+def cursor_push_count() -> int:
+    """How many SetCursor pushes have arrived since the daemon started —
+    the count `kwinscript.read_cursor` watches (read it before injecting
+    the one-shot read, wait until it grows, and `active_cursor()` answers
+    with that read's numbers)."""
+    return _identity_state.value.cursor_revision
 
 
 def title_push_count() -> int:
@@ -409,6 +480,7 @@ def _make_interface(on_probe=None) -> ServiceInterface:
         Set: ClassVar[Callable[..., None]]
         SetTitle: ClassVar[Callable[..., None]]
         SetGeometry: ClassVar[Callable[..., None]]
+        SetCursor: ClassVar[Callable[..., None]]
         Probe: ClassVar[Callable[..., None]]
 
         def __init__(self) -> None:
@@ -423,6 +495,9 @@ def _make_interface(on_probe=None) -> ServiceInterface:
     def SetGeometry(self, geometry) -> None:  # noqa: N802 - the member name
         push_window_geometry(geometry)
 
+    def SetCursor(self, cursor) -> None:  # noqa: N802 - the member name
+        push_window_cursor(cursor)
+
     def Probe(self, payload) -> None:  # noqa: N802 - the member name
         global _probe_cache
         if isinstance(payload, str):
@@ -433,9 +508,11 @@ def _make_interface(on_probe=None) -> ServiceInterface:
     Set.__annotations__ = {"identity": "s"}
     SetTitle.__annotations__ = {"title": "s"}
     SetGeometry.__annotations__ = {"geometry": "s"}
+    SetCursor.__annotations__ = {"cursor": "s"}
     Probe.__annotations__ = {"payload": "s"}
     KwinIdentity.Set = method()(Set)
     KwinIdentity.SetTitle = method()(SetTitle)
     KwinIdentity.SetGeometry = method()(SetGeometry)
+    KwinIdentity.SetCursor = method()(SetCursor)
     KwinIdentity.Probe = method()(Probe)
     return KwinIdentity()

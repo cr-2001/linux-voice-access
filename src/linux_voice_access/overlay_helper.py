@@ -30,6 +30,12 @@ Protocol, one JSON object per line, in each direction:
       (the numbered pick card: a small centered panel listing one window
       per row; rows carry an int and a string)
     {"op":"pick","card":null}       -> {"ok":true}   (take the pick card down)
+    {"op":"grid","card":{"zones":
+        [{"num":1,"x":0,"y":0,"w":426,"h":266}, ...nine absolute rects]}}
+      -> {"ok":true}
+      (the voice-mouse grid: nine numbered zones over the focused output;
+      the drill dialogue and the click are the daemon's — grid.py)
+    {"op":"grid","card":null}       -> {"ok":true}   (take the grid down)
     {"op":"quit"}          -> {"ok":true}   (then the helper exits)
 
 The confirm panel is the confirmation surface: it draws beside the chips
@@ -219,6 +225,19 @@ class OverlayHelper:
         accepted = self._request({"op": "pick", "card": None})
         if accepted:
             self._log("overlay pick hidden")
+        return accepted
+
+    def show_grid(self, card: dict[str, object]) -> bool:
+        if not self._request({"op": "grid", "card": card}):
+            return False
+        zones = card.get("zones")
+        self._log(f"overlay grid shown: {len(zones) if isinstance(zones, list) else 0} zones")
+        return True
+
+    def hide_grid(self) -> bool:
+        accepted = self._request({"op": "grid", "card": None})
+        if accepted:
+            self._log("overlay grid hidden")
         return accepted
 
     def quit(self) -> None:

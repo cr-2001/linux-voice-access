@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T00:42:00Z'
-updated_date: '2026-12-24T01:31:00Z'
+updated_date: '2026-12-26T07:10:00Z'
 labels: []
 milestone: m-5
 dependencies: []
@@ -34,6 +34,7 @@ Alternatives researched and rejected as the primitive (2026-12-24 scout report, 
 - [ ] #4 Targets resolve through the same ladder and show-numbers numbers as `click <name>`; a name not currently visible or addressable refuses by name with no pointer motion and no button event.
 - [ ] #5 The virtual mouse is added to the existing uinput device (kernel-level, both stacks); a failed buttoned click never degrades to doAction or a left click.
 - [ ] #6 The pointer returns to its start after the click: KWin 6 scripting exposes read-only `workspace.cursorPos` and the repo already loads a KWin script, so the start position is read via that channel; verify the read works under kwin_wayland and kwin_x11 in the pilot.
+- [ ] #7 Grid delivery: while the voice-mouse grid is up, a button grammar (exact wording an implementation ruling on this card) selects BTN_RIGHT or BTN_MIDDLE for the grid terminal click; default stays left; the same refusal-by-name and pointer-restore rules apply.
 <!-- AC:END -->
 
 ## Definition of Done
@@ -43,3 +44,9 @@ Alternatives researched and rejected as the primitive (2026-12-24 scout report, 
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner ruling 2026-12-26: grid clicks must not be left-click only - right and middle click need grid delivery for opaque surfaces, reusing the decision-49 device/cursor foundation and the shipped VS-131 grid session (grid.py).
+<!-- SECTION:NOTES:END -->

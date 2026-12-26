@@ -47,6 +47,18 @@ def click_verb(cmap: CommandMap) -> Command | None:
 
 _FOCUS_PICK_CANCEL = frozenset({"cancel", "escape"})
 
+# The grid dialogue's words: `hide grid` is the map's own row and the
+# pick card's own cancel words carry over unchanged — the vocabulary
+# stays minimal (show grid, hide grid, nine numbers, cancel), mirroring
+# the vendor grid the owner uses.
+_GRID_DISMISS = frozenset({"hide grid", "cancel", "escape"})
+
+# Overlay rows that replace the grid (owner's AC: a competing overlay
+# command while the grid is up replaces it cleanly): the hint-chip rows.
+# Everything else — map phrases and dictation alike — is swallowed while
+# the grid is up, exactly like the pick card swallows.
+_GRID_REPLACING_ATSPI_TARGETS = frozenset({"show_numbers", "show_names", "hide_numbers"})
+
 
 def focus_verb(cmap: CommandMap) -> Command | None:
     """The map's `switch to` entry: the route a spoken number takes when it
@@ -138,6 +150,15 @@ class UtteranceDecision(NamedTuple):
     # utterance was its cancel word: take the card down, fire nothing
     focus_pick_ignore: bool = False  # the focus pick card is up and the
     # utterance is neither a shown number nor cancel: swallow it, card stays
+    grid_cancel: bool = False  # the voice-mouse grid is up and the
+    # utterance dismisses it ("hide grid"/"cancel"/"escape"): zones come
+    # down, pointer restored, nothing fires
+    grid_drill: int = 0  # the grid is up and the utterance is a shown
+    # zone number (1..9): drill one level — or click, at click size
+    grid_ignore: bool = False  # the grid is up and the utterance is
+    # none of the above: swallow it, the grid stays (the pick rule)
+    grid_replace: bool = False  # the grid is up and the utterance is a
+    # competing overlay row: take the grid down cleanly, then route it
     overview_open: bool | None = None  # deferred probe outcome (None: not
     # probed — dictation may still need it)
     reason: str = ""
@@ -151,6 +172,7 @@ def utterance_route(
     overview_open: Callable[[], bool] = lambda: False,
     hint_dialogue_open: Callable[[], bool] = lambda: False,
     focus_pick_size: Callable[[], int] = lambda: 0,
+    grid_zone_count: Callable[[], int] = lambda: 0,
 ) -> UtteranceDecision:
     """The router rules for a transcript, in order:
 
@@ -169,17 +191,27 @@ def utterance_route(
     4. Argument capture: an `args = true` entry is a verb, so "click save
        as" is a command whose argument is "save as" — only after the exact
        match missed (that ordering keeps a static phrase on top).
-    5. The focus pick card: while it is up the dialogue owns the
+    5. The voice-mouse grid: while it is up the dialogue owns the
+       utterance — a whole-transcript number word within the nine zones
+       drills one level (a drill at click size clicks; that is grid.py's
+       arithmetic, not the router's), "hide grid"/"cancel"/"escape"
+       dismiss it, `show numbers`/`show names`/`hide numbers` replace it
+       cleanly (the decision carries the command so the normal route runs
+       after the teardown), and every other utterance is swallowed (the
+       grid stays up; only the reserved mode/hotword switches above still
+       reach through — like the confirmation arm, a mode switch ends the
+       session daemon-side).
+    6. The focus pick card: while it is up the dialogue owns the
        utterance — a whole-transcript number word within the shown range
        answers it through the map's own focus verb row, "cancel"/"escape"
        take the card down and fire nothing, and anything else is swallowed
        (the card stays up; only the reserved mode/hotword switches above
        still reach through).
-    6. The disambiguation dialogue: while its chips are up, a
+    7. The disambiguation dialogue: while its chips are up, a
        whole-transcript number word answers it through the map's own click
        row; any other utterance takes the chips down first and routes as if
        no dialogue existed.
-    7. Miss: command mode logs only — never typed, never pasted (the
+    8. Miss: command mode logs only — never typed, never pasted (the
        hands-free safety mode); otherwise the utterance is dictation.
     """
     cmd = cmap.match_command(text)
@@ -203,6 +235,29 @@ def utterance_route(
         prefixed = cmap.match_prefixed_command(text)
         if prefixed is not None:
             cmd, arg = prefixed
+    grid_zones = grid_zone_count()
+    if grid_zones > 0:
+        # The grid dialogue owns the utterance (rule 5): a shown number
+        # drills, the cancel words dismiss, the hint-chip rows replace it
+        # cleanly — and everything else is swallowed, because a stray
+        # word must neither fire a command nor paste while zones wait
+        # for their number (the pick card's rule, one swallow point).
+        words = normalize(text)
+        if words in _GRID_DISMISS:
+            return UtteranceDecision("grid", grid_cancel=True, reason="grid dismissed")
+        num = hints.spoken_number(words)
+        if num is not None and 1 <= num <= grid_zones:
+            return UtteranceDecision("grid", grid_drill=num, reason="grid drill")
+        if cmd is not None and (
+            cmd.action == "grid"
+            or (cmd.action == "atspi" and cmd.target in _GRID_REPLACING_ATSPI_TARGETS)
+        ):
+            return UtteranceDecision(
+                "grid", grid_replace=True, command=cmd, arg=arg, reason="grid replaced"
+            )
+        return UtteranceDecision(
+            "grid", grid_ignore=True, reason="grid open — not a shown number or cancel"
+        )
     hint_dismiss = False
     focus_answered = False
     pick_size = focus_pick_size()

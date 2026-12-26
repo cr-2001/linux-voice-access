@@ -64,6 +64,11 @@ class FakeEngine:
             raise RuntimeError("compositor said no")
         self.calls.append(("pick", card))
 
+    def grid(self, card: dict[str, object] | None) -> None:
+        if self._raise_on == "grid":
+            raise RuntimeError("compositor said no")
+        self.calls.append(("grid", card))
+
     def quit(self) -> None:
         self.calls.append(("quit",))
 
@@ -369,6 +374,77 @@ def test_a_pick_paint_writes_the_pick_card_context_property_and_bumps_every_wind
     assert bumps == [1, 1], "both windows take damage on the new frame"
     eng.pick(None)
     assert props["pickCard"] == {}, "None paints the empty card (hidden)"
+    assert bumps == [1, 1, 2, 2], "the hide damages too"
+
+
+GRID_CARD = {
+    "zones": [
+        {"num": 1, "x": 0, "y": 0, "w": 426, "h": 266},
+        {"num": 2, "x": 427, "y": 0, "w": 426, "h": 266},
+    ]
+}
+
+
+def test_a_grid_request_hands_the_zones_over_and_refuses_malformed_cards_naming_the_field():
+    """The grid card shares the pipe like the pick card; a zone is a rect
+    and a number, so every refusal names a field and none can carry
+    words."""
+    engine = FakeEngine()
+    got = answer(request(op="grid", card=GRID_CARD), engine)
+    assert got == {"ok": True}, "grid answers ok"
+    assert engine.calls == [("grid", GRID_CARD)], "grid hands the zones over unchanged"
+    gone = answer(request(op="grid", card=None), engine)
+    assert gone == {"ok": True} and engine.calls[-1] == ("grid", None), "a null card means hide"
+    bad_cases = [
+        ({"op": "grid", "card": "zones"}, "grid with a string card"),
+        ({"op": "grid", "card": []}, "grid with an empty list"),
+        ({"op": "grid", "card": {}}, "grid with no zones field"),
+        ({"op": "grid", "card": {"zones": []}}, "grid with no zones"),
+        ({"op": "grid", "card": {"zones": [{"num": 1, "x": 0}]}}, "grid zone missing keys"),
+        (
+            {"op": "grid", "card": {"zones": [{"num": 0, "x": 0, "y": 0, "w": 1, "h": 1}]}},
+            "grid zone zero — the zones are spoken numbers, they start at one",
+        ),
+        (
+            {"op": "grid", "card": {"zones": [{"num": 1, "x": "0", "y": 0, "w": 1, "h": 1}]}},
+            "grid zone with a string coordinate",
+        ),
+    ]
+    for bad, name in bad_cases:
+        got = answer(json.dumps(bad), engine)
+        assert got.get("ok") is False and ("zone" in got.get("error", "") or "card" in got.get("error", "")), (
+            f"{name} is refused, naming the field: {got!r}"
+        )
+    crashy = FakeEngine(raise_on="grid")
+    got = answer(request(op="grid", card=GRID_CARD), crashy)
+    assert got.get("ok") is False and "grid failed" in got.get("error", ""), (
+        "an engine failure while gridding answers ok:false"
+    )
+    assert answer(request(op="hide"), crashy) == {"ok": True}, "the loop survives it"
+
+
+def test_a_grid_paint_writes_the_zone_context_property_and_bumps_every_window():
+    """Same discipline as pick: the property is written and the damage
+    trick runs — a drilled grid that ghosts its old zones would aim the
+    speaker at zones the screen no longer shows."""
+    props: dict[str, object] = {}
+    bumps: list[int] = []
+
+    class Ctx:
+        def setContextProperty(self, name: str, value: object) -> None:  # noqa: N802 - Qt name
+            props[name] = value
+
+    class Win:
+        def setProperty(self, name: str, value: int) -> None:  # noqa: N802 - Qt name
+            bumps.append(value)
+
+    wins = [Win(), Win()]
+    eng = QtEngine(Ctx(), wins, lambda: None)
+    eng.grid(GRID_CARD)
+    assert props["gridCard"] == GRID_CARD, "the zones reach the gridCard property"
+    assert bumps == [1, 1], "both windows take damage on the new frame"
+    eng.grid(None)
+    assert props["gridCard"] == {}, "None paints the empty card (hidden)"
     assert bumps == [1, 1, 2, 2], "the hide damages too"
 
 

@@ -41,15 +41,24 @@ import time
 # -EINVAL. Device description goes through UI_DEV_SETUP, never the legacy
 # write(struct uinput_user_dev): the kernel rejects any such write whose
 # length is not its CURRENT sizeof, and that struct grew with ABS_CNT.
-_EV_SYN, _EV_KEY = 0x00, 0x01
+_EV_SYN, _EV_KEY, _EV_REL = 0x00, 0x01, 0x02
 _SYN_REPORT = 0x00
+_REL_X, _REL_Y = 0x00, 0x01  # linux/input-event-codes.h REL_X, REL_Y
+_BTN_LEFT = 272  # BTN_LEFT (0x110) — an EV_KEY code, not a key on the keyboard
 _BUS_VIRTUAL = 0x06  # BUS_VIRTUAL
 UI_SET_EVBIT = 0x40045564
 UI_SET_KEYBIT = 0x40045565
+UI_SET_RELBIT = 0x40045566  # _IOW('U', 102, int)
 UI_DEV_SETUP = 0x405C5503
 UI_DEV_CREATE = 0x00005501
 UI_DEV_DESTROY = 0x00005502
 _NAME_MAX = 80  # UINPUT_MAX_NAME_SIZE
+
+# Pointer button names this device speaks, keyed by the word the grid uses.
+# One UI_DEV_CREATE serves the whole device (AGENTS.md: one virtual device,
+# never a second), so the mouse button lives beside the keys and
+# send_click shares send_chord's batching discipline.
+BUTTONS: dict[str, int] = {"left": _BTN_LEFT}
 
 _SETTLE_S = 0.15  # UI_DEV_CREATE -> evdev node visible to readers
 _WRITE_GAP_S = 0.001  # pacing between events, like `xdotool key`
@@ -182,6 +191,43 @@ def event_codes_for_chord(target: str) -> list[int]:
                 "there)"
             ) from None
     return codes
+
+
+def move_events(dx: int, dy: int) -> list[tuple[int, int, int]]:
+    """One relative pointer move as (type, code, value) triples: REL_X
+    when dx is non-zero, REL_Y when dy is, then the closing SYN_REPORT.
+    Pure and unit-checkable like event_codes_for_chord — send_move just
+    writes the triples through the same paced writer. Non-integer values
+    raise: a half-pixel has no event code, and guessing one is how a
+    pointer lands somewhere nobody aimed at."""
+    steps: list[tuple[int, int, int]] = []
+    for axis, code in ((dx, _REL_X), (dy, _REL_Y)):
+        if int(axis) != axis:
+            raise ValueError(f"relative move axis {axis!r} is not an integer")
+        if axis:
+            steps.append((_EV_REL, code, int(axis)))
+    steps.append((_EV_SYN, _SYN_REPORT, 0))
+    return steps
+
+
+def click_events(button: str) -> list[tuple[int, int, int]]:
+    """One button press-and-release as (type, code, value) triples: down,
+    SYN, up, SYN — the exact batch shape send_chord gives a bare key.
+    Unknown names raise a ValueError naming the button: the device fires
+    only buttons it registered (BTN_LEFT today), never a guessed code."""
+    try:
+        code = BUTTONS[button]
+    except KeyError:
+        raise ValueError(
+            f"unknown button {button!r} — not in uinput.BUTTONS "
+            f"(known: {', '.join(sorted(BUTTONS))})"
+        ) from None
+    return [
+        (_EV_KEY, code, 1),
+        (_EV_SYN, _SYN_REPORT, 0),
+        (_EV_KEY, code, 0),
+        (_EV_SYN, _SYN_REPORT, 0),
+    ]
 
 
 # Paste-chord tokens. The paste route hands send_paste_chord the same
@@ -355,11 +401,13 @@ class _UinputSetup(ctypes.Structure):
 
 
 class VirtualKeyboard:
-    """One uinput virtual keyboard, held open for the process lifetime:
-    the device registers as a real evdev keyboard and every written event
-    is a keystroke from hardware's point of view. The daemon constructs
-    it once at startup as the startup probe; the deliver closure is the
-    only sender (daemon.py serializes deliveries), so no locking."""
+    """One uinput virtual keyboard — with the pointer axes the voice-mouse
+    grid needs (VS-131) on the same device — held open for the process
+    lifetime: the device registers as a real evdev keyboard+mouse pair and
+    every written event is a keystroke or a mouse action from hardware's
+    point of view. The daemon constructs it once at startup as the startup
+    probe; the deliver closure is the only sender (daemon.py serializes
+    deliveries), so no locking."""
 
     def __init__(
         self,
@@ -435,9 +483,16 @@ class VirtualKeyboard:
 
     def _register(self) -> None:
         # EV_SYN needs no registration: the kernel stamps SYN_REPORT itself.
+        # One device speaks keyboard and pointer (VS-131): the grid clicks
+        # with BTN_LEFT and moves with REL_X/REL_Y on the SAME fd — libinput
+        # creates both interfaces from these bits, and a second UI_DEV_CREATE
+        # for a mouse would split one voice's actions across two devices.
         fcntl.ioctl(self._fd, UI_SET_EVBIT, _EV_KEY)
-        for code in sorted(set(KEYCODES.values())):
+        for code in sorted(set(KEYCODES.values()) | set(BUTTONS.values())):
             fcntl.ioctl(self._fd, UI_SET_KEYBIT, code)
+        fcntl.ioctl(self._fd, UI_SET_EVBIT, _EV_REL)
+        for code in (_REL_X, _REL_Y):
+            fcntl.ioctl(self._fd, UI_SET_RELBIT, code)
 
     def _send_device_setup(self) -> None:
         setup = _UinputSetup()
@@ -511,6 +566,27 @@ class VirtualKeyboard:
             self._write_syn_report()
             typed += 1
         return typed, skipped
+
+    def send_move(self, dx: int, dy: int) -> None:
+        """One relative pointer move batch (REL_X/REL_Y + SYN), the same
+        writer and pacing as every keystroke. The grid's warp loop reads
+        the pointer between batches, so each call carries one full step —
+        never a fraction of a step. A zero step writes only its SYN."""
+        self._write_steps(move_events(dx, dy))
+
+    def send_click(self, button: str = "left") -> None:
+        """Press-and-release one registered button (BTN_LEFT today): the
+        down/up pair separated by SYN_REPORTs, so no reader ever sees a
+        button stuck down. Unknown names raise before any write."""
+        self._write_steps(click_events(button))
+
+    def _write_steps(self, steps: list[tuple[int, int, int]]) -> None:
+        if self._fd < 0:
+            raise RuntimeError(
+                "uinput keyboard closed — cannot send pointer events: the device was destroyed"
+            )
+        for etype, code, value in steps:
+            self._write_event(etype, code, value)
 
     def _write_key(self, code: int, value: int) -> None:
         self._write_event(_EV_KEY, code, value)

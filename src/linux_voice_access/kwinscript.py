@@ -180,6 +180,27 @@ def one_shot_push_script_source(probe: bool) -> str:
     )
 
 
+def cursor_read_script_source() -> str:
+    """JS source of the one-shot pointer read: read workspace.cursorPos,
+    ask workspace.screenAt(pos) which output contains it, and push both
+    through SetCursor — "x,y;ox,oy,ow,oh" (see identity.CURSOR_METHOD).
+    Proven on kwin_wayland and kwin_x11 (screenAt answers a KWin::Output
+    whose geometry is the output's global rect). With no output under the
+    pointer the push is the empty string, which identity drops and logs,
+    so the waiting read times out instead of caching a guessed rectangle.
+    The literals come from identity.py — one source, same as the identity
+    one-shot."""
+    return (
+        "var p = workspace.cursorPos;\n"
+        "var o = workspace.screenAt(p);\n"
+        "var g = o ? o.geometry : null;\n"
+        f'callDBus("{identity.BUS_NAME}", "{identity.OBJECT_PATH}", '
+        f'"{identity.INTERFACE}", "{identity.CURSOR_METHOD}", '
+        "g ? (p.x + \",\" + p.y + \";\" + g.x + \",\" + g.y + \",\" + "
+        "g.width + \",\" + g.height) : \"\");\n"
+    )
+
+
 def _run_one_shot_script_and_wait_for_arrival(
     source: str, timeout_s: float, arrived, *, finder, runner=subprocess.run
 ) -> bool | str:
@@ -282,6 +303,31 @@ def refresh_title(
         runner=runner,
     )
     return identity.active_window_title() if result is True else None
+
+
+def read_cursor(
+    timeout_s: float = 1.0, *, finder=shutil.which, runner=subprocess.run
+) -> bool:
+    """Read the pointer position and the output that contains it from KWin
+    once, caching both in identity (active_cursor / active_output answer
+    from this read); False when nothing arrived or KWin could not be
+    reached. Never raises.
+
+    KWin scripting has no cursor signal, and the voice-mouse grid needs
+    the pair at click moments — not as a stream — so this rides the same
+    one-shot channel refresh_title uses: load the read script, run it,
+    watch identity.cursor_push_count() grow. Self-report (the listener-lane
+    rule): a True lands with the numbers in the identity log line, a False
+    is the caller's named no-answer timeout (grid.py logs it)."""
+    before = identity.cursor_push_count()
+    result = _run_one_shot_script_and_wait_for_arrival(
+        cursor_read_script_source(),
+        timeout_s,
+        lambda: identity.cursor_push_count() > before,
+        finder=finder,
+        runner=runner,
+    )
+    return result is True
 
 
 def _parse_script_id(proc) -> int:

@@ -162,11 +162,12 @@ is the sub-command `click`/`focus`/`list`). The `mode` action
 (VS-4.4) is daemon-owned: `deliver()` intercepts it before `executors.run`
 — which raises on the action by contract, so a router without the intercept
 can never fall through to `launch` — and `target` is one of
-`command|default|dictation`. Two more actions are daemon-owned the same way:
-`hotword` (VS-35 — a match opens the routing gate via the wake path) and
+`command|default|dictation`. Three more actions are daemon-owned the same way:
+`hotword` (VS-35 — a match opens the routing gate via the wake path),
 `insert` (VS-19 — punctuation rows; `deliver()` pastes the `target` verbatim
 through the dictation paste branch so the paste gate governs glyphs exactly
-like dictated text). `also = [...]` adds first-class
+like dictated text), and `grid` (VS-131 — the voice-mouse grid session below;
+`target` is `show|hide`). `also = [...]` adds first-class
 phrases to one entry; `args = true` makes the phrase a verb and captures the
 rest of the utterance as its argument (`click save as` → `save as`). Exact
 whole-utterance matches keep priority over every verb prefix, so a static
@@ -270,6 +271,50 @@ Owner ruling 2026-12-13 rejected stock Plasma OSD
 (`org.kde.osdService.showText`): one line, global hold, fixed pill shape; its
 `showText` remains a candidate fallback channel for the failure card only, as a
 follow-up.
+
+## Voice-mouse grid (VS-131)
+
+`show grid` covers the output under the pointer with nine numbered zones; a
+spoken number drills one zone into nine, and a drill whose result is at click
+size (short edge under 60 px, or the depth cap) clicks that zone's center and
+ends the session — the route to content the accessibility tree never exposes.
+`hide grid`, `cancel` and `escape` dismiss with nothing fired; a competing
+overlay command (`show numbers` and its family, or a new grid) replaces the
+grid after a clean teardown. An open grid stays up unattended — there is no
+timeout, because the grid is a slow, deliberate interface and
+`show numbers` has none either (owner ruling 2026-12-26). The dialogue
+is decide's rule 5, ahead of the focus-pick rule and the mode gates: while a
+grid is up it owns the utterance — the nine numbers drill, the cancel words
+dismiss, the replacing commands route after teardown, and every other
+utterance is swallowed before any executor sees it.
+
+The session is daemon-local state in `grid.py`, written only on the
+utterance lane: one holder, and every way the session ends (cancel,
+replacement, click, daemon dismissal) calls the same dismiss_grid()
+teardown on that lane — no locks, no timers, no second piece of state.
+Teardown always restores
+the pointer to its session-start position (a warp only; a teardown never
+fires a button), and every failure before the button refuses by name and
+fires nothing. The `grid` action is
+daemon-owned like `mode`: `deliver()` intercepts it and `executors.run`
+raises on it by contract.
+
+The pointer rides one seam per stack behind the same interface. The read is
+the one-shot KWin script channel extended with a `SetCursor` push
+(`workspace.cursorPos` plus `workspace.screenAt(...).geometry`, both proven
+on kwin_wayland and kwin_x11); the output rectangle for the zones comes from
+the same push. Wayland motion is relative batches on the daemon's own uinput
+device (EV_REL and BTN_LEFT joined the keyboard's creation, one device
+still), closed-loop against the read — KWin applies pointer acceleration to
+the device, so the daemon sends the measured delta, re-reads, and sends the
+remainder; a warp that has not converged in the bounded reads refuses and
+clicks nothing. X11 warps, reads and clicks through `xdotool`, with the
+KWin push only for the output rectangle. `scripts/GridCard.qml` draws the
+zones in the panels' Breeze language (same palettes, hairline zone borders,
+large outlined numbers), input-transparent, embedded in both stack windows
+through the helper's existing pipe (`show_grid`/`hide_grid` beside `pick`).
+Self-report lines per the listener-lane rule: the first cursor read, the
+grid shown, the first drill.
 
 ## Daemon status API and command toast (VS-74, decision-41)
 

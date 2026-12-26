@@ -184,6 +184,24 @@ FOCUS_WINDOW_EFFECT_SENTENCE = (
 UNGROUPED_EFFECT_SENTENCE = (
     "The program carries out this command when you say the phrase."
 )
+# The `grid` rows (action grid): the dialogue after `show grid` is the
+# spoken numbers themselves, so the map carries only the opening and the
+# closing row.
+GRID_EFFECT_SENTENCES = {
+    "show": (
+        "Covers the screen area under the pointer with nine numbered "
+        "zones. Say one to nine and that zone splits into nine more; "
+        "when a zone is small enough, its number clicks its middle, and "
+        "the pointer then goes back to where it started. The grid stays "
+        "up until `hide grid`, `cancel` or another command ends it."
+    ),
+    "hide": (
+        "Clears the numbered zones and puts the pointer back where it "
+        "was when the grid appeared; nothing is clicked. While the grid "
+        "is up, `cancel` and `escape` do the same."
+    ),
+}
+GRID_FALLBACK_SENTENCE = "Works with the numbered zones over the screen."
 
 # Section keys come from the action field; entries split on the
 # target so the media keys land under their own heading.
@@ -198,6 +216,7 @@ SECTION_ORDER = (
     "open_app",
     "focus_window",
     "atspi",
+    "grid",
     "mode",
     "hotword",
 )
@@ -212,6 +231,7 @@ SECTION_TITLES = {
     "open_app": "Opening installed programs by name",
     "focus_window": "Bringing a window to you by name",
     "atspi": "Clicking things by name",
+    "grid": "Pointing at the screen with numbered zones",
     "mode": "Listening modes",
     "hotword": "Waking the program up",
 }
@@ -262,6 +282,13 @@ SECTION_INTROS = {
         "These commands work with the buttons, menu items and fields inside "
         "the window you are using. You name the thing you want, and the "
         "program does the clicking or the focusing for you."
+    ),
+    "grid": (
+        "The grid points at anything on the screen, including things the "
+        "desktop cannot name — a picture, a game tile, a button drawn by "
+        "the program itself. Nine numbered zones cover the area, and each "
+        "number you say zooms into one zone until it is small enough to "
+        "click."
     ),
     "mode": (
         "The program listens in one mode at a time. These phrases switch "
@@ -387,6 +414,10 @@ def _focus_window_effect(entry: MapEntry) -> str:
     return FOCUS_WINDOW_EFFECT_SENTENCE
 
 
+def _grid_effect(entry: MapEntry) -> str:
+    return GRID_EFFECT_SENTENCES.get(entry.target, GRID_FALLBACK_SENTENCE)
+
+
 def _atspi_effect(entry: MapEntry) -> str:
     return ATSPI_EFFECT_SENTENCES.get(entry.target, ATSPI_FALLBACK_SENTENCE)
 
@@ -413,6 +444,7 @@ EFFECT_BUILDERS = {
     "launch": _launch_effect,
     "open_app": _open_app_effect,
     "focus_window": _focus_window_effect,
+    "grid": _grid_effect,
     "atspi": _atspi_effect,
     "mode": _mode_effect,
     "hotword": _hotword_effect,

@@ -225,6 +225,34 @@ def test_the_pick_card_crosses_the_wire_unchanged_while_the_log_counts_rows_neve
     )
 
 
+GRID_CARD = {
+    "zones": [
+        {"num": 1, "x": 0, "y": 0, "w": 426, "h": 266},
+        {"num": 2, "x": 427, "y": 0, "w": 426, "h": 266},
+    ]
+}
+
+
+def test_the_grid_card_crosses_the_wire_unchanged_while_the_log_counts_zones():
+    helper, proc, log_lines = make()
+    assert helper.show_grid(GRID_CARD) is True, "show_grid answers ok"
+    assert proc.requests[0] == {"op": "grid", "card": GRID_CARD}, "grid op+card on the wire"
+    assert helper.hide_grid() is True, "hide_grid sends a null card"
+    assert proc.requests[1] == {"op": "grid", "card": None}, "the down request is on the wire"
+    assert any("overlay grid shown: 2 zones" in line for line in log_lines), (
+        "the shown line counts zones"
+    )
+    assert any("overlay grid hidden" in line for line in log_lines), (
+        "the down line is a fixed word"
+    )
+    helper2, _proc2, log_lines2 = make(responder=lambda req: '{"ok":false,"error":"no screen"}\n')
+    assert helper2.show_grid(GRID_CARD) is False, "a refused grid is False"
+    assert any("no screen" in line for line in log_lines2), "the refusal is named"
+    assert not any("overlay grid shown" in line for line in log_lines2), (
+        "a refused grid logs no shown line"
+    )
+
+
 def test_the_log_counts_chips_and_never_carries_their_labels():
     h, _proc, logs = make()
     h.show(CHIPS)

@@ -103,6 +103,7 @@ def main() -> int:
         executors,
         focusgate,
         grammar,
+        grid,
         identity,
         kwinscript,
         text,
@@ -162,6 +163,13 @@ def main() -> int:
             log(f"WARNING: uinput unavailable ({e}) — keyboard=None")
             if not args.dry_run:
                 return 1  # a live run with no keys lane is a fake result
+
+    # 4b. the voice-mouse grid (VS-131), daemon parity (daemon.py): the
+    # pointer backend is the per-stack decision, so a phrase file can
+    # drive a real grid session (an open grid stays up — no timer).
+    grid.set_pointer_backend(
+        grid.make_pointer_backend((session_type or "").strip().lower() == "wayland", keyboard)
+    )
 
     # 6b. AT-SPI hub, mirroring daemon.py startup: set_hub must run before
     # any deliver can hit an atspi action — without it 'focus' raises

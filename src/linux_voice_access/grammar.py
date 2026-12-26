@@ -93,6 +93,7 @@ ACTIONS = frozenset(
         "insert",
         "open_app",
         "focus_window",
+        "grid",
     }
 )
 

@@ -32,7 +32,7 @@ typed wherever your cursor sits.
 - **Voice detection.** One press of `Pause` activates listening; Linux Voice
   Access automatically detects the beginning and end of your commands and
   dictation.
-- **Commands that mean exactly what you say.** 84 commands, 111 phrases:
+- **Commands that mean exactly what you say.** 136 commands, 176 phrases:
   scrolling, keys, media and volume, tabs, windows, virtual desktops, app
   shortcuts. Each one is an exact phrase in a plain-text map you can read
   and edit.
@@ -102,7 +102,7 @@ nothing fires or fails silently. Punctuation is dictated as spoken commands:
 `period`, `comma` or `new line` said on their own type that mark at the
 cursor, and the [Command reference](docs/manual/commands.md) lists every one.
 
-The shipped map (134 commands, 174 phrases) covers these categories:
+The shipped map (136 commands, 176 phrases) covers these categories:
 
 | Category | Say, for example | What happens |
 |---|---|---|
@@ -140,7 +140,7 @@ that map is at `docs/manual/commands.md`.
 | Tray icon: shows when the microphone is live, amber when the daemon is asleep and waiting for the wake phrase; click it to start or stop listening, or to quit | [How it works](#how-it-works) |
 | Trigger key: bind it in any desktop's shortcut settings; the program will not start listening while the screen is locked | [Trigger key as a desktop shortcut](#trigger-key-as-a-desktop-shortcut) |
 | Speech-recognition engine: pick the engine, and the downloader fetches only the models that engine needs | [Configuration](#configuration) |
-| Command list: a plain text file you can read and edit — 134 commands, 174 phrases | [`grammar/commands.toml`](grammar/commands.toml) |
+| Command list: a plain text file you can read and edit — 136 commands, 176 phrases | [`grammar/commands.toml`](grammar/commands.toml) |
 
 ## How it works
 

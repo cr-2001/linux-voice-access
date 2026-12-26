@@ -180,15 +180,23 @@ def test_keyboard_setup_sends_evbit_then_one_keybit_per_key_then_setup_then_crea
         kb._fd = -1  # /dev/null is closed by us, not close()'s ioctl path
         os.close(fd)
     cmds = [c for c, _ in calls]
-    nbits = len(set(ui.KEYCODES.values()))
+    nbits = len(set(ui.KEYCODES.values())) + len(set(ui.BUTTONS.values()))
     assert (
         cmds
-        == [ui.UI_SET_EVBIT] * 1 + [ui.UI_SET_KEYBIT] * nbits + [ui.UI_DEV_SETUP, ui.UI_DEV_CREATE]
+        == [ui.UI_SET_EVBIT]
+        + [ui.UI_SET_KEYBIT] * nbits
+        + [ui.UI_SET_EVBIT]
+        + [ui.UI_SET_RELBIT] * 2
+        + [ui.UI_DEV_SETUP, ui.UI_DEV_CREATE]
         and calls[0][1] == 1
+        and calls[nbits + 1][1] == 2
+        and [a for c, a in calls[nbits + 2 : nbits + 4]] == [0, 1]
+        and (ui.UI_SET_KEYBIT, ui.BUTTONS["left"]) in calls
         and calls[-2][1].__class__.__name__ == "_UinputSetup"
     ), (
-        "EV_KEY evbit first, then one KEYBIT per keycode, then SETUP, "
-        "then CREATE — in exactly that order"
+        "EV_KEY evbit, then one KEYBIT per keycode AND per button (BTN_LEFT "
+        "included — one device, VS-131), then the EV_REL evbit, REL_X and "
+        "REL_Y relbits, then SETUP, then CREATE — in exactly that order"
     )
     assert (
         ui.UI_DEV_CREATE == 0x5501
@@ -196,9 +204,11 @@ def test_keyboard_setup_sends_evbit_then_one_keybit_per_key_then_setup_then_crea
         and ui.UI_DEV_SETUP == 0x405C5503
         and ui.UI_SET_EVBIT == 0x40045564
         and ui.UI_SET_KEYBIT == 0x40045565
+        and ui.UI_SET_RELBIT == 0x40045566
     ), (
         "ioctl numbers are the header's 'U' base (CREATE 0x5501, "
-        "DESTROY 0x5502, SETUP 0x405C5503) — never the pre-2.6.23 0xAE01"
+        "DESTROY 0x5502, SETUP 0x405C5503, RELBIT 0x40045566) — never the "
+        "pre-2.6.23 0xAE01"
     )
 
 
@@ -444,5 +454,79 @@ def test_type_text_types_us_ascii_chars_with_shift_pairs_and_skips_unicode_count
     msg = raises_msg(RuntimeError, kb.type_text, "x")
     assert msg is not None and "closed" in msg, (
         "type_text after close -> RuntimeError naming the closed device"
+    )
+    os.close(rfd)
+
+
+# --- 8. the pointer half of the device (VS-131 voice-mouse grid) ----------------
+
+
+def pipe_roundtrip_calls(action) -> list[tuple[int, int, int]]:
+    """Run action(kb) through a pipe-backed device and decode the bytes:
+    the same proof shape as pipe_roundtrip, for any sender."""
+    rfd, wfd = os.pipe()
+    try:
+        kb = ui.VirtualKeyboard.for_fd(wfd)
+        action(kb)
+        kb.close()
+        data = b""
+        while True:
+            chunk = os.read(rfd, 65536)
+            if not chunk:
+                return decode(data)
+            data += chunk
+    finally:
+        os.close(rfd)
+
+
+def test_move_events_compose_rel_axes_and_a_closing_syn_skipping_zero_axes():
+    assert ui.move_events(120, -40) == [(2, 0, 120), (2, 1, -40), (0, 0, 0)], (
+        "REL_X, REL_Y, SYN — linux/input-event-codes.h EV_REL=2, REL_X=0, REL_Y=1"
+    )
+    assert ui.move_events(0, 7) == [(2, 1, 7), (0, 0, 0)], "a zero axis writes no event"
+    assert ui.move_events(0, 0) == [(0, 0, 0)], "a zero step is its SYN alone"
+    msg = raises_msg(ValueError, ui.move_events, 1.5, 0)
+    assert msg is not None and "integer" in msg, "a fractional step names itself"
+
+
+def test_click_events_press_and_release_btn_left_around_syn_batches():
+    assert ui.click_events("left") == [
+        (1, 272, 1),
+        (0, 0, 0),
+        (1, 272, 0),
+        (0, 0, 0),
+    ], "BTN_LEFT 272 (0x110) down, SYN, up, SYN — the bare-key batch shape"
+    msg = raises_msg(ValueError, ui.click_events, "middle")
+    assert msg is not None and "middle" in msg and "BUTTONS" in msg, (
+        "an unregistered button raises naming itself and the table to fix"
+    )
+
+
+def test_send_move_and_send_click_write_exactly_the_composed_events_and_name_a_closed_device():
+    assert pipe_roundtrip_calls(lambda kb: kb.send_move(-640, 400)) == [
+        (2, 0, -640),
+        (2, 1, 400),
+        (0, 0, 0),
+    ], "send_move writes exactly move_events"
+    assert pipe_roundtrip_calls(lambda kb: kb.send_click("left")) == [
+        (1, 272, 1),
+        (0, 0, 0),
+        (1, 272, 0),
+        (0, 0, 0),
+    ], "send_click writes exactly click_events"
+    rfd2, wfd2 = os.pipe()
+    kb2 = ui.VirtualKeyboard.for_fd(wfd2)
+    msg = raises_msg(ValueError, kb2.send_click, "right")
+    assert msg is not None and "right" in msg, (
+        "send_click validates the button through click_events before any write"
+    )
+    kb2.close()
+    os.close(rfd2)
+    rfd, wfd = os.pipe()
+    kb = ui.VirtualKeyboard.for_fd(wfd)
+    kb.close()
+    msg = raises_msg(RuntimeError, kb.send_move, 1, 0)
+    assert msg is not None and "closed" in msg, (
+        "send_move after close -> RuntimeError naming the closed device"
     )
     os.close(rfd)

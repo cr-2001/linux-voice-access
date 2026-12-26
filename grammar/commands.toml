@@ -649,6 +649,26 @@ also = ["hide names"]
 action = "atspi"
 target = "hide_numbers"
 
+# Voice-mouse grid: "show grid" covers the output under the pointer with
+# nine numbered zones; a spoken number narrows one zone into nine, and a
+# zone small enough gets clicked at its center — reaching content the
+# accessibility tree never exposes. "hide grid" (or "cancel") clears the
+# zones and restores the pointer without firing anything; an open grid
+# stays up until a cancel word or a new command ends it. The numbers
+# themselves are grammar, not map
+# rows; both stacks draw and click (the pointer moves through the
+# per-stack backend).
+
+[[command]]
+say = "show grid"
+action = "grid"
+target = "show"
+
+[[command]]
+say = "hide grid"
+action = "grid"
+target = "hide"
+
 # Punctuation and symbols. These are ordinary map rows, so the
 # exact-match rule applies: the whole utterance must be the phrase, and
 # the word "period" inside a longer sentence stays words, dictated

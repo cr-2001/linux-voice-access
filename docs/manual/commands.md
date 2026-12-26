@@ -209,6 +209,17 @@ for you.
 | `show names` | Labels every clickable thing with its name; say a name to click that thing. |
 | `hide numbers`, `hide names` | Clears the numbers and names shown by the two commands above. |
 
+## Pointing at the screen with numbered zones
+
+The grid points at anything on the screen, including things the desktop cannot name — a
+picture, a game tile, a button drawn by the program itself. Nine numbered zones cover
+the area, and each number you say zooms into one zone until it is small enough to click.
+
+| Say | What happens |
+|---|---|
+| `show grid` | Covers the screen area under the pointer with nine numbered zones. Say one to nine and that zone splits into nine more; when a zone is small enough, its number clicks its middle, and the pointer then goes back to where it started. The grid stays up until `hide grid`, `cancel` or another command ends it. |
+| `hide grid` | Clears the numbered zones and puts the pointer back where it was when the grid appeared; nothing is clicked. While the grid is up, `cancel` and `escape` do the same. |
+
 ## Listening modes
 
 The program listens in one mode at a time. These phrases switch between the modes, and

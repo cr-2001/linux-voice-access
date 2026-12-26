@@ -93,6 +93,7 @@ ACTIONS = (
     "insert",
     "open_app",
     "focus_window",
+    "grid",
 )
 
 # Named activation talks to the accessibility bus through the daemon's one
@@ -693,6 +694,14 @@ def run(
         # through to an executor that could bypass the paste gate.
         raise RuntimeError(
             "action 'insert' is daemon-owned and must be intercepted before executors.run"
+        )
+    if action == "grid":
+        # The voice-mouse grid is daemon-owned dialogue state (grid.py):
+        # the session lives on the effect lane and its utterances are
+        # swallowed before routing, so deliver() intercepts the action
+        # before ever calling run(). Same refusal reasoning as `mode`.
+        raise RuntimeError(
+            "action 'grid' is daemon-owned and must be intercepted before executors.run"
         )
     if action == "keys" and backend == "uinput":
         # The per-app override resolved above applies identically on both
@@ -1551,6 +1560,8 @@ def _draw_display_op(display: events.DisplayOp) -> None:
             painted = helper.start() and helper.show_toast(_as_panel(display.payload))
         elif kind is events.OverlayOp.SHOW_PICK:
             painted = helper.start() and helper.show_pick(_as_panel(display.payload))
+        elif kind is events.OverlayOp.SHOW_GRID:
+            painted = helper.start() and helper.show_grid(_as_panel(display.payload))
         elif not helper.alive():
             # A surface down needs no request to a dead helper: there is
             # nothing to take down (same answer the call sites gave).
@@ -1561,6 +1572,8 @@ def _draw_display_op(display: events.DisplayOp) -> None:
             painted = helper.confirm_off()
         elif kind is events.OverlayOp.HIDE_TOAST:
             painted = helper.hide_toast()
+        elif kind is events.OverlayOp.HIDE_GRID:
+            painted = helper.hide_grid()
         else:
             painted = helper.hide_pick()
         if not painted and not error:

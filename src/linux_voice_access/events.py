@@ -45,6 +45,8 @@ class DeliveryRoute(StrEnum):
     HOTWORD = "hotword"
     FOCUS_PICK_CANCELLED = "focus_pick_cancelled"
     FOCUS_PICK_IGNORED = "focus_pick_ignored"
+    GRID_CANCELLED = "grid_cancelled"
+    GRID_IGNORED = "grid_ignored"
     DICTATE_REFUSED = "dictate_refused"
     TYPE = "type"
     TYPE_TRIMMED = "type_trimmed"
@@ -68,6 +70,8 @@ class OverlayOp(StrEnum):
     HIDE_TOAST = "hide_toast"
     SHOW_PICK = "show_pick"
     HIDE_PICK = "hide_pick"
+    SHOW_GRID = "show_grid"
+    HIDE_GRID = "hide_grid"
 
 
 @dataclass(frozen=True)

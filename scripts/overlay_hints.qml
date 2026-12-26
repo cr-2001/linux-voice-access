@@ -112,4 +112,12 @@ Window {
     PickCard {
         repaintTick: root.repaintTick
     }
+
+    // The voice-mouse grid (a full-output Breeze-painted zone grid fed by
+    // the `gridCard` context property, hidden while it is empty). `show
+    // grid` opens it, a spoken number narrows it and the daemon fires the
+    // click; this component only paints the zones.
+    GridCard {
+        repaintTick: root.repaintTick
+    }
 }

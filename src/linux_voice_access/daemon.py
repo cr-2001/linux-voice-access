@@ -45,6 +45,7 @@ from . import (
     decide,
     events,
     focusgate,
+    grid,
     identity,
     kwinscript,
     statusbus,
@@ -671,6 +672,9 @@ def make_deliver(
             # a surface behind the locker — is no arm.
             if confirm_gate is not None:
                 confirm_gate.cancel("screen locked")
+            # Same for a live grid: zones behind the locker cannot be
+            # drilled, and its timer must not keep arming dialogue.
+            grid.dismiss_grid("screen locked")
         else:
             # ASLEEP: capture, VAD and recognition ran for this
             # utterance — the routing gate stops every effect. The words
@@ -825,6 +829,45 @@ def make_deliver(
             f"linux_voice_access.daemon: pasted {len(text)} chars (clipboard restored after {restore_ms} ms)\n"
         )
 
+    def run_grid(cmd: Command, app: str | None) -> None:
+        """A `grid` row (`show grid`/`hide grid`) — daemon-owned like
+        mode/hotword/insert, intercepted before executors.run, which
+        refuses the action by contract. The session itself (zones, drill,
+        click, teardown) is grid.py on this lane; here it is reporting:
+        the canonical phrase on the segment line, the outcome on Deliver,
+        the loud line on stderr. `hide grid` with no session is a silent
+        no-op, the `hide numbers` precedent."""
+        publish(
+            events.SegmentShown(text=cmd.say, kind=statusbus.KIND_COMMAND, confirmed=False)
+        )
+        if cmd.target == "show":
+            why = grid.show_grid()
+        elif cmd.target == "hide":
+            grid.dismiss_grid("dismissed by name")
+            why = None
+        else:
+            # A typo'd map row: loud and consumed like any failed
+            # command — never a silent fall-through to a guess.
+            why = f"unknown grid target {cmd.target!r} — not show|hide"
+        publish(
+            events.Deliver(
+                route=events.DeliveryRoute.COMMAND,
+                cmd=cmd.raw,
+                action="grid",
+                target=cmd.target,
+                app=app,
+                error=why,
+            )
+        )
+        if why is not None:
+            sys.stderr.write(
+                f"linux_voice_access.daemon: command {cmd.raw!r} -> grid FAILED: {why}\n"
+            )
+            return
+        sys.stderr.write(
+            f"linux_voice_access.daemon: command {cmd.raw!r} -> grid {cmd.target}\n"
+        )
+
     def arm_command(cmd: Command, app: str | None, arg: str | None) -> None:
         """Store and show a `confirm = true` map entry. The confirmation
         re-runs this exact routed command against the app that was focused
@@ -962,6 +1005,7 @@ def make_deliver(
                 and current_hint_session.mode == executors.PICK_MODE
             ),
             focus_pick_size=focus_pick_count,
+            grid_zone_count=grid.grid_zone_count,
         )
         if decision.kind == "mode":
             # Reserved switch: recognized from every mode, never passed
@@ -989,6 +1033,10 @@ def make_deliver(
             if confirm_gate is not None:
                 # The mode switch clears an armed destructive command.
                 confirm_gate.cancel("router mode switch")
+            # It ends a live grid session the same way (decision-23's rule
+            # for arms): the grid swallows utterances, and a speaker who
+            # just switched modes means the new mode, not the zones.
+            grid.dismiss_grid("router mode switch")
             publish(events.RouterModeChanged(mode=name))
             publish(
                 events.Deliver(
@@ -1032,6 +1080,33 @@ def make_deliver(
             # shows: the dialogue's chips come down before anything else
             # routes (names the reason, never the words said).
             executors.dismiss_hint_session("another utterance")
+        if decision.kind == "grid":
+            # The grid owns the utterance (decide rule 5): the cancel word
+            # retires the session, a shown number drills it, anything else
+            # is swallowed with the zones still up, and a competing overlay
+            # row tears the zones down first — every path restores the
+            # pointer and fires zero button events. As everywhere in this
+            # lane, no line or event carries the words said.
+            if decision.grid_cancel:
+                grid.dismiss_grid("dismissed by name")
+                publish(events.Deliver(route=events.DeliveryRoute.GRID_CANCELLED))
+                return
+            if decision.grid_drill:
+                # Drill, redraw, and possibly the terminal click are
+                # grid.py's own reporting (shown and drill lines).
+                grid.drill(decision.grid_drill)
+                return
+            if decision.grid_ignore:
+                publish(events.Deliver(route=events.DeliveryRoute.GRID_IGNORED))
+                sys.stderr.write(
+                    "linux_voice_access.daemon: grid open — neither a shown "
+                    "number nor cancel; the grid stays\n"
+                )
+                return
+            # grid_replace: clean teardown (zones cleared, pointer
+            # restored, no button event), then the decision's own command
+            # routes below like any other map hit.
+            grid.dismiss_grid("replaced by an overlay command")
         if decision.kind == "focus_pick":
             # The pick card owns the utterance: cancel retires the card and
             # fires nothing, anything else is swallowed with the card still
@@ -1165,6 +1240,13 @@ def make_deliver(
             return
         if not focus_read:  # the guard above already looked, once
             app = focused_window_class()
+        if cmd.action == "grid":
+            # Daemon-owned like mode/hotword/insert: the grid session is
+            # lane state and executors.run refuses the action by
+            # contract, so this intercept is the only path a `grid` row
+            # can take.
+            run_grid(cmd, app)
+            return
         if cmd.confirm and confirm_gate is not None:
             # Tier 2 by declaration: the reviewed entry says it is
             # destructive, so the first utterance shows it and the
@@ -1616,16 +1698,23 @@ def run(args) -> int:
     def dismiss_window_state(_event: events.IdentityChanged) -> None:
         executors.dismiss_hint_session("focus change")
 
-        # The focus pick card numbers windows of the desktop it was drawn
-        # on; a focus change can mean any of them moved desktops. The pick
-        # is effect-lane state (the utterance that armed it, answered it or
-        # timed it out runs there), so the dismiss is scheduled on that lane
-        # — the lane's FIFO puts the dismissal ahead of any utterance that
-        # arrives after this push.
         def dismiss_pick(*_args: object) -> None:
+            # The focus pick card numbers windows of the desktop it was drawn
+            # on; a focus change can mean any of them moved desktops. The pick
+            # is effect-lane state (the utterance that armed it, answered it or
+            # timed it out runs there), so the dismiss is scheduled on that lane
+            # — the lane's FIFO puts the dismissal ahead of any utterance that
+            # arrives after this push.
             executors.dismiss_focus_pick("focus change")
 
+        def dismiss_grid_session(*_args: object) -> None:
+            # Same rule for the grid: a focus change means the pointer's
+            # window — or its output — is not what the zones were drawn
+            # over; the session ends, nothing fires, pointer restored.
+            grid.dismiss_grid("focus change")
+
         EFFECT_SCHEDULER.schedule(dismiss_pick)
+        EFFECT_SCHEDULER.schedule(dismiss_grid_session)
 
     events.identity_changed.pipe(op.distinct_until_changed()).subscribe(
         on_next=dismiss_window_state
@@ -1843,6 +1932,26 @@ def run(args) -> int:
     # it, answers a spoken number or retires it, so the card's expiry is
     # scheduled on this same lane (executors.set_focus_pick_scheduler).
     executors.set_focus_pick_scheduler(EFFECT_SCHEDULER)
+    # The voice-mouse grid (VS-131) is utterance-lane state with no timer
+    # (owner ruling 2026-12-26): show, drill and teardown all run inside
+    # the deliver() call itself. The pointer backend is the per-stack
+    # decision (Wayland: the KWin script channel reads and the virtual
+    # device moves; X11: xdotool moves, clicks and reads the cursor, with
+    # the KWin read for the output rectangle) — same XDG_SESSION_TYPE
+    # read as the stack gates.
+    grid.set_pointer_backend(
+        grid.make_pointer_backend((session_type or "").strip().lower() == "wayland", keyboard)
+    )
+    _grid_wayland = (session_type or "").strip().lower() == "wayland"
+    sys.stderr.write(
+        "linux_voice_access.daemon: grid: pointer backend "
+        + (
+            "kwin-script read + uinput motion (wayland)"
+            if _grid_wayland
+            else "xdotool motion + kwin-script output read (x11)"
+        )
+        + "\n"
+    )
 
     try:  # warm now, not on the first utterance
         eng = get_engine(profile.engine, profile)

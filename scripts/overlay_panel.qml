@@ -60,4 +60,11 @@ Window {
     PickCard {
         repaintTick: root.repaintTick
     }
+
+    // The voice-mouse grid. Unlike the focus pick, the grid is drawn on
+    // this plain window too — its click path is xdotool, not layer-shell
+    // (grid.py refuses by name if either half is unavailable).
+    GridCard {
+        repaintTick: root.repaintTick
+    }
 }

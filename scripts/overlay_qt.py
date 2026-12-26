@@ -53,6 +53,15 @@ dialogue — a number, `cancel`, a focus change, or the timeout — is the
 daemon's (executors' focus pick), and the card comes down when one of
 those lands.
 
+The `grid` card is the voice-mouse grid surface (`show grid`): nine
+numbered zones over the focused output, each zone an absolute rect the
+daemon computed (`zones`: `{"num": int, "x", "y", "w", "h"}`). Like the
+pick card, this process only paints the payload it is given and only
+`card: null` takes it down; the drill dialogue, the drill math, the click
+and the timeout are the daemon's (grid.py). Zones never take input: the
+surface stays click-through on both stacks, exactly like every other
+card here.
+
 No keyboard focus, no pointer grabs, no exclusive zone: the hint session acts
 through AT-SPI and the confirmation is spoken, so this surface must never take
 input from the application under it. Losing it must cost a hint or an arm,
@@ -90,6 +99,7 @@ class ChipEngine(Protocol):
     def confirm(self, panel: dict[str, object] | None) -> None: ...
     def toast(self, card: dict[str, object] | None) -> None: ...
     def pick(self, card: dict[str, object] | None) -> None: ...
+    def grid(self, card: dict[str, object] | None) -> None: ...
     def grab(self, path: str) -> None: ...
     def quit(self) -> None: ...
 
@@ -141,6 +151,12 @@ TOAST_PLACEMENTS = ("center", "top")
 #: int and a string.
 PICK_KEYS = ("title", "rows")
 PICK_ROW_KEYS = ("num", "text")
+
+#: The grid card's fields: nine numbered zones, each an absolute rect in
+#: global coordinates (the daemon's arithmetic; the QML subtracts the
+#: output origin like it does for chips).
+GRID_KEYS = ("zones",)
+GRID_ZONE_KEYS = ("num", "x", "y", "w", "h")
 
 
 def _resolve_theme() -> str:
@@ -268,6 +284,37 @@ def _clean_pick(raw: object) -> tuple[dict[str, object] | None, str]:
     return raw, ""
 
 
+def _clean_grid(raw: object) -> tuple[dict[str, object] | None, str]:
+    """Validate the grid card: (card, "") or (None, named problem).
+    `null` means "take the grid down". Coordinates and counts are the only
+    fields the pipe ever carries here — a zone is a rect and a number,
+    never words — so the error lines stay as safe as the payload."""
+    if raw is None:
+        return None, ""
+    if not isinstance(raw, dict):
+        return None, "grid needs a card object or null"
+    missing = [key for key in GRID_KEYS if key not in raw]
+    if missing:
+        return None, f"card misses field(s): {', '.join(missing)}"
+    zones = raw["zones"]
+    if not isinstance(zones, list) or not zones:
+        return None, "card field zones must be a non-empty list"
+    for position, zone in enumerate(zones):
+        if not isinstance(zone, dict):
+            return None, f"zone {position} is not an object"
+        missing_zone = [key for key in GRID_ZONE_KEYS if key not in zone]
+        if missing_zone:
+            return None, f"zone {position} misses {', '.join(missing_zone)}"
+        num = zone["num"]
+        if not isinstance(num, int) or isinstance(num, bool) or num < 1:
+            return None, f"zone {position} has a bad num"
+        for key in ("x", "y", "w", "h"):
+            value = zone[key]
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                return None, f"zone {position} has a non-numeric {key}"
+    return raw, ""
+
+
 def _clean_grab(raw: object) -> tuple[str, str]:
     """Validate a grab request: (path, "") or ("", named problem). The path is
     a fixture path the caller chose, not content, so naming it in an error is
@@ -330,6 +377,11 @@ def handle_line(line: str, engine: ChipEngine) -> str:
         if problem:
             return _problem(problem)
         return _dispatch(engine.pick, card)
+    if op == "grid":
+        card, problem = _clean_grid(request.get("card"))
+        if problem:
+            return _problem(problem)
+        return _dispatch(engine.grid, card)
     if op == "grab":
         path, problem = _clean_grab(request.get("path"))
         if problem:
@@ -425,6 +477,19 @@ class QtEngine:
         for window in self.windows:
             window.setProperty("repaintTick", self._tick)
 
+    def grid(self, card: dict[str, object] | None) -> None:
+        """Draw (or, with None, take down) the voice-mouse grid. Same
+        discipline as `pick`: the context property is written, then every
+        window's `repaintTick` bumps so a software-GL stack cannot ghost
+        the old frame. The zones arrive as absolute rects; the QML
+        subtracts each output's origin, so the grid covers the output it
+        lands on and nothing else. The drill dialogue, the drill math and
+        the click are the daemon's (grid.py); this process only paints."""
+        self._context.setContextProperty("gridCard", card or {})
+        self._tick += 1
+        for window in self.windows:
+            window.setProperty("repaintTick", self._tick)
+
     def grab(self, path: str) -> None:
         """Render every mapped surface into a PNG and return when the files exist.
 
@@ -504,6 +569,9 @@ def main() -> int:
     # Same rule a third time for the numbered pick card: registered empty
     # before any QML load, and only ever written through QtEngine.pick.
     qml_engine.rootContext().setContextProperty("pickCard", {})
+    # Same rule a fourth time for the voice-mouse grid: registered empty
+    # before any QML load, and only ever written through QtEngine.grid.
+    qml_engine.rootContext().setContextProperty("gridCard", {})
     # Per-stack surface: layer-shell exists only under a Wayland compositor,
     # so off Wayland the panel is drawn by the plain input-transparent window.
     wayland = QGuiApplication.platformName() == "wayland"
