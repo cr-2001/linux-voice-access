@@ -82,7 +82,7 @@ def test_every_keysym_of_every_keys_chord_in_the_shipped_command_map_has_a_keyco
     if missing:
         print(f"      unmapped tokens: {missing}")
     targets = {cmd["target"] for cmd in cmap["command"] if cmd["action"] == "keys"}
-    assert len(targets) == 28, "map carries the expected 28 keys targets"
+    assert len(targets) == 43, "map carries the expected 43 keys targets"
 
 
 # --- 2. exact codes (linux/input-event-codes.h) --------------------------------

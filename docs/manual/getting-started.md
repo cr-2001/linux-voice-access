@@ -103,7 +103,7 @@ after about fifteen seconds. If your own name for a program is not the
 name the desktop uses, list it in the config under `[apps].aliases`
 (`aliases = { console = "konsole" }`) and both `open` and `switch to`
 will understand it. The
-[command reference](commands.md) lists all 158 phrases.
+[command reference](commands.md) lists all 174 phrases.
 
 ## 6. Dictate your first sentence
 

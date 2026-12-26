@@ -511,6 +511,96 @@ confirm = true
 [command.in]
 konsole = "Ctrl+Shift+w"
 
+# Text editing: plain keystroke macros the focused app interprets itself —
+# no accessibility API. Bare `delete` deletes backwards, left of the caret
+# (the Mac key naming; forward delete says so). `select line` is a
+# sequence target: Home fires, then Shift+End, in map order on both
+# backends (the space-separated target contract). konsole overrides only
+# `paste that` — Ctrl+V does not paste there, Ctrl+Shift+V does, the same
+# terminal override as the page rows; the word-delete chords are bash
+# readline's own defaults, so the prompt needs no override.
+
+# `word left` / `word right` jump the caret a whole word — the Ctrl+arrow
+# pair, matching the shipped `tab left` / `tab right` naming.
+
+[[command]]
+say = "word left"
+action = "keys"
+target = "Ctrl+Left"
+
+[[command]]
+say = "word right"
+action = "keys"
+target = "Ctrl+Right"
+
+[[command]]
+say = "delete"
+action = "keys"
+target = "BackSpace"
+
+[[command]]
+say = "delete forward"
+action = "keys"
+target = "Delete"
+
+[[command]]
+say = "delete word"
+action = "keys"
+target = "Ctrl+BackSpace"
+
+[[command]]
+say = "delete forward word"
+action = "keys"
+target = "Ctrl+Delete"
+
+[[command]]
+say = "select line"
+action = "keys"
+target = "Home Shift+End"
+
+[[command]]
+say = "select next word"
+also = ["select word"]
+action = "keys"
+target = "Ctrl+Shift+Right"
+
+[[command]]
+say = "select previous word"
+action = "keys"
+target = "Ctrl+Shift+Left"
+
+[[command]]
+say = "select all"
+action = "keys"
+target = "Ctrl+a"
+
+[[command]]
+say = "copy that"
+action = "keys"
+target = "Ctrl+c"
+
+[[command]]
+say = "cut that"
+action = "keys"
+target = "Ctrl+x"
+
+[[command]]
+say = "paste that"
+action = "keys"
+target = "Ctrl+v"
+[command.in]
+konsole = "Ctrl+Shift+v"
+
+[[command]]
+say = "undo"
+action = "keys"
+target = "Ctrl+z"
+
+[[command]]
+say = "redo"
+action = "keys"
+target = "Ctrl+Shift+z"
+
 # Session.
 
 [[command]]

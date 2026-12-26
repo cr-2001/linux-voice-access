@@ -412,13 +412,13 @@ def destructive_rows(shipped: grammar.CommandMap) -> list:
 def test_the_shipped_map_loads_under_the_hash_pinned_in_sha256sums():
     shipped = shipped_command_map()
     sums = (SHIPPED_MAP.parent / "SHA256SUMS").read_text(encoding="utf-8")
-    assert len(shipped.commands) == 119, "shipped map loads clean"
+    assert len(shipped.commands) == 134, "shipped map loads clean"
     assert sums.split() == [shipped.sha256, "commands.toml"], "SHA256SUMS holds the live hash"
 
 
 def test_every_shipped_row_names_a_known_action_a_non_empty_target_and_a_unique_phrase():
     shipped = shipped_command_map()
-    assert len(shipped.phrases()) == 158, "shipped map carries 158 matchable phrases"
+    assert len(shipped.phrases()) == 174, "shipped map carries 174 matchable phrases"
     assert all(row.action in grammar.ACTIONS for row in shipped.commands), (
         "shipped actions all known"
     )
@@ -427,7 +427,7 @@ def test_every_shipped_row_names_a_known_action_a_non_empty_target_and_a_unique_
         for row in shipped.commands
         if row.action not in grammar.TARGETLESS_ACTIONS
     ), "shipped targets all non-empty (open_app takes none)"
-    assert len(set(shipped.phrases())) == len(shipped.phrases()) == 158, (
+    assert len(set(shipped.phrases())) == len(shipped.phrases()) == 174, (
         "shipped phrases (say + also) unique"
     )
 
@@ -666,7 +666,7 @@ def test_the_rows_next_to_the_destructive_verbs_keep_their_own_targets():
 def test_the_load_log_names_the_map_file_its_hash_and_the_row_count_without_any_phrase_or_target():
     shipped = shipped_command_map()
     log = shipped_command_map_load_log()
-    assert str(SHIPPED_MAP.name) in log and shipped.sha256 in log and "119 commands" in log, (
+    assert str(SHIPPED_MAP.name) in log and shipped.sha256 in log and "134 commands" in log, (
         "log line has path + sha256 + count"
     )
     lowered = log.lower()

@@ -105,9 +105,9 @@ measured 1 s cold, so a subprocess would add cost).
    keyboard that every compositor sees, so it is the Wayland-surviving path,
    uaccess-gated. It reaches the screen locker too, so the VS-13 lock guard
    is mandatory, not optional. `kde`/`launch` never touch the backend.
-   v1 verbs: page/scroll, overview, grid
-   view, switch window, desktop next/prev, move window to desktop
-   <number>, press <key>, launch <app>, media.
+   v1 verbs: page/scroll, overview, switch
+   window, desktop next/prev, move window to desktop <number>,
+   open <app>, media.
 7. **Feedback:** `spd-say` one word / plasma notification. On-screen state
    and outcomes ride the one session-bus status API (the Daemon status API
    and command toast section) into the overlay toast and the panel widget.

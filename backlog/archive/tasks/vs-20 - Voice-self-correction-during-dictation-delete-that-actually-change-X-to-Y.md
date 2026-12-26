@@ -4,7 +4,7 @@ title: Voice self-correction during dictation (delete that, actually, change X t
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-14T01:15:00Z'
+updated_date: '2026-12-26T04:33:00Z'
 labels:
   - from-HS-168
 milestone: m-13
@@ -36,3 +36,11 @@ Migrated from probe HS-168 2026-11-25 (plan HS-176). Original created 2026-11-25
 <!-- SECTION:NOTES:BEGIN -->
 macOS research: 'Correct <phrase>' needs ASR n-best which Parakeet TDT doesn't emit - stays OUT. 'Undo that' on macOS = app undo (moved to HS-166 per note there).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Won't implement (owner ruling 2026-12-26).
+
+Dictation self-correction is covered by VS-18 stateless macros: `undo` (Ctrl+Z) removes a just-pasted segment in essentially every text widget, and `delete previous word`/`select` cover the rest — no referent state needed. What VS-20 adds beyond that is a remembered-insert buffer whose honest cost is referent-staleness verification (caret moved after paste -> refuse), i.e. edge-case machinery for marginal gain; `actually` is correction history nobody has asked for, and macOS-style `Correct <phrase>` is already out (parakeet emits no n-best). If a real pilot shows Ctrl+Z is insufficient, restore with task restore VS-20 and rescope to a last-segment delete using the statusbus last-segment text plus VS-18 primitives.
+<!-- SECTION:FINAL_SUMMARY:END -->

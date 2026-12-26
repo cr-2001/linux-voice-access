@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-28T02:29:00Z'
-updated_date: '2026-12-14T01:17:00Z'
+updated_date: '2026-12-26T04:50:00Z'
 labels:
   - needs-research
   - parked
@@ -39,3 +39,9 @@ Scope = opaque regions only; tile count/step budget per the research doc; must i
 - [ ] #3 decision recorded via backlog decision create (Context/Decision/Consequences filled)
 - [ ] #4 docs/DESIGN.md current when an architecture decision changes
 <!-- DOD:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Superseded by VS-131 (owner ruling 2026-12-26): the vendor-standard show-grid command covers the a11y-opaque fallback case on demand, so this parked automatic-fallback design is no longer needed. Parking rationale retained in the record.
+<!-- SECTION:FINAL_SUMMARY:END -->

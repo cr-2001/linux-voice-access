@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-28T01:54:00Z'
-updated_date: '2026-12-14T01:15:00Z'
+updated_date: '2026-12-26T04:25:00Z'
 labels:
   - from-decision-11
 milestone: m-13
@@ -44,3 +44,11 @@ A configured replacement lands in the pasted text in a browser field AND a termi
 <!-- SECTION:NOTES:BEGIN -->
 IMPLEMENTATION LINK (owner ruling 2026-12-14): keep separate from VS-54 (user-visible features differ) - implement on one seam. Both live in the post-transcription, pre-paste text stage of the dictation lane; VS-54 builds that general deterministic pass first (config table: case-insensitive, longest-phrase-first, applied after the exact-phrase command map). VS-19 then ships as built-in rows of the same stage (punctuation words -> glyphs, capitalization rules), NOT a second pipeline stage. Whoever takes either card first builds/extends the stage so the second is data, not new machinery.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Won't implement (owner ruling 2026-12-26).
+
+The substitution is unconditional, so a row makes the mis-heard form untypeable except by spelling — the trap owner identified. The shipped engine measures WER median 0.00 on the owner corpus, so the tail it fixes is not a demonstrated problem here, and VS-20 (spoken self-correction) covers the in-context case interactively without a standing rewrite rule. Command/app-name resolution already has its own alias tables; a third table that rewrites user text at paste time adds machinery for a niche the vendors (Windows, macOS, Android) also skip. If ASR vocabulary misses ever become real, restore with task restore VS-54 — the voxtype mining and decision-11 lineage stay intact.
+<!-- SECTION:FINAL_SUMMARY:END -->

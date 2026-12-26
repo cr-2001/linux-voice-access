@@ -102,7 +102,7 @@ nothing fires or fails silently. Punctuation is dictated as spoken commands:
 `period`, `comma` or `new line` said on their own type that mark at the
 cursor, and the [Command reference](docs/manual/commands.md) lists every one.
 
-The shipped map (119 commands, 158 phrases) covers these categories:
+The shipped map (134 commands, 174 phrases) covers these categories:
 
 | Category | Say, for example | What happens |
 |---|---|---|
@@ -140,7 +140,7 @@ that map is at `docs/manual/commands.md`.
 | Tray icon: shows when the microphone is live, amber when the daemon is asleep and waiting for the wake phrase; click it to start or stop listening, or to quit | [How it works](#how-it-works) |
 | Trigger key: bind it in any desktop's shortcut settings; the program will not start listening while the screen is locked | [Trigger key as a desktop shortcut](#trigger-key-as-a-desktop-shortcut) |
 | Speech-recognition engine: pick the engine, and the downloader fetches only the models that engine needs | [Configuration](#configuration) |
-| Command list: a plain text file you can read and edit — 119 commands, 158 phrases | [`grammar/commands.toml`](grammar/commands.toml) |
+| Command list: a plain text file you can read and edit — 134 commands, 174 phrases | [`grammar/commands.toml`](grammar/commands.toml) |
 
 ## How it works
 

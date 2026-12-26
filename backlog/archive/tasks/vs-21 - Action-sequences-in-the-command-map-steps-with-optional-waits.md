@@ -4,7 +4,7 @@ title: Action sequences in the command map (steps with optional waits)
 status: To Do
 assignee: []
 created_date: '2026-11-25T22:21:00Z'
-updated_date: '2026-12-13T08:37:00Z'
+updated_date: '2026-12-26T04:17:00Z'
 labels:
   - from-HS-169
 milestone: m-2
@@ -35,3 +35,11 @@ Migrated from probe HS-169 2026-11-25 (plan HS-176). Original created 2026-11-25
 <!-- SECTION:NOTES:BEGIN -->
 macOS research: macOS commands are single-action - our sequences card EXCEEDS macOS parity. Add a 'repeat: n' field (macOS 'repeat <count> times' pattern, unique-verified GOOD-ADD).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Won't implement (owner ruling 2026-12-26).
+
+User-level scripting is already covered: an action = "launch" map row runs any command or script (systemd-run --user --collect --, shlex argv), so a third-party user triggers their own bash script from a phrase today, no feature needed. The card's other motivation, move+resize snapping, already exists as the geometry action with verified read-settle placement. macOS Voice Control has no sequence feature, so the card exceeded parity in a direction nobody asked for. Remaining key-chord sequence needs belong to VS-18.
+<!-- SECTION:FINAL_SUMMARY:END -->

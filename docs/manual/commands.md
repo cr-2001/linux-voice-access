@@ -44,6 +44,21 @@ yourself.
 | `tab right` | Presses Ctrl+Page Down. |
 | `tab left` | Presses Ctrl+Page Up. |
 | `close tab`, `close the tab` | Presses Ctrl+W. In `konsole` it presses Ctrl+Shift+W. Asks first: a yes/no panel appears, and it only acts when you say yes. |
+| `word left` | Presses Ctrl+Left. |
+| `word right` | Presses Ctrl+Right. |
+| `delete` | Presses BackSpace. |
+| `delete forward` | Presses Delete. |
+| `delete word` | Presses Ctrl+BackSpace. |
+| `delete forward word` | Presses Ctrl+Delete. |
+| `select line` | Presses Home Shift+End. |
+| `select next word`, `select word` | Presses Ctrl+Shift+Right. |
+| `select previous word` | Presses Ctrl+Shift+Left. |
+| `select all` | Presses Ctrl+A. |
+| `copy that` | Presses Ctrl+C. |
+| `cut that` | Presses Ctrl+X. |
+| `paste that` | Presses Ctrl+V. In `konsole` it presses Ctrl+Shift+V. |
+| `undo` | Presses Ctrl+Z. |
+| `redo` | Presses Ctrl+Shift+Z. |
 | `new line` | Presses Enter. |
 | `new paragraph` | Presses Enter twice. |
 
