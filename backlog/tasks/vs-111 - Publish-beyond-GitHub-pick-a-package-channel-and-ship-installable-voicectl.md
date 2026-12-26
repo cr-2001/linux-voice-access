@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@owner'
 created_date: '2026-12-17T10:28:00Z'
-updated_date: '2026-12-26T10:44:00Z'
+updated_date: '2026-12-26T11:35:00Z'
 labels:
   - showcase
 milestone: m-11
@@ -20,7 +20,13 @@ ordinal: 334000
 <!-- SECTION:DESCRIPTION:BEGIN -->
 As a Fedora KDE adopter, I want to install voicectl from a standard package channel with copy-paste install steps, so that I can run voice control without cloning the repo or building a dev environment.
 
-Technical context: voicectl is a session-integrated daemon (session D-Bus, the AT-SPI helper, kdotool/kglobalaccel, wpctl mute, tray, autostart). Flathub is GUI-app-centric and its sandbox withholds the cross-app input synthesis and AT-SPI bus access the daemon needs; a headless system daemon is a poor Flatpak fit. Candidates to compare: COPR (Fedora-native dnf), pipx console script, openSUSE OBS. The card opens with that channel decision, then implements the chosen channel. Note the FOSS constraint: model weights follow the existing first-run download flow, never bundled.
+Technical context: voicectl is a session-integrated daemon (session D-Bus, the AT-SPI helper, kdotool/kglobalaccel, wpctl mute, tray, autostart). Candidates to compare: COPR (Fedora-native dnf), pipx console script, openSUSE OBS. The card opens with that channel decision, then implements the chosen channel. Note the FOSS constraint: model weights follow the existing first-run download flow, never bundled.
+
+Packaging analysis (2026-12-26):
+- Flathub OUT on capabilities. Three walls: (1) Flathub review will not grant the /dev/uinput access (needs device=all; global keystroke injection is a refused permission); wpctl global mute is also blocked by the filtered pulse permission. (2) Structural: the plasmoid and the KWin scripts are host-side components Flathub has no mechanism to distribute at all. (3) systemd --user lifecycle has no flatpak expression. The portal/libei input path (spike VS-129) is the only future sandbox route; not today.
+- Direction chosen: plain RPM first, Copr second. The spec file is the work; Copr adds only repo metadata on the same RPM. Ship the unsigned RPM attached to the GitHub release now (dnf install ./file.rpm pulls deps fine; costs: once-per-install unsigned nag, manual file per release, no dnf-upgrade channel). pipx only covers the daemon half; OBS is for multi-distro needs; skip .deb until an Ubuntu request lands.
+- RPM carries, mostly as files that already exist: udev rule TAG+=uaccess + modules-load line (from scripts/install-uinput-rule.sh - the sudo script step disappears), systemd user unit with %systemd_user_post, plasmoid under /usr/share/plasma/plasmoids/ (auto-discovered), KWin scripts under /usr/share/kwin/scripts/ (discovered; enabling is the wrinkle below), daemon + assets.
+- Two wrinkles the spec must handle: (1) autostart - installing a user unit is trivial, enabling it for whoever logs in needs a global drop-in (etc/xdg/systemd/user wants-symlink) or an XDG autostart launcher - pick one. (2) KWin-script enablement is per-user KWin config no root scriptlet can write cleanly - the daemon first-run flow must do it (it already configures KWin settings).
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
