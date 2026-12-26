@@ -11,8 +11,8 @@
 </div>
 
 Linux Voice Access is free, open-source, offline/local voice control for
-the Linux desktop, aiming for parity with Windows Voice Access, Android Voice
-Access, or macOS Voice Control.
+the Linux desktop, at feature parity with
+[Windows Voice Access and macOS Voice Control](docs/feature-parity.md).
 
 Say **`page down`**, it scrolls down. **`volume up`** turns the
 sound up. **`show numbers`** puts a number on everything clickable on
@@ -40,6 +40,11 @@ typed wherever your cursor sits.
   typed into whatever has focus.
 - **Click anything by name.** `click save as`, `focus on url bar`,
   `show names` or `show numbers` displays an overlay if you're not sure.
+  `right click` and `middle click` send real button events to the same
+  targets — a background browser tab is `middle click <link>`. Nothing on
+  screen? `show grid` covers the display in nine numbered zones; say a
+  number to zoom, say `right click five` (or `click`/`middle click`) at
+  any level to fire there.
 - **Issue commands without fear.** Destructive commands (`close window`,
   `quit`, `close tab`) trigger a confirmation pop-up by default (which
   can be turned off).
@@ -69,6 +74,9 @@ proprietary/cloud/datacenter AI was used.
   every phrase.
 - **Command reference** — [`docs/manual/commands.md`](docs/manual/commands.md),
   generated from the command map so it always matches the map.
+- **Feature parity** — [`docs/feature-parity.md`](docs/feature-parity.md):
+  feature comparison matrix of Linux Voice Acces, Windows Voice Access, and 
+  macOS Voice Control.
 
 ## Using Linux Voice Access
 
@@ -114,6 +122,7 @@ The shipped map (138 commands, 183 phrases) covers these categories:
 | Window placement | `window to next screen`, `move window to desktop two` | multi-screen and per-desktop placement (KWin) |
 | Desktops | `desktop two`, `next desktop`, `show overview` | Plasma virtual desktops and the overview |
 | Named activation | `click save as`, `focus on url bar`, `show numbers` | fires one named element of the focused app over its accessibility tree; `show numbers` overlays numbered chips on everything clickable |
+| Mouse & grid | `show grid`, `right click five`, `middle click wikipedia`, `go up` | voice-mouse grid: drill zones and fire left/right/middle clicks at any level; real button events on named elements too; `go up`-style aliases for the arrows |
 | System | `lock` | lock the screen |
 
 Say `open` followed by the name of any installed program and it starts

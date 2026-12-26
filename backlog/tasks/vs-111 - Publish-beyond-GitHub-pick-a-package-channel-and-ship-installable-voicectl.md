@@ -5,12 +5,13 @@ status: To Do
 assignee:
   - '@owner'
 created_date: '2026-12-17T10:28:00Z'
+updated_date: '2026-12-26T10:44:00Z'
 labels:
   - showcase
 milestone: m-11
 dependencies:
   - VS-28
-priority: medium
+priority: high
 ordinal: 334000
 ---
 
