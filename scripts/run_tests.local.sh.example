@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Copy to scripts/run_tests.local.sh (gitignored by design) and adjust the
+# paths to the machine. Sourced by scripts/run_tests.sh before any run
+# surface; the workspace can be shared between a host and a container, so
+# every line must guard itself and act only where its condition is true.
+#
+# Purpose: point the test gate at a machine-local models root the tracked
+# profile cannot know about (same ruling as linux-voice-access.local.toml
+# carrying the host's [stt].models_dir). Never a skip, never a re-download
+# (AGENTS.md, owner ruling 2026-12-27).
+
+# if [ -z "${LINUX_VOICE_ACCESS_MODELS:-}" ] &&
+#    { [ -n "${container:-}" ] || [ -f /.dockerenv ] || [ -f /run/.containerenv ]; } &&
+#    [ -d /path/to/this/machine/models ]; then
+#   export LINUX_VOICE_ACCESS_MODELS=/path/to/this/machine/models
+#   echo "run_tests: container detected - models root $LINUX_VOICE_ACCESS_MODELS"
+# fi

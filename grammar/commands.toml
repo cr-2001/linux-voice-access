@@ -26,6 +26,11 @@
 #   [command.in]  per-app target overrides, keyed by the lower-cased app id
 #   args = true   the phrase is a verb: the rest of the utterance is its argument
 #   confirm = true  arms an on-screen yes/no confirmation instead of firing
+#   repeatable = true  the phrase also takes a trailing count — "up ten"
+#                 fires this entry ten times (numbers 1..50; a bigger
+#                 number is refused, never clamped). Exact phrases still
+#                 match first, so "move window to desktop two" is its own
+#                 single command
 
 version = 1
 
@@ -37,6 +42,7 @@ version = 1
 say = "page down"
 action = "keys"
 target = "Next"
+repeatable = true
 [command.in]
 konsole = "Shift+Next"
 
@@ -44,6 +50,7 @@ konsole = "Shift+Next"
 say = "page up"
 action = "keys"
 target = "Prior"
+repeatable = true
 [command.in]
 konsole = "Shift+Prior"
 
@@ -55,30 +62,35 @@ say = "enter"
 also = ["hit enter", "press enter"]
 action = "keys"
 target = "Return"
+repeatable = true
 
 [[command]]
 say = "left"
 also = ["go left"]
 action = "keys"
 target = "Left"
+repeatable = true
 
 [[command]]
 say = "right"
 also = ["go right"]
 action = "keys"
 target = "Right"
+repeatable = true
 
 [[command]]
 say = "up"
 also = ["go up"]
 action = "keys"
 target = "Up"
+repeatable = true
 
 [[command]]
 say = "down"
 also = ["go down"]
 action = "keys"
 target = "Down"
+repeatable = true
 
 # Navigation: browser and file-manager history, plus plain keys.
 
@@ -87,12 +99,14 @@ say = "back"
 also = ["go back"]
 action = "keys"
 target = "Alt+Left"
+repeatable = true
 
 [[command]]
 say = "forward"
 also = ["go forward"]
 action = "keys"
 target = "Alt+Right"
+repeatable = true
 
 [[command]]
 say = "escape"
@@ -237,12 +251,14 @@ say = "next desktop"
 also = ["desktop next"]
 action = "kde"
 target = "kwin/Switch to Next Desktop"
+repeatable = true
 
 [[command]]
 say = "previous desktop"
 also = ["desktop previous", "desktop back"]
 action = "kde"
 target = "kwin/Switch to Previous Desktop"
+repeatable = true
 
 # Move the focused window to a desktop; the view stays where it is.
 
@@ -302,11 +318,13 @@ target = "10"
 say = "window to next screen"
 action = "kde"
 target = "kwin/Window to Next Screen"
+repeatable = true
 
 [[command]]
 say = "window to previous screen"
 action = "kde"
 target = "kwin/Window to Previous Screen"
+repeatable = true
 
 # Tiling: halves and corners use KWin's quick-tile actions. "snap up" and
 # "snap down" alias the vertical pair.
@@ -453,11 +471,13 @@ target = "XF86AudioMute"
 say = "volume up"
 action = "keys"
 target = "XF86AudioRaiseVolume"
+repeatable = true
 
 [[command]]
 say = "volume down"
 action = "keys"
 target = "XF86AudioLowerVolume"
+repeatable = true
 
 # Universal app chords: the whole-utterance rule keeps a dictated sentence
 # containing "save" as dictation. Override one per app with [command.in].
@@ -497,11 +517,13 @@ also = ["cycle tab"]
 say = "tab right"
 action = "keys"
 target = "Ctrl+Next"
+repeatable = true
 
 [[command]]
 say = "tab left"
 action = "keys"
 target = "Ctrl+Prior"
+repeatable = true
 
 # Close the active tab. Confirmation-gated: closing the last tab closes the
 # window. konsole ignores Ctrl+W and overrides to Ctrl+Shift+W.
@@ -531,31 +553,37 @@ konsole = "Ctrl+Shift+w"
 say = "word left"
 action = "keys"
 target = "Ctrl+Left"
+repeatable = true
 
 [[command]]
 say = "word right"
 action = "keys"
 target = "Ctrl+Right"
+repeatable = true
 
 [[command]]
 say = "delete"
 action = "keys"
 target = "BackSpace"
+repeatable = true
 
 [[command]]
 say = "delete forward"
 action = "keys"
 target = "Delete"
+repeatable = true
 
 [[command]]
 say = "delete word"
 action = "keys"
 target = "Ctrl+BackSpace"
+repeatable = true
 
 [[command]]
 say = "delete forward word"
 action = "keys"
 target = "Ctrl+Delete"
+repeatable = true
 
 [[command]]
 say = "select line"
@@ -567,11 +595,13 @@ say = "select next word"
 also = ["select word"]
 action = "keys"
 target = "Ctrl+Shift+Right"
+repeatable = true
 
 [[command]]
 say = "select previous word"
 action = "keys"
 target = "Ctrl+Shift+Left"
+repeatable = true
 
 [[command]]
 say = "select all"
@@ -599,11 +629,13 @@ konsole = "Ctrl+Shift+v"
 say = "undo"
 action = "keys"
 target = "Ctrl+z"
+repeatable = true
 
 [[command]]
 say = "redo"
 action = "keys"
 target = "Ctrl+Shift+z"
+repeatable = true
 
 # Session.
 
@@ -806,6 +838,7 @@ target = "}"
 say = "new line"
 action = "keys"
 target = "Return"
+repeatable = true
 
 [[command]]
 say = "new paragraph"

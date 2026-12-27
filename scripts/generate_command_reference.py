@@ -34,6 +34,18 @@ PAGE_TEXT_WIDTH = 88
 
 PAGE_INTRO = "This page lists every command phrase Linux Voice Access listens for."
 
+# The count sentence a repeatable row carries, and the one explanation
+# the page intro adds. Both are generated from the map's `repeatable`
+# flags, so the page can never claim a count the map did not grant.
+REPEATABLE_NOTE = " Accepts a count: add a number (or a number plus `times`), up to 50."
+COUNT_INTRO = (
+    "Some rows accept a count: say a number after the phrase — `up ten`, "
+    "`page down five times`, `up 10` — and the command runs that many "
+    "times instead of once. The number goes up to 50; a bigger one fires "
+    "nothing and is refused out loud. Only the rows marked "
+    "\u201cAccepts a count\u201d below take one."
+)
+
 # Standalone keys read as words ("Presses the Up arrow"); chords keep
 # the written token ("Ctrl+Up") and only rename tokens a reader would
 # not recognize: the map names Page Up Prior and Page Down Next.
@@ -331,6 +343,7 @@ class MapEntry:
     target: str
     takes_arguments: bool
     asks_first: bool
+    repeatable: bool
     # app_targets mirrors the map's optional [command.in] table: one
     # (app id, replacement target) pair per app that overrides the key.
     app_targets: tuple[tuple[str, str], ...]
@@ -346,6 +359,7 @@ def _read_entries(map_text: str) -> list[MapEntry]:
             target=row.get("target", ""),
             takes_arguments=bool(row.get("args", False)),
             asks_first=bool(row.get("confirm", False)),
+            repeatable=bool(row.get("repeatable", False)),
             app_targets=tuple(row.get("in", {}).items()),
         )
         for row in parsed["command"]
@@ -477,6 +491,8 @@ def _effect_sentence(entry: MapEntry) -> str:
     sentence = UNGROUPED_EFFECT_SENTENCE if builder is None else builder(entry)
     if entry.asks_first:
         sentence += CONFIRM_NOTE
+    if entry.repeatable:
+        sentence += REPEATABLE_NOTE
     return sentence
 
 
@@ -514,7 +530,15 @@ def render_reference(map_text: str) -> str:
     ordered_keys = [key for key in SECTION_ORDER if key in grouped]
     ordered_keys += [key for key in grouped if key not in SECTION_ORDER]
 
-    blocks: list[list[str]] = [["# Command Reference", "", PAGE_INTRO]]
+    blocks: list[list[str]] = [
+        [
+            "# Command Reference",
+            "",
+            PAGE_INTRO,
+            "",
+            textwrap.fill(COUNT_INTRO, width=PAGE_TEXT_WIDTH),
+        ]
+    ]
     blocks.extend(
         _render_section(section_key, grouped[section_key])
         for section_key in ordered_keys

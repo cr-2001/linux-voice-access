@@ -47,6 +47,58 @@ def click_verb(cmap: CommandMap) -> Command | None:
 
 _FOCUS_PICK_CANCEL = frozenset({"cancel", "escape"})
 
+# VS-87: the ceiling of a spoken repeat count. A count above it fires
+# nothing and is refused with the reason on the report lane — never
+# silently clamped, never pasted as words. The parse itself reaches no
+# further than the number table (1..999); the ceiling is the SAFETY
+# limit, deliberately below the parse limit.
+REPEAT_COUNT_CEILING = 50
+
+# The only word allowed after the count: "page down five times".
+_TIMES_SUFFIX = " times"
+
+
+def _trailing_count(tail: str) -> int | None:
+    """The count part of a counted utterance, or None: the number table
+    (hints.spoken_number — words or digits, 1..999) and optionally the
+    word `times` after it. Nothing else counts; guessing is forbidden."""
+    number = hints.spoken_number(tail)
+    if number is not None:
+        return number
+    if tail.endswith(_TIMES_SUFFIX):
+        return hints.spoken_number(tail[: -len(_TIMES_SUFFIX)])
+    return None
+
+
+def match_repeated_command(cmap: CommandMap, text: str) -> tuple[Command, int] | None:
+    """(entry, count) when this utterance is a `repeatable` map phrase
+    followed by a count — `up ten` -> (up, 10), `page down five times` ->
+    (page down, 5), `up 10` -> (up, 10) — else None, the normal answer.
+
+    This is NOT a replacement for match_command(): the caller routes exact
+    and `args`-verb matches first, so this is consulted only on a whole-
+    utterance miss and can never steal "move window to desktop two" (exact
+    match) or "close window five" (the entry is not repeatable, so no
+    count route exists for it). The LONGEST phrase-shaped head wins; the
+    count parses through the single number table (VS-87 ruling 5), and the
+    ceiling is NOT applied here — an over-ceiling count is still the count
+    route, so the ladder can refuse it by name instead of dictating it."""
+    key = normalize(text)
+    if not key:
+        return None
+    tokens = key.split()
+    for head_words in range(len(tokens) - 1, 0, -1):
+        tail = " ".join(tokens[head_words:])
+        count = _trailing_count(tail)
+        if count is None:
+            continue
+        head = " ".join(tokens[:head_words])
+        for command in cmap.commands:
+            if command.repeatable and (head == command.say or head in command.aliases):
+                return command, count
+    return None
+
+
 # The grid dialogue's words: `hide grid` is the map's own row and the
 # pick card's own cancel words carry over unchanged — the vocabulary
 # stays minimal (show grid, hide grid, nine numbers, cancel), mirroring
@@ -147,6 +199,9 @@ class UtteranceDecision(NamedTuple):
     kind: str  # "mode" | "hotword" | "command" | "refuse" | "dictate"
     command: Command | None = None
     arg: str | None = None  # argument of an `args = true` verb entry
+    repeat_count: int = 1  # dispatches the command asks for: N from a
+    #               trailing count on a `repeatable` entry (VS-87),
+    #               1 for every ordinary route
     mode: str | None = None  # switch target when kind == "mode"
     hotword: str | None = None  # wake/sleep target when kind == "hotword"
     demoted: Command | None = None  # phrase demoted by dictation mode
@@ -201,7 +256,12 @@ def utterance_route(
        The probe runs only for this one command.
     4. Argument capture: an `args = true` entry is a verb, so "click save
        as" is a command whose argument is "save as" — only after the exact
-       match missed (that ordering keeps a static phrase on top).
+       match missed (that ordering keeps a static phrase on top). Count
+       capture follows the same ordering: an entry flagged `repeatable`
+       also answers "<phrase> <number>" and "<phrase> <number> times"
+       ("up ten" is the `up` entry with count 10) only after both misses,
+       and a count above REPEAT_COUNT_CEILING is a refusal — it fires
+       nothing and is refused by name, never clamped, never dictated.
     5. The voice-mouse grid: while it is up the dialogue owns the
        utterance — a whole-transcript number word within the nine zones
        drills one level and hovers the pointer there (never a button;
@@ -246,10 +306,25 @@ def utterance_route(
             declined = cmd
             cmd = None
     arg: str | None = None
+    repeat_count = 1
+    over_ceiling = 0
     if cmd is None and router_mode != "dictation":
         prefixed = cmap.match_prefixed_command(text)
         if prefixed is not None:
             cmd, arg = prefixed
+    if cmd is None and router_mode != "dictation":
+        # Count capture (rule 4): only a whole-utterance miss reaches it,
+        # and only a `repeatable` entry can answer it. An over-ceiling
+        # count stays the count route — the refusal below reports it by
+        # name instead of letting it fall through as dictation.
+        repeated = match_repeated_command(cmap, text)
+        if repeated is not None:
+            cmd, parsed_count = repeated
+            if parsed_count > REPEAT_COUNT_CEILING:
+                cmd = None
+                over_ceiling = parsed_count
+            else:
+                repeat_count = parsed_count
     grid_zones = grid_zone_count()
     if grid_zones > 0:
         # The grid dialogue owns the utterance (rule 5): a shown number
@@ -333,6 +408,22 @@ def utterance_route(
             else:
                 cmd, arg = verb, str(num)
     if cmd is None:
+        if over_ceiling:
+            # Ruling 4: a count above the ceiling is refused, reported as
+            # the counted command it is — in EVERY router mode except
+            # dictation (already excluded above), so "up sixty" is never
+            # pasted as words and never clamped to fifty.
+            return UtteranceDecision(
+                "refuse",
+                demoted=demoted,
+                declined=declined,
+                hint_dismiss=hint_dismiss,
+                overview_open=overview_is_open,
+                reason=(
+                    f"repeat count {over_ceiling} exceeds the "
+                    f"{REPEAT_COUNT_CEILING}-time ceiling"
+                ),
+            )
         if router_mode == "command":
             return UtteranceDecision(
                 "refuse",
@@ -353,6 +444,7 @@ def utterance_route(
         "command",
         command=cmd,
         arg=arg,
+        repeat_count=repeat_count,
         demoted=demoted,
         declined=declined,
         hint_dismiss=hint_dismiss,

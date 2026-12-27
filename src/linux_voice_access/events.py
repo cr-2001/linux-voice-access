@@ -148,6 +148,8 @@ class Deliver(_Segment):
     overview: Any = None
     reason: str | None = None
     arg: str | None = None
+    count: int | None = None  # dispatches one fired command ran (VS-87);
+    #                               unset (None) for the single dispatch
     paste_text: str | None = None
 
 

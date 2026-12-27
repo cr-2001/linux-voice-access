@@ -28,6 +28,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from collections.abc import Callable
@@ -528,6 +529,23 @@ def command_segment_text(phrase: str, arg: str | None) -> str:
     return f"{phrase} \u201c{spoken}\u201d"
 
 
+def counted_segment_text(phrase: str, count: int) -> str:
+    """The segment line for one counted gesture (VS-87): the canonical
+    map phrase and the digit count — `up 10` — the whole burst is ONE
+    outcome of N dispatches, so one line names it."""
+    return f"{phrase} {count}"
+
+
+# VS-87: the pause between the dispatches of one counted command. The
+# receiver must take every keystroke and the view must keep up with it;
+# 0.08 s sits above the per-key repaint cost of the guest apps. The b24
+# scenario is the check that a counted burst lands complete at this pace
+# (a ten-step list move reads ten steps, both stacks). This is a
+# constant on purpose — the gesture is one utterance, not a tuned knob
+# (decision: no config key).
+REPEAT_PACE_S = 0.08
+
+
 def make_deliver(
     cmap: CommandMap,
     restore_ms: int,
@@ -699,12 +717,15 @@ def make_deliver(
     # The two things a route can do: both are also the confirmation lane's
     # stored actions, so the direct and the confirmed path cannot drift.
     def run_command(
-        cmd: Command, app: str | None, arg: str | None, confirmed: bool = False
+        cmd: Command, app: str | None, arg: str | None, confirmed: bool = False, count: int = 1
     ) -> None:
         """Execute one routed command: the executors call, the atspi debug
-        capture, the loud line. `atspi.ConfirmRequiredError` passes through — it
-        is the confirmation lane's signal, not a failure. Every other raise
-        is reported here and consumed (no paste fallback)."""
+        capture, the loud line. `count` > 1 (VS-87) is one gesture of N
+        paced dispatches of the SAME entry — one segment line, one outcome
+        event, REPEAT_PACE_S between dispatches. `atspi.ConfirmRequiredError`
+        passes through — it is the confirmation lane's signal, not a
+        failure. Every other raise is reported here and consumed (no paste
+        fallback)."""
         # The target in the loud line comes from text.chord_for_app — the
         # same function executors.run applies — so line and chord cannot
         # disagree about which override fired.
@@ -720,12 +741,18 @@ def make_deliver(
         trace: dict[str, object] | None = {} if (dbg.enabled and cmd.action == "atspi") else None
         # One compose for every publish below: all three sites report the
         # same routed argument, so the widget line cannot depend on which
-        # outcome branch ran.
-        segment = command_segment_text(cmd.say, arg)
+        # outcome branch ran. A counted gesture names the count instead —
+        # the digit, not the spoken word, and no quotes: `up 10`.
+        if count > 1:
+            segment = counted_segment_text(cmd.say, count)
+        else:
+            segment = command_segment_text(cmd.say, arg)
         # Published before the executor runs: a fired command is an outcome
         # even when its action fails, and the text is the canonical map
-        # phrase with its quoted argument, never the utterance the speaker
-        # said. The atspi tier is the exception: its first answer can be a
+        # phrase with its quoted argument (or its count), never the
+        # utterance the speaker said. A counted gesture publishes ONCE,
+        # before the burst: the whole gesture is one outcome (VS-87). The
+        # atspi tier is the exception: its first answer can be a
         # confirmation arm, and an arm is not a completed outcome. That tier
         # publishes where its outcome is known — in the failure branch and
         # after a successful run, and a confirmed click publishes in
@@ -735,7 +762,15 @@ def make_deliver(
                 events.SegmentShown(text=segment, kind=statusbus.KIND_COMMAND, confirmed=confirmed)
             )
         try:
-            executors.run(cmd, app, backend=backend, keyboard=keyboard, arg=arg, trace=trace)
+            for dispatch in range(count):
+                # Constant pacing (VS-87): the app must take every
+                # keystroke and repaint its view before the next one, or a
+                # ten-row move lands as a five-row move.
+                if dispatch:
+                    time.sleep(REPEAT_PACE_S)
+                executors.run(
+                    cmd, app, backend=backend, keyboard=keyboard, arg=arg, trace=trace
+                )
         except atspi.ConfirmRequiredError:
             # No publish: the dialog is this utterance's whole outcome, and
             # the confirmed click publishes its own marked segment.
@@ -761,6 +796,7 @@ def make_deliver(
                     app=app,
                     error=f"{e.__class__.__name__}: {e}",
                     arg=arg,
+                    count=count if count > 1 else None,
                 )
             )
             sys.stderr.write(
@@ -782,11 +818,13 @@ def make_deliver(
                 target=target,
                 app=app,
                 arg=arg,
+                count=count if count > 1 else None,
             )
         )
         sys.stderr.write(
             (
                 f"linux_voice_access.daemon: command {cmd.raw!r} -> {cmd.action} {target}"
+                + (f" x{count}" if count > 1 else "")
                 + (f" (app {app})" if cmd.in_ else "")
             )
             + "\n"
@@ -967,9 +1005,16 @@ def make_deliver(
                 locked_reason = reason
         done = threading.Event()
         error: list[Exception] = []
-        recognized.on_next(
-            _Utterance(text, cmap.match_command(text), app, locked_reason, done, error)
-        )
+        # `matched` never routes — the routing is decide's ladder in
+        # _route — it labels this utterance for the wake-through check and
+        # the guard's refusal line. A counted phrase is a command for that
+        # label too, so the count route is consulted on an exact miss.
+        matched = cmap.match_command(text)
+        if matched is None:
+            repeated = decide.match_repeated_command(cmap, text)
+            if repeated is not None:
+                matched = repeated[0]
+        recognized.on_next(_Utterance(text, matched, app, locked_reason, done, error))
         done.wait()
         if error:
             raise error[0]
@@ -1141,11 +1186,16 @@ def make_deliver(
                     route=events.DeliveryRoute.DICTATE_REFUSED, app=app, reason=decision.reason
                 )
             )
+            # The reason names which guard refused: "command mode" (the
+            # map miss) or the VS-87 count ceiling. The tail names the
+            # outcome, so one line says both.
+            tail = (
+                "(miss logged only)"
+                if decision.reason == "command mode"
+                else "(nothing fired)"
+            )
             sys.stderr.write(
-                (
-                    "linux_voice_access.daemon: utterance NOT dictated — command mode (miss logged only)"
-                )
-                + "\n"
+                f"linux_voice_access.daemon: utterance NOT dictated — {decision.reason} {tail}\n"
             )
             return
         cmd = decision.command
@@ -1263,7 +1313,7 @@ def make_deliver(
             arm_command(cmd, app, arg)
             return
         try:
-            run_command(cmd, app, arg)
+            run_command(cmd, app, arg, count=decision.repeat_count)
         except atspi.ConfirmRequiredError as req:
             # Tier 2 by name: the atspi lane resolved the spoken name to
             # one element the blocklist claims and handed it over un-fired.

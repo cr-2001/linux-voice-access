@@ -49,7 +49,7 @@ are welcome, and implementation shouldn't be difficult.
 |---|---|---|---|
 | Select / delete / copy / paste / undo grammar | ✅ macro-safe keyboard grammar, word/line/paragraph | ✅ | ✅ |
 | Punctuation as spoken words | ✅ | ✅ | ✅ |
-| Repeat counts ("up ten") | ⏳ VS-87 | ✅ | ✅ |
+| Repeat counts ("up ten") | ✅ `repeatable` map rows take a trailing count, to 50 | ✅ | ✅ |
 | Numbered text selection overlays | — (macro grammar covers the same work) | — | ✅ |
 
 ## Windows, desktops, system

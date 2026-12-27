@@ -31,7 +31,10 @@ tests/audio/vs113-dictation-misfires/
 
 # VS-114/config ruling 2026-12-19: machine-local overlay merged over the tracked
 # defaults by config.load_table — this file is yours, never the repo side.
+# Same ruling covers the test gate's machine-local override (models root on
+# the container, 2026-12-27): both are the owner's machine, never the repo.
 linux-voice-access.local.toml
+scripts/run_tests.local.sh
 
 # generated bench corpora (tests/bench/hotword.py regenerates)
 tests/bench/results/raw/

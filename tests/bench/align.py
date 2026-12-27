@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import subprocess
 import sys
 import wave
 from pathlib import Path
@@ -214,31 +215,47 @@ def score_manifest(manifest: Path) -> int:
     (the live map, live match rule), none rows must stay off, timing rows
     must carry complete onset/offset fields, take rows report the
     untracked recording's presence and sha drift. Exit 1 on any failure;
-    gate/none rows SKIP (not fail) when no gate can be built here."""
+    a missing command gate is NEVER a skip (owner ruling 2026-12-27): the
+    models are staged via scripts/fetch_models.sh (idempotent - every file
+    already present is skipped, nothing is re-downloaded), the gate is
+    rebuilt, and only a still-missing gate fails the run."""
     import json
     from linux_voice_access import daemon
     from linux_voice_access.grammar import load_map
-    from linux_voice_access.stt.engines import load_profile, decode_pcm_int16_to_float
+    from linux_voice_access.stt.engines import (
+        load_profile,
+        decode_pcm_int16_to_float,
+        models_dir,
+    )
 
     rows = [json.loads(line) for line in manifest.read_text().splitlines() if line]
+    gate_rows = [r for r in rows if r["lane"] in ("gate", "none", "rescue")]
     gate = (
         daemon.make_command_gate(load_profile(), load_map(daemon.exec_command_map_path(None)))
-        if any(r["lane"] in ("gate", "none", "rescue") for r in rows)
+        if gate_rows
         else None
     )
-    if gate is None and any(r["lane"] in ("gate", "none", "rescue") for r in rows):
+    if gate is None and gate_rows:
         print(
-            "[manifest] SKIP gate/none/rescue rows: no command gate here "
-            "(missing map or vosk model)"
+            "[manifest] command gate unavailable at the resolved root "
+            f"({models_dir()}) - staging models via scripts/fetch_models.sh"
         )
+        subprocess.run(["bash", str(REPO / "scripts" / "fetch_models.sh")], check=False)
+        gate = daemon.make_command_gate(
+            load_profile(), load_map(daemon.exec_command_map_path(None))
+        )
+        if gate is None:
+            print(
+                f"[manifest] FAIL: command gate still unavailable at "
+                f"{models_dir()} - fix the resolved models root "
+                f"(LINUX_VOICE_ACCESS_MODELS / [stt].models_dir), never skip"
+            )
+            return 1
     fails = skipped = 0
     for r in rows:
         side = read_sidecar(REPO / r["expected"])
         wav = REPO / r["path"]
         if r["lane"] in ("gate", "none", "rescue"):
-            if gate is None:
-                skipped += 1
-                continue
             want = None if r["lane"] == "none" else str(r["expect"]).removeprefix("command ")
             if r["lane"] == "rescue":
                 fired = rescue_fired(gate, wav)

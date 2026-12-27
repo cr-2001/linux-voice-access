@@ -2,6 +2,11 @@
 
 This page lists every command phrase Linux Voice Access listens for.
 
+Some rows accept a count: say a number after the phrase — `up ten`, `page down five
+times`, `up 10` — and the command runs that many times instead of once. The number goes
+up to 50; a bigger one fires nothing and is refused out loud. Only the rows marked
+“Accepts a count” below take one.
+
 ## Volume and media
 
 These phrases act like the media keys on a keyboard. They start and pause music or
@@ -11,8 +16,8 @@ video, mute the sound, and change the volume.
 |---|---|
 | `play`, `pause` | Presses the play/pause media key. |
 | `mute` | Presses the mute media key. |
-| `volume up` | Presses the volume up media key. |
-| `volume down` | Presses the volume down media key. |
+| `volume up` | Presses the volume up media key. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `volume down` | Presses the volume down media key. Accepts a count: add a number (or a number plus `times`), up to 50. |
 
 ## Keys and shortcuts
 
@@ -21,15 +26,15 @@ yourself.
 
 | Say | What happens |
 |---|---|
-| `page down` | Presses Page Down. In `konsole` it presses Shift+Page Down. |
-| `page up` | Presses Page Up. In `konsole` it presses Shift+Page Up. |
-| `enter`, `hit enter`, `press enter` | Presses Enter. |
-| `left`, `go left` | Presses the Left arrow. |
-| `right`, `go right` | Presses the Right arrow. |
-| `up`, `go up` | Presses the Up arrow. |
-| `down`, `go down` | Presses the Down arrow. |
-| `back`, `go back` | Presses Alt+Left. |
-| `forward`, `go forward` | Presses Alt+Right. |
+| `page down` | Presses Page Down. In `konsole` it presses Shift+Page Down. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `page up` | Presses Page Up. In `konsole` it presses Shift+Page Up. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `enter`, `hit enter`, `press enter` | Presses Enter. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `left`, `go left` | Presses the Left arrow. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `right`, `go right` | Presses the Right arrow. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `up`, `go up` | Presses the Up arrow. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `down`, `go down` | Presses the Down arrow. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `back`, `go back` | Presses Alt+Left. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `forward`, `go forward` | Presses Alt+Right. Accepts a count: add a number (or a number plus `times`), up to 50. |
 | `escape` | Presses Escape. |
 | `home` | Presses Home. |
 | `end` | Presses End. |
@@ -41,25 +46,25 @@ yourself.
 | `new tab` | Presses Ctrl+T. |
 | `next tab` | Presses Ctrl+Shift+Tab. |
 | `previous tab`, `cycle tab` | Presses Ctrl+Tab. |
-| `tab right` | Presses Ctrl+Page Down. |
-| `tab left` | Presses Ctrl+Page Up. |
+| `tab right` | Presses Ctrl+Page Down. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `tab left` | Presses Ctrl+Page Up. Accepts a count: add a number (or a number plus `times`), up to 50. |
 | `close tab`, `close the tab` | Presses Ctrl+W. In `konsole` it presses Ctrl+Shift+W. Asks first: a yes/no panel appears, and it only acts when you say yes. |
-| `word left` | Presses Ctrl+Left. |
-| `word right` | Presses Ctrl+Right. |
-| `delete` | Presses BackSpace. |
-| `delete forward` | Presses Delete. |
-| `delete word` | Presses Ctrl+BackSpace. |
-| `delete forward word` | Presses Ctrl+Delete. |
+| `word left` | Presses Ctrl+Left. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `word right` | Presses Ctrl+Right. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `delete` | Presses BackSpace. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `delete forward` | Presses Delete. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `delete word` | Presses Ctrl+BackSpace. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `delete forward word` | Presses Ctrl+Delete. Accepts a count: add a number (or a number plus `times`), up to 50. |
 | `select line` | Presses Home Shift+End. |
-| `select next word`, `select word` | Presses Ctrl+Shift+Right. |
-| `select previous word` | Presses Ctrl+Shift+Left. |
+| `select next word`, `select word` | Presses Ctrl+Shift+Right. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `select previous word` | Presses Ctrl+Shift+Left. Accepts a count: add a number (or a number plus `times`), up to 50. |
 | `select all` | Presses Ctrl+A. |
 | `copy that` | Presses Ctrl+C. |
 | `cut that` | Presses Ctrl+X. |
 | `paste that` | Presses Ctrl+V. In `konsole` it presses Ctrl+Shift+V. |
-| `undo` | Presses Ctrl+Z. |
-| `redo` | Presses Ctrl+Shift+Z. |
-| `new line` | Presses Enter. |
+| `undo` | Presses Ctrl+Z. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `redo` | Presses Ctrl+Shift+Z. Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `new line` | Presses Enter. Accepts a count: add a number (or a number plus `times`), up to 50. |
 | `new paragraph` | Presses Enter twice. |
 
 ## Punctuation and symbols
@@ -121,10 +126,10 @@ switching between windows and desktops, and opening the overview.
 | `desktop eight` | Runs KDE's own shortcut "Switch to Desktop 8". |
 | `desktop nine` | Runs KDE's own shortcut "Switch to Desktop 9". |
 | `desktop ten` | Runs KDE's own shortcut "Switch to Desktop 10". |
-| `next desktop`, `desktop next` | Runs KDE's own shortcut "Switch to Next Desktop". |
-| `previous desktop`, `desktop previous`, `desktop back` | Runs KDE's own shortcut "Switch to Previous Desktop". |
-| `window to next screen` | Runs KDE's own shortcut "Window to Next Screen". |
-| `window to previous screen` | Runs KDE's own shortcut "Window to Previous Screen". |
+| `next desktop`, `desktop next` | Runs KDE's own shortcut "Switch to Next Desktop". Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `previous desktop`, `desktop previous`, `desktop back` | Runs KDE's own shortcut "Switch to Previous Desktop". Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `window to next screen` | Runs KDE's own shortcut "Window to Next Screen". Accepts a count: add a number (or a number plus `times`), up to 50. |
+| `window to previous screen` | Runs KDE's own shortcut "Window to Previous Screen". Accepts a count: add a number (or a number plus `times`), up to 50. |
 | `snap left` | Runs KDE's own shortcut "Window Quick Tile Left". |
 | `snap right` | Runs KDE's own shortcut "Window Quick Tile Right". |
 | `snap top`, `snap up` | Runs KDE's own shortcut "Window Quick Tile Top". |

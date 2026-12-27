@@ -12,6 +12,12 @@
 # VERIFY: exit 0 = every surface green.
 set -u
 cd "$(dirname "$0")/.."
+# Machine-local overrides (gitignored; pattern: scripts/run_tests.local.sh.example).
+# Carries per-machine settings like the container models root - see AGENTS.md
+# "Models are always available" (owner ruling 2026-12-27).
+if [ -f scripts/run_tests.local.sh ]; then
+  . scripts/run_tests.local.sh
+fi
 PY=${PY:-.venv/bin/python}
 [ -x "$PY" ] || PY=python3
 export PYTHONPATH=src

@@ -55,6 +55,21 @@ carries its origin id as a `from-HS-<id>` label.
 - Bench-first: engine/routing decisions require on-box numbers (`bench/`), not leaderboards.
 - Boring design: stdlib-first Python 3.14, single daemon process, TOML config, no frameworks.
 - Every command-map change is reviewable.
+- **Models are always available (owner ruling 2026-12-27):** never skip, degrade,
+  or explain away a test as "model missing". The models exist: in the container at
+  `/offload/linux-voice-access/models` (vosk, sherpa engines, silero), plus a repo
+  copy under `models/`. The repo's `linux-voice-access.local.toml` carries the
+  owner's host path (`/run/media/c/offload/agent-models/linux-voice-access`);
+  the code reads that config correctly — its value is just host-specific — so in
+  the container export `LINUX_VOICE_ACCESS_MODELS=/offload/linux-voice-access/models`
+  (the documented automation override) — the test gate does this itself:
+  `scripts/run_tests.sh` sources the gitignored `scripts/run_tests.local.sh`
+  (pattern: `scripts/run_tests.local.sh.example`), which detects the
+  container and sets the override. A tool's "model
+  missing" note is a path-resolution bug to diagnose, or a job for
+  `scripts/fetch_models.sh` — which is idempotent and skips every file and model
+  already present, so running it can never re-download what is on disk. A
+  missing model is never a reason to skip a test.
 - Keep `docs/DESIGN.md` current when decisions change. No document or source file
   carries a changelog: history lives in git, decision records in the backlog.
 - **Pilot real before scripting:** a VM-verified feature gets a real-daemon pilot in

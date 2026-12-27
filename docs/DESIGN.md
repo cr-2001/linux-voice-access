@@ -179,6 +179,18 @@ word, so reserve the flag for irreversible actions and leave it off by default.
 The daemon always treats an `args = true` verb as flagged, because its argument
 is free text.
 
+`repeatable = true` (VS-87) declares an entry that also accepts a trailing
+count: `up ten`, `page down five times`, `up 10`. It is consulted only when
+neither the exact match nor a verb route took the utterance, and the longest
+phrase-shaped head must equal one repeatable entry's phrase or alias —
+so `move window to desktop two` stays a single-shot exact match forever. The
+count parses through the same spoken-number table as the desktop numbers
+(1..999); a ceiling (50) refuses an over-count by name, never clamps, never
+dictates. The burst runs as one gesture: N paced dispatches through the
+ordinary executor seam, one segment line naming the digit (`up 10`), one
+outcome event carrying the count. The loader validates the flag as
+incompatible with `confirm` and `args`: the confirmation lane never repeats.
+
 The `atspi` lane's safety net is inside the executor: one element fires or none
 does, and the executor checks a dangerous name before any D-Bus call. The list
 has two tiers (decision-23). Tier 2 (delete/close/quit/trash/…, extended by

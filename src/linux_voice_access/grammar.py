@@ -7,7 +7,10 @@ script (diff + rationale), and load_map refuses to accept a byte that does
 not match grammar/SHA256SUMS — an edit without re-audit fails at startup,
 never runs. Match semantics are exact equality after normalize(): the
 whole utterance must be the phrase or it stays dictation. No fuzzy
-matching, no LLM, no guessing.
+matching, no LLM, no guessing. One documented extension lives above this
+layer, not inside it: a `repeatable` entry also answers `<phrase>
+<number> [times]` — decide.match_repeated_command, consulted only when
+this module's exact match has missed.
 
 Each entry has one reviewed `say` phrase plus any number of optional
 `also` aliases. An alias is a first-class phrase: same normalization,
@@ -62,6 +65,11 @@ Map layout (grammar/commands.toml):
                                # on screen, fired by "yes" or the shown
                                # phrase) instead of firing on the first
                                # utterance; see linux_voice_access/confirm.py
+    repeatable = true          # OPTIONAL: this phrase takes a trailing
+                               # count — `up ten` runs this entry ten
+                               # times (VS-87). Exact match keeps
+                               # priority; the count route lives in
+                               # decide.match_repeated_command
     [command.in]               # OPTIONAL per-app overrides, key = the
     konsole = "Shift+Next"     # focused identity, lower-cased, reverse-DNS
                                # short name included (text.chord_for_app)
@@ -104,7 +112,17 @@ ACTIONS = frozenset(
 # on them would be payload nobody reads.
 TARGETLESS_ACTIONS = frozenset({"open_app", "focus_window"})
 
-_ENTRY_KEYS = frozenset({"say", "also", "action", "target", "in", "args", "confirm"})
+# The count axis (VS-87): a `repeatable` entry answers a trailing count
+# and the dispatch layer runs that entry's action N times. A plain
+# executor dispatch is the precondition — daemon-owned routes (mode,
+# hotword, grid, insert) never reach the repeat loop, and atspi,
+# open_app and focus_window resolve the words after the phrase as ONE
+# spoken argument, so a count word would be a second argument.
+REPEATABLE_ACTIONS = frozenset({"keys", "kde", "move_window", "launch"})
+
+_ENTRY_KEYS = frozenset(
+    {"say", "also", "action", "target", "in", "args", "confirm", "repeatable"}
+)
 _DOC_KEYS = frozenset({"version", "command"})
 
 
@@ -145,6 +163,10 @@ class Command:
     #                               tier-2 destructive action — it
     #                               arms the confirmation lane instead of
     #                               firing, whatever its action
+    repeatable: bool = False  # TOML key "repeatable": this entry takes a
+    #                               trailing count — `up ten` runs it ten
+    #                               times through the repeat dispatch
+    #                               (VS-87, decide + daemon.run_command)
 
 
 @dataclass(frozen=True)
@@ -353,6 +375,27 @@ def _parse_entry(path: Path, index: int, entry: object) -> Command:
     confirm = entry.get("confirm", False)
     if not isinstance(confirm, bool):
         raise ValueError(f"{where}: 'confirm' must be a boolean, got {confirm!r}")
+    # The count is a dispatch decision like the two above: a string must
+    # not make an entry repeatable by accident. And the combination must
+    # mean something — a verb consumes the count word as its argument, a
+    # confirmed entry arms the panel instead of dispatching, and a
+    # daemon-owned action never reaches the repeat loop at all; in every
+    # one of those rows the flag would silently do nothing.
+    repeatable = entry.get("repeatable", False)
+    if not isinstance(repeatable, bool):
+        raise ValueError(f"{where}: 'repeatable' must be a boolean, got {repeatable!r}")
+    if repeatable and (args or confirm):
+        raise ValueError(
+            f"{where}: 'repeatable' cannot combine with 'args' or 'confirm' — "
+            "a verb takes the words after it as one argument and a confirmed "
+            "entry arms the panel instead of dispatching; neither can run a count"
+        )
+    if repeatable and action not in REPEATABLE_ACTIONS:
+        raise ValueError(
+            f"{where}: 'repeatable' is only meaningful for an action that "
+            f"dispatches through the executors ({'|'.join(sorted(REPEATABLE_ACTIONS))}), "
+            f"got action {action!r}"
+        )
     return Command(
         say=normalize(raw_say),
         raw=raw_say,
@@ -362,6 +405,7 @@ def _parse_entry(path: Path, index: int, entry: object) -> Command:
         aliases=tuple(aliases),
         args=args,
         confirm=confirm,
+        repeatable=repeatable,
     )
 
 
