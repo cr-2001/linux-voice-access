@@ -48,6 +48,10 @@ def wav_seconds(path: Path) -> float:
 # (sample_rate:int, samples:list[float] normalized to [-1, 1)).
 Source = str | Path | tuple[int, list[float]]
 
+#: Fallback root for machines (containers) that cannot mount the
+#: machine-local path the tracked config carries.
+CONTAINER_MODELS_DIR = Path("/offload/linux-voice-access/models")
+
 
 def models_dir() -> Path:
     """Root holding models/ and cache/ — the single resolver.
@@ -60,9 +64,12 @@ def models_dir() -> Path:
     this package that carries a pyproject.toml — the package location, not
     the cwd, decides, so the answer is stable from any working directory);
     else the packaged-install dir $XDG_DATA_HOME/linux-voice-access/models
-    ($XDG_DATA_HOME defaulting to ~/.local/share). Read-only: resolving
-    never creates anything. A [stt].models_dir that is not an absolute path
-    (after ~-expansion) is a config error and raises."""
+    ($XDG_DATA_HOME defaulting to ~/.local/share). A resolved root that is
+    not a directory here falls back to the container model copy at
+    /offload/linux-voice-access/models when that exists, so a host-specific
+    config path never hides the models from a containerized run.
+    Read-only: resolving never creates anything. A [stt].models_dir that is
+    not an absolute path (after ~-expansion) is a config error and raises."""
     env = os.environ.get("LINUX_VOICE_ACCESS_MODELS")
     if env:
         return Path(env)
@@ -74,13 +81,19 @@ def models_dir() -> Path:
                 f"linux-voice-access.toml [stt].models_dir must be an absolute "
                 f"path (or start with ~): {configured!r}"
             )
-        return expanded
-    for ancestor in Path(__file__).resolve().parents:
-        if (ancestor / "pyproject.toml").is_file():
-            return ancestor / "models"
-    xdg_data = os.environ.get("XDG_DATA_HOME", "")
-    base = Path(xdg_data) if os.path.isabs(xdg_data) else Path.home() / ".local" / "share"
-    return base / "linux-voice-access" / "models"
+    else:
+        expanded = None
+        for ancestor in Path(__file__).resolve().parents:
+            if (ancestor / "pyproject.toml").is_file():
+                expanded = ancestor / "models"
+                break
+        if expanded is None:
+            xdg_data = os.environ.get("XDG_DATA_HOME", "")
+            base = Path(xdg_data) if os.path.isabs(xdg_data) else Path.home() / ".local" / "share"
+            expanded = base / "linux-voice-access" / "models"
+    if not expanded.is_dir() and CONTAINER_MODELS_DIR.is_dir():
+        return CONTAINER_MODELS_DIR
+    return expanded
 
 
 def decode_pcm_int16_to_float(raw: bytes) -> list[float]:

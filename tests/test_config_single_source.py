@@ -106,11 +106,12 @@ def test_config_resolution_raises_naming_the_path_for_missing_explicit_or_env_fi
             os.environ["LINUX_VOICE_ACCESS_CONFIG"] = old_env
 
 
-def test_local_overlay_merges_over_the_base_file_table_by_table(tmp_path):
+def test_local_overlay_merges_over_the_base_file_table_by_table(tmp_path, monkeypatch):
     """linux-voice-access.local.toml next to the resolved base wins per key,
     nested tables merge key-wise, and an absent overlay changes nothing."""
     base = tmp_path / "linux-voice-access.toml"
     local = tmp_path / "linux-voice-access.local.toml"
+    monkeypatch.setattr(engines, "CONTAINER_MODELS_DIR", tmp_path / "no-container-copy")
     old_env = os.environ.pop("LINUX_VOICE_ACCESS_CONFIG", None)
     old_models = os.environ.pop("LINUX_VOICE_ACCESS_MODELS", None)
     try:

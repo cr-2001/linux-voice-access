@@ -110,7 +110,8 @@ class Fixture:
             )
         else:
             self.g.sh(f"mkdir -p {shlex.quote(profile)}")
-        self.launch("firefox", *argv)
+        # The crash dialog must never reach the desktop.
+        self.launch("firefox", *argv, env=f"{self.g.env_pre} MOZ_CRASHREPORTER_DISABLE=1")
         title = _page_title(url)
         if title is not None:
             self.wait_window(re.escape(title), timeout=30)
@@ -313,7 +314,7 @@ class Fixture:
             return wid
         raise ProbeError(f"focus_window: no tool could activate {wid} matching {title_regex!r}")
 
-    def move_window(self, title_regex: str, x: int, y: int, w: int, h: int) -> str:
+    def move_window(self, title_regex: str, x: int, y: int, width: int, height: int) -> str:
         """Move+size the first matching window (kdotool windowmove/
         windowsize per contract, braced ids; xdotool fallback for the
         X11 stack)."""
@@ -321,7 +322,7 @@ class Fixture:
         for tool in ("kdotool", "xdotool"):
             wa = _wid_arg(tool, wid)
             r1 = self.g.sh_try(f"{self.g.env_pre} {tool} windowmove {wa} {x} {y}")
-            r2 = self.g.sh_try(f"{self.g.env_pre} {tool} windowsize {wa} {w} {h}")
+            r2 = self.g.sh_try(f"{self.g.env_pre} {tool} windowsize {wa} {width} {height}")
             if "ERR" not in r1 and "ERR" not in r2:
                 return wid
         raise ProbeError(f"move_window: no tool could move {wid} matching {title_regex!r}")
@@ -340,21 +341,33 @@ class Fixture:
         a KILL pass runs 2 s after TERM, before the window gate starts.
         Title patterns are word-boundary anchored: 'kate' is a substring
         of ordinary window titles."""
+        pat = re.compile(
+            r"(?i)firefox|konsole|dolphin|mpv|transmission"
+            r"|\bchromium\b|\bkate\b|\bclementine\b|\bcrash report"
+        )
+        # A dialog can own a fixture-titled window under a process name no
+        # sweep reaches (firefox's crashreporter), so the window owner's
+        # pid gets the same TERM/KILL pair. Never pkill -f: the ssh chain
+        # would match itself.
+        pids = " ".join(
+            sorted({str(w["pid"]) for w in windows(self.g).values() if pat.search(w["title"])})
+        )
         self.g.sh_try(
             "pkill firefox; pkill konsole; pkill dolphin; "
             "pkill -x mpv; pkill transmission; "
-            "pkill chromium; pkill kate; pkill clementine; true"
+            "pkill chromium; pkill kate; pkill clementine; pkill -x crashreporter; "
+            + (f"kill {pids}; true" if pids else "true")
         )
         time.sleep(2)
+        pids = " ".join(
+            sorted({str(w["pid"]) for w in windows(self.g).values() if pat.search(w["title"])})
+        )
         self.g.sh_try(
             "pkill -9 firefox; pkill -9 konsole; "
             "pkill -9 dolphin; pkill -9 -x mpv; "
             "pkill -9 transmission; pkill -9 chromium; "
-            "pkill -9 kate; pkill -9 clementine; true"
-        )
-        pat = re.compile(
-            r"(?i)firefox|konsole|dolphin|mpv|transmission"
-            r"|\bchromium\b|\bkate\b|\bclementine\b"
+            "pkill -9 kate; pkill -9 clementine; pkill -9 -x crashreporter; "
+            + (f"kill -9 {pids}; true" if pids else "true")
         )
 
         def gone() -> bool:
@@ -386,24 +399,24 @@ class Fixture:
                     f"{count + 1} ''"
                 )
             else:
-                # remove the LAST desktop: ids come from the `desktops`
-                # property rows "id number name"; highest number last.
-                # --literal: the property type is a(uss); plain qdbus
-                # refuses to render it at all.
+                # remove the LAST desktop: the `desktops` property is a
+                # a(uss) list — index, id, name — and --literal prints it
+                # as nested "Argument: (uss) N, \"id\", \"name\"" rows, so
+                # take the pairs by regex, never by columns (column
+                # parsing fed removeDesktop the literal "[Variant:" and
+                # shrunk nothing:).
+
                 out = self.g.sh(
                     f"{self.g.env_pre} {self.qdbus()} --literal org.kde.KWin "
                     "/VirtualDesktopManager "
                     "org.kde.KWin.VirtualDesktopManager.desktops"
                 )
-                rows = [ln.split() for ln in out.splitlines() if ln.strip()]
-                rows.sort(
-                    key=lambda r: int(r[1]) if len(r) > 1 and r[1].lstrip("-").isdigit() else 0
-                )
-                victim = rows[-1][0] if rows and rows[-1] else ""
-                if not victim:
+                rows = re.findall(r'\(uss\)\s+(\d+),\s*"([^"]+)"', out)
+                if not rows:
                     raise ProbeError(
-                        f"cannot shrink desktops: no id in desktops property: {out[:200]}"
+                        f"cannot shrink desktops: no (uss) rows in desktops property: {out[:200]}"
                     )
+                victim = max(rows, key=lambda r: int(r[0]))[1]
                 self.g.sh(
                     f"{self.g.env_pre} {self.qdbus()} org.kde.KWin "
                     "/VirtualDesktopManager "
@@ -565,7 +578,7 @@ class Fixture:
             ]
             if ids:
                 return ids[0]
-        for wid, w in windows(self.g).items():
-            if re.search(title_regex, w["title"]):
+        for wid, info in windows(self.g).items():
+            if re.search(title_regex, info["title"]):
                 return wid
         raise ProbeError(f"no window id found for {title_regex!r}")

@@ -74,7 +74,7 @@ kwriteconfig6 --file ~/.local/state/plasmashellstaterc --group ShowDonationMessa
 # id is a documented no-op. Provisioning/ensure_runtime runs before any
 # daemon feedback, so nothing legitimate is lost.
 for _nid in $(seq 1 64); do
-  gdbus call --session --dest org.freedesktop.Notifications \
+  timeout 2 gdbus call --session --dest org.freedesktop.Notifications \
     --object-path /org/freedesktop/Notifications \
     --method org.freedesktop.Notifications.CloseNotification "$_nid" \
     >/dev/null 2>&1 || true
@@ -93,6 +93,14 @@ for f in org.kde.discover.notifier org.freedesktop.problems.applet \
   [ -f ~/.config/autostart/$f.desktop ] && grep -q '^Hidden=true' ~/.config/autostart/$f.desktop || \
     printf '[Desktop Entry]\nHidden=true\n' > ~/.config/autostart/$f.desktop
 done
+# Virtual desktops: the suite's floor is TWO, always, before any test runs —
+# window moves speak desktop numbers, and KWin rejects a move to a desktop
+# that does not exist ('Invalid desktop number 2' with the single-desktop
+# default). Baked here so the golden image and every clone boot carry the
+# floor; kwin reads [Desktops] at session start, and the harness starts
+# every suite run with a fresh session. Tests never create desktops of
+# their own — the environment guarantees the floor.
+kwc kwinrc Desktops Number 2
 # Kill what this session already started — config alone only binds the next session.
 # NOTE: pkill -x cannot match kscreenlocker_greet / DiscoverNotifier — the kernel
 # comm name is truncated to 15 chars. These patterns cannot appear in this script's
@@ -119,12 +127,12 @@ $SUDO systemctl disable --now flatpak-add-fedora-repos.service >/dev/null 2>&1
 # masked here too. Crash probe (kill -SEGV) after this policy: no dialog.
 $SUDO systemctl mask --now abrtd.service abrt-journal-core.service abrt-oops.service \
      abrt-vmcore.service abrt-xorg.service >/dev/null 2>&1
-systemctl --user mask --now drkonqi-coredump-launcher.socket \
+timeout 10 systemctl --user mask --now drkonqi-coredump-launcher.socket \
      drkonqi-coredump-pickup.service drkonqi-coredump-cleanup.timer >/dev/null 2>&1
 # The abrt applet also has a user D-Bus ACTIVATION entry
 # (org.freedesktop.problems.applet.service) — masking the activated unit makes
 # the name unstartable even if something calls it.
-systemctl --user mask org-freedesktop-problems-applet.service >/dev/null 2>&1
+timeout 10 systemctl --user mask org-freedesktop-problems-applet.service >/dev/null 2>&1
 # harness SSH: SLIRP idle-drops quiet connections; keepalive probes stop that.
 if ! $SUDO test -f /etc/ssh/sshd_config.d/99-linux-voice-access-keepalive.conf; then
   printf 'ClientAliveInterval 60\nClientAliveCountMax 1000\n' |

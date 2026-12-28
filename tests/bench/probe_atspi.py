@@ -855,6 +855,49 @@ def pct(part, whole):
     return round(100.0 * part / whole) if whole else None
 
 
+def read_app_names(app_count: int, secs: float = 3.0):
+    """AT-SPI app names, index-aligned with the registry children.
+    A pyatspi name read on a half-dead or busy client blocks until D-Bus
+    times out (measured 19 s per app on the e2e desktop), no signal guard
+    is safe around pyatspi's C calls, and SEQUENTIAL reads cut the list at
+    the first stall — which hides the apps registered after it, including
+    the one being censused. So: one disposable subprocess per app, all
+    running at once, each abandoned at the shared deadline. Wall cost is
+    one init plus the worst single read (bounded by secs); None marks a
+    read that never came back, and the walker treats that as no-match —
+    the census caller's poll retries the whole dump."""
+    code = (
+        "import sys, pyatspi\n"
+        "d = pyatspi.Registry.getDesktop(0)\n"
+        "a = list(d)[int(sys.argv[1])]\n"
+        "try:\n"
+        "    n = a.getApplication().get_name()\n"
+        "except Exception:\n"
+        "    n = ''\n"
+        "print(n)\n"
+    )
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", code, str(index)], stdout=subprocess.PIPE, text=True
+        )
+        for index in range(app_count)
+    ]
+    deadline = time.monotonic() + secs
+    names: list[str | None] = []
+    for proc in procs:
+        try:
+            out, _ = proc.communicate(timeout=max(0.01, deadline - time.monotonic()))
+            names.append(out.strip())
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            names.append(None)
+    if any(name is None for name in names):
+        missed = sum(1 for name in names if name is None)
+        print(f"probe: {missed} of {app_count} app names never answered within {secs:g}s", file=sys.stderr)
+    return names
+
+
 def proc_flags():
     """Chromium/Electron processes visible to this user and whether the
     renderer-accessibility flag is on their cmdline."""
@@ -1037,17 +1080,24 @@ def main():
         )
 
     pat = re.compile(args.app, re.I)
+    names = read_app_names(len(apps))
     if args.list_apps:
-        for a in apps:
+        for idx, a in enumerate(apps):
+            if idx >= len(names):
+                print("<name unreadable: read budget cut at 3s>")
+                continue
             try:
-                print(f"{be.name(a)!r}  children={be.child_count(a)}")
+                print(f"{names[idx]!r}  children={be.child_count(a)}")
             except Exception as e:
                 print(f"<unreadable app node: {e}>")
         return
 
     if args.fire:
         app_re = re.compile(args.fire[0], re.I)
-        root = next((a for a in apps if app_re.search(be.name(a) or "")), None)
+        root = next(
+            (a for idx, a in enumerate(apps) if idx < len(names) and app_re.search(names[idx] or "")),
+            None,
+        )
         if root is None:
             sys.exit(f"fire: no AT-SPI app matches {args.fire[0]!r} (try --list-apps)")
         fire(be, root, args.fire[0], args.fire[1])
@@ -1085,8 +1135,8 @@ def main():
         # the end of main, so a `with` here would close it mid-walk.
         dump = open(args.dump_nodes, "w", encoding="utf-8")  # noqa: SIM115 - closed at main's end
     dump_written = dump_no_rect = 0
-    for a in apps:
-        aname = be.name(a) or "<no name>"
+    for idx, a in enumerate(apps):
+        aname = names[idx] or "<unreadable>"
         if not pat.search(aname):
             continue
         try:

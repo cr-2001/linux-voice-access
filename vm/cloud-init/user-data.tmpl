@@ -51,6 +51,19 @@ write_files:
       Timeout=0
       LockOnResume=false
       LockOnStart=false
+  # The suite's virtual-desktop floor is TWO, always, before any test runs:
+  # window moves speak desktop numbers and KWin rejects a move to a desktop
+  # that does not exist ('Invalid desktop number 2'). Written here as the
+  # image's own default — present from the first boot,
+  # before any policy script has run; apply-policy.sh re-asserts the same
+  # value at build time and at every suite start. Tests never create
+  # desktops of their own; the environment guarantees the floor.
+  - path: /home/tester/.config/kwinrc
+    owner: tester:tester
+    permissions: "0644"
+    content: |
+      [Desktops]
+      Number=2
   # VS-70: no KDE Wallet, so the kwalletd "create wallet" modal can never
   # spawn and steal keyboard focus (while it is up, every windowactivate
   # is a silent no-op — b13 wayland 2026-12-08). Enabled=false is the
@@ -80,6 +93,7 @@ write_files:
 runcmd:
   - |
     set -euxo pipefail
+    echo STAGE-GROW-START
     # Grow / into the golden's full 22G. cloud-init's growpart module is
     # present but leaves the btrfs subvolume root (/dev/vda4[/root], the
     # F43 Cloud layout) unresized; growpart the partition then btrfs-resize
@@ -92,10 +106,18 @@ runcmd:
     root_gb=$(df -BG --output=size / | tail -1 | tr -dc '0-9')
     [ "$root_gb" -ge 15 ] || { echo "ROOT-NOT-GROWN: / is ${root_gb}G — root grow failed"; exit 1; }
     dnf -y install dnf5-plugins
+    echo STAGE-GROW-DONE
+  - |
+    set -euxo pipefail
+    echo STAGE-KDE-START
     # Fedora 43 comps group is kde-desktop ("KDE"); "KDE Plasma Workspaces"
     # is the RHEL name and does not resolve here (build 2026-11-29 died on it).
     dnf -y group install kde-desktop
     dnf -y install kwin-x11 plasma-workspace-x11
+    echo STAGE-KDE-DONE
+  - |
+    set -euxo pipefail
+    echo STAGE-APPS-START
     # test fixtures per card: at-spi stack + the named apps + desktop drivers
     # (+ wl-clipboard: the VS-32/decision-6 Wayland text backend — its absence
     # disabled the paste route in-guest on 2026-11-29, same failure as VS-60)
@@ -107,7 +129,58 @@ runcmd:
     dnf -y install at-spi2-core at-spi2-atk python3-pyatspi \
       dolphin firefox konsole transmission chromium kate mpv mpv-mpris \
       clementine wmctrl xdotool xclip kdotool \
-      pipewire-utils python3 python3-pip git wl-clipboard
+      pipewire-utils python3 python3-pip git wl-clipboard \
+      python3-pyside6 grim
+    # debugpy (e2e debugger) rides the guest venv via tests/e2e/lib/
+    # guest.py _GUEST_PACKAGES; Fedora ships no package for it.
+    # python3-pyside6 is load-bearing: scripts/overlay_qt.py (chips, confirm
+    # panel, pick/grid cards) runs on the venv interpreter, which is built
+    # --system-site-packages and must see PySide6 from the system. Without
+    # it the helper dies at import ('No module named PySide6') and every
+    # surface (hints, panel, cards) fails shut. grim is baked so no
+    # test-time dnf step exists for it either.
+    echo STAGE-APPS-DONE
+  - |
+    set -euxo pipefail
+    echo STAGE-WLCLIP-START
+    # wl-clipboard >= 2.3.0 is load-bearing: Fedora 43's repo ships 2.2.1,
+    # which spawns a phantom clipboard-owning window on every wl-copy under
+    # KWin 6.6 — a keyboard focus thief mid-keystroke (measured 2026-12-27:
+    # the wl-* identity churn behind the b13 flakes). Upstream fixed it in
+    # 2.3.0 via ext-data-control. Bake it here, once, into /usr/local/bin
+    # (earlier on PATH than dnf's /usr/bin copy) — the clones inherit the
+    # binary from the golden and NO runtime step ever builds or reinstalls
+    # it; suite code may only probe `wl-copy --version`.
+    dnf -y install gcc meson ninja-build pkgconf-pkg-config wayland-devel curl
+    # Bounded fetch: an SLIRP stall on this download otherwise sits silent
+    # inside the one big runcmd block and burns the whole build timeout.
+    # Loud failure instead.
+    timeout 420 curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 \
+      -o /tmp/wl-clipboard.tar.gz \
+      https://github.com/bugaevc/wl-clipboard/archive/refs/tags/v2.3.0.tar.gz \
+      || { echo WLCLIPBOARD-DOWNLOAD-FAILED; exit 1; }
+    tar xzf /tmp/wl-clipboard.tar.gz -C /tmp
+    meson setup --prefix=/usr/local /tmp/wl-clipboard-2.3.0 /tmp/wl-clipboard-2.3.0/build
+    meson install -C /tmp/wl-clipboard-2.3.0/build
+    rm -rf /tmp/wl-clipboard.tar.gz /tmp/wl-clipboard-2.3.0
+    # The build deps stay in the golden (a few hundred MB of disk, zero
+    # runtime cost — nothing daemon- or session-startup pulls them, and
+    # dnf remove of pkgconf-class packages risks cascades); the runtime
+    # footprint of this bake is the two small wl-copy/wl-paste binaries.
+    # A golden that silently ships buggy 2.2.1 buys weeks of focus-thief
+    # flakes — fail the build, loudly, instead.
+    /usr/local/bin/wl-copy --version | grep -q 2\.3\.0 \
+      || { echo WLCLIPBOARD-2.3.0-NOT-BAKED; exit 1; }
+    echo STAGE-WLCLIP-DONE
+  - |
+    set -euxo pipefail
+    echo STAGE-POLICY-START
+    # No crash-reporter dialogs in this VM: pam_env gives every desktop
+    # session Firefox's switches; abrt's reporter daemons stay masked;
+    # drkonqi is not installed. lib/guest.py re-asserts this at setup.
+    mkdir -p /etc/environment.d
+    printf '%s\n' 'MOZ_CRASHREPORTER_DISABLE=1' 'MOZ_CRASHREPORTER_NO_REPORT=1' > /etc/environment.d/90-crash-reporter-gui-off.conf
+    systemctl mask abrtd.service abrt-ccpp.service abrt-oops.service abrt-xorg.service abrt-vmcore.service
     # Pin the Plasma stack below 6.8 (X11-session-killer). dnf5 versionlock.
     dnf -y versionlock add 'kwin*' 'plasma*' libplasma
     # uinput key delivery (VS-14, Wayland): udev uaccess rule + boot module
@@ -125,6 +198,10 @@ runcmd:
     # cloud-init write_files creates parent dirs root-owned; an unchowned
     # home bricks the tester account (seen 2026-11-29: mkdir Permission denied).
     chown -R tester:tester /home/tester
+    echo STAGE-POLICY-DONE
+  - |
+    set -euxo pipefail
+    echo STAGE-POLICY-RUN-START
     # VS-77: idle/quiet policy (no DPMS/locker/suspend, quiet session, ssh
     # keepalive) — the script rides on this seed ISO (vm.sh cmd_seed), the same
     # one `vm.sh provision` pipes later. Install it so clones ship a copy, then
@@ -133,8 +210,18 @@ runcmd:
     SEED_SCRIPT=$(find /var/lib/cloud/seed -name apply-policy.sh | head -1)
     [ -n "$SEED_SCRIPT" ] || { echo "VS77-POLICY-MISSING from seed"; exit 1; }
     install -m 0755 "$SEED_SCRIPT" /usr/local/lib/linux_voice_access/apply-policy.sh
-    su tester -c 'bash /usr/local/lib/linux_voice_access/apply-policy.sh'
+    # Bounded so a wedged policy run cannot eat the build window blind
+    # (the gdbus/systemctl lanes inside already carry their own timeouts).
+    timeout 300 su tester -c 'bash /usr/local/lib/linux_voice_access/apply-policy.sh'
+    # The desktop floor must be REAL in the image, not hoped for: if the
+    # policy run or the baked default above failed to leave Number=2, the
+    # build fails here — never a suite full of 'Invalid desktop number'.
+    grep -q '^Number=2' /home/tester/.config/kwinrc \
+      || { echo DESKTOP-FLOOR-NOT-BAKED; exit 1; }
     dnf clean all
+    echo STAGE-POLICY-RUN-DONE
+  - |
+    set -euxo pipefail
     # Build success marker = provenance record; poweroff fires only when it exists.
     rpm -q kwin kwin-x11 plasma-workspace plasma-workspace-x11 plasma-desktop \
       > /var/log/linux-voice-access-build.ok

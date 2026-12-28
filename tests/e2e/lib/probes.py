@@ -189,10 +189,14 @@ def volume_sink(g) -> str:
 
 
 def locked(g) -> str:
-    """'yes'/'no' — loginctl LockedHint of the seat0 session."""
+    """'yes'/'no' — loginctl LockedHint of the seat0 session.
+
+    A fresh boot briefly has TWO seat0 sessions (the sddm greeter next to
+    the autologin one); show-session over both answers twice and the probe
+    chokes, so pin the query to the first seat0 session id."""
     cmd = (
         "sid=$(loginctl list-sessions --no-legend | "
-        "awk '$4==\"seat0\"{print $1}'); "
+        "awk '$4==\"seat0\"{print $1}' | head -1); "
         "loginctl show-session $sid -p LockedHint --value"
     )
     out = _run(g, cmd)
@@ -220,18 +224,25 @@ def mpris_status(g) -> str:
 # -- a11y / screenshots ---------------------------------------------------------
 
 
-def atspi_dump(g, remote_path: str, local_path: Path | None = None) -> str:
+def atspi_dump(
+    g, remote_path: str, local_path: Path | None = None, app_re: str | None = None
+) -> str:
     """Run tests/bench/probe_atspi.py --dump-nodes <remote_path> in the guest and
     return the JSONL text ({app,frame,name,role,actions,states,path} lines).
     Runs with SYSTEM python3, NOT the venv: pyatspi is a system-python
     package (probe_atspi.py header). The bench file is scp'd in first so
     the guest copy always matches the host one. With local_path the JSONL
     is also written there (run_scenario pulls node dumps into the artifact
-    dir)."""
+    dir). app_re scopes the walk to AT-SPI apps whose name matches the
+    regex: the walker costs ~25 ms per node it touches (one D-Bus round
+    trip per property, no batching), so a census that only reads one app
+    must not walk the other five — the unscoped default spends most of a
+    24 s dump on plasmashell rows nobody parses."""
     g.put(REPO / "tests" / "bench" / "probe_atspi.py", "~/linux_voice_access/tests/bench/")
+    app_arg = f" --app {shlex.quote(app_re)}" if app_re else ""
     out = g.sh_try(
         f"{g.env_pre} cd ~/linux_voice_access && python3 tests/bench/probe_atspi.py "
-        f"--dump-nodes {shlex.quote(remote_path)}",
+        f"--dump-nodes {shlex.quote(remote_path)}{app_arg}",
         timeout=180,
     )
     if out.startswith("ERR"):

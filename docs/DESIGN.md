@@ -135,7 +135,7 @@ reported once on stderr and never kills the bus. With no subscriber attached the
 is inert and no thread starts.
 
 `DebugLog` is a bus subscriber and still owns the file format: `events.jsonl` and
-`orphan-events.jsonl` keep the same event names and field sets, since e2e scenarios and the
+`orphan-events.jsonl` keep the same event names and field sets, since e2e tests and the
 replay tool read them across the process boundary. `events.FILE_SHAPE` — derived from
 the kinds themselves — is the vocabulary `debuglog` writes and validates against; the
 writer composes its own bus subscription (`rx.merge` of the kind streams). Arguments and

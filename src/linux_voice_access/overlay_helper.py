@@ -121,7 +121,7 @@ class OverlayHelper:
         deadline = time.monotonic() + self.timeout
         try:
             stream_fd = stream.fileno()
-        except AttributeError, OSError, ValueError:
+        except (AttributeError, OSError, ValueError):
             stream_fd = None
         while True:
             if stream_fd is not None:
@@ -131,14 +131,14 @@ class OverlayHelper:
                     return None
                 try:
                     ready, _, _ = select.select([stream_fd], [], [], remaining)
-                except OSError, ValueError:
+                except (OSError, ValueError):
                     return None
                 if not ready:
                     self._log("overlay helper no answer")
                     return None
             try:
                 line = stream.readline()
-            except OSError, ValueError:
+            except (OSError, ValueError):
                 self._log("overlay helper read failed")
                 return None
             if not line:
@@ -155,7 +155,7 @@ class OverlayHelper:
         try:
             proc.stdin.write(json.dumps(obj, separators=(",", ":")) + "\n")
             proc.stdin.flush()
-        except OSError, ValueError:
+        except (OSError, ValueError):
             # pipe closed under us — the helper died between poll and write.
             self._log("overlay helper pipe closed")
             return False

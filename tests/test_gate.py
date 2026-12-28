@@ -2,7 +2,7 @@
 """The command gate: worker routing, the match rule, real vosk regression.
 
 Run: python tests/test_gate.py (fake sections always run; the real-vosk
-section prints SKIP without the module or model).
+section fails without the module or model).
 """
 
 from __future__ import annotations
@@ -867,26 +867,17 @@ def test_every_gate_miss_exit_still_reaches_the_dictation_engine_with_the_same_s
     )
 
 
-# ------------------------------------- real vosk regression (skips cleanly)
+# ------------------------------------- real vosk regression (fails without the model)
 
 
 def vosk_engine():
-    """The resident vosk engine, or None with the SKIP reason printed — the
-    test_live real-stack pattern."""
-    try:
-        from linux_voice_access.stt.engines import ENGINES, get_engine
-    except ImportError as e:
-        print(f"SKIP vosk gate regression: engines not importable ({e})")
-        return None
+    """The resident vosk engine, loaded once for the whole section."""
+    from linux_voice_access.stt.engines import ENGINES, get_engine
+
     why = ENGINES["vosk"].missing_reason()
     if why is not None:
-        print(f"SKIP vosk gate regression: {why}")
-        return None
-    try:
-        return get_engine("vosk")  # loaded once for the whole section
-    except Exception as e:
-        print(f"SKIP vosk gate regression: vosk load failed ({e})")
-        return None
+        raise AssertionError(f"vosk model missing: {why} — run scripts/fetch_models.sh")
+    return get_engine("vosk")
 
 
 def wav_samples(path: Path) -> list[float]:
@@ -1075,10 +1066,7 @@ def test_the_real_vosk_dictation_decode_never_hands_the_recognizer_a_grammar(eng
 
 @pytest.fixture
 def eng():
-    engine = vosk_engine()
-    if engine is None:
-        pytest.skip("real-vosk section unavailable in this environment")
-    return engine
+    return vosk_engine()
 
 
 def test_no_live_threads_are_stranded():

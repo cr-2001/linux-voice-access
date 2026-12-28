@@ -67,6 +67,14 @@ if ! "$VP" -m pip install -r "$REPO/requirements.txt" 2>"$REPO/tests/bench/resul
   tail -5 "$REPO/tests/bench/results/pip_err.log" >&2
   MISS=" packages"
 fi
+# Test-gate toolchain (pytest, debugpy, radon, vulture): part of setup,
+# never installed by a test run.
+
+if ! "$VP" -m pip install -r "$REPO/requirements-test.txt" 2>>"$REPO/tests/bench/results/pip_err.log"; then
+  log "pip install FAILED (versions are pinned in requirements-test.txt):"
+  tail -5 "$REPO/tests/bench/results/pip_err.log" >&2
+  MISS=" packages"
+fi
 
 # Models root: the resolver behind the stt CLI, the one source of truth
 # ([stt].models_dir, else <repo>/models, else $XDG_DATA_HOME; env overrides).

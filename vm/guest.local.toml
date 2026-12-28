@@ -1,0 +1,11 @@
+# VM guest config overlay — synced to linux_voice_access/linux-voice-access.local.toml
+# by tests/e2e/lib/guest.py sync_repo. The config loader merges this file
+# over linux-voice-access.toml (config.py, the <base>.local.toml overlay),
+# so these values apply on the guest only, exactly like the host's
+# gitignored linux-voice-access.local.toml applies on the host.
+# This file carries VM-specific paths; keep it free of host paths.
+
+[stt]
+# Models root for the 9p share mount: the directory that holds models/
+# and cache/ (the engine resolvers glob <models_dir>/models/<engine-dir>).
+models_dir = "/mnt"

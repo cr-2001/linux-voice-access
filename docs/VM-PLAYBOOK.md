@@ -37,7 +37,7 @@ ports and the VNC displays (`:5901`/`:5902`) reachable from the host desktop too
 ### Guest component: PySide6 (VS-68, not yet baked into the golden)
 
 The overlay helper and its confirmation panel (decision-23) are PySide6/QML, so
-any scenario that shows the number grid or the confirmation panel needs
+any e2e test that shows the number grid or the confirmation panel needs
 `python3-pyside6` in the guest. It is NOT in the golden image and NOT in
 `vm/provision/apply-policy.sh` — the owner holds the decision to bake it in
 until finalization. Scenarios install it in-guest with an idempotent guard so repeat
@@ -123,6 +123,13 @@ killed guest.
 - `-cpu host` + snapshots: fine while the guest only ever runs on this host.
 - Co-tenancy: `-smp 4 -m 6144` default (`VM_SMP`/`VM_MEM` env overrides). The host GPU
   belongs to the LLM server; the guest renders on virtio-gpu software paths.
+- wl-clipboard must be >= 2.3.0 in-guest: Fedora 43's repo ships 2.2.1, which spawns a
+  phantom clipboard-owning window on every copy under KWin 6.6 — a keyboard focus thief
+  that made the paste-gate cells flake (measured 2026-12-27). The golden recipe builds
+  2.3.0 from source into `/usr/local/bin` (it shadows the repo binary on PATH) and fails
+  the build when the version gate misses. No runtime step ever builds or reinstalls it —
+  suite code only probes `wl-copy --version`. The live clones carry the binary at
+  `/usr/local/bin` already; the next golden build bakes it for new clones.
 
 ## Idle & quiet policy (VS-77) — baked into the image, not applied at runtime
 
@@ -133,7 +140,7 @@ as `tester`). It executes: at golden build (cloud-init runcmd installs it into
 `cmd_seed`), at the first boot of every freshly created clone (`vm.sh up`
 detects the new disk and calls `provision`), on demand (`scripts/vm.sh
 provision <stack>` — use it after restoring a snapshot older than the bake),
-and inside every scenario (`sync_repo` re-runs the synced copy). The values below
+and inside every e2e session (`sync_repo` re-runs the synced copy). The values below
 are MEASURED on this image (Fedora 43, Plasma 6.7.6, both stacks, 2026-12-11);
 evidence in `/project/linux-voice-access-vm/e2e-runs/vs77-20261211T003354/`.
 
@@ -192,6 +199,18 @@ golden and retire the old tags instead of reverting into them.
 
 ## Debug and evidence from inside the guest
 
+- **Harness-only guest access:** every guest command an agent runs goes
+  THROUGH the harness —
+  `tests.e2e.lib.guest.connect(stack)` (+`env_pre`, `sh`/`sh_try`/`spawn`),
+  `lib/kit.py` (inject/stream/artifacts), `lib/probes.py` (windows, a11y,
+  screenshots) — or the suite itself (`pytest -m e2e …`), which is the correct
+  repro for any e2e failure. Hand-rolled `ssh` here-docs and pipes bypass the
+  traps the harness exists to solve: sshd pipe
+  retention (`setsid` + detached fds), missing `env_pre` (`Cannot open
+  display`, dead D-Bus clients), no artifact pull (a failed leg with no
+  evidence), `pkill -f` self-kill. If the library lacks the probe you need,
+  ADD the library function and use it — never a one-off channel around it.
+  Read-only spot checks (`pgrep`, `journalctl`, `coredumpctl`) are fine raw.
 - Desktop state: `wmctrl -lp`, `kdotool getactivewindow`, clipboard reads.
 - A11y: `tests/bench/probe_atspi.py --dump-nodes` (scp'd in) answers bus-membership and
   tree questions; VS-49's `bus_apps` trace lands in the debug capture.
@@ -199,7 +218,7 @@ golden and retire the old tags instead of reverting into them.
   cost several a7 runs): the locked/blanked session occludes every surface, Gecko
   then strips `showing` from document nodes (they read `['visible']` only — chrome
   keeps both), the daemon's visibility gate prunes the page correctly, and the
-  scenario silently measures chrome only. Diagnose: `busctl --user call
+  test silently measures chrome only. Diagnose: `busctl --user call
   org.freedesktop.ScreenSaver /ScreenSaver org.freedesktop.ScreenSaver GetActive`
   must be `false`, and a document's states must include `showing`.
   SINCE VS-77 THE TRIGGERS ARE OFF IN THE IMAGE (section above): a clone of
@@ -250,7 +269,7 @@ golden and retire the old tags instead of reverting into them.
 
 ## Feature-test doctrine (owner ruling 2026-12-08, from the VS-7 b13 experience)
 
-1. **Pilot real before scripting.** Before writing a scenario, boot the REAL daemon
+1. **Pilot real before scripting.** Before writing an e2e test, boot the REAL daemon
    in the guest (not the injector) and drive the feature with real clicks/keys,
    reading screenshots back with `read` as the first truth
    (`probes.screenshot` works on both stacks). One screenshot ends a
@@ -276,48 +295,71 @@ golden and retire the old tags instead of reverting into them.
 
 ## Feature-test harness (VS-62)
 
-`tests/e2e/` drives feature scenarios against a booted guest over SSH:
-`run_scenario.py` (host runner) -> `scenarios/<name>.py` (`run(ctx) -> int`)
-built on `lib/guest.py` (ssh/tar-sync), `lib/fixture.py` (desktop state with
-readiness gates), `lib/probes.py` (OS-state reads) and `lib/inject_main.py`
+`tests/e2e/` is a pytest suite (`test_*.py`, marker `e2e`) that drives the
+real daemon against a booted guest over SSH. `conftest.py` owns the one
+`Ctx` (from `run_scenario.py`: guest handle, fixture, probes, artifact dir)
+for the session; `lib/guest.py` (ssh/tar-sync), `lib/fixture.py` (desktop
+state with readiness gates), `lib/probes.py` (OS-state reads) and
+`lib/inject_main.py`
 (an in-guest injector that delivers phrases at the daemon's `deliver()` seam,
 skipping audio/engines/tray — `deliver` results surface in the debug
-`events.jsonl`, never as a return value).
+`events.jsonl`, never as a return value);
+`lib/poll.py` (the one `wait_for` primitive — bounded, predicate-based, and
+the only permitted way to wait in e2e code), `lib/focus_ops.py`
+(`focus_cmd`/`send_chord`: a focus move verified in-guest before the keys
+land, both stacks), `lib/evidence.py` (`InjectEvidence` parses one injection's
+events + daemon stderr into verdicts, refusals, pastes, and confirm
+arms/fires; the both-flows doctrine is documented there), `lib/guest.py`'s
+`set_config_keys` (idempotent TOML section rewrite), and
+`lib/field_reader.py` + `lib/field_text.py` (read any named AT-SPI widget's
+text in-guest, generic walk with a fallback role).
 
-Run a scenario (guest must already be up — the runner never calls vm.sh):
+**Shared-code placement (owner ruling 2026-12-27, consolidation completed the
+same day):** every test-neutral e2e helper lives in `tests/e2e/lib/` —
+check that package before writing any new helper. The historical
+`scenarios/sN_helpers/` packages are gone: their kits, AT-SPI dump
+parsers, KWin desktop queries and in-guest scripts now sit in `lib/` as
+`kit.py`, `atspi_dump.py`, `kwin_desktops.py` and friends.
+Test-local code that serves one test stays inside that test's file;
+promote to `lib/` when a second test needs it, with a run on both stacks
+as the acceptance check.
+The one wait primitive is `lib/poll.py`'s async `wait_for` — no sleeps as
+settles, no poll loops in test code.
+
+Run the suite (guest must already be up — pytest never calls vm.sh):
 
 ```
 scripts/vm.sh up wayland                                   # owner/main session
-.venv/bin/python tests/e2e/run_scenario.py --scenario <name> [--stack wayland|x11]
+VOICCTL_E2E_STACK=wayland .venv/bin/python -m pytest -q -m e2e tests/e2e
 ```
 
-Exit 0 prints `scenario <name>: PASS`, exit 1 names the failed `ctx.fail()`
-step. Each run re-syncs the repo and the venv pins into `~/linux-voice-access`
-(idempotent) and runs `ensure_runtime` (9p models mount + uinput ACL, plus the
-VS-77 policy re-assert via `vm/provision/apply-policy.sh` — see "Idle & quiet
-policy").
+pytest's own verdict line replaces the old `scenario <name>: PASS` line.
+The session fixture re-syncs the repo and the venv pins into
+`~/linux-voice-access` (idempotent) and runs `ensure_runtime` (9p models
+mount + uinput ACL, plus the VS-77 policy re-assert via
+`vm/provision/apply-policy.sh` — see "Idle & quiet policy").
 
-**Artifacts per run:** `/project/linux-voice-access-vm/e2e-runs/<scenario>-<UTCts>/` —
-`probe.log`, `run.log` (every phase timer and guest-log line in order),
-`timings.json` (per-phase wall seconds, `scenario_run` = the run body
-excluding the ~7 s connect/ensure/sync overhead), the uploaded phrase files,
+**Artifacts per session:** `/project/linux-voice-access-vm/e2e-runs/pytest-<stack>-<UTCts>/` —
+`probe.log`, `timings.json` (wall seconds for `guest_connect`,
+`ensure_runtime`, `sync_repo`), the uploaded phrase files, and
 per-injection debug dirs (`inject-N/debug/session-*/events.jsonl` +
-`atspi-*.jsonl` node dumps) and `end.png`. Never commit anything from
-`e2e-runs/`; the commit carries scenario code, fixture pages
+`atspi-*.jsonl` node dumps). Never commit anything from
+`e2e-runs/`; the commit carries test code, fixture pages
 (`tests/e2e/pages/`, titles pinned by the VS-62 contract)
 and bench summaries.
 
 **VM single-tenancy (hard rule):** one session owns the guest at a time.
 Only the main session boots/reverts/powers it via `scripts/vm.sh`; workers
-write harness/scenario code and never SSH. A running scenario must not
+write harness/test code and never SSH. A running e2e pytest session must not
 overlap another, and while the injector runs no daemon may be up: it owns
 `org.linuxvoiceaccess.Identity` on the session bus, and a second owner makes the
 identity pushes land nowhere, which breaks the whole per-app-keys premise.
 
 ## Open work on this card
 
-- `tests/e2e`: desktop scenarios over SSH (inject at the STT boundary — the
-  stub/fake engine profile is the planned mechanism — assert window/clipboard/a11y
-  state), per-stack matrix, VS-50 orphaning repro, Wayland cutover drill as marquee.
+- `tests/e2e`: the pytest suite is the whole e2e surface (inject at the STT
+  boundary via `lib/inject_main.py`; assert window/clipboard/a11y state);
+  remaining: keep the both-stack run as the standing acceptance bar for new
+  features, VS-50 orphaning repro, Wayland cutover drill as marquee.
 - linux-voice-access inside the guest: deps (dbus-fast, pystray, silero onnx) and the repo get
   scp'd in during the e2e phase, pinned like the bench env.

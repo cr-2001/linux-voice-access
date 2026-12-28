@@ -529,6 +529,11 @@ class ConfirmRequiredError(Exception):
 
 #: the state names this module ranks on, in the spelling its clients use
 _STATE_LABELS = ("active", "focused", "showing", "visible")
+#: trace bus_apps `children` marker for a defunct application entry
+_DEFUNCT_BUS_ROWS = -1
+#: trace bus_apps `children` marker for an entry the bounded liveness probe
+#: condemned (timeout, DEFUNCT bit, or self-declared empty state set)
+_UNRESPONSIVE_BUS_ROWS = -2
 
 
 def _from_namespace(namespace) -> dict[str, object] | None:
@@ -569,6 +574,160 @@ def _resolve_state_constants(pyatspi_module) -> tuple[dict[str, object], str]:
         return {}, "unknown"
 
 
+def _defunct_constant(pyatspi_module) -> object | None:
+    """The DEFUNCT state constant from the same namespaces
+    `_resolve_state_constants` tries, or None — a client that cannot find
+    it treats no entry as defunct and walks on. Resolution runs per call
+    and costs only getattrs: sys.modules caches every namespace."""
+    for namespace in (
+        pyatspi_module,
+        getattr(pyatspi_module, "state", None)
+        or _import_state_submodule(pyatspi_module),
+    ):
+        const = getattr(namespace, "STATE_DEFUNCT", None)
+        if const is not None:
+            return const
+    try:
+        import gi
+
+        gi.require_version("Atspi", "2.0")
+        from gi.repository import Atspi
+
+        return getattr(Atspi.StateType, "DEFUNCT", None)
+    except Exception:
+        return None
+
+
+def _import_state_submodule(pyatspi_module):
+    try:
+        return importlib.import_module(
+            f"{getattr(pyatspi_module, '__name__', 'pyatspi')}.state"
+        )
+    except Exception:
+        return None
+
+
+def _is_defunct(backend, node) -> bool:
+    """True for an AT-SPI application entry whose app died but lingers on
+    the bus. The state set answers DEFUNCT instantly from the client's
+    cache, while ANY deeper accessor on the entry — childCount first —
+    waits out the D-Bus timeout: 15 s per app, enough to blow the
+    helper's 10 s request budget and restart it through a walk. A backend
+    that cannot read states (is_defunct absent, or states absent) gets
+    False: the entry is walked and the per-app try/except handles
+    it."""
+    probe = getattr(backend, "is_defunct", None)
+    if probe is None:
+        return False
+    try:
+        return bool(probe(node))
+    except Exception:
+        return False
+
+
+#: wall-clock bound for one app-entry liveness probe; the same round-trip
+#: left to pyatspi's lazy accessors waits out the full D-Bus timeout
+#: (15.01 s measured on the wayland guest)
+
+_A11Y_PROBE_TIMEOUT_MS = 500
+#: the desktop root, addressed on the a11y bus (the registry owns its book)
+_A11Y_ROOT_PATH = "/org/a11y/atspi/accessible/root"
+
+
+def _a11y_bus_connection():
+    """A direct connection to the accessibility bus, for daemon-side
+    metadata only. The launcher object sits at /org/a11y/bus on F43 and
+    at /org/a11y/Bus on GNOME — try both spellings, fail soft to None."""
+    try:
+        from gi.repository import Gio, GLib
+    except Exception:
+        return None
+    try:
+        session = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        for path in ("/org/a11y/bus", "/org/a11y/Bus"):
+            try:
+                addr = session.call_sync(
+                    "org.a11y.Bus",
+                    path,
+                    "org.a11y.Bus",
+                    "GetAddress",
+                    None,
+                    GLib.VariantType("(s)"),
+                    Gio.DBusCallFlags.NONE,
+                    _A11Y_PROBE_TIMEOUT_MS,
+                    None,
+                ).unpack()[0]
+                return Gio.DBusConnection.new_for_address_sync(
+                    addr,
+                    Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT
+                    | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+                    None,
+                    None,
+                )
+            except Exception:
+                continue
+    except Exception:
+        return None
+    return None
+
+
+def _probe_app_liveness(bus, defunct_bit: int, services_paths) -> list[bool]:
+    """Per-entry liveness, asked of the application objects themselves with
+    a bounded GetState — the daemon's GetChildren answered from its own
+    bookkeeping (0.001 s for the whole list, measured), and a live ATK
+    answers GetState in ~0 s. Three self-declared deaths count: no answer
+    inside the bound (wedged bridge), the DEFUNCT bit, or an EMPTY state
+    set — an atk-bridge that died during startup (the wayland
+    xdg-desktop-portal entry, masks [0, 0] while every live app answers
+    rich) self-reports nothing. A first empty answer is re-probed once, so a
+    startup race cannot strand a live app: empty twice is death. Verdicts
+    live for this helper's process lifetime — a wedged entry is born wedged,
+    and helper restarts re-probe the world fresh.
+
+    The batch reports itself (VS-49 self-report): the probe decides which
+    apps the walk may read at all, so a probe that condemns the whole bus —
+    for a reason inside this file rather than on the bus — has to say so in
+    the daemon log."""
+    from gi.repository import Gio, GLib
+
+    verdicts: list[bool] = []
+    first_failure = ""
+    for svc, path in services_paths:
+        for attempt in (0, 1):
+            try:
+                masks = bus.call_sync(
+                    svc,
+                    path,
+                    "org.a11y.atspi.Accessible",
+                    "GetState",
+                    GLib.Variant("()", ()),
+                    GLib.VariantType("(au)"),
+                    Gio.DBusCallFlags.NONE,
+                    _A11Y_PROBE_TIMEOUT_MS,
+                    None,
+                ).unpack()[0]
+            except Exception as e:  # timeout / no peer answering
+                verdicts.append(False)
+                if not first_failure:
+                    first_failure = f"{e.__class__.__name__}: {e}"
+                break
+            bits = sum(int(chunk) << (32 * word) for word, chunk in enumerate(masks))
+            if defunct_bit and bits & defunct_bit:
+                verdicts.append(False)
+                break
+            if bits == 0:
+                if attempt == 0:
+                    continue  # empty: confirm once before condemning
+                verdicts.append(False)  # empty twice: the bridge answers nothing
+                break
+            verdicts.append(True)
+            break
+    alive = sum(1 for verdict in verdicts if verdict)
+    report = f"liveness: {alive}/{len(verdicts)} bus entries answered the bounded probe"
+    _log(report + (f" — first failure {first_failure}" if first_failure else ""))
+    return verdicts
+
+
 class PyAtspiBackend:
     """Preferred client: the pyatspi wrapper. query* raises NotImplementedError
     when a node lacks the interface; every accessor stays defensive because
@@ -582,6 +741,11 @@ class PyAtspiBackend:
         )
         self._state_consts: dict[str, object] | None = None
         self._state_warned = False
+        #: liveness probe plumbing: None = a11y bus not tried yet,
+        #: False = tried and unreachable; dict = per-service verdicts,
+        #: kept for the helper's process lifetime (see _probe_app_liveness)
+        self._liveness_bus = None
+        self._liveness_cache: dict[str, bool] = {}
         #: where the state constants came from, for the debug trace
         self.states_api = ""
 
@@ -866,6 +1030,65 @@ class PyAtspiBackend:
             return frozenset()
         return frozenset(label for label, const in consts.items() if state_set.contains(const))
 
+    def is_defunct(self, node) -> bool:
+        """See `_is_defunct`: the dead bus entry answers this from cache."""
+        const = _defunct_constant(self._pyatspi_module)
+        if const is None:
+            return False
+        state_set = node.get_state_set()
+        return bool(state_set is not None and state_set.contains(const))
+
+    def app_liveness(self, desktop) -> list[bool] | None:
+        """Per-desktop-child: can this app entry's accessibility tree be
+        talked to at all? Answered by a time-bounded GetState against each
+        app object, addressed from the registry's own children list —
+        pyatspi's lazy accessors wait 15.01 s (measured) on an entry whose
+        atk-bridge died at startup (the wayland xdg-desktop-portal case),
+        which blows the helper's request budget through the whole walk.
+        None means the a11y bus was unreachable and callers must fall
+        back to `_is_defunct`. New entries are probed once; cached
+        verdicts cost nothing."""
+        if self._liveness_bus is False:
+            return None
+        try:
+            from gi.repository import Gio, GLib
+        except Exception:
+            self._liveness_bus = False
+            return None
+        if self._liveness_bus is None:
+            self._liveness_bus = _a11y_bus_connection()
+            if self._liveness_bus is False or self._liveness_bus is None:
+                self._liveness_bus = False
+                _log("liveness: a11y bus unreachable — falling back to "
+                     "per-node defunct checks")
+                return None
+        try:
+            pairs = self._liveness_bus.call_sync(
+                "org.a11y.atspi.Registry",
+                _A11Y_ROOT_PATH,
+                "org.a11y.atspi.Accessible",
+                "GetChildren",
+                GLib.Variant("()", ()),
+                GLib.VariantType("(a(so))"),
+                Gio.DBusCallFlags.NONE,
+                _A11Y_PROBE_TIMEOUT_MS,
+                None,
+            ).unpack()[0]
+        except Exception as e:
+            _log(f"liveness: registry GetChildren failed ({e}) — falling back")
+            return None
+        todo = [(svc, path) for svc, path in pairs if svc not in self._liveness_cache]
+        if todo:
+            try:
+                const = getattr(self._pyatspi_module, "STATE_DEFUNCT", None)
+                defunct_bit = 1 << int(getattr(const, "value", const))
+            except Exception:
+                defunct_bit = 0
+            verdicts = _probe_app_liveness(self._liveness_bus, defunct_bit, todo)
+            for (svc, _path), alive in zip(todo, verdicts):
+                self._liveness_cache[svc] = alive
+        return [self._liveness_cache[svc] for svc, _path in pairs]
+
     def grab_focus(self, node) -> bool:
         """Component.grabFocus, when the node exposes one."""
         accessor = getattr(node, "grabFocus", None) or getattr(node, "grab_focus", None)
@@ -894,6 +1117,9 @@ class GiBackend:
 
         Atspi.init()
         self._atspi_module = Atspi
+        #: see PyAtspiBackend.__init__ for the three probe states
+        self._liveness_bus = None
+        self._liveness_cache: dict[str, bool] = {}
 
     def desktop(self):
         return self._atspi_module.get_desktop(0)
@@ -1086,6 +1312,60 @@ class GiBackend:
         except Exception:
             return frozenset()
 
+    def is_defunct(self, node) -> bool:
+        """See `_is_defunct`: the dead bus entry answers this from cache."""
+        try:
+            state_set = node.get_state_set()
+            return bool(
+                state_set is not None
+                and state_set.contains(self._atspi_module.StateType.DEFUNCT)
+            )
+        except Exception:
+            return False
+
+    def app_liveness(self, desktop) -> list[bool] | None:
+        """See PyAtspiBackend.app_liveness — same bounded probe, the DEFUNCT
+        bit taken from the typelib the gi backend already holds."""
+        if self._liveness_bus is False:
+            return None
+        try:
+            from gi.repository import Gio, GLib
+        except Exception:
+            self._liveness_bus = False
+            return None
+        if self._liveness_bus is None:
+            self._liveness_bus = _a11y_bus_connection()
+            if self._liveness_bus is None:
+                self._liveness_bus = False
+                _log("liveness: a11y bus unreachable — falling back to "
+                     "per-node defunct checks")
+                return None
+        try:
+            pairs = self._liveness_bus.call_sync(
+                "org.a11y.atspi.Registry",
+                _A11Y_ROOT_PATH,
+                "org.a11y.atspi.Accessible",
+                "GetChildren",
+                GLib.Variant("()", ()),
+                GLib.VariantType("(a(so))"),
+                Gio.DBusCallFlags.NONE,
+                _A11Y_PROBE_TIMEOUT_MS,
+                None,
+            ).unpack()[0]
+        except Exception as e:
+            _log(f"liveness: registry GetChildren failed ({e}) — falling back")
+            return None
+        todo = [(svc, path) for svc, path in pairs if svc not in self._liveness_cache]
+        if todo:
+            try:
+                defunct_bit = 1 << int(self._atspi_module.StateType.DEFUNCT.value)
+            except Exception:
+                defunct_bit = 0
+            verdicts = _probe_app_liveness(self._liveness_bus, defunct_bit, todo)
+            for (svc, _path), alive in zip(todo, verdicts):
+                self._liveness_cache[svc] = alive
+        return [self._liveness_cache[svc] for svc, _path in pairs]
+
     def grab_focus(self, node) -> bool:
         try:
             return bool(node.grab_focus())
@@ -1110,6 +1390,16 @@ class AtspiClient(Protocol):
     def child(self, node: object, child_index: int) -> object: ...
 
     def child_count(self, node: object) -> int: ...
+
+    def is_defunct(self, node: object) -> bool:
+        """True for an application entry whose app died (see `_is_defunct`)."""
+        ...
+
+    def app_liveness(self, desktop: object) -> list[bool] | None:
+        """Per-desktop-child liveness from a bounded probe, or None when
+        the client cannot answer (callers then fall back to `is_defunct`).
+        """
+        ...
 
     def name(self, node: object) -> str: ...
 
@@ -3118,7 +3408,10 @@ class AtspiHub:
              "candidates": [{"name","windows","states","picked","reason"}],
              "bus_apps": [{"name","children"} for every bus app] ONLY when
                       candidates is empty, plus "bus_apps_total" only when
-                      the cap cut the list,
+                      the cap cut the list; children _DEFUNCT_BUS_ROWS (-1)
+                      names an entry skipped as defunct before any deeper
+                      read, _UNRESPONSIVE_BUS_ROWS (-2) one condemned by
+                      the bounded liveness probe,
              "frames": per-window rows, described on `_walk_app_subtree`,
              "docs": [{"role","uri","name"} per document node, first
                       `_TRACE_DOCS` only — the page each walked window
@@ -3167,10 +3460,32 @@ class AtspiHub:
         cand_windows: list[int] = []
         bus_seen: list[tuple[str, int]] = []  # trace-only: every bus app,
         # so an empty candidate list can say what the bus held instead
+        liveness: list[bool] | None = None
+        probe = getattr(backend, "app_liveness", None)
+        if callable(probe):
+            try:
+                liveness = probe(desktop)
+            except Exception:
+                liveness = None
         for app_index in range(count):
             try:
                 app = backend.child(desktop, app_index)
+                if liveness is not None and not liveness[app_index]:
+                    # The bounded probe (see app_liveness) already talked to
+                    # this entry and got timeout / DEFUNCT / empty states:
+                    # every pyatspi accessor, name first, would now wait
+                    # 15 s for an answer that never comes.
+                    if trace is not None:
+                        bus_seen.append((f"entry-{app_index}", _UNRESPONSIVE_BUS_ROWS))
+                    continue
                 bus_name = backend.name(app) or ""
+                if _is_defunct(backend, app):
+                    # The app died and the bus has not cleaned its entry:
+                    # child_count below would wait out the D-Bus timeout
+                    # (15 s measured) on an entry that answers nothing.
+                    if trace is not None:
+                        bus_seen.append((bus_name, _DEFUNCT_BUS_ROWS))
+                    continue
                 windows = backend.child_count(app)
                 if trace is not None:
                     bus_seen.append((bus_name, windows))

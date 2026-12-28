@@ -28,9 +28,18 @@ def test_models_dir_precedence(monkeypatch, tmp_path):
     cfg = tmp_path / "linux-voice-access.toml"
     monkeypatch.setenv("LINUX_VOICE_ACCESS_CONFIG", str(cfg))
     monkeypatch.delenv("LINUX_VOICE_ACCESS_MODELS", raising=False)
+    monkeypatch.setattr(engines, "CONTAINER_MODELS_DIR", tmp_path / "no-container-copy")
 
     cfg.write_text('[stt]\nmodels_dir = "/vol/asr-models"\n')
     assert engines.models_dir() == pathlib.Path("/vol/asr-models")
+
+    container = tmp_path / "container-models"
+    container.mkdir()
+    monkeypatch.setattr(engines, "CONTAINER_MODELS_DIR", container)
+    assert engines.models_dir() == container, (
+        "a config root that is not a directory here falls back to the container copy"
+    )
+    monkeypatch.setattr(engines, "CONTAINER_MODELS_DIR", tmp_path / "no-container-copy")
 
     cfg.write_text('[stt]\nmodels_dir = "~/weights"\n')
     assert engines.models_dir() == pathlib.Path.home() / "weights"

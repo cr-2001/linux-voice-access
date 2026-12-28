@@ -209,7 +209,6 @@ def start_daemon(g: Guest) -> None:
         "--setenv=XDG_SESSION_TYPE=wayland",
         "--setenv=HOME=/home/tester",
         "--setenv=LINUX_VOICE_ACCESS_DEBUG_DIR=/home/tester/e2e/debug",
-        "--setenv=LINUX_VOICE_ACCESS_MODELS=/mnt/models",
         "--setenv=E2E_AUDIO_DIR=/home/tester/e2e/audio",
     ]
     g.sh(
@@ -354,7 +353,7 @@ def main() -> int:
         try:
             got_b, tot_b = int(prog[0]), int(prog[1])
             audio_done = tot_b > 0 and got_b >= tot_b - 100000
-        except ValueError, IndexError:
+        except (ValueError, IndexError):
             audio_done = False
         if audio_done and audio_done_at is None:
             audio_done_at = time.monotonic()

@@ -705,22 +705,21 @@ def test_stream_vad_padding_matches_trim():
     )
 
 
-def real_stack() -> tuple[bytes, bytes] | None:
+def real_stack() -> tuple[bytes, bytes]:
     try:
         import sherpa_onnx  # noqa: F401
-    except ImportError:
-        print(
-            "SKIP real-stack checks: sherpa_onnx not importable here (re-run scripts/setup_env.sh)"
-        )
-        return None
+    except ImportError as e:
+        raise AssertionError("sherpa_onnx not importable (re-run scripts/setup_env.sh)") from e
     from linux_voice_access.stt.engines import models_dir
 
     model = models_dir() / "models/silero_vad.onnx"
     corpus = Path(__file__).resolve().parents[1] / "tests" / "audio" / "corpus"
     wavs = [corpus / "u01.wav", corpus / "u02.wav"]
     if not model.is_file() or not all(w.is_file() for w in wavs):
-        print("SKIP real-stack checks: silero model or tests/audio/corpus missing")
-        return None
+        raise AssertionError(
+            f"silero model or tests/audio/corpus missing under {models_dir()} "
+            "— run scripts/fetch_models.sh"
+        )
     import wave
 
     out = []
@@ -731,10 +730,7 @@ def real_stack() -> tuple[bytes, bytes] | None:
 
 
 def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_the_mid_utterance_tail():
-    stack = real_stack()
-    if stack is None:
-        pytest.skip("real-stack checks need sherpa_onnx + model + corpus")
-    u1, u2 = stack
+    u1, u2 = real_stack()
     sr = SAMPLE_RATE
     frame_n = int(FRAME_S * sr) * 2  # exactly Recorder.next_frame()'s shape
     gap = bytes(int(2.0 * sr) * 2)  # > end_silence: closes utterance 1
@@ -796,10 +792,7 @@ def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_t
 
 
 def test_a_corpus_utterance_pastes_while_the_session_is_still_open_with_the_real_vad():
-    stack = real_stack()
-    if stack is None:
-        pytest.skip("real-stack checks need sherpa_onnx + model + corpus")
-    u1, _ = stack
+    u1, _ = real_stack()
     sr = SAMPLE_RATE
     frame_n = int(FRAME_S * sr) * 2
     frames = [u1[i : i + frame_n] for i in range(0, len(u1), frame_n)]

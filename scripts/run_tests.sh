@@ -8,16 +8,11 @@
 #        and gates the entry table against tests/bench/results/
 #        board-baseline.json with compare.py (needs the untracked wavs;
 #        skips with a note without them). --e2e runs the tests/e2e
-#        scenarios (requires a booted guest; see docs/VM-PLAYBOOK.md).
+#        scenarios (requires a booted guest; see docs/VM-PLAYBOOK.md) and
+#        the pytest-owned e2e items (tests/e2e, marker e2e) on both stacks.
 # VERIFY: exit 0 = every surface green.
 set -u
 cd "$(dirname "$0")/.."
-# Machine-local overrides (gitignored; pattern: scripts/run_tests.local.sh.example).
-# Carries per-machine settings like the container models root - see AGENTS.md
-# "Models are always available" (owner ruling 2026-12-27).
-if [ -f scripts/run_tests.local.sh ]; then
-  . scripts/run_tests.local.sh
-fi
 PY=${PY:-.venv/bin/python}
 [ -x "$PY" ] || PY=python3
 export PYTHONPATH=src
@@ -73,11 +68,11 @@ if [ "${1:-}" = "--bench" ]; then
     echo "SKIP bench: recording wavs absent (untracked; see recordings/README.md)"
   fi
 elif [ "${1:-}" = "--e2e" ]; then
-  for s in tests/e2e/scenarios/[ab]*.py; do
-    name=$(basename "$s" .py)
-    if ! "$PY" tests/e2e/run_scenario.py --scenario "$name"; then
+  # pytest-owned e2e items (tests/e2e/test_*.py, marker e2e) run once per stack
+  for stack in wayland x11; do
+    if ! VOICCTL_E2E_STACK="$stack" "$PY" -m pytest -q -ra -m e2e tests/e2e; then
       fail=1
-      echo "FAIL scenario $name"
+      echo "FAIL pytest e2e ($stack)"
     fi
   done
 fi

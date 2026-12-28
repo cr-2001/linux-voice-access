@@ -23,6 +23,7 @@ packages = ["src/linux_voice_access"]
 # formats and lints identically (docs/DESIGN.md changelog records bumps).
 dev = [
     "ruff==0.17.7",
+    "pytest-asyncio==1.5.0",
     "basedpyright==1.40.2",
     # tests/test_focus_window_real_bus.py: scripted KWin on a private
     # dbus-daemon, driven by the real qdbus binary.
@@ -111,10 +112,18 @@ reportUnnecessaryTypeIgnoreComment = "error"
 
 [tool.pytest.ini_options]
 # Single unit-suite command: `pytest` from the repo root. `tests` stays on the
-# path so `from _support import ...` resolves; `src` puts linux-voice-access importable.
-# e2e/bench/fakepkg/results/audio/fixtures hold scripts and data, not unit
+# path so `from _support import ...` resolves; `src` puts linux_voice_access importable.
+# The e2e tests are collected too but deselected by default (-m 'not e2e'): they need a
+# live guest VM and run via `pytest -m e2e tests/e2e` (see scripts/run_tests.sh --e2e).
+# bench/fakepkg/results/audio/fixtures hold scripts and data, not unit
 # tests, so pytest must not recurse into them.
 testpaths = ["tests"]
 pythonpath = ["src", "tests"]
+addopts = "-m 'not e2e'"
+# e2e items are `async def`; auto mode runs them without per-test markers
+asyncio_mode = "auto"
+markers = [
+    "e2e: end-to-end test needing a live KWin guest (VM); never run by the default unit pass",
+]
 norecursedirs = ["*.egg", ".*", "build", "dist", "venv", "{arch}",
-                 "e2e", "bench", "fakepkg", "results", "audio", "fixtures"]
+                 "bench", "fakepkg", "results", "audio", "fixtures"]

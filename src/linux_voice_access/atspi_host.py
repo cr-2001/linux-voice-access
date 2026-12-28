@@ -293,7 +293,7 @@ class Server:
 def _as_float(value, default: float) -> float:
     try:
         got = float(value)
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return default
     return got if got > 0 else default
 
@@ -327,7 +327,7 @@ def serve(server: Server | None = None, stdin=None, stdout=None) -> int:
         try:
             stdout.write(json.dumps(answer) + "\n")
             stdout.flush()
-        except BrokenPipeError, ValueError:
+        except (BrokenPipeError, ValueError):
             return 0  # the daemon went away first
     return 0
 

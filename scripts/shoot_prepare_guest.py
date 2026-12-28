@@ -172,7 +172,6 @@ def start_daemon(guest: guest_mod.Guest) -> None:
             ("WAYLAND_DISPLAY", "wayland-0"),
             ("XDG_SESSION_TYPE", "wayland"),
             ("HOME", "/home/tester"),
-            ("LINUX_VOICE_ACCESS_MODELS", "/mnt/models"),
         ]
     )
     guest.sh(
@@ -196,9 +195,10 @@ def start_daemon(guest: guest_mod.Guest) -> None:
 def main() -> None:
     guest = guest_mod.connect("wayland")
     guest_mod.ensure_runtime(guest)
-    print("runtime OK (models mounted, uinput ACL, policy asserted)")
+    print("runtime OK (models mounted, uinput ACL)")
     guest_mod.sync_repo(guest)
-    print("repo synced")
+    guest_mod.apply_quiet_policy(guest)
+    print("repo synced, quiet policy asserted")
     guest.sh(
         "rpm -q python3-pyside6 > /dev/null || sudo dnf install -y python3-pyside6 > /dev/null"
     )

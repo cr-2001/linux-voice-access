@@ -60,7 +60,7 @@ are welcome, and implementation shouldn't be difficult.
 | Snap to halves / corners | ✅ | ✅ | ✅ |
 | Virtual desktops / overview | ✅ | ⏳ task view only | ✅ |
 | Taskbar / panel targeting by voice | ❌ (always-resolved taskbar targets would pollute the numbers/names overlay; "open <app>", "switch to <name>", and the pick card already cover the reach — macOS proves per-surface commands are unnecessary) | ✅ | — |
-| Numbered window thumbnails for switching | ⏳ VS-126 | ✅ | — |
+| Numbered window thumbnails for switching | ❌ (retired not-planned 2026-12-27: "switch to <name>" + pick card + cycle + grid already cover window interaction) | ✅ | — |
 
 ## Trust and privacy
 
@@ -71,9 +71,8 @@ are welcome, and implementation shouldn't be difficult.
 
 ## Where each system still leads
 
-**Windows Voice Access:** numbered window thumbnails (tracked as VS-126),
-double/triple click, wheel scroll, drag, and taskbar commands (all accepted
-as non-goals above).
+**Windows Voice Access:** double/triple click, wheel scroll, drag, taskbar
+commands, and numbered window thumbnails (all accepted as non-goals above).
 
 **macOS Voice Control:** numbered overlays over editable text — not tracked;
 a feature request would be weighed against the macro grammar that already

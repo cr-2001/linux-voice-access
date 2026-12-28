@@ -280,31 +280,66 @@ def test_paste_allowed_reports_the_seeded_verdict_and_refuses_a_no_event_reason_
     assert not allowed and "frame" in why, "negative verdict refuses with its own reason"
 
 
-def test_a_verdict_older_than_the_last_window_change_is_refused_as_stale():
+def test_a_verdict_older_than_the_last_push_stands_when_the_object_still_reports_focused():
     arr = Arrivals(3)
-    g = fg.FocusGate(arrivals=arr, recheck=focus_ok)
-    g.seed_verdict(mk_verdict(True, seq=3))
-    assert g.paste_allowed()[0], "verdict stamped at the current push count is fresh"
+    gate = fg.FocusGate(arrivals=arr, recheck=focus_ok)
+    gate.seed_verdict(mk_verdict(True, seq=3))
+    assert gate.paste_allowed()[0], "verdict stamped at the current push count is fresh"
     arr.value = 4  # a window activation pushed after the focus event
-    allowed, why = g.paste_allowed()
-    assert not allowed and why == fg.REASON_STALE, (
-        "cache older than the last activation push is UNKNOWN"
+    allowed, why = gate.paste_allowed()
+    assert allowed and why == "", (
+        "the object still reports FOCUSED: the push was this window's own "
+        "activation racing its focus event — the paste proceeds"
     )
-    g.clear()
-    allowed, why = g.paste_allowed()
+    gate.clear()
+    allowed, why = gate.paste_allowed()
     assert not allowed and why == fg.REASON_NO_EVENT, (
         "clear() (KWin restart) falls back to the no-event reason"
     )
 
 
-def test_a_real_window_identity_push_makes_the_cached_verdict_stale():
+def test_a_verdict_older_than_the_last_push_is_refused_when_focus_moved_away():
+    arr = Arrivals(3)
+    unfocused = [EDITABLE]  # the gap recheck answers: EDITABLE, FOCUSED gone
+    gate = fg.FocusGate(arrivals=arr, recheck=lambda source: unfocused)
+    gate.seed_verdict(mk_verdict(True, seq=3))
+    arr.value = 4  # another window's activation
+    allowed, why = gate.paste_allowed()
+    assert not allowed and why == fg.REASON_STALE, (
+        "FOCUSED gone across the gap: another window moved in, cache is stale"
+    )
+
+
+def test_a_gap_recheck_that_cannot_answer_refuses_as_stale():
+    arr = Arrivals(3)
+
+    def dead(source):
+        raise RuntimeError("focus listener is not connected")
+
+    gate = fg.FocusGate(arrivals=arr, recheck=dead)
+    gate.seed_verdict(mk_verdict(True, seq=3))
+    arr.value = 4
+    allowed, why = gate.paste_allowed()
+    assert not allowed and why == fg.REASON_STALE, (
+        "a source that cannot answer the gap read is not focused"
+    )
+
+
+def test_a_real_window_identity_push_makes_a_lost_focus_cache_stale():
     base = identity.identity_push_count()
-    g = fg.FocusGate(recheck=focus_ok)
-    g.seed_verdict(mk_verdict(True, seq=base))
-    assert g.paste_allowed()[0], "gate reads the real identity counter"
+    unfocused = [EDITABLE]  # after the push the real object answers: no FOCUSED
+
+    def recheck(source):
+        return EDITABLE_FOCUSED if identity.identity_push_count() == base else unfocused
+
+    gate = fg.FocusGate(recheck=recheck)
+    gate.seed_verdict(mk_verdict(True, seq=base))
+    assert gate.paste_allowed()[0], "gate reads the real identity counter"
     identity.push_identity("org.kde.konsole")  # one activation push
-    allowed, why = g.paste_allowed()
-    assert not allowed and why == fg.REASON_STALE, "a real Set() push makes the cache stale"
+    allowed, why = gate.paste_allowed()
+    assert not allowed and why == fg.REASON_STALE, (
+        "a real Set() push plus FOCUSED gone makes the cache stale"
+    )
     assert identity.identity_push_count() == base + 1, "identity_push_count() counts pushes"
 
 

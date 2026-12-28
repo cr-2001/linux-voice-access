@@ -1,11 +1,11 @@
 ---
 id: VS-132
 title: 'Gate misfire: noisy ''page down'' clip fires ''paste that'' (VS-18 regression)'
-status: To Do
+status: In Progress
 assignee:
   - '@agent'
 created_date: '2026-12-27T01:30:00Z'
-updated_date: '2026-12-27T01:31:00Z'
+updated_date: '2026-12-27T04:51:00Z'
 labels:
   - bug
 milestone: m-2

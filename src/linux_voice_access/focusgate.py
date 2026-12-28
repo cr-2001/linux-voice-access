@@ -350,13 +350,29 @@ class FocusGate:
         # the window that was active when its focused signal was evaluated:
         # seq is the identity revision (identity.identity_push_count) stamped
         # at that moment. Every window activation makes KWin push a new
-        # identity and advance that revision, so anything that just moved the
-        # active window — a pick answering "focus window 3" first — makes the
-        # cached verdict, which describes the window that lost focus, answer
-        # UNKNOWN until a fresh focused event lands stamped with the new
-        # revision. No timestamp guessing: monotonic revisions only.
+        # identity and advance that revision, so a seq behind the counter
+        # asks one question of the object itself — still FOCUSED, or not —
+        # and only the second answer refuses as stale.
         if verdict.seq < self._arrivals():
-            return False, REASON_STALE
+            # Older than the last activation push. One GetState on the
+            # cached source answers which truth applies: the push was the
+            # focused window's OWN activation racing its focus event (the
+            # object still reports FOCUSED — the verdict describes the
+            # active window and the paste proceeds; X11's activation-push
+            # lane lands after the focus event is evaluated, so a pure seq
+            # rule there refuses every first dictation after a switch and
+            # asks the user to say it again), or another window moved in
+            # (FOCUSED gone — stale). A wrong-window read would need the
+            # source's focus-out to lag behind its own activation push by
+            # more than the voice round trip (hundreds of ms); toolkit
+            # focus-out is processed in milliseconds, so FOCUSED-on-read is
+            # state truth, not a timestamp guess.
+            try:
+                gap_states = self._recheck(verdict.source)
+            except Exception:  # a source that cannot answer is not focused
+                return False, REASON_STALE
+            if not _state_bit_is_set(gap_states, STATE_FOCUSED):
+                return False, REASON_STALE
         force = (
             app_id is not None
             and verdict.role != PASSWORD_ROLE  # password refuses first

@@ -96,7 +96,7 @@ def _chunk_index(path: Path) -> int:
 
     try:
         return int(path.stem.split("-", 1)[1])
-    except IndexError, ValueError:
+    except (IndexError, ValueError):
         return 1 << 60
 
 

@@ -15,8 +15,6 @@ import types
 import wave
 from pathlib import Path
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import numpy as np
@@ -134,23 +132,19 @@ def feed_frames(sv: StreamVad, stream: bytes) -> list[tuple[int, SegmentBounds, 
     return out
 
 
-def real_stack() -> bool:
-    """True when the real-sherpa checks can run; a loud SKIP (and False)
-    only for the environment halves — sherpa import, silero model."""
+def real_stack() -> None:
+    """Fail when the real-sherpa checks cannot run — sherpa import, silero
+    model."""
     try:
         import sherpa_onnx  # noqa: F401
-    except ImportError:
-        print(
-            "SKIP real-sherpa checks: sherpa_onnx not importable here (re-run scripts/setup_env.sh)"
-        )
-        return False
+    except ImportError as e:
+        raise AssertionError(
+            "sherpa_onnx not importable (re-run scripts/setup_env.sh)"
+        ) from e
     if not (models_dir() / "models/silero_vad.onnx").is_file():
-        print(
-            "SKIP real-sherpa checks: silero model missing under "
-            f"{models_dir()} — run scripts/fetch_models.sh"
+        raise AssertionError(
+            f"silero model missing under {models_dir()} — run scripts/fetch_models.sh"
         )
-        return False
-    return True
 
 
 def pattern_stream(n_samples: int) -> bytes:
@@ -465,8 +459,7 @@ def test_real_bare_words_from_the_pagedown_fixtures_open_segments_at_the_shipped
     preroll in front (transcribable front). Expected passes follow the
     bench's split table, not a wish: gate files whose word gap the noise
     gate destroyed skip with the bench citation."""
-    if not real_stack():
-        pytest.skip("real-sherpa checks need sherpa_onnx + the silero model")
+    real_stack()
     sv = StreamVad(threshold=THRESHOLD, min_speech_duration=FLOOR, preroll_s=PREROLL_S)
     wavs = sorted(FIXDIR.glob("gate_*.wav")) + sorted(FIXDIR.glob("guard_u*.wav"))
     # Honest expectations (tests/bench/results/vad-preroll-2026-11-24.md):

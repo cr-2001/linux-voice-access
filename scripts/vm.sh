@@ -390,9 +390,12 @@ cmd_stack() {
     session=plasma.desktop
     server=wayland
   fi
-  # The golden's cloud-init ships /etc/sddm.conf.d/zz-linux-voice-access-stack.conf; rewriting
-  # it and bouncing sddm re-autologins into the other session on the SAME disk.
-  _ssh "$stack" sudo tee /etc/sddm.conf.d/zz-linux-voice-access-stack.conf >/dev/null <<EOF
+  # The golden ships /etc/sddm.conf.d/zz-voicectl-stack.conf (default
+  # plasmax11). Rewrite THAT file — sddm merges drop-ins in name order, and
+  # an earlier-named file loses; then bounce sddm to re-autologin on the SAME
+  # disk.
+  _ssh "$stack" sudo rm -f /etc/sddm.conf.d/zz-linux-voice-access-stack.conf
+  _ssh "$stack" sudo tee /etc/sddm.conf.d/zz-voicectl-stack.conf >/dev/null <<EOF
 [Autologin]
 Session=$session
 EOF

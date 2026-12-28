@@ -135,6 +135,8 @@ class FakeBackend:
     def __init__(self, apps: list[Node]):
         self.apps = apps
         self.root = Node(role="desktop", children=list(apps))
+        #: per-desktop-child liveness verdicts for app_liveness (None = off)
+        self._app_liveness: list[bool] | None = None
         self.fired: list[tuple[str, int]] = []
         self.errors: list[str] = []
         self.attr_reads = 0  # how often a walk asked for GetAttributes
@@ -155,6 +157,17 @@ class FakeBackend:
 
     def child_count(self, n) -> int:
         return len(n.children)
+
+    def is_defunct(self, node) -> bool:
+        """The dead-bus-entry accessor the real backends answer (mirrors
+        their DEFUNCT state read; the fake spells it in Node.states)."""
+        return "defunct" in (node.states or ())
+
+    def app_liveness(self, desktop) -> list[bool] | None:
+        """Stand-in for the bounded probe: tests set `liveness` to per-child
+        verdicts; None (the default) means 'cannot answer', which drives
+        the walk's `is_defunct` fallback instead."""
+        return self._app_liveness
 
     def child(self, n, i):
         return n.children[i]
@@ -907,6 +920,211 @@ def test_a_capped_walk_visits_children_in_toolkit_order_so_browser_chrome_outran
         "Open menu",
         "Home",
     ] and tr["truncated"] is True, "a window with no document keeps the small allowance and says so"
+
+
+def test_an_application_entry_marked_defunct_is_skipped_before_any_deep_read():
+    """A dead app's bus entry answers DEFUNCT from the client's cache, but
+    EVERY deeper accessor — childCount first — waits out the D-Bus timeout
+    (15.02 s under x11): through the helper's 10 s request budget that one
+    linger restarts the helper twice and the utterance answers
+    'nothing clickable'. The walk must never read a defunct entry's
+    subtree at all."""
+
+    class CountingAppReads(FakeBackend):
+        def __init__(self, apps: list[Node]):
+            super().__init__(apps)
+            self.read_apps: list[str] = []
+
+        def child_count(self, node) -> int:
+            if node.role == "application":
+                self.read_apps.append(node.name)
+            return super().child_count(node)
+
+    dead = Node(
+        "firefox",
+        "application",
+        states=("defunct",),
+        children=[
+            Node(
+                "Ghost - Mozilla Firefox",
+                "frame",
+                states=("active",),
+                children=[Node("stale link", "link", ("jump",))],
+            )
+        ],
+    )
+    live = Node(
+        "Firefox",
+        "application",
+        children=[
+            Node(
+                "Article - Mozilla Firefox",
+                "frame",
+                states=("active",),
+                children=[Node("Notes field", "entry", ("Press",))],
+            )
+        ],
+    )
+    hub, counted = hub_for(dead, live, backend_cls=CountingAppReads)
+    pool = hub.interactive("firefox")
+    assert [node.name for node in pool] == ["Notes field"], (
+        "the live same-named app answers the walk; the defunct entry contributes nothing"
+    )
+    assert counted.read_apps and all(name != "firefox" for name in counted.read_apps), (
+        "child_count never ran for the defunct entry — its subtree is never "
+        f"touched (apps read: {counted.read_apps})"
+    )
+    traced_no_match = {}
+    hub.interactive("no-such-app", trace=traced_no_match)
+    assert [
+        row
+        for row in traced_no_match.get("bus_apps", [])
+        if row["children"] == atspi._DEFUNCT_BUS_ROWS
+    ] == [{"name": "firefox", "children": atspi._DEFUNCT_BUS_ROWS}], (
+        "the trace names the skipped entry instead of hiding it"
+    )
+
+
+def test_an_entry_the_liveness_probe_condemns_is_skipped_before_any_accessor():
+    """The wayland shape: the entry is NOT dead — xdg-desktop-portal's
+    process lives — but its atk-bridge died at startup, so no state read
+    answers instantly and every pyatspi accessor, name first, waits
+    15.01 s. Only the bounded GetState probe can tell; the walk must
+    trust its verdict before touching the entry. Unlike the defunct
+    test, the fake entry carries no defunct state: only `app_liveness`
+    condemns it."""
+
+    class CountingAppReads(FakeBackend):
+        def __init__(self, apps: list[Node]):
+            super().__init__(apps)
+            self.read_apps: list[str] = []
+
+        def child_count(self, node) -> int:
+            if node.role == "application":
+                self.read_apps.append(node.name)
+            return super().child_count(node)
+
+    stalled = Node(
+        "stalled portal",
+        "application",
+        children=[
+            Node(
+                "Portal window",
+                "frame",
+                states=("active",),
+                children=[Node("stale link", "link", ("jump",))],
+            )
+        ],
+    )
+    live = Node(
+        "Dolphin",
+        "application",
+        children=[
+            Node(
+                "folder — Dolphin",
+                "frame",
+                states=("active",),
+                children=[Node("file-b-001.txt", "link", ("jump",))],
+            )
+        ],
+    )
+    hub, counted = hub_for(stalled, live, backend_cls=CountingAppReads)
+    counted._app_liveness = [False, True]
+    pool = hub.interactive("dolphin")
+    assert [node.name for node in pool] == ["file-b-001.txt"], (
+        "the live app answers the walk; the probe-condemned entry contributes nothing"
+    )
+    assert counted.read_apps and all(name != "stalled portal" for name in counted.read_apps), (
+        "no accessor touched the condemned entry (apps read: "
+        f"{counted.read_apps})"
+    )
+    traced_no_match = {}
+    hub.interactive("no-such-app", trace=traced_no_match)
+    assert [
+        row
+        for row in traced_no_match.get("bus_apps", [])
+        if row["children"] == atspi._UNRESPONSIVE_BUS_ROWS
+    ] == [{"name": "entry-0", "children": atspi._UNRESPONSIVE_BUS_ROWS}], (
+        "the trace names the skipped entry instead of hiding it"
+    )
+
+
+def test_the_real_liveness_probe_conds_only_the_entries_that_answered_nothing_and_reports_the_batch():
+    """The probe decides which apps the walk may read, so its own verdicts are
+    production behaviour — and no other test reads them, because every walk
+    test stubs `app_liveness`. Called here directly over a fake
+    bus: a rich state set lives, DEFUNCT dies, an empty answer dies only when
+    the confirming re-probe is empty too, a refused call dies, and the batch
+    states its outcome in the log whether or not anything died."""
+
+    class StubBus:
+        """Answers `GetState` per service from a queue, so one entry can be
+        asked twice and the count of asks is visible."""
+
+        def __init__(self, answers: dict[str, list[object]]):
+            self.answers, self.asked = answers, []
+
+        def call_sync(self, service, path, interface, method, parameters, reply_type, flags,
+                      timeout_msec, cancellable):
+            self.asked.append((service, timeout_msec))
+            answer = self.answers[service].pop(0)
+            if isinstance(answer, BaseException):
+                raise answer
+            return types.SimpleNamespace(unpack=lambda: (answer,))
+
+    live_masks = [1124073728, 0]  # a live ATK on this box, read off the guest
+    empty_masks = [0, 0]  # the wayland xdg-desktop-portal entry's answer
+    stub_modules: dict[str, types.ModuleType] = {}
+    if "gi.repository" not in sys.modules:
+        # The probe's client library is imported inside its body (the helper is
+        # the only process that touches gi), so on a host without pygobject the
+        # two call sites need minimal stand-ins: nothing here calls them.
+        gi_package = types.ModuleType("gi")
+        repository = types.ModuleType("gi.repository")
+        gio_package = types.ModuleType("gi.repository.Gio")
+        glib_package = types.ModuleType("gi.repository.GLib")
+        gio_package.DBusCallFlags = types.SimpleNamespace(NONE=0)
+        glib_package.Variant = lambda fmt, value: (fmt, value)
+        glib_package.VariantType = lambda fmt: fmt
+        repository.Gio, repository.GLib = gio_package, glib_package
+        gi_package.repository = repository
+        stub_modules = {
+            "gi": gi_package,
+            "gi.repository": repository,
+            "gi.repository.Gio": gio_package,
+            "gi.repository.GLib": glib_package,
+        }
+    bus = StubBus(
+        {
+            "rich": [live_masks],
+            "empty_twice": [empty_masks, empty_masks],
+            "empty_then_rich": [empty_masks, live_masks],
+            "defunct": [[live_masks[0] | (1 << 6), 0]],
+            "refused": [RuntimeError("D-Bus call was cancelled")],
+        }
+    )
+    entries = [(name, "/org/a11y/atspi/accessible/root")
+               for name in ("rich", "empty_twice", "empty_then_rich", "defunct", "refused")]
+    logs: list[str] = []
+    sys.modules.update(stub_modules)
+    real_log, atspi._log = atspi._log, logs.append
+    try:
+        verdicts = atspi._probe_app_liveness(bus, 1 << 6, entries)
+    finally:
+        atspi._log = real_log
+        for name in stub_modules:
+            del sys.modules[name]
+    assert verdicts == [True, False, True, False, False], (
+        "only a self-declared death is condemned: DEFUNCT, an empty answer twice, or no answer "
+        f"at all — an entry empty once then rich is a startup race and stays walked ({verdicts})"
+    )
+    assert [service for service, _ in bus.asked].count("empty_twice") == 2 and (
+        [service for service, _ in bus.asked].count("rich") == 1
+    ), f"an empty answer is re-probed exactly once, a rich one never (asked: {bus.asked})"
+    assert len(logs) == 1 and "liveness: 2/5" in logs[0] and "RuntimeError" in logs[0], (
+        "the batch reports itself every time, naming the first failure: "
+        f"{logs}"
+    )
 
 
 def test_the_walk_raises_its_own_allowance_when_a_document_node_arrives_midwalk_rather_than_truncating_at_the_cap():

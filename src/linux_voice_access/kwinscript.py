@@ -350,5 +350,5 @@ def _run_qdbus_call(runner, argv: list[str]):
 
     try:
         return runner(argv, capture_output=True, text=True, timeout=_TIMEOUT_S)
-    except OSError, subprocess.TimeoutExpired:
+    except (OSError, subprocess.TimeoutExpired):
         return None

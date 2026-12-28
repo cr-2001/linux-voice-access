@@ -199,7 +199,7 @@ def read_default_capture_source_name() -> str:
                 if name:
                     return name
         return node  # a numbered id still beats naming nothing
-    except OSError, subprocess.TimeoutExpired:
+    except (OSError, subprocess.TimeoutExpired):
         return ""
 
 

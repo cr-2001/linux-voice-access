@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import contextlib
 import sys
 from collections.abc import Callable
+from datetime import datetime, timedelta
 
 import reactivex as rx
 from reactivex import operators as op
@@ -14,6 +14,9 @@ from . import events
 from .lane import call_lane, named_lane
 
 LANE_REPLY_TIMEOUT_S = 10.0
+# the hold watchdog's check period (s): holds are 1.2-3.0 s, so a tenth
+# of a second bounds the expiry slop with no per-card timer churn.
+HOLD_TICK_S = 0.1
 
 MODE_EVENTS: dict[str, tuple[str, str | None, bool, float]] = {
     "command": ("Command mode", "Voice commands only - dictation is off", False, 2.0),
@@ -87,8 +90,12 @@ class ModeToast:
         self._lane = scheduler if scheduler is not None else named_lane("linux-voice-access-toast")
         self._mode = events.router_mode_changed.value.mode
         self._card: dict[str, object] | None = None  # the shown payload, None = hidden
-        self._timer: DisposableBase | None = None
-        self._nonce = 0
+        # The hold as lane state: the card's deadline (the lane scheduler's
+        # own clock), checked by one never-disposed interval subscription
+        # started with the first card. Replacing a card moves the deadline;
+        # no per-card subscription exists to dispose.
+        self._deadline: datetime | None = None
+        self._watchdog: DisposableBase | None = None
         self._miss_logged = False
 
     # -- the lane hop -----------------------------------------------------------
@@ -225,8 +232,6 @@ class ModeToast:
     # -- the surface, one card at a time (lane thread) -------------------------
     def _replace(self, shown: dict[str, object], hold_s: float) -> bool:
 
-        self._stop_timer()
-        self._nonce += 1
         try:
             drawn = bool(self._show(shown))
         except Exception as e:
@@ -234,29 +239,56 @@ class ModeToast:
             drawn = False
         if not drawn:
             self._card = None
+            self._deadline = None
             self._miss("the overlay helper did not answer a toast")
             return False
         self._miss_logged = False
         self._card = shown
-        self._timer = self._start_timer(self._nonce, hold_s)
+        self._deadline = self._lane.now + timedelta(seconds=hold_s)
+        self._start_watchdog()
         return True
 
-    # -- the hold timer (lane thread) --------------------------------------------
-    def _start_timer(self, nonce: int, hold_s: float) -> DisposableBase:
-        # One observable timeout per shown card: the timer answers once on
-        # the lane and completes; the next card's _replace disposes the
-        # previous card's subscription, so a replaced hold has no source
-        # left to fire.
-        return rx.timer(hold_s, scheduler=self._lane).subscribe(
-            lambda _tick, card_nonce=nonce: self._timed_out(card_nonce)
-        )
+    def _start_watchdog(self) -> None:
+        # One interval for the life of the gate (see __init__): a replaced
+        # card never touches the subscription, so the hold never goes
+        # through the subscribe/dispose corner of reactivex'
+        # EventLoopScheduler — a timer subscription disposed while the
+        # loop's next item is completing can strand the lane's queue and
+        # hang the NEXT card's hold.
+        #
+        # The subscriber routes its own failures to on_error on purpose:
+        # reactivex' schedule_periodic re-raises an action exception and
+        # kills the lane thread with it (a lambda subscriber makes the
+        # raise terminal), while an observer swallows it into the
+        # error channel and the interval keeps ticking.
+        if self._watchdog is None:
 
-    def _timed_out(self, nonce: int) -> None:
-        # The hold timer's callback: on the lane in production (a lane
-        # timer), on the firing thread in tests. The nonce is the guard —
-        # a replaced card's timer answers for nothing.
-        if nonce != self._nonce or self._card is None:
+            def tick(_tick_index: int) -> None:
+                try:
+                    self._lane.schedule(self._check_hold)
+                except Exception as e:
+                    self._miss(f"the hold watchdog could not reach the lane: {e!r}")
+
+            def tick_failed(e: BaseException) -> None:
+                self._miss(f"the hold watchdog failed: {e!r}")
+
+            self._watchdog = rx.interval(HOLD_TICK_S, scheduler=self._lane).subscribe(
+                on_next=tick, on_error=tick_failed
+            )
+
+    def _check_hold(self, *_reactivex_args: object) -> None:
+        # Runs on the lane — the same single writer as _replace, so the
+        # deadline and the card need no guard beyond the None checks.
+        # The check is SCHEDULED onto the lane, not run in the subscriber:
+        # the interval fires on the thread that subscribed (a D-Bus door
+        # thread holds no lane), and _hide_quietly's clear round-trips a
+        # reply-waiting call onto this lane — running it from the door
+        # thread would block the lane on itself.
+        if self._card is None or self._deadline is None:
             return
+        if self._lane.now < self._deadline:
+            return
+        self._deadline = None
         self._card = None
         self._hide_quietly()
 
@@ -276,9 +308,3 @@ class ModeToast:
         self._log(
             f"linux_voice_access.toast: {why} — card skipped (further misses stay quiet until a draw lands)"
         )
-
-    def _stop_timer(self) -> None:
-        timer, self._timer = self._timer, None
-        if timer is not None:
-            with contextlib.suppress(Exception):
-                timer.dispose()

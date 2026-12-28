@@ -190,7 +190,7 @@ class Recorder:
         while len(self._odd) < self.frame_n:
             try:
                 chunk = wav_file.read(self.frame_n - len(self._odd))
-            except OSError, ValueError:  # stop() closed the handle mid-read
+            except (OSError, ValueError):  # stop() closed the handle mid-read
                 chunk = b""
             if chunk:
                 self._odd += chunk

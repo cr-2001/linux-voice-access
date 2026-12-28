@@ -241,16 +241,17 @@ def test_a_burst_the_test_double_vad_missed_still_surfaces_as_a_candidate_when_t
 def real_stack():
     try:
         import sherpa_onnx  # noqa: F401
-    except ImportError:
-        print("SKIP real-stack checks: sherpa_onnx not importable here")
-        return None
+    except ImportError as e:
+        raise AssertionError("sherpa_onnx not importable") from e
     from linux_voice_access.stt.engines import models_dir
 
     model = models_dir() / "models/silero_vad.onnx"
     wav = Path(__file__).resolve().parents[1] / "tests" / "audio" / "corpus" / "u01.wav"
     if not model.is_file() or not wav.is_file():
-        print("SKIP real-stack checks: silero model or tests/audio/corpus missing")
-        return None
+        raise AssertionError(
+            f"silero model or tests/audio/corpus missing under {models_dir()} "
+            "— run scripts/fetch_models.sh"
+        )
     import wave
 
     with wave.open(str(wav), "rb") as h:
@@ -259,8 +260,6 @@ def real_stack():
 
 def test_the_real_stream_vad_writes_bracketed_position_events_and_a_segment_wav_that_is_a_byte_exact_slice_of_the_continuous_wav():
     u1 = real_stack()
-    if u1 is None:
-        pytest.skip("real-stack checks need sherpa_onnx + model + corpus")
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         frame_n = int(0.16 * SAMPLE_RATE) * 2

@@ -20,7 +20,7 @@ from linux_voice_access import events, executors, toast
 from linux_voice_access.lane import named_lane
 from linux_voice_access.overlay_helper import OverlayHelper
 from reactivex.disposable import BooleanDisposable, Disposable
-from reactivex.scheduler.scheduler import Scheduler
+from reactivex.scheduler.periodicscheduler import PeriodicScheduler
 
 
 class FakeTimer:
@@ -44,12 +44,14 @@ class FakeTimer:
             self.action()
 
 
-class FakeLane(Scheduler):
+class FakeLane(PeriodicScheduler):
     """The scheduler seam: schedule runs the action inline (the reply-slot
     call answers on the spot), and schedule_relative hands back the
     FakeTimer the test fires or the gate disposes. now is the test clock,
     so the failure throttle measures its windows without sleeping, and the
-    Scheduler base carries the conversions reactivex' operators ask for."""
+    Scheduler base carries the conversions reactivex' operators ask for.
+    PeriodicScheduler (like the production named_lane) is what the hold
+    watchdog's rx.interval demands."""
 
     def __init__(self, clock: Clock | None = None) -> None:
         self._clock = clock
@@ -129,6 +131,22 @@ def make_gate(
     return gate, surface, clock
 
 
+def armed_hold(gate) -> float:
+    """Seconds from the lane's now to the shown card's hold deadline."""
+    assert gate._deadline is not None, "a drawn card has a hold deadline"
+    return (gate._deadline - gate._lane.now).total_seconds()
+
+
+def expire_hold(gate, clock, seconds) -> None:
+    """Run a hold out: pass the clock beyond the deadline and fire the
+    watchdog tick. Returns the cleared count delta (0 when the card is
+    already gone — a late tick stays quiet)."""
+    clock.advance(seconds)
+    tick = FakeTimer.created[-1]
+    assert tick.interval == toast.HOLD_TICK_S, "the hold is watched by the interval"
+    tick.fire()
+
+
 # --- the seven payloads -------------------------------------------------------
 def test_every_mode_switch_shows_its_exact_card_and_arms_a_two_second_hold():
     """Every mode switch draws its exact card and arms its 2.0 s hold."""
@@ -158,8 +176,7 @@ def test_every_mode_switch_shows_its_exact_card_and_arms_a_two_second_hold():
     for name, payload in cases:
         assert g.show_mode_switch(name) is True, f"mode {name} answers drawn"
         assert s.shown[-1] == payload, f"mode {name} shows the exact payload"
-        timer = FakeTimer.created[-1]
-        assert timer.interval == 2.0 and timer.started, f"mode {name} arms a 2.0 s hold"
+        assert armed_hold(g) == 2.0, f"mode {name} arms a 2.0 s hold"
     assert g.show_mode_switch("telepathy") is False and len(s.shown) == 3, (
         "an unknown mode name draws nothing"
     )
@@ -175,12 +192,12 @@ def test_arming_the_mic_shows_listening_and_disarming_shows_microphone_off():
         "detail": "Press again to stop",
         "muted": False,
     }, "armed shows Listening"
-    assert FakeTimer.created[-1].interval == 1.2, "armed arms a 1.2 s hold"
+    assert armed_hold(g) == 1.2, "armed arms a 1.2 s hold"
     assert g.show_mic_state(armed=False) is True, "disarmed answers drawn"
     assert s.shown[-1] == {"heading": "Microphone off", "detail": None, "muted": True}, (
         "disarmed shows Microphone off (null detail, muted)"
     )
-    assert FakeTimer.created[-1].interval == 1.2, "disarmed arms a 1.2 s hold"
+    assert armed_hold(g) == 1.2, "disarmed arms a 1.2 s hold"
 
 
 def test_the_startup_ready_card_shows_the_current_mode_and_mutes_with_the_mic_state():
@@ -194,7 +211,7 @@ def test_the_startup_ready_card_shows_the_current_mode_and_mutes_with_the_mic_st
         "muted": True,
     }, "ready shows the default-mode card"
     assert len(s.shown) == 1, "one card only: the mode wiring adds nothing on startup"
-    assert FakeTimer.created[-1].interval == 2.0, "ready arms a 2.0 s hold"
+    assert armed_hold(g) == 2.0, "ready arms a 2.0 s hold"
     g.show_mode_switch("dictation")
     g.show_ready(armed=True)
     assert s.shown[-1] == {
@@ -220,7 +237,7 @@ def test_the_mic_failure_card_arms_a_three_second_hold_and_the_bus_row_draws_onc
             "detail": "check the input device",
             "muted": True,
         }, "failure shows Microphone unavailable"
-        assert FakeTimer.created[-1].interval == 3.0, "failure arms a 3.0 s hold"
+        assert armed_hold(g) == 3.0, "failure arms a 3.0 s hold"
         events.mic_failure.on_next(events.MicFailure())
         clock.advance(29.0)
         events.mic_failure.on_next(events.MicFailure())
@@ -250,9 +267,8 @@ def test_a_fired_command_with_the_flag_on_shows_its_phrase_top_pinned_for_three_
         "muted": False,
         "placement": "top",
     }, "the command card is the phrase alone, placement top"
-    timer = FakeTimer.created[-1]
-    assert timer.interval == 3.0 and timer.started, "the command card arms a 3.0 s hold"
-    timer.fire()
+    assert armed_hold(g) == 3.0, "the command card arms a 3.0 s hold"
+    expire_hold(g, _clock, 3.0)
     assert s.cleared == 1, "the hold ending clears it like every other card"
 
 
@@ -277,11 +293,11 @@ def test_the_state_cards_keep_their_payloads_and_holds_with_the_command_flag_on(
     g, s, _clock = make_gate(command_toasts=True)
     assert g.show_mode_switch("command") is True, "the mode card draws with the flag on"
     assert s.shown[-1]["heading"] == "Command mode"
-    assert FakeTimer.created[-1].interval == 2.0, "the mode hold is untouched"
-    assert g.show_mic_state(armed=True) is True and FakeTimer.created[-1].interval == 1.2, (
+    assert armed_hold(g) == 2.0, "the mode hold is untouched"
+    assert g.show_mic_state(armed=True) is True and armed_hold(g) == 1.2, (
         "the mic hold is untouched"
     )
-    assert g.show_mic_failure() is True and FakeTimer.created[-1].interval == 3.0, (
+    assert g.show_mic_failure() is True and armed_hold(g) == 3.0, (
         "the failure hold is untouched"
     )
     assert sorted(s.shown[-1]) == ["detail", "heading", "muted"], (
@@ -291,35 +307,32 @@ def test_the_state_cards_keep_their_payloads_and_holds_with_the_command_flag_on(
 
 # --- replacement and the hold -------------------------------------------------
 def test_the_hold_timer_expiring_clears_the_card_once_and_a_late_fire_clears_nothing():
-    """The hold is the daemon's: when the timer fires, the gate clears the
-    card exactly once, and a late fire for nothing is quiet."""
-    g, s, _clock = make_gate()
+    """The hold is the daemon's: when the deadline passes, the gate clears
+    the card exactly once, and a later tick for nothing is quiet."""
+    g, s, clock = make_gate()
     g.show_mic_state(armed=True)
-    timer = FakeTimer.created[-1]
-    timer.fire()
+    expire_hold(g, clock, 1.2)
     assert s.cleared == 1, "the hold ending clears the card"
     assert g.current is None, "the gate knows the card is gone"
-    timer.fire()
-    assert s.cleared == 1, "a second fire for the same card clears nothing more"
+    expire_hold(g, clock, 1.2)
+    assert s.cleared == 1, "a second tick after the clear hides nothing more"
 
 
 def test_a_new_event_replaces_the_shown_card_and_restarts_the_hold_without_clearing():
     """A new event replaces the shown card (no clear in between) and
-    restarts the hold; the replaced event's timer then does nothing."""
-    g, s, _clock = make_gate()
+    restarts the hold on the new event's deadline; a tick before that
+    deadline keeps the card, the one past it clears it once."""
+    g, s, clock = make_gate()
     g.show_mode_switch("command")
-    first = FakeTimer.created[-1]
     g.show_mic_state(armed=True)
     assert len(s.shown) == 2 and s.shown[-1]["heading"] == "Listening", (
         "the new card replaced the old on the surface"
     )
     assert s.cleared == 0, "no clear ran between the two cards"
-    assert first.cancelled, "the replaced hold was cancelled"
-    second = FakeTimer.created[-1]
-    assert second.interval == 1.2 and second.started, "the new hold is the new event's"
-    first.fire()
-    assert s.cleared == 0 and g.current is not None, "the replaced timer does not hide the new card"
-    second.fire()
+    assert armed_hold(g) == 1.2, "the hold restarted on the new event's deadline"
+    expire_hold(g, clock, 0.5)
+    assert s.cleared == 0 and g.current is not None, "a tick before the deadline keeps the card"
+    expire_hold(g, clock, 0.7)
     assert s.cleared == 1, "the live hold ending does clear it"
 
 
@@ -355,14 +368,15 @@ def test_a_surface_that_cannot_draw_returns_false_without_a_timer_and_logs_one_l
 
 # --- the real timer, no fake ---------------------------------------------------
 def test_a_real_threading_timer_ends_the_hold_without_test_help():
-    """With a lane that really waits, the hold ends by itself on the
-    table's own seconds. This is the only place the suite waits, capped
-    at 2 s."""
+    """With a lane that really waits, the hold watchdog ends the hold by
+    itself on the table's own seconds. This is the only place the suite
+    waits, capped at 2 s."""
     import threading
 
-    class RealHoldLane(Scheduler):
-        """A scheduler seam whose relative schedules really wait: the hold
-        ends on a threading.Timer, and the returned handle cancels it."""
+    class RealHoldLane(PeriodicScheduler):
+        """A scheduler seam whose relative schedules really wait: the
+        watchdog's ticks run on a threading.Timer, and the returned
+        handle cancels it."""
 
         @property
         def now(self) -> datetime:

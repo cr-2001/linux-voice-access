@@ -679,11 +679,7 @@ def test_a_segment_at_least_as_long_as_the_long_floor_skips_the_worker_gate_and_
 def vosk_engine():
     from linux_voice_access.stt.engines import get_engine
 
-    try:
-        return get_engine("vosk")
-    except Exception as e:
-        print(f"SKIP real-vosk sections: {e}")
-        return None
+    return get_engine("vosk")
 
 
 def rescuer_candidate_for(path: Path) -> list:
@@ -768,10 +764,7 @@ def test_the_real_noisy_page_down_fixture_matches_page_down_not_the_single_word_
 
 @pytest.fixture
 def eng():
-    engine = vosk_engine()
-    if engine is None:
-        pytest.skip("real-vosk section unavailable in this environment")
-    return engine
+    return vosk_engine()
 
 
 def test_no_live_threads_are_stranded():

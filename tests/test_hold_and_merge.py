@@ -14,8 +14,6 @@ import types
 import wave
 from pathlib import Path
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from linux_voice_access.segmentation import segmentation_windows_config
@@ -124,24 +122,19 @@ def wav_body(path: Path) -> bytes:
         return w.readframes(w.getnframes())
 
 
-def real_stack() -> bool:
-    """True when the real-sherpa checks can run; a loud SKIP (and False)
-    only for the environment halves — sherpa import, silero model. The
-    repo-owned fixtures are asserted by the checks themselves."""
+def real_stack() -> None:
+    """Fail when the real-sherpa checks cannot run — sherpa import, silero
+    model. The repo-owned fixtures are asserted by the checks themselves."""
     try:
         import sherpa_onnx  # noqa: F401
-    except ImportError:
-        print(
-            "SKIP real-sherpa checks: sherpa_onnx not importable here (re-run scripts/setup_env.sh)"
-        )
-        return False
+    except ImportError as e:
+        raise AssertionError(
+            "sherpa_onnx not importable (re-run scripts/setup_env.sh)"
+        ) from e
     if not (models_dir() / "models/silero_vad.onnx").is_file():
-        print(
-            "SKIP real-sherpa checks: silero model missing under "
-            f"{models_dir()} — run scripts/fetch_models.sh"
+        raise AssertionError(
+            f"silero model missing under {models_dir()} — run scripts/fetch_models.sh"
         )
-        return False
-    return True
 
 
 def _seg_audio(sv: StreamVad, stream: bytes, lo: int, hi: int) -> list[float]:
@@ -550,8 +543,7 @@ def test_real_sherpa_keeps_an_utterance_continued_after_a_short_breath_as_one_me
     hold-machine emission: held at +short, merged (the breath is inside
     the long window — proven by is_speech_detected deferring the deadline),
     emitted ~long after the LAST end, audio a single continuous slice."""
-    if not real_stack():
-        pytest.skip("real-sherpa checks need sherpa_onnx + the silero model")
+    real_stack()
     root = Path(__file__).resolve().parents[1] / "tests/audio/pagedown"
     u1, g5 = wav_body(root / "guard_u01.wav"), wav_body(root / "gate_g5.wav")
     gap = bytes(int(1.0 * SR) * 2)

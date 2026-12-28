@@ -52,7 +52,30 @@ carries its origin id as a `from-HS-<id>` label.
 - **Voice detection is the only input model**: one press arms the mic, VAD
   segments each utterance, a second press disarms. Tests, docs and bug triage
   assume voice detection only.
-- Bench-first: engine/routing decisions require on-box numbers (`bench/`), not leaderboards.
+- **Zero test-time installs (owner ruling 2026-12-27):** no test run may
+  install software or perform admin/policy work — no dnf/pip/flatpak, no
+  re-applying idle/locker policy, no clock or module setup. Everything the
+  suite needs is baked into the VM image and the snapshot
+  (`vm/provision/`); a test run touches only test state (open/close apps,
+  the settings under test). Shared setup/teardown belongs in harness
+  functions used by every scenario; suite-wide prerequisites run once
+  before the loop and once after; the target is one login session for the
+  whole suite, with each scenario only closing the windows it opened and
+  opening the ones it needs.
+- **No internet, no crash theater, one suite for both stacks (owner
+  rulings 2026-12-27):** end-to-end scenarios never reach the network — web
+  fixtures are fake pages or saved snapshots inside the suite. Scenarios
+  must not artificially kill or crash processes to drive state; delete such
+  legs. The ban covers only state induced DURING a test — nothing limits
+  setup/teardown, which are not under test: they use the simplest OS
+  primitives (pkill, kill <pid>, rm, file writes), never window-manager or
+  app-control APIs, close choreography, or goodbye polling. One
+  consolidated scenario suite runs against either stack with
+  per-stack expectations (xfail-style markers), not parallel X11/Wayland
+  copies of the same assertion. Repetition is a bug: one scenario, one run
+  per production path; per-app or per-position variants of an already
+  proven path are deleted, app-specific quirks are unit-test material.
+- **Bench-first:** engine/routing decisions require on-box numbers (`bench/`), not leaderboards.
 - Boring design: stdlib-first Python 3.14, single daemon process, TOML config, no frameworks.
 - Every command-map change is reviewable.
 - **Models are always available (owner ruling 2026-12-27):** never skip, degrade,
@@ -60,12 +83,10 @@ carries its origin id as a `from-HS-<id>` label.
   `/offload/linux-voice-access/models` (vosk, sherpa engines, silero), plus a repo
   copy under `models/`. The repo's `linux-voice-access.local.toml` carries the
   owner's host path (`/run/media/c/offload/agent-models/linux-voice-access`);
-  the code reads that config correctly — its value is just host-specific — so in
-  the container export `LINUX_VOICE_ACCESS_MODELS=/offload/linux-voice-access/models`
-  (the documented automation override) — the test gate does this itself:
-  `scripts/run_tests.sh` sources the gitignored `scripts/run_tests.local.sh`
-  (pattern: `scripts/run_tests.local.sh.example`), which detects the
-  container and sets the override. A tool's "model
+  `stt.engines.models_dir()` resolves that path first and falls back to the
+  container copy whenever the configured root is not a directory on the
+  machine it runs on — pytest, the test gate and the bench tools all resolve
+  the same way, with no shell setup to remember. A tool's "model
   missing" note is a path-resolution bug to diagnose, or a job for
   `scripts/fetch_models.sh` — which is idempotent and skips every file and model
   already present, so running it can never re-download what is on disk. A
@@ -76,6 +97,12 @@ carries its origin id as a `from-HS-<id>` label.
   the guest (real clicks, screenshots read back) before it gets a `tests/e2e/`
   scenario; the scripted both-stack run stays the acceptance bar. Doctrine:
   `docs/VM-PLAYBOOK.md` §Feature-test doctrine.
+- **Harness-only guest access:** guest commands during e2e work go
+  through `tests/e2e/lib` (`guest.connect`, `kit`, `probes`) or the
+  suite itself (`pytest -m e2e`); a missing capability is added to the library,
+  never routed around with raw ssh pipes. Read-only host-side checks (`pgrep`,
+  `journalctl`, `coredumpctl`, `scripts/vm.sh status`) stay allowed. Doctrine
+  and the documented traps: `docs/VM-PLAYBOOK.md` §Debug and evidence.
 - **Listener lanes self-report:** any lane whose failure mode is silence (D-Bus
   signal subscription, event pump) logs registration accepted, first event seen,
   and a no-event timeout. The VS-49 logging rule covers absence too: a lane that

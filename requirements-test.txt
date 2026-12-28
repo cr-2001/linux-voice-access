@@ -1,0 +1,8 @@
+# Test-gate toolchain, installed by scripts/setup_env.sh — never at test
+# time. pytest runs the suites; debugpy serves the debugger; radon and
+# vulture produce the code-report numbers.
+pytest==9.2.0
+pytest-asyncio==1.5.0
+debugpy==1.8.23
+radon==6.0.1
+vulture==2.16
