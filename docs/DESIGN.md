@@ -17,9 +17,46 @@ primary delivery pair (decision-6), xdotool/xclip the fallback.
 
 One user-level daemon (`systemd --user`) + tray icon (mode state, engine/profile picker,
 activation toggle, kill switch = `wpctl` mute-all + daemon suspend). No root services,
-no setuid, no kernel modules. Everything below runs in this one process (threads),
-and the engines stay resident in-process behind the `transcribe` boundary (B1
-measured 1 s cold, so a subprocess would add cost).
+no setuid, no kernel modules. The pipeline below runs in this one process
+(threads/lanes), and the engines stay resident in-process behind the `transcribe`
+boundary (B1 measured 1 s cold, so a subprocess would add cost).
+
+Two long-lived child processes sit outside the daemon, pipe-connected and
+supervised with the same never-crash discipline:
+
+- **AT-SPI walk helper** — `sys.executable -m linux_voice_access.atspi_host`
+  (`atspi.py`'s `helper_argv`): the pyatspi/GI tree walk lives here behind a
+  10 s request budget, so a wedged app cannot clog the utterance lane; a
+  budget miss restarts the child and retries the walk.
+- **Overlay helper** — `scripts/overlay_qt.py` (`overlay_helper.py` spawns and
+  pipes it): the PySide6 surface process (layer-shell window on Wayland, plain
+  Qt window on X11) that paints chips, pick/confirm panels, grid cards and
+  mode toasts. The daemon is a pipe client; a dead helper loses surfaces,
+  never routes.
+
+One external state producer: the `linux-voice-access-identity` KWin script,
+loaded into KWin from the repo at every daemon start (`kwinscript.py`,
+nothing installed on disk), pushes activation identity and cursor geometry.
+
+The e2e harness runs neither the daemon binary nor its ears:
+`tests/e2e/lib/inject_main.py` builds the same routing chain from the same
+production modules in its own process and speaks phrases at the
+`daemon.make_deliver` seam (doctrine: `docs/VM-PLAYBOOK.md`).
+
+## System overview
+
+```mermaid
+flowchart LR
+    HOT[Hotkey or wake phrase] --> CAP[Capture + VAD]
+    CAP --> ASR[ASR engine]
+    ASR --> ROUTE[deliver: grammar, decide, router modes]
+    ROUTE -->|command| EXEC[Executors: keys, paste, shortcuts, apps]
+    EXEC --> APP[Desktop apps]
+    ROUTE -->|click by name| WALK[AT-SPI walk helper]
+    WALK --> APP
+    ROUTE -->|chips, panels, toasts| OVER[Overlay window]
+    KWIN[KWin script: which window is active] --> ROUTE
+```
 
 ## Pipeline
 
